@@ -102,7 +102,7 @@ Get the installer from the **[download site](https://del-taiseiozaki.github.io/i
 - Switch the theme (Match system, Hearth, Light, Dark), the Markdown font, a note's side margins (Standard, Small, Minimal) and the interface language (日本語 / English).
 
 <div align="center">
-<img src="docs/images/readme/en-overview.png" alt="irori mode: the irori agent beside three vaults grouped by team and organization on a map." width="860">
+<img src="docs/images/readme/en-overview.png" alt="irori mode: the irori agent beside three vaults on a map, with its own panel on the right." width="860">
 </div>
 
 ## Project status

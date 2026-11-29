@@ -114,7 +114,7 @@ irori は、Markdown のノートを中心に仕事を進めるための **知�
 - **設定 → アカウント**（起動画面の **設定** からも開けます）に、irori が使う GitHub アカウント（GitHub CLI `gh` のログイン）を表示します。まだログインしていなければ **GitHub にログイン** で、ターミナルを使わずにブラウザの GitHub で承認してログインできます（トークンは `gh` が保存します）。同じページの **Git の作成者** で commit に記録する名前とメールアドレス（`git config --global`）を確かめて変更でき、未設定のものはログイン時に GitHub のアカウントから入ります。**環境を保存** で、GitHub にある vault・ワークスペース・表示と AI の設定・irori agent のファイル（その Schema と共通 Schema を含む）とルーティンを、そのアカウントの非公開リポジトリ `irori-settings` に保存します。合言葉を入れると、ルーティンのシークレットの値もその合言葉で暗号化して保存します。暗号化されるのは値だけで、シークレットの名前・ルーティン・irori agent のファイル・vault とワークスペースの名前は、非公開リポジトリにそのまま保存されます。保存のたびに新しいコミットになるため、外したルーティン・vault・シークレット・ファイルも Git の履歴に残ります（この PC でシークレットを消しても GitHub からは消えません）。別の PC では起動画面の **GitHub から環境を復元** で、まとめて取得できます。
 
 <div align="center">
-<img src="docs/images/readme/ja-overview.png" alt="irori mode の画面。irori agent と、チーム・組織に分かれた 3 つの vault を vault map に表示している。" width="860">
+<img src="docs/images/readme/ja-overview.png" alt="irori mode の画面。irori agent と 3 つの vault をマップに表示し、右に irori agent のパネルがある。" width="860">
 </div>
 
 ## 現在の状態

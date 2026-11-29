@@ -26,6 +26,10 @@
   a fold from the rail or the keyboard is saved with the island layout.
   Ctrl/⌘+Shift+A toggles the agents and Ctrl/⌘+Shift+P the page (opening the
   agents first). See UI-DESIGN "Folding the layers".
+- **State.** Merged in #400 and published as `v0.3.12-preview.1`; its three
+  assets match `SHA256SUMS.txt`. dev-irori pinned it in its #61.
+- **Not covered.** No one has looked at the folds in the packaged app yet;
+  only the smokes exercised them.
 - **Check.** `dock-ui-smoke` covers each fold and the fold kept over a restart.
 
 **Astryx design system, stage 4c: the website, 0.3.11**
@@ -37,11 +41,13 @@
 - **State.** Merged in [#399](https://github.com/DeL-TaiseiOzaki/irori/pull/399)
   and published as `v0.3.11-preview.1`. This ends ADR 076's stages.
 - **Retaking screenshots.** After `npm run build`, run
-  `tsx scripts/website-screens.ts` under a display. On a machine without
-  system fonts, give fontconfig a fallback that has `↵` (DejaVu Sans), or the
-  Enter key renders as a box.
-- **Check.** Look at the packaged app with Japanese fonts present; retake the
-  READMEs' images on a machine with CJK fonts.
+  `tsx scripts/website-screens.ts` under a display. It writes the website's
+  screens and og-image, the Japanese documentation's note screen and the
+  READMEs' four images. On a machine without system fonts, give fontconfig
+  a Japanese font (Noto Sans JP) and one with `↵` (DejaVu Sans), or those
+  render as boxes. The website only redeploys with a release or a manual
+  `website.yml` run.
+- **Check.** Look at the packaged app with Japanese fonts present.
 
 **Astryx design system, stage 4b: the agent column, the boards and the start
 screen, 0.3.10** ([ADR 076](decisions/076-astryx-design-system.md) "Stage 4b"):

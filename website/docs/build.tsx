@@ -313,7 +313,7 @@ function Document({ article, articles }: { article: Article; articles: Article[]
                       alt={alt}
                       loading="lazy"
                       width="1440"
-                      height="873"
+                      height="900"
                     />
                   ),
                   table: ({ children }) => (

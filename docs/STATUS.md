@@ -36,6 +36,30 @@ main and finish.
     each settings section in dark. Japanese renders as boxes on that host, which has
     no CJK fonts.
 
+README and documentation screenshots, 2026-11-29 (owner request,
+[#404](https://github.com/DeL-TaiseiOzaki/irori/pull/404), merged; the site
+redeployed by a manual `website.yml` run):
+the READMEs' images and the Japanese documentation still showed the app before
+ADR 076.
+- **Retaken** by `scripts/website-screens.ts`, which now also runs in
+  Japanese: `docs/images/readme/{en,ja}-note-and-ai.png` and
+  `{en,ja}-overview.png` (PNG, 1440×900), and `website/public/screens/ja/note.webp`
+  for the Japanese quickstart, which showed the English screen. The website's
+  English screens and og-image are retaken with them from 0.3.13.
+- The overview images' alt text no longer says the vaults are grouped by team
+  and organization; the map does not group them.
+- Nothing here ships, so there was no release. The website was redeployed by
+  hand for `v0.3.13-preview.1`.
+- **Verification**
+  - Linux, before the pull request: `tsc --noEmit`, Prettier, the website build
+    and `website-smoke` (44 articles in both languages) pass. All eight images
+    were looked at.
+  - The pull request's CI passed.
+  - After the deploy, https://irori-ai.com/ serves `og-image.png`,
+    `screens/note.webp` and `screens/ja/note.webp` byte for byte as on main.
+    The Japanese quickstart shows the Japanese screen, and the page still
+    offers 0.3.13.
+
 Notes without Git, 2026-11-29 (**0.3.13**,
 [0.3.13-preview.1](releases/0.3.13-preview.1.md),
 [#402](https://github.com/DeL-TaiseiOzaki/irori/pull/402), published as
@@ -65,7 +89,9 @@ to be usable without Git installed.
   executable is simulated by a command name on no search path.
 
 Fold the panels away, 2026-11-29 (**0.3.12**, owner request,
-[#400](https://github.com/DeL-TaiseiOzaki/irori/pull/400)): the vault panel,
+[#400](https://github.com/DeL-TaiseiOzaki/irori/pull/400), published as
+`v0.3.12-preview.1`; verified by its pull request CI, and its three assets
+match `SHA256SUMS.txt`): the vault panel,
 the page and the agents could be resized but not put away.
 - **The vault panel** folds to 0 px: drag its edge past the minimum, choose the
   vault on show again in the rail, or press Ctrl/⌘+Shift+E. The same, or a
@@ -113,7 +139,7 @@ asked to go on to stage 4c after stage 4b merged, with the screenshots retaken.
     - Five Git and routine tests timed out under load; their files pass when
       run alone (47/47).
   - The site, the documentation and the retaken screenshots were looked at.
-- **Not covered.** The READMEs' images (the Japanese ones need CJK fonts).
+- **Not covered.** The READMEs' images (retaken afterwards, see above).
 
 Astryx design system, stage 4b: the agent column, the boards and the start screen,
 2026-11-29 (**0.3.10**, [ADR 076](decisions/076-astryx-design-system.md) "Stage 4b",
