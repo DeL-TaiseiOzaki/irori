@@ -4,8 +4,10 @@
 [#409](https://github.com/DeL-TaiseiOzaki/irori/pull/409)).
 - **What changed.** A header button on the session board and Ctrl/⌘+Shift+B
   set its `sessions` window item; see UI-DESIGN "Folding the layers".
+- **State.** Merged in #409 and published as `v0.3.15-preview.1`; its three
+  assets match `SHA256SUMS.txt`.
 - **Check.** `session-board-ui-smoke` covers the button, the settings switch
-  and the shortcut.
+  and the shortcut. Nobody has looked at it in the packaged app yet.
 
 **Show, don't tell, 0.3.14** ([ADR 077](decisions/077-show-dont-tell-ui.md)).
 - **What changed.** Explanatory prose, idle labels and hints left the
