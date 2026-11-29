@@ -1,6 +1,4 @@
-import { Kbd } from '@astryxdesign/core/Kbd';
 import { useEffect, useRef, useState } from 'react';
-import { layerLabel } from '../domain/layers';
 import type { KnowledgeSearch, SearchHit } from '../domain/search';
 import type { Space } from '../domain/types';
 import { Item } from '@astryxdesign/core/Item';
@@ -55,10 +53,6 @@ export function SearchPanel({
   const request = useRef(0);
   const queryInput = useRef<HTMLInputElement>(null);
   const allBrains = scopeId === ALL_BRAINS;
-  const knowledgeLabel = layerLabel(
-    allBrains ? undefined : spaces.find((space) => space.scopeId === scopeId),
-    'Knowledge_Base',
-  );
   const member = allBrains ? spaces.length > 0 : spaces.some((space) => space.scopeId === scopeId);
   // The latest membership list for the "files changed" listener below, without
   // resubscribing it on every render (the parent passes a fresh array each time).
@@ -246,7 +240,7 @@ export function SearchPanel({
           />
         </form>
         <div className="palette-scopes">
-          <fieldset aria-describedby="search-scope-help">
+          <fieldset>
             <legend className="sr-only">{t('検索する vault', 'vault to search')}</legend>
             <label className="palette-scope" data-checked={allBrains}>
               <input
@@ -285,10 +279,6 @@ export function SearchPanel({
               </label>
             ))}
           </fieldset>
-          <span className="palette-where" id="search-scope-help">
-            <Icon name="book" size={13} />
-            {t(`${knowledgeLabel} の本文`, `${knowledgeLabel} text`)}
-          </span>
         </div>
         {error && (
           <p className="search-error" role="alert">
@@ -296,12 +286,8 @@ export function SearchPanel({
           </p>
         )}
         <div className="palette-status" role="status" aria-live="polite">
-          {searching && t('本文を検索しています…', 'Searching body text…')}
-          {hasResults &&
-            `${t(`${totalHits} 件の一致`, `${totalHits} matches`)} · ${t(
-              `${totalScanned} ファイルを検索`,
-              `${totalScanned} files searched`,
-            )}`}
+          {searching && t('検索中…', 'Searching…')}
+          {hasResults && `${totalHits} / ${totalScanned}`}
         </div>
         {hasResults && (
           <section
@@ -379,22 +365,6 @@ export function SearchPanel({
                 )}
           </section>
         )}
-        <footer className="palette-footer">
-          <span>
-            <Kbd keys="up" />
-            <Kbd keys="down" />
-            {t('選択', 'Select')}
-          </span>
-          <span>
-            <Kbd keys="enter" />
-            {t('検索・開く', 'Search · open')}
-          </span>
-          <span>
-            <Kbd keys="escape" />
-            {t('閉じる', 'Close')}
-          </span>
-          <span className="palette-footer-space" />
-        </footer>
       </div>
     </Dialog>
   );

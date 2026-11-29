@@ -72,7 +72,7 @@ try {
   // Nothing declared: the view says so, and draws nothing.
   await open().click();
   let panel = region();
-  await expect(panel).toContainText('この KB は種類と関係を宣言していません');
+  await expect(panel).toContainText('宣言なし');
   await expect(panel.locator('.react-flow__node')).toHaveCount(0);
   await expect(panel.getByRole('button', { name: /索引を/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -93,8 +93,8 @@ try {
   await expect(panel.locator('.react-flow__node')).toHaveCount(7);
   // about 3, part_of 6 (two of them from a type to itself), uses 1, same_as 3.
   await expect(panel.locator('.react-flow__edge')).toHaveCount(13);
-  await expect(panel.getByRole('status').filter({ hasText: 'の宣言を' })).toContainText(
-    '5 ページに当てはめました: 種類 4・関係 4',
+  await expect(panel.getByRole('status').filter({ hasText: 'ページ' })).toContainText(
+    '5 ページ · 種類 4 · 関係 4',
   );
   await expect(panel).toContainText('宣言と違う点 3 件');
   await expect(panel).toContainText('宣言にない種類');
@@ -141,10 +141,10 @@ try {
   await expect(panel).not.toContainText('宣言にない関係');
 
   // The folder indexes of the bundle are written from the same pages (ADR 028), and nothing else is.
-  const folderLine = panel.getByRole('status').filter({ hasText: 'フォルダの索引' });
-  await expect(folderLine).toContainText('追加 1・変更 1');
+  const folderLine = panel.getByRole('status').filter({ hasText: '索引' });
+  await expect(folderLine).toContainText('索引 +1 ~1');
   await panel.getByRole('button', { name: '索引を更新', exact: true }).click();
-  await expect(folderLine).toContainText('フォルダの索引はページと一致しています');
+  await expect(folderLine).toContainText('索引一致');
   await expect(panel).toContainText('コミットすると共有されます');
   expect(await readFile(path.join(root, 'Knowledge_Base/index.md'), 'utf8')).toBe(
     '---\nokf_version: "0.2"\n---\n\n# Folders\n\n* [wiki](wiki/)\n',
@@ -163,7 +163,7 @@ try {
   // The graph index an earlier irori generated is left as it is, and named.
   const former = 'id,label,note,parentId,group\n';
   await write('Knowledge_Base/ontology/entities.csv', former);
-  await expect(panel).toContainText('以前の irori が作ったグラフ索引（Knowledge_Base/ontology/）');
+  await expect(panel).toContainText('Knowledge_Base/ontology/');
   expect(await readFile(path.join(root, 'Knowledge_Base/ontology/entities.csv'), 'utf8')).toBe(
     former,
   );

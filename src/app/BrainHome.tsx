@@ -344,14 +344,7 @@ export function BrainHome({
               {knowledge.shown.map((entry) => (
                 <EntryRow key={entry.path} entry={entry} onOpen={onOpen} />
               ))}
-              {!knowledge.shown.length && (
-                <small className="home-more">
-                  {t(
-                    'ノートはまだありません。右上の「ノートを作成」から書き始められます。',
-                    'No notes yet. Use “Create note” above to start writing.',
-                  )}
-                </small>
-              )}
+              {!knowledge.shown.length && <small className="home-more">—</small>}
               {knowledge.more > 0 && (
                 <small className="home-more">
                   {t(`ほか ${knowledge.more} 件`, `${knowledge.more} more`)}
@@ -380,21 +373,31 @@ export function BrainHome({
                 <span className="home-run-agent">{agentNames[run.agent]}</span>
                 <span className="mono home-run-date">{shortWhen(run.createdAt)}</span>
                 <span className="home-card-space" />
-                <span className={`home-outcome ${run.outcome ?? 'unknown'}`}>
+                <span
+                  className={`home-outcome ${run.outcome ?? 'unknown'}`}
+                  aria-label={
+                    run.outcome === 'completed'
+                      ? t('完了', 'Completed')
+                      : run.outcome === 'cancelled'
+                        ? t('停止', 'Stopped')
+                        : run.outcome === 'failed'
+                          ? t('失敗', 'Failed')
+                          : t('不明', 'Unknown')
+                  }
+                  title={run.outcome === 'completed' ? t('完了', 'Completed') : undefined}
+                >
                   <Icon name={run.outcome === 'completed' ? 'checkCircle' : 'clock'} size={13} />
                   {run.outcome === 'completed'
-                    ? t('完了', 'Completed')
+                    ? null
                     : run.outcome === 'cancelled'
                       ? t('停止', 'Stopped')
                       : run.outcome === 'failed'
                         ? t('失敗', 'Failed')
-                        : t('完了記録なし', 'No completion recorded')}
+                        : '—'}
                 </span>
               </button>
             ))}
-            {!runs.length && (
-              <small className="home-more">{t('実行はまだありません。', 'No runs yet.')}</small>
-            )}
+            {!runs.length && <small className="home-more">—</small>}
           </Card>
           {schemaLayer && (
             <Card
@@ -434,7 +437,7 @@ export function BrainHome({
                     </span>
                   ))
                 ) : (
-                  <small className="home-more">{t('スキルはありません。', 'No skills.')}</small>
+                  <small className="home-more">—</small>
                 )}
               </div>
             </Card>
@@ -487,14 +490,7 @@ export function BrainHome({
                   </div>
                 </div>
               ))}
-              {!connections.length && (
-                <small className="home-more">
-                  {t(
-                    '接続フォルダはありません。「接続」からローカルやクラウドの資料を参照できます。',
-                    'No connected folders yet. Use “Connect” to mount local or cloud references.',
-                  )}
-                </small>
-              )}
+              {!connections.length && <small className="home-more">—</small>}
             </Card>
           )}
         </aside>

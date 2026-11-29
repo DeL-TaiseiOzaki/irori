@@ -1,5 +1,14 @@
 # irori continuation handoff
 
+**Show, don't tell, 0.3.14** ([ADR 077](decisions/077-show-dont-tell-ui.md)).
+- **What changed.** Explanatory prose, idle labels and hints left the
+  window for [BEHAVIOR-NOTES](BEHAVIOR-NOTES.md); Settings show swatches,
+  glyphs, a sample note and a window diagram; empty lists show "—".
+- **State.** On branch `feature/show-dont-tell-ui`, pull request open. The
+  local branch `wip/show-dont-tell-ui` holds the original unfinished work.
+- **Check.** Look at the start screen and Settings with Japanese fonts
+  present; a first-run start screen now shows "—" where it used to explain.
+
 **Notes without Git, 0.3.13.**
 - **What changed.** Without a `git` executable, vault creation and folder
   registration succeed as ordinary folders, and **変更** says Git is not

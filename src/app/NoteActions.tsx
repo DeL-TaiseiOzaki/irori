@@ -134,7 +134,11 @@ export function NoteActionDialog({
               isDisabled={busy}
               onChange={setLinks}
             />
-            <p className="hint">{linksHint}</p>
+            {links &&
+              (referring.error ||
+                !referring.data ||
+                referring.data.notes > 0 ||
+                referring.data.incomplete) && <p className="hint">{linksHint}</p>}
           </>
         ) : (
           <p>{t('削除済みノートから復元できます。', 'You can restore it from Deleted notes.')}</p>

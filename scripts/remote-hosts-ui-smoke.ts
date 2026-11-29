@@ -150,7 +150,7 @@ try {
   const offered = settings.getByRole('region', { name: 'ssh の設定にあるホスト' });
   const filter = offered.getByRole('searchbox', { name: 'ssh の設定のホストを絞り込む' });
   await expect(offered.getByRole('button')).toHaveCount(50);
-  await expect(offered).toContainText('ほかに 11 件あります');
+  await expect(offered).toContainText('+11');
   await filter.fill('GPU');
   await expect(offered.getByRole('button')).toHaveCount(1);
   await expect(offered.getByRole('button', { name: /^lab-gpu/ })).toContainText(
@@ -163,7 +163,7 @@ try {
   );
   await filter.fill('no such host');
   await expect(offered.getByRole('button')).toHaveCount(0);
-  await expect(offered).toContainText('一致するホストがありません');
+  await expect(offered.locator('.hint')).toHaveText('—');
   await filter.fill('');
   await offered.scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'test-results/remote-hosts-config.png' });
@@ -287,9 +287,8 @@ try {
   // Its own agent runs on the host, in a conversation kept there (ADR 061, amended 0.2.79).
   await page.getByRole('button', { name: 'vault agent', exact: true }).click();
   const column = page.getByRole('complementary', { name: 'Remote notes agent' });
-  await expect(column.getByRole('note')).toContainText(
-    'SSH ホスト「Lab server」にインストールされた CLI で動きます',
-  );
+  await expect(column.getByRole('note')).toContainText('Lab server');
+  await expect(column.getByRole('note')).toHaveAttribute('title', /Lab server/);
   await column.getByLabel('エージェント', { exact: true }).selectOption('pi');
   await column
     .getByLabel('エージェントへの指示')
@@ -340,7 +339,6 @@ try {
   const area = mapping.locator('.map-host');
   await expect(area).toHaveCount(1);
   await expect(area).toContainText('Lab server');
-  await expect(area).toContainText('SSH ホスト');
   const remoteNode = mapping.getByRole('button', { name: 'Remote notes を開く', exact: true });
   const homeNode = mapping.getByRole('button', { name: 'Home を開く', exact: true });
   await expect(remoteNode).toHaveAccessibleDescription(/Lab server/);
@@ -358,7 +356,6 @@ try {
   const remoteBox = (await remoteNode.boundingBox())!;
   expect(remoteBox.y).toBeGreaterThanOrEqual(bounds.y);
   expect(remoteBox.y + remoteBox.height).toBeLessThanOrEqual(bounds.y + bounds.height);
-  await expect(mapping.locator('.map-legend')).toContainText('SSH ホスト上の vault');
   await page.screenshot({ path: 'test-results/remote-hosts-mapping.png' });
 } catch (error) {
   await (await app.firstWindow()).screenshot({ path: 'test-results/remote-hosts-failure.png' });

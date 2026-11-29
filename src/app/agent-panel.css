@@ -256,46 +256,6 @@
   background: var(--color-overlay-hover);
   color: var(--tx);
 }
-.schema-line {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 28px;
-  margin: var(--spacing-2) var(--spacing-3) 0;
-  padding: 0 var(--spacing-3);
-  border-radius: var(--radius-element);
-  background: var(--chip);
-  font-size: 11.5px;
-  color: var(--tx-3);
-  white-space: nowrap;
-  overflow: hidden;
-}
-.schema-line > .ui-icon {
-  color: var(--schema);
-}
-.schema-owner {
-  flex: 0 1 auto;
-  min-width: 0;
-  color: var(--tx-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.schema-line > .mono,
-.schema-line > span:last-child {
-  flex: none;
-}
-.schema-line .mono {
-  font-size: 11px;
-}
-.schema-line > i {
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: var(--tx-3);
-  opacity: 0.8;
-  flex: none;
-}
 .agent-connection-error {
   margin: var(--spacing-2) var(--spacing-3) 0;
   padding: var(--spacing-3) var(--spacing-4);
@@ -334,22 +294,21 @@
   font-size: 13.5px;
   line-height: 1.75;
 }
-/* Before anything is said: the agent's mark, who it is and the two keys worth knowing. */
+/* Before anything is said: the agent's mark and name. */
 .conversation-empty {
   margin: auto;
-  max-width: 264px;
+  max-width: 240px;
   padding: 12px 0 28px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
   text-align: center;
-  line-height: 1.6;
 }
 .conversation-empty-mark {
   width: 38px;
   height: 38px;
-  margin-bottom: 4px;
+  margin-bottom: 2px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -359,25 +318,9 @@
   color: var(--tx-2);
 }
 .conversation-empty > strong {
-  color: var(--tx);
-  font-size: 14px;
+  color: var(--tx-2);
+  font-size: 13px;
   font-weight: 600;
-}
-.conversation-empty > p {
-  margin: 0;
-  color: var(--tx-3);
-  font-size: 12.5px;
-}
-.conversation-empty-keys {
-  margin-top: 8px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--tx-3);
-  font-size: 11.5px;
-}
-.conversation-empty-keys > :not(:first-child) {
-  margin-left: 8px;
 }
 .message {
   overflow-wrap: anywhere;
@@ -467,7 +410,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 6px 8px 11px;
+  padding: 6px 6px 6px 10px;
   border-radius: var(--radius-element);
   background: var(--raised);
   color: var(--tx-2);
@@ -479,13 +422,19 @@
 }
 .agent-panel .composer-editing > button:not(:where(.astryx-button)) {
   flex: none;
-  height: 26px;
-  padding: 0 9px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
   border-radius: var(--radius-element);
-  background: var(--raised-2);
+  background: none;
   box-shadow: none;
+  color: var(--tx-3);
+}
+.agent-panel .composer-editing > button:not(:where(.astryx-button)):hover {
+  background: var(--raised-2);
   color: var(--tx);
-  font-size: 12px;
 }
 /* A run's steps: a timeline with a thin guide line. */
 .steps {

@@ -189,11 +189,7 @@ function AiCard({
         </>
       ) : (
         <>
-          <p className="ai-card-line last">
-            {last.request
-              ? t(`前回 · ${last.request}`, `Last · ${last.request}`)
-              : t('まだ指示はありません。', 'No instructions yet.')}
-          </p>
+          <p className="ai-card-line last">{last.request ? last.request : '—'}</p>
           <div className="ai-card-actions">
             <Button
               label={t('vault agent', 'vault agent')}
@@ -290,7 +286,6 @@ function OverviewMap({
             <span id={areaId + area.host.id} className="map-host-name">
               <Icon name="server" size={12} />
               <strong>{area.host.name}</strong>
-              <small>{t('SSH ホスト', 'SSH host')}</small>
             </span>
           </div>
         ))}
@@ -345,12 +340,12 @@ function OverviewMap({
               <Icon name="agent" size={30} strokeWidth={1.9} />
             </span>
             <strong>{t('irori agent', 'irori agent')}</strong>
-            <small>
-              <Icon name="schema" size={11} />
-              {you.state === 'ready'
-                ? t('あなたの Schema', 'Your Schema')
-                : t('まだ用意されていません', 'Not set up yet')}
-            </small>
+            {you.state !== 'ready' && (
+              <small>
+                <Icon name="schema" size={11} />
+                {t('未設定', 'Not set up')}
+              </small>
+            )}
           </button>
         )}
         {links.map((link) => (
@@ -392,24 +387,6 @@ function OverviewMap({
           );
         })}
       </div>
-      <footer className="map-legend">
-        {you && (
-          <span>
-            <i className="legend-hand-off" />
-            {t('irori agent からの依頼', 'Handed over by the irori agent')}
-          </span>
-        )}
-        <span>
-          <i className="legend-reference" />
-          {t('別の vault のノートを参照', "Read another vault's notes")}
-        </span>
-        {!!layout.hosts.length && (
-          <span>
-            <i className="legend-host" />
-            {t('SSH ホスト上の vault', 'Vaults on an SSH host')}
-          </span>
-        )}
-      </footer>
     </section>
   );
 }
@@ -501,7 +478,7 @@ function BrainColumn({
             </button>
           ))}
           {!roots.loading && !schema.length && !roots.error && (
-            <small className="column-note">{t('指示ファイルなし', 'No instruction file')}</small>
+            <small className="column-note">—</small>
           )}
           {!!skills.data?.skills.length && (
             <div className="column-skills">
@@ -562,7 +539,7 @@ function BrainColumn({
 }
 
 /** What a column shows in the row of a layer its vault left out (ADR 070). */
-const noLayerNote = () => t('この層はありません', 'No such layer');
+const noLayerNote = () => '—';
 
 function OverviewColumns({
   spaces,
@@ -1112,16 +1089,16 @@ export function Overview({
                       </span>
                       <span>
                         <strong>{t('vault agent', 'vault agents')}</strong>
-                        <small>
-                          {running || waiting
-                            ? [
-                                running && t(`実行中 ${running}`, `${running} running`),
-                                waiting && t(`許可待ち ${waiting}`, `${waiting} need approval`),
-                              ]
-                                .filter(Boolean)
-                                .join(' · ')
-                            : t('すべて待機中', 'All idle')}
-                        </small>
+                        {(running > 0 || waiting > 0) && (
+                          <small>
+                            {[
+                              running && t(`実行中 ${running}`, `${running} running`),
+                              waiting && t(`許可待ち ${waiting}`, `${waiting} need approval`),
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </small>
+                        )}
                       </span>
                     </header>
                     <div className="overview-ai-list">

@@ -173,8 +173,7 @@ try {
   // The vault agent belongs to the brain on show and names its Schema.
   await page.getByRole('button', { name: 'vault agent', exact: true }).click();
   await expect(page.getByLabel('相談の対象', { exact: true })).toContainText('Research');
-  await expect(page.locator('.schema-line')).toContainText('Research の Schema');
-  await expect(page.locator('.schema-line')).toContainText('AGENTS.md');
+  await expect(page.locator('.agent-panel [title*="Research"][title*="AGENTS.md"]')).toHaveCount(1);
   // An empty conversation offers no canned requests (ADR 053): the composer is
   // the one place to write one, and writing does not start a run.
   await expect(page.locator('.agent-empty, .prompt-suggestions')).toHaveCount(0);

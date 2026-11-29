@@ -102,14 +102,15 @@ try {
   // say that the Schema is set in a workspace.
   await expect(part('更新')).toHaveCount(0);
   await part('共通').click();
-  await expect(page.locator('.settings-sheet')).toContainText('ワークスペースを開くと設定できます');
+  await expect(page.locator('.settings-sheet')).toContainText('要ワークスペース');
   await expect(page.getByRole('button', { name: '共通 Schema を開く' })).toHaveCount(0);
   await part('アカウント').click();
   // Signed out, the section offers to sign in instead of naming `gh auth login`.
   await expect(account).toContainText('GitHub にログインしていません');
   await expect(account).not.toContainText('gh auth login');
   const author = account.getByRole('form', { name: 'Git の作成者' });
-  await expect(author).toContainText('まだ設定されていません');
+  await expect(author.getByLabel('名前')).toHaveValue('');
+  await expect(author.getByLabel('メールアドレス')).toHaveValue('');
   // The browser is the system's; the main process records what it would open.
   await app.evaluate(({ shell }) => {
     shell.openExternal = (async (url: string) => {
@@ -149,9 +150,9 @@ try {
   if (!(await readFile(globalConfig, 'utf8')).includes('name = Octo Writer'))
     throw Error('The Git author was not saved');
   await page.screenshot({ path: 'test-results/irori-account-signed-in.png' });
-  await expect(account).toContainText('環境は保存されていません');
+  await expect(account).toContainText('未保存');
   await expect(account.getByRole('button', { name: '復元' })).toHaveCount(0);
-  const phrase = account.getByLabel('シークレット 1 件も保存する合言葉');
+  const phrase = account.getByLabel('シークレット 1 件の合言葉');
   await phrase.fill('short');
   await expect(account.getByRole('button', { name: '環境を保存' })).toBeDisabled();
   await phrase.fill(passphrase);
@@ -167,9 +168,7 @@ try {
   await expect(account).toContainText('環境を保存：');
   await expect(part('更新')).toBeVisible();
   await part('共通').click();
-  await expect(page.locator('.settings-sheet')).not.toContainText(
-    'ワークスペースを開くと設定できます',
-  );
+  await expect(page.locator('.settings-sheet')).not.toContainText('要ワークスペース');
   const saved = JSON.parse(await fake.stored());
   if (saved.vaults[0]?.repository !== 'octo/kb' || saved.preferences.theme !== 'dark')
     throw Error(`Unexpected saved environment: ${JSON.stringify(saved)}`);

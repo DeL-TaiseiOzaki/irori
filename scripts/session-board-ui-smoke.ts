@@ -95,7 +95,7 @@ try {
   const panelBox = await panel(page).boundingBox();
   if (!boardBox || !panelBox || boardBox.x <= panelBox.x)
     throw Error('The session board is not right of the agent column');
-  await expect(board(page)).toContainText('動いている会話はありません');
+  await expect(board(page).locator('.session-empty')).toBeVisible();
   await panel(page).getByLabel('エージェント', { exact: true }).selectOption('pi');
 
   // A run shows as a card under 実行中, with what was asked and the step it takes.
@@ -112,8 +112,7 @@ try {
   const detail = page.getByRole('tooltip');
   await card(page, '最初の話題').hover();
   await expect(detail).toContainText('最初の話題\nrun: sleep 4');
-  await expect(detail).toContainText('経過時間');
-  await expect(detail).toContainText('既定のモデル');
+  await expect(detail.locator('.session-detail-meta')).toBeVisible();
   const cardBox = (await card(page, '最初の話題').boundingBox())!;
   const detailBox = (await detail.boundingBox())!;
   // The board stands at the window's right edge: its panel opens to its left.
@@ -191,8 +190,9 @@ try {
   ).toHaveCount(1);
   await expect(card(page, '三つ目 dialog').getByRole('img', { name: '許可待ち' })).toHaveCount(1);
   await card(page, '三つ目 dialog').hover();
-  await expect(page.getByRole('tooltip')).toContainText('質問');
-  await expect(page.getByRole('tooltip')).toContainText('Fixture confirmation');
+  await expect(page.getByRole('tooltip').locator('.session-detail-ask')).toContainText(
+    'Fixture confirmation',
+  );
   await page.screenshot({ path: 'test-results/irori-session-board-attention.png' });
   await panel(page).getByRole('button', { name: '停止', exact: true }).click();
   await expect(lane(page, '要対応')).toHaveCount(0);

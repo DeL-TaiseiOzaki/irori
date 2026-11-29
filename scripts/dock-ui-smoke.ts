@@ -76,7 +76,7 @@ try {
   await setVaultAgent(page, true);
   await expect(brain.getByRole('region', { name: 'Schema', exact: true })).toBeVisible();
   await expect(columns.first()).toHaveAttribute('aria-label', 'Research agent');
-  await expect(columns.first().locator('.schema-line')).toContainText('AGENTS.md');
+  await expect(columns.first().locator('[title*="AGENTS.md"]')).toHaveCount(1);
 
   // A second column widens the dock past the old limit and keeps its own draft.
   const before = await width(page, '.assistant-pane');

@@ -284,7 +284,6 @@ try {
   const reading = page.getByRole('region', { name: 'ファイル', exact: true });
   await expect(reading.locator('.ProseMirror')).toContainText('lantern');
   await expect(reading.locator('.crumbs')).toContainText('Research note');
-  await expect(reading).toContainText('閲覧のみ');
   await expect(reading.locator('[contenteditable="true"]')).toHaveCount(0);
   // The agents stay beside it, and the vault's trees mark the file.
   await expect(page.locator('.overview-ai-pane')).toBeVisible();
@@ -312,7 +311,7 @@ try {
   await expect(reading.locator('.crumbs')).toContainText('Product note');
   // Closing the file leaves the trees; editing opens it in its vault.
   await reading.getByRole('button', { name: 'ファイルを閉じる' }).click();
-  await expect(reading).toContainText('ファイルを選ぶと、ここで読めます。');
+  await expect(reading.locator('.vault-files-empty')).toBeVisible();
   await productFiles.locator('[data-entry="Knowledge_Base/Product note.md"]').click();
   await reading.getByRole('button', { name: 'vault で編集' }).click();
   await expect(page.locator('.overview')).toHaveCount(0);

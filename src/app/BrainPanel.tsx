@@ -430,12 +430,7 @@ export function Tree({
         )}
         {data && !data.error && !entries.length && (
           <small className="tree-empty" style={indent}>
-            {layer === 'contents' && space.contents.includes(directory)
-              ? t(
-                  '接続フォルダはありません（クラウド接続から追加）',
-                  'No connected folders — add one above',
-                )
-              : t('まだファイルがありません', 'Empty folder')}
+            —
           </small>
         )}
         {entries.map((entry) => {
@@ -682,14 +677,7 @@ function sectionsOf(space: Space, schema: boolean) {
 }
 /** What a panel says where a vault shows no layer: it left out those shown here. */
 function NoLayers() {
-  return (
-    <small className="tree-empty">
-      {t(
-        'この vault にはここに表示する層がありません。vault の設定の「層」で選べます。',
-        'This vault has no layer to show here. Its settings choose its layers.',
-      )}
-    </small>
-  );
+  return <small className="tree-empty">—</small>;
 }
 // A folded section keeps its heading line.
 const headingHeight = 30;

@@ -1,5 +1,41 @@
 # Implementation status — notes, native agents and connection onboarding
 
+Show, don't tell, 2026-11-29 (**0.3.14**,
+[ADR 077](decisions/077-show-dont-tell-ui.md),
+[0.3.14-preview.1](releases/0.3.14-preview.1.md), pull request open): an
+unfinished pass, found uncommitted on a checkout at 0.3.6 and kept on the
+local branch `wip/show-dont-tell-ui`, which the owner asked to bring onto
+main and finish.
+- **What it does.** Strips explanatory prose, idle labels and repeated
+  hints from the window and moves them to [BEHAVIOR-NOTES](BEHAVIOR-NOTES.md).
+  Settings gain `ThemeThumb`, `SpacingGlyph`, `MarginGlyph`, `NotePreview`
+  and `WindowDiagram`. Empty lists show "—". The agent column's
+  `.schema-line` becomes the mark's tooltip. Vault settings show layer chips
+  and the ontology a `.ontology-metrics` bar.
+- **Bringing it onto main.** Applied to 0.3.13. The agent column keeps
+  Astryx's `DropdownMenu` (stage 3), with the WIP's Schema tooltip as its
+  title. `.session-detail` keeps main's tokens and takes the WIP's column
+  layout. The WIP's 0.3.7 notes gave way to main's 0.3.7, so this is 0.3.14.
+- **Kept on purpose.** Disclosures a person needs when choosing stay or
+  come back. They cover: that irori keeps nothing typed for ssh; what
+  continuing past an unknown host key does; `~/.irori-host` and the files a
+  vault on a host gets; the full-access warning; and that a deleted note can
+  be restored. ADR 077 lists them.
+- **Smokes.** `harness`, `links`, `irori-threads` and `remote-hosts` had
+  still asserted the removed sentences. They now check the new labels.
+- **Screens.** `scripts/ui-screens.ts` now also shoots each section of the
+  app's settings (`AppSettings<n>`).
+- **Verification** (Linux, before the pull request)
+  - `npm run build` and `prettier --check` pass.
+  - `npm test`: 856 tests, 846 passed, 7 skipped, 3 failed. One is the
+    known `ssh -G` permission failure. Two Git tests timed out under load;
+    `git.test.ts` and `git-host-load.test.ts` pass when run alone (26 of 26).
+  - UI smokes: 42 of 43 pass. `explorer-ui-smoke` stops at the system trash,
+    which that host lacks.
+  - Every main screen was rendered in dark and light and looked at, and
+    each settings section in dark. Japanese renders as boxes on that host, which has
+    no CJK fonts.
+
 Notes without Git, 2026-11-29 (**0.3.13**,
 [0.3.13-preview.1](releases/0.3.13-preview.1.md),
 [#402](https://github.com/DeL-TaiseiOzaki/irori/pull/402), published as

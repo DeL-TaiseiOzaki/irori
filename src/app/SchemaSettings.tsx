@@ -306,12 +306,6 @@ function ConfirmDelete({
       >
         <h2>{label}</h2>
         <p>{detail}</p>
-        <p className="hint">
-          {t(
-            'Git に記録済みなら変更パネルから戻せます。',
-            'If Git has them, the Changes view can bring them back.',
-          )}
-        </p>
         {error && <p role="alert">{error}</p>}
         <div className="actions">
           <button type="button" disabled={busy} onClick={onClose}>
@@ -454,10 +448,7 @@ export function SchemaEditor({
       <div className="schema-form">
         {locked && (
           <p className="hint" role="status">
-            {t(
-              'Git 操作・接続の準備中は変更できません。',
-              'Cannot change during a Git operation or a connection.',
-            )}
+            {t('変更できません', 'Locked during Git or connection work')}
           </p>
         )}
         {!data.data ? (

@@ -348,22 +348,8 @@ function ConfigHosts({
           );
         })}
       </ul>
-      {!found.length && (
-        <p className="hint">
-          {t(
-            '一致するホストがありません。設定にないホストは、接続先を入力して追加できます。',
-            'No host matches. One that is not in the configuration is added by its destination.',
-          )}
-        </p>
-      )}
-      {more > 0 && (
-        <p className="hint">
-          {t(
-            `ほかに ${more} 件あります。名前で絞り込むと表示されます。`,
-            `${more} more. Filter by name to see them.`,
-          )}
-        </p>
-      )}
+      {!found.length && <p className="hint">—</p>}
+      {more > 0 && <p className="hint mono">+{more}</p>}
       {error && <ErrorMessage text={error} />}
     </section>
   );
@@ -451,21 +437,23 @@ function SshQuestion({
           <Icon name="server" size={14} />
           <span className="mono">{destinationOf(remote)}</span>
         </p>
-        <p className="hint">
-          {question.kind === 'secret'
-            ? t(
-                'ssh が次の入力を求めています。入力した内容は ssh に渡すだけで、irori は保存しません。',
-                'ssh asks for the following. What you type is handed to ssh; irori does not keep it.',
-              )
-            : hostKey
-              ? t(
-                  'ssh がこのホストの鍵をまだ知りません。表示された指紋（fingerprint）が正しいことを確かめてから続けてください。続けると、ssh がこのホストの鍵を記憶します。',
-                  "ssh does not know this host's key yet. Check that the fingerprint shown is the right one before you continue. If you continue, ssh remembers this host's key.",
-                )
-              : question.kind === 'confirm'
-                ? t('ssh が確認を求めています。', 'ssh asks you to confirm.')
-                : t('ssh からのお知らせです。', 'A notice from ssh.')}
-        </p>
+        {/* What is typed and what continuing does are disclosed where it is asked (ADR 077 keeps them). */}
+        {question.kind === 'secret' && (
+          <p className="hint">
+            {t(
+              '入力した内容は ssh に渡すだけで、irori は保存しません。',
+              'What you type is handed to ssh; irori does not keep it.',
+            )}
+          </p>
+        )}
+        {hostKey && (
+          <p className="hint">
+            {t(
+              '指紋（fingerprint）が正しいことを確かめてから続けてください。続けると、ssh がこのホストの鍵を記憶します。',
+              "Check that the fingerprint is the right one before you continue. If you continue, ssh remembers this host's key.",
+            )}
+          </p>
+        )}
         {question.again && (
           <p className="ssh-question-again">
             {t(
@@ -527,11 +515,14 @@ function SshQuestion({
   );
 }
 
-/** What a person must know before adding an SSH host: the settings part's lead says it too. */
-export function sshHostsLead() {
+/**
+ * What a person agrees to by adding an SSH host, shown where one is added. ADR 077
+ * keeps it: it says what irori puts on their server and that typed secrets are not kept.
+ */
+export function sshHostsDisclosure() {
   return t(
-    'vault を SSH ホストに置けます。irori はこのコンピューターの ssh を、その鍵と設定のまま使います。ssh の設定（~/.ssh/config）に書いたホストは、名前を選ぶだけで追加できます。接続のときに ssh がパスワード・鍵のパスフレーズ・検証コード・ホストの鍵の確認を求めたら、irori のウィンドウで答えられます。入力した内容は ssh に渡すだけで、保存しません。対応するのは Linux（x64・arm64）のホストで、irori は自分のファイルをホストの ~/.irori-host に置きます。SSH ホストの vault は、いまは読み取り専用で表示します。その vault のエージェントは irori agent が仕事を任せたときにホストで動くため、ホストに CLI（Claude Code、Codex など）をインストールしてログインしておいてください。',
-    "A vault can live on an SSH host. irori uses this computer's ssh with its keys and configuration. A host written in your ssh configuration (~/.ssh/config) is added by choosing its name. When ssh asks for a password, a key's passphrase, a verification code or whether to trust a host's key while it connects, you answer in irori's window; what you type is handed to ssh and not kept. Hosts run Linux (x64 or arm64), and irori keeps its own files in ~/.irori-host there. A vault on an SSH host is shown read-only for now. Its agent runs on the host when the irori agent hands it work, so install the CLI there (Claude Code, Codex…) and sign in.",
+    'Linux（x64・arm64）のホストに対応します。irori は自分のファイルをホストの ~/.irori-host に置きます。ssh が求めるパスワードなどは irori のウィンドウで答え、irori は保存しません。',
+    'Hosts run Linux (x64 or arm64). irori keeps its own files in ~/.irori-host there. You answer what ssh asks, such as a password, in irori’s window; irori does not keep it.',
   );
 }
 
@@ -562,9 +553,7 @@ export function RemoteHostsSettings({
               {error ?? t('SSH ホストを読み込んでいます…', 'Reading the SSH hosts…')}
             </p>
           ) : !hosts.length ? (
-            <p className="settings-item settings-empty">
-              {t('SSH ホストはまだありません。', 'No SSH hosts yet.')}
-            </p>
+            <p className="settings-item settings-empty">—</p>
           ) : (
             hosts.map((remote) => (
               <HostRow
@@ -582,6 +571,7 @@ export function RemoteHostsSettings({
         <h4>{t('SSH ホストを追加', 'Add an SSH host')}</h4>
         <div className="settings-group">
           <div className="settings-item">
+            <p className="remote-note">{sshHostsDisclosure()}</p>
             <ConfigHosts action={t('追加', 'Add')} onAdded={() => {}} />
             {adding ? (
               <HostForm onSaved={() => setAdding(false)} onCancel={() => setAdding(false)} />
@@ -753,19 +743,11 @@ export function RemoteHostChoice({ onChoose }: { onChoose: (remote: RemoteHost) 
           ))}
         </ul>
       )}
-      {!hosts.length && !adding && (
-        <p className="hint">
-          {t(
-            'SSH ホストがまだありません。ホストを選ぶか追加すると、そのホストのフォルダを vault にできます。設定の「SSH ホスト」でも管理できます。',
-            'There are no SSH hosts yet. Choose or add one to make a folder there a vault; Settings → SSH hosts manages them too.',
-          )}
-        </p>
-      )}
       {/* Chosen from the ssh configuration, a host is added and its folders open at once. */}
       <ConfigHosts action={t('フォルダを選ぶ', 'Choose a folder')} onAdded={onChoose} />
       {adding ? (
         <>
-          <p className="remote-lead">{sshHostsLead()}</p>
+          <p className="remote-note">{sshHostsDisclosure()}</p>
           <HostForm
             onSaved={(remote) => {
               setAdding(false);
@@ -935,17 +917,8 @@ export function RemoteFolderDialog({
                   {item.vault && <span className="remote-vault-mark">vault</span>}
                 </FolderRow>
               ))}
-              {!shown.folders.length && (
-                <p className="hint">{t('フォルダはありません。', 'No folders here.')}</p>
-              )}
-              {shown.more && (
-                <p className="hint">
-                  {t(
-                    'ほかにもフォルダがあります。パスを入力して移動してください。',
-                    'There are more folders; type a path to go there.',
-                  )}
-                </p>
-              )}
+              {!shown.folders.length && <p className="hint">—</p>}
+              {shown.more && <p className="hint">…</p>}
             </>
           )}
         </div>
@@ -968,6 +941,7 @@ export function RemoteFolderDialog({
               />
             </label>
             <LayerChoice value={layers} disabled={busy} onChange={setLayers} />
+            {/* What irori writes on someone's server, said before it does (ADR 077 keeps it). */}
             <p className="remote-note">
               {t(
                 'まだ vault でないフォルダを vault にすると、このコンピューターと同じく、そこに .irori/scope.json を書き、.gitignore に /contents/ を加えます。ほかのファイルは変更しません。',
@@ -1071,15 +1045,14 @@ export function RemoteVaultPlace({ space }: { space: Space }) {
  */
 export function RemoteAgentNote({ space }: { space: Space }) {
   const host = space.host?.name ?? '';
+  const description = t(
+    `SSH ホスト「${host}」の CLI で実行`,
+    `Runs on the CLI installed on ${host}`,
+  );
   return (
-    <p className="remote-agent-note" role="note">
+    <p className="remote-agent-note" role="note" aria-label={description} title={description}>
       <Icon name="server" size={13} />
-      <span>
-        {t(
-          `SSH ホスト「${host}」にインストールされた CLI で動きます。`,
-          `Runs on the CLI installed on the SSH host ${host}.`,
-        )}
-      </span>
+      <span>{host}</span>
     </p>
   );
 }
