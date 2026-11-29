@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Menu } from '@base-ui/react/menu';
+import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import {
   Group as PaneGroup,
   Panel as Pane,
@@ -115,27 +115,33 @@ export function VaultFiles({
           <header className="brain-header">
             <div className="brain-identity">
               {others.length ? (
-                <Menu.Root modal={false}>
-                  <Menu.Trigger
-                    className="brain-home-link"
-                    aria-label={t(`表示中の vault: ${space.name}`, `vault on show: ${space.name}`)}
-                  >
-                    {identity}
-                    <Icon name="chevronDown" size={14} />
-                  </Menu.Trigger>
-                  <Menu.Portal>
-                    <Menu.Positioner side="bottom" align="start" sideOffset={4}>
-                      <Menu.Popup className="menu">
-                        {others.map((choice) => (
-                          <Menu.Item key={choice.scopeId} onClick={() => setChosen(choice.scopeId)}>
-                            <BrainTile space={choice} size={16} radius={4} />
-                            {choice.name}
-                          </Menu.Item>
-                        ))}
-                      </Menu.Popup>
-                    </Menu.Positioner>
-                  </Menu.Portal>
-                </Menu.Root>
+                <DropdownMenu
+                  placement="below"
+                  alignment="start"
+                  renderTrigger={(trigger) => (
+                    <button
+                      type="button"
+                      {...trigger}
+                      className="brain-home-link"
+                      aria-label={t(
+                        `表示中の vault: ${space.name}`,
+                        `vault on show: ${space.name}`,
+                      )}
+                    >
+                      {identity}
+                      <Icon name="chevronDown" size={14} />
+                    </button>
+                  )}
+                >
+                  {others.map((choice) => (
+                    <DropdownMenuItem
+                      key={choice.scopeId}
+                      icon={<BrainTile space={choice} size={16} radius={4} />}
+                      label={choice.name}
+                      onClick={() => setChosen(choice.scopeId)}
+                    />
+                  ))}
+                </DropdownMenu>
               ) : (
                 <span className="brain-home-link">{identity}</span>
               )}

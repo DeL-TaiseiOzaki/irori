@@ -3,10 +3,7 @@
   max-height: min(420px, 70vh);
   overflow: auto;
   padding: 12px 14px;
-  border-radius: var(--radius-container);
-  background: var(--panel);
   color: var(--tx);
-  box-shadow: var(--pop);
   font-size: 12.5px;
   outline: none;
 }

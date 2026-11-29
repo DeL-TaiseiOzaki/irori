@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Popover } from '@base-ui/react/popover';
+import { Popover } from '@astryxdesign/core/Popover';
 import { githubPage, linkedRepositories, type LinkedRepository } from '../domain/git';
 import type { CloudConnection, Space } from '../domain/types';
 import { t } from '../domain/i18n';
@@ -34,29 +34,37 @@ export function VaultRepositories({
   const [open, setOpen] = useState(false);
   const label = t('GitHub リポジトリとブランチ', 'GitHub repositories and branches');
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger
-        render={
-          <IconButton className={className} label={label} icon={<Icon name="branch" size={14} />} />
-        }
-      />
-      <Popover.Portal>
-        <Popover.Positioner side="bottom" align="end" sideOffset={6}>
-          <Popover.Popup
-            className="vault-repositories"
-            initialFocus={(interaction) => interaction === 'keyboard'}
-          >
-            <div className="vault-repositories-heading">
-              <Popover.Title render={<strong />}>{label}</Popover.Title>
-              <Popover.Close
-                render={<IconButton label={t('閉じる', 'Close')} icon={<Icon name="close" />} />}
-              />
-            </div>
-            {open && <RepositoryList space={space} connections={connections} />}
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
+    <Popover
+      isOpen={open}
+      onOpenChange={setOpen}
+      label={label}
+      placement="below"
+      alignment="end"
+      padding={0}
+      hasCloseButton={false}
+      content={
+        <div className="vault-repositories">
+          <div className="vault-repositories-heading">
+            <strong>{label}</strong>
+            <IconButton
+              label={t('閉じる', 'Close')}
+              icon={<Icon name="close" />}
+              onClick={() => setOpen(false)}
+            />
+          </div>
+          {open && <RepositoryList space={space} connections={connections} />}
+        </div>
+      }
+    >
+      {(trigger) => (
+        <IconButton
+          {...trigger}
+          className={className}
+          label={label}
+          icon={<Icon name="branch" size={14} />}
+        />
+      )}
+    </Popover>
   );
 }
 

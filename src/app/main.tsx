@@ -62,7 +62,13 @@ import {
   type DockShared,
   type Tab,
 } from './AgentColumn';
-import { Menu } from '@base-ui/react/menu';
+import {
+  DropdownMenuCheckboxItem,
+  DropdownMenuDivider,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+} from '@astryxdesign/core/DropdownMenu';
 import { SessionBoard } from './SessionBoard';
 import { useSessionBoard, type BoardOwner } from './useSessionBoard';
 import type { SessionCard } from '../domain/session-board';
@@ -3820,14 +3826,17 @@ function App() {
                       <NoteMenu>
                         {noteActionsApply(doc) && docLayer === 'Knowledge_Base' && (
                           <>
-                            <Menu.Item onClick={() => setNoteAction('move')}>
-                              <Icon name="penLine" size={14} />
-                              {t('名前・場所', 'Name & location')}
-                            </Menu.Item>
-                            <Menu.Item onClick={() => setNoteAction('trash')}>
-                              <Icon name="trash" size={14} />
-                              {t('削除', 'Delete')}
-                            </Menu.Item>
+                            <DropdownMenuItem
+                              icon={<Icon name="penLine" size={14} />}
+                              label={t('名前・場所', 'Name & location')}
+                              onClick={() => setNoteAction('move')}
+                            />
+                            <DropdownMenuItem
+                              icon={<Icon name="trash" size={14} />}
+                              label={t('削除', 'Delete')}
+                              variant="destructive"
+                              onClick={() => setNoteAction('trash')}
+                            />
                           </>
                         )}
                         {/* A connected folder's file, or a file of knowledge that is not a note. */}
@@ -3835,8 +3844,13 @@ function App() {
                           (doc.cloud ||
                             (docLayer === 'Knowledge_Base' && !noteActionsApply(doc))) &&
                           entryActions.map((action) => (
-                            <Menu.Item
+                            <DropdownMenuItem
                               key={action}
+                              icon={
+                                <Icon name={action === 'delete' ? 'trash' : 'penLine'} size={14} />
+                              }
+                              label={actionLabel(action)}
+                              variant={action === 'delete' ? 'destructive' : 'default'}
                               onClick={() => {
                                 const space = docSpace;
                                 if (space)
@@ -3852,72 +3866,68 @@ function App() {
                                     action,
                                   });
                               }}
-                            >
-                              <Icon name={action === 'delete' ? 'trash' : 'penLine'} size={14} />
-                              {actionLabel(action)}
-                            </Menu.Item>
+                            />
                           ))}
                         {doc.viewer !== 'image' && (
-                          <Menu.Item onClick={() => findInFile.current?.open()}>
-                            <Icon name="search" size={14} />
-                            {t('ファイル内を検索', 'Find in file')}
-                            <Kbd className="menu-key" keys="mod+f" />
-                          </Menu.Item>
+                          <DropdownMenuItem
+                            icon={<Icon name="search" size={14} />}
+                            label={t('ファイル内を検索', 'Find in file')}
+                            endContent={<Kbd className="menu-key" keys="mod+f" />}
+                            onClick={() => findInFile.current?.open()}
+                          />
                         )}
-                        <Menu.Item disabled={gitBusy} onClick={() => void reconcile()}>
-                          <Icon name="refresh" size={14} />
-                          {t('再読み込み', 'Reload')}
-                        </Menu.Item>
+                        <DropdownMenuItem
+                          icon={<Icon name="refresh" size={14} />}
+                          label={t('再読み込み', 'Reload')}
+                          isDisabled={gitBusy}
+                          onClick={() => void reconcile()}
+                        />
                         {dirty && (
-                          <Menu.Item disabled={!!external} onClick={() => void save()}>
-                            <Icon name="check" size={14} />
-                            {t('保存', 'Save')}
-                          </Menu.Item>
+                          <DropdownMenuItem
+                            icon={<Icon name="check" size={14} />}
+                            label={t('保存', 'Save')}
+                            isDisabled={!!external}
+                            onClick={() => void save()}
+                          />
                         )}
                         {!doc.viewer && (/\.csv$/i.test(doc.path) || mode !== 'table') && (
-                          <Menu.Separator className="menu-separator" />
+                          <DropdownMenuDivider />
                         )}
                         {/\.csv$/i.test(doc.path) && (
-                          <Menu.RadioGroup
+                          <DropdownMenuRadioGroup
+                            label={t('表示', 'View')}
                             value={mode}
-                            onValueChange={(value) => switchView(value as 'source' | 'table')}
+                            onChange={(value) => switchView(value as 'source' | 'table')}
                           >
-                            <Menu.RadioItem value="table" closeOnClick>
-                              <Icon name="table" size={14} />
-                              {t('表', 'Table')}
-                              <Menu.RadioItemIndicator className="menu-check">
-                                <Icon name="check" size={14} />
-                              </Menu.RadioItemIndicator>
-                            </Menu.RadioItem>
-                            <Menu.RadioItem value="source" closeOnClick>
-                              <Icon name="code" size={14} />
-                              {t('ソース', 'Source')}
-                              <Menu.RadioItemIndicator className="menu-check">
-                                <Icon name="check" size={14} />
-                              </Menu.RadioItemIndicator>
-                            </Menu.RadioItem>
-                          </Menu.RadioGroup>
+                            <DropdownMenuRadioItem
+                              value="table"
+                              icon={<Icon name="table" size={14} />}
+                              label={t('表', 'Table')}
+                            />
+                            <DropdownMenuRadioItem
+                              value="source"
+                              icon={<Icon name="code" size={14} />}
+                              label={t('ソース', 'Source')}
+                            />
+                          </DropdownMenuRadioGroup>
                         )}
                         {mode !== 'table' && !doc.viewer && (
-                          <Menu.CheckboxItem
-                            checked={editorAssistance}
-                            disabled={savingAssistance}
-                            onCheckedChange={chooseAssistance}
-                          >
-                            <Icon name="code" size={14} />
-                            {t('コード支援', 'Code assistance')}
-                            <Menu.CheckboxItemIndicator className="menu-check">
-                              <Icon name="check" size={14} />
-                            </Menu.CheckboxItemIndicator>
-                          </Menu.CheckboxItem>
+                          <DropdownMenuCheckboxItem
+                            icon={<Icon name="code" size={14} />}
+                            label={t('コード支援', 'Code assistance')}
+                            value={editorAssistance}
+                            isDisabled={savingAssistance}
+                            onChange={chooseAssistance}
+                          />
                         )}
                         {active && (
                           <>
-                            <Menu.Separator className="menu-separator" />
-                            <Menu.Item onClick={openMaterials}>
-                              <Icon name="archive" size={14} />
-                              {t('資料と成果物', 'Materials and outputs')}
-                            </Menu.Item>
+                            <DropdownMenuDivider />
+                            <DropdownMenuItem
+                              icon={<Icon name="archive" size={14} />}
+                              label={t('資料と成果物', 'Materials and outputs')}
+                              onClick={openMaterials}
+                            />
                           </>
                         )}
                       </NoteMenu>

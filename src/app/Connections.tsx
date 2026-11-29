@@ -1,7 +1,7 @@
 import { Switch } from '@astryxdesign/core/Switch';
 import { Dialog } from './Dialog';
-import { useRef, useState, type ReactNode, type RefObject } from 'react';
-import { Menu } from '@base-ui/react/menu';
+import { useRef, useState, type ReactNode } from 'react';
+import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import type { CloudConnection, CloudRoot, StrayEntry } from '../domain/types';
 import { mountNameError } from '../domain/connections';
 import { githubCloneURL, githubRepository, isBranchName, repositoryFolder } from '../domain/git';
@@ -82,33 +82,22 @@ function Step({
 }
 
 /** The less frequent actions of a connection. */
-function MoreMenu({
-  label,
-  host: container,
-  children,
-}: {
-  label: string;
-  host: RefObject<HTMLDivElement | null>;
-  children: ReactNode;
-}) {
+function MoreMenu({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <Menu.Root modal={false}>
-      <Menu.Trigger
-        render={
-          <IconButton
-            className="connect-more"
-            label={label}
-            icon={<Icon name="more" size={15} />}
-          />
-        }
-      />
-      {/* Inside the sheet: a modal dialog leaves everything outside it inert. */}
-      <Menu.Portal container={container}>
-        <Menu.Positioner side="bottom" align="end" sideOffset={6} positionMethod="fixed">
-          <Menu.Popup className="menu on-stage">{children}</Menu.Popup>
-        </Menu.Positioner>
-      </Menu.Portal>
-    </Menu.Root>
+    <DropdownMenu
+      placement="below"
+      alignment="end"
+      renderTrigger={(trigger) => (
+        <IconButton
+          {...trigger}
+          className="connect-more"
+          label={label}
+          icon={<Icon name="more" size={15} />}
+        />
+      )}
+    >
+      {children}
+    </DropdownMenu>
   );
 }
 
@@ -156,7 +145,6 @@ export function Connections({
   const [editing, setEditing] = useState<string>(),
     [newName, setNewName] = useState('');
   const form = useRef<HTMLFormElement>(null);
-  const sheet = useRef<HTMLDivElement>(null);
   const overview = useResource(
     () => host.cloudConnections(space.scopeId),
     [space.scopeId, revision],
@@ -227,11 +215,7 @@ export function Connections({
       onClose={onClose}
       className="modal-dialog connect-dialog"
     >
-      <div
-        className="connections connect-sheet"
-        aria-busy={!overview.data && !overview.error}
-        ref={sheet}
-      >
+      <div className="connections connect-sheet" aria-busy={!overview.data && !overview.error}>
         <header className="connect-head">
           <Icon name="cloud" size={20} className="connect-mark" />
           <h2>
@@ -607,24 +591,28 @@ export function Connections({
                       )
                     }
                   />
-                  <MoreMenu label={t('接続先の操作', 'Connection actions')} host={sheet}>
+                  <MoreMenu label={t('接続先の操作', 'Connection actions')}>
                     {(connection.state === 'mounted' ||
                       connection.state === 'waiting' ||
                       connection.state === 'error') && (
-                      <Menu.Item
-                        disabled={held(connection)}
+                      <DropdownMenuItem
+                        label={t('接続を解除', 'Disconnect')}
+                        isDisabled={held(connection)}
                         onClick={() =>
                           void perform(() =>
                             host.disconnectCloud(space.scopeId, connection.mountId),
                           )
                         }
-                      >
-                        {t('接続を解除', 'Disconnect')}
-                      </Menu.Item>
+                      />
                     )}
                     {connection.state !== 'mounted' && (
-                      <Menu.Item
-                        disabled={busy}
+                      <DropdownMenuItem
+                        label={
+                          connection.provider === 'github'
+                            ? t('手元のクローンを選ぶ', 'Choose a clone')
+                            : t('フォルダを選び直す', 'Choose folder again')
+                        }
+                        isDisabled={busy}
                         onClick={() =>
                           void perform(async () => {
                             const folder = await host.chooseFolder();
@@ -632,33 +620,28 @@ export function Connections({
                               await host.bindLocalFolder(space.scopeId, connection.mountId, folder);
                           })
                         }
-                      >
-                        {connection.provider === 'github'
-                          ? t('手元のクローンを選ぶ', 'Choose a clone')
-                          : t('フォルダを選び直す', 'Choose folder again')}
-                      </Menu.Item>
+                      />
                     )}
-                    <Menu.Item
-                      disabled={
+                    <DropdownMenuItem
+                      label={t('名前を変更', 'Rename')}
+                      isDisabled={
                         busy || connection.state === 'mounted' || connection.state === 'connecting'
                       }
                       onClick={() => {
                         setEditing(connection.mountId);
                         setNewName(connection.name);
                       }}
-                    >
-                      {t('名前を変更', 'Rename')}
-                    </Menu.Item>
-                    <Menu.Item
-                      disabled={
+                    />
+                    <DropdownMenuItem
+                      label={t('登録を解除', 'Remove registration')}
+                      variant="destructive"
+                      isDisabled={
                         busy || connection.state === 'mounted' || connection.state === 'connecting'
                       }
                       onClick={() =>
                         void perform(() => host.removeCloud(space.scopeId, connection.mountId))
                       }
-                    >
-                      {t('登録を解除', 'Remove registration')}
-                    </Menu.Item>
+                    />
                   </MoreMenu>
                 </div>
                 {editing === connection.mountId && (

@@ -14,7 +14,7 @@ async function authorship(page: import('@playwright/test').Page) {
   await page.getByRole('button', { name: /^ノートの情報/ }).click();
   const text = (await page.locator('.note-info').textContent()) ?? '';
   await page.keyboard.press('Escape');
-  await expect(page.locator('.note-info')).toHaveCount(0);
+  await expect(page.locator('.note-info')).toBeHidden();
   return text;
 }
 if (process.platform === 'win32') {

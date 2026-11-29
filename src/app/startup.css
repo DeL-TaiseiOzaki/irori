@@ -488,7 +488,6 @@
   border: 0;
   border-radius: var(--radius-container);
   background: var(--stage);
-  box-shadow: var(--pop);
 }
 .register-space h2 {
   font-size: 17px;

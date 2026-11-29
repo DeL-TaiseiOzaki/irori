@@ -39,8 +39,14 @@ hold, but their values are Astryx's.
     empty page is `EmptyState`.
   - Native fields take Astryx's input look from `style.css`; do not style a
     field's border, radius or focus ring in a component.
-- **Next stages.** Overlays become Astryx components; irori's own IDE parts are
-  redrawn after Astryx's anatomy (ADR 076, Stages).
+- **Overlays** (0.3.7).
+  - Menus are `DropdownMenu` with `DropdownMenuItem` and their groups, radios
+    and checkbox. A trigger is given through `renderTrigger`.
+  - Right-click menus are `ContextMenu`, and popovers are `Popover`.
+  - `Dialog.tsx` is Astryx's dialog. Do not draw a dialog's surface, backdrop
+    or shadow in irori's CSS.
+- **Next stages.** ⌘K becomes Astryx's command palette (3b). irori's own IDE
+  parts are redrawn after Astryx's anatomy (ADR 076, Stages).
 
 ## 0.3.0 — Desktop IDE discipline and subtractive polish (2026-11-25)
 

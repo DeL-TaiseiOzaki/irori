@@ -15,7 +15,6 @@
   border-radius: var(--radius-container);
   background: var(--stage);
   color: var(--ink);
-  box-shadow: var(--pop);
   font-size: 13px;
 }
 .connect-sheet h2,

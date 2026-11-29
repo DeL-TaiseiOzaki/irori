@@ -710,9 +710,6 @@ button.home-row:hover {
   overflow: hidden;
   color: var(--tx);
   color-scheme: var(--chrome-scheme);
-  box-shadow:
-    0 0 0 1px var(--hair-2),
-    var(--pop);
 }
 .search-palette[open] {
   animation: irori-rise 0.2s var(--ease) both;
@@ -983,7 +980,6 @@ button.home-row:hover {
   max-height: calc(100vh - 48px);
   border-radius: var(--radius-container);
   overflow: hidden;
-  box-shadow: var(--pop);
 }
 .brain-sheet-dialog::backdrop {
   background: var(--scrim);

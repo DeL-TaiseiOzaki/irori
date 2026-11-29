@@ -1,3 +1,4 @@
+import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { countLabel } from './display';
 import { createPortal } from 'react-dom';
@@ -16,7 +17,6 @@ import type {
   GitSyncAction,
   GitTarget,
 } from '../domain/git';
-import { Menu } from '@base-ui/react/menu';
 import { Icon } from './Icon';
 import { Button, IconButton, Segmented } from './controls';
 import { useDraft } from './useDraft';
@@ -327,7 +327,6 @@ function RepositoryPanel({
   beforeAction: () => Promise<boolean>;
   held: boolean;
 }) {
-  const menuHost = useRef<HTMLDivElement>(null);
   const heldNote = held
     ? t(
         'この vault でエージェントが実行中です。ファイルを書き換える Pull と統合は、実行が終わってからできます。',
@@ -700,7 +699,7 @@ function RepositoryPanel({
               )}
         </small>
       </div>
-      <div className="git-toolbar" ref={menuHost}>
+      <div className="git-toolbar">
         <IconButton
           variant="secondary"
           label={t('更新', 'Refresh')}
@@ -715,70 +714,53 @@ function RepositoryPanel({
         />
         {!shownOnly && (
           <>
-            {/* A panel menu, not a modal surface: the rest of the panel stays usable. */}
-            <Menu.Root modal={false}>
-              <Menu.Trigger
-                render={
-                  <IconButton
-                    variant="secondary"
-                    className="git-more-actions"
-                    label={t('その他の Git 操作', 'More Git actions')}
-                    icon={<Icon name="more" size={15} />}
-                  />
+            <DropdownMenu
+              placement="below"
+              alignment="start"
+              renderTrigger={(trigger) => (
+                <IconButton
+                  {...trigger}
+                  variant="secondary"
+                  className="git-more-actions"
+                  label={t('その他の Git 操作', 'More Git actions')}
+                  icon={<Icon name="more" size={15} />}
+                />
+              )}
+            >
+              <DropdownMenuItem
+                label="Fetch"
+                isDisabled={busy || conflictDirty || draftBlocked || !canSync}
+                onClick={() =>
+                  void perform(
+                    () => host.gitSync(target, 'fetch', status.version),
+                    t('取得しました。', 'Fetched.'),
+                  )
                 }
               />
-              {/* The menu stays inside the Changes view so it is grouped with what it acts on. */}
-              <Menu.Portal container={menuHost}>
-                <Menu.Positioner side="bottom" align="start" sideOffset={6}>
-                  <Menu.Popup className="menu git-menu">
-                    <Menu.Item
-                      disabled={busy || conflictDirty || draftBlocked || !canSync}
-                      onClick={() =>
-                        void perform(
-                          () => host.gitSync(target, 'fetch', status.version),
-                          t('取得しました。', 'Fetched.'),
-                        )
-                      }
-                    >
-                      Fetch
-                    </Menu.Item>
-                    <Menu.Item
-                      disabled={
-                        busy ||
-                        held ||
-                        !canSync ||
-                        !!status.changes.length ||
-                        status.operation !== 'none'
-                      }
-                      title={heldNote}
-                      onClick={() => confirm('merge')}
-                    >
-                      {t('履歴を統合', 'Merge history')}
-                    </Menu.Item>
-                    {status.remote?.repository && (
-                      <Menu.Item
-                        disabled={busy}
-                        onClick={() =>
-                          void host.gitOpenRepository(target).catch((e) => setError(errorText(e)))
-                        }
-                      >
-                        {t('GitHub を開く', 'Open on GitHub')}
-                      </Menu.Item>
-                    )}
-                    {!repository && (
-                      <Menu.Item
-                        disabled={
-                          busy || conflictDirty || draftBlocked || status.operation !== 'none'
-                        }
-                        onClick={onAddSubmodule}
-                      >
-                        {t('submodule を追加…', 'Add a submodule…')}
-                      </Menu.Item>
-                    )}
-                  </Menu.Popup>
-                </Menu.Positioner>
-              </Menu.Portal>
-            </Menu.Root>
+              <DropdownMenuItem
+                label={<span title={heldNote}>{t('履歴を統合', 'Merge history')}</span>}
+                isDisabled={
+                  busy || held || !canSync || !!status.changes.length || status.operation !== 'none'
+                }
+                onClick={() => confirm('merge')}
+              />
+              {status.remote?.repository && (
+                <DropdownMenuItem
+                  label={t('GitHub を開く', 'Open on GitHub')}
+                  isDisabled={busy}
+                  onClick={() =>
+                    void host.gitOpenRepository(target).catch((e) => setError(errorText(e)))
+                  }
+                />
+              )}
+              {!repository && (
+                <DropdownMenuItem
+                  label={t('submodule を追加…', 'Add a submodule…')}
+                  isDisabled={busy || conflictDirty || draftBlocked || status.operation !== 'none'}
+                  onClick={onAddSubmodule}
+                />
+              )}
+            </DropdownMenu>
             <Button
               className="git-pull"
               label="Pull"
