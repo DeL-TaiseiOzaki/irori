@@ -1,6 +1,8 @@
 # Implementation status — notes, native agents and connection onboarding
 
-README and documentation screenshots, 2026-11-29 (owner request, PR open):
+README and documentation screenshots, 2026-11-29 (owner request,
+[#404](https://github.com/DeL-TaiseiOzaki/irori/pull/404), merged; the site
+redeployed by a manual `website.yml` run):
 the READMEs' images and the Japanese documentation still showed the app before
 ADR 076.
 - **Retaken** by `scripts/website-screens.ts`, which now also runs in
@@ -10,9 +12,17 @@ ADR 076.
   English screens and og-image are retaken with them from 0.3.13.
 - The overview images' alt text no longer says the vaults are grouped by team
   and organization; the map does not group them.
-- Nothing here ships, so there is no release; the website takes the new
-  images when it is next deployed.
-- **Verification** (Linux): see the pull request.
+- Nothing here ships, so there was no release. The website was redeployed by
+  hand for `v0.3.13-preview.1`.
+- **Verification**
+  - Linux, before the pull request: `tsc --noEmit`, Prettier, the website build
+    and `website-smoke` (44 articles in both languages) pass. All eight images
+    were looked at.
+  - The pull request's CI passed.
+  - After the deploy, https://irori-ai.com/ serves `og-image.png`,
+    `screens/note.webp` and `screens/ja/note.webp` byte for byte as on main.
+    The Japanese quickstart shows the Japanese screen, and the page still
+    offers 0.3.13.
 
 Notes without Git, 2026-11-29 (**0.3.13**,
 [0.3.13-preview.1](releases/0.3.13-preview.1.md),
