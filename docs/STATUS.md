@@ -2,7 +2,10 @@
 
 Notes without Git, 2026-11-29 (**0.3.13**,
 [0.3.13-preview.1](releases/0.3.13-preview.1.md),
-[#402](https://github.com/DeL-TaiseiOzaki/irori/pull/402), open): the owner asked for irori
+[#402](https://github.com/DeL-TaiseiOzaki/irori/pull/402), published as
+`v0.3.13-preview.1`; verified by its pull request CI, its three assets match
+`SHA256SUMS.txt`, and https://irori-ai.com/ and its documentation serve
+0.3.13): the owner asked for irori
 to be usable without Git installed.
 - **Missing Git is its own error.** `GitProcess` turns a spawn `ENOENT` into
   `GitMissingError`; other start failures keep "Git を起動できません".
