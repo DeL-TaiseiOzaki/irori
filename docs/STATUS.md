@@ -53,7 +53,9 @@ to be usable without Git installed.
   executable is simulated by a command name on no search path.
 
 Fold the panels away, 2026-11-29 (**0.3.12**, owner request,
-[#400](https://github.com/DeL-TaiseiOzaki/irori/pull/400)): the vault panel,
+[#400](https://github.com/DeL-TaiseiOzaki/irori/pull/400), published as
+`v0.3.12-preview.1`; verified by its pull request CI, and its three assets
+match `SHA256SUMS.txt`): the vault panel,
 the page and the agents could be resized but not put away.
 - **The vault panel** folds to 0 px: drag its edge past the minimum, choose the
   vault on show again in the rail, or press Ctrl/⌘+Shift+E. The same, or a
