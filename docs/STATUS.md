@@ -1,8 +1,36 @@
 # Implementation status — notes, native agents and connection onboarding
 
+Astryx design system, stage 3b: the last of Base UI, 2026-11-29 (**0.3.8**,
+[ADR 076](decisions/076-astryx-design-system.md) "Stage 3b",
+[#396](https://github.com/DeL-TaiseiOzaki/irori/pull/396), open): the owner asked to
+continue with stage 3b after stage 3 merged.
+- **Comment popover.** It is Astryx's `Popover`. From the selection toolbar it
+  anchors to `.comments-spot`, an unseen element fixed over the selection's
+  rectangle; otherwise it anchors to the comment button. `@base-ui/react`
+  leaves the dependencies.
+- **⌘K.** The search keeps its own behaviour and is not Astryx's
+  `CommandPalette` (ADR 076 "Stage 3b"):
+  - Enter searches, and a second Enter opens the chosen hit.
+  - It searches one vault or all of them, grouped by vault.
+  - Hits are Astryx `Item`s (`aria-current` on the chosen one); Search and
+    Close are Astryx buttons.
+- **Smokes.** `comments-ui-smoke` checks that the closed popover is hidden.
+- **Verification** (Linux, before the pull request)
+  - `npm run build` passes.
+  - UI smokes: 42 of 43 pass. `explorer-ui-smoke` stops at the system trash,
+    which that host lacks.
+  - `npm test`: 854 tests, 842 passed, 7 skipped, 5 failed.
+    - `ssh -G` and `remote-hosts`' hand-off stop fail for that host's
+      environment, as on the 0.3.6 tree.
+    - Three Git tests timed out under load; their files pass when run alone.
+  - The search renders were looked at.
+- **Not covered.** Stage 4.
+
 Astryx design system, stage 3: overlays, 2026-11-29 (**0.3.7**,
 [ADR 076](decisions/076-astryx-design-system.md) "Stage 3",
-[#395](https://github.com/DeL-TaiseiOzaki/irori/pull/395), open): the owner asked to
+[#395](https://github.com/DeL-TaiseiOzaki/irori/pull/395), published as
+`v0.3.7-preview.1`; verified by its pull request CI, and its three assets match
+`SHA256SUMS.txt`): the owner asked to
 continue with stage 3 after stage 2b merged.
 - **Menus and popovers.** 10 menus, 5 context menus and 3 popovers in 15
   files moved from Base UI to Astryx's `DropdownMenu`, `ContextMenu` and

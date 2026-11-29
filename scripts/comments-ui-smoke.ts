@@ -114,7 +114,7 @@ try {
 
   // A quote in the list selects its passage in the note.
   await popover.locator('button.comment-quote', { hasText: 'Same words.' }).click();
-  await expect(popover).toHaveCount(0);
+  await expect(popover).toBeHidden();
   await expect.poll(() => page.evaluate(() => getSelection()!.toString())).toBe('Same words.');
   await expect.poll(() => selectedParagraph(page, 'Same words.')).toBe(1);
   await page.getByRole('button', { name: 'コメント 3 件', exact: true }).click();
@@ -142,7 +142,7 @@ try {
   if (fourth.quote !== 'A claim' || fourth.body !== 'ここも出典を')
     throw Error(`Unexpected toolbar comment: ${JSON.stringify(fourth)}`);
   await page.keyboard.press('Escape');
-  await expect(popover).toHaveCount(0);
+  await expect(popover).toBeHidden();
 
   // A passage across a footnote mark is quoted as the file writes it, and found again.
   await editor.evaluate((element) => {

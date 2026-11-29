@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import { layerLabel } from '../domain/layers';
 import type { KnowledgeSearch, SearchHit } from '../domain/search';
 import type { Space } from '../domain/types';
+import { Item } from '@astryxdesign/core/Item';
 import { Dialog } from './Dialog';
+import { Button, IconButton } from './controls';
 import { Icon } from './Icon';
 import { BrainTile } from './BrainTile';
 import { t } from '../domain/i18n';
@@ -227,22 +229,21 @@ export function SearchPanel({
               setQuery(event.target.value);
             }}
           />
-          <button
+          <Button
             className="palette-submit"
             type="submit"
+            variant="primary"
+            label={searching ? t('検索中…', 'Searching…') : t('検索', 'Search')}
             disabled={!member || !query.trim() || searching || opening}
-          >
-            {searching ? t('検索中…', 'Searching…') : t('検索', 'Search')}
-          </button>
-          <button
+          />
+          <IconButton
             type="button"
             className="palette-close"
-            aria-label={t('閉じる', 'Close')}
+            label={t('閉じる', 'Close')}
+            icon={<Icon name="close" size={15} />}
             disabled={opening}
             onClick={onClose}
-          >
-            esc
-          </button>
+          />
         </form>
         <div className="palette-scopes">
           <fieldset aria-describedby="search-scope-help">
@@ -437,26 +438,31 @@ function Hits({
     <ul className="search-results">
       {hits.map((hit, index) => {
         const slash = hit.path.lastIndexOf('/') + 1;
+        const current = index + baseIndex === chosen;
         return (
-          <li key={`${hit.path}:${hit.line}`}>
-            <button
-              disabled={disabled}
-              aria-current={index + baseIndex === chosen ? 'true' : undefined}
-              onClick={() => void onOpen(hit)}
-            >
-              <span className="search-result-location">
-                <Icon name="file" size={14} />
-                <span className="search-result-path">
-                  <span className="search-result-folder">{hit.path.slice(0, slash)}</span>
-                  <strong>{hit.path.slice(slash)}</strong>
-                </span>
-                <small>{t(`${hit.line} 行目`, `Line ${hit.line}`)}</small>
+          <Item
+            key={`${hit.path}:${hit.line}`}
+            as="li"
+            density="compact"
+            layout="stacked"
+            isHighlighted={current}
+            isDisabled={disabled}
+            aria-current={current ? 'true' : undefined}
+            onClick={() => void onOpen(hit)}
+            startContent={<Icon name="file" size={14} />}
+            label={
+              <span className="search-result-path">
+                <span className="search-result-folder">{hit.path.slice(0, slash)}</span>
+                <strong>{hit.path.slice(slash)}</strong>
               </span>
+            }
+            endContent={<small>{t(`${hit.line} 行目`, `Line ${hit.line}`)}</small>}
+            description={
               <span className="search-result-preview">
                 <Marked text={hit.preview} query={query} />
               </span>
-            </button>
-          </li>
+            }
+          />
         );
       })}
     </ul>

@@ -191,24 +191,6 @@ button.save-state > i {
 .ai-toggle.open:hover {
   background: var(--stage-3);
 }
-.stage-popover {
-  width: 320px;
-  padding: 14px 16px;
-  border-radius: var(--radius-container);
-  background: var(--card);
-  color: var(--ink);
-  box-shadow: var(--pop);
-  font-size: 12.5px;
-  outline: none;
-  transition:
-    opacity var(--medium) ease,
-    transform var(--medium) var(--ease);
-}
-.stage-popover[data-starting-style],
-.stage-popover[data-ending-style] {
-  opacity: 0;
-  transform: translateY(-4px);
-}
 .note-info h3 {
   margin: 0 0 10px;
   font-size: 14px;
@@ -807,9 +789,13 @@ button.save-state > i {
   color: var(--term-muted);
 }
 
-/* Comments: the count on the button, a field for a new one and the list, in a popover. */
+/* Comments: the count on the button, a field for a new one and the list, in Astryx's
+   popover. Asked from a selection, it opens at an unseen anchor over the passage. */
+.comments-spot {
+  position: fixed;
+  pointer-events: none;
+}
 .comments-popover {
-  width: 380px;
   max-height: min(560px, calc(100vh - 120px));
   overflow: auto;
 }

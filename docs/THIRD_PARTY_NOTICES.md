@@ -9,7 +9,7 @@ Two kinds of package ship. The packages the host process loads at run time trave
 | node-pty, default-shell, which | MIT, each package LICENSE; node-pty ConPTY assets retain upstream notices. Only the target platform's prebuild is packaged; the others cannot be loaded there |
 | xterm.js and FitAddon | MIT, bundled |
 | fflate | MIT, development-only ZIP extraction; package LICENSE |
-| React / React DOM, Base UI, lucide-react, react-error-boundary, react-resizable-panels, react-markdown and remark-gfm with their remark, micromark, mdast and hast dependencies | MIT, bundled |
+| React / React DOM, lucide-react, react-error-boundary, react-resizable-panels, react-markdown and remark-gfm with their remark, micromark, mdast and hast dependencies | MIT, bundled |
 | ObsidianUI Arrow Fill Button | Adapted source in `src/app/obsidian/`; full MIT notice below |
 | Geist and Geist Mono variable fonts 1.7.2 (from the `geist` npm package) | SIL Open Font License 1.1; the woff2 files and `OFL.txt` are in `src/app/fonts/`. Geist Mono is bundled into the renderer's `dist/assets/`; Geist is used by the download website only; full notice below |
 | Astryx (`@astryxdesign/core`, `@astryxdesign/theme-neutral`) 0.7.17, with StyleX's runtime (`@stylexjs/stylex`) and `intl-messageformat` | MIT, bundled: core's components and `astryx.css`, the neutral theme's `fonts.css`. Its token values are also copied into `src/app/astryx-tokens.css` by `scripts/astryx-tokens.ts`; full Astryx notice below |
