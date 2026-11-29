@@ -82,10 +82,12 @@ import {
   chooseAgentAccess,
   chooseEditorAssistance,
   chooseVaultAgent,
+  chooseWindowItems,
   chooseYourAi,
   currentAgentAccess,
   currentEditorAssistance,
   currentVaultAgent,
+  currentWindowItems,
   currentYourAi,
   layoutStorage,
   loadDeviceSettings,
@@ -1678,6 +1680,20 @@ function App() {
         setSearchOpen(true);
       }
     }
+    // Ctrl/⌘+Shift+B takes the session board off the window or brings it back.
+    if (
+      (e.metaKey || e.ctrlKey) &&
+      e.shiftKey &&
+      !e.altKey &&
+      !e.defaultPrevented &&
+      e.code === 'KeyB' &&
+      !startup &&
+      workspace &&
+      (level === 'brain' || level === 'overview' || level === 'routines')
+    ) {
+      e.preventDefault();
+      showBoard(!currentWindowItems().sessions);
+    }
     // Ctrl/⌘+Shift+E, A and P fold the vault panel, the agents and the page in a vault.
     if (
       (e.metaKey || e.ctrlKey) &&
@@ -2339,6 +2355,10 @@ function App() {
     setPanel(false);
     setStageHidden(false);
   }
+  /** Puts the session board on the window or takes it off, as its window item does. */
+  function showBoard(on: boolean) {
+    void chooseWindowItems({ sessions: on }).catch(report);
+  }
   function toggleDock() {
     if (panel) closeDock();
     else openDock();
@@ -2743,6 +2763,7 @@ function App() {
     },
     toggleTerminal,
     toggleStage,
+    hideBoard: () => showBoard(false),
     chooseVault,
     environmentRestored,
     chooseYour,
@@ -3003,6 +3024,7 @@ function App() {
         current={onScreen}
         onOpen={act.openSession}
         onClose={act.closeSession}
+        onHide={act.hideBoard}
       />
     </Pane>
   );

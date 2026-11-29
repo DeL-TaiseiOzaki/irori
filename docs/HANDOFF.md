@@ -1,5 +1,11 @@
 # irori continuation handoff
 
+**Hide the session board, 0.3.15** (owner request, 2026-11-30).
+- **What changed.** A header button on the session board and Ctrl/⌘+Shift+B
+  set its `sessions` window item; see UI-DESIGN "Folding the layers".
+- **Check.** `session-board-ui-smoke` covers the button, the settings switch
+  and the shortcut.
+
 **Show, don't tell, 0.3.14** ([ADR 077](decisions/077-show-dont-tell-ui.md)).
 - **What changed.** Explanatory prose, idle labels and hints left the
   window for [BEHAVIOR-NOTES](BEHAVIOR-NOTES.md); Settings show swatches,

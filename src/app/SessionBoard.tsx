@@ -12,6 +12,7 @@ import {
   type SubAgent,
 } from '../domain/session-board';
 import { BrainTile } from './BrainTile';
+import { IconButton } from './controls';
 import { Icon } from './Icon';
 import { countLabel, sinceWords } from './display';
 import './session-board.css';
@@ -85,6 +86,7 @@ export const SessionBoard = memo(function SessionBoard({
   current,
   onOpen,
   onClose,
+  onHide,
 }: {
   lanes: Record<SessionLane, SessionCard[]>;
   spaces: Space[];
@@ -95,6 +97,8 @@ export const SessionBoard = memo(function SessionBoard({
   onOpen: (card: SessionCard) => void;
   /** Closes a conversation: stops its run, closes it in every column and takes its card off. */
   onClose: (card: SessionCard) => void;
+  /** Takes the board off the window until it is asked for again. */
+  onHide: () => void;
 }) {
   // The idle lane folds away on request, as Orca keeps its idle lane out of the way.
   const [openLane, setOpenLane] = useState(true);
@@ -215,6 +219,12 @@ export const SessionBoard = memo(function SessionBoard({
       <header className="session-board-head">
         <span>{t('セッション', 'Sessions')}</span>
         {total > 0 && <Badge variant="neutral" label={countLabel(total)} />}
+        <IconButton
+          className="session-board-hide"
+          label={t('セッションボードを隠す', 'Hide the session board')}
+          icon={<Icon name="boardHide" size={15} />}
+          onClick={onHide}
+        />
       </header>
       <div className="session-lanes">
         {!shown.length && (
