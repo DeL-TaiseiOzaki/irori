@@ -28,11 +28,13 @@
 - **State.** Merged in [#399](https://github.com/DeL-TaiseiOzaki/irori/pull/399)
   and published as `v0.3.11-preview.1`. This ends ADR 076's stages.
 - **Retaking screenshots.** After `npm run build`, run
-  `tsx scripts/website-screens.ts` under a display. On a machine without
-  system fonts, give fontconfig a fallback that has `↵` (DejaVu Sans), or the
-  Enter key renders as a box.
-- **Check.** Look at the packaged app with Japanese fonts present; retake the
-  READMEs' images on a machine with CJK fonts.
+  `tsx scripts/website-screens.ts` under a display. It writes the website's
+  screens and og-image, the Japanese documentation's note screen and the
+  READMEs' four images. On a machine without system fonts, give fontconfig
+  a Japanese font (Noto Sans JP) and one with `↵` (DejaVu Sans), or those
+  render as boxes. The website only redeploys with a release or a manual
+  `website.yml` run.
+- **Check.** Look at the packaged app with Japanese fonts present.
 
 **Astryx design system, stage 4b: the agent column, the boards and the start
 screen, 0.3.10** ([ADR 076](decisions/076-astryx-design-system.md) "Stage 4b"):
