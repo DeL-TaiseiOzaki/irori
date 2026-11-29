@@ -53,7 +53,7 @@ Get the installer from the **[download site](https://del-taiseiozaki.github.io/i
 
 ## Getting started
 
-1. **Prepare.** Install [Git](https://git-scm.com/downloads). To use AI, also install and sign in to the CLI you want (`claude` / `codex` / `opencode` / `pi`). Writing notes needs no CLI.
+1. **Prepare.** To use history and sync with GitHub, install [Git](https://git-scm.com/downloads). Without Git you can still create and open vaults and edit notes; install Git later and choose **Start Git** in the vault's **Changes** to begin a history. To use AI, also install and sign in to the CLI you want (`claude` / `codex` / `opencode` / `pi`). Writing notes needs no CLI.
 2. **Add a vault.** On the start screen, choose a folder with **Open a KB folder**, or clone a repository with **Clone from GitHub**. Existing files stay where they are.
 3. **Make a workspace.** Tick the vaults you want and press **Create workspace**. Personal, team and organization vaults combine freely.
 4. **Write, then ask.** Open a note, write, and use **Ask AI** at the top right to hand the next step to an agent. When an agent asks for permission, the request appears in the panel.

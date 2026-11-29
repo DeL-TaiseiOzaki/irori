@@ -26,7 +26,7 @@ import type {
   AddSubmodule,
 } from '../domain/git';
 import { githubCloneURL, githubRepository, gitRepository, gitScope } from '../domain/git';
-import { GitError, GitProcess } from './process';
+import { GitError, GitMissingError, GitProcess } from './process';
 import { GitHubCli } from './github';
 import { t } from '../domain/i18n';
 import {
@@ -688,6 +688,15 @@ export class GitService {
     try {
       s = await this.repo(id);
     } catch (error) {
+      if (error instanceof GitMissingError)
+        return {
+          available: false,
+          missing: true,
+          detail: error.message,
+          changes: [],
+          operation: 'none',
+          version: '',
+        };
       return {
         available: false,
         initializable: typeof id === 'string' && (await this.initializable(id, error)),
@@ -1683,7 +1692,8 @@ export class GitService {
   }
   /**
    * The folder of a new vault: created empty and made a Git repository on
-   * `main`, ready for registration. Nothing is committed yet.
+   * `main`, ready for registration. Nothing is committed yet. Without Git
+   * installed it stays an ordinary folder, which `init` can make a repository later.
    */
   async create(input: Pick<CreateSpace, 'parent' | 'folder'>, duringRuns = false): Promise<string> {
     if ((!duringRuns && !this.canMutate(undefined, false)) || this.busy)
@@ -1694,6 +1704,7 @@ export class GitService {
       try {
         await this.initialize({ root: destination });
       } catch (error) {
+        if (error instanceof GitMissingError) return destination;
         await this.abandon(destination);
         throw error;
       }
@@ -1744,6 +1755,11 @@ export class GitService {
         duringRuns,
       );
     } catch (error) {
+      if (error instanceof GitMissingError)
+        return t(
+          'Git が見つからないため、Git を使わないフォルダとして作成しました。Git をインストールすると、ソース管理から履歴を始められます。',
+          'Git was not found, so the vault was created as a folder without Git. Install Git to start its history from Source Control.',
+        );
       const [advice, ...detail] = (error as Error).message.split('\n\n');
       return [
         `${t(
@@ -1762,6 +1778,7 @@ export class GitService {
       async () => {
         const s = main(this.files.get(id));
         const status = await this.readStatus(id);
+        if (status.missing) throw new GitMissingError();
         if (!status.initializable)
           throw Error(
             t(
