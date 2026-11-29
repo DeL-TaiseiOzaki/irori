@@ -1,9 +1,9 @@
-@font-face {
-  font-family: 'Geist';
-  src: url('../../src/app/fonts/Geist-Variable.woff2') format('woff2');
-  font-weight: 100 900;
-  font-display: swap;
-}
+/* The documentation follows the app's design (ADR 076): Astryx's neutral theme in
+   both of its sides, Figtree, Astryx's radii and its monochrome focus ring. The
+   ember stays the brand's accent for the place on show. */
+@import '@astryxdesign/theme-neutral/fonts.css';
+@import '../../src/app/astryx-tokens.css';
+
 @font-face {
   font-family: 'Geist Mono';
   src: url('../../src/app/fonts/GeistMono-Variable.woff2') format('woff2');
@@ -12,18 +12,20 @@
 }
 :root {
   color-scheme: light;
-  --bg: #fff;
-  --nav: #f4f6f8;
-  --code: #f1f3f5;
-  --ink: #242930;
-  --muted: #5e6773;
-  --line: #e3e7ec;
+  --bg: var(--light-color-background-surface);
+  --nav: var(--light-color-background-body);
+  --code: color-mix(in srgb, var(--light-color-background-gray) 55%, var(--light-color-background-body));
+  --ink: var(--light-color-text-primary);
+  --muted: var(--light-color-text-secondary);
+  --line: var(--light-color-border);
   --accent: #a85416;
   --accent-soft: #fff1e6;
-  --schema: #7461c2;
-  --contents: #13796c;
-  --shadow: 0 20px 80px #15171a26;
-  font-family: 'Geist', 'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans JP', system-ui, sans-serif;
+  --schema: var(--light-color-text-purple);
+  --contents: var(--light-color-text-teal);
+  --shadow: var(--shadow-high);
+  font-family:
+    'Figtree', 'Noto Sans JP', 'Noto Sans CJK JP', 'Hiragino Sans', 'Yu Gothic UI', Meiryo,
+    system-ui, sans-serif;
   font-synthesis: none;
   color: var(--ink);
   background: var(--bg);
@@ -34,17 +36,17 @@
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #15171a;
-  --nav: #111316;
-  --code: #1d2024;
-  --ink: #f0eee8;
-  --muted: #aab0b7;
-  --line: #30353c;
+  --bg: var(--dark-color-background-body);
+  --nav: color-mix(in srgb, var(--dark-color-background-body) 70%, #000);
+  --code: var(--dark-color-background-surface);
+  --ink: var(--dark-color-text-primary);
+  --muted: var(--dark-color-text-secondary);
+  --line: var(--dark-color-border);
   --accent: #ffab6e;
   --accent-soft: #39291f;
-  --schema: #b8abff;
-  --contents: #72d4c4;
-  --shadow: 0 20px 80px #0009;
+  --schema: var(--dark-color-text-purple);
+  --contents: var(--dark-color-text-teal);
+  --shadow: var(--shadow-high);
 }
 * {
   box-sizing: border-box;
@@ -71,9 +73,9 @@ a:focus-visible,
 button:focus-visible,
 input:focus-visible,
 summary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 4px;
-  border-radius: 3px;
+  outline: var(--focus-outline-width) solid var(--color-accent);
+  outline-offset: var(--focus-outline-offset);
+  border-radius: var(--radius-inner);
 }
 ::selection {
   background: var(--accent-soft);
@@ -114,11 +116,11 @@ summary:focus-visible {
   align-items: center;
   gap: 9px;
   font-size: 24px;
-  font-weight: 650;
+  font-weight: var(--font-weight-semibold);
   letter-spacing: -0.8px;
 }
 .docs-brand img {
-  border-radius: 7px;
+  border-radius: var(--radius-element);
 }
 .docs-wordmark {
   font-size: 13px;
@@ -137,13 +139,13 @@ summary:focus-visible {
   font-size: 12px;
   background: var(--nav);
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--radius-element);
 }
 .search-trigger kbd {
   margin-left: auto;
   padding: 0 4px;
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: var(--radius-inner);
   font: inherit;
   font-size: 11px;
   white-space: nowrap;
@@ -172,7 +174,7 @@ summary:focus-visible {
   border: 0;
   background: none;
   padding: 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-element);
 }
 .theme-toggle:hover {
   background: var(--nav);
@@ -210,7 +212,7 @@ summary:focus-visible {
 }
 .nav-group h2 {
   font-size: 12px;
-  font-weight: 650;
+  font-weight: var(--font-weight-semibold);
   margin: 0 12px 6px;
   color: var(--muted);
 }
@@ -219,7 +221,7 @@ summary:focus-visible {
   font-size: 13px;
   padding: 6px 12px;
   line-height: 1.6;
-  border-radius: 5px;
+  border-radius: var(--radius-element);
   margin: 1px 0;
 }
 .nav-group a:hover {
@@ -265,7 +267,7 @@ main {
   margin: 0 0 15px;
   font-size: clamp(28px, 2.7vw, 40px);
   line-height: 1.45;
-  font-weight: 650;
+  font-weight: var(--font-weight-semibold);
   letter-spacing: -0.035em;
 }
 .article-description {
@@ -324,7 +326,7 @@ code {
   font-family: 'Geist Mono', ui-monospace, monospace;
   font-size: 0.85em;
   background: var(--code);
-  border-radius: 4px;
+  border-radius: var(--radius-inner);
   padding: 2px 5px;
 }
 pre {
@@ -332,7 +334,7 @@ pre {
   padding: 20px;
   background: var(--code);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-container);
   line-height: 1.65;
 }
 pre code {
@@ -344,7 +346,7 @@ blockquote {
   padding: 2px 20px;
   border-left: 3px solid var(--accent);
   background: var(--accent-soft);
-  border-radius: 0 6px 6px 0;
+  border-radius: 0 var(--radius-element) var(--radius-element) 0;
   font-size: 14px;
 }
 .table-scroll {
@@ -373,12 +375,12 @@ th {
   width: 100%;
   height: auto;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-container);
   margin: 14px 0;
 }
 .layer-diagram {
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: var(--radius-container);
   overflow: hidden;
   margin: 28px 0 34px;
 }
@@ -429,7 +431,7 @@ th {
 }
 .guide-path {
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-container);
   overflow: hidden;
   margin: 30px 0;
 }
@@ -519,7 +521,7 @@ th {
 .article-pagination a {
   padding: 10px 14px;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--radius-element);
 }
 .article-pagination a:hover {
   border-color: var(--accent);
@@ -561,7 +563,7 @@ dialog {
   background: var(--bg);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-container);
   width: min(620px, calc(100% - 28px));
   max-height: calc(100dvh - 70px);
   padding: 0;
@@ -589,7 +591,7 @@ dialog::backdrop {
   background: var(--nav);
   color: var(--muted);
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--radius-inner);
   font-size: 11px;
   padding: 2px 6px;
 }
@@ -598,7 +600,7 @@ dialog::backdrop {
   margin: 20px 20px 4px;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-element);
   background: var(--nav);
   color: var(--ink);
   font-size: 16px;
@@ -619,7 +621,7 @@ dialog::backdrop {
   display: block;
   padding: 12px;
   margin: 4px 0;
-  border-radius: 6px;
+  border-radius: var(--radius-element);
 }
 #search-results a:hover,
 #search-results a:focus {
@@ -660,7 +662,7 @@ dialog::backdrop {
     display: block;
     border: 1px solid var(--line);
     background: var(--nav);
-    border-radius: 6px;
+    border-radius: var(--radius-element);
     padding: 8px 14px;
     margin-bottom: 28px;
     font-size: 12px;

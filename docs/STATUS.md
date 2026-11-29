@@ -1,6 +1,6 @@
 # Implementation status — notes, native agents and connection onboarding
 
-Fold the panels away, 2026-11-29 (**0.3.11**, owner request,
+Fold the panels away, 2026-11-29 (**0.3.12**, owner request,
 [#400](https://github.com/DeL-TaiseiOzaki/irori/pull/400)): the vault panel,
 the page and the agents could be resized but not put away.
 - **The vault panel** folds to 0 px: drag its edge past the minimum, choose the
@@ -19,9 +19,40 @@ the page and the agents could be resized but not put away.
     that host's environment, and two Git tests timed out under load; their
     files pass when run alone.
 
+Astryx design system, stage 4c: the website, 2026-11-29 (**0.3.11**,
+[ADR 076](decisions/076-astryx-design-system.md) "Stage 4c",
+[#399](https://github.com/DeL-TaiseiOzaki/irori/pull/399), open): the owner
+asked to go on to stage 4c after stage 4b merged, with the screenshots retaken.
+- **Download site and documentation** import the neutral theme's `fonts.css`
+  and `src/app/astryx-tokens.css`: Figtree, Astryx's dark side (both sides in
+  the documentation), its radii, buttons and focus ring. The documentation
+  keeps the ember as its brand accent.
+- **Geist removed.** `Geist-Variable.woff2` is gone; Geist Mono stays.
+  THIRD_PARTY_NOTICES follows.
+- **Screenshots retaken** by the new `scripts/website-screens.ts` (exempt in
+  `release-policy.ts`, like `ui-screens.ts`): `note`, `ontology`, `changes`,
+  `irori-mode` (WebP, 2880×1800) and `og-image.png`.
+- **Fix.** The ontology's React Flow boxes no longer show through a hidden
+  level (`shell.css`).
+- **Verification** (Linux, before the pull request)
+  - `npm run build` and `prettier --check` pass.
+  - `website-smoke` passes: the download page and all 44 documentation
+    articles in both languages.
+  - UI smokes: 42 of 43 pass. `explorer-ui-smoke` stops at the system trash,
+    which that host lacks.
+  - `npm test`: 854 tests, 840 passed, 7 skipped, 7 failed.
+    - `ssh -G` and `remote-hosts`' hand-off stop fail for that host's
+      environment.
+    - Five Git and routine tests timed out under load; their files pass when
+      run alone (47/47).
+  - The site, the documentation and the retaken screenshots were looked at.
+- **Not covered.** The READMEs' images (the Japanese ones need CJK fonts).
+
 Astryx design system, stage 4b: the agent column, the boards and the start screen,
 2026-11-29 (**0.3.10**, [ADR 076](decisions/076-astryx-design-system.md) "Stage 4b",
-[#398](https://github.com/DeL-TaiseiOzaki/irori/pull/398), open): the owner asked to go on to stage 4b after stage 4a merged.
+[#398](https://github.com/DeL-TaiseiOzaki/irori/pull/398), published as
+`v0.3.10-preview.1`; verified by its pull request CI, and its three assets match
+`SHA256SUMS.txt`): the owner asked to go on to stage 4b after stage 4a merged.
 - **Restyled after Astryx's anatomy, with its tokens:**
   - the agent column: context chips and attachments (`Token`), the instruction
     box (`ChatComposer`), the person's bubble, steps (`ChatToolCalls`),
@@ -41,7 +72,7 @@ Astryx design system, stage 4b: the agent column, the boards and the start scree
       environment.
     - Four Git tests timed out under load; their files pass when run alone.
   - The screen renders in hearth, light and dark were looked at.
-- **Not covered.** Stage 4c: the download website.
+- **Not covered.** Stage 4c.
 
 Astryx design system, stage 4a: navigation, 2026-11-29 (**0.3.9**,
 [ADR 076](decisions/076-astryx-design-system.md) "Stage 4a",

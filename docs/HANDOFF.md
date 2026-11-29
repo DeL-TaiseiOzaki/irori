@@ -1,6 +1,6 @@
 # irori continuation handoff
 
-**Fold the panels away, 0.3.11** (owner request, 2026-11-29,
+**Fold the panels away, 0.3.12** (owner request, 2026-11-29,
 [#400](https://github.com/DeL-TaiseiOzaki/irori/pull/400)).
 - **What changed.** The vault panel is `collapsible` to 0 px: dragged past its
   minimum, by choosing the vault on show again in the rail, or Ctrl/⌘+Shift+E;
@@ -9,17 +9,26 @@
   agents first). See UI-DESIGN "Folding the layers".
 - **Check.** `dock-ui-smoke` covers each fold and the fold kept over a restart.
 
+**Astryx design system, stage 4c: the website, 0.3.11**
+([ADR 076](decisions/076-astryx-design-system.md) "Stage 4c").
+- **What changed.** The download site and its documentation take Astryx's
+  tokens and Figtree; the site's screenshots are retaken by
+  `scripts/website-screens.ts`; Geist is removed; a hidden level no longer
+  shows the ontology's boxes.
+- **State.** Open in [#399](https://github.com/DeL-TaiseiOzaki/irori/pull/399), not
+  merged. This ends ADR 076's stages.
+- **Retaking screenshots.** After `npm run build`, run
+  `tsx scripts/website-screens.ts` under a display. On a machine without
+  system fonts, give fontconfig a fallback that has `↵` (DejaVu Sans), or the
+  Enter key renders as a box.
+- **Check.** Look at the packaged app with Japanese fonts present; retake the
+  READMEs' images on a machine with CJK fonts.
+
 **Astryx design system, stage 4b: the agent column, the boards and the start
-screen, 0.3.10** ([ADR 076](decisions/076-astryx-design-system.md) "Stage 4b").
-- **What changed.** The agent column, the session board, the Overview and the
-  start screen are drawn after Astryx's `Chat` parts, `Token`, `Banner`,
-  `ClickableCard` and `Badge`; the start screen's own buttons are Astryx's.
-  Function is unchanged.
-- **State.** Open in [#398](https://github.com/DeL-TaiseiOzaki/irori/pull/398),
-  not merged.
-- **Next: stage 4c.** The download website (`website/`) follows Astryx's
-  tokens and type.
-- **Check.** Look at the packaged app with Japanese fonts present.
+screen, 0.3.10** ([ADR 076](decisions/076-astryx-design-system.md) "Stage 4b"):
+drawn after Astryx's `Chat` parts, `Token`, `Banner`, `ClickableCard` and
+`Badge`. Merged in [#398](https://github.com/DeL-TaiseiOzaki/irori/pull/398)
+and published as `v0.3.10-preview.1`.
 
 **Astryx design system, stage 4a: navigation, 0.3.9**
 ([ADR 076](decisions/076-astryx-design-system.md) "Stage 4a"): tree rows,
