@@ -1226,7 +1226,7 @@
   display: none;
 }
 .agent-panel .composer-settings:hover,
-.agent-panel .composer-settings[data-popup-open] {
+.agent-panel .composer-settings[aria-expanded='true'] {
   background: var(--chip);
   color: var(--tx);
 }

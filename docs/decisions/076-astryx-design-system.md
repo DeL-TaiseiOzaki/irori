@@ -270,6 +270,28 @@ weakening what they prove.
    gets the same reset in the `irori-defaults` layer, and irori's button
    defaults skip it.
 
+## Stage 4a: navigation (0.3.9)
+
+irori keeps its own tree, tabs, rail and status bar, with their behaviour:
+drag, rename, a file manager's keys, tab-out and joining. They are drawn after
+Astryx's anatomy, with its tokens:
+
+- **Tree rows** follow `TreeList`:
+  - 28 px rows with the element radius and Astryx's spacing;
+  - the primary text colour;
+  - the pointer's overlay (`--color-overlay-hover`);
+  - `--color-accent-muted` for the row on show;
+  - emphasized guides and a 16 px chevron.
+- **Workspace tabs and stage tabs** follow `Tab`. The tab on show has the
+  primary text, the semibold weight and a 2 px accent line inset by the
+  tab's padding; the pointer's overlay is the hover.
+- **The rail** follows `SideNav`: the overlay on hover and the muted accent
+  for the place on show, with no ring.
+- **The status bar's items** take the overlay on hover.
+- **Open menus.** A trigger whose menu is open is styled through
+  `aria-expanded`, which Astryx sets, in place of Base UI's
+  `data-popup-open`.
+
 ## Consequences
 
 - ADR 053 decision 1's "no island radius, gap or shadow" no longer holds for

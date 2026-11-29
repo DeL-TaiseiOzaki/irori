@@ -47,8 +47,12 @@ hold, but their values are Astryx's.
     or shadow in irori's CSS.
 - **No Base UI** (0.3.8). Every overlay is Astryx's. ⌘K keeps irori's search,
   with Astryx's `Item` rows, buttons and keys.
-- **Next stage.** irori's own IDE parts are redrawn after Astryx's anatomy (ADR
-  076, stage 4).
+- **Navigation** (0.3.9). Tree rows, tabs, the rail and the status bar follow
+  Astryx's TreeList, Tab and SideNav: the overlay on hover, the muted accent
+  or the accent line for what is on show. Style an open menu's trigger with
+  `[aria-expanded='true']`.
+- **Next stage.** The agent column, session board, Overview map, start screen
+  and website follow Astryx's anatomy (ADR 076, stage 4b).
 
 ## 0.3.0 — Desktop IDE discipline and subtractive polish (2026-11-25)
 
