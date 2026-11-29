@@ -121,7 +121,7 @@ another repository or with a `.git` entry Git cannot read is not offered it.
 
 ### Without Git installed
 
-Since 0.3.12 Git is optional for notes. When the `git` executable cannot be
+Since 0.3.13 Git is optional for notes. When the `git` executable cannot be
 started because it is not on the PATH irori gives child processes (`ENOENT`),
 `GitProcess` raises `GitMissingError` instead of a generic start failure, and:
 

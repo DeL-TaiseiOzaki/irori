@@ -102,6 +102,7 @@ import {
   Panel as Pane,
   Separator as PaneSeparator,
   useDefaultLayout,
+  useGroupRef,
   usePanelRef,
 } from 'react-resizable-panels';
 import {
@@ -1677,6 +1678,21 @@ function App() {
         setSearchOpen(true);
       }
     }
+    // Ctrl/⌘+Shift+E, A and P fold the vault panel, the agents and the page in a vault.
+    if (
+      (e.metaKey || e.ctrlKey) &&
+      e.shiftKey &&
+      !e.altKey &&
+      !e.defaultPrevented &&
+      !startup &&
+      level === 'brain'
+    ) {
+      const fold = { KeyE: toggleBrain, KeyA: toggleDock, KeyP: toggleStageFromKeys }[e.code];
+      if (fold) {
+        e.preventDefault();
+        fold();
+      }
+    }
   };
   useEffect(() => {
     const key = (e: KeyboardEvent) => onKey.current(e);
@@ -2275,6 +2291,11 @@ function App() {
   const stagePanel = usePanelRef();
   const dockPanel = usePanelRef();
   const [stageHidden, setStageHidden] = useState(false);
+  // The vault panel folds to nothing beside the rail and comes back as wide as it was.
+  const brainPanel = usePanelRef();
+  const [brainHidden, setBrainHidden] = useState(false);
+  // A fold from the rail or the keyboard is remembered as a dragged one is.
+  const islandGroup = useGroupRef();
   // A run, a send, queued work or a connection holds what changes the brain on show.
   // Your AI's run holds the brains handed to it as a brain's own run holds it.
   const heldHere = !!active && heldByYou(active.scopeId);
@@ -2318,6 +2339,10 @@ function App() {
     setPanel(false);
     setStageHidden(false);
   }
+  function toggleDock() {
+    if (panel) closeDock();
+    else openDock();
+  }
   function toggleStage() {
     const pane = stagePanel.current;
     if (!pane) return;
@@ -2326,6 +2351,31 @@ function App() {
       void save().then((saved) => {
         if (saved) pane.collapse();
       });
+  }
+  /** Folds the vault panel away, or brings it back. */
+  function toggleBrain() {
+    const pane = brainPanel.current;
+    if (!pane) return;
+    if (pane.isCollapsed()) pane.expand();
+    else pane.collapse();
+    const layout = islandGroup.current?.getLayout();
+    if (layout) islandLayout.onLayoutChanged(layout, { isUserInteraction: true });
+  }
+  // The page folds only beside the agents: hiding it with the dock closed opens the dock.
+  const hideStageOnOpen = useRef(false);
+  useEffect(() => {
+    if (!panel || !hideStageOnOpen.current) return;
+    hideStageOnOpen.current = false;
+    requestAnimationFrame(toggleStage);
+  }, [panel]);
+  /** The keyboard's way to hide the page or bring it back. */
+  function toggleStageFromKeys() {
+    if (panel) return toggleStage();
+    void save().then((saved) => {
+      if (!saved) return;
+      hideStageOnOpen.current = true;
+      openDock();
+    });
   }
   /** Adds a column beside `after`, showing the same agent, and widens the dock for it. */
   function splitColumn(after: DockColumn) {
@@ -2446,7 +2496,11 @@ function App() {
       setWorkspaceTabs((all) => reorderTab(all, tab.key, index)),
     showOverview,
     showRoutines: () => goToLevel('routines'),
-    enterBrain: (space: Space) => void enterBrain(space),
+    // The vault on show, chosen again in the rail, folds its panel away or brings it back.
+    selectFromRail: (space: Space) => {
+      if (level === 'brain' && space.scopeId === active?.scopeId) toggleBrain();
+      else void enterBrain(space);
+    },
     openAdd: () => setAdd(true),
     searchFromRail: () => {
       setSearchAll(level === 'overview' || level === 'routines');
@@ -3490,7 +3544,7 @@ function App() {
           onHome={act.leaveWorkspace}
           onOverview={act.showOverview}
           onRoutines={act.showRoutines}
-          onSelect={act.enterBrain}
+          onSelect={act.selectFromRail}
           onAdd={act.openAdd}
           onSearch={act.searchFromRail}
           groups={workspace?.groups ?? noGroups}
@@ -3601,8 +3655,20 @@ function App() {
           orientation="horizontal"
           defaultLayout={islandLayout.defaultLayout}
           onLayoutChanged={islandLayout.onLayoutChanged}
+          groupRef={islandGroup}
         >
-          <Pane id="brain" className="brain-pane" defaultSize={280} minSize={220} maxSize={480}>
+          <Pane
+            id="brain"
+            className="brain-pane"
+            panelRef={brainPanel}
+            defaultSize={280}
+            minSize={220}
+            maxSize={480}
+            collapsible
+            collapsedSize={0}
+            onResize={(size) => setBrainHidden(size.inPixels < 1)}
+            inert={brainHidden}
+          >
             {active ? (
               <BrainPanel
                 space={active}
@@ -3944,7 +4010,7 @@ function App() {
                     <AiToggle
                       open={panel}
                       name={ownerOf(columns[0]) === 'irori' ? 'irori agent' : 'vault agent'}
-                      onToggle={() => (panel ? closeDock() : openDock())}
+                      onToggle={toggleDock}
                     />
                   </div>
                 </header>

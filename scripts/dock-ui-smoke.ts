@@ -157,6 +157,42 @@ try {
       { message: 'The choice was not kept on the device.' },
     )
     .toBe(false);
+
+  // Each layer folds away: the vault panel, the agents and the page.
+  const rail = page.getByRole('navigation', { name: 'vault' });
+  const research = rail.getByRole('button', { name: /^Research・AI/ });
+  await page.keyboard.press('ControlOrMeta+Shift+KeyE');
+  await expect.poll(() => width(page, '.brain-pane')).toBeLessThan(2);
+  await expect(page.locator('#brain')).toHaveAttribute('inert', '');
+  await research.click();
+  await expect.poll(() => width(page, '.brain-pane')).toBeGreaterThan(200);
+  await expect(page.locator('#brain')).not.toHaveAttribute('inert', '');
+  await research.click();
+  await expect.poll(() => width(page, '.brain-pane')).toBeLessThan(2);
+  // The fold is kept on the device as a dragged width is.
+  await expect
+    .poll(
+      async () =>
+        JSON.parse(await readFile(path.join(files.dataDir, 'device-settings.json'), 'utf8'))
+          .layouts['react-resizable-panels:irori-islands:brain:stage'],
+      { message: 'The fold was not kept on the device.' },
+    )
+    .toContain('"brain":0');
+  await page.keyboard.press('ControlOrMeta+Shift+KeyA');
+  await expect(columns).toHaveCount(1);
+  await page.keyboard.press('ControlOrMeta+Shift+KeyP');
+  await expect.poll(() => width(page, '.stage-pane')).toBeLessThan(2);
+  await page.keyboard.press('ControlOrMeta+Shift+KeyP');
+  await expect.poll(() => width(page, '.stage-pane')).toBeGreaterThan(300);
+  await page.keyboard.press('ControlOrMeta+Shift+KeyA');
+  await expect(columns).toHaveCount(0);
+  // With the agents closed, hiding the page opens them beside it.
+  await page.keyboard.press('ControlOrMeta+Shift+KeyP');
+  await expect(columns).toHaveCount(1);
+  await expect.poll(() => width(page, '.stage-pane')).toBeLessThan(2);
+  await page.keyboard.press('ControlOrMeta+Shift+KeyA');
+  await expect(columns).toHaveCount(0);
+  await expect.poll(() => width(page, '.stage-pane')).toBeGreaterThan(300);
 } finally {
   await app.close();
 }
@@ -174,6 +210,13 @@ try {
   const page = await app.firstWindow();
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
+  // The folded vault panel stays folded, and the rail brings it back.
+  await expect.poll(() => width(page, '.brain-pane')).toBeLessThan(2);
+  await page
+    .getByRole('navigation', { name: 'vault' })
+    .getByRole('button', { name: /^Research・AI/ })
+    .click();
+  await expect.poll(() => width(page, '.brain-pane')).toBeGreaterThan(200);
   await expect(
     page.locator('.brain-panel').getByRole('region', { name: 'Schema', exact: true }),
   ).toBeVisible();
@@ -183,5 +226,5 @@ try {
 }
 if (errors.length) throw Error(errors.join('\n'));
 console.log(
-  'Dock UI smoke passed: optional vault agent, columns side by side and kept per workspace, page hidden',
+  'Dock UI smoke passed: optional vault agent, columns side by side and kept per workspace, page hidden, layers folded',
 );
