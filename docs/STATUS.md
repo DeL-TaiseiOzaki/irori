@@ -1,6 +1,7 @@
 # Implementation status — notes, native agents and connection onboarding
 
-Fold the panels away, 2026-11-29 (**0.3.11**, owner request): the vault panel,
+Fold the panels away, 2026-11-29 (**0.3.11**, owner request,
+[#400](https://github.com/DeL-TaiseiOzaki/irori/pull/400)): the vault panel,
 the page and the agents could be resized but not put away.
 - **The vault panel** folds to 0 px: drag its edge past the minimum, choose the
   vault on show again in the rail, or press Ctrl/⌘+Shift+E. The same, or a

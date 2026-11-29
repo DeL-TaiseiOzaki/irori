@@ -1,6 +1,7 @@
 # irori continuation handoff
 
-**Fold the panels away, 0.3.11** (owner request, 2026-11-29).
+**Fold the panels away, 0.3.11** (owner request, 2026-11-29,
+[#400](https://github.com/DeL-TaiseiOzaki/irori/pull/400)).
 - **What changed.** The vault panel is `collapsible` to 0 px: dragged past its
   minimum, by choosing the vault on show again in the rail, or Ctrl/⌘+Shift+E;
   a fold from the rail or the keyboard is saved with the island layout.
