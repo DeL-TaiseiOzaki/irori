@@ -1,6 +1,6 @@
 import { countLabel } from './display';
-import { useEffect, useRef, useState } from 'react';
-import { Popover } from '@base-ui/react/popover';
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import { Popover } from '@astryxdesign/core/Popover';
 import type { NoteComment } from '../domain/comments';
 import type { EditorSelection } from '../editor/Editor';
 import { displayLocale, t } from '../domain/i18n';
@@ -55,7 +55,10 @@ export function NoteComments({
 }) {
   const [open, setOpen] = useState(false);
   // Where the popover opens: beside the passage when the toolbar asked, else under the button.
-  const [anchor, setAnchor] = useState<{ getBoundingClientRect: () => DOMRect }>();
+  // Astryx anchors a popover to an element, so the passage gets an unseen one where it is.
+  const [anchor, setAnchor] = useState<DOMRect>();
+  const button = useRef<HTMLButtonElement>(null);
+  const spot = useRef<HTMLSpanElement>(null);
   const [bump, setBump] = useState(0);
   const read = useResource(() => host.noteComments(scopeId, path), [scopeId, path], {
     refresh: revision + bump,
@@ -81,8 +84,7 @@ export function NoteComments({
   useEffect(() => {
     if (!request || request.sequence === handled.current) return;
     handled.current = request.sequence;
-    const rect = request.rect;
-    setAnchor({ getBoundingClientRect: () => rect });
+    setAnchor(request.rect);
     setQuote(selection());
     setMissing(undefined);
     setError('');
@@ -110,53 +112,68 @@ export function NoteComments({
     }
   }
 
+  function openChange(next: boolean) {
+    if (next) {
+      setQuote(selection());
+      setMissing(undefined);
+      setError('');
+    } else setAnchor(undefined);
+    setOpen(next);
+  }
+
   return (
-    <Popover.Root
-      open={open}
-      onOpenChange={(next) => {
-        if (next) {
-          setQuote(selection());
-          setMissing(undefined);
-          setError('');
-          setAnchor(undefined);
-        }
-        setOpen(next);
-      }}
-    >
-      <Popover.Trigger
-        render={
-          count ? (
-            <Button
-              className="comments-trigger"
-              variant="ghost"
-              label={label}
-              icon={<Icon name="comment" size={16} />}
-            >
-              <span className="backlinks-count">{countLabel(count)}</span>
-            </Button>
-          ) : (
-            <IconButton
-              className="comments-trigger"
-              label={label}
-              icon={<Icon name="comment" size={16} />}
-            />
-          )
-        }
-      />
-      <Popover.Portal>
-        <Popover.Positioner
-          side="bottom"
-          align={anchor ? 'start' : 'end'}
-          sideOffset={6}
-          {...(anchor && { anchor })}
+    <>
+      {count ? (
+        <Button
+          ref={button}
+          className="comments-trigger"
+          variant="ghost"
+          label={label}
+          icon={<Icon name="comment" size={16} />}
         >
-          <Popover.Popup className="stage-popover comments-popover">
+          <span className="backlinks-count">{countLabel(count)}</span>
+        </Button>
+      ) : (
+        <IconButton
+          ref={button}
+          className="comments-trigger"
+          label={label}
+          icon={<Icon name="comment" size={16} />}
+        />
+      )}
+      {anchor && (
+        <span
+          ref={spot}
+          role="button"
+          tabIndex={-1}
+          aria-hidden="true"
+          className="comments-spot"
+          style={{
+            left: anchor.left,
+            top: anchor.top,
+            width: anchor.width,
+            height: anchor.height,
+          }}
+        />
+      )}
+      <Popover
+        className="comments-popover"
+        anchorRef={(anchor ? spot : button) as RefObject<HTMLElement>}
+        isOpen={open}
+        onOpenChange={openChange}
+        label={t('コメント', 'Comments')}
+        placement="below"
+        alignment={anchor ? 'start' : 'end'}
+        width={380}
+        hasCloseButton={false}
+        content={
+          <>
             <div className="backlinks-heading">
-              <Popover.Title render={<h3 />}>{t('コメント', 'Comments')}</Popover.Title>
-              <Popover.Close
-                render={
-                  <IconButton label={t('閉じる', 'Close')} icon={<Icon name="close" size={15} />} />
-                }
+              <h3>{t('コメント', 'Comments')}</h3>
+              <IconButton
+                label={t('閉じる', 'Close')}
+                icon={<Icon name="close" size={15} />}
+                onClick={() => setOpen(false)}
               />
             </div>
             <form
@@ -201,9 +218,12 @@ export function NoteComments({
                   }
                 }}
               />
-              <button type="submit" disabled={busy || !body.trim()}>
-                {t('追加', 'Add')}
-              </button>
+              <Button
+                type="submit"
+                variant="primary"
+                label={t('追加', 'Add')}
+                disabled={busy || !body.trim()}
+              />
             </form>
             {(error || (!comments && read.error)) && (
               <p className="search-error" role="alert">
@@ -253,9 +273,9 @@ export function NoteComments({
                 ))}
               </ul>
             )}
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
+          </>
+        }
+      />
+    </>
   );
 }

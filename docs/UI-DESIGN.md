@@ -45,8 +45,10 @@ hold, but their values are Astryx's.
   - Right-click menus are `ContextMenu`, and popovers are `Popover`.
   - `Dialog.tsx` is Astryx's dialog. Do not draw a dialog's surface, backdrop
     or shadow in irori's CSS.
-- **Next stages.** ⌘K becomes Astryx's command palette (3b). irori's own IDE
-  parts are redrawn after Astryx's anatomy (ADR 076, Stages).
+- **No Base UI** (0.3.8). Every overlay is Astryx's. ⌘K keeps irori's search,
+  with Astryx's `Item` rows, buttons and keys.
+- **Next stage.** irori's own IDE parts are redrawn after Astryx's anatomy (ADR
+  076, stage 4).
 
 ## 0.3.0 — Desktop IDE discipline and subtractive polish (2026-11-25)
 

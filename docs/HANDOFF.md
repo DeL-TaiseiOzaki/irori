@@ -1,19 +1,27 @@
 # irori continuation handoff
 
-**Astryx design system, stage 3: overlays, 0.3.7**
-([ADR 076](decisions/076-astryx-design-system.md) "Stage 3").
-- **What changed.** Menus, context menus, popovers and dialogs are Astryx's.
-  One popover stays on Base UI: the comment popover beside a selection.
-- **State.** Open in [#395](https://github.com/DeL-TaiseiOzaki/irori/pull/395),
-  not merged.
-- **Next: stage 3b.**
-  - ⌘K's search becomes Astryx's `CommandPalette`. The search has to be
-    written as a `SearchSource`, keeping multi-vault grouping and scope.
-  - The comment popover opens at the selection, perhaps through a positioned
-    anchor element.
-  - Then remove `@base-ui/react`.
-- **Then.** Stage 4 redraws irori's own parts and the website.
+**Astryx design system, stage 3b: the last of Base UI, 0.3.8**
+([ADR 076](decisions/076-astryx-design-system.md) "Stage 3b").
+- **What changed.** The comment popover is Astryx's: anchored at the selection
+  through an unseen element, or at the comment button. Base UI is gone. ⌘K
+  keeps its search and takes Astryx's `Item` rows and buttons.
+- **State.** Open as a pull request, not merged.
+- **Next: stage 4** (ADR 076 decision 9). Redraw irori's own parts after
+  Astryx's anatomy, with its tokens:
+  - the explorer tree (`TreeList`);
+  - the tabs;
+  - the rail (`SideNav`);
+  - the agent column, with its chips, composer and person's-lines chip;
+  - the session board, the Overview map and the status bar;
+  - the start screen's vault chips;
+  - the download website.
 - **Check.** Look at the packaged app with Japanese fonts present.
+
+**Astryx design system, stage 3: overlays, 0.3.7**
+([ADR 076](decisions/076-astryx-design-system.md) "Stage 3"): menus, context
+menus, popovers and dialogs are Astryx's. Merged in
+[#395](https://github.com/DeL-TaiseiOzaki/irori/pull/395) and published as
+`v0.3.7-preview.1`.
 
 **Astryx design system, stage 2b: the other controls, 0.3.6**
 ([ADR 076](decisions/076-astryx-design-system.md) "Stage 2b"): checkboxes,

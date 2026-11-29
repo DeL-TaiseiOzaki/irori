@@ -86,7 +86,7 @@ The survey (Astryx 0.7.17, 2026-11-28) found:
 7. **Astryx's components replace irori's own where Astryx does the same
    thing**: buttons, icon buttons, switches, checkboxes, text fields,
    segmented controls, badges, keys, spinners and empty states.
-8. **Overlays move together.** Astryx's overlays sit in the top layer, so
+8. **Overlays move together** (done in stages 3 and 3b). Astryx's overlays sit in the top layer, so
    menus, context menus, popovers, dialogs and the settings sheet move from
    Base UI to Astryx in one stage, never mixed in one overlay stack. The search
    (⌘K) becomes Astryx's command palette. Base UI goes when nothing uses it.
@@ -242,6 +242,33 @@ weakening what they prove.
    `SearchSource`, so moving to it changes how search works; it is its own
    stage. Until then the search sits in Astryx's dialog with Astryx's keys
    and fields.
+
+## Stage 3b: the last of Base UI (0.3.8)
+
+1. **The comment popover is Astryx's.** When it is opened from the
+   selection's toolbar, an unseen element (`.comments-spot`, fixed over the
+   selection's rectangle) is its anchor; otherwise the comment button is.
+   `@base-ui/react` leaves the dependencies, and decision 8 is done.
+2. **⌘K keeps its search and takes Astryx's parts**, instead of Astryx's
+   `CommandPalette`. That palette filters as the person types through one
+   `SearchSource` and runs the highlighted item on Enter. irori's body search
+   behaves differently, and moving it would change how search works, which
+   the owner asked not to change:
+   - Enter searches; a second Enter opens the chosen hit.
+   - It covers one vault or all of them, with results grouped by vault.
+   - Each vault reports its own errors.
+
+   So the palette's parts are Astryx's instead:
+   - each hit is an `Item`, highlighted while chosen from the keyboard;
+   - Search is a primary `Button` and Close an `IconButton`;
+   - the keys are `Kbd`, the field takes Astryx's look, and the frame is
+     Astryx's dialog.
+3. **A closed Astryx popover stays mounted, hidden.** Smokes check that it is
+   hidden, not that it is gone.
+4. **Astryx's reset is not loaded.** It would restyle irori's own elements.
+   The one place that needs it, the bare button inside an Astryx `Item` row,
+   gets the same reset in the `irori-defaults` layer, and irori's button
+   defaults skip it.
 
 ## Consequences
 
