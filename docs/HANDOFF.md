@@ -4,6 +4,8 @@
 - **What changed.** Schema + Contents is a Container and Schema + Knowledge
   a Corpus. The mark is an octagon with Schema/Knowledge/Contents lamps.
   Schema alone can no longer be chosen.
+- **State.** Merged in [#411](https://github.com/DeL-TaiseiOzaki/irori/pull/411)
+  and published as `v0.3.16-preview.1`; its three assets match `SHA256SUMS.txt`.
 - **Check.** Look at the rail, home and settings with Japanese fonts; the
   lamps sit under marks of 28 px and up.
 

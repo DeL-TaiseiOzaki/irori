@@ -2,7 +2,10 @@
 
 Vault, Container and Corpus, 2026-11-30 (**0.3.16**,
 [ADR 078](decisions/078-vault-container-corpus.md),
-[0.3.16-preview.1](releases/0.3.16-preview.1.md)): an owner request.
+[0.3.16-preview.1](releases/0.3.16-preview.1.md),
+[#411](https://github.com/DeL-TaiseiOzaki/irori/pull/411), published as
+`v0.3.16-preview.1`; verified by its pull request CI, its three assets match
+`SHA256SUMS.txt`, and https://irori-ai.com/ serves 0.3.16): an owner request.
 - **What it does.** `vaultKind` names a vault by its layers: Vault (all
   three), Container (Schema and Contents), Corpus (Schema and Knowledge).
   Places about one vault use the kind's word; "vault" stays the word for all
