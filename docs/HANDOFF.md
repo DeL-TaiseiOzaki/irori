@@ -1,22 +1,20 @@
 # irori continuation handoff
 
-**Astryx design system, stage 3b: the last of Base UI, 0.3.8**
-([ADR 076](decisions/076-astryx-design-system.md) "Stage 3b").
-- **What changed.** The comment popover is Astryx's: anchored at the selection
-  through an unseen element, or at the comment button. Base UI is gone. ⌘K
-  keeps its search and takes Astryx's `Item` rows and buttons.
-- **State.** Open in [#396](https://github.com/DeL-TaiseiOzaki/irori/pull/396),
-  not merged.
-- **Next: stage 4** (ADR 076 decision 9). Redraw irori's own parts after
-  Astryx's anatomy, with its tokens:
-  - the explorer tree (`TreeList`);
-  - the tabs;
-  - the rail (`SideNav`);
-  - the agent column, with its chips, composer and person's-lines chip;
-  - the session board, the Overview map and the status bar;
-  - the start screen's vault chips;
-  - the download website.
+**Astryx design system, stage 4a: navigation, 0.3.9**
+([ADR 076](decisions/076-astryx-design-system.md) "Stage 4a").
+- **What changed.** Tree rows, tabs, the rail and the status bar are drawn
+  after Astryx's `TreeList`, `Tab` and `SideNav`. Function is unchanged.
+- **State.** Open as a pull request, not merged.
+- **Next: stage 4b.** The agent column (chips, composer, log), the session
+  board, the Overview map, the start screen with its vault chips, and the
+  download website.
 - **Check.** Look at the packaged app with Japanese fonts present.
+
+**Astryx design system, stage 3b: the last of Base UI, 0.3.8**
+([ADR 076](decisions/076-astryx-design-system.md) "Stage 3b"): the comment
+popover is Astryx's and Base UI is gone; ⌘K keeps its search with Astryx's
+parts. Merged in [#396](https://github.com/DeL-TaiseiOzaki/irori/pull/396) and
+published as `v0.3.8-preview.1`.
 
 **Astryx design system, stage 3: overlays, 0.3.7**
 ([ADR 076](decisions/076-astryx-design-system.md) "Stage 3"): menus, context

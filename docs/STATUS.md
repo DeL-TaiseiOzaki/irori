@@ -1,8 +1,32 @@
 # Implementation status — notes, native agents and connection onboarding
 
+Astryx design system, stage 4a: navigation, 2026-11-29 (**0.3.9**,
+[ADR 076](decisions/076-astryx-design-system.md) "Stage 4a"): the owner asked to
+go on to stage 4 after stage 3b merged.
+- **Restyled after Astryx's anatomy, with its tokens:**
+  - explorer tree rows (`TreeList`);
+  - workspace and stage tabs (`Tab`);
+  - the rail (`SideNav`);
+  - the status bar's items.
+- **Behaviour is unchanged.**
+- **Open menus.** `[data-popup-open]` selectors became `[aria-expanded='true']`.
+- **Verification** (Linux, before the pull request)
+  - `npm run build` passes.
+  - UI smokes: 42 of 43 pass. `explorer-ui-smoke` stops at the system trash,
+    which that host lacks.
+  - `npm test`: 854 tests, 841 passed, 7 skipped, 5 failed.
+    - `ssh -G` and `remote-hosts`' hand-off stop fail for that host's
+      environment.
+    - Four Git tests timed out under load; their files pass when run alone.
+  - The screen renders in hearth, light and dark were looked at.
+- **Not covered.** Stage 4b: agent column, session board, Overview map, start
+  screen, website.
+
 Astryx design system, stage 3b: the last of Base UI, 2026-11-29 (**0.3.8**,
 [ADR 076](decisions/076-astryx-design-system.md) "Stage 3b",
-[#396](https://github.com/DeL-TaiseiOzaki/irori/pull/396), open): the owner asked to
+[#396](https://github.com/DeL-TaiseiOzaki/irori/pull/396), published as
+`v0.3.8-preview.1`; verified by its pull request CI, and its three assets match
+`SHA256SUMS.txt`): the owner asked to
 continue with stage 3b after stage 3 merged.
 - **Comment popover.** It is Astryx's `Popover`. From the selection toolbar it
   anchors to `.comments-spot`, an unseen element fixed over the selection's
