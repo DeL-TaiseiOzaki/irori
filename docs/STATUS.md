@@ -1,7 +1,9 @@
 # Implementation status — notes, native agents and connection onboarding
 
 Hide the session board, 2026-11-30 (**0.3.15**, owner request,
-[#409](https://github.com/DeL-TaiseiOzaki/irori/pull/409)): the board
+[#409](https://github.com/DeL-TaiseiOzaki/irori/pull/409), published as
+`v0.3.15-preview.1`; verified by its pull request CI, and its three assets
+match `SHA256SUMS.txt`): the board
 could only be turned off in the settings.
 - **Its own button** at the top right of the board hides it, and
   **Ctrl/⌘+Shift+B** hides it or brings it back, in a vault and in irori mode.
