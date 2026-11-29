@@ -607,7 +607,11 @@ function RepositoryPanel({
         <EmptyState
           isCompact
           headingLevel={2}
-          title={t('Git リポジトリがありません', 'No Git repository')}
+          title={
+            status.missing
+              ? t('Git が見つかりません', 'Git is not installed')
+              : t('Git リポジトリがありません', 'No Git repository')
+          }
           description={status.detail}
         />
       </div>

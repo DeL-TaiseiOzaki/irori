@@ -9,6 +9,10 @@ Open **Changes** in a vault and select a file to review its diff. Stage the chan
 
 A commit records local history; it has not been sent to a remote yet. Partial staging performed in another tool is preserved.
 
+## Without Git
+
+Without Git installed you can still create and open vaults and edit notes. **Changes** says Git is not installed, and history, sync and getting a vault from GitHub are unavailable. Once you install Git, **Start Git** appears there and begins that vault's history.
+
 ## Sync with a remote
 
 **Fetch**, in the **More Git actions** menu, receives remote history. **Pull** brings it in when the working tree is clean and the branch can fast-forward.

@@ -1,5 +1,14 @@
 # irori continuation handoff
 
+**Notes without Git, 0.3.12.**
+- **What changed.** Without a `git` executable, vault creation and folder
+  registration succeed as ordinary folders, and **変更** says Git is not
+  installed (`GitMissingError`, `GitStatus.missing`). See [GIT](GIT.md)
+  "Without Git installed".
+- **State.** On branch `feature/without-git`, pull request open.
+- **Check.** Run the packaged app on a Windows or macOS machine without Git:
+  create a vault, open a folder, then install Git and use **Git を始める**.
+
 **Astryx design system, stage 4c: the website, 0.3.11**
 ([ADR 076](decisions/076-astryx-design-system.md) "Stage 4c").
 - **What changed.** The download site and its documentation take Astryx's

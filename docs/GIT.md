@@ -119,6 +119,28 @@ A registered vault that is an ordinary folder reports `initializable` in its
 status, and the 変更 view offers **Git を始める** (`gitInit`); a folder inside
 another repository or with a `.git` entry Git cannot read is not offered it.
 
+### Without Git installed
+
+Since 0.3.12 Git is optional for notes. When the `git` executable cannot be
+started because it is not on the PATH irori gives child processes (`ENOENT`),
+`GitProcess` raises `GitMissingError` instead of a generic start failure, and:
+
+- `inspectRepository` reports every folder, including one with a `.git`
+  entry, as an ordinary `folder` that can be registered, with a detail saying
+  it opens without Git.
+- `GitService.create` keeps the new folder without `git init`, registration
+  writes `.irori/scope.json` and `.gitignore` as usual, and `firstCommit`
+  returns a notice that the vault was made without Git instead of a failed
+  commit.
+- `status` returns `available: false` with `missing: true`; the 変更 view
+  shows "Git が見つかりません" and no **Git を始める**, and `gitInit` refuses with
+  the same error. Once Git is installed the folder is `initializable` again.
+- Clone, submodule, publish and environment restore need Git and fail with
+  that error's message.
+
+The SSH vault host and the irori agent's vault creation go through the same
+service, so they behave the same on a host without Git.
+
 A vault with a commit and no remote shows **GitHub に公開…** (`gitPublish`),
 also offered by the creation form's **GitHub にもリポジトリを作成する**. irori runs
 the GitHub CLI with `GH_HOST=github.com` and prompts disabled:

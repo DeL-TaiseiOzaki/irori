@@ -3,7 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { SerialQueue } from './serial-queue';
-import { GitProcess } from '../git/process';
+import { GitMissingError, GitProcess } from '../git/process';
 import { isMissing, readLocalJson, writeLocalJson } from './local-json';
 import type { FileService } from './files';
 import type { VaultGroup, WorkspaceProfile, RepositoryInfo } from '../domain/types';
@@ -174,8 +174,10 @@ export class WorkspaceService {
   }
 }
 
-export async function inspectRepository(root: string): Promise<RepositoryInfo> {
-  const runner = new GitProcess();
+export async function inspectRepository(
+  root: string,
+  runner = new GitProcess(),
+): Promise<RepositoryInfo> {
   const git = async (cwd: string, args: string[]) =>
     (await runner.run(cwd, args, { inspection: true })).trimEnd();
   try {
@@ -185,15 +187,25 @@ export async function inspectRepository(root: string): Promise<RepositoryInfo> {
     let gitRoot: string;
     try {
       gitRoot = await git(root, ['rev-parse', '--show-toplevel']);
-    } catch {
-      // Distinguish ordinary folders from a broken/untrusted checkout or missing Git installation.
+    } catch (error) {
+      // Without Git installed every folder opens as an ordinary one; Git's features wait for it.
+      if (error instanceof GitMissingError)
+        return {
+          root,
+          kind: 'folder',
+          detail: t(
+            'Git が見つからないため、Git を使わずに開きます。',
+            'Git was not found, so this opens without Git.',
+          ),
+        };
+      // Distinguish ordinary folders from a broken/untrusted checkout or a Git that cannot start.
       try {
         await git(root, ['--version']);
       } catch {
         return {
           root,
           kind: 'unavailable',
-          detail: t('Gitが見つかりません。', 'Git was not found.'),
+          detail: t('Git を起動できません。', 'Could not start Git.'),
         };
       }
       try {

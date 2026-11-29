@@ -44,6 +44,8 @@ export interface GitStatus {
   notice?: string;
   /** The vault is an ordinary folder that `gitInit` can make a repository. */
   initializable?: boolean;
+  /** Git is not installed: the vault works as an ordinary folder until it is. */
+  missing?: boolean;
 }
 export interface GitDiff {
   path: string;
