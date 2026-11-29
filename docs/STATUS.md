@@ -1,7 +1,8 @@
 # Implementation status — notes, native agents and connection onboarding
 
 Astryx design system, stage 4c: the website, 2026-11-29 (**0.3.11**,
-[ADR 076](decisions/076-astryx-design-system.md) "Stage 4c", PR open): the owner
+[ADR 076](decisions/076-astryx-design-system.md) "Stage 4c",
+[#399](https://github.com/DeL-TaiseiOzaki/irori/pull/399), open): the owner
 asked to go on to stage 4c after stage 4b merged, with the screenshots retaken.
 - **Download site and documentation** import the neutral theme's `fonts.css`
   and `src/app/astryx-tokens.css`: Figtree, Astryx's dark side (both sides in
