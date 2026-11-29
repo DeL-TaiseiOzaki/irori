@@ -59,7 +59,10 @@ hold, but their values are Astryx's.
     bordered `ClickableCard`.
   - What is pointed at takes `--color-overlay-hover`; what is chosen or on
     show takes `--act-soft`. Space with Astryx's `--spacing-*`, not pixels.
-- **Next stage.** The download website follows Astryx (ADR 076, stage 4c).
+- **Website** (0.3.11). The download site and its documentation import the
+  neutral theme's fonts and `src/app/astryx-tokens.css`. Their roles map onto
+  Astryx's values as the app's do; the documentation keeps the ember as its
+  brand accent.
 
 ## 0.3.0 — Desktop IDE discipline and subtractive polish (2026-11-25)
 
