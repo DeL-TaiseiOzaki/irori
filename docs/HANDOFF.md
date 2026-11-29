@@ -4,7 +4,8 @@
 ([ADR 076](decisions/076-astryx-design-system.md) "Stage 4a").
 - **What changed.** Tree rows, tabs, the rail and the status bar are drawn
   after Astryx's `TreeList`, `Tab` and `SideNav`. Function is unchanged.
-- **State.** Open as a pull request, not merged.
+- **State.** Open in [#397](https://github.com/DeL-TaiseiOzaki/irori/pull/397),
+  not merged.
 - **Next: stage 4b.** The agent column (chips, composer, log), the session
   board, the Overview map, the start screen with its vault chips, and the
   download website.

@@ -1,7 +1,8 @@
 # Implementation status — notes, native agents and connection onboarding
 
 Astryx design system, stage 4a: navigation, 2026-11-29 (**0.3.9**,
-[ADR 076](decisions/076-astryx-design-system.md) "Stage 4a"): the owner asked to
+[ADR 076](decisions/076-astryx-design-system.md) "Stage 4a",
+[#397](https://github.com/DeL-TaiseiOzaki/irori/pull/397), open): the owner asked to
 go on to stage 4 after stage 3b merged.
 - **Restyled after Astryx's anatomy, with its tokens:**
   - explorer tree rows (`TreeList`);
