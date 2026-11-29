@@ -1,8 +1,8 @@
 # Implementation status — notes, native agents and connection onboarding
 
-Vault, Container and Corpus, 2026-11-30 (**0.3.15**,
+Vault, Container and Corpus, 2026-11-30 (**0.3.16**,
 [ADR 078](decisions/078-vault-container-corpus.md),
-[0.3.15-preview.1](releases/0.3.15-preview.1.md)): an owner request.
+[0.3.16-preview.1](releases/0.3.16-preview.1.md)): an owner request.
 - **What it does.** `vaultKind` names a vault by its layers: Vault (all
   three), Container (Schema and Contents), Corpus (Schema and Knowledge).
   Places about one vault use the kind's word; "vault" stays the word for all
@@ -19,6 +19,25 @@ Vault, Container and Corpus, 2026-11-30 (**0.3.15**,
   timeouts that pass alone. The UI smokes `vault-layers`, `brain-settings`,
   `ui`, `language`, `harness` and `search` pass. The dark and light screens
   were looked at.
+
+Hide the session board, 2026-11-30 (**0.3.15**, owner request,
+[#409](https://github.com/DeL-TaiseiOzaki/irori/pull/409), published as
+`v0.3.15-preview.1`; verified by its pull request CI, and its three assets
+match `SHA256SUMS.txt`): the board
+could only be turned off in the settings.
+- **Its own button** at the top right of the board hides it, and
+  **Ctrl/⌘+Shift+B** hides it or brings it back, in a vault and in irori mode.
+- Both set the `sessions` window item, so the settings show the same choice and
+  it holds over a restart. The board is not made a collapsible pane: a saved
+  0 px would fold it again each time it came back.
+- **Verification** (Linux, before the pull request)
+  - `npm run build` passes.
+  - UI smokes: 42 of 43 pass. `session-board-ui-smoke` hides the board with its
+    button, checks the settings switch, and toggles it with the keyboard.
+    `explorer-ui-smoke` stops at the system trash, which that host lacks.
+  - `npm test`: 856 tests, 846 passed, 7 skipped, 3 failed: `ssh -G` fails for
+    that host's environment, and two Git tests timed out under load; their
+    files pass when run alone.
 
 Show, don't tell, 2026-11-29 (**0.3.14**,
 [ADR 077](decisions/077-show-dont-tell-ui.md),

@@ -34,7 +34,7 @@ test('A vault that declares no layers has all three, and Schema is never left ou
   assert.deepEqual(vaultLayers({}), ['Knowledge_Base', 'contents']);
   assert.equal(hasLayer(undefined, 'Knowledge_Base'), true);
   assert.equal(hasLayer({ layers: [] }, 'schema'), true);
-  // An empty list, which irori 0.2.94 to 0.3.14 wrote for Schema alone, has all three (ADR 078).
+  // An empty list, which irori 0.2.94 to 0.3.15 wrote for Schema alone, has all three (ADR 078).
   assert.equal(hasLayer({ layers: [] }, 'Knowledge_Base'), true);
   assert.equal(hasLayer({ layers: ['contents'] }, 'Knowledge_Base'), false);
   assert.equal(hasLayer({ layers: ['contents'] }, 'contents'), true);

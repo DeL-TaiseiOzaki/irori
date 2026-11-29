@@ -2,7 +2,7 @@
 
 Date: 2026-11-24. Status: owner decision; implemented for 0.2.95. D3 amended
 2026-11-28 (0.3.2). D1's Schema case removed by
-[ADR 078](078-vault-container-corpus.md) (0.3.15): no vault is Schema alone.
+[ADR 078](078-vault-container-corpus.md) (0.3.16): no vault is Schema alone.
 Revises [ADR 070](070-a-vault-chooses-its-layers.md) decision 4 (without
 Knowledge, the vault's own files are Schema) and its first two consequences.
 Extends [ADR 019](019-local-folder-connections.md) (contents shows connections

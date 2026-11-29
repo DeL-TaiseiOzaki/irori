@@ -1,11 +1,20 @@
 # irori continuation handoff
 
-**Vault, Container and Corpus, 0.3.15** ([ADR 078](decisions/078-vault-container-corpus.md)).
+**Vault, Container and Corpus, 0.3.16** ([ADR 078](decisions/078-vault-container-corpus.md)).
 - **What changed.** Schema + Contents is a Container and Schema + Knowledge
   a Corpus. The mark is an octagon with Schema/Knowledge/Contents lamps.
   Schema alone can no longer be chosen.
 - **Check.** Look at the rail, home and settings with Japanese fonts; the
   lamps sit under marks of 28 px and up.
+
+**Hide the session board, 0.3.15** (owner request, 2026-11-30,
+[#409](https://github.com/DeL-TaiseiOzaki/irori/pull/409)).
+- **What changed.** A header button on the session board and Ctrl/⌘+Shift+B
+  set its `sessions` window item; see UI-DESIGN "Folding the layers".
+- **State.** Merged in #409 and published as `v0.3.15-preview.1`; its three
+  assets match `SHA256SUMS.txt`.
+- **Check.** `session-board-ui-smoke` covers the button, the settings switch
+  and the shortcut. Nobody has looked at it in the packaged app yet.
 
 **Show, don't tell, 0.3.14** ([ADR 077](decisions/077-show-dont-tell-ui.md)).
 - **What changed.** Explanatory prose, idle labels and hints left the

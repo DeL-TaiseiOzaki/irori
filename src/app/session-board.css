@@ -32,6 +32,10 @@
   color: var(--tx-2);
   border-bottom: 1px solid var(--hair);
 }
+.session-board-head .session-board-hide {
+  margin-left: auto;
+  margin-right: -6px;
+}
 .session-lanes {
   flex: 1;
   min-height: 0;

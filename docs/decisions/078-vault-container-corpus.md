@@ -1,6 +1,6 @@
 # 078 — Vault, Container and Corpus
 
-Date: 2026-11-30. Status: owner decision; implemented for 0.3.15.
+Date: 2026-11-30. Status: owner decision; implemented for 0.3.16.
 Revises [ADR 070](070-a-vault-chooses-its-layers.md) decision 2 (irori names
 no kind of vault, and a vault of Schema alone is allowed) and decision 4 as
 [ADR 071](071-a-vaults-own-files-in-contents.md) left it (without Knowledge
@@ -49,7 +49,7 @@ Contents, lit for a layer the vault has and hollow for one it does not.
 
 ## Consequences
 
-- A vault of Schema alone made with 0.2.94 to 0.3.14 opens with all three
+- A vault of Schema alone made with 0.2.94 to 0.3.15 opens with all three
   layers, its own files under Knowledge. Choosing its layers again in its
   settings writes a valid choice.
 - `ownLayer` never returns Schema, and the panel no longer opens the Schema

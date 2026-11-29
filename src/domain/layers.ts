@@ -178,7 +178,7 @@ const namedLayer = z.enum(['Knowledge_Base', 'contents']);
 export const layerSelection = z.array(namedLayer).min(1).max(2);
 /**
  * `layers` as read from `.irori/scope.json`. An empty list, which irori 0.2.94
- * to 0.3.14 wrote for a vault of Schema alone, is read as both layers (ADR 078).
+ * to 0.3.15 wrote for a vault of Schema alone, is read as both layers (ADR 078).
  */
 export const storedLayers = z.array(namedLayer).max(2).transform(declaredLayers);
 export const layerLabelText = z.string().trim().min(1).max(labelLength);

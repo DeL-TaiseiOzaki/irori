@@ -214,6 +214,22 @@ try {
   await page.keyboard.press('Escape');
   await expect(card(page, '最初の話題')).toHaveCount(1);
 
+  // Its own button hides it, the keyboard brings it back, and the settings follow.
+  await board(page).getByRole('button', { name: 'セッションボードを隠す' }).click();
+  await expect(board(page)).toHaveCount(0);
+  await expect(panel(page)).toBeVisible();
+  await settings.click();
+  await expect(
+    sheet.getByRole('switch', { name: 'セッションボード', exact: true }),
+  ).not.toBeChecked();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ControlOrMeta+Shift+KeyB');
+  await expect(card(page, '最初の話題')).toHaveCount(1);
+  await page.keyboard.press('ControlOrMeta+Shift+KeyB');
+  await expect(board(page)).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+Shift+KeyB');
+  await expect(card(page, '最初の話題')).toHaveCount(1);
+
   // A card's × closes its conversation: the card goes, and the column shows another.
   // `has` matches inside each row, so its locator starts from the row, not the board.
   const row = (title: string) =>
