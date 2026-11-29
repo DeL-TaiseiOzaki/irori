@@ -1,6 +1,6 @@
 import { Kbd } from '@astryxdesign/core/Kbd';
 import { classify, isPropertyPage } from '../domain/scopes';
-import { hasLayer, layerFolder, movedPath, noLayer } from '../domain/layers';
+import { hasLayer, kindWord, layerFolder, movedPath, noLayer } from '../domain/layers';
 import { defaultNoteDirectoryOf } from '../domain/notes';
 import { useDraft, flushDrafts } from './useDraft';
 import { stripIndexAt, WorkspaceTabs } from './WorkspaceTabs';
@@ -4288,7 +4288,7 @@ function App() {
                           !doc && (
                             <div className="welcome">
                               {active ? (
-                                <BrainTile space={active} size={64} radius={18} />
+                                <BrainTile space={active} size={64} />
                               ) : (
                                 <img
                                   className="welcome-mark"
@@ -4526,7 +4526,10 @@ function App() {
             setBrainSettings(false);
             void vaultRemoved(
               active.scopeId,
-              t('vault を一覧から外しました。', 'Took the vault off the list.'),
+              t(
+                `${kindWord(active)} を一覧から外しました。`,
+                `Took the ${kindWord(active)} off the list.`,
+              ),
             ).catch(report);
           }}
         />
@@ -4543,7 +4546,7 @@ function App() {
             setBrainSettings(false);
             void vaultRemoved(
               active.scopeId,
-              t('vault を削除しました。', 'Removed the vault.'),
+              t(`${kindWord(active)} を削除しました。`, `Removed the ${kindWord(active)}.`),
             ).catch(report);
           }}
           onSaved={(next, renamed) => {
@@ -4564,7 +4567,13 @@ function App() {
                 : []),
             ]);
             if (notices.length) setError(notices.join(' '));
-            else setStatus(t('vault の設定を保存しました。', "Saved the vault's settings."));
+            else
+              setStatus(
+                t(
+                  `${kindWord(next)} の設定を保存しました。`,
+                  `Saved the ${kindWord(next)}'s settings.`,
+                ),
+              );
             // The note on show and the stage's tabs follow their folder to the new name.
             for (const item of renamed)
               followStage(

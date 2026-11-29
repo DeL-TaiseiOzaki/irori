@@ -150,7 +150,7 @@ export const SessionBoard = memo(function SessionBoard({
           >
             <span className="session-card-head">
               {space ? (
-                <BrainTile space={space} size={16} radius={5} />
+                <BrainTile space={space} size={16} />
               ) : (
                 <span className="session-owner-mark" aria-hidden="true">
                   <Icon name="agent" size={10} strokeWidth={2.2} />

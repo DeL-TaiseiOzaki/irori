@@ -43,7 +43,7 @@ export const StatusBar = memo(function StatusBar({
     <footer className="status-bar chrome">
       {space && (
         <span className="status-item plain status-vault" title={space.name}>
-          <BrainTile space={space} size={15} radius={4} />
+          <BrainTile space={space} size={15} />
           <span>{space.name}</span>
         </span>
       )}

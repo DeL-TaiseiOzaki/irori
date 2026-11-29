@@ -1011,7 +1011,7 @@ export function Settings({
                   key={vault.scopeId}
                   label={
                     <span className="settings-vault">
-                      <BrainTile space={vault} size={20} radius={6} />
+                      <BrainTile space={vault} size={20} />
                       <span>{vault.name}</span>
                     </span>
                   }

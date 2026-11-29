@@ -88,9 +88,7 @@ export function SchemaDialog({
               )}
             </>
           )}
-          {spaces.map((item) =>
-            row(item.scopeId, item.name, <BrainTile space={item} size={20} radius={6} />),
-          )}
+          {spaces.map((item) => row(item.scopeId, item.name, <BrainTile space={item} size={20} />))}
         </nav>
         {owner ? (
           <div className="schema-dialog-list">

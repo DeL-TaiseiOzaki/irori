@@ -1,5 +1,12 @@
 # irori continuation handoff
 
+**Vault, Container and Corpus, 0.3.15** ([ADR 078](decisions/078-vault-container-corpus.md)).
+- **What changed.** Schema + Contents is a Container and Schema + Knowledge
+  a Corpus. The mark is an octagon with Schema/Knowledge/Contents lamps.
+  Schema alone can no longer be chosen.
+- **Check.** Look at the rail, home and settings with Japanese fonts; the
+  lamps sit under marks of 28 px and up.
+
 **Show, don't tell, 0.3.14** ([ADR 077](decisions/077-show-dont-tell-ui.md)).
 - **What changed.** Explanatory prose, idle labels and hints left the
   window for [BEHAVIOR-NOTES](BEHAVIOR-NOTES.md); Settings show swatches,

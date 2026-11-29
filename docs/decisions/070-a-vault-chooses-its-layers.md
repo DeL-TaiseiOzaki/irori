@@ -8,6 +8,9 @@ vault agent about a vault that left a layer out.
 Decision 4 revised by [ADR 071](071-a-vaults-own-files-in-contents.md) (0.2.95):
 without Knowledge, a vault's own files are Contents when it has that layer, and
 Schema only when it has neither.
+Decision 2 revised by [ADR 078](078-vault-container-corpus.md) (0.3.15): the
+combinations are named Vault, Container and Corpus, and a vault of Schema alone
+is no longer allowed.
 
 ## Context
 

@@ -16,8 +16,11 @@ import {
 import type { Category, LayerFolderRename, Space } from '../domain/types';
 import { presetCategories } from '../domain/types';
 import {
+  declaredLayers,
   defaultKnowledgeFolder,
   defaultLayerLabel,
+  kindName,
+  kindWord,
   knowledgeFolder,
   layerFolder,
   layerFolderProblem,
@@ -327,6 +330,8 @@ export function BrainSettings({
   const draft: Space = {
     ...space,
     labels,
+    // The kind and the mark's lamps follow the layers as they are chosen (ADR 078).
+    layers: declaredLayers(chosen),
     name: name.trim() || space.name,
     appearance: {
       icon: kind === 'image' && picked ? undefined : icon,
@@ -404,7 +409,7 @@ export function BrainSettings({
   const others = spaces.filter((item) => item.scopeId !== space.scopeId).slice(0, 3);
   return (
     <Dialog
-      label={t('vault の設定', 'vault settings')}
+      label={t(`${kindWord(space)} の設定`, `${kindWord(space)} settings`)}
       className="modal-dialog brain-sheet-dialog"
       busy={saving}
       onClose={onClose}
@@ -417,8 +422,8 @@ export function BrainSettings({
         }}
       >
         <header className="brain-sheet-header">
-          <BrainTile space={draft} image={image} size={26} radius={8} ring="stage" />
-          <h2>{t('vault の設定', 'vault settings')}</h2>
+          <BrainTile space={draft} image={image} size={26} ring="stage" />
+          <h2>{t(`${kindWord(draft)} の設定`, `${kindName(draft)} settings`)}</h2>
           <IconButton
             type="button"
             label={t('閉じる', 'Close')}
@@ -430,7 +435,7 @@ export function BrainSettings({
         <div className="brain-sheet-body">
           <section className="brain-sheet-identity">
             <div className="brain-sheet-hero">
-              <BrainTile space={draft} image={image} size={112} radius={28} ring="stage" />
+              <BrainTile space={draft} image={image} size={112} ring="stage" />
             </div>
             <div className="brain-sheet-fields">
               <label>
@@ -462,25 +467,25 @@ export function BrainSettings({
               <span>{t('レール', 'Rail')}</span>
               <div className="preview-rail">
                 {others.slice(0, 1).map((item) => (
-                  <BrainTile key={item.scopeId} space={item} size={32} radius={10} />
+                  <BrainTile key={item.scopeId} space={item} size={32} />
                 ))}
-                <BrainTile space={draft} image={image} size={32} radius={10} ring="active" />
+                <BrainTile space={draft} image={image} size={32} ring="active" />
                 {others.slice(1).map((item) => (
-                  <BrainTile key={item.scopeId} space={item} size={32} radius={10} />
+                  <BrainTile key={item.scopeId} space={item} size={32} />
                 ))}
               </div>
             </div>
             <div>
               <span>{t('マッピング', 'Mapping')}</span>
               <div className="preview-map">
-                <BrainTile space={draft} image={image} size={44} radius={13} />
+                <BrainTile space={draft} image={image} size={44} />
                 <strong>{draft.name}</strong>
               </div>
             </div>
             <div>
               <span>{t('ノート', 'Note')}</span>
               <div className="preview-note">
-                <BrainTile space={draft} image={image} size={20} radius={6} ring="stage" />
+                <BrainTile space={draft} image={image} size={20} ring="stage" />
                 {draft.name}
                 <Icon name="chevron" size={12} />
                 <Icon name="book" size={14} />
@@ -558,7 +563,7 @@ export function BrainSettings({
                   {layer === 'Knowledge_Base' && (
                     <CheckboxInput
                       className="brain-sheet-layer-root"
-                      label={t('vault のルート', "The vault's root")}
+                      label={t(`${kindWord(draft)} のルート`, `The ${kindWord(draft)}'s root`)}
                       value={knowledgeAtRoot}
                       isDisabled={running || !has(layer)}
                       onChange={setKnowledgeAtRoot}
@@ -567,7 +572,10 @@ export function BrainSettings({
                   {layer === 'contents' && (
                     <CheckboxInput
                       className="brain-sheet-layer-root"
-                      label={t('vault 直下のファイルも', "The vault's own files too")}
+                      label={t(
+                        `${kindWord(draft)} 直下のファイルも`,
+                        `The ${kindWord(draft)}'s own files too`,
+                      )}
                       value={ownInContents}
                       isDisabled={running || !ownChoice}
                       onChange={setOwnChosen}
@@ -682,7 +690,7 @@ export function BrainSettings({
               className="danger"
               variant="ghost"
               size="md"
-              label={t('vault を削除', 'Remove vault')}
+              label={t(`${kindWord(space)} を削除`, `Remove ${kindWord(space)}`)}
               icon={<Icon name="trash" size={14} />}
               disabled={saving || running}
               onClick={() => setRemoving(true)}

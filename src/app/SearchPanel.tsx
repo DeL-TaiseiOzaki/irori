@@ -274,7 +274,7 @@ export function SearchPanel({
                     setScopeId(item.scopeId);
                   }}
                 />
-                <BrainTile space={item} size={16} radius={5} />
+                <BrainTile space={item} size={16} />
                 {item.name}
               </label>
             ))}
@@ -320,7 +320,7 @@ export function SearchPanel({
                     aria-label={entry.space.name}
                   >
                     <h3 className="palette-group">
-                      <BrainTile space={entry.space} size={18} radius={5} />
+                      <BrainTile space={entry.space} size={18} />
                       {entry.space.name}
                       {!entry.error && <span>{entry.result?.hits.length ?? 0}</span>}
                     </h3>
@@ -349,7 +349,7 @@ export function SearchPanel({
                   <>
                     {!!result.hits.length && space && (
                       <h3 className="palette-group">
-                        <BrainTile space={space} size={18} radius={5} />
+                        <BrainTile space={space} size={18} />
                         {space.name}
                         <span>{result.hits.length}</span>
                       </h3>

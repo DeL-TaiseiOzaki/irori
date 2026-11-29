@@ -564,7 +564,7 @@ export function RoutinesView({
         >
           <h2>
             {group.space ? (
-              <BrainTile space={group.space} size={20} radius={6} />
+              <BrainTile space={group.space} size={20} />
             ) : (
               <span className="routine-orb" aria-hidden="true">
                 <Icon name="agent" size={11} strokeWidth={2.2} />

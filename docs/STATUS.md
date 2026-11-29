@@ -1,5 +1,25 @@
 # Implementation status — notes, native agents and connection onboarding
 
+Vault, Container and Corpus, 2026-11-30 (**0.3.15**,
+[ADR 078](decisions/078-vault-container-corpus.md),
+[0.3.15-preview.1](releases/0.3.15-preview.1.md)): an owner request.
+- **What it does.** `vaultKind` names a vault by its layers: Vault (all
+  three), Container (Schema and Contents), Corpus (Schema and Knowledge).
+  Places about one vault use the kind's word; "vault" stays the word for all
+  of them. `BrainTile` draws an SVG octagon and, at 28 px and above, three
+  lamps for Schema, Knowledge and Contents. The rail's slot is 46 px tall to
+  fit them.
+- **No vault of Schema alone.** `layerSelection` needs at least one of
+  Knowledge and Contents. `storedLayers` and `hasLayer` read an old empty list
+  as all three. `ownLayer` no longer returns Schema.
+- **Agents.** `vaultIntro` says container or corpus for those kinds. A Vault's
+  introduction is unchanged. `irori list` and `irori set` name the kind.
+- **Verification** (Linux, before the pull request). `npm run build`
+  passes. `npm test`: 857 tests, 3 failed, all known: `ssh -G`, plus two Git
+  timeouts that pass alone. The UI smokes `vault-layers`, `brain-settings`,
+  `ui`, `language`, `harness` and `search` pass. The dark and light screens
+  were looked at.
+
 Show, don't tell, 2026-11-29 (**0.3.14**,
 [ADR 077](decisions/077-show-dont-tell-ui.md),
 [0.3.14-preview.1](releases/0.3.14-preview.1.md),

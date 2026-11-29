@@ -23,19 +23,19 @@ Under **Layers** in the vault's settings, each of Knowledge and Contents has a n
 
 ## Choosing a vault's layers
 
-Not every vault is a knowledge base with materials. Under **Layers** in the vault's settings, **The layers this vault has** turns Knowledge and Contents on or off. Every vault has Schema.
+Not every vault is a knowledge base with materials. Under **Layers** in the vault's settings, **The layers this vault has** turns Knowledge and Contents on or off. Every vault has Schema, and Knowledge, Contents or both.
 
-| Layers                        | For example                                   |
-| ----------------------------- | --------------------------------------------- |
-| Schema + Knowledge + Contents | A knowledge base with its materials (default) |
-| Schema + Knowledge            | Notes or ideas alone                          |
-| Schema + Contents             | A workspace for code or other work, no notes  |
+| Layers                        | Called    | For example                                   |
+| ----------------------------- | --------- | --------------------------------------------- |
+| Schema + Knowledge + Contents | Vault     | A knowledge base with its materials (default) |
+| Schema + Knowledge            | Corpus    | Notes or ideas alone                          |
+| Schema + Contents             | Container | A workspace for code or other work, no notes  |
 
-These are examples, not kinds: choose the combination that fits how you use the vault.
+Settings and the home show the name its layers give it; "vault" still means any of the three. Its icon is an octagon with three dots below, Schema, Knowledge and Contents from left to right, filled for the layers it has.
 
 A layer you leave out is not shown, takes no new notes or connections, and is not described to the vault's agent. No file moves, and turning the layer on again brings it back as it was. Disconnect a vault's folders and repositories before leaving Contents out.
 
-A vault's own files are those outside Schema and its contents folder. They appear in Knowledge when the vault has that layer, and in Contents otherwise, so a repository of code becomes a Schema + Contents vault as it is: its files open, save, are created, renamed, moved and deleted in Contents, and stay in the vault's Git history. The contents folder is still where folders and repositories from elsewhere are connected; it appears below the vault's own files under its name. A vault with neither Knowledge nor Contents shows its own files with Schema.
+A vault's own files are those outside Schema and its contents folder. They appear in Knowledge when the vault has that layer, and in Contents otherwise, so a repository of code becomes a Container as it is: its files open, save, are created, renamed, moved and deleted in Contents, and stay in the vault's Git history. The contents folder is still where folders and repositories from elsewhere are connected; it appears below the vault's own files under its name.
 
 A vault with both layers can also keep code beside its notes: turn on **The vault's own files too** on the Contents row. Knowledge is then its folder alone, which must have a name rather than being the vault's root.
 

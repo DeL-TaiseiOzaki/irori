@@ -749,7 +749,7 @@ export function AgentColumn({
   ) : (
     space && (
       <span className="agent-mark">
-        <BrainTile space={space} size={26} radius={8} />
+        <BrainTile space={space} size={26} />
         <span className="agent-sparkle">
           <Icon name="agent" size={10} strokeWidth={2.2} />
         </span>
@@ -1151,11 +1151,7 @@ export function AgentColumn({
               </span>
             ) : (
               <span className="context-chip">
-                {space ? (
-                  <BrainTile space={space} size={16} radius={5} />
-                ) : (
-                  <Icon name="folder" size={12} />
-                )}
+                {space ? <BrainTile space={space} size={16} /> : <Icon name="folder" size={12} />}
                 {space?.name ?? t('スペース未選択', 'No space selected')}
               </span>
             )}
@@ -1201,7 +1197,7 @@ export function AgentColumn({
                 return (
                   <span className="context-chip reference" key={`${source.scopeId}:${source.path}`}>
                     {owner ? (
-                      <BrainTile space={owner} size={16} radius={5} />
+                      <BrainTile space={owner} size={16} />
                     ) : (
                       <Icon name="cloud" size={12} />
                     )}

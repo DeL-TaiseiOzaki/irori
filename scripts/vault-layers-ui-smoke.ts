@@ -44,10 +44,11 @@ try {
   await page.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
   const panel = page.locator('.brain-panel');
   const section = (name: string) => panel.getByRole('region', { name, exact: true });
-  const sheet = page.getByRole('dialog', { name: 'vault の設定' });
+  // Each is named by the kind its layers make: vault, container or corpus (ADR 078).
+  const sheet = page.getByRole('dialog', { name: /^(vault|container|corpus) の設定$/ });
   const open = async () => {
-    await page.getByRole('button', { name: 'vault のメニュー', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'vault の設定', exact: true }).click();
+    await page.getByRole('button', { name: /^(vault|container|corpus) のメニュー$/ }).click();
+    await page.getByRole('menuitem', { name: /^(vault|container|corpus) の設定$/ }).click();
     await expect(sheet).toBeVisible();
   };
   const save = async () => {
@@ -65,8 +66,12 @@ try {
   await expect(choice.getByRole('checkbox', { name: 'Knowledge' })).toBeChecked();
   await expect(choice.getByRole('checkbox', { name: 'Contents' })).toBeChecked();
 
-  // Schema and Contents: a workspace for code, with no notes.
+  // Schema and Contents: a workspace for code, with no notes: a Container.
   await choice.getByRole('checkbox', { name: 'Knowledge' }).uncheck();
+  await expect(choice.locator('.layer-kind')).toHaveText('Container');
+  await expect(sheet.getByRole('heading', { name: 'container の設定' })).toBeVisible();
+  // Contents is the one layer left, so it stays: a vault is never Schema alone.
+  await expect(choice.getByRole('checkbox', { name: 'Contents' })).toBeDisabled();
   await expect(sheet.getByRole('textbox', { name: 'Knowledge の表示名' })).toBeDisabled();
   await expect(sheet.getByRole('textbox', { name: 'Knowledge のフォルダ' })).toBeDisabled();
   await expect(sheet.getByRole('textbox', { name: 'Contents のフォルダ' })).toBeEnabled();
@@ -78,6 +83,13 @@ try {
   expect(await readFile(path.join(root, 'Knowledge_Base', 'note.md'), 'utf8')).toBe('# Note\n');
   await expect(section('Knowledge')).toHaveCount(0);
   await expect(section('Contents')).toBeVisible();
+  await expect(page.locator('.home-kind')).toHaveText('Container');
+  // The rail's mark lights Schema and Contents, not Knowledge.
+  const lamps = page.locator('.rail-brain[aria-current] .brain-lamps > i');
+  await expect(lamps).toHaveCount(3);
+  await expect(lamps.nth(0)).toHaveClass('on');
+  await expect(lamps.nth(1)).not.toHaveClass('on');
+  await expect(lamps.nth(2)).toHaveClass('on');
   // The vault's own files are Contents now, the former notes' folder among them;
   // Schema keeps its settings.
   const contents = section('Contents');
@@ -100,7 +112,7 @@ try {
   await expect(page.locator('.cm-content')).toContainText('echo build');
   await page.screenshot({ path: 'test-results/irori-vault-layers-workspace.png' });
   // Without Knowledge the vault's own files are Contents with no choice to make.
-  const own = sheet.getByRole('checkbox', { name: 'vault 直下のファイルも' });
+  const own = sheet.getByRole('checkbox', { name: /直下のファイルも$/ });
   await open();
   await expect(own).toBeChecked();
   await expect(own).toBeDisabled();
@@ -112,8 +124,11 @@ try {
   await choice.getByRole('checkbox', { name: 'Knowledge' }).check();
   await choice.getByRole('checkbox', { name: 'Contents' }).uncheck();
   await expect(sheet.getByRole('textbox', { name: 'Contents のフォルダ' })).toBeDisabled();
+  await expect(choice.locator('.layer-kind')).toHaveText('Corpus');
   await save();
   expect((await scope()).layers).toEqual(['Knowledge_Base']);
+  await expect(lamps.nth(1)).toHaveClass('on');
+  await expect(lamps.nth(2)).not.toHaveClass('on');
   await expect(section('Knowledge')).toBeVisible();
   await expect(section('Contents')).toHaveCount(0);
   // A note shows by its title again, as in every knowledge tree.
@@ -124,6 +139,7 @@ try {
   await choice.getByRole('checkbox', { name: 'Contents' }).check();
   await save();
   expect('layers' in (await scope())).toBe(false);
+  for (const index of [0, 1, 2]) await expect(lamps.nth(index)).toHaveClass('on');
   for (const name of ['Schema', 'Knowledge', 'Contents']) await expect(section(name)).toBeVisible();
   // With both, the vault's own files are Knowledge until chosen otherwise.
   await expect(
@@ -151,7 +167,7 @@ try {
   await sheet.getByRole('button', { name: 'キャンセル', exact: true }).click();
   expect(errors).toEqual([]);
   console.log(
-    'Vault layers UI passed: all three by default, Schema and Contents with the vault’s own files in Contents and no note offered, Schema and Knowledge, all three again with nothing moved, and the vault’s own files in Contents beside its Knowledge folder.',
+    'Vault layers UI passed: all three by default, Schema and Contents as a Container with its lamps the vault’s own files in Contents and no note offered, Schema and Knowledge, all three again with nothing moved, and the vault’s own files in Contents beside its Knowledge folder.',
   );
 } finally {
   await app.close();

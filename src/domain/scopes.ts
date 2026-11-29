@@ -18,16 +18,20 @@ export function inContentsFolder(space: Pick<Space, 'contents'>, relative: strin
 }
 /**
  * The layer of the vault's own files: those outside Schema and its contents
- * folders. Knowledge when the vault has it, else Contents, else Schema (ADR 070,
- * ADR 071). A vault with both may put them in Contents; Knowledge is then its
- * named folder alone.
+ * folders. Knowledge when the vault has it, else Contents (ADR 071; a vault
+ * always has one of them, ADR 078). A vault with both may put them in
+ * Contents; Knowledge is then its named folder alone.
  */
 export function ownLayer(space: Sorted): Layer {
   const notes = hasLayer(space, 'Knowledge_Base');
-  const materials = hasLayer(space, 'contents');
-  if (notes && materials && space.rootLayer === 'contents' && knowledgeFolder(space))
+  if (
+    notes &&
+    hasLayer(space, 'contents') &&
+    space.rootLayer === 'contents' &&
+    knowledgeFolder(space)
+  )
     return 'contents';
-  return notes ? 'Knowledge_Base' : materials ? 'contents' : 'schema';
+  return notes ? 'Knowledge_Base' : 'contents';
 }
 /**
  * The layer a vault path belongs to. A declared contents folder stays Contents

@@ -948,11 +948,14 @@ test('set --layers chooses the layers a vault has, and list says which it left o
   // A workspace for code: Schema and Contents, no notes.
   assert.match(
     await setup.run(['set', 'Dev', '--layers', 'schema,contents'], base),
-    /^The vault is now "Dev", with the layers Schema, Contents, its own files in Contents\./,
+    /^The vault is now "Dev", with the layers Schema, Contents \(a Container\), its own files in Contents\./,
   );
   assert.deepEqual(files.get(id).layers, ['contents']);
   const listed = await setup.run(['list'], base);
-  assert.match(listed, /- Dev: .*no Knowledge layer; own files in Contents; contents "contents"/);
+  assert.match(
+    listed,
+    /- Dev: .*container: no Knowledge layer; own files in Contents; contents "contents"/,
+  );
   assert.doesNotMatch(listed, /- Dev: .*knowledge "/);
   await assert.rejects(
     setup.run(['layer', 'Dev', 'knowledge', 'wiki'], base),
@@ -968,7 +971,7 @@ test('set --layers chooses the layers a vault has, and list says which it left o
   // All three again: the declaration keeps no field for it.
   assert.match(
     await setup.run(['set', 'Dev', '--layers', 'schema,knowledge,contents'], base),
-    /with the layers Schema, Knowledge, Contents, its own files in Knowledge\./,
+    /with the layers Schema, Knowledge, Contents \(a Vault\), its own files in Knowledge\./,
   );
   assert.equal(files.get(id).layers, undefined);
   // Both layers, with the vault's own files in Contents beside a named Knowledge folder.

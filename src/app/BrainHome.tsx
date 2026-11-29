@@ -1,6 +1,6 @@
 import { Badge } from '@astryxdesign/core/Badge';
 import { useState, type ReactNode } from 'react';
-import { hasLayer, knowledgeFolder, layerLabel } from '../domain/layers';
+import { hasLayer, kindName, kindWord, knowledgeFolder, layerLabel } from '../domain/layers';
 import type { CloudConnection, Entry, Layer, Space } from '../domain/types';
 import type { GitStatus } from '../domain/git';
 import type { AgentSkill } from '../domain/skills';
@@ -185,7 +185,7 @@ export function BrainHome({
   return (
     <div className="brain-home">
       <header className="home-header">
-        <BrainTile space={space} size={44} radius={12} ring="stage" />
+        <BrainTile space={space} size={44} ring="stage" />
         <div className="home-title">
           <h1>
             <span className="home-name" title={space.name}>
@@ -194,7 +194,7 @@ export function BrainHome({
             {!remote && (
               <IconButton
                 className="home-edit"
-                label={t('vault の設定', 'vault settings')}
+                label={t(`${kindWord(space)} の設定`, `${kindWord(space)} settings`)}
                 icon={<Icon name="penLine" size={15} />}
                 disabled={locked || held}
                 onClick={onSettings}
@@ -202,6 +202,9 @@ export function BrainHome({
             )}
           </h1>
           <div className="home-meta">
+            {/* What the layers make it (ADR 078). */}
+            <span className="home-kind">{kindName(space)}</span>
+            <i />
             {space.host && (
               <>
                 <RemoteVaultPlace space={space} />

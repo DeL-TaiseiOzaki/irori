@@ -272,7 +272,7 @@ export function AgentRequest({
     >
       {brain && (
         <span className="request-brain">
-          <BrainTile space={brain} size={16} radius={5} />
+          <BrainTile space={brain} size={16} />
           {t(`${brain.name} agent から`, `From the ${brain.name} agent`)}
         </span>
       )}
@@ -340,7 +340,7 @@ const Step = memo(function Step({
           size={15}
           className={running ? 'step-icon running' : 'step-icon'}
         />
-        {brain && <BrainTile space={brain} size={14} radius={4} className="step-brain" />}
+        {brain && <BrainTile space={brain} size={14} className="step-brain" />}
         <span className="step-verb">{event.text}</span>
         {target && <span className="step-target">{target}</span>}
       </summary>
@@ -395,7 +395,7 @@ const TaskList = memo(function TaskList({ tasks, brains }: { tasks: RunTask[]; b
         const brain = brains.find((space) => space.scopeId === task.scopeId);
         return (
           <li key={task.id} className={`task ${task.state}`}>
-            {brain && <BrainTile space={brain} size={22} radius={7} />}
+            {brain && <BrainTile space={brain} size={22} />}
             <span className="task-text">
               <small>{brain ? `${brain.name} agent` : t('vault agent', 'A vault agent')}</small>
               <span>{task.label}</span>
@@ -424,7 +424,7 @@ const Report = memo(function Report({ event, brain }: { event: AgentEvent; brain
   return (
     <div className={`message report ${event.delegate?.state ?? ''}`}>
       <span className="report-from">
-        {brain && <BrainTile space={brain} size={16} radius={5} />}
+        {brain && <BrainTile space={brain} size={16} />}
         {brain
           ? t(`${brain.name} agent から`, `From the ${brain.name} agent`)
           : t('報告', 'Report')}

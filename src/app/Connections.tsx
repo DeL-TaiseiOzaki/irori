@@ -216,7 +216,7 @@ export function Connections({
         <header className="connect-head">
           <Icon name="cloud" size={20} className="connect-mark" />
           <h2>
-            <BrainTile space={space} size={22} radius={6} ring="stage" />
+            <BrainTile space={space} size={22} ring="stage" />
             <span className="connect-title">
               <strong>{space.name}</strong>{' '}
               {t('の Contents にフォルダを接続', '· Connect folders to Contents')}

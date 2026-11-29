@@ -4,7 +4,7 @@ import { ArrowFillButton } from './obsidian/ArrowFillButton';
 import { useEffect, useState } from 'react';
 import type { AgentAccess, Space, WorkspaceProfile } from '../domain/types';
 import type { OpenTab } from '../domain/workspace-tabs';
-import { namedLayers, type NamedLayer } from '../domain/layers';
+import { kindWord, namedLayers, type NamedLayer } from '../domain/layers';
 import { appIcon, appVersion } from './branding';
 import { BrainTile } from './BrainTile';
 import { Button, IconButton, Segmented } from './controls';
@@ -537,7 +537,7 @@ export function Startup({
                     >
                       <span className="start-stack">
                         {members.map((space) => (
-                          <BrainTile key={space.scopeId} space={space} size={30} radius={9} />
+                          <BrainTile key={space.scopeId} space={space} size={30} lamps={false} />
                         ))}
                       </span>
                       <span className="start-workspace-text">
@@ -622,12 +622,12 @@ export function Startup({
                     disabled={busy}
                     onChange={(on) => toggle(space.scopeId, on)}
                   />
-                  <BrainTile space={space} size={24} radius={7} />
+                  <BrainTile space={space} size={24} />
                   <span>{space.name}</span>
                   <IconButton
                     className="start-chip-remove"
                     disabled={busy || vaultInTab(space.scopeId)}
-                    title={t('vault を削除', 'Remove vault')}
+                    title={t(`${kindWord(space)} を削除`, `Remove ${kindWord(space)}`)}
                     label={t(`${space.name} を削除`, `Remove ${space.name}`)}
                     icon={<Icon name="trash" size={14} />}
                     onClick={(event) => {

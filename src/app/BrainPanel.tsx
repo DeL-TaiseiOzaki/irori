@@ -14,7 +14,7 @@ import {
   type DragEvent,
   type ReactNode,
 } from 'react';
-import { hasLayer, knowledgeFolder, layerLabel, vaultLayers } from '../domain/layers';
+import { hasLayer, kindWord, knowledgeFolder, layerLabel, vaultLayers } from '../domain/layers';
 import {
   Group as PaneGroup,
   Panel as Pane,
@@ -874,7 +874,7 @@ export const SideBrainPanel = memo(function SideBrainPanel({
   const shown = locked || space.host ? undefined : held ? addingOnly(explorer) : explorer;
   const identity = (
     <>
-      <BrainTile space={space} size={28} radius={7} />
+      <BrainTile space={space} size={28} />
       <span className="brain-names side-names">
         <strong>{space.name}</strong>
         {space.host && (
@@ -908,7 +908,7 @@ export const SideBrainPanel = memo(function SideBrainPanel({
               {choices.map((choice) => (
                 <DropdownMenuItem
                   key={choice.scopeId}
-                  icon={<BrainTile space={choice} size={16} radius={4} />}
+                  icon={<BrainTile space={choice} size={16} />}
                   label={choice.name}
                   onClick={() => onChoose(choice)}
                 />
@@ -1020,12 +1020,7 @@ export const BrainPanel = memo(function BrainPanel({
   const remote = !!space.host;
   const editLocked = locked || remote;
   const [folded, setFolded] = useState<Layer[]>([]);
-  // With neither Knowledge nor Contents, Schema holds the vault's own files (ADR 070): it opens on them.
-  const ownFiles = ownLayer(space) === 'schema';
-  const [schemaFiles, setSchemaFiles] = useState(ownFiles);
-  useEffect(() => {
-    if (ownFiles) setSchemaFiles(true);
-  }, [space.scopeId, ownFiles]);
+  const [schemaFiles, setSchemaFiles] = useState(false);
   const refs = {
     schema: usePanelRef(),
     Knowledge_Base: usePanelRef(),
@@ -1152,7 +1147,7 @@ export const BrainPanel = memo(function BrainPanel({
       <header className="brain-header">
         <div className="brain-identity">
           <button className="brain-home-link" onClick={onHome}>
-            <BrainTile space={space} size={28} radius={7} />
+            <BrainTile space={space} size={28} />
             <span className="brain-names">
               <strong>{space.name}</strong>
               {space.host ? (
@@ -1190,7 +1185,7 @@ export const BrainPanel = memo(function BrainPanel({
             renderTrigger={(trigger) => (
               <IconButton
                 {...trigger}
-                label={t('vault のメニュー', 'vault menu')}
+                label={t(`${kindWord(space)} のメニュー`, `${kindWord(space)} menu`)}
                 icon={<Icon name="more" size={16} />}
               />
             )}
@@ -1202,7 +1197,7 @@ export const BrainPanel = memo(function BrainPanel({
               label={
                 remote
                   ? t('一覧から外す', 'Take off the list')
-                  : t('vault の設定', 'vault settings')
+                  : t(`${kindWord(space)} の設定`, `${kindWord(space)} settings`)
               }
               isDisabled={locked || (remote && held)}
               onClick={onSettings}
@@ -1245,7 +1240,7 @@ export const BrainPanel = memo(function BrainPanel({
         <Segmented
           className="brain-modes"
           layout="fill"
-          label={t('vault の表示', 'vault view')}
+          label={t(`${kindWord(space)} の表示`, `${kindWord(space)} view`)}
           value={mode}
           onValueChange={onModeChange}
           options={[

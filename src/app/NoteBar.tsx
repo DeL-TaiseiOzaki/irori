@@ -54,12 +54,12 @@ export function Crumbs({
       {space &&
         (onBrain ? (
           <button className="crumb brain" title={space.name} onClick={onBrain}>
-            <BrainTile space={space} size={20} radius={6} ring="stage" />
+            <BrainTile space={space} size={20} ring="stage" />
             <span className="crumb-label">{space.name}</span>
           </button>
         ) : (
           <span className="crumb brain" title={space.name}>
-            <BrainTile space={space} size={20} radius={6} ring="stage" />
+            <BrainTile space={space} size={20} ring="stage" />
             <span className="crumb-label">{space.name}</span>
           </span>
         ))}
