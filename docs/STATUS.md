@@ -1,7 +1,8 @@
 # Implementation status — notes, native agents and connection onboarding
 
 Astryx design system, stage 3b: the last of Base UI, 2026-11-29 (**0.3.8**,
-[ADR 076](decisions/076-astryx-design-system.md) "Stage 3b"): the owner asked to
+[ADR 076](decisions/076-astryx-design-system.md) "Stage 3b",
+[#396](https://github.com/DeL-TaiseiOzaki/irori/pull/396), open): the owner asked to
 continue with stage 3b after stage 3 merged.
 - **Comment popover.** It is Astryx's `Popover`. From the selection toolbar it
   anchors to `.comments-spot`, an unseen element fixed over the selection's

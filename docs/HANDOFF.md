@@ -5,7 +5,8 @@
 - **What changed.** The comment popover is Astryx's: anchored at the selection
   through an unseen element, or at the comment button. Base UI is gone. ⌘K
   keeps its search and takes Astryx's `Item` rows and buttons.
-- **State.** Open as a pull request, not merged.
+- **State.** Open in [#396](https://github.com/DeL-TaiseiOzaki/irori/pull/396),
+  not merged.
 - **Next: stage 4** (ADR 076 decision 9). Redraw irori's own parts after
   Astryx's anatomy, with its tokens:
   - the explorer tree (`TreeList`);
