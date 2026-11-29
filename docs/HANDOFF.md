@@ -6,7 +6,8 @@ screen, 0.3.10** ([ADR 076](decisions/076-astryx-design-system.md) "Stage 4b").
   start screen are drawn after Astryx's `Chat` parts, `Token`, `Banner`,
   `ClickableCard` and `Badge`; the start screen's own buttons are Astryx's.
   Function is unchanged.
-- **State.** Pull request open, not merged.
+- **State.** Open in [#398](https://github.com/DeL-TaiseiOzaki/irori/pull/398),
+  not merged.
 - **Next: stage 4c.** The download website (`website/`) follows Astryx's
   tokens and type.
 - **Check.** Look at the packaged app with Japanese fonts present.

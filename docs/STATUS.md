@@ -2,7 +2,7 @@
 
 Astryx design system, stage 4b: the agent column, the boards and the start screen,
 2026-11-29 (**0.3.10**, [ADR 076](decisions/076-astryx-design-system.md) "Stage 4b",
-PR open): the owner asked to go on to stage 4b after stage 4a merged.
+[#398](https://github.com/DeL-TaiseiOzaki/irori/pull/398), open): the owner asked to go on to stage 4b after stage 4a merged.
 - **Restyled after Astryx's anatomy, with its tokens:**
   - the agent column: context chips and attachments (`Token`), the instruction
     box (`ChatComposer`), the person's bubble, steps (`ChatToolCalls`),
