@@ -1,5 +1,23 @@
 # Implementation status — notes, native agents and connection onboarding
 
+Fold the panels away, 2026-11-29 (**0.3.11**, owner request): the vault panel,
+the page and the agents could be resized but not put away.
+- **The vault panel** folds to 0 px: drag its edge past the minimum, choose the
+  vault on show again in the rail, or press Ctrl/⌘+Shift+E. The same, or a
+  double-click on the edge, brings it back. The fold is saved with the layout
+  and kept over a restart.
+- **Keyboard.** Ctrl/⌘+Shift+A opens and closes the agents; Ctrl/⌘+Shift+P hides
+  and shows the page, opening the agents first when they are closed.
+- **No new window control** (ADR 059). A folded pane is `inert`.
+- **Verification** (Linux, before the pull request)
+  - `npm run build` passes (typecheck, vite build, host build).
+  - UI smokes: 42 of 43 pass. `dock-ui-smoke` now folds and restores each
+    layer and checks the fold after a restart. `explorer-ui-smoke` stops at the
+    system trash, which that host lacks.
+  - `npm test`: 854 tests, 844 passed, 7 skipped, 3 failed: `ssh -G` fails for
+    that host's environment, and two Git tests timed out under load; their
+    files pass when run alone.
+
 Astryx design system, stage 4b: the agent column, the boards and the start screen,
 2026-11-29 (**0.3.10**, [ADR 076](decisions/076-astryx-design-system.md) "Stage 4b",
 [#398](https://github.com/DeL-TaiseiOzaki/irori/pull/398), open): the owner asked to go on to stage 4b after stage 4a merged.

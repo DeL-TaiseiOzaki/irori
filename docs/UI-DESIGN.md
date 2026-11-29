@@ -132,6 +132,15 @@ disagree, this section stands.
   it to the settings, and make it an item if a person may want it at hand. What
   is in use (full access, an open terminal, a hidden page) keeps its control in
   view.
+- **Folding the layers** (0.3.11). The vault panel, the page and the agents each
+  fold away without a new control on the window. The vault panel is
+  `collapsible` to 0 px: dragged past its minimum, folded by choosing the vault
+  on show again in the rail (the control that stays in view), or by
+  Ctrl/⌘+Shift+E; a double-click on its edge brings back its default width. A
+  fold from the rail or the keyboard is saved with the island layout as a drag
+  is. The page folds only beside the agents (Ctrl/⌘+Shift+P opens them first);
+  the agents open and close with Ctrl/⌘+Shift+A as with their toggle. A folded
+  pane is `inert`. Ctrl+B stays the editor's bold.
 - **The agent's column** (ADR 059 decision 9). The instruction box is the
   column's one lifted surface: `--composer` with `--composer-shadow`, a 20 px
   radius, and a ring in the focus colour while it is written in. What sits on it

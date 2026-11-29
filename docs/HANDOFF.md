@@ -1,5 +1,13 @@
 # irori continuation handoff
 
+**Fold the panels away, 0.3.11** (owner request, 2026-11-29).
+- **What changed.** The vault panel is `collapsible` to 0 px: dragged past its
+  minimum, by choosing the vault on show again in the rail, or Ctrl/⌘+Shift+E;
+  a fold from the rail or the keyboard is saved with the island layout.
+  Ctrl/⌘+Shift+A toggles the agents and Ctrl/⌘+Shift+P the page (opening the
+  agents first). See UI-DESIGN "Folding the layers".
+- **Check.** `dock-ui-smoke` covers each fold and the fold kept over a restart.
+
 **Astryx design system, stage 4b: the agent column, the boards and the start
 screen, 0.3.10** ([ADR 076](decisions/076-astryx-design-system.md) "Stage 4b").
 - **What changed.** The agent column, the session board, the Overview and the
