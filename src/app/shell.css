@@ -318,6 +318,12 @@
 .islands[inert] {
   visibility: hidden;
 }
+/* React Flow writes `visibility: visible` on its nodes and edge labels, which showed the
+   ontology's boxes through the hidden level (over irori mode, say). */
+.islands[inert]:not(.level-exit) .react-flow__node,
+.islands[inert]:not(.level-exit) .react-flow__edge-textwrapper {
+  visibility: hidden !important;
+}
 .brain-pane,
 .stage-pane,
 .assistant-pane,

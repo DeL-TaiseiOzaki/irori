@@ -11,9 +11,9 @@ Two kinds of package ship. The packages the host process loads at run time trave
 | fflate | MIT, development-only ZIP extraction; package LICENSE |
 | React / React DOM, lucide-react, react-error-boundary, react-resizable-panels, react-markdown and remark-gfm with their remark, micromark, mdast and hast dependencies | MIT, bundled |
 | ObsidianUI Arrow Fill Button | Adapted source in `src/app/obsidian/`; full MIT notice below |
-| Geist and Geist Mono variable fonts 1.7.2 (from the `geist` npm package) | SIL Open Font License 1.1; the woff2 files and `OFL.txt` are in `src/app/fonts/`. Geist Mono is bundled into the renderer's `dist/assets/`; Geist is used by the download website only; full notice below |
+| Geist Mono variable font 1.7.2 (from the `geist` npm package) | SIL Open Font License 1.1; the woff2 file and `OFL.txt` are in `src/app/fonts/`. It is bundled into the renderer's `dist/assets/` and the download website; full notice below |
 | Astryx (`@astryxdesign/core`, `@astryxdesign/theme-neutral`) 0.7.17, with StyleX's runtime (`@stylexjs/stylex`) and `intl-messageformat` | MIT, bundled: core's components and `astryx.css`, the neutral theme's `fonts.css`. Its token values are also copied into `src/app/astryx-tokens.css` by `scripts/astryx-tokens.ts`; full Astryx notice below |
-| Figtree (from `@astryxdesign/theme-neutral`) | SIL Open Font License 1.1; the neutral theme's eight latin and latin-ext woff2 files are bundled into `dist/assets/`; full notice below |
+| Figtree (from `@astryxdesign/theme-neutral`) | SIL Open Font License 1.1; the neutral theme's eight latin and latin-ext woff2 files are bundled into `dist/assets/` and the download website; full notice below |
 | Electron | MIT, node_modules/electron/LICENSE; binary distribution LICENSE and LICENSES.chromium.html |
 | Milkdown Crepe and Milkdown packages, with their ProseMirror, remark and Vue runtime dependencies | MIT, bundled; DOMPurify (`MPL-2.0 OR Apache-2.0`) and d3-ease (`BSD-3-Clause`) are the only non-MIT/ISC entries in the notices |
 | CodeMirror and Lezer packages | MIT, bundled |
@@ -127,7 +127,7 @@ SOFTWARE.
 
 ## Figtree (SIL Open Font License 1.1)
 
-The renderer bundles the Figtree woff2 files of `@astryxdesign/theme-neutral`
+The renderer and the download website bundle the Figtree woff2 files of `@astryxdesign/theme-neutral`
 0.7.17 unchanged ([erikdkennedy/figtree](https://github.com/erikdkennedy/figtree)).
 
 ```text
@@ -226,10 +226,10 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-## Geist and Geist Mono (SIL Open Font License 1.1)
+## Geist Mono (SIL Open Font License 1.1)
 
-The renderer bundles `GeistMono-Variable.woff2`, and the download website both
-`Geist-Variable.woff2` and `GeistMono-Variable.woff2`, unchanged, from the
+The renderer and the download website bundle `GeistMono-Variable.woff2`,
+unchanged, from the
 [`geist`](https://www.npmjs.com/package/geist) package 1.7.2
 ([vercel/geist-font](https://github.com/vercel/geist-font)). See
 [ADR 014](decisions/014-ui-v5.md).

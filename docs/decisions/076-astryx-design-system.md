@@ -1,7 +1,7 @@
 # 076 — Astryx is irori's design system
 
-Date: 2026-11-28. Status: owner request and decisions; the foundation is
-implemented for 0.3.3, and the rest follows in stages. Revises the visual
+Date: 2026-11-28. Status: owner request and decisions; implemented in stages
+from 0.3.3 to 0.3.11 (stage 4c, the website). Revises the visual
 system of [ADR 053](053-priority-and-colour-roles.md) (decision 1's flat chrome
 without radius, and the hue of the focus role) and
 [ADR 014](014-ui-v5.md) decision 7 (Geist). The levels, the roles of ADR 053
@@ -108,7 +108,7 @@ The survey (Astryx 0.7.17, 2026-11-28) found:
 | 3     | Overlays, the settings sheet and ⌘K move to Astryx; Base UI leaves (decision 8)                             |
 | 4a    | Navigation redrawn after Astryx's anatomy (decision 9) (0.3.9)                                              |
 | 4b    | The agent column, the session board, the Overview and the start screen (0.3.10)                             |
-| 4c    | The download website                                                                                        |
+| 4c    | The download website and its documentation (0.3.11)                                                         |
 
 Each stage is its own pull request, released and checked on its own. UI smokes
 that select by the old structure are rewritten for the new one without
@@ -331,6 +331,38 @@ tokens. What they do, and the roles of ADR 053, stay as they are.
 
 The website is stage 4c.
 
+## Stage 4c: the website (0.3.11)
+
+The download site (`website/`) and its documentation (`website/docs/`) take
+the app's design. Both import the neutral theme's `fonts.css` and
+`src/app/astryx-tokens.css`, so their values come from the same pinned Astryx.
+
+- **The download site** keeps its dark-only look as Astryx's dark side, as on
+  the app's hearth chrome:
+  - Figtree and Astryx's radii and spacing;
+  - the accent for the page's action, and the neutral fill for its other
+    button, as Astryx's primary and secondary;
+  - screenshots as elevated cards and download cards as bordered cards;
+  - the monochrome focus ring.
+- **The documentation** keeps its light and dark themes, now Astryx's two
+  sides, and its ember for the article on show and for links: the ember is
+  the brand, which the website may carry (ADR 053). Its focus ring is
+  Astryx's accent.
+- **Geist leaves.** The website was Geist's last user, so
+  `Geist-Variable.woff2` is removed; Geist Mono stays for code.
+- **Figtree has no north-east arrow**, so the site's links out draw it as an
+  SVG.
+- **The screenshots are retaken** on this build, in hearth and English, by
+  `scripts/website-screens.ts`: four WebP screens at twice the window's size
+  and the Open Graph image. The script builds placeholder vaults and puts
+  stand-in CLIs on the PATH, so no model or account of the machine shows. The
+  READMEs' images are not retaken here; their Japanese ones need CJK fonts on
+  the machine that takes them.
+- **A hidden level no longer shows the ontology.** React Flow writes
+  `visibility: visible` on its nodes and edge labels, so the ontology's boxes
+  showed through a level hidden with `visibility: hidden` (over irori mode,
+  say). `shell.css` hides them there.
+
 ## Consequences
 
 - ADR 053 decision 1's "no island radius, gap or shadow" no longer holds for
@@ -345,4 +377,5 @@ The website is stage 4c.
   Stage 2 makes core and its peer `@stylexjs/stylex` runtime dependencies when
   Astryx's component CSS and JavaScript are first bundled (the package smoke
   requires every runtime dependency to be in the bundle's notices).
-- The download website keeps the earlier palette until stage 4c.
+- The download website and its documentation take Astryx's tokens in stage 4c
+  (0.3.11); until then they kept the 0.3.0 palette and Geist.
