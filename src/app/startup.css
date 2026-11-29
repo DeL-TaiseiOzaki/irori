@@ -159,9 +159,8 @@
   --stack-ring: var(--raised);
 }
 .start-workspace[data-editing] .workspace-card {
-  background: var(--raised);
-  box-shadow: inset 2px 0 0 var(--focus);
-  --stack-ring: var(--raised);
+  background: var(--act-soft);
+  --stack-ring: var(--bg);
 }
 .start-stack {
   display: flex;
@@ -225,27 +224,13 @@
   color: var(--on-solid);
 }
 .start .start-icon-button {
-  width: 32px;
-  height: 32px;
   flex: none;
-  padding: 0;
-  border-radius: var(--radius-element);
-  background: none;
-  box-shadow: none;
-  color: var(--tx-3);
-  display: flex;
-  align-items: center;
-  justify-content: center;
   opacity: 0;
 }
 .start-workspace:hover .start-icon-button,
 .start-workspace[data-editing] .start-icon-button,
 .start .start-icon-button:focus-visible {
   opacity: 1;
-}
-.start .start-icon-button:hover:not(:disabled) {
-  background: var(--raised);
-  color: var(--tx);
 }
 
 /* The library: every registered brain as a selectable chip. */
@@ -260,19 +245,19 @@
   gap: 8px;
   min-height: 36px;
   max-width: 100%;
-  padding: 0 10px 0 8px;
+  padding: 0 var(--spacing-2);
   border-radius: var(--radius-element);
-  box-shadow: inset 0 0 0 1px var(--hair-2);
-  color: var(--tx-2);
+  box-shadow: inset 0 0 0 var(--border-width) var(--hair-3);
+  color: var(--tx);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   cursor: pointer;
   transition:
-    background-color var(--medium) var(--ease),
-    box-shadow var(--medium) var(--ease);
+    background-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
 }
 .start-chip:hover {
-  background: var(--raised);
+  background: var(--color-overlay-hover);
 }
 .start-chip:has(:checked) {
   background: var(--act-soft);
@@ -285,27 +270,13 @@
 }
 /* Removing a vault from the library, shown on the chip being pointed at. */
 .start .start-chip-remove {
-  width: 24px;
-  height: 24px;
   flex: none;
-  margin-right: -6px;
-  padding: 0;
-  border-radius: var(--radius-element);
-  background: none;
-  box-shadow: none;
-  color: var(--tx-3);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  margin-right: calc(-1 * var(--spacing-1));
   opacity: 0;
 }
 .start-chip:hover .start-chip-remove,
 .start .start-chip-remove:focus-visible {
   opacity: 1;
-}
-.start .start-chip-remove:hover:not(:disabled) {
-  background: var(--raised-2);
-  color: var(--tx);
 }
 .start-chip small {
   display: block;
@@ -325,14 +296,14 @@
 }
 .start-check input {
   appearance: none;
-  width: 18px;
-  height: 18px;
-  margin: 0;
+  width: 16px;
+  height: 16px;
+  margin: 2px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-element);
-  background: none;
-  box-shadow: inset 0 0 0 1.5px var(--hair-3);
+  border-radius: var(--radius-inner);
+  background: var(--field);
+  box-shadow: inset 0 0 0 var(--border-width) var(--hair-3);
   cursor: pointer;
 }
 .start-check input:checked {
@@ -341,8 +312,8 @@
 }
 .start-check .ui-icon {
   position: absolute;
-  inset: 3px;
-  color: var(--bg);
+  inset: 4px;
+  color: var(--on-solid);
   pointer-events: none;
   opacity: 0;
 }
@@ -423,52 +394,12 @@
   box-shadow: inset 0 0 0 1px var(--hair-3);
   filter: none;
 }
-.start .start-text-button {
-  height: 36px;
-  padding: 0 12px;
-  background: none;
-  box-shadow: none;
-  color: var(--tx-2);
-}
-.start .start-text-button:hover:not(:disabled) {
-  background: var(--raised);
-  color: var(--tx);
-}
-
-/* Add a vault: four plain actions in a row. On a first launch they are the
-   screen's first step, so they take the solid look. */
+/* Add a vault: Astryx's secondary buttons in a row. On a first launch they are the
+   screen's first step, so the first is primary. */
 .start-add {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-}
-.start .start-add button:not(:where(.astryx-button)) {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 12px;
-  border-radius: var(--radius-element);
-  background: none;
-  box-shadow: inset 0 0 0 1px var(--hair-2);
-  color: var(--tx-2);
-  text-align: left;
-}
-.start .start-add button:not(:where(.astryx-button)):hover:not(:disabled) {
-  background: var(--raised);
-  color: var(--tx);
-}
-.start-add strong {
-  font-size: 13px;
-  font-weight: 500;
-}
-.start .start-first .start-add button:not(:where(.astryx-button)):first-child {
-  background: var(--solid);
-  color: var(--on-solid);
-  box-shadow: none;
-}
-.start .start-first .start-add button:not(:where(.astryx-button)):first-child strong {
-  font-weight: 600;
+  gap: var(--spacing-1-5);
 }
 
 @media (max-width: 640px) {

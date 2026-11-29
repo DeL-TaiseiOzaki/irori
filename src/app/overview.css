@@ -209,14 +209,15 @@
   z-index: 1;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--spacing-1);
   max-width: 180px;
-  padding: 3px 9px 3px 4px;
+  height: var(--spacing-6);
+  padding: 0 var(--spacing-2) 0 var(--spacing-1);
   border-radius: var(--radius-full);
-  background: var(--raised);
-  box-shadow: inset 0 0 0 1px var(--hair-2);
-  color: var(--tx-2);
-  font-size: 11.5px;
+  background: var(--chip);
+  color: var(--tx);
+  font-size: var(--text-supporting-size);
+  font-weight: var(--font-weight-medium);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -255,7 +256,7 @@
 }
 .map-node strong {
   font-size: 13.5px;
-  font-weight: 700;
+  font-weight: var(--font-weight-semibold);
 }
 .map-legend {
   display: flex;
@@ -323,7 +324,7 @@
   font-size: 11px;
 }
 .ai-card-line.queued {
-  padding: 7px 10px;
+  padding: var(--spacing-2) var(--spacing-3);
   border-radius: var(--radius-element);
   background: var(--field);
 }
@@ -335,8 +336,8 @@
   gap: 8px;
 }
 .ai-card .request {
-  padding: 11px;
-  gap: 9px;
+  padding: var(--spacing-3);
+  gap: var(--spacing-2);
 }
 
 /* The Brain AIs island beside the map; its pane sets the width. */
@@ -561,7 +562,7 @@
   text-align: left;
 }
 .column-brain:hover {
-  background: var(--raised);
+  background: var(--color-overlay-hover);
 }
 .column-brain > span {
   display: flex;
@@ -610,7 +611,7 @@
   text-overflow: ellipsis;
 }
 button.column-row:hover {
-  background: var(--raised);
+  background: var(--color-overlay-hover);
 }
 .column-row > .ui-icon {
   flex: none;
@@ -625,12 +626,14 @@ button.column-row:hover {
 .column-upload {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 1px 6px;
-  border-radius: var(--radius-element);
-  background: var(--raised-2);
-  color: var(--tx-2);
+  gap: var(--spacing-0-5);
+  height: 20px;
+  padding: 0 var(--spacing-2);
+  border-radius: var(--radius-inner);
+  background: var(--chip);
+  color: var(--tx);
   font-size: 11px;
+  font-weight: var(--font-weight-medium);
 }
 .column-note {
   padding: 4px 8px;
@@ -640,30 +643,22 @@ button.column-row:hover {
 .column-skills {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
-  padding: 6px 8px 0;
+  gap: var(--spacing-1);
+  padding: var(--spacing-1-5) var(--spacing-2) 0;
 }
 .column-skills > span {
-  padding: 2px 7px;
-  border-radius: var(--radius-element);
-  background: var(--raised);
-  color: var(--tx-2);
-  font: 11px var(--font-mono);
-}
-.column-connect {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 7px;
-  height: 36px;
-  border-radius: var(--radius-element);
-  background: none;
-  box-shadow: inset 0 0 0 1px var(--hair-2);
-  border: 0;
-  outline: 1px dashed var(--hair-3);
-  outline-offset: -1px;
-  color: var(--tx-2);
-  font-size: 12.5px;
+  height: 20px;
+  padding: 0 var(--spacing-2);
+  border-radius: var(--radius-inner);
+  background: var(--chip);
+  color: var(--tx);
+  font: 11px var(--font-mono);
+}
+/* Connecting a folder is the cell's secondary button, across its width. */
+.column-connect {
+  width: 100%;
 }
 .brain-column .ai-card .request-actions {
   flex-wrap: wrap;

@@ -106,7 +106,9 @@ The survey (Astryx 0.7.17, 2026-11-28) found:
 | 2     | Buttons and icon buttons become Astryx's (0.3.4)                                                            |
 | 2b    | Switches, checkboxes, text fields, segmented controls, badges, keys, spinners and empty states (decision 7) |
 | 3     | Overlays, the settings sheet and ⌘K move to Astryx; Base UI leaves (decision 8)                             |
-| 4     | irori's own parts redrawn after Astryx's anatomy (decision 9); the website                                  |
+| 4a    | Navigation redrawn after Astryx's anatomy (decision 9) (0.3.9)                                              |
+| 4b    | The agent column, the session board, the Overview and the start screen (0.3.10)                             |
+| 4c    | The download website                                                                                        |
 
 Each stage is its own pull request, released and checked on its own. UI smokes
 that select by the old structure are rewritten for the new one without
@@ -292,6 +294,43 @@ Astryx's anatomy, with its tokens:
   `aria-expanded`, which Astryx sets, in place of Base UI's
   `data-popup-open`.
 
+## Stage 4b: the agent column, the boards and the start screen (0.3.10)
+
+The rest of irori's own parts are drawn after Astryx's anatomy, with its
+tokens. What they do, and the roles of ADR 053, stay as they are.
+
+- **The agent column** follows Astryx's `Chat` parts without becoming them.
+  `ChatComposer`'s tokens and keys would change how irori's composer offers
+  commands, files and its selects, so the composer and the log stay irori's.
+  - Context chips, attachments and a question's header are `Token`s: the inner
+    radius, the neutral fill, the medium weight and a round 16 px remove
+    button.
+  - The instruction box is `ChatComposer` without elevation: the chat radius,
+    the emphasized border, a soft inset ring on hover, and the accent with its
+    muted ring in focus.
+  - The person's message is the neutral compact bubble of
+    `ChatMessageBubble`, and status and end lines are the supporting text of
+    `ChatSystemMessage`.
+  - A run's steps are `ChatToolCalls` rows: compact, with the overlay on
+    hover. A request is a warning `Banner` and an error an error `Banner`: the
+    container radius and Astryx's padding.
+  - Conversation tabs follow `Tab`, as the stage tabs do since 4a; state dots
+    are `StatusDot`'s 8 px.
+- **The session board's cards** follow the bordered `ClickableCard`: the
+  container radius, the emphasized border on hover and the muted accent for
+  the conversation on show. A card's detail is drawn as a `HoverCard`.
+- **The Overview.** Map pills are neutral `Badge`s, column rows take the
+  overlay on hover, and counts and skills are `Token`s. Connecting a folder is
+  a secondary `Button` across the cell.
+- **The start screen.** Its own buttons are Astryx's: adding a vault (the
+  first primary on a first launch), edit, remove and cancel. Workspace rows
+  and vault chips take the overlay on hover and the muted accent when chosen,
+  and a chip's checkbox is drawn as Astryx's indicator. The chip stays a
+  `label` around a native checkbox, since Astryx's `CheckboxInput` brings a
+  label of its own.
+
+The website is stage 4c.
+
 ## Consequences
 
 - ADR 053 decision 1's "no island radius, gap or shadow" no longer holds for
@@ -306,4 +345,4 @@ Astryx's anatomy, with its tokens:
   Stage 2 makes core and its peer `@stylexjs/stylex` runtime dependencies when
   Astryx's component CSS and JavaScript are first bundled (the package smoke
   requires every runtime dependency to be in the bundle's notices).
-- The download website keeps the earlier palette until stage 4.
+- The download website keeps the earlier palette until stage 4c.
