@@ -18,7 +18,7 @@ description: vault を開き、最初のノートを書いて、AI に続きを�
 
 複数の vault をまとめる場合は、起動画面で使うものを選んでワークスペースを作ります。[詳しい手順](workspaces.md)を参照してください。
 
-![ノートと AI パネルの画面例（英語表示）](screens/note.webp)
+![ノートと AI パネルの画面例](screens/ja/note.webp)
 
 ## AI に続きを頼む
 

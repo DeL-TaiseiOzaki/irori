@@ -355,9 +355,10 @@ the app's design. Both import the neutral theme's `fonts.css` and
 - **The screenshots are retaken** on this build, in hearth and English, by
   `scripts/website-screens.ts`: four WebP screens at twice the window's size
   and the Open Graph image. The script builds placeholder vaults and puts
-  stand-in CLIs on the PATH, so no model or account of the machine shows. The
-  READMEs' images are not retaken here; their Japanese ones need CJK fonts on
-  the machine that takes them.
+  stand-in CLIs on the PATH, so no model or account of the machine shows.
+  After 0.3.12 the same script also takes the READMEs' four images (English
+  and Japanese, PNG at 1440 wide) and the Japanese documentation's note
+  screen (`screens/ja/note.webp`), with a Japanese font on the machine.
 - **A hidden level no longer shows the ontology.** React Flow writes
   `visibility: visible` on its nodes and edge labels, so the ontology's boxes
   showed through a level hidden with `visibility: hidden` (over irori mode,

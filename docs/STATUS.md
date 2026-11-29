@@ -1,5 +1,19 @@
 # Implementation status — notes, native agents and connection onboarding
 
+README and documentation screenshots, 2026-11-29 (owner request, PR open):
+the READMEs' images and the Japanese documentation still showed the app before
+ADR 076.
+- **Retaken** by `scripts/website-screens.ts`, which now also runs in
+  Japanese: `docs/images/readme/{en,ja}-note-and-ai.png` and
+  `{en,ja}-overview.png` (PNG, 1440×900), and `website/public/screens/ja/note.webp`
+  for the Japanese quickstart, which showed the English screen. The website's
+  English screens and og-image are retaken with them from 0.3.12.
+- The overview images' alt text no longer says the vaults are grouped by team
+  and organization; the map does not group them.
+- Nothing here ships, so there is no release; the website takes the new
+  images when it is next deployed.
+- **Verification** (Linux): see the pull request.
+
 Fold the panels away, 2026-11-29 (**0.3.12**, owner request,
 [#400](https://github.com/DeL-TaiseiOzaki/irori/pull/400)): the vault panel,
 the page and the agents could be resized but not put away.
@@ -49,7 +63,7 @@ asked to go on to stage 4c after stage 4b merged, with the screenshots retaken.
     - Five Git and routine tests timed out under load; their files pass when
       run alone (47/47).
   - The site, the documentation and the retaken screenshots were looked at.
-- **Not covered.** The READMEs' images (the Japanese ones need CJK fonts).
+- **Not covered.** The READMEs' images (retaken afterwards, see above).
 
 Astryx design system, stage 4b: the agent column, the boards and the start screen,
 2026-11-29 (**0.3.10**, [ADR 076](decisions/076-astryx-design-system.md) "Stage 4b",
