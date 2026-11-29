@@ -1,15 +1,21 @@
 # irori continuation handoff
 
-**Astryx design system, stage 4a: navigation, 0.3.9**
-([ADR 076](decisions/076-astryx-design-system.md) "Stage 4a").
-- **What changed.** Tree rows, tabs, the rail and the status bar are drawn
-  after Astryx's `TreeList`, `Tab` and `SideNav`. Function is unchanged.
-- **State.** Open in [#397](https://github.com/DeL-TaiseiOzaki/irori/pull/397),
-  not merged.
-- **Next: stage 4b.** The agent column (chips, composer, log), the session
-  board, the Overview map, the start screen with its vault chips, and the
-  download website.
+**Astryx design system, stage 4b: the agent column, the boards and the start
+screen, 0.3.10** ([ADR 076](decisions/076-astryx-design-system.md) "Stage 4b").
+- **What changed.** The agent column, the session board, the Overview and the
+  start screen are drawn after Astryx's `Chat` parts, `Token`, `Banner`,
+  `ClickableCard` and `Badge`; the start screen's own buttons are Astryx's.
+  Function is unchanged.
+- **State.** Pull request open, not merged.
+- **Next: stage 4c.** The download website (`website/`) follows Astryx's
+  tokens and type.
 - **Check.** Look at the packaged app with Japanese fonts present.
+
+**Astryx design system, stage 4a: navigation, 0.3.9**
+([ADR 076](decisions/076-astryx-design-system.md) "Stage 4a"): tree rows,
+tabs, the rail and the status bar are drawn after Astryx's `TreeList`, `Tab`
+and `SideNav`. Merged in [#397](https://github.com/DeL-TaiseiOzaki/irori/pull/397)
+and published as `v0.3.9-preview.1`.
 
 **Astryx design system, stage 3b: the last of Base UI, 0.3.8**
 ([ADR 076](decisions/076-astryx-design-system.md) "Stage 3b"): the comment

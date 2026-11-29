@@ -51,8 +51,15 @@ hold, but their values are Astryx's.
   Astryx's TreeList, Tab and SideNav: the overlay on hover, the muted accent
   or the accent line for what is on show. Style an open menu's trigger with
   `[aria-expanded='true']`.
-- **Next stage.** The agent column, session board, Overview map, start screen
-  and website follow Astryx's anatomy (ADR 076, stage 4b).
+- **Agent column, boards and start screen** (0.3.10).
+  - A small labelled tag (a context chip, an attachment, a count) is drawn as
+    Astryx's `Token`: the inner radius, the neutral fill, the medium weight.
+  - The instruction box follows `ChatComposer`, the person's message the
+    neutral compact bubble, a request or an error a `Banner`, and a card the
+    bordered `ClickableCard`.
+  - What is pointed at takes `--color-overlay-hover`; what is chosen or on
+    show takes `--act-soft`. Space with Astryx's `--spacing-*`, not pixels.
+- **Next stage.** The download website follows Astryx (ADR 076, stage 4c).
 
 ## 0.3.0 — Desktop IDE discipline and subtractive polish (2026-11-25)
 

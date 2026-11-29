@@ -549,10 +549,12 @@ function BrainColumn({
           </div>
         ))}
         {contents && connections.data && !connections.data.length && !space.host && (
-          <button className="column-connect" onClick={() => onConnect(space)}>
-            <Icon name="cloudConnect" size={14} />
-            {t('フォルダを接続', 'Connect a folder')}
-          </button>
+          <Button
+            className="column-connect"
+            icon={<Icon name="cloudConnect" size={14} />}
+            label={t('フォルダを接続', 'Connect a folder')}
+            onClick={() => onConnect(space)}
+          />
         )}
       </div>
     </section>

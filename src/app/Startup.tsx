@@ -7,7 +7,7 @@ import type { OpenTab } from '../domain/workspace-tabs';
 import { namedLayers, type NamedLayer } from '../domain/layers';
 import { appIcon, appVersion } from './branding';
 import { BrainTile } from './BrainTile';
-import { Segmented } from './controls';
+import { Button, IconButton, Segmented } from './controls';
 import { Icon } from './Icon';
 import { useResource } from './useResource';
 import { useAction } from './useAction';
@@ -467,26 +467,42 @@ export function Startup({
     <section aria-labelledby="start-add" className={firstRun ? 'start-first' : undefined}>
       <h3 id="start-add">{t('vault を追加', 'Add vault')}</h3>
       <div className="start-add">
-        <button disabled={busy} onClick={() => setAdding('folder')}>
-          <Icon name="folderOpen" size={16} />
-          <strong>{t('KBフォルダを開く', 'Open a KB folder')}</strong>
-        </button>
-        <button disabled={busy} onClick={() => setAdding('clone')}>
-          <Icon name="download" size={16} />
-          <strong>{t('GitHub から取得', 'Clone from GitHub')}</strong>
-        </button>
-        <button disabled={busy} onClick={() => setAdding('create')}>
-          <Icon name="plus" size={16} />
-          <strong>{t('新しく作成', 'Create new')}</strong>
-        </button>
-        <button disabled={busy} onClick={() => setAdding('ssh')}>
-          <Icon name="server" size={16} />
-          <strong>{t('SSH ホストから', 'From an SSH host')}</strong>
-        </button>
-        <button disabled={busy} onClick={() => setRestoring(true)}>
-          <Icon name="user" size={16} />
-          <strong>{t('GitHub から環境を復元', 'Restore from GitHub')}</strong>
-        </button>
+        <Button
+          size="md"
+          variant={firstRun ? 'primary' : 'secondary'}
+          disabled={busy}
+          icon={<Icon name="folderOpen" size={16} />}
+          label={t('KBフォルダを開く', 'Open a KB folder')}
+          onClick={() => setAdding('folder')}
+        />
+        <Button
+          size="md"
+          disabled={busy}
+          icon={<Icon name="download" size={16} />}
+          label={t('GitHub から取得', 'Clone from GitHub')}
+          onClick={() => setAdding('clone')}
+        />
+        <Button
+          size="md"
+          disabled={busy}
+          icon={<Icon name="plus" size={16} />}
+          label={t('新しく作成', 'Create new')}
+          onClick={() => setAdding('create')}
+        />
+        <Button
+          size="md"
+          disabled={busy}
+          icon={<Icon name="server" size={16} />}
+          label={t('SSH ホストから', 'From an SSH host')}
+          onClick={() => setAdding('ssh')}
+        />
+        <Button
+          size="md"
+          disabled={busy}
+          icon={<Icon name="user" size={16} />}
+          label={t('GitHub から環境を復元', 'Restore from GitHub')}
+          onClick={() => setRestoring(true)}
+        />
       </div>
     </section>
   );
@@ -543,32 +559,32 @@ export function Startup({
                         <Icon name="arrow" size={17} strokeWidth={2.2} />
                       </span>
                     </button>
-                    <button
+                    <IconButton
                       className="start-icon-button"
+                      size="md"
                       disabled={busy}
                       title={t('編集', 'Edit')}
-                      aria-label={t(`${profile.name} を編集`, `Edit ${profile.name}`)}
+                      label={t(`${profile.name} を編集`, `Edit ${profile.name}`)}
+                      icon={<Icon name="squarePen" />}
                       onClick={() => {
                         setEditing(profile.id);
                         setName(profile.name);
                         setSelected(profile.scopeIds);
                         setError('');
                       }}
-                    >
-                      <Icon name="squarePen" />
-                    </button>
-                    <button
+                    />
+                    <IconButton
                       className="start-icon-button"
+                      size="md"
                       disabled={busy || inTab(profile.id)}
                       title={t('登録を削除', 'Remove registration')}
-                      aria-label={t(
+                      label={t(
                         `${profile.name} の登録を削除`,
                         `Remove ${profile.name} registration`,
                       )}
+                      icon={<Icon name="trash" />}
                       onClick={() => void remove(profile)}
-                    >
-                      <Icon name="trash" />
-                    </button>
+                    />
                   </div>
                 );
               })}
@@ -613,20 +629,18 @@ export function Startup({
                   />
                   <BrainTile space={space} size={24} radius={7} />
                   <span>{space.name}</span>
-                  <button
-                    type="button"
+                  <IconButton
                     className="start-chip-remove"
                     disabled={busy || vaultInTab(space.scopeId)}
                     title={t('vault を削除', 'Remove vault')}
-                    aria-label={t(`${space.name} を削除`, `Remove ${space.name}`)}
+                    label={t(`${space.name} を削除`, `Remove ${space.name}`)}
+                    icon={<Icon name="trash" size={14} />}
                     onClick={(event) => {
                       // The chip is a label: the click must not tick its checkbox.
                       event.preventDefault();
                       setRemoving(space);
                     }}
-                  >
-                    <Icon name="trash" size={14} />
-                  </button>
+                  />
                 </label>
               ))}
               {!spaces.length && (
@@ -661,18 +675,17 @@ export function Startup({
                     : t('ワークスペースを作成', 'Create workspace')}
               </ArrowFillButton>
               {editing && (
-                <button
-                  type="button"
-                  className="start-text-button"
+                <Button
+                  size="md"
+                  variant="ghost"
                   disabled={busy}
+                  label={t('編集をキャンセル', 'Cancel editing')}
                   onClick={() => {
                     setEditing(undefined);
                     setSelected([]);
                     setName(undefined);
                   }}
-                >
-                  {t('編集をキャンセル', 'Cancel editing')}
-                </button>
+                />
               )}
             </form>
           </section>
@@ -726,7 +739,7 @@ export function Startup({
   );
 }
 
-/** A real checkbox drawn as the canvas's rounded box. */
+/** A real checkbox drawn as Astryx's checkbox indicator. */
 function Check({
   checked,
   disabled,

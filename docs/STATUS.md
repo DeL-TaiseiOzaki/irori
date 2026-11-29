@@ -1,8 +1,34 @@
 # Implementation status — notes, native agents and connection onboarding
 
+Astryx design system, stage 4b: the agent column, the boards and the start screen,
+2026-11-29 (**0.3.10**, [ADR 076](decisions/076-astryx-design-system.md) "Stage 4b",
+PR open): the owner asked to go on to stage 4b after stage 4a merged.
+- **Restyled after Astryx's anatomy, with its tokens:**
+  - the agent column: context chips and attachments (`Token`), the instruction
+    box (`ChatComposer`), the person's bubble, steps (`ChatToolCalls`),
+    requests and errors (`Banner`), conversation tabs (`Tab`);
+  - session board cards (`ClickableCard`);
+  - the Overview's map pills, column rows, counts and skills;
+  - the start screen's workspace rows, vault chips and their checkboxes.
+- **Now Astryx buttons:** the start screen's add-vault, edit, remove and cancel
+  buttons, and the columns' "Connect a folder".
+- **Behaviour is unchanged.**
+- **Verification** (Linux, before the pull request)
+  - `npm run build` passes.
+  - UI smokes: 42 of 43 pass. `explorer-ui-smoke` stops at the system trash,
+    which that host lacks.
+  - `npm test`: 854 tests, 841 passed, 7 skipped, 6 failed.
+    - `ssh -G` and `remote-hosts`' hand-off stop fail for that host's
+      environment.
+    - Four Git tests timed out under load; their files pass when run alone.
+  - The screen renders in hearth, light and dark were looked at.
+- **Not covered.** Stage 4c: the download website.
+
 Astryx design system, stage 4a: navigation, 2026-11-29 (**0.3.9**,
 [ADR 076](decisions/076-astryx-design-system.md) "Stage 4a",
-[#397](https://github.com/DeL-TaiseiOzaki/irori/pull/397), open): the owner asked to
+[#397](https://github.com/DeL-TaiseiOzaki/irori/pull/397), published as
+`v0.3.9-preview.1`; verified by its pull request CI, and its three assets match
+`SHA256SUMS.txt`): the owner asked to
 go on to stage 4 after stage 3b merged.
 - **Restyled after Astryx's anatomy, with its tokens:**
   - explorer tree rows (`TreeList`);
@@ -20,8 +46,7 @@ go on to stage 4 after stage 3b merged.
       environment.
     - Four Git tests timed out under load; their files pass when run alone.
   - The screen renders in hearth, light and dark were looked at.
-- **Not covered.** Stage 4b: agent column, session board, Overview map, start
-  screen, website.
+- **Not covered.** Stage 4b.
 
 Astryx design system, stage 3b: the last of Base UI, 2026-11-29 (**0.3.8**,
 [ADR 076](decisions/076-astryx-design-system.md) "Stage 3b",

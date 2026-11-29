@@ -4,7 +4,9 @@
  * danger; running is neutral and told by motion); a sub-session (a hand-off or a
  * CLI's own sub-agent) is framed in the Schema's identity colour, since a
  * folder's sub-agents are declared in its Schema and a hand-off runs as the vault
- * agent its Schema defines.
+ * agent its Schema defines. A card is drawn after Astryx's bordered ClickableCard
+ * (ADR 076 stage 4b): the container radius, the emphasized border on hover and the
+ * muted accent for the conversation on show; a detail is its HoverCard.
  */
 .session-board-pane {
   min-width: 0;
@@ -109,27 +111,28 @@
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 7px 8px 6px;
-  border: 1px solid var(--hair);
-  border-radius: var(--radius-element);
+  gap: var(--spacing-1);
+  padding: calc(var(--spacing-2) - var(--border-width)) calc(var(--spacing-2) + var(--spacing-0-5));
+  border: var(--border-width) solid var(--hair);
+  border-radius: var(--radius-container);
   background: var(--raised);
   color: var(--tx);
   font: inherit;
   text-align: left;
   cursor: pointer;
   min-width: 0;
+  transition: border-color var(--duration-fast) var(--ease-standard);
 }
 .session-card:hover {
-  background: var(--raised-2);
+  border-color: var(--hair-3);
 }
 .session-card:focus-visible {
-  outline: 2px solid var(--focus);
+  outline: var(--focus-outline-width) solid var(--focus);
   outline-offset: 1px;
 }
 .session-card.current {
   border-color: var(--act-line);
-  box-shadow: inset 2px 0 0 var(--focus);
+  background: var(--act-soft);
 }
 .session-card.waiting,
 .session-card.failed {
@@ -144,7 +147,7 @@
   background: transparent;
 }
 .session-card.idle:hover {
-  background: var(--raised);
+  background: var(--color-overlay-hover);
 }
 /* A sub-session: a hand-off (a conversation of its own) is a solid frame, a
    CLI's sub-agent (a step of its parent's run) a dashed one, as ADR 053 draws a
@@ -152,7 +155,7 @@
 .session-card.sub {
   border-color: color-mix(in srgb, var(--schema) 60%, transparent);
   background: color-mix(in srgb, var(--schema) 6%, var(--raised));
-  padding: 5px 7px;
+  padding: calc(var(--spacing-1-5) - var(--border-width)) var(--spacing-2);
 }
 .session-card.sub.sub-agent {
   border-style: dashed;
@@ -225,8 +228,8 @@
    halo; a failure is the danger colour; an ended run is hollow; idle is faint. */
 .session-dot {
   flex: none;
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--tx-3);
   opacity: 0.45;
@@ -266,11 +269,11 @@
   width: 300px;
   max-height: min(420px, calc(100vh - 16px));
   overflow: hidden;
-  padding: 10px 12px;
-  border: 1px solid var(--hair);
-  border-radius: var(--radius-element);
+  padding: var(--spacing-3) var(--spacing-4);
+  border: var(--border-width) solid var(--hair);
+  border-radius: var(--radius-container);
   background: var(--raised);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.28);
+  box-shadow: var(--pop);
   color: var(--tx);
   font-size: 11.5px;
   line-height: 1.45;
@@ -312,11 +315,11 @@
   right: 4px;
   display: grid;
   place-items: center;
-  width: 17px;
-  height: 17px;
+  width: 18px;
+  height: 18px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-inner);
+  border-radius: var(--radius-full);
   background: transparent;
   color: var(--tx-3);
   cursor: pointer;
@@ -332,7 +335,7 @@
   visibility: hidden;
 }
 .session-close:hover {
-  background: var(--chip);
+  background: var(--color-overlay-hover);
   color: var(--tx);
 }
 .session-close:focus-visible {
