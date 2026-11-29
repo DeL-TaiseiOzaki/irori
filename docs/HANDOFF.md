@@ -15,8 +15,8 @@
   tokens and Figtree; the site's screenshots are retaken by
   `scripts/website-screens.ts`; Geist is removed; a hidden level no longer
   shows the ontology's boxes.
-- **State.** Open in [#399](https://github.com/DeL-TaiseiOzaki/irori/pull/399), not
-  merged. This ends ADR 076's stages.
+- **State.** Merged in [#399](https://github.com/DeL-TaiseiOzaki/irori/pull/399)
+  and published as `v0.3.11-preview.1`. This ends ADR 076's stages.
 - **Retaking screenshots.** After `npm run build`, run
   `tsx scripts/website-screens.ts` under a display. On a machine without
   system fonts, give fontconfig a fallback that has `↵` (DejaVu Sans), or the

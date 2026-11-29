@@ -21,7 +21,10 @@ the page and the agents could be resized but not put away.
 
 Astryx design system, stage 4c: the website, 2026-11-29 (**0.3.11**,
 [ADR 076](decisions/076-astryx-design-system.md) "Stage 4c",
-[#399](https://github.com/DeL-TaiseiOzaki/irori/pull/399), open): the owner
+[#399](https://github.com/DeL-TaiseiOzaki/irori/pull/399), published as
+`v0.3.11-preview.1`; verified by its pull request CI, its three assets match
+`SHA256SUMS.txt`, and https://irori-ai.com/ serves the new styles and
+`og-image.png`): the owner
 asked to go on to stage 4c after stage 4b merged, with the screenshots retaken.
 - **Download site and documentation** import the neutral theme's `fonts.css`
   and `src/app/astryx-tokens.css`: Figtree, Astryx's dark side (both sides in
