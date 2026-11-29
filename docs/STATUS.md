@@ -1,7 +1,8 @@
 # Implementation status — notes, native agents and connection onboarding
 
 Astryx design system, stage 3: overlays, 2026-11-29 (**0.3.7**,
-[ADR 076](decisions/076-astryx-design-system.md) "Stage 3"): the owner asked to
+[ADR 076](decisions/076-astryx-design-system.md) "Stage 3",
+[#395](https://github.com/DeL-TaiseiOzaki/irori/pull/395), open): the owner asked to
 continue with stage 3 after stage 2b merged.
 - **Menus and popovers.** 10 menus, 5 context menus and 3 popovers in 15
   files moved from Base UI to Astryx's `DropdownMenu`, `ContextMenu` and

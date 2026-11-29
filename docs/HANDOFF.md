@@ -4,7 +4,8 @@
 ([ADR 076](decisions/076-astryx-design-system.md) "Stage 3").
 - **What changed.** Menus, context menus, popovers and dialogs are Astryx's.
   One popover stays on Base UI: the comment popover beside a selection.
-- **State.** Open as a pull request, not merged.
+- **State.** Open in [#395](https://github.com/DeL-TaiseiOzaki/irori/pull/395),
+  not merged.
 - **Next: stage 3b.**
   - ⌘K's search becomes Astryx's `CommandPalette`. The search has to be
     written as a `SearchSource`, keeping multi-vault grouping and scope.
