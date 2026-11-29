@@ -5,8 +5,8 @@
   registration succeed as ordinary folders, and **変更** says Git is not
   installed (`GitMissingError`, `GitStatus.missing`). See [GIT](GIT.md)
   "Without Git installed".
-- **State.** On branch `feature/without-git`,
-  [#402](https://github.com/DeL-TaiseiOzaki/irori/pull/402), open.
+- **State.** Merged in [#402](https://github.com/DeL-TaiseiOzaki/irori/pull/402)
+  and published as `v0.3.13-preview.1`.
 - **Check.** Run the packaged app on a Windows or macOS machine without Git:
   create a vault, open a folder, then install Git and use **Git を始める**.
 
