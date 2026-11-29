@@ -144,6 +144,11 @@ disagree, this section stands.
   is. The page folds only beside the agents (Ctrl/⌘+Shift+P opens them first);
   the agents open and close with Ctrl/⌘+Shift+A as with their toggle. A folded
   pane is `inert`. Ctrl+B stays the editor's bold.
+  The session board (0.3.15) hides with its own header button and comes back
+  with Ctrl/⌘+Shift+B, in a vault and in irori mode. Both set its window item
+  (`sessions`), so the settings show the same choice and it holds over a
+  restart; it is not a collapsible pane, whose saved 0 px would hide it again
+  each time it returns.
 - **The agent's column** (ADR 059 decision 9). The instruction box is the
   column's one lifted surface: `--composer` with `--composer-shadow`, a 20 px
   radius, and a ring in the focus colour while it is written in. What sits on it
