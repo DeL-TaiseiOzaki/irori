@@ -41,7 +41,7 @@ import {
   layerLabel,
   layerLabels,
   layerRoots,
-  layerSelection,
+  storedLayers,
   movedPath,
   noLayer,
   rootKnowledgeFolder,
@@ -76,7 +76,7 @@ const declaration = z.object({
   contents: z.array(relative).min(1),
   knowledge: knowledgeFolderName.optional(),
   labels: layerLabels.optional(),
-  layers: layerSelection.optional(),
+  layers: storedLayers.optional(),
   rootLayer: z.literal('contents').optional(),
   appearance: brainLook.optional(),
 });
@@ -85,6 +85,12 @@ const rootTaken = (space: Pick<Space, 'labels'>) =>
   t(
     `vault のルートが ${layerLabel(space, 'Knowledge_Base')} のフォルダのあいだは、vault 直下のファイルを ${layerLabel(space, 'contents')} にできません。先に ${layerLabel(space, 'Knowledge_Base')} のフォルダに名前を付けてください。`,
     `The vault's own files cannot be ${layerLabel(space, 'contents')} while its root is the ${layerLabel(space, 'Knowledge_Base')} folder. Give the ${layerLabel(space, 'Knowledge_Base')} folder a name first.`,
+  );
+/** Why a vault cannot be Schema alone (ADR 078). */
+const noNamedLayer = () =>
+  t(
+    'vault には Knowledge か Contents のどちらかの層が要ります。',
+    'A vault needs the Knowledge layer, the Contents layer or both.',
   );
 export const hash = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
 /** Where the unsaved text of one document is kept on this device. */
@@ -396,6 +402,7 @@ export class FileService {
     layers?: readonly NamedLayer[],
   ): Promise<Space> {
     return this.queue.run(async () => {
+      if (layers && !layers.length) throw Error(noNamedLayer());
       root = await fs.realpath(root);
       if (!(await fs.stat(root)).isDirectory()) throw Error('Choose a KB directory');
       let s: Space;
@@ -497,6 +504,7 @@ export class FileService {
         else delete raw.labels;
       }
       if (change.layers !== undefined) {
+        if (change.layers && !change.layers.length) throw Error(noNamedLayer());
         const layers = declaredLayers(change.layers);
         // Connected folders are disconnected first: a vault without Contents shows none (ADR 070).
         if (

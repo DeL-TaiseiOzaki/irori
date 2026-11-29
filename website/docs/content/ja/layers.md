@@ -23,19 +23,19 @@ vault の設定の **層** では、Knowledge と Contents のそれぞれにつ
 
 ## vault が持つ層を選ぶ
 
-すべての vault が資料つきのナレッジベースとは限りません。vault の設定の **層** にある **この vault が持つ層** で、Knowledge と Contents をそれぞれ持つかどうかを選べます。Schema はすべての vault にあります。
+すべての vault が資料つきのナレッジベースとは限りません。vault の設定の **層** にある **この vault が持つ層** で、Knowledge と Contents をそれぞれ持つかどうかを選べます。Schema はすべての vault にあり、Knowledge と Contents の少なくとも一方が必要です。
 
-| 層の組み合わせ                | 例                                             |
-| ----------------------------- | ---------------------------------------------- |
-| Schema + Knowledge + Contents | 資料つきのナレッジベース（初期状態）           |
-| Schema + Knowledge            | ノートやアイデアだけを置く場所                 |
-| Schema + Contents             | コードなどの作業用ワークスペース（ノートなし） |
+| 層の組み合わせ                | 呼び名    | 例                                             |
+| ----------------------------- | --------- | ---------------------------------------------- |
+| Schema + Knowledge + Contents | Vault     | 資料つきのナレッジベース（初期状態）           |
+| Schema + Knowledge            | Corpus    | ノートやアイデアだけを置く場所                 |
+| Schema + Contents             | Container | コードなどの作業用ワークスペース（ノートなし） |
 
-これは例であり、vault の種類ではありません。使い方に合う組み合わせを選んでください。
+設定やホームには、その組み合わせの呼び名が出ます。種類を問わずまとめて指すときは vault と呼びます。アイコンは八角形で、下の 3 つの点が左から Schema・Knowledge・Contents を表し、持っている層の点が塗られます。
 
 外した層は表示されず、新しいノートや接続を受け付けず、vault agent にも伝えられません。ファイルは動かず、選び直すと元の状態に戻ります。Contents を外す前に、その vault のフォルダとリポジトリの接続を解除してください。
 
-Schema と Contents のフォルダ以外にある、vault 自身のファイルは、Knowledge がある vault では Knowledge に、ない vault では Contents に並びます。そのため、コードのリポジトリはそのまま Schema + Contents の vault になります。Contents に並んだファイルは、開く・保存・作成・名前の変更・移動・削除ができ、vault の Git の履歴にも残ります。Contents のフォルダは、これまでどおり外のフォルダやリポジトリを接続する場所で、vault 自身のファイルの下にフォルダ名つきで表示されます。Knowledge も Contents もない vault では、vault 自身のファイルは Schema に並びます。
+Schema と Contents のフォルダ以外にある、vault 自身のファイルは、Knowledge がある vault では Knowledge に、ない vault では Contents に並びます。そのため、コードのリポジトリはそのまま Container になります。Contents に並んだファイルは、開く・保存・作成・名前の変更・移動・削除ができ、vault の Git の履歴にも残ります。Contents のフォルダは、これまでどおり外のフォルダやリポジトリを接続する場所で、vault 自身のファイルの下にフォルダ名つきで表示されます。
 
 両方の層がある vault でも、ノートの横にコードを置けます。Contents の行の **vault 直下のファイルも** をオンにすると、Knowledge はそのフォルダの中だけになります。このとき Knowledge のフォルダは vault のルートではなく、名前のあるフォルダである必要があります。
 

@@ -10,6 +10,7 @@ import type { Entry, Space } from '../domain/types';
 import { classify } from '../domain/scopes';
 import { scopeRevision, type ScopeRevisions } from '../domain/revisions';
 import { t } from '../domain/i18n';
+import { kindWord } from '../domain/layers';
 import { BrainTile } from './BrainTile';
 import { VaultSections } from './BrainPanel';
 import { Crumbs, fileCrumbs } from './NoteBar';
@@ -83,7 +84,7 @@ export function VaultFiles({
   const others = spaces.filter((item) => item.scopeId !== space.scopeId);
   const identity = (
     <>
-      <BrainTile space={space} size={34} radius={10} />
+      <BrainTile space={space} size={34} />
       <span className="brain-names side-names">
         <strong>{space.name}</strong>
         {space.host && (
@@ -124,8 +125,8 @@ export function VaultFiles({
                       {...trigger}
                       className="brain-home-link"
                       aria-label={t(
-                        `表示中の vault: ${space.name}`,
-                        `vault on show: ${space.name}`,
+                        `表示中の ${kindWord(space)}: ${space.name}`,
+                        `${kindWord(space)} on show: ${space.name}`,
                       )}
                     >
                       {identity}
@@ -136,7 +137,7 @@ export function VaultFiles({
                   {others.map((choice) => (
                     <DropdownMenuItem
                       key={choice.scopeId}
-                      icon={<BrainTile space={choice} size={16} radius={4} />}
+                      icon={<BrainTile space={choice} size={16} />}
                       label={choice.name}
                       onClick={() => setChosen(choice.scopeId)}
                     />

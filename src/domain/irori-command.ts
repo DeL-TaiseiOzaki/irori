@@ -264,7 +264,7 @@ export function parseIroriCommand(argv: unknown): IroriCommand {
     ...(text('name') && { name: text('name')!.trim() }),
     ...(category && { category }),
   };
-  // Schema is always there; naming it is how a vault of Schema alone is asked for.
+  // Schema is always there and may be named; Knowledge or Contents must be (ADR 078).
   let layers: NamedLayer[] | undefined;
   if (text('layers') !== undefined) {
     const named: Record<string, NamedLayer | undefined> = {
@@ -281,6 +281,10 @@ export function parseIroriCommand(argv: unknown): IroriCommand {
         '--layers lists the layers the vault has, separated by commas: schema, knowledge, contents. Schema is always one of them.',
       );
     layers = namedLayers.filter((layer) => chosen.some((word) => named[word] === layer));
+    if (!layers.length)
+      throw Error(
+        '--layers names knowledge, contents or both: schema,knowledge,contents is a Vault, schema,contents a Container and schema,knowledge a Corpus.',
+      );
   }
   // A vault irori declares for the first time takes its layers with it (ADR 072).
   const starting = {

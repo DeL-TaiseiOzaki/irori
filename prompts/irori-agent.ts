@@ -37,11 +37,11 @@ const layerList = ({ layers }: Handed) =>
   layers
     ? `${
         layers.knowledge === undefined
-          ? ', no Knowledge layer'
+          ? ', a container: no Knowledge layer'
           : `, knowledge ${JSON.stringify(layers.knowledge)}`
       }${
         layers.contents === undefined
-          ? ', no Contents layer'
+          ? ', a corpus: no Contents layer'
           : `, contents ${layers.contents.map((item) => JSON.stringify(item)).join(', ') || 'none'}`
       }`
     : '';

@@ -84,7 +84,7 @@ irori clone <GitHub URL or owner/name> [--folder <name>] [--parent <folder>] [--
   --category is optional: personal, team, organization or a name of your
   own, one line of at most 40 characters. A vault has none unless given one.
   --layers says which layers the vault has, as for "irori set": a repository
-  of code is schema,contents. It counts for a vault irori declares for the
+  of code is a Container, schema,contents. It counts for a vault irori declares for the
   first time; a folder that already holds a vault's declaration keeps its own.
 
 irori create <folder name> [--parent <folder>] [--name <vault name>] [--category ...] [--layers <layers>]
@@ -238,16 +238,17 @@ irori set <vault> [--name <name>] [--category ...] [--knowledge-label <label>] [
   color (${brainColors.join(', ')}) or its icon (${brainGlyphs.join(', ')},
   or one or two characters such as an emoji; --icon-image takes a PNG, JPEG,
   GIF or WebP file of at most 2 MiB).
-  --layers chooses which layers the vault has, separated by commas: a
-  knowledge base with connected material is schema,knowledge,contents (what
-  a vault starts with), notes alone are schema,knowledge, and a workspace
-  for code is schema,contents. Schema is always one of them. Nothing on disk
+  --layers chooses which layers the vault has, separated by commas: a Vault,
+  a knowledge base with connected material, is schema,knowledge,contents
+  (what a vault starts with); a Corpus, notes alone, is schema,knowledge;
+  and a Container, a workspace for code, is schema,contents. Schema is
+  always one of them, with knowledge, contents or both. Nothing on disk
   moves. A layer left out is not shown, takes no new notes or connections,
   and is not told to the vault's agent. Disconnect the vault's folders before
   leaving Contents out. Naming the layer again brings it back as it was.
   The vault's own files, those outside Schema and its contents folders, are
   Knowledge when it has that layer, otherwise Contents (a repository of code
-  is a vault as it is), and Schema when it has neither. --own contents puts
+  is a Container as it is). --own contents puts
   them in Contents in a vault with both; Knowledge is then its named folder
   alone, so name that folder first if it is the root. --own knowledge puts
   them back. Own files in Contents are changed in place and stay in Git.
@@ -407,6 +408,10 @@ export function indexUpdated(
     : `The indexes of the vault "${vault}" are current (${update.pages} pages).`;
 }
 
+/** What the layers by irori's names make (ADR 078): a Vault, a Container or a Corpus. */
+const layersKind = (layers: string[]) =>
+  layers.includes('Knowledge') ? (layers.includes('Contents') ? 'Vault' : 'Corpus') : 'Container';
+
 /** One vault in `irori list`. */
 export interface ListedVault {
   name: string;
@@ -471,7 +476,8 @@ export function vaultList(
 const line = (workspace: string | undefined) => (item: ListedVault) => {
   const layers = [
     item.category && `category ${item.category}`,
-    item.without?.length && `no ${item.without.join(' or ')} layer`,
+    item.without?.length &&
+      `${item.without.includes('Knowledge') ? 'container' : 'corpus'}: no ${item.without.join(' or ')} layer`,
     item.own && `own files in ${item.own}`,
     item.knowledge && `knowledge ${JSON.stringify(item.knowledge)}`,
     item.contents?.length && `contents ${item.contents.map((c) => JSON.stringify(c)).join(', ')}`,
@@ -604,7 +610,7 @@ export function vaultChanged(vault: {
         vault.look.icon && `icon ${vault.look.icon}`,
       ].filter(Boolean)
     : [];
-  return `The vault is now "${vault.name}"${vault.category ? `, category ${vault.category}` : ''}${vault.labels ? `, with its layers shown as ${JSON.stringify(vault.labels.knowledge)} and ${JSON.stringify(vault.labels.contents)}` : ''}${vault.layers ? `, with the layers ${vault.layers.join(', ')}` : ''}${vault.own ? `, its own files in ${vault.own}` : ''}${look.length ? `, ${look.join(', ')}` : ''}.`;
+  return `The vault is now "${vault.name}"${vault.category ? `, category ${vault.category}` : ''}${vault.labels ? `, with its layers shown as ${JSON.stringify(vault.labels.knowledge)} and ${JSON.stringify(vault.labels.contents)}` : ''}${vault.layers ? `, with the layers ${vault.layers.join(', ')} (a ${layersKind(vault.layers)})` : ''}${vault.own ? `, its own files in ${vault.own}` : ''}${look.length ? `, ${look.join(', ')}` : ''}.`;
 }
 
 /** `irori work`: where the vault's agents work now. */

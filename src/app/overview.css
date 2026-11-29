@@ -250,9 +250,9 @@
 .map-node .brain-tile {
   transition: transform 140ms ease;
 }
-.map-node.waiting .brain-tile {
-  outline: 2px solid var(--attn);
-  outline-offset: 3px;
+.map-node.waiting .brain-tile-ring {
+  stroke: var(--attn);
+  stroke-width: 2;
 }
 .map-node strong {
   font-size: 13.5px;
@@ -754,10 +754,9 @@ button.column-row:hover {
   color: var(--tx);
   font-weight: 600;
 }
-.map-node.handed .brain-tile {
-  box-shadow:
-    0 0 0 2px var(--panel),
-    0 0 0 3.5px var(--tx-2);
+.map-node.handed .brain-tile-ring {
+  stroke: var(--tx-2);
+  stroke-width: 1.5;
 }
 
 /* irori mode's columns (ADR 034): each is a panel of its own, side by side. */

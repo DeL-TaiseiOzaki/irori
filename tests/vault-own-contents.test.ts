@@ -28,7 +28,8 @@ test('The layer of a vault’s own files follows its layers and its choice', () 
   assert.equal(ownLayer(base), 'Knowledge_Base');
   assert.equal(ownLayer({ ...base, layers: ['contents'] }), 'contents');
   assert.equal(ownLayer({ ...base, layers: ['Knowledge_Base'] }), 'Knowledge_Base');
-  assert.equal(ownLayer({ ...base, layers: [] }), 'schema');
+  // An empty list, which no vault is given any more, reads as both (ADR 078).
+  assert.equal(ownLayer({ ...base, layers: [] }), 'Knowledge_Base');
   // The choice counts only beside a named Knowledge folder.
   const both = { ...base, rootLayer: 'contents' as const };
   assert.equal(ownLayer(both), 'contents');

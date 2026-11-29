@@ -58,11 +58,11 @@ interface LayerDeclaration {
 }
 
 /**
- * Whether the vault has the layer (ADR 070). A vault that declares no `layers`
- * has all three, as every vault did before; Schema is never left out.
+ * Whether the vault has the layer (ADR 070). A vault that declares no `layers`,
+ * or an empty list (ADR 078), has all three; Schema is never left out.
  */
 export function hasLayer(space: Pick<LayerDeclaration, 'layers'> | undefined, layer: Layer) {
-  return layer === 'schema' || !space?.layers || space.layers.includes(layer);
+  return layer === 'schema' || !space?.layers?.length || space.layers.includes(layer);
 }
 /** The Knowledge and Contents layers the vault has, in irori's order. */
 export const vaultLayers = (space: Pick<LayerDeclaration, 'layers'> | undefined) =>
@@ -70,17 +70,45 @@ export const vaultLayers = (space: Pick<LayerDeclaration, 'layers'> | undefined)
 /**
  * `layers` as `.irori/scope.json` keeps it: in irori's order without repeats,
  * and absent when the vault has both, so an unchanged vault's file stays as it was.
+ * A list naming neither is read as both (ADR 078): every vault has Knowledge or Contents.
  */
 export function declaredLayers(layers: readonly NamedLayer[] | null | undefined) {
   const chosen = namedLayers.filter((layer) => layers?.includes(layer));
-  return !layers || chosen.length === namedLayers.length ? undefined : chosen;
+  return chosen.length === 0 || chosen.length === namedLayers.length ? undefined : chosen;
 }
+/**
+ * What a vault is called by the layers it has (ADR 078): a **Vault** has
+ * Schema, Knowledge and Contents, a **Container** Schema and Contents, and a
+ * **Corpus** Schema and Knowledge. "vault" still names all three where the
+ * kind does not matter.
+ */
+export type VaultKind = 'vault' | 'container' | 'corpus';
+export function vaultKind(space: Pick<LayerDeclaration, 'layers'> | undefined): VaultKind {
+  const notes = hasLayer(space, 'Knowledge_Base');
+  const materials = hasLayer(space, 'contents');
+  return notes && !materials ? 'corpus' : materials && !notes ? 'container' : 'vault';
+}
+const kindNames: Record<VaultKind, string> = {
+  vault: 'Vault',
+  container: 'Container',
+  corpus: 'Corpus',
+};
+/** The kind's name as a title or a badge: `Vault`, `Container` or `Corpus`. */
+export const kindName = (space: Pick<LayerDeclaration, 'layers'> | undefined) =>
+  kindNames[vaultKind(space)];
+/** The kind's name inside a sentence: `vault`, `container` or `corpus`. */
+export const kindWord = (space: Pick<LayerDeclaration, 'layers'> | undefined) => vaultKind(space);
+/** The kind the chosen Knowledge and Contents layers make. */
+export const kindOfLayers = (layers: readonly NamedLayer[]) => vaultKind({ layers });
 /** The vault has no such layer: what a request that needs it is refused with. */
-export const noLayer = (space: Pick<LayerDeclaration, 'labels'> & { name: string }, layer: Layer) =>
+export const noLayer = (
+  space: Pick<LayerDeclaration, 'labels' | 'layers'> & { name: string },
+  layer: Layer,
+) =>
   Error(
     t(
-      `vault「${space.name}」には ${layerLabel(space, layer)} 層がありません。vault の設定の「層」で選べます。`,
-      `The vault "${space.name}" has no ${layerLabel(space, layer)} layer. Its settings choose its layers.`,
+      `${kindWord(space)}「${space.name}」には ${layerLabel(space, layer)} 層がありません。${kindWord(space)} の設定の「層」で選べます。`,
+      `The ${kindWord(space)} "${space.name}" has no ${layerLabel(space, layer)} layer. Its settings choose its layers.`,
     ),
   );
 
@@ -145,8 +173,14 @@ export const knowledgeFolderName = z.union([z.literal(rootKnowledgeFolder), laye
 const labelLength = 40;
 const perNamedLayer = <T extends z.ZodType>(label: T) =>
   z.object({ Knowledge_Base: label, contents: label }).strict();
-/** The Knowledge and Contents layers a vault has; an empty list is a vault of Schema alone. */
-export const layerSelection = z.array(z.enum(['Knowledge_Base', 'contents'])).max(2);
+const namedLayer = z.enum(['Knowledge_Base', 'contents']);
+/** The Knowledge and Contents layers a vault is given: at least one (ADR 078). */
+export const layerSelection = z.array(namedLayer).min(1).max(2);
+/**
+ * `layers` as read from `.irori/scope.json`. An empty list, which irori 0.2.94
+ * to 0.3.15 wrote for a vault of Schema alone, is read as both layers (ADR 078).
+ */
+export const storedLayers = z.array(namedLayer).max(2).transform(declaredLayers);
 export const layerLabelText = z.string().trim().min(1).max(labelLength);
 export const layerLabels = perNamedLayer(layerLabelText.optional());
 /** A change to the shown names: an empty or `null` one returns to irori's. */

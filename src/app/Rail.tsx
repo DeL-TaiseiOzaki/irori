@@ -127,7 +127,7 @@ export const Rail = memo(function Rail({
                 <span />
               </span>
             )}
-            <BrainTile space={space} size={34} radius={9} ring={active ? 'active' : 'panel'} />
+            <BrainTile space={space} size={32} ring={active ? 'active' : 'panel'} />
             {state === 'waiting' && <span className="rail-dot" aria-hidden="true" />}
           </button>
           <span className="rail-label" aria-hidden="true">
@@ -236,7 +236,7 @@ export const Rail = memo(function Rail({
                     )}
                     <span className="rail-folder" aria-hidden="true">
                       {members.slice(0, 4).map((space) => (
-                        <BrainTile key={space.scopeId} space={space} size={13} radius={4} />
+                        <BrainTile key={space.scopeId} space={space} size={13} />
                       ))}
                     </span>
                     {state === 'waiting' && <span className="rail-dot" aria-hidden="true" />}

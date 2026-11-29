@@ -369,7 +369,7 @@ export function YourAiScreen({
                 const brain = agents.get(space.scopeId);
                 return (
                   <div key={space.scopeId} className="you-brain-row" role="listitem">
-                    <BrainTile space={space} size={26} radius={8} />
+                    <BrainTile space={space} size={26} />
                     <span className="you-brain-names">
                       <strong>{`${space.name} agent`}</strong>
                       <small>

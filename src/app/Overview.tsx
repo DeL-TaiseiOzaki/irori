@@ -145,7 +145,7 @@ function AiCard({
   return (
     <section className={`ai-card ${aiState(ai)}`} role="group" aria-label={`${space.name} agent`}>
       <header>
-        {named && <BrainTile space={space} size={22} radius={7} />}
+        {named && <BrainTile space={space} size={22} />}
         <Icon name="agent" size={13} className="ai-card-spark" />
         <span className="ai-card-name">{named ? `${space.name} agent` : agentNames[agent]}</span>
         <StateWords ai={ai} />
@@ -354,7 +354,7 @@ function OverviewMap({
             className="map-pill"
             style={at(curve(node(link.from), node(link.to)).label)}
           >
-            <BrainTile space={space(link.from)} size={14} radius={4} />
+            <BrainTile space={space(link.from)} size={14} />
             {noteLabel(link.path)}
           </span>
         ))}
@@ -379,7 +379,7 @@ function OverviewMap({
             >
               {/* The brain floats inside a still button, so a pointer can hold on to it. */}
               <span className="map-node-body" style={{ animationDelay: `${-index * 1.3}s` }}>
-                <BrainTile space={brain} size={64} radius={18} />
+                <BrainTile space={brain} size={64} />
                 <strong>{brain.name}</strong>
                 <StateWords ai={ai} />
               </span>
@@ -445,7 +445,7 @@ function BrainColumn({
           aria-label={t(`${space.name} を開く`, `Open ${space.name}`)}
           onClick={() => actions.onEnter(space)}
         >
-          <BrainTile space={space} size={30} radius={9} />
+          <BrainTile space={space} size={30} />
           <span>
             <strong>{space.name}</strong>
             {space.host ? (
@@ -655,7 +655,7 @@ function OverviewComposer({
               checked={item.scopeId === space.scopeId}
               onChange={() => setTarget(item.scopeId)}
             />
-            <BrainTile space={item} size={16} radius={5} />
+            <BrainTile space={item} size={16} />
             {item.name}
           </label>
         ))}

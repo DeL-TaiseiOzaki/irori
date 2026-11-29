@@ -152,7 +152,7 @@ import {
   type AgentDefinition,
 } from './agent-definitions';
 import { categoryName } from '../domain/brains';
-import { hasLayer, knowledgeFolder, shownFolder } from '../domain/layers';
+import { hasLayer, kindWord, knowledgeFolder, shownFolder } from '../domain/layers';
 import {
   brainOfPath,
   onThisDevice,
@@ -1384,7 +1384,7 @@ export class AgentService {
         },
         commands,
       ),
-      pointer: vaultIntroPointer(vault.name, commands),
+      pointer: vaultIntroPointer(vault.name, commands, kindWord(vault)),
     };
   }
   /**
