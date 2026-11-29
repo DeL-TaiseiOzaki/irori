@@ -1,5 +1,30 @@
 # Implementation status — notes, native agents and connection onboarding
 
+Notes without Git, 2026-11-29 (**0.3.13**,
+[0.3.13-preview.1](releases/0.3.13-preview.1.md),
+[#402](https://github.com/DeL-TaiseiOzaki/irori/pull/402), open): the owner asked for irori
+to be usable without Git installed.
+- **Missing Git is its own error.** `GitProcess` turns a spawn `ENOENT` into
+  `GitMissingError`; other start failures keep "Git を起動できません".
+- **Vaults.** `inspectRepository` (now taking an optional runner) reports
+  any folder as `folder` without Git, so registration proceeds;
+  `GitService.create` keeps the folder without `git init`; `firstCommit`
+  returns a notice that the vault was made without Git.
+- **Changes.** `GitStatus.missing` drives "Git が見つかりません" in `GitPanel`
+  and hides **Git を始める**; `init` refuses with the same error. Clone,
+  submodules, publish and environment restore still need Git.
+- **Docs.** READMEs, the website's installation, quick start and Git pages,
+  and [GIT](GIT.md) "Without Git installed" say Git is needed for history and
+  sync, not for notes.
+- **Verification** (Linux, before the pull request)
+  - `tsc --noEmit` and `prettier --check` pass.
+  - `tests/git-missing.test.ts` (2 tests) with `git.test.ts` and
+    `git-publish.test.ts`: 28 of 28 pass.
+  - `npm test`: 856 tests, 848 passed, 7 skipped, 1 failed: the known
+    `ssh -G` permission failure of that host.
+- **Not covered.** No Electron run on a machine without Git; the missing
+  executable is simulated by a command name on no search path.
+
 Fold the panels away, 2026-11-29 (**0.3.12**, owner request,
 [#400](https://github.com/DeL-TaiseiOzaki/irori/pull/400)): the vault panel,
 the page and the agents could be resized but not put away.

@@ -90,6 +90,22 @@ export class GitError extends Error {
   }
 }
 
+/**
+ * Git itself could not be started: it is not installed, or not on the PATH irori
+ * gives child processes. Vaults still open and edit as ordinary folders; only Git's
+ * own features wait for it.
+ */
+export class GitMissingError extends Error {
+  constructor() {
+    super(
+      t(
+        'Git が見つかりません。Git をインストールすると、履歴・同期が使えるようになります。',
+        'Git was not found. Install Git to use history and sync.',
+      ),
+    );
+  }
+}
+
 /** The GitHub CLI executable on the PATH irori gives child processes, if installed. */
 export async function findGitHubCli(env = agentEnv(), platform = process.platform) {
   const search = (platform === 'win32' ? (env.Path ?? env.PATH) : env.PATH) ?? '';
@@ -256,8 +272,11 @@ export class GitProcess {
         diagnostic = (diagnostic + bytes.toString()).slice(-16000);
       });
       child.stdin?.on('error', () => {});
-      child.on('error', () => {
-        failure ??= Error(t('Git を起動できません。', 'Could not start Git.'));
+      child.on('error', (error: NodeJS.ErrnoException) => {
+        failure ??=
+          error.code === 'ENOENT'
+            ? new GitMissingError()
+            : Error(t('Git を起動できません。', 'Could not start Git.'));
       });
       child.on('close', (code) => {
         clearTimeout(timer);

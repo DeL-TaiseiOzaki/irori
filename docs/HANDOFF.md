@@ -1,5 +1,15 @@
 # irori continuation handoff
 
+**Notes without Git, 0.3.13.**
+- **What changed.** Without a `git` executable, vault creation and folder
+  registration succeed as ordinary folders, and **変更** says Git is not
+  installed (`GitMissingError`, `GitStatus.missing`). See [GIT](GIT.md)
+  "Without Git installed".
+- **State.** On branch `feature/without-git`,
+  [#402](https://github.com/DeL-TaiseiOzaki/irori/pull/402), open.
+- **Check.** Run the packaged app on a Windows or macOS machine without Git:
+  create a vault, open a folder, then install Git and use **Git を始める**.
+
 **Fold the panels away, 0.3.12** (owner request, 2026-11-29,
 [#400](https://github.com/DeL-TaiseiOzaki/irori/pull/400)).
 - **What changed.** The vault panel is `collapsible` to 0 px: dragged past its

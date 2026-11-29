@@ -5,7 +5,7 @@ description: Open a vault, write your first note, and ask AI to take the next st
 
 ## Prepare
 
-[Install irori](installation.md) and [Git](https://git-scm.com/downloads). If you want to use AI, install your preferred CLI and sign in before using it in irori.
+[Install irori](installation.md). To use history and sync with GitHub, also install [Git](https://git-scm.com/downloads); writing notes does not need it. If you want to use AI, install your preferred CLI and sign in before using it in irori.
 
 Try a copy of your notes or an empty folder first to get familiar with the interface and saving.
 

@@ -5,7 +5,7 @@ description: vault を開き、最初のノートを書いて、AI に続きを�
 
 ## 準備する
 
-[irori をインストール](installation.md)し、[Git](https://git-scm.com/downloads)を用意します。AI も使う場合は、使いたい CLI をインストールし、あらかじめログインしてください。
+[irori をインストール](installation.md)します。履歴や GitHub との同期を使う場合は [Git](https://git-scm.com/downloads) も用意します（ノートを書くだけなら不要です）。AI も使う場合は、使いたい CLI をインストールし、あらかじめログインしてください。
 
 最初は手元のノートをコピーしたフォルダか、空のフォルダで試すと、画面と保存の動きを確認できます。
 

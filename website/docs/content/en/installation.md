@@ -30,7 +30,7 @@ If macOS blocks the first launch, choose **System Settings → Privacy & Securit
 
 ## Prepare Git and AI
 
-Install [Git](https://git-scm.com/downloads). To publish vaults to GitHub or save your environment there, also install the [GitHub CLI](https://cli.github.com/) `gh`. Sign in with **Sign in to GitHub** under irori's **Settings → Account**, or with `gh auth login` in a terminal. AI agents support Claude Code, Codex, OpenCode, Pi, Hermes Agent, and the Antigravity CLI. Install and authenticate your chosen CLI first. You do not need an irori account or an irori-specific API key.
+irori uses [Git](https://git-scm.com/downloads) for history and sync with GitHub. Without it you can still create and open vaults and edit notes; install Git later and choose **Start Git** in the vault's **Changes** to begin a history. Getting a vault from GitHub, publishing one and saving your environment need Git. To publish vaults to GitHub or save your environment there, also install the [GitHub CLI](https://cli.github.com/) `gh`. Sign in with **Sign in to GitHub** under irori's **Settings → Account**, or with `gh auth login` in a terminal. AI agents support Claude Code, Codex, OpenCode, Pi, Hermes Agent, and the Antigravity CLI. Install and authenticate your chosen CLI first. You do not need an irori account or an irori-specific API key.
 
 The app notifies you when a new build is available. Choose **Update and restart** to install it.
 
