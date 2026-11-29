@@ -194,7 +194,7 @@ try {
         await expect(page.getByRole('menuitem', { name: item, exact: true })).toBeEnabled();
       await page.getByRole('menuitem', { name: 'vault の設定', exact: true }).click();
       const settings = page.getByRole('dialog', { name: 'vault の設定' });
-      await expect(settings.getByRole('status')).toContainText('フォルダの変更と vault の削除');
+      await expect(settings.getByRole('status')).toContainText('実行中のため層と削除はロック');
       await expect(settings.getByRole('textbox', { name: 'Contents のフォルダ' })).toBeDisabled();
       await expect(
         settings.getByRole('button', { name: 'vault を削除', exact: true }),
@@ -284,7 +284,9 @@ try {
       await expect(page.getByRole('button', { name: 'フォルダを選ぶ', exact: true })).toBeEnabled();
       const leftover = page.locator('.stray-card').filter({ hasText: 'leftover' });
       await expect(leftover.getByRole('button', { name: 'ゴミ箱に移動' })).toBeDisabled();
-      await expect(page.getByRole('status').filter({ hasText: '実行が終わると' })).toBeVisible();
+      await expect(
+        page.getByRole('status').filter({ hasText: '実行中のため接続の変更不可' }),
+      ).toBeVisible();
       await page.screenshot({ path: 'test-results/irori-connections-during-run.png' });
       await page.keyboard.press('Escape');
       await expect(page.getByRole('button', { name: 'フォルダを選ぶ', exact: true })).toHaveCount(
@@ -302,7 +304,9 @@ try {
       expect((await requests()).length).toBe(3);
       await page.getByRole('button', { name: 'ハーネス検証 のクラウド接続' }).click();
       await expect(leftover.getByRole('button', { name: 'ゴミ箱に移動' })).toBeEnabled();
-      await expect(page.getByRole('status').filter({ hasText: '実行が終わると' })).toHaveCount(0);
+      await expect(
+        page.getByRole('status').filter({ hasText: '実行中のため接続の変更不可' }),
+      ).toHaveCount(0);
       await page.keyboard.press('Escape');
       await rm(path.join(root, 'contents', 'leftover'), { recursive: true });
       // After the run, the connected folders are taken out and unregistered.

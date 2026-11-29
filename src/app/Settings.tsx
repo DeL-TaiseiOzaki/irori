@@ -6,7 +6,7 @@ import { BrainTile } from './BrainTile';
 import { UpdateNotice, updateWaiting, useUpdateState } from './UpdateNotice';
 import { AccountSection, RestoreEnvironment } from './AccountSync';
 import { IroriAgentFolderSection } from './IroriAgentFolder';
-import { RemoteHostsSettings, sshHostsLead, useRemoteHosts } from './RemoteHosts';
+import { RemoteHostsSettings, useRemoteHosts } from './RemoteHosts';
 import { appVersion } from './branding';
 import { ErrorMessage } from './ErrorMessage';
 import { shortcut } from './shortcuts';
@@ -76,22 +76,6 @@ const themeChoiceLabels: Partial<Record<Theme, () => string>> = {
   system: () => t('システム', 'Match system'),
 };
 
-/** What the chosen theme looks like, under the themes. */
-const themeNotes: Record<Theme, () => string> = {
-  system: () =>
-    t(
-      'OS の外観に合わせて、明るいときは「いろり」、暗いときは「ダーク」になります。',
-      'Follows the system: Hearth while it is light, Dark while it is dark.',
-    ),
-  hearth: () =>
-    t(
-      'まわりはグラファイト、ノートは紙の色です。',
-      'Graphite around the note, paper for the note itself.',
-    ),
-  light: () => t('まわりもノートも紙の色です。', 'Paper throughout.'),
-  dark: () => t('まわりもノートもグラファイトです。', 'Graphite throughout.'),
-};
-
 const fontLabels: Record<MarkdownFont, () => string> = {
   system: () => t('システム', 'System'),
   sans: () => t('ゴシック', 'Sans-serif'),
@@ -105,15 +89,6 @@ const marginLabels: Record<PageMargins, () => string> = {
   standard: () => t('標準', 'Standard'),
   small: () => t('小', 'Small'),
   minimal: () => t('最小', 'Minimal'),
-};
-
-/** What the chosen side margins do, under them; the widths are `style.css`'s `--page-width`. */
-const marginNotes: Record<PageMargins, () => string> = {
-  standard: () =>
-    t('本文を読みやすい幅（696px）に収めます。', 'Keeps the text to a reading width (696 px).'),
-  small: () =>
-    t('本文を広め（1000px まで）に使います。', 'Lets the text run wider, up to 1000 px.'),
-  minimal: () => t('本文をノートの幅いっぱいに広げます。', 'Lets the text fill the whole page.'),
 };
 
 const sizeLabels: Record<TextSize, () => string> = {
@@ -142,21 +117,12 @@ const accessChoiceLabels: Record<AgentAccess, () => string> = {
   'full-access': () => t('フルアクセス', 'Full access'),
 };
 
-const accessDetails: Record<AgentAccess, () => string> = {
-  default: () => t('各 CLI の承認に従います。', "Follows each CLI's approvals."),
-  'full-access': () =>
-    t(
-      '承認を求めずにコマンドを実行し、ファイルを変更します。',
-      'Runs commands and changes files without asking.',
-    ),
-};
-
 /** Where on the window each group of optional controls appears (ADR 059). */
 const windowAreaLabels: Record<WindowItemArea, () => string> = {
-  composer: () => t('エージェントへの指示の入力欄', 'Under the instruction box'),
-  conversation: () => t('会話の上部', "At the top of an agent's column"),
-  beside: () => t('エージェントの列の右', "Right of the agents' columns"),
-  status: () => t('ステータスバー（ウィンドウの下端）', "The status bar, along the window's foot"),
+  composer: () => t('入力欄', 'Composer'),
+  conversation: () => t('会話ヘッダー', 'Column header'),
+  beside: () => t('会話の横', 'Side pane'),
+  status: () => t('ステータスバー', 'Status bar'),
 };
 
 const windowItemLabels: Record<WindowItem, () => string> = {
@@ -169,55 +135,6 @@ const windowItemLabels: Record<WindowItem, () => string> = {
   branch: () => t('ブランチ', 'Branch'),
   terminal: () => t('ターミナル', 'Terminal'),
   version: () => t('バージョン', 'Version'),
-};
-
-/** What turning an item on puts on the window, and what holds while it is off. */
-const windowItemNotes: Record<WindowItem, () => string> = {
-  access: () =>
-    t(
-      '入力欄の会話の設定メニューで、その会話が承認なしでどこまで動けるかを切り替えられます。オフのあいだ、新しい会話は「エージェント → 共通」で選んだアクセスで始まります。フルアクセスの会話では、オフでも表示されます。',
-      "Lets the conversation's menu under the instruction box change how far it may act without asking. Off, a new conversation starts in the access chosen under Agents → Shared. A conversation in full access shows it even when this is off.",
-    ),
-  model: () =>
-    t(
-      '入力欄の会話の設定メニューで、使うモデルと思考量を選べます。オフのあいだは、最後に選んだもの（選んでいなければ CLI の既定）で動きます。',
-      "Lets the conversation's menu under the instruction box choose its model and thinking level. Off, it runs with the last choice, or the CLI's default where none was made.",
-    ),
-  skill: () =>
-    t(
-      'その依頼で使うスキルを、入力欄で選べます。スキルのある vault の vault agent に出ます。オフのあいだ、依頼にスキルは添えられません。',
-      'Lets a request name the skill it uses; shown for the vault agent of a vault that has skills. Off, no skill goes with a request.',
-    ),
-  personLines: () =>
-    t(
-      '人が書いた行のあるノートを開いているとき、その行をエージェントに伝えるかを入力欄で選べます。オフのあいだは伝えません。',
-      'With a note that has lines a person wrote, lets a request tell the agent which they are. Off, they are not told.',
-    ),
-  columns: () =>
-    t(
-      '会話の列を増やすボタンと、本文を隠すボタンを出します。本文を隠しているあいだは、オフでも戻すボタンが表示されます。',
-      'Shows the buttons that add a column and hide the page. While the page is hidden, the button that shows it stays even when this is off.',
-    ),
-  sessions: () =>
-    t(
-      'ワークスペースの会話を、要対応・実行中・完了・開いている の小さなカードで並べる列を、エージェントの列の右に出します。引き継ぎと CLI のサブエージェントは、枠の色が違うカードで親の会話の下に出ます。オフでも会話はタブと列で開けます。',
-      "Shows a column right of the agents' columns that lists the workspace's conversations as small cards: needs you, working, done and open. Hand-offs and a CLI's own sub-agents show under their conversation, framed in another colour. Off, conversations still open as tabs and columns.",
-    ),
-  branch: () =>
-    t(
-      '開いている vault の Git ブランチと、まだ送っていない・受け取っていないコミットの数を出します。',
-      'Shows the Git branch of the vault on show, and how many commits wait to be pushed or pulled.',
-    ),
-  terminal: () =>
-    t(
-      'ターミナルを開くボタンを、ステータスバーと vault のホームに出します。オフでも Ctrl+` で開閉でき、開いているあいだはボタンが表示されます。',
-      "Shows the button that opens the terminal, in the status bar and on a vault's home. Off, Ctrl+` still opens and closes it, and the button stays while it is open.",
-    ),
-  version: () =>
-    t(
-      'irori のバージョンを出します。「アカウントと更新 → 更新」でも確かめられます。',
-      "Shows irori's version, which Account and updates → Updates names too.",
-    ),
 };
 
 // Each language is named in itself, so it can be found whichever is showing.
@@ -424,9 +341,6 @@ function SwitchRow({
         )}
         {children}
       </div>
-      <span className="settings-switch-state" aria-hidden="true">
-        {checked ? t('オン', 'On') : t('オフ', 'Off')}
-      </span>
       <Switch
         className="settings-switch"
         size="sm"
@@ -503,8 +417,8 @@ function Group({ title, children }: { title?: string; children: ReactNode }) {
   );
 }
 
-/** One part of the settings: its name, what it governs, and its groups. */
-function Page({ part, lead, children }: { part: Part; lead: ReactNode; children: ReactNode }) {
+/** One part of the settings: its icon, name, and groups. */
+function Page({ part, children }: { part: Part; children: ReactNode }) {
   return (
     <div className="settings-page">
       <header className="settings-page-head">
@@ -512,26 +426,105 @@ function Page({ part, lead, children }: { part: Part; lead: ReactNode; children:
           <Icon name={part.icon} size={18} />
           {part.label()}
         </h3>
-        <p>{lead}</p>
       </header>
       {children}
     </div>
   );
 }
 
-/**
- * A few lines in the note's own face, size, spacing and side margins, which the
- * root's attributes set as they do for every note, so a choice shows at once.
- */
+function ThemeThumb({ theme }: { theme: Theme }) {
+  return (
+    <span className="theme-thumb" data-theme-thumb={theme} aria-hidden="true">
+      <span className="theme-thumb-chrome" />
+      <span className="theme-thumb-stage" />
+    </span>
+  );
+}
+
+function SpacingGlyph({ spacing }: { spacing: LineSpacing }) {
+  return (
+    <span className={`spacing-glyph spacing-${spacing}`} aria-hidden="true">
+      <span />
+      <span />
+      <span />
+    </span>
+  );
+}
+
+function MarginGlyph({ margins }: { margins: PageMargins }) {
+  return (
+    <span className={`margin-glyph margin-${margins}`} aria-hidden="true">
+      <span />
+      <span />
+    </span>
+  );
+}
+
+function WindowDiagram({
+  items,
+  highlighted,
+}: {
+  items: Record<WindowItem, boolean>;
+  highlighted: WindowItemArea | null;
+}) {
+  const active = (area: WindowItemArea) => highlighted === area;
+  const any = (keys: readonly WindowItem[]) => keys.some((key) => items[key]);
+  return (
+    <figure className="window-diagram" aria-hidden="true">
+      <div className="window-diagram-shell">
+        <div className="window-diagram-rail" />
+        <div className="window-diagram-stage" />
+        <div className="window-diagram-agent">
+          <div
+            className="window-diagram-zone"
+            data-area="conversation"
+            data-active={active('conversation')}
+          >
+            <span className="window-diagram-bar" data-on={any(['columns'])} />
+          </div>
+          <div className="window-diagram-thread" />
+          <div
+            className="window-diagram-zone"
+            data-area="composer"
+            data-active={active('composer')}
+          >
+            <span className="window-diagram-chip" data-on={items.access || items.model} />
+            <span className="window-diagram-chip" data-on={items.skill} />
+            <span className="window-diagram-chip" data-on={items.personLines} />
+          </div>
+        </div>
+        <div
+          className="window-diagram-zone window-diagram-beside"
+          data-area="beside"
+          data-active={active('beside')}
+          data-on={items.sessions}
+        >
+          <span className="window-diagram-card" data-on={items.sessions} />
+          <span className="window-diagram-card" data-on={items.sessions} />
+        </div>
+      </div>
+      <div
+        className="window-diagram-zone window-diagram-status"
+        data-area="status"
+        data-active={active('status')}
+      >
+        <span className="window-diagram-pill" data-on={items.branch} />
+        <span className="window-diagram-pill" data-on={items.terminal} />
+        <span className="window-diagram-pill" data-on={items.version} />
+      </div>
+    </figure>
+  );
+}
+
 function NotePreview() {
   return (
     <figure className="settings-preview" aria-label={t('ノートの見本', 'A sample note')}>
       <div className="settings-preview-page">
-        <p className="settings-preview-title">{t('ノートの見本', 'A sample note')}</p>
+        <p className="settings-preview-title">{t('朝のメモ', 'Morning note')}</p>
         <p>
           {t(
-            'ノートの本文はこのように表示されます。フォント・文字の大きさ・行間・左右の余白を選ぶと、ここにすぐ反映されます。',
-            'This is how the text of a note reads. Choose a font, a text size, a line spacing or side margins and it shows here at once.',
+            '考えを一行ずつ置いていく。フォントや文字の大きさ、余白を整えると、静かな紙面が立ち上がる。',
+            'Set one thought down at a time. Type, size, and margins shape a quiet page at once.',
           )}
         </p>
       </div>
@@ -639,7 +632,8 @@ export function Settings({
 }) {
   const updates = useUpdateState(host);
   const [open, setOpen] = useState(false),
-    [restoring, setRestoring] = useState(false);
+    [restoring, setRestoring] = useState(false),
+    [activeWindowArea, setActiveWindowArea] = useState<WindowItemArea | null>(null);
   const shownParts = parts.filter((part) => !(start && part.id === 'updates'));
   const [part, setPart] = useState<PartId>(lastPart);
   // Each CLI's version, asked for while the part that lists them is on show.
@@ -717,30 +711,20 @@ export function Settings({
         return { text: `${fontLabels[font]()}${list}${sizePixels[size]}px` };
       case 'window':
         return {
-          text: itemsShown
-            ? t(
-                `表示中 ${itemsShown} / ${windowItems.length}`,
-                `${itemsShown} of ${windowItems.length} shown`,
-              )
-            : t('すべてオフ', 'All off'),
+          text: `${itemsShown} / ${windowItems.length}`,
         };
       case 'agents':
         return {
-          text: t(
-            `新しい会話：${accessChoiceLabels[agentAccess]()}`,
-            `New conversations: ${accessChoiceLabels[agentAccess]()}`,
-          ),
+          text: accessChoiceLabels[agentAccess](),
           attention: agentAccess === 'full-access',
         };
       case 'irori-agent':
-        return { text: t('ワークスペース全体を担当', 'Works across the workspace') };
+        return { text: '' };
       case 'vault-agent':
         return { text: vaultAgent ? t('オン', 'On') : t('オフ', 'Off') };
       case 'routines':
         return {
-          text:
-            [javascript.on && 'JavaScript', python.on && 'Python'].filter(Boolean).join(list) ||
-            t('実行環境なし', 'No runtimes'),
+          text: [javascript.on && 'JavaScript', python.on && 'Python'].filter(Boolean).join(list),
         };
       case 'ssh-hosts': {
         const connected = remote.filter((item) => item.state === 'connected').length;
@@ -750,15 +734,15 @@ export function Settings({
         );
         return {
           text: !remote.length
-            ? t('なし', 'None')
+            ? ''
             : connected
-              ? t(`${count}・接続中 ${connected}`, `${count}, ${connected} connected`)
+              ? t(`${count}・接続 ${connected}`, `${count}, ${connected} connected`)
               : count,
           attention: remote.some((item) => item.state === 'error'),
         };
       }
       case 'account':
-        return { text: t('GitHub に環境を保存', 'Environment on GitHub') };
+        return { text: '' };
       case 'updates':
         return {
           text: waiting ? `${appVersion}${list}${t('更新あり', 'Update available')}` : appVersion,
@@ -766,9 +750,7 @@ export function Settings({
         };
     }
   };
-  const needsWorkspace = (
-    <Aside>{t('ワークスペースを開くと設定できます', 'Set in a workspace')}</Aside>
-  );
+  const needsWorkspace = <Aside>{t('要ワークスペース', 'Needs workspace')}</Aside>;
   const pages: Record<PartId, () => ReactNode> = {
     general: () => (
       <Group>
@@ -787,11 +769,9 @@ export function Settings({
           options={themes}
           label={(option) => themeLabels[option]()}
           shown={(option) => (themeChoiceLabels[option] ?? themeLabels[option])()}
-          render={(option) => <Icon name={option} size={15} />}
+          render={(option) => <ThemeThumb theme={option} />}
           onChange={chooseThemeValue}
-        >
-          <p className="settings-note">{themeNotes[theme]()}</p>
-        </Choices>
+        />
       </Group>
     ),
     notes: () => (
@@ -829,6 +809,7 @@ export function Settings({
             value={spacing}
             options={lineSpacings}
             label={(option) => spacingLabels[option]()}
+            render={(option) => <SpacingGlyph spacing={option} />}
             onChange={chooseSpacing}
           />
           <Choices
@@ -837,23 +818,17 @@ export function Settings({
             value={margins}
             options={pageMargins}
             label={(option) => marginLabels[option]()}
+            render={(option) => <MarginGlyph margins={option} />}
             onChange={chooseMargins}
-          >
-            <p className="settings-note">{marginNotes[margins]()}</p>
-          </Choices>
+          />
         </Group>
       </>
     ),
     window: () => (
       <>
+        <WindowDiagram items={items} highlighted={activeWindowArea} />
         <Group>
-          <Row
-            label={t('まとめて切り替える', 'All at once')}
-            description={t(
-              '既定では、設定や開発向けの項目を画面に出しません。',
-              'By default the window leaves out settings and developer tools.',
-            )}
-          >
+          <Row label={t('表示項目', 'Controls')}>
             <span className="settings-row-actions">
               <button
                 type="button"
@@ -875,17 +850,24 @@ export function Settings({
           </Row>
         </Group>
         {windowItemAreas.map((area) => (
-          <Group key={area.id} title={windowAreaLabels[area.id]()}>
-            {area.items.map((item) => (
-              <SwitchRow
-                key={item}
-                label={windowItemLabels[item]()}
-                description={windowItemNotes[item]()}
-                checked={items[item]}
-                onChange={(on) => chooseItems({ [item]: on })}
-              />
-            ))}
-          </Group>
+          <div
+            key={area.id}
+            onMouseEnter={() => setActiveWindowArea(area.id)}
+            onMouseLeave={() => setActiveWindowArea((prev) => (prev === area.id ? null : prev))}
+            onFocus={() => setActiveWindowArea(area.id)}
+            onBlur={() => setActiveWindowArea((prev) => (prev === area.id ? null : prev))}
+          >
+            <Group title={windowAreaLabels[area.id]()}>
+              {area.items.map((item) => (
+                <SwitchRow
+                  key={item}
+                  label={windowItemLabels[item]()}
+                  checked={items[item]}
+                  onChange={(on) => chooseItems({ [item]: on })}
+                />
+              ))}
+            </Group>
+          </div>
         ))}
       </>
     ),
@@ -894,40 +876,27 @@ export function Settings({
         <Group>
           <Choices
             legend={t('新しい会話のアクセス', 'Access of a new conversation')}
-            description={t(
-              '新しく始める会話が、承認なしでどこまで動けるかを選びます。',
-              'How far a new conversation may act without asking.',
-            )}
             name="agent-access"
             value={agentAccess}
             options={agentAccessModes}
             label={(option) => accessLabels[option]()}
             shown={(option) => accessChoiceLabels[option]()}
-            detail={(option) => accessDetails[option]()}
             tone={(option) => (option === 'full-access' ? 'attention' : undefined)}
             onChange={onAgentAccess}
           >
-            <p className={`settings-note ${agentAccess === 'full-access' ? 'attention' : ''}`}>
-              {agentAccess === 'full-access'
-                ? t(
-                    'irori agent と vault agent の新しい会話は、すべてフルアクセスで始まります。エージェントは承認を求めずにコマンドを実行してファイルを変更し、あなたのユーザーで届く範囲すべてに届きます。会話ごとに標準へ切り替えられます。今ある会話のアクセスは変わりません。',
-                    'Every new conversation of the irori agent and the vault agents starts in full access: agents run commands and change files without asking, and reach anything your user account can. Each conversation can be switched back to standard. Existing conversations keep their access.',
-                  )
-                : t(
-                    '新しい会話は標準で始まり、各 CLI の承認に従います。フルアクセスは会話ごとに選べます。今ある会話のアクセスは変わりません。',
-                    "New conversations start in standard access, following each CLI's approvals. Full access can be chosen per conversation. Existing conversations keep their access.",
-                  )}
-            </p>
+            {/* A warning, which ADR 077 keeps: what full access lets an agent do. */}
+            {agentAccess === 'full-access' && (
+              <p className="settings-note attention">
+                {t(
+                  'irori agent と vault agent の新しい会話は、すべてフルアクセスで始まります。エージェントは承認を求めずにコマンドを実行してファイルを変更し、あなたのユーザーで届く範囲すべてに届きます。',
+                  'Every new conversation of the irori agent and the vault agents starts in full access: agents run commands and change files without asking, and reach anything your user account can.',
+                )}
+              </p>
+            )}
           </Choices>
         </Group>
         <Group>
-          <Row
-            label={t('共通 Schema', 'Shared Schema')}
-            description={t(
-              'すべてのエージェントに届く指示・スキル・ルール・フックです。irori agent や vault の Schema が同じことを決めていれば、そちらが優先されます。フックは各フォルダのフックと並んで動きます。',
-              "Instructions, skills, rules and hooks that reach every agent. Where the irori agent's or a vault's own Schema says otherwise, its own wins. Shared hooks run beside a folder's own.",
-            )}
-          >
+          <Row label={t('共通 Schema', 'Shared Schema')}>
             {!workspace ? (
               needsWorkspace
             ) : you ? (
@@ -936,7 +905,7 @@ export function Settings({
                 onClick={() => openSchema(sharedSchemaId)}
               />
             ) : (
-              <Aside>{t('irori agent の用意が必要です', 'Needs the irori agent')}</Aside>
+              <Aside>{t('irori agent が必要', 'Needs the irori agent')}</Aside>
             )}
           </Row>
         </Group>
@@ -947,14 +916,7 @@ export function Settings({
                 key={cli.id}
                 label={agentNames[cli.id]}
                 description={
-                  cli.available ? (
-                    <span className="mono">{cli.version}</span>
-                  ) : (
-                    t(
-                      '見つかりません。インストールとログインを確認してください。',
-                      'Not found. Check that it is installed and signed in.',
-                    )
-                  )
+                  cli.available ? <span className="mono">{cli.version}</span> : undefined
                 }
               >
                 <Aside>{cli.available ? t('使えます', 'Ready') : t('未検出', 'Not found')}</Aside>
@@ -975,12 +937,6 @@ export function Settings({
         <div className="settings-item settings-folder">
           <div className="settings-row-text">
             <span className="settings-row-label">{t('作業フォルダ', 'Working folder')}</span>
-            <p className="settings-description">
-              {t(
-                'このワークスペースで irori agent が作業するフォルダです。選ばなければ既定のフォルダを使います。',
-                'Where the irori agent works for this workspace. Without a choice, it uses the default folder.',
-              )}
-            </p>
           </div>
           {workspace ? (
             <IroriAgentFolderSection
@@ -998,12 +954,6 @@ export function Settings({
                 <span className="settings-row-label">
                   {t('irori agent を用意する', 'Set up the irori agent')}
                 </span>
-                <p className="settings-description">
-                  {t(
-                    '作業フォルダに irori agent の指示ファイルと標準スキルを作ります。Schema はそのあと設定できます。',
-                    'Writes its instruction file and standard skills into the working folder; its Schema can be set after that.',
-                  )}
-                </p>
               </div>
               <button
                 type="button"
@@ -1017,13 +967,7 @@ export function Settings({
             {setup.error && <ErrorMessage text={setup.error} />}
           </div>
         )}
-        <Row
-          label="Schema"
-          description={t(
-            'irori agent だけが従う指示とスキルです。すべてのエージェントに向けたものは「共通」で設定します。',
-            'Instructions and skills only the irori agent follows. Those for every agent are set under Shared.',
-          )}
-        >
+        <Row label="Schema">
           {!workspace ? (
             needsWorkspace
           ) : you ? (
@@ -1032,17 +976,11 @@ export function Settings({
               onClick={() => openSchema(you.id)}
             />
           ) : (
-            <Aside>{t('irori agent の用意が必要です', 'Needs the irori agent')}</Aside>
+            <Aside>{t('irori agent が必要', 'Needs the irori agent')}</Aside>
           )}
         </Row>
         {workspace && you && (
-          <Row
-            label={t('irori agent の画面', "The irori agent's screen")}
-            description={t(
-              'フォルダのファイルと Schema をまとめて見られます。',
-              'Shows its folder as files beside its Schema.',
-            )}
-          >
+          <Row label={t('irori agent の画面', "The irori agent's screen")}>
             <OpenButton
               name={t('irori agent の画面を開く', "Open the irori agent's screen")}
               onClick={() => {
@@ -1059,83 +997,48 @@ export function Settings({
         <Group>
           <SwitchRow
             label={t('vault agent を使う', 'Use vault agents')}
-            description={t(
-              'オンにすると、vault agent の列と各 vault の Schema が表示されます。',
-              "On, the vault agents' columns and each vault's Schema show.",
-            )}
             checked={vaultAgent}
             onChange={onVaultAgent}
           />
-          <div className="settings-item">
-            <p className="settings-note">
-              {t(
-                'オフでも、irori agent からの依頼とルーティンは、vault の中でその vault のエージェント設定を使って CLI を実行します。',
-                "Off, hand-offs from the irori agent and routines still run a CLI inside a vault, with that vault's agent configuration.",
-              )}
-            </p>
-          </div>
         </Group>
-        <Group title={t('各 vault の Schema', "Each vault's Schema")}>
-          {!workspace ? (
-            <Row
-              label={t('vault ごとの指示とスキル', 'Instructions and skills per vault')}
-              description={t(
-                'それぞれの vault agent が従う指示とスキルです。',
-                'What each vault agent follows.',
-              )}
-            >
-              {needsWorkspace}
-            </Row>
-          ) : !vaultAgent ? (
-            <p className="settings-item settings-empty">
-              {t(
-                'vault agent をオンにすると、ここから各 vault の Schema を開けます。',
-                "Turn vault agents on to open each vault's Schema here.",
-              )}
-            </p>
-          ) : workspace.vaults.length === 0 ? (
-            <p className="settings-item settings-empty">
-              {t('このワークスペースに vault はありません。', 'This workspace has no vaults.')}
-            </p>
-          ) : (
-            workspace.vaults.map((vault) => (
-              <Row
-                key={vault.scopeId}
-                label={
-                  <span className="settings-vault">
-                    <BrainTile space={vault} size={20} radius={6} />
-                    <span>{vault.name}</span>
-                  </span>
-                }
-              >
-                <OpenButton
-                  name={t(`${vault.name} の Schema を開く`, `Open the Schema of ${vault.name}`)}
-                  onClick={() => openSchema(vault.scopeId)}
-                />
-              </Row>
-            ))
-          )}
-        </Group>
+        {(!workspace || (vaultAgent && workspace.vaults.length > 0)) && (
+          <Group title={t('各 vault の Schema', "Each vault's Schema")}>
+            {!workspace ? (
+              <Row label={t('vault ごとの Schema', "Each vault's Schema")}>{needsWorkspace}</Row>
+            ) : (
+              workspace.vaults.map((vault) => (
+                <Row
+                  key={vault.scopeId}
+                  label={
+                    <span className="settings-vault">
+                      <BrainTile space={vault} size={20} radius={6} />
+                      <span>{vault.name}</span>
+                    </span>
+                  }
+                >
+                  <OpenButton
+                    name={t(`${vault.name} の Schema を開く`, `Open the Schema of ${vault.name}`)}
+                    onClick={() => openSchema(vault.scopeId)}
+                  />
+                </Row>
+              ))
+            )}
+          </Group>
+        )}
       </>
     ),
     routines: () => (
       <Group>
         <SwitchRow
           label="JavaScript"
-          description={t(
-            '.js・.mjs・.cjs のファイルを、irori 自身を Node として実行します。ダウンロードはありません。',
-            'Runs .js, .mjs and .cjs files with irori itself as Node. Nothing is downloaded.',
-          )}
+          description={<span className="mono">.js · .mjs · .cjs</span>}
           checked={javascript.on}
           busy={javascript.busy}
           onChange={javascript.choose}
         />
         <SwitchRow
           label="Python"
-          description={t(
-            '.py のファイルを uv で実行します。オンにすると uv を irori のデータフォルダにダウンロードします。オフにしてもダウンロードしたものは残ります。',
-            "Runs .py files through uv. Turning it on downloads uv into irori's data folder; turning it off keeps the download.",
-          )}
+          description={<span className="mono">.py · uv</span>}
           checked={python.on}
           busy={python.busy}
           onChange={python.choose}
@@ -1176,51 +1079,6 @@ export function Settings({
       </Group>
     ),
   };
-  const leads: Record<PartId, () => string> = {
-    general: () =>
-      t(
-        'この端末のすべてのワークスペースで使われます。',
-        'Used by every workspace on this device.',
-      ),
-    notes: () =>
-      t(
-        'ノート（Markdown）の文字と幅です。選ぶとすぐに反映され、見本で確かめられます。',
-        "A note's type and width. A choice applies at once; the sample shows it.",
-      ),
-    window: () =>
-      t(
-        '画面には、ノートと会話に使うものだけを出しています。ここでオンにした項目が画面に加わり、選ぶとすぐに反映されます。',
-        'The window shows what a note and a conversation need. An item turned on here joins it at once.',
-      ),
-    agents: () =>
-      t(
-        'irori agent と vault agent のどちらにも使われる設定です。',
-        'What applies to the irori agent and the vault agents alike.',
-      ),
-    'irori-agent': () =>
-      t(
-        'ワークスペース全体を受け持つエージェントです。vault を用意し、それぞれの vault の作業はその vault のエージェントに任せます。',
-        "The agent for the whole workspace. It sets up vaults and hands each vault's work to that vault's agent.",
-      ),
-    'vault-agent': () =>
-      t(
-        'それぞれの vault の中で、その vault の Schema に従って働くエージェントです。',
-        "The agent inside each vault, following that vault's Schema.",
-      ),
-    routines: () =>
-      t(
-        'ルーティンの run ステップが使う実行環境を、この端末に用意します。ほかの種類のファイルやコマンドは、PATH にあるものを使います。',
-        "Prepares the runtimes routines' run steps use on this device. Other files and commands use what is on PATH.",
-      ),
-    'ssh-hosts': sshHostsLead,
-    account: () =>
-      t(
-        `この端末の環境（vault、ワークスペース、ルーティン、設定など）を GitHub の非公開リポジトリ ${environmentRepository} に保存し、別の端末で復元できます。`,
-        `Saves this device's environment (vaults, workspaces, routines, settings and more) to the private ${environmentRepository} repository on GitHub, to restore on another device.`,
-      ),
-    updates: () =>
-      t(`irori ${appVersion} Preview を使っています。`, `This is irori ${appVersion} Preview.`),
-  };
   const current = shownParts.find((item) => item.id === part) ?? shownParts[0];
   return (
     <>
@@ -1249,11 +1107,10 @@ export function Settings({
             parts={shownParts}
             current={current.id}
             summary={summary}
-            leads={leads}
             onChoose={choosePart}
             onClose={close}
           >
-            <Page key={current.id} part={current} lead={leads[current.id]()}>
+            <Page key={current.id} part={current}>
               {pages[current.id]()}
             </Page>
           </SettingsSheet>
@@ -1267,16 +1124,18 @@ export function Settings({
 }
 
 const partKeywords: Record<PartId, string> = {
-  general: 'language theme dark light hearth 言語 テーマ 外観 いろり ライト ダーク',
+  general: 'language theme dark light hearth system 言語 テーマ 外観 いろり ライト ダーク',
   notes: 'markdown font size line spacing margin フォント 文字サイズ 行間 余白 明朝 ゴシック 等幅',
-  window: 'toolbar terminal status column 表示 ターミナル 画面 ツールバー',
-  agents: 'cli claude codex gemini opencode access permission 権限 フルアクセス 確認',
-  'irori-agent': 'workspace shared schema ワークスペース 全体 共有',
-  'vault-agent': 'schema skills instructions スキル 指示',
-  routines: 'javascript python node uv automation 自動化 定期実行 スクリプト',
-  'ssh-hosts': 'remote server ssh リモート サーバー 接続',
-  account: 'github sync backup restore 同期 バックアップ 復元 環境',
-  updates: 'version release upgrade バージョン アップデート 更新',
+  window:
+    'toolbar terminal status column session board branch skill model access 表示 ターミナル 画面 ツールバー セッション ブランチ スキル モデル',
+  agents:
+    'cli claude codex gemini opencode access permission shared schema 権限 フルアクセス 確認 共通',
+  'irori-agent': 'workspace folder schema setup ワークスペース 全体 作業フォルダ',
+  'vault-agent': 'schema skills instructions vault スキル 指示',
+  routines: 'javascript python node uv automation run 自動化 定期実行 スクリプト 実行環境',
+  'ssh-hosts': 'remote server ssh host リモート サーバー 接続',
+  account: `github sync backup restore ${environmentRepository} 同期 バックアップ 復元 環境`,
+  updates: 'version release upgrade preview バージョン アップデート 更新',
 };
 
 /**
@@ -1287,7 +1146,6 @@ function SettingsSheet({
   parts: shown,
   current,
   summary,
-  leads,
   onChoose,
   onClose,
   children,
@@ -1295,7 +1153,6 @@ function SettingsSheet({
   parts: readonly Part[];
   current: PartId;
   summary: (id: PartId) => Summary;
-  leads: Record<PartId, () => string>;
   onChoose: (id: PartId) => void;
   onClose: () => void;
   children: ReactNode;
@@ -1311,7 +1168,6 @@ function SettingsSheet({
           part.label(),
           group?.label() ?? '',
           summary(part.id).text,
-          leads[part.id](),
           partKeywords[part.id],
         ]
           .join(' ')
@@ -1349,7 +1205,6 @@ function SettingsSheet({
                   part.label(),
                   group?.label() ?? '',
                   summary(part.id).text,
-                  leads[part.id](),
                   partKeywords[part.id],
                 ]
                   .join(' ')
@@ -1388,20 +1243,22 @@ function SettingsSheet({
                         type="button"
                         aria-current={current === part.id ? 'page' : undefined}
                         aria-labelledby={`${id}${part.id}`}
-                        aria-describedby={`${id}${part.id}-value`}
+                        aria-describedby={value.text ? `${id}${part.id}-value` : undefined}
                         onClick={() => onChoose(part.id)}
                       >
                         <Icon name={part.icon} size={15} />
                         <span id={`${id}${part.id}`} className="settings-nav-name">
                           {part.label()}
                         </span>
-                        <small
-                          id={`${id}${part.id}-value`}
-                          className={`settings-nav-value ${value.attention ? 'attention' : ''}`}
-                          title={value.text}
-                        >
-                          {value.text}
-                        </small>
+                        {value.text && (
+                          <small
+                            id={`${id}${part.id}-value`}
+                            className={`settings-nav-value ${value.attention ? 'attention' : ''}`}
+                            title={value.text}
+                          >
+                            {value.text}
+                          </small>
+                        )}
                         {value.badge && <span className="settings-nav-badge" aria-hidden="true" />}
                       </button>
                     );

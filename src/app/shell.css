@@ -1023,12 +1023,6 @@ label:focus-within > .file-button {
 .settings-page-head h3 > svg {
   color: var(--tx-2);
 }
-.settings-page-head p {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.65;
-  color: var(--tx-2);
-}
 .settings-block {
   display: flex;
   flex-direction: column;
@@ -1247,14 +1241,195 @@ label:focus-within > .file-button {
   font-family: var(--markdown-font-mono);
 }
 
-/* On or off: Astryx's switch, which also says which. */
-.settings-switch-state {
+/* Swatches & miniature diagrams inside settings: show layout/type directly. */
+.theme-thumb {
+  width: 22px;
+  height: 15px;
   flex: none;
-  min-width: 2.5em;
-  text-align: right;
-  font-size: 12px;
-  color: var(--tx-3);
+  display: grid;
+  grid-template-columns: 7px 1fr;
+  border-radius: 4px;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--hair-2);
 }
+.theme-thumb-chrome {
+  background: #22242a;
+}
+.theme-thumb-stage {
+  background: #f5f3ef;
+}
+.theme-thumb[data-theme-thumb='light'] .theme-thumb-chrome,
+.theme-thumb[data-theme-thumb='light'] .theme-thumb-stage {
+  background: #f7f6f3;
+}
+.theme-thumb[data-theme-thumb='dark'] .theme-thumb-chrome,
+.theme-thumb[data-theme-thumb='dark'] .theme-thumb-stage {
+  background: #1c1e24;
+}
+.theme-thumb[data-theme-thumb='system'] .theme-thumb-chrome {
+  background: #f5f3ef;
+}
+.theme-thumb[data-theme-thumb='system'] .theme-thumb-stage {
+  background: #1c1e24;
+}
+
+.spacing-glyph {
+  width: 15px;
+  height: 13px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+.spacing-glyph.spacing-compact {
+  gap: 1.5px;
+}
+.spacing-glyph.spacing-relaxed {
+  gap: 3.5px;
+}
+.spacing-glyph > span {
+  height: 1.5px;
+  border-radius: 1px;
+  background: currentColor;
+}
+.spacing-glyph > span:last-child {
+  width: 72%;
+}
+
+.margin-glyph {
+  width: 15px;
+  height: 13px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2.5px;
+  padding-inline: 3.5px;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+}
+.margin-glyph.margin-small {
+  padding-inline: 2px;
+}
+.margin-glyph.margin-minimal {
+  padding-inline: 1px;
+}
+.margin-glyph > span {
+  height: 1.5px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+/* Miniature window schematic for Window visibility toggles. */
+.window-diagram {
+  margin: 0;
+  padding: 10px;
+  border-radius: var(--radius-element);
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--hair);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.window-diagram-shell {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) minmax(0, 1fr) 44px;
+  gap: 5px;
+  height: 66px;
+}
+.window-diagram-rail,
+.window-diagram-stage,
+.window-diagram-agent {
+  border-radius: 4px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+.window-diagram-stage {
+  background: var(--stage);
+}
+.window-diagram-agent {
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  gap: 4px;
+}
+.window-diagram-thread {
+  flex: 1;
+}
+.window-diagram-zone {
+  border-radius: 3px;
+  padding: 2px;
+  transition:
+    background-color var(--quick) ease,
+    box-shadow var(--quick) ease;
+}
+.window-diagram-zone[data-active='true'] {
+  background: var(--act-soft);
+  box-shadow: inset 0 0 0 1px var(--act-line);
+}
+.window-diagram-bar,
+.window-diagram-chip,
+.window-diagram-card,
+.window-diagram-pill {
+  display: block;
+  border-radius: 2px;
+  background: var(--hair-2);
+  opacity: 0.35;
+  transition:
+    opacity var(--quick) ease,
+    background-color var(--quick) ease;
+}
+.window-diagram-bar[data-on='true'],
+.window-diagram-chip[data-on='true'],
+.window-diagram-card[data-on='true'],
+.window-diagram-pill[data-on='true'] {
+  background: var(--act);
+  opacity: 0.85;
+}
+.window-diagram-bar {
+  height: 4px;
+  width: 55%;
+  margin-left: auto;
+}
+.window-diagram-zone[data-area='composer'] {
+  display: flex;
+  gap: 3px;
+}
+.window-diagram-chip {
+  height: 4px;
+  width: 14px;
+}
+.window-diagram-beside {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 4px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+.window-diagram-card {
+  height: 10px;
+  width: 100%;
+}
+.window-diagram-status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+.window-diagram-pill {
+  height: 4px;
+  width: 24px;
+}
+.window-diagram-pill:last-child {
+  margin-left: auto;
+}
+
 .settings-switch {
   flex: none;
 }

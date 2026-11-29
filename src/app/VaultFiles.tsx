@@ -176,10 +176,6 @@ export function VaultFiles({
                   {...fileCrumbs(fileSpace, classify(fileSpace, file.path), file.path)}
                 />
                 <div className="stage-actions">
-                  <span className="save-state" role="status">
-                    <Icon name="file" size={13} />
-                    {t('閲覧のみ', 'Read only')}
-                  </span>
                   <Button
                     variant="ghost"
                     size="md"
@@ -207,12 +203,9 @@ export function VaultFiles({
               </Suspense>
             </>
           ) : (
-            <p className="vault-files-empty">
-              {t(
-                'ファイルを選ぶと、ここで読めます。irori agent の列はそのまま使えます。',
-                'Choose a file to read it here. The irori agent’s columns stay as they are.',
-              )}
-            </p>
+            <div className="vault-files-empty" aria-label={t('ファイル未選択', 'No file selected')}>
+              <Icon name="file" size={24} />
+            </div>
           )}
         </section>
       </Pane>

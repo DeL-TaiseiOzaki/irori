@@ -10,7 +10,6 @@ import { useLanguage } from './useLanguage';
 import { displayLocale, t } from '../domain/i18n';
 import { unavailableText } from '../domain/routines';
 import {
-  environmentRepository,
   passphraseLength,
   type EnvironmentRestore,
   type EnvironmentState,
@@ -134,12 +133,6 @@ function GitAuthorFields({ refresh }: { refresh: number }) {
       }}
     >
       <h4>{label}</h4>
-      <p className="account-hint">
-        {t(
-          'commit に記録される名前とメールアドレスです。この端末の Git 全体の設定（git config --global）に保存します。',
-          'The name and email recorded on commits, kept in Git’s own settings for this device (git config --global).',
-        )}
-      </p>
       {failed ? (
         <ErrorMessage text={failed} />
       ) : (
@@ -171,22 +164,6 @@ function GitAuthorFields({ refresh }: { refresh: number }) {
               }}
             />
           </label>
-          {author && !author.name && !author.email && !author.github && (
-            <p className="account-hint">
-              {t(
-                'まだ設定されていません。GitHub にログインすると、そのアカウントの名前とメールアドレスが入ります。',
-                'Not set yet. Signing in to GitHub fills in the account’s name and email.',
-              )}
-            </p>
-          )}
-          {offered && (
-            <p className="account-hint">
-              {t(
-                'GitHub のアカウントから入れました。保存すると、この端末の commit に使われます。',
-                'Filled in from your GitHub account. Save to use it for commits on this device.',
-              )}
-            </p>
-          )}
           <div className="account-actions">
             <button type="submit" disabled={busy || !changed || !valid}>
               <Icon name="check" size={14} />
@@ -253,52 +230,40 @@ export function AccountSection({
           <p className="account-saved">
             {state.saved
               ? t(`環境を保存：${when(state.saved.savedAt)}`, `Saved ${when(state.saved.savedAt)}`)
-              : t('環境は保存されていません', 'No environment saved')}
-          </p>
-          <p className="account-hint">
-            {t(
-              `保存のたびに非公開リポジトリ ${environmentRepository} に新しいコミットを作ります。外したものも Git の履歴に残ります。`,
-              `Each save is a new commit to the private ${environmentRepository} repository; what it drops stays in the Git history.`,
-            )}
+              : t('未保存', 'Not saved')}
           </p>
           {droppedRoutines > 0 && (
             <p className="account-hint">
               {t(
-                `この端末にないルーティン ${droppedRoutines} 件は、保存すると外れます（Git の履歴には残ります）。`,
-                `Saving drops ${droppedRoutines} routine${droppedRoutines === 1 ? '' : 's'} not on this device (still in the Git history).`,
+                `保存時に除外（この端末外）：ルーティン ${droppedRoutines} 件`,
+                `Excluded on save (not on device): ${droppedRoutines} routine${droppedRoutines === 1 ? '' : 's'}`,
               )}
             </p>
           )}
           {dropped > 0 && (
             <p className="account-hint">
               {t(
-                `この端末にない vault ${dropped} 件は、保存すると外れます（Git の履歴には残ります）。`,
-                `Saving drops ${dropped} vault${dropped === 1 ? '' : 's'} not on this device (still in the Git history).`,
+                `保存時に除外（この端末外）：vault ${dropped} 件`,
+                `Excluded on save (not on device): ${dropped} vault${dropped === 1 ? '' : 's'}`,
               )}
             </p>
           )}
           {left.length > 0 && (
             <p className="account-hint">
-              {t(
-                `大きすぎるルーティンは保存されません：${left.join('・')}`,
-                `Too large to save: ${left.join(', ')}`,
-              )}
+              {t(`サイズ上限で未保存：${left.join('・')}`, `Too large: ${left.join(', ')}`)}
             </p>
           )}
           {filesLeft.length > 0 && (
             <p className="account-hint">
-              {t(
-                `保存されない irori agent のファイル：${someOf(filesLeft)}`,
-                `irori agent files not saved: ${someOf(filesLeft)}`,
-              )}
+              {t(`未保存：${someOf(filesLeft)}`, `Not saved: ${someOf(filesLeft)}`)}
             </p>
           )}
           {keys.length > 0 && (
             <label className="account-passphrase">
               <span>
                 {t(
-                  `シークレット ${keys.length} 件も保存する合言葉`,
-                  `Passphrase to save ${keys.length} secret${keys.length === 1 ? '' : 's'} too`,
+                  `シークレット ${keys.length} 件の合言葉`,
+                  `Passphrase for ${keys.length} secret${keys.length === 1 ? '' : 's'}`,
                 )}
               </span>
               <input
@@ -315,19 +280,11 @@ export function AccountSection({
               />
             </label>
           )}
-          {keys.length > 0 && (
-            <p className="account-hint">
-              {t(
-                '合言葉で暗号化するのはシークレットの値だけです。シークレットの名前、ルーティン、irori agent のファイル、vault とワークスペースの名前は暗号化せずに保存します。',
-                "The passphrase encrypts only the secrets' values. Secret names, routines, the irori agent's files and the names of vaults and workspaces are saved unencrypted.",
-              )}
-            </p>
-          )}
           {droppedKeys > 0 && (
             <p className="account-hint">
               {t(
-                `この端末にないシークレット ${droppedKeys} 件は、保存すると外れます。暗号化された値は Git の履歴に残り、GitHub からは消えません。`,
-                `Saving drops ${droppedKeys} secret${droppedKeys === 1 ? '' : 's'} not on this device. Their encrypted values stay in the Git history on GitHub.`,
+                `保存時に除外（この端末外）：シークレット ${droppedKeys} 件`,
+                `Excluded on save (not on device): ${droppedKeys} secret${droppedKeys === 1 ? '' : 's'}`,
               )}
             </p>
           )}

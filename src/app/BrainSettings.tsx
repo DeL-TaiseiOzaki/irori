@@ -220,20 +220,12 @@ function RemoveLocal({
   onTrash: (trash: boolean) => void;
 }) {
   return (
-    <>
-      <p>
-        {t(
-          'irori とワークスペースから外します。フォルダをゴミ箱に移しても、この vault の検索インデックス・削除済みノート・下書き・会話・取り込んだ資料・ルーティンの記録は irori のデータフォルダに残ります。',
-          "It leaves irori and its workspaces. Even if the folder goes to the trash, the vault's search index, deleted notes, drafts, conversations, captured materials and routine records stay in irori's data folder.",
-        )}
-      </p>
-      <CheckboxInput
-        label={t('フォルダもゴミ箱に移す', 'Also move the folder to the trash')}
-        value={trash}
-        isDisabled={busy}
-        onChange={onTrash}
-      />
-    </>
+    <CheckboxInput
+      label={t('フォルダもゴミ箱に移す', 'Also move the folder to the trash')}
+      value={trash}
+      isDisabled={busy}
+      onChange={onTrash}
+    />
   );
 }
 
@@ -500,19 +492,24 @@ export function BrainSettings({
             <h3>{t('層', 'Layers')}</h3>
             {running && (
               <p className="brain-sheet-note" role="status">
-                {t(
-                  'エージェントの実行中は、層の選択、フォルダの変更と vault の削除はできません。名前・見た目・表示名は変えられます。',
-                  'While an agent runs, the layers and their folders cannot change and the vault cannot be removed. Its name, look and shown names can.',
-                )}
+                {t('実行中のため層と削除はロックされています', 'Locked while an agent runs')}
               </p>
             )}
             <LayerChoice value={chosen} disabled={running} onChange={setChosen} />
-            <p className="brain-sheet-note">
-              {t(
-                '外した層は表示されず、ノートや接続を受け付けません。ファイルは動かず、選び直すと元に戻ります。vault 直下のファイル（Schema と Contents のフォルダ以外）は、Knowledge があれば Knowledge、なければ Contents に並びます。',
-                "A layer left out is not shown and takes no notes or connections. No file moves, and choosing it again brings it back. The vault's own files, outside Schema and its contents folder, show in Knowledge when it has that layer and in Contents otherwise.",
-              )}
-            </p>
+            <div className="brain-sheet-layer-preview" aria-hidden="true">
+              <span className="layer-chip active">
+                <Icon name="schema" size={12} />
+                Schema
+              </span>
+              <span className={`layer-chip ${has('Knowledge_Base') ? 'active' : 'off'}`}>
+                <Icon name="book" size={12} />
+                {layerLabel(draft, 'Knowledge_Base')}
+              </span>
+              <span className={`layer-chip ${has('contents') ? 'active' : 'off'}`}>
+                <Icon name="cloud" size={12} />
+                {layerLabel(draft, 'contents')}
+              </span>
+            </div>
             <div className="brain-sheet-layer-grid">
               <span />
               <span className="brain-sheet-layer-head">{t('表示名', 'Shown as')}</span>
@@ -645,9 +642,6 @@ export function BrainSettings({
                     if (file) void pick(file).catch((error) => setError(errorText(error)));
                   }}
                 />
-                <small>
-                  {t('PNG・JPEG・GIF・WebP、2 MB まで', 'PNG, JPEG, GIF or WebP, up to 2 MB')}
-                </small>
               </label>
             )}
           </section>

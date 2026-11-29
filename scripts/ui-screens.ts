@@ -237,6 +237,22 @@ for (const run of runs) {
         .click();
       await shot(page, 'You', run);
     });
+    // The app's settings, one screenshot per section.
+    await step('app settings', async () => {
+      await page
+        .getByRole('button', { name: new RegExp(`^${L('設定（', 'Settings \\(')}`) })
+        .click();
+      const sections = page
+        .getByRole('navigation', { name: L('設定の項目', 'Settings sections') })
+        .getByRole('button');
+      await sections.first().waitFor();
+      const count = await sections.count();
+      for (let index = 0; index < count; index++) {
+        await sections.nth(index).click();
+        await shot(page, `AppSettings${index + 1}`, run);
+      }
+      await page.keyboard.press('Escape');
+    });
   } finally {
     await app.close();
     await rm(base, { recursive: true, force: true });

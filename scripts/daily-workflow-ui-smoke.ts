@@ -171,19 +171,23 @@ try {
   const teamClaude = 'チーム Claude の未送信下書き';
   await expect(composer).toHaveValue('');
   await composer.fill(personalCodex);
-  await expect(page.locator('.composer')).toContainText('下書き保存済み');
   const send = page.getByRole('button', { name: '送信', exact: true });
   await expect(send).toBeEnabled();
   const draftDirectory = path.join(files.dataDir, 'drafts');
   let draftFile: string | undefined;
-  for (const name of await readdir(draftDirectory)) {
-    const candidate = path.join(draftDirectory, name);
-    if (
-      name.endsWith('.json') &&
-      JSON.parse(await readFile(candidate, 'utf8')).text === personalCodex
-    )
-      draftFile = candidate;
-  }
+  await expect
+    .poll(async () => {
+      for (const name of await readdir(draftDirectory).catch(() => [])) {
+        if (!name.endsWith('.json')) continue;
+        const candidate = path.join(draftDirectory, name);
+        if (JSON.parse(await readFile(candidate, 'utf8')).text === personalCodex) {
+          draftFile = candidate;
+          return true;
+        }
+      }
+      return false;
+    })
+    .toBe(true);
   expect(draftFile).toBeDefined();
   const recordPath = draftFile!;
   const backup = `${recordPath}.fixture-backup`;

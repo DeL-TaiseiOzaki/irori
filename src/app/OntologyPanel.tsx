@@ -25,7 +25,6 @@ import type {
   UndeclaredName,
 } from '../domain/ontology';
 import { layerLabel } from '../domain/layers';
-import { propertyDeclarationFile } from '../domain/properties';
 import type { Space } from '../domain/types';
 import { t } from '../domain/i18n';
 import { useAction } from './useAction';
@@ -394,11 +393,10 @@ function OntologyContent({
 
 /** The freshness of the folder indexes of an OKF bundle (ADR 028). */
 function describeFolderIndexes(indexes: FolderIndexStatus) {
-  if (!indexes.added && !indexes.changed)
-    return t('フォルダの索引はページと一致しています。', 'The folder indexes match the pages.');
+  if (!indexes.added && !indexes.changed) return t('索引一致', 'Indexes synced');
   return t(
-    `フォルダの索引: 追加 ${indexes.added}・変更 ${indexes.changed}。`,
-    `Folder indexes: ${indexes.added} to add, ${indexes.changed} to change.`,
+    `索引 +${indexes.added} ~${indexes.changed}`,
+    `Indexes +${indexes.added} ~${indexes.changed}`,
   );
 }
 
@@ -515,26 +513,25 @@ export function OntologyPanel({
         </>
       }
     >
-      {report && (
-        <p className="graph-index-line muted" role="status">
-          {t(
-            `${propertyDeclarationFile} の宣言を ${report.pages.toLocaleString('en-US')} ページに当てはめました: 種類 ${report.types.length}・関係 ${report.relations.length}。`,
-            `Applied the declaration in ${propertyDeclarationFile} to ${report.pages.toLocaleString('en-US')} pages: ${report.types.length} types, ${report.relations.length} relations.`,
+      {(report || indexes || data?.formerGraphIndex) && (
+        <div className="ontology-metrics">
+          {report && (
+            <span className="ontology-chip" role="status">
+              {t(
+                `${report.pages.toLocaleString('en-US')} ページ · 種類 ${report.types.length} · 関係 ${report.relations.length}`,
+                `${report.pages.toLocaleString('en-US')} pages · ${report.types.length} types · ${report.relations.length} relations`,
+              )}
+            </span>
           )}
-        </p>
-      )}
-      {indexes && (
-        <p className="graph-index-line muted" role="status">
-          {describeFolderIndexes(indexes)}
-        </p>
-      )}
-      {data?.formerGraphIndex && (
-        <p className="graph-index-line muted">
-          {t(
-            `以前の irori が作ったグラフ索引（${data.formerGraphIndex}）が残っています。今は読み書きしないので、削除できます。`,
-            `The graph index an earlier irori generated (${data.formerGraphIndex}) is still here. Nothing reads or writes it now, so it can be deleted.`,
+          {indexes && (
+            <span className="ontology-chip" role="status">
+              {describeFolderIndexes(indexes)}
+            </span>
           )}
-        </p>
+          {data?.formerGraphIndex && (
+            <span className="ontology-chip warn mono">{data.formerGraphIndex}</span>
+          )}
+        </div>
       )}
       {notice && <p className="hint">{notice}</p>}
       {failure && (
@@ -548,7 +545,7 @@ export function OntologyPanel({
         </p>
       )}
       {loading && !data ? (
-        <p className="hint">{t('ページを確認しています…', 'Checking the pages…')}</p>
+        <p className="hint">{t('読み込み中…', 'Loading…')}</p>
       ) : report ? (
         <OntologyContent report={report} onOpen={onOpen} />
       ) : (
@@ -557,17 +554,8 @@ export function OntologyPanel({
             <EmptyState
               headingLevel={2}
               icon={<Icon name="graph" size={32} />}
-              title={t(
-                'この KB は種類と関係を宣言していません。',
-                'This KB declares no types and relations.',
-              )}
-              description={
-                data.problem ??
-                t(
-                  `${propertyDeclarationFile} に種類と関係を宣言すると、irori がページに当てはめます。`,
-                  `Declare types and relations in ${propertyDeclarationFile}, and irori applies them to the pages.`,
-                )
-              }
+              title={t('宣言なし', 'No ontology declared')}
+              description={data.problem}
             />
           </div>
         )

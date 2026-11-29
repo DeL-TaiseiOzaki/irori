@@ -759,6 +759,10 @@ export function AgentColumn({
   const stageLabel = stage?.hidden
     ? t('本文を表示', 'Show the page')
     : t('本文を隠す', 'Hide the page');
+  const schemaTitle =
+    !irori && space
+      ? `${ownerName} (${space.name} · ${instructionFile ?? '—'} · ${skills.length})`
+      : ownerName;
   return (
     <aside className={`agent-panel chrome ${irori ? 'irori-column' : ''}`} aria-label={ownerName}>
       <header className="agent-header">
@@ -772,7 +776,7 @@ export function AgentColumn({
                 {...trigger}
                 className="agent-owner"
                 aria-label={t(`表示するエージェント: ${kind}`, `Agent shown: ${kind}`)}
-                title={ownerName}
+                title={schemaTitle}
                 disabled={sending}
               >
                 {mark}
@@ -810,7 +814,7 @@ export function AgentColumn({
             {mark}
           </button>
         ) : (
-          mark
+          <span title={schemaTitle}>{mark}</span>
         )}
         <label className="agent-picker">
           <select
@@ -948,24 +952,6 @@ export function AgentColumn({
           })}
         </div>
       )}
-      {!irori && space && (
-        <div className="schema-line">
-          <Icon name="schema" size={13} />
-          <span className="schema-owner">
-            {t(`${space.name} の Schema`, `${space.name}'s Schema`)}
-          </span>
-          <span className="mono">
-            {instructionFile ?? t('指示ファイルなし', 'No instruction file')}
-          </span>
-          <i aria-hidden="true" />
-          <span>
-            {t(
-              `スキル ${skills.length}`,
-              `${skills.length} skill${skills.length === 1 ? '' : 's'}`,
-            )}
-          </span>
-        </div>
-      )}
       {irori && !you && <p className="hint">{t('読み込み中…', 'Loading…')}</p>}
       {irori && you?.state === 'missing' && (
         <div className="your-ai-setup">
@@ -1061,33 +1047,13 @@ export function AgentColumn({
         }}
       >
         {/* Before anything is said: who this agent is, in one sentence. Not part of the log. */}
+        {/* Before anything is said: the agent's mark and name. Not part of the log. */}
         {ready && shownBlank && (
           <div className="conversation-empty" aria-hidden="true">
             <span className="conversation-empty-mark">
               <Icon name="agent" size={20} />
             </span>
-            <strong>
-              {irori
-                ? 'irori agent'
-                : t(`${space?.name} の vault agent`, `${space?.name}'s vault agent`)}
-            </strong>
-            <p>
-              {irori
-                ? t(
-                    'ワークスペース全体を受け持ち、vault ごとの仕事はその vault のエージェントに任せます。',
-                    "Works across the workspace and hands each vault's work to that vault's agent.",
-                  )
-                : t(
-                    'この vault の Schema に従って、ノートの相談や編集を引き受けます。',
-                    "Follows this vault's Schema to answer about its notes and edit them.",
-                  )}
-            </p>
-            <span className="conversation-empty-keys">
-              <Kbd keys="/" />
-              {t('コマンド', 'Commands')}
-              <Kbd keys="enter" />
-              {t('送信', 'Send')}
-            </span>
+            <strong>{irori ? 'irori agent' : space?.name}</strong>
           </div>
         )}
         {/* A path in a reply from an SSH host names a file there, which nothing here opens yet. */}
@@ -1107,14 +1073,14 @@ export function AgentColumn({
         {editing && (
           <div className="composer-editing" role="status">
             <Icon name="penLine" size={13} />
-            <span>
-              {t(
-                '編集中：送信すると、この指示から会話をやり直します。以降のやり取りは表示されなくなり、ファイルの変更は戻りません。',
-                'Editing: sending goes on from this message. What came after leaves the view; changed files stay as they are.',
-              )}
-            </span>
-            <button type="button" onClick={cancelEdit}>
-              {t('編集をやめる', 'Stop editing')}
+            <span>{t('編集中', 'Editing')}</span>
+            <button
+              type="button"
+              aria-label={t('編集をやめる', 'Stop editing')}
+              title={t('編集をやめる', 'Stop editing')}
+              onClick={cancelEdit}
+            >
+              <Icon name="close" size={13} />
             </button>
           </div>
         )}
@@ -1135,19 +1101,7 @@ export function AgentColumn({
                     sending || gitBusy || shared.external || !conversationReady || !cliReady
                   }
                   aria-label={t(`送信待ち ${item.id} を今すぐ送る`, `Send pending ${item.id} now`)}
-                  title={
-                    !shownRunning
-                      ? t('この指示を今すぐ送ります。', 'Sends this instruction now.')
-                      : steeringAgents.includes(agent)
-                        ? t(
-                            '実行中のエージェントに今すぐ渡します。作業は止まりません。ファイルを添付した指示や、スキル・モデルなどが実行中と違う指示は、実行を止めて送ります。',
-                            "Gives this to the running agent now, without stopping its work. An instruction with attached files, or whose skill, model or other choices differ from the run's, stops the run and is sent.",
-                          )
-                        : t(
-                            '実行中の処理を止めて、この指示を今すぐ送ります。',
-                            'Stops the running work and sends this instruction now.',
-                          )
-                  }
+                  title={t('今すぐ送る', 'Send now')}
                   onClick={() => void sendNow(item)}
                 >
                   {t('今すぐ送る', 'Send now')}
@@ -1406,21 +1360,11 @@ export function AgentColumn({
             </div>
           </div>
         </div>
-        {composer.error ? (
+        {composer.error && (
           <div className="hint" role="alert">
             {composer.error}
             <button onClick={() => void composer.retry()}>{t('再試行', 'Retry')}</button>
           </div>
-        ) : (
-          <small className="muted" role="status">
-            {!composer.ready
-              ? t('下書きを読み込み中…', 'Loading the draft…')
-              : composer.pending
-                ? t('下書きを保存中…', 'Saving the draft…')
-                : prompt && !irori
-                  ? t('下書き保存済み', 'Draft saved')
-                  : ''}
-          </small>
         )}
         {!irori && skillProblems.length > 0 && (
           <small className="muted" role="status">

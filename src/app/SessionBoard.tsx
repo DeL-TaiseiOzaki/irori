@@ -218,12 +218,9 @@ export const SessionBoard = memo(function SessionBoard({
       </header>
       <div className="session-lanes">
         {!shown.length && (
-          <p className="session-empty">
-            {t(
-              '動いている会話はありません。会話を始めると、ここにカードが出ます。',
-              'No conversation is doing anything. Start one and its card shows here.',
-            )}
-          </p>
+          <div className="session-empty" role="status" aria-label={t('待機中', 'Idle')}>
+            <Icon name="agent" size={24} />
+          </div>
         )}
         {shown.map((lane) => {
           const folded = lane === 'open' && !openLane;
@@ -253,26 +250,20 @@ export const SessionBoard = memo(function SessionBoard({
             role="tooltip"
             style={{ top: detail.top, right: detail.right }}
           >
-            <dl>
-              <dt>{t('依頼', 'Request')}</dt>
-              <dd>{shownDetail.request}</dd>
-              {shownDetail.ask && (
-                <>
-                  <dt>{t('質問', 'Asks')}</dt>
-                  <dd className="session-detail-ask">{shownDetail.ask}</dd>
-                </>
-              )}
-              {shownDetail.reply && (
-                <>
-                  <dt>{t('最後の返事', 'Last reply')}</dt>
-                  <dd>{shownDetail.reply.trim()}</dd>
-                </>
-              )}
-              <dt>{t('経過時間', 'Elapsed')}</dt>
-              <dd>{elapsedWords(shownDetail, now)}</dd>
-              <dt>{t('モデル', 'Model')}</dt>
-              <dd>{shownDetail.model ?? t('既定のモデル', 'Default model')}</dd>
-            </dl>
+            <p className="session-detail-request">{shownDetail.request}</p>
+            {shownDetail.ask && (
+              <p className="session-detail-ask">
+                <Icon name="question" size={12} />
+                <span>{shownDetail.ask}</span>
+              </p>
+            )}
+            {shownDetail.reply && (
+              <p className="session-detail-reply">{shownDetail.reply.trim()}</p>
+            )}
+            <p className="session-detail-meta">
+              <span>{elapsedWords(shownDetail, now)}</span>
+              {shownDetail.model && <span>{shownDetail.model}</span>}
+            </p>
           </div>,
           document.body,
         )}

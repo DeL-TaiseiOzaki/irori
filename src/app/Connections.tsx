@@ -41,14 +41,11 @@ function accessNote(access: CloudConnection['access']) {
       );
 }
 
-/** What a clone in progress holds up, and for how long it may. */
+/** What a clone in progress shows. */
 function CloningNote() {
   return (
     <p className="connect-hint" role="status">
-      {t(
-        'リポジトリを取得しています。大きなリポジトリでは数分かかります。GitHub のログイン画面が開いたら、そちらで続けてください。終わるまで、この画面の操作は待ちます。',
-        'Cloning the repository. A large one takes minutes. If a GitHub sign-in window opens, continue there. This sheet waits until it finishes.',
-      )}
+      {t('リポジトリを取得しています…', 'Cloning repository…')}
     </p>
   );
 }
@@ -410,9 +407,6 @@ export function Connections({
                     size="sm"
                     onChange={(on) => setEditable(on)}
                   />
-                  <p className="connect-hint">
-                    {accessNote(editable ? 'read-write' : 'read-only')}
-                  </p>
                   <p className="mount-preview" aria-live="polite">
                     <Icon name={source === 'github' ? 'branch' : 'folder'} size={15} />
                     <span className="mount-source">{chosen}</span>
@@ -446,19 +440,14 @@ export function Connections({
           >
             {running && (connections.some((item) => item.linked) || strays.length > 0) && (
               <p className="connect-hint" role="status">
-                {t(
-                  'エージェントの実行中は、接続中のフォルダの解除やアクセスの変更、リポジトリの更新、未登録データの削除はできません。実行が終わると操作できます。再接続や接続していないものの変更はできます。',
-                  'While an agent runs, a connected folder cannot be disconnected or have its access changed, a repository cannot be updated, and unregistered data cannot be removed. They can once the run ends. Connecting again, and changing what is not connected, still can.',
-                )}
+                {t('実行中のため接続の変更不可', 'Locked while agent runs')}
               </p>
             )}
             <h3>
               {t('登録済み', 'Registered')}
               <span className="connect-count">{connections.length}</span>
             </h3>
-            {connections.length === 0 && (
-              <p className="connect-hint">{t('まだ接続先がありません。', 'No connections yet.')}</p>
-            )}
+            {connections.length === 0 && <p className="connect-hint">—</p>}
             {connections.map((connection) => (
               <div className="connection-card" key={connection.mountId}>
                 <div className="connection-head">

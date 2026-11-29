@@ -793,14 +793,6 @@ function RepositoryPanel({
           </>
         )}
       </div>
-      {shownOnly && (
-        <p className="git-notice" role="note">
-          {t(
-            'SSH ホストにある vault です。状態と差分は見られますが、ステージやコミットはまだできません。',
-            'This vault is on an SSH host. Its status and diffs show here; staging and committing are not available yet.',
-          )}
-        </p>
-      )}
       {!shownOnly && (
         <form
           className="git-commit-form"
@@ -949,9 +941,7 @@ function RepositoryPanel({
                     </button>
                   )}
                 </h3>
-                {!group.entries.length && (
-                  <p className="muted">{t('変更はありません。', 'There are no changes.')}</p>
-                )}
+                {!group.entries.length && <p className="muted">—</p>}
                 {group.entries.map((entry) => {
                   const folder = entry.path.includes('/')
                     ? entry.path.slice(0, entry.path.lastIndexOf('/') + 1)
@@ -1334,19 +1324,9 @@ function RepositoryPanel({
             <strong>
               {`${label} / ${status.branch} ${t('と', 'and')} ${confirmation === 'push' ? remoteLabel : `${status.remote?.fetchLabel} / ${status.remote?.branch}`}`}
             </strong>
-            <p>
-              {confirmation === 'push'
-                ? t(
-                    `commit ${status.head?.slice(0, 8)} までを送信します。`,
-                    `Sends up to commit ${status.head?.slice(0, 8)}.`,
-                  )
-                : confirmation === 'merge'
-                  ? t('リモートを取得して統合します。', 'Fetches remote and merges.')
-                  : t(
-                      'リモートを取得し、分岐していなければ更新します。',
-                      'Fetches remote and updates if history has not diverged.',
-                    )}
-            </p>
+            {confirmation === 'push' && status.head && (
+              <p className="mono">{status.head.slice(0, 8)}</p>
+            )}
           </div>
           <div className="actions">
             <button disabled={busy} onClick={() => setConfirmation(undefined)}>

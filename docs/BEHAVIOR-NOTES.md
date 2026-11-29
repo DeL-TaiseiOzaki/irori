@@ -1,0 +1,48 @@
+# irori Behavior Notes
+
+Operational reference moved out of inline application chrome ([ADR 077](decisions/077-show-dont-tell-ui.md)).
+
+## Display & Window Visibility
+
+- **Theme ("Match system")**: follows the OS appearance — Hearth while light, Dark while dark. Hearth uses dark graphite chrome with paper note pages; Light uses paper throughout; Dark uses graphite throughout.
+- **Note page widths**: Standard keeps reading width at `--page-width` (`696px`); Small widens up to `1000px`; Minimal spans full page width.
+- **Window item defaults**: optional UI chrome (column actions, person-lines toggle, Git branch, terminal button, version) stays hidden by default (`4 / 9` enabled: `access`, `model`, `skill`, `sessions`).
+  - **Access & Model**: new conversations start in the default access mode configured under **Agents → Shared** when hidden, or reuse the last chosen model/thinking level (or CLI default). Full-access conversations still display their access state even when the toggle is off.
+  - **Terminal**: hidden from the status bar and Home card by default; `Ctrl+\`` / `Cmd+\`` always opens/closes it, and its toggle reappears while open.
+  - **Page visibility**: while the document stage is hidden, the button to restore it stays visible even when `Columns` is turned off.
+
+## Agents & Schema Precedence
+
+- **Access modes**: **Standard** follows each CLI's approval prompts; **Full access** executes commands and writes files within the user's account permissions without asking. Existing conversations keep their mode when the default changes.
+- **Schema precedence**: **Shared Schema** provides instructions, skills, rules, and hooks for all agents. Where the **irori agent**'s or a vault's own **Schema** defines the same setting, the agent/vault Schema takes precedence; shared hooks run alongside folder-specific hooks.
+- **irori agent**: manages the whole workspace and hands vault work to each vault's agent. Without a custom working folder selection, it uses its default workspace folder. Setup writes its starter instruction file and standard skills into that folder.
+- **Vault agents**: even when the vault agent column/Schema toggle is off in settings, hand-offs from the irori agent and routines still execute CLI agents inside each vault using that vault's configuration.
+
+## Routines & Runtimes
+
+- **JavaScript**: executes `.js`, `.mjs`, and `.cjs` steps using `irori`'s embedded Node runtime (no extra download).
+- **Python**: executes `.py` steps via `uv`. Enabling installs `uv` into `irori`'s data folder; disabling keeps the downloaded `uv` binary.
+- Other script types and shell commands use executables found on `PATH`.
+
+## SSH Hosts & Remote Vaults
+
+- `irori` delegates connections to the system `ssh` binary using existing keys and `~/.ssh/config` aliases (Linux `x64` and `arm64` targets supported).
+- Remote host state for `irori` is stored in `~/.irori-host` on the remote host.
+- Interactive `ssh` prompts (passwords, key passphrases, verification codes, unknown host fingerprint confirmations) are forwarded in-window directly to `ssh` and are never persisted by `irori`.
+- Remote vaults currently open read-only in the editor; their vault agents execute remotely on the CLI installed and signed in on that SSH host.
+- Making a remote folder into a vault writes `.irori/scope.json` and adds `/contents/` to `.gitignore`, matching local vaults.
+
+## GitHub Account & Environment Sync
+
+- **Git author**: writes global Git identity via `git config --global` (pre-filled from GitHub sign-in if available).
+- **Environment sync**: saves vaults, workspaces, routines, settings, and encrypted secrets as new commits to the private `irori-environment` repository on GitHub. Items absent from the current device (or exceeding routine size limits) omitted on save remain preserved in the repository's Git history.
+- **Passphrase encryption**: encrypts secret values only; secret names, routines, irori agent files, and workspace/vault names are stored unencrypted.
+
+## Vault Layers, Connections & Ontology
+
+- **Vault layers**: disabling `Knowledge_Base` or `contents` hides the layer without deleting or moving files on disk; root vault files outside `Schema` and the contents folder appear in Knowledge when present, or Contents otherwise.
+- **Removing a vault**: removes it from `irori` and workspaces; even if "Move folder to the trash" is checked, `irori`'s internal search index, deleted notes, drafts, conversations, imported material records, and routine logs remain in `irori`'s data folder.
+- **Cloud connections**: `read-only` prevents edits from `irori` UI and standard-access Claude Code / Codex file edits (full-access agents, shell commands, terminals, and other CLIs can still write to mounted paths). `read-write` allows agents to modify files and lets sync providers propagate writes.
+- **Schema deletion**: deleted Schema items recorded in Git can be recovered from the Git Changes panel.
+- **Deleted notes**: notes deleted in the explorer go to Deleted notes and can be restored there.
+- **Ontology & folder indexes**: types and relations declared in `.property/property.json` / `properties.md` are applied automatically on page edits. Updating folder indexes refreshes OKF `index.md` files for sharing via Git commits. Any legacy `Knowledge_Base/ontology/` CSV index generated by older builds is left untouched and unused.

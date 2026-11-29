@@ -308,3 +308,7 @@ Existing follow-ups outside this visual pass (not a claim of complete accessibil
 - Ignored screenshot evidence: `test-results/irori-startup.png`, `irori-layered-explorer.png`, `irori-cloud-connections.png` and `irori-modern-vm.png`.
 
 The live VM viewer was rebuilt/restarted with existing sample notes retained. No model inference, Google authentication or actual cloud mounting was performed for this UI change. No deployment or release is implied.
+
+## Show, don't tell UI refresh (0.3.14)
+
+See [ADR 077](decisions/077-show-dont-tell-ui.md) and [BEHAVIOR-NOTES.md](BEHAVIOR-NOTES.md). Following the Astryx design integration (0.3.3–0.3.11), explanatory prose paragraphs, normal-state status labels, and inline hints were removed across Settings, dock columns, mapping/files overview, and secondary dialogs without changing shortcuts, pane structure, accessibility labels, error alerts, or confirmations. Visual controls (`ThemeThumb`, `SpacingGlyph`, `MarginGlyph`, interactive `WindowDiagram`, live vault layer chips, and `.ontology-metrics` pills) replace inline text descriptions, while detailed behavioral rules live in `docs/BEHAVIOR-NOTES.md`.

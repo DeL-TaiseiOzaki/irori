@@ -119,7 +119,7 @@ try {
   await row(knowledge, 'home').focus();
   await page.keyboard.press('Delete');
   const deletion = page.getByRole('dialog', { name: '削除' });
-  await expect(deletion).toContainText('削除済みノートから復元できます。');
+  await expect(deletion).toContainText('home.md');
   await deletion.getByRole('button', { name: '削除済みに移す', exact: true }).click();
   await expect(row(knowledge, 'home')).toHaveCount(0);
   expect(await disk('Knowledge_Base')).toEqual(['data.csv', 'topics']);

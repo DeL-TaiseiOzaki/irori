@@ -425,9 +425,10 @@ try {
       .getByRole('group', { name: '新しい会話のアクセス' })
       .getByRole('radio', { name })
       .check();
-    await expect(sheet).toContainText(
-      name.test('フルアクセス') ? 'すべてフルアクセスで始まります' : '新しい会話は標準で始まり',
-    );
+    // Full access carries its warning; standard says nothing.
+    if (name.test('フルアクセス'))
+      await expect(sheet).toContainText('すべてフルアクセスで始まります');
+    else await expect(sheet).not.toContainText('すべてフルアクセスで始まります');
     if (name.test('フルアクセス'))
       await page.screenshot({ path: 'test-results/settings-access.png' });
     await page.keyboard.press('Escape');

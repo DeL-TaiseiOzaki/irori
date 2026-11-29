@@ -191,7 +191,8 @@ try {
   await expect(editor).toContainText('出発点');
   await page.getByRole('button', { name: 'その他', exact: true }).click();
   await page.getByRole('menuitem', { name: '名前・場所', exact: true }).click();
-  await expect(move).toContainText('参照するリンクなし');
+  // No page links here, so the dialog says nothing about them.
+  await expect(move.locator('.hint')).toHaveCount(0);
   await move.getByLabel('移動先', { exact: true }).fill('wiki');
   await move.getByRole('button', { name: '変更する', exact: true }).click();
   await expect(move).toHaveCount(0);

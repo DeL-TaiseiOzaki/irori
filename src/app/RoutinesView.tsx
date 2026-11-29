@@ -287,12 +287,6 @@ function ReviewDialog({
       <div className="modal routine-review">
         <h2>{routine.name}</h2>
         <p className="routine-path mono">{routine.path}</p>
-        <p>
-          {t(
-            'このルーティンは、あなたの権限でプログラムとエージェントを動かします。',
-            'This routine runs programs and agents with your permissions.',
-          )}
-        </p>
         {!!data?.secrets.length && (
           <p className="review-secrets">
             {t('受け取るシークレット', 'Secrets it receives')}:{' '}
@@ -561,14 +555,7 @@ export function RoutinesView({
         </p>
       )}
       {list.loading && <p className="routines-note">{t('読み込み中…', 'Loading…')}</p>}
-      {list.data && !routines.length && (
-        <p className="routines-empty">
-          {t(
-            'ルーティンはまだありません。右上の「新しいルーティン」から定期処理や自動化を作成できます。',
-            'No routines yet. Use “New routine” above to set up recurring steps.',
-          )}
-        </p>
-      )}
+      {list.data && !routines.length && <p className="routines-empty">—</p>}
       {groups.map((group) => (
         <section
           key={group.id}

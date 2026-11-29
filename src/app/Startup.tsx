@@ -590,12 +590,7 @@ export function Startup({
               })}
             </div>
           ) : (
-            <p className="start-note">
-              {t(
-                'まだワークスペースはありません。まず vault を追加するか、下の vault を選んで開いてください。',
-                'No workspaces yet. Add a vault first, or select vaults below to open one.',
-              )}
-            </p>
+            <p className="start-note">—</p>
           )}
           <section
             aria-labelledby="start-combine"
@@ -643,9 +638,7 @@ export function Startup({
                   />
                 </label>
               ))}
-              {!spaces.length && (
-                <p className="start-note">{t('vault はまだありません。', 'No vaults yet.')}</p>
-              )}
+              {!spaces.length && <p className="start-note">—</p>}
             </div>
             <form
               className="start-create"
