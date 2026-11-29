@@ -17,6 +17,10 @@
   a fold from the rail or the keyboard is saved with the island layout.
   Ctrl/⌘+Shift+A toggles the agents and Ctrl/⌘+Shift+P the page (opening the
   agents first). See UI-DESIGN "Folding the layers".
+- **State.** Merged in #400 and published as `v0.3.12-preview.1`; its three
+  assets match `SHA256SUMS.txt`. dev-irori pinned it in its #61.
+- **Not covered.** No one has looked at the folds in the packaged app yet;
+  only the smokes exercised them.
 - **Check.** `dock-ui-smoke` covers each fold and the fold kept over a restart.
 
 **Astryx design system, stage 4c: the website, 0.3.11**
