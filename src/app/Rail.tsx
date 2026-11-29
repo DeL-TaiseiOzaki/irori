@@ -1,5 +1,6 @@
 import { Fragment, memo, useState, type ReactNode } from 'react';
-import { ContextMenu } from '@base-ui/react/context-menu';
+import { ContextMenu } from '@astryxdesign/core/ContextMenu';
+import { DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import type { VaultGroup, Space } from '../domain/types';
 import {
   joinGroup,
@@ -79,11 +80,37 @@ export const Rail = memo(function Rail({
     const active = !overview && space.scopeId === activeId;
     const state = aiState(space.scopeId);
     return (
-      <ContextMenu.Root key={space.scopeId}>
-        <ContextMenu.Trigger
-          className={`rail-slot rail-brain-slot ${active ? 'active' : ''}`}
-          data-ai={state}
-        >
+      <ContextMenu
+        key={space.scopeId}
+        label={t(`${space.name} のメニュー`, `${space.name} menu`)}
+        menuContent={
+          <>
+            <DropdownMenuItem
+              icon={<Icon name="folder" size={15} />}
+              label={t('新しいグループ', 'New group')}
+              onClick={() => setNaming({ scopeId: space.scopeId, name: '' })}
+            />
+            {groups
+              .filter((group) => group.id !== groupId)
+              .map((group) => (
+                <DropdownMenuItem
+                  key={group.id}
+                  icon={<Icon name="arrow" size={15} />}
+                  label={t(`「${group.name}」に入れる`, `Move to “${group.name}”`)}
+                  onClick={() => onGroups(joinGroup(groups, space.scopeId, group.id))}
+                />
+              ))}
+            {groupId && (
+              <DropdownMenuItem
+                icon={<Icon name="minus" size={15} />}
+                label={t('グループから外す', 'Remove from group')}
+                onClick={() => onGroups(leaveGroup(groups, space.scopeId))}
+              />
+            )}
+          </>
+        }
+      >
+        <div className={`rail-slot rail-brain-slot ${active ? 'active' : ''}`} data-ai={state}>
           {active && <span className="rail-bar" aria-hidden="true" />}
           <button
             className="rail-brain"
@@ -110,35 +137,8 @@ export const Rail = memo(function Rail({
               {aiStateWords(state)}
             </span>
           </span>
-        </ContextMenu.Trigger>
-        <ContextMenu.Portal>
-          <ContextMenu.Positioner>
-            <ContextMenu.Popup className="menu">
-              <ContextMenu.Item onClick={() => setNaming({ scopeId: space.scopeId, name: '' })}>
-                <Icon name="folder" size={15} />
-                {t('新しいグループ', 'New group')}
-              </ContextMenu.Item>
-              {groups
-                .filter((group) => group.id !== groupId)
-                .map((group) => (
-                  <ContextMenu.Item
-                    key={group.id}
-                    onClick={() => onGroups(joinGroup(groups, space.scopeId, group.id))}
-                  >
-                    <Icon name="arrow" size={15} />
-                    {t(`「${group.name}」に入れる`, `Move to “${group.name}”`)}
-                  </ContextMenu.Item>
-                ))}
-              {groupId && (
-                <ContextMenu.Item onClick={() => onGroups(leaveGroup(groups, space.scopeId))}>
-                  <Icon name="minus" size={15} />
-                  {t('グループから外す', 'Remove from group')}
-                </ContextMenu.Item>
-              )}
-            </ContextMenu.Popup>
-          </ContextMenu.Positioner>
-        </ContextMenu.Portal>
-      </ContextMenu.Root>
+        </div>
+      </ContextMenu>
     );
   };
   return (
@@ -197,8 +197,24 @@ export const Rail = memo(function Rail({
         const holdsActive =
           !overview && members.some((space) => space.scopeId === activeId) && !item.group.open;
         const toggle = (
-          <ContextMenu.Root>
-            <ContextMenu.Trigger
+          <ContextMenu
+            label={t(`${item.group.name} のメニュー`, `${item.group.name} menu`)}
+            menuContent={
+              <>
+                <DropdownMenuItem
+                  icon={<Icon name="penLine" size={15} />}
+                  label={t('名前を変更', 'Rename')}
+                  onClick={() => setNaming({ groupId: item.group.id, name: item.group.name })}
+                />
+                <DropdownMenuItem
+                  icon={<Icon name="close" size={15} />}
+                  label={t('グループを解除', 'Ungroup')}
+                  onClick={() => onGroups(ungroup(groups, item.group.id))}
+                />
+              </>
+            }
+          >
+            <div
               className={`rail-slot rail-group-slot ${holdsActive ? 'active' : ''}`}
               data-ai={state}
             >
@@ -236,24 +252,8 @@ export const Rail = memo(function Rail({
                   </span>
                 )}
               </span>
-            </ContextMenu.Trigger>
-            <ContextMenu.Portal>
-              <ContextMenu.Positioner>
-                <ContextMenu.Popup className="menu">
-                  <ContextMenu.Item
-                    onClick={() => setNaming({ groupId: item.group.id, name: item.group.name })}
-                  >
-                    <Icon name="penLine" size={15} />
-                    {t('名前を変更', 'Rename')}
-                  </ContextMenu.Item>
-                  <ContextMenu.Item onClick={() => onGroups(ungroup(groups, item.group.id))}>
-                    <Icon name="close" size={15} />
-                    {t('グループを解除', 'Ungroup')}
-                  </ContextMenu.Item>
-                </ContextMenu.Popup>
-              </ContextMenu.Positioner>
-            </ContextMenu.Portal>
-          </ContextMenu.Root>
+            </div>
+          </ContextMenu>
         );
         return item.group.open ? (
           <div

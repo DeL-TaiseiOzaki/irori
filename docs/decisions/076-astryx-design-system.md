@@ -203,6 +203,46 @@ weakening what they prove.
    irori's own special fields keep their rules: the instruction box, search
    and inline rename.
 
+## Stage 3: overlays (0.3.7)
+
+1. **Menus are Astryx's `DropdownMenu`.**
+   - Items are `DropdownMenuItem` (icon, label, description, `endContent` for
+     a shortcut, `destructive` for what cannot be undone), with groups,
+     dividers, radio groups and a checkbox item.
+   - A trigger is irori's `IconButton`, or a native button given Astryx's
+     trigger props through `renderTrigger`.
+   - A menu's remark (`.menu-note`) sits in its footer.
+   - The conversation settings' thinking levels are a radio list instead of
+     a row of chips.
+2. **Context menus are Astryx's `ContextMenu`.** It wraps its trigger in an
+   element of its own, so the explorer's nested levels decide in a capture
+   handler which level answers a right-click. Selectors that relied on a
+   direct child now allow the wrapper:
+   - `[data-tree-menu]` around a tree level;
+   - `[data-workspace-tab-menu]` around a tab, which has `display: contents`;
+   - the rail's group slots.
+3. **Popovers are Astryx's `Popover`:** the note's information, the
+   backlinks, and the vault's repositories. A visible close button stays
+   where the smokes and people press it.
+4. **Dialogs are Astryx's `Dialog`.**
+   - `Dialog.tsx` keeps irori's props: label, busy, `onClose`, `className`
+     and `closeOnBackdrop`. `closeOnBackdrop` selects Astryx's `info`
+     purpose; otherwise a dialog uses `form`, which ignores a press on the
+     backdrop.
+   - Astryx draws the surface, the backdrop and the entrance. irori's
+     `.modal` keeps only its padding, width and scrolling.
+   - The sheets lost their own shadow, and the settings backdrop lost its
+     blur, which Astryx leaves out because a full-window blur is costly to
+     repaint.
+5. **Base UI stays for one popover**, until stage 3b. The comment popover
+   opens beside the selected passage at a virtual anchor, and Astryx's
+   popover anchors only to an element.
+6. **⌘K moves in stage 3b.** irori's search runs several vaults at once,
+   groups its results and changes scope. Astryx's command palette wants one
+   `SearchSource`, so moving to it changes how search works; it is its own
+   stage. Until then the search sits in Astryx's dialog with Astryx's keys
+   and fields.
+
 ## Consequences
 
 - ADR 053 decision 1's "no island radius, gap or shadow" no longer holds for

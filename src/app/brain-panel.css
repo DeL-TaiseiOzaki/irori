@@ -201,12 +201,23 @@
   background: var(--hair);
   pointer-events: none;
 }
-.tree-item:hover > .tree[role='group']::before {
+.tree-item:hover > .tree[role='group']::before,
+.tree-item:hover > [data-tree-menu] > .tree[role='group']::before {
   background: var(--hair-2);
 }
 /* The empty space below the knowledge tree takes a right click or a drop for its folder. */
 .section-body > .tree {
   min-height: 100%;
+}
+/* Astryx's context menu wraps a level in its own element; the wrapper fills the
+   section so a press on its empty space still reaches the tree. */
+.section-body > [data-tree-menu] {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.section-body > [data-tree-menu] > .tree {
+  flex: 1;
 }
 .tree.drop-target,
 .brain-panel .tree-row.drop-target {

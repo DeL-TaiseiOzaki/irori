@@ -39,7 +39,10 @@ const strip = (page: Page) => page.getByRole('navigation', { name: 'ワークス
 const names = (page: Page) => strip(page).locator('.workspace-tab').allInnerTexts();
 const tabs = (page: Page, name: string) => strip(page).getByRole('button', { name, exact: true });
 const shownVault = (page: Page) => page.locator('.brain-panel').first();
-/** Right-clicks the `nth` tab named `name` and picks `item` from its menu. */
+/**
+ * Right-clicks the `nth` tab named `name` and picks `item` from its menu. Astryx's menu
+ * runs the item after it closes, so what follows waits for the result.
+ */
 async function choose(page: Page, name: string, nth: number, item: string) {
   await expect(tabs(page, name).nth(nth)).toBeEnabled();
   await tabs(page, name).nth(nth).click({ button: 'right' });
@@ -81,7 +84,7 @@ try {
 
   // Duplicated, it opens after itself and on show, where the tab was left.
   await choose(page, '調べもの', 0, 'タブを複製');
-  expect(await names(page)).toEqual(['調べもの', '調べもの', '書きもの']);
+  await expect.poll(() => names(page)).toEqual(['調べもの', '調べもの', '書きもの']);
   await expect(tabs(page, '調べもの').nth(1)).toHaveAttribute('aria-current', 'page');
   await expect(shownVault(page)).toHaveAttribute('aria-label', '二つ目のKB');
   // Each tab keeps its own place.
@@ -98,7 +101,7 @@ try {
 
   // Those to the right of the first close; the copy was on show, so the first comes on show.
   await choose(page, '調べもの', 0, '右側のタブを閉じる');
-  expect(await names(page)).toEqual(['調べもの']);
+  await expect.poll(() => names(page)).toEqual(['調べもの']);
   await expect(tabs(page, '調べもの')).toHaveAttribute('aria-current', 'page');
   await expect(shownVault(page)).toHaveAttribute('aria-label', '二つ目のKB');
   // A window's one tab can be closed but not moved, and has no others to close.
@@ -113,12 +116,12 @@ try {
   await page.locator('.workspace-card').filter({ hasText: '書きもの' }).click();
   await expect(tabs(page, '書きもの')).toHaveAttribute('aria-current', 'page');
   await choose(page, '調べもの', 0, '他のタブを閉じる');
-  expect(await names(page)).toEqual(['調べもの']);
+  await expect.poll(() => names(page)).toEqual(['調べもの']);
   await expect(tabs(page, '調べもの')).toHaveAttribute('aria-current', 'page');
   // One of a workspace's two tabs closes from its menu; the other stays as it was.
   await choose(page, '調べもの', 0, 'タブを複製');
   await choose(page, '調べもの', 1, 'タブを閉じる');
-  expect(await names(page)).toEqual(['調べもの']);
+  await expect.poll(() => names(page)).toEqual(['調べもの']);
   await expect(shownVault(page)).toHaveAttribute('aria-label', '二つ目のKB');
 
   // Moved to a new window from its menu, the copy opens there; this window keeps the first.
@@ -149,7 +152,7 @@ try {
   await expect(strip(page).locator('.workspace-tab[data-incoming]')).toHaveText('調べもの');
   await moved.mouse.up();
   await expect.poll(windowCount).toBe(1);
-  expect(await names(page)).toEqual(['調べもの', '調べもの']);
+  await expect.poll(() => names(page)).toEqual(['調べもの', '調べもの']);
   await expect(tabs(page, '調べもの').nth(1)).toHaveAttribute('aria-current', 'page');
   await expect(shownVault(page)).toHaveAttribute('aria-label', '二つ目のKB');
 

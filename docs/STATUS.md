@@ -1,9 +1,46 @@
 # Implementation status — notes, native agents and connection onboarding
 
+Astryx design system, stage 3: overlays, 2026-11-29 (**0.3.7**,
+[ADR 076](decisions/076-astryx-design-system.md) "Stage 3"): the owner asked to
+continue with stage 3 after stage 2b merged.
+- **Menus and popovers.** 10 menus, 5 context menus and 3 popovers in 15
+  files moved from Base UI to Astryx's `DropdownMenu`, `ContextMenu` and
+  `Popover`.
+  - The explorer's nested tree levels pick the innermost level for a
+    right-click in a capture handler.
+  - Wrapper-aware selectors: `[data-tree-menu]`, and
+    `[data-workspace-tab-menu]` with `display: contents`.
+- **Dialogs.** `Dialog.tsx` is Astryx's `Dialog`. irori's dialog CSS keeps
+  only the form's layout, and the sheets' own shadows and the settings blur
+  are gone.
+- **What stays on Base UI.** The comment popover beside a selected passage.
+  It and ⌘K's command palette are stage 3b.
+- **Smokes changed.**
+  - `tab-menu-ui-smoke` waits for a picked item's result, since Astryx runs
+    it after the menu closes.
+  - `harness-ui-smoke` checks that the note information popover is hidden,
+    since Astryx keeps it mounted.
+  - The conversation settings' radio groups are named "…の選択", inside
+    groups titled モデル, 思考量 and アクセス.
+- **Verification** (Linux, before the pull request)
+  - `npm run build` passes.
+  - UI smokes: 42 of 43 pass. `explorer-ui-smoke` stops at the system trash,
+    which that host lacks, as on earlier trees.
+  - `npm test`: 854 tests, 841 passed, 7 skipped, 6 failed.
+    - `ssh -G` fails for environmental reasons.
+    - Four timed out under load; their files pass when run alone.
+    - `remote-hosts`' "stopping the irori agent stops its hand-off" fails on
+      that host alone too, and on the 0.3.6 tree that CI passed.
+  - The screen renders and a settled tab menu were looked at.
+- **Not covered.** Stage 3b (⌘K, the comment popover, removing Base UI);
+  stage 4.
+
 Astryx design system, stage 2b: the other controls, 2026-11-28 (**0.3.6**,
 [ADR 076](decisions/076-astryx-design-system.md) "Stage 2b",
-[#394](https://github.com/DeL-TaiseiOzaki/irori/pull/394), open): the owner asked to
-continue with stage 2b after stage 2 merged.
+[#394](https://github.com/DeL-TaiseiOzaki/irori/pull/394), published as
+`v0.3.6-preview.1`; verified by its pull request CI, and its three assets match
+`SHA256SUMS.txt`): the owner asked to continue with stage 2b after stage 2
+merged.
 - **Checkboxes and switches.** 14 checkboxes in 7 files are Astryx's
   `CheckboxInput`. Two switches (the settings rows, the connection's edit
   permission) are `Switch`; the settings row's title names its switch through

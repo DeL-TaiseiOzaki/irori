@@ -1,5 +1,12 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { Dialog as AstryxDialog } from '@astryxdesign/core/Dialog';
+import type { ReactNode } from 'react';
 
+/**
+ * irori's modal: Astryx's dialog (ADR 076 stage 3), open for as long as it is mounted.
+ * Astryx draws the surface, the backdrop and the entrance; what is inside keeps irori's
+ * layout. Escape closes it unless it is busy; a press on the backdrop closes it too when
+ * `closeOnBackdrop` says so, for a sheet that only changes settings.
+ */
 export function Dialog({
   children,
   label,
@@ -13,41 +20,21 @@ export function Dialog({
   busy?: boolean;
   onClose: () => void;
   className?: string;
-  /**
-   * A press that starts and ends on the backdrop closes it too, for a sheet that only
-   * changes settings. The sheet must fill the dialog, so only the backdrop is the dialog.
-   */
   closeOnBackdrop?: boolean;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const pressedBackdrop = useRef(false);
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    const dialog = ref.current!;
-    dialog.showModal();
-    return () => {
-      dialog.close();
-      if (opener?.isConnected) opener.focus();
-    };
-  }, []);
   return (
-    <dialog
-      ref={ref}
+    <AstryxDialog
+      isOpen
       className={className}
       aria-label={label}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!busy) onClose();
-      }}
-      onPointerDown={(event) => {
-        pressedBackdrop.current = closeOnBackdrop && event.target === event.currentTarget;
-      }}
-      onClick={(event) => {
-        if (pressedBackdrop.current && event.target === event.currentTarget && !busy) onClose();
-        pressedBackdrop.current = false;
+      width="fit-content"
+      padding={0}
+      purpose={closeOnBackdrop ? 'info' : 'form'}
+      onOpenChange={(open) => {
+        if (!open && !busy) onClose();
       }}
     >
       {children}
-    </dialog>
+    </AstryxDialog>
   );
 }

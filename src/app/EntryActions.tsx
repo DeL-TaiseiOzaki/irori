@@ -1,5 +1,9 @@
 import { useState, type ReactElement, type ReactNode } from 'react';
-import { Menu } from '@base-ui/react/menu';
+import {
+  DropdownMenu,
+  DropdownMenuDivider,
+  DropdownMenuItem,
+} from '@astryxdesign/core/DropdownMenu';
 import type { Entry, EntryMove, Layer } from '../domain/types';
 import { entryNameError } from '../domain/connections';
 import type { LinkUpdate } from '../domain/note-links';
@@ -148,10 +152,13 @@ export function ExplorerItems({
   onOpen?: () => void;
 }) {
   const item = (key: string, icon: IconName, label: ReactNode, run: () => void) => (
-    <Menu.Item key={key} onClick={run}>
-      <Icon name={icon} size={14} />
-      {label}
-    </Menu.Item>
+    <DropdownMenuItem
+      key={key}
+      icon={<Icon name={icon} size={14} />}
+      label={label}
+      variant={key === 'delete' ? 'destructive' : 'default'}
+      onClick={run}
+    />
   );
   const copy = (absolute: boolean) =>
     void host.copyEntryPath(scopeId, path, absolute).catch(() => {});
@@ -196,7 +203,7 @@ export function ExplorerItems({
     ],
   ].filter((group): group is ReactElement[] => !!group && group.length > 0);
   return groups.flatMap((group, index) => [
-    ...(index ? [<Menu.Separator key={`separator-${index}`} className="menu-separator" />] : []),
+    ...(index ? [<DropdownMenuDivider key={`separator-${index}`} />] : []),
     ...group,
   ]);
 }
@@ -205,18 +212,17 @@ export function ExplorerItems({
 export function EntryMenu({ entry, children }: { entry: Entry; children: ReactNode }) {
   const label = t(`${entry.name} の操作`, `Actions for ${entry.name}`);
   return (
-    <Menu.Root modal={false}>
-      <Menu.Trigger className="tree-action" aria-label={label} title={label}>
-        <Icon name="more" size={12} />
-      </Menu.Trigger>
-      <Menu.Portal>
-        <Menu.Positioner side="bottom" align="end" sideOffset={4}>
-          <Menu.Popup className="menu" aria-label={label}>
-            {children}
-          </Menu.Popup>
-        </Menu.Positioner>
-      </Menu.Portal>
-    </Menu.Root>
+    <DropdownMenu
+      placement="below"
+      alignment="end"
+      renderTrigger={(trigger) => (
+        <button type="button" {...trigger} className="tree-action" aria-label={label} title={label}>
+          <Icon name="more" size={12} />
+        </button>
+      )}
+    >
+      {children}
+    </DropdownMenu>
   );
 }
 

@@ -289,9 +289,6 @@
   white-space: nowrap;
   border: 0;
 }
-.git-menu {
-  z-index: 40;
-}
 /* Confirming a pull, push or merge. */
 .git-confirmation {
   flex-shrink: 0;

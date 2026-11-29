@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Menu } from '@base-ui/react/menu';
+import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { agentNames } from '../domain/types';
 import { isDamaged, type ConversationRow, type ConversationSummary } from '../domain/conversation';
 import { t } from '../domain/i18n';
@@ -148,43 +148,40 @@ export function ConversationHistory({
             </small>
           </button>
         )}
-        <Menu.Root modal={false}>
-          <Menu.Trigger
-            disabled={busy}
-            render={
-              <IconButton
-                label={t(`${row.title} の操作`, `Actions for ${row.title}`)}
-                icon={<Icon name="more" size={15} />}
-              />
-            }
+        <DropdownMenu
+          placement="below"
+          alignment="end"
+          renderTrigger={(trigger) => (
+            <IconButton
+              {...trigger}
+              disabled={busy}
+              label={t(`${row.title} の操作`, `Actions for ${row.title}`)}
+              icon={<Icon name="more" size={15} />}
+            />
+          )}
+        >
+          <DropdownMenuItem
+            icon={<Icon name="penLine" size={14} />}
+            label={t('名前を変更', 'Rename')}
+            onClick={() => setRenaming({ id: row.id, title: row.title })}
           />
-          <Menu.Portal>
-            <Menu.Positioner side="bottom" align="end" sideOffset={4}>
-              <Menu.Popup className="menu">
-                <Menu.Item onClick={() => setRenaming({ id: row.id, title: row.title })}>
-                  <Icon name="penLine" size={14} />
-                  {t('名前を変更', 'Rename')}
-                </Menu.Item>
-                <Menu.Item
-                  onClick={() => void act(() => host.pinConversation(row.id, !row.pinned))}
-                >
-                  <Icon name="pin" size={14} />
-                  {row.pinned ? t('ピン留めを外す', 'Unpin') : t('ピン留め', 'Pin')}
-                </Menu.Item>
-                <Menu.Item
-                  onClick={() => void act(() => host.archiveConversation(row.id, !row.archived))}
-                >
-                  <Icon name="archive" size={14} />
-                  {row.archived ? t('アーカイブから戻す', 'Unarchive') : t('アーカイブ', 'Archive')}
-                </Menu.Item>
-                <Menu.Item onClick={() => setDeleting(row.id)}>
-                  <Icon name="trash" size={14} />
-                  {t('削除', 'Delete')}
-                </Menu.Item>
-              </Menu.Popup>
-            </Menu.Positioner>
-          </Menu.Portal>
-        </Menu.Root>
+          <DropdownMenuItem
+            icon={<Icon name="pin" size={14} />}
+            label={row.pinned ? t('ピン留めを外す', 'Unpin') : t('ピン留め', 'Pin')}
+            onClick={() => void act(() => host.pinConversation(row.id, !row.pinned))}
+          />
+          <DropdownMenuItem
+            icon={<Icon name="archive" size={14} />}
+            label={row.archived ? t('アーカイブから戻す', 'Unarchive') : t('アーカイブ', 'Archive')}
+            onClick={() => void act(() => host.archiveConversation(row.id, !row.archived))}
+          />
+          <DropdownMenuItem
+            icon={<Icon name="trash" size={14} />}
+            label={t('削除', 'Delete')}
+            variant="destructive"
+            onClick={() => setDeleting(row.id)}
+          />
+        </DropdownMenu>
         {deleting === row.id && confirmation(row.id)}
       </li>
     );

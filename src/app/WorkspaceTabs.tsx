@@ -1,6 +1,7 @@
 import { Fragment, memo, useRef, useState, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { ContextMenu } from '@base-ui/react/context-menu';
+import { ContextMenu } from '@astryxdesign/core/ContextMenu';
+import { DropdownMenuDivider, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import type { WorkspaceProfile } from '../domain/types';
 import type { WorkspaceTab } from '../domain/workspace-tabs';
 import { t } from '../domain/i18n';
@@ -36,7 +37,7 @@ function slotOf(places: Places, index: number) {
  */
 export function stripIndexAt(x: number) {
   return [
-    ...document.querySelectorAll('.workspace-tab-list > .workspace-tab:not([data-incoming])'),
+    ...document.querySelectorAll('.workspace-tab-list .workspace-tab:not([data-incoming])'),
   ].filter((tab) => {
     const box = tab.getBoundingClientRect();
     return box.left + box.width / 2 < x;
@@ -180,9 +181,9 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
   /** The other tabs' places across the strip, and the one the dragged tab has among them. */
   function measure(button: Element, key: string): Places {
     const list = button.closest('.workspace-tab-list');
-    const boxes = [
-      ...(list?.querySelectorAll(':scope > .workspace-tab:not([data-incoming])') ?? []),
-    ].map((tab) => tab.getBoundingClientRect());
+    const boxes = [...(list?.querySelectorAll('.workspace-tab:not([data-incoming])') ?? [])].map(
+      (tab) => tab.getBoundingClientRect(),
+    );
     const from = tabs.findIndex((tab) => tab.key === key);
     const origin = (list?.getBoundingClientRect().left ?? 0) - (list?.scrollLeft ?? 0);
     return {
@@ -229,8 +230,46 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
           return (
             <Fragment key={tab.key}>
               {incoming?.index === index && joining}
-              <ContextMenu.Root>
-                <ContextMenu.Trigger
+              <ContextMenu
+                triggerAs="div"
+                data-workspace-tab-menu=""
+                label={t(`${tab.name} のタブ`, `${tab.name} tab`)}
+                menuContent={
+                  <>
+                    <DropdownMenuItem
+                      icon={<Icon name="copy" size={15} />}
+                      label={t('タブを複製', 'Duplicate tab')}
+                      isDisabled={disabled || away}
+                      onClick={() => onDuplicate(tab)}
+                    />
+                    {/* A window's one tab stays (ADR 063); it can only join another's. */}
+                    <DropdownMenuItem
+                      icon={<Icon name="move" size={15} />}
+                      label={t('新しいウィンドウに移動', 'Move tab to new window')}
+                      isDisabled={disabled || away || alone}
+                      onClick={() => onMoveOut(tab)}
+                    />
+                    <DropdownMenuDivider />
+                    <DropdownMenuItem
+                      icon={<Icon name="close" size={15} />}
+                      label={t('タブを閉じる', 'Close tab')}
+                      isDisabled={disabled || away}
+                      onClick={() => onClose([tab.key])}
+                    />
+                    <DropdownMenuItem
+                      label={t('他のタブを閉じる', 'Close other tabs')}
+                      isDisabled={disabled || !others.length}
+                      onClick={() => onClose(others.map((other) => other.key))}
+                    />
+                    <DropdownMenuItem
+                      label={t('右側のタブを閉じる', 'Close tabs to the right')}
+                      isDisabled={disabled || !right.length}
+                      onClick={() => onClose(right.map((other) => other.key))}
+                    />
+                  </>
+                }
+              >
+                <div
                   className="workspace-tab"
                   data-current={current || undefined}
                   data-moving={away || drag?.key === tab.key || undefined}
@@ -270,54 +309,8 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
                   >
                     <Icon name="close" size={13} />
                   </button>
-                </ContextMenu.Trigger>
-                <ContextMenu.Portal>
-                  <ContextMenu.Positioner>
-                    <ContextMenu.Popup
-                      className="menu"
-                      aria-label={t(`${tab.name} のタブ`, `${tab.name} tab`)}
-                    >
-                      <ContextMenu.Item
-                        disabled={disabled || away}
-                        onClick={() => onDuplicate(tab)}
-                      >
-                        <Icon name="copy" size={15} />
-                        {t('タブを複製', 'Duplicate tab')}
-                      </ContextMenu.Item>
-                      {/* A window's one tab stays (ADR 063); it can only join another's. */}
-                      <ContextMenu.Item
-                        disabled={disabled || away || alone}
-                        onClick={() => onMoveOut(tab)}
-                      >
-                        <Icon name="move" size={15} />
-                        {t('新しいウィンドウに移動', 'Move tab to new window')}
-                      </ContextMenu.Item>
-                      <ContextMenu.Separator className="menu-separator" />
-                      <ContextMenu.Item
-                        disabled={disabled || away}
-                        onClick={() => onClose([tab.key])}
-                      >
-                        <Icon name="close" size={15} />
-                        {t('タブを閉じる', 'Close tab')}
-                      </ContextMenu.Item>
-                      <ContextMenu.Item
-                        disabled={disabled || !others.length}
-                        onClick={() => onClose(others.map((other) => other.key))}
-                      >
-                        <span className="menu-icon-blank" aria-hidden="true" />
-                        {t('他のタブを閉じる', 'Close other tabs')}
-                      </ContextMenu.Item>
-                      <ContextMenu.Item
-                        disabled={disabled || !right.length}
-                        onClick={() => onClose(right.map((other) => other.key))}
-                      >
-                        <span className="menu-icon-blank" aria-hidden="true" />
-                        {t('右側のタブを閉じる', 'Close tabs to the right')}
-                      </ContextMenu.Item>
-                    </ContextMenu.Popup>
-                  </ContextMenu.Positioner>
-                </ContextMenu.Portal>
-              </ContextMenu.Root>
+                </div>
+              </ContextMenu>
             </Fragment>
           );
         })}

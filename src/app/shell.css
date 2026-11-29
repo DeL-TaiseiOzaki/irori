@@ -615,10 +615,12 @@
   opacity: 0.6;
   pointer-events: none;
 }
-.rail-group-open > .rail-group-slot {
+.rail-group-open > .rail-group-slot,
+.rail-group-open > * > .rail-group-slot {
   height: 32px;
 }
-.rail-group-open > .rail-group-slot .rail-label {
+.rail-group-open > .rail-group-slot .rail-label,
+.rail-group-open > * > .rail-group-slot .rail-label {
   top: 2px;
 }
 .rail .rail-add {
@@ -781,128 +783,26 @@ label:focus-within > .file-button {
   outline-offset: 2px;
 }
 
-/* Menus and popovers opened from the chrome. */
-.menu {
-  min-width: 204px;
-  padding: 4px;
-  border-radius: var(--radius-element);
-  /* The window shows faintly through a menu, which sits over it for a moment. */
-  background: color-mix(in srgb, var(--panel) 92%, transparent);
-  backdrop-filter: blur(20px) saturate(1.2);
-  color: var(--tx);
-  box-shadow: var(--pop);
-  font-size: 12.5px;
-  outline: none;
-  transform-origin: var(--transform-origin);
-  transition:
-    opacity var(--quick) ease,
-    transform var(--quick) var(--ease);
+/* The wrapper Astryx's context menu puts around a tab leaves the tab the flex item. */
+[data-workspace-tab-menu] {
+  display: contents;
 }
-.menu[data-starting-style],
-.menu[data-ending-style] {
-  opacity: 0;
-  transform: translateY(-4px) scale(0.98);
-}
-.menu [role='menuitem'],
-.menu [role='menuitemradio'],
-.menu [role='menuitemcheckbox'] {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 29px;
-  padding: 0 9px;
-  border-radius: var(--radius-element);
-  cursor: default;
-  outline: none;
-  white-space: nowrap;
-}
-.menu [role='menuitem'] > .ui-icon,
-.menu [role='menuitemradio'] > .ui-icon:first-child,
-.menu [role='menuitemcheckbox'] > .ui-icon:first-child {
-  color: var(--tx-3);
-}
-.menu [data-highlighted] {
-  background: var(--raised-2);
-}
-.menu [data-disabled] {
-  opacity: 0.45;
-}
-.menu .menu-check {
-  margin-left: auto;
-  display: flex;
-}
-.menu .menu-key {
-  margin-left: auto;
-}
-/* A menu in parts: each part's name above its choices, a line between parts. */
-.menu .menu-label {
-  padding: 8px 10px 4px;
-  color: var(--tx-3);
-  font-size: 11px;
-  font-weight: 600;
-}
-.menu [role='group'] + [role='group'] {
-  margin-top: 5px;
-  padding-top: 3px;
-  border-top: 1px solid var(--hair);
-}
-/* A choice with what it means on a second line. */
-.menu .menu-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.menu .menu-text > small {
-  color: var(--tx-3);
-  font-size: 11px;
-  line-height: 1.45;
-  white-space: normal;
-}
-.menu .menu-note {
+
+/* Menus are Astryx's (ADR 076 stage 3). A remark under a menu's choices, in its footer. */
+.menu-note {
   margin: 2px 10px 6px;
   color: var(--tx-3);
   font-size: 11px;
   line-height: 1.5;
 }
-/* An item with no icon of its own keeps its words in line with those that have one. */
-.menu-icon-blank {
-  width: 15px;
-  flex: none;
-}
-.menu-separator {
-  height: 1px;
-  margin: 5px 6px;
-  background: var(--hair-2);
-}
-.menu.on-stage {
-  background: var(--card);
-  color: var(--ink);
-}
-.menu.on-stage [data-highlighted] {
-  background: var(--stage-2);
-}
-.menu.on-stage [role='menuitem'] > .ui-icon,
-.menu.on-stage [role='menuitemradio'] > .ui-icon:first-child,
-.menu.on-stage [role='menuitemcheckbox'] > .ui-icon:first-child {
-  color: var(--ink-3);
-}
-.menu.on-stage .menu-separator {
-  background: var(--rule);
-}
 
-/* The settings (ADR 057): a sheet of their own over the blurred window. The side
+/* The settings (ADR 057): a sheet of their own in Astryx's dialog. The side
    lists the parts in framed groups, each entry with its current value; the part
    chosen shows alone beside them, its rows framed in groups. Settings are chrome,
    so the sheet is graphite in hearth and dark, paper in light. */
 .settings-dialog {
   color: var(--tx);
   color-scheme: var(--chrome-scheme);
-}
-.settings-dialog::backdrop {
-  backdrop-filter: blur(10px) saturate(0.85);
 }
 .settings-sheet {
   position: relative;
@@ -916,9 +816,6 @@ label:focus-within > .file-button {
   border-radius: var(--radius-container);
   background: var(--panel);
   color: var(--tx);
-  box-shadow:
-    0 0 0 1px var(--hair-2),
-    var(--pop);
 }
 
 /* The side: flat IDE categories with a quick filter, no nested frames. */
@@ -1593,65 +1490,4 @@ label:focus-within > .file-button {
 .dock-column-pane > .agent-panel {
   flex: 1;
   min-height: 0;
-}
-
-/* How a conversation runs (the model, its thinking level, the access), set from
-   the instruction box in one menu. */
-.run-settings {
-  width: 288px;
-  max-height: min(var(--available-height), 620px);
-  overflow-y: auto;
-}
-.run-settings [role='menuitemradio']:has(small) {
-  align-items: flex-start;
-  padding-block: 7px;
-}
-.run-settings [role='menuitemradio']:has(small) > .ui-icon:first-child,
-.run-settings [role='menuitemradio']:has(small) > .menu-check {
-  margin-top: 2px;
-}
-/* The levels are few and short: a row of chips, the chosen one in the focus colour. */
-.run-settings-levels {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  padding: 2px 8px 8px;
-}
-.menu .run-settings-levels [role='menuitemradio'] {
-  gap: 5px;
-  min-height: 26px;
-  padding: 0 10px;
-  border-radius: var(--radius-element);
-  box-shadow: inset 0 0 0 1px var(--hair-2);
-  color: var(--tx-2);
-  font-size: 12px;
-}
-.menu .run-settings-levels [role='menuitemradio'] > small {
-  color: var(--tx-3);
-  font-size: 11px;
-}
-.menu .run-settings-levels [role='menuitemradio'][data-checked] {
-  background: var(--act-soft);
-  box-shadow: inset 0 0 0 1px var(--act-line);
-  color: var(--act);
-}
-.menu .run-settings-levels [role='menuitemradio'][data-checked] > small {
-  color: inherit;
-}
-/* A part that cannot change now dims its choices once, not the part and each choice. */
-.run-settings [role='group'][data-disabled] {
-  opacity: 1;
-}
-/* A CLI with one access only: it is said, not offered. */
-.menu .run-settings-access[data-disabled] {
-  opacity: 0.75;
-}
-/* Full access lets an agent act without asking: it waits on the person's attention. */
-.run-settings-access.full-access[data-checked] {
-  background: var(--attn-soft);
-  color: var(--attn-tx);
-}
-.run-settings-access.full-access[data-checked] > .ui-icon:first-child,
-.run-settings-access.full-access[data-checked] small {
-  color: var(--attn-tx);
 }

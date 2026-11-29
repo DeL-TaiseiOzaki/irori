@@ -300,46 +300,17 @@ body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-/* Dialogs are paper sheets whichever surface opened them. */
+/* Astryx's dialog (Dialog.tsx) draws the surface, the backdrop and the entrance; a
+   dialog keeps the stage's scheme whatever opened it, and stays inside the window. */
 .modal-dialog {
-  border: 0;
-  padding: 0;
-  background: transparent;
   color: var(--ink);
   color-scheme: var(--stage-scheme);
   max-width: calc(100vw - 48px);
   max-height: calc(100vh - 48px);
 }
-.modal-dialog::backdrop {
-  background: var(--backdrop);
-  backdrop-filter: blur(3px);
-}
-/* Sheets rise a little as they open, over a backdrop that fades in. */
-.modal-dialog[open] {
-  animation: sheet-rise var(--slow) var(--ease) both;
-}
-.modal-dialog[open]::backdrop {
-  animation: sheet-backdrop var(--slow) ease both;
-}
-@keyframes sheet-rise {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-}
-@keyframes sheet-backdrop {
-  from {
-    opacity: 0;
-  }
-}
 .modal {
-  /* A dialog sits in the top layer but inherits its colour from wherever it is
-     rendered, often the dark sidebar; the surface and the ink are set together. */
-  background: var(--surface);
+  /* The form inside a dialog: Astryx's surface is under it. */
   color: var(--ink);
-  border: 1px solid var(--rule-soft);
-  border-radius: var(--radius-container);
-  box-shadow: var(--shadow-modal);
   padding: 24px 26px;
   width: 500px;
   max-width: 100%;
@@ -352,7 +323,7 @@ body {
   font-weight: 650;
   margin: 0 0 18px;
 }
-.modal label {
+.modal label:not(:where(.astryx-checkbox-label, .astryx-switch-label)) {
   display: block;
   font-size: 12px;
   margin: 15px 0;

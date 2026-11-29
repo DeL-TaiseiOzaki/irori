@@ -1,3 +1,5 @@
+import { ContextMenu } from '@astryxdesign/core/ContextMenu';
+import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { Kbd } from '@astryxdesign/core/Kbd';
 import { countLabel } from './display';
 import {
@@ -13,8 +15,6 @@ import {
   type ReactNode,
 } from 'react';
 import { hasLayer, knowledgeFolder, layerLabel, vaultLayers } from '../domain/layers';
-import { Menu } from '@base-ui/react/menu';
-import { ContextMenu } from '@base-ui/react/context-menu';
 import {
   Group as PaneGroup,
   Panel as Pane,
@@ -214,7 +214,7 @@ export function Tree({
   const drop = shared ?? { over, setOver };
   // The row or background the context menu was opened on; undefined keeps it shut.
   const [menu, setMenu] = useState<{ entry?: Entry }>();
-  const pendingMenu = useRef<{ entry?: Entry }>(undefined);
+  const tree = useRef<HTMLDivElement>(null);
   const data =
     roots ??
     (listing.data || listing.error
@@ -378,21 +378,34 @@ export function Tree({
     />
   );
   const level = (
-    <ContextMenu.Root
-      open={!!menu}
-      onOpenChange={(open) => setMenu(open ? pendingMenu.current : undefined)}
+    <ContextMenu
+      triggerAs="div"
+      label={t('ファイルの操作', 'File actions')}
+      data-tree-menu=""
+      menuContent={levelMenu ?? null}
+      onOpenChange={(open) => {
+        if (!open) setMenu(undefined);
+      }}
+      onContextMenuCapture={(event) => {
+        const target = event.target as HTMLElement;
+        // Levels nest, and a click reaches every one of them: the innermost tree under it
+        // takes the menu, and the others leave it be.
+        if (tree.current?.contains(target) && target.closest('.tree') !== tree.current) return;
+        const row = target.closest<HTMLElement>('[data-entry]');
+        const entry = row && entries.find((item) => item.path === row.dataset.entry);
+        // Every row has a menu, as in a file manager; the empty space where entries may be made.
+        const next = entry ? { entry } : explorer && writable ? {} : undefined;
+        // No menu here: nothing opens, at this level or an outer one.
+        if (!next) event.stopPropagation();
+        else setMenu(next);
+      }}
+      onContextMenu={(event) => event.stopPropagation()}
     >
-      <ContextMenu.Trigger
-        render={<div />}
+      <div
+        ref={tree}
         className={`tree ${drop.over === directory && writable ? 'drop-target' : ''}`}
         role={depth ? 'group' : undefined}
         style={depth ? ({ '--guide-x': `${15 + (depth - 1) * 14}px` } as CSSProperties) : undefined}
-        onContextMenuCapture={(event) => {
-          const row = (event.target as HTMLElement).closest<HTMLElement>('[data-entry]');
-          const entry = row && entries.find((item) => item.path === row.dataset.entry);
-          // Every row has a menu, as in a file manager; the empty space where entries may be made.
-          pendingMenu.current = entry ? { entry } : explorer && writable ? {} : undefined;
-        }}
         onDragOver={(event) => {
           if (writable) dragOver(event, directory);
         }}
@@ -600,13 +613,8 @@ export function Tree({
             </div>
           );
         })}
-      </ContextMenu.Trigger>
-      <ContextMenu.Portal>
-        <ContextMenu.Positioner>
-          <ContextMenu.Popup className="menu">{levelMenu}</ContextMenu.Popup>
-        </ContextMenu.Positioner>
-      </ContextMenu.Portal>
-    </ContextMenu.Root>
+      </div>
+    </ContextMenu>
   );
   return shared ? level : <DropTarget.Provider value={drop}>{level}</DropTarget.Provider>;
 }
@@ -894,27 +902,30 @@ export const SideBrainPanel = memo(function SideBrainPanel({
       <header className="brain-header">
         <div className="brain-identity">
           {choices.length ? (
-            <Menu.Root modal={false}>
-              <Menu.Trigger
-                className="brain-home-link"
-                aria-label={t(`横の vault: ${space.name}`, `vault beside: ${space.name}`)}
-              >
-                {identity}
-                <Icon name="chevronDown" size={14} />
-              </Menu.Trigger>
-              <Menu.Portal>
-                <Menu.Positioner side="bottom" align="start" sideOffset={4}>
-                  <Menu.Popup className="menu">
-                    {choices.map((choice) => (
-                      <Menu.Item key={choice.scopeId} onClick={() => onChoose(choice)}>
-                        <BrainTile space={choice} size={16} radius={4} />
-                        {choice.name}
-                      </Menu.Item>
-                    ))}
-                  </Menu.Popup>
-                </Menu.Positioner>
-              </Menu.Portal>
-            </Menu.Root>
+            <DropdownMenu
+              placement="below"
+              alignment="start"
+              renderTrigger={(trigger) => (
+                <button
+                  type="button"
+                  {...trigger}
+                  className="brain-home-link"
+                  aria-label={t(`横の vault: ${space.name}`, `vault beside: ${space.name}`)}
+                >
+                  {identity}
+                  <Icon name="chevronDown" size={14} />
+                </button>
+              )}
+            >
+              {choices.map((choice) => (
+                <DropdownMenuItem
+                  key={choice.scopeId}
+                  icon={<BrainTile space={choice} size={16} radius={4} />}
+                  label={choice.name}
+                  onClick={() => onChoose(choice)}
+                />
+              ))}
+            </DropdownMenu>
           ) : (
             <span className="brain-home-link">{identity}</span>
           )}
@@ -1185,50 +1196,58 @@ export const BrainPanel = memo(function BrainPanel({
               onClick={onSettings}
             />
           )}
-          <Menu.Root modal={false}>
-            <Menu.Trigger
-              render={
-                <IconButton
-                  label={t('vault のメニュー', 'vault menu')}
-                  icon={<Icon name="more" size={16} />}
-                />
+          <DropdownMenu
+            placement="below"
+            alignment="end"
+            renderTrigger={(trigger) => (
+              <IconButton
+                {...trigger}
+                label={t('vault のメニュー', 'vault menu')}
+                icon={<Icon name="more" size={16} />}
+              />
+            )}
+          >
+            {/* Views and additions stay open during a run; what would move its
+                files waits inside them (ADR 020 D5). */}
+            <DropdownMenuItem
+              icon={<Icon name={remote ? 'close' : 'penLine'} size={14} />}
+              label={
+                remote
+                  ? t('一覧から外す', 'Take off the list')
+                  : t('vault の設定', 'vault settings')
               }
+              isDisabled={locked || (remote && held)}
+              onClick={onSettings}
             />
-            <Menu.Portal>
-              <Menu.Positioner side="bottom" align="end" sideOffset={4}>
-                <Menu.Popup className="menu">
-                  {/* Views and additions stay open during a run; what would move its
-                      files waits inside them (ADR 020 D5). */}
-                  <Menu.Item disabled={locked || (remote && held)} onClick={onSettings}>
-                    <Icon name={remote ? 'close' : 'penLine'} size={14} />
-                    {remote
-                      ? t('一覧から外す', 'Take off the list')
-                      : t('vault の設定', 'vault settings')}
-                  </Menu.Item>
-                  <Menu.Item disabled={locked} onClick={onMaterials}>
-                    <Icon name="archive" size={14} />
-                    {t('資料と成果物', 'Materials and outputs')}
-                  </Menu.Item>
-                  <Menu.Item disabled={locked} onClick={onGraph}>
-                    <Icon name="graph" size={14} />
-                    {t('オントロジー', 'Ontology')}
-                  </Menu.Item>
-                  {!remote && (
-                    <Menu.Item disabled={locked} onClick={onConnect}>
-                      <Icon name="cloudConnect" size={14} />
-                      {t('クラウド接続', 'Cloud connection')}
-                    </Menu.Item>
-                  )}
-                  {!remote && (
-                    <Menu.Item disabled={locked} onClick={onTrash}>
-                      <Icon name="trash" size={14} />
-                      {t('削除したノートを復元', 'Restore deleted notes')}
-                    </Menu.Item>
-                  )}
-                </Menu.Popup>
-              </Menu.Positioner>
-            </Menu.Portal>
-          </Menu.Root>
+            <DropdownMenuItem
+              icon={<Icon name="archive" size={14} />}
+              label={t('資料と成果物', 'Materials and outputs')}
+              isDisabled={locked}
+              onClick={onMaterials}
+            />
+            <DropdownMenuItem
+              icon={<Icon name="graph" size={14} />}
+              label={t('オントロジー', 'Ontology')}
+              isDisabled={locked}
+              onClick={onGraph}
+            />
+            {!remote && (
+              <DropdownMenuItem
+                icon={<Icon name="cloudConnect" size={14} />}
+                label={t('クラウド接続', 'Cloud connection')}
+                isDisabled={locked}
+                onClick={onConnect}
+              />
+            )}
+            {!remote && (
+              <DropdownMenuItem
+                icon={<Icon name="trash" size={14} />}
+                label={t('削除したノートを復元', 'Restore deleted notes')}
+                isDisabled={locked}
+                onClick={onTrash}
+              />
+            )}
+          </DropdownMenu>
         </div>
         <button className="brain-search" onClick={onSearch}>
           <Icon name="search" size={15} />

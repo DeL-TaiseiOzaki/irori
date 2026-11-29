@@ -25,7 +25,7 @@ import {
   type HookEntry,
   type SchemaSettings,
 } from '../domain/schema-settings';
-import { ContextMenu } from '@base-ui/react/context-menu';
+import { ContextMenu } from '@astryxdesign/core/ContextMenu';
 import { Dialog } from './Dialog';
 import { ExplorerItems } from './EntryActions';
 import { errorText } from './ErrorMessage';
@@ -242,31 +242,30 @@ export function SchemaList({
             );
             // A file behind a row has the file manager's menu, as rows of the other layers do.
             return path ? (
-              <ContextMenu.Root key={key}>
-                <ContextMenu.Trigger render={row} />
-                <ContextMenu.Portal>
-                  <ContextMenu.Positioner>
-                    <ContextMenu.Popup className="menu">
-                      <ExplorerItems
-                        scopeId={scopeId}
-                        path={path}
-                        onOpen={
-                          /\.md$/i.test(path)
-                            ? () =>
-                                onOpenFile({
-                                  path,
-                                  name: baseName(path),
-                                  directory: false,
-                                  layer: 'schema',
-                                  note: true,
-                                })
-                            : undefined
-                        }
-                      />
-                    </ContextMenu.Popup>
-                  </ContextMenu.Positioner>
-                </ContextMenu.Portal>
-              </ContextMenu.Root>
+              <ContextMenu
+                key={key}
+                label={t(`${item.label} の操作`, `Actions for ${item.label}`)}
+                menuContent={
+                  <ExplorerItems
+                    scopeId={scopeId}
+                    path={path}
+                    onOpen={
+                      /\.md$/i.test(path)
+                        ? () =>
+                            onOpenFile({
+                              path,
+                              name: baseName(path),
+                              directory: false,
+                              layer: 'schema',
+                              note: true,
+                            })
+                        : undefined
+                    }
+                  />
+                }
+              >
+                {row}
+              </ContextMenu>
             ) : (
               row
             );

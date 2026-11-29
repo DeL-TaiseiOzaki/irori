@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Menu } from '@base-ui/react/menu';
+import {
+  DropdownMenu,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+} from '@astryxdesign/core/DropdownMenu';
 import type { AgentAccess, AgentId, AgentModels } from '../domain/types';
 import { agentAccessLabel, agentAccessOptions, agentAccessParts } from '../domain/agent-access';
 import { agentEffort, agentModel } from '../domain/conversation';
@@ -91,12 +97,6 @@ function TypedPill({
     </label>
   );
 }
-
-const check = (
-  <Menu.RadioItemIndicator className="menu-check">
-    <Icon name="check" size={14} />
-  </Menu.RadioItemIndicator>
-);
 
 /**
  * How a conversation runs, set from its column in one menu: the model (the CLI's
@@ -206,166 +206,172 @@ export function RunSettings({
   return (
     <>
       {typed}
-      <Menu.Root
-        modal={false}
-        onOpenChangeComplete={(open) => {
+      <DropdownMenu
+        placement="above"
+        alignment="end"
+        onOpenChange={(open) => {
           if (open || !wanted.current) return;
           setTyping(wanted.current);
           wanted.current = undefined;
         }}
-      >
-        <Menu.Trigger
-          className={`composer-settings ${full ? 'full' : ''}`}
-          hidden={!!typed}
-          aria-label={label}
-          title={t('モデル・思考量・アクセス', 'Model, effort and access')}
-        >
-          {full && (
-            <span className="composer-settings-access">
-              <Icon name="shield" size={13} />
-              {t('フルアクセス', 'Full access')}
-            </span>
-          )}
-          {show.model ? (
-            <span className="composer-settings-model">
-              <span>{modelName}</span>
-              {kept && <i>{kept}</i>}
-            </span>
-          ) : (
-            !full && (
-              <span className="composer-settings-model">
+        renderTrigger={(trigger) => (
+          <button
+            type="button"
+            {...trigger}
+            className={`composer-settings ${full ? 'full' : ''}`}
+            hidden={!!typed}
+            aria-label={label}
+            title={t('モデル・思考量・アクセス', 'Model, effort and access')}
+          >
+            {full && (
+              <span className="composer-settings-access">
                 <Icon name="shield" size={13} />
-                <span>{agentAccessParts(agent, access).name}</span>
+                {t('フルアクセス', 'Full access')}
               </span>
-            )
-          )}
-          <Icon name="chevronDown" size={12} className="composer-settings-caret" />
-        </Menu.Trigger>
-        <Menu.Portal>
-          <Menu.Positioner side="top" align="end" sideOffset={8} collisionPadding={12}>
-            <Menu.Popup className="menu run-settings">
-              {show.model && (
-                <Menu.Group>
-                  <Menu.GroupLabel className="menu-label">{t('モデル', 'Model')}</Menu.GroupLabel>
-                  <Menu.RadioGroup
-                    value={model}
-                    disabled={disabled}
-                    onValueChange={(value) => onModel(value as string)}
-                  >
-                    <Menu.RadioItem value="" aria-label={t('CLI の既定', 'CLI default')}>
-                      <span className="menu-text">
-                        {t('CLI の既定', 'CLI default')}
-                        {own && <small>{own.label}</small>}
-                      </span>
-                      {check}
-                    </Menu.RadioItem>
-                    {models.map((entry) => (
-                      <Menu.RadioItem key={entry.id} value={entry.id} aria-label={entry.label}>
-                        <span className="menu-text">{entry.label}</span>
-                        {check}
-                      </Menu.RadioItem>
-                    ))}
-                    {model && !chosen && (
-                      <Menu.RadioItem value={model} aria-label={model}>
-                        <span className="menu-text">{model}</span>
-                        {check}
-                      </Menu.RadioItem>
-                    )}
-                  </Menu.RadioGroup>
-                  {!list && (
-                    <p className="menu-note" role="status">
-                      {t('モデルを確認中…', 'Reading the models…')}
-                    </p>
-                  )}
-                  {list?.custom && (
-                    <Menu.Item
-                      disabled={disabled}
-                      onClick={() => {
-                        wanted.current = 'model';
-                      }}
-                    >
-                      <span className="menu-text">{t('その他…', 'Other…')}</span>
-                    </Menu.Item>
-                  )}
-                </Menu.Group>
+            )}
+            {show.model ? (
+              <span className="composer-settings-model">
+                <span>{modelName}</span>
+                {kept && <i>{kept}</i>}
+              </span>
+            ) : (
+              !full && (
+                <span className="composer-settings-model">
+                  <Icon name="shield" size={13} />
+                  <span>{agentAccessParts(agent, access).name}</span>
+                </span>
+              )
+            )}
+            <Icon name="chevronDown" size={12} className="composer-settings-caret" />
+          </button>
+        )}
+        footer={
+          (show.model && !list) || (show.access && accessNote) ? (
+            <>
+              {show.model && !list && (
+                <p className="menu-note" role="status">
+                  {t('モデルを確認中…', 'Reading the models…')}
+                </p>
               )}
-              {show.model && levels && (
-                <Menu.Group>
-                  <Menu.GroupLabel className="menu-label">{t('思考量', 'Effort')}</Menu.GroupLabel>
-                  <Menu.RadioGroup
-                    className="run-settings-levels"
-                    value={kept}
-                    disabled={disabled}
-                    onValueChange={(value) => onEffort(value as string)}
-                  >
-                    <Menu.RadioItem
-                      value=""
-                      aria-label={
-                        levels.default
-                          ? t(`既定（${levels.default}）`, `Default (${levels.default})`)
-                          : t('既定', 'Default')
-                      }
-                    >
-                      {t('既定', 'Default')}
-                      {levels.default && <small>{levels.default}</small>}
-                    </Menu.RadioItem>
-                    {levels.levels.map((level) => (
-                      <Menu.RadioItem key={level} value={level}>
-                        {level}
-                      </Menu.RadioItem>
-                    ))}
-                    {kept && !levels.levels.includes(kept) && (
-                      <Menu.RadioItem value={kept}>{kept}</Menu.RadioItem>
-                    )}
-                  </Menu.RadioGroup>
-                  {levels.custom && (
-                    <Menu.Item
-                      disabled={disabled}
-                      onClick={() => {
-                        wanted.current = 'effort';
-                      }}
-                    >
-                      <span className="menu-text">{t('その他…', 'Other…')}</span>
-                    </Menu.Item>
-                  )}
-                </Menu.Group>
+              {show.access && accessNote && <p className="menu-note">{accessNote}</p>}
+            </>
+          ) : undefined
+        }
+      >
+        {show.model && (
+          <DropdownMenuGroup title={t('モデル', 'Model')}>
+            <DropdownMenuRadioGroup
+              label={t('モデルの選択', 'Model choice')}
+              value={model}
+              hasCloseOnSelect={false}
+              onChange={onModel}
+            >
+              <DropdownMenuRadioItem
+                value=""
+                aria-label={t('CLI の既定', 'CLI default')}
+                label={t('CLI の既定', 'CLI default')}
+                description={own?.label}
+                isDisabled={disabled}
+              />
+              {models.map((entry) => (
+                <DropdownMenuRadioItem
+                  key={entry.id}
+                  value={entry.id}
+                  aria-label={entry.label}
+                  label={entry.label}
+                  isDisabled={disabled}
+                />
+              ))}
+              {model && !chosen && (
+                <DropdownMenuRadioItem
+                  value={model}
+                  aria-label={model}
+                  label={model}
+                  isDisabled={disabled}
+                />
               )}
-              {show.access && (
-                <Menu.Group>
-                  <Menu.GroupLabel className="menu-label">
-                    {t('アクセス', 'Access')}
-                  </Menu.GroupLabel>
-                  <Menu.RadioGroup
-                    value={access}
-                    disabled={accessDisabled || options.length === 1}
-                    onValueChange={(value) => onAccess(value as AgentAccess)}
-                  >
-                    {options.map((value) => {
-                      const parts = agentAccessParts(agent, value);
-                      return (
-                        <Menu.RadioItem
-                          key={value}
-                          value={value}
-                          className={`run-settings-access ${value}`}
-                          aria-label={agentAccessLabel(agent, value)}
-                        >
-                          <Icon name="shield" size={14} />
-                          <span className="menu-text">
-                            {parts.name}
-                            <small>{parts.detail}</small>
-                          </span>
-                          {check}
-                        </Menu.RadioItem>
-                      );
-                    })}
-                  </Menu.RadioGroup>
-                  {accessNote && <p className="menu-note">{accessNote}</p>}
-                </Menu.Group>
+            </DropdownMenuRadioGroup>
+            {list?.custom && (
+              <DropdownMenuItem
+                label={t('その他…', 'Other…')}
+                isDisabled={disabled}
+                onClick={() => {
+                  wanted.current = 'model';
+                }}
+              />
+            )}
+          </DropdownMenuGroup>
+        )}
+        {show.model && levels && (
+          <DropdownMenuGroup title={t('思考量', 'Effort')}>
+            <DropdownMenuRadioGroup
+              className="run-settings-levels"
+              label={t('思考量の選択', 'Effort choice')}
+              value={kept}
+              hasCloseOnSelect={false}
+              onChange={onEffort}
+            >
+              <DropdownMenuRadioItem
+                value=""
+                aria-label={
+                  levels.default
+                    ? t(`既定（${levels.default}）`, `Default (${levels.default})`)
+                    : t('既定', 'Default')
+                }
+                label={t('既定', 'Default')}
+                description={levels.default || undefined}
+                isDisabled={disabled}
+              />
+              {levels.levels.map((level) => (
+                <DropdownMenuRadioItem
+                  key={level}
+                  value={level}
+                  label={level}
+                  isDisabled={disabled}
+                />
+              ))}
+              {kept && !levels.levels.includes(kept) && (
+                <DropdownMenuRadioItem value={kept} label={kept} isDisabled={disabled} />
               )}
-            </Menu.Popup>
-          </Menu.Positioner>
-        </Menu.Portal>
-      </Menu.Root>
+            </DropdownMenuRadioGroup>
+            {levels.custom && (
+              <DropdownMenuItem
+                label={t('その他…', 'Other…')}
+                isDisabled={disabled}
+                onClick={() => {
+                  wanted.current = 'effort';
+                }}
+              />
+            )}
+          </DropdownMenuGroup>
+        )}
+        {show.access && (
+          <DropdownMenuGroup title={t('アクセス', 'Access')}>
+            <DropdownMenuRadioGroup
+              label={t('アクセスの選択', 'Access choice')}
+              value={access}
+              hasCloseOnSelect={false}
+              onChange={(value) => onAccess(value as AgentAccess)}
+            >
+              {options.map((value) => {
+                const parts = agentAccessParts(agent, value);
+                return (
+                  <DropdownMenuRadioItem
+                    key={value}
+                    value={value}
+                    className={`run-settings-access ${value}`}
+                    aria-label={agentAccessLabel(agent, value)}
+                    icon={<Icon name="shield" size={14} />}
+                    label={parts.name}
+                    description={parts.detail}
+                    isDisabled={accessDisabled || options.length === 1}
+                  />
+                );
+              })}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuGroup>
+        )}
+      </DropdownMenu>
     </>
   );
 }

@@ -1,6 +1,6 @@
 import { countLabel } from './display';
 import { useState } from 'react';
-import { Popover } from '@base-ui/react/popover';
+import { Popover } from '@astryxdesign/core/Popover';
 import type { KnowledgeSearch, SearchHit } from '../domain/search';
 import { t } from '../domain/i18n';
 import { Icon } from './Icon';
@@ -113,49 +113,56 @@ export function Backlinks({
       ? t('リンク元', 'Backlinks')
       : t(`リンク元 ${count} 件`, `${count} backlinks`);
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger
-        render={
-          count ? (
-            <Button
-              className="backlinks-trigger"
-              variant="ghost"
-              label={label}
-              icon={<Icon name="link" size={16} />}
-            >
-              <span className="backlinks-count">{countLabel(count)}</span>
-            </Button>
-          ) : (
+    <Popover
+      isOpen={open}
+      onOpenChange={setOpen}
+      label={t('リンク元', 'Backlinks')}
+      placement="below"
+      alignment="end"
+      width={380}
+      className="backlinks-popover"
+      hasCloseButton={false}
+      content={
+        <>
+          <div className="backlinks-heading">
+            <h3>{t('リンク元', 'Backlinks')}</h3>
             <IconButton
-              className="backlinks-trigger"
-              label={label}
-              icon={<Icon name="link" size={16} />}
+              label={t('閉じる', 'Close')}
+              icon={<Icon name="close" size={15} />}
+              onClick={() => setOpen(false)}
             />
-          )
-        }
-      />
-      <Popover.Portal>
-        <Popover.Positioner side="bottom" align="end" sideOffset={6}>
-          <Popover.Popup className="stage-popover backlinks-popover">
-            <div className="backlinks-heading">
-              <Popover.Title render={<h3 />}>{t('リンク元', 'Backlinks')}</Popover.Title>
-              <Popover.Close
-                render={
-                  <IconButton label={t('閉じる', 'Close')} icon={<Icon name="close" size={15} />} />
-                }
-              />
-            </div>
-            <BacklinksList
-              result={read.data}
-              error={read.error}
-              onOpen={async (hit) => {
-                await onOpen(hit);
-                setOpen(false);
-              }}
-            />
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
+          </div>
+          <BacklinksList
+            result={read.data}
+            error={read.error}
+            onOpen={async (hit) => {
+              await onOpen(hit);
+              setOpen(false);
+            }}
+          />
+        </>
+      }
+    >
+      {(trigger) =>
+        count ? (
+          <Button
+            {...trigger}
+            className="backlinks-trigger"
+            variant="ghost"
+            label={label}
+            icon={<Icon name="link" size={16} />}
+          >
+            <span className="backlinks-count">{countLabel(count)}</span>
+          </Button>
+        ) : (
+          <IconButton
+            {...trigger}
+            className="backlinks-trigger"
+            label={label}
+            icon={<Icon name="link" size={16} />}
+          />
+        )
+      }
+    </Popover>
   );
 }

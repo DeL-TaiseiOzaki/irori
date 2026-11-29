@@ -1,6 +1,10 @@
 import { Kbd } from '@astryxdesign/core/Kbd';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { Menu } from '@base-ui/react/menu';
+import {
+  DropdownMenu,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+} from '@astryxdesign/core/DropdownMenu';
 import {
   agentIds,
   agentNames,
@@ -759,41 +763,42 @@ export function AgentColumn({
     <aside className={`agent-panel chrome ${irori ? 'irori-column' : ''}`} aria-label={ownerName}>
       <header className="agent-header">
         {ownerChoice ? (
-          <Menu.Root modal={false}>
-            <Menu.Trigger
-              className="agent-owner"
-              aria-label={t(`表示するエージェント: ${kind}`, `Agent shown: ${kind}`)}
-              title={ownerName}
-              disabled={sending}
+          <DropdownMenu
+            placement="below"
+            alignment="start"
+            renderTrigger={(trigger) => (
+              <button
+                type="button"
+                {...trigger}
+                className="agent-owner"
+                aria-label={t(`表示するエージェント: ${kind}`, `Agent shown: ${kind}`)}
+                title={ownerName}
+                disabled={sending}
+              >
+                {mark}
+              </button>
+            )}
+          >
+            <DropdownMenuRadioGroup
+              label={t('表示するエージェント', 'Agent shown')}
+              value={column.owner}
+              onChange={(value) => {
+                if (value === column.owner) return;
+                void composer.flush().then((saved) => {
+                  if (saved) onOwner(value as ColumnOwner);
+                });
+              }}
             >
-              {mark}
-            </Menu.Trigger>
-            <Menu.Portal>
-              <Menu.Positioner side="bottom" align="start" sideOffset={4}>
-                <Menu.Popup className="menu">
-                  <Menu.RadioGroup
-                    value={column.owner}
-                    onValueChange={(value) => {
-                      if (value === column.owner) return;
-                      void composer.flush().then((saved) => {
-                        if (saved) onOwner(value as ColumnOwner);
-                      });
-                    }}
-                  >
-                    {(['vault', 'irori'] as const).map((owner) => (
-                      <Menu.RadioItem key={owner} value={owner} closeOnClick>
-                        <Icon name="agent" size={14} />
-                        {owner === 'vault' ? 'vault agent' : 'irori agent'}
-                        <Menu.RadioItemIndicator className="menu-check">
-                          <Icon name="check" size={14} />
-                        </Menu.RadioItemIndicator>
-                      </Menu.RadioItem>
-                    ))}
-                  </Menu.RadioGroup>
-                </Menu.Popup>
-              </Menu.Positioner>
-            </Menu.Portal>
-          </Menu.Root>
+              {(['vault', 'irori'] as const).map((owner) => (
+                <DropdownMenuRadioItem
+                  key={owner}
+                  value={owner}
+                  icon={<Icon name="agent" size={14} />}
+                  label={owner === 'vault' ? 'vault agent' : 'irori agent'}
+                />
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenu>
         ) : onShowSchema && irori ? (
           <button
             className="agent-owner"

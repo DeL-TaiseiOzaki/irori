@@ -1,22 +1,25 @@
 # irori continuation handoff
 
-**Astryx design system, stage 2b: the other controls, 0.3.6**
-([ADR 076](decisions/076-astryx-design-system.md) "Stage 2b").
-- **What changed.** These are now Astryx's:
-  - checkboxes and switches;
-  - view choices (`Segmented`, a radio group);
-  - shortcut keys, counts, running marks and four empty pages.
-
-  Native fields take Astryx's input look. `MagnetTabs` and `motion` are gone.
-- **State.** Open in [#394](https://github.com/DeL-TaiseiOzaki/irori/pull/394),
-  not merged.
-- **Next: stage 3** (ADR 076 decision 8). Move menus, context menus,
-  popovers, dialogs and the settings sheet from Base UI to Astryx in one
-  stage, then drop Base UI. ⌘K becomes Astryx's command palette.
-- **Then.** Stage 4 redraws irori's own parts and the website: the tree,
-  tabs, rail, the agent column with its chips and composer, the session board,
-  the map and the status bar.
+**Astryx design system, stage 3: overlays, 0.3.7**
+([ADR 076](decisions/076-astryx-design-system.md) "Stage 3").
+- **What changed.** Menus, context menus, popovers and dialogs are Astryx's.
+  One popover stays on Base UI: the comment popover beside a selection.
+- **State.** Open as a pull request, not merged.
+- **Next: stage 3b.**
+  - ⌘K's search becomes Astryx's `CommandPalette`. The search has to be
+    written as a `SearchSource`, keeping multi-vault grouping and scope.
+  - The comment popover opens at the selection, perhaps through a positioned
+    anchor element.
+  - Then remove `@base-ui/react`.
+- **Then.** Stage 4 redraws irori's own parts and the website.
 - **Check.** Look at the packaged app with Japanese fonts present.
+
+**Astryx design system, stage 2b: the other controls, 0.3.6**
+([ADR 076](decisions/076-astryx-design-system.md) "Stage 2b"): checkboxes,
+switches, view choices (`Segmented`), keys, counts, spinners and four empty
+pages are Astryx's; fields take its input look. Merged in
+[#394](https://github.com/DeL-TaiseiOzaki/irori/pull/394) and published as
+`v0.3.6-preview.1`.
 
 **Astryx design system, stage 2: buttons, 0.3.4**
 ([ADR 076](decisions/076-astryx-design-system.md) "Stage 2"): every styled

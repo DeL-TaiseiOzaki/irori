@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { Menu } from '@base-ui/react/menu';
-import { Popover } from '@base-ui/react/popover';
+import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
+import { Popover } from '@astryxdesign/core/Popover';
 import type { Layer, Space } from '../domain/types';
 import { t } from '../domain/i18n';
 import { BrainTile } from './BrainTile';
@@ -84,16 +84,16 @@ export function Crumbs({
 /** A note's details: where it is, and which lines a person wrote. */
 export function NoteInfo({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <Popover.Root>
-      <Popover.Trigger
-        render={<IconButton label={label} icon={<Icon name="info" size={16} />} />}
-      />
-      <Popover.Portal>
-        <Popover.Positioner side="bottom" align="end" sideOffset={6}>
-          <Popover.Popup className="stage-popover note-info">{children}</Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
+    <Popover
+      label={label}
+      placement="below"
+      alignment="end"
+      width={320}
+      className="note-info"
+      content={children}
+    >
+      {(trigger) => <IconButton {...trigger} label={label} icon={<Icon name="info" size={16} />} />}
+    </Popover>
   );
 }
 
@@ -101,14 +101,15 @@ export function NoteInfo({ label, children }: { label: string; children: ReactNo
 export function NoteMenu({ children }: { children: ReactNode }) {
   const label = t('その他', 'More');
   return (
-    <Menu.Root modal={false}>
-      <Menu.Trigger render={<IconButton label={label} icon={<Icon name="more" size={16} />} />} />
-      <Menu.Portal>
-        <Menu.Positioner side="bottom" align="end" sideOffset={6}>
-          <Menu.Popup className="menu on-stage">{children}</Menu.Popup>
-        </Menu.Positioner>
-      </Menu.Portal>
-    </Menu.Root>
+    <DropdownMenu
+      placement="below"
+      alignment="end"
+      renderTrigger={(trigger) => (
+        <IconButton {...trigger} label={label} icon={<Icon name="more" size={16} />} />
+      )}
+    >
+      {children}
+    </DropdownMenu>
   );
 }
 
