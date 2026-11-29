@@ -4,8 +4,8 @@
 - **What changed.** Explanatory prose, idle labels and hints left the
   window for [BEHAVIOR-NOTES](BEHAVIOR-NOTES.md); Settings show swatches,
   glyphs, a sample note and a window diagram; empty lists show "—".
-- **State.** On branch `feature/show-dont-tell-ui`, pull request open. The
-  local branch `wip/show-dont-tell-ui` holds the original unfinished work.
+- **State.** Merged in [#407](https://github.com/DeL-TaiseiOzaki/irori/pull/407)
+  and published as `v0.3.14-preview.1`.
 - **Check.** Look at the start screen and Settings with Japanese fonts
   present; a first-run start screen now shows "—" where it used to explain.
 

@@ -2,7 +2,10 @@
 
 Show, don't tell, 2026-11-29 (**0.3.14**,
 [ADR 077](decisions/077-show-dont-tell-ui.md),
-[0.3.14-preview.1](releases/0.3.14-preview.1.md), pull request open): an
+[0.3.14-preview.1](releases/0.3.14-preview.1.md),
+[#407](https://github.com/DeL-TaiseiOzaki/irori/pull/407), published as
+`v0.3.14-preview.1`; verified by its pull request CI, its three assets match
+`SHA256SUMS.txt`, and https://irori-ai.com/ serves 0.3.14): an
 unfinished pass, found uncommitted on a checkout at 0.3.6 and kept on the
 local branch `wip/show-dont-tell-ui`, which the owner asked to bring onto
 main and finish.
