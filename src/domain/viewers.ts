@@ -3,7 +3,7 @@
  * renderer, which draws them with a viewer for the format. Everything else still
  * opens in the external application.
  */
-export type ViewerKind = 'pdf' | 'word' | 'slides' | 'sheet' | 'image';
+export type ViewerKind = 'pdf' | 'word' | 'slides' | 'sheet' | 'image' | 'video';
 
 const kinds: [RegExp, ViewerKind][] = [
   [/\.pdf$/i, 'pdf'],
@@ -11,6 +11,7 @@ const kinds: [RegExp, ViewerKind][] = [
   [/\.pptx$/i, 'slides'],
   [/\.(xlsx|xlsm|xls|ods)$/i, 'sheet'],
   [/\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i, 'image'],
+  [/\.(mp4|m4v|webm|mov)$/i, 'video'],
 ];
 
 export function viewerKind(path: string): ViewerKind | undefined {

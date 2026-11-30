@@ -267,3 +267,18 @@
   height: auto;
   background: repeating-conic-gradient(#eee 0 25%, #fff 0 50%) 0 0 / 16px 16px;
 }
+
+/* Video */
+.video-view {
+  display: flex;
+  justify-content: center;
+  padding: 20px 12px;
+  width: max-content;
+  min-width: 100%;
+  box-sizing: border-box;
+}
+.video-view video {
+  display: block;
+  max-width: none;
+  background: #000;
+}
