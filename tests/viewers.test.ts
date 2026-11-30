@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, truncate, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
-import { FileService, readDocument, readViewerBytes } from '../src/host/files';
+import { FileService, readDocument, readSettled, readViewerBytes } from '../src/host/files';
 import { opensInIrori, viewerByteLimit, viewerKind } from '../src/domain/viewers';
 
 test('Viewer formats are named by extension and never overlap the editor', () => {
@@ -121,4 +121,26 @@ test('Viewer bytes stay inside the KB', async (t) => {
   await writeFile(path.join(base, 'outside.pdf'), '%PDF-1.4');
   await assert.rejects(files.resolve(space.scopeId, '../outside.pdf'));
   await assert.rejects(files.read(space.scopeId, '../outside.pdf'));
+});
+
+test('A file that opened but failed to read is read again; a missing file is not', async () => {
+  const failure = (syscall: string) =>
+    Object.assign(Error(`ENOENT: no such file or directory, ${syscall}`), {
+      code: 'ENOENT',
+      syscall,
+    });
+  let calls = 0;
+  const syncing = async () => {
+    if (++calls < 3) throw failure('read');
+    return Buffer.from('note');
+  };
+  assert.equal(String(await readSettled('note.md', syncing)), 'note');
+  assert.equal(calls, 3);
+  calls = 0;
+  const missing = async () => {
+    calls++;
+    throw failure('open');
+  };
+  await assert.rejects(readSettled('gone.md', missing), /open/);
+  assert.equal(calls, 1);
 });

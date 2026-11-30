@@ -1,5 +1,12 @@
 # irori continuation handoff
 
+**Notes in a Google Drive folder, 0.3.18** (owner report, 2026-11-30,
+[#415](https://github.com/DeL-TaiseiOzaki/irori/pull/415)).
+- **What changed.** `readSettled` reads a note or viewer file again when its
+  read (not its open) fails, as Google Drive for desktop does while syncing.
+- **Check.** Open notes in a Google Drive for desktop vault on macOS and
+  Windows; the `ENOENT …, read` banner should no longer appear.
+
 **Watch videos in place, 0.3.17** (owner request, 2026-11-30,
 [#413](https://github.com/DeL-TaiseiOzaki/irori/pull/413)).
 - **What changed.** `.mp4`, `.m4v`, `.webm` and `.mov` open in the file viewer

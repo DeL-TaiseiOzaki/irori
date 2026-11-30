@@ -115,6 +115,24 @@ export function editableText(text: string) {
     throw Error('The text editor supports files up to 2 MiB');
   if (text.includes('\0')) throw Error('Binary files cannot be edited as text');
 }
+/**
+ * A file's bytes. A file that opened but failed to read was there a moment ago: a
+ * sync client such as Google Drive for desktop answers ENOENT while it fetches or
+ * replaces the file, so the read is tried again before the error is shown.
+ */
+export async function readSettled(
+  filename: string,
+  read: (filename: string) => Promise<Buffer> = fs.readFile,
+) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await read(filename);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).syscall !== 'read' || attempt >= 4) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 100 * 2 ** attempt));
+    }
+  }
+}
 export async function readTextDocument(
   filename: string,
   scopeId: string,
@@ -125,7 +143,7 @@ export async function readTextDocument(
     throw Error('Use the external application for this file format');
   if ((await fs.stat(filename)).size > textFileByteLimit)
     throw Error('The text editor supports files up to 2 MiB');
-  const bytes = await fs.readFile(filename);
+  const bytes = await readSettled(filename);
   const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   if (text.includes('\0')) throw Error('Binary files cannot be edited as text');
   return { scopeId, path: rel, text, hash: hash(bytes) };
@@ -155,7 +173,7 @@ export async function readDocument(filename: string, scopeId: string, rel: strin
 export async function readViewerBytes(filename: string, rel: string) {
   if (!viewerKind(rel)) throw Error('Use the external application for this file format');
   if ((await fs.stat(filename)).size > viewerByteLimit) throw tooLarge();
-  return new Uint8Array(await fs.readFile(filename));
+  return new Uint8Array(await readSettled(filename));
 }
 const unwatchedNames = new Set([
   '.git',
