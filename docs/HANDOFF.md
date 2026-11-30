@@ -4,6 +4,8 @@
 [#415](https://github.com/DeL-TaiseiOzaki/irori/pull/415)).
 - **What changed.** `readSettled` reads a note or viewer file again when its
   read (not its open) fails, as Google Drive for desktop does while syncing.
+- **State.** Merged in #415 and published as `v0.3.18-preview.1`; its three
+  assets match `SHA256SUMS.txt`.
 - **Check.** Open notes in a Google Drive for desktop vault on macOS and
   Windows; the `ENOENT …, read` banner should no longer appear.
 

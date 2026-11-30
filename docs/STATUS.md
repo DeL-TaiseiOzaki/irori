@@ -1,7 +1,10 @@
 # Implementation status — notes, native agents and connection onboarding
 
 Notes in a Google Drive folder, 2026-11-30 (**0.3.18**, owner report,
-[0.3.18-preview.1](releases/0.3.18-preview.1.md)): opening a note in a vault in
+[0.3.18-preview.1](releases/0.3.18-preview.1.md),
+[#415](https://github.com/DeL-TaiseiOzaki/irori/pull/415), published as
+`v0.3.18-preview.1`; verified by its pull request CI, its three assets match
+`SHA256SUMS.txt`, and https://irori-ai.com/ serves 0.3.18): opening a note in a vault in
 a Google Drive for desktop folder sometimes showed `ENOENT: no such file or
 directory, read`. The path-less `read` means the file opened and the read
 failed, which the sync client does while it fetches or replaces a file.
