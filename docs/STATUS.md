@@ -1,5 +1,18 @@
 # Implementation status — notes, native agents and connection onboarding
 
+Notes in a Google Drive folder, 2026-11-30 (**0.3.18**, owner report,
+[0.3.18-preview.1](releases/0.3.18-preview.1.md)): opening a note in a vault in
+a Google Drive for desktop folder sometimes showed `ENOENT: no such file or
+directory, read`. The path-less `read` means the file opened and the read
+failed, which the sync client does while it fetches or replaces a file.
+- **What it does.** `readSettled` reads a file again after an error whose
+  syscall is `read`, up to five attempts with 100–800 ms waits. An `open` error
+  (a missing file) is thrown at once. `readTextDocument` and
+  `readViewerBytes` use it.
+- **Verification** (Linux, before the pull request). `npm run build` passes;
+  `tests/viewers.test.ts` covers both cases with an injected reader. Not
+  tried: a real Google Drive for desktop folder.
+
 Watch videos in place, 2026-11-30 (**0.3.17**, owner request,
 [0.3.17-preview.1](releases/0.3.17-preview.1.md)): videos opened only in the
 external player.
