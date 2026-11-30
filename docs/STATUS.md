@@ -14,8 +14,11 @@ failed, which the sync client does while it fetches or replaces a file.
   tried: a real Google Drive for desktop folder.
 
 Watch videos in place, 2026-11-30 (**0.3.17**, owner request,
-[0.3.17-preview.1](releases/0.3.17-preview.1.md)): videos opened only in the
-external player.
+[0.3.17-preview.1](releases/0.3.17-preview.1.md),
+[#413](https://github.com/DeL-TaiseiOzaki/irori/pull/413), published as
+`v0.3.17-preview.1`; verified by its pull request CI, its three assets match
+`SHA256SUMS.txt`, and https://irori-ai.com/ serves 0.3.17): videos opened only
+in the external player.
 - **What it does.** `viewerKind` names `.mp4`, `.m4v`, `.webm` and `.mov`
   `video`. `VideoView` plays the viewer's bytes from a blob URL in a
   `<video controls>`, fitted to the stage and scaled by the zoom. A format the
