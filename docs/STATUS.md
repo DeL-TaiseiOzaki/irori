@@ -1,5 +1,17 @@
 # Implementation status — notes, native agents and connection onboarding
 
+Watch videos in place, 2026-11-30 (**0.3.17**, owner request,
+[0.3.17-preview.1](releases/0.3.17-preview.1.md)): videos opened only in the
+external player.
+- **What it does.** `viewerKind` names `.mp4`, `.m4v`, `.webm` and `.mov`
+  `video`. `VideoView` plays the viewer's bytes from a blob URL in a
+  `<video controls>`, fitted to the stage and scaled by the zoom. A format the
+  player cannot decode throws to the viewer's error boundary, which offers the
+  external app. The page's CSP admits `media-src 'self' blob:`.
+- **Verification** (Linux, before the pull request). `npm run build` passes;
+  `tests/viewers.test.ts` and `viewers-ui-smoke` (a WebM recorded by Chromium
+  plays) pass. An H.264 MP4 played in the same build by hand.
+
 Vault, Container and Corpus, 2026-11-30 (**0.3.16**,
 [ADR 078](decisions/078-vault-container-corpus.md),
 [0.3.16-preview.1](releases/0.3.16-preview.1.md),

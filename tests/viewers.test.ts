@@ -14,8 +14,9 @@ test('Viewer formats are named by extension and never overlap the editor', () =>
     assert.equal(viewerKind(name), 'sheet');
   for (const name of ['a.png', 'b.JPG', 'c.jpeg', 'd.gif', 'e.webp', 'f.svg'])
     assert.equal(viewerKind(name), 'image');
+  for (const name of ['a.mp4', 'b.M4V', 'c.webm', 'd.mov']) assert.equal(viewerKind(name), 'video');
   // Formats without a viewer still go to the external application.
-  for (const name of ['old.doc', 'old.ppt', 'movie.mp4', 'archive.zip', 'note.md'])
+  for (const name of ['old.doc', 'old.ppt', 'movie.avi', 'archive.zip', 'note.md'])
     assert.equal(viewerKind(name), undefined);
   assert.ok(opensInIrori('note.md') && opensInIrori('deck.pptx'));
   assert.ok(!opensInIrori('archive.zip'));
@@ -36,7 +37,7 @@ test('Code and other text files open in the editor as in VS Code; known binary f
   for (const name of [
     'old.doc',
     'old.ppt',
-    'movie.mp4',
+    'movie.avi',
     'font.woff2',
     'app.exe',
     'data.sqlite',

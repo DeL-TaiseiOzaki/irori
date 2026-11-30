@@ -16,6 +16,7 @@ const views: Record<ViewerKind, ComponentType<ViewProps & { path: string }>> = {
   slides: lazy(() => import('./viewers/SlidesView')),
   sheet: lazy(() => import('./viewers/SheetView')),
   image: lazy(() => import('./viewers/ImageView')),
+  video: lazy(() => import('./viewers/VideoView')),
 };
 export const viewerLabel = (kind: ViewerKind) =>
   ({
@@ -24,12 +25,13 @@ export const viewerLabel = (kind: ViewerKind) =>
     slides: 'PowerPoint',
     sheet: t('スプレッドシート', 'Spreadsheet'),
     image: t('画像', 'Image'),
+    video: t('動画', 'Video'),
   })[kind];
 
 const steps = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
 
 /**
- * Shows a file irori does not edit — PDF, Word, PowerPoint, a spreadsheet or an image —
+ * Shows a file irori does not edit — PDF, Word, PowerPoint, a spreadsheet, an image or a video —
  * in place of the editor. The file's bytes come from the host; the format's library
  * runs here, in the sandboxed renderer, and nothing is written back.
  */

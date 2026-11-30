@@ -5,7 +5,7 @@ import path from 'node:path';
 import { FileService } from '../src/host/files';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 
-// PDF, Word, PowerPoint, spreadsheets and images open on the stage in a viewer,
+// PDF, Word, PowerPoint, spreadsheets, images and videos open on the stage in a viewer,
 // from a disposable KB holding the fixtures in tests/fixtures/viewers.
 const base = await mkdtemp(path.join(tmpdir(), 'irori viewers UI '));
 const root = path.join(base, 'Materials KB');
@@ -199,10 +199,40 @@ try {
   );
   await expect(bar).toContainText('1 × 1');
 
+  // A video, recorded here by Chromium so no binary fixture is needed, plays in place.
+  const recorded = await page.evaluate(async () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 160, height: 90 });
+    const context = canvas.getContext('2d')!;
+    const recorder = new MediaRecorder(canvas.captureStream(10), { mimeType: 'video/webm' });
+    const chunks: Blob[] = [];
+    recorder.ondataavailable = (event) => chunks.push(event.data);
+    const stopped = new Promise((resolve) => (recorder.onstop = resolve));
+    recorder.start();
+    for (let frame = 0; frame < 10; frame++) {
+      context.fillStyle = `hsl(${frame * 36} 80% 50%)`;
+      context.fillRect(0, 0, 160, 90);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    recorder.stop();
+    await stopped;
+    return Array.from(new Uint8Array(await new Blob(chunks).arrayBuffer()));
+  });
+  await writeFile(path.join(root, 'materials', 'clip.webm'), Buffer.from(recorded));
+  await page.getByRole('button', { name: 'clip.webm', exact: true }).click();
+  await expect(bar).toContainText('動画');
+  await expect(bar).toContainText('160 × 90');
+  const video = viewer.locator('.video-view video');
+  await expect(video).toBeVisible();
+  await video.evaluate((element: HTMLVideoElement) => element.play());
+  await expect
+    .poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime))
+    .toBeGreaterThan(0);
+  await page.screenshot({ path: 'test-results/irori-viewer-video.png' });
+
   expect(alerts).toEqual([]);
   expect(errors).toEqual([]);
   console.log(
-    'Viewers UI passed: Japanese PDF with a bundled CMap and its text layer, zoom, Word pages and links, slides (a template title at its master size, an outlined box left unfilled), a Python file in the editor, sheet values, merges, paging, sheet tabs kept along the lower edge of the grid, an image reloaded after a change, and no script or unsafe link carried into the page. No provider calls.',
+    'Viewers UI passed: Japanese PDF with a bundled CMap and its text layer, zoom, Word pages and links, slides (a template title at its master size, an outlined box left unfilled), a Python file in the editor, sheet values, merges, paging, sheet tabs kept along the lower edge of the grid, an image reloaded after a change, a video played in place, and no script or unsafe link carried into the page. No provider calls.',
   );
 } finally {
   await app.close();
