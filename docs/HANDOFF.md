@@ -1,5 +1,15 @@
 # irori continuation handoff
 
+**Watch videos in place, 0.3.17** (owner request, 2026-11-30,
+[#413](https://github.com/DeL-TaiseiOzaki/irori/pull/413)).
+- **What changed.** `.mp4`, `.m4v`, `.webm` and `.mov` open in the file viewer
+  (`VideoView`, a blob URL in `<video controls>`); the CSP admits
+  `media-src 'self' blob:`.
+- **State.** Merged in #413 and published as `v0.3.17-preview.1`; its three
+  assets match `SHA256SUMS.txt`.
+- **Check.** Play an H.264 MP4 and a MOV on macOS and Windows; only Linux was
+  tried by hand.
+
 **Vault, Container and Corpus, 0.3.16** ([ADR 078](decisions/078-vault-container-corpus.md)).
 - **What changed.** Schema + Contents is a Container and Schema + Knowledge
   a Corpus. The mark is an octagon with Schema/Knowledge/Contents lamps.
