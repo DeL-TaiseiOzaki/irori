@@ -37,7 +37,7 @@ test('Code and other text files open in the editor as in VS Code; known binary f
   for (const name of [
     'old.doc',
     'old.ppt',
-    'movie.mp4',
+    'movie.avi',
     'font.woff2',
     'app.exe',
     'data.sqlite',

@@ -101,7 +101,7 @@ irori は、Markdown のノートを中心に仕事を進めるための **知�
 - **ルーティン**：左のレールの irori mode と vault の間にある **ルーティン** で、手順をフォームで作り、シークレットを管理し、決めた手順を「実行」できます。手順はフォルダの `routine.yaml` に保存され（irori agent の `routines/` か vault の `.irori/routines/`）、プログラムの実行と AI エージェントへの指示を順に並べます。プログラムは JavaScript と、Python を追加すれば `.py` も動きます。初めて動かすときと中身が変わったときは、ファイルを確認してから動きます。シークレットはこのユーザーアカウントの OS のキーチェーンで保護して保存し、指定したプログラムのステップにだけ渡します。エージェントには渡しませんが、同じユーザーで動くプログラム（フルアクセスでシェルを使うエージェントを含む）が読み出すことは防げません（[ROUTINES](docs/ROUTINES.md)）。
 
 **資料**
-- PDF・Word（.docx）・PowerPoint（.pptx）・Excel などのスプレッドシート（.xlsx/.xlsm/.xls/.ods）・画像を、外部アプリに切り替えず画面内で表示します。表示専用で、編集は元のアプリで行います。
+- PDF・Word（.docx）・PowerPoint（.pptx）・Excel などのスプレッドシート（.xlsx/.xlsm/.xls/.ods）・画像・動画（.mp4/.m4v/.webm/.mov）を、外部アプリに切り替えず画面内で表示します。表示専用で、編集は元のアプリで行います。
 - Google Drive・Dropbox・Box・iCloud・OneDrive のアプリが同期するフォルダを、vault の Contents として接続できます。編集を許可した接続は irori からもエージェントからも編集でき、書き込んだ内容は同期アプリがクラウドに同期します。読み取り専用の接続は、irori と、標準アクセスの Claude Code・Codex のファイル編集には読み取り専用ですが、フルアクセス・シェルコマンド・ターミナル・ほかの CLI からは書き込めます。Google Drive は[パソコン版 Google ドライブ](https://www.google.com/drive/download/)を使います。ドライブの準備が irori の起動より遅れても、フォルダが現れると自動で接続します。
 - GitHub のリポジトリも Contents に接続できます。vault には URL だけを記録し、各パソコンでは選んだ場所に irori がクローンします。既定は読み取り専用で、**最新にする** で取り込みます（[ADR 046](docs/decisions/046-github-repositories-in-contents.md)）。
 - Knowledge の見出しとホームの Knowledge カードにある **GitHub リポジトリとブランチ**（ブランチのアイコン）で、その vault に紐づく GitHub リポジトリ（vault 自身・サブモジュール・Contents に接続したもの）とブランチを一覧し、**GitHub で開く** でそのブランチのページを開けます。
