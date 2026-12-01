@@ -1,5 +1,5 @@
 import { _electron as electron, expect } from '@playwright/test';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FileService } from '../src/host/files';
@@ -111,6 +111,45 @@ try {
   await contents.getByRole('button', { name: 'build.sh', exact: true }).click();
   await expect(page.locator('.cm-content')).toContainText('echo build');
   await page.screenshot({ path: 'test-results/irori-vault-layers-workspace.png' });
+  // The vault's own files take new entries at its root, as knowledge does at its
+  // folder: from the section's heading and from the empty space below the rows.
+  const isFolder = async (name: string) =>
+    (await stat(path.join(root, name)).catch(() => undefined))?.isDirectory() ?? false;
+  const newFolder = async (name: string) => {
+    const dialog = page.getByRole('dialog', { name: '新しいフォルダ' });
+    await dialog.getByRole('textbox', { name: 'フォルダ名' }).fill(name);
+    await dialog.getByRole('button', { name: '作成', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  };
+  await contents.getByRole('button', { name: '新しいフォルダ', exact: true }).click();
+  await newFolder('drafts');
+  await expect.poll(() => isFolder('drafts')).toBe(true);
+  await expect(contents.getByRole('button', { name: 'drafts', exact: true })).toBeVisible();
+  // The empty space below the rows, in the section's body.
+  const space = contents.locator('.section-body');
+  const below = async () => ({ x: 40, y: (await space.boundingBox())!.height - 10 });
+  await space.click({ button: 'right', position: await below() });
+  await page.getByRole('menuitem', { name: '新しいフォルダ', exact: true }).click();
+  await newFolder('spare');
+  await expect.poll(() => isFolder('spare')).toBe(true);
+  // A file dropped on that space moves to the vault's root.
+  await contents
+    .locator('.tree-row[data-entry="scripts/build.sh"]')
+    .dragTo(space, { targetPosition: await below() });
+  await expect
+    .poll(() => readFile(path.join(root, 'build.sh'), 'utf8').catch(() => ''))
+    .toBe('echo build\n');
+  // The panel's menu offers nothing that needs Knowledge (ADR 070 D7).
+  const menu = async () => {
+    await page.getByRole('button', { name: /^(vault|container|corpus) のメニュー$/ }).click();
+    const items = await page.getByRole('menuitem').allInnerTexts();
+    await page.keyboard.press('Escape');
+    return items;
+  };
+  expect(await menu()).toEqual(
+    expect.not.arrayContaining(['オントロジー', '削除したノートを復元']),
+  );
+  expect(await menu()).toContain('クラウド接続');
   // Without Knowledge the vault's own files are Contents with no choice to make.
   const own = sheet.getByRole('checkbox', { name: /直下のファイルも$/ });
   await open();
@@ -133,6 +172,9 @@ try {
   await expect(section('Contents')).toHaveCount(0);
   // A note shows by its title again, as in every knowledge tree.
   await expect(section('Knowledge').getByText('note', { exact: true })).toBeVisible();
+  // Nothing that needs Contents is offered.
+  expect(await menu()).not.toContain('クラウド接続');
+  expect(await menu()).toContain('オントロジー');
 
   // All three again: the declaration keeps no field for it.
   await open();
@@ -167,7 +209,7 @@ try {
   await sheet.getByRole('button', { name: 'キャンセル', exact: true }).click();
   expect(errors).toEqual([]);
   console.log(
-    'Vault layers UI passed: all three by default, Schema and Contents as a Container with its lamps the vault’s own files in Contents and no note offered, Schema and Knowledge, all three again with nothing moved, and the vault’s own files in Contents beside its Knowledge folder.',
+    'Vault layers UI passed: all three by default, Schema and Contents as a Container with its lamps, the vault’s own files in Contents taking new folders and drops at its root, its home offering no note and its menu no ontology or deleted notes, Schema and Knowledge with no cloud connection offered, all three again with nothing moved, and the vault’s own files in Contents beside its Knowledge folder.',
   );
 } finally {
   await app.close();

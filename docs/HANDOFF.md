@@ -1,5 +1,15 @@
 # irori continuation handoff
 
+**A Container's own files in the explorer, 0.3.20** (owner report, 2026-12-01,
+[0.3.20-preview.1](releases/0.3.20-preview.1.md)).
+- **What changed.** When a vault's own files are Contents, the Contents heading
+  has new note and new folder, and the space below its rows takes a right click
+  or a drop for the vault's root. The panel's menu leaves out the ontology and
+  deleted notes without Knowledge, and the cloud connection without Contents.
+- **State.** On branch `claude/exciting-clarke-co4gop`; not merged or published.
+- **Check.** In a Container, make a folder from the Contents heading and from a
+  right click below the last row; both land at the vault's root.
+
 **Skills linked within the Schema, 0.3.19** (owner report, 2026-12-01,
 [ADR 079](decisions/079-skills-linked-within-the-schema.md)).
 - **What changed.** A skill package reached through a link to a same-named
