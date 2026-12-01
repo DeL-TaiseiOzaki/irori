@@ -1,7 +1,8 @@
 # Implementation status — notes, native agents and connection onboarding
 
 A Container's own files in the explorer, 2026-12-01 (**0.3.20**, owner report,
-[0.3.20-preview.1](releases/0.3.20-preview.1.md)): in a Container the owner could
+[0.3.20-preview.1](releases/0.3.20-preview.1.md),
+[#419](https://github.com/DeL-TaiseiOzaki/irori/pull/419)): in a Container the owner could
 not make a folder at the vault's root, and the panel offered actions of the
 layer the vault left out.
 - **What it does.** `ContentsTrees` (`src/app/BrainPanel.tsx`) puts the tree of
