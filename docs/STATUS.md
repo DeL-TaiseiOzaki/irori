@@ -1,5 +1,25 @@
 # Implementation status — notes, native agents and connection onboarding
 
+A Container's own files in the explorer, 2026-12-01 (**0.3.20**, owner report,
+[0.3.20-preview.1](releases/0.3.20-preview.1.md),
+[#419](https://github.com/DeL-TaiseiOzaki/irori/pull/419)): in a Container the owner could
+not make a folder at the vault's root, and the panel offered actions of the
+layer the vault left out.
+- **What it does.** `ContentsTrees` (`src/app/BrainPanel.tsx`) puts the tree of
+  the vault's own Contents files directly in the section, as the knowledge tree
+  is, so the existing `.section-body > [data-tree-menu]` rule stretches it and
+  the space below its rows is the root's right click and drop target. With
+  `ownLayer(space) === 'contents'` the Contents heading adds new note and new
+  folder for `''`. The panel's menu shows the ontology and deleted notes only
+  with Knowledge and the cloud connection only with Contents (ADR 070 D7).
+- **Verification** (Linux, before the pull request). `npm run build`, `npm test`
+  and `npm run test:ui` pass; `scripts/vault-layers-ui-smoke.ts` covers the
+  heading, the empty space, a drop to the root and both menus, and stops at the
+  heading without the change. Before the change a Corpus's knowledge tree
+  already made, renamed, moved, copied and deleted entries as a Vault's does;
+  the change leaves that tree as it was. Not tried: a drop from the system file
+  manager.
+
 Skills linked within the Schema, 2026-12-01 (**0.3.19**, owner report,
 [ADR 079](decisions/079-skills-linked-within-the-schema.md),
 [0.3.19-preview.1](releases/0.3.19-preview.1.md),

@@ -719,20 +719,20 @@ function ContentsTrees({
     };
   }, [roots, space]);
   if (!roots) return <small className="tree-empty">{t('読み込み中…', 'Loading…')}</small>;
+  // Directly in the section, as the knowledge tree is, so the empty space below
+  // its rows takes a right click or a drop for the vault's root.
   if (own)
     return (
-      <div className="contents-root own">
-        <Tree
-          space={space}
-          layer="contents"
-          roots={own}
-          revision={revision}
-          selected={selected}
-          connections={connections}
-          onOpen={onOpen}
-          {...(explorer && { explorer, writable: true })}
-        />
-      </div>
+      <Tree
+        space={space}
+        layer="contents"
+        roots={own}
+        revision={revision}
+        selected={selected}
+        connections={connections}
+        onOpen={onOpen}
+        {...(explorer && { explorer, writable: true })}
+      />
     );
   const folders = roots.entries.filter(
     (entry) => entry.layer === 'contents' && space.contents.includes(entry.path),
@@ -1019,6 +1019,7 @@ export const BrainPanel = memo(function BrainPanel({
   // A vault on an SSH host is shown, not changed (ADR 061): nothing that edits is offered.
   const remote = !!space.host;
   const editLocked = locked || remote;
+  const notes = hasLayer(space, 'Knowledge_Base');
   const [folded, setFolded] = useState<Layer[]>([]);
   const [schemaFiles, setSchemaFiles] = useState(false);
   const refs = {
@@ -1098,12 +1099,32 @@ export const BrainPanel = memo(function BrainPanel({
       </>
     ),
     contents: !remote && (
-      <SectionAction
-        icon="cloudConnect"
-        label={t(`${space.name} のクラウド接続`, `Cloud connection for ${space.name}`)}
-        disabled={locked || dirty}
-        onClick={onConnect}
-      />
+      <>
+        {/* The vault's own files in Contents (ADR 071) take new entries at its root,
+            as Knowledge's do at its folder. */}
+        {ownLayer(space) === 'contents' && (
+          <>
+            <SectionAction
+              icon="plus"
+              label={t('新しいノート', 'New note')}
+              disabled={locked || !explorer}
+              onClick={() => explorer?.create('', 'note')}
+            />
+            <SectionAction
+              icon="folderPlus"
+              label={t('新しいフォルダ', 'New folder')}
+              disabled={locked || !explorer}
+              onClick={() => explorer?.create('', 'folder')}
+            />
+          </>
+        )}
+        <SectionAction
+          icon="cloudConnect"
+          label={t(`${space.name} のクラウド接続`, `Cloud connection for ${space.name}`)}
+          disabled={locked || dirty}
+          onClick={onConnect}
+        />
+      </>
     ),
   };
   function body(layer: Layer) {
@@ -1208,13 +1229,16 @@ export const BrainPanel = memo(function BrainPanel({
               isDisabled={locked}
               onClick={onMaterials}
             />
-            <DropdownMenuItem
-              icon={<Icon name="graph" size={14} />}
-              label={t('オントロジー', 'Ontology')}
-              isDisabled={locked}
-              onClick={onGraph}
-            />
-            {!remote && (
+            {/* What a layer the vault left out would do is not offered (ADR 070 D7). */}
+            {notes && (
+              <DropdownMenuItem
+                icon={<Icon name="graph" size={14} />}
+                label={t('オントロジー', 'Ontology')}
+                isDisabled={locked}
+                onClick={onGraph}
+              />
+            )}
+            {!remote && hasLayer(space, 'contents') && (
               <DropdownMenuItem
                 icon={<Icon name="cloudConnect" size={14} />}
                 label={t('クラウド接続', 'Cloud connection')}
@@ -1222,7 +1246,7 @@ export const BrainPanel = memo(function BrainPanel({
                 onClick={onConnect}
               />
             )}
-            {!remote && (
+            {!remote && notes && (
               <DropdownMenuItem
                 icon={<Icon name="trash" size={14} />}
                 label={t('削除したノートを復元', 'Restore deleted notes')}
