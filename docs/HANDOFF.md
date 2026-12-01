@@ -1,5 +1,15 @@
 # irori continuation handoff
 
+**Skills linked within the Schema, 0.3.19** (owner report, 2026-12-01,
+[ADR 079](decisions/079-skills-linked-within-the-schema.md)).
+- **What changed.** A skill package reached through a link to a same-named
+  package elsewhere in the vault's Schema (`.agents/skills` → `.claude/skills`)
+  is listed, run and edited in the Schema settings; other aliases stay refused.
+- **State.** Open as [#417](https://github.com/DeL-TaiseiOzaki/irori/pull/417);
+  not merged or published.
+- **Check.** Register dev-irori as a Container: no `読み込めないスキル` line
+  under the composer, and its skills open in the Schema settings.
+
 **Notes in a Google Drive folder, 0.3.18** (owner report, 2026-11-30,
 [#415](https://github.com/DeL-TaiseiOzaki/irori/pull/415)).
 - **What changed.** `readSettled` reads a note or viewer file again when its

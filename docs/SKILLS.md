@@ -130,7 +130,11 @@ All reads and writes go through four `HostAPI` methods: `schemaSettings`,
 They accept only the paths `settingKind` names — the ones above, and within a
 skill package plain names at most four levels deep, never hidden and never
 `RETIRED.md` — in the layer each belongs to, inside the brain. No folder on the
-way or the file itself may be an alias. A replacement or deletion carries the
+way or the file itself may be an alias, except a folder linked to a folder of
+the same name elsewhere in the brain's Schema, such as `.agents/skills` linked
+to `.claude/skills` ([ADR 079](decisions/079-skills-linked-within-the-schema.md));
+a package that is itself such a link is renamed or deleted where it is kept.
+A replacement or deletion carries the
 hash of the bytes the form read, so a file changed meanwhile is never
 overwritten. Changes wait, like note operations, while the brain's AI runs, a
 Git operation is in progress or a connection is being prepared; the forms are
@@ -338,8 +342,11 @@ KB itself.
 
 ## Boundaries
 
-A skill package must resolve inside its own KB's schema layer and must not be an
-alias — the same checks irori's generated indexes go through. The chosen name crosses the
+A skill package must resolve inside its own KB's schema layer. It may be an
+alias only of a package of the same name elsewhere in that layer, such as
+`.agents/skills` linked to `.claude/skills` ([ADR 079](decisions/079-skills-linked-within-the-schema.md));
+an alias of another package, of any other file, into another layer or out of the
+KB is refused. The chosen name crosses the
 `HostAPI` boundary as a validated skill name, so it cannot address a path. The
 instructions are stated to the agent as the KB's own contract; text captured
 from `contents/` is not, and remains data.
@@ -362,7 +369,10 @@ notice sentence; the composed prompt ordering; the run input accepting a skill
 name and refusing a path; listing against a disposable KB — ordering, a
 directory without `SKILL.md`, a malformed package reported as a problem, an
 unknown name refused, a retired name refused with its reason, a package with
-both files reported, and a symlinked `SKILL.md` refused as an alias; and the
+both files reported, and a symlinked `SKILL.md` refused as an alias; packages
+linked within the Schema, the whole folder or one package, listed under their
+`.agents/skills` paths, while a link to another package or into Knowledge is
+refused; and the
 reach check against a disposable home directory, including that a retired name
 found there is flagged and that no machine path leaves the host.
 `tests/settings.test.ts` holds the per-KB audience record and its request
@@ -384,7 +394,10 @@ keeping other front matter and agreeing with the host's YAML reader, hook
 reading and writing with other keys kept and malformed shapes refused, and the
 host service against a disposable KB: listing, hash-checked replacement,
 creation with folders, rename and removal of a package, pruning emptied
-folders, and refusal of other paths and of aliases leading out of the brain.
+folders, and refusal of other paths and of aliases leading out of the brain;
+and skills linked within the Schema read, written, created, renamed and removed
+where the copy is kept, a linked package refused a rename or removal, and a link
+to another name or into Knowledge refused.
 `scripts/schema-settings-ui-smoke.ts` drives the forms and checks the files on
 disk: editing `AGENTS.md`, creating a skill with two attached files (one typed,
 one imported), renaming a skill with its roles kept, creating and deleting a

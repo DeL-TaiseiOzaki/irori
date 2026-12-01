@@ -1,12 +1,13 @@
+import path from 'node:path';
 import type { Entry, Layer } from '../domain/types';
-import { classify } from '../domain/scopes';
+import { classify, within } from '../domain/scopes';
 import type { FileService } from './files';
 
 /**
  * A folder whose Schema the settings read and write: a vault's checkout, or
  * the irori agent's own folder. Each says where it is and how a path in it is
- * resolved, so the same rules (setting paths, no alias on the way, hash-checked
- * writes) hold for both.
+ * resolved, so the same rules (setting paths, no alias leaving the Schema on the
+ * way, hash-checked writes) hold for both.
  */
 export interface SchemaFolder {
   /** The folder's real path. */
@@ -35,4 +36,15 @@ export function spaceFolder(files: FileService, scopeId: string): SchemaFolder {
     resolve: (relative) => files.resolve(scopeId, relative),
     read: async (relative) => (await files.read(scopeId, relative)).text,
   };
+}
+
+/**
+ * Where a real path is in the folder, `/`-separated, when it is inside the folder
+ * and in its Schema; undefined otherwise. A link the Schema keeps to its own
+ * files, such as `.agents/skills` to `.claude/skills`, leads to such a path.
+ */
+export function schemaPathOf(folder: SchemaFolder, actual: string) {
+  if (actual === folder.root || !within(folder.root, actual)) return undefined;
+  const relative = path.relative(folder.root, actual).split(path.sep).join('/');
+  return folder.layer(relative) === 'schema' ? relative : undefined;
 }

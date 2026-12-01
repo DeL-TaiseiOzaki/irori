@@ -5,7 +5,7 @@ import { editableText, hash, utf8Text, type FileService } from './files';
 import type { SearchService } from './search';
 import { isMissing, ordinaryFolders, replaceChecked, writeExclusive } from './local-json';
 import { textFileByteLimit } from '../domain/viewers';
-import { spaceFolder, type SchemaFolder } from './schema-folder';
+import { schemaPathOf, spaceFolder, type SchemaFolder } from './schema-folder';
 import { skillName, skillsRoot } from '../domain/skills';
 import {
   attachmentPath,
@@ -29,13 +29,22 @@ const refused = () =>
       'This location cannot be changed as a Schema setting.',
     ),
   );
+const linkedSkill = (name: string) =>
+  Error(
+    t(
+      `${skillsRoot}/${name} はリンクです。名前の変更や削除はリンク先のフォルダで行ってください。`,
+      `${skillsRoot}/${name} is a link. Rename or delete it in the folder it leads to.`,
+    ),
+  );
 
 /**
  * Writes the files behind the Schema settings: `AGENTS.md` (the brain's and a
  * knowledge folder's), `.claude/rules/*.md`, `.claude/settings.json` and the files
  * of a skill package. Nothing else is reachable through it: the path must be one
  * `settingKind` names, in the layer that kind belongs to, inside the brain, and no
- * folder on the way or the file itself may be an alias. The same holds for the
+ * folder on the way or the file itself may be an alias, except a folder linked to
+ * a folder of the same name elsewhere in the brain's Schema (`.agents/skills` to
+ * `.claude/skills`, say). The same holds for the
  * irori agent's folder, which `folderOf` resolves by its id; there only the root
  * `AGENTS.md` counts as instructions.
  */
@@ -176,6 +185,8 @@ export class SchemaSettingsService {
       skillName.parse(name);
       if (to !== null) skillName.parse(to);
       const from = await this.folder(await this.folderOf(scopeId), `${skillsRoot}/${name}`, false);
+      // Renaming or removing a linked package would act on the link, not the skill.
+      if ((await fs.lstat(from)).isSymbolicLink()) throw linkedSkill(name);
       if (to === null) {
         // The folder itself was checked; rm removes links inside it without following them.
         await fs.rm(from, { recursive: true });
@@ -238,7 +249,10 @@ export class SchemaSettingsService {
     return path.join(folder, path.posix.basename(relative));
   }
 
-  /** A folder inside the brain with no alias on the way, created when asked. */
+  /**
+   * A folder inside the brain with no alias on the way, created when asked. A
+   * folder linked to a same-named one elsewhere in the Schema is the same folder.
+   */
   private async folder(schema: SchemaFolder, relative: string, create: boolean) {
     // Each folder's own check: the same brain, not a nested one or another layer's alias.
     await ordinaryFolders(relative, create, {
@@ -246,6 +260,8 @@ export class SchemaSettingsService {
       resolve: (prefix) => schema.resolve(prefix),
       notFolder: refused,
       moved: refused,
+      linked: (prefix, actual) =>
+        schemaPathOf(schema, actual)?.split('/').at(-1) === path.posix.basename(prefix),
     });
     return path.join(schema.root, relative);
   }
@@ -257,7 +273,7 @@ export class SchemaSettingsService {
     const root = schema.root;
     for (let end = parts.length - 1; end > 3; end--) {
       const folder = path.join(root, ...parts.slice(0, end));
-      if ((await fs.readdir(folder)).length) return;
+      if ((await fs.lstat(folder)).isSymbolicLink() || (await fs.readdir(folder)).length) return;
       await fs.rmdir(folder);
     }
   }
