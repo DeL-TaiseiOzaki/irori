@@ -6,7 +6,8 @@
   has new note and new folder, and the space below its rows takes a right click
   or a drop for the vault's root. The panel's menu leaves out the ontology and
   deleted notes without Knowledge, and the cloud connection without Contents.
-- **State.** In [#419](https://github.com/DeL-TaiseiOzaki/irori/pull/419); not merged or published.
+- **State.** Merged in [#419](https://github.com/DeL-TaiseiOzaki/irori/pull/419)
+  and published as `v0.3.20-preview.1`; its three assets match `SHA256SUMS.txt`.
 - **Check.** In a Container, make a folder from the Contents heading and from a
   right click below the last row; both land at the vault's root.
 
