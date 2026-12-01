@@ -2,7 +2,8 @@
 
 Skills linked within the Schema, 2026-12-01 (**0.3.19**, owner report,
 [ADR 079](decisions/079-skills-linked-within-the-schema.md),
-[0.3.19-preview.1](releases/0.3.19-preview.1.md)): a repository registered as a
+[0.3.19-preview.1](releases/0.3.19-preview.1.md),
+[#417](https://github.com/DeL-TaiseiOzaki/irori/pull/417)): a repository registered as a
 Container keeps its skills in `.claude/skills` and links `.agents/skills` there;
 irori listed every package under the composer as
 `読み込めないスキル … (A skill package must not be an alias)`.

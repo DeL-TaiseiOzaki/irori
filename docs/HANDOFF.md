@@ -5,7 +5,8 @@
 - **What changed.** A skill package reached through a link to a same-named
   package elsewhere in the vault's Schema (`.agents/skills` → `.claude/skills`)
   is listed, run and edited in the Schema settings; other aliases stay refused.
-- **State.** On branch `fix/linked-skill-packages`; not merged or published.
+- **State.** Open as [#417](https://github.com/DeL-TaiseiOzaki/irori/pull/417);
+  not merged or published.
 - **Check.** Register dev-irori as a Container: no `読み込めないスキル` line
   under the composer, and its skills open in the Schema settings.
 
