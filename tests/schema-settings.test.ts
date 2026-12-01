@@ -304,6 +304,89 @@ test('The host lists, writes and removes Schema settings only inside the brain',
   }
 });
 
+test('Skills linked within the Schema are edited where the copy is kept', async (t) => {
+  if (process.platform === 'win32') return t.skip('directory links need privileges on Windows');
+  const base = await mkdtemp(path.join(tmpdir(), 'irori linked schema settings '));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const root = path.join(base, 'KB');
+  const kept = path.join(root, '.claude', 'skills');
+  await mkdir(path.join(kept, 'catchup'), { recursive: true });
+  await mkdir(path.join(root, 'Knowledge_Base', 'skills'), { recursive: true });
+  await mkdir(path.join(root, '.agents'));
+  const skill = (name: string) => `---\nname: ${name}\ndescription: d\n---\n\nB\n`;
+  await writeFile(path.join(kept, 'catchup', 'SKILL.md'), skill('catchup'));
+  await symlink(path.join('..', '.claude', 'skills'), path.join(root, '.agents', 'skills'), 'dir');
+  const files = new FileService(path.join(base, 'device'));
+  await files.init();
+  const id = (await files.register(root, 'KB', 'personal')).scopeId;
+  const service = new SchemaSettingsService(files, new SearchService(files));
+
+  // The whole `.agents/skills` folder is a link to `.claude/skills`.
+  const doc = await service.read(id, '.agents/skills/catchup/SKILL.md');
+  assert.equal(doc.text, skill('catchup'));
+  await service.write(
+    id,
+    '.agents/skills/catchup/SKILL.md',
+    skill('catchup') + 'More.\n',
+    doc.hash,
+  );
+  await service.write(id, '.agents/skills/catchup/notes/steps.md', 'Steps.\n', null);
+  await service.write(id, '.agents/skills/plan/SKILL.md', skill('plan'), null);
+  assert.equal(
+    await readFile(path.join(kept, 'catchup', 'SKILL.md'), 'utf8'),
+    skill('catchup') + 'More.\n',
+  );
+  assert.equal(await readFile(path.join(kept, 'catchup', 'notes', 'steps.md'), 'utf8'), 'Steps.\n');
+  assert.equal(await readFile(path.join(kept, 'plan', 'SKILL.md'), 'utf8'), skill('plan'));
+  assert.deepEqual((await service.list(id)).attachments, {
+    catchup: ['notes/steps.md'],
+    plan: [],
+  });
+  await service.moveSkill(id, 'plan', 'review');
+  assert.deepEqual((await readdir(kept)).sort(), ['catchup', 'review']);
+  await service.moveSkill(id, 'review', null);
+  assert.deepEqual(await readdir(kept), ['catchup']);
+
+  // One package linked to a same-named one is edited, but renamed or removed where it is kept.
+  await rm(path.join(root, '.agents', 'skills'));
+  await mkdir(path.join(root, '.agents', 'skills'));
+  await symlink(
+    path.join('..', '..', '.claude', 'skills', 'catchup'),
+    path.join(root, '.agents', 'skills', 'catchup'),
+    'dir',
+  );
+  const linked = await service.read(id, '.agents/skills/catchup/SKILL.md');
+  await service.write(id, '.agents/skills/catchup/SKILL.md', skill('catchup'), linked.hash);
+  assert.equal(await readFile(path.join(kept, 'catchup', 'SKILL.md'), 'utf8'), skill('catchup'));
+  await service.write(id, '.agents/skills/catchup/notes/steps.md', null, hash('Steps.\n'));
+  assert.deepEqual(await readdir(path.join(kept, 'catchup')), ['SKILL.md']);
+  await assert.rejects(service.moveSkill(id, 'catchup', 'other'), /リンク|is a link/);
+  await assert.rejects(service.moveSkill(id, 'catchup', null), /リンク|is a link/);
+  assert.deepEqual(await readdir(kept), ['catchup']);
+
+  // A link to a folder of another name, or into the Knowledge layer, stays refused.
+  await symlink(
+    path.join('..', '..', '.claude', 'skills', 'catchup'),
+    path.join(root, '.agents', 'skills', 'renamed'),
+    'dir',
+  );
+  await mkdir(path.join(root, 'Knowledge_Base', 'skills', 'borrowed'));
+  await symlink(
+    path.join(root, 'Knowledge_Base', 'skills', 'borrowed'),
+    path.join(root, '.agents', 'skills', 'borrowed'),
+    'dir',
+  );
+  for (const name of ['renamed', 'borrowed']) {
+    await assert.rejects(
+      service.write(id, `.agents/skills/${name}/SKILL.md`, skill(name), null),
+      /変更できません|cannot be changed/,
+      name,
+    );
+    await assert.rejects(service.moveSkill(id, name, null), /変更できません|cannot be changed/);
+  }
+  assert.deepEqual(await readdir(path.join(root, 'Knowledge_Base', 'skills', 'borrowed')), []);
+});
+
 test('The Schema settings requests cross the boundary validated', () => {
   const id = '6f3b3f9e-1111-4a2b-9c3d-0123456789ab';
   const version = 'a'.repeat(64);

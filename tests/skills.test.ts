@@ -247,6 +247,74 @@ test('Skill listing is scoped to the schema layer, ordered, and reports what it 
   }
 });
 
+test('Skills kept once in the Schema and linked into .agents/skills are listed as the same skills', async (t) => {
+  if (process.platform === 'win32') return t.skip('directory links need privileges on Windows');
+  const base = await mkdtemp(path.join(tmpdir(), 'irori linked skills '));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const files = new FileService(path.join(base, 'device'));
+  await files.init();
+  const root = path.join(base, 'KB');
+  await mkdir(root);
+  const space = await files.register(root, 'Knowledge', 'personal');
+  const write = async (relative: string, text: string) => {
+    await mkdir(path.dirname(path.join(root, relative)), { recursive: true });
+    await writeFile(path.join(root, relative), text);
+  };
+
+  // A repository that keeps its skills in `.claude/skills` and links the whole
+  // `.agents/skills` folder there, as a workspace for several CLIs does.
+  await write('.claude/skills/catchup/SKILL.md', body('catchup'));
+  await write('.claude/skills/plan/SKILL.md', body('plan'));
+  await mkdir(path.join(root, '.agents'));
+  await symlink(path.join('..', '.claude', 'skills'), path.join(root, skillsRoot), 'dir');
+  const whole = await readSkills(files, space.scopeId);
+  assert.deepEqual(whole.problems, []);
+  assert.deepEqual(
+    whole.skills.map((skill) => [skill.name, skill.path]),
+    [
+      ['catchup', '.agents/skills/catchup/SKILL.md'],
+      ['plan', '.agents/skills/plan/SKILL.md'],
+    ],
+    'named by the path the CLIs read, not where the copy is kept',
+  );
+  assert.equal(
+    (await requireSkill(files, space.scopeId, 'plan')).instructions,
+    '# Steps\n\n1. Read.',
+  );
+
+  // One package linked to a same-named one elsewhere in the Schema is the same.
+  await rm(path.join(root, skillsRoot));
+  await mkdir(path.join(root, skillsRoot));
+  await symlink(
+    path.join('..', '..', '.claude', 'skills', 'catchup'),
+    path.join(root, skillsRoot, 'catchup'),
+    'dir',
+  );
+  // An alias of another package, or of a same-named folder outside the Schema, is not.
+  await symlink(
+    path.join('..', '..', '.claude', 'skills', 'plan'),
+    path.join(root, skillsRoot, 'renamed'),
+    'dir',
+  );
+  await write('Knowledge_Base/borrowed/SKILL.md', body('borrowed'));
+  await symlink(
+    path.join(root, 'Knowledge_Base', 'borrowed'),
+    path.join(root, skillsRoot, 'borrowed'),
+    'dir',
+  );
+  const linked = await readSkills(files, space.scopeId);
+  assert.deepEqual(
+    linked.skills.map((skill) => skill.name),
+    ['catchup'],
+  );
+  assert.deepEqual(
+    linked.problems.map((problem) => problem.directory),
+    ['.agents/skills/borrowed', '.agents/skills/renamed'],
+  );
+  assert(linked.problems.every((problem) => /alias/.test(problem.message)));
+  await assert.rejects(() => requireSkill(files, space.scopeId, 'borrowed'), /alias/);
+});
+
 test('A retired skill is listed with its reason, refused for a run, and checked against user-scope copies', async (t) => {
   const base = await mkdtemp(path.join(tmpdir(), 'irori retired skills '));
   t.after(() => rm(base, { recursive: true, force: true }));

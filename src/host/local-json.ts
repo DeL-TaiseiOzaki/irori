@@ -147,7 +147,9 @@ export async function stableHash(
 /**
  * Walks the folders of `relative` one at a time, making a missing one when
  * `create` is set. Each must be an ordinary folder, not a link or a file, that
- * `resolve` finds where `location` says it is.
+ * `resolve` finds where `location` says it is. With `linked`, a link to a folder
+ * is followed when `linked` accepts where `resolve` finds it, and the folders
+ * after it must be where that folder holds them.
  */
 export async function ordinaryFolders(
   relative: string,
@@ -157,9 +159,12 @@ export async function ordinaryFolders(
     resolve(prefix: string): Promise<string>;
     notFolder(): Error;
     moved(): Error;
+    linked?(prefix: string, actual: string): boolean;
   },
 ) {
   let prefix = '';
+  // The real path so far, once a link was followed.
+  let real: string | undefined;
   for (const part of relative.split('/').filter(Boolean)) {
     prefix = prefix ? `${prefix}/${part}` : part;
     const filename = check.location(prefix);
@@ -170,7 +175,16 @@ export async function ordinaryFolders(
       await fs.mkdir(filename);
       stat = await fs.lstat(filename);
     }
+    if (stat.isSymbolicLink() && check.linked) {
+      const actual = await check.resolve(prefix).catch(() => undefined);
+      if (!actual || !check.linked(prefix, actual) || !(await fs.stat(actual)).isDirectory())
+        throw check.notFolder();
+      real = actual;
+      continue;
+    }
     if (stat.isSymbolicLink() || !stat.isDirectory()) throw check.notFolder();
-    if ((await check.resolve(prefix)) !== filename) throw check.moved();
+    const expected = real ? path.join(real, part) : filename;
+    if ((await check.resolve(prefix)) !== expected) throw check.moved();
+    if (real) real = expected;
   }
 }

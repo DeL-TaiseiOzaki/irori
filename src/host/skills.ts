@@ -3,9 +3,9 @@ import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { z } from 'zod';
 import { parse as parseYaml } from 'yaml';
-import { reachedAsWritten, type FileService } from './files';
+import type { FileService } from './files';
 import { isMissing, issueSummary } from './local-json';
-import { spaceFolder, type SchemaFolder } from './schema-folder';
+import { schemaPathOf, spaceFolder, type SchemaFolder } from './schema-folder';
 import {
   audienceName,
   characters,
@@ -119,9 +119,17 @@ async function readPackage(
     if (folder.layer(relative) !== 'schema')
       throw Error('A skill package must stay in the schema layer');
     try {
-      const actual = await folder.resolve(relative);
-      if (!reachedAsWritten(folder.root, actual, relative))
-        throw Error('A skill package must not be an alias');
+      // The package as written, or through an alias the same package kept elsewhere
+      // in the Schema: a repository that keeps one copy of its skills and links
+      // `.agents/skills` to `.claude/skills`, or one package to another CLI's
+      // folder, is ordinary. An alias of another package, of any other file or
+      // into another layer is refused; `resolve` already refused one that leaves
+      // the folder or crosses into another vault.
+      const real = schemaPathOf(folder, await folder.resolve(relative));
+      if (real !== relative && !real?.endsWith(`/${name}/${file}`))
+        throw Error(
+          'A skill package may be an alias only of a package of the same name in the Schema',
+        );
       return await folder.read(relative);
     } catch (error) {
       if (isMissing(error)) return undefined;

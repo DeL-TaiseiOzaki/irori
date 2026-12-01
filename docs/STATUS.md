@@ -1,5 +1,23 @@
 # Implementation status — notes, native agents and connection onboarding
 
+Skills linked within the Schema, 2026-12-01 (**0.3.19**, owner report,
+[ADR 079](decisions/079-skills-linked-within-the-schema.md),
+[0.3.19-preview.1](releases/0.3.19-preview.1.md)): a repository registered as a
+Container keeps its skills in `.claude/skills` and links `.agents/skills` there;
+irori listed every package under the composer as
+`読み込めないスキル … (A skill package must not be an alias)`.
+- **What it does.** `schemaPathOf` (`src/host/schema-folder.ts`) gives a real
+  path's place in a folder's Schema. `readPackage` accepts an alias whose real
+  path is there and ends in the same `<name>/<file>`. `ordinaryFolders` takes an
+  optional `linked` check, and the Schema settings follow a folder link to a
+  same-named folder in the Schema; `moveSkill` refuses a package that is itself
+  a link, and `prune` stops at one.
+- **Verification** (Linux, before the pull request). `npm run build` and
+  `npm test` pass. New tests in `tests/skills.test.ts` and
+  `tests/schema-settings.test.ts` cover a linked folder, a linked package and
+  the links still refused; both fail without the change. Not tried: Windows
+  junctions or symbolic links, and the app against the owner's repository.
+
 Notes in a Google Drive folder, 2026-11-30 (**0.3.18**, owner report,
 [0.3.18-preview.1](releases/0.3.18-preview.1.md),
 [#415](https://github.com/DeL-TaiseiOzaki/irori/pull/415), published as
