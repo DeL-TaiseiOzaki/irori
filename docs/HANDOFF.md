@@ -6,7 +6,8 @@
 - **What changed.** A Container's agent is shown as container agent and a
   Corpus's as corpus agent where one vault's agent is named; five other places
   about one vault say its kind. A Vault reads as before.
-- **State.** On branch `claude/friendly-hopper-ikmgii`; not merged or published.
+- **State.** Open as [#425](https://github.com/DeL-TaiseiOzaki/irori/pull/425);
+  not merged or published.
 - **Check.** Left as "vault" on purpose: routines (`agent: vault` and its step
   label), headings over several agents, the `irori` command's and the host's
   messages. Ask the owner before widening the change to them.
