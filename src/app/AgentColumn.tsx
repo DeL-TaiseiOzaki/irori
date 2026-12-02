@@ -27,7 +27,7 @@ import {
   withRequests,
   type QueuedMessage,
 } from '../domain/conversation';
-import { agentAccessLabel, conversationAccess } from '../domain/agent-access';
+import { agentAccessLabel, agentAccessOptions, conversationAccess } from '../domain/agent-access';
 import { retirementNotice, type AgentSkill, type SkillProblem } from '../domain/skills';
 import { t } from '../domain/i18n';
 import { baseName } from '../domain/paths';
@@ -291,8 +291,9 @@ export function AgentColumn({
   const [queued, setQueued] = useState<QueuedMessage[]>([]);
   // The access the conversation's last run used, as the host keeps it.
   const [savedAccess, setSavedAccess] = useState<AgentAccess>();
-  // Every send keeps the conversation's own access, unless the person changes it.
-  const access = conversationAccess(agent, accessChoice, savedAccess, preferredAccess);
+  // Every send keeps the conversation's own access, unless the person changes it;
+  // the irori agent's is always full access (ADR 050 decision 2, amended).
+  const access = conversationAccess(agent, accessChoice, savedAccess, preferredAccess, irori);
   const [queuePaused, setQueuePaused] = useState(false);
   // A send to a paused queue, after 停止 or a failure, lets it go on once no run is
   // under way, even when the stopped run is still ending (ADR 034).
@@ -1294,6 +1295,7 @@ export function AgentColumn({
                 model={model ?? ''}
                 effort={effort ?? ''}
                 access={access}
+                accessOptions={agentAccessOptions(agent, irori)}
                 show={{ model: shown.model, access: shown.access || access === 'full-access' }}
                 disabled={sending || gitBusy}
                 // Chosen for the conversation on show, so not while another is coming.

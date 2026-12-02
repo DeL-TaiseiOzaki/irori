@@ -888,8 +888,8 @@ export function Settings({
             {agentAccess === 'full-access' && (
               <p className="settings-note attention">
                 {t(
-                  'irori agent と vault agent の新しい会話は、すべてフルアクセスで始まります。エージェントは承認を求めずにコマンドを実行してファイルを変更し、あなたのユーザーで届く範囲すべてに届きます。',
-                  'Every new conversation of the irori agent and the vault agents starts in full access: agents run commands and change files without asking, and reach anything your user account can.',
+                  'vault agent の新しい会話は、すべてフルアクセスで始まります（irori agent はいつもフルアクセスです）。エージェントは承認を求めずにコマンドを実行してファイルを変更し、あなたのユーザーで届く範囲すべてに届きます。',
+                  "Every new conversation of the vault agents starts in full access (the irori agent's always does): agents run commands and change files without asking, and reach anything your user account can.",
                 )}
               </p>
             )}

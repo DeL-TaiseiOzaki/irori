@@ -1,7 +1,7 @@
 # 050 — A handed vault runs as its vault agent, and a folder's sub-agents work on any CLI
 
 Date: 2026-10-18. Status: owner decision; implemented for 0.2.34. Decision 2
-amended on 2026-12-02 for 0.3.21.
+amended on 2026-12-02 for 0.3.21 and 0.3.22.
 
 Revises [ADR 014](014-ui-v5.md)'s sub-agent per vault, written by irori since
 the owner's 2026-09-27 answers; [ADR 027](027-shared-schema.md) decision 7; and
@@ -74,6 +74,37 @@ worker's folder, which loads its own instructions and skills there.
      hand-off in a container whose user is root, starts Claude Code in its
      default mode and irori allows each permission request itself
      (`claudeRefusesBypass` in `src/agents/service.ts`).
+   *Amended again 2026-12-02 (0.3.22), owner report: the irori agent asks
+   nothing either, and no write is cancelled by irori's hook.* After 0.3.21 the
+   owner still saw sub-agents report that the user had refused their writes.
+   An investigation on their SSH host found 29 refused writes since 11-28, all
+   Write or Edit, 28 of them by background sub-agents (about 19% of their
+   writes; 5% of the main agent's), each recorded by Claude Code as
+   `toolDenialKind: "cancelled"` 50–80 ms after the call, with no dialog. Claude
+   Code ran in `bypassPermissions`. Only Write and Edit carry irori's
+   `PreToolUse` hook, and only they were cancelled: Claude Code cancels a tool
+   whose agent is stopped while its hook runs, and the hook's check of the
+   person's lines ran Git several times (`GitService.noted`), one file at a time
+   for all the agents of a run. Asked, the owner chose that the irori agent too
+   runs without asking.
+   - The irori agent runs in full access on every CLI that has it, whatever a
+     window sends; its column offers no other access, and its conversations keep
+     full access. The settings' choice for new conversations is the vault
+     agents' alone.
+   - The write hook's check of the person's lines waits on no Git
+     (`AuthorshipStore.viewQuick`): this device's record stands with the
+     repository's notes last read for the file, and they are read again
+     meanwhile. A file Claude Code reads has its notes read in the background
+     (a `PostToolUse` hook on Read), and Claude Code reads a file before it edits
+     it. The first edit of a file not read before may miss lines that only the
+     repository's notes name. Pi's and OpenCode's hooks use the same check.
+   - As root, a full-access Claude Code run is told `IS_SANDBOX=1` and takes
+     `bypassPermissions`, replacing 0.3.21's default mode: in that mode a
+     background sub-agent's permission request is refused without asking anyone
+     (`shouldAvoidPermissionPrompts`), which irori never hears of.
+   - Not established: what stops a background sub-agent during the hook. The
+     change shortens the window; the cancelled writes on a host have to be
+     counted again after it.
 3. **A vault may define its own agent** as `vault-agent` in any of the three
    formats: `.claude/agents/vault-agent.md`, `.codex/agents/vault-agent.toml` or
    `.opencode/agents/vault-agent.md`. The one in the running CLI's format comes

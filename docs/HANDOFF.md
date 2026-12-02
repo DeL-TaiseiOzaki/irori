@@ -1,5 +1,19 @@
 # irori continuation handoff
 
+**The irori agent asks nothing, and its writes are not cancelled, 0.3.22**
+(owner report, 2026-12-02, [ADR 050](decisions/050-vault-agents-and-their-sub-agents.md)
+decision 2 amended again, [0.3.22-preview.1](releases/0.3.22-preview.1.md)).
+- **What changed.** The irori agent always runs in full access. The write
+  hook's person-lines check answers without Git (`AuthorshipStore.viewQuick`),
+  with repository notes read when a file is read. Full-access Claude Code as
+  root gets `IS_SANDBOX=1`.
+- **State.** On a feature branch with an open pull request; not merged or
+  published.
+- **Check.** On the owner's SSH host after updating, count Claude Code's
+  `"toolDenialKind":"cancelled"` entries in `~/.claude/projects` from that date:
+  none should be new. If some remain, read the tool result's text and the
+  timing against the main agent's turn: the cause of the stop is not known.
+
 **A hand-off asks nothing, 0.3.21** (owner request, 2026-12-02,
 [ADR 050](decisions/050-vault-agents-and-their-sub-agents.md) decision 2
 amended, [0.3.21-preview.1](releases/0.3.21-preview.1.md)).

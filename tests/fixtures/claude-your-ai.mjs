@@ -101,6 +101,7 @@ export function run() {
   // What irori gave this run beside the words: settings, sub-agents, refusals, model.
   const launched = () => ({
     mode,
+    ...(process.env.IS_SANDBOX && { sandbox: process.env.IS_SANDBOX }),
     agents: Object.keys(agents),
     ...(flag('--settings') && { settings: flag('--settings') }),
     ...(flag('--disallowedTools') && { disallowed: flag('--disallowedTools') }),

@@ -5,7 +5,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { AgentService } from '../src/agents/service';
 import { FileService } from '../src/host/files';
-import { conversationAccess, defaultAgentAccess } from '../src/domain/agent-access';
+import {
+  agentAccessOptions,
+  conversationAccess,
+  defaultAgentAccess,
+} from '../src/domain/agent-access';
 import { environmentPreferences } from '../src/domain/environment';
 import { SettingsService } from '../src/host/settings';
 import type { AgentAccess, AgentEvent } from '../src/domain/types';
@@ -132,3 +136,15 @@ test(
     ]);
   },
 );
+
+test('the irori agent has full access alone, whatever a conversation saved or the settings give', () => {
+  assert.deepEqual(agentAccessOptions('claude', true), ['full-access']);
+  assert.deepEqual(agentAccessOptions('codex', true), ['full-access']);
+  // Pi has no approvals either way.
+  assert.deepEqual(agentAccessOptions('pi', true), ['default']);
+  assert.equal(defaultAgentAccess('claude', 'default', true), 'full-access');
+  assert.equal(conversationAccess('claude', undefined, 'default', 'default', true), 'full-access');
+  assert.equal(conversationAccess('claude', 'default', undefined, 'default', true), 'full-access');
+  // A vault agent's conversation keeps its own.
+  assert.equal(conversationAccess('claude', undefined, 'default', 'full-access'), 'default');
+});
