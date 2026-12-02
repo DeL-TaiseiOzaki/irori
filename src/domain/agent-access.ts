@@ -1,8 +1,14 @@
 import { agentNames, type AgentAccess, type AgentId } from './types';
 import { t } from './i18n';
 
-export function agentAccessOptions(agent: AgentId): AgentAccess[] {
-  return agent === 'pi' ? ['default'] : ['default', 'full-access'];
+/**
+ * The accesses a conversation can run in. The irori agent's are full access
+ * alone: what the person asks it is the permission, so it asks nothing (ADR 050
+ * decision 2, amended for 0.3.22). Pi has no approvals either way.
+ */
+export function agentAccessOptions(agent: AgentId, irori = false): AgentAccess[] {
+  if (agent === 'pi') return ['default'];
+  return irori ? ['full-access'] : ['default', 'full-access'];
 }
 
 /**
@@ -15,8 +21,10 @@ export function agentAccessOptions(agent: AgentId): AgentAccess[] {
 export function defaultAgentAccess(
   agent: AgentId,
   preferred: AgentAccess = 'default',
+  irori = false,
 ): AgentAccess {
-  return agentAccessOptions(agent).includes(preferred) ? preferred : 'default';
+  const options = agentAccessOptions(agent, irori);
+  return options.includes(preferred) ? preferred : options[0];
 }
 
 /**
@@ -30,10 +38,11 @@ export function conversationAccess(
   chosen?: AgentAccess,
   saved?: AgentAccess,
   preferred: AgentAccess = 'default',
+  irori = false,
 ): AgentAccess {
   for (const access of [chosen, saved])
-    if (access && agentAccessOptions(agent).includes(access)) return access;
-  return defaultAgentAccess(agent, preferred);
+    if (access && agentAccessOptions(agent, irori).includes(access)) return access;
+  return defaultAgentAccess(agent, preferred, irori);
 }
 
 export function requireAgentAccess(agent: AgentId, access: AgentAccess = 'default'): AgentAccess {

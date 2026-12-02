@@ -1,8 +1,8 @@
 # irori continuation handoff
 
-**An agent is called by its vault's kind, 0.3.22** (owner request, 2026-12-02,
+**An agent is called by its vault's kind, 0.3.23** (owner request, 2026-12-02,
 [ADR 078](decisions/078-vault-container-corpus.md) decision 2 amended,
-[0.3.22-preview.1](releases/0.3.22-preview.1.md)).
+[0.3.23-preview.1](releases/0.3.23-preview.1.md)).
 - **What changed.** A Container's agent is shown as container agent and a
   Corpus's as corpus agent where one vault's agent is named; five other places
   about one vault say its kind. A Vault reads as before.
@@ -10,6 +10,23 @@
 - **Check.** Left as "vault" on purpose: routines (`agent: vault` and its step
   label), headings over several agents, the `irori` command's and the host's
   messages. Ask the owner before widening the change to them.
+**The irori agent asks nothing, and its writes are not cancelled, 0.3.22**
+(owner report, 2026-12-02, [ADR 050](decisions/050-vault-agents-and-their-sub-agents.md)
+decision 2 amended again, [0.3.22-preview.1](releases/0.3.22-preview.1.md)).
+- **What changed.** The irori agent always runs in full access. The write
+  hook's person-lines check answers without Git (`AuthorshipStore.viewQuick`),
+  with repository notes read when a file is read. Full-access Claude Code as
+  root gets `IS_SANDBOX=1`.
+- **State.** Merged in [#423](https://github.com/DeL-TaiseiOzaki/irori/pull/423)
+  and published as `v0.3.22-preview.1`; its three assets match `SHA256SUMS.txt`.
+  Its pull request CI failed once in `irori-threads-ui-smoke` at the vault
+  column (`complementary` "Alpha agent" not found within 5 s after the rail
+  click and `.ai-toggle`), a step this change did not touch; that group passed
+  in two other runs of the same commit and on a rerun of the failed job.
+- **Check.** On the owner's SSH host after updating, count Claude Code's
+  `"toolDenialKind":"cancelled"` entries in `~/.claude/projects` from that date:
+  none should be new. If some remain, read the tool result's text and the
+  timing against the main agent's turn: the cause of the stop is not known.
 
 **A hand-off asks nothing, 0.3.21** (owner request, 2026-12-02,
 [ADR 050](decisions/050-vault-agents-and-their-sub-agents.md) decision 2

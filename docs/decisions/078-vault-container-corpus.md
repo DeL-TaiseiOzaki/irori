@@ -1,7 +1,7 @@
 # 078 — Vault, Container and Corpus
 
 Date: 2026-11-30. Status: owner decision; implemented for 0.3.16. Decision 2
-amended on 2026-12-02 for 0.3.22.
+amended on 2026-12-02 for 0.3.23.
 Revises [ADR 070](070-a-vault-chooses-its-layers.md) decision 2 (irori names
 no kind of vault, and a vault of Schema alone is allowed) and decision 4 as
 [ADR 071](071-a-vaults-own-files-in-contents.md) left it (without Knowledge
@@ -29,7 +29,7 @@ Contents, lit for a layer the vault has and hollow for one it does not.
    vault uses its kind: the settings and their title, the panel's menu, the
    home (which shows the kind's name beside the category), the messages after
    saving or removing, and the layer choice, which shows the kind it makes.
-   *Amended 2026-12-02 (0.3.22), owner request: an agent is called by its
+   *Amended 2026-12-02 (0.3.23), owner request: an agent is called by its
    vault's kind.* The owner found the agent of a Container or a Corpus still
    shown as "vault agent", said container agent and corpus agent are the
    natural names, and asked for the smallest change that corrects such places.

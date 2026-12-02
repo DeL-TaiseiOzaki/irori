@@ -1,6 +1,6 @@
 import { KnowledgeStore } from '../knowledge/store';
 import { within } from '../domain/scopes';
-import { AuthorshipStore, personLinesNotice } from '../knowledge/authorship';
+import { AuthorshipStore, personLinesNotice, warmPersonLines } from '../knowledge/authorship';
 import path from 'node:path';
 import os from 'node:os';
 import type { RunRecord } from '../domain/knowledge';
@@ -419,7 +419,7 @@ export const claudeRulePath = (folder: string, platform = process.platform) =>
 /**
  * Whether Claude Code would refuse to skip its permission checks here: asked to as
  * root, it ends at once unless told it runs in a sandbox (`IS_SANDBOX=1`) or in its
- * own bubblewrap. A full-access run there answers each request itself instead.
+ * own bubblewrap. A full-access run there is told so, as the person chose full access.
  */
 export const claudeRefusesBypass = (env: NodeJS.ProcessEnv, uid = process.getuid?.()) =>
   uid === 0 && env.IS_SANDBOX !== '1' && !env.CLAUDE_CODE_BUBBLEWRAP;
@@ -766,7 +766,7 @@ export class AgentService {
   }
   async queueMessage(input: StartRun) {
     input = startInput.parse(input);
-    requireAgentAccess(input.agent, input.access);
+    input = { ...input, access: this.accessOf(input.scopeId, input.agent, input.access) };
     this.root(input.scopeId);
     if (this.isYou(input.scopeId)) refuseYourMaterials(input);
     const { id, placement } = await this.placement(input);
@@ -882,7 +882,7 @@ export class AgentService {
       set(refs.map((ref) => JSON.stringify([ref.scopeId, ref.path])));
     let access: AgentAccess;
     try {
-      access = requireAgentAccess(run.binding.agent, item.access);
+      access = this.accessOf(run.binding.scopeId, run.binding.agent, item.access);
     } catch {
       return false;
     }
@@ -980,7 +980,9 @@ export class AgentService {
     title?: string,
   ): string {
     input = startInput.parse(input);
-    const access = requireAgentAccess(input.agent, input.access);
+    const access = this.accessOf(input.scopeId, input.agent, input.access);
+    // The conversation keeps the access the run took, not the one a window sent.
+    input = { ...input, access };
     if (holder !== undefined && !this.delegated.get(input.scopeId)?.has(holder))
       throw Error('This vault is not handed to that run.');
     if (input.conversationId && this.conversationRun(input.conversationId))
@@ -1138,6 +1140,16 @@ export class AgentService {
       });
       this.record(run, pending.event);
     });
+  }
+  /**
+   * The access a run takes: the irori agent's is always full access where its
+   * CLI has it, whatever a window sends (ADR 050 decision 2, amended for 0.3.22);
+   * any other run's is the one asked for, if its CLI offers it.
+   */
+  private accessOf(scopeId: string, agent: AgentId, access?: AgentAccess) {
+    return this.isYou(scopeId)
+      ? defaultAgentAccess(agent, 'full-access', true)
+      : requireAgentAccess(agent, access);
   }
   respond(id: string, allow: boolean, answers?: AgentAnswers) {
     const pending = this.requests.get(id);
@@ -1834,12 +1846,16 @@ export class AgentService {
         agent,
         async (tool, edit) => {
           if (!delegation)
-            return personLinesNotice(this.files, this.authorship, input.scopeId, tool, edit);
+            return personLinesNotice(this.files, this.authorship, input.scopeId, tool, edit, {
+              quick: true,
+            });
           // Your AI names a brain's file by its absolute path.
           const file = editedPath(edit);
           const brain = file && path.isAbsolute(file) ? brainOfPath(delegation, file) : undefined;
           return brain
-            ? personLinesNotice(this.files, this.authorship, brain.scopeId, tool, edit)
+            ? personLinesNotice(this.files, this.authorship, brain.scopeId, tool, edit, {
+                quick: true,
+              })
             : undefined;
         },
         env,
@@ -3376,11 +3392,13 @@ export class AgentService {
     const readOnly = this.localFolders(run, false).map(
       (folder) => `Edit(${claudeRulePath(folder)}/**)`,
     );
-    const env = runEnv(run);
-    // Full access asks nothing (ADR 009). Claude Code skips its own checks for it,
-    // except as root, where it would not start: irori allows each request there.
+    // Full access asks nothing (ADR 009): Claude Code skips its own checks, and so
+    // do its sub-agents. As root it would not start so, and in its default mode a
+    // background sub-agent's request is refused without asking anyone; so as root
+    // it is told what full access means, that this place is the person's to risk.
     const full = run.access === 'full-access';
-    const bypass = full && !claudeRefusesBypass(env);
+    const env = runEnv(run);
+    if (full && claudeRefusesBypass(env)) env.IS_SANDBOX = '1';
     const response = query({
       prompt: input,
       options: {
@@ -3404,8 +3422,8 @@ export class AgentService {
           } as Settings,
         }),
         systemPrompt: { type: 'preset', preset: 'claude_code' },
-        permissionMode: bypass ? 'bypassPermissions' : 'default',
-        allowDangerouslySkipPermissions: bypass,
+        permissionMode: full ? 'bypassPermissions' : 'default',
+        allowDangerouslySkipPermissions: full,
         includePartialMessages: true,
         resume: session,
         // After a rewind or in a copy, a new session from the entry named (ADR 017 D6).
@@ -3499,12 +3517,15 @@ export class AgentService {
                         },
                       };
                   }
+                  // Quick: Claude Code cancels a background sub-agent's edit
+                  // whose hook it is still waiting on, so this waits on no Git.
                   const context = await personLinesNotice(
                     this.files,
                     this.authorship,
                     run.binding.scopeId,
                     input.tool_name,
                     input.tool_input,
+                    { quick: true },
                   ).catch(() => undefined);
                   return context
                     ? {
@@ -3514,6 +3535,25 @@ export class AgentService {
                         },
                       }
                     : {};
+                },
+              ],
+            },
+          ],
+          // A file is read before it is edited: its repository notes are read
+          // then, in the background, for the quick check above.
+          PostToolUse: [
+            {
+              matcher: 'Read',
+              hooks: [
+                async (input) => {
+                  if (input.hook_event_name === 'PostToolUse')
+                    void warmPersonLines(
+                      this.files,
+                      this.authorship,
+                      run.binding.scopeId,
+                      input.tool_input,
+                    );
+                  return {};
                 },
               ],
             },

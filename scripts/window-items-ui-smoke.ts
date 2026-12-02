@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
+import { SettingsService } from '../src/host/settings';
 import { agentIds } from '../src/domain/types';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 import { runSettings } from '../tests/fixtures/run-settings';
@@ -33,6 +34,9 @@ git('init', '-q', '-b', 'trunk');
 git('add', '-A');
 git('commit', '-q', '-m', 'Start');
 await files.register(kb, '画面のKB', 'personal');
+// The vault agent's column shows the access a conversation can change; the irori
+// agent's is always full access (ADR 050 decision 2, amended for 0.3.22).
+await new SettingsService(files.dataDir).save({ vaultAgent: true });
 // The irori agent's folder is set up, so its column is ready to take an instruction.
 const home = path.join(base, 'home');
 const you = path.join(home, 'irori', 'you');
@@ -67,11 +71,25 @@ try {
   // The vault's home has no terminal button either.
   await expect(page.getByRole('button', { name: 'ターミナル', exact: true })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'irori agent', exact: true }).click();
+  await page.getByRole('button', { name: 'vault agent', exact: true }).click();
   const column = page.locator('.agent-panel');
   const run = runSettings(column);
-  const addColumn = column.getByRole('button', { name: '列を追加', exact: true });
+  const show = async (owner: string) => {
+    await column.getByRole('button', { name: /^表示するエージェント/ }).click();
+    await page.getByRole('menuitemradio', { name: owner }).click();
+  };
+  // The irori agent asks nothing: in the column it shows full access and offers no other.
+  await show('irori agent');
   await expect(column.getByLabel('irori agent への指示')).toBeVisible();
+  await run.access('full-access');
+  await run.open();
+  await expect(run.choice('フルアクセス')).toHaveAttribute('aria-checked', 'true');
+  await expect(run.choice('フルアクセス')).toBeDisabled();
+  await run.close();
+  // The vault agent's conversation is the one whose access can change.
+  await show('vault agent');
+  const addColumn = column.getByRole('button', { name: '列を追加', exact: true });
+  await expect(column.getByLabel('エージェントへの指示')).toBeVisible();
   await expect(column.getByRole('button', { name: '新しい会話', exact: true })).toBeVisible();
   await expect(column.getByRole('button', { name: '履歴', exact: true })).toBeVisible();
   await expect(column.getByRole('button', { name: '送信', exact: true })).toBeVisible();
@@ -191,7 +209,7 @@ try {
 
   expect(errors).toEqual([]);
   console.log(
-    "Window items UI passed: default window with the conversation's menu, each item from the settings, all at once and back, full access and an open terminal kept in view. No model inference.",
+    "Window items UI passed: default window with the conversation's menu, each item from the settings, all at once and back, full access and an open terminal kept in view, the irori agent in full access alone. No model inference.",
   );
 } finally {
   await app.close();

@@ -114,6 +114,7 @@ export function RunSettings({
   access,
   show,
   disabled,
+  accessOptions,
   accessDisabled,
   accessNote,
   onModel,
@@ -129,6 +130,8 @@ export function RunSettings({
   /** The parts the window shows; with neither there is no button. */
   show: { model: boolean; access: boolean };
   disabled?: boolean;
+  /** The accesses offered: by default those the CLI has. */
+  accessOptions?: AgentAccess[];
   /** The access cannot change now, such as during a run. */
   accessDisabled?: boolean;
   /** Why not, under the choices. */
@@ -185,7 +188,7 @@ export function RunSettings({
     ) : undefined;
   const levels = choices && (choices.levels.length > 0 || choices.custom) ? choices : undefined;
   const full = access === 'full-access';
-  const options = agentAccessOptions(agent);
+  const options = accessOptions ?? agentAccessOptions(agent);
   const modelName = model
     ? (chosen?.label ?? model)
     : (own?.label ?? t('既定のモデル', 'Default model'));

@@ -224,6 +224,25 @@ try {
   };
 
   /**
+   * The irori agent asks nothing (ADR 050 decision 2, amended for 0.3.22): a new
+   * thread shows full access, its menu offers no other, and it sends so.
+   */
+  const alwaysFull = async (panel: Locator, label: string, folder: string, name: string) => {
+    const run = runSettings(panel);
+    const before = (await told(folder, 'thread')).length;
+    await fresh(panel);
+    await run.access('full-access');
+    await run.open();
+    await expect(run.menu.getByRole('menuitemradio', { name: /^標準/ })).toHaveCount(0);
+    await expect(run.choice('フルアクセス')).toBeDisabled();
+    await run.close();
+    await send(panel, label, `${name} always full`);
+    await expect(panel.getByRole('log')).toContainText(`reply to ${name} always full`);
+    await expect(panel.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+    expect((await told(folder, 'thread')).slice(before)).toEqual(['thread/start:never']);
+  };
+
+  /**
    * Each conversation keeps its own access (ADR 009): full access chosen in one stays
    * through its later sends, a new conversation starts standard, and back on the
    * first it shows and sends with full access, its native session going on.
@@ -341,7 +360,7 @@ try {
   await tabs.getByRole('tab', { name: /first thread/ }).click();
   await expect(column(1).getByRole('log')).toContainText('after the stop');
   await page.screenshot({ path: 'test-results/irori-edit-branch.png' });
-  await ownAccess(column(1), 'irori agent への指示', youRoot, 'irori');
+  await alwaysFull(column(1), 'irori agent への指示', youRoot, 'irori');
   await tabs.getByRole('tab', { name: /first thread/ }).click();
   await expect(column(1).getByRole('log')).toContainText('after the stop');
 
@@ -462,7 +481,7 @@ try {
 
   expect(errors).toEqual([]);
   console.log(
-    'irori mode threads UI passed: two irori agent threads running at once in columns, at most four columns, a closed column’s run kept as a tab, a stopped thread taking a new send after its queued one and a queued instruction sent now joining the running turn, a sent message edited and resent and a run branched into a copy, and each conversation keeping its own access with the settings choosing where new ones start, in irori mode and in a vault column, and threads, columns and history kept per workspace with another workspace’s conversation refused. Protocol fixtures only.',
+    'irori mode threads UI passed: two irori agent threads running at once in columns, at most four columns, a closed column’s run kept as a tab, a stopped thread taking a new send after its queued one and a queued instruction sent now joining the running turn, a sent message edited and resent and a run branched into a copy, the irori agent’s threads always in full access, and each vault conversation keeping its own access with the settings choosing where new ones start, and threads, columns and history kept per workspace with another workspace’s conversation refused. Protocol fixtures only.',
   );
 } finally {
   // A turn still held would keep its run, and the app, open.

@@ -499,16 +499,22 @@ test(
 );
 
 test(
-  'a hand-off works without asking, whatever access the irori agent and new conversations have (protocol fixture)',
+  'the irori agent and its hand-offs work without asking, whatever access a window sends (protocol fixture)',
   fixtureOptions,
   async (t) => {
     claudeUser(t, 1000);
-    const { brains, id, events, run, fixtureLog } = await delegation(t);
-    // The irori agent runs in standard access, as new conversations start (ADR 009);
-    // the person's request to it is the hand-off's permission (ADR 050 decision 2).
+    const { brains, id, service, events, run, fixtureLog } = await delegation(t);
+    // A window from before 0.3.22 may still send standard access: the irori agent
+    // asks nothing all the same, as the person's request is the permission (ADR 050
+    // decision 2, amended).
     await run('Write a decision note.', 'default');
     const [irori] = await fixtureLog();
-    assert.equal(irori.mode, 'default');
+    assert.equal(irori.mode, 'bypassPermissions');
+    assert.equal(
+      (await service.conversation(id, 'claude')).access,
+      'full-access',
+      'the conversation keeps full access',
+    );
     const [vault] = await fixtureLog(brains[0].root);
     assert.equal(vault.mode, 'bypassPermissions');
     assert.equal(events.filter((event) => event.type === 'permission').length, 0);
@@ -530,16 +536,17 @@ test(
 );
 
 test(
-  'as root, where Claude Code will not skip its checks, a hand-off still asks nothing (protocol fixture)',
+  'as root, Claude Code is told it may skip its checks, so a hand-off and its sub-agents ask nothing (protocol fixture)',
   fixtureOptions,
   async (t) => {
     claudeUser(t, 0);
     const { brains, id, events, run, fixtureLog } = await delegation(t);
     await run('Write a decision note.');
-    // Claude Code is started in its default mode, which it accepts as root, and
-    // irori allows the write it asks for.
+    // In its default mode a background sub-agent's request would be refused without
+    // asking anyone; with IS_SANDBOX it takes bypassPermissions as root too.
     const [vault] = await fixtureLog(brains[0].root);
-    assert.equal(vault.mode, 'default');
+    assert.equal(vault.mode, 'bypassPermissions');
+    assert.equal(vault.sandbox, '1');
     assert.ok((await fixtureLog(brains[0].root)).some((entry) => entry.written === true));
     assert.equal(events.filter((event) => event.type === 'permission').length, 0);
     assert.equal(events.filter((event) => event.scopeId === id).at(-1)?.outcome, 'completed');

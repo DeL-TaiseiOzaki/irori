@@ -103,14 +103,12 @@ vault's rules, hooks or `CLAUDE.md`. irori no longer writes these files.
 - The irori agent runs on the CLI chosen in its column (Claude Code unless the
   person chose another), with the model chosen for that CLI. Both are kept on
   the device (`yourAi` in the device settings).
-- It starts in the **standard** access on every CLI (`defaultAgentAccess`, as
-  for a vault agent); full access is the person's choice for a conversation.
-  Each column has the same access choice as a vault agent's composer (in the
-  conversation's menu since 0.2.63); a choice
-  holds for the chosen CLI until the CLI changes, like the composer's, and is
-  not kept across a restart or a workspace switch, where it returns to
-  standard. Pi offers only its own settings. The owner accepts that the irori
-  agent may read any vault.
+- It runs in **full access** on every CLI that has it, whatever a window sends
+  (`AgentService.accessOf`; ADR 050 decision 2, amended for 0.3.22): the
+  person's request is the permission. Until 0.3.22 it started in the standard
+  access, as a vault agent does. Its column's conversation menu shows full
+  access and offers no other. Pi offers only its own settings. The owner
+  accepts that the irori agent may read any vault.
 - irori mode sends each request with the workspace's vaults, busy or not
   ([ADR 020](decisions/020-parallel-conversations.md)). The host resolves their
   folders and puts a preamble before the request (`brainsCommandPreamble`): each
