@@ -2,7 +2,10 @@
 
 A hand-off asks nothing, 2026-12-02 (**0.3.21**, owner request,
 [ADR 050](decisions/050-vault-agents-and-their-sub-agents.md) decision 2
-amended, [0.3.21-preview.1](releases/0.3.21-preview.1.md); not yet merged): in
+amended, [0.3.21-preview.1](releases/0.3.21-preview.1.md),
+[#421](https://github.com/DeL-TaiseiOzaki/irori/pull/421), published as
+`v0.3.21-preview.1`; verified by its pull request CI, its three assets match
+`SHA256SUMS.txt`, and https://irori-ai.com/ serves 0.3.21): in
 a workspace with a vault on an SSH host the owner found every write of a vault
 agent asking for permission, and writes there never happening with no request
 in the window. They asked for no permission step: the request is the permission.
