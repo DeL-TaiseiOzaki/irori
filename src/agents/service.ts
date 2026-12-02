@@ -417,6 +417,13 @@ export const claudeRulePath = (folder: string, platform = process.platform) =>
     ? `//${folder.replace(/^([A-Za-z]):/, (_, drive: string) => drive.toLowerCase()).replaceAll('\\', '/')}`
     : `/${folder}`;
 /**
+ * Whether Claude Code would refuse to skip its permission checks here: asked to as
+ * root, it ends at once unless told it runs in a sandbox (`IS_SANDBOX=1`) or in its
+ * own bubblewrap. A full-access run there answers each request itself instead.
+ */
+export const claudeRefusesBypass = (env: NodeJS.ProcessEnv, uid = process.getuid?.()) =>
+  uid === 0 && env.IS_SANDBOX !== '1' && !env.CLAUDE_CODE_BUBBLEWRAP;
+/**
  * A request's details as the person sees them before answering: whole, or cut to
  * what a view shows with a line saying that the rest is not shown.
  */
@@ -535,8 +542,6 @@ export class AgentService {
    * named to a CLI that does not load them itself (ADR 058). Without it none are named.
    */
   nestedInstructions?: (scopeId: string) => Promise<string[]>;
-  /** The access new conversations start in, as the person chose it in the settings (ADR 009). */
-  preferredAccess?: () => Promise<AgentAccess>;
   /** The vaults on SSH hosts, which the irori agent's runs reach when handed them (ADR 061). */
   remote?: RemoteVaults;
   /** Requests that runs on SSH hosts wait on, by id: their answers go to those hosts. */
@@ -2738,15 +2743,15 @@ export class AgentService {
         this.publish(holder, 'status', '', { resolved: event.resolved });
       }
     };
-    const preferred = (await this.preferredAccess?.().catch(() => undefined)) ?? 'default';
     const given: HandedTask = {
       scopeId: brain.scopeId,
       agent: input.agent,
       ...(input.model && { model: input.model }),
       ...(input.effort && { effort: input.effort }),
-      // The access new conversations start in, never the irori agent's mode: the
-      // vault's column shows that access, and a hand-off asks the person when it asks.
-      access: defaultAgentAccess(input.agent, preferred),
+      // The person's request to the irori agent is the permission: a hand-off works
+      // without asking, here or on an SSH host (ADR 050 decision 2, amended). A CLI
+      // without full access keeps its own settings. A question still reaches the person.
+      access: defaultAgentAccess(input.agent, 'full-access'),
       task,
     };
     const label = task.trim().split('\n')[0].slice(0, 120);
@@ -3371,12 +3376,17 @@ export class AgentService {
     const readOnly = this.localFolders(run, false).map(
       (folder) => `Edit(${claudeRulePath(folder)}/**)`,
     );
+    const env = runEnv(run);
+    // Full access asks nothing (ADR 009). Claude Code skips its own checks for it,
+    // except as root, where it would not start: irori allows each request there.
+    const full = run.access === 'full-access';
+    const bypass = full && !claudeRefusesBypass(env);
     const response = query({
       prompt: input,
       options: {
         cwd,
         pathToClaudeCodeExecutable: 'claude',
-        env: runEnv(run),
+        env,
         settingSources: ['user', 'project', 'local'],
         ...((sharedHooks || readOnly.length || run.agentsBesideClaude) && {
           settings: {
@@ -3394,8 +3404,8 @@ export class AgentService {
           } as Settings,
         }),
         systemPrompt: { type: 'preset', preset: 'claude_code' },
-        permissionMode: run.access === 'full-access' ? 'bypassPermissions' : 'default',
-        allowDangerouslySkipPermissions: run.access === 'full-access',
+        permissionMode: bypass ? 'bypassPermissions' : 'default',
+        allowDangerouslySkipPermissions: bypass,
         includePartialMessages: true,
         resume: session,
         // After a rewind or in a copy, a new session from the entry named (ADR 017 D6).
@@ -3548,6 +3558,8 @@ export class AgentService {
                 }
               : { behavior: 'deny', message: questionDeclined };
           }
+          // A question still goes to the person; a permission in full access does not.
+          if (full) return { behavior: 'allow', updatedInput: input };
           const reply = await this.ask(run, t(`${tool} の許可`, `Allow ${tool}`), input);
           return reply.allow
             ? { behavior: 'allow', updatedInput: input }

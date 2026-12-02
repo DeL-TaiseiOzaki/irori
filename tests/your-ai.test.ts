@@ -16,6 +16,7 @@ import { writeDecision, type Delegation } from '../src/agents/delegation';
 import { brainAgentNames } from '../src/domain/you';
 import { iroriAgentSkills, yourAiStarter } from '../prompts';
 import type { AgentEvent, Space } from '../src/domain/types';
+import { claudeUser } from './fixtures/claude-user';
 
 const fixtureOptions = {
   skip: process.platform === 'win32' && 'POSIX executable fixture',
@@ -334,15 +335,22 @@ async function delegation(t: TestContext) {
   let done = new Promise<void>((resolve) => {
     finished = resolve;
   });
-  // A hand-off's request shows twice, in the vault and with the irori agent: answered once.
+  // A hand-off's request shows twice, in the vault and with the irori agent: answered
+  // once, a question with its first choice.
   const answered = new Set<string>();
   const service = new AgentService(
     files,
     (event) => {
       events.push(event);
-      if (event.type === 'permission' && !answered.has(event.requestId!)) {
+      if (
+        (event.type === 'permission' || event.type === 'question') &&
+        !answered.has(event.requestId!)
+      ) {
         answered.add(event.requestId!);
-        setTimeout(() => service.respond(event.requestId!, true), 0);
+        const answers = event.questions?.length
+          ? Object.fromEntries(event.questions.map((q) => [q.id, q.options![0].label]))
+          : undefined;
+        setTimeout(() => service.respond(event.requestId!, true, answers), 0);
       }
       if (event.type === 'done' && !event.delegate && event.scopeId === id) finished();
     },
@@ -377,9 +385,10 @@ test(
   'your AI hands a vault to its vault agent with irori call, and every step says which vault (protocol fixture)',
   fixtureOptions,
   async (t) => {
+    claudeUser(t, 1000);
     const { brains, id, root, service, events, run, fixtureLog } = await delegation(t);
     const [product, research] = brains;
-    const pending = run('Write a decision note.');
+    const pending = run('Write a decision note. Ask first.');
     // Both vaults are held while your AI works: irori's own changes there wait.
     // The person's conversations in them still run beside it (ADR 020).
     assert.equal(service.busy(product.scopeId), true);
@@ -412,21 +421,28 @@ test(
     assert.match(vault.prompt, /^irori: you are the agent of the "Product" vault/);
     assert.match(
       vault.prompt,
-      /irori: the irori agent handed you this task\.[\s\S]*Write a note in Product$/,
+      /irori: the irori agent handed you this task\.[\s\S]*Write a note in Product\. Ask first\.$/,
     );
-    // In the irori agent's mode: its request comes to the irori agent's view too.
-    assert.equal(vault.mode, 'default');
+    // It works without asking (ADR 050 decision 2, amended); what it asks the
+    // person comes to the irori agent's view too.
+    assert.equal(vault.mode, 'bypassPermissions');
+    assert.equal(events.filter((event) => event.type === 'permission').length, 0);
     const hand = events.find((event) => event.delegate?.state === 'started');
     assert.equal(hand?.delegate?.scopeId, product.scopeId);
-    assert.equal(hand?.text, 'Write a note in Product');
+    assert.equal(hand?.text, 'Write a note in Product. Ask first.');
     const task = hand!.delegate!.task;
     const step = events.find(
       (event) => event.type === 'tool' && event.text === 'Write' && event.delegate,
     );
     assert.deepEqual(step?.delegate, { scopeId: product.scopeId, task, state: 'working' });
-    const asked = events.find((event) => event.type === 'permission' && event.delegate);
+    const asked = events.find((event) => event.type === 'question' && event.delegate);
     assert.deepEqual(asked?.delegate, { scopeId: product.scopeId, task, state: 'working' });
+    assert.equal(asked?.scopeId, id);
     assert.ok(events.some((event) => event.resolved === asked?.requestId && event.scopeId === id));
+    // The answer given here reached the vault agent's run.
+    assert.deepEqual((await fixtureLog(product.root)).find((entry) => entry.answers)?.answers, {
+      'Which title?': 'From your AI',
+    });
     const report = events.find((event) => event.delegate?.state === 'reported');
     assert.equal(report?.text, 'Wrote Knowledge_Base/from-your-ai.md.');
     const own = events.filter((event) => event.scopeId === id);
@@ -463,6 +479,7 @@ test(
   'the irori agent in full access on Claude Code still keeps out of the vaults (protocol fixture)',
   fixtureOptions,
   async (t) => {
+    claudeUser(t, 1000);
     const { brains, id, events, run, fixtureLog } = await delegation(t);
     // Full access is the person's choice; conversations start in standard access.
     assert.equal(defaultAgentAccess('claude'), 'default');
@@ -472,35 +489,60 @@ test(
     // The write hook runs in every mode: the irori agent's own write is refused.
     assert.ok(log.some((entry) => entry.direct === 'denied'));
     await assert.rejects(readFile(path.join(brains[0].root, 'direct.md')));
-    // The vault agent runs in its own default access, never the irori agent's mode.
+    // The vault agent writes its own vault, without asking.
     const vault = await fixtureLog(brains[0].root);
-    assert.equal(vault[0].mode, 'default');
+    assert.equal(vault[0].mode, 'bypassPermissions');
     assert.ok(vault.some((entry) => entry.written === true));
-    // It asks the person in the vault's log, as the vault's column says standard access does.
-    const asked = events.filter((event) => event.type === 'permission');
-    assert.ok(asked.length > 0);
-    // The irori agent's log shows the same request as its hand-off's.
-    const vaultId = brains[0].scopeId;
-    assert.ok(asked.every((event) => (event.delegate?.scopeId ?? event.scopeId) === vaultId));
+    assert.equal(events.filter((event) => event.type === 'permission').length, 0);
     assert.equal(events.filter((event) => event.scopeId === id).at(-1)?.outcome, 'completed');
   },
 );
 
 test(
-  'a hand-off starts in the access the settings give new conversations (protocol fixture)',
+  'a hand-off works without asking, whatever access the irori agent and new conversations have (protocol fixture)',
   fixtureOptions,
   async (t) => {
-    const { brains, service, events, run, fixtureLog } = await delegation(t);
-    // The person chose full access for every agent's new conversations (ADR 009).
-    service.preferredAccess = async () => 'full-access';
-    await run('Write a decision note.');
+    claudeUser(t, 1000);
+    const { brains, id, events, run, fixtureLog } = await delegation(t);
+    // The irori agent runs in standard access, as new conversations start (ADR 009);
+    // the person's request to it is the hand-off's permission (ADR 050 decision 2).
+    await run('Write a decision note.', 'default');
+    const [irori] = await fixtureLog();
+    assert.equal(irori.mode, 'default');
     const [vault] = await fixtureLog(brains[0].root);
     assert.equal(vault.mode, 'bypassPermissions');
     assert.equal(events.filter((event) => event.type === 'permission').length, 0);
+    // The vault's log says that its run asks nothing.
+    assert.ok(
+      events.some(
+        (event) =>
+          event.scopeId === brains[0].scopeId &&
+          event.type === 'status' &&
+          /フルアクセス|full access/.test(event.text),
+      ),
+    );
+    assert.equal(events.filter((event) => event.scopeId === id).at(-1)?.outcome, 'completed');
     assert.equal(
       await readFile(path.join(brains[0].root, 'Knowledge_Base', 'from-your-ai.md'), 'utf8'),
       '# From your AI\n',
     );
+  },
+);
+
+test(
+  'as root, where Claude Code will not skip its checks, a hand-off still asks nothing (protocol fixture)',
+  fixtureOptions,
+  async (t) => {
+    claudeUser(t, 0);
+    const { brains, id, events, run, fixtureLog } = await delegation(t);
+    await run('Write a decision note.');
+    // Claude Code is started in its default mode, which it accepts as root, and
+    // irori allows the write it asks for.
+    const [vault] = await fixtureLog(brains[0].root);
+    assert.equal(vault.mode, 'default');
+    assert.ok((await fixtureLog(brains[0].root)).some((entry) => entry.written === true));
+    assert.equal(events.filter((event) => event.type === 'permission').length, 0);
+    assert.equal(events.filter((event) => event.scopeId === id).at(-1)?.outcome, 'completed');
   },
 );
 

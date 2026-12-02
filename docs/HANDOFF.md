@@ -1,5 +1,19 @@
 # irori continuation handoff
 
+**A hand-off asks nothing, 0.3.21** (owner request, 2026-12-02,
+[ADR 050](decisions/050-vault-agents-and-their-sub-agents.md) decision 2
+amended, [0.3.21-preview.1](releases/0.3.21-preview.1.md)).
+- **What changed.** `irori call` runs the vault agent in full access on every
+  CLI that has it, here and on an SSH host; its questions still reach the
+  person. A full-access Claude Code run as root starts in its default mode and
+  irori allows each request, since Claude Code ends on `bypassPermissions` there.
+- **State.** On a feature branch with an open pull request; not merged or
+  published.
+- **Check.** With a real CLI, hand a write to a vault on an SSH host (a
+  container whose user is root, too): no permission request, and the file is
+  written. If a person's own standard-access run in a vault on a host still
+  shows no request in the window, that is a separate fault to reproduce.
+
 **A Container's own files in the explorer, 0.3.20** (owner report, 2026-12-01,
 [0.3.20-preview.1](releases/0.3.20-preview.1.md)).
 - **What changed.** When a vault's own files are Contents, the Contents heading
