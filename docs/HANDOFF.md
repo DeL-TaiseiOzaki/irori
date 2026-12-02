@@ -7,8 +7,12 @@ decision 2 amended again, [0.3.22-preview.1](releases/0.3.22-preview.1.md)).
   hook's person-lines check answers without Git (`AuthorshipStore.viewQuick`),
   with repository notes read when a file is read. Full-access Claude Code as
   root gets `IS_SANDBOX=1`.
-- **State.** On a feature branch with an open pull request; not merged or
-  published.
+- **State.** Merged in [#423](https://github.com/DeL-TaiseiOzaki/irori/pull/423)
+  and published as `v0.3.22-preview.1`; its three assets match `SHA256SUMS.txt`.
+  Its pull request CI failed once in `irori-threads-ui-smoke` at the vault
+  column (`complementary` "Alpha agent" not found within 5 s after the rail
+  click and `.ai-toggle`), a step this change did not touch; that group passed
+  in two other runs of the same commit and on a rerun of the failed job.
 - **Check.** On the owner's SSH host after updating, count Claude Code's
   `"toolDenialKind":"cancelled"` entries in `~/.claude/projects` from that date:
   none should be new. If some remain, read the tool result's text and the

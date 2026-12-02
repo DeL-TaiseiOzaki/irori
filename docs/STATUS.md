@@ -2,8 +2,11 @@
 
 The irori agent asks nothing, and its writes are not cancelled, 2026-12-02
 (**0.3.22**, owner report, [ADR 050](decisions/050-vault-agents-and-their-sub-agents.md)
-decision 2 amended again, [0.3.22-preview.1](releases/0.3.22-preview.1.md); not
-yet merged): after 0.3.21, sub-agents still reported writes refused by the user.
+decision 2 amended again, [0.3.22-preview.1](releases/0.3.22-preview.1.md),
+[#423](https://github.com/DeL-TaiseiOzaki/irori/pull/423), published as
+`v0.3.22-preview.1`; verified by its pull request CI, its three assets match
+`SHA256SUMS.txt`, and https://irori-ai.com/ serves 0.3.22): after 0.3.21,
+sub-agents still reported writes refused by the user.
 On the owner's SSH host, 29 Write/Edit calls since 11-28 were recorded by Claude
 Code as `cancelled` 50–80 ms after the call, 28 by background sub-agents, with
 Claude Code in `bypassPermissions`; only Write/Edit carry irori's `PreToolUse`
