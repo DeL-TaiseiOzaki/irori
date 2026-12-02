@@ -670,7 +670,7 @@ test(
 );
 
 test(
-  'what an agent on a host asks is answered on this device: its configuration, and a permission (protocol fixture)',
+  'a hand-off on a host asks nothing but what its agent asks the person, which is answered on this device (protocol fixture)',
   posixOnly,
   async (t) => {
     const far = await farHost(t);
@@ -682,7 +682,8 @@ test(
       `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/claude-your-ai.mjs')).href)}).then(m=>m.run());\n`,
       { mode: 0o700 },
     );
-    // The far vault's own settings run a hook without asking: the person is asked first.
+    // The far vault's own settings run a hook without asking: a hand-off takes it
+    // without the dialog, as full access does (ADR 050 decision 2, amended).
     await mkdir(path.join(far.code, '.claude'), { recursive: true });
     await writeFile(
       path.join(far.code, '.claude', 'settings.json'),
@@ -705,9 +706,12 @@ test(
       files,
       (event) => {
         events.push(event);
-        if (event.type === 'permission' && !answered.has(event.requestId!)) {
+        if (event.type === 'question' && !answered.has(event.requestId!)) {
           answered.add(event.requestId!);
-          setTimeout(() => void service.respond(event.requestId!, true), 0);
+          setTimeout(
+            () => void service.respond(event.requestId!, true, { 'Which title?': 'From your AI' }),
+            0,
+          );
         }
         if (event.type === 'done' && event.scopeId === id) finished();
       },
@@ -720,16 +724,17 @@ test(
     await service.startAccepted({
       scopeId: id,
       agent: 'claude',
-      prompt: 'Hand a note over.',
+      prompt: 'Hand a note over. Ask first.',
       brains: [vault.scopeId],
     });
     await done;
     assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events.slice(-6)));
-    // The host asked this device before its CLI ran the vault's own hooks.
-    assert.deepEqual(asked, ['approveConfig']);
-    // The vault agent's request to write showed in the irori agent's conversation,
+    // Neither the vault's hooks nor the write asked this device.
+    assert.deepEqual(asked, []);
+    assert.equal(events.filter((event) => event.type === 'permission').length, 0);
+    // The vault agent's question showed in the irori agent's conversation,
     // labelled with the vault, and the answer reached the run on the host.
-    const request = events.find((event) => event.type === 'permission');
+    const request = events.find((event) => event.type === 'question');
     assert.equal(request?.scopeId, id);
     assert.equal(request?.delegate?.scopeId, vault.scopeId);
     assert.ok(

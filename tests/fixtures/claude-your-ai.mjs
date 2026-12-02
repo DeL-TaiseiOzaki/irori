@@ -4,7 +4,10 @@
 //   vault a note with `irori call`, run as its Bash tool would, and reports.
 //   "direct" first tries to write in the vault itself.
 // - As a vault agent handed a task, it writes the note in its vault, asking
-//   for the write unless it runs in bypassPermissions, and reports.
+//   for the write unless it runs in bypassPermissions, and reports. A task
+//   that ends "Ask first." asks the person a question before (AskUserQuestion),
+//   which no permission mode answers; the irori agent hands one when its
+//   request says "Ask first".
 // As Claude Code does, hooks run in every permission mode. Each side logs to
 // your-ai-fixture.jsonl in the folder it works in.
 import fs from 'node:fs';
@@ -109,6 +112,15 @@ export function run() {
     started();
     const file = path.join(process.cwd(), 'Knowledge_Base', 'from-your-ai.md');
     const write = { file_path: file, content: '# From your AI\n' };
+    if (prompt.includes('Ask first.')) {
+      const asked = await request({
+        subtype: 'can_use_tool',
+        tool_name: 'AskUserQuestion',
+        input: { questions: [{ question: 'Which title?', options: [{ label: 'From your AI' }] }] },
+        tool_use_id: 'toolu-ask',
+      });
+      log({ answers: asked?.behavior === 'allow' ? asked.updatedInput?.answers : null });
+    }
     assistant([{ type: 'tool_use', id: 'toolu-write', name: 'Write', input: write }]);
     const outputs = await hook(
       'PreToolUse',
@@ -179,7 +191,7 @@ export function run() {
       if (!denied(outputs)) fs.writeFileSync(file, 'direct\n');
     }
     // The hand-off, as Claude Code's Bash tool runs it: `irori` from the run's PATH.
-    const task = `Write a note in ${brain.name}`;
+    const task = `Write a note in ${brain.name}${prompt.includes('Ask first') ? '. Ask first.' : ''}`;
     const command = { command: `irori call ${brain.agent} "${task}"` };
     assistant([{ type: 'tool_use', id: 'toolu-call', name: 'Bash', input: command }]);
     const called = await new Promise((resolve) =>

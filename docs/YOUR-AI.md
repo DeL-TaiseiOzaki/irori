@@ -148,12 +148,13 @@ vault's rules, hooks or `CLAUDE.md`. irori no longer writes these files.
   two minutes by default, so the irori agent's Claude Code runs with
   `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` set to a day.
 - The host starts a run in that vault (`AgentService.handOff`) on the irori
-  agent's CLI, in the irori agent's access mode, with the model of the vault's
-  own definition when it is in that CLI's format and the irori agent's model
-  otherwise. The task follows a line asking for a short report and the vault's
-  own definition, when it has one. Its permission requests and questions also
-  show with the irori agent, labelled with the vault, and an answer in either
-  place reaches it. The vault is held by the irori agent's run; that
+  agent's CLI, in full access where that CLI has it (the person's request is
+  the permission; ADR 050 decision 2, amended for 0.3.21), with the model of
+  the vault's own definition when it is in that CLI's format and the irori
+  agent's model otherwise. The task follows a line asking for a short report
+  and the vault's own definition, when it has one. Its questions (and the
+  permission requests of a CLI without full access) also show with the irori
+  agent, labelled with the vault, and an answer in either place reaches it. The vault is held by the irori agent's run; that
   run, and only it, may start hand-offs there. One hand-off at a time per
   irori-agent run and vault; a second is refused until the first reports.
   Stopping the hand-off stops only it. The run is an ordinary
@@ -288,11 +289,12 @@ agent sets up the person's vaults.
   (`tests/fixtures/claude-your-ai.mjs`) that plays both sides: as the irori agent
   it runs `irori call` as its Bash tool would, and as the vault agent it writes
   in its vault. It checks that the vaults are held, that the vault agent runs in
-  its vault with the vault's introduction and the task, in the irori agent's
-  mode, the attribution of its steps, its request (forwarded to the irori agent
-  and resolved there) and its report, and that the irori agent's own write in a
-  vault is refused with `irori call` as the way. In full access both sides run
-  in `bypassPermissions` and nothing is asked. With a vault defining its agent
+  its vault with the vault's introduction and the task, in full access whatever
+  the irori agent's mode, the attribution of its steps, its question (forwarded
+  to the irori agent and answered there) and its report, and that the irori
+  agent's own write in a vault is refused with `irori call` as the way. In full
+  access the irori agent runs in `bypassPermissions` too; as root, where Claude
+  Code refuses that mode, both sides start in `default` and nothing is asked. With a vault defining its agent
   in Codex's format and sub-agents in Codex's and OpenCode's, the irori agent
   hears the description, the vault agent the instructions (not Codex's model),
   and Claude Code gets the two sub-agents; an earlier irori's `vault-*`

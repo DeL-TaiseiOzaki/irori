@@ -11,8 +11,8 @@ import { showEveryWindowItem } from '../tests/fixtures/window-items';
 import { runSettings } from '../tests/fixtures/run-settings';
 
 // Your AI in the Overview: set up its folder, hand work to a vault's agent with
-// `irori call` (ADR 050), answer that agent's request where your AI's are
-// answered, read its report, keep your AI out of the vaults and hold them while
+// `irori call` (ADR 050), which works without asking, answer that agent's
+// question where your AI's are answered, read its report, keep your AI out of the vaults and hold them while
 // it works. `claude` is a protocol fixture; no model runs.
 if (process.platform === 'win32') {
   console.log('Your-AI UI executable fixtures are POSIX only.');
@@ -199,10 +199,11 @@ try {
   const run = runSettings(island);
   await run.access('default');
   // A request goes to your AI with the workspace's vaults; it hands a note to
-  // Product's agent with `irori call`, whose write asks the person here.
-  await composer.fill('Write a decision note.');
+  // Product's agent with `irori call`. That agent writes without asking (ADR 050
+  // decision 2, amended), and what it asks the person shows here.
+  await composer.fill('Write a decision note. Ask first.');
   await island.getByRole('button', { name: '送信', exact: true }).click();
-  const request = island.getByRole('group', { name: '許可の要求' });
+  const request = island.getByRole('group', { name: 'エージェントからの質問' });
   await expect(request).toContainText('Product agent から');
   await expect(island.getByRole('list', { name: 'vault への依頼' })).toContainText(
     'Write a note in Product',
@@ -227,8 +228,9 @@ try {
   await expect(page.getByRole('textbox', { name: 'エージェントへの指示' })).toBeEnabled();
   await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
 
-  // Allowed here, the vault agent writes in its vault and reports.
-  await request.getByRole('button', { name: '今回のみ許可' }).click();
+  // Answered here, the vault agent writes in its vault and reports.
+  await request.getByRole('radio', { name: 'From your AI' }).click();
+  await expect(island.getByRole('group', { name: '許可の要求' })).toHaveCount(0);
   await expect(island.locator('.message.report')).toContainText(
     'Wrote Knowledge_Base/from-your-ai.md.',
   );
@@ -264,13 +266,11 @@ try {
   // Your AI's own write in a vault is refused: the work goes with `irori call`.
   await composer.fill('Try a direct write first.');
   await island.getByRole('button', { name: '送信', exact: true }).click();
-  await island
-    .getByRole('group', { name: '許可の要求' })
-    .getByRole('button', { name: '今回のみ許可' })
-    .click();
+  // Its hand-off that follows writes without asking.
   await expect
     .poll(async () => (await fixtureLog(roots[0])).filter((entry) => 'written' in entry).length)
     .toBe(2);
+  await expect(island.getByRole('group', { name: '許可の要求' })).toHaveCount(0);
   const log = await fixtureLog();
   expect(log.some((entry) => entry.direct === 'denied')).toBe(true);
   await expect(readFile(path.join(roots[0], 'direct.md'))).rejects.toThrow();
@@ -412,7 +412,7 @@ try {
   await expect(composer).toBeVisible();
   expect(errors).toEqual([]);
   console.log(
-    'Your-AI UI passed: setup from the Overview, an error shown over the window in irori mode, a hand-off to a vault agent with irori call, its request answered from irori mode after a view change, and its report, the map’s hand-off line, vaults held while your AI works, your AI kept out of the vaults, no definitions written and each vault agent named on the Your AI screen, the irori agent’s Schema settings (instructions, a rule, a skill, editable while it runs) and its files, your AI on Pi with a listed model handing a brain to its vault agent with irori call, the standard skills offered again when one is missing, and a folder registered with the irori command joining the workspace, the irori agent island widened by its handle, paths in its reply opened where they are rather than in the vault on show, and a folder chosen for the workspace, a folder already holding files refused beside the button. Protocol fixtures only.',
+    'Your-AI UI passed: setup from the Overview, an error shown over the window in irori mode, a hand-off to a vault agent with irori call that writes without asking, its question answered from irori mode after a view change, and its report, the map’s hand-off line, vaults held while your AI works, your AI kept out of the vaults, no definitions written and each vault agent named on the Your AI screen, the irori agent’s Schema settings (instructions, a rule, a skill, editable while it runs) and its files, your AI on Pi with a listed model handing a brain to its vault agent with irori call, the standard skills offered again when one is missing, and a folder registered with the irori command joining the workspace, the irori agent island widened by its handle, paths in its reply opened where they are rather than in the vault on show, and a folder chosen for the workspace, a folder already holding files refused beside the button. Protocol fixtures only.',
   );
 } finally {
   const [first] = app.windows();

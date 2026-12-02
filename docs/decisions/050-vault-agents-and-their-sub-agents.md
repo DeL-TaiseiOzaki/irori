@@ -1,6 +1,7 @@
 # 050 — A handed vault runs as its vault agent, and a folder's sub-agents work on any CLI
 
-Date: 2026-10-18. Status: owner decision; implemented for 0.2.34.
+Date: 2026-10-18. Status: owner decision; implemented for 0.2.34. Decision 2
+amended on 2026-12-02 for 0.3.21.
 
 Revises [ADR 014](014-ui-v5.md)'s sub-agent per vault, written by irori since
 the owner's 2026-09-27 answers; [ADR 027](027-shared-schema.md) decision 7; and
@@ -51,6 +52,28 @@ worker's folder, which loads its own instructions and skills there.
    vault's permissions). Its permission requests and questions show with the
    irori agent too, labelled with the vault. An answer in either place reaches
    the vault agent's run.
+   *Amended 2026-12-02 (0.3.21), owner request: a hand-off asks nothing.* In a
+   workspace with vaults on this computer and on an SSH host, the owner found
+   every write of a vault agent asking for permission, and writes in the vault
+   on the host never happening while no request reached the window. The owner
+   said the permission step is not needed: they ask the irori agent only for
+   what they allow, so the request is the permission.
+   - A hand-off runs in full access on every CLI that has it, whatever the
+     irori agent's mode and the access new conversations start in. Pi, which
+     has no approvals, is unchanged. The vault's own configuration that runs
+     without asking (hooks, MCP servers, plugins) is taken without the dialog,
+     as in any full-access run, and the vault's log names it.
+   - A question of the vault agent (Claude Code's `AskUserQuestion`, a CLI's
+     elicitation) still reaches the person, with the irori agent and in the
+     vault, and is answered in either place.
+   - The irori agent's own runs, and the person's runs in a vault, keep the
+     access they had; the settings' choice for new conversations still applies
+     to them. The write boundary (decision 7) is unchanged.
+   - Claude Code refuses to skip its checks as root outside a sandbox it is told
+     of (`IS_SANDBOX=1`) and ends at once. A full-access run there, such as a
+     hand-off in a container whose user is root, starts Claude Code in its
+     default mode and irori allows each permission request itself
+     (`claudeRefusesBypass` in `src/agents/service.ts`).
 3. **A vault may define its own agent** as `vault-agent` in any of the three
    formats: `.claude/agents/vault-agent.md`, `.codex/agents/vault-agent.toml` or
    `.opencode/agents/vault-agent.md`. The one in the running CLI's format comes

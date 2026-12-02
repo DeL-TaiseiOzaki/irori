@@ -8,6 +8,15 @@ import { AgentService } from '../src/agents/service';
 import { launch, killTree } from '../src/agents/process';
 import { Rpc } from '../src/agents/rpc';
 import { PiRpc } from '../src/agents/pi';
+import { claudeRefusesBypass } from '../src/agents/service';
+import { claudeUser } from './fixtures/claude-user';
+
+test('Claude Code refuses to skip its permission checks only as root outside a sandbox it is told of', () => {
+  assert.equal(claudeRefusesBypass({}, 0), true);
+  assert.equal(claudeRefusesBypass({ IS_SANDBOX: '1' }, 0), false);
+  assert.equal(claudeRefusesBypass({ CLAUDE_CODE_BUBBLEWRAP: '1' }, 0), false);
+  assert.equal(claudeRefusesBypass({}, 1000), false);
+});
 
 test(
   'Claude SDK bypass requires explicit selection and still routes structured questions',
@@ -57,7 +66,15 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     const files = new FileService(path.join(base, 'device'));
     await files.init();
     const space = await files.register(root, 'Fixture', 'personal');
-    for (const access of ['default', 'full-access'] as const) {
+    // Full access skips Claude Code's checks, except as root, where it would not
+    // start: irori then allows each request itself, and a question still asks.
+    const user = claudeUser(t, 1000);
+    for (const [access, uid, bypass] of [
+      ['default', 1000, false],
+      ['full-access', 1000, true],
+      ['full-access', 0, false],
+    ] as const) {
+      user(uid);
       let resolve!: () => void;
       const done = new Promise<void>((finish) => {
         resolve = finish;
@@ -90,9 +107,9 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       const args: string[] = JSON.parse(await readFile(path.join(root, 'arguments.json'), 'utf8'));
       assert.equal(
         args[args.indexOf('--permission-mode') + 1],
-        access === 'full-access' ? 'bypassPermissions' : 'default',
+        bypass ? 'bypassPermissions' : 'default',
       );
-      assert.equal(args.includes('--allow-dangerously-skip-permissions'), access === 'full-access');
+      assert.equal(args.includes('--allow-dangerously-skip-permissions'), bypass);
     }
   },
 );

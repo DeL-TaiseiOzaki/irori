@@ -1,5 +1,26 @@
 # Implementation status — notes, native agents and connection onboarding
 
+A hand-off asks nothing, 2026-12-02 (**0.3.21**, owner request,
+[ADR 050](decisions/050-vault-agents-and-their-sub-agents.md) decision 2
+amended, [0.3.21-preview.1](releases/0.3.21-preview.1.md); not yet merged): in
+a workspace with a vault on an SSH host the owner found every write of a vault
+agent asking for permission, and writes there never happening with no request
+in the window. They asked for no permission step: the request is the permission.
+- **What it does.** `AgentService.handOff` gives the vault agent
+  `defaultAgentAccess(agent, 'full-access')`, whatever the irori agent's and the
+  settings' access; `preferredAccess` is gone. Questions still go to the person
+  through `follow`. For Claude Code, `claudeRefusesBypass(env)` tells when it
+  would end on `bypassPermissions` (root, no `IS_SANDBOX=1`, no bubblewrap):
+  a full-access run then starts in `default` and `canUseTool` allows every tool
+  but `AskUserQuestion` without asking.
+- **Verification** (Linux, before the pull request). `npm run build` and
+  `npm test` pass; `scripts/your-ai-ui-smoke.ts` passes, now answering a vault
+  agent's question rather than a permission. `tests/fixtures/claude-user.ts`
+  fixes the user id and clears `IS_SANDBOX` so the launch is the same on every
+  machine. Not tried: a real CLI on an SSH host; the cause of the missing
+  request there in standard access was not reproduced, and no longer arises for
+  a hand-off.
+
 A Container's own files in the explorer, 2026-12-01 (**0.3.20**, owner report,
 [0.3.20-preview.1](releases/0.3.20-preview.1.md),
 [#419](https://github.com/DeL-TaiseiOzaki/irori/pull/419), published as
