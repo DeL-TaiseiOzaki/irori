@@ -37,6 +37,7 @@ test(
       `#!/usr/bin/env node
 const fs = require('node:fs');
 fs.writeFileSync('arguments.json', JSON.stringify(process.argv.slice(2)));
+fs.writeFileSync('sandbox.json', JSON.stringify(process.env.IS_SANDBOX ?? null));
 const send = value => process.stdout.write(JSON.stringify(value) + '\\n');
 const timer = setTimeout(() => process.exit(2), 5000);
 require('node:readline').createInterface({input:process.stdin}).on('line', line => {
@@ -66,13 +67,14 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     const files = new FileService(path.join(base, 'device'));
     await files.init();
     const space = await files.register(root, 'Fixture', 'personal');
-    // Full access skips Claude Code's checks, except as root, where it would not
-    // start: irori then allows each request itself, and a question still asks.
+    // Full access skips Claude Code's checks; as root, where it would not start
+    // so, it is told it may (IS_SANDBOX). A question still asks either way.
     const user = claudeUser(t, 1000);
-    for (const [access, uid, bypass] of [
-      ['default', 1000, false],
-      ['full-access', 1000, true],
-      ['full-access', 0, false],
+    for (const [access, uid, sandbox] of [
+      ['default', 1000, null],
+      ['full-access', 1000, null],
+      ['full-access', 0, '1'],
+      ['default', 0, null],
     ] as const) {
       user(uid);
       let resolve!: () => void;
@@ -105,11 +107,13 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         'Choice',
       );
       const args: string[] = JSON.parse(await readFile(path.join(root, 'arguments.json'), 'utf8'));
+      const bypass = access === 'full-access';
       assert.equal(
         args[args.indexOf('--permission-mode') + 1],
         bypass ? 'bypassPermissions' : 'default',
       );
       assert.equal(args.includes('--allow-dangerously-skip-permissions'), bypass);
+      assert.equal(JSON.parse(await readFile(path.join(root, 'sandbox.json'), 'utf8')), sandbox);
     }
   },
 );

@@ -195,9 +195,9 @@ try {
   await youPanel.getByRole('button', { name: 'ファイルとして表示', exact: true }).click();
   await page.getByRole('button', { name: 'irori mode に戻る' }).click();
 
-  // The irori agent starts in standard access, as a vault agent does.
+  // The irori agent asks nothing: it runs in full access (ADR 050 decision 2, amended).
   const run = runSettings(island);
-  await run.access('default');
+  await run.access('full-access');
   // A request goes to your AI with the workspace's vaults; it hands a note to
   // Product's agent with `irori call`. That agent writes without asking (ADR 050
   // decision 2, amended), and what it asks the person shows here.

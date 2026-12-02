@@ -25,6 +25,9 @@ const leastSignificantCharacters = 3;
 const decoration = /[\s\p{P}\p{S}]/gu;
 /** Above this the record keeps only the lines the note still carries. */
 const rememberedLines = 6000;
+/** How many files' repository notes `viewQuick` keeps at hand. */
+const notedFilesKept = 500;
+const notedKey = (ref: SourceRef) => JSON.stringify([ref.scopeId, ref.path]);
 
 /**
  * The key is the line's meaning rather than its bytes. Rich editing renormalises
@@ -104,7 +107,23 @@ export async function personLinesNotice(
   scopeId: string,
   tool: string,
   input: unknown,
+  { quick = false }: { quick?: boolean } = {},
 ): Promise<string | undefined> {
+  const relative = await spacePath(files, scopeId, input);
+  if (relative === undefined) return;
+  const doc = await files.read(scopeId, relative);
+  const ref = { scopeId, path: relative };
+  const view = await (quick ? store.viewQuick(ref, doc.text) : store.view(ref, doc.text));
+  if (!view.lines.some(Boolean)) return;
+  const edited = editedText(tool, input, doc.text);
+  if (edited === undefined) return;
+  const changed = personLinesChanged(doc.text, view, edited);
+  if (!changed.length) return;
+  return personLinesEditNotice(relative, changed);
+}
+
+/** The path inside the space of the file a file tool names, when it is in the space. */
+async function spacePath(files: FileService, scopeId: string, input: unknown) {
   const file = editedPath(input);
   if (file === undefined) return;
   const space = files.get(scopeId);
@@ -112,15 +131,21 @@ export async function personLinesNotice(
   const resolved = path.resolve(realRoot, file);
   const absolute = await fs.realpath(resolved).catch(() => resolved);
   if (!within(realRoot, absolute)) return;
-  const relative = path.relative(realRoot, absolute).split(path.sep).join('/');
-  const doc = await files.read(scopeId, relative);
-  const view = await store.view({ scopeId, path: relative }, doc.text);
-  if (!view.lines.some(Boolean)) return;
-  const edited = editedText(tool, input, doc.text);
-  if (edited === undefined) return;
-  const changed = personLinesChanged(doc.text, view, edited);
-  if (!changed.length) return;
-  return personLinesEditNotice(relative, changed);
+  return path.relative(realRoot, absolute).split(path.sep).join('/');
+}
+
+/**
+ * Reads the repository's notes of a file an agent read, in the background, so
+ * that a quick check before its edit has them (`AuthorshipStore.viewQuick`).
+ */
+export async function warmPersonLines(
+  files: FileService,
+  store: AuthorshipStore,
+  scopeId: string,
+  input: unknown,
+) {
+  const relative = await spacePath(files, scopeId, input).catch(() => undefined);
+  if (relative !== undefined) store.prefetch({ scopeId, path: relative });
 }
 
 /**
@@ -136,6 +161,9 @@ export class AuthorshipStore {
    * `noted` gives the line keys the repository's authorship notes name as a
    * person's, which is how the lines reach a second device or a collaborator.
    */
+  /** The repository's noted lines of the files last read, for `viewQuick`. */
+  private seen = new Map<string, Set<string>>();
+  private reading = new Set<string>();
   constructor(
     dataDir: string,
     private noted?: (ref: SourceRef) => Promise<Set<string>>,
@@ -223,6 +251,37 @@ export class AuthorshipStore {
    */
   async view(ref: SourceRef, text: string): Promise<NoteAuthorship> {
     const noted = await this.noted?.(ref).catch(() => undefined);
+    if (noted) this.remember(ref, noted);
+    return this.lines(ref, text, noted);
+  }
+  /**
+   * `view` without waiting on the repository's notes: those last read for the
+   * file stand, and are read again meanwhile. A CLI's hook before a file edit
+   * answers with it: Claude Code cancels the edit of a background sub-agent when
+   * its hook is still waiting, and reading the notes runs Git several times.
+   */
+  async viewQuick(ref: SourceRef, text: string): Promise<NoteAuthorship> {
+    const noted = this.seen.get(notedKey(ref));
+    this.prefetch(ref);
+    return this.lines(ref, text, noted);
+  }
+  /** Reads the repository's notes of a file again in the background, once at a time. */
+  prefetch(ref: SourceRef) {
+    const key = notedKey(ref);
+    if (!this.noted || this.reading.has(key)) return;
+    this.reading.add(key);
+    void this.noted(ref)
+      .then((keys) => this.remember(ref, keys))
+      .catch(() => {})
+      .finally(() => this.reading.delete(key));
+  }
+  private remember(ref: SourceRef, keys: Set<string>) {
+    const key = notedKey(ref);
+    this.seen.delete(key);
+    this.seen.set(key, keys);
+    if (this.seen.size > notedFilesKept) this.seen.delete(this.seen.keys().next().value!);
+  }
+  private lines(ref: SourceRef, text: string, noted?: Set<string>) {
     return this.queue.run(async () => {
       const record = await this.read(ref);
       return {

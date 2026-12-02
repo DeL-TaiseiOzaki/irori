@@ -1,5 +1,29 @@
 # Implementation status — notes, native agents and connection onboarding
 
+The irori agent asks nothing, and its writes are not cancelled, 2026-12-02
+(**0.3.22**, owner report, [ADR 050](decisions/050-vault-agents-and-their-sub-agents.md)
+decision 2 amended again, [0.3.22-preview.1](releases/0.3.22-preview.1.md); not
+yet merged): after 0.3.21, sub-agents still reported writes refused by the user.
+On the owner's SSH host, 29 Write/Edit calls since 11-28 were recorded by Claude
+Code as `cancelled` 50–80 ms after the call, 28 by background sub-agents, with
+Claude Code in `bypassPermissions`; only Write/Edit carry irori's `PreToolUse`
+hook, whose person-lines check ran Git (`GitService.noted`) behind the
+authorship queue.
+- **What it does.** `agentAccessOptions(agent, irori)` is full access alone for
+  the irori agent; `AgentService.accessOf` gives its runs and queued messages
+  full access whatever a window sends, and `start` keeps that on the
+  conversation. `AgentColumn` passes `irori` to `conversationAccess` and
+  `RunSettings.accessOptions`. `AuthorshipStore.viewQuick` and `prefetch` keep
+  each file's noted lines (500 files) and read them again in the background;
+  `personLinesNotice(..., { quick: true })` is the Claude Code hook's and the Pi
+  and OpenCode bridges' check, and a `PostToolUse` hook on Read calls
+  `warmPersonLines`. A full-access Claude Code run as root gets `IS_SANDBOX=1`
+  and `bypassPermissions`.
+- **Verification** (Linux, before the pull request). `npm run build`,
+  `npm test` and `npm run test:ui` pass. Not tried: a real CLI on an SSH host;
+  what stops a background sub-agent during the hook is not established, so the
+  cancelled writes there must be counted again after updating.
+
 A hand-off asks nothing, 2026-12-02 (**0.3.21**, owner request,
 [ADR 050](decisions/050-vault-agents-and-their-sub-agents.md) decision 2
 amended, [0.3.21-preview.1](releases/0.3.21-preview.1.md),
