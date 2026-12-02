@@ -1,5 +1,27 @@
 # Implementation status — notes, native agents and connection onboarding
 
+An agent is called by its vault's kind, 2026-12-02 (**0.3.22**, owner request,
+[ADR 078](decisions/078-vault-container-corpus.md) decision 2 amended,
+[0.3.22-preview.1](releases/0.3.22-preview.1.md)): the owner found the agent of
+a Container or a Corpus still shown as "vault agent" and asked for the smallest
+change that names such places by the kind.
+- **What it does.** `agentWord` (`src/domain/layers.ts`) is `vault agent`,
+  `container agent` or `corpus agent` by `vaultKind`. `AgentColumn` takes it as
+  `vaultAgentName` for its label and its choice between the two agents, since an
+  irori column has no vault of its own; the note bar's `AiToggle`, the
+  ontology's and the Overview card's button and the `by` of a vault agent's
+  `irori` command (`AgentService`) use it too. `kindWord` replaces "vault" in
+  `VaultFiles` (**… で編集**), `SchemaSettings` (the whole-vault choice),
+  `VaultRepositories` (the vault's own row), `GitPanel` (the note while an agent
+  runs) and `Startup` (made but not published). Routines, headings over several
+  agents and the host's and the `irori` command's messages are unchanged.
+- **Verification** (Linux, before the pull request). `npm run build`,
+  `npm test` and `npm run test:ui` pass, on Node 22 (older than `engines` asks
+  for); `tests/vault-layers.test.ts` covers `agentWord` and
+  `scripts/vault-layers-ui-smoke.ts` a Container's "container agent" button.
+  Not tried by hand: a Corpus's button, the confirmation dialog and the five
+  `kindWord` places in a Container or a Corpus.
+
 A hand-off asks nothing, 2026-12-02 (**0.3.21**, owner request,
 [ADR 050](decisions/050-vault-agents-and-their-sub-agents.md) decision 2
 amended, [0.3.21-preview.1](releases/0.3.21-preview.1.md),

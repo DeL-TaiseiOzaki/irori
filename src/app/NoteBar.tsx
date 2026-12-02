@@ -121,7 +121,7 @@ export function AiToggle({
   onToggle,
 }: {
   open: boolean;
-  name: 'vault agent' | 'irori agent';
+  name: string;
   onToggle: () => void;
 }) {
   return open ? (

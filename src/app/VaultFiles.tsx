@@ -180,7 +180,7 @@ export function VaultFiles({
                   <Button
                     variant="ghost"
                     size="md"
-                    label={t('vault で編集', 'Edit in vault')}
+                    label={t(`${kindWord(fileSpace)} で編集`, `Edit in ${kindWord(fileSpace)}`)}
                     icon={<Icon name="penLine" size={14} />}
                     onClick={() => onEdit(file)}
                   />

@@ -3,6 +3,7 @@ import { Popover } from '@astryxdesign/core/Popover';
 import { githubPage, linkedRepositories, type LinkedRepository } from '../domain/git';
 import type { CloudConnection, Space } from '../domain/types';
 import { t } from '../domain/i18n';
+import { kindWord } from '../domain/layers';
 import { errorText } from './ErrorMessage';
 import { Icon } from './Icon';
 import { IconButton } from './controls';
@@ -11,8 +12,8 @@ import './vault-repositories.css';
 
 const host = window.irori;
 
-const kindNames: Record<LinkedRepository['kind'], () => string> = {
-  vault: () => t('この vault', 'This vault'),
+const kindNames: Record<LinkedRepository['kind'], (space: Space) => string> = {
+  vault: (space) => t(`この ${kindWord(space)}`, `This ${kindWord(space)}`),
   submodule: () => t('サブモジュール', 'Submodule'),
   contents: () => 'contents',
 };
@@ -110,7 +111,7 @@ function RepositoryList({ space, connections }: { space: Space; connections: Clo
               )}
             </div>
             <div className="vault-repositories-meta">
-              <span>{kindNames[item.kind]()}</span>
+              <span>{kindNames[item.kind](space)}</span>
               {item.place && <span className="mono">{item.place}</span>}
               <span className="vault-repositories-branch">
                 <Icon name="branch" size={12} />

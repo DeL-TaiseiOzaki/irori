@@ -24,7 +24,7 @@ import type {
   OntologyReport,
   UndeclaredName,
 } from '../domain/ontology';
-import { layerLabel } from '../domain/layers';
+import { agentWord, layerLabel } from '../domain/layers';
 import type { Space } from '../domain/types';
 import { t } from '../domain/i18n';
 import { useAction } from './useAction';
@@ -505,7 +505,7 @@ export function OntologyPanel({
               className="ask-ai"
               variant="ghost"
               size="md"
-              label={t('vault agent', 'vault agent')}
+              label={agentWord(space)}
               icon={<Icon name="agent" size={14} />}
               onClick={onConfigure}
             />

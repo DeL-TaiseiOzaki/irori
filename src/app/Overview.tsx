@@ -18,7 +18,7 @@ import {
   usePanelRef,
 } from 'react-resizable-panels';
 import type { overviewViews } from '../domain/workspace-tabs';
-import { hasLayer, knowledgeFolder } from '../domain/layers';
+import { agentWord, hasLayer, knowledgeFolder } from '../domain/layers';
 import type { AgentAccess, AgentId, Entry, Space, WorkspaceProfile } from '../domain/types';
 import { agentNames } from '../domain/types';
 import { agentAccessLabel, conversationAccess } from '../domain/agent-access';
@@ -192,7 +192,7 @@ function AiCard({
           <p className="ai-card-line last">{last.request ? last.request : '—'}</p>
           <div className="ai-card-actions">
             <Button
-              label={t('vault agent', 'vault agent')}
+              label={agentWord(space)}
               icon={<Icon name="agent" size={13} />}
               onClick={() => onEnter(space, { ai: true })}
             />

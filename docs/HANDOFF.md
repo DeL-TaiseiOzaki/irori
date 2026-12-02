@@ -1,5 +1,16 @@
 # irori continuation handoff
 
+**An agent is called by its vault's kind, 0.3.22** (owner request, 2026-12-02,
+[ADR 078](decisions/078-vault-container-corpus.md) decision 2 amended,
+[0.3.22-preview.1](releases/0.3.22-preview.1.md)).
+- **What changed.** A Container's agent is shown as container agent and a
+  Corpus's as corpus agent where one vault's agent is named; five other places
+  about one vault say its kind. A Vault reads as before.
+- **State.** On branch `claude/friendly-hopper-ikmgii`; not merged or published.
+- **Check.** Left as "vault" on purpose: routines (`agent: vault` and its step
+  label), headings over several agents, the `irori` command's and the host's
+  messages. Ask the owner before widening the change to them.
+
 **A hand-off asks nothing, 0.3.21** (owner request, 2026-12-02,
 [ADR 050](decisions/050-vault-agents-and-their-sub-agents.md) decision 2
 amended, [0.3.21-preview.1](releases/0.3.21-preview.1.md)).

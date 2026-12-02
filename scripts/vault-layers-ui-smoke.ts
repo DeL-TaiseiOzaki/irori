@@ -110,6 +110,9 @@ try {
   await contents.getByRole('button', { name: 'scripts', exact: true }).click();
   await contents.getByRole('button', { name: 'build.sh', exact: true }).click();
   await expect(page.locator('.cm-content')).toContainText('echo build');
+  // Its agent is called by the kind too: a container agent, not a vault agent.
+  await expect(page.getByRole('button', { name: 'container agent', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'vault agent', exact: true })).toHaveCount(0);
   await page.screenshot({ path: 'test-results/irori-vault-layers-workspace.png' });
   // The vault's own files take new entries at its root, as knowledge does at its
   // folder: from the section's heading and from the empty space below the rows.

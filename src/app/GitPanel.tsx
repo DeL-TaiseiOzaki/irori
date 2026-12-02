@@ -2,7 +2,7 @@ import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu'
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { countLabel } from './display';
 import { createPortal } from 'react-dom';
-import { knowledgeFolder } from '../domain/layers';
+import { kindWord, knowledgeFolder } from '../domain/layers';
 import { useEffect, useRef, useState } from 'react';
 import type { Space } from '../domain/types';
 import { classify } from '../domain/scopes';
@@ -329,8 +329,8 @@ function RepositoryPanel({
 }) {
   const heldNote = held
     ? t(
-        'この vault でエージェントが実行中です。ファイルを書き換える Pull と統合は、実行が終わってからできます。',
-        'An agent runs in this vault. Pull and merge, which change its files, can be done once the run ends.',
+        `この ${kindWord(space)} でエージェントが実行中です。ファイルを書き換える Pull と統合は、実行が終わってからできます。`,
+        `An agent runs in this ${kindWord(space)}. Pull and merge, which change its files, can be done once the run ends.`,
       )
     : undefined;
   // A vault on an SSH host shows its status and diffs; nothing here changes it (ADR 061).

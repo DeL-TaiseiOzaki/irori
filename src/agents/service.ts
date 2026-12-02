@@ -152,7 +152,7 @@ import {
   type AgentDefinition,
 } from './agent-definitions';
 import { categoryName } from '../domain/brains';
-import { hasLayer, kindWord, knowledgeFolder, shownFolder } from '../domain/layers';
+import { agentWord, hasLayer, kindWord, knowledgeFolder, shownFolder } from '../domain/layers';
 import {
   brainOfPath,
   onThisDevice,
@@ -2194,7 +2194,7 @@ export class AgentService {
           ({ argv, cwd }) =>
             setup(argv, cwd, {
               vault: input.scopeId,
-              by: `${agentNames[input.agent]} (vault agent)`,
+              by: `${agentNames[input.agent]} (${agentWord(this.files.get(input.scopeId))})`,
             }),
           agentEnv(),
         );

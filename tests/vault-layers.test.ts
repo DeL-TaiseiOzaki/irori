@@ -6,7 +6,14 @@ import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { renameLayerFolder } from '../src/host/layer-folders';
 import { classify, isPropertyPage } from '../src/domain/scopes';
-import { declaredLayers, hasLayer, kindName, vaultKind, vaultLayers } from '../src/domain/layers';
+import {
+  agentWord,
+  declaredLayers,
+  hasLayer,
+  kindName,
+  vaultKind,
+  vaultLayers,
+} from '../src/domain/layers';
 import { hostArguments } from '../src/domain/host-requests';
 import { parseIroriCommand } from '../src/domain/irori-command';
 import { vaultIntro } from '../prompts';
@@ -53,6 +60,11 @@ test('A vault is a Vault, a Container or a Corpus by its layers', () => {
   assert.equal(vaultKind({ layers: [] }), 'vault');
   assert.equal(kindName({ layers: ['contents'] }), 'Container');
   assert.equal(kindName({ layers: ['Knowledge_Base'] }), 'Corpus');
+  // Its agent is called by the kind as well; with no vault at hand it is a vault agent.
+  assert.equal(agentWord({}), 'vault agent');
+  assert.equal(agentWord(undefined), 'vault agent');
+  assert.equal(agentWord({ layers: ['contents'] }), 'container agent');
+  assert.equal(agentWord({ layers: ['Knowledge_Base'] }), 'corpus agent');
 });
 
 test('A vault’s own files are Knowledge, else Contents, else Schema; a contents folder stays Contents', () => {
