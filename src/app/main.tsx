@@ -1,6 +1,6 @@
 import { Kbd } from '@astryxdesign/core/Kbd';
 import { classify, isPropertyPage } from '../domain/scopes';
-import { hasLayer, kindWord, layerFolder, movedPath, noLayer } from '../domain/layers';
+import { agentWord, hasLayer, kindWord, layerFolder, movedPath, noLayer } from '../domain/layers';
 import { defaultNoteDirectoryOf } from '../domain/notes';
 import { useDraft, flushDrafts } from './useDraft';
 import { stripIndexAt, WorkspaceTabs } from './WorkspaceTabs';
@@ -466,6 +466,7 @@ const DockColumnView = memo(function DockColumnView({
       instructionFile={irori ? undefined : instructionFileOf(roots, columnAgent)}
       sources={sources}
       ownerChoice={vaultAgent && !isYourColumn(column.id)}
+      vaultAgentName={agentWord(active)}
       stage={stage}
       closable={column.id !== yourFirst}
       closesDock={alone}
@@ -4031,7 +4032,7 @@ function App() {
                     {onNote && <span className="stage-divider" aria-hidden="true" />}
                     <AiToggle
                       open={panel}
-                      name={ownerOf(columns[0]) === 'irori' ? 'irori agent' : 'vault agent'}
+                      name={ownerOf(columns[0]) === 'irori' ? 'irori agent' : agentWord(active)}
                       onToggle={toggleDock}
                     />
                   </div>

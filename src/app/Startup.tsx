@@ -78,8 +78,8 @@ export function RegisterSpace({
       setError(
         [
           `${t(
-            'vault は作成しましたが、GitHub への公開は完了していません。',
-            'The vault was created, but publishing to GitHub did not finish.',
+            `${kindWord(result.space)} は作成しましたが、GitHub への公開は完了していません。`,
+            `The ${kindWord(result.space)} was created, but publishing to GitHub did not finish.`,
           )}\n${advice}`,
           ...detail,
         ].join('\n\n'),

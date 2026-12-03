@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Document, Entry, Space } from '../domain/types';
 import { t } from '../domain/i18n';
+import { kindWord } from '../domain/layers';
 import { baseName, parentPath } from '../domain/paths';
 import {
   characters,
@@ -599,7 +600,10 @@ function InstructionsForm({
               <option key={choice} value={choice}>
                 {choice ||
                   (space
-                    ? t('vault 全体（AGENTS.md）', 'The whole vault (AGENTS.md)')
+                    ? t(
+                        `${kindWord(space)} 全体（AGENTS.md）`,
+                        `The whole ${kindWord(space)} (AGENTS.md)`,
+                      )
                     : common
                       ? t('すべてのエージェント（AGENTS.md）', 'Every agent (AGENTS.md)')
                       : t('irori agent（AGENTS.md）', 'The irori agent (AGENTS.md)'))}

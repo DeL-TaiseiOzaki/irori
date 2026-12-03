@@ -138,6 +138,7 @@ export function AgentColumn({
   instructionFile,
   sources,
   ownerChoice,
+  vaultAgentName,
   stage,
   closable = true,
   closesDock = false,
@@ -193,6 +194,8 @@ export function AgentColumn({
   sources: SourceRef[];
   /** The vault agent is on, so the column may show either agent. */
   ownerChoice: boolean;
+  /** What the agent of the vault on show is called by its kind, such as `container agent`. */
+  vaultAgentName: string;
   /** The first column hides and shows the stage beside the dock. */
   stage?: { hidden: boolean; onToggle: () => void };
   /** The column can be closed: irori mode's first column stays. */
@@ -732,7 +735,7 @@ export function AgentColumn({
     () => (irori ? spaces.filter((item) => brains.includes(item.scopeId)) : undefined),
     [irori, spaces, brains],
   );
-  const kind = irori ? 'irori agent' : 'vault agent';
+  const kind = irori ? 'irori agent' : vaultAgentName;
   // Each irori agent column is named apart, so its landmark is its own.
   const ownerName = irori
     ? number > 1
@@ -740,7 +743,7 @@ export function AgentColumn({
       : 'irori agent'
     : space
       ? `${space.name} agent`
-      : 'vault agent';
+      : vaultAgentName;
   const mark = irori ? (
     <span className="agent-mark irori">
       <span className="overview-orb" aria-hidden="true">
@@ -799,7 +802,7 @@ export function AgentColumn({
                   key={owner}
                   value={owner}
                   icon={<Icon name="agent" size={14} />}
-                  label={owner === 'vault' ? 'vault agent' : 'irori agent'}
+                  label={owner === 'vault' ? vaultAgentName : 'irori agent'}
                 />
               ))}
             </DropdownMenuRadioGroup>

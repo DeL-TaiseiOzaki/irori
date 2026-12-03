@@ -98,6 +98,9 @@ export const kindName = (space: Pick<LayerDeclaration, 'layers'> | undefined) =>
   kindNames[vaultKind(space)];
 /** The kind's name inside a sentence: `vault`, `container` or `corpus`. */
 export const kindWord = (space: Pick<LayerDeclaration, 'layers'> | undefined) => vaultKind(space);
+/** What the kind's own agent is called: `vault agent`, `container agent` or `corpus agent`. */
+export const agentWord = (space: Pick<LayerDeclaration, 'layers'> | undefined) =>
+  `${vaultKind(space)} agent`;
 /** The kind the chosen Knowledge and Contents layers make. */
 export const kindOfLayers = (layers: readonly NamedLayer[]) => vaultKind({ layers });
 /** The vault has no such layer: what a request that needs it is refused with. */
