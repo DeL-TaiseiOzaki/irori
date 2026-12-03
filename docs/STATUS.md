@@ -3,7 +3,9 @@
 An agent is called by its vault's kind, 2026-12-02 (**0.3.23**, owner request,
 [ADR 078](decisions/078-vault-container-corpus.md) decision 2 amended,
 [0.3.23-preview.1](releases/0.3.23-preview.1.md),
-[#425](https://github.com/DeL-TaiseiOzaki/irori/pull/425)): the owner found the agent of
+[#425](https://github.com/DeL-TaiseiOzaki/irori/pull/425), published as
+`v0.3.23-preview.1`; verified by its pull request CI, its three assets match
+`SHA256SUMS.txt`, and https://irori-ai.com/ serves 0.3.23): the owner found the agent of
 a Container or a Corpus still shown as "vault agent" and asked for the smallest
 change that names such places by the kind.
 - **What it does.** `agentWord` (`src/domain/layers.ts`) is `vault agent`,
