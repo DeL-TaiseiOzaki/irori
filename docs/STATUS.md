@@ -8,7 +8,8 @@ finish with clicks and minimal typing — and set the goal at one vault ready.
 - **What it does.** `Startup` reads the device's workspaces and vaults
   (`host.spaces()`, not the window's copy, which may not be loaded yet) and
   shows `SetupGuide` when both are empty and `DeviceSettings.setupDone` is
-  false; otherwise it sets `setupDone`. The guide's steps are language, Git
+  false; otherwise it sets `setupDone`. Until that is read, a device whose
+  guide is not done renders nothing, so the start screen does not flash first. The guide's steps are language, Git
   (`SetupPath` `plain` or `git`), tools (git only: `setupCheck().git`,
   `githubStatus`, `gitAuthor`/`saveGitAuthor`, `GitHubSignIn`) and vault
   (`setupSources`: create, clone, folder). A new vault defaults to マイノート in
@@ -24,8 +25,8 @@ finish with clicks and minimal typing — and set the goal at one vault ready.
 - **Verification** (Linux, before the pull request). `npm run build`,
   `npm test` and `npm run test:ui` pass, on Node 24.23.0 fetched for the run;
   `tests/setup-guide.test.ts` and `scripts/setup-guide-ui-smoke.ts` cover the
-  guide. `scripts/ui-smoke.ts` seeds `setupDone: true` since it adds its first
-  vault from the start screen. Not tried: the GitHub sign-in, a real clone and
+  guide. `scripts/ui-smoke.ts` and `account-ui-smoke`'s second device seed
+  `setupDone: true`, since they add a vault or restore from the start screen. Not tried: the GitHub sign-in, a real clone and
   a real repository from the guide, macOS and Windows.
 
 An agent is called by its vault's kind, 2026-12-02 (**0.3.23**, owner request,

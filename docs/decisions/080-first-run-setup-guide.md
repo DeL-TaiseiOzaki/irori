@@ -64,7 +64,9 @@ further.
 6. **Out of the guide**: choosing the CLI the irori agent runs on, restoring
    the environment saved on GitHub (ADR 026), SSH hosts and combining vaults.
    They are past the one-vault goal or bring their own vaults, and stay on the
-   start screen and in the settings.
+   start screen and in the settings. A new device that restores an environment
+   puts the guide aside with **あとで設定する** and restores from the start
+   screen; the restored vaults mark the device past its first run.
 7. **The host offers three narrow requests.** `setupCheck` says whether
    `git --version` runs and where a new vault goes by default; it creates
    nothing. `prepareSetupFolder` makes that one folder, `~/irori`, when the guide
@@ -77,7 +79,11 @@ further.
   under each large choice. That is more words than ADR 077 allows elsewhere;
   this decision keeps them to the first run, where the person cannot yet read
   irori's controls. The start screen and the settings are unchanged.
+- Until the device's vaults and workspaces are read, a device whose guide is
+  not done shows nothing rather than the start screen, so a first run does not
+  flash it before the guide.
 - UI smokes that start a device with no vault and expect the start screen seed
-  `setupDone: true`; `setup-guide-ui-smoke` covers the guide.
+  `setupDone: true` (`ui-smoke`, and `account-ui-smoke`'s restoring device);
+  `setup-guide-ui-smoke` covers the guide.
 - A repository list longer than one page shows the 100 most recently pushed;
   others are typed.

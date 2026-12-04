@@ -434,17 +434,24 @@ export function Startup({
   const name = edited ?? t('マイワークスペース', 'My workspace');
   // The first-run guide (ADR 080), decided once the device's vaults and workspaces are
   // read: a device that never had either shows it until it is finished or put aside.
-  // A device that has had one is past its first run, however it got there.
-  const [guide, setGuide] = useState(false);
+  // A device that has had one is past its first run, however it got there. Undecided
+  // (undefined) shows nothing, so a first run does not flash the start screen first.
+  const [guide, setGuide] = useState<boolean | undefined>(() =>
+    currentSetupDone() ? false : undefined,
+  );
   useEffect(() => {
     void Promise.all([host.workspaces(), host.spaces()])
       .then(([value, vaults]) => {
         setProfiles(value);
-        if (currentSetupDone()) return;
-        if (!vaults.length && !value.length) setGuide(true);
-        else void chooseSetupDone(true).catch(() => {});
+        if (currentSetupDone()) return setGuide(false);
+        const first = !vaults.length && !value.length;
+        setGuide(first);
+        if (!first) void chooseSetupDone(true).catch(() => {});
       })
-      .catch((e) => setError(errorText(e)));
+      .catch((e) => {
+        setGuide(false);
+        setError(errorText(e));
+      });
   }, []);
   async function save() {
     await run(async () => {
@@ -486,6 +493,7 @@ export function Startup({
     if (!currentSetupDone()) await chooseSetupDone(true).catch(() => {});
     onOpen(saved);
   }
+  if (guide === undefined) return null;
   if (guide) return <SetupGuide onDone={guideFinished} onSkip={closeGuide} />;
   const addVault = (
     <section aria-labelledby="start-add" className={firstRun ? 'start-first' : undefined}>
