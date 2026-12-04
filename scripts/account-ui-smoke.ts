@@ -190,7 +190,9 @@ try {
   await app.close();
 
   // Device B starts empty and restores from the start screen, read in Japanese like device A.
+  // Its first-run guide is put aside, as "Set up later" does (ADR 080).
   await chooseJapanese(path.join(base, 'device-b'));
+  await new SettingsService(path.join(base, 'device-b')).save({ setupDone: true });
   app = await launch(path.join(base, 'device-b'), homeB);
   page = await app.firstWindow();
   page.on('pageerror', (error) => errors.push(String(error)));

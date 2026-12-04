@@ -53,10 +53,14 @@ Get the installer from the **[download site](https://del-taiseiozaki.github.io/i
 
 ## Getting started
 
-1. **Prepare.** To use history and sync with GitHub, install [Git](https://git-scm.com/downloads). Without Git you can still create and open vaults and edit notes; install Git later and choose **Start Git** in the vault's **Changes** to begin a history. To use AI, also install and sign in to the CLI you want (`claude` / `codex` / `opencode` / `pi`). Writing notes needs no CLI.
-2. **Add a vault.** On the start screen, choose a folder with **Open a KB folder**, or clone a repository with **Clone from GitHub**. Existing files stay where they are.
-3. **Make a workspace.** Tick the vaults you want and press **Create workspace**. Personal, team and organization vaults combine freely.
-4. **Write, then ask.** Open a note, write, and use **Ask AI** at the top right to hand the next step to an agent. When an agent asks for permission, the request appears in the panel.
+On first launch a **setup guide** takes you as far as one vault ready to use, almost entirely by clicking.
+
+1. **Choose a language.** 日本語 or English.
+2. **Choose whether to use Git.** If unsure, choose **Start without Git**: notes are kept in a folder, and **Start Git** in the vault's **Changes** begins a history later. **Use Git** shows a check of Git, GitHub and the commit author. Without Git, install [Git](https://git-scm.com/downloads) and press **Check again**. You can sign in to GitHub on the same screen (optional).
+3. **Set up the vault.** **Create new** fills in a name (My notes) and a place (`~/irori`), so **Create and start** is all it takes. Signed in to GitHub, it can also create a private repository. **Clone from GitHub** (pick one of your repositories) and **Open a folder** are the other choices. The vault opens as a workspace.
+4. **Write, then ask.** Open a note, write, and use **Ask AI** at the top right to hand the next step to an agent. To use AI, install and sign in to the CLI you want (`claude` / `codex` / `opencode` / `pi`). Writing notes needs no CLI.
+
+**Set up later** closes the guide, and **Guided setup** on the start screen opens it again. Adding more vaults, restoring the environment from another device and combining vaults into a workspace happen on the start screen.
 
 ## Features
 

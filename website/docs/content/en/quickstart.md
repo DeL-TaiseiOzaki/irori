@@ -9,12 +9,14 @@ description: Open a vault, write your first note, and ask AI to take the next st
 
 Try a copy of your notes or an empty folder first to get familiar with the interface and saving.
 
-## Open a vault and write
+## Set up a vault and write
 
-1. Choose **Open a KB folder** on the startup screen and select your notes folder.
-2. Check its name in the registration screen and open the folder.
-3. Open a Markdown file in **Knowledge** on the left, or add a note to start a new one.
+1. On first launch the setup guide opens. Choose a language, then whether to use Git; if unsure, choose **Start without Git**.
+2. **Create new** fills in a name and a place (`~/irori`); press **Create and start**. To use notes you already have, choose **Open a folder** and select the folder. With Git, **Clone from GitHub** is offered too.
+3. The vault opens as a workspace. Open a Markdown file in **Knowledge** on the left, or add a note to start a new one.
 4. Write a heading and some text. Changes save automatically.
+
+If you closed the guide with **Set up later**, add a vault from the startup screen, for example with **Open a KB folder**.
 
 To work with several vaults, select them on the startup screen and create a workspace. See [vaults and workspaces](workspaces.md).
 

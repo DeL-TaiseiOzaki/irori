@@ -1693,14 +1693,19 @@ export class GitService {
   /**
    * The folder of a new vault: created empty and made a Git repository on
    * `main`, ready for registration. Nothing is committed yet. Without Git
-   * installed it stays an ordinary folder, which `init` can make a repository later.
+   * installed, or with `git: false` (ADR 080), it stays an ordinary folder, which
+   * `init` can make a repository later.
    */
-  async create(input: Pick<CreateSpace, 'parent' | 'folder'>, duringRuns = false): Promise<string> {
+  async create(
+    input: Pick<CreateSpace, 'parent' | 'folder' | 'git'>,
+    duringRuns = false,
+  ): Promise<string> {
     if ((!duringRuns && !this.canMutate(undefined, false)) || this.busy)
       throw Error(t('別の処理が実行中です。', 'Another operation is running.'));
     this.pending++;
     try {
       const { destination } = await this.newFolder(input.parent, input.folder, 'create');
+      if (input.git === false) return destination;
       try {
         await this.initialize({ root: destination });
       } catch (error) {
