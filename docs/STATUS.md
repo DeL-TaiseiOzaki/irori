@@ -23,7 +23,8 @@ finish with clicks and minimal typing — and set the goal at one vault ready.
   failed is registered, not cloned, on retry. On success the start screen saves
   a workspace of the vault and opens it.
 - **Verification** (Linux, before the pull request). `npm run build`,
-  `npm test` and `npm run test:ui` pass, on Node 24.23.0 fetched for the run;
+  `npm test` (the rclone cloud tests skipped, no local rclone) and
+  `npm run test:ui` (44 smokes) pass, on Node 24.23.0 fetched for the run;
   `tests/setup-guide.test.ts` and `scripts/setup-guide-ui-smoke.ts` cover the
   guide. `scripts/ui-smoke.ts` and `account-ui-smoke`'s second device seed
   `setupDone: true`, since they add a vault or restore from the start screen. Not tried: the GitHub sign-in, a real clone and
