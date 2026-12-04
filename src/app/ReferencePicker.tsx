@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import type { Document, Space } from '../domain/types';
 import type { SourceRef } from '../domain/knowledge';
 import { referencePreview } from '../domain/reference-preview';
@@ -6,6 +6,7 @@ import { t } from '../domain/i18n';
 import { Dialog } from './Dialog';
 import { Button, IconButton } from './controls';
 import { Icon } from './Icon';
+import { useResource } from './useResource';
 import { errorText } from './ErrorMessage';
 import './reference-picker.css';
 
@@ -27,152 +28,89 @@ export function ReferencePicker({
   onAttach: (source: SourceRef) => Promise<void>;
   onClose: () => void;
 }) {
-  const current = doc;
   const previewId = useId();
   const [query, setQuery] = useState('');
-  const [paths, setPaths] = useState<string[]>([]);
-  const [selected, setSelected] = useState(current ? refKey(current) : '');
-  const [preview, setPreview] = useState<{
-    key: string;
-    note: ReturnType<typeof referencePreview>;
-  }>();
-  const [loading, setLoading] = useState(false);
-  const [searching, setSearching] = useState(false);
+  // Each submit, including a retry of the same text, starts a fresh request.
+  const [submitted, setSubmitted] = useState<{ query: string }>();
+  const [picked, setPicked] = useState<string>();
   const [attaching, setAttaching] = useState(false);
-  const [searched, setSearched] = useState(false);
-  const [partial, setPartial] = useState(false);
-  const [error, setError] = useState('');
-  const [previewError, setPreviewError] = useState('');
-  const searchVersion = useRef(0);
+  const [attachError, setAttachError] = useState('');
   const cache = useRef(new Map<string, Promise<ReturnType<typeof referencePreview>>>());
-  const input = useRef<HTMLInputElement>(null);
-  const candidates: SourceRef[] = [
-    ...(current ? [{ scopeId: current.scopeId, path: current.path }] : []),
-    ...paths
-      .filter((path) => !current || current.scopeId !== space.scopeId || current.path !== path)
-      .map((path) => ({ scopeId: space.scopeId, path })),
-  ];
-  const selection = candidates.find((ref) => refKey(ref) === selected);
-  const referenced = sources.some(
-    (ref) => selection && ref.scopeId === selection.scopeId && ref.path === selection.path,
-  );
 
-  useEffect(() => {
-    input.current?.focus();
-    return () => {
-      searchVersion.current++;
-    };
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    setPreview(undefined);
-    setPreviewError('');
-    if (!selection) {
-      setLoading(false);
-      return;
-    }
-    // An unsaved note is already in memory: preview it without a host read or save.
-    if (current && refKey(current) === selected) {
-      setPreview({ key: selected, note: referencePreview(current) });
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    // Mouse movement across rows must not read every note. Reuse in-flight reads
-    // as well as completed ones; late results cannot replace a newer preview.
-    const timer = setTimeout(
-      () => {
-        let read = cache.current.get(selected);
-        if (!read) {
-          read = host.read(selection.scopeId, selection.path).then((note) => {
-            if (note.scopeId !== selection.scopeId || note.path !== selection.path)
-              throw Error(t('参照先を確認できませんでした。', 'Could not verify the reference.'));
-            return referencePreview(note);
-          });
-          cache.current.set(selected, read);
-          // Keep the projection cache bounded even across many searches.
-          if (cache.current.size > resultLimit)
-            cache.current.delete(cache.current.keys().next().value!);
-        }
-        void read
-          .then((note) => {
-            if (!cancelled) setPreview({ key: selected, note });
-          })
-          .catch((reason) => {
-            cache.current.delete(selected);
-            if (!cancelled) setPreviewError(errorText(reason));
-          })
-          .finally(() => {
-            if (!cancelled) setLoading(false);
-          });
-      },
-      cache.current.has(selected) ? 0 : 180,
-    );
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [selected, current?.scopeId, current?.path, current?.text, current?.viewer, space.scopeId]);
-
-  async function search() {
-    if (!query.trim() || searching || attaching) return;
-    const version = ++searchVersion.current;
-    setSearching(true);
-    setError('');
-    setPaths([]);
-    setSelected(current ? refKey(current) : '');
-    setSearched(false);
-    setPartial(false);
-    try {
-      const result = await host.search(space.scopeId, query.trim());
-      if (version !== searchVersion.current) return;
+  const search = useResource(
+    async () => {
+      const result = await host.search(space.scopeId, submitted!.query);
       if (result.scopeId !== space.scopeId)
         throw Error(
           t('検索する vault を確認できませんでした。', 'Could not verify the searched vault.'),
         );
-      // The KB search is bounded by the host. Exclude Contents so previewing never
-      // resolves a cloud document or fetches an external asset.
+      // Only local notes are searchable. The open file can also be a connected document.
       const matches = [...new Set(result.hits.map((hit) => hit.path))].filter(
         (path) => !space.contents.some((root) => path === root || path.startsWith(root + '/')),
       );
-      const found = matches.slice(0, resultLimit);
-      setPaths(found);
-      setSearched(true);
-      setPartial(result.incomplete || result.skippedFiles > 0 || matches.length > resultLimit);
-      setSelected(
-        found[0]
-          ? refKey({ scopeId: space.scopeId, path: found[0] })
-          : current
-            ? refKey(current)
-            : '',
-      );
-    } catch (reason) {
-      if (version === searchVersion.current) setError(errorText(reason));
-    } finally {
-      if (version === searchVersion.current) setSearching(false);
-    }
-  }
+      return {
+        sources: matches.slice(0, resultLimit).map((path) => ({ scopeId: space.scopeId, path })),
+        partial: result.incomplete || result.skippedFiles > 0 || matches.length > resultLimit,
+      };
+    },
+    [space.scopeId, submitted],
+    { enabled: !!submitted },
+  );
+  const currentKey = doc ? refKey(doc) : '';
+  const found = search.data?.sources ?? [];
+  const candidates = [
+    ...(doc ? [{ scopeId: doc.scopeId, path: doc.path }] : []),
+    ...found.filter((ref) => refKey(ref) !== currentKey),
+  ];
+  const selected = picked ?? (found.length ? refKey(found[0]) : currentKey);
+  const selection = candidates.find((ref) => refKey(ref) === selected);
+  const openDoc = selected === currentKey ? doc : undefined;
+  // Decide the hover delay once per selection so filling the cache does not start another read.
+  const delay = useMemo(() => (cache.current.has(selected) ? 0 : 180), [selected]);
+  const preview = useResource(
+    async () => {
+      if (openDoc) return referencePreview(openDoc);
+      const known = cache.current.get(selected);
+      if (known) return known;
+      const { scopeId, path } = selection!;
+      const read = host.read(scopeId, path).then((note) => {
+        if (note.scopeId !== scopeId || note.path !== path)
+          throw Error(t('参照先を確認できませんでした。', 'Could not verify the reference.'));
+        return referencePreview(note);
+      });
+      cache.current.set(selected, read);
+      if (cache.current.size > resultLimit)
+        cache.current.delete(cache.current.keys().next().value!);
+      try {
+        return await read;
+      } catch (reason) {
+        if (cache.current.get(selected) === read) cache.current.delete(selected);
+        throw reason;
+      }
+    },
+    [selected, openDoc],
+    { enabled: !!selection, delay: openDoc ? 0 : delay },
+  );
+  const referenced = sources.some((ref) => refKey(ref) === selected);
+  const canSearch = !!query.trim() && !search.loading && !attaching;
+  const canAttach =
+    !!selection &&
+    !!preview.data &&
+    !referenced &&
+    sources.length < 20 &&
+    !attaching &&
+    !search.loading;
+  const error = attaching ? '' : attachError || search.error;
 
   async function attach() {
-    if (
-      !preview ||
-      preview.key !== selected ||
-      referenced ||
-      sources.length >= 20 ||
-      attaching ||
-      searching ||
-      loading
-    )
-      return;
+    if (!canAttach) return;
     setAttaching(true);
-    setError('');
+    setAttachError('');
     try {
-      if (!selection) return;
       await onAttach(selection);
       onClose();
     } catch (reason) {
-      setError(errorText(reason));
+      setAttachError(errorText(reason));
     } finally {
       setAttaching(false);
     }
@@ -199,12 +137,15 @@ export function ReferencePicker({
           className="reference-query"
           onSubmit={(event) => {
             event.preventDefault();
-            void search();
+            if (!canSearch) return;
+            setPicked(undefined);
+            setAttachError('');
+            setSubmitted({ query: query.trim() });
           }}
         >
           <Icon name="search" size={16} />
           <input
-            ref={input}
+            data-autofocus
             type="search"
             aria-label={t('参照するノートを検索', 'Search reference notes')}
             placeholder={t(`${space.name} の本文を検索…`, `Search notes in ${space.name}…`)}
@@ -212,15 +153,14 @@ export function ReferencePicker({
             value={query}
             disabled={attaching}
             onChange={(event) => {
-              searchVersion.current++;
-              setSearching(false);
+              if (search.loading) setSubmitted(undefined);
               setQuery(event.target.value);
             }}
           />
           <Button
-            label={searching ? t('検索中…', 'Searching…') : t('検索', 'Search')}
+            label={search.loading ? t('検索中…', 'Searching…') : t('検索', 'Search')}
             type="submit"
-            disabled={!query.trim() || searching || attaching}
+            disabled={!canSearch}
           />
         </form>
         {error && (
@@ -228,7 +168,7 @@ export function ReferencePicker({
             {error}
           </p>
         )}
-        {partial && (
+        {search.data?.partial && (
           <p className="reference-notice">
             {t('検索結果の一部を表示しています。', 'Showing part of the search results.')}
           </p>
@@ -239,30 +179,33 @@ export function ReferencePicker({
             role="group"
             aria-label={t('参照の候補', 'Reference candidates')}
           >
-            {candidates.map((ref) => (
-              <Button
-                key={refKey(ref)}
-                variant="ghost"
-                label={`${ref.path}${current && refKey(current) === refKey(ref) ? t('・開いているノート', ' · Open note') : ''}`}
-                icon={<Icon name="book" size={14} />}
-                type="button"
-                className="reference-candidate"
-                aria-pressed={selected === refKey(ref)}
-                aria-controls={previewId}
-                disabled={attaching}
-                onFocus={() => setSelected(refKey(ref))}
-                onMouseEnter={() => {
-                  if (!attaching) setSelected(refKey(ref));
-                }}
-                onClick={() => setSelected(refKey(ref))}
-              >
-                <span>{ref.path}</span>
-                {current && refKey(current) === refKey(ref) && (
-                  <small>{t('開いているノート', 'Open note')}</small>
-                )}
-              </Button>
-            ))}
-            {searched && !paths.length && (
+            {candidates.map((ref) => {
+              const key = refKey(ref);
+              const isOpen = key === currentKey;
+              const pick = () => {
+                if (!attaching && !search.loading) setPicked(key);
+              };
+              return (
+                <Button
+                  key={key}
+                  variant="ghost"
+                  label={`${ref.path}${isOpen ? t('・開いているノート', ' · Open note') : ''}`}
+                  icon={<Icon name="book" size={14} />}
+                  type="button"
+                  className="reference-candidate"
+                  aria-pressed={selected === key}
+                  aria-controls={previewId}
+                  disabled={attaching}
+                  onFocus={pick}
+                  onMouseEnter={pick}
+                  onClick={pick}
+                >
+                  <span>{ref.path}</span>
+                  {isOpen && <small>{t('開いているノート', 'Open note')}</small>}
+                </Button>
+              );
+            })}
+            {search.data && !found.length && (
               <p>{t('一致するノートはありません。', 'No matching notes.')}</p>
             )}
           </div>
@@ -271,18 +214,18 @@ export function ReferencePicker({
             className="reference-preview"
             aria-label={t('参照ノートのプレビュー', 'Reference note preview')}
             aria-live="polite"
-            aria-busy={loading}
+            aria-busy={preview.loading}
           >
-            {loading && <p role="status">{t('読み込み中…', 'Loading…')}</p>}
-            {previewError && (
+            {preview.loading && <p role="status">{t('読み込み中…', 'Loading…')}</p>}
+            {preview.error && (
               <p className="reference-error" role="alert">
-                {previewError}
+                {preview.error}
               </p>
             )}
-            {preview && (
+            {preview.data && (
               <>
-                <h3>{preview.note.title}</h3>
-                {preview.note.unavailable ? (
+                <h3>{preview.data.title}</h3>
+                {preview.data.unavailable ? (
                   <p>
                     {t(
                       'この形式は本文をプレビューできません。',
@@ -291,10 +234,10 @@ export function ReferencePicker({
                   </p>
                 ) : (
                   <p className="reference-excerpt">
-                    {preview.note.excerpt || t('本文はありません。', 'This note has no body text.')}
+                    {preview.data.excerpt || t('本文はありません。', 'This note has no body text.')}
                   </p>
                 )}
-                {preview.note.truncated && <small>{t('本文の一部', 'Excerpt')}</small>}
+                {preview.data.truncated && <small>{t('本文の一部', 'Excerpt')}</small>}
               </>
             )}
             {!selected && (
@@ -309,16 +252,7 @@ export function ReferencePicker({
           <Button
             label={t('参照に追加', 'Add as reference')}
             variant="primary"
-            disabled={
-              !preview ||
-              preview.key !== selected ||
-              !!previewError ||
-              searching ||
-              loading ||
-              referenced ||
-              sources.length >= 20 ||
-              attaching
-            }
+            disabled={!canAttach}
             onClick={() => void attach()}
           />
         </footer>

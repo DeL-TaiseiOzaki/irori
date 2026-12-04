@@ -28,7 +28,7 @@ try {
     stdin: {
       contents: `import { createRoot } from 'react-dom/client';
 import { useState } from 'react';
-const fixture = window.referenceFixture = { reads: [], attached: [], pending: undefined, open: undefined, doc: undefined };
+const fixture = window.referenceFixture = { reads: [], attached: [], pending: undefined, pendingSearch: undefined, open: undefined, doc: undefined };
 const note = (scopeId, path, text) => ({ scopeId, path, text, hash: 'fixture' });
 window.irori = {
   read: async (scopeId, path) => {
@@ -37,8 +37,13 @@ window.irori = {
     if (path === 'mismatch.md') return note('wrong-vault', path, '# Wrong vault');
     return note(scopeId,path, '# Local heading\\nCurrent local text.\\n<img src="https://example.invalid/external.png" onerror="window.referenceExecuted=true">');
   },
-  search: async (scopeId, query) => ({scopeId,query,scannedFiles:5,skippedFiles:0,incomplete:false,
-    hits: ['same.md','same.md','slow.md','fast.md','mismatch.md','contents/cloud.md'].map(path => ({path,line:1,preview:'match'}))}),
+  search: async (scopeId, query) => {
+    const paths = query === 'pending'
+      ? await new Promise(resolve => fixture.pendingSearch = () => resolve(['obsolete.md']))
+      : ['same.md','same.md','slow.md','fast.md','mismatch.md','contents/cloud.md'];
+    return {scopeId,query,scannedFiles:5,skippedFiles:0,incomplete:false,
+      hits: paths.map(path => ({path,line:1,preview:'match'}))};
+  },
 };
 const { ReferencePicker } = await import('./src/app/ReferencePicker');
 function Fixture() {
@@ -86,6 +91,7 @@ app.on('window-all-closed',()=>app.quit());`,
   page.on('pageerror', (error) => errors.push(error.message));
   type Fixture = {
     reads: { scopeId: string; path: string }[];
+    pendingSearch?: () => void;
     attached: { scopeId: string; path: string }[];
     pending?: () => void;
     open: () => void;
@@ -97,10 +103,13 @@ app.on('window-all-closed',()=>app.quit());`,
       return { reads: f.reads, attached: f.attached };
     });
   const dialog = page.getByRole('dialog');
+  const searchbox = dialog.getByRole('searchbox');
+  const addReference = dialog.getByRole('button', { name: /^Add as reference$|^参照に追加$/ });
   const preview = page.getByRole('region', {
     name: /Reference note preview|参照ノートのプレビュー/,
   });
   await expect(dialog).toBeVisible();
+  await expect(searchbox).toBeFocused();
   await expect(preview).toContainText('Unsaved heading');
   await expect(preview).toContainText('Unwritten changes');
   assert.deepEqual(await fixture(), { reads: [], attached: [] });
@@ -110,9 +119,22 @@ app.on('window-all-closed',()=>app.quit());`,
   await page.evaluate(() =>
     (window as unknown as { referenceFixture: Fixture }).referenceFixture.open(),
   );
-  await dialog.getByRole('searchbox').fill('local');
-  await dialog.getByRole('button', { name: /^Search$|^検索$/ }).click();
+  // Resolve the first search last and keep the newer results on screen.
+  await searchbox.fill('pending');
+  await searchbox.press('Enter');
+  await page.waitForFunction(
+    () => !!(window as unknown as { referenceFixture: Fixture }).referenceFixture.pendingSearch,
+  );
+  await searchbox.fill('local');
+  await searchbox.press('Enter');
   const candidates = dialog.getByRole('group', { name: /Reference candidates|参照の候補/ });
+  await expect(preview).toContainText('Local heading');
+  await page.evaluate(async () => {
+    (window as unknown as { referenceFixture: Fixture }).referenceFixture.pendingSearch?.();
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+  });
+  await expect(candidates.getByRole('button', { name: 'obsolete.md', exact: true })).toHaveCount(0);
   await expect(candidates.getByRole('button')).toHaveCount(5);
   await expect(preview).toContainText('Local heading');
   await expect(preview.locator('img,script,iframe')).toHaveCount(0);
@@ -136,7 +158,14 @@ app.on('window-all-closed',()=>app.quit());`,
   await expect(preview).not.toContainText('Slow heading');
   await candidates.getByRole('button', { name: 'same.md', exact: true }).focus();
   await expect(preview).toContainText('Local heading');
-  await dialog.getByRole('button', { name: /^Add as reference$|^参照に追加$/ }).click();
+  assert.equal(
+    (await fixture()).reads.filter(
+      (read) => read.scopeId === 'local-vault' && read.path === 'same.md',
+    ).length,
+    1,
+    'revisiting a cached reference does not read it again',
+  );
+  await addReference.click();
   await expect(dialog).toHaveCount(0);
   assert.deepEqual((await fixture()).attached, [{ scopeId: 'local-vault', path: 'same.md' }]);
   // An identically named open note in a different vault is a separate reference.
@@ -144,7 +173,7 @@ app.on('window-all-closed',()=>app.quit());`,
     (window as unknown as { referenceFixture: Fixture }).referenceFixture.open(),
   );
   await expect(preview).toContainText('Unsaved heading');
-  await dialog.getByRole('button', { name: /^Add as reference$|^参照に追加$/ }).click();
+  await addReference.click();
   assert.deepEqual((await fixture()).attached, [
     { scopeId: 'local-vault', path: 'same.md' },
     { scopeId: 'other-vault', path: 'same.md' },
@@ -152,16 +181,12 @@ app.on('window-all-closed',()=>app.quit());`,
   await page.evaluate(() =>
     (window as unknown as { referenceFixture: Fixture }).referenceFixture.open(),
   );
-  await expect(
-    dialog.getByRole('button', { name: /^Add as reference$|^参照に追加$/ }),
-  ).toBeDisabled();
-  await dialog.getByRole('searchbox').fill('local');
+  await expect(addReference).toBeDisabled();
+  await searchbox.fill('local');
   await dialog.getByRole('button', { name: /^Search$|^検索$/ }).click();
   await candidates.getByRole('button', { name: 'mismatch.md', exact: true }).focus();
   await expect(dialog.getByRole('alert')).toBeVisible();
-  await expect(
-    dialog.getByRole('button', { name: /^Add as reference$|^参照に追加$/ }),
-  ).toBeDisabled();
+  await expect(addReference).toBeDisabled();
   await page.keyboard.press('Escape');
   const readsBeforeBinary = (await fixture()).reads.length;
   await page.evaluate(() => {
@@ -177,7 +202,7 @@ app.on('window-all-closed',()=>app.quit());`,
     f.open();
   });
   await expect(preview).toContainText('report.pdf');
-  await dialog.getByRole('button', { name: /^Add as reference$|^参照に追加$/ }).click();
+  await addReference.click();
   assert.equal((await fixture()).reads.length, readsBeforeBinary);
   assert.deepEqual((await fixture()).attached.at(-1), {
     scopeId: 'drive-vault',

@@ -309,8 +309,7 @@ export function AgentColumn({
   // Events kept in the conversation but not sent to the view, and lines that could not be read.
   const [omitted, setOmitted] = useState({ earlier: 0, damaged: 0 });
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [referencePickerOpen, setReferencePickerOpen] = useState(false);
-  const [referenceDocument, setReferenceDocument] = useState<Document>();
+  const [referencePicker, setReferencePicker] = useState<{ doc?: Document }>();
   // One of the person's messages being edited, to go on from before it (ADR 017 D6),
   // with the draft it replaced in the composer.
   const [editing, setEditing] = useState<{ eventId: string; draft: string }>();
@@ -1076,17 +1075,17 @@ export function AgentColumn({
           </PathBase.Provider>
         </PathOpenerContext.Provider>
       </div>
-      {referencePickerOpen && !irori && space && (
+      {referencePicker && !irori && space && (
         <ReferencePicker
           key={space.scopeId}
           space={space}
-          doc={referenceDocument}
+          doc={referencePicker.doc}
           sources={sources}
-          onClose={() => setReferencePickerOpen(false)}
+          onClose={() => setReferencePicker(undefined)}
           onAttach={async (source) => {
             const openSource =
-              referenceDocument?.scopeId === source.scopeId &&
-              referenceDocument.path === source.path;
+              referencePicker.doc?.scopeId === source.scopeId &&
+              referencePicker.doc.path === source.path;
             if (!openSource && source.scopeId !== space.scopeId)
               throw Error(t('参照先を確認できませんでした。', 'Could not verify the reference.'));
             if (
@@ -1260,8 +1259,9 @@ export function AgentColumn({
                 aria-label={t('参照に追加', 'Add as reference')}
                 disabled={!space || sources.length >= 20 || sending}
                 onClick={() => {
-                  setReferenceDocument(shared.referenceDocument ? shared.referenceDocument() : doc);
-                  setReferencePickerOpen(true);
+                  setReferencePicker({
+                    doc: shared.referenceDocument ? shared.referenceDocument() : doc,
+                  });
                 }}
               >
                 <Icon name="plus" size={13} />
