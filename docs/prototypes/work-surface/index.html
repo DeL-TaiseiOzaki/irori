@@ -8,6 +8,9 @@
   <link rel="stylesheet" href="../../../src/app/astryx-tokens.css">
   <link rel="stylesheet" href="../../../src/app/tokens.css">
   <link rel="stylesheet" href="surface.css">
+  <link rel="stylesheet" href="../../../src/app/agent-panel.css">
+  <link rel="stylesheet" href="agent.css">
+  <script defer src="agent.js"></script>
   <script defer src="surface.js"></script>
 </head>
 <body>
@@ -25,27 +28,22 @@
     <section class="desk" aria-label="ノート編集">
       <div class="strip"><button id="nav-button" aria-controls="files">☰ <span>ファイル</span></button><span class="active-tab" id="active-file"></span></div>
       <div class="sheet on-stage">
-        <header class="document-bar"><span>編集室 <i>/</i> ノート</span><button id="side-button" aria-controls="companion">エージェント</button></header>
+        <header class="document-bar"><span>編集室 <i>/</i> ノート</span><div class="note-tools"><button id="refs-button" aria-haspopup="dialog">参照資料 <span id="ref-count"></span></button><button id="changes-button" aria-controls="changes-pane" aria-expanded="false">変更</button><button id="side-button" aria-controls="companion">エージェント</button></div></header>
         <article>
           <header class="note-title"><div class="metadata">編集ノート <span>·</span> <time datetime="2026-12-04">12月4日</time></div><h1 id="note-title"></h1></header>
           <label class="sr" for="editor">ノート本文</label><textarea id="editor" spellcheck="false"></textarea>
         </article>
-        <footer class="document-footer"><span id="count"></span><span id="save-state" role="status"></span><button id="save">保存</button></footer>
+        <section id="changes-pane" aria-label="未保存の変更" hidden><div class="changes-title"><h2>未保存の変更</h2><button id="close-changes" aria-label="変更を閉じる">×</button></div><div id="diff"></div></section>
+        <footer class="document-footer"><span id="count"></span><span id="save-state"></span><button id="save"><span>保存</span></button></footer>
       </div>
     </section>
-    <aside id="companion" aria-label="補助パネル">
-      <div class="pane-title"><h2 id="side-title">エージェント</h2><button id="close-side" aria-label="補助パネルを閉じる">×</button></div>
-      <div id="modes" role="group" aria-label="補助パネルの表示"><button data-mode="agent">作業</button><button data-mode="references">資料</button><button data-mode="changes">変更</button></div>
-      <div id="agent-pane">
-        <label class="field-label" for="agent">担当</label><select id="agent"><option>Codex</option><option>Claude Code</option></select>
-        <p class="field-label">対象のノート</p><div class="target" id="target"></div>
-        <div class="session"><div class="session-meta"><span class="status-dot"></span><strong id="review-status"></strong></div><p id="request-text"></p><button id="review">内容を確認</button></div>
-      </div>
-      <div id="refs-pane" hidden><h3>参照するノート</h3><div id="reference-list"></div><p class="detail" id="reference-status" role="status"></p></div>
-      <div id="changes-pane" hidden><h3>前回保存した本文との差分</h3><div id="diff"></div></div>
-    </aside>
+    <aside id="companion" class="agent-panel chrome" aria-label="エージェント"></aside>
   </main>
   <footer class="compare"><span>画面を比較</span><nav aria-label="レイアウトを比較"><button data-layout="focus">Focus</button><button data-layout="studio">Studio</button><button data-layout="context">Context</button></nav></footer>
-  <dialog id="permission"><form method="dialog"><h2>参照の許可</h2><p id="permission-detail"></p><div class="actions"><button value="close" autofocus>戻る</button><button value="allow">今回だけ許可</button></div></form></dialog>
+  <dialog id="references" aria-labelledby="ref-heading"><form method="dialog">
+    <h2 id="ref-heading">参照資料</h2><p id="ref-target"></p>
+    <div id="reference-list"></div><div class="actions"><button autofocus>閉じる</button></div>
+  </form></dialog>
+  <output id="save-toast" role="status" aria-live="polite" aria-atomic="true"></output>
 </body>
 </html>

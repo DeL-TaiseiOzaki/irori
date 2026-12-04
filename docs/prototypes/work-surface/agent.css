@@ -1,0 +1,163 @@
+/* Fixture-only adapter. Load src/app/agent-panel.css first; this file
+   restores production geometry after the work-surface shell styles. */
+/* Stand-alone adapter: restores the real panel geometry after shell prototype rules. */
+#companion.agent-panel {
+  padding: 0;
+  overflow: hidden;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+#companion .ui-icon {
+  display: inline-block;
+  vertical-align: middle;
+  flex: none;
+}
+#companion .agent-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border: 0;
+  padding: 0;
+  border-radius: var(--radius-element);
+  background: transparent;
+  color: var(--tx-2);
+}
+#companion .agent-icon-button:hover {
+  background: var(--raised);
+  color: var(--tx);
+}
+#companion .agent-header {
+  gap: 5px;
+}
+#companion .agent-picker {
+  margin: 0;
+}
+#companion .agent-picker select {
+  border-radius: 0;
+  line-height: normal;
+}
+#companion .conversation-empty > strong {
+  font-weight: 600;
+}
+#companion .composer {
+  margin: 0;
+}
+#companion .composer textarea {
+  box-sizing: border-box;
+  font-family: inherit;
+}
+#companion .composer-context {
+  align-items: center;
+}
+#companion .composer-selects {
+  flex-wrap: nowrap;
+}
+#companion .composer-selects select {
+  max-width: 100px;
+}
+#companion .composer-send {
+  min-width: 0;
+}
+#companion .composer-settings {
+  max-width: 160px;
+}
+#companion .fixture-note {
+  padding-inline: 4px;
+  color: var(--tx-3);
+  font-size: 10px;
+  line-height: 1.4;
+}
+#companion .brain-tile {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-jp);
+  font-weight: 700;
+  line-height: 1;
+  isolation: isolate;
+  color: var(--t-purple-fg, var(--schema));
+}
+#companion .brain-tile > * {
+  position: relative;
+}
+#companion .brain-tile > .brain-tile-shape {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  z-index: -1;
+}
+#companion .brain-tile-fill {
+  fill: var(--t-purple, var(--chip));
+}
+#companion .agent-settings-fixture {
+  width: min(330px, calc(100vw - 32px));
+  padding: 20px;
+  background: var(--panel);
+  color: var(--tx);
+}
+#companion .agent-settings-fixture form {
+  display: grid;
+  gap: 14px;
+}
+#companion .agent-settings-fixture label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+}
+#companion .agent-settings-fixture select {
+  max-width: 180px;
+  background: var(--field);
+  color: var(--tx);
+}
+#companion .agent-settings-fixture h3 {
+  margin: 0;
+}
+#companion .agent-settings-fixture button {
+  justify-self: end;
+}
+#companion .conversation-history .history-tools {
+  margin-bottom: 6px;
+}
+#companion .history-open {
+  width: 100%;
+  border: 0;
+  cursor: pointer;
+}
+#companion .history-open:hover {
+  background: var(--raised);
+}
+#companion .composer-attachments:empty {
+  display: none;
+}
+#companion .attachment-list {
+  padding: 0;
+  margin: 0;
+}
+#companion .attachment-list li {
+  list-style: none;
+}
+#companion .message-markdown p {
+  margin: 0 0 8px;
+}
+#companion .message-markdown p:last-child {
+  margin-bottom: 0;
+}
+#companion .agent-panel-status {
+  color: var(--tx-3);
+  font-size: 11px;
+}
+@media (max-width: 800px) {
+  #shell #companion.agent-panel {
+    min-width: 0;
+  }
+}

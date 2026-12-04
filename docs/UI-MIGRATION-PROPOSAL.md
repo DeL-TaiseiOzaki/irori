@@ -11,7 +11,7 @@ the lead and the shared Claude Code workspace remaining usable.
 | [Astryx decision](decisions/076-astryx-design-system.md), [UI direction](UI-DESIGN.md), current renderer source | Astryx already supplies tokens, controls and overlays; irori owns IDE-specific parts. | Explore composition and hierarchy before replacing component infrastructure. |
 | [Emil Kowalski skills](https://github.com/emilkowalski/skills/tree/f2a50de0df80919bea4a498af1c7d2b38bce5ebf) | Design engineering, motion review and isolated variant exploration are available upstream. | Use them as craft guidance under irori's contributor contract. |
 | [Microsoft's article source](https://github.com/microsoft/vscode-docs/blob/bd394d06dfe8beb46ff0124bce03f21fded07758/blogs/2026/10/15/modern-ui.md) | Developers asked for more compact spacing and a clearer connection between tabs and their editor. The team aligned editing and agent controls across layouts. | The study joins the selected tab to the note, uses dense file rows and shares Astryx color roles across the editor and companion. A user-controlled density setting and resizable dividers remain candidates for evaluation in Electron. |
-| [Requested video](https://x.com/UT_Codex/status/2126870023927111892/video/1) | The cloud proxy denied access before playback. | A timestamped review is pending access or a supplied copy. |
+| Owner-supplied parts sheet (16 stills) | Cards 01, 05 and 09 show press feedback, check feedback and a short save notification. | Try those on explicit save and reference selection. Use the existing theme roles and respect reduced motion. |
 
 The shared checkout now has a working Xvfb display. Electron validation
 still depends on the frozen app installation, which is blocked by access to
@@ -28,7 +28,7 @@ offering three palettes of the same screen.
 | --- | --- | --- | --- |
 | Focus | Minimum persistent chrome | Keep the note central; reveal navigation and agent details through existing panel toggles. | More navigation actions; hidden running or waiting agents must remain discoverable. |
 | Studio | Persistent parallel work | Keep vault navigation, editor and agent column alongside one another; make boundaries and headers quieter. | Less note width, especially with Japanese labels and a terminal open. |
-| Context | Task-driven supporting panels | Keep the note stable while the supporting area switches between references, changes and agent work. | Mode awareness and preserved panel state need explicit interaction tests. |
+| Context | Note and changes together | Fold the file tree and show the unsaved diff under the note. The same agent column stays on the right. | Check the remaining height for writing with a long diff. |
 
 ### Try the comparison
 
@@ -38,20 +38,31 @@ server and open `/docs/prototypes/work-surface/`. Studio opens first. Switch
 between Focus, Studio and Context in the bottom bar. Use the theme selector to
 try Hearth, Light and Dark. The layout is recorded in the URL fragment.
 
-Open a second note under **ファイル**, edit its body, and inspect **変更**.
-Switch layouts and return to the note to check that the draft survives.
-Use **保存** or Ctrl/⌘+S and reload to read the saved text. Saves use this
-browser's local storage when available. Under **資料**, attach a note. In
-**作業**, select the agent and review the precise files before granting access.
-These permissions operate on the study's fixture state within the page.
-A collapsed companion shows the active agent and request status in the editor.
+The right column has one identity, **エージェント**, in every layout. It follows
+the existing vault column in [AgentColumn.tsx](../src/app/AgentColumn.tsx) and
+uses its [stylesheet](../src/app/agent-panel.css). The provider and history
+are at the top, conversation in the middle, references and composer below.
+Switch layouts while typing an instruction; the same column stays mounted.
+Conversation data and sends in this browser study are local fixtures.
 
-Chromium verification covered three layouts and three themes across four
-viewport sizes (640×800, 1280×800, 1440×960 and 1920×1080). Functional checks
-covered Japanese drafts, note switching, a saved-page reload, unsaved diffs,
-attachment selection, permission dismissal and focus return, and permission
-scope on agent switch. Remaining evaluation includes actual editor and agent
-integration, Japanese IME behavior in Electron, and the reference video.
+Open a second note under **ファイル**, edit its body, and toggle **変更** in
+the document toolbar. Context opens that diff under the document by default.
+Choose **参照資料**, select a note, then check its chip in the composer.
+**保存** or Ctrl/⌘+S saves the active note in browser storage. On a storage
+error the note stays dirty and available for another save attempt.
+
+### Parts used in the comparison
+
+| Card | Interaction | Evaluation |
+| --- | --- | --- |
+| 01 · Button press | Pressing Save adds an inset shadow and lowers its label by 1 px. | Its hit area and surrounding text stay in place. |
+| 05 · Check | A selected reference gains a short check transition; the source chip reflects the same selection. | Keyboard and mouse use the same native checkbox state. |
+| 09 · Toast | A successful explicit save briefly names the note that was saved. | An unchanged note produces no new notification. An unsuccessful write reports the error and preserves the draft. |
+
+Reduced motion shows each final state immediately. The gallery supplies
+component ideas; the existing agent column supplies the visual baseline
+across layouts. Progress rings and skeletons would require an actual wait
+state to evaluate. The local study loads its fixtures synchronously.
 
 ## Candidate improvements to assess
 
@@ -73,21 +84,18 @@ the existing CSS, Astryx and panel infrastructure can express the design.
    `npm run build`, `npm test` and the real Electron UI smokes. Capture the
    existing app with `scripts/ui-screens.ts` and the shared test desktop.
    Record themes, language, viewport, commit and fixture data with each image.
-2. **Finish reviewing the requested references.** Review the video once available.
-   Record video timestamps and concrete features in an adoption table: source,
-   observed behavior, irori equivalent, benefit, compatibility and decision.
-   Preserve an explicit rejected/deferred column. Avoid copying a whole IDE
-   layout before testing its value for note-centered work.
-3. **Compare the work surface.** Try the three isolated variants above.
-   Exercise note opening, Japanese editing, save, agent target selection,
-   reference attachment and permission review using disposable data. Do not
-   make real provider requests as part of visual exploration.
+2. **Evaluate the supplied parts.** Check whether the save and reference cues
+   are noticeable without interrupting writing, including with reduced motion.
+3. **Compare the work surface.** Exercise note opening, Japanese editing,
+   save, reference attachment and conversation continuity using disposable
+   data. Compare the shell layouts with the same agent column in each.
 4. **Migrate the selected shell.** Use a dedicated irori feature branch and a
    small PR for layout and navigation. Preserve editor mounting, dirty drafts,
    focus return, panel persistence and access to running sessions. Record a
    durable decision only after a direction has been selected.
-5. **Migrate supporting surfaces.** Separate PRs for navigation/tabs, agent
-   work/session board, then search/settings/empty/error states. Keep Astryx
+5. **Migrate supporting surfaces.** Start with navigation and tabs; then
+   evaluate search, settings and empty/error states. Preserve the existing
+   agent column across layouts. Keep Astryx
    overlays together; avoid a second overlay stack. Change website styling
    only if the final product direction calls for it.
 6. **Polish motion and verify.** Audit input feedback, interruption, animation
