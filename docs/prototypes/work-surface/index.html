@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ja" data-theme="hearth">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>irori · 作業画面の比較</title>
+  <link rel="icon" href="../../../assets/irori-icon-256.png">
+  <link rel="stylesheet" href="../../../src/app/astryx-tokens.css">
+  <link rel="stylesheet" href="../../../src/app/tokens.css">
+  <link rel="stylesheet" href="surface.css">
+  <link rel="stylesheet" href="../../../src/app/agent-panel.css">
+  <link rel="stylesheet" href="agent.css">
+  <script defer src="agent.js"></script>
+  <script defer src="surface.js"></script>
+</head>
+<body>
+  <header class="window-bar">
+    <img src="../../../assets/irori-icon-256.png" width="28" height="28" alt="">
+    <b class="wordmark">irori</b><span class="divider"></span>
+    <span class="vault-label">編集室</span>
+    <label class="theme">テーマ <select id="theme"><option value="hearth">Hearth</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+  </header>
+  <main id="shell" data-layout="studio">
+    <aside id="files" aria-label="保管庫のファイル">
+      <div class="pane-title"><h2>編集室</h2><span>保管庫</span></div>
+      <details open><summary>ノート</summary><div id="file-list"></div></details>
+    </aside>
+    <section class="desk" aria-label="ノート編集">
+      <div class="strip"><button id="nav-button" aria-controls="files">☰ <span>ファイル</span></button><span class="active-tab" id="active-file"></span></div>
+      <div class="sheet on-stage">
+        <header class="document-bar"><span>編集室 <i>/</i> ノート</span><div class="note-tools"><button id="refs-button" aria-haspopup="dialog">参照資料 <span id="ref-count"></span></button><button id="changes-button" aria-controls="changes-pane" aria-expanded="false">変更</button><button id="side-button" aria-controls="companion">エージェント</button></div></header>
+        <article>
+          <header class="note-title"><div class="metadata">編集ノート <span>·</span> <time datetime="2026-12-04">12月4日</time></div><h1 id="note-title"></h1></header>
+          <label class="sr" for="editor">ノート本文</label><textarea id="editor" spellcheck="false"></textarea>
+        </article>
+        <section id="changes-pane" aria-label="未保存の変更" hidden><div class="changes-title"><h2>未保存の変更</h2><button id="close-changes" aria-label="変更を閉じる">×</button></div><div id="diff"></div></section>
+        <footer class="document-footer"><span id="count"></span><span id="save-state"></span><button id="save"><span>保存</span></button></footer>
+      </div>
+    </section>
+    <aside id="companion" class="agent-panel chrome" aria-label="エージェント"></aside>
+  </main>
+  <footer class="compare"><span>画面を比較</span><nav aria-label="レイアウトを比較"><button data-layout="focus">Focus</button><button data-layout="studio">Studio</button><button data-layout="context">Context</button></nav></footer>
+  <dialog id="references" aria-labelledby="ref-heading"><form method="dialog">
+    <h2 id="ref-heading">参照資料</h2><p id="ref-target"></p>
+    <div id="reference-list"></div><div class="actions"><button autofocus>閉じる</button></div>
+  </form></dialog>
+  <output id="save-toast" role="status" aria-live="polite" aria-atomic="true"></output>
+</body>
+</html>
