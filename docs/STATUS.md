@@ -1,5 +1,15 @@
 # Implementation status — notes, native agents and connection onboarding
 
+**0.3.24 preview 1, 2026-12-04.** The editor restores a note’s selection and
+scroll position, groups changes since opening with links to their source
+lines, and keeps the note readable beside the agent in narrow windows. The
+vault agent previews a reference before it is attached. [Release notes](releases/0.3.24-preview.1.md) · [Implementation PR #430](https://github.com/DeL-TaiseiOzaki/irori/pull/430)
+
+The release tag points to `fe9982f5`. The Windows installer, Windows update
+package and macOS disk image downloaded from the public release matched
+`SHA256SUMS.txt`. The deployed download page passed the preview check.
+[Published files](https://github.com/DeL-TaiseiOzaki/irori/releases/tag/v0.3.24-preview.1) · [Publication and website check](https://github.com/DeL-TaiseiOzaki/irori/actions/runs/47299713285)
+
 An agent is called by its vault's kind, 2026-12-02 (**0.3.23**, owner request,
 [ADR 078](decisions/078-vault-container-corpus.md) decision 2 amended,
 [0.3.23-preview.1](releases/0.3.23-preview.1.md),
