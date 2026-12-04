@@ -2,7 +2,11 @@ import path from 'node:path';
 import { SerialQueue } from './serial-queue';
 import { readLocalJson, writeLocalJson } from './local-json';
 import type { DeviceSettings } from '../domain/types';
-import { defaultDeviceSettings, deviceSettingsSchema } from '../domain/settings';
+import {
+  defaultDeviceSettings,
+  deviceSettingsSchema,
+  mergeDeviceSettings,
+} from '../domain/settings';
 
 /**
  * Device preferences that must survive a restart. The renderer is loaded from a
@@ -23,17 +27,7 @@ export class SettingsService {
   }
   async save(patch: Partial<DeviceSettings>): Promise<DeviceSettings> {
     return this.queue.run(async () => {
-      const current = await this.read();
-      const defined = Object.fromEntries(
-        Object.entries(patch).filter(([, value]) => value !== undefined),
-      ) as Partial<DeviceSettings>;
-      const next = deviceSettingsSchema.parse({
-        ...current,
-        ...defined,
-        layouts: { ...current.layouts, ...(patch.layouts ?? {}) },
-        skillAudiences: { ...current.skillAudiences, ...(patch.skillAudiences ?? {}) },
-        windowItems: { ...current.windowItems, ...(patch.windowItems ?? {}) },
-      });
+      const next = deviceSettingsSchema.parse(mergeDeviceSettings(await this.read(), patch));
       await writeLocalJson(this.file, next);
       return next;
     });
