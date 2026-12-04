@@ -10,13 +10,12 @@ the lead and the shared Claude Code workspace remaining usable.
 | --- | --- | --- |
 | [Astryx decision](decisions/076-astryx-design-system.md), [UI direction](UI-DESIGN.md), current renderer source | Astryx already supplies tokens, controls and overlays; irori owns IDE-specific parts. | Explore composition and hierarchy before replacing component infrastructure. |
 | [Emil Kowalski skills](https://github.com/emilkowalski/skills/tree/f2a50de0df80919bea4a498af1c7d2b38bce5ebf) | Design engineering, motion review and isolated variant exploration are available upstream. | Use them as craft guidance under irori's contributor contract. |
-| [VS Code modern UI article](https://code.visualstudio.com/blogs/2026/10/15/modern-ui) | The cloud proxy denied the request before the article body was received. | Article-specific observations and adoption decisions remain pending. This is a reference article, not an installable skill. |
-| [Requested video](https://x.com/UT_Codex/status/2126870023927111892/video/1) | Retrieval denied; no frames or audio observed. | Do not attribute any proposed layout, animation or interaction to the video yet. |
+| [Microsoft's article source](https://github.com/microsoft/vscode-docs/blob/bd394d06dfe8beb46ff0124bce03f21fded07758/blogs/2026/10/15/modern-ui.md) | Developers asked for more compact spacing and a clearer connection between tabs and their editor. The team aligned editing and agent controls across layouts. | The study joins the selected tab to the note, uses dense file rows and shares Astryx color roles across the editor and companion. A user-controlled density setting and resizable dividers remain candidates for evaluation in Electron. |
+| [Requested video](https://x.com/UT_Codex/status/2126870023927111892/video/1) | The cloud proxy denied access before playback. | A timestamped review is pending access or a supplied copy. |
 
-The application has not been rendered in this cloud instance: dependency
-installation is blocked by access to `cdn.sheetjs.com`, and `xvfb-run` is
-absent. Source observations below are hypotheses for an actual screen review,
-not measured usability or performance defects.
+The shared checkout now has a working Xvfb display. Electron validation
+still depends on the frozen app installation, which is blocked by access to
+`cdn.sheetjs.com`.
 
 ## First exploration: the work surface
 
@@ -31,11 +30,28 @@ offering three palettes of the same screen.
 | Studio | Persistent parallel work | Keep vault navigation, editor and agent column alongside one another; make boundaries and headers quieter. | Less note width, especially with Japanese labels and a terminal open. |
 | Context | Task-driven supporting panels | Keep the note stable while the supporting area switches between references, changes and agent work. | Mode awareness and preserved panel state need explicit interaction tests. |
 
-Start with the editor shell and one agent column, not the entire application.
-Explore in a disposable prototype surface without replacing production views.
-Use the shared `prototype` skill when building the comparison; selection and
-production promotion follow its documented workflow. This document does not
-select a winner or claim those variants already exist.
+### Try the comparison
+
+Open [the interactive work surface](prototypes/work-surface/index.html) from
+the checkout in a browser, or serve the repository root with a local static
+server and open `/docs/prototypes/work-surface/`. Studio opens first. Switch
+between Focus, Studio and Context in the bottom bar. Use the theme selector to
+try Hearth, Light and Dark. The layout is recorded in the URL fragment.
+
+Open a second note under **ファイル**, edit its body, and inspect **変更**.
+Switch layouts and return to the note to check that the draft survives.
+Use **保存** or Ctrl/⌘+S and reload to read the saved text. Saves use this
+browser's local storage when available. Under **資料**, attach a note. In
+**作業**, select the agent and review the precise files before granting access.
+These permissions operate on the study's fixture state within the page.
+A collapsed companion shows the active agent and request status in the editor.
+
+Chromium verification covered three layouts and three themes across four
+viewport sizes (640×800, 1280×800, 1440×960 and 1920×1080). Functional checks
+covered Japanese drafts, note switching, a saved-page reload, unsaved diffs,
+attachment selection, permission dismissal and focus return, and permission
+scope on agent switch. Remaining evaluation includes actual editor and agent
+integration, Japanese IME behavior in Electron, and the reference video.
 
 ## Candidate improvements to assess
 
@@ -57,12 +73,12 @@ the existing CSS, Astryx and panel infrastructure can express the design.
    `npm run build`, `npm test` and the real Electron UI smokes. Capture the
    existing app with `scripts/ui-screens.ts` and the shared test desktop.
    Record themes, language, viewport, commit and fixture data with each image.
-2. **Review the requested references.** Read the article and watch the video.
+2. **Finish reviewing the requested references.** Review the video once available.
    Record video timestamps and concrete features in an adoption table: source,
    observed behavior, irori equivalent, benefit, compatibility and decision.
    Preserve an explicit rejected/deferred column. Avoid copying a whole IDE
    layout before testing its value for note-centered work.
-3. **Compare the work surface.** Build the three isolated variants above.
+3. **Compare the work surface.** Try the three isolated variants above.
    Exercise note opening, Japanese editing, save, agent target selection,
    reference attachment and permission review using disposable data. Do not
    make real provider requests as part of visual exploration.
