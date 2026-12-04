@@ -17,6 +17,12 @@
   a real clone from the list, and a new vault with a real private repository.
   The guide asks nothing about AI CLIs or restoring an environment on purpose:
   the owner set the goal at one vault ready.
+
+**Note editing and agent references, 0.3.24 preview 1.** The published desktop
+build and its checks are recorded in [implementation status](STATUS.md).
+For future layout work, the design study and its interactive prototype retain
+the existing agent column. [Design study](UI-MIGRATION-PROPOSAL.md) · [Interactive prototype](prototypes/work-surface/index.html)
+
 **An agent is called by its vault's kind, 0.3.23** (owner request, 2026-12-02,
 [ADR 078](decisions/078-vault-container-corpus.md) decision 2 amended,
 [0.3.23-preview.1](releases/0.3.23-preview.1.md)).
