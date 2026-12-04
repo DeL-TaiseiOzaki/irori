@@ -79,6 +79,7 @@ export function PageEditor({
     ref,
     () => ({
       getText: whole,
+      focusSourceLine: (line) => inner.current?.focusSourceLine(line) ?? false,
       // Lines count from the top of the file; in the rich view the editor holds only the body.
       selection: () => {
         const selected = inner.current?.selection();
