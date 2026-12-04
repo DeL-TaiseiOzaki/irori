@@ -21,6 +21,8 @@ import { RemoveVault } from './BrainSettings';
 import { LayerChoice } from './LayerChoice';
 import { RemoteFolderDialog, RemoteHostChoice } from './RemoteHosts';
 import type { RemoteHost } from '../domain/remote-hosts';
+import { SetupGuide } from './SetupGuide';
+import { chooseSetupDone, currentSetupDone } from './device-settings';
 import './startup.css';
 const host = window.irori;
 /** Where a new vault comes from: a folder here, a clone, a new folder, or an SSH host's folder (ADR 061). */
@@ -430,11 +432,26 @@ export function Startup({
   const { busy, error, setError, run } = useAction();
   const [editing, setEditing] = useState<string>();
   const name = edited ?? t('マイワークスペース', 'My workspace');
+  // The first-run guide (ADR 080), decided once the device's vaults and workspaces are
+  // read: a device that never had either shows it until it is finished or put aside.
+  // A device that has had one is past its first run, however it got there. Undecided
+  // (undefined) shows nothing, so a first run does not flash the start screen first.
+  const [guide, setGuide] = useState<boolean | undefined>(() =>
+    currentSetupDone() ? false : undefined,
+  );
   useEffect(() => {
-    void host
-      .workspaces()
-      .then(setProfiles)
-      .catch((e) => setError(errorText(e)));
+    void Promise.all([host.workspaces(), host.spaces()])
+      .then(([value, vaults]) => {
+        setProfiles(value);
+        if (currentSetupDone()) return setGuide(false);
+        const first = !vaults.length && !value.length;
+        setGuide(first);
+        if (!first) void chooseSetupDone(true).catch(() => {});
+      })
+      .catch((e) => {
+        setGuide(false);
+        setError(errorText(e));
+      });
   }, []);
   async function save() {
     await run(async () => {
@@ -463,6 +480,21 @@ export function Startup({
     ?.scopeIds.filter((id) => !spaces.some((space) => space.scopeId === id));
   // A first launch has nothing to open or combine: adding a vault comes first.
   const firstRun = !spaces.length && !profiles.length;
+  function closeGuide() {
+    if (!currentSetupDone()) void chooseSetupDone(true).catch((e) => setError(errorText(e)));
+    setGuide(false);
+  }
+  /** The guide's vault is ready: a workspace of it opens, as the start screen would make it. */
+  async function guideFinished(space: Space) {
+    await refresh();
+    const saved = await host.saveWorkspace(t('マイワークスペース', 'My workspace'), [
+      space.scopeId,
+    ]);
+    if (!currentSetupDone()) await chooseSetupDone(true).catch(() => {});
+    onOpen(saved);
+  }
+  if (guide === undefined) return null;
+  if (guide) return <SetupGuide onDone={guideFinished} onSkip={closeGuide} />;
   const addVault = (
     <section aria-labelledby="start-add" className={firstRun ? 'start-first' : undefined}>
       <h3 id="start-add">{t('vault を追加', 'Add vault')}</h3>
@@ -502,6 +534,14 @@ export function Startup({
           icon={<Icon name="user" size={16} />}
           label={t('GitHub から環境を復元', 'Restore from GitHub')}
           onClick={() => setRestoring(true)}
+        />
+        <Button
+          size="md"
+          variant="ghost"
+          disabled={busy}
+          icon={<Icon name="question" size={16} />}
+          label={t('ガイドに沿って始める', 'Guided setup')}
+          onClick={() => setGuide(true)}
         />
       </div>
     </section>

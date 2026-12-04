@@ -9,6 +9,7 @@ import {
   validRepositoryName,
   type GitHubAccount,
   type GitHubDeviceCode,
+  type GitHubRepository,
   type GitHubStatus,
   type GitIdentity,
   type PublishRepository,
@@ -224,6 +225,35 @@ export class GitHubCli {
       )
       .catch(() => [] as string[]);
     return { login, organizations: [...new Set(organizations)].sort() };
+  }
+  /**
+   * The repositories the account owns, collaborates on or reaches through an
+   * organization, most recently pushed first and archived ones left out: one
+   * page of GitHub's list, enough to choose one with a click.
+   */
+  async repositories(): Promise<GitHubRepository[]> {
+    const answer = JSON.parse(
+      await this.run([
+        'api',
+        'user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member',
+        '--jq',
+        '[.[] | select(.archived | not) | {name: .full_name, private: .private, description: (.description // "")}]',
+      ]),
+    ) as unknown;
+    if (!Array.isArray(answer)) return [];
+    const repositories: GitHubRepository[] = [];
+    for (const item of answer as Record<string, unknown>[]) {
+      const [owner, name, ...rest] = typeof item?.name === 'string' ? item.name.split('/') : [];
+      if (rest.length || !githubOwnerPattern.test(owner ?? '') || !validRepositoryName(name ?? ''))
+        continue;
+      repositories.push({
+        name: `${owner}/${name}`,
+        private: item.private === true,
+        description:
+          typeof item.description === 'string' ? item.description.trim().slice(0, 300) : '',
+      });
+    }
+    return repositories;
   }
   /** How gh clones for this person, so the new remote uses the same transport. */
   async protocol(): Promise<'https' | 'ssh'> {

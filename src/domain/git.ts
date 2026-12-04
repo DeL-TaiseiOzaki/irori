@@ -82,7 +82,7 @@ export interface CloneResult {
   path: string;
   notice?: string;
 }
-/** A new vault made here: an empty folder that becomes a Git repository and a KB. */
+/** A new vault made here: an empty folder that becomes a KB, and a Git repository unless asked not to. */
 export interface CreateSpace {
   parent: string;
   /** The new folder's name. */
@@ -91,6 +91,11 @@ export interface CreateSpace {
   category?: import('./types').Category;
   /** The Knowledge and Contents layers the new vault has; both when not given (ADR 072). */
   layers?: import('./layers').NamedLayer[];
+  /**
+   * `false`: an ordinary folder, for a person who chose to keep notes without Git
+   * (ADR 080); Git can be started there later. Otherwise a repository when Git is installed.
+   */
+  git?: boolean;
 }
 export interface CreatedSpace {
   space: import('./types').Space;
@@ -140,6 +145,13 @@ export function validGitEmail(email: string) {
 /** GitHub's private address for an account, which attributes commits without showing an email. */
 export const githubNoreplyEmail = (id: number, login: string) =>
   `${id}+${login}@users.noreply.github.com`;
+/** A repository the signed-in GitHub account can reach, offered to clone with a click. */
+export interface GitHubRepository {
+  /** `owner/name`. */
+  name: string;
+  private: boolean;
+  description: string;
+}
 export type GitHubVisibility = 'private' | 'public';
 export interface PublishRepository {
   owner: string;

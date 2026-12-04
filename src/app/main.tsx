@@ -101,6 +101,8 @@ import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
 import { ArrowFillButton } from './obsidian/ArrowFillButton';
 import {
   Group as PaneGroup,
+  type Layout,
+  type LayoutChangedMeta,
   Panel as Pane,
   Separator as PaneSeparator,
   useDefaultLayout,
@@ -208,6 +210,7 @@ import { BrainSettings, RemoveVault } from './BrainSettings';
 import { AiToggle, Crumbs, fileCrumbs, NoteInfo, NoteMenu } from './NoteBar';
 import { NoteComments, type CommentRequest } from './NoteComments';
 import { Backlinks } from './Backlinks';
+import { NoteChanges } from './NoteChanges';
 import { Rail, type BrainAiState } from './Rail';
 import { Settings } from './Settings';
 import { SchemaDialog } from './SchemaDialog';
@@ -226,6 +229,8 @@ const host = window.irori;
  */
 type Navigation = SearchTarget & { link?: boolean; pointed?: boolean };
 function navigationNotice(target: Navigation, found: boolean) {
+  if (target.sourceLineOnly && found)
+    return t(`${target.line} 行目に移動しました。`, `Moved to line ${target.line}.`);
   if (target.pointed)
     return found
       ? t(`${target.line} 行目を選択しました。`, `Selected line ${target.line}.`)
@@ -692,6 +697,10 @@ function App() {
   const [trashOpen, setTrashOpen] = useState(false);
   const [searchTarget, setSearchTarget] = useState<Navigation>();
   const [searchNotice, setSearchNotice] = useState('');
+  const [changesOpen, setChangesOpen] = useState(false);
+  // One file's opening snapshot survives that file's automatic saves.
+  const openingText = useRef('');
+
   // The references each dock column sends with its next instruction.
   const [sources, setSources] = useState<Record<string, SourceRef[]>>({});
   /** Applies a change to every column's references: a moved file follows, a deleted one leaves. */
@@ -1366,8 +1375,14 @@ function App() {
       report(error);
     }
   }
-  /** Puts a document in the editor, as the file on show in a stage column, the focused one unless named. */
+  /** Start a fresh review when a document is opened, even when revisiting its path. */
   function load(next: Document, navigation?: Navigation, column?: string) {
+    openingText.current = next.text;
+    setChangesOpen(false);
+    displayDocument(next, navigation, column);
+  }
+  /** Refreshing the open file on a disk change keeps its original review baseline. */
+  function displayDocument(next: Document, navigation?: Navigation, column?: string) {
     reconciliation.current++;
     current.current = { doc: next, buffer: next.text, external: undefined };
     setSearchTarget(navigation);
@@ -1393,6 +1408,8 @@ function App() {
   /** Leaves the editor empty: the focused column shows the vault's home. */
   function unload() {
     reconciliation.current++;
+    openingText.current = '';
+    setChangesOpen(false);
     current.current = { doc: undefined, buffer: '', external: undefined };
     setDoc(undefined);
     setBuffer('');
@@ -1486,7 +1503,7 @@ function App() {
         if (latest !== now.doc.text) {
           setBuffer(latest);
           setExternal(disk);
-        } else load(disk);
+        } else displayDocument(disk);
       }
     } catch (e) {
       if (
@@ -2252,9 +2269,55 @@ function App() {
   // The identifiers must describe the panes actually on screen: the group stores
   // a layout per configuration, and a set that is only partly rendered would be
   // written under one name and looked for under another.
+  const windowItems = useWindowItems();
+  const boardShown = windowItems.sessions && !!workspace;
+  const islandElement = useRef<HTMLDivElement>(null);
+  const [stageHidden, setStageHidden] = useState(false);
+  const [compactFiles, setCompactFiles] = useState(false);
+  const restoreNormalLayout = useRef(false);
+  const normalLayouts = useRef(new Map<string, Layout>());
+  const [filesRequested, setFilesRequested] = useState(false);
+  const filesMin = 220;
+  const sideMin = 200;
+  const dockMin = 300 + (boardShown ? boardMinimum : 0);
+  // Reserve room for the active page after the rail, handles and visible side panes.
+  // A second stage column also needs its minimum of 200 px beside the active one.
+  const readingBudget =
+    480 +
+    (stageSet.columns.length - 1) * 200 +
+    filesMin +
+    dockMin +
+    2 +
+    (sideSpace ? sideMin + 1 : 0);
+  const readingBesideDock = !startup && level === 'brain' && view === 'note' && !!doc && panel;
+  useEffect(() => {
+    const group = islandElement.current;
+    if (!readingBesideDock || !group) {
+      setCompactFiles(false);
+      setFilesRequested(false);
+      return;
+    }
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      if (!width) return;
+      if (width >= readingBudget) {
+        setCompactFiles(false);
+        setFilesRequested(false);
+      } else if (!stageHidden && !filesRequested) {
+        restoreNormalLayout.current = true;
+        setCompactFiles(true);
+      }
+    });
+    observer.observe(group);
+    return () => observer.disconnect();
+  }, [readingBesideDock, readingBudget, stageHidden, filesRequested]);
+  // A distinct ID keeps the zero-width automatic fold out of the normal layout.
+  // Registered panels change configuration without unmounting the tree or agent.
+  const autoFoldFiles = compactFiles && !filesRequested && readingBesideDock;
+  const filesPaneId = autoFoldFiles ? 'brain-compact' : 'brain';
   const islandPanes = useMemo(
-    () => ['brain', ...(sideSpace ? ['side'] : []), 'stage', ...(panel ? ['assistant'] : [])],
-    [panel, !!sideSpace],
+    () => [filesPaneId, ...(sideSpace ? ['side'] : []), 'stage', ...(panel ? ['assistant'] : [])],
+    [filesPaneId, panel, !!sideSpace],
   );
   const documentPanes = useMemo(
     () => (terminalSpace ? ['document', 'terminal'] : ['document']),
@@ -2274,8 +2337,6 @@ function App() {
   });
   // The dock's columns keep their widths per set of columns.
   // The session board stands first in the dock and in irori mode, when shown (ADR 069).
-  const windowItems = useWindowItems();
-  const boardShown = windowItems.sessions && !!workspace;
   const dockPanes = useMemo(
     () => [...columns.map((column) => column.id), ...(boardShown ? ['sessions'] : [])],
     [columns, boardShown],
@@ -2307,7 +2368,6 @@ function App() {
   // The stage folds away beside the dock, so only the agents show (ADR 021).
   const stagePanel = usePanelRef();
   const dockPanel = usePanelRef();
-  const [stageHidden, setStageHidden] = useState(false);
   // The vault panel folds to nothing beside the rail and comes back as wide as it was.
   const brainPanel = usePanelRef();
   const [brainHidden, setBrainHidden] = useState(false);
@@ -2373,14 +2433,54 @@ function App() {
         if (saved) pane.collapse();
       });
   }
+  // The group can clamp the normal layout during a window resize before the
+  // compact configuration registers. Keep its last wide proportions in memory.
+  function onIslandLayoutChanged(layout: Layout, meta: LayoutChangedMeta) {
+    islandLayout.onLayoutChanged(layout, meta);
+    if (
+      'brain' in layout &&
+      (meta.isUserInteraction ||
+        (!restoreNormalLayout.current &&
+          (islandElement.current?.clientWidth ?? 0) >= readingBudget))
+    ) {
+      normalLayouts.current.set(Object.keys(layout).sort().join(','), layout);
+    }
+  }
+  useEffect(() => {
+    if (autoFoldFiles || !restoreNormalLayout.current) return;
+    let frame = requestAnimationFrame(function restore() {
+      const group = islandGroup.current;
+      if (!islandElement.current || !group) return;
+      // Panel constraints register in the group's own resize observer.
+      const current = group.getLayout();
+      if (!('brain' in current)) {
+        frame = requestAnimationFrame(restore);
+        return;
+      }
+      const previous =
+        normalLayouts.current.get(Object.keys(current).sort().join(',')) ??
+        islandLayout.defaultLayout;
+      if (previous) group.setLayout(previous);
+      if (filesRequested || !previous) {
+        const tree = brainPanel.current;
+        if (tree?.isCollapsed()) tree.resize(filesMin);
+      }
+      restoreNormalLayout.current = false;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [autoFoldFiles, filesRequested, islandPanes]);
   /** Folds the vault panel away, or brings it back. */
   function toggleBrain() {
+    if (autoFoldFiles) {
+      setFilesRequested(true);
+      return;
+    }
     const pane = brainPanel.current;
     if (!pane) return;
     if (pane.isCollapsed()) pane.expand();
     else pane.collapse();
     const layout = islandGroup.current?.getLayout();
-    if (layout) islandLayout.onLayoutChanged(layout, { isUserInteraction: true });
+    if (layout) onIslandLayoutChanged(layout, { isUserInteraction: true });
   }
   // The page folds only beside the agents: hiding it with the dock closed opens the dock.
   const hideStageOnOpen = useRef(false);
@@ -2867,6 +2967,10 @@ function App() {
       infos,
       spaces,
       doc,
+      referenceDocument: () => {
+        const { doc: openDoc, buffer: draft } = current.current;
+        return openDoc ? { ...openDoc, text: editor.current?.getText() ?? draft } : undefined;
+      },
       docLayer,
       personLineCount,
       gitBusy,
@@ -3353,6 +3457,7 @@ function App() {
   }
   function switchView(next: 'rich' | 'source' | 'table') {
     setBuffer(editor.current?.getText() ?? buffer);
+    if (searchTarget?.sourceLineOnly) setSearchTarget(undefined);
     setMode(next);
     setEditorKey((key) => key + 1);
   }
@@ -3677,16 +3782,17 @@ function App() {
           inert={level !== 'brain'}
           orientation="horizontal"
           defaultLayout={islandLayout.defaultLayout}
-          onLayoutChanged={islandLayout.onLayoutChanged}
+          onLayoutChanged={onIslandLayoutChanged}
+          elementRef={islandElement}
           groupRef={islandGroup}
         >
           <Pane
-            id="brain"
+            id={filesPaneId}
             className="brain-pane"
             panelRef={brainPanel}
-            defaultSize={280}
-            minSize={220}
-            maxSize={480}
+            defaultSize={autoFoldFiles ? 0 : 280}
+            minSize={autoFoldFiles ? 0 : filesMin}
+            maxSize={autoFoldFiles ? 0 : 480}
             collapsible
             collapsedSize={0}
             onResize={(size) => setBrainHidden(size.inPixels < 1)}
@@ -3744,11 +3850,18 @@ function App() {
           </Pane>
           <PaneSeparator
             className="island-handle"
+            disabled={autoFoldFiles}
             aria-label={t('vault パネルの幅', 'vault panel width')}
           />
           {sideSpace && (
             <>
-              <Pane id="side" className="brain-pane" defaultSize={260} minSize={200} maxSize={440}>
+              <Pane
+                id="side"
+                className="brain-pane"
+                defaultSize={260}
+                minSize={sideMin}
+                maxSize={440}
+              >
                 <SideBrainPanel
                   space={sideSpace}
                   choices={sideChoices}
@@ -3773,7 +3886,7 @@ function App() {
           <Pane
             id="stage"
             className="stage-pane"
-            minSize={360}
+            minSize={compactFiles && filesRequested ? 200 : 360}
             panelRef={stagePanel}
             collapsible={panel}
             collapsedSize={0}
@@ -3957,6 +4070,13 @@ function App() {
                               }}
                             />
                           ))}
+                        {!doc.viewer && !doc.readOnly && (
+                          <DropdownMenuCheckboxItem
+                            label={t('開いてからの変更', 'Changes since opening')}
+                            value={changesOpen}
+                            onChange={setChangesOpen}
+                          />
+                        )}
                         {doc.viewer !== 'image' && (
                           <DropdownMenuItem
                             icon={<Icon name="search" size={14} />}
@@ -3981,6 +4101,12 @@ function App() {
                         )}
                         {!doc.viewer && (/\.csv$/i.test(doc.path) || mode !== 'table') && (
                           <DropdownMenuDivider />
+                        )}
+                        {/\.md$/i.test(doc.path) && mode === 'source' && (
+                          <DropdownMenuItem
+                            label={t('ノート表示に戻る', 'Return to rendered note')}
+                            onClick={() => switchView('rich')}
+                          />
                         )}
                         {/\.csv$/i.test(doc.path) && (
                           <DropdownMenuRadioGroup
@@ -4063,7 +4189,7 @@ function App() {
                         <pre>{external.text}</pre>
                       </label>
                     </div>
-                    <button onClick={() => load(external)}>
+                    <button onClick={() => displayDocument(external)}>
                       {t('ディスク版を表示', 'Show the disk version')}
                     </button>
                     <button
@@ -4232,6 +4358,8 @@ function App() {
                                   <PageEditor
                                     ref={editor}
                                     key={editorKey}
+                                    positionKey={JSON.stringify([doc.scopeId, doc.path])}
+                                    restorePosition={!searchTarget}
                                     page={
                                       !doc.cloud && !!docSpace && isPropertyPage(docSpace, doc.path)
                                     }
@@ -4278,6 +4406,27 @@ function App() {
                                 )}
                               </Suspense>
                             </div>
+                            {changesOpen && onNote && !doc.viewer && (
+                              <NoteChanges
+                                original={openingText.current}
+                                current={buffer}
+                                onClose={() => setChangesOpen(false)}
+                                onLine={(line) => {
+                                  if (mode === 'source') {
+                                    editor.current?.focusSourceLine(line);
+                                    return;
+                                  }
+                                  switchView('source');
+                                  setSearchTarget({
+                                    line,
+                                    query: '',
+                                    preview: '',
+                                    sourceLineOnly: true,
+                                    pointed: true,
+                                  });
+                                }}
+                              />
+                            )}
                           </FindScope>
                         )}
                         {active && (!doc || view === 'home') ? (
@@ -4393,8 +4542,8 @@ function App() {
                 id="assistant"
                 className="assistant-pane"
                 panelRef={dockPanel}
-                defaultSize={352 + (boardShown ? boardWidth : 0)}
-                minSize={300 + (boardShown ? boardMinimum : 0)}
+                defaultSize={autoFoldFiles ? dockMin : 352 + (boardShown ? boardWidth : 0)}
+                minSize={dockMin}
               >
                 <PaneGroup
                   className="agent-dock"

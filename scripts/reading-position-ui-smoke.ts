@@ -1,0 +1,102 @@
+import { _electron as electron, expect } from '@playwright/test';
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { FileService } from '../src/host/files';
+import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+
+// Exercise the production Editor in disposable notes, with no provider calls.
+const base = await mkdtemp(path.join(tmpdir(), 'irori reading position '));
+const root = path.join(base, 'Notes');
+await mkdir(root);
+const files = new FileService(path.join(base, 'device'));
+await files.init();
+await files.register(root, 'Reading positions', 'personal');
+const rich =
+  '# Long note\n\nNavigationNeedle near the beginning.\n\n' +
+  Array.from({ length: 100 }, (_, i) => `Paragraph ${i}: ordinary reading text.\n\n`).join('') +
+  'Remember rich selection';
+const source =
+  'SourceNavigation near the beginning.\n' +
+  Array.from({ length: 140 }, (_, i) => `Line ${i}: ordinary source text.\n`).join('') +
+  'Remember source selection';
+await writeFile(path.join(root, 'reading.md'), rich);
+await writeFile(path.join(root, 'source.txt'), source);
+await writeFile(path.join(root, 'other.md'), '# Other note\n\nA separate short note.');
+await chooseJapanese(files.dataDir);
+const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
+delete env.ELECTRON_RUN_AS_NODE;
+const app = await electron.launch({
+  args: [
+    ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+    '.',
+  ],
+  env,
+});
+const errors: string[] = [];
+try {
+  const page = await app.firstWindow();
+  page.on('pageerror', (error) => errors.push(String(error)));
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
+  await page.getByRole('checkbox', { name: /Reading positions/ }).check();
+  await page.getByRole('button', { name: '選択したスペースを開く', exact: true }).click();
+  const open = async (name: string) => {
+    await page.locator('.brain-panel').getByRole('button', { name, exact: true }).click();
+  };
+  const scroll = page.locator('.document-scroll');
+  const selected = () => page.evaluate(() => window.getSelection()?.toString());
+  const top = () => scroll.evaluate((element) => element.scrollTop);
+  for (const [file, selector, label, query] of [
+    ['reading', '.ProseMirror', 'Remember rich selection', 'NavigationNeedle'],
+    [
+      'source.txt',
+      '.document-editor.source .cm-content',
+      'Remember source selection',
+      'SourceNavigation',
+    ],
+  ]) {
+    await open(file);
+    const content = page.locator(selector);
+    await expect(content).toBeVisible();
+    await content.focus();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Shift+End');
+    await expect.poll(selected).toBe(label);
+    await expect.poll(top).toBeGreaterThan(500);
+    const before = await top();
+    await open('other');
+    await expect(page.locator('.ProseMirror')).toContainText('A separate short note.');
+    await expect.poll(top).toBe(0);
+    await open(file);
+    await expect(content).toBeVisible();
+    // Reading position returns without focusing an editor over the navigation control.
+    await expect.poll(async () => Math.abs((await top()) - before)).toBeLessThan(4);
+    await expect(content).not.toBeFocused();
+    await content.focus();
+    await expect.poll(selected).toBe(label);
+    // An explicit search hit wins over the remembered bottom-of-note selection.
+    await open('other');
+    await page.getByRole('button', { name: /^検索（/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'KB内を検索', exact: true });
+    await dialog.getByLabel('本文を検索', { exact: true }).fill(query);
+    await dialog.getByRole('button', { name: '検索', exact: true }).click();
+    await dialog
+      .getByRole('region', { name: '本文の検索結果', exact: true })
+      .getByRole('button')
+      .click();
+    await expect(content).toBeFocused();
+    await expect.poll(selected).toBe(query);
+    await expect.poll(top).toBeLessThan(150);
+  }
+  // Merely restoring a viewport and selection must not rewrite either file.
+  expect(await readFile(path.join(root, 'reading.md'), 'utf8')).toBe(rich);
+  expect(await readFile(path.join(root, 'source.txt'), 'utf8')).toBe(source);
+  expect(errors).toEqual([]);
+  console.log(
+    'Reading positions UI passed: rich/source note round trips preserve selection and scroll; explicit search wins; no file writes or provider calls.',
+  );
+} finally {
+  await app.close();
+  await rm(base, { recursive: true, force: true });
+}

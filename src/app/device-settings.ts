@@ -1,5 +1,5 @@
 import type { DeviceSettings } from '../domain/types';
-import { defaultDeviceSettings } from '../domain/settings';
+import { defaultDeviceSettings, mergeDeviceSettings } from '../domain/settings';
 import { setLanguage } from '../domain/i18n';
 import type { SkillAudience } from '../domain/skills';
 import {
@@ -17,6 +17,17 @@ const host = window.irori;
  * this module holds the copy the running window reads from.
  */
 let current: DeviceSettings = defaultDeviceSettings();
+// What the device record last said, and the choices on their way to it. The window reads
+// the record with those choices laid over it, so a choice holds from the moment it is made
+// rather than from when the write is done, and an earlier write's answer cannot take back
+// a later choice.
+let stored = current;
+const unsaved = new Set<Partial<DeviceSettings>>();
+let unsentLayouts: Record<string, string> = {};
+function shown() {
+  const chosen = [...unsaved].reduce(mergeDeviceSettings, stored);
+  return mergeDeviceSettings(chosen, { layouts: unsentLayouts });
+}
 
 // What the window shows of its optional controls (ADR 059). One object per
 // state, replaced only when an item changes, so a reader re-renders only then.
@@ -30,25 +41,27 @@ function applyWindowItems(settings: DeviceSettings = current) {
 }
 
 /**
- * Writes a choice to the device record. One the window shows is applied at once,
- * undone if the record refuses it, and applied again as the record keeps it.
+ * Writes a choice to the device record. It is read at once, undone if the record
+ * refuses it, and kept as the record keeps it; one the window shows is applied each time.
  */
 async function save(patch: Partial<DeviceSettings>, apply?: (shown: DeviceSettings) => void) {
-  const previous = current;
-  apply?.({ ...current, ...patch });
-  try {
-    current = await host.saveDeviceSettings(patch);
-  } catch (error) {
-    apply?.(previous);
-    throw error;
-  }
+  unsaved.add(patch);
+  current = shown();
   apply?.(current);
+  try {
+    stored = await host.saveDeviceSettings(patch);
+  } finally {
+    unsaved.delete(patch);
+    current = shown();
+    apply?.(current);
+  }
   return current;
 }
 
 export async function loadDeviceSettings() {
   try {
-    current = await host.deviceSettings();
+    stored = await host.deviceSettings();
+    current = shown();
   } catch {
     // Defaults are a working application; a broken read must not block startup.
   }
@@ -221,6 +234,15 @@ export function chooseSkillAudience(scopeId: string, audience: SkillAudience) {
   return save({ skillAudiences: { [scopeId]: audience } });
 }
 
+export function currentSetupDone() {
+  return current.setupDone;
+}
+
+/** Records that the first-run guide was finished or put aside (ADR 080). */
+export function chooseSetupDone(setupDone: boolean) {
+  return save({ setupDone });
+}
+
 /** The CLI your AI runs on and the model chosen for each CLI. */
 export function currentYourAi() {
   return current.yourAi;
@@ -230,28 +252,28 @@ export function chooseYourAi(yourAi: DeviceSettings['yourAi']) {
   return save({ yourAi });
 }
 
-const pending: Record<string, string> = {};
 let write: ReturnType<typeof setTimeout> | undefined;
 
 /** Pane sizes as the resizable group writes them, kept on the device. */
 export const layoutStorage = {
   getItem: (key: string) => current.layouts[key] ?? null,
   setItem: (key: string, value: string) => {
-    current = { ...current, layouts: { ...current.layouts, [key]: value } };
-    pending[key] = value;
+    unsentLayouts = { ...unsentLayouts, [key]: value };
+    current = shown();
     clearTimeout(write);
     // One write per settled drag rather than one per frame.
     write = setTimeout(() => {
-      const patch = { ...pending };
-      for (const name of Object.keys(pending)) delete pending[name];
-      void host.saveDeviceSettings({ layouts: patch }).catch(() => undefined);
+      const layouts = unsentLayouts;
+      unsentLayouts = {};
+      void save({ layouts }).catch(() => undefined);
     }, 250);
   },
 };
 
 /** Reads the device record again and applies it, after the host changed it (ADR 026). */
 export async function reloadDeviceSettings() {
-  current = await host.deviceSettings();
+  stored = await host.deviceSettings();
+  current = shown();
   applyTheme();
   applyMarkdownFont();
   applyPageMargins();

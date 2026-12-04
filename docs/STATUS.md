@@ -1,5 +1,66 @@
 # Implementation status — notes, native agents and connection onboarding
 
+A setting holds from the moment it is chosen, 2026-12-04 (**0.3.26**,
+[0.3.26-preview.1](releases/0.3.26-preview.1.md), pull request open): #429's CI
+failed once in `properties-ui-smoke` with the fold open again on the next page.
+- **Cause.** `src/app/device-settings.ts` replaced its copy of the device record
+  with the host's answer, so a choice was read back only after its fsync'd write;
+  `PageProperties` reads the fold when it mounts, and a page opened sooner showed
+  it unfolded. An earlier write's answer could also replace a later choice, and
+  `layoutStorage`'s unsent pane sizes, with the record as it was.
+- **What it does.** The copy is the record the host last answered with the
+  choices on their way to it laid over it (`mergeDeviceSettings`, now shared with
+  `SettingsService.save`); pane sizes waiting for their debounced write are laid
+  over it too, and go through the same `save`. A refused choice drops out, so it
+  is undone while a choice made meanwhile stays.
+- **Verification** (Linux). `npm run build`, `npm test` and `npm run test:ui`
+  pass; `tests/device-settings-copy.test.ts` holds each write open with a
+  stand-in host, and fails on the previous copy (4 of 5) and passes on this one.
+
+A first-run guide that sets up one vault, 2026-12-04 (**0.3.25**, owner
+request, [ADR 080](decisions/080-first-run-setup-guide.md),
+[0.3.25-preview.1](releases/0.3.25-preview.1.md),
+[#429](https://github.com/DeL-TaiseiOzaki/irori/pull/429), published as
+`v0.3.25-preview.1` from `e6947fe`; its three assets, downloaded anonymously,
+match `SHA256SUMS.txt`, and https://irori-ai.com/ offers 0.3.25): the owner
+asked for a more careful first run — ask first whether the person uses Git, then
+finish with clicks and minimal typing — and set the goal at one vault ready.
+- **What it does.** `Startup` reads the device's workspaces and vaults
+  (`host.spaces()`, not the window's copy, which may not be loaded yet) and
+  shows `SetupGuide` when both are empty and `DeviceSettings.setupDone` is
+  false; otherwise it sets `setupDone`. Until that is read, a device whose
+  guide is not done renders nothing, so the start screen does not flash first. The guide's steps are language, Git
+  (`SetupPath` `plain` or `git`), tools (git only: `setupCheck().git`,
+  `githubStatus`, `gitAuthor`/`saveGitAuthor`, `GitHubSignIn`) and vault
+  (`setupSources`: create, clone, folder). A new vault defaults to マイノート in
+  `setupCheck().parent` (`path.dirname` of the irori agent's root, `~/irori`),
+  made by `prepareSetupFolder` only on submit; the plain path passes
+  `createSpace({ git: false })`, which skips `git init` and the first commit.
+  With GitHub signed in, a new vault publishes through `gitPublish`, private,
+  named by `suggestRepositoryName` or `notes`. A clone is chosen from
+  `githubRepositories` (`GitHubCli.repositories`: `gh api user/repos`, one page
+  of 100, pushed order, archived left out) or typed; a clone whose registration
+  failed is registered, not cloned, on retry. On success the start screen saves
+  a workspace of the vault and opens it.
+- **Verification** (Linux, before the pull request). `npm run build`,
+  `npm test` (the rclone cloud tests skipped, no local rclone) and
+  `npm run test:ui` (44 smokes) pass, on Node 24.23.0 fetched for the run;
+  `tests/setup-guide.test.ts` and `scripts/setup-guide-ui-smoke.ts` cover the
+  guide. `scripts/ui-smoke.ts` and `account-ui-smoke`'s second device seed
+  `setupDone: true`, since they add a vault or restore from the start screen.
+  Not tried: the GitHub sign-in, a real clone and a real repository from the
+  guide, macOS and Windows.
+
+**0.3.24 preview 1, 2026-12-04.** The editor restores a note’s selection and
+scroll position, groups changes since opening with links to their source
+lines, and keeps the note readable beside the agent in narrow windows. The
+vault agent previews a reference before it is attached. [Release notes](releases/0.3.24-preview.1.md) · [Implementation PR #430](https://github.com/DeL-TaiseiOzaki/irori/pull/430)
+
+The release tag points to `fe9982f5`. The Windows installer, Windows update
+package and macOS disk image downloaded from the public release matched
+`SHA256SUMS.txt`. The deployed download page passed the preview check.
+[Published files](https://github.com/DeL-TaiseiOzaki/irori/releases/tag/v0.3.24-preview.1) · [Publication and website check](https://github.com/DeL-TaiseiOzaki/irori/actions/runs/47299713285)
+
 An agent is called by its vault's kind, 2026-12-02 (**0.3.23**, owner request,
 [ADR 078](decisions/078-vault-container-corpus.md) decision 2 amended,
 [0.3.23-preview.1](releases/0.3.23-preview.1.md),

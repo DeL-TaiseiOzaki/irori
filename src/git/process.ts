@@ -303,3 +303,19 @@ export class GitProcess {
     await Promise.all([...this.children].map(killTree));
   }
 }
+
+/**
+ * Whether Git can be used on this device: `git --version` runs in `cwd`, a
+ * folder that is not a repository. A Git that is missing or will not start
+ * counts as none, as the first-run guide offers (ADR 080).
+ */
+export async function gitInstalled(cwd: string, process = new GitProcess()) {
+  try {
+    await process.run(cwd, ['--version'], { inspection: true });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await process.close();
+  }
+}

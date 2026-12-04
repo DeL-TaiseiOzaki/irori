@@ -36,6 +36,7 @@ const deviceSettingsFields = {
   yourAi: yourAiChoice,
   routineRuntimes: routineRuntimeList,
   windowItems: windowItemChoices,
+  setupDone: z.boolean(),
 };
 
 /** Stored device preferences, with defaults for missing fields. */
@@ -55,6 +56,7 @@ export const deviceSettingsSchema = z.object({
   yourAi: deviceSettingsFields.yourAi.default({ agent: 'claude', models: {} }),
   routineRuntimes: deviceSettingsFields.routineRuntimes.default([]),
   windowItems: deviceSettingsFields.windowItems.default({}),
+  setupDone: deviceSettingsFields.setupDone.default(false),
 });
 
 /** Validated patch accepted across the renderer/host boundary. */
@@ -63,4 +65,25 @@ export const deviceSettingsPatchSchema = z.object(deviceSettingsFields).partial(
 /** A fresh copy of the default device settings. */
 export function defaultDeviceSettings(): DeviceSettings {
   return deviceSettingsSchema.parse({});
+}
+
+/**
+ * A patch laid over device settings, as the device record keeps it: a value left undefined
+ * stays as it was, and the choices kept per key (layouts, skill audiences, window items)
+ * merge by key. The host stores this; the renderer shows it before the host answers.
+ */
+export function mergeDeviceSettings(
+  current: DeviceSettings,
+  patch: Partial<DeviceSettings>,
+): DeviceSettings {
+  const defined = Object.fromEntries(
+    Object.entries(patch).filter(([, value]) => value !== undefined),
+  ) as Partial<DeviceSettings>;
+  return {
+    ...current,
+    ...defined,
+    layouts: { ...current.layouts, ...(patch.layouts ?? {}) },
+    skillAudiences: { ...current.skillAudiences, ...(patch.skillAudiences ?? {}) },
+    windowItems: { ...current.windowItems, ...(patch.windowItems ?? {}) },
+  };
 }

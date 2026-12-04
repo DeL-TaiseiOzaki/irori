@@ -32,6 +32,11 @@ for (const [name, category] of [
   await writeFile(path.join(root, 'README.md'), `# ${name} front page\n`);
   await writeFile(path.join(root, 'memo.md'), `# ${name} notes\n`);
   await writeFile(path.join(root, 'Knowledge_Base/notes/topic.md'), `# ${name} topic\n`);
+  if (name === 'Research')
+    await writeFile(
+      path.join(root, 'Knowledge_Base/notes/preview.md'),
+      '# Reference preview title\n\nReference picker search fixture.\n<img src="https://example.invalid/reference.png">\n',
+    );
   const contentsRoot = category === 'personal' ? 'schema/raw' : 'contents';
   const { root: _root, ...declaration } = space;
   await writeFile(
@@ -173,6 +178,38 @@ try {
   // The vault agent belongs to the brain on show and names its Schema.
   await page.getByRole('button', { name: 'vault agent', exact: true }).click();
   await expect(page.getByLabel('相談の対象', { exact: true })).toContainText('Research');
+  // Preview reads the live editor buffer without saving or attaching it. A
+  // separate source can then be inspected without replacing this open note.
+  await page.locator('.ProseMirror').click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.insertText('\nReference draft before attach.');
+  await page.getByRole('button', { name: '参照に追加', exact: true }).click();
+  const references = page.getByRole('dialog', { name: '参照するノート', exact: true });
+  const referencePreview = references.getByRole('region', { name: '参照ノートのプレビュー' });
+  await expect(referencePreview).toContainText('Reference draft before attach.');
+  expect(await readFile(path.join(spaces[2].root, 'memo.md'), 'utf8')).toBe('# Research notes\n');
+  await expect(page.locator('.composer-context .reference')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(references).toHaveCount(0);
+  await expect(page.locator('.ProseMirror')).toContainText('Reference draft before attach.');
+  await page.getByRole('button', { name: '参照に追加', exact: true }).click();
+  await references
+    .getByRole('searchbox', { name: '参照するノートを検索' })
+    .fill('picker search fixture');
+  await references.getByRole('button', { name: '検索', exact: true }).click();
+  await expect(referencePreview).toContainText('Reference preview title');
+  await expect(referencePreview).toContainText('Reference picker search fixture.');
+  await expect(referencePreview.locator('img,script,iframe')).toHaveCount(0);
+  await expect(page.locator('.composer-context .reference')).toHaveCount(0);
+  await references.getByRole('button', { name: '参照に追加', exact: true }).click();
+  await expect(references).toHaveCount(0);
+  await expect(page.locator('.composer-context .reference')).toContainText('preview.md');
+  await expect(page.locator('.ProseMirror')).toContainText('Reference draft before attach.');
+  // The app's normal autosave may have kept the edited note by now. Inspection
+  // and selection must leave the reference itself unchanged.
+  expect(await readFile(path.join(spaces[2].root, 'Knowledge_Base/notes/preview.md'), 'utf8')).toBe(
+    '# Reference preview title\n\nReference picker search fixture.\n<img src="https://example.invalid/reference.png">\n',
+  );
   await expect(page.locator('.agent-panel [title*="Research"][title*="AGENTS.md"]')).toHaveCount(1);
   // An empty conversation offers no canned requests (ADR 053): the composer is
   // the one place to write one, and writing does not start a run.

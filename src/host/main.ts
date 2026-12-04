@@ -55,6 +55,7 @@ import { AgentPaths } from './agent-paths';
 import { WorkspaceService, inspectRepository } from './workspaces';
 import { GitService } from '../git/service';
 import { GitHubCli } from '../git/github';
+import { gitInstalled } from '../git/process';
 import { GitAuthorStore } from '../git/author';
 import { approveGitConfig, GitConfigApprovals } from '../git/config-approval';
 import { EnvironmentService } from './environment';
@@ -1093,6 +1094,7 @@ app
       gitInit: (id) => changed(id, () => git.init(id)),
       githubAccount: () => git.githubAccount(),
       githubStatus: () => githubSignIn.status(),
+      githubRepositories: () => github.repositories(),
       startGitHubSignIn: () => githubSignIn.start(),
       openGitHubSignIn: () => githubSignIn.open(),
       finishGitHubSignIn: () => githubSignIn.finish(),
@@ -1249,6 +1251,15 @@ app
         });
         return choice.canceled ? null : choice.filePaths[0];
       },
+      setupCheck: async () => ({
+        git: await gitInstalled(files.dataDir),
+        parent: await defaultParent(),
+      }),
+      prepareSetupFolder: async () => {
+        const parent = await defaultParent();
+        await mkdir(parent, { recursive: true });
+        return parent;
+      },
       register: async (root, name, category, layers) => {
         whenSettled(
           t(
@@ -1278,6 +1289,8 @@ app
           throw error;
         }
         watch(space);
+        // A vault made without Git has no first commit to make (ADR 080).
+        if (input.git === false) return { space };
         return { space, notice: await git.firstCommit(space.scopeId) };
       },
       // A vault's name, category, look and layer names: a run keeps what it was told.
