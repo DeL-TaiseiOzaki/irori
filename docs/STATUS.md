@@ -1,5 +1,13 @@
 # Implementation status — notes, native agents and connection onboarding
 
+**Note editor maintenance, 0.3.27 preview 1 (2026-12-04).** Reference searches
+and previews share the existing request handling. The file pane and reading
+position use fewer state checks. [PR #432](https://github.com/DeL-TaiseiOzaki/irori/pull/432)
+
+The preview was published from `1be8899`. The Windows installer, Windows
+update package and Mac disk image were downloaded anonymously and matched
+`SHA256SUMS.txt`. [Release and checksums](https://github.com/DeL-TaiseiOzaki/irori/releases/tag/v0.3.27-preview.1) · [Publication and download page check](https://github.com/DeL-TaiseiOzaki/irori/actions/runs/47334323482)
+
 A setting holds from the moment it is chosen, 2026-12-04 (**0.3.26**,
 [0.3.26-preview.1](releases/0.3.26-preview.1.md),
 [#433](https://github.com/DeL-TaiseiOzaki/irori/pull/433), published as
