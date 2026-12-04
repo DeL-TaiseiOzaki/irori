@@ -6,6 +6,8 @@ export interface SearchTarget {
   preview: string;
   /** Where the query stands on the line, when the caller knows; a link's label rather than the first same text. */
   column?: number;
+  /** Jump to the start of a current source line, including an empty line. */
+  sourceLineOnly?: boolean;
 }
 export interface SourceNode {
   type: string;
@@ -26,6 +28,12 @@ export function sourceMatch(text: string, target: SearchTarget) {
   const lines = text.split('\n');
   const line = lines[target.line - 1];
   if (line === undefined) return null;
+  if (target.sourceLineOnly) {
+    const offset = lines
+      .slice(0, target.line - 1)
+      .reduce((sum, value) => sum + value.length + 1, 0);
+    return { from: offset, to: offset };
+  }
   const columns = occurrences(line, target.query);
   const column = columns.find((at) => at === target.column) ?? columns[0];
   if (column === undefined) return null;

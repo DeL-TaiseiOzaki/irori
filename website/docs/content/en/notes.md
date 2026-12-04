@@ -17,6 +17,10 @@ The visual editor writes headings, lists and task lists, quotes, tables, code bl
 - Footnotes (`[^name]`), wiki links (`[[page|label]]`), and callouts (`> [!note] Title`) show as a reader sees them. Typing `]]` or `]` turns what you typed into a wiki link or footnote mark. Double-click one to edit its text; Backspace removes it whole.
 - The file keeps these marks exactly as written. Math, HTML, and other Markdown the editor cannot write back show their source when you click them.
 
+Returning to a note in the same window restores your selection and scroll position. The visual editor and source view remember their positions separately. Opening a search result takes you to the match.
+
+Choose **More → Changes since opening** at the top of the note to compare its current text with the version you opened. The comparison stays available after autosave. Select the line number above a change to jump there in source view. For Markdown, choose **More → Return to rendered note** to continue in the visual editor.
+
 ## Saving and images
 
 Changes save automatically. An image pasted or dropped into a note is saved in `_assets/` in the note's folder and linked from its text with a relative path. An Obsidian-style embed `![[shot.png]]` shows an image beside the note or in its `_assets/`, and `![[shot.png|300]]` sets its width. Click an image to see it whole; Esc or another click closes it. Keep notes and images together when moving them to another computer.

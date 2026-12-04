@@ -1192,3 +1192,39 @@ button.comment-quote:hover {
 .document-editor .milkdown .ProseMirror .milkdown-code-block .preview p {
   line-height: 1.5;
 }
+
+/* Review changes since opening the active note without moving its editor. */
+.note-changes {
+  flex: 0 1 auto;
+  max-height: 34%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--rule);
+  background: var(--stage);
+  color: var(--ink);
+  font-size: 12px;
+}
+.note-changes > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px;
+}
+.note-changes > p,
+.note-hunk {
+  margin: 4px 10px 8px;
+}
+.note-hunk pre {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+}
+.note-hunk .added {
+  color: var(--add-ink);
+  background: var(--add-wash);
+}
+.note-hunk .removed {
+  color: var(--del-ink);
+  background: var(--del-wash);
+}

@@ -1,8 +1,8 @@
 # irori continuation handoff
 
-**A first-run guide that sets up one vault, 0.3.24** (owner request, 2026-12-04,
+**A first-run guide that sets up one vault, 0.3.25** (owner request, 2026-12-04,
 [ADR 080](decisions/080-first-run-setup-guide.md),
-[0.3.24-preview.1](releases/0.3.24-preview.1.md)).
+[0.3.25-preview.1](releases/0.3.25-preview.1.md)).
 - **What changed.** A device with no vault and no workspace opens
   `SetupGuide` instead of the start screen: language, whether Git is used,
   (with Git) a checklist of Git, GitHub and the commit author, then one vault

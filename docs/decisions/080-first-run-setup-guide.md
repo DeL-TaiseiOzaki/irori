@@ -1,6 +1,6 @@
 # 080 — A first-run guide that ends with one vault ready
 
-Date: 2026-12-04. Status: owner request; implemented for 0.3.24. Narrows
+Date: 2026-12-04. Status: owner request; implemented for 0.3.25. Narrows
 [ADR 077](077-show-dont-tell-ui.md) (show, don't tell) for the first run only.
 Uses [ADR 062](062-signing-in-to-github-from-irori.md) (signing in to GitHub
 from irori) and the Git-optional vaults of 0.3.13 ([GIT](../GIT.md) "Without

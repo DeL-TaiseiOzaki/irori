@@ -29,6 +29,7 @@ export const uiSmokeGroups = [
     'scripts/updates-ui-smoke.ts',
     'scripts/daily-workflow-ui-smoke.ts',
     'scripts/editor-assistance-ui-smoke.ts',
+    'scripts/reading-position-ui-smoke.ts',
     'scripts/language-ui-smoke.ts',
     'scripts/setup-guide-ui-smoke.ts',
     'scripts/brain-settings-ui-smoke.ts',
@@ -41,6 +42,7 @@ export const uiSmokeGroups = [
   ],
   [
     'scripts/find-in-file-ui-smoke.ts',
+    'scripts/note-changes-ui-smoke.ts',
     'scripts/properties-ui-smoke.ts',
     'scripts/routines-ui-smoke.ts',
     'scripts/comments-ui-smoke.ts',
@@ -48,6 +50,7 @@ export const uiSmokeGroups = [
     'scripts/irori-threads-ui-smoke.ts',
     'scripts/session-board-ui-smoke.ts',
     'scripts/brain-ai-ui-smoke.ts',
+    'scripts/reference-picker-ui-smoke.ts',
     'scripts/rail-groups-ui-smoke.ts',
     'scripts/account-ui-smoke.ts',
     'scripts/window-items-ui-smoke.ts',
