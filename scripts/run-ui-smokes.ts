@@ -31,6 +31,7 @@ export const uiSmokeGroups = [
     'scripts/editor-assistance-ui-smoke.ts',
     'scripts/reading-position-ui-smoke.ts',
     'scripts/language-ui-smoke.ts',
+    'scripts/setup-guide-ui-smoke.ts',
     'scripts/brain-settings-ui-smoke.ts',
     'scripts/vault-layers-ui-smoke.ts',
     'scripts/schema-settings-ui-smoke.ts',
