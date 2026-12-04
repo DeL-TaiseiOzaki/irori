@@ -1,7 +1,11 @@
 # Implementation status — notes, native agents and connection onboarding
 
 A setting holds from the moment it is chosen, 2026-12-04 (**0.3.26**,
-[0.3.26-preview.1](releases/0.3.26-preview.1.md), pull request open): #429's CI
+[0.3.26-preview.1](releases/0.3.26-preview.1.md),
+[#433](https://github.com/DeL-TaiseiOzaki/irori/pull/433), published as
+`v0.3.26-preview.1` from `2f74ca7`; verified by its pull request CI, its three
+assets, downloaded anonymously, match `SHA256SUMS.txt`, and
+https://irori-ai.com/ offers 0.3.26): #429's CI
 failed once in `properties-ui-smoke` with the fold open again on the next page.
 - **Cause.** `src/app/device-settings.ts` replaced its copy of the device record
   with the host's answer, so a choice was read back only after its fsync'd write;

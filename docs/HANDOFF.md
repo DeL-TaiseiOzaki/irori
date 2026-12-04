@@ -5,7 +5,9 @@
 - **What changed.** The window's copy of the device settings lays the choices
   still being written over the host's last answer, so a choice (the properties
   fold, a pane's size) holds at once and an earlier answer cannot take it back.
-- **State.** On branch `claude/properties-fold-race`; pull request open.
+- **State.** Merged in [#433](https://github.com/DeL-TaiseiOzaki/irori/pull/433)
+  and published as `v0.3.26-preview.1`; its three assets match `SHA256SUMS.txt`
+  and the download page offers 0.3.26.
 
 **A first-run guide that sets up one vault, 0.3.25** (owner request, 2026-12-04,
 [ADR 080](decisions/080-first-run-setup-guide.md),
