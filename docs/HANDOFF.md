@@ -10,8 +10,9 @@
   `setupDone` in the device settings remembers it; a device that has had a
   vault is marked on its first start screen. New host requests: `setupCheck`,
   `prepareSetupFolder`, `githubRepositories`; `createSpace` takes `git: false`.
-- **State.** On branch `claude/first-run-setup-guide`; pull request open, not
-  merged or published.
+- **State.** On branch `claude/first-run-setup-guide`;
+  [#429](https://github.com/DeL-TaiseiOzaki/irori/pull/429) open, not merged or
+  published.
 - **Check.** On a clean macOS and Windows device: the guide's GitHub sign-in,
   a real clone from the list, and a new vault with a real private repository.
   The guide asks nothing about AI CLIs or restoring an environment on purpose:

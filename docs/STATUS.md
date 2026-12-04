@@ -2,7 +2,8 @@
 
 A first-run guide that sets up one vault, 2026-12-04 (**0.3.24**, owner
 request, [ADR 080](decisions/080-first-run-setup-guide.md),
-[0.3.24-preview.1](releases/0.3.24-preview.1.md), pull request open): the owner
+[0.3.24-preview.1](releases/0.3.24-preview.1.md),
+[#429](https://github.com/DeL-TaiseiOzaki/irori/pull/429) open): the owner
 asked for a more careful first run — ask first whether the person uses Git, then
 finish with clicks and minimal typing — and set the goal at one vault ready.
 - **What it does.** `Startup` reads the device's workspaces and vaults
