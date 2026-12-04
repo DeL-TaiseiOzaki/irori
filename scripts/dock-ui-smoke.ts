@@ -125,6 +125,27 @@ try {
   // Closing a later column keeps the first; the second column's draft stays on the device.
   await columns.nth(1).getByRole('button', { name: 'この列を閉じる' }).click();
   await expect(columns).toHaveCount(1);
+  // A narrow workspace gives the page the tree's width without restarting the agent.
+  await first.fill('縮小中の下書き');
+  const composer = await first.elementHandle();
+  const resizeWindow = (w: number) =>
+    app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setSize(w, 900), w);
+  await resizeWindow(980);
+  await expect(page.locator('#brain-compact')).toHaveAttribute('inert', '');
+  await expect.poll(() => width(page, '.brain-pane')).toBeLessThan(2);
+  await expect.poll(() => width(page, '.stage-pane')).toBeGreaterThan(400);
+  await expect(first).toHaveValue('縮小中の下書き');
+  expect(await first.evaluate((node, old) => node === old, composer)).toBe(true);
+  await resizeWindow(1440);
+  await expect.poll(() => width(page, '.brain-pane')).toBeGreaterThan(200);
+
+  // Requesting the tree explicitly overrides the automatic fold on that narrow window.
+  await resizeWindow(980);
+  await expect.poll(() => width(page, '.brain-pane')).toBeLessThan(2);
+  await page.keyboard.press('ControlOrMeta+Shift+KeyE');
+  await expect.poll(() => width(page, '.brain-pane')).toBeGreaterThan(200);
+  await resizeWindow(1440);
+  await first.fill('');
   await columns.first().getByRole('button', { name: '列を追加' }).click();
   await expect(columns.nth(1).getByRole('textbox', { name: 'エージェントへの指示' })).toHaveValue(
     '二列目の下書き',

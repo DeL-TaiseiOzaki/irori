@@ -1,0 +1,110 @@
+/* A reference is inspected here without replacing the note on the stage. */
+.reference-picker {
+  width: min(760px, calc(100vw - 48px));
+}
+.reference-picker-body {
+  padding: var(--spacing-5);
+  color: var(--ink);
+}
+.reference-picker-body > header,
+.reference-picker-body > footer,
+.reference-query {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+.reference-picker-body > header h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 17px;
+}
+.reference-query {
+  margin: var(--spacing-4) 0;
+}
+.reference-query input {
+  min-width: 0;
+  flex: 1;
+}
+.reference-picker-content {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(0, 1.4fr);
+  min-height: 220px;
+  max-height: min(400px, 55vh);
+  gap: var(--spacing-4);
+}
+.reference-candidates,
+.reference-preview {
+  min-width: 0;
+  overflow: auto;
+}
+.reference-candidate {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  width: 100%;
+  text-align: left;
+  padding: var(--spacing-2);
+  border-radius: var(--radius-element);
+  background: none;
+  color: var(--ink);
+  box-shadow: none;
+}
+.reference-candidate > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.reference-candidate > small {
+  margin-left: auto;
+  flex: none;
+  color: var(--ink-2);
+  font-size: 10px;
+}
+.reference-candidate:hover,
+.reference-candidate[aria-pressed='true'] {
+  background: var(--stage-3);
+}
+.reference-preview {
+  padding: var(--spacing-3);
+  border-radius: var(--radius-container);
+  background: var(--stage-2);
+  overflow-wrap: anywhere;
+}
+.reference-preview h3 {
+  margin: 0 0 var(--spacing-3);
+  font-size: 15px;
+}
+.reference-preview p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.reference-preview .reference-excerpt {
+  white-space: pre-wrap;
+}
+.reference-preview small,
+.reference-notice {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.reference-error {
+  color: var(--danger-tx);
+  font-size: 12px;
+}
+.reference-picker-body > footer {
+  justify-content: flex-end;
+  margin-top: var(--spacing-4);
+}
+.reference-picker-body > footer > span {
+  margin-right: auto;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+@media (max-width: 640px) {
+  .reference-picker-content {
+    grid-template-columns: 1fr;
+  }
+  .reference-candidates {
+    max-height: 140px;
+  }
+}
