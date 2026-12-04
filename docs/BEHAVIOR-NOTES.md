@@ -2,6 +2,13 @@
 
 Operational reference moved out of inline application chrome ([ADR 077](decisions/077-show-dont-tell-ui.md)).
 
+## First run
+
+- **Setup guide** ([ADR 080](decisions/080-first-run-setup-guide.md)): shown instead of the start screen on a device with no vault and no workspace until finished or put aside (`setupDone` in the device settings). A device that has had a vault or a workspace counts as past its first run. **ガイドに沿って始める** on the start screen opens it again.
+- **Without Git**: a vault made on that path is an ordinary folder even where Git is installed; **変更 → Git を始める** makes it a repository later.
+- **Defaults**: a new vault is named マイノート / My notes in `~/irori` (the folder the irori agent's `you` folder sits in), made only when something goes into it. With GitHub signed in, a new vault also gets a private repository named from the vault, or `notes`. The repository list is the 100 most recently pushed repositories the account reaches, archived ones left out.
+- **The end**: the guide stops at one vault, opened in a workspace named マイワークスペース / My workspace. Choosing the irori agent's CLI, restoring from GitHub, SSH hosts and combining vaults stay on the start screen and in the settings.
+
 ## Display & Window Visibility
 
 - **Theme ("Match system")**: follows the OS appearance — Hearth while light, Dark while dark. Hearth uses dark graphite chrome with paper note pages; Light uses paper throughout; Dark uses graphite throughout.

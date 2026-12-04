@@ -36,6 +36,7 @@ const deviceSettingsFields = {
   yourAi: yourAiChoice,
   routineRuntimes: routineRuntimeList,
   windowItems: windowItemChoices,
+  setupDone: z.boolean(),
 };
 
 /** Stored device preferences, with defaults for missing fields. */
@@ -55,6 +56,7 @@ export const deviceSettingsSchema = z.object({
   yourAi: deviceSettingsFields.yourAi.default({ agent: 'claude', models: {} }),
   routineRuntimes: deviceSettingsFields.routineRuntimes.default([]),
   windowItems: deviceSettingsFields.windowItems.default({}),
+  setupDone: deviceSettingsFields.setupDone.default(false),
 });
 
 /** Validated patch accepted across the renderer/host boundary. */

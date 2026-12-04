@@ -222,6 +222,15 @@ export function chooseSkillAudience(scopeId: string, audience: SkillAudience) {
 }
 
 /** The CLI your AI runs on and the model chosen for each CLI. */
+export function currentSetupDone() {
+  return current.setupDone;
+}
+
+/** Records that the first-run guide was finished or put aside (ADR 080). */
+export function chooseSetupDone(setupDone: boolean) {
+  return save({ setupDone });
+}
+
 export function currentYourAi() {
   return current.yourAi;
 }

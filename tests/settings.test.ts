@@ -35,6 +35,7 @@ const defaults = {
   yourAi: { agent: 'claude', models: {} },
   routineRuntimes: [],
   windowItems: {},
+  setupDone: false,
 };
 
 async function service() {

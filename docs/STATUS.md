@@ -1,5 +1,33 @@
 # Implementation status — notes, native agents and connection onboarding
 
+A first-run guide that sets up one vault, 2026-12-04 (**0.3.24**, owner
+request, [ADR 080](decisions/080-first-run-setup-guide.md),
+[0.3.24-preview.1](releases/0.3.24-preview.1.md), pull request open): the owner
+asked for a more careful first run — ask first whether the person uses Git, then
+finish with clicks and minimal typing — and set the goal at one vault ready.
+- **What it does.** `Startup` reads the device's workspaces and vaults
+  (`host.spaces()`, not the window's copy, which may not be loaded yet) and
+  shows `SetupGuide` when both are empty and `DeviceSettings.setupDone` is
+  false; otherwise it sets `setupDone`. The guide's steps are language, Git
+  (`SetupPath` `plain` or `git`), tools (git only: `setupCheck().git`,
+  `githubStatus`, `gitAuthor`/`saveGitAuthor`, `GitHubSignIn`) and vault
+  (`setupSources`: create, clone, folder). A new vault defaults to マイノート in
+  `setupCheck().parent` (`path.dirname` of the irori agent's root, `~/irori`),
+  made by `prepareSetupFolder` only on submit; the plain path passes
+  `createSpace({ git: false })`, which skips `git init` and the first commit.
+  With GitHub signed in, a new vault publishes through `gitPublish`, private,
+  named by `suggestRepositoryName` or `notes`. A clone is chosen from
+  `githubRepositories` (`GitHubCli.repositories`: `gh api user/repos`, one page
+  of 100, pushed order, archived left out) or typed; a clone whose registration
+  failed is registered, not cloned, on retry. On success the start screen saves
+  a workspace of the vault and opens it.
+- **Verification** (Linux, before the pull request). `npm run build`,
+  `npm test` and `npm run test:ui` pass, on Node 24.23.0 fetched for the run;
+  `tests/setup-guide.test.ts` and `scripts/setup-guide-ui-smoke.ts` cover the
+  guide. `scripts/ui-smoke.ts` seeds `setupDone: true` since it adds its first
+  vault from the start screen. Not tried: the GitHub sign-in, a real clone and
+  a real repository from the guide, macOS and Windows.
+
 An agent is called by its vault's kind, 2026-12-02 (**0.3.23**, owner request,
 [ADR 078](decisions/078-vault-container-corpus.md) decision 2 amended,
 [0.3.23-preview.1](releases/0.3.23-preview.1.md),

@@ -1,5 +1,21 @@
 # irori continuation handoff
 
+**A first-run guide that sets up one vault, 0.3.24** (owner request, 2026-12-04,
+[ADR 080](decisions/080-first-run-setup-guide.md),
+[0.3.24-preview.1](releases/0.3.24-preview.1.md)).
+- **What changed.** A device with no vault and no workspace opens
+  `SetupGuide` instead of the start screen: language, whether Git is used,
+  (with Git) a checklist of Git, GitHub and the commit author, then one vault
+  made, cloned from the account's list or registered, opened in a workspace.
+  `setupDone` in the device settings remembers it; a device that has had a
+  vault is marked on its first start screen. New host requests: `setupCheck`,
+  `prepareSetupFolder`, `githubRepositories`; `createSpace` takes `git: false`.
+- **State.** On branch `claude/first-run-setup-guide`; pull request open, not
+  merged or published.
+- **Check.** On a clean macOS and Windows device: the guide's GitHub sign-in,
+  a real clone from the list, and a new vault with a real private repository.
+  The guide asks nothing about AI CLIs or restoring an environment on purpose:
+  the owner set the goal at one vault ready.
 **An agent is called by its vault's kind, 0.3.23** (owner request, 2026-12-02,
 [ADR 078](decisions/078-vault-container-corpus.md) decision 2 amended,
 [0.3.23-preview.1](releases/0.3.23-preview.1.md)).

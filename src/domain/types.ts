@@ -498,6 +498,11 @@ export interface DeviceSettings {
    * an item absent here follows its default.
    */
   windowItems: import('./window-items').WindowItemChoices;
+  /**
+   * The first-run setup guide was finished or put aside on this device (ADR 080);
+   * until then a start screen with no vault and no workspace shows it.
+   */
+  setupDone: boolean;
 }
 
 export interface HostAPI {
@@ -602,6 +607,8 @@ export interface HostAPI {
   githubAccount(): Promise<import('./git').GitHubAccount>;
   /** Whether the GitHub CLI is installed and signed in (ADR 062). */
   githubStatus(): Promise<import('./git').GitHubStatus>;
+  /** The repositories the signed-in account can reach, for choosing one to clone (ADR 080). */
+  githubRepositories(): Promise<import('./git').GitHubRepository[]>;
   /**
    * Signs the GitHub CLI in through GitHub's page (`gh auth login --web`);
    * resolves with the one-time code once gh shows it. Replaces a waiting one.
@@ -778,6 +785,10 @@ export interface HostAPI {
     category?: Category,
     layers?: import('./layers').NamedLayer[],
   ): Promise<Space>;
+  /** What the first-run guide needs to know about this device before any vault exists (ADR 080). */
+  setupCheck(): Promise<import('./setup').SetupCheck>;
+  /** Makes the folder new vaults go into by default (`SetupCheck.parent`) and returns it. */
+  prepareSetupFolder(): Promise<string>;
   /** Makes a new folder a Git repository and registers it as a vault. */
   createSpace(input: import('./git').CreateSpace): Promise<import('./git').CreatedSpace>;
   /**
