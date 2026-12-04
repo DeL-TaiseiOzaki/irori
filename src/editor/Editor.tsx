@@ -315,7 +315,7 @@ export function Editor({
   assistance = true,
   filename,
   positionKey,
-  restorePosition = true,
+  restorePosition,
   searchTarget,
   onSearchResult,
   authorship,
@@ -335,7 +335,7 @@ export function Editor({
   /** Stable scope + relative path identity; omitted for disposable previews. */
   positionKey?: string;
   /** Explicit navigation (including a properties hit) takes precedence. */
-  restorePosition?: boolean;
+  restorePosition: boolean;
   searchTarget?: SearchTarget;
   onSearchResult?: (found: boolean) => void;
   authorship?: NoteAuthorship;
@@ -413,10 +413,7 @@ export function Editor({
     let ready = false;
     let userEdited = false;
     const scroller = root.current.closest<HTMLElement>('.document-scroll');
-    const remembered =
-      restorePosition && !navigation.current.searchTarget
-        ? readingPositions.get(positionKey, mode)
-        : undefined;
+    const remembered = restorePosition ? readingPositions.get(positionKey, mode) : undefined;
     let top = remembered?.top ?? 0;
     let left = remembered?.left ?? 0;
     let frame = 0;

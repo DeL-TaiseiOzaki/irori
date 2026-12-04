@@ -43,7 +43,7 @@ export function PageEditor({
   scopeId,
   readOnly = false,
   ...rest
-}: Omit<ComponentProps<typeof Editor>, 'ref'> & {
+}: Omit<ComponentProps<typeof Editor>, 'ref' | 'restorePosition'> & {
   ref?: Ref<PageEditorHandle>;
   /** Whether this file is a knowledge page that shows properties. */
   page: boolean;
@@ -118,6 +118,7 @@ export function PageEditor({
       filename={filename}
       readOnly={readOnly}
       onChange={(body) => change.current(split ? head.current + body : body)}
+      restorePosition={!searchTarget}
       searchTarget={
         split && searchTarget && !inHead
           ? { ...searchTarget, line: searchTarget.line - headLines }

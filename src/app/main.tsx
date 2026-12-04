@@ -2273,10 +2273,10 @@ function App() {
   const boardShown = windowItems.sessions && !!workspace;
   const islandElement = useRef<HTMLDivElement>(null);
   const [stageHidden, setStageHidden] = useState(false);
-  const [compactFiles, setCompactFiles] = useState(false);
+  const [filesLayout, setFilesLayout] = useState<'normal' | 'auto-folded' | 'reopened'>('normal');
+  const filesRequested = filesLayout === 'reopened';
   const restoreNormalLayout = useRef(false);
   const normalLayouts = useRef(new Map<string, Layout>());
-  const [filesRequested, setFilesRequested] = useState(false);
   const filesMin = 220;
   const sideMin = 200;
   const dockMin = 300 + (boardShown ? boardMinimum : 0);
@@ -2293,19 +2293,17 @@ function App() {
   useEffect(() => {
     const group = islandElement.current;
     if (!readingBesideDock || !group) {
-      setCompactFiles(false);
-      setFilesRequested(false);
+      setFilesLayout('normal');
       return;
     }
     const observer = new ResizeObserver(([entry]) => {
       const width = entry.contentRect.width;
       if (!width) return;
       if (width >= readingBudget) {
-        setCompactFiles(false);
-        setFilesRequested(false);
+        setFilesLayout('normal');
       } else if (!stageHidden && !filesRequested) {
         restoreNormalLayout.current = true;
-        setCompactFiles(true);
+        setFilesLayout('auto-folded');
       }
     });
     observer.observe(group);
@@ -2313,7 +2311,7 @@ function App() {
   }, [readingBesideDock, readingBudget, stageHidden, filesRequested]);
   // A distinct ID keeps the zero-width automatic fold out of the normal layout.
   // Registered panels change configuration without unmounting the tree or agent.
-  const autoFoldFiles = compactFiles && !filesRequested && readingBesideDock;
+  const autoFoldFiles = filesLayout === 'auto-folded' && readingBesideDock;
   const filesPaneId = autoFoldFiles ? 'brain-compact' : 'brain';
   const islandPanes = useMemo(
     () => [filesPaneId, ...(sideSpace ? ['side'] : []), 'stage', ...(panel ? ['assistant'] : [])],
@@ -2472,7 +2470,7 @@ function App() {
   /** Folds the vault panel away, or brings it back. */
   function toggleBrain() {
     if (autoFoldFiles) {
-      setFilesRequested(true);
+      setFilesLayout('reopened');
       return;
     }
     const pane = brainPanel.current;
@@ -3886,7 +3884,7 @@ function App() {
           <Pane
             id="stage"
             className="stage-pane"
-            minSize={compactFiles && filesRequested ? 200 : 360}
+            minSize={filesRequested ? 200 : 360}
             panelRef={stagePanel}
             collapsible={panel}
             collapsedSize={0}
@@ -4359,7 +4357,6 @@ function App() {
                                     ref={editor}
                                     key={editorKey}
                                     positionKey={JSON.stringify([doc.scopeId, doc.path])}
-                                    restorePosition={!searchTarget}
                                     page={
                                       !doc.cloud && !!docSpace && isPropertyPage(docSpace, doc.path)
                                     }
