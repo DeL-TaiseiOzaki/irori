@@ -1,5 +1,12 @@
 # irori continuation handoff
 
+**A setting holds from the moment it is chosen, 0.3.26** (2026-12-04,
+[0.3.26-preview.1](releases/0.3.26-preview.1.md)).
+- **What changed.** The window's copy of the device settings lays the choices
+  still being written over the host's last answer, so a choice (the properties
+  fold, a pane's size) holds at once and an earlier answer cannot take it back.
+- **State.** On branch `claude/properties-fold-race`; pull request open.
+
 **A first-run guide that sets up one vault, 0.3.25** (owner request, 2026-12-04,
 [ADR 080](decisions/080-first-run-setup-guide.md),
 [0.3.25-preview.1](releases/0.3.25-preview.1.md)).
@@ -10,9 +17,9 @@
   `setupDone` in the device settings remembers it; a device that has had a
   vault is marked on its first start screen. New host requests: `setupCheck`,
   `prepareSetupFolder`, `githubRepositories`; `createSpace` takes `git: false`.
-- **State.** On branch `claude/first-run-setup-guide`;
-  [#429](https://github.com/DeL-TaiseiOzaki/irori/pull/429) open, not merged or
-  published.
+- **State.** Merged in [#429](https://github.com/DeL-TaiseiOzaki/irori/pull/429)
+  and published as `v0.3.25-preview.1`; its three assets match `SHA256SUMS.txt`
+  and the download page offers 0.3.25.
 - **Check.** On a clean macOS and Windows device: the guide's GitHub sign-in,
   a real clone from the list, and a new vault with a real private repository.
   The guide asks nothing about AI CLIs or restoring an environment on purpose:

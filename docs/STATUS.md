@@ -1,9 +1,28 @@
 # Implementation status — notes, native agents and connection onboarding
 
+A setting holds from the moment it is chosen, 2026-12-04 (**0.3.26**,
+[0.3.26-preview.1](releases/0.3.26-preview.1.md), pull request open): #429's CI
+failed once in `properties-ui-smoke` with the fold open again on the next page.
+- **Cause.** `src/app/device-settings.ts` replaced its copy of the device record
+  with the host's answer, so a choice was read back only after its fsync'd write;
+  `PageProperties` reads the fold when it mounts, and a page opened sooner showed
+  it unfolded. An earlier write's answer could also replace a later choice, and
+  `layoutStorage`'s unsent pane sizes, with the record as it was.
+- **What it does.** The copy is the record the host last answered with the
+  choices on their way to it laid over it (`mergeDeviceSettings`, now shared with
+  `SettingsService.save`); pane sizes waiting for their debounced write are laid
+  over it too, and go through the same `save`. A refused choice drops out, so it
+  is undone while a choice made meanwhile stays.
+- **Verification** (Linux). `npm run build`, `npm test` and `npm run test:ui`
+  pass; `tests/device-settings-copy.test.ts` holds each write open with a
+  stand-in host, and fails on the previous copy (4 of 5) and passes on this one.
+
 A first-run guide that sets up one vault, 2026-12-04 (**0.3.25**, owner
 request, [ADR 080](decisions/080-first-run-setup-guide.md),
 [0.3.25-preview.1](releases/0.3.25-preview.1.md),
-[#429](https://github.com/DeL-TaiseiOzaki/irori/pull/429) open): the owner
+[#429](https://github.com/DeL-TaiseiOzaki/irori/pull/429), published as
+`v0.3.25-preview.1` from `e6947fe`; its three assets, downloaded anonymously,
+match `SHA256SUMS.txt`, and https://irori-ai.com/ offers 0.3.25): the owner
 asked for a more careful first run — ask first whether the person uses Git, then
 finish with clicks and minimal typing — and set the goal at one vault ready.
 - **What it does.** `Startup` reads the device's workspaces and vaults
