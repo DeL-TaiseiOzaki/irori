@@ -4,6 +4,11 @@ Current native-model evidence: [2026-09-23 acceptance](REAL-AGENT-ACCEPTANCE-202
 
 Transport follow-up, 2026-09-13: OpenCode uses the matching official SDK 1.18.30 for HTTP methods and types, with irori's bounded fetch and eventsource-parser subscription. Codex/Pi now share bounded JSONL framing and request lifetimes. The native entry points and saved handles below remain unchanged. Build, all five UI scripts and all 54 tests (including native controls) pass; no model inference was used. The ACP trial and migration decisions are in [reuse completion](REUSE-COMPLETION-2026-09-13.md).
 
+AG-UI, 2026-12-04: not adopted. No CLI irori runs speaks it, and AG-UI 1.0
+answers an approval or a question only across a run boundary, while these CLIs
+wait inside their turn. The [spike](research/spike-ag-ui-adoption.md) records
+the evidence and the conditions for revisiting it.
+
 Date: 2026-09-13. Codex, Claude Code, OpenCode and Pi are selectable in the ordinary AI panel. OpenCode/Pi are new integration previews; their real model-driven note edits and cloud-file access have not been accepted yet. No additional model API or embedded replacement agent was introduced.
 
 Hermes Agent and model selection, 2026-09-27: Hermes Agent (NousResearch
