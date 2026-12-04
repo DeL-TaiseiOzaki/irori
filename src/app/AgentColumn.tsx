@@ -36,6 +36,7 @@ import { useLanguage } from './useLanguage';
 import { useResource } from './useResource';
 import { useWindowItems } from './useWindowItems';
 import { AgentLog } from './AgentLog';
+import { ReferencePicker } from './ReferencePicker';
 import { PathBase, PathOpenerContext, type PathOpener } from './path-links';
 import { IroriAgentFolderSection } from './IroriAgentFolder';
 import { BrainTile } from './BrainTile';
@@ -78,6 +79,8 @@ export interface DockShared {
   spaces: Space[];
   /** The note open on the stage, which goes with a vault agent's instruction. */
   doc?: Document;
+  /** Read the current editor buffer without saving it, when reference preview opens. */
+  referenceDocument?: () => Document | undefined;
   docLayer?: string;
   /** Lines the person wrote in the open note. */
   personLineCount: number;
@@ -306,6 +309,8 @@ export function AgentColumn({
   // Events kept in the conversation but not sent to the view, and lines that could not be read.
   const [omitted, setOmitted] = useState({ earlier: 0, damaged: 0 });
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [referencePickerOpen, setReferencePickerOpen] = useState(false);
+  const [referenceDocument, setReferenceDocument] = useState<Document>();
   // One of the person's messages being edited, to go on from before it (ADR 017 D6),
   // with the draft it replaced in the composer.
   const [editing, setEditing] = useState<{ eventId: string; draft: string }>();
@@ -347,8 +352,6 @@ export function AgentColumn({
   const noteInContext =
     !irori && !!doc && doc.scopeId === space?.scopeId && noteOmitted !== noteKey;
   const personLinesOffered = shared.personLineCount > 0 && noteInContext;
-  const referenced =
-    !!doc && sources.some((ref) => ref.scopeId === doc.scopeId && ref.path === doc.path);
   const conversation = useRef<HTMLDivElement>(null);
   const followConversation = useRef(true);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -1073,6 +1076,39 @@ export function AgentColumn({
           </PathBase.Provider>
         </PathOpenerContext.Provider>
       </div>
+      {referencePickerOpen && !irori && space && (
+        <ReferencePicker
+          key={space.scopeId}
+          space={space}
+          doc={referenceDocument}
+          sources={sources}
+          onClose={() => setReferencePickerOpen(false)}
+          onAttach={async (source) => {
+            const openSource =
+              referenceDocument?.scopeId === source.scopeId &&
+              referenceDocument.path === source.path;
+            if (!openSource && source.scopeId !== space.scopeId)
+              throw Error(t('参照先を確認できませんでした。', 'Could not verify the reference.'));
+            if (
+              doc?.scopeId === source.scopeId &&
+              doc.path === source.path &&
+              !(await shared.save())
+            )
+              throw Error(
+                t(
+                  '編集中のノートを保存できませんでした。',
+                  'Could not save the note you were editing.',
+                ),
+              );
+            onSources((all) =>
+              all.length >= 20 ||
+              all.some((ref) => ref.scopeId === source.scopeId && ref.path === source.path)
+                ? all
+                : [...all, source],
+            );
+          }}
+        />
+      )}
       <div className="composer">
         {editing && (
           <div className="composer-editing" role="status">
@@ -1222,13 +1258,10 @@ export function AgentColumn({
               <button
                 className="context-add"
                 aria-label={t('参照に追加', 'Add as reference')}
-                disabled={!doc || sources.length >= 20 || referenced}
+                disabled={!space || sources.length >= 20 || sending}
                 onClick={() => {
-                  if (!doc) return;
-                  void shared.save().then((saved) => {
-                    if (saved)
-                      onSources((all) => [...all, { scopeId: doc.scopeId, path: doc.path }]);
-                  });
+                  setReferenceDocument(shared.referenceDocument ? shared.referenceDocument() : doc);
+                  setReferencePickerOpen(true);
                 }}
               >
                 <Icon name="plus" size={13} />

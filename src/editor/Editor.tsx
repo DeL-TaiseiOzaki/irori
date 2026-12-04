@@ -53,6 +53,7 @@ import { Dialog } from '../app/Dialog';
 import { reveal, useFinder, type Finder } from '../app/FindBar';
 import { findAll } from '../domain/find';
 import { findMarks, setFind } from './find';
+import { positionOffset, readingPositions } from './positions';
 // Crepe's own entry point and its combined stylesheet are flattened bundles that
 // import KaTeX and its fonts unconditionally, so `features: { Latex: false }` —
 // a runtime flag read after bundling — never removed them. Composing the builder
@@ -198,6 +199,8 @@ export interface EditorSelection {
   line?: number;
 }
 export interface EditorHandle {
+  /** Focuses an exact source line while preserving the undo history. */
+  focusSourceLine(line: number): boolean;
   getText(): string;
   /** What is selected, or undefined when nothing is. */
   selection(): EditorSelection | undefined;
@@ -311,6 +314,8 @@ export function Editor({
   readOnly = false,
   assistance = true,
   filename,
+  positionKey,
+  restorePosition = true,
   searchTarget,
   onSearchResult,
   authorship,
@@ -327,6 +332,10 @@ export function Editor({
   readOnly?: boolean;
   assistance?: boolean;
   filename?: string;
+  /** Stable scope + relative path identity; omitted for disposable previews. */
+  positionKey?: string;
+  /** Explicit navigation (including a properties hit) takes precedence. */
+  restorePosition?: boolean;
   searchTarget?: SearchTarget;
   onSearchResult?: (found: boolean) => void;
   authorship?: NoteAuthorship;
@@ -341,6 +350,7 @@ export function Editor({
   const authored = useRef(authorship);
   authored.current = authorship;
   const source = useRef<EditorView | null>(null);
+  const cancelPositionRestore = useRef(() => {});
   const assistanceConfig = useRef(new Compartment());
   const languageConfig = useRef(new Compartment());
   const assistanceEnabled = useRef(assistance);
@@ -377,6 +387,17 @@ export function Editor({
     ref,
     () => ({
       getText: () => snapshot.current(),
+      focusSourceLine: (line) => {
+        const view = source.current;
+        if (!view || line < 1 || line > view.state.doc.lines) return false;
+        cancelPositionRestore.current();
+        view.dispatch({
+          selection: { anchor: view.state.doc.line(line).from },
+          scrollIntoView: true,
+        });
+        view.focus();
+        return true;
+      },
       selection: () => selecting.current(),
       reveal: (quote, line) => revealing.current(quote, line),
     }),
@@ -391,6 +412,52 @@ export function Editor({
     let dead = false;
     let ready = false;
     let userEdited = false;
+    const scroller = root.current.closest<HTMLElement>('.document-scroll');
+    const remembered =
+      restorePosition && !navigation.current.searchTarget
+        ? readingPositions.get(positionKey, mode)
+        : undefined;
+    let top = remembered?.top ?? 0;
+    let left = remembered?.left ?? 0;
+    let frame = 0;
+    let cancelled = false;
+    const cancelRestore = () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+    };
+    const onScroll = () => {
+      if (scroller) {
+        top = scroller.scrollTop;
+        left = scroller.scrollLeft;
+      }
+    };
+    cancelPositionRestore.current = cancelRestore;
+    scroller?.addEventListener('scroll', onScroll);
+    for (const event of ['pointerdown', 'wheel', 'keydown'])
+      scroller?.addEventListener(event, cancelRestore, { capture: true, passive: true });
+    // Let the mounted editor measure itself before applying its saved viewport.
+    // A navigation or input in the meantime owns the viewport from then on.
+    const restoreScroll = (inner?: HTMLElement) => {
+      if (!positionKey) return;
+      frame = requestAnimationFrame(() => {
+        if (dead || cancelled) return;
+        if (scroller) {
+          scroller.scrollTop = remembered?.top ?? 0;
+          scroller.scrollLeft = remembered?.left ?? 0;
+          onScroll();
+        }
+        if (inner) {
+          inner.scrollTop = remembered?.innerTop ?? 0;
+          inner.scrollLeft = remembered?.innerLeft ?? 0;
+        }
+      });
+    };
+    const cleanPosition = () => {
+      cancelRestore();
+      scroller?.removeEventListener('scroll', onScroll);
+      for (const event of ['pointerdown', 'wheel', 'keydown'])
+        scroller?.removeEventListener(event, cancelRestore, true);
+    };
     if (mode === 'source') {
       const view = new EditorView({
         parent: root.current,
@@ -424,6 +491,14 @@ export function Editor({
         }),
       });
       source.current = view;
+      if (remembered)
+        view.dispatch({
+          selection: {
+            anchor: positionOffset(remembered.anchor, view.state.doc.length),
+            head: positionOffset(remembered.head, view.state.doc.length),
+          },
+        });
+      restoreScroll(view.scrollDOM);
       snapshot.current = () => view.state.sliceDoc();
       selecting.current = () => {
         const { from, to } = view.state.selection.main;
@@ -438,6 +513,7 @@ export function Editor({
         const exact = nearest(text, positionsOf(text, whole), line);
         const from = exact ?? nearest(text, positionsOf(text, head), line);
         if (from === undefined) return false;
+        cancelRestore();
         view.dispatch({
           selection: { anchor: from, head: from + (exact === undefined ? head : whole).length },
           scrollIntoView: true,
@@ -463,6 +539,7 @@ export function Editor({
         show(index, scroll) {
           const at = found[index];
           if (at === undefined) return;
+          if (scroll) cancelRestore();
           view.dispatch({
             effects: [
               setFind.of({ query: view.state.field(findMarks).query, current: at }),
@@ -489,6 +566,8 @@ export function Editor({
       };
       foundChanged.current();
       if (navigation.current.searchTarget) {
+        cancelRestore();
+        if (scroller) scroller.scrollTop = 0;
         // CodeMirror positions count a line separator as one character, even
         // when sliceDoc preserves the original CRLF encoding on disk.
         const match = sourceMatch(view.state.doc.toString(), navigation.current.searchTarget);
@@ -502,6 +581,15 @@ export function Editor({
         navigation.current.onSearchResult?.(!!match);
       }
       return () => {
+        readingPositions.set(positionKey, mode, {
+          anchor: view.state.selection.main.anchor,
+          head: view.state.selection.main.head,
+          top,
+          left,
+          innerTop: view.scrollDOM.scrollTop,
+          innerLeft: view.scrollDOM.scrollLeft,
+        });
+        cleanPosition();
         source.current = null;
         selecting.current = () => undefined;
         revealing.current = () => false;
@@ -721,6 +809,20 @@ export function Editor({
         else {
           ready = true;
           crepe.setReadonly(readOnly);
+          if (remembered)
+            crepe.editor.action((ctx) => {
+              const view = ctx.get(editorViewCtx);
+              const max = view.state.doc.content.size;
+              view.dispatch(
+                view.state.tr.setSelection(
+                  TextSelection.between(
+                    view.state.doc.resolve(positionOffset(remembered.anchor, max)),
+                    view.state.doc.resolve(positionOffset(remembered.head, max)),
+                  ),
+                ),
+              );
+            });
+          restoreScroll();
           const markdown = () => snapshot.current().replace(/\r\n/g, '\n');
           selecting.current = () =>
             crepe.editor.action((ctx) => {
@@ -744,6 +846,7 @@ export function Editor({
               const head = quoteHead(quote);
               const shown = renderedRanges(view.state.doc, head);
               if (!shown.length) return false;
+              cancelRestore();
               const source = markdown();
               const written = positionsOf(source, head);
               // Rendered and source occurrences pair up only when both count the same.
@@ -790,6 +893,7 @@ export function Editor({
                 });
               shown ||= move;
             }
+            if (scroll) cancelRestore();
             if (!scroll || !current || shown) return;
             // A block not drawn yet is brought into view, and draws its marks then.
             const at = view.domAtPos(current.from).node;
@@ -845,6 +949,8 @@ export function Editor({
           foundChanged.current();
           const target = navigation.current.searchTarget;
           if (target) {
+            cancelRestore();
+            if (scroller) scroller.scrollTop = 0;
             const found = crepe.editor.action((ctx) => {
               const view = ctx.get(editorViewCtx);
               const match = richMatch(
@@ -870,6 +976,19 @@ export function Editor({
         if (!dead) onError?.(error);
       });
     return () => {
+      if (ready)
+        crepe.editor.action((ctx) => {
+          const { anchor, head } = ctx.get(editorViewCtx).state.selection;
+          readingPositions.set(positionKey, mode, {
+            anchor,
+            head,
+            top,
+            left,
+            innerTop: 0,
+            innerLeft: 0,
+          });
+        });
+      cleanPosition();
       dead = true;
       selecting.current = () => undefined;
       revealing.current = () => false;
@@ -887,7 +1006,7 @@ export function Editor({
       setZoomed(undefined);
       if (wasReady) void crepe.destroy();
     };
-  }, [mode, readOnly]);
+  }, [mode, readOnly, positionKey]);
   useEffect(() => {
     const views = source.current ? [source.current] : [...codeBlocks.current];
     for (const view of views)

@@ -1,0 +1,96 @@
+import { _electron as electron, expect } from '@playwright/test';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { FileService } from '../src/host/files';
+import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+
+const base = await mkdtemp(path.join(tmpdir(), 'irori note changes '));
+const root = path.join(base, 'Notes');
+await mkdir(root);
+const files = new FileService(path.join(base, 'device'));
+await files.init();
+await files.register(root, 'Review notes', 'personal');
+const paragraphs = Array.from({ length: 22 }, (_, i) => `Paragraph ${i + 1}.`);
+const original = '---\ntitle: Review\n---\n' + paragraphs.join('\n\n') + '\n';
+const filename = path.join(root, 'review.md');
+await writeFile(filename, original);
+await writeFile(path.join(root, 'other.md'), '# Other note\n');
+await chooseJapanese(files.dataDir);
+const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
+delete env.ELECTRON_RUN_AS_NODE;
+const app = await electron.launch({
+  args: [
+    ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+    '.',
+  ],
+  env,
+});
+try {
+  const page = await app.firstWindow();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(String(error)));
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
+  await page.getByRole('checkbox', { name: /Review notes/ }).check();
+  await page.getByRole('button', { name: '選択したスペースを開く', exact: true }).click();
+  const open = (name: string) =>
+    page.locator('.brain-panel').getByRole('button', { name, exact: true }).click();
+  const more = page.getByRole('button', { name: 'その他', exact: true });
+  const review = page.getByRole('region', { name: '開いてからの変更', exact: true });
+  const showReview = async () => {
+    await more.click();
+    await page.getByRole('menuitemcheckbox', { name: '開いてからの変更' }).click();
+    await page.keyboard.press('Escape');
+    await expect(review).toBeVisible();
+  };
+  await open('review');
+  const rich = page.locator('.ProseMirror');
+  // Edit distinct rendered paragraphs, then let autosave reach the real file.
+  for (const i of [1, 20]) {
+    await rich.getByText(paragraphs[i], { exact: true }).click();
+    await page.keyboard.press('End');
+    await page.keyboard.insertText(' Updated.');
+  }
+  await expect.poll(() => readFile(filename, 'utf8')).toContain('Paragraph 21. Updated.');
+  await showReview();
+  const hunks = review.locator('.note-hunk');
+  await expect(hunks).toHaveCount(2);
+  await expect(hunks.nth(0)).toContainText('- Paragraph 2.');
+  await expect(hunks.nth(1)).toContainText('+ Paragraph 21. Updated.');
+  await expect(review).not.toContainText('Paragraph 10.');
+  const source = page.locator('.document-editor.source .cm-content');
+  // First switch to source, then navigate within the same editor. YAML counts as file lines.
+  for (const [line, expected] of [
+    [44, 'Paragraph 21. Updated.'],
+    [6, 'Paragraph 2. Updated.'],
+  ] as const) {
+    await review.getByRole('button', { name: `ソースの ${line} 行目へ`, exact: true }).click();
+    await expect(source).toBeFocused();
+    await page.keyboard.press('Shift+End');
+    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe(expected);
+  }
+  await more.click();
+  await page.getByRole('menuitem', { name: 'ノート表示に戻る' }).click();
+  await expect(rich).toContainText('Paragraph 21. Updated.');
+  // A tool editing the open file on disk should appear alongside the person's changes.
+  const saved = await readFile(filename, 'utf8');
+  await writeFile(filename, saved.replace('Paragraph 11.', 'External revision.'));
+  await more.click();
+  await page.getByRole('menuitem', { name: '再読み込み', exact: true }).click();
+  await expect(rich).toContainText('External revision.');
+  await expect(hunks).toHaveCount(3);
+  await expect(hunks.nth(1)).toContainText('- Paragraph 11.');
+  await expect(hunks.nth(1)).toContainText('+ External revision.');
+  await open('other');
+  await expect(rich).toContainText('Other note');
+  await open('review');
+  await showReview();
+  await expect(review).toContainText('変更はありません。');
+  expect(errors).toEqual([]);
+  console.log(
+    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, and a fresh baseline on reopening.',
+  );
+} finally {
+  await app.close();
+  await rm(base, { recursive: true, force: true });
+}
