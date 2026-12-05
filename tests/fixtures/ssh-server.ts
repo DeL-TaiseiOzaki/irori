@@ -5,6 +5,23 @@ import ssh2 from 'ssh2';
 const { Server, utils } = ssh2;
 
 /**
+ * An ed25519 host key, in the OpenSSH form, that ssh2 reads back. ssh2 1.17.0's
+ * `generateKeyPairSync('ed25519')` drops a public key's leading zero byte, about
+ * one key in 256, and its own parser then refuses the key; such a key is made
+ * again. A refusal that keeps coming is not that, and is thrown.
+ */
+export function hostKey() {
+  let refused: Error | undefined;
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const key = utils.generateKeyPairSync('ed25519').private;
+    const parsed = utils.parseKey(key);
+    if (!(parsed instanceof Error)) return key;
+    refused = parsed;
+  }
+  throw refused;
+}
+
+/**
  * An SSH server on a loopback port that the system's `ssh` signs in to, for
  * what a host asks while it does: each of `asks` in turn, as one
  * keyboard-interactive question (a password, then a verification code). A wrong
@@ -17,10 +34,9 @@ export async function sshServer(options: {
   home?: string;
   run?: (command: string) => { output: string; code: number };
 }) {
-  const key = utils.generateKeyPairSync('ed25519');
   const state = { logins: 0, connections: 0, commands: [] as string[] };
   const clients = new Set<{ end(): void }>();
-  const server = new Server({ hostKeys: [key.private] }, (client) => {
+  const server = new Server({ hostKeys: [hostKey()] }, (client) => {
     state.connections++;
     clients.add(client);
     client.on('close', () => clients.delete(client));
