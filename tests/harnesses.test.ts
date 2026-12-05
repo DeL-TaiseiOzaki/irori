@@ -7,6 +7,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FileService } from '../src/host/files';
 import { AgentService } from '../src/agents/service';
+import { YourAiService } from '../src/host/you';
 import { latestConversation } from './fixtures/conversations';
 import type { AgentEvent, AgentId, StartRun } from '../src/domain/types';
 import { classify } from '../src/domain/scopes';
@@ -886,3 +887,41 @@ test('Model lists are read from each installed CLI once per version', fixtureOpt
     'Claude Code aliases stand in',
   );
 });
+
+test(
+  'a run with any CLI leaves its conversation in ~/irori/sessions for every agent (protocol fixture)',
+  fixtureOptions,
+  async (t) => {
+    const { space, files } = await setup(t);
+    const home = path.join(files.dataDir, '..', 'home');
+    const you = new YourAiService(files.dataDir, home);
+    for (const agent of ['antigravity', 'pi'] as const) {
+      let end!: () => void;
+      const done = new Promise<void>((resolve) => (end = resolve));
+      const service = new AgentService(
+        files,
+        (event) => event.type === 'done' && end(),
+        undefined,
+        undefined,
+        you,
+      );
+      t.after(() => service.cancel());
+      service.start({ scopeId: space.scopeId, agent, prompt: 'ordinary request' });
+      await done;
+      const conversation = await latestConversation(files.dataDir, space.scopeId, agent);
+      const folder = path.join(home, 'irori', 'sessions');
+      assert.equal(await service.sessions(), folder);
+      const [header, ...lines] = (
+        await readFile(path.join(folder, `${conversation.meta!.id}.jsonl`), 'utf8')
+      )
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line));
+      assert.equal(header.cli, agent);
+      assert.deepEqual(header.nativeSessions, [conversation.native!.handle]);
+      assert.equal(lines[0].role, 'user');
+      assert.match(lines[0].text, /ordinary request/);
+      assert.equal(lines.at(-1).type, 'done');
+    }
+  },
+);

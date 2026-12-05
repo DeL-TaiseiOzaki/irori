@@ -28,6 +28,7 @@ import { readLocalJson, writeLocalFile, writeLocalJson } from '../host/local-jso
 import { SerialQueue } from '../host/serial-queue';
 import type { DeviceIdentity } from '../host/device';
 import { t } from '../domain/i18n';
+import { removeSession, sessionCurrent, writeSession } from './session-files';
 import { attachmentLimit, attachmentRef, type AttachmentRef } from '../domain/attachments';
 
 const MiB = 1024 * 1024;
@@ -392,6 +393,11 @@ export class ConversationStore {
   private loaded?: Promise<void>;
   private timer?: NodeJS.Timeout;
   private clock = 0;
+  /**
+   * The folder every conversation is also written to as one JSONL file
+   * (`session-files.ts`); without it, as in most tests, none is written.
+   */
+  sessions?: () => Promise<string>;
   constructor(
     dataDir: string,
     private device: DeviceIdentity,
@@ -1138,7 +1144,40 @@ export class ConversationStore {
       });
       const state = this.states.get(id);
       if (state?.active) await this.writeState({ ...state, active: undefined });
+      // A copy for every agent to read; the run's record above is what counts.
+      await this.exportSession(id).catch(() => {});
     });
+  }
+  /** Writes the conversation's session file; called in its queue. */
+  private async exportSession(id: string) {
+    const folder = await this.sessions?.();
+    if (!folder) return;
+    await this.drain(id);
+    const meta = await this.meta(id);
+    const lines = await this.rawLines(id);
+    await writeSession(
+      folder,
+      meta,
+      lines.flatMap(({ line }) => (line && !line.aside ? [line] : [])),
+    );
+  }
+  /**
+   * Writes the session file of every conversation whose file is missing or older
+   * than the conversation, such as one renamed, rewound or kept before session
+   * files, and answers the folder.
+   */
+  async exportSessions() {
+    const folder = await this.sessions?.();
+    if (!folder) return undefined;
+    await this.init();
+    await this.scan();
+    for (const id of [...this.metas.keys()])
+      await this.queued(id, async () => {
+        const dir = this.dir(id);
+        const sources = [path.join(dir, 'meta.json'), path.join(dir, 'events.jsonl')];
+        if (!(await sessionCurrent(folder, id, sources))) await this.exportSession(id);
+      }).catch(() => {});
+    return folder;
   }
   private update(id: string, change: (meta: ConversationMeta) => ConversationMeta) {
     return this.queued(id, async () => {
@@ -1304,7 +1343,7 @@ export class ConversationStore {
       return said.filter((entry) => entry.text.trim());
     });
   }
-  /** Removes irori's folder for the conversation; the CLI's own transcript is not touched. */
+  /** Removes irori's folder and session file for the conversation; the CLI's own transcript is not touched. */
   remove(id: string) {
     return this.queued(id, async () => {
       await this.init();
@@ -1318,6 +1357,9 @@ export class ConversationStore {
           ),
         );
       const dir = this.dir(id);
+      // Its session file goes first: one left behind would keep what the person deleted.
+      const sessions = await this.sessions?.().catch(() => undefined);
+      if (sessions) await removeSession(sessions, id);
       const stat = await ifExists(fs.lstat(dir));
       // A link is removed as a link; what it points to is not irori's to delete.
       if (stat?.isDirectory()) await fs.rm(dir, { recursive: true, force: true });

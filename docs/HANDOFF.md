@@ -1,5 +1,19 @@
 # irori continuation handoff
 
+**Every conversation as a session file every agent reads, 0.3.29** (owner
+request, 2026-12-05, [ADR 081](decisions/081-session-files-for-every-agent.md),
+[0.3.29-preview.1](releases/0.3.29-preview.1.md)).
+- **What changed.** `ConversationStore.finish` writes
+  `~/irori/sessions/<id>.jsonl` (beside the irori agent's folder) from irori's
+  own record at the end of every run; `exportSessions` writes missing or older
+  files at start and before `irori sessions [<id>]` answers, for the irori
+  agent and every vault agent (`src/agents/session-files.ts`).
+- **State.** On branch `claude/irori-sessions-jsonl`, pull request open; not
+  published.
+- **Check.** No real CLI was run. The CLIs' own stores (Claude Code's
+  `~/.claude/projects`, Codex's `~/.codex/sessions`, the Antigravity CLI's
+  `~/.gemini/antigravity-cli`) are listed in ADR 081 and are not read.
+
 **A selection made right after focusing a note holds, 0.3.28** (2026-12-04,
 [0.3.28-preview.1](releases/0.3.28-preview.1.md)).
 - **What changed.** The lockfile takes prosemirror-view 1.42.9. In 1.42.3, the

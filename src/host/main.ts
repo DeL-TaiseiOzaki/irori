@@ -644,6 +644,7 @@ app
       checkOntology: (scopeId) => bundle.ontology(scopeId),
       runRoutine: (ref, input) => routines.run(ref, input),
       running: (scopeId) => agents.running(scopeId),
+      sessions: () => agents.sessions(),
       announce: ({ workspace, scopeId }) =>
         emit(scopeId ? { type: 'files', scopeId } : { type: 'vaults', workspace }),
     });

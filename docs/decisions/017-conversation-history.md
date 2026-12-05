@@ -247,6 +247,10 @@ migration.
 
 ### D9 — Host boundary
 
+> Narrowed on 2026-12-05 by [ADR 081](081-session-files-for-every-agent.md):
+> every conversation is also written to `~/irori/sessions`, which every agent
+> reads with `irori sessions`.
+
 The conversation store, the storage folder and search live in the host. The
 renderer reaches them through narrow `HostAPI` methods (list, open, search,
 rename, pin, archive, delete, clone, rewind, move storage) and never receives

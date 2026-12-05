@@ -182,6 +182,20 @@ repeated. `conversations-migrated.json` marks it done. Records that cannot be
 read are left in place and named in the mark. The old files stay for one
 release and are then removed. Nothing is sent to a model.
 
+## Session files
+
+Every conversation is also written as `sessions/<id>.jsonl` beside the irori
+agent's folder (`~/irori/sessions` by default), for every agent to read with
+`irori sessions [<id>]` ([ADR 081](decisions/081-session-files-for-every-agent.md),
+0.3.29). The first line describes the session (`type: "session"`, id, CLI,
+model, owner, title, times and `nativeSessions`, the CLI's own session ids);
+each later line is one event of the view (time, run, role, type, text, a tool's
+details, a run's outcome), a streamed reply joined and set-aside lines left out.
+The file is rewritten at the end of every run, and at start and before
+`irori sessions` answers for a conversation whose file is missing or older than
+its folder's files. Deleting a conversation deletes its file. A vault on an SSH
+host keeps its conversations, and no session files, on that host.
+
 ## Host boundary
 
 The store, the queue and native handles live in the host. The renderer reaches
@@ -190,9 +204,17 @@ them through `agentConversations`, `agentConversation`, `createConversation`,
 `deleteConversation`, `queueAgentMessage`, `removeQueuedMessage`,
 `startNextQueued`, `sendQueuedNow`, `rewindConversation`,
 `forkConversation` and `start`, and never receives the folder's path. Agents are
-not given the conversations folder.
+not given the conversations folder; they read the session files above.
 
 ## Verification
+
+- `tests/session-files.test.ts`: a run's session file (header, a streamed
+  reply joined, a tool's details, file mode), a second run, conversations from
+  before session files, a rename and a rewind written again, the list and one
+  session as text, a file that is not a session, and deletion.
+  `tests/harnesses.test.ts` writes one through the agent service with the
+  Antigravity CLI and Pi fixtures; `tests/irori-command.test.ts` runs
+  `irori sessions` as the irori agent and a vault agent.
 
 - `tests/conversations.test.ts`: the folder, title and file modes; appends,
   streamed ids across writes and the 1 MiB mark; damaged `meta.json`, a damaged

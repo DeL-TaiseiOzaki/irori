@@ -1,5 +1,18 @@
 # Implementation status — notes, native agents and connection onboarding
 
+Every conversation as a session file every agent reads, 2026-12-05
+(**0.3.29**, [0.3.29-preview.1](releases/0.3.29-preview.1.md),
+[ADR 081](decisions/081-session-files-for-every-agent.md); not yet merged or
+published): every conversation irori keeps is also written as
+`~/irori/sessions/<id>.jsonl`, a line describing the session and one line per
+event, rewritten when each run ends. At start and before `irori sessions`
+answers, a missing or older file is written again. `irori sessions [<id>]`
+lists them or shows one, for the irori agent and every vault agent.
+- **Verification** (Linux). `npm run build` and `npm test` pass, including
+  `tests/session-files.test.ts`, a fixture run with the Antigravity CLI and
+  Pi in `tests/harnesses.test.ts`, and the command in
+  `tests/irori-command.test.ts`. No real CLI was run.
+
 A selection made right after focusing a note holds, 2026-12-04 (**0.3.28**,
 [0.3.28-preview.1](releases/0.3.28-preview.1.md),
 [#436](https://github.com/DeL-TaiseiOzaki/irori/pull/436), published as

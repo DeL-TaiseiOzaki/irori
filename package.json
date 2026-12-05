@@ -1,6 +1,6 @@
 {
   "name": "irori",
-  "version": "0.3.28",
+  "version": "0.3.29",
   "private": true,
   "type": "module",
   "description": "A note-centered local agent workspace",

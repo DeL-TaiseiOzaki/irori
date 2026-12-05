@@ -45,6 +45,7 @@ import { MessageChannel, Steering } from './steering';
 import type { FileService } from '../host/files';
 import type { SetupContext } from '../host/agent-setup';
 import type { SessionBinding } from './sessions';
+import { sessionsFolder } from './session-files';
 import {
   ConversationStore,
   notYours,
@@ -602,6 +603,15 @@ export class AgentService {
         void this.stop(run);
       }
     });
+    // Every conversation is also a JSONL file in `~/irori/sessions` for every agent to read.
+    if (you) {
+      this.conversations.sessions = async () => sessionsFolder((await you.load()).root);
+      void this.conversations.exportSessions().catch(() => {});
+    }
+  }
+  /** Brings the session files up to date and answers their folder (`irori sessions`). */
+  sessions() {
+    return this.conversations.exportSessions();
   }
   /** Whether a run of the brain's own agent is in progress, apart from your AI's holds. */
   running(scopeId: string) {

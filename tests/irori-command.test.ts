@@ -14,6 +14,7 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -27,6 +28,7 @@ import { YourAiService } from '../src/host/you';
 import { AgentSetup } from '../src/host/agent-setup';
 import { addNoteComment, resolveNoteComment } from '../src/host/comments';
 import { AgentService } from '../src/agents/service';
+import { writeSession } from '../src/agents/session-files';
 import { CloudService } from '../src/cloud/service';
 import { RepositoryGit } from '../src/cloud/repositories';
 import { WorkFolders } from '../src/host/work-folders';
@@ -1447,3 +1449,41 @@ test(
     assert.match(listed.stdout, /^Your vault:\n- Research: folder /);
   },
 );
+
+test('irori sessions lists every conversation on this computer to the irori agent and a vault agent alike', async (t) => {
+  const { base, deps } = await device(t);
+  const folder = path.join(base, 'home', 'irori', 'sessions');
+  const id = randomUUID();
+  await writeSession(
+    folder,
+    {
+      schemaVersion: 1,
+      id,
+      owner: { kind: 'irori-agent', id: randomUUID(), name: 'irori' },
+      agent: 'codex',
+      model: null,
+      title: 'Codex で話したこと',
+      titleSource: 'first-message',
+      createdAt: '2026-12-01T10:00:00.000Z',
+      updatedAt: '2026-12-01T10:05:00.000Z',
+      linkedNote: null,
+      vaults: [],
+      pinned: false,
+      archived: false,
+      forkedFrom: null,
+      native: {},
+    },
+    [],
+  );
+  await assert.rejects(new AgentSetup(deps).run(['sessions'], base), /not available here/);
+  const setup = new AgentSetup({ ...deps, sessions: async () => folder });
+  for (const context of [{}, { vault: randomUUID() }]) {
+    const list = await setup.run(['sessions'], base, context);
+    assert.match(
+      list,
+      new RegExp(`${id}  2026-12-01 10:05  Codex  irori agent  Codex で話したこと`),
+    );
+  }
+  assert.match(await setup.run(['sessions', id], base), /^Codex で話したこと\nCodex · irori agent/);
+  assert.match(await setup.run(['help'], base, { vault: randomUUID() }), /irori sessions \[<id>\]/);
+});
