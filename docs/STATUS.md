@@ -2,8 +2,11 @@
 
 Every conversation is one file in ~/irori/sessions, which every agent reads,
 2026-12-05 (**0.3.29**, [0.3.29-preview.1](releases/0.3.29-preview.1.md),
-[ADR 081](decisions/081-session-files-for-every-agent.md); not yet merged or
-published): `ConversationStore` keeps each conversation as
+[ADR 081](decisions/081-session-files-for-every-agent.md),
+[#439](https://github.com/DeL-TaiseiOzaki/irori/pull/439), published as
+`v0.3.29-preview.1` from `3e1e414`; verified by its pull request CI, its three
+assets, downloaded anonymously, match `SHA256SUMS.txt`, and
+https://irori-ai.com/ offers 0.3.29): `ConversationStore` keeps each conversation as
 `~/irori/sessions/<id>.jsonl`, its metadata on the first line and its events
 appended after it, and nowhere else; a metadata change rewrites the file
 atomically. Each start of irori and of a vault host moves the
