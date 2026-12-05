@@ -206,7 +206,7 @@ test(
       (row) => row.id === mineId,
     ) as ConversationSummary[];
     assert.ok(origin, 'the irori agent’s conversation is listed as its own');
-    const metas = await conversationMetas(path.join(base, 'device'));
+    const metas = await conversationMetas(path.join(base, 'device'), await service.sessions());
     assert.ok(metas.some((meta) => meta.handedBy?.conversationId === mineId));
     assert.deepEqual(
       metas.find((meta) => meta.id === mineId)?.vaults,

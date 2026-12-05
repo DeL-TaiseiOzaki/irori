@@ -908,17 +908,20 @@ test(
       t.after(() => service.cancel());
       service.start({ scopeId: space.scopeId, agent, prompt: 'ordinary request' });
       await done;
-      const conversation = await latestConversation(files.dataDir, space.scopeId, agent);
       const folder = path.join(home, 'irori', 'sessions');
       assert.equal(await service.sessions(), folder);
+      // The conversation is kept there and nowhere else.
+      assert.ok(!(await readdir(files.dataDir)).includes('conversations'));
+      const conversation = await latestConversation(files.dataDir, space.scopeId, agent, folder);
       const [header, ...lines] = (
         await readFile(path.join(folder, `${conversation.meta!.id}.jsonl`), 'utf8')
       )
         .trim()
         .split('\n')
         .map((line) => JSON.parse(line));
-      assert.equal(header.cli, agent);
-      assert.deepEqual(header.nativeSessions, [conversation.native!.handle]);
+      assert.equal(header.type, 'session');
+      assert.equal(header.agent, agent);
+      assert.ok(conversation.native?.handle, 'the CLI session id is kept');
       assert.equal(lines[0].role, 'user');
       assert.match(lines[0].text, /ordinary request/);
       assert.equal(lines.at(-1).type, 'done');

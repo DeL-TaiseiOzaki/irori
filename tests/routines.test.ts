@@ -1036,7 +1036,7 @@ test(
     assert.equal(step.conversation?.agent, 'pi');
     // The step is a conversation of its own (ADR 017), naming the routine's run, and
     // its native session is never kept: the person's conversations are not touched.
-    const [meta] = await conversationMetas(files.dataDir);
+    const [meta] = await conversationMetas(files.dataDir, await agents.sessions());
     assert.equal(meta.id, step.conversation?.conversationId);
     assert.deepEqual(meta.routine, { runId: run.id, step: 0 });
     assert.equal(meta.title, 'ルーティン: Ask（ステップ 1）');

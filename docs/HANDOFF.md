@@ -1,13 +1,18 @@
 # irori continuation handoff
 
-**Every conversation as a session file every agent reads, 0.3.29** (owner
-request, 2026-12-05, [ADR 081](decisions/081-session-files-for-every-agent.md),
+**Every conversation is one file in ~/irori/sessions, which every agent reads,
+0.3.29** (owner request, 2026-12-05,
+[ADR 081](decisions/081-session-files-for-every-agent.md),
 [0.3.29-preview.1](releases/0.3.29-preview.1.md)).
-- **What changed.** `ConversationStore.finish` writes
-  `~/irori/sessions/<id>.jsonl` (beside the irori agent's folder) from irori's
-  own record at the end of every run; `exportSessions` writes missing or older
-  files at start and before `irori sessions [<id>]` answers, for the irori
-  agent and every vault agent (`src/agents/session-files.ts`).
+- **What changed.** `ConversationStore` (`src/agents/conversations.ts`) keeps
+  each conversation as `~/irori/sessions/<id>.jsonl` (beside the irori agent's
+  folder; `<data>/sessions` on a vault host): metadata on the first line,
+  events appended after it, a metadata change rewriting the file atomically.
+  The owner asked that the old and new stores never coexist, so
+  `moveConversationFolders` (`src/agents/conversation-migration.ts`) moves the
+  `<data>/conversations/<id>/` folders at each start and removes them.
+  `irori sessions [<id>]` (`src/agents/session-files.ts`) reads the folder for
+  the irori agent and every vault agent.
 - **State.** On branch `claude/irori-sessions-jsonl`, pull request open; not
   published.
 - **Check.** No real CLI was run. The CLIs' own stores (Claude Code's

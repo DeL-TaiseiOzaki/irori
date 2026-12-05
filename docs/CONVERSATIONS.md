@@ -2,7 +2,9 @@
 
 What irori keeps of the conversations with vault agents and the irori agent,
 as of **0.1.60** ([ADR 017](decisions/017-conversation-history.md) stage 1), with
-stage 3's rewind, copy and rebuilt context from **0.2.58** (ADR 017 D6). Stage 2,
+stage 3's rewind, copy and rebuilt context from **0.2.58** (ADR 017 D6), each
+conversation one file in `~/irori/sessions` from **0.3.29**
+([ADR 081](decisions/081-session-files-for-every-agent.md)). Stage 2,
 the choice of folder and search, is still to come. Earlier behavior (a bounded
 display window per space, CLI and checkout) is described in the history of this
 file.
@@ -28,12 +30,12 @@ file.
   continues only in the workspace it began in. Since 0.1.99 the columns, tabs and
   conversations on show are also kept per workspace, and the host refuses to
   show a named irori agent conversation in another workspace (ADR 034 D2). Conversations from before 0.1.94
-  have no workspace and appear in none; their folders stay. A vault keeps one
+  have no workspace and appear in none; their files stay. A vault keeps one
   history wherever it is opened, and a routine's irori agent step is kept in the
   routine's workspace.
 - **この指示を編集してやり直す** on a person's message that started a run puts
   it back in the composer with its files. Sending sets that message and
-  everything after it aside (kept in `events.jsonl`, out of the view) and goes
+  everything after it aside (kept in its file, out of the view) and goes
   on from before it. **ここから分岐** on a run's end copies the conversation
   through that run into a new one, opened as a tab ([ADR 017](decisions/017-conversation-history.md) D6).
   Files the agent changed are not restored.
@@ -55,7 +57,7 @@ file.
   renamed, pinned, archived and deleted. Deleting asks first and says that the
   CLI's own history stays, and so do the copies of notes and materials its runs
   used, which irori keeps in its data folder; it removes the conversation's own
-  folder only. Sending in an archived
+  file only. Sending in an archived
   conversation brings it back.
 - The title is the first line of the first instruction, cut at 50 characters
   (whole characters, emoji included). A renamed title is never replaced. A
@@ -65,21 +67,27 @@ file.
 ## Storage
 
 ```
-<data>/conversations/<id>/meta.json     metadata, rewritten atomically
-<data>/conversations/<id>/events.jsonl  events, one per line, appended only
-<data>/conversation-state/<id>.json     this device's queue and run in progress
-<data>/device.json                      this device's id
+~/irori/sessions/<id>.jsonl          the conversation: its metadata, then its events
+<data>/conversation-state/<id>.json  this device's queue and run in progress
+<data>/device.json                   this device's id
 ```
 
-- **meta.json** (`conversationMeta` in `src/domain/conversation.ts`): owner
+- **One file per conversation**, beside the irori agent's folder
+  (`~/irori/sessions`, [ADR 081](decisions/081-session-files-for-every-agent.md)),
+  and nowhere else. A vault host keeps its vaults' in `<data>/sessions` on its
+  host ([SSH-HOSTS](SSH-HOSTS.md)).
+- **The first line** is the metadata, with `type: "session"`
+  (`conversationMeta` in `src/domain/conversation.ts`): owner
   (`vault` or `irori-agent`, its id and its name then), CLI, model, title and
   where it came from, times, linked note, the vaults the irori agent's
   hand-offs reached, pin and archive, `forkedFrom` (null until stage 3), a
   routine step's `routine` or a hand-off's `handedBy`, the irori agent's
   `workspace` (the id of the workspace it began in), `access` (the access its
   last run used, from 0.2.57) and `native`. Keys a later version adds are read
-  and kept.
-- **events.jsonl** (`storedEvent` in `src/agents/conversations.ts`): each line
+  and kept. A change to it (a run's start and end, a rename, a pin) rewrites
+  the file once, atomically, the events byte for byte.
+- **Every later line** is an event (`storedEvent` in
+  `src/agents/conversations.ts`): each line
   has an id, the run's id, a time, a role (`user` or `agent`), a type and the
   text and details. Permission and question requests are kept as status text,
   never as something to answer. A streamed reply keeps one id; when it spans
@@ -104,7 +112,7 @@ file.
   deleted when empty. Claiming a queued instruction removes it from the queue
   and records the run, with the instruction, in one atomic write before the
   person's message is appended and the CLI starts.
-- Files are private (0600, folders 0700) and must be ordinary files; a folder
+- Files are private (0600, folders 0700) and must be ordinary files; a file
   that is a link is listed as damaged and deleted as a link only.
 
 ## Native sessions
@@ -163,10 +171,10 @@ file.
 
 ## Damage
 
-- A damaged `meta.json` lists the conversation as unreadable, with only
+- A damaged first line lists the conversation as unreadable, with only
   **削除**; it is never replaced. Its owner, when still readable, keeps it in the
   right list; otherwise it is listed for every owner so it can be removed.
-- A damaged line of `events.jsonl` is skipped and counted; the view says how many
+- A damaged event line is skipped and counted; the view says how many
   lines could not be read, and later turns still append.
 - A damaged queue record blocks sends to that conversation with the reason.
 - A damaged `device.json` blocks runs with the reason; it is not replaced.
@@ -180,21 +188,28 @@ handle without a record becomes an empty 以前の会話. The same record always
 becomes the same conversation id, so an interrupted migration adds nothing when
 repeated. `conversations-migrated.json` marks it done. Records that cannot be
 read are left in place and named in the mark. The old files stay for one
-release and are then removed. Nothing is sent to a model.
+release and are then removed. Nothing is sent to a model. From 0.3.29 a record
+is written straight into `~/irori/sessions`.
 
-## Session files
+## Conversation folders before 0.3.29
 
-Every conversation is also written as `sessions/<id>.jsonl` beside the irori
-agent's folder (`~/irori/sessions` by default), for every agent to read with
-`irori sessions [<id>]` ([ADR 081](decisions/081-session-files-for-every-agent.md),
-0.3.29). The first line describes the session (`type: "session"`, id, CLI,
-model, owner, title, times and `nativeSessions`, the CLI's own session ids);
-each later line is one event of the view (time, run, role, type, text, a tool's
-details, a run's outcome), a streamed reply joined and set-aside lines left out.
-The file is rewritten at the end of every run, and at start and before
-`irori sessions` answers for a conversation whose file is missing or older than
-its folder's files. Deleting a conversation deletes its file. A vault on an SSH
-host keeps its conversations, and no session files, on that host.
+From 0.1.60 to 0.3.28 a conversation was a folder,
+`<data>/conversations/<id>/` with `meta.json` and `events.jsonl`. Each start of
+irori and of a vault host moves them ([ADR 081](decisions/081-session-files-for-every-agent.md)):
+`meta.json` becomes the first line and `events.jsonl` follows unchanged, then
+the folder is removed, and `conversations/` once empty. A damaged `meta.json` is
+kept whole on the first line and listed for deletion as before; a folder with
+neither file is removed; a link is removed as a link. A file already in
+`sessions` was written by a start that stopped before removing the folder, and
+is kept. What cannot be moved stays and is tried again at the next start.
+
+## Every agent reads them
+
+`irori sessions` lists the conversations in `~/irori/sessions`, newest first,
+with the folder; `irori sessions <id>` prints one as text (the person's
+messages, replies, a tool's name, a run's end; tool details and set-aside lines
+left in the file) with the CLI's own session ids. It is every agent's: the
+irori agent's and every vault agent's (ADR 081).
 
 ## Host boundary
 
@@ -203,21 +218,22 @@ them through `agentConversations`, `agentConversation`, `createConversation`,
 `renameConversation`, `pinConversation`, `archiveConversation`,
 `deleteConversation`, `queueAgentMessage`, `removeQueuedMessage`,
 `startNextQueued`, `sendQueuedNow`, `rewindConversation`,
-`forkConversation` and `start`, and never receives the folder's path. Agents are
-not given the conversations folder; they read the session files above.
+`forkConversation` and `start`, and never receives the folder's path. Agents
+reach the folder through `irori sessions` (ADR 081).
 
 ## Verification
 
-- `tests/session-files.test.ts`: a run's session file (header, a streamed
-  reply joined, a tool's details, file mode), a second run, conversations from
-  before session files, a rename and a rewind written again, the list and one
-  session as text, a file that is not a session, and deletion.
-  `tests/harnesses.test.ts` writes one through the agent service with the
-  Antigravity CLI and Pi fixtures; `tests/irori-command.test.ts` runs
-  `irori sessions` as the irori agent and a vault agent.
-
-- `tests/conversations.test.ts`: the folder, title and file modes; appends,
-  streamed ids across writes and the 1 MiB mark; damaged `meta.json`, a damaged
+- `tests/session-files.test.ts`: a conversation as one file (first line,
+  events, file mode, nothing in the data directory), a rename keeping the
+  events byte for byte, the list and one conversation as text, a rewind and a
+  copy, the folders of before moved (a damaged one kept whole, an empty one and
+  a link removed, a second start). `tests/harnesses.test.ts` keeps one through
+  the agent service with the Antigravity CLI and Pi fixtures in
+  `~/irori/sessions`; `tests/irori-command.test.ts` runs `irori sessions` as the
+  irori agent and a vault agent; `tests/remote-hosts.test.ts` finds a vault
+  host's in its `<data>/sessions`.
+- `tests/conversations.test.ts`: the file, title and file modes; appends,
+  streamed ids across writes and the 1 MiB mark; a damaged first line, a damaged
   and a cut line; the queue across conversations and restart; a claim
   interrupted before its message; limits; rename, pin, archive and delete.
 - `tests/sessions.test.ts`: the device id; resume only with the same access; a
@@ -235,7 +251,8 @@ not given the conversations folder; they read the session files above.
 - `tests/conversation-migration.test.ts`: records of a vault and the irori
   agent, a handle alone, damaged and misfiled records, the old files unchanged
   and a second run.
-- `scripts/conversations-ui-smoke.ts`: the migrated conversation, 新しい会話, a
+- `scripts/conversations-ui-smoke.ts`: the migrated conversation, a conversation
+  kept as a folder before 0.3.29 moved to `~/irori/sessions`, 新しい会話, a
   send waiting behind another conversation's run, rename, pin, archive, delete,
   restart, and the irori agent's separate history.
 - Real CLIs were not run for this change.

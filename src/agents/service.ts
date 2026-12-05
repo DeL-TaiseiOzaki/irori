@@ -597,21 +597,23 @@ export class AgentService {
     void pruneAntigravityHookFolders(files.dataDir, (id) => this.runs.has(id)).catch(() => {});
     void pruneCodexRoles(files.dataDir, (id) => this.runs.has(id)).catch(() => {});
     // An unwritable history is a whole-device fault, so every run stops.
-    this.conversations = new ConversationStore(files.dataDir, this.device, () => {
-      for (const run of [...this.runs.values()]) {
-        this.publish(run, 'error', historyUnsaved());
-        void this.stop(run);
-      }
-    });
-    // Every conversation is also a JSONL file in `~/irori/sessions` for every agent to read.
-    if (you) {
-      this.conversations.sessions = async () => sessionsFolder((await you.load()).root);
-      void this.conversations.exportSessions().catch(() => {});
-    }
+    this.conversations = new ConversationStore(
+      files.dataDir,
+      this.device,
+      () => {
+        for (const run of [...this.runs.values()]) {
+          this.publish(run, 'error', historyUnsaved());
+          void this.stop(run);
+        }
+      },
+      // On the person's device, `~/irori/sessions` beside the irori agent's folder (ADR 081).
+      you && sessionsFolder(you.defaultFolderNow()),
+    );
   }
-  /** Brings the session files up to date and answers their folder (`irori sessions`). */
-  sessions() {
-    return this.conversations.exportSessions();
+  /** The folder of conversations, each one JSONL file, with what runs said so far written (`irori sessions`). */
+  async sessions() {
+    await this.conversations.flush();
+    return this.conversations.folder;
   }
   /** Whether a run of the brain's own agent is in progress, apart from your AI's holds. */
   running(scopeId: string) {

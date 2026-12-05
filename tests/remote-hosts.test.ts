@@ -526,7 +526,7 @@ test(
     assert.equal(started?.delegate?.scopeId, vault.scopeId);
     assert.ok(mine().some((event) => event.delegate?.state === 'reported'));
     // The hand-off is one conversation of the vault, kept on the host.
-    const kept = await readdir(path.join(far.home, '.irori-host/data/conversations'));
+    const kept = await readdir(path.join(far.home, '.irori-host/data/sessions'));
     assert.equal(kept.length, 1);
   },
 );
@@ -1040,7 +1040,11 @@ test(
       (await remote.agent<ConversationSummary[]>('agentConversations', [vault.scopeId]))[0].title,
       'Far work',
     );
-    assert.deepEqual(await readdir(path.join(dataDir, 'conversations')).catch(() => []), []);
+    // It is kept on the host, as one file, and nothing of it on this device.
+    assert.deepEqual(await readdir(path.join(dataDir, 'sessions')).catch(() => []), []);
+    assert.deepEqual(await readdir(path.join(far.home, '.irori-host/data/sessions')), [
+      `${id}.jsonl`,
+    ]);
     // An instruction waits in the conversation's queue there until the window starts it.
     await remote.agent('queueAgentMessage', [
       {

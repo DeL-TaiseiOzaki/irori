@@ -12,11 +12,12 @@ import {
 import { t } from '../domain/i18n';
 import { writeLocalFile, writeLocalJson } from '../host/local-json';
 import {
-  conversationsFolder,
+  dataSessionsFolder,
   deviceState,
   jsonLine,
   newMeta,
   rootDigest,
+  sessionHeader,
   stateFolder,
   storedEvent,
   storedLine,
@@ -90,8 +91,11 @@ export async function migrateConversations(
     youId?: string;
     /** A registered vault's name, for the conversation's owner. */
     spaceName: (scopeId: string) => string | undefined;
+    /** Where conversations are kept (ADR 081). */
+    folder?: string;
   },
 ): Promise<Migration | undefined> {
+  const folder = options.folder ?? dataSessionsFolder(dataDir);
   const marker = path.join(dataDir, 'conversations-migrated.json');
   if (
     await fs.lstat(marker).then(
@@ -120,7 +124,7 @@ export async function migrateConversations(
         if (!binding) continue;
         if (sessionKey(binding) !== key) throw Error('The record does not match its file name');
         const handle = session && sessionKey(session.value) === key ? session.value : undefined;
-        if (await migrate(dataDir, key, binding, record?.value, handle, deviceId, options))
+        if (await migrate(dataDir, folder, key, binding, record?.value, handle, deviceId, options))
           result.migrated++;
       } catch (error) {
         result.skipped.push(key);
@@ -133,6 +137,7 @@ export async function migrateConversations(
 
 async function migrate(
   dataDir: string,
+  folder: string,
   key: string,
   binding: { scopeId: string; agent: (typeof agentIds)[number]; root: string },
   record: z.infer<typeof legacyConversation> | undefined,
@@ -141,10 +146,10 @@ async function migrate(
   options: { youId?: string; spaceName: (scopeId: string) => string | undefined },
 ) {
   const id = migratedId(key);
-  const dir = path.join(conversationsFolder(dataDir), id);
-  // Its metadata is written last: a folder that has it was migrated by an earlier start.
+  const file = path.join(folder, `${id}.jsonl`);
+  // The file is written at once: one that is there was migrated by an earlier start.
   if (
-    await fs.lstat(path.join(dir, 'meta.json')).then(
+    await fs.lstat(file).then(
       () => true,
       () => false,
     )
@@ -173,7 +178,6 @@ async function migrate(
     lines.push(
       storedLine({ runId: record.activeRunId, type: 'error', text: unconfirmedRun() }, at),
     );
-  await fs.mkdir(dir, { recursive: true, mode: 0o700 });
   const queued = (record?.queued ?? []).map((item, index) =>
     queuedMessage.parse({
       ...item,
@@ -192,34 +196,93 @@ async function migrate(
         queued,
       }),
     );
-  await writeLocalFile(path.join(dir, 'events.jsonl'), lines.map(jsonLine).join(''));
   const you = binding.scopeId === options.youId;
-  await writeLocalJson(
-    path.join(dir, 'meta.json'),
-    conversationMeta.parse(
-      newMeta({
-        id,
-        owner: conversationOwner(
-          binding.scopeId,
-          you ? undefined : (options.spaceName(binding.scopeId) ?? path.basename(binding.root)),
-        ),
-        agent: binding.agent,
-        model: null,
-        title: t('以前の会話', 'Earlier conversation'),
-        titleSource: 'migration',
-        createdAt: at,
-        linkedNote: null,
-        native: session
-          ? {
-              [deviceId]: {
-                handle: session.handle,
-                access: session.access,
-                root: rootDigest(session.root),
-              },
-            }
-          : {},
-      }),
-    ),
+  const meta = conversationMeta.parse(
+    newMeta({
+      id,
+      owner: conversationOwner(
+        binding.scopeId,
+        you ? undefined : (options.spaceName(binding.scopeId) ?? path.basename(binding.root)),
+      ),
+      agent: binding.agent,
+      model: null,
+      title: t('以前の会話', 'Earlier conversation'),
+      titleSource: 'migration',
+      createdAt: at,
+      linkedNote: null,
+      native: session
+        ? {
+            [deviceId]: {
+              handle: session.handle,
+              access: session.access,
+              root: rootDigest(session.root),
+            },
+          }
+        : {},
+    }),
   );
+  await writeLocalFile(file, sessionHeader(meta) + lines.map(jsonLine).join(''));
   return true;
+}
+
+const uuidName = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** A regular file's bytes, or undefined when there is none. */
+const ordinaryFile = async (file: string) =>
+  (await fs.lstat(file).catch(() => undefined))?.isFile() ? fs.readFile(file) : undefined;
+
+/**
+ * ADR 081: the conversations irori kept as folders in `<data>/conversations`
+ * (`meta.json` and `events.jsonl`, 0.1.60 to 0.3.28) become one file each in
+ * `folder`, the metadata on its first line, and the old folder is removed, so
+ * that they are kept in one place only. A file that is there already was
+ * written by an earlier start that stopped before removing the folder. A
+ * damaged `meta.json` stays damaged, kept whole on the first line, and is
+ * listed for deletion as before. What cannot be moved stays for the next start
+ * and is returned; nothing is sent to a model.
+ */
+export async function moveConversationFolders(dataDir: string, folder: string) {
+  const old = path.join(dataDir, 'conversations');
+  const entries = await fs.readdir(old, { withFileTypes: true }).catch((error) => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  });
+  if (!entries) return [];
+  const failed: string[] = [];
+  for (const entry of entries) {
+    const from = path.join(old, entry.name);
+    const to = path.join(folder, `${entry.name}.jsonl`);
+    try {
+      const moved = await fs.lstat(to).then(
+        () => true,
+        () => false,
+      );
+      // Anything but a conversation's folder was never one irori could read; a link goes as a link.
+      if (entry.isDirectory() && uuidName.test(entry.name) && !moved) {
+        const meta = await ordinaryFile(path.join(from, 'meta.json'));
+        const events = (await ordinaryFile(path.join(from, 'events.jsonl'))) ?? Buffer.alloc(0);
+        // A folder whose creation stopped before its metadata holds nothing.
+        if (meta || events.length) {
+          let header: string;
+          try {
+            const value: unknown = JSON.parse(meta!.toString('utf8'));
+            if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error();
+            header = jsonLine({ type: 'session', ...value });
+          } catch {
+            header = jsonLine({
+              type: 'session',
+              id: entry.name,
+              unreadable: meta?.toString('utf8') ?? null,
+            });
+          }
+          await writeLocalFile(to, Buffer.concat([Buffer.from(header), events]));
+        }
+      }
+      await fs.rm(from, { recursive: true, force: true });
+    } catch (error) {
+      failed.push(entry.name);
+      console.warn('A conversation could not be moved', entry.name, String(error));
+    }
+  }
+  if (!failed.length) await fs.rm(old, { recursive: true, force: true });
+  return failed;
 }

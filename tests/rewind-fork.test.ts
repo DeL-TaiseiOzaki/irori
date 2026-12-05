@@ -144,10 +144,7 @@ test(
       'reply to second',
     ]);
     const conversation = await service.conversation(space.scopeId, 'codex', id);
-    const stored = await readFile(
-      path.join(files.dataDir, 'conversations', id, 'events.jsonl'),
-      'utf8',
-    );
+    const stored = await readFile(path.join(files.dataDir, 'sessions', `${id}.jsonl`), 'utf8');
     assert.equal(stored.match(/"aside":/g)?.length, 3);
     assert.equal(conversation.earlier, 0);
     await say('codex', id, 'third, edited');

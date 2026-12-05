@@ -44,7 +44,8 @@ import { KnowledgeStore } from '../knowledge/store';
 import { AgentService } from '../agents/service';
 import { YourAiService } from './you';
 import { DeviceIdentity } from './device';
-import { migrateConversations } from '../agents/conversation-migration';
+import { migrateConversations, moveConversationFolders } from '../agents/conversation-migration';
+import { sessionsFolder } from '../agents/session-files';
 import { migrateToVault } from './vault-rename';
 import { brainAgentNames, sharedSchemaId } from '../domain/you';
 import { AuthorshipStore } from '../knowledge/authorship';
@@ -322,13 +323,20 @@ app
       },
     );
     // Conversations kept per space, CLI and checkout become conversations (ADR 017 D8),
-    // once and before any run; a failure leaves the old records to try again next start.
+    // and those kept as folders in the data directory become files in ~/irori/sessions
+    // (ADR 081), once and before any run; a failure leaves the old records to try again
+    // next start.
     const identity = new DeviceIdentity(files.dataDir);
+    const sessions = sessionsFolder((await you.load()).root);
     await migrateConversations(files.dataDir, {
       deviceId: () => identity.id(),
       youId: (await you.load()).id,
       spaceName: (scopeId) => files.list().find((space) => space.scopeId === scopeId)?.name,
+      folder: sessions,
     }).catch((error) => console.warn('Saved conversations could not be migrated', String(error)));
+    await moveConversationFolders(files.dataDir, sessions).catch((error) =>
+      console.warn('Saved conversations could not be moved', String(error)),
+    );
     // The Schema settings take a vault's id, the irori agent's, whose folder is its
     // Schema, or the shared Schema's, kept inside that folder (ADR 027).
     const schemaFolder = async (scopeId: string) =>
