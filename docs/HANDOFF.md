@@ -13,8 +13,9 @@
   `<data>/conversations/<id>/` folders at each start and removes them.
   `irori sessions [<id>]` (`src/agents/session-files.ts`) reads the folder for
   the irori agent and every vault agent.
-- **State.** On branch `claude/irori-sessions-jsonl`, pull request open; not
-  published.
+- **State.** Merged in [#439](https://github.com/DeL-TaiseiOzaki/irori/pull/439)
+  and published as `v0.3.29-preview.1`; its three assets match `SHA256SUMS.txt`
+  and the download page offers 0.3.29.
 - **Check.** No real CLI was run. The CLIs' own stores (Claude Code's
   `~/.claude/projects`, Codex's `~/.codex/sessions`, the Antigravity CLI's
   `~/.gemini/antigravity-cli`) are listed in ADR 081 and are not read.
