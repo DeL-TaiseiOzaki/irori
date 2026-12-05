@@ -1,5 +1,37 @@
 # Implementation status — notes, native agents and connection onboarding
 
+A selection made right after focusing a note holds, 2026-12-04 (**0.3.28**,
+[0.3.28-preview.1](releases/0.3.28-preview.1.md), pull request open):
+[#427](https://github.com/DeL-TaiseiOzaki/irori/pull/427)'s CI failed once in
+`reading-position-ui-smoke`, line 77. After reopening `reading` and focusing it,
+the remembered selection read `""`.
+- **Cause.** prosemirror-view 1.42.3 handles focus with a timer that, 20 ms
+  later, writes the editor's selection to the DOM whenever the DOM selection
+  differs from the one it last read. The smoke focuses and presses Ctrl+End,
+  Home and Shift+End at once. The next key forces the first two moves to be read;
+  the Shift+End selection waits for `selectionchange`. Under load the timer fired
+  33–56 ms after focus, before that event, and wrote the stale collapsed
+  selection over it. Logs added to a local build showed both failures:
+  - Line 65: the selection was wiped before the test read it.
+  - Line 77: the test read the selection before it was wiped, so the collapsed
+    selection was the one saved and brought back on reopening.
+- **What it does.** The lockfile moves prosemirror-view to 1.42.9. Its focus
+  timer writes back only if the DOM selection has not moved since focus
+  ("Fix an issue that could cause a selection change right after focus to be
+  overwritten by the old selection"). It requires prosemirror-model 1.25.12 or
+  later, so the model moves from 1.25.11 to 1.25.13. Every dependent's range
+  (`^1.41.3` and similar) already accepts both versions, so `package.json` keeps
+  its dependencies. 1.43 and later were not taken because 1.43.0 moves mouse
+  selection into the library.
+- **Verification** (Linux). `npm run build`, `npm test` and `npm run test:ui`
+  pass. `scripts/reading-position-ui-smoke.ts` was run with three busy CPU
+  cores:
+  - 1.42.3: 7 of 20 runs failed, 6 at line 65 and 1 at line 77.
+  - 1.42.9: 0 of 60 runs failed.
+
+  Without load, 1.42.3 failed 3 of 22 runs, plus 2 of 30 more with the logs
+  added.
+
 **Note editor maintenance, 0.3.27 preview 1 (2026-12-04).** Reference searches
 and previews share the existing request handling. The file pane and reading
 position use fewer state checks. [PR #432](https://github.com/DeL-TaiseiOzaki/irori/pull/432)

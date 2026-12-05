@@ -1,5 +1,15 @@
 # irori continuation handoff
 
+**A selection made right after focusing a note holds, 0.3.28** (2026-12-04,
+[0.3.28-preview.1](releases/0.3.28-preview.1.md)).
+- **What changed.** The lockfile takes prosemirror-view 1.42.9. In 1.42.3, the
+  focus handler's delayed write-back overwrote a keyboard selection made right
+  after focus, which made `reading-position-ui-smoke` fail intermittently.
+  prosemirror-model moves to 1.25.13 with it, and `package.json` is unchanged.
+- **State.** On branch `claude/reading-position-focus-race`; pull request open.
+- **Check.** prosemirror-view 1.43 and later handle mouse selection in the
+  library. Moving to them is a separate change with its own selection checks.
+
 **A setting holds from the moment it is chosen, 0.3.26** (2026-12-04,
 [0.3.26-preview.1](releases/0.3.26-preview.1.md)).
 - **What changed.** The window's copy of the device settings lays the choices
