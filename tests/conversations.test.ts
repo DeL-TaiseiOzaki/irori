@@ -34,22 +34,30 @@ async function fixture(t: TestContext) {
     prompt,
     ...extra,
   });
-  const folder = (id: string) => path.join(dataDir, 'conversations', id);
+  /** A conversation's one file: its metadata on the first line, then its events (ADR 081). */
+  const file = (id: string) => path.join(dataDir, 'sessions', `${id}.jsonl`);
   t.after(async () => {
     await store.flush();
     await rm(dataDir, { recursive: true, force: true });
   });
-  return { dataDir, open, store, owner, placement, input, folder };
+  return { dataDir, open, store, owner, placement, input, file };
 }
+/** The event lines of a conversation's file, after its first line. */
 async function lines(file: string) {
-  return (await readFile(file, 'utf8')).split('\n').filter(Boolean);
+  return (await readFile(file, 'utf8')).split('\n').filter(Boolean).slice(1);
 }
+/** The metadata on a conversation file's first line. */
+async function header(file: string) {
+  return JSON.parse((await readFile(file, 'utf8')).split('\n')[0]);
+}
+/** What follows a conversation file's first line. */
+const afterHeader = (text: string) => text.slice(text.indexOf('\n') + 1);
 
-test('A conversation is a folder of metadata and events, made on its first instruction and titled by its first line', async (t) => {
-  const { dataDir, open, store, owner, placement, input, folder } = await fixture(t);
+test('A conversation is one file of metadata and events, made on its first instruction and titled by its first line', async (t) => {
+  const { dataDir, open, store, owner, placement, input, file } = await fixture(t);
   const id = store.reserve(owner.id, 'pi');
   // A reserved id writes nothing until an instruction arrives.
-  await assert.rejects(stat(path.join(dataDir, 'conversations')));
+  await assert.rejects(stat(path.join(dataDir, 'sessions')));
   const title = 'あ'.repeat(48) + '👨‍👩‍👧' + 'い'.repeat(10);
   const sources = [{ scopeId: randomUUID(), path: '資料/出典.md' }];
   const queue = await store.enqueue(
@@ -59,7 +67,8 @@ test('A conversation is a folder of metadata and events, made on its first instr
   );
   queue[0].prompt = 'changed';
   sources[0].path = 'changed.md';
-  const meta = JSON.parse(await readFile(path.join(folder(id), 'meta.json'), 'utf8'));
+  const meta = await header(file(id));
+  assert.equal(meta.type, 'session');
   assert.equal(meta.id, id);
   assert.deepEqual(meta.owner, owner);
   assert.equal(meta.agent, 'pi');
@@ -67,17 +76,17 @@ test('A conversation is a folder of metadata and events, made on its first instr
   assert.equal(meta.titleSource, 'first-message');
   assert.equal(meta.linkedNote, 'Wiki/選択.md');
   assert.deepEqual(meta.native, {});
-  assert.deepEqual((await readdir(folder(id))).sort(), ['events.jsonl', 'meta.json']);
+  assert.deepEqual(await readdir(path.join(dataDir, 'sessions')), [`${id}.jsonl`]);
+  assert.ok(!(await readdir(dataDir)).includes('conversations'));
   // The queue is this device's: it stays in the data directory, never in the conversation.
-  assert.doesNotMatch(await readFile(path.join(folder(id), 'meta.json'), 'utf8'), /次の行/);
+  assert.doesNotMatch(await readFile(file(id), 'utf8'), /次の行/);
   const restarted = open();
   const saved = await restarted.read(id);
   assert.equal(saved.queued[0].prompt, `\n  ${title}\n次の行  `);
   assert.equal(saved.queued[0].notePath, 'Wiki/選択.md');
   assert.equal(saved.queued[0].sources?.[0].path, '資料/出典.md');
   if (posix) {
-    assert.equal((await stat(path.join(folder(id), 'meta.json'))).mode & 0o777, 0o600);
-    assert.equal((await stat(path.join(folder(id), 'events.jsonl'))).mode & 0o777, 0o600);
+    assert.equal((await stat(file(id))).mode & 0o777, 0o600);
     assert.equal(
       (await stat(path.join(dataDir, 'conversation-state', `${id}.json`))).mode & 0o777,
       0o600,
@@ -101,13 +110,13 @@ test('A conversation is a folder of metadata and events, made on its first instr
 });
 
 test('Events are appended, a streamed reply keeps one id across writes, and details over 1 MiB keep a marker', async (t) => {
-  const { open, store, owner, placement, input, folder } = await fixture(t);
+  const { open, store, owner, placement, input, file } = await fixture(t);
   const id = randomUUID();
   const runId = randomUUID();
   const eventId = randomUUID();
   await store.begin(id, placement, { runId, eventId }, input('最初の指示'));
-  const file = path.join(folder(id), 'events.jsonl');
-  const first = await readFile(file, 'utf8');
+  const path_ = file(id);
+  const first = afterHeader(await readFile(path_, 'utf8'));
   const reply = randomUUID();
   store.event(id, { id: reply, runId, type: 'text', text: '途中までの' });
   await store.flush();
@@ -132,9 +141,9 @@ test('Events are appended, a streamed reply keeps one id across writes, and deta
     questions: [{ id: 'q', title: '選択' }],
   });
   await store.finish(id, { runId, type: 'done', text: '完了', outcome: 'completed' });
-  // Append only: what was written stays byte for byte.
-  assert.ok((await readFile(file, 'utf8')).startsWith(first));
-  const stored = (await lines(file)).map((line) => JSON.parse(line));
+  // Events are appended only: what was written stays byte for byte after the first line.
+  assert.ok(afterHeader(await readFile(path_, 'utf8')).startsWith(first));
+  const stored = (await lines(path_)).map((line) => JSON.parse(line));
   assert.equal(stored.filter((line) => line.id === reply).length, 2, 'two writes, one id');
   assert.ok(stored.filter((line) => line.id === long).length >= 3, 'a long reply spans lines');
   const tool = stored.find((line) => line.call === 'call-1' && !line.result);
@@ -169,8 +178,8 @@ test('Events are appended, a streamed reply keeps one id across writes, and deta
   assert.ok(events.every((event) => event.conversationId === id && event.agent === 'pi'));
 });
 
-test('A damaged meta.json is listed and never replaced; a damaged line is skipped and later turns still append', async (t) => {
-  const { open, store, owner, placement, input, folder } = await fixture(t);
+test('A damaged first line is listed and never replaced; a damaged line is skipped and later turns still append', async (t) => {
+  const { open, store, owner, placement, input, file } = await fixture(t);
   const a = randomUUID();
   const b = randomUUID();
   for (const id of [a, b]) {
@@ -180,12 +189,11 @@ test('A damaged meta.json is listed and never replaced; a damaged line is skippe
     store.event(id, { runId, type: 'tool', text: 'tool' });
     await store.finish(id, { runId, type: 'done', text: '完了', outcome: 'completed' });
   }
-  const file = path.join(folder(a), 'events.jsonl');
-  const written = await lines(file);
-  written[1] = '{broken';
-  await writeFile(file, written.join('\n') + '\n');
+  const written = (await readFile(file(a), 'utf8')).split('\n').filter(Boolean);
+  written[2] = '{broken';
+  await writeFile(file(a), written.join('\n') + '\n');
   // A crash in the middle of a write leaves a line without its end.
-  await appendFile(file, '{"id":"half a line');
+  await appendFile(file(a), '{"id":"half a line');
   let restarted = open();
   const read = await restarted.read(a);
   assert.equal(read.damaged, 2);
@@ -201,25 +209,27 @@ test('A damaged meta.json is listed and never replaced; a damaged line is skippe
   assert.equal(after.events.at(-2)?.text, 'again');
   assert.equal(after.events.at(-1)?.outcome, 'completed');
 
-  const metaFile = path.join(folder(b), 'meta.json');
-  for (const content of [
+  const events = afterHeader(await readFile(file(b), 'utf8'));
+  for (const first of [
     '{broken',
-    JSON.stringify({ schemaVersion: 1, id: b, owner: { id: owner.id }, title: 3 }),
+    JSON.stringify({ type: 'session', schemaVersion: 1, id: b, owner: { id: owner.id }, title: 3 }),
+    JSON.stringify({ ...(await header(file(a))), type: 'other' }),
   ]) {
-    await writeFile(metaFile, content);
+    const content = `${first}\n${events}`;
+    await writeFile(file(b), content);
     restarted = open();
     const rows = await restarted.list(owner.id);
     const row = rows.find((item) => item.id === b);
     assert.ok(row && 'damaged' in row, JSON.stringify(rows));
-    assert.match(row.damaged, /meta\.json/);
-    await assert.rejects(restarted.read(b), /meta\.json/);
-    await assert.rejects(restarted.enqueue(b, placement, input('new')), /meta\.json/);
-    assert.equal(await readFile(metaFile, 'utf8'), content);
+    assert.match(row.damaged, /1 行目|first line/);
+    await assert.rejects(restarted.read(b), /1 行目|first line/);
+    await assert.rejects(restarted.enqueue(b, placement, input('new')), /1 行目|first line/);
+    assert.equal(await readFile(file(b), 'utf8'), content);
   }
   // Its owner still readable, a damaged row stays out of another owner's list.
   assert.equal((await restarted.list(randomUUID())).length, 0);
   await restarted.remove(b);
-  await assert.rejects(stat(folder(b)));
+  await assert.rejects(stat(file(b)));
   assert.deepEqual(
     (await restarted.list(owner.id)).map((row) => row.id),
     [a],
@@ -258,13 +268,12 @@ test('Pending instructions stay on this device, come back paused and run oldest 
   assert.equal(next?.conversationId, y);
   assert.equal(next?.item.prompt, 'y1\nbody of y1');
   assert.equal((await restarted.read(x)).queued[0].prompt, 'x2\nbody of x2');
-  // Nothing about the queue is in the conversations folder.
+  // Nothing about the queue is in the conversations' files.
   for (const id of [x, y])
-    for (const name of ['meta.json', 'events.jsonl'])
-      assert.doesNotMatch(
-        await readFile(path.join(dataDir, 'conversations', id, name), 'utf8'),
-        /body of (x2|y1)/,
-      );
+    assert.doesNotMatch(
+      await readFile(path.join(dataDir, 'sessions', `${id}.jsonl`), 'utf8'),
+      /body of (x2|y1)/,
+    );
   await restarted.removeQueued(y, y1.id);
   await assert.rejects(restarted.removeQueued(y, y1.id), /送信待ちにありません/);
   await assert.rejects(stat(path.join(dataDir, 'conversation-state', `${y}.json`)));
@@ -327,7 +336,7 @@ test('Queue count and byte limits refuse additions without dropping accepted ins
 });
 
 test('Rename, pin, archive and delete change only irori’s copy', async (t) => {
-  const { dataDir, open, store, owner, placement, input, folder } = await fixture(t);
+  const { dataDir, open, store, owner, placement, input, file } = await fixture(t);
   const ids: string[] = [];
   for (const prompt of ['one', 'two', 'three']) {
     const id = randomUUID();
@@ -353,10 +362,7 @@ test('Rename, pin, archive and delete change only irori’s copy', async (t) => 
     [one, three, two],
     'pinned first; an archived row is still listed, marked',
   );
-  assert.equal(
-    JSON.parse(await readFile(path.join(folder(one), 'meta.json'), 'utf8')).titleSource,
-    'person',
-  );
+  assert.equal((await header(file(one))).titleSource, 'person');
   assert.equal(
     await store.latest(owner.id, 'pi'),
     two,
@@ -364,26 +370,23 @@ test('Rename, pin, archive and delete change only irori’s copy', async (t) => 
   );
   // Sending in an archived conversation brings it back.
   await store.enqueue(three, placement, input('back'));
-  assert.equal(
-    JSON.parse(await readFile(path.join(folder(three), 'meta.json'), 'utf8')).archived,
-    false,
-  );
+  assert.equal((await header(file(three))).archived, false);
   await assert.rejects(store.remove(three), /取り消して/);
   const [item] = (await store.read(three)).queued;
   await store.removeQueued(three, item.id);
   await store.remove(three);
-  await assert.rejects(stat(folder(three)));
+  await assert.rejects(stat(file(three)));
   const runId = randomUUID();
   await store.begin(two, placement, { runId, eventId: randomUUID() }, input('busy'));
   await assert.rejects(store.remove(two), /停止/);
   await store.finish(two, { runId, type: 'done', text: '完了', outcome: 'completed' });
   if (posix) {
-    // A conversation folder that is a link is removed as a link.
+    // A conversation file that is a link is removed as a link.
     const outside = path.join(dataDir, 'outside');
     await mkdir(outside);
     await writeFile(path.join(outside, 'keep.txt'), 'keep');
     const linked = randomUUID();
-    await symlink(outside, folder(linked));
+    await symlink(outside, file(linked));
     const fresh = open();
     assert.ok((await fresh.list(owner.id)).some((row) => row.id === linked && 'damaged' in row));
     await fresh.remove(linked);
@@ -392,12 +395,12 @@ test('Rename, pin, archive and delete change only irori’s copy', async (t) => 
 });
 
 test('A failed claim leaves its queued instruction where it was', async (t) => {
-  const { open, store, placement, input, folder } = await fixture(t);
+  const { open, store, placement, input, file } = await fixture(t);
   const id = randomUUID();
   const [queued] = await store.enqueue(id, placement, input('Keep me'));
-  const file = path.join(folder(id), 'events.jsonl');
-  await rm(file);
-  await mkdir(file);
+  // The store knows its metadata; the file it appends to is no longer a file.
+  await rm(file(id));
+  await mkdir(file(id));
   await assert.rejects(
     store.begin(
       id,
@@ -406,7 +409,7 @@ test('A failed claim leaves its queued instruction where it was', async (t) => {
       input('Keep me'),
       queued.id,
     ),
-    /regular file|EISDIR/,
+    /通常のファイル|ordinary file|EISDIR/,
   );
   const restarted = open();
   assert.equal(await restarted.pending(placement.owner.id), 1);
@@ -414,14 +417,14 @@ test('A failed claim leaves its queued instruction where it was', async (t) => {
 });
 
 test('Line and paragraph separators and lone carriage returns stay inside their event', async (t) => {
-  const { open, store, placement, input, folder } = await fixture(t);
+  const { open, store, placement, input, file } = await fixture(t);
   const id = randomUUID();
   const runId = randomUUID();
   await store.begin(id, placement, { runId, eventId: randomUUID() }, input('区切り を含む指示'));
   store.event(id, { runId, type: 'text', text: '日本語 の 応答\rです' });
   store.event(id, { runId, type: 'tool', text: 'read', details: '{"a":" "}' });
   await store.finish(id, { runId, type: 'done', text: '完了', outcome: 'completed' });
-  const raw = await readFile(path.join(folder(id), 'events.jsonl'), 'utf8');
+  const raw = await readFile(file(id), 'utf8');
   assert.ok(!raw.includes(' ') && !raw.includes(' '));
   const { events, damaged } = await open().read(id);
   assert.equal(damaged, 0);
@@ -431,7 +434,7 @@ test('Line and paragraph separators and lone carriage returns stay inside their 
 });
 
 test('Long histories keep the newest events, join buffered text and count earlier and damaged events', async (t) => {
-  const { store, placement, input, folder } = await fixture(t);
+  const { store, placement, input, file } = await fixture(t);
   const id = randomUUID();
   const runId = randomUUID();
   await store.begin(id, placement, { runId, eventId: randomUUID() }, input('first'));
@@ -440,7 +443,7 @@ test('Long histories keep the newest events, join buffered text and count earlie
   const reply = randomUUID();
   store.event(id, { id: reply, runId, type: 'text', text: 'saved' });
   await store.flush();
-  await appendFile(path.join(folder(id), 'events.jsonl'), '{broken}\n');
+  await appendFile(file(id), '{broken}\n');
   store.event(id, { id: reply, runId, type: 'text', text: ' and buffered' });
   let value = await store.read(id);
   assert.equal(value.events.length, 1000);
@@ -477,21 +480,20 @@ test('The history byte window keeps whole UTF-8 replies including the event cros
 });
 
 test('Large tool histories open within a bounded heap while their full details stay on disk', async (t) => {
-  const { dataDir, store, placement, input, folder } = await fixture(t);
+  const { dataDir, store, placement, input, file } = await fixture(t);
   const id = randomUUID();
   const runId = randomUUID();
   await store.begin(id, placement, { runId, eventId: randomUUID() }, input('first'));
   await store.finish(id, { runId, type: 'done', text: 'done', outcome: 'completed' });
-  const file = path.join(folder(id), 'events.jsonl');
   const details = 'x'.repeat(256 * 1024);
   for (let batch = 0; batch < 20; batch++)
     await appendFile(
-      file,
+      file(id),
       Array.from({ length: 20 }, () =>
         jsonLine(storedLine({ runId, type: 'tool', text: 'tool', details })),
       ).join(''),
     );
-  assert.ok((await stat(file)).size > 100 * 1024 * 1024);
+  assert.ok((await stat(file(id))).size > 100 * 1024 * 1024);
   const { stdout } = await promisify(execFile)(
     process.execPath,
     [
@@ -541,10 +543,7 @@ test('The irori agent keeps a history per workspace; a vault keeps one wherever 
   assert.deepEqual(await ids(a), [first]);
   assert.deepEqual(await ids(b), [second]);
   assert.deepEqual(await ids(), [older], 'one begun in no workspace stays out of every workspace');
-  assert.equal(
-    JSON.parse(await readFile(path.join(restarted.folder, first, 'meta.json'), 'utf8')).workspace,
-    a,
-  );
+  assert.equal((await header(path.join(restarted.folder, `${first}.jsonl`))).workspace, a);
   assert.equal(await restarted.latest(you.id, 'pi', a), first);
   assert.equal(await restarted.current(you.id, 'pi', b), second);
   assert.equal(await restarted.pending(you.id, a), 1);

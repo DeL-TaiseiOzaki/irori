@@ -85,6 +85,10 @@ export class YourAiService {
     this.value = value;
     return value;
   }
+  /** The default folder: the record's once read, `~/irori/you` before. */
+  defaultFolderNow() {
+    return this.value?.root ?? path.join(this.home, 'irori', 'you');
+  }
   /** Which workspace the window shows, for the folder the screens and the terminal use. */
   show(workspaceId: string | null) {
     this.shown = workspaceId ?? undefined;
@@ -95,7 +99,7 @@ export class YourAiService {
    * gives way to the default meanwhile, as a vault's work folder does.
    */
   folderOf(workspaceId = this.shown): IroriAgentFolder {
-    const fallback = this.value?.root ?? path.join(this.home, 'irori', 'you');
+    const fallback = this.defaultFolderNow();
     const chosen = workspaceId ? this.chosen[workspaceId] : undefined;
     if (!chosen) return { path: fallback, chosen: false };
     let there = false;

@@ -44,7 +44,7 @@ const queueLimit = MiB;
 /** The newest events a view is sent; the file keeps all of them. */
 const viewEvents = 1000;
 const viewBytes = 8 * MiB;
-/** `events.jsonl` is read from its end this many bytes at a time. */
+/** A conversation's file is read from its end this many bytes at a time. */
 const chunkSize = 256 * 1024;
 /** How many conversations keep the count of the lines before their view window. */
 const countedLimit = 256;
@@ -115,7 +115,34 @@ export const deviceState = z
   .strict();
 export type DeviceState = z.infer<typeof deviceState>;
 
-export const conversationsFolder = (dataDir: string) => path.join(dataDir, 'conversations');
+/**
+ * Where conversations are kept when no other folder is given: on a vault host, and in
+ * tests. On the person's device it is `~/irori/sessions` (`sessionsFolder`, ADR 081).
+ */
+export const dataSessionsFolder = (dataDir: string) => path.join(dataDir, 'sessions');
+/** A conversation's first line: its metadata, marked as the session's (ADR 081). */
+export const sessionHeader = (meta: ConversationMeta) => jsonLine({ type: 'session', ...meta });
+/** The metadata a first line holds, or why it holds none. */
+export function headerMeta(line: string, id: string) {
+  const raw: unknown = JSON.parse(line);
+  const { type, ...value } = (raw ?? {}) as Record<string, unknown>;
+  if (type !== 'session') throw Error('The first line is not the session');
+  const meta = conversationMeta.parse(value);
+  if (meta.id !== id) throw Error('The first line names another conversation');
+  return meta;
+}
+/**
+ * The first line of a conversation's file and where its events start, read
+ * without the rest; undefined when no line ends within `metaLimit`.
+ */
+async function readHead(handle: fs.FileHandle, size: number) {
+  const buffer = Buffer.alloc(Math.min(size, metaLimit + 1));
+  const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+  const newline = buffer.subarray(0, bytesRead).indexOf(10);
+  return newline < 0
+    ? undefined
+    : { line: buffer.subarray(0, newline).toString('utf8'), start: newline + 1 };
+}
 export const stateFolder = (dataDir: string) => path.join(dataDir, 'conversation-state');
 /** A checkout path as a conversation records it, so no local path enters its folder. */
 export const rootDigest = (root: string) => createHash('sha256').update(root).digest('hex');
@@ -377,7 +404,7 @@ export class ConversationStore {
   /** Ids given to new conversations that have not had an instruction yet. */
   private reserved = new Map<string, { owner: string; agent: AgentId; workspace?: string }>();
   private buffers = new Map<string, StoredEvent[]>();
-  /** Conversations whose `events.jsonl` is known to end with a newline. */
+  /** Conversations whose file is known to end with a newline. */
   private terminated = new Set<string>();
   /**
    * What the lines before a conversation's view window add up to, as far as `offset`:
@@ -396,8 +423,9 @@ export class ConversationStore {
     dataDir: string,
     private device: DeviceIdentity,
     private onError: (error: unknown) => void = () => {},
+    folder = dataSessionsFolder(dataDir),
   ) {
-    this.folder = conversationsFolder(dataDir);
+    this.folder = folder;
     this.stateDir = stateFolder(dataDir);
   }
   /** Runs `operation` after the conversation's earlier ones; a conversation at rest keeps no queue. */
@@ -416,20 +444,21 @@ export class ConversationStore {
     this.clock = Math.max(Date.now(), this.clock + 1);
     return new Date(this.clock).toISOString();
   }
-  private dir(id: string) {
+  /** A conversation's one file: its metadata on the first line, then its events (ADR 081). */
+  private file(id: string) {
     if (!uuidName.test(id)) throw Error('Invalid conversation id');
-    return path.join(this.folder, id);
+    return path.join(this.folder, `${id}.jsonl`);
   }
-  private async checkedDir(id: string) {
-    const dir = this.dir(id);
-    if (!(await fs.lstat(dir)).isDirectory())
+  private async checkedFile(id: string) {
+    const file = this.file(id);
+    if (!(await fs.lstat(file)).isFile())
       throw Error(
         t(
-          '会話のフォルダが通常のフォルダではありません。',
-          'The conversation folder is not an ordinary folder.',
+          '会話のファイルが通常のファイルではありません。',
+          'The conversation file is not an ordinary file.',
         ),
       );
-    return dir;
+    return file;
   }
 
   /** Reads this device's queues and recovers runs an earlier host left unfinished. */
@@ -465,8 +494,8 @@ export class ConversationStore {
     // Its message is among the newest lines; older ones are not read. A line the
     // crash cut short is not the message, even if its id survived the cut.
     let found = false;
-    await this.withEvents(id, async (handle, size) => {
-      for await (const { line } of linesBackward(handle, 0, size)) {
+    await this.withEvents(id, async (handle, size, start) => {
+      for await (const { line } of linesBackward(handle, start, size)) {
         if (!line?.includes(`"id":"${active.eventId}"`)) continue;
         try {
           found = storedEvent.parse(JSON.parse(line)).id === active.eventId;
@@ -534,8 +563,11 @@ export class ConversationStore {
   private scan() {
     this.scanned ??= (async () => {
       const entries = (await ifExists(fs.readdir(this.folder, { withFileTypes: true }))) ?? [];
-      for (const entry of entries)
-        if (uuidName.test(entry.name)) await this.loadMeta(entry.name).catch(() => {});
+      for (const entry of entries) {
+        const id = entry.name.slice(0, -'.jsonl'.length);
+        if (entry.name.endsWith('.jsonl') && uuidName.test(id))
+          await this.loadMeta(id).catch(() => {});
+      }
     })().catch((error) => {
       this.scanned = undefined;
       throw error;
@@ -545,25 +577,18 @@ export class ConversationStore {
   private async loadMeta(id: string): Promise<ConversationMeta | undefined> {
     const cached = this.metas.get(id);
     if (cached) return cached;
-    const dir = this.dir(id);
-    const folder = await ifExists(fs.lstat(dir));
-    if (!folder) return undefined;
+    const file = this.file(id);
+    const stat = await ifExists(fs.lstat(file));
+    // An empty file holds nothing yet: the first line is written with the file.
+    if (!stat || (stat.isFile() && !stat.size)) return undefined;
     let raw: unknown;
     try {
-      if (!folder.isDirectory()) throw Error('The conversation folder is not a directory');
-      const file = path.join(dir, 'meta.json');
-      const stat = await ifExists(fs.lstat(file));
-      if (!stat) {
-        // A conversation whose creation stopped before its metadata holds nothing yet.
-        const events = await fs.lstat(path.join(dir, 'events.jsonl')).catch(() => undefined);
-        if (!events?.size) return undefined;
-        throw Error('meta.json is missing');
-      }
-      if (!stat.isFile()) throw Error('meta.json is not a regular file');
-      if (stat.size > metaLimit) throw Error('meta.json is too large');
-      raw = JSON.parse(await fs.readFile(file, 'utf8'));
-      const meta = conversationMeta.parse(raw);
-      if (meta.id !== id) throw Error('meta.json names another conversation');
+      if (!stat.isFile()) throw Error('The conversation file is not a regular file');
+      const handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+      const head = await readHead(handle, stat.size).finally(() => handle.close());
+      if (!head) throw Error('The first line is missing or too long');
+      raw = JSON.parse(head.line);
+      const meta = headerMeta(head.line, id);
       this.metas.set(id, meta);
       this.damagedMetas.delete(id);
       return meta;
@@ -571,8 +596,8 @@ export class ConversationStore {
       // Its owner, when that much can still be read, keeps the row in the right list.
       const owner = (raw as { owner?: { id?: unknown } } | undefined)?.owner?.id;
       const reason = t(
-        '会話の情報（meta.json）を読み込めません。',
-        "Could not read the conversation's details (meta.json).",
+        '会話の情報（ファイルの 1 行目）を読み込めません。',
+        "Could not read the conversation's details (its file's first line).",
       );
       this.damagedMetas.set(id, { owner: typeof owner === 'string' ? owner : undefined, reason });
       throw Error(reason, { cause: error });
@@ -583,10 +608,28 @@ export class ConversationStore {
     if (!meta) throw Error(noConversation());
     return meta;
   }
-  private async writeMeta(meta: ConversationMeta) {
+  /**
+   * Writes the conversation's first line, and with `events` its events too. The
+   * file is replaced at once, so a crash leaves the old one or the new one; the
+   * events it already holds are kept as they are unless given.
+   */
+  private async writeMeta(meta: ConversationMeta, events?: string) {
     const value = conversationMeta.parse(meta);
-    await writeLocalJson(path.join(await this.checkedDir(value.id), 'meta.json'), value);
+    const kept =
+      events === undefined
+        ? await this.withEvents(value.id, async (handle, size, start) => {
+            const rest = Buffer.alloc(size - start);
+            await handle.read(rest, 0, rest.length, start);
+            return rest;
+          })
+        : Buffer.from(events);
+    await writeLocalFile(
+      this.file(value.id),
+      Buffer.concat([Buffer.from(sessionHeader(value)), kept ?? Buffer.alloc(0)]),
+    );
     this.metas.set(value.id, value);
+    // The events moved with a first line of another length.
+    this.counted.delete(value.id);
     return value;
   }
   /**
@@ -633,9 +676,6 @@ export class ConversationStore {
       )
     )
       throw Error(noConversation());
-    const dir = this.dir(id);
-    await fs.mkdir(dir, { recursive: true, mode: 0o700 });
-    await writeLocalFile(path.join(dir, 'events.jsonl'), '');
     const created = await this.writeMeta(
       newMeta({
         id,
@@ -651,29 +691,34 @@ export class ConversationStore {
           placement.owner.kind === 'irori-agent' && { workspace: placement.workspace }),
         ...(placement.handedBy && { handedBy: placement.handedBy }),
       }),
+      '',
     );
     this.reserved.delete(id);
     return created;
   }
 
-  /** Opens `events.jsonl` for `use`, with its size; a missing file is an empty one. */
+  /**
+   * Opens the conversation's file for `use`, with its size and the byte its events
+   * start at, after the first line; a missing file is an empty one.
+   */
   private async withEvents<T>(
     id: string,
-    use: (handle: fs.FileHandle, size: number) => Promise<T>,
+    use: (handle: fs.FileHandle, size: number, start: number) => Promise<T>,
   ): Promise<T | undefined> {
-    const file = path.join(this.dir(id), 'events.jsonl');
+    const file = this.file(id);
     const stat = await ifExists(fs.lstat(file));
     if (!stat) return undefined;
-    if (!stat.isFile()) throw Error('events.jsonl is not a regular file');
+    if (!stat.isFile()) throw Error('The conversation file is not a regular file');
     const handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     try {
-      return await use(handle, stat.size);
+      const head = await readHead(handle, stat.size);
+      return await use(handle, stat.size, head?.start ?? stat.size);
     } finally {
       await handle.close();
     }
   }
   /**
-   * The events of `events.jsonl` a view gets, read from the end of the file until
+   * The events of the conversation's file a view gets, read from its end until
    * the window is full, with how many events come before them and how many lines
    * could not be read. The lines before the window are counted by their shape
    * rather than parsed: a line that is not a JSON object naming an id and a kind
@@ -682,9 +727,9 @@ export class ConversationStore {
    */
   private async readWindow(id: string, window: ViewWindow, newerText?: string) {
     let damaged = 0;
-    const result = await this.withEvents(id, async (handle, size) => {
+    const result = await this.withEvents(id, async (handle, size, first) => {
       let start = size;
-      for await (const { line, offset } of linesBackward(handle, 0, size)) {
+      for await (const { line, offset } of linesBackward(handle, first, size)) {
         let parsed: StoredEvent | undefined;
         if (line !== undefined)
           try {
@@ -700,7 +745,7 @@ export class ConversationStore {
       // A count kept for a file that has since been replaced by a shorter one starts over.
       const cached = this.counted.get(id);
       const kept = cached && cached.offset <= start ? cached : undefined;
-      const count = kept ? { ...kept } : { offset: 0, events: 0, damaged: 0 };
+      const count = kept ? { ...kept } : { offset: first, events: 0, damaged: 0 };
       // A reply can straddle the window's edge or the counted part's. The text id
       // on the newer side (the unwritten lines, when the window has nothing from
       // the file) joins its lines here; the newest line counted here is kept, so
@@ -734,14 +779,11 @@ export class ConversationStore {
   }
   private async append(id: string, lines: StoredEvent[]) {
     if (!lines.length) return;
-    const file = path.join(await this.checkedDir(id), 'events.jsonl');
-    const existing = await ifExists(fs.lstat(file));
-    if (existing && !existing.isFile()) throw Error('Conversation files must be regular files');
+    const file = await this.checkedFile(id);
     let text = lines.map(jsonLine).join('');
     const handle = await fs.open(
       file,
-      constants.O_RDWR | constants.O_APPEND | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0),
-      0o600,
+      constants.O_RDWR | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0),
     );
     try {
       if (!this.terminated.has(id)) {
@@ -1156,10 +1198,14 @@ export class ConversationStore {
   archive(id: string, archived: boolean) {
     return this.update(id, (meta) => ({ ...meta, archived }));
   }
-  /** The lines of `events.jsonl` as written, oldest first, each with what it parses to. */
+  /** The event lines of the conversation's file as written, oldest first, each with what it parses to. */
   private async rawLines(id: string) {
     const text =
-      (await this.withEvents(id, (handle) => handle.readFile({ encoding: 'utf8' }))) ?? '';
+      (await this.withEvents(id, async (handle, size, start) => {
+        const rest = Buffer.alloc(size - start);
+        await handle.read(rest, 0, rest.length, start);
+        return rest.toString('utf8');
+      })) ?? '';
     const lines = text.split('\n');
     if (lines.at(-1) === '') lines.pop();
     return lines.map((raw) => {
@@ -1172,7 +1218,7 @@ export class ConversationStore {
   }
   /**
    * Sets aside the person's message that started a run and everything after it
-   * (ADR 017 D6): the lines stay in `events.jsonl`, marked, and leave the view.
+   * (ADR 017 D6): the lines stay in the conversation's file, marked, and leave the view.
    * This device's next turn goes on from where the session stood at the end of
    * the run before, when that run left a point here; otherwise it starts a new
    * session. Other devices' sessions, which hold the set-aside turns, are dropped.
@@ -1207,17 +1253,18 @@ export class ConversationStore {
           at >= index && line && !line.aside ? jsonLine({ ...line, aside: mark }) : `${raw}\n`,
         )
         .join('');
-      await writeLocalFile(path.join(await this.checkedDir(id), 'events.jsonl'), text);
-      this.counted.delete(id);
-      this.terminated.delete(id);
       const deviceId = await this.device.id();
       const point = [...before].reverse().find((line) => line.type === 'done')?.native;
       const meta = await this.meta(id);
-      await this.writeMeta({
-        ...meta,
-        updatedAt: this.now(),
-        native: point?.device === deviceId ? { [deviceId]: branchFrom(point) } : {},
-      });
+      await this.writeMeta(
+        {
+          ...meta,
+          updatedAt: this.now(),
+          native: point?.device === deviceId ? { [deviceId]: branchFrom(point) } : {},
+        },
+        text,
+      );
+      this.terminated.delete(id);
       return { prompt: message.text, attachments: message.attachments };
     });
   }
@@ -1255,9 +1302,6 @@ export class ConversationStore {
         );
       const deviceId = await this.device.id();
       const point = [...copied].reverse().find((line) => line.type === 'done')?.native;
-      const dir = this.dir(newId);
-      await fs.mkdir(dir, { recursive: true, mode: 0o700 });
-      await writeLocalFile(path.join(dir, 'events.jsonl'), copied.map(jsonLine).join(''));
       const at = this.now();
       const created = await this.writeMeta(
         newMeta({
@@ -1276,6 +1320,7 @@ export class ConversationStore {
           forkedFrom: { conversationId: id, eventId: lines[end].id },
           native: point?.device === deviceId ? { [deviceId]: branchFrom(point) } : {},
         }),
+        copied.map(jsonLine).join(''),
       );
       return this.summary(created);
     });
@@ -1304,7 +1349,7 @@ export class ConversationStore {
       return said.filter((entry) => entry.text.trim());
     });
   }
-  /** Removes irori's folder for the conversation; the CLI's own transcript is not touched. */
+  /** Removes the conversation's file; the CLI's own transcript is not touched. */
   remove(id: string) {
     return this.queued(id, async () => {
       await this.init();
@@ -1317,11 +1362,11 @@ export class ConversationStore {
             'Cancel the queued instructions before deleting.',
           ),
         );
-      const dir = this.dir(id);
-      const stat = await ifExists(fs.lstat(dir));
+      const file = this.file(id);
+      const stat = await ifExists(fs.lstat(file));
       // A link is removed as a link; what it points to is not irori's to delete.
-      if (stat?.isDirectory()) await fs.rm(dir, { recursive: true, force: true });
-      else if (stat) await fs.unlink(dir);
+      if (stat?.isDirectory()) await fs.rm(file, { recursive: true, force: true });
+      else if (stat) await fs.unlink(file);
       await fs.rm(path.join(this.stateDir, `${id}.json`), { force: true });
       for (const map of [this.metas, this.damagedMetas, this.damagedStates, this.states])
         map.delete(id);

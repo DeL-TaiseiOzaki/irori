@@ -45,6 +45,7 @@ import { MessageChannel, Steering } from './steering';
 import type { FileService } from '../host/files';
 import type { SetupContext } from '../host/agent-setup';
 import type { SessionBinding } from './sessions';
+import { sessionsFolder } from './session-files';
 import {
   ConversationStore,
   notYours,
@@ -596,12 +597,23 @@ export class AgentService {
     void pruneAntigravityHookFolders(files.dataDir, (id) => this.runs.has(id)).catch(() => {});
     void pruneCodexRoles(files.dataDir, (id) => this.runs.has(id)).catch(() => {});
     // An unwritable history is a whole-device fault, so every run stops.
-    this.conversations = new ConversationStore(files.dataDir, this.device, () => {
-      for (const run of [...this.runs.values()]) {
-        this.publish(run, 'error', historyUnsaved());
-        void this.stop(run);
-      }
-    });
+    this.conversations = new ConversationStore(
+      files.dataDir,
+      this.device,
+      () => {
+        for (const run of [...this.runs.values()]) {
+          this.publish(run, 'error', historyUnsaved());
+          void this.stop(run);
+        }
+      },
+      // On the person's device, `~/irori/sessions` beside the irori agent's folder (ADR 081).
+      you && sessionsFolder(you.defaultFolderNow()),
+    );
+  }
+  /** The folder of conversations, each one JSONL file, with what runs said so far written (`irori sessions`). */
+  async sessions() {
+    await this.conversations.flush();
+    return this.conversations.folder;
   }
   /** Whether a run of the brain's own agent is in progress, apart from your AI's holds. */
   running(scopeId: string) {

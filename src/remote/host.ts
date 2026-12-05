@@ -23,6 +23,8 @@ import { RepositoryGit } from '../cloud/repositories';
 import { GitService } from '../git/service';
 import { approveGitConfig, GitConfigApprovals } from '../git/config-approval';
 import { AgentService } from '../agents/service';
+import { moveConversationFolders } from '../agents/conversation-migration';
+import { dataSessionsFolder } from '../agents/conversations';
 import { readAgentDefinitions, vaultAgentDefinition } from '../agents/agent-definitions';
 import type { HandOffResult, RemoteBrief } from '../agents/remote-vaults';
 import {
@@ -75,6 +77,10 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     files.resolve(ref.scopeId, ref.path),
   );
   const authorship = new AuthorshipStore(files.dataDir, (ref) => git.noted(ref.scopeId, ref.path));
+  // Conversations kept as folders become one file each, before any run (ADR 081).
+  await moveConversationFolders(files.dataDir, dataSessionsFolder(files.dataDir)).catch((error) =>
+    console.warn('Saved conversations could not be moved', String(error)),
+  );
   const agents = new AgentService(
     files,
     (event) => emit({ type: 'agent', event }),

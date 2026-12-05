@@ -1,5 +1,24 @@
 # irori continuation handoff
 
+**Every conversation is one file in ~/irori/sessions, which every agent reads,
+0.3.29** (owner request, 2026-12-05,
+[ADR 081](decisions/081-session-files-for-every-agent.md),
+[0.3.29-preview.1](releases/0.3.29-preview.1.md)).
+- **What changed.** `ConversationStore` (`src/agents/conversations.ts`) keeps
+  each conversation as `~/irori/sessions/<id>.jsonl` (beside the irori agent's
+  folder; `<data>/sessions` on a vault host): metadata on the first line,
+  events appended after it, a metadata change rewriting the file atomically.
+  The owner asked that the old and new stores never coexist, so
+  `moveConversationFolders` (`src/agents/conversation-migration.ts`) moves the
+  `<data>/conversations/<id>/` folders at each start and removes them.
+  `irori sessions [<id>]` (`src/agents/session-files.ts`) reads the folder for
+  the irori agent and every vault agent.
+- **State.** On branch `claude/irori-sessions-jsonl`, pull request open; not
+  published.
+- **Check.** No real CLI was run. The CLIs' own stores (Claude Code's
+  `~/.claude/projects`, Codex's `~/.codex/sessions`, the Antigravity CLI's
+  `~/.gemini/antigravity-cli`) are listed in ADR 081 and are not read.
+
 **A selection made right after focusing a note holds, 0.3.28** (2026-12-04,
 [0.3.28-preview.1](releases/0.3.28-preview.1.md)).
 - **What changed.** The lockfile takes prosemirror-view 1.42.9. In 1.42.3, the

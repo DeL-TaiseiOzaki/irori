@@ -54,7 +54,8 @@ await writeFile(
 );
 // A conversation of 399 events, one short of the window a column keeps: the next
 // run's events push the oldest out, and the log must keep its nodes meanwhile. Its
-// first run took eight steps, so the window reaches into that group of steps.
+// first run took eight steps, so the window reaches into that group of steps. It is
+// kept as a folder, as before 0.3.29: the start moves it to ~/irori/sessions (ADR 081).
 const longId = randomUUID();
 const longAt = '2025-01-01T00:00:00.000Z';
 await mkdir(path.join(files.dataDir, 'conversations', longId), { recursive: true });
@@ -243,7 +244,9 @@ try {
   await panel(page).getByRole('button', { name: '履歴', exact: true }).click();
   await expect(panel(page).locator('.message.user')).toHaveText(['最初の話題\nrun: sleep 6']);
   await page.screenshot({ path: 'test-results/irori-conversations.png' });
-  expect((await readdir(path.join(files.dataDir, 'conversations'))).length).toBe(3);
+  // Every conversation is one file in ~/irori/sessions, and the old folders are gone.
+  expect((await readdir(path.join(home, 'irori', 'sessions'))).length).toBe(3);
+  expect(await readdir(files.dataDir)).not.toContain('conversations');
 
   // The long conversation: its log keeps its nodes, and the details the person
   // opened, while a new run's events push the oldest out of the window.

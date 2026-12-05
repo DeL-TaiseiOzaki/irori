@@ -35,6 +35,8 @@ import {
   strayRemoved,
   standardSkills,
   pythonInstalled,
+  sessionList,
+  sessionShown,
   workspaceRenamed,
   workspaceDeleted,
   workspaceGrouped,
@@ -82,6 +84,7 @@ import { githubRepository, repositoryFolder } from '../domain/git';
 import { renameLayerFolder } from './layer-folders';
 import type { WorkFolders } from './work-folders';
 import type { RemoteHosts } from './remote-hosts';
+import { readSession, readSessions } from '../agents/session-files';
 
 /** What the `irori` command reaches in the host. */
 export interface AgentSetupHost {
@@ -135,6 +138,8 @@ export interface AgentSetupHost {
   ) => Promise<Entry>;
   /** Ends a routine's run in progress, as 停止 does. */
   stopRoutine?: (ref: RoutineRef) => Promise<void>;
+  /** Brings the session files of every conversation up to date and answers their folder. */
+  sessions?: () => Promise<string | undefined>;
   /** Downloads uv for the Python steps of routines, as the routines page does. */
   installPython?: () => Promise<void>;
   /** The irori agent's standard skills, as its screen adds them. */
@@ -389,6 +394,13 @@ export class AgentSetup {
         return this.index(command, cwd, context);
       case 'check':
         return this.check(command, cwd, context);
+      case 'sessions': {
+        const folder = await this.host.sessions?.();
+        if (!folder) throw Error('Sessions are not available here.');
+        return command.id
+          ? sessionShown(await readSession(folder, command.id))
+          : sessionList(folder, await readSessions(folder));
+      }
     }
   }
   private async workspace(context: SetupContext) {

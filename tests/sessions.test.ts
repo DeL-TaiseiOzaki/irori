@@ -174,10 +174,9 @@ test(
     assert.ok(after.native[two]?.handle);
     // The checkout moved: the handle is not resumed there.
     after.native[two].root = '0'.repeat(64);
-    await writeFile(
-      path.join(files.dataDir, 'conversations', after.id, 'meta.json'),
-      JSON.stringify(after),
-    );
+    const file = path.join(files.dataDir, 'sessions', `${after.id}.jsonl`);
+    const [, ...events] = (await readFile(file, 'utf8')).split('\n');
+    await writeFile(file, [JSON.stringify({ type: 'session', ...after }), ...events].join('\n'));
     const moved = await run();
     assert.ok(moved.events.some((e) => e.text.includes('別のフォルダ')));
     assert.equal((await threads()).at(-1)?.[0], 'thread/start');

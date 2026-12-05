@@ -14,6 +14,7 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -1447,3 +1448,54 @@ test(
     assert.match(listed.stdout, /^Your vault:\n- Research: folder /);
   },
 );
+
+test('irori sessions lists every conversation on this computer to the irori agent and a vault agent alike', async (t) => {
+  const { base, deps } = await device(t);
+  const folder = path.join(base, 'home', 'irori', 'sessions');
+  const id = randomUUID();
+  await mkdir(folder, { recursive: true });
+  // A conversation file: what it is on the first line, then its events.
+  const header = {
+    type: 'session',
+    schemaVersion: 1,
+    id,
+    owner: { kind: 'irori-agent', id: randomUUID(), name: 'irori' },
+    agent: 'codex',
+    model: null,
+    title: 'Codex で話したこと',
+    titleSource: 'first-message',
+    createdAt: '2026-12-01T10:00:00.000Z',
+    updatedAt: '2026-12-01T10:05:00.000Z',
+    linkedNote: null,
+    vaults: [],
+    pinned: false,
+    archived: false,
+    forkedFrom: null,
+    native: {},
+  };
+  const said = {
+    id: randomUUID(),
+    runId: randomUUID(),
+    at: '2026-12-01T10:00:00.000Z',
+    role: 'user',
+    type: 'status',
+    text: 'ノートをまとめて',
+  };
+  await writeFile(
+    path.join(folder, `${id}.jsonl`),
+    `${JSON.stringify(header)}\n${JSON.stringify(said)}\n`,
+  );
+  await assert.rejects(new AgentSetup(deps).run(['sessions'], base), /not available here/);
+  const setup = new AgentSetup({ ...deps, sessions: async () => folder });
+  for (const context of [{}, { vault: randomUUID() }]) {
+    const list = await setup.run(['sessions'], base, context);
+    assert.match(
+      list,
+      new RegExp(`${id}  2026-12-01 10:05  Codex  irori agent  Codex で話したこと`),
+    );
+  }
+  const shown = await setup.run(['sessions', id], base);
+  assert.match(shown, /^Codex で話したこと\nCodex · irori agent/);
+  assert.match(shown, /\] person: ノートをまとめて/);
+  assert.match(await setup.run(['help'], base, { vault: randomUUID() }), /irori sessions \[<id>\]/);
+});

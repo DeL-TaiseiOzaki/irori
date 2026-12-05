@@ -1,5 +1,23 @@
 # Implementation status — notes, native agents and connection onboarding
 
+Every conversation is one file in ~/irori/sessions, which every agent reads,
+2026-12-05 (**0.3.29**, [0.3.29-preview.1](releases/0.3.29-preview.1.md),
+[ADR 081](decisions/081-session-files-for-every-agent.md); not yet merged or
+published): `ConversationStore` keeps each conversation as
+`~/irori/sessions/<id>.jsonl`, its metadata on the first line and its events
+appended after it, and nowhere else; a metadata change rewrites the file
+atomically. Each start of irori and of a vault host moves the
+`<data>/conversations/<id>/` folders of before into it and removes them.
+`irori sessions [<id>]` lists them or shows one, for the irori agent and every
+vault agent. The device's queue stays in `<data>/conversation-state/`.
+- **Verification** (Linux). `npm run build` and `npm test` pass, including
+  `tests/session-files.test.ts` (one file, the move of the old folders),
+  `tests/conversations.test.ts`, a fixture run with the Antigravity CLI and Pi
+  in `tests/harnesses.test.ts`, a vault host's in `tests/remote-hosts.test.ts`
+  and the command in `tests/irori-command.test.ts`.
+  `scripts/conversations-ui-smoke.ts` passes with a conversation folder of
+  before moved at start. No real CLI was run.
+
 A selection made right after focusing a note holds, 2026-12-04 (**0.3.28**,
 [0.3.28-preview.1](releases/0.3.28-preview.1.md),
 [#436](https://github.com/DeL-TaiseiOzaki/irori/pull/436), published as

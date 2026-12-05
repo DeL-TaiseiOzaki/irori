@@ -177,7 +177,7 @@ steps:
     );
     assert.ok(!shown.some((event) => event.text.includes('IRORI_WORK=')));
     // The step is a conversation of its own whose native session is never saved.
-    const meta = (await conversationMetas(files.dataDir)).find(
+    const meta = (await conversationMetas(files.dataDir, await agents.sessions())).find(
       (item) => item.id === step.conversation?.conversationId,
     );
     assert.deepEqual(meta?.native, {});

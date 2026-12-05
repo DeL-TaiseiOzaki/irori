@@ -27,7 +27,7 @@ async function fixture(t: TestContext) {
   const runId = randomUUID();
   await store.begin(id, placement, { runId, eventId: randomUUID() }, input('first'));
   await store.finish(id, { runId, type: 'done', text: 'done', outcome: 'completed' });
-  const file = path.join(dataDir, 'conversations', id, 'events.jsonl');
+  const file = path.join(dataDir, 'sessions', `${id}.jsonl`);
   t.after(async () => {
     await store.flush();
     await rm(dataDir, { recursive: true, force: true });
@@ -104,6 +104,8 @@ test('A second read of a long history counts only what was written since', async
   const prefix = Array.from({ length: 3000 }, (_, n) =>
     jsonLine(storedLine({ runId, type: 'tool', text: `old ${n}` })),
   ).join('');
+  // The conversation's first line and run come before the prefix.
+  const start = (await stat(file)).size;
   await appendFile(file, prefix);
   const first = await store.read(id);
   assert.equal(first.earlier, 2002);
@@ -111,7 +113,7 @@ test('A second read of a long history counts only what was written since', async
   // Prove the older lines are not read again: once counted, their bytes are overwritten in place.
   const handle = await openFile(file, 'r+');
   try {
-    await handle.write(Buffer.alloc(Buffer.byteLength(prefix) / 2, 0x78), 0, undefined, 0);
+    await handle.write(Buffer.alloc(Buffer.byteLength(prefix) / 2, 0x78), 0, undefined, start);
   } finally {
     await handle.close();
   }
