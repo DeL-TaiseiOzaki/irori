@@ -6,7 +6,9 @@
   focus handler's delayed write-back overwrote a keyboard selection made right
   after focus, which made `reading-position-ui-smoke` fail intermittently.
   prosemirror-model moves to 1.25.13 with it, and `package.json` is unchanged.
-- **State.** On branch `claude/reading-position-focus-race`; pull request open.
+- **State.** Merged in [#436](https://github.com/DeL-TaiseiOzaki/irori/pull/436)
+  and published as `v0.3.28-preview.1`; its three assets match `SHA256SUMS.txt`
+  and the download page offers 0.3.28.
 - **Check.** prosemirror-view 1.43 and later handle mouse selection in the
   library. Moving to them is a separate change with its own selection checks.
 
