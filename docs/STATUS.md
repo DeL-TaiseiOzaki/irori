@@ -1,7 +1,11 @@
 # Implementation status — notes, native agents and connection onboarding
 
 A selection made right after focusing a note holds, 2026-12-04 (**0.3.28**,
-[0.3.28-preview.1](releases/0.3.28-preview.1.md), pull request open):
+[0.3.28-preview.1](releases/0.3.28-preview.1.md),
+[#436](https://github.com/DeL-TaiseiOzaki/irori/pull/436), published as
+`v0.3.28-preview.1` from `891c2c8`; verified by its pull request CI, its three
+assets, downloaded anonymously, match `SHA256SUMS.txt`, and
+https://irori-ai.com/ offers 0.3.28):
 [#427](https://github.com/DeL-TaiseiOzaki/irori/pull/427)'s CI failed once in
 `reading-position-ui-smoke`, line 77. After reopening `reading` and focusing it,
 the remembered selection read `""`.
