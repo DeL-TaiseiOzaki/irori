@@ -3,8 +3,10 @@
 A Container's connected folders show as a Vault's do, 2026-12-07 (**0.3.32**,
 owner request, [ADR 082](decisions/082-a-containers-contents-shows-what-is-connected.md),
 [0.3.32-preview.1](releases/0.3.32-preview.1.md),
-[#445](https://github.com/DeL-TaiseiOzaki/irori/pull/445), open, not
-published): a Container connected several folders, but its Contents section
+[#445](https://github.com/DeL-TaiseiOzaki/irori/pull/445), published as
+`v0.3.32-preview.1` from `3f67d4d`; verified by its pull request CI, its three
+assets, downloaded anonymously, match `SHA256SUMS.txt`, and
+https://irori-ai.com/ offers 0.3.32): a Container connected several folders, but its Contents section
 kept them inside a closed, muted `contents` row among the Container's own
 files, so it showed only the Container's own folder. `ContentsTrees`
 (`src/app/BrainPanel.tsx`) now lists what each contents folder holds directly
@@ -21,6 +23,11 @@ mark so the section shows `—` once, when it holds nothing.
   the change the first row was `contents`. On the Xvfb desktop a Container with
   no own files and two connected folders showed them as a Vault does. Not run:
   macOS and Windows.
+- **Publishing.** The merge's push to `main` started no workflow run, neither
+  `publish.yml` nor `app.yml`, for 18 minutes. `release.yml` was then
+  dispatched by hand with the pull request's run 47898256420 (the same tree as
+  `3f67d4d`), then `website.yml` and the drift check, as DISTRIBUTION's hand
+  path says. Why the push started nothing was not found.
 
 Background sub-agents' writes are not cancelled after ten minutes, 2026-12-07
 (**0.3.31**, owner report, [ADR 050](decisions/050-vault-agents-and-their-sub-agents.md)
