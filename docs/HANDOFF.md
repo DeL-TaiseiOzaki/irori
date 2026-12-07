@@ -7,7 +7,10 @@
   from the pull request's or `main`'s run, wait for `main`'s run, stop on a
   failed one, or dispatch `app.yml` on `main` when no run exists. A dispatched
   `main` run of `app.yml` publishes on completion as a pushed one does.
-- **State.** Not yet on `main` when written; see its pull request.
+- **State.** Merged in [#447](https://github.com/DeL-TaiseiOzaki/irori/pull/447).
+  Its push started `app.yml` and `publish.yml` at once, but the schedule started
+  no run in its first half hour on `main`, so an agent that merges also checks
+  that the push started `publish.yml` (AGENTS.md).
 - **Check.** After the next merge that is due, nothing is needed by hand. If its
   push starts nothing, the next quarter-hour run of `publish.yml` names the
   run it publishes from, or the `app.yml` run it dispatched, in its summary.
