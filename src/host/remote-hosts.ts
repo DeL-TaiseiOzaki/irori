@@ -36,6 +36,7 @@ import {
   hostArity,
   isByConversation,
   type ForwardedAgent,
+  type ForwardedConnection,
   type ForwardedRead,
   type HandOffState,
   type NewVault,
@@ -681,8 +682,12 @@ export class RemoteHosts implements RemoteVaults {
   private async request<T>(scopeId: string, method: string, args: unknown[]): Promise<T> {
     return (await this.link(this.hostOf(scopeId).id)).request<T>(method, args);
   }
-  /** One of the HostAPI's reads, answered by the vault's host. */
-  forward<T>(scopeId: string, method: ForwardedRead, args: unknown[]): Promise<T> {
+  /** One of the HostAPI's reads, or an operation on its connected folders, answered by the vault's host. */
+  forward<T>(
+    scopeId: string,
+    method: ForwardedRead | ForwardedConnection,
+    args: unknown[],
+  ): Promise<T> {
     return this.request<T>(scopeId, method, args);
   }
   /** What a vault on a host refuses for now, in the words the window shows. */

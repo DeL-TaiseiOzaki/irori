@@ -29,11 +29,14 @@ import { readAgentDefinitions, vaultAgentDefinition } from '../agents/agent-defi
 import type { HandOffResult, RemoteBrief } from '../agents/remote-vaults';
 import {
   forwardedAgent,
+  forwardedConnections,
   forwardedReads,
   hostOperations,
   isForwardedAgent,
+  isForwardedConnection,
   isForwardedRead,
   type ForwardedAgent,
+  type ForwardedConnection,
   type ForwardedRead,
   type HandOffState,
   type HostOperation,
@@ -153,6 +156,17 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     await watcher?.close();
   };
   files.list().forEach(watch);
+  // Each vault's connected folders are linked again as the vault host starts, as irori
+  // links them as it starts on the person's device (ADR 073, ADR 083).
+  void (async () => {
+    for (const space of files.list()) {
+      const linked = await cloud.connectAll(space.scopeId).catch((error) => {
+        console.warn('Connections were not linked', space.scopeId, String(error));
+        return false;
+      });
+      if (linked && !closing) emit({ type: 'files', scopeId: space.scopeId });
+    }
+  })();
 
   const reads = {
     ...vaultReads({ files, search, bundle, images, git, knowledge, authorship, work }),
@@ -190,10 +204,51 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
       if (scopeId) await agents.cancel(scopeId, conversationId);
     },
   } satisfies Pick<HostHandlers, ForwardedAgent>;
+  // A vault's connected folders are folders of this host (ADR 083), changed under the
+  // guards the main process keeps for them: what changes a folder runs were given waits
+  // for those runs (ADR 042 D2), and every change waits for a Git operation.
+  const changed = async <T>(scopeId: string, operation: () => Promise<T>) => {
+    try {
+      return await operation();
+    } finally {
+      if (!closing) emit({ type: 'files', scopeId });
+    }
+  };
+  const addCloud = <T>(scopeId: string, operation: () => Promise<T>) => {
+    if (git.busy) throw Error(busy());
+    return changed(scopeId, operation);
+  };
+  const takeCloud = <T>(scopeId: string, mountId: string, operation: () => Promise<T>) => {
+    if (agents.busy(scopeId) && cloud.isLinked(scopeId, mountId))
+      throw Error(
+        t(
+          '実行中のエージェントが使っている接続です。実行が終わってから解除・変更してください。',
+          'A running agent uses this connection. Disconnect or change it after the run ends.',
+        ),
+      );
+    return addCloud(scopeId, operation);
+  };
+  const connections = {
+    cloudConnections: (id) => cloud.connections(id),
+    contentsStrays: (id) => cloud.strays(id),
+    addLocalFolder: (input) => addCloud(input.scopeId, () => cloud.addLocal(input)),
+    bindLocalFolder: (...args) => addCloud(args[0], () => cloud.bindLocal(...args)),
+    connectCloud: (...args) => addCloud(args[0], () => cloud.connect(...args)),
+    disconnectCloud: (...args) => takeCloud(args[0], args[1], () => cloud.disconnect(...args)),
+    renameCloud: (...args) => addCloud(args[0], () => cloud.edit(...args)),
+    removeCloud: (...args) => addCloud(args[0], () => cloud.edit(...args)),
+    setCloudAccess: (...args) => takeCloud(args[0], args[1], () => cloud.setAccess(...args)),
+    adoptStray: (...args) => addCloud(args[0], () => cloud.adoptStray(...args)),
+    removeStray: (...args) => {
+      if (agents.busy(args[0]) || git.busy) throw Error(busy());
+      return changed(args[0], () => cloud.removeStray(...args));
+    },
+  } satisfies Pick<HostHandlers, ForwardedConnection>;
   // `dispatchHost` checks the arguments as the main process does; only these are here.
   const forwarded = Object.fromEntries([
     ...forwardedReads.map((method) => [method, reads[method]]),
     ...forwardedAgent.map((method) => [method, conversations[method]]),
+    ...forwardedConnections.map((method) => [method, connections[method]]),
   ]) as unknown as HostHandlers;
 
   /** Hand-offs by their run: the events still unanswered, and how each ended. */
@@ -279,8 +334,10 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
       return { space, ...(notice && { notice }) };
     },
     unregisterVault: async (scopeId) => {
-      if (agents.busy(scopeId) || git.busy) throw Error(busy());
+      if (agents.busy(scopeId) || git.busy || cloud.busy) throw Error(busy());
       await unwatch(scopeId);
+      // Its connected folders' links leave the folder, which stays on the host.
+      await cloud.suspend(scopeId);
       await files.unregister(scopeId);
     },
     brief: async (scopeId, agent): Promise<RemoteBrief> => {
@@ -386,7 +443,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     },
     /** Answers one operation; what it refuses, it refuses in the words the window shows. */
     async call(method: string, args: unknown[]): Promise<unknown> {
-      if (isForwardedRead(method) || isForwardedAgent(method))
+      if (isForwardedRead(method) || isForwardedAgent(method) || isForwardedConnection(method))
         return dispatchHost(forwarded, method, args);
       if (!Object.hasOwn(hostOperations, method)) throw Error('Unknown vault host operation');
       const operation = method as HostOperation;

@@ -4,7 +4,9 @@ Date: 2026-12-07. Status: owner request; implemented for 0.3.32. Revises the
 display of [ADR 071](071-a-vaults-own-files-in-contents.md) D3 (amended
 2026-11-28): the contents folder as a folder row among the vault's own files.
 Keeps [ADR 078](078-vault-container-corpus.md): a Container is Schema and
-Contents.
+Contents. The owner's Container was on an SSH host, which offered no
+connection at all; [ADR 083](083-a-vault-on-an-ssh-host-connects-folders-of-its-host.md)
+lets such a vault connect folders of its host.
 
 ## Context
 

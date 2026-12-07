@@ -291,6 +291,8 @@ export interface CloudRoot {
   /** What sorts the vault's own files into Contents (ADR 071). */
   knowledge?: string;
   rootLayer?: 'contents';
+  /** The SSH host the vault lives on, whose folders it connects (ADR 083). */
+  host?: { id: string; name: string };
 }
 /**
  * A folder on this device, such as one a Drive, Dropbox, Box, iCloud or OneDrive

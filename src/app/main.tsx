@@ -938,11 +938,17 @@ function App() {
     enabled: !!active,
     refresh: revision,
   });
-  // A connected folder's link can go away without file events, so it is polled.
+  // A connected folder's link can go away without file events, so it is polled. A vault on
+  // an SSH host is not: a poll would sign in to its host again and again while it is away,
+  // and its host tells of its connections' changes (ADR 083).
   const connectionsRead = useResource(
     () => host.cloudConnections(active!.scopeId),
     [active?.scopeId],
-    { enabled: !!active && !startup, refresh: revision, interval: 5000 },
+    {
+      enabled: !!active && !startup,
+      refresh: revision,
+      interval: active?.host ? undefined : 5000,
+    },
   );
   const connections = connectionsRead.data ?? noConnections;
   // A second vault beside the first, to carry files between them (ADR 038).
@@ -967,7 +973,11 @@ function App() {
   const sideConnectionsRead = useResource(
     () => host.cloudConnections(sideSpace!.scopeId),
     [sideSpace?.scopeId],
-    { enabled: !!sideSpace && !startup, refresh: sideRevision, interval: 5000 },
+    {
+      enabled: !!sideSpace && !startup,
+      refresh: sideRevision,
+      interval: sideSpace?.host ? undefined : 5000,
+    },
   );
   const sideConnections = sideConnectionsRead.data ?? noConnections;
   // The vault beside coming on show trades places with the one that was.
@@ -2050,7 +2060,8 @@ function App() {
       if (shown) await reopenStage(shown);
       // The workspace's connections are linked if they are not yet. Those of vaults an
       // edit took out of it stay: a connection belongs to its vault (ADR 073).
-      for (const id of available.map((space) => space.scopeId))
+      // A vault on an SSH host links its connections there as its host starts (ADR 083).
+      for (const id of available.filter((space) => !space.host).map((space) => space.scopeId))
         for (const connection of await host.cloudConnections(id).catch((error) => {
           report(error);
           return [];
