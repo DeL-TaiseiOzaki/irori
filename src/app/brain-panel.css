@@ -219,6 +219,21 @@
 .section-body > [data-tree-menu] > .tree {
   flex: 1;
 }
+/* Connected folders head a Contents whose vault's own files follow them (ADR 082);
+   the own tree takes the rest of the section, as the knowledge tree does. */
+.section-body > .contents-trees {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.contents-trees > [data-tree-menu] {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.contents-trees > [data-tree-menu] > .tree {
+  flex: 1;
+}
 .tree.drop-target,
 .brain-panel .tree-row.drop-target {
   border-radius: var(--radius-inner);

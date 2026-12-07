@@ -35,7 +35,7 @@ vault の設定の **層** では、Knowledge と Contents のそれぞれにつ
 
 外した層は表示されず、新しいノートや接続を受け付けず、vault agent にも伝えられません。ファイルは動かず、選び直すと元の状態に戻ります。Contents を外す前に、その vault のフォルダとリポジトリの接続を解除してください。
 
-Schema と Contents のフォルダ以外にある、vault 自身のファイルは、Knowledge がある vault では Knowledge に、ない vault では Contents に並びます。そのため、コードのリポジトリはそのまま Container になります。Contents に並んだファイルは、開く・保存・作成・名前の変更・移動・削除ができ、vault の Git の履歴にも残ります。Contents のフォルダは、これまでどおり外のフォルダやリポジトリを接続する場所で、vault 自身のファイルの下にフォルダ名つきで表示されます。
+Schema と Contents のフォルダ以外にある、vault 自身のファイルは、Knowledge がある vault では Knowledge に、ない vault では Contents に並びます。そのため、コードのリポジトリはそのまま Container になります。Contents に並んだファイルは、開く・保存・作成・名前の変更・移動・削除ができ、vault の Git の履歴にも残ります。外のフォルダやリポジトリは、これまでどおり Contents のフォルダに接続します。接続したものは Vault と同じく Contents のいちばん上に並び、vault 自身のファイルはその下に続きます。
 
 両方の層がある vault でも、ノートの横にコードを置けます。Contents の行の **vault 直下のファイルも** をオンにすると、Knowledge はそのフォルダの中だけになります。このとき Knowledge のフォルダは vault のルートではなく、名前のあるフォルダである必要があります。
 

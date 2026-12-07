@@ -1,5 +1,18 @@
 # irori continuation handoff
 
+**A Container's connected folders show as a Vault's do, 0.3.32** (owner
+request, 2026-12-07,
+[ADR 082](decisions/082-a-containers-contents-shows-what-is-connected.md),
+[0.3.32-preview.1](releases/0.3.32-preview.1.md)).
+- **What changed.** In every vault, what a contents folder holds sits directly
+  under Contents; a vault whose own files are Contents, as a Container's are,
+  shows them below. The muted `contents` row among the own files is gone.
+- **State.** [#445](https://github.com/DeL-TaiseiOzaki/irori/pull/445) open;
+  not merged or published.
+- **Check.** In a Container with its own files, connect two folders: both head
+  Contents, and the own files below still take a new folder from a right click
+  under the last row.
+
 **Background sub-agents' writes are not cancelled after ten minutes, 0.3.31**
 (owner report, 2026-12-07, [ADR 050](decisions/050-vault-agents-and-their-sub-agents.md)
 decision 2 amended, [0.3.31-preview.1](releases/0.3.31-preview.1.md)).
