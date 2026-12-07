@@ -429,6 +429,7 @@ export const hostArguments = {
     ]),
   ]),
   showMenu: z.tuple([z.number().int().min(0).max(100_000), z.number().int().min(0).max(100_000)]),
+  pasteText: z.tuple([]),
   respond: z.tuple([
     id,
     z.boolean(),

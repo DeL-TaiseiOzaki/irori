@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { ContextMenu } from '@astryxdesign/core/ContextMenu';
+import { DropdownMenuDivider, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { Kbd } from '@astryxdesign/core/Kbd';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
@@ -7,8 +10,28 @@ import { Icon } from './Icon';
 import { t } from '../domain/i18n';
 import { errorText } from './ErrorMessage';
 import { hostEvents } from './host-events';
+import { terminalClipboardKey } from '../domain/terminal-keys';
 
 const host = window.irori;
+const mac = /Mac/i.test(navigator.platform || navigator.userAgent);
+
+/**
+ * Puts the terminal's selection on the system's clipboard. The copy runs in the person's
+ * key press or click, where xterm's own copy handler writes the selection; the selection
+ * then clears, so the next Ctrl+C interrupts again.
+ */
+function copySelection(term: Terminal) {
+  if (!term.hasSelection()) return;
+  term.focus();
+  document.execCommand('copy');
+  term.clearSelection();
+}
+
+/** Pastes the system's clipboard into the shell, through xterm's paste (bracketed when asked). */
+function paste(term: Terminal, report: (error: unknown) => void) {
+  term.focus();
+  void host.pasteText().catch(report);
+}
 
 function token(name: string, fallback: string) {
   const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -36,6 +59,7 @@ export default function TerminalPanel({
   onClose: () => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
+  const terminal = useRef<Terminal | undefined>(undefined);
   const session = useRef<TerminalSession | undefined>(undefined);
   const [shells, setShells] = useState<TerminalShell[]>([]);
   const [selected, setSelected] = useState('');
@@ -43,6 +67,8 @@ export default function TerminalPanel({
   const [running, setRunning] = useState(false);
   const [starting, setStarting] = useState(true);
   const [error, setError] = useState('');
+  // Whether there was a selection to copy when the menu opened.
+  const [selection, setSelection] = useState(false);
   const report = (error: unknown) => setError(errorText(error));
 
   useEffect(() => {
@@ -69,6 +95,19 @@ export default function TerminalPanel({
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(container.current!);
+    terminal.current = term;
+    // The system's copy and paste keys copy and paste here rather than reaching the shell
+    // (see `terminalClipboardKey`); every other key goes to xterm as before.
+    term.attachCustomKeyEventHandler((event) => {
+      const action = terminalClipboardKey(event, term.hasSelection(), mac);
+      if (!action) return true;
+      if (event.type === 'keydown') {
+        event.preventDefault();
+        if (action === 'copy') copySelection(term);
+        else paste(term, report);
+      }
+      return false;
+    });
     // xterm handles escape sequences and paste. No terminal output enters HTML or URL handlers.
     const receive = (event: TerminalEvent) => {
       if (!current || event.id !== current.id || disposed) return;
@@ -136,6 +175,7 @@ export default function TerminalPanel({
       unsubscribe();
       observer.disconnect();
       input.dispose();
+      terminal.current = undefined;
       term.dispose();
       session.current = undefined;
       if (current) void host.closeTerminal(current.id);
@@ -214,7 +254,42 @@ export default function TerminalPanel({
           {error}
         </p>
       )}
-      <div className="terminal-screen" ref={container} />
+      <ContextMenu
+        triggerAs="div"
+        data-terminal-menu=""
+        label={t('ターミナルの操作', 'Terminal actions')}
+        onOpenChange={(open) => {
+          if (open) setSelection(!!terminal.current?.hasSelection());
+        }}
+        menuContent={
+          <>
+            <DropdownMenuItem
+              icon={<Icon name="copy" size={15} />}
+              label={t('コピー', 'Copy')}
+              endContent={<Kbd className="menu-key" keys="mod+c" />}
+              isDisabled={!selection}
+              onClick={() => terminal.current && copySelection(terminal.current)}
+            />
+            <DropdownMenuItem
+              icon={<Icon name="paste" size={15} />}
+              label={t('貼り付け', 'Paste')}
+              endContent={<Kbd className="menu-key" keys="mod+v" />}
+              isDisabled={!running}
+              onClick={() => terminal.current && paste(terminal.current, report)}
+            />
+            <DropdownMenuDivider />
+            <DropdownMenuItem
+              label={t('すべて選択', 'Select all')}
+              onClick={() => {
+                terminal.current?.selectAll();
+                terminal.current?.focus();
+              }}
+            />
+          </>
+        }
+      >
+        <div className="terminal-screen" ref={container} />
+      </ContextMenu>
     </section>
   );
 }
