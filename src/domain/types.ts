@@ -474,6 +474,11 @@ export interface DeviceSettings {
   editorAssistance: boolean;
   /** Keep a page's properties folded under its title. */
   propertiesFolded: boolean;
+  /**
+   * List files and folders whose names begin with a dot, such as `.env`, in the file
+   * trees; off, they are left out of sight. Nothing on disk changes either way.
+   */
+  hiddenFiles: boolean;
   /** Offer each vault's own agent and its Schema layer; off, irori is an editor with the irori agent. */
   vaultAgent: boolean;
   /**

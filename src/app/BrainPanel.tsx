@@ -32,6 +32,8 @@ import { entryNameError } from '../domain/connections';
 import { errorText } from './ErrorMessage';
 import { parentPath } from '../domain/paths';
 import { readDropped } from './dropped';
+import { shownEntries } from '../domain/hidden-entries';
+import { useHiddenFiles } from './useHiddenFiles';
 import { Icon, type IconName } from './Icon';
 import { IconButton, Segmented } from './controls';
 import { VaultRepositories } from './VaultRepositories';
@@ -220,7 +222,13 @@ export function Tree({
     (listing.data || listing.error
       ? { entries: listing.data ?? [], error: listing.error }
       : undefined);
-  const entries = data?.entries.filter((entry) => entry.layer === layer) ?? [];
+  // Hidden files leave the list when the settings say so (registered places stay).
+  const hiddenFiles = useHiddenFiles();
+  const entries = shownEntries(
+    data?.entries.filter((entry) => entry.layer === layer) ?? [],
+    hiddenFiles,
+    space,
+  );
   useEffect(() => {
     if (following.current?.path !== target)
       following.current = target ? { path: target, done: false } : undefined;
@@ -239,7 +247,7 @@ export function Tree({
     requestAnimationFrame(() =>
       selectedRow.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }),
     );
-  }, [target, data, layer]);
+  }, [target, data, layer, hiddenFiles]);
   const indent = { paddingLeft: 10 + depth * 14 };
   const editable = (entry: Entry) =>
     !!explorer &&

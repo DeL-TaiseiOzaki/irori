@@ -23,6 +23,7 @@ const deviceSettingsFields = {
   lineSpacing: z.enum(lineSpacings),
   editorAssistance: z.boolean(),
   propertiesFolded: z.boolean(),
+  hiddenFiles: z.boolean(),
   vaultAgent: z.boolean(),
   agentAccess: z.enum(agentAccessModes),
   // The pane library owns this format; it is stored as written and bounded.
@@ -49,6 +50,7 @@ export const deviceSettingsSchema = z.object({
   lineSpacing: deviceSettingsFields.lineSpacing.default('standard'),
   editorAssistance: deviceSettingsFields.editorAssistance.default(true),
   propertiesFolded: deviceSettingsFields.propertiesFolded.default(false),
+  hiddenFiles: deviceSettingsFields.hiddenFiles.default(true),
   vaultAgent: deviceSettingsFields.vaultAgent.default(false),
   agentAccess: deviceSettingsFields.agentAccess.default('default'),
   layouts: deviceSettingsFields.layouts.default({}),

@@ -15,7 +15,9 @@ import { useChoice } from './useChoice';
 import { useLanguage } from './useLanguage';
 import { useResource } from './useResource';
 import { useWindowItems } from './useWindowItems';
+import { useHiddenFiles } from './useHiddenFiles';
 import {
+  chooseHiddenFiles,
   chooseLanguage,
   chooseLineSpacing,
   chooseMarkdownFont,
@@ -158,6 +160,7 @@ const parts = [
     label: () => t('言語とテーマ', 'Language and theme'),
   },
   { id: 'notes', group: 'display', icon: 'file', label: () => t('ノートの表示', 'Notes') },
+  { id: 'files', group: 'display', icon: 'folder', label: () => t('ファイル一覧', 'File lists') },
   {
     id: 'window',
     group: 'display',
@@ -654,6 +657,8 @@ export function Settings({
   const chooseItems = (choices: Parameters<typeof chooseWindowItems>[0]) =>
     void chooseWindowItems(choices).catch(onError);
   const itemsShown = windowItems.filter((item) => items[item]).length;
+  // The file lists' hidden files; a choice shows in every tree at once.
+  const hiddenFiles = useHiddenFiles();
   const javascript = useRuntime('javascript', onError);
   const python = useRuntime('python', onError);
   const remote = useRemoteHosts().hosts ?? [];
@@ -709,6 +714,12 @@ export function Settings({
         };
       case 'notes':
         return { text: `${fontLabels[font]()}${list}${sizePixels[size]}px` };
+      case 'files':
+        return {
+          text: hiddenFiles
+            ? t('隠しファイル：表示', 'Hidden files: shown')
+            : t('隠しファイル：非表示', 'Hidden files: not shown'),
+        };
       case 'window':
         return {
           text: `${itemsShown} / ${windowItems.length}`,
@@ -823,6 +834,19 @@ export function Settings({
           />
         </Group>
       </>
+    ),
+    files: () => (
+      <Group>
+        <SwitchRow
+          label={t('隠しファイルを表示', 'Show hidden files')}
+          description={t(
+            '名前が . で始まるファイルとフォルダ（.env、.gitignore、.claude など）をファイル一覧に出します。オフにすると一覧から外れるだけで、ファイルはそのまま残ります。',
+            'Lists files and folders whose names begin with a dot, such as .env, .gitignore and .claude. Turned off, they only leave the lists; the files stay as they are.',
+          )}
+          checked={hiddenFiles}
+          onChange={(on) => void chooseHiddenFiles(on).catch(onError)}
+        />
+      </Group>
     ),
     window: () => (
       <>
@@ -1126,6 +1150,8 @@ export function Settings({
 const partKeywords: Record<PartId, string> = {
   general: 'language theme dark light hearth system 言語 テーマ 外観 いろり ライト ダーク',
   notes: 'markdown font size line spacing margin フォント 文字サイズ 行間 余白 明朝 ゴシック 等幅',
+  files:
+    'hidden dotfiles dot env gitignore explorer tree 隠しファイル ドットファイル エクスプローラー ツリー',
   window:
     'toolbar terminal status column session board branch skill model access 表示 ターミナル 画面 ツールバー セッション ブランチ スキル モデル',
   agents:

@@ -16,6 +16,8 @@ import { RemoteVaultPlace } from './RemoteHosts';
 import { VaultRepositories } from './VaultRepositories';
 import { useResource } from './useResource';
 import { useWindowItems } from './useWindowItems';
+import { useHiddenFiles } from './useHiddenFiles';
+import { shownEntries } from '../domain/hidden-entries';
 import { countLabel, shortWhen } from './display';
 import type { Listing } from './BrainPanel';
 
@@ -163,15 +165,22 @@ export function BrainHome({
   const history = useResource(() => host.knowledgeHistory(space.scopeId), [space.scopeId], {
     refresh: revision,
   });
+  const hiddenFiles = useHiddenFiles();
   // The instruction files first; the skills have their own row below.
-  const schemaEntries = (roots?.entries ?? [])
-    .filter((entry) => entry.layer === 'schema' && entry.path !== '.agents')
-    .sort((a, b) => Number(a.directory) - Number(b.directory) || a.name.localeCompare(b.name));
+  const schemaEntries = shownEntries(
+    (roots?.entries ?? []).filter((entry) => entry.layer === 'schema' && entry.path !== '.agents'),
+    hiddenFiles,
+    space,
+  ).sort((a, b) => Number(a.directory) - Number(b.directory) || a.name.localeCompare(b.name));
   const schema = { shown: schemaEntries.slice(0, 6), more: Math.max(0, schemaEntries.length - 6) };
   const knowledge = firstEntries(
-    (knowledgeRoot
-      ? knowledgeRead.data
-      : roots?.entries.filter((entry) => entry.layer === 'Knowledge_Base')) ?? [],
+    shownEntries(
+      (knowledgeRoot
+        ? knowledgeRead.data
+        : roots?.entries.filter((entry) => entry.layer === 'Knowledge_Base')) ?? [],
+      hiddenFiles,
+      space,
+    ),
     8,
   );
   const runs = [...(history.data?.runs ?? [])]
