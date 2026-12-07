@@ -118,6 +118,136 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   },
 );
 
+test(
+  "A background sub-agent's write after the turn's result still reaches irori's hook",
+  {
+    skip: process.platform === 'win32' ? 'POSIX executable fixture' : false,
+    timeout: 20000,
+  },
+  async (t) => {
+    const base = await mkdtemp(path.join(tmpdir(), 'irori claude background '));
+    const previous = {
+      path: process.env.PATH,
+      ceiling: process.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS,
+    };
+    const bin = path.join(base, 'bin');
+    const root = path.join(base, 'KB');
+    await mkdir(bin);
+    await mkdir(root);
+    // As Claude Code does: the turn ends with a result while a background sub-agent
+    // works on, the session stays "running" until that agent is done, and a hook is
+    // answered only while the SDK keeps its input open. Once that input ends, Claude
+    // Code cancels the tool whose hook it was asking ("control stream closed").
+    await writeFile(
+      path.join(bin, 'claude'),
+      `#!/usr/bin/env node
+const fs = require('node:fs');
+const path = require('node:path');
+const send = value => process.stdout.write(JSON.stringify(value) + '\\n');
+const log = value => fs.appendFileSync('background.jsonl', JSON.stringify(value) + '\\n');
+const state = value => send({type:'system',subtype:'session_state_changed',state:value,session_id:'fixture-session',sdk_host_only:true});
+log({ceiling: process.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS ?? null});
+setTimeout(() => process.exit(2), 10000).unref();
+let hooks = {};
+let next = 0;
+let closed = false;
+let finished = false;
+const pending = new Map();
+const request = body => new Promise(resolve => {
+  if (closed) return resolve('closed');
+  const id = 'fixture-' + ++next;
+  pending.set(id, resolve);
+  send({type:'control_request',request_id:id,request:body});
+});
+const lines = require('node:readline').createInterface({input:process.stdin});
+lines.on('close', () => {
+  closed = true;
+  for (const resolve of pending.values()) resolve('closed');
+  pending.clear();
+  log({stdin:'closed'});
+  if (finished) process.exit(0);
+});
+lines.on('line', line => {
+  const message = JSON.parse(line);
+  if (message.type === 'control_response') {
+    const resolve = pending.get(message.response.request_id);
+    pending.delete(message.response.request_id);
+    resolve?.(message.response.response);
+    return;
+  }
+  if (message.type === 'control_request') {
+    if (message.request && message.request.subtype === 'initialize') hooks = message.request.hooks || {};
+    send({type:'control_response',response:{subtype:'success',request_id:message.request_id,response:{}}});
+  }
+  if (message.type === 'user') {
+    state('running');
+    send({type:'system',subtype:'init',session_id:'fixture-session'});
+    send({type:'result',subtype:'success',result:'A survey runs in the background',is_error:false,session_id:'fixture-session',duration_ms:1,duration_api_ms:0,num_turns:1,total_cost_usd:0,usage:{},modelUsage:{},permission_denials:[]});
+    setTimeout(async () => {
+      const ids = (hooks.PreToolUse || [])
+        .filter(matcher => !matcher.matcher || new RegExp('^(' + matcher.matcher + ')$').test('Write'))
+        .flatMap(matcher => matcher.hookCallbackIds);
+      const input = {file_path: path.join(process.cwd(), 'survey.md'), content: '# Survey\\n'};
+      const outputs = [];
+      for (const id of ids)
+        outputs.push(await request({subtype:'hook_callback',callback_id:id,input:{hook_event_name:'PreToolUse',session_id:'fixture-session',transcript_path:'',cwd:process.cwd(),tool_name:'Write',tool_input:input,tool_use_id:'toolu-survey',agent_id:'fixture-agent'}}));
+      const cancelled = outputs.includes('closed');
+      if (!cancelled) fs.writeFileSync(input.file_path, input.content);
+      log({hooks: ids.length, cancelled});
+      finished = true;
+      state('idle');
+      if (closed) process.exit(0);
+    }, 800);
+  }
+});
+`,
+      { mode: 0o700 },
+    );
+    process.env.PATH = bin + path.delimiter + previous.path;
+    // The SDK stops waiting for a busy session this long after the turn's result
+    // (ten minutes unless set); shortened here so the test sees it.
+    process.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS = '200';
+    t.after(async () => {
+      if (previous.path === undefined) delete process.env.PATH;
+      else process.env.PATH = previous.path;
+      if (previous.ceiling === undefined) delete process.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS;
+      else process.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS = previous.ceiling;
+      await rm(base, { recursive: true, force: true });
+    });
+    const files = new FileService(path.join(base, 'device'));
+    await files.init();
+    const space = await files.register(root, 'Fixture', 'personal');
+    let resolve!: () => void;
+    const done = new Promise<void>((finish) => {
+      resolve = finish;
+    });
+    let outcome: string | undefined;
+    const service = new AgentService(files, (event) => {
+      if (event.type === 'done') {
+        outcome = event.outcome;
+        resolve();
+      }
+    });
+    t.after(() => service.cancel());
+    service.start({
+      scopeId: space.scopeId,
+      agent: 'claude',
+      prompt: 'Survey in the background',
+      access: 'full-access',
+    });
+    await done;
+    assert.equal(outcome, 'completed');
+    const log = (await readFile(path.join(root, 'background.jsonl'), 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(log.slice(1), [{ hooks: 1, cancelled: false }, { stdin: 'closed' }]);
+    assert.equal(await readFile(path.join(root, 'survey.md'), 'utf8'), '# Survey\n');
+    // Claude Code waits for its background agents as long as the SDK does.
+    assert.deepEqual(log[0], { ceiling: '0' });
+  },
+);
+
 test('Both native JSONL envelopes preserve fragmented UTF-8 and bound records before a newline', async () => {
   for (const provider of ['codex', 'pi']) {
     for (const oversized of [false, true]) {

@@ -1,5 +1,20 @@
 # irori continuation handoff
 
+**Background sub-agents' writes are not cancelled after ten minutes, 0.3.31**
+(owner report, 2026-12-07, [ADR 050](decisions/050-vault-agents-and-their-sub-agents.md)
+decision 2 amended, [0.3.31-preview.1](releases/0.3.31-preview.1.md)).
+- **What changed.** `AgentService.claude` runs Claude Code with
+  `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`. Before, the Agent SDK closed Claude
+  Code's stdin ten minutes after a turn's result while background agents still
+  worked, and Claude Code then cancelled every Write and Edit, the tools whose
+  `PreToolUse` callback irori answers.
+- **State.** On a feature branch with an open pull request; not merged or
+  published.
+- **Check.** After updating, count new `"toolDenialKind":"cancelled"` entries
+  in `~/.claude/projects` for a hand-off whose background sub-agents write more
+  than ten minutes after its reply: none should be new. The 0.3.22 cancellations
+  on the SSH host are thought to share this cause but were not checked again.
+
 **Hidden files, terminal copy and paste, and the tab menu, 0.3.30** (owner
 request, 2026-12-07, [0.3.30-preview.1](releases/0.3.30-preview.1.md)).
 - **What changed.** `DeviceSettings.hiddenFiles` (on at first) and

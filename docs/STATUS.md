@@ -1,5 +1,24 @@
 # Implementation status — notes, native agents and connection onboarding
 
+Background sub-agents' writes are not cancelled after ten minutes, 2026-12-07
+(**0.3.31**, owner report, [ADR 050](decisions/050-vault-agents-and-their-sub-agents.md)
+decision 2 amended, [0.3.31-preview.1](releases/0.3.31-preview.1.md); not yet
+merged): on Windows with Claude Code 2.1.337, a hand-off's background
+sub-agents had every write after 04:28 UTC cancelled in 5–31 ms with the
+person's refusal as its text, ten minutes after the main turn's result. The
+SDK closes Claude Code's stdin `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` (600000 by
+default) after the last result when the session has not reported `idle`, which
+Claude Code holds back while background agents work; irori's `PreToolUse`
+callback on Write and Edit then fails with "control stream closed", and Claude
+Code cancels the call. `AgentService.claude` now sets the variable to `0`, so
+stdin closes only at `idle`.
+- **Verification** (Linux). The new test in `tests/agents.test.ts` (a stand-in
+  `claude`, the installed SDK, the wait shortened to 200 ms in the test's
+  environment) failed before the change with the hook cancelled after stdin
+  closed, and passes after it. `npm run build` and `npm test` pass. Not run: a
+  real Claude Code turn; the cancellation path was read from the bundled
+  Claude Code 2.1.284.
+
 Hidden files can be left out of the file lists, the terminal copies and
 pastes, and the tab menu takes clicks, 2026-12-07 (**0.3.30**,
 [0.3.30-preview.1](releases/0.3.30-preview.1.md),

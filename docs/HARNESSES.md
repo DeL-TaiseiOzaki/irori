@@ -121,7 +121,12 @@ async iterable; the request is the same first user message a string prompt
 sends), a later message goes with `priority: 'next'`, which Claude Code takes
 at the turn's next step, and the input closes at the turn's `result`; the SDK
 then waits for the session state's `idle` before closing stdin, so words sent
-just before the result are answered too. Codex: `turn/steer` with `threadId`,
+just before the result are answered too. Claude Code holds `idle` back while
+background agents work, and the SDK otherwise stops waiting ten minutes after
+the last result; once stdin is closed, each tool whose hook irori answers is
+cancelled. irori sets `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` so that it waits
+for `idle` alone (0.3.31, [ADR 050](decisions/050-vault-agents-and-their-sub-agents.md)
+decision 2). Codex: `turn/steer` with `threadId`,
 `expectedTurnId` and a text input, refused once the turn has ended and for a
 review or a compaction. Pi's RPC `steer` is not used yet: on 0.85 a steer that
 arrives as the run settles is queued with no run to take it. OpenCode, Hermes
