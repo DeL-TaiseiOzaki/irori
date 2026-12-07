@@ -178,6 +178,7 @@ export function Tree({
   connections = [],
   explorer,
   writable = false,
+  quiet = false,
   onOpen,
 }: {
   space: Space;
@@ -192,6 +193,8 @@ export function Tree({
   explorer?: Explorer;
   /** `directory` takes new entries. */
   writable?: boolean;
+  /** Leaves an empty level without its mark, where other rows of the section are shown. */
+  quiet?: boolean;
   onOpen: (space: Space, entry: Entry) => void;
 }) {
   const listing = useResource(
@@ -224,8 +227,12 @@ export function Tree({
       : undefined);
   // Hidden files leave the list when the settings say so (registered places stay).
   const hiddenFiles = useHiddenFiles();
+  // A contents folder is never a row: its connections head the Contents section (ADR 082).
   const entries = shownEntries(
-    data?.entries.filter((entry) => entry.layer === layer) ?? [],
+    data?.entries.filter(
+      (entry) =>
+        entry.layer === layer && !(layer === 'contents' && space.contents.includes(entry.path)),
+    ) ?? [],
     hiddenFiles,
     space,
   );
@@ -436,7 +443,7 @@ export function Tree({
             {data.error}
           </small>
         )}
-        {data && !data.error && !entries.length && (
+        {data && !data.error && !entries.length && !quiet && (
           <small className="tree-empty" style={indent}>
             —
           </small>
@@ -448,8 +455,6 @@ export function Tree({
             ? connections.find((item) => `${item.contentsRoot}/${item.name}` === entry.path)
             : undefined;
           const takesDrop = entry.directory && editable(entry);
-          // A contents folder among the vault's own files holds what is connected, outside Git.
-          const boundary = layer === 'contents' && space.contents.includes(entry.path);
           const clipped = explorer?.clipped;
           const isCut =
             clipped?.cut && clipped.scopeId === space.scopeId && clipped.path === entry.path;
@@ -466,15 +471,13 @@ export function Tree({
               )}
               <Icon
                 name={
-                  boundary
-                    ? 'link'
-                    : entry.repository
-                      ? 'branch'
-                      : entry.connection && !entry.local
-                        ? 'cloud'
-                        : entry.directory
-                          ? 'folder'
-                          : 'file'
+                  entry.repository
+                    ? 'branch'
+                    : entry.connection && !entry.local
+                      ? 'cloud'
+                      : entry.directory
+                        ? 'folder'
+                        : 'file'
                 }
                 size={15}
                 className={`tree-icon ${entry.connection ? 'drive' : ''}`}
@@ -496,17 +499,9 @@ export function Tree({
               ) : (
                 <button
                   ref={isSelected ? selectedRow : undefined}
-                  className={`tree-row ${entry.blocked || boundary ? 'muted' : ''} ${isSelected ? 'selected' : ''} ${takesDrop && drop.over === entry.path ? 'drop-target' : ''} ${isCut ? 'cut' : ''}`}
+                  className={`tree-row ${entry.blocked ? 'muted' : ''} ${isSelected ? 'selected' : ''} ${takesDrop && drop.over === entry.path ? 'drop-target' : ''} ${isCut ? 'cut' : ''}`}
                   style={indent}
                   data-entry={entry.path}
-                  title={
-                    boundary && !entry.blocked
-                      ? t(
-                          '接続したフォルダと作業フォルダの置き場所です。Git の対象外です。',
-                          'Where connected folders and the work folder are kept, outside Git.',
-                        )
-                      : undefined
-                  }
                   aria-current={isSelected ? 'page' : undefined}
                   aria-expanded={entry.directory && !entry.blocked ? isOpen : undefined}
                   draggable={movable(entry)}
@@ -691,10 +686,10 @@ function NoLayers() {
 const headingHeight = 30;
 
 /**
- * A vault's Contents. When its own files are Contents (ADR 071), they make one
- * tree in which each contents folder is a folder row among them (ADR 071 D3, amended).
- * Otherwise connected folders sit directly under the section, and a contents
- * folder names itself when there is a second one.
+ * A vault's Contents, as every vault shows it: what is connected sits directly
+ * under the section, and a contents folder names itself when there is a second
+ * one. When the vault's own files are Contents (ADR 071), as a Container's are,
+ * their tree follows below (ADR 082).
  */
 function ContentsTrees({
   space,
@@ -713,60 +708,67 @@ function ContentsTrees({
   explorer?: Explorer;
   onOpen: (space: Space, entry: Entry) => void;
 }) {
-  const own = useMemo(() => {
-    if (!roots || ownLayer(space) !== 'contents') return undefined;
-    const entries = roots.entries.filter((entry) => entry.layer === 'contents');
-    // A contents folder declared inside a folder of the vault's own shows there.
-    const listed = (folder: string) =>
-      folder.includes('/') && entries.some((entry) => entry.path === folder.split('/')[0]);
-    return {
-      ...roots,
-      entries: entries.filter(
-        (entry) => !space.contents.includes(entry.path) || !listed(entry.path),
-      ),
-    };
-  }, [roots, space]);
-  if (!roots) return <small className="tree-empty">{t('読み込み中…', 'Loading…')}</small>;
-  // Directly in the section, as the knowledge tree is, so the empty space below
-  // its rows takes a right click or a drop for the vault's root.
-  if (own)
-    return (
+  const ownFiles = ownLayer(space) === 'contents';
+  const folders = (roots?.entries ?? []).filter(
+    (entry) => entry.layer === 'contents' && space.contents.includes(entry.path),
+  );
+  const reachable = folders.filter((root) => !root.blocked).map((root) => root.path);
+  // Above the vault's own files, what is connected is read here, so that the
+  // section shows its empty mark once, and only when it has nothing at all.
+  const connected = useResource(
+    () => Promise.all(reachable.map((folder) => host.entries(space.scopeId, folder))),
+    [space.scopeId, reachable.join('\n')],
+    { enabled: ownFiles && reachable.length > 0, refresh: revision },
+  );
+  const listed = reachable.length ? connected.data : [];
+  if (!roots || (ownFiles && !listed && !connected.error))
+    return <small className="tree-empty">{t('読み込み中…', 'Loading…')}</small>;
+  const trees = folders.map((root) => (
+    <div key={root.path} className="contents-root">
+      {folders.length > 1 && <span className="contents-root-name">{root.path}</span>}
+      {root.blocked ? (
+        <small className="tree-empty">{root.blocked}</small>
+      ) : (
+        <Tree
+          space={space}
+          layer="contents"
+          directory={root.path}
+          revision={revision}
+          selected={selected}
+          connections={connections}
+          onOpen={onOpen}
+          explorer={explorer}
+          {...(ownFiles && {
+            roots: {
+              entries: listed?.[reachable.indexOf(root.path)] ?? [],
+              error: connected.error,
+            },
+            quiet: true,
+          })}
+        />
+      )}
+    </div>
+  ));
+  if (!ownFiles) return <>{trees}</>;
+  const anyConnected =
+    folders.some((root) => root.blocked) || !!listed?.some((entries) => entries.length > 0);
+  // The own tree takes the space below, as the knowledge tree does, so a right
+  // click or a drop there is for the vault's root.
+  return (
+    <div className="contents-trees">
+      {trees}
       <Tree
         space={space}
         layer="contents"
-        roots={own}
+        roots={roots}
         revision={revision}
         selected={selected}
         connections={connections}
         onOpen={onOpen}
+        quiet={anyConnected}
         {...(explorer && { explorer, writable: true })}
       />
-    );
-  const folders = roots.entries.filter(
-    (entry) => entry.layer === 'contents' && space.contents.includes(entry.path),
-  );
-  return (
-    <>
-      {folders.map((root) => (
-        <div key={root.path} className="contents-root">
-          {folders.length > 1 && <span className="contents-root-name">{root.path}</span>}
-          {root.blocked ? (
-            <small className="tree-empty">{root.blocked}</small>
-          ) : (
-            <Tree
-              space={space}
-              layer="contents"
-              directory={root.path}
-              revision={revision}
-              selected={selected}
-              connections={connections}
-              onOpen={onOpen}
-              explorer={explorer}
-            />
-          )}
-        </div>
-      ))}
-    </>
+    </div>
   );
 }
 

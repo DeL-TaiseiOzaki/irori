@@ -2,6 +2,7 @@ import { _electron as electron, expect } from '@playwright/test';
 import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { CloudService } from '../src/cloud/service';
 import { FileService } from '../src/host/files';
 import { SettingsService } from '../src/host/settings';
 import { WorkspaceService } from '../src/host/workspaces';
@@ -10,8 +11,8 @@ import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 // A vault chooses the layers it has (ADR 070): the settings leave Knowledge out
 // of a workspace for code, the panel and the home follow, nothing on disk moves,
 // and choosing the layer again brings it back. The vault's own files are then
-// Contents (ADR 071), and may be beside a Knowledge folder too. No model or cloud
-// call is made.
+// Contents (ADR 071), below what is connected as in every vault (ADR 082), and may
+// be beside a Knowledge folder too. No model or cloud call is made.
 const base = await mkdtemp(path.join(tmpdir(), 'irori vault layers UI '));
 const files = new FileService(path.join(base, 'device'));
 await files.init();
@@ -24,6 +25,17 @@ await writeFile(path.join(root, 'AGENTS.md'), '# Dev\n\nBuild with the scripts.\
 await writeFile(path.join(root, 'Knowledge_Base', 'note.md'), '# Note\n');
 await writeFile(path.join(root, 'scripts', 'build.sh'), 'echo build\n');
 const dev = await files.register(root, 'Dev', 'personal');
+// A folder connected to Contents, as a Container connects several.
+const papers = path.join(base, 'Shared', 'papers');
+await mkdir(papers, { recursive: true });
+await writeFile(path.join(papers, 'paper.md'), '# Paper\n');
+await new CloudService(files).addLocal({
+  scopeId: dev.scopeId,
+  path: papers,
+  contentsRoot: 'contents',
+  name: 'papers',
+  access: 'read-write',
+});
 await new WorkspaceService(files).save('Lab', [dev.scopeId]);
 const scope = async () =>
   JSON.parse(await readFile(path.join(root, '.irori', 'scope.json'), 'utf8'));
@@ -96,9 +108,15 @@ try {
   await expect(contents.getByRole('button', { name: 'scripts', exact: true })).toBeVisible();
   await expect(contents.getByRole('button', { name: 'Knowledge_Base', exact: true })).toBeVisible();
   await expect(contents.getByRole('button', { name: 'AGENTS.md', exact: true })).toHaveCount(0);
-  // The contents folder is a folder row among them, with no heading of its own (ADR 071 D3, amended).
-  await expect(contents.getByRole('button', { name: 'contents', exact: true })).toBeVisible();
+  // What is connected heads the section, as in a Vault; the contents folder is no
+  // row of its own and has no heading (ADR 082).
+  await expect(contents.locator('.tree-row').first()).toHaveAttribute(
+    'data-entry',
+    'contents/papers',
+  );
+  await expect(contents.getByRole('button', { name: 'contents', exact: true })).toHaveCount(0);
   await expect(contents.locator('.contents-root-name')).toHaveCount(0);
+  await expect(contents.locator('.tree-empty')).toHaveCount(0);
   await expect(section('Schema').getByRole('group', { name: 'Schema の指示' })).toContainText(
     'AGENTS.md',
   );
@@ -106,7 +124,11 @@ try {
   await expect(page.getByRole('button', { name: 'ノートを作成', exact: true })).toHaveCount(0);
   await expect(page.locator('.home-card.Knowledge_Base')).toHaveCount(0);
   await expect(page.locator('.home-card.contents')).toBeVisible();
-  // A file of the vault opens from Contents.
+  // A file of the connected folder opens from there, and one of the vault's own.
+  await contents.getByRole('button', { name: 'papers', exact: true }).click();
+  await contents.getByRole('button', { name: 'paper', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Paper', level: 1 })).toBeVisible();
+  await contents.getByRole('button', { name: 'papers', exact: true }).click();
   await contents.getByRole('button', { name: 'scripts', exact: true }).click();
   await contents.getByRole('button', { name: 'build.sh', exact: true }).click();
   await expect(page.locator('.cm-content')).toContainText('echo build');
@@ -161,6 +183,18 @@ try {
   await sheet.getByRole('button', { name: 'キャンセル', exact: true }).click();
   await expect(sheet).toHaveCount(0);
 
+  // Contents is left out only once nothing is connected (ADR 070 D6).
+  await contents.getByRole('button', { name: 'Dev のクラウド接続', exact: true }).click();
+  const connect = page.getByRole('dialog', { name: 'クラウド接続' });
+  const card = connect.locator('.connection-card').filter({ hasText: 'papers' });
+  for (const action of ['接続を解除', '登録を解除']) {
+    await card.getByRole('button', { name: '接続先の操作' }).click();
+    await page.getByRole('menuitem', { name: action, exact: true }).click();
+  }
+  await expect(card).toHaveCount(0);
+  await connect.getByRole('button', { name: '閉じる', exact: true }).click();
+  await expect(connect).toHaveCount(0);
+
   // Schema and Knowledge: notes alone.
   await open();
   await choice.getByRole('checkbox', { name: 'Knowledge' }).check();
@@ -212,7 +246,7 @@ try {
   await sheet.getByRole('button', { name: 'キャンセル', exact: true }).click();
   expect(errors).toEqual([]);
   console.log(
-    'Vault layers UI passed: all three by default, Schema and Contents as a Container with its lamps, the vault’s own files in Contents taking new folders and drops at its root, its home offering no note and its menu no ontology or deleted notes, Schema and Knowledge with no cloud connection offered, all three again with nothing moved, and the vault’s own files in Contents beside its Knowledge folder.',
+    'Vault layers UI passed: all three by default, Schema and Contents as a Container with its lamps, its connected folder heading Contents as in a Vault, the vault’s own files in Contents below it taking new folders and drops at its root, its home offering no note and its menu no ontology or deleted notes, Schema and Knowledge with no cloud connection offered, all three again with nothing moved, and the vault’s own files in Contents beside its Knowledge folder.',
   );
 } finally {
   await app.close();

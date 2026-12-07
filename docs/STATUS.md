@@ -1,5 +1,26 @@
 # Implementation status — notes, native agents and connection onboarding
 
+A Container's connected folders show as a Vault's do, 2026-12-07 (**0.3.32**,
+owner request, [ADR 082](decisions/082-a-containers-contents-shows-what-is-connected.md),
+[0.3.32-preview.1](releases/0.3.32-preview.1.md), pull request open, not
+published): a Container connected several folders, but its Contents section
+kept them inside a closed, muted `contents` row among the Container's own
+files, so it showed only the Container's own folder. `ContentsTrees`
+(`src/app/BrainPanel.tsx`) now lists what each contents folder holds directly
+under Contents in every vault, and, when the vault's own files are Contents,
+their tree follows below inside `.contents-trees`, which keeps the empty space
+below as the root's right click and drop target. `Tree` no longer lists a
+contents folder as a row at any level, and its `quiet` leaves out the empty
+mark so the section shows `—` once, when it holds nothing.
+- **Verification** (Linux). `npm run build`, `npm test` and `npm run test:ui`
+  pass. `scripts/vault-layers-ui-smoke.ts` connects a folder before the vault
+  becomes a Container and checks it is the first row of Contents with no
+  `contents` row and no empty mark, opens a file in it, and removes it through
+  the connection dialog before leaving Contents out; against the code before
+  the change the first row was `contents`. On the Xvfb desktop a Container with
+  no own files and two connected folders showed them as a Vault does. Not run:
+  macOS and Windows.
+
 Background sub-agents' writes are not cancelled after ten minutes, 2026-12-07
 (**0.3.31**, owner report, [ADR 050](decisions/050-vault-agents-and-their-sub-agents.md)
 decision 2 amended, [0.3.31-preview.1](releases/0.3.31-preview.1.md),

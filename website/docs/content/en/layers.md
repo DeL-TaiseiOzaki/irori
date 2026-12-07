@@ -35,7 +35,7 @@ Settings and the home show the name its layers give it; "vault" still means any 
 
 A layer you leave out is not shown, takes no new notes or connections, and is not described to the vault's agent. No file moves, and turning the layer on again brings it back as it was. Disconnect a vault's folders and repositories before leaving Contents out.
 
-A vault's own files are those outside Schema and its contents folder. They appear in Knowledge when the vault has that layer, and in Contents otherwise, so a repository of code becomes a Container as it is: its files open, save, are created, renamed, moved and deleted in Contents, and stay in the vault's Git history. The contents folder is still where folders and repositories from elsewhere are connected; it appears below the vault's own files under its name.
+A vault's own files are those outside Schema and its contents folder. They appear in Knowledge when the vault has that layer, and in Contents otherwise, so a repository of code becomes a Container as it is: its files open, save, are created, renamed, moved and deleted in Contents, and stay in the vault's Git history. Folders and repositories from elsewhere are still connected in the contents folder; as in a Vault, they head Contents, and the vault's own files follow below them.
 
 A vault with both layers can also keep code beside its notes: turn on **The vault's own files too** on the Contents row. Knowledge is then its folder alone, which must have a name rather than being the vault's root.
 
