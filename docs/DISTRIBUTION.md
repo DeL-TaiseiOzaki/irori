@@ -83,10 +83,18 @@ tests, the website and test scripts, and treats everything else as shipping.
   have passed. `release.yml` also checks each file against its package evidence
   and that the packaged version is the one the tag names.
 - **Automatic publishing.** `publish.yml` runs on every push to `main` and after
-  each successful `main` run of `app.yml`. It publishes when
+  each successful `main` run of `app.yml`, pushed or dispatched. It publishes when
   `node scripts/release-policy.ts due` finds a shipped change no preview holds.
   It first tries the pull request's run, otherwise it waits for `main`'s own run.
-  It then calls `release.yml`, then `website.yml`, then the drift check. It acts
+  It then calls `release.yml`, then `website.yml`, then the drift check.
+  GitHub can drop a push: the merge of 0.3.32 started no workflow at all. So
+  `publish.yml` also runs every quarter hour and on dispatch, and catches up
+  `main`'s head with `node scripts/release-source.ts catch-up`. When the head
+  is due and unpublished, it publishes from the pull request's run or `main`'s
+  own, waits while `main`'s run is going, and stops on a failed one. When
+  nothing ran for the head, it dispatches `app.yml` on `main`; that run
+  publishes when it succeeds. A head that cannot be published fails its push
+  but not the schedule, which leaves it to the drift check. It acts
   only while the repository variable `IRORI_AUTO_PUBLISH` is `on`. Those runs
   hold `contents: write` for the release and `pages: write` and `id-token: write`
   for the page, which before held only by hand-dispatched runs. Setting that

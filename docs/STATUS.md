@@ -1,5 +1,29 @@
 # Implementation status — notes, native agents and connection onboarding
 
+Automatic publishing catches up a merge whose push started nothing, 2026-12-07
+(owner request, [DISTRIBUTION](DISTRIBUTION.md)): the merge of 0.3.32
+(`3f67d4d`, 19:16 UTC) started no workflow run at all, and no run of that commit
+exists. GitHub declared an Actions disruption at 19:29 UTC and resolved it at
+20:09 (https://www.githubstatus.com/incidents/53t083fsgv4t); the next merge,
+`fa9441c` at 19:50, started its runs 2.5 minutes late, and the merges before it
+started theirs within seconds. Nothing in the repository recovered: only a push
+or `main`'s run started `publish.yml`, and the drift check only reports.
+`publish.yml` now also runs at minutes 4, 19, 34 and 49 and on dispatch. For
+`main`'s head, `catchUp` (`scripts/release-source.ts`) picks the pull request's
+run when its tree matches, else `main`'s own passed run (pushed or
+dispatched); it waits while one is going, stops when they failed or hold no
+packages, and asks for a build when none exists, which the new `build` job
+answers by dispatching `app.yml` on `main`. A dispatched `main` run of `app.yml`
+now publishes on completion as a pushed one does. A scheduled run whose head
+cannot be published warns instead of failing.
+- **Verification** (Linux). `tests/release-source.test.ts` covers each
+  outcome. Against the real API, `catch-up` for `3f67d4d` chose run
+  47898256420, the run published by hand, and for `fa9441c`, whose `main` run
+  was record-only, it stopped on the missing packages. The workflow's step
+  scripts were run with stubbed `node` and `gh`. Not run: the workflow on
+  GitHub, which needs a merge; the schedule itself runs late at times (see
+  DISTRIBUTION).
+
 A Container's connected folders show as a Vault's do, 2026-12-07 (**0.3.32**,
 owner request, [ADR 082](decisions/082-a-containers-contents-shows-what-is-connected.md),
 [0.3.32-preview.1](releases/0.3.32-preview.1.md),
@@ -27,7 +51,7 @@ mark so the section shows `—` once, when it holds nothing.
   `publish.yml` nor `app.yml`, for 18 minutes. `release.yml` was then
   dispatched by hand with the pull request's run 47898256420 (the same tree as
   `3f67d4d`), then `website.yml` and the drift check, as DISTRIBUTION's hand
-  path says. Why the push started nothing was not found.
+  path says. GitHub lost the push; the catch-up entry above covers it.
 
 Background sub-agents' writes are not cancelled after ten minutes, 2026-12-07
 (**0.3.31**, owner report, [ADR 050](decisions/050-vault-agents-and-their-sub-agents.md)

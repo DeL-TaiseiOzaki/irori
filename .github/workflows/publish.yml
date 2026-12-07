@@ -8,6 +8,11 @@ name: Publish merged preview
 # while the pull request was tested, main's own run publishes once it succeeds. release.yml
 # checks the run, the tree and the package evidence again before uploading anything, and the
 # drift check runs last.
+#
+# GitHub can drop a push: on 2026-12-07 the merge of 0.3.32 started no workflow at all, during
+# an Actions incident. Every quarter hour, and when dispatched, the catch-up looks at main's
+# head instead. If it is due, it publishes from the pull request's run or main's own; waits
+# while main's run is going; and dispatches Verify and package for main when nothing ran.
 on:
   push:
     branches: [main]
@@ -15,6 +20,9 @@ on:
     workflows: [Verify and package desktop]
     types: [completed]
     branches: [main]
+  schedule:
+    - cron: '4,19,34,49 * * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -28,8 +36,9 @@ jobs:
   decide:
     if: >-
       vars.IRORI_AUTO_PUBLISH == 'on' &&
-      (github.event_name == 'push' ||
-       (github.event.workflow_run.event == 'push' &&
+      (github.event_name != 'workflow_run' ||
+       ((github.event.workflow_run.event == 'push' ||
+         github.event.workflow_run.event == 'workflow_dispatch') &&
         github.event.workflow_run.conclusion == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -37,7 +46,8 @@ jobs:
       contents: read
       actions: read
     outputs:
-      run_id: ${{ steps.run.outputs.run_id }}
+      run_id: ${{ steps.run.outputs.run_id || steps.catch-up.outputs.run_id }}
+      build: ${{ steps.catch-up.outputs.action == 'build' }}
       tag: ${{ steps.due.outputs.tag }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -57,10 +67,16 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin main
           git merge-base --is-ancestor "$COMMIT" origin/main || { echo "::error::$COMMIT is not on main"; exit 1; }
-          node scripts/release-policy.ts due "$COMMIT"
+          node scripts/release-policy.ts due "$COMMIT" && exit 0
+          # A main that cannot be published fails its push. The schedule leaves it to the drift
+          # check, which reports it hourly, rather than failing every quarter hour.
+          [ "$GITHUB_EVENT_NAME" = schedule ] || exit 1
+          echo "::warning::$COMMIT holds a shipped change that cannot be published as it stands."
       - name: Choose the run to publish
         id: run
-        if: steps.due.outputs.due == 'true'
+        if: >-
+          steps.due.outputs.due == 'true' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_run')
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
@@ -89,6 +105,40 @@ jobs:
           fi
           echo "Publishing $TAG from run $run." >> "$GITHUB_STEP_SUMMARY"
           echo "run_id=$run" >> "$GITHUB_OUTPUT"
+      - name: Catch up on a commit no push published
+        id: catch-up
+        if: >-
+          steps.due.outputs.due == 'true' &&
+          github.event_name != 'push' && github.event_name != 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.sha }}
+          TAG: ${{ steps.due.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "$TAG already exists; nothing to publish." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          node scripts/release-source.ts catch-up "$COMMIT" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # main's head is due and no run of it exists: the push that should have started one was lost.
+  # The new run's completion reaches this workflow as a workflow_run and publishes; failing
+  # that, the next catch-up finds the run and publishes from it.
+  build:
+    needs: decide
+    if: needs.decide.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Verify and package main again
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run app.yml --repo "$GITHUB_REPOSITORY" --ref main
+          echo "Dispatched Verify and package for main; its run publishes when it succeeds." >> "$GITHUB_STEP_SUMMARY"
 
   release:
     needs: decide

@@ -91,6 +91,52 @@ export function findPullRequestRun(repo: string, commit: string, api: Api): stri
   return runs[0] ? String(runs[0].id) : undefined;
 }
 
+/**
+ * What publish.yml's catch-up (its schedule, or a dispatch) can do for a commit on main that is
+ * due a release but was not published, as when GitHub drops the push event of a merge and no
+ * workflow starts for it. The pull request's run comes first, as for a push; then main's own
+ * run of the commit. A run of main still going is waited for, and its completion publishes; a
+ * commit main never ran is built again; a failed run is left for a person, and the drift check
+ * keeps reporting it.
+ */
+export type CatchUp =
+  { action: 'publish'; run: string } | { action: 'wait' | 'build' | 'stop'; reason: string };
+
+export function catchUp(repo: string, commit: string, api: Api, git: Git): CatchUp {
+  const pull = findPullRequestRun(repo, commit, api);
+  if (pull) {
+    try {
+      resolveRun(repo, pull, api, git);
+      return { action: 'publish', run: pull };
+    } catch {
+      // main moved while the pull request was tested; only main's own run qualifies.
+    }
+  }
+  const runs = api(
+    `repos/${repo}/actions/workflows/app.yml/runs?branch=main&head_sha=${commit}&per_page=100`,
+  ).workflow_runs.filter((run: any) => run.event === 'push' || run.event === 'workflow_dispatch');
+  const passed = runs.find(
+    (run: any) => run.status === 'completed' && run.conclusion === 'success',
+  );
+  if (passed) {
+    try {
+      resolveRun(repo, String(passed.id), api, git);
+      return { action: 'publish', run: String(passed.id) };
+    } catch (error) {
+      return { action: 'stop', reason: error instanceof Error ? error.message : String(error) };
+    }
+  }
+  const going = runs.find((run: any) => run.status !== 'completed');
+  if (going)
+    return { action: 'wait', reason: `main's run ${going.id} of ${commit} has not finished.` };
+  if (runs.length)
+    return {
+      action: 'stop',
+      reason: `main's runs of ${commit} did not succeed (${runs.map((run: any) => run.id).join(', ')}).`,
+    };
+  return { action: 'build', reason: `No pull request run or run of main packaged ${commit}.` };
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [command, argument] = process.argv.slice(2);
   const repo = process.env.GITHUB_REPOSITORY ?? '';
@@ -123,8 +169,20 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     } else if (command === 'find') {
       // The run id alone on stdout, empty when there is none, so a shell can capture it.
       console.log(findPullRequestRun(repo, argument, api) ?? '');
+    } else if (command === 'catch-up') {
+      const next = catchUp(repo, argument, api, git);
+      console.log(
+        next.action === 'publish' ? `Publish ${argument} from run ${next.run}.` : next.reason,
+      );
+      output(
+        next.action === 'publish'
+          ? { action: 'publish', run_id: next.run }
+          : { action: next.action },
+      );
     } else {
-      console.error('Usage: node scripts/release-source.ts resolve <run-id> | find <commit>');
+      console.error(
+        'Usage: node scripts/release-source.ts resolve <run-id> | find <commit> | catch-up <commit>',
+      );
       process.exitCode = 2;
     }
   } catch (error) {
