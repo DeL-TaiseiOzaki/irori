@@ -7,8 +7,12 @@ request, 2026-12-07,
 - **What changed.** In every vault, what a contents folder holds sits directly
   under Contents; a vault whose own files are Contents, as a Container's are,
   shows them below. The muted `contents` row among the own files is gone.
-- **State.** [#445](https://github.com/DeL-TaiseiOzaki/irori/pull/445) open;
-  not merged or published.
+- **State.** Merged in [#445](https://github.com/DeL-TaiseiOzaki/irori/pull/445)
+  and published as `v0.3.32-preview.1`; its three assets match `SHA256SUMS.txt`
+  and the download page offers 0.3.32. The merge's push started no workflow, so
+  the release and the page were dispatched by hand from the pull request's run.
+  If a later merge to `main` starts nothing either, look at the repository's
+  Actions and webhook settings before waiting for `publish.yml`.
 - **Check.** In a Container with its own files, connect two folders: both head
   Contents, and the own files below still take a new folder from a right click
   under the last row.
