@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   builtCommit,
+  catchUp,
   findPullRequestRun,
   resolveRun,
   type Api,
@@ -136,4 +137,68 @@ test('A merge commit leads to its pull request run, and a direct push to none', 
   };
   assert.equal(findPullRequestRun(repo, merged, api), '41');
   assert.equal(findPullRequestRun(repo, pushed, api), undefined);
+});
+
+// A merge whose push GitHub dropped: no workflow started for it (2026-12-07, irori 0.3.32).
+function catchUpFixture(mainRuns: object[], builtTree = 'tree-of-merge') {
+  const { api: base, git } = fixture({ builtTree });
+  const api: Api = (path) => {
+    if (path === `repos/${repo}/commits/${merged}/pulls`)
+      return [{ merge_commit_sha: merged, base: { ref: 'main' }, head: { sha: head } }];
+    if (path.includes(`event=pull_request`) && path.includes(`head_sha=${head}`))
+      return { workflow_runs: [{ id: 1 }] };
+    if (path.includes('branch=main') && path.includes(`head_sha=${merged}`))
+      return { workflow_runs: mainRuns };
+    if (path === `repos/${repo}/actions/runs/3`)
+      return {
+        status: 'completed',
+        conclusion: 'success',
+        path: '.github/workflows/app.yml',
+        event: 'workflow_dispatch',
+        head_sha: merged,
+        head_repository: { full_name: repo },
+      };
+    if (path === `repos/${repo}/actions/runs/3/artifacts?per_page=100`) return artifacts(merged);
+    return base(path);
+  };
+  return { api, git };
+}
+
+test("Catching up on a dropped push publishes from the pull request's run", () => {
+  const { api, git } = catchUpFixture([]);
+  assert.deepEqual(catchUp(repo, merged, api, git), { action: 'publish', run: '1' });
+});
+
+test("Catching up falls back to main's own run once main moved under the pull request", () => {
+  const passed = { id: 3, event: 'workflow_dispatch', status: 'completed', conclusion: 'success' };
+  const { api, git } = catchUpFixture([passed], 'tree-before-main-moved');
+  assert.deepEqual(catchUp(repo, merged, api, git), { action: 'publish', run: '3' });
+});
+
+test("Catching up waits for main's run, builds a commit main never ran and stops at a failure", () => {
+  const going = { id: 4, event: 'push', status: 'in_progress', conclusion: null };
+  const failed = { id: 5, event: 'push', status: 'completed', conclusion: 'failure' };
+  const pullRequest = { id: 6, event: 'pull_request', status: 'completed', conclusion: 'success' };
+  const moved = 'tree-before-main-moved';
+  const action = (runs: object[]) => {
+    const { api, git } = catchUpFixture(runs, moved);
+    return catchUp(repo, merged, api, git).action;
+  };
+  assert.equal(action([going]), 'wait');
+  assert.equal(action([failed, going]), 'wait');
+  assert.equal(action([]), 'build');
+  // Only main's own runs count here; a pull request's run was already considered.
+  assert.equal(action([pullRequest]), 'build');
+  assert.equal(action([failed]), 'stop');
+});
+
+test("Catching up stops at main's run when it carries no packages to publish", () => {
+  const passed = { id: 3, event: 'workflow_dispatch', status: 'completed', conclusion: 'success' };
+  const { api: base, git } = catchUpFixture([passed], 'tree-before-main-moved');
+  const api: Api = (path) =>
+    path === `repos/${repo}/actions/runs/3/artifacts?per_page=100` ? { artifacts: [] } : base(path);
+  assert.deepEqual(catchUp(repo, merged, api, git), {
+    action: 'stop',
+    reason: 'Expected the package artifacts of one commit, found 0',
+  });
 });

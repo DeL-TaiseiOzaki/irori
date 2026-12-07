@@ -1,5 +1,18 @@
 # irori continuation handoff
 
+**Automatic publishing catches up a lost push** (owner request, 2026-12-07,
+[DISTRIBUTION](DISTRIBUTION.md)).
+- **What changed.** `publish.yml` also runs every quarter hour and on dispatch.
+  For `main`'s head it runs `node scripts/release-source.ts catch-up`: publish
+  from the pull request's or `main`'s run, wait for `main`'s run, stop on a
+  failed one, or dispatch `app.yml` on `main` when no run exists. A dispatched
+  `main` run of `app.yml` publishes on completion as a pushed one does.
+- **State.** Not yet on `main` when written; see its pull request.
+- **Check.** After the next merge that is due, nothing is needed by hand. If its
+  push starts nothing, the next quarter-hour run of `publish.yml` names the
+  run it publishes from, or the `app.yml` run it dispatched, in its summary.
+  To act at once, dispatch `publish.yml` on `main`.
+
 **A Container's connected folders show as a Vault's do, 0.3.32** (owner
 request, 2026-12-07,
 [ADR 082](decisions/082-a-containers-contents-shows-what-is-connected.md),
@@ -11,8 +24,8 @@ request, 2026-12-07,
   and published as `v0.3.32-preview.1`; its three assets match `SHA256SUMS.txt`
   and the download page offers 0.3.32. The merge's push started no workflow, so
   the release and the page were dispatched by hand from the pull request's run.
-  If a later merge to `main` starts nothing either, look at the repository's
-  Actions and webhook settings before waiting for `publish.yml`.
+  GitHub lost that push during an Actions disruption; `publish.yml`'s catch-up
+  now publishes such a merge within a quarter hour.
 - **Check.** In a Container with its own files, connect two folders: both head
   Contents, and the own files below still take a new folder from a right click
   under the last row.
