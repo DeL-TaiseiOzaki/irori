@@ -2,7 +2,8 @@
 
 Hidden files can be left out of the file lists, the terminal copies and
 pastes, and the tab menu takes clicks, 2026-12-07 (**0.3.30**,
-[0.3.30-preview.1](releases/0.3.30-preview.1.md), open as a pull request):
+[0.3.30-preview.1](releases/0.3.30-preview.1.md),
+[#441](https://github.com/DeL-TaiseiOzaki/irori/pull/441), open):
 `DeviceSettings.hiddenFiles` (on at first, saved with the environment) decides
 whether `shownEntries` (`src/domain/hidden-entries.ts`) keeps entries whose
 names begin with a dot in the explorer's trees, a vault's home and the
