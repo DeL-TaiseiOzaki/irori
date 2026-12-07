@@ -1,7 +1,7 @@
 # 050 — A handed vault runs as its vault agent, and a folder's sub-agents work on any CLI
 
 Date: 2026-10-18. Status: owner decision; implemented for 0.2.34. Decision 2
-amended on 2026-12-02 for 0.3.21 and 0.3.22.
+amended on 2026-12-02 for 0.3.21 and 0.3.22, and on 2026-12-07 for 0.3.31.
 
 Revises [ADR 014](014-ui-v5.md)'s sub-agent per vault, written by irori since
 the owner's 2026-09-27 answers; [ADR 027](027-shared-schema.md) decision 7; and
@@ -104,7 +104,28 @@ worker's folder, which loads its own instructions and skills there.
      (`shouldAvoidPermissionPrompts`), which irori never hears of.
    - Not established: what stops a background sub-agent during the hook. The
      change shortens the window; the cancelled writes on a host have to be
-     counted again after it.
+     counted again after it. (Found for 0.3.31, below.)
+   *Amended 2026-12-07 (0.3.31), owner report: a hand-off's background
+   sub-agents' writes are not cancelled however long they work.* On Windows,
+   with Claude Code 2.1.337, seven of a `vault-research` hand-off's background
+   sub-agents had all eight of their writes after 04:28 UTC cancelled 5–31 ms
+   after the call (`toolDenialKind: "cancelled"`, no `permissionDecision`), and
+   so was one by the vault agent itself. Bash, Read and web calls went on. The
+   main turn had ended at 04:16:58 with the agents in the background. The last
+   write that passed was at 04:26:35. Cause: irori closes the Agent SDK's input
+   at the turn's `result`. The SDK then closes Claude Code's stdin when the
+   session reports `idle`, which Claude Code holds back while background agents
+   work, or `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` after the last result (ten
+   minutes by default). Claude Code keeps working without its stdin, but every
+   SDK hook callback then fails ("PreToolUse hook cancelled (control stream
+   closed)"), and its tool is cancelled with the person's refusal as its text.
+   Only Write, Edit, MultiEdit and NotebookEdit carry irori's `PreToolUse` hook.
+   The 0.3.22 report fits the same cause, but its logs were not checked again.
+   - irori runs Claude Code with `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, which
+     both the SDK and Claude Code read. The SDK closes stdin only at `idle`, when
+     the background agents are done, and Claude Code waits for its background
+     tasks without a limit once stdin is closed. A run whose background agent
+     never ends goes on until the person stops it.
 3. **A vault may define its own agent** as `vault-agent` in any of the three
    formats: `.claude/agents/vault-agent.md`, `.codex/agents/vault-agent.toml` or
    `.opencode/agents/vault-agent.md`. The one in the running CLI's format comes

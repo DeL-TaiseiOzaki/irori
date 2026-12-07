@@ -3411,6 +3411,13 @@ export class AgentService {
     const full = run.access === 'full-access';
     const env = runEnv(run);
     if (full && claudeRefusesBypass(env)) env.IS_SANDBOX = '1';
+    // A turn's result does not end the session while a background sub-agent works:
+    // Claude Code stays busy until it is done. The SDK closes Claude Code's input
+    // only then, or ten minutes after the last result, and with the input closed
+    // Claude Code cancels every call whose hook irori answers (Write and Edit, below),
+    // telling the agent the person refused it. So both wait for the background
+    // agents however long they work; the person can still stop the run.
+    env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS = '0';
     const response = query({
       prompt: input,
       options: {
