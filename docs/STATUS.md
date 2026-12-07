@@ -2,8 +2,11 @@
 
 Background sub-agents' writes are not cancelled after ten minutes, 2026-12-07
 (**0.3.31**, owner report, [ADR 050](decisions/050-vault-agents-and-their-sub-agents.md)
-decision 2 amended, [0.3.31-preview.1](releases/0.3.31-preview.1.md); not yet
-merged): on Windows with Claude Code 2.1.337, a hand-off's background
+decision 2 amended, [0.3.31-preview.1](releases/0.3.31-preview.1.md),
+[#443](https://github.com/DeL-TaiseiOzaki/irori/pull/443), published as
+`v0.3.31-preview.1` from `d1bd6c1`; verified by its pull request CI, its three
+assets, downloaded anonymously, match `SHA256SUMS.txt`, and
+https://irori-ai.com/ offers 0.3.31): on Windows with Claude Code 2.1.337, a hand-off's background
 sub-agents had every write after 04:28 UTC cancelled in 5–31 ms with the
 person's refusal as its text, ten minutes after the main turn's result. The
 SDK closes Claude Code's stdin `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` (600000 by

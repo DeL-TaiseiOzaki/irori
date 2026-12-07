@@ -8,8 +8,9 @@ decision 2 amended, [0.3.31-preview.1](releases/0.3.31-preview.1.md)).
   Code's stdin ten minutes after a turn's result while background agents still
   worked, and Claude Code then cancelled every Write and Edit, the tools whose
   `PreToolUse` callback irori answers.
-- **State.** On a feature branch with an open pull request; not merged or
-  published.
+- **State.** Merged in [#443](https://github.com/DeL-TaiseiOzaki/irori/pull/443)
+  and published as `v0.3.31-preview.1`; its three assets match `SHA256SUMS.txt`
+  and the download page offers 0.3.31.
 - **Check.** After updating, count new `"toolDenialKind":"cancelled"` entries
   in `~/.claude/projects` for a hand-off whose background sub-agents write more
   than ten minutes after its reply: none should be new. The 0.3.22 cancellations
