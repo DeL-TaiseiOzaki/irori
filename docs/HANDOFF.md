@@ -7,7 +7,8 @@ request, 2026-12-07,
 - **What changed.** In every vault, what a contents folder holds sits directly
   under Contents; a vault whose own files are Contents, as a Container's are,
   shows them below. The muted `contents` row among the own files is gone.
-- **State.** Pull request open; not merged or published.
+- **State.** [#445](https://github.com/DeL-TaiseiOzaki/irori/pull/445) open;
+  not merged or published.
 - **Check.** In a Container with its own files, connect two folders: both head
   Contents, and the own files below still take a new folder from a right click
   under the last row.

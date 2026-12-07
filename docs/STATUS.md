@@ -2,7 +2,8 @@
 
 A Container's connected folders show as a Vault's do, 2026-12-07 (**0.3.32**,
 owner request, [ADR 082](decisions/082-a-containers-contents-shows-what-is-connected.md),
-[0.3.32-preview.1](releases/0.3.32-preview.1.md), pull request open, not
+[0.3.32-preview.1](releases/0.3.32-preview.1.md),
+[#445](https://github.com/DeL-TaiseiOzaki/irori/pull/445), open, not
 published): a Container connected several folders, but its Contents section
 kept them inside a closed, muted `contents` row among the Container's own
 files, so it showed only the Container's own folder. `ContentsTrees`
