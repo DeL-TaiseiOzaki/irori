@@ -72,6 +72,7 @@ const stored = z.object({
       textSize: z.enum(textSizes),
       lineSpacing: z.enum(lineSpacings),
       editorAssistance: z.boolean(),
+      hiddenFiles: z.boolean(),
       vaultAgent: z.boolean(),
       yourAi: yourAiChoice,
       routineRuntimes: routineRuntimeList,

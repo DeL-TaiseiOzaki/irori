@@ -76,6 +76,16 @@ try {
     '右側のタブを閉じる',
   ])
     await expect(menu.getByRole('menuitem', { name: item, exact: true })).toBeEnabled();
+  // The menu is drawn inside the title bar. Playwright's clicks do not pass the system's
+  // hit test, so this checks what that test reads: no item lies in the bar's drag region,
+  // where a person's click would move the window instead of choosing the item.
+  expect(
+    await menu
+      .getByRole('menuitem')
+      .evaluateAll((items) =>
+        items.map((item) => getComputedStyle(item).getPropertyValue('-webkit-app-region')),
+      ),
+  ).toEqual(Array(5).fill('no-drag'));
   await mkdir('test-results', { recursive: true });
   await menu.evaluate((popup) => Promise.all(popup.getAnimations().map((done) => done.finished)));
   await page.screenshot({ path: 'test-results/irori-tab-menu.png' });

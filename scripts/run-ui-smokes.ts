@@ -54,6 +54,7 @@ export const uiSmokeGroups = [
     'scripts/rail-groups-ui-smoke.ts',
     'scripts/account-ui-smoke.ts',
     'scripts/window-items-ui-smoke.ts',
+    'scripts/hidden-files-ui-smoke.ts',
     'scripts/remote-hosts-ui-smoke.ts',
   ],
 ];

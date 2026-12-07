@@ -39,6 +39,8 @@ import { aiStateWords, sendOnEnter, type AiState } from './display';
 import { useAction } from './useAction';
 import { shortcut } from './shortcuts';
 import { useResource } from './useResource';
+import { useHiddenFiles } from './useHiddenFiles';
+import { shownEntries } from '../domain/hidden-entries';
 import {
   currentStep,
   lastRun,
@@ -428,11 +430,20 @@ function BrainColumn({
   const connections = useResource(() => host.cloudConnections(space.scopeId), [space.scopeId], {
     refresh: revision,
   });
-  const schema = (roots.data ?? []).filter((entry) => entry.layer === 'schema' && !entry.directory);
+  const hiddenFiles = useHiddenFiles();
+  const schema = shownEntries(
+    (roots.data ?? []).filter((entry) => entry.layer === 'schema' && !entry.directory),
+    hiddenFiles,
+    space,
+  );
   const knowledge = firstEntries(
-    (knowledgeRoot
-      ? knowledgeRead.data
-      : roots.data?.filter((entry) => entry.layer === 'Knowledge_Base')) ?? [],
+    shownEntries(
+      (knowledgeRoot
+        ? knowledgeRead.data
+        : roots.data?.filter((entry) => entry.layer === 'Knowledge_Base')) ?? [],
+      hiddenFiles,
+      space,
+    ),
     6,
   );
   const open = (entry: Entry) => actions.onEnter(space, { entry });

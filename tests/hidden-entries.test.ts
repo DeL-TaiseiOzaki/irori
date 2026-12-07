@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { isHiddenEntry, shownEntries } from '../src/domain/hidden-entries';
+
+const entry = (path: string, extra: { connection?: boolean } = {}) => ({
+  path,
+  name: path.slice(path.lastIndexOf('/') + 1),
+  ...extra,
+});
+
+test('a name beginning with a dot is hidden; one with a dot elsewhere is not', () => {
+  assert.equal(isHiddenEntry(entry('.env')), true);
+  assert.equal(isHiddenEntry(entry('Knowledge_Base/.cache')), true);
+  assert.equal(isHiddenEntry(entry('notes.v2.md')), false);
+  assert.equal(isHiddenEntry(entry('Knowledge_Base/a.env')), false);
+});
+
+test('with hidden files on, every entry is listed as it came', () => {
+  const entries = [entry('.env'), entry('AGENTS.md')];
+  assert.equal(shownEntries(entries, true), entries);
+});
+
+test('with hidden files off, dot-named entries leave the list in order, registered places stay', () => {
+  const entries = [
+    entry('.cache'),
+    entry('.env'),
+    entry('contents/.drive', { connection: true }),
+    entry('.contents'),
+    entry('notes'),
+    entry('AGENTS.md'),
+  ];
+  assert.deepEqual(
+    shownEntries(entries, false, { contents: ['.contents'] }).map((item) => item.path),
+    ['contents/.drive', '.contents', 'notes', 'AGENTS.md'],
+  );
+  assert.deepEqual(
+    shownEntries(entries, false).map((item) => item.path),
+    ['contents/.drive', 'notes', 'AGENTS.md'],
+  );
+});

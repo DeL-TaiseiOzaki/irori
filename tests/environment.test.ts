@@ -111,6 +111,7 @@ async function deviceA(f: Awaited<ReturnType<typeof fixture>>) {
     language: 'en',
     layouts: { device: 'only' },
     windowItems: { terminal: true },
+    hiddenFiles: false,
   });
   git(f.a.dir, 'clone', '--quiet', f.you.url, f.a.agentRoot);
   return { research, plain, lab };
@@ -167,6 +168,7 @@ test('a device saves its GitHub vaults, workspaces and preferences to a private 
   assert.equal(saved.preferences.theme, 'dark');
   // What the person put on the window follows them (ADR 059).
   assert.deepEqual(saved.preferences.windowItems, { terminal: true });
+  assert.equal(saved.preferences.hiddenFiles, false);
   assert.equal(saved.preferences.language, 'en');
   assert.equal('layouts' in saved.preferences, false);
   assert.deepEqual(saved.agent, { repository: 'octo/you' });

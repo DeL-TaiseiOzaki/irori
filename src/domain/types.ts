@@ -474,6 +474,11 @@ export interface DeviceSettings {
   editorAssistance: boolean;
   /** Keep a page's properties folded under its title. */
   propertiesFolded: boolean;
+  /**
+   * List files and folders whose names begin with a dot, such as `.env`, in the file
+   * trees; off, they are left out of sight. Nothing on disk changes either way.
+   */
+  hiddenFiles: boolean;
   /** Offer each vault's own agent and its Schema layer; off, irori is an editor with the irori agent. */
   vaultAgent: boolean;
   /**
@@ -1095,6 +1100,12 @@ export interface HostAPI {
    * on Windows and Linux the window has no menu bar of its own (ADR 054).
    */
   showMenu(x: number, y: number): Promise<void>;
+  /**
+   * Pastes the system's clipboard into this window's focused field, as the Edit menu's
+   * Paste does; the terminal's keys and its menu use it. The clipboard's text never
+   * reaches the renderer as an answer: the field takes it in its own paste event.
+   */
+  pasteText(): Promise<void>;
   onEvent(callback: (event: HostEvent) => void): () => void;
 }
 declare global {

@@ -47,6 +47,63 @@ try {
       timeout: 10000,
     })
     .toContain('画面から保存');
+
+  // The system's clipboard: the right-click menu and, off macOS (where ⌘C and ⌘V are the Edit
+  // menu's), Ctrl+V paste; Ctrl+C copies a selection, and without one still interrupts.
+  const screen = panel.locator('.xterm-helper-textarea');
+  const written = (name: string) => () => readFile(path.join(kb, name), 'utf8').catch(() => '');
+  const command = (name: string, text: string) =>
+    process.platform === 'win32'
+      ? `Set-Content -LiteralPath '${name}' -Value '${text}' -Encoding utf8`
+      : `printf '${text}\\n' > '${name}'`;
+  const clipboardText = () => app.evaluate(({ clipboard }) => clipboard.readText());
+  const setClipboard = (text: string) =>
+    app.evaluate(({ clipboard }, value) => clipboard.writeText(value), text);
+  const menu = page.getByRole('menu', { name: 'ターミナルの操作' });
+  // An item's name carries its keys after the label, as the menu shows them.
+  const menuItem = (name: string) => menu.getByRole('menuitem', { name: new RegExp(`^${name}`) });
+  const keys = process.platform !== 'darwin';
+  await setClipboard(command('menu.txt', 'メニューから貼り付け'));
+  await panel.locator('.terminal-screen').click({ button: 'right' });
+  await expect(menuItem('コピー')).toBeDisabled();
+  await menuItem('貼り付け').click();
+  await expect(menu).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  await expect.poll(written('menu.txt'), { timeout: 10000 }).toContain('メニューから貼り付け');
+  if (keys) {
+    await setClipboard(command('keys.txt', 'Ctrl+V から貼り付け'));
+    await screen.focus();
+    await page.keyboard.press('Control+v');
+    await page.keyboard.press('Enter');
+    await expect.poll(written('keys.txt'), { timeout: 10000 }).toContain('Ctrl+V から貼り付け');
+  }
+  await screen.focus();
+  await page.keyboard.insertText('echo copy-me-irori');
+  await page.keyboard.press('Enter');
+  await setClipboard('');
+  await panel.locator('.terminal-screen').click({ button: 'right' });
+  await menuItem('すべて選択').click();
+  await expect(menu).toHaveCount(0);
+  await panel.locator('.terminal-screen').click({ button: 'right' });
+  await menuItem('コピー').click();
+  await expect.poll(clipboardText).toContain('copy-me-irori');
+  if (keys) {
+    await setClipboard('');
+    await panel.locator('.terminal-screen').click({ button: 'right' });
+    await menuItem('すべて選択').click();
+    await page.keyboard.press('Control+c');
+    await expect.poll(clipboardText).toContain('copy-me-irori');
+  }
+  // With nothing selected, Ctrl+C is the shell's interrupt, as before.
+  await screen.focus();
+  await page.keyboard.insertText(process.platform === 'win32' ? 'Start-Sleep 60' : 'sleep 60');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(500);
+  await page.keyboard.press('Control+c');
+  await page.keyboard.insertText(command('interrupted.txt', '中断できた'));
+  await page.keyboard.press('Enter');
+  await expect.poll(written('interrupted.txt'), { timeout: 10000 }).toContain('中断できた');
+
   await page.setViewportSize({ width: 1000, height: 720 });
   await expect(panel).toBeVisible();
   const footer = await page.locator('.status-bar').boundingBox();
@@ -121,7 +178,7 @@ try {
   await goHome.getByRole('button', { name: '閉じて戻る', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'ワークスペースを選択' })).toBeVisible();
   console.log(
-    'Terminal UI passed: detected native shell, actual keyboard input/Japanese file, resize, stop/reopen, irori mode drawer and cleanup. No model inference.',
+    'Terminal UI passed: detected native shell, actual keyboard input/Japanese file, paste from the menu and Ctrl+V, copy from the menu and Ctrl+C, Ctrl+C still interrupting, resize, stop/reopen, irori mode drawer and cleanup. No model inference.',
   );
 } catch (error) {
   const page = await app.firstWindow();

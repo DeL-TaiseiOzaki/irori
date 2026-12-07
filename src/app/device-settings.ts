@@ -40,6 +40,16 @@ function applyWindowItems(settings: DeviceSettings = current) {
   for (const listener of itemListeners) listener();
 }
 
+// Whether the file lists show hidden files, read by every tree; its readers re-render
+// only when it changes.
+let shownHiddenFiles = current.hiddenFiles;
+const hiddenFilesListeners = new Set<() => void>();
+function applyHiddenFiles(settings: DeviceSettings = current) {
+  if (settings.hiddenFiles === shownHiddenFiles) return;
+  shownHiddenFiles = settings.hiddenFiles;
+  for (const listener of hiddenFilesListeners) listener();
+}
+
 /**
  * Writes a choice to the device record. It is read at once, undone if the record
  * refuses it, and kept as the record keeps it; one the window shows is applied each time.
@@ -66,6 +76,7 @@ export async function loadDeviceSettings() {
     // Defaults are a working application; a broken read must not block startup.
   }
   applyWindowItems();
+  applyHiddenFiles();
   return current;
 }
 
@@ -114,6 +125,22 @@ export function currentEditorAssistance() {
 
 export function chooseEditorAssistance(editorAssistance: boolean) {
   return save({ editorAssistance });
+}
+
+/** Whether the file lists show files and folders whose names begin with a dot. */
+export function currentHiddenFiles() {
+  return shownHiddenFiles;
+}
+
+export function onHiddenFilesChange(listener: () => void) {
+  hiddenFilesListeners.add(listener);
+  return () => {
+    hiddenFilesListeners.delete(listener);
+  };
+}
+
+export function chooseHiddenFiles(hiddenFiles: boolean) {
+  return save({ hiddenFiles }, applyHiddenFiles);
 }
 
 export function currentPropertiesFolded() {
@@ -280,5 +307,6 @@ export async function reloadDeviceSettings() {
   applyText();
   applyLanguage();
   applyWindowItems();
+  applyHiddenFiles();
   return current;
 }

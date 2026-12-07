@@ -785,6 +785,10 @@ button.save-state > i {
 .terminal-screen .xterm {
   height: 100%;
 }
+/* The right-click menu's wrapper leaves the screen its place in the panel. */
+[data-terminal-menu] {
+  display: contents;
+}
 .terminal-state[data-state='exited'],
 .terminal-state[data-state='starting'] {
   color: var(--term-muted);

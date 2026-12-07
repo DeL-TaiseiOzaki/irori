@@ -1486,7 +1486,8 @@ app
       | 'moveTab'
       | 'movedTab'
       | 'dragTab'
-      | 'showMenu';
+      | 'showMenu'
+      | 'pasteText';
     /**
      * For a vault on an SSH host (ADR 061), what this device answers itself. Its
      * reads go to its host (`forwardedReads`), and anything else waits for a later
@@ -1631,6 +1632,7 @@ app
         showMenu: (x, y) => {
           Menu.getApplicationMenu()?.popup({ window, x, y });
         },
+        pasteText: () => window.webContents.paste(),
       } satisfies HostHandlers);
       windowHandlers.set(window, own);
       return own;

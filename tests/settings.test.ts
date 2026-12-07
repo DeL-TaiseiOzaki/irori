@@ -28,6 +28,7 @@ const defaults = {
   lineSpacing: 'standard',
   editorAssistance: true,
   propertiesFolded: false,
+  hiddenFiles: true,
   vaultAgent: false,
   agentAccess: 'default',
   layouts: {},
@@ -113,6 +114,19 @@ test('editor assistance survives restart and unrelated preference writes, with c
   assert.equal(restarted.layouts.workspace, 'kept');
   await settings.save({ editorAssistance: true });
   assert.equal((await new SettingsService(dir).read()).editorAssistance, true);
+});
+
+test('hidden files are listed until the person turns them off, which survives a restart', async () => {
+  const { dir, settings } = await service();
+  // A record from before the choice existed keeps listing them, as irori always did.
+  await writeFile(path.join(dir, 'device-settings.json'), JSON.stringify({ theme: 'dark' }));
+  assert.equal((await settings.read()).hiddenFiles, true);
+  await settings.save({ hiddenFiles: false });
+  await settings.save({ theme: 'light' });
+  assert.equal((await new SettingsService(dir).read()).hiddenFiles, false);
+  const save = hostArguments.saveDeviceSettings;
+  assert.equal(save.safeParse([{ hiddenFiles: false }]).success, true);
+  assert.equal(save.safeParse([{ hiddenFiles: 'off' }]).success, false);
 });
 
 test('folded properties stay folded across a restart', async () => {

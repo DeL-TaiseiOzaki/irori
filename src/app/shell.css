@@ -36,6 +36,13 @@
 .titlebar button:not(:where(.astryx-button)) {
   -webkit-app-region: no-drag;
 }
+/* Astryx draws a tab's menu inside the bar, where it would take the bar's drag region:
+   the system would treat a click on any of its items as the start of moving the window,
+   and the item would never be chosen. */
+.titlebar [popover],
+.titlebar [role='menu'] {
+  -webkit-app-region: no-drag;
+}
 /* The menu sits over the rail, so the tabs begin where the vault panel does. */
 .titlebar-start {
   width: 52px;
