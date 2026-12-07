@@ -103,7 +103,8 @@ On first launch a **setup guide** takes you as far as one vault ready to use, al
 
 **Records and tools**
 - The **Changes** tab shows diffs, commits and history. irori never force-overwrites and never stashes on its own.
-- A built-in terminal opens in the vault's folder. Ctrl+` opens and closes it (its button can be shown under **Settings → Display → What the window shows**).
+- A built-in terminal opens in the vault's folder. Ctrl+` opens and closes it (its button can be shown under **Settings → Display → What the window shows**). A right click copies, pastes and selects all. On Windows and Linux, Ctrl+C copies the selection (with nothing selected it still interrupts) and Ctrl+V pastes; on macOS, ⌘C and ⌘V.
+- Whether the file lists show hidden files and folders, those whose names begin with a dot such as `.env` and `.gitignore`, is chosen under **Settings → Display → File lists** (shown at first). Turned off, they only leave the lists; the files stay as they are.
 - Switch the theme (Match system, Hearth, Light, Dark), the Markdown font, a note's side margins (Standard, Small, Minimal) and the interface language (日本語 / English).
 
 <div align="center">

@@ -8,6 +8,12 @@ Open a KB and choose **ターミナル** in the bottom bar. It starts the first 
 
 The pane retains its original KB when a different note/KB is selected. Its header names that KB; it never silently changes cwd. Stop the process, choose another detected shell and press **開く** to restart. Closing the pane terminates its shell and descendants. Going home (choosing another workspace) while a terminal is open asks first, then closes it. Normal app closure confirms stopping live terminals/agents; renderer reload/crash stops old terminal sessions. Note/agent workflows do not require opening this pane.
 
+## Copy and paste
+
+The terminal uses the keys of each platform's own terminals. On Windows and Linux, Ctrl+C copies the selection and clears it; with nothing selected it is still the shell's interrupt. Ctrl+V pastes, and Ctrl+Shift+C/Ctrl+Shift+V copy and paste. On macOS, ⌘C and ⌘V go to the Edit menu, and Ctrl+C and Ctrl+V keep their meaning to the shell. A right click offers Copy, Paste and Select all on every platform. `terminalClipboardKey` (`src/domain/terminal-keys.ts`) decides which keys these are.
+
+A copy runs inside the person's key press or click, where xterm's own copy handler writes the selection. A paste asks the host to run the window's Paste (`pasteText`), so the clipboard's text reaches xterm's paste event, bracketed when the shell asks for it, without crossing IPC. The window's permission handler still refuses clipboard reads from the renderer.
+
 ## Boundary and lifecycle
 
 Terminal requests use the existing typed/Zod-validated HostAPI and trusted main-frame checks. The host validates the shell against its discovery list, resolves the registered KB root and creates a random session ID. Command input cannot supply a new executable, cwd or environment through IPC. Once opened by the user, this is an ordinary native shell with the user's permissions; it can run commands and change directories. It is not a KB sandbox or an agent with structured approval prompts.

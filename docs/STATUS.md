@@ -1,5 +1,25 @@
 # Implementation status — notes, native agents and connection onboarding
 
+Hidden files can be left out of the file lists, the terminal copies and
+pastes, and the tab menu takes clicks, 2026-12-07 (**0.3.30**,
+[0.3.30-preview.1](releases/0.3.30-preview.1.md), open as a pull request):
+`DeviceSettings.hiddenFiles` (on at first, saved with the environment) decides
+whether `shownEntries` (`src/domain/hidden-entries.ts`) keeps entries whose
+names begin with a dot in the explorer's trees, a vault's home and the
+Overview; connections and a Space's declared contents stay. **設定 → 表示 →
+ファイル一覧** holds the switch. The terminal maps Ctrl+C with a selection and
+Ctrl+V to copy and paste off macOS (`terminalClipboardKey`), offers コピー,
+貼り付け and すべて選択 on a right click, and pastes through the host's
+`pasteText`, which runs the window's Paste. The title bar's drag region no
+longer covers a tab menu drawn inside it, so a real click chooses its item.
+- **Verification** (Linux). `npm run build`, `npm test` and `npm run test:ui`
+  pass, with `tests/hidden-entries.test.ts`, `tests/terminal-keys.test.ts`, the
+  setting in `tests/settings.test.ts` and `tests/environment.test.ts`, the new
+  `scripts/hidden-files-ui-smoke.ts`, and the terminal and tab-menu smokes'
+  new checks. On the Xvfb test desktop, X input from `xdotool` duplicated a tab
+  from its menu, pasted with Ctrl+V and copied with Ctrl+C. Windows and macOS
+  were not run by hand.
+
 Every conversation is one file in ~/irori/sessions, which every agent reads,
 2026-12-05 (**0.3.29**, [0.3.29-preview.1](releases/0.3.29-preview.1.md),
 [ADR 081](decisions/081-session-files-for-every-agent.md),
