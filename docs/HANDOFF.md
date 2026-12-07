@@ -1,5 +1,24 @@
 # irori continuation handoff
 
+**Hidden files, terminal copy and paste, and the tab menu, 0.3.30** (owner
+request, 2026-12-07, [0.3.30-preview.1](releases/0.3.30-preview.1.md)).
+- **What changed.** `DeviceSettings.hiddenFiles` (on at first) and
+  **設定 → 表示 → ファイル一覧** decide whether `shownEntries`
+  (`src/domain/hidden-entries.ts`) keeps dot-named entries in the explorer's
+  trees, a vault's home and the Overview; connections and a Space's declared
+  contents stay, and the host and search are unchanged. The terminal copies
+  with Ctrl+C on a selection and pastes with Ctrl+V off macOS
+  (`terminalClipboardKey`), offers コピー / 貼り付け / すべて選択 on a right
+  click, and pastes through `pasteText`, which runs the window's Paste. A tab
+  menu drawn inside the title bar is now `no-drag`, so a real click chooses
+  **タブを複製** and the other items.
+- **State.** Merged in [#441](https://github.com/DeL-TaiseiOzaki/irori/pull/441)
+  and published as `v0.3.30-preview.1`; its three assets match `SHA256SUMS.txt`
+  and the download page offers 0.3.30.
+- **Check.** Windows and macOS were not run by hand: the menu's clicks and the
+  terminal's keys were checked with real X input on Linux only. On macOS, ⌘C
+  and ⌘V rely on the Edit menu.
+
 **Every conversation is one file in ~/irori/sessions, which every agent reads,
 0.3.29** (owner request, 2026-12-05,
 [ADR 081](decisions/081-session-files-for-every-agent.md),
