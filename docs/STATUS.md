@@ -1,5 +1,29 @@
 # Implementation status — notes, native agents and connection onboarding
 
+Each vault keeps its own agent columns, 2026-12-08 (**0.3.38**, owner report,
+[ADR 021](decisions/021-optional-hibachi-agent-and-agent-dock.md) D2 amended,
+[0.3.38-preview.1](releases/0.3.38-preview.1.md); not yet merged): the owner found
+that a vault split into several agent columns showed as many in every other vault
+or Container of its workspace; 0.2.82 had kept the columns per workspace only.
+`main.tsx` keys `columnSets` by the vault on show (`active.scopeId`) instead of the
+workspace, as the vault's conversation slots (`slot`) already were, and
+`setColumns` takes the vault to change. `enterBrain` names the vault it chose to
+`openDock`, since after its `await` this render still shows the vault left behind;
+before, opening a vault's agent from irori mode changed the old vault's first
+column. A dock column's references (`sources`) are kept under `sourcesAt(column,
+vault)`, so another vault's column of the same number starts without them. The
+irori agent's missing-tab check counts the dock columns of every vault, since a
+column of a vault not on show may hold its tab. irori mode's columns stay per
+workspace; the dock's open state, width and hidden page stay the window's.
+- **Verification** (Linux). `npm run build`, `npm test` and `npm run test:ui`
+  pass; `npm run build:website` and `npm run test:website` pass.
+  `scripts/dock-ui-smoke.ts` adds a Container to the Lab workspace: Research
+  split in two shows one column in the Container and two again with the second's
+  draft; with the Container's first column on the irori agent, its
+  **container agent** button in irori mode brings the Container's agent there.
+  Each step failed before the change (2 columns; `irori agent`). Not run:
+  macOS, Windows and real agent runs.
+
 A vault on an SSH host commits and syncs from the window, 2026-12-08
 (**0.3.37**, owner request,
 [ADR 087](decisions/087-a-vault-on-an-ssh-host-commits-and-syncs-from-the-window.md),

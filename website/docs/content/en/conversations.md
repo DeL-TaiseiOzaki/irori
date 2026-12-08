@@ -9,7 +9,7 @@ Each vault agent and the irori agent can have several conversations. **New conve
 
 Open earlier conversations from **History**. Choosing a different CLI starts a new conversation; opening one from history switches to its CLI.
 
-Once a column has two or more conversations open, they show as tabs. A tab marks a conversation that is running or needs approval. **New conversation**, choosing another CLI, and opening a conversation from **History** add a tab. Closing a tab or a column (**Close this column**) never stops a run: a running conversation has no close button on its tab, and one still running in a closed column comes back as a tab in the first column. With **Columns** turned on under **What the window shows** in the [settings](settings.md#section-3), **Add a column** puts another conversation beside the first.
+Once a column has two or more conversations open, they show as tabs. A tab marks a conversation that is running or needs approval. **New conversation**, choosing another CLI, and opening a conversation from **History** add a tab. Closing a tab or a column (**Close this column**) never stops a run: a running conversation has no close button on its tab, and one still running in a closed column comes back as a tab in the first column. With **Columns** turned on under **What the window shows** in the [settings](settings.md#section-3), **Add a column** puts another conversation beside the first. Each vault keeps its own columns: moving to another vault shows that vault's.
 
 ## Organize history
 

@@ -1,7 +1,7 @@
 # 021 — The hibachi agent is optional; agents sit in a dock of columns
 
 Date: 2026-10-02. Status: owner decision; implemented for 0.1.65. D2 amended
-on 2026-11-19 for 0.2.82.
+on 2026-11-19 for 0.2.82 and on 2026-12-08 for 0.3.38.
 Builds on [ADR 017](017-conversation-history.md) and
 [ADR 020](020-parallel-conversations.md).
 
@@ -64,6 +64,19 @@ agent's sessions show.
   as they were. Whether the dock is open, its width and whether the page is
   hidden stay the window's. Within a workspace, the columns still follow the
   vault on show.
+
+  *Amended 2026-12-08 (0.3.38), owner report.* Following the vault on show
+  kept the number: a vault split into several columns showed as many in every
+  other vault, Container or Corpus of its workspace. Now each vault keeps its
+  own set of columns, each with the agent it shows, while irori runs, as the
+  vault's conversations and its columns' tabs were already kept in every
+  workspace. A vault that has not split its dock shows one column; coming back
+  to a vault shows its columns as they were, with the references each column
+  holds for its next instruction. A vault open in two workspaces shows the same
+  columns in both. Opening a vault's agent from elsewhere, such as irori mode,
+  changes that vault's first column. Whether the dock is open, its width and
+  whether the page is hidden stay the window's; irori mode's columns stay per
+  workspace.
 
 ### D3 — The page can be hidden
 

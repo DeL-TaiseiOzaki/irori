@@ -297,6 +297,12 @@ const columnNumber = (columnId: string) =>
  */
 const slot = (columnId: string, ownerKey: string) =>
   columnNumber(columnId) === 1 ? ownerKey : `${ownerKey}#${columnId}`;
+/**
+ * Where a dock column keeps the references it sends: under the vault whose columns
+ * it is among, since each vault keeps its own (ADR 021 D2), so another vault's
+ * column of the same number starts without them.
+ */
+const sourcesAt = (columnId: string, scopeId = '') => `${scopeId}#${columnId}`;
 /** A column's open tabs; the conversation on show is always among them. */
 function openTabs(tabs: Record<string, Tab[]>, shown: Record<string, Tab>, key: string) {
   const open = tabs[key] ?? [];
@@ -540,12 +546,10 @@ const DockColumnView = memo(function DockColumnView({
         // The column shows the owner's next conversation, or a new one.
         if (shown[key]?.id === id) act.setShown(({ [key]: _, ...rest }) => rest);
       }}
-      onSources={(update) =>
-        act.setSources((all) => ({
-          ...all,
-          [column.id]: update(all[column.id] ?? []),
-        }))
-      }
+      onSources={(update) => {
+        const at = sourcesAt(column.id, active?.scopeId);
+        act.setSources((all) => ({ ...all, [at]: update(all[at] ?? []) }));
+      }}
       onOwner={(next) =>
         act.setColumns((all) =>
           all.map((item) => (item.id === column.id ? { ...item, owner: next } : item)),
@@ -701,7 +705,7 @@ function App() {
   // One file's opening snapshot survives that file's automatic saves.
   const openingText = useRef('');
 
-  // The references each dock column sends with its next instruction.
+  // The references each dock column sends with its next instruction, by `sourcesAt`.
   const [sources, setSources] = useState<Record<string, SourceRef[]>>({});
   /** Applies a change to every column's references: a moved file follows, a deleted one leaves. */
   function updateSources(update: (all: SourceRef[]) => SourceRef[]) {
@@ -765,18 +769,18 @@ function App() {
     chooseAgentAccess,
     (error) => report(error),
   );
-  // The agent dock's columns (ADR 021), kept per workspace while irori runs as irori
-  // mode's are (ADR 034 D2): another workspace shows its own. The first stays while
-  // the dock is open; a vault column follows the vault on show, and shows the irori
-  // agent while the vault agent is off.
+  // The agent dock's columns (ADR 021), kept per vault while irori runs, as the vault's
+  // conversations and tabs in them are: another vault, Container or Corpus shows its
+  // own, in this workspace or another. irori mode's are kept per workspace (ADR 034
+  // D2). The first stays while the dock is open; a column shows the irori agent while
+  // the vault agent is off.
   const [columnSets, setColumnSets] = useState<Record<string, DockColumn[]>>({});
-  const columns = columnSets[workspace?.id ?? ''] ?? firstColumns;
-  /** Changes the dock's columns of the workspace on show. */
-  function setColumns(update: SetStateAction<DockColumn[]>) {
-    const key = workspace?.id ?? '';
+  const columns = columnSets[active?.scopeId ?? ''] ?? firstColumns;
+  /** Changes the dock's columns of a vault, the one on show unless another is named. */
+  function setColumns(update: SetStateAction<DockColumn[]>, scopeId = active?.scopeId ?? '') {
     setColumnSets((all) => {
-      const before = all[key] ?? firstColumns;
-      return { ...all, [key]: typeof update === 'function' ? update(before) : update };
+      const before = all[scopeId] ?? firstColumns;
+      return { ...all, [scopeId]: typeof update === 'function' ? update(before) : update };
     });
   }
   const ownerOf = (column: DockColumn): ColumnOwner => (vaultAgent ? column.owner : 'irori');
@@ -1251,8 +1255,9 @@ function App() {
   );
   useEffect(() => {
     if (!yourKey || !yourRows.data) return;
-    const anywhere = [...yourColumns, ...columns].flatMap((column) =>
-      tabsOf(slot(column.id, yourKey)),
+    // A column of another vault's dock may show the irori agent too.
+    const anywhere = [...yourColumns, ...columns, ...Object.values(columnSets).flat()].flatMap(
+      (column) => tabsOf(slot(column.id, yourKey)),
     );
     const missing = yourRows.data.flatMap((row) =>
       !isDamaged(row) && row.running && !anywhere.some((tab) => tab.id === row.id)
@@ -2403,12 +2408,16 @@ function App() {
       : undefined;
   // The note's own controls show while the note is what the stage shows.
   const onNote = !!doc && view === 'note';
-  /** Opens the dock; with an owner, its first column shows that agent. */
-  function openDock(owner?: ColumnOwner) {
+  /**
+   * Opens the dock; with an owner, the first column shows that agent: the first of the
+   * vault on show, or of `scopeId`, a vault this render does not show yet.
+   */
+  function openDock(owner?: ColumnOwner, scopeId?: string) {
     setPanel(true);
     if (owner)
-      setColumns((all) =>
-        all.map((column) => (column.id === 'main' ? { ...column, owner } : column)),
+      setColumns(
+        (all) => all.map((column) => (column.id === 'main' ? { ...column, owner } : column)),
+        scopeId,
       );
   }
   // The board coming or going while the dock is open widens or narrows it by as much.
@@ -2522,8 +2531,9 @@ function App() {
   }
   function closeColumn(column: DockColumn) {
     if (isYourColumn(column.id)) return closeYourColumn(column);
+    const at = (id: string) => sourcesAt(id, active?.scopeId);
     const drop = (id: string) => {
-      setSources(({ [id]: _, ...rest }) => rest);
+      setSources(({ [at(id)]: _, ...rest }) => rest);
       setColumnStatus(({ [id]: _, ...rest }) => rest);
     };
     if (column.id !== 'main') {
@@ -2542,8 +2552,8 @@ function App() {
       );
       setTabs(({ [from]: moved, ...rest }) => ({ ...rest, [ownerKey]: moved ?? [] }));
     }
-    setSources(({ [next.id]: moved, main: _, ...rest }) =>
-      moved ? { ...rest, main: moved } : rest,
+    setSources(({ [at(next.id)]: moved, [at('main')]: _, ...rest }) =>
+      moved ? { ...rest, [at('main')]: moved } : rest,
     );
     setColumnStatus(({ [next.id]: moved, main: _, ...rest }) =>
       moved ? { ...rest, main: moved } : rest,
@@ -3281,7 +3291,8 @@ function App() {
     const selected = options.entry ? await open(space, options.entry) : await selectSpace(space);
     if (!selected) return;
     goToLevel('brain', options.origin);
-    if (options.ai) openDock(vaultAgent ? 'vault' : 'irori');
+    // The vault chosen above is not on show in this render yet: its columns are named.
+    if (options.ai) openDock(vaultAgent ? 'vault' : 'irori', space.scopeId);
   }
   // Home is reachable from anywhere: it shows the start screen, where another workspace
   // opens as a tab. Agents go on running; open terminals close once the person agrees.
@@ -4601,7 +4612,7 @@ function App() {
                           skillsRetired={skillsRetired}
                           skillProblems={skillProblems}
                           roots={roots}
-                          sources={sources[column.id] ?? noSources}
+                          sources={sources[sourcesAt(column.id, active?.scopeId)] ?? noSources}
                           vaultAgent={vaultAgent}
                           stageHidden={stageHidden}
                           workspaceScopeIds={workspaceScopeIds}
