@@ -3,8 +3,12 @@
 A vault on an SSH host commits and syncs from the window, 2026-12-08
 (**0.3.37**, owner request,
 [ADR 087](decisions/087-a-vault-on-an-ssh-host-commits-and-syncs-from-the-window.md),
-[0.3.37-preview.1](releases/0.3.37-preview.1.md); pull request open on
-`claude/remote-git`, not merged): the owner asked that Git's commit and sync
+[0.3.37-preview.1](releases/0.3.37-preview.1.md),
+[#456](https://github.com/DeL-TaiseiOzaki/irori/pull/456), published as
+`v0.3.37-preview.1` from `fadf6e8` by `publish.yml`: the merge's push started
+it within seconds; verified by its pull request CI, its three assets,
+downloaded anonymously, match `SHA256SUMS.txt`, and https://irori-ai.com/
+offers 0.3.37): the owner asked that Git's commit and sync
 work for a vault on an SSH host too, done properly. `forwardedGit`
 (`src/remote/protocol.ts`) sends `gitStage`, `gitStageMany`, `gitCommit`,
 `gitSync`, `gitResolve`, `gitInit`, `gitSubmoduleInit`, `gitSubmoduleAdd` and
