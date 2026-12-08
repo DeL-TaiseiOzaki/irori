@@ -536,7 +536,7 @@ function BrainColumn({
             )}
           </div>
         ))}
-        {contents && connections.data && !connections.data.length && !space.host && (
+        {contents && connections.data && !connections.data.length && (
           <Button
             className="column-connect"
             icon={<Icon name="cloudConnect" size={14} />}

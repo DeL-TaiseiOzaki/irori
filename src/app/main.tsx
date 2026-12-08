@@ -2785,6 +2785,8 @@ function App() {
       }).catch(report),
     reveal: (space: Space, path: string) =>
       void host.revealEntry(space.scopeId, path).catch(report),
+    download: (space: Space, path: string) =>
+      void host.downloadEntry(space.scopeId, path).catch(report),
     // The entry's full path goes on the system's clipboard too, as a file manager's copy does.
     clip: (space: Space, entry: Entry, cut: boolean) => {
       const held = { scopeId: space.scopeId, entry, cut };
@@ -2932,6 +2934,7 @@ function App() {
         moveInto: (entry, directory) => act.moveInto(active, entry, directory),
         moveFrom: (scopeId, entry, directory) => act.moveFrom(active, scopeId, entry, directory),
         reveal: (path) => act.reveal(active, path),
+        download: (path) => act.download(active, path),
         clip: (entry, cut) => act.clip(active, entry, cut),
         paste: (directory, from) => act.paste(active, directory, from),
         clipped: clipped && {
@@ -2953,6 +2956,7 @@ function App() {
         moveInto: (entry, directory) => act.moveInto(sideSpace, entry, directory),
         moveFrom: (scopeId, entry, directory) => act.moveFrom(sideSpace, scopeId, entry, directory),
         reveal: (path) => act.reveal(sideSpace, path),
+        download: (path) => act.download(sideSpace, path),
         clip: (entry, cut) => act.clip(sideSpace, entry, cut),
         paste: (directory, from) => act.paste(sideSpace, directory, from),
         clipped: clipped && {
@@ -3246,6 +3250,7 @@ function App() {
           revision={revision}
           selected={schemaSelected}
           locked={connecting || gitBusy || !!active.host}
+          remote={!!active.host}
           onSelect={act.selectSchema}
           onOpenFile={act.openSchemaFile}
         />

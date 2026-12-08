@@ -740,6 +740,12 @@ export interface HostAPI {
   copyEntryPath(scopeId: string, path: string, absolute: boolean): Promise<string>;
   /** Shows a file or folder of the vault in the system file manager. */
   revealEntry(scopeId: string, path: string): Promise<void>;
+  /**
+   * Copies a file or folder of the vault's knowledge or contents into a folder of
+   * this computer the person picks, as a download from an SSH host is (ADR 084).
+   * Returns where the copy is, or null when no folder was picked.
+   */
+  downloadEntry(scopeId: string, path: string): Promise<string | null>;
   spaces(): Promise<Space[]>;
   chooseFolder(): Promise<string | null>;
   /** The folder the vault's agents work in. */

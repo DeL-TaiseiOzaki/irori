@@ -1,5 +1,15 @@
 import { _electron as electron, expect, type Page } from '@playwright/test';
-import { chmod, mkdtemp, mkdir, readFile, readlink, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  readlink,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
@@ -100,6 +110,8 @@ const env = {
   IRORI_VAULT_HOST_IDLE_MS: '2000',
 } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
+// What the host deletes goes to the trash in its home, never to this machine's own.
+delete env.XDG_DATA_HOME;
 // The person's own ssh configuration: a host by name, sixty more in an included file, and
 // patterns, which are no hosts but say where the hosts they match are.
 await mkdir(path.join(env.HOME, '.ssh'), { recursive: true });
@@ -287,7 +299,7 @@ try {
   await page.keyboard.press('Escape');
 
   // Contents connects another folder of the host (ADR 083), chosen by walking the host's
-  // folders and linked there; it shows beside what Contents holds, read-only as the rest.
+  // folders and linked there; it shows beside what Contents holds.
   const contents = panel.getByRole('region', { name: 'Contents', exact: true });
   await contents.getByRole('button', { name: 'Remote notes のクラウド接続', exact: true }).click();
   const connect = page.getByRole('dialog', { name: 'クラウド接続' });
@@ -310,16 +322,103 @@ try {
   const linked = contents.locator('.tree-row[data-entry="contents/datasets"]');
   await expect(linked).toBeVisible();
   await linked.click();
-  await contents.locator('.tree-row[data-entry="contents/datasets/labels.md"]').click();
-  await expect(page.locator('.ProseMirror')).toContainText('Kept on the host beside the vault.');
-  await expect(page.locator('.stage-bar')).toContainText('読み取り専用');
   // The link is the host's, in the vault's folder there.
   expect(await readlink(path.join(notes, 'contents', 'datasets'))).toBe(datasets);
+  // Contents changes from the window as a vault's of this computer does (ADR 084): a file
+  // there opens editable and is saved on the host.
+  const row = (entry: string) => contents.locator(`.tree-row[data-entry="${entry}"]`);
+  const menuItem = (name: string) => page.getByRole('menuitem', { name, exact: true });
+  await row('contents/datasets/labels.md').click();
+  const editor = page.locator('.ProseMirror');
+  await expect(editor).toContainText('Kept on the host beside the vault.');
+  await expect(page.locator('.stage-bar')).not.toContainText('読み取り専用');
+  await editor.getByText('Kept on the host beside the vault.').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Edited here.');
+  await expect
+    .poll(() => readFile(path.join(datasets, 'labels.md'), 'utf8'), { timeout: 15_000 })
+    .toContain('Kept on the host beside the vault. Edited here.');
+  // A folder made there, a file of this computer dropped into it, its relative path
+  // copied, renamed in place and deleted to the trash on the host.
+  await row('contents/datasets').click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: /で表示$/ })).toHaveCount(0);
+  await menuItem('新しいフォルダ').click();
+  await page.getByRole('textbox', { name: 'フォルダ名' }).fill('results');
+  await page.getByRole('button', { name: '作成', exact: true }).click();
+  await expect(row('contents/datasets/results')).toBeVisible();
+  await row('contents/datasets/results').evaluate((target) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['x,y\n'], 'local.csv', { type: 'text/csv' }));
+    for (const type of ['dragover', 'drop'])
+      target.dispatchEvent(
+        new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }),
+      );
+  });
+  await expect
+    .poll(() => readFile(path.join(datasets, 'results', 'local.csv'), 'utf8').catch(() => ''))
+    .toBe('x,y\n');
+  const dropped = row('contents/datasets/results/local.csv');
+  await expect(dropped).toBeVisible();
+  await dropped.click({ button: 'right' });
+  await menuItem('相対パスをコピー').click();
+  await expect
+    .poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
+    .toBe('contents/datasets/results/local.csv');
+  await dropped.click({ button: 'right' });
+  await menuItem('名前を変更').click();
+  const renaming = page.getByRole('textbox', { name: 'local.csv の新しい名前' });
+  await renaming.fill('remote.csv');
+  await renaming.press('Enter');
+  await expect.poll(() => readdir(path.join(datasets, 'results'))).toEqual(['remote.csv']);
+  await row('contents/datasets/results/remote.csv').click({ button: 'right' });
+  await menuItem('削除').click();
+  const deletion = page.getByRole('dialog', { name: '削除' });
+  await expect(deletion).toContainText('SSH ホスト「Lab server」のゴミ箱');
+  await deletion.getByRole('button', { name: 'ゴミ箱に移す', exact: true }).click();
+  await expect(row('contents/datasets/results/remote.csv')).toHaveCount(0);
+  expect(await readdir(path.join(remoteHome, '.local', 'share', 'Trash', 'files'))).toEqual([
+    'remote.csv',
+  ]);
+  // A note copied in a vault of this computer is pasted into the folder on the host.
+  await tile(page, 'Home').click();
+  await expect(panel).toHaveAttribute('aria-label', 'Home');
+  await panel.locator('.tree-row[data-entry="Knowledge_Base/here.md"]').click({ button: 'right' });
+  await menuItem('コピー').click();
+  await tile(page, 'Remote notes').click();
+  await expect(panel).toHaveAttribute('aria-label', 'Remote notes');
+  await expect(row('contents/datasets')).toBeVisible();
+  if ((await row('contents/datasets').getAttribute('aria-expanded')) === 'false')
+    await row('contents/datasets').click();
+  await row('contents/datasets/results').click({ button: 'right' });
+  await menuItem('貼り付け').click();
+  await expect
+    .poll(() => readFile(path.join(datasets, 'results', 'here.md'), 'utf8').catch(() => ''))
+    .toBe('# Here\n');
+  // A folder there comes down to a folder of this computer, as VS Code's download does.
+  const downloads = path.join(base, 'downloads');
+  await mkdir(downloads);
+  await app.evaluate(({ dialog, shell }, folder) => {
+    dialog.showOpenDialog = (async () => ({
+      canceled: false,
+      filePaths: [folder],
+    })) as unknown as typeof dialog.showOpenDialog;
+    shell.showItemInFolder = () => {};
+  }, downloads);
+  await row('contents/datasets/results').click({ button: 'right' });
+  await menuItem('ダウンロード…').click();
+  await expect
+    .poll(() => readFile(path.join(downloads, 'results', 'here.md'), 'utf8').catch(() => ''))
+    .toBe('# Here\n');
 
-  // Its note opens read-only, with its text from the host.
+  // Its note opens read-only, with its text from the host: Knowledge is shown, not changed.
   await welcome.click();
   await expect(page.locator('.ProseMirror')).toContainText('This note lives on the SSH host.');
   await expect(page.locator('.stage-bar')).toContainText('読み取り専用');
+  // It comes down as a copy, too; the file manager here cannot show a host's file.
+  await welcome.click({ button: 'right' });
+  await expect(menuItem('ダウンロード…')).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /で表示$/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
 
   // Its own agent runs on the host, in a conversation kept there (ADR 061, amended 0.2.79).
   await page.getByRole('button', { name: 'vault agent', exact: true }).click();
@@ -496,5 +595,5 @@ if (pid)
 await rm(base, { recursive: true, force: true });
 expect(errors).toEqual([]);
 console.log(
-  'Remote hosts UI passed: host added and connected, folder made a vault, shown read-only, taken off the list.',
+  'Remote hosts UI passed: host added and connected, folder made a vault, its Contents changed from the window, its Knowledge shown read-only, taken off the list.',
 );

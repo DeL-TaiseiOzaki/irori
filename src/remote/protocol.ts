@@ -8,6 +8,7 @@ import { layerSelection } from '../domain/layers';
 import { languages } from '../domain/i18n';
 import { remotePath, sentFileName, type RemoteHostAbout } from '../domain/remote-hosts';
 import { githubCloneURL } from '../domain/git';
+import { broughtChunkBytes } from '../domain/connections';
 import type { VaultRead } from '../host/vault-reads';
 import type { HandOffResult } from '../agents/remote-vaults';
 
@@ -97,6 +98,28 @@ export type ForwardedConnection = (typeof forwardedConnections)[number];
 export const isForwardedConnection = (method: string): method is ForwardedConnection =>
   (forwardedConnections as readonly string[]).includes(method);
 /**
+ * The operations of the HostAPI that change files, which a vault host answers for the
+ * Contents of the vaults on its SSH host, as the main process does on the person's
+ * device (ADR 084): new files, folders and notes, files brought in piece by piece,
+ * renames and moves, copies, deletion to the host's trash, and saves. Whatever path one
+ * names outside Contents is refused there.
+ */
+export const forwardedContents = [
+  'createEntry',
+  'appendEntry',
+  'discardEntry',
+  'createCloudNote',
+  'moveEntry',
+  'copyEntry',
+  'trashEntry',
+  'save',
+  'draft',
+  'saveImage',
+] as const satisfies readonly (keyof HostHandlers)[];
+export type ForwardedContents = (typeof forwardedContents)[number];
+export const isForwardedContents = (method: string): method is ForwardedContents =>
+  (forwardedContents as readonly string[]).includes(method);
+/**
  * How many of an operation's arguments a vault host takes, for those whose last
  * names the irori agent's workspace, which a vault's conversations are not kept by.
  * The rest are sent as they are, less any left out at the end: a line of the
@@ -181,6 +204,18 @@ export const hostOperations = {
     z.instanceof(Uint8Array).refine((bytes) => bytes.byteLength <= attachmentByteLimit),
   ]),
   respond: hostArguments.respond,
+  /**
+   * A file or folder of a vault here, as a copy into a vault elsewhere carries it, and
+   * a piece of one of its files: the person's device writes the copy (ADR 084).
+   */
+  copyTree: z.tuple([id, z.string().min(1).max(4096)]),
+  copyPiece: z.tuple([
+    id,
+    z.string().min(1).max(4096),
+    z.string().max(4096),
+    z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+    z.number().int().min(1).max(broughtChunkBytes),
+  ]),
 } as const;
 export type HostOperation = keyof typeof hostOperations;
 

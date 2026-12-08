@@ -1,5 +1,24 @@
 # irori continuation handoff
 
+**A vault on an SSH host changes its Contents from the window, 0.3.34** (owner
+request, 2026-12-08,
+[ADR 084](decisions/084-a-vault-on-an-ssh-host-changes-its-contents-from-the-window.md),
+[0.3.34-preview.1](releases/0.3.34-preview.1.md)).
+- **What changed.** A vault's Contents on an SSH host takes every action a
+  vault's Contents here takes: create, upload by drop or **Add files…**, edit
+  and save, rename, move, delete to the host's trash, cut, copy and paste
+  (across to a vault here too) and the path copies. **Download…** replaces
+  **Show in the file manager** for such a vault. Knowledge and Schema there
+  stay read-only.
+- **State.** On branch `claude/container-contents-parity`, pull request open,
+  not merged.
+- **Check.** On the owner's GPU host, open the Container: make a folder in
+  Contents, drop a file from this computer's file manager onto it, edit a
+  note, rename and delete it (the host's `~/.local/share/Trash` holds it), and
+  download a folder.
+- **Next, if asked.** Editing Knowledge of a vault on a host, and a GitHub
+  repository or Drive connected on a host (ADR 083's "Not in this step").
+
 **A vault on an SSH host connects folders of its host, 0.3.33** (owner
 request, 2026-12-07,
 [ADR 083](decisions/083-a-vault-on-an-ssh-host-connects-folders-of-its-host.md),

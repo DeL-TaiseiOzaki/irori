@@ -390,6 +390,8 @@ export function Tree({
       copied={menu.entry && copyable(menu.entry) ? menu.entry : undefined}
       cut={!!menu.entry && movable(menu.entry)}
       path={menu.entry?.path ?? directory}
+      reveal={!space.host}
+      download={!!space.host && !!menu.entry && layer !== 'schema'}
     />
   );
   const level = (
@@ -592,6 +594,8 @@ export function Tree({
                   copied={copyable(entry) ? entry : undefined}
                   cut={movable(entry)}
                   path={entry.path}
+                  reveal={!space.host}
+                  download={!!space.host && layer !== 'schema'}
                 />
               </EntryMenu>
               {entry.directory && isOpen && !entry.blocked && (
@@ -820,7 +824,8 @@ export function VaultSections({
                 revision={revision}
                 selected={selected}
                 onOpen={onOpen}
-                {...(explorer && { explorer, writable: true })}
+                // The knowledge of a vault on an SSH host is shown, not changed (ADR 061, 084).
+                {...(explorer && !space.host && { explorer, writable: true })}
               />
             ) : (
               <ContentsTrees
@@ -880,8 +885,8 @@ export const SideBrainPanel = memo(function SideBrainPanel({
   onClose: () => void;
 }) {
   useLanguage();
-  // A vault on an SSH host is shown, not changed (ADR 061).
-  const shown = locked || space.host ? undefined : held ? addingOnly(explorer) : explorer;
+  // A vault on an SSH host changes only its Contents (ADR 084); `VaultSections` keeps the rest.
+  const shown = locked ? undefined : held ? addingOnly(explorer) : explorer;
   const identity = (
     <>
       <BrainTile space={space} size={28} />
@@ -1026,12 +1031,10 @@ export const BrainPanel = memo(function BrainPanel({
   children?: ReactNode;
 }) {
   useLanguage();
-  // A vault on an SSH host is shown, not changed (ADR 061): nothing that edits is offered.
+  // A vault on an SSH host changes its Contents as any vault does, its host answering for
+  // them (ADR 083, 084); the rest of it is shown, not changed (ADR 061).
   const remote = !!space.host;
   const editLocked = locked || remote;
-  // `locked` holds every vault on an SSH host; its host answers for its connections and
-  // refuses there what a run or a Git operation holds (ADR 083).
-  const connectLocked = locked && !remote;
   const notes = hasLayer(space, 'Knowledge_Base');
   const [folded, setFolded] = useState<Layer[]>([]);
   const [schemaFiles, setSchemaFiles] = useState(false);
@@ -1114,9 +1117,8 @@ export const BrainPanel = memo(function BrainPanel({
     contents: (
       <>
         {/* The vault's own files in Contents (ADR 071) take new entries at its root,
-            as Knowledge's do at its folder. A vault on an SSH host is not changed here,
-            but connects folders of its host (ADR 083). */}
-        {!remote && ownLayer(space) === 'contents' && (
+            as Knowledge's do at its folder, on an SSH host too (ADR 084). */}
+        {ownLayer(space) === 'contents' && (
           <>
             <SectionAction
               icon="plus"
@@ -1135,7 +1137,7 @@ export const BrainPanel = memo(function BrainPanel({
         <SectionAction
           icon="cloudConnect"
           label={t(`${space.name} のクラウド接続`, `Cloud connection for ${space.name}`)}
-          disabled={connectLocked || dirty}
+          disabled={locked || dirty}
           onClick={onConnect}
         />
       </>
@@ -1172,7 +1174,7 @@ export const BrainPanel = memo(function BrainPanel({
         revision={revision}
         selected={selected}
         connections={connections}
-        explorer={editLocked ? undefined : held ? addingOnly(explorer) : explorer}
+        explorer={locked ? undefined : held ? addingOnly(explorer) : explorer}
         onOpen={onOpen}
       />
     );
@@ -1256,7 +1258,7 @@ export const BrainPanel = memo(function BrainPanel({
               <DropdownMenuItem
                 icon={<Icon name="cloudConnect" size={14} />}
                 label={t('クラウド接続', 'Cloud connection')}
-                isDisabled={connectLocked}
+                isDisabled={locked}
                 onClick={onConnect}
               />
             )}
