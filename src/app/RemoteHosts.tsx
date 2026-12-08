@@ -767,9 +767,122 @@ export function RemoteHostChoice({ onChoose }: { onChoose: (remote: RemoteHost) 
 }
 
 /**
- * Choosing a folder of an SSH host to make a vault: the folder on show, the one
- * above, the folders in it (those that are vaults marked) and a path to type;
- * then the vault's name and layers. The host connects first when it has not.
+ * The folders of an SSH host, walked from its home: a path to type, the folder above
+ * and the folders in the one on show, those that are vaults marked. Opening it asks for
+ * the host when it has not connected; `onShown` hears which folder is on show.
+ */
+function HostFolderList({
+  hostId,
+  busy,
+  onShown,
+}: {
+  hostId: string;
+  busy: boolean;
+  onShown: (shown: RemoteFolders | undefined) => void;
+}) {
+  const remote = useRemoteHosts().hosts?.find((item) => item.id === hostId);
+  const [folder, setFolder] = useState<string>();
+  const [typed, setTyped] = useState('');
+  const [retry, setRetry] = useState(0);
+  // Opening this is asking for the host: a login given no answer before asks again, and a
+  // failure of a moment ago is tried again. Sent before the folders are asked for.
+  const reach = () => void host.connectRemoteHost(hostId).catch(() => {});
+  useEffect(() => {
+    if (remote?.state !== 'connected') reach();
+  }, [hostId]);
+  const listing = useResource(
+    // The host's home without a folder: the request then names none, not an empty one.
+    () => (folder ? host.remoteFolders(hostId, folder) : host.remoteFolders(hostId)),
+    [hostId, folder],
+    { refresh: retry },
+  );
+  const shown: RemoteFolders | undefined = listing.data;
+  const [pathProblem, setPathProblem] = useState('');
+  useEffect(() => {
+    if (shown) setTyped(shown.path);
+    onShown(shown);
+  }, [shown]);
+  function go(path: string) {
+    setPathProblem('');
+    setFolder(path);
+  }
+  function goTyped() {
+    const value = typed.trim();
+    if (remotePath.safeParse(value).success) go(value);
+    else
+      setPathProblem(t('/ で始まるパスを入力してください。', 'Enter a path that starts with /.'));
+  }
+  return (
+    <>
+      <div className="remote-path">
+        <input
+          aria-label={t('ホストのフォルダのパス', 'Folder path on the host')}
+          className="mono"
+          value={typed}
+          spellCheck={false}
+          placeholder="/home/user/notes"
+          disabled={busy}
+          onChange={(event) => setTyped(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            goTyped();
+          }}
+        />
+        <button type="button" disabled={busy} onClick={goTyped}>
+          {t('移動', 'Go')}
+        </button>
+      </div>
+      {pathProblem && <p role="alert">{pathProblem}</p>}
+      <div
+        className="remote-folder-list"
+        role="list"
+        aria-label={t('ホストのフォルダ', 'Folders on the host')}
+      >
+        {listing.error ? (
+          <div className="remote-folder-problem">
+            <ErrorMessage text={listing.error} />
+            <button
+              type="button"
+              onClick={() => {
+                reach();
+                setRetry((value) => value + 1);
+              }}
+            >
+              {t('再試行', 'Retry')}
+            </button>
+          </div>
+        ) : !shown ? (
+          <p className="hint" role="status">
+            {remote?.state === 'connecting'
+              ? hostStateText(remote)
+              : t('フォルダを読み込んでいます…', 'Reading the folders…')}
+          </p>
+        ) : (
+          <>
+            {shown.parent && (
+              <FolderRow icon="back" onClick={() => go(shown.parent!)}>
+                {t('上のフォルダへ', 'Up one folder')}
+              </FolderRow>
+            )}
+            {shown.folders.map((item) => (
+              <FolderRow key={item.path} icon="folder" onClick={() => go(item.path)}>
+                <span>{item.name}</span>
+                {item.vault && <span className="remote-vault-mark">vault</span>}
+              </FolderRow>
+            ))}
+            {!shown.folders.length && <p className="hint">—</p>}
+            {shown.more && <p className="hint">…</p>}
+          </>
+        )}
+      </div>
+    </>
+  );
+}
+
+/**
+ * Choosing a folder of an SSH host to make a vault: the folders to walk, then the
+ * vault's name and layers. The host connects first when it has not.
  */
 export function RemoteFolderDialog({
   remote: chosen,
@@ -781,39 +894,16 @@ export function RemoteFolderDialog({
   onCancel: () => void;
 }) {
   const remote = useRemoteHosts().hosts?.find((item) => item.id === chosen.id) ?? chosen;
-  const [folder, setFolder] = useState<string>();
-  const [typed, setTyped] = useState('');
+  const [shown, setShown] = useState<RemoteFolders>();
   const [name, setName] = useState('');
   // The layers a folder that is not a vault yet has as one (ADR 072).
   const [layers, setLayers] = useState<NamedLayer[]>(() => [...namedLayers]);
-  const [retry, setRetry] = useState(0);
-  // Opening this is asking for the host: a login given no answer before asks again, and a
-  // failure of a moment ago is tried again. Sent before the folders are asked for.
-  const reach = () => void host.connectRemoteHost(chosen.id).catch(() => {});
-  useEffect(() => {
-    if (remote.state !== 'connected') reach();
-  }, [chosen.id]);
-  const listing = useResource(
-    // The host's home without a folder: the request then names none, not an empty one.
-    () => (folder ? host.remoteFolders(chosen.id, folder) : host.remoteFolders(chosen.id)),
-    [chosen.id, folder],
-    { refresh: retry },
-  );
-  const shown: RemoteFolders | undefined = listing.data;
-  const [pathProblem, setPathProblem] = useState('');
   const { busy, error, run } = useAction();
-  useEffect(() => {
-    if (shown) setTyped(shown.path);
-  }, [shown?.path]);
   const fallback = shown ? baseName(shown.path) || shown.path : '';
   const label = t(
     `${remote.name} のフォルダを vault にする`,
     `Make a folder on ${remote.name} a vault`,
   );
-  function go(path: string) {
-    setPathProblem('');
-    setFolder(path);
-  }
   async function register() {
     if (!shown) return;
     await run(async () =>
@@ -844,84 +934,7 @@ export function RemoteFolderDialog({
           <span className="mono">{destinationOf(remote)}</span>
           <HostStateLine remote={remote} />
         </p>
-        <div className="remote-path">
-          <input
-            aria-label={t('ホストのフォルダのパス', 'Folder path on the host')}
-            className="mono"
-            value={typed}
-            spellCheck={false}
-            placeholder="/home/user/notes"
-            disabled={busy}
-            onChange={(event) => setTyped(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter') return;
-              event.preventDefault();
-              const value = typed.trim();
-              if (remotePath.safeParse(value).success) go(value);
-              else
-                setPathProblem(
-                  t('/ で始まるパスを入力してください。', 'Enter a path that starts with /.'),
-                );
-            }}
-          />
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              const value = typed.trim();
-              if (remotePath.safeParse(value).success) go(value);
-              else
-                setPathProblem(
-                  t('/ で始まるパスを入力してください。', 'Enter a path that starts with /.'),
-                );
-            }}
-          >
-            {t('移動', 'Go')}
-          </button>
-        </div>
-        {pathProblem && <p role="alert">{pathProblem}</p>}
-        <div
-          className="remote-folder-list"
-          role="list"
-          aria-label={t('ホストのフォルダ', 'Folders on the host')}
-        >
-          {listing.error ? (
-            <div className="remote-folder-problem">
-              <ErrorMessage text={listing.error} />
-              <button
-                type="button"
-                onClick={() => {
-                  reach();
-                  setRetry((value) => value + 1);
-                }}
-              >
-                {t('再試行', 'Retry')}
-              </button>
-            </div>
-          ) : !shown ? (
-            <p className="hint" role="status">
-              {remote.state === 'connecting'
-                ? hostStateText(remote)
-                : t('フォルダを読み込んでいます…', 'Reading the folders…')}
-            </p>
-          ) : (
-            <>
-              {shown.parent && (
-                <FolderRow icon="back" onClick={() => go(shown.parent!)}>
-                  {t('上のフォルダへ', 'Up one folder')}
-                </FolderRow>
-              )}
-              {shown.folders.map((item) => (
-                <FolderRow key={item.path} icon="folder" onClick={() => go(item.path)}>
-                  <span>{item.name}</span>
-                  {item.vault && <span className="remote-vault-mark">vault</span>}
-                </FolderRow>
-              ))}
-              {!shown.folders.length && <p className="hint">—</p>}
-              {shown.more && <p className="hint">…</p>}
-            </>
-          )}
-        </div>
+        <HostFolderList hostId={chosen.id} busy={busy} onShown={setShown} />
         {shown && (
           <>
             <p className="remote-chosen">
@@ -961,6 +974,61 @@ export function RemoteFolderDialog({
             variant="primary"
             disabled={busy || !shown}
             label={t('vault にする', 'Make it a vault')}
+          />
+        </div>
+      </form>
+    </Dialog>,
+    document.body,
+  );
+}
+
+/**
+ * Choosing a folder of the SSH host a vault lives on, for its Contents (ADR 083): the
+ * folders to walk, and the one on show chosen.
+ */
+export function HostFolderDialog({
+  space,
+  onChosen,
+  onCancel,
+}: {
+  space: { name: string; host: { id: string; name: string } };
+  onChosen: (folder: string) => void;
+  onCancel: () => void;
+}) {
+  const [shown, setShown] = useState<RemoteFolders>();
+  const label = t(
+    `${space.host.name} のフォルダを ${space.name} に接続`,
+    `Connect a folder on ${space.host.name} to ${space.name}`,
+  );
+  return createPortal(
+    <Dialog label={label} onClose={onCancel}>
+      <form
+        className="modal register-space remote-folders"
+        aria-label={label}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (shown) onChosen(shown.path);
+        }}
+      >
+        <h2>{label}</h2>
+        <HostFolderList hostId={space.host.id} busy={false} onShown={setShown} />
+        {shown && (
+          <p className="remote-chosen">
+            {t('接続するフォルダ', 'Folder to connect')}
+            <strong className="mono" title={shown.path}>
+              <bdi>{shown.path}</bdi>
+            </strong>
+          </p>
+        )}
+        <div className="actions">
+          <button type="button" onClick={onCancel}>
+            {t('キャンセル', 'Cancel')}
+          </button>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={!shown}
+            label={t('このフォルダを選ぶ', 'Choose this folder')}
           />
         </div>
       </form>

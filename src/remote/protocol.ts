@@ -75,6 +75,28 @@ export type ForwardedAgent = (typeof forwardedAgent)[number];
 export const isForwardedAgent = (method: string): method is ForwardedAgent =>
   (forwardedAgent as readonly string[]).includes(method);
 /**
+ * The operations of the HostAPI on a vault's connected folders, which a vault host
+ * answers for the vaults on its SSH host: a folder connected there is a folder of that
+ * host, linked into the vault's Contents as on the person's device (ADR 083). Whatever
+ * path one names is the host's.
+ */
+export const forwardedConnections = [
+  'cloudConnections',
+  'contentsStrays',
+  'addLocalFolder',
+  'bindLocalFolder',
+  'connectCloud',
+  'disconnectCloud',
+  'renameCloud',
+  'removeCloud',
+  'setCloudAccess',
+  'adoptStray',
+  'removeStray',
+] as const satisfies readonly (keyof HostHandlers)[];
+export type ForwardedConnection = (typeof forwardedConnections)[number];
+export const isForwardedConnection = (method: string): method is ForwardedConnection =>
+  (forwardedConnections as readonly string[]).includes(method);
+/**
  * How many of an operation's arguments a vault host takes, for those whose last
  * names the irori agent's workspace, which a vault's conversations are not kept by.
  * The rest are sent as they are, less any left out at the end: a line of the

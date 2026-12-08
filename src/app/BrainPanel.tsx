@@ -1029,6 +1029,9 @@ export const BrainPanel = memo(function BrainPanel({
   // A vault on an SSH host is shown, not changed (ADR 061): nothing that edits is offered.
   const remote = !!space.host;
   const editLocked = locked || remote;
+  // `locked` holds every vault on an SSH host; its host answers for its connections and
+  // refuses there what a run or a Git operation holds (ADR 083).
+  const connectLocked = locked && !remote;
   const notes = hasLayer(space, 'Knowledge_Base');
   const [folded, setFolded] = useState<Layer[]>([]);
   const [schemaFiles, setSchemaFiles] = useState(false);
@@ -1108,11 +1111,12 @@ export const BrainPanel = memo(function BrainPanel({
         <VaultRepositories space={space} connections={connections} className="section-action" />
       </>
     ),
-    contents: !remote && (
+    contents: (
       <>
         {/* The vault's own files in Contents (ADR 071) take new entries at its root,
-            as Knowledge's do at its folder. */}
-        {ownLayer(space) === 'contents' && (
+            as Knowledge's do at its folder. A vault on an SSH host is not changed here,
+            but connects folders of its host (ADR 083). */}
+        {!remote && ownLayer(space) === 'contents' && (
           <>
             <SectionAction
               icon="plus"
@@ -1131,7 +1135,7 @@ export const BrainPanel = memo(function BrainPanel({
         <SectionAction
           icon="cloudConnect"
           label={t(`${space.name} のクラウド接続`, `Cloud connection for ${space.name}`)}
-          disabled={locked || dirty}
+          disabled={connectLocked || dirty}
           onClick={onConnect}
         />
       </>
@@ -1248,11 +1252,11 @@ export const BrainPanel = memo(function BrainPanel({
                 onClick={onGraph}
               />
             )}
-            {!remote && hasLayer(space, 'contents') && (
+            {hasLayer(space, 'contents') && (
               <DropdownMenuItem
                 icon={<Icon name="cloudConnect" size={14} />}
                 label={t('クラウド接続', 'Cloud connection')}
-                isDisabled={locked}
+                isDisabled={connectLocked}
                 onClick={onConnect}
               />
             )}

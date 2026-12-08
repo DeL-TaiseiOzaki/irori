@@ -1,5 +1,31 @@
 # Implementation status — notes, native agents and connection onboarding
 
+A vault on an SSH host connects folders of its host, 2026-12-07 (**0.3.33**,
+owner request, [ADR 083](decisions/083-a-vault-on-an-ssh-host-connects-folders-of-its-host.md),
+[0.3.33-preview.1](releases/0.3.33-preview.1.md)): the owner's Container that
+ADR 082 was for lives on an SSH host, where Contents offered no connection and
+`cloudConnections` was answered empty. The owner wants another folder of that
+host in its Contents, not a folder of their computer. The HostAPI's connection
+operations (`forwardedConnections`, `src/remote/protocol.ts`) now go to the
+vault's host, whose `CloudService` answers them under the main process's
+guards (`connections` in `src/remote/host.ts`). The host links its vaults'
+connections as it starts and takes their links out when a vault leaves its
+list. The panel shows the connection button and menu item for such a vault,
+and the dialog chooses a folder by walking the host's folders
+(`HostFolderList` and `HostFolderDialog` in `src/app/RemoteHosts.tsx`), with
+no folder of this computer, GitHub or **Open folder** for it. The window does
+not poll such a vault's connections and irori's start does not link them.
+- **Verification** (Linux). `npm run build`, `npm test` and `npm run test:ui`
+  pass; `npm run build:website` and `npm run test:website` pass.
+  `tests/remote-hosts.test.ts` connects two folders of a stand-in host to a
+  Container there, reads through one, sees a new vault host link both again
+  (it fails without the link at start), removes one, and checks the vault's
+  folder keeps no link after it leaves the list. `scripts/remote-hosts-ui-smoke.ts`
+  connects a host folder through the dialog and opens a file in it read-only.
+  A Container on the stand-in host, checked with a throwaway script, showed
+  the connected folder above its own folders. Not run: a real SSH host, macOS
+  and Windows.
+
 Automatic publishing catches up a merge whose push started nothing, 2026-12-07
 (owner request, [DISTRIBUTION](DISTRIBUTION.md)): the merge of 0.3.32
 (`3f67d4d`, 19:16 UTC) started no workflow run at all, and no run of that commit
