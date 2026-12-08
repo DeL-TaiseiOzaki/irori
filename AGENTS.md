@@ -34,7 +34,10 @@ ships, as `scripts/release-policy.ts` decides, advances the version in
 `package.json` and `package-lock.json` past the latest published preview. It also
 adds `docs/releases/<version>-preview.1.md`; CI enforces both. After merging such
 a change, publish it as [DISTRIBUTION](docs/DISTRIBUTION.md) describes, or tell
-the owner why it is not published. The owner has authorized agents to publish
+the owner why it is not published. Within three minutes of any merge to `main`,
+check that its push started `publish.yml`: GitHub can lose a push, and the
+catch-up schedule runs hours late. If none started, dispatch `publish.yml` on
+`main` (owner request, 2026-12-07). The owner has authorized agents to publish
 previews after an authorized merge. Signing identities, notarization, non-preview
 releases and account changes still need separate authorization.
 

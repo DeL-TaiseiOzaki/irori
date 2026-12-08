@@ -2,7 +2,12 @@
 
 A vault on an SSH host connects folders of its host, 2026-12-07 (**0.3.33**,
 owner request, [ADR 083](decisions/083-a-vault-on-an-ssh-host-connects-folders-of-its-host.md),
-[0.3.33-preview.1](releases/0.3.33-preview.1.md)): the owner's Container that
+[0.3.33-preview.1](releases/0.3.33-preview.1.md),
+[#449](https://github.com/DeL-TaiseiOzaki/irori/pull/449), published as
+`v0.3.33-preview.1` from `137b543` by `publish.yml` on the merge's push, which
+started within seconds; verified by its pull request CI, its three assets,
+downloaded anonymously, match `SHA256SUMS.txt`, and https://irori-ai.com/
+offers 0.3.33): the owner's Container that
 ADR 082 was for lives on an SSH host, where Contents offered no connection and
 `cloudConnections` was answered empty. The owner wants another folder of that
 host in its Contents, not a folder of their computer. The HostAPI's connection
@@ -46,9 +51,12 @@ cannot be published warns instead of failing.
   outcome. Against the real API, `catch-up` for `3f67d4d` chose run
   47898256420, the run published by hand, and for `fa9441c`, whose `main` run
   was record-only, it stopped on the missing packages. The workflow's step
-  scripts were run with stubbed `node` and `gh`. Not run: the workflow on
-  GitHub, which needs a merge; the schedule itself runs late at times (see
-  DISTRIBUTION).
+  scripts were run with stubbed `node` and `gh`. Merged in
+  [#447](https://github.com/DeL-TaiseiOzaki/irori/pull/447) as `5ce0816`, whose
+  push ran `publish.yml` to `due=false`. Not run: a catch-up on GitHub. The
+  schedule started no run in its first half hour, from 21:45 UTC, and the hourly
+  drift check had run 6 to 12 hours apart, so agents now also check each
+  merge's push (AGENTS.md).
 
 A Container's connected folders show as a Vault's do, 2026-12-07 (**0.3.32**,
 owner request, [ADR 082](decisions/082-a-containers-contents-shows-what-is-connected.md),

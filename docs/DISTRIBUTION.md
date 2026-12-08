@@ -94,7 +94,11 @@ tests, the website and test scripts, and treats everything else as shipping.
   own, waits while `main`'s run is going, and stops on a failed one. When
   nothing ran for the head, it dispatches `app.yml` on `main`; that run
   publishes when it succeeds. A head that cannot be published fails its push
-  but not the schedule, which leaves it to the drift check. It acts
+  but not the schedule, which leaves it to the drift check. GitHub runs that
+  schedule late as well: its first half hour on `main` started none, and the
+  hourly drift check ran 6 to 12 hours apart that day. So an agent that merges
+  checks within three minutes that the push started `publish.yml`, and
+  dispatches it on `main` if not. It acts
   only while the repository variable `IRORI_AUTO_PUBLISH` is `on`. Those runs
   hold `contents: write` for the release and `pages: write` and `id-token: write`
   for the page, which before held only by hand-dispatched runs. Setting that
