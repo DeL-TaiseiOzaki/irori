@@ -21,7 +21,16 @@ import {
   sshDestination,
 } from '../src/domain/remote-hosts';
 import { brainsCommandPreamble } from '../prompts';
-import type { AgentEvent, CloudConnection, HostEvent } from '../src/domain/types';
+import type {
+  AgentEvent,
+  CloudConnection,
+  Document,
+  Entry,
+  HostEvent,
+  NewEntry,
+} from '../src/domain/types';
+import { broughtChunkBytes } from '../src/domain/connections';
+import { copiedPiece, copiedTree, writeCopy } from '../src/host/copy-across';
 import type { Conversation, ConversationSummary } from '../src/domain/conversation';
 import { AttachmentStore } from '../src/agents/attachments';
 import { sshTerminalArgs } from '../src/host/remote-payload';
@@ -74,8 +83,15 @@ async function farHost(t: TestContext) {
   const network = { down: false };
   const launcher: RemoteLauncher = {
     run: (command) => {
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        HOME: home,
+        IRORI_VAULT_HOST_IDLE_MS: '1500',
+      };
+      // What the far side deletes goes to the trash in its home, never to this machine's own.
+      delete env.XDG_DATA_HOME;
       const child = spawn('sh', ['-c', network.down ? 'exit 255' : command], {
-        env: { ...process.env, HOME: home, IRORI_VAULT_HOST_IDLE_MS: '1500' },
+        env,
         stdio: 'pipe',
       });
       logins.push(child);
@@ -332,9 +348,11 @@ test(
     const pid = await readFile(path.join(far.home, '.irori-host/data/host.pid'), 'utf8');
     process.kill(Number(pid), 'SIGTERM');
     await until(async () => (await remote.connect(host.id)).state === 'connected', 30000);
-    await until(async () =>
-      (await listed().catch(() => [])).every((item) => item.state === 'mounted'),
-    );
+    // Until both are listed as linked: a list the cut connection could not give is not that.
+    await until(async () => {
+      const items = await listed().catch(() => []);
+      return items.length === 2 && items.every((item) => item.state === 'mounted');
+    });
     assert.match((await remote.read(vault.scopeId, `${at}/paper.md`)).text, /beside the vault/);
     // Taken out again: the link goes, the folder on the host stays.
     await call('disconnectCloud', vault.scopeId, added.mountId);
@@ -349,6 +367,140 @@ test(
     await remote.unregister(vault.scopeId);
     const contents = path.join(far.code, contentsRoot);
     assert.deepEqual(await readdir(contents).catch(() => []), []);
+  },
+);
+
+test(
+  'a vault on a host changes its Contents from the window, and nothing else',
+  posixOnly,
+  async (t) => {
+    const far = await farHost(t);
+    const { remote, host } = await hub(t, far);
+    await remote.connect(host.id);
+    // A Container, whose own files are Contents, with a folder of the host connected.
+    const vault = await remote.register(host.id, far.code, 'Code', 'team', ['contents']);
+    const data = path.join(far.home, 'data');
+    await mkdir(data);
+    await writeFile(path.join(data, 'labels.csv'), 'a,b\n');
+    const [contentsRoot] = vault.contents;
+    const call = <T>(method: Parameters<typeof remote.forward>[1], ...args: unknown[]) =>
+      remote.forward<T>(vault.scopeId, method, args);
+    const added = await call<CloudConnection>('addLocalFolder', {
+      scopeId: vault.scopeId,
+      path: data,
+      contentsRoot,
+      name: 'data',
+    });
+    await call('connectCloud', vault.scopeId, added.mountId);
+    const linked = `${contentsRoot}/data`;
+
+    // New folders, files and notes, among the vault's own files and in the connected folder.
+    const folder = await call<Entry>('createEntry', vault.scopeId, '', {
+      kind: 'folder',
+      name: 'drafts',
+    });
+    assert.equal(folder.path, 'drafts');
+    await call('createEntry', vault.scopeId, 'drafts', { kind: 'file', name: 'empty.txt' });
+    assert.equal(await readFile(path.join(far.code, 'drafts', 'empty.txt'), 'utf8'), '');
+    const note = await call<Document>('createCloudNote', vault.scopeId, linked, 'Findings');
+    assert.equal(note.path, `${linked}/Findings.md`);
+    assert.equal(note.readOnly, false);
+    assert.match(await readFile(path.join(data, 'Findings.md'), 'utf8'), /# Findings/);
+    // A file brought in from the person's device arrives piece by piece under a free name.
+    const size = broughtChunkBytes + 5;
+    const whole = Buffer.alloc(size, 7);
+    const brought = await call<Entry>('createEntry', vault.scopeId, linked, {
+      kind: 'file',
+      name: 'labels.csv',
+      bytes: new Uint8Array(whole.subarray(0, broughtChunkBytes)),
+      size,
+    });
+    assert.equal(brought.name, 'labels 2.csv');
+    assert.ok(brought.upload);
+    await call('appendEntry', brought.upload, new Uint8Array(whole.subarray(broughtChunkBytes)));
+    assert.equal((await readFile(path.join(data, 'labels 2.csv'))).length, size);
+
+    // A file of Contents opens editable and is saved there.
+    const own = await remote.read(vault.scopeId, 'notes/train.md');
+    assert.equal(own.readOnly, false);
+    const saved = await call<Document>('save', {
+      ...own,
+      text: `${own.text}Edited from the window.\n`,
+    });
+    assert.match(saved.text, /Edited from the window/);
+    assert.match(await readFile(path.join(far.code, 'notes', 'train.md'), 'utf8'), /Edited/);
+    // Renamed, moved and copied, as in a vault of this device.
+    await call('moveEntry', vault.scopeId, 'notes/train.md', 'drafts/train.md');
+    assert.match(await readFile(path.join(far.code, 'drafts', 'train.md'), 'utf8'), /zebrafinch/);
+    const copied = await call<Entry>('copyEntry', vault.scopeId, 'drafts', vault.scopeId, linked);
+    assert.equal(copied.path, `${linked}/drafts`);
+    assert.match(await readFile(path.join(data, 'drafts', 'train.md'), 'utf8'), /zebrafinch/);
+    await call('moveEntry', vault.scopeId, `${linked}/Findings.md`, `${linked}/Results.md`);
+    assert.deepEqual((await readdir(data)).sort(), [
+      'Results.md',
+      'drafts',
+      'labels 2.csv',
+      'labels.csv',
+    ]);
+
+    // Deleted to the trash of the person's account on the host, where its tools restore it.
+    await call('trashEntry', vault.scopeId, `${linked}/labels.csv`);
+    const trash = path.join(far.home, '.local', 'share', 'Trash');
+    assert.deepEqual(await readdir(path.join(trash, 'files')), ['labels.csv']);
+    assert.match(
+      await readFile(path.join(trash, 'info', 'labels.csv.trashinfo'), 'utf8'),
+      new RegExp(`^\\[Trash Info\\]\\nPath=${encodeURI(path.join(data, 'labels.csv'))}\\n`),
+    );
+    await call('trashEntry', vault.scopeId, 'drafts/empty.txt');
+    assert.deepEqual((await readdir(path.join(trash, 'files'))).sort(), [
+      'empty.txt',
+      'labels.csv',
+    ]);
+
+    // A copy to another place reads its tree and its files' pieces from the host.
+    const out = await remote.copySource(vault.scopeId, 'drafts');
+    assert.deepEqual(out.tree, {
+      name: 'drafts',
+      directory: true,
+      entries: [{ name: 'train.md', directory: false, size: saved.text.length }],
+    });
+    assert.match(Buffer.from(await out.piece('train.md', 0, 64)).toString(), /^# Training/);
+    await assert.rejects(out.piece('../AGENTS.md', 0, 8), /Not a path inside the copy/);
+    // One file is its own tree, read whole by pieces of itself: how it opens in an app here.
+    const one = await remote.copySource(vault.scopeId, 'drafts/train.md');
+    assert.deepEqual(one.tree, { name: 'train.md', directory: false, size: saved.text.length });
+    assert.equal(Buffer.from(await one.piece('', 0, saved.text.length)).toString(), saved.text);
+    // Files of this device cross to the host as a copy, and come back.
+    const here = path.join(far.base, 'here');
+    await mkdir(path.join(here, 'inner'), { recursive: true });
+    await writeFile(path.join(here, 'inner', 'big.bin'), whole);
+    const into = {
+      create: (directory: string, entry: NewEntry) =>
+        call<Entry>('createEntry', vault.scopeId, directory, entry),
+      append: (upload: string, bytes: Uint8Array) => call<void>('appendEntry', upload, bytes),
+      discard: (upload: string) => call<void>('discardEntry', upload),
+    };
+    const sent = await writeCopy(
+      {
+        tree: await copiedTree(here, 'here'),
+        piece: (inner, offset, length) => copiedPiece(here, inner, offset, length),
+      },
+      into,
+      linked,
+    );
+    assert.equal(sent.path, `${linked}/here`);
+    assert.equal(sent.upload, undefined);
+    assert.ok(whole.equals(await readFile(path.join(data, 'here', 'inner', 'big.bin'))));
+
+    // Nothing outside Contents changes from the window: its Schema is shown, not changed.
+    await assert.rejects(
+      call('createEntry', vault.scopeId, '.agents', { kind: 'file', name: 'x.md' }),
+      /only Contents/,
+    );
+    const schema = await remote.read(vault.scopeId, 'AGENTS.md');
+    await assert.rejects(call('save', { ...schema, text: 'Changed\n' }), /only Contents/);
+    await assert.rejects(call('trashEntry', vault.scopeId, 'AGENTS.md'), /only Contents/);
+    assert.equal(await readFile(path.join(far.code, 'AGENTS.md'), 'utf8'), '# Code vault\n');
   },
 );
 

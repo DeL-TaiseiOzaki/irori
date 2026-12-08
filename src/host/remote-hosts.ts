@@ -37,10 +37,12 @@ import {
   isByConversation,
   type ForwardedAgent,
   type ForwardedConnection,
+  type ForwardedContents,
   type ForwardedRead,
   type HandOffState,
   type NewVault,
 } from '../remote/protocol';
+import type { CopiedTree, CopySource } from './copy-across';
 import type { AttachmentRef } from '../domain/attachments';
 import type { Conversation, ConversationRow } from '../domain/conversation';
 import { readLocalJson, writeLocalJson } from './local-json';
@@ -685,10 +687,22 @@ export class RemoteHosts implements RemoteVaults {
   /** One of the HostAPI's reads, or an operation on its connected folders, answered by the vault's host. */
   forward<T>(
     scopeId: string,
-    method: ForwardedRead | ForwardedConnection,
+    method: ForwardedRead | ForwardedConnection | ForwardedContents,
     args: unknown[],
   ): Promise<T> {
     return this.request<T>(scopeId, method, args);
+  }
+  /** Whether two vaults on hosts are on the same one. */
+  together(scopeId: string, other: string) {
+    return this.hostOf(scopeId).id === this.hostOf(other).id;
+  }
+  /** A file or folder of a vault on a host, read from there for a copy elsewhere (ADR 084). */
+  async copySource(scopeId: string, from: string): Promise<CopySource> {
+    return {
+      tree: await this.request<CopiedTree>(scopeId, 'copyTree', [scopeId, from]),
+      piece: (inner, offset, length) =>
+        this.request<Uint8Array>(scopeId, 'copyPiece', [scopeId, from, inner, offset, length]),
+    };
   }
   /** What a vault on a host refuses for now, in the words the window shows. */
   static notYet = notYet;

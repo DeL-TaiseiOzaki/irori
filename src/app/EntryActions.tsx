@@ -37,6 +37,8 @@ export type EntryChange =
 export interface EntrySpace {
   scopeId: string;
   contents: string[];
+  /** The SSH host the vault is on (ADR 061), whose trash takes what is deleted there. */
+  host?: { name: string };
 }
 
 // Labels are read at render time so they follow the interface language.
@@ -110,6 +112,8 @@ export interface Explorer {
   /** Moves an entry of another vault's knowledge into `directory`: a drop across vaults. */
   moveFrom?(scopeId: string, entry: Entry, directory: string): void;
   reveal(path: string): void;
+  /** Copies an entry into a folder of this computer the person picks. */
+  download?(path: string): void;
   /** Puts an entry on irori's clipboard, to be copied on paste or moved when `cut`. */
   clip?(entry: Entry, cut: boolean): void;
   /**
@@ -136,6 +140,8 @@ export function ExplorerItems({
   copied,
   cut = false,
   path,
+  reveal = true,
+  download = false,
   onOpen,
 }: {
   explorer?: Explorer;
@@ -148,6 +154,10 @@ export function ExplorerItems({
   copied?: Entry;
   cut?: boolean;
   path: string;
+  /** Whether the file manager can show it: not for a vault on an SSH host. */
+  reveal?: boolean;
+  /** Whether it is offered as a copy into a folder of this computer, as a host's entries are. */
+  download?: boolean;
   /** Opens the row's file. */
   onOpen?: () => void;
 }) {
@@ -196,9 +206,16 @@ export function ExplorerItems({
       item('copy-path', 'link', t('パスをコピー', 'Copy path'), () => copy(true)),
       item('copy-relative', 'link', t('相対パスをコピー', 'Copy relative path'), () => copy(false)),
     ],
-    [
+    reveal && [
       item('reveal', 'folderOpen', revealLabel(), () =>
         explorer ? explorer.reveal(path) : void host.revealEntry(scopeId, path).catch(() => {}),
+      ),
+    ],
+    download && [
+      item('download', 'download', t('ダウンロード…', 'Download…'), () =>
+        explorer?.download
+          ? explorer.download(path)
+          : void host.downloadEntry(scopeId, path).catch(() => {}),
       ),
     ],
   ].filter((group): group is ReactElement[] => !!group && group.length > 0);
@@ -426,25 +443,35 @@ export function EntryDialog({
           <p>
             {knowledgeNote
               ? t('削除済みノートから復元できます。', 'You can restore it from Deleted notes.')
-              : layer === 'contents'
+              : space.host
                 ? entry.directory
                   ? t(
-                      'フォルダを中身ごとシステムのゴミ箱に移します。同期アプリ（Google ドライブ、Dropbox など）が管理するフォルダでは、削除はクラウドと共有相手にも反映されます。',
-                      'Moves the folder and everything in it to the system trash. In a folder a sync app keeps (Google Drive, Dropbox…), the sync app passes the deletion to the cloud and to anyone it is shared with.',
+                      `フォルダを中身ごと SSH ホスト「${space.host.name}」のゴミ箱に移します。`,
+                      `Moves the folder and everything in it to the trash on the SSH host "${space.host.name}".`,
                     )
                   : t(
-                      'ファイルをシステムのゴミ箱に移します。同期アプリ（Google ドライブ、Dropbox など）が管理するフォルダでは、削除はクラウドと共有相手にも反映されます。',
-                      'Moves the file to the system trash. In a folder a sync app keeps (Google Drive, Dropbox…), the sync app passes the deletion to the cloud and to anyone it is shared with.',
+                      `ファイルを SSH ホスト「${space.host.name}」のゴミ箱に移します。`,
+                      `Moves the file to the trash on the SSH host "${space.host.name}".`,
                     )
-                : entry.directory
-                  ? t(
-                      'フォルダを中身ごとシステムのゴミ箱に移します。',
-                      'Moves the folder and everything in it to the system trash.',
-                    )
-                  : t(
-                      'ファイルをシステムのゴミ箱に移します。',
-                      'Moves the file to the system trash.',
-                    )}
+                : layer === 'contents'
+                  ? entry.directory
+                    ? t(
+                        'フォルダを中身ごとシステムのゴミ箱に移します。同期アプリ（Google ドライブ、Dropbox など）が管理するフォルダでは、削除はクラウドと共有相手にも反映されます。',
+                        'Moves the folder and everything in it to the system trash. In a folder a sync app keeps (Google Drive, Dropbox…), the sync app passes the deletion to the cloud and to anyone it is shared with.',
+                      )
+                    : t(
+                        'ファイルをシステムのゴミ箱に移します。同期アプリ（Google ドライブ、Dropbox など）が管理するフォルダでは、削除はクラウドと共有相手にも反映されます。',
+                        'Moves the file to the system trash. In a folder a sync app keeps (Google Drive, Dropbox…), the sync app passes the deletion to the cloud and to anyone it is shared with.',
+                      )
+                  : entry.directory
+                    ? t(
+                        'フォルダを中身ごとシステムのゴミ箱に移します。',
+                        'Moves the folder and everything in it to the system trash.',
+                      )
+                    : t(
+                        'ファイルをシステムのゴミ箱に移します。',
+                        'Moves the file to the system trash.',
+                      )}
           </p>
         )}
         {problem && <small role="alert">{problem}</small>}

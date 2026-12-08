@@ -88,13 +88,22 @@ host's key are asked in a window (`RemoteHost.asking`, the dialog `SshQuestions`
 - An operation on a vault's connected folders: add it to `forwardedConnections`,
   and its handler to `connections` in `host.ts` with the guards `main.ts` gives
   it. A path it names is the host's (ADR 083).
+- An operation that changes a vault's Contents: add it to `forwardedContents`,
+  and its handler to `contents` in `host.ts`, through `changeFiles` and, for a
+  path it names, `inContents`; a move or delete of the vault's own Contents
+  also through `organize` (ADR 084).
 - Something this device answers for such a vault without asking the host: add
   it to `hosted` in `main.ts`.
 
-A write needs more than a row: its guards in `main.ts` (`changeFiles`,
-`changeVault`) are not on the vault host yet, and the window treats such a
-vault as read-only. Connections are the one change made there: they keep the
-guards of `addCloud` and `takeCloud` in `host.ts`.
+Only Contents changes from the window, on the host, with the guards `main.ts`
+gives a vault here: `changeFiles` in `host.ts` waits for Git there, and
+`organize` for the vault's runs. Knowledge and Schema are shown read-only.
+Connections keep the guards of `addCloud` and `takeCloud` in `host.ts`.
+What crosses between this device and a host goes through `copy-across.ts`: a
+copy between vaults (`copyAcross` in `main.ts`), a file opened in an
+application here (a read-only copy in the temporary folder) and **Download…**,
+which takes the file manager's place for such a vault. A deletion goes to the
+host's trash (`src/remote/trash.ts`).
 
 ## Trying it
 

@@ -6,7 +6,7 @@ import { dispatchHost, type HostHandlers } from '../domain/host-requests';
 import type { AgentEvent, HostEvent, Space } from '../domain/types';
 import type { RemoteFolders, RemoteHostAbout } from '../domain/remote-hosts';
 import { t } from '../domain/i18n';
-import { within } from '../domain/scopes';
+import { classify, ownContents, within } from '../domain/scopes';
 import { FileService, watcherIgnored } from '../host/files';
 import { SearchService } from '../host/search';
 import { BundleService } from '../host/bundle';
@@ -16,6 +16,8 @@ import { SchemaSettingsService } from '../host/schema-settings';
 import { inspectRepository } from '../host/workspaces';
 import { readSkills } from '../host/skills';
 import { vaultReads } from '../host/vault-reads';
+import { appendUpload, discardUpload } from '../host/entries';
+import { copiedPiece, copiedTree } from '../host/copy-across';
 import { KnowledgeStore } from '../knowledge/store';
 import { AuthorshipStore } from '../knowledge/authorship';
 import { CloudService } from '../cloud/service';
@@ -30,22 +32,30 @@ import type { HandOffResult, RemoteBrief } from '../agents/remote-vaults';
 import {
   forwardedAgent,
   forwardedConnections,
+  forwardedContents,
   forwardedReads,
   hostOperations,
   isForwardedAgent,
   isForwardedConnection,
+  isForwardedContents,
   isForwardedRead,
   type ForwardedAgent,
   type ForwardedConnection,
+  type ForwardedContents,
   type ForwardedRead,
   type HandOffState,
   type HostOperation,
 } from './protocol';
+import { trashOnHost } from './trash';
 
 /** What a vault host asks the person's device: only the person can answer there. */
 export type HostQuestion =
   | { question: 'approveConfig'; params: { label?: string; files: string[] }[] }
-  | { question: 'approveGitConfig'; params: { folder: string; found: string[] } };
+  | { question: 'approveGitConfig'; params: { folder: string; found: string[] } }
+  | {
+      question: 'confirmPermanentDelete';
+      params: { name: string; directory: boolean; reason: string };
+    };
 
 export interface VaultHostOptions {
   /** Where this host keeps its own records: its vaults, conversations and indexes. */
@@ -69,8 +79,12 @@ const folderLimit = 500;
 export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) {
   const files = new FileService(dataDir);
   await files.init();
-  // Contents is read through the connection service here too; nothing it deletes goes to a trash.
-  const cloud = new CloudService(files);
+  // Contents is read and changed through the connection service here too, and what it
+  // deletes goes to the trash of the person's account on this host (ADR 084).
+  const cloud = new CloudService(files, trashOnHost);
+  // Where no trash can be made, only the person may let it be deleted for good.
+  cloud.confirmPermanentDelete = async (entry) =>
+    (await ask({ question: 'confirmPermanentDelete', params: entry })) === true;
   cloud.repositories = new RepositoryGit();
   files.cloud = cloud;
   const search = new SearchService(files);
@@ -101,10 +115,15 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
   );
   agents.approveConfig = async (found) =>
     (await ask({ question: 'approveConfig', params: found })) === true;
+  // Changes to Contents made from the window under way, which Git waits for (ADR 084).
+  let fileMutations = 0;
   // As on the desktop: a run holds only the Git operations that change its vault's files.
   const git = new GitService(
     files,
-    (scopeId, tree) => !cloud.busy && !(tree && scopeId !== undefined && agents.busy(scopeId)),
+    (scopeId, tree) =>
+      !cloud.busy &&
+      fileMutations === 0 &&
+      !(tree && scopeId !== undefined && agents.busy(scopeId)),
     authorship,
   );
   const work = new WorkFolders(files);
@@ -244,11 +263,100 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
       return changed(args[0], () => cloud.removeStray(...args));
     },
   } satisfies Pick<HostHandlers, ForwardedConnection>;
+  // A vault's Contents is changed from the person's window as the main process changes it
+  // on their device (ADR 084), under the same guards: every change waits for a Git
+  // operation and holds Git while it runs; moving or deleting the vault's own files waits
+  // for its runs and for connection setup (ADR 071 D6), and the rest goes on during runs.
+  // Only Contents: the window shows the rest of such a vault and does not change it.
+  const changeFiles = async <T>(operation: () => Promise<T>) => {
+    if (git.busy) throw Error(busy());
+    fileMutations++;
+    try {
+      return await operation();
+    } finally {
+      fileMutations--;
+    }
+  };
+  const inContents = (scopeId: string, ...paths: string[]) => {
+    const space = files.get(scopeId);
+    if (paths.some((rel) => classify(space, rel) !== 'contents'))
+      throw Error(
+        t(
+          'SSH ホストにある vault では、ウィンドウから変更できるのは Contents だけです。',
+          'In a vault on an SSH host, only Contents can be changed from the window.',
+        ),
+      );
+  };
+  const organizing = () =>
+    t(
+      '実行と接続の準備が終わってからファイルを整理してください。',
+      'Wait for runs and connection setup to finish before organizing files.',
+    );
+  /** Moves or deletes `rel`: one of the vault's own files waits for its runs. */
+  const organize = <T>(scopeId: string, rel: string, operation: () => Promise<T>) =>
+    changeFiles(() =>
+      changed(scopeId, async () => {
+        if (ownContents(files.get(scopeId), rel) && (agents.busy(scopeId) || cloud.busy))
+          throw Error(organizing());
+        return operation();
+      }),
+    );
+  const contents = {
+    createEntry: async (scopeId, directory, entry) => {
+      inContents(scopeId, directory);
+      return changeFiles(() =>
+        changed(scopeId, () => cloud.createEntry(scopeId, directory, entry)),
+      );
+    },
+    appendEntry: (upload, bytes) => changeFiles(() => appendUpload(upload, bytes)),
+    discardEntry: (upload) => discardUpload(upload),
+    createCloudNote: async (scopeId, directory, name) => {
+      inContents(scopeId, directory);
+      return changeFiles(() => changed(scopeId, () => cloud.createNote(scopeId, directory, name)));
+    },
+    moveEntry: async (scopeId, from, to) => {
+      inContents(scopeId, from, to);
+      return organize(scopeId, from, async () => ({
+        entry: await cloud.moveEntry(scopeId, from, to),
+      }));
+    },
+    // Within this host: what is copied may be anything the window shows, into Contents.
+    copyEntry: async (scopeId, from, toScopeId, directory) => {
+      inContents(toScopeId, directory);
+      return changeFiles(() =>
+        changed(toScopeId, async () =>
+          cloud.copyEntry(
+            toScopeId,
+            directory,
+            await files.copySource(scopeId, from),
+            path.posix.basename(from),
+          ),
+        ),
+      );
+    },
+    trashEntry: async (scopeId, target) => {
+      inContents(scopeId, target);
+      return organize(scopeId, target, () => cloud.deleteEntry(scopeId, target));
+    },
+    save: async (doc) => {
+      inContents(doc.scopeId, doc.path);
+      return changeFiles(() => files.save(doc));
+    },
+    draft: async (doc) => {
+      inContents(doc.scopeId, doc.path);
+      return files.draft(doc);
+    },
+    saveImage: async (scopeId, note, bytes) => {
+      inContents(scopeId, note);
+      return changeFiles(() => images.save(scopeId, note, bytes));
+    },
+  } satisfies Pick<HostHandlers, ForwardedContents>;
   // `dispatchHost` checks the arguments as the main process does; only these are here.
   const forwarded = Object.fromEntries([
     ...forwardedReads.map((method) => [method, reads[method]]),
     ...forwardedAgent.map((method) => [method, conversations[method]]),
     ...forwardedConnections.map((method) => [method, connections[method]]),
+    ...forwardedContents.map((method) => [method, contents[method]]),
   ]) as unknown as HostHandlers;
 
   /** Hand-offs by their run: the events still unanswered, and how each ended. */
@@ -410,6 +518,10 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     forgetHandOff: (runId) => void forget(runId),
     attach: (ref, bytes) => agents.attachments.keep(ref, bytes),
     respond: (...args) => agents.respond(...args),
+    copyTree: async (scopeId, from) =>
+      copiedTree(await files.copySource(scopeId, from), path.posix.basename(from)),
+    copyPiece: async (scopeId, from, inner, offset, length) =>
+      copiedPiece(await files.copySource(scopeId, from), inner, offset, length),
   };
 
   const currentUser = () => {
@@ -443,7 +555,12 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     },
     /** Answers one operation; what it refuses, it refuses in the words the window shows. */
     async call(method: string, args: unknown[]): Promise<unknown> {
-      if (isForwardedRead(method) || isForwardedAgent(method) || isForwardedConnection(method))
+      if (
+        isForwardedRead(method) ||
+        isForwardedAgent(method) ||
+        isForwardedConnection(method) ||
+        isForwardedContents(method)
+      )
         return dispatchHost(forwarded, method, args);
       if (!Object.hasOwn(hostOperations, method)) throw Error('Unknown vault host operation');
       const operation = method as HostOperation;

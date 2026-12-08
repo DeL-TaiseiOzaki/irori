@@ -7,7 +7,7 @@ description: Show a vault that lives on a Linux machine you reach with ssh, and 
 
 A vault does not have to be on this computer. A vault on a Linux machine you reach with `ssh` (an SSH host) shows in a workspace beside your other vaults.
 
-That vault's agent runs on the host, so code runs on the other machine while you talk to it and to your notes here. Its terminal opens on the host too. For now the window **shows such a vault without changing it**: nothing in the explorer or the editor edits it. What it does change is which folders of the host the vault connects to its Contents.
+That vault's agent runs on the host, so code runs on the other machine while you talk to it and to your notes here. Its terminal opens on the host too. Its **Contents** changes from the window as a vault's on this computer does, and each change is written to the files on the host. Its knowledge and Schema are shown, not changed.
 
 ## Before you start
 
@@ -61,9 +61,21 @@ In [irori mode](irori-mode.md) you can also ask the irori agent: "make the folde
 
 ## What you see
 
-Its files, notes, search, backlinks, comments, properties, ontology, and Git status, history and diffs are read through the host. A note opens read-only.
+Its files, notes, search, backlinks, comments, properties, ontology, and Git status, history and diffs are read through the host. A note of its knowledge or Schema opens read-only.
 
 The vault's panel names its host. When the host cannot be reached, **Connect** connects it again. **Take off the list** in the vault's menu takes it off this computer's list and leaves the folder on the host as it is.
+
+## Change its Contents
+
+The Contents of a vault on a host takes the same actions as a vault's Contents on this computer, both a Container's own files and the folders it connects. Each acts on the files on the host.
+
+- **New note**, **New file**, **New folder**, rename, move, cut, copy and paste, **Copy path** and **Copy relative path**. **Copy path** gives the path on the host.
+- Drag files or folders from this computer's file manager onto a folder in Contents, or choose **Add files…**, to upload them to the host.
+- Notes and text files are edited and saved on the host.
+- **Delete** moves an entry to the host's trash: `~/.local/share/Trash` in the home folder, or `.Trash-<uid>` at the top of another disk. When it cannot, irori asks before deleting it permanently.
+- A copy pasted between it and a vault on this computer is carried through this computer.
+- A file that opens in another application opens as a read-only copy in this computer's temporary folder, up to 2 GiB. Changes to that copy do not go back to the host.
+- This computer's file manager cannot show a file on the host, so the menu offers **Download…** in place of **Show in the file manager**. It copies the entry into a folder of this computer you pick and shows it there. Files and folders of its knowledge download too.
 
 ## Connect folders of the host
 
@@ -73,7 +85,7 @@ A vault on a host connects other folders of **that host** to its Contents, as a 
 2. **Choose folder** opens a dialog that walks the host's folders. Choose one, or type a path starting with `/`, then **Choose this folder**.
 3. Set the folder's name in Contents and whether its agent may edit it, then **Register and connect**.
 
-The folder shows under Contents beside what the vault holds, and opens read-only like the rest of the vault. The link is made on the host, inside the vault's folder, and the vault's agent there is given the folder: with editing allowed it may change it. When irori starts on the host again, it links the vault's folders again by itself.
+The folder shows under Contents beside what the vault holds, and [changes from the window like the rest of its Contents](#section-7). A folder connected without editing allowed is read-only, as on this computer. The link is made on the host, inside the vault's folder, and the vault's agent there is given the folder: with editing allowed it may change it. When irori starts on the host again, it links the vault's folders again by itself.
 
 A folder of this computer, a GitHub repository and Google Drive are not offered for such a vault. To bring work from this computer, use [irori mode](irori-mode.md).
 
@@ -102,5 +114,5 @@ The terminal of such a vault (``Ctrl+` ``, or **Terminal** where it is shown) ru
 ## Things to know
 
 - Text you or the irori agent send to a host, in an instruction, a task, an attached file or with `irori send`, stays on that machine and is readable by whoever administers it, as are the conversations and the CLI's records there.
-- Not yet for a vault on a host: editing it from the window, its agent's `irori` command, connecting a folder of this computer, a repository or Drive, and routines.
+- Not yet for a vault on a host: editing its knowledge or Schema from the window, its agent's `irori` command, connecting a folder of this computer, a repository or Drive, and routines.
 - On another computer where the environment is restored, such a vault shows as unavailable until its host is added there.

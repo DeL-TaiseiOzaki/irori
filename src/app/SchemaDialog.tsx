@@ -98,6 +98,7 @@ export function SchemaDialog({
               revision={revision}
               selected={target}
               locked={locked(owner)}
+              remote={!!space?.host}
               onSelect={setTarget}
               onOpenFile={(file) => {
                 onOpenFile?.(owner, file.path);

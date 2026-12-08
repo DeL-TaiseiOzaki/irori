@@ -1,5 +1,40 @@
 # Implementation status — notes, native agents and connection onboarding
 
+A vault on an SSH host changes its Contents from the window, 2026-12-08
+(**0.3.34**, owner request, [ADR 084](decisions/084-a-vault-on-an-ssh-host-changes-its-contents-from-the-window.md),
+[0.3.34-preview.1](releases/0.3.34-preview.1.md),
+[#450](https://github.com/DeL-TaiseiOzaki/irori/pull/450), open): the owner
+said a Vault's and a Container's Contents are the same thing, so every action
+must work the same, on an SSH host as here, and that a file dropped from this
+computer's file manager onto Contents on a host did nothing. Compared menu by
+menu (a throwaway script over a Vault, a Container and a Container on a
+stand-in host): a Vault and a Container here matched for connected folders, and
+a Container's own files add only what ADR 071 gives them; a Container on a host
+had only the path copies and read-only files. The HostAPI's entry and document
+operations (`forwardedContents`, `src/remote/protocol.ts`) now go to the vault's
+host, whose `contents` handlers in `src/remote/host.ts` run them in its
+`CloudService` and `FileService` under the guards the main process keeps
+(`changeFiles` for Git, `organize` for runs, `inContents` refusing anything
+outside Contents). Deleting goes to the host's freedesktop trash
+(`src/remote/trash.ts`), with the delete dialog naming the host. A copy between
+a vault here and one on a host, an upload to a host and a download from it
+cross through `src/host/copy-across.ts` (a tree, then 16 MiB pieces). A file of
+a host opened in an application is a read-only copy in the temporary folder.
+The panel gives such a vault's Contents the explorer a vault here has, and
+replaces **Show in the file manager** with **Download…** (`downloadEntry`).
+Knowledge and Schema stay read-only (ADR 061 D7).
+- **Verification** (Linux). `npm run build`, `npm test` and `npm run test:ui`
+  pass; `npm run build:website` and `npm run test:website` pass.
+  `tests/remote-hosts.test.ts` changes a stand-in host's Container from the
+  window, including a chunked upload, the host trash, a copy from this
+  computer and refusals outside Contents. `scripts/remote-hosts-ui-smoke.ts`
+  edits, makes a folder, drops a file, copies a relative path, renames,
+  deletes, pastes from a vault here and downloads on the stand-in host. The
+  0.3.33 test of host-folder connections failed about one run in six: after
+  the vault host was killed, its wait took a list the cut connection could not
+  give as an empty list, which `every` passes; it now waits for both
+  connections (10 of 10 runs pass). Not run: a real SSH host, macOS and Windows.
+
 A vault on an SSH host connects folders of its host, 2026-12-07 (**0.3.33**,
 owner request, [ADR 083](decisions/083-a-vault-on-an-ssh-host-connects-folders-of-its-host.md),
 [0.3.33-preview.1](releases/0.3.33-preview.1.md),

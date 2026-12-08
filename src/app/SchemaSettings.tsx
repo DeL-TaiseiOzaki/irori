@@ -89,6 +89,7 @@ export function SchemaList({
   revision,
   selected,
   locked,
+  remote = false,
   onSelect,
   onOpenFile,
 }: {
@@ -96,6 +97,8 @@ export function SchemaList({
   revision: number;
   selected?: SchemaTarget;
   locked: boolean;
+  /** The vault is on an SSH host, whose files the file manager here cannot show. */
+  remote?: boolean;
   onSelect: (target: SchemaTarget) => void;
   onOpenFile: (entry: Entry) => void;
 }) {
@@ -250,6 +253,7 @@ export function SchemaList({
                   <ExplorerItems
                     scopeId={scopeId}
                     path={path}
+                    reveal={!remote}
                     onOpen={
                       /\.md$/i.test(path)
                         ? () =>

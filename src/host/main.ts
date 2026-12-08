@@ -15,7 +15,17 @@ import {
 import { currentLanguage, setLanguage, t } from '../domain/i18n';
 import squirrelStartup from 'electron-squirrel-startup';
 import path from 'node:path';
-import { lstat, mkdir, readFile, realpath } from 'node:fs/promises';
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  open as openHandle,
+  readFile,
+  realpath,
+  rm,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import chokidar, { type FSWatcher } from 'chokidar';
 import { dispatchHost, type HostHandlers } from '../domain/host-requests';
 import { webAddress } from '../domain/links';
@@ -30,13 +40,22 @@ import {
   isByConversation,
   isForwardedAgent,
   isForwardedConnection,
+  isForwardedContents,
   isForwardedRead,
 } from '../remote/protocol';
 import { SettingsService } from './settings';
 import { SearchService } from './search';
 import { relink } from './relink';
 import { carryMove, renameLayerFolder } from './layer-folders';
-import { appendUpload, discardUpload } from './entries';
+import { appendUpload, discardUpload, writeNewEntry } from './entries';
+import { broughtChunkBytes, entryNameError } from '../domain/connections';
+import {
+  copiedPiece,
+  copiedTree,
+  writeCopy,
+  type CopySource,
+  type CopyTarget,
+} from './copy-across';
 import { classify, ownContents } from '../domain/scopes';
 import type { NamedLayer } from '../domain/layers';
 import { DraftService } from './drafts';
@@ -92,6 +111,7 @@ import {
   nativeThemeSource,
   type Category,
   type DeviceSettings,
+  type Entry,
   type EntryMove,
   type HostEvent,
   type Space,
@@ -284,6 +304,16 @@ app
           const { folder, found } = params as { folder: string; found: string[] };
           return approveGitPrograms(`${where}\n${folder}`, found);
         }
+        if (question === 'confirmPermanentDelete') {
+          const { name, directory, reason } = (params ?? {}) as Record<string, unknown>;
+          if (
+            typeof name !== 'string' ||
+            typeof directory !== 'boolean' ||
+            typeof reason !== 'string'
+          )
+            return false;
+          return confirmPermanentDelete({ name, directory, reason }, host.name);
+        }
         return false;
       },
     });
@@ -388,28 +418,55 @@ app
     cloud.onLinked = (scopeId) => emit({ type: 'files', scopeId });
     // Some places have no system trash, such as Google Drive for desktop's drive on
     // Windows. Deleting there cannot be undone on this device, so the person decides.
-    cloud.confirmPermanentDelete = async ({ name, directory, reason }) => {
+    cloud.confirmPermanentDelete = (entry) => confirmPermanentDelete(entry);
+    /**
+     * Asks whether an entry no trash would take may be deleted for good: one on this
+     * device, or, with `host`, one in a vault on that SSH host (ADR 084).
+     */
+    async function confirmPermanentDelete(
+      { name, directory, reason }: { name: string; directory: boolean; reason: string },
+      host?: string,
+    ) {
       const answer = await dialog.showMessageBox(front(), {
         type: 'warning',
         message: t(`「${name}」をゴミ箱に移せません`, `"${name}" cannot be moved to the trash`),
         detail: [
-          t(
-            'この場所には、このコンピューターのゴミ箱がありません（パソコン版 Google ドライブのドライブ、ネットワーク上のフォルダなど）。',
-            "This place has no trash on this computer (Google Drive for desktop's drive, a network folder…).",
-          ),
-          directory
+          host
             ? t(
-                '完全に削除すると、フォルダと中身はこのコンピューターから元に戻せません。',
-                'Deleted for good, the folder and everything in it cannot be restored on this computer.',
+                `SSH ホスト「${host}」のこの場所には、ゴミ箱を作れません。`,
+                `No trash can be made for this place on the SSH host "${host}".`,
               )
             : t(
-                '完全に削除すると、ファイルはこのコンピューターから元に戻せません。',
-                'Deleted for good, the file cannot be restored on this computer.',
+                'この場所には、このコンピューターのゴミ箱がありません（パソコン版 Google ドライブのドライブ、ネットワーク上のフォルダなど）。',
+                "This place has no trash on this computer (Google Drive for desktop's drive, a network folder…).",
               ),
-          t(
-            '同期アプリ（Google ドライブ、OneDrive など）は、削除をクラウドと共有相手にも反映します。クラウド側のゴミ箱から戻せる場合があります。',
-            'A sync app (Google Drive, OneDrive…) passes the deletion to the cloud and to anyone it is shared with. Its own trash in the cloud may still restore it.',
-          ),
+          directory
+            ? host
+              ? t(
+                  '完全に削除すると、フォルダと中身はホストから元に戻せません。',
+                  'Deleted for good, the folder and everything in it cannot be restored on the host.',
+                )
+              : t(
+                  '完全に削除すると、フォルダと中身はこのコンピューターから元に戻せません。',
+                  'Deleted for good, the folder and everything in it cannot be restored on this computer.',
+                )
+            : host
+              ? t(
+                  '完全に削除すると、ファイルはホストから元に戻せません。',
+                  'Deleted for good, the file cannot be restored on the host.',
+                )
+              : t(
+                  '完全に削除すると、ファイルはこのコンピューターから元に戻せません。',
+                  'Deleted for good, the file cannot be restored on this computer.',
+                ),
+          ...(host
+            ? []
+            : [
+                t(
+                  '同期アプリ（Google ドライブ、OneDrive など）は、削除をクラウドと共有相手にも反映します。クラウド側のゴミ箱から戻せる場合があります。',
+                  'A sync app (Google Drive, OneDrive…) passes the deletion to the cloud and to anyone it is shared with. Its own trash in the cloud may still restore it.',
+                ),
+              ]),
           `${t('システムの理由', 'The system said')}: ${reason}`,
         ].join('\n\n'),
         buttons: [t('キャンセル', 'Cancel'), t('完全に削除', 'Delete for good')],
@@ -417,7 +474,7 @@ app
         cancelId: 0,
       });
       return answer.response === 1;
-    };
+    }
     // Where each vault's agents keep their scratch, rather than the system's temporary folder.
     const work = new WorkFolders(files);
     const agentPaths = new AgentPaths({ files, you, workspaces: () => workspaces.list() });
@@ -1234,6 +1291,19 @@ app
             ? await resolveWithin((await schemaFolder(scopeId)).root, target)
             : await files.resolve(scopeId, target, true),
         ),
+      // What VS Code offers for a remote file: a copy into a folder of this computer.
+      downloadEntry: async (scopeId, target) => {
+        const chosen = await dialog.showOpenDialog(front(), {
+          title: t('ダウンロード先のフォルダ', 'Download to'),
+          buttonLabel: t('ここにダウンロード', 'Download here'),
+          properties: ['openDirectory', 'createDirectory'],
+        });
+        const folder = chosen.canceled ? undefined : chosen.filePaths[0];
+        if (!folder) return null;
+        const made = await writeCopy(await copySourceOf(scopeId, target), intoThisComputer, folder);
+        shell.showItemInFolder(made.path);
+        return made.path;
+      },
       addLocalFolder: (input) => addCloud(input.scopeId, () => cloud.addLocal(input)),
       addRepository: (input) => addCloud(input.scopeId, () => cloud.addRepository(input)),
       cloneRepository: (...args) => addCloud(args[0], () => cloud.cloneRepository(...args)),
@@ -1499,8 +1569,28 @@ app
      * version and is refused in words the window shows.
      */
     const hosted: Partial<HostHandlers> = {
-      // Shown, not changed: a note of such a vault opens read-only.
-      read: async (scopeId, rel) => ({ ...(await remote.read(scopeId, rel)), readOnly: true }),
+      // Its Contents is changed from the window, as the host says it may be (ADR 084);
+      // the rest is shown, not changed, and opens read-only.
+      read: async (scopeId, rel) => {
+        const doc = await remote.read(scopeId, rel);
+        return classify(remoteVault(scopeId), rel) === 'contents'
+          ? doc
+          : { ...doc, readOnly: true };
+      },
+      // A file brought in from this device is written there piece by piece (ADR 084).
+      createEntry: async (scopeId, directory, entry) => {
+        const made = await remote.forward<Entry>(scopeId, 'createEntry', [
+          scopeId,
+          directory,
+          entry,
+        ]);
+        if (made.upload && entry.kind === 'file')
+          uploadsThere.set(made.upload, {
+            scopeId,
+            left: (entry.size ?? entry.bytes?.length ?? 0) - (entry.bytes?.length ?? 0),
+          });
+        return made;
+      },
       // Drafts are this device's, wherever the vault is.
       draftRead: handlers.draftRead,
       draftWrite: handlers.draftWrite,
@@ -1509,6 +1599,44 @@ app
       queueAgentMessage: async (input) =>
         remote.agent('queueAgentMessage', [await carryAttachments(input)]),
       start: async (input) => remote.agent('start', [await carryAttachments(input)]),
+      // A file of such a vault opens in its application on this device as a copy fetched
+      // from the host, read-only, since nothing writes it back there (ADR 084).
+      openExternal: async (scopeId, rel) => {
+        const source = await remote.copySource(scopeId, rel);
+        const { tree } = source;
+        if (tree.directory) throw Error(t('ファイルを指定してください。', 'Choose a file.'));
+        if (tree.size > fetchedFileLimit)
+          throw Error(
+            t(
+              'SSH ホストのファイルをこのコンピューターで開けるのは 2 GiB までです。',
+              'Files of an SSH host up to 2 GiB open on this computer.',
+            ),
+          );
+        // A name the host gives is used here only as a name this computer can hold.
+        const problem = entryNameError(tree.name);
+        if (problem) throw Error(problem);
+        const folder = await mkdtemp(path.join(tmpdir(), 'irori-ssh-'));
+        const filename = path.join(folder, tree.name);
+        try {
+          const handle = await openHandle(filename, 'wx', 0o600);
+          try {
+            for (let start = 0; start < tree.size; start += broughtChunkBytes) {
+              const length = Math.min(broughtChunkBytes, tree.size - start);
+              const bytes = await source.piece('', start, length);
+              if (bytes.length !== length)
+                throw Error(t('ファイルの大きさが変わりました。', 'The file changed size.'));
+              await handle.write(bytes);
+            }
+          } finally {
+            await handle.close();
+          }
+          await chmod(filename, 0o400);
+        } catch (error) {
+          await rm(folder, { recursive: true, force: true }).catch(() => {});
+          throw error;
+        }
+        await openFile(filename);
+      },
       // A path of such a vault is the one on its host, as an agent there or `ssh` would use it.
       copyEntryPath: async (scopeId, target, absolute) => {
         const parts = target.split('/').filter(Boolean);
@@ -1526,6 +1654,85 @@ app
         await workspaces.forget(scopeId);
       },
     };
+    /** The largest file of an SSH host fetched to open in its application here. */
+    const fetchedFileLimit = 2 * 1024 ** 3;
+    /** A vault on an SSH host, as this device lists it. */
+    function remoteVault(scopeId: string) {
+      const vault = remote.list().find((item) => item.scopeId === scopeId);
+      if (!vault) throw Error(t('vault が見つかりません。', 'The vault was not found.'));
+      return vault;
+    }
+    /** Files being brought into a vault on an SSH host, by their upload there, with the bytes still to come. */
+    const uploadsThere = new Map<string, { scopeId: string; left: number }>();
+    /** The next piece of a file brought into a vault on an SSH host, or that file given up. */
+    async function uploadThere(method: 'appendEntry' | 'discardEntry', args: unknown[]) {
+      const [upload, bytes] = args as [string, Uint8Array | undefined];
+      const open = uploadsThere.get(upload)!;
+      if (method === 'discardEntry') uploadsThere.delete(upload);
+      else {
+        open.left -= bytes?.length ?? 0;
+        if (open.left <= 0) uploadsThere.delete(upload);
+      }
+      try {
+        return await remote.forward(open.scopeId, method, args);
+      } catch (error) {
+        uploadsThere.delete(upload);
+        throw error;
+      }
+    }
+    /**
+     * Copies a file or folder between two vaults one of which is on an SSH host (ADR 084).
+     * Within one host the host copies it; otherwise its files cross through this device
+     * piece by piece, as files brought in from the file manager do, under free names.
+     */
+    async function copyAcross(
+      scopeId: string,
+      from: string,
+      toScopeId: string,
+      directory: string,
+    ): Promise<Entry> {
+      if (remote.has(scopeId) && remote.has(toScopeId) && remote.together(scopeId, toScopeId))
+        return remote.forward(toScopeId, 'copyEntry', [scopeId, from, toScopeId, directory]);
+      const source = await copySourceOf(scopeId, from);
+      const target: CopyTarget = remote.has(toScopeId)
+        ? {
+            create: (folder, entry) =>
+              remote.forward(toScopeId, 'createEntry', [toScopeId, folder, entry]),
+            append: (upload, bytes) => remote.forward(toScopeId, 'appendEntry', [upload, bytes]),
+            discard: (upload) => remote.forward(toScopeId, 'discardEntry', [upload]),
+          }
+        : {
+            create: (folder, entry) => handlers.createEntry(toScopeId, folder, entry),
+            append: (upload, bytes) => handlers.appendEntry(upload, bytes),
+            discard: (upload) => handlers.discardEntry(upload),
+          };
+      return writeCopy(source, target, directory);
+    }
+    /** A file or folder of a vault's knowledge or contents as a copy reads it, wherever the vault is. */
+    async function copySourceOf(scopeId: string, from: string): Promise<CopySource> {
+      if (remote.has(scopeId)) return remote.copySource(scopeId, from);
+      const filename = await files.copySource(scopeId, from);
+      return {
+        tree: await copiedTree(filename, path.posix.basename(from)),
+        piece: (inner, offset, length) => copiedPiece(filename, inner, offset, length),
+      };
+    }
+    /** A folder of this computer as a copy writes into it, under free names. */
+    const intoThisComputer: CopyTarget = {
+      create: async (folder, entry) => {
+        const { name, upload } = await writeNewEntry(folder, entry);
+        return {
+          path: path.join(folder, name),
+          name,
+          directory: entry.kind === 'folder',
+          layer: 'contents',
+          note: false,
+          ...(upload ? { upload } : {}),
+        };
+      },
+      append: appendUpload,
+      discard: discardUpload,
+    };
     /** Sends the files an instruction for a vault on an SSH host carries to that host. */
     async function carryAttachments(input: StartRun) {
       for (const ref of input.attachments ?? [])
@@ -1538,7 +1745,8 @@ app
     }
     // What this device serves for a vault on an SSH host through its own handler: its
     // terminal is `ssh` started here (ADR 061).
-    const servedHere = new Set(['openTerminal']);
+    // A download is written here, read from wherever the vault is.
+    const servedHere = new Set(['openTerminal', 'downloadEntry']);
     /** `local` with each operation that names a vault on an SSH host answered for that vault. */
     function onHosts(local: HostHandlers): HostHandlers {
       const route = (method: string, handler: (...args: unknown[]) => unknown) => {
@@ -1552,8 +1760,18 @@ app
                   ? first.owner
                   : first
               : first;
-          // Operations targeting a second vault (copyEntry / moveToVault) refuse remote destinations cleanly.
-          if ((method === 'copyEntry' || method === 'moveToVault') && remote.has(args[2]))
+          // A piece of a file brought into a vault on an SSH host goes where the file is.
+          if (
+            (method === 'appendEntry' || method === 'discardEntry') &&
+            typeof first === 'string' &&
+            uploadsThere.has(first)
+          )
+            return uploadThere(method, args);
+          // A copy between vaults crosses to or from a host through this device (ADR 084).
+          if (method === 'copyEntry' && (remote.has(args[0]) || remote.has(args[2])))
+            return copyAcross(...(args as Parameters<HostHandlers['copyEntry']>));
+          // Knowledge moved into another vault does not cross to or from a host.
+          if (method === 'moveToVault' && (remote.has(args[0]) || remote.has(args[2])))
             throw Error(RemoteHosts.notYet());
           // A conversation of a vault agent on an SSH host is kept, and changed, there.
           if (isByConversation(method) && remote.keeps(first)) return remote.agent(method, args);
@@ -1562,7 +1780,11 @@ app
             ((...args: unknown[]) => unknown) | undefined;
           if (own) return own(...args);
           // Its connected folders are folders of its host, connected there (ADR 083).
-          if (isForwardedRead(method) || isForwardedConnection(method))
+          if (
+            isForwardedRead(method) ||
+            isForwardedConnection(method) ||
+            isForwardedContents(method)
+          )
             return remote.forward(scopeId, method, args);
           if (isForwardedAgent(method)) return remote.agent(method, args);
           throw Error(RemoteHosts.notYet());

@@ -5,7 +5,9 @@ Date: 2026-12-07. Status: owner request; implemented for 0.3.33. Amends
 first step ("Not in this step") and answered a vault on a host's connection
 list as empty. Keeps ADR 061 D7 for everything else: the window shows such a
 vault and does not change its files. Follows [ADR 082](082-a-containers-contents-shows-what-is-connected.md),
-whose display it uses.
+whose display it uses. Amended by
+[ADR 084](084-a-vault-on-an-ssh-host-changes-its-contents-from-the-window.md)
+(0.3.34): a connected folder's files change from the window (D5).
 
 ## Context
 
@@ -51,6 +53,9 @@ agent the folders that service has linked. Nothing asked it to link one.
 5. **Shown, not changed, as before.** A connected folder's files open
    read-only in the window, as the rest of such a vault. Its access setting
    decides what the vault's agent on the host may do in it.
+   *Amended 2026-12-08 (0.3.34), owner request: a connected folder's files,
+   like the rest of the vault's Contents, change from the window
+   ([ADR 084](084-a-vault-on-an-ssh-host-changes-its-contents-from-the-window.md)).*
 6. **No polling of a host.** The window polls a vault of this computer's
    connections every five seconds, since a link can go without a file event.
    A vault on a host is read on its events instead: a poll would sign in to

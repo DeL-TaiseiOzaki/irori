@@ -150,7 +150,8 @@ export function BrainHome({
 }) {
   const [reach, setReach] = useState(false);
   const shown = useWindowItems();
-  // A vault on an SSH host is shown, not changed (ADR 061): its home offers no edits.
+  // A vault on an SSH host is shown, not changed (ADR 061), except its Contents, which
+  // connects and changes as any vault's (ADR 083, 084).
   const remote = !!space.host;
   // The layers the vault has (ADR 070): one left out has no card and no action here.
   const notes = hasLayer(space, 'Knowledge_Base');
@@ -247,10 +248,13 @@ export function BrainHome({
           </div>
         </div>
         <div className="home-actions">
-          {remote && (
+          {remote && notes && (
             <span className="save-state" role="status">
               <Icon name="lock" size={13} />
-              {t('読み取り専用', 'Read-only')}
+              {t(
+                `${layerLabel(space, 'Knowledge_Base')} は読み取り専用`,
+                `${layerLabel(space, 'Knowledge_Base')} is read-only`,
+              )}
             </span>
           )}
           {daily && notes && !remote && (
@@ -459,15 +463,13 @@ export function BrainHome({
               layer="contents"
               title={layerLabel(space, 'contents')}
               action={
-                !remote && (
-                  <Button
-                    variant="ghost"
-                    label={t('接続', 'Connect')}
-                    icon={<Icon name="cloudConnect" size={14} />}
-                    disabled={locked}
-                    onClick={onConnect}
-                  />
-                )
+                <Button
+                  variant="ghost"
+                  label={t('接続', 'Connect')}
+                  icon={<Icon name="cloudConnect" size={14} />}
+                  disabled={locked}
+                  onClick={onConnect}
+                />
               }
             >
               {connections.map((connection) => (
