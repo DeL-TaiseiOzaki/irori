@@ -2,7 +2,12 @@
 
 Each vault keeps its own agent columns, 2026-12-08 (**0.3.38**, owner report,
 [ADR 021](decisions/021-optional-hibachi-agent-and-agent-dock.md) D2 amended,
-[0.3.38-preview.1](releases/0.3.38-preview.1.md); not yet merged): the owner found
+[0.3.38-preview.1](releases/0.3.38-preview.1.md),
+[#458](https://github.com/DeL-TaiseiOzaki/irori/pull/458), published as
+`v0.3.38-preview.1` from `7faf9bf` by `publish.yml`: the merge's push started
+it within seconds; verified by its pull request CI, its three assets,
+downloaded anonymously, match `SHA256SUMS.txt`, and https://irori-ai.com/
+offers 0.3.38): the owner found
 that a vault split into several agent columns showed as many in every other vault
 or Container of its workspace; 0.2.82 had kept the columns per workspace only.
 `main.tsx` keys `columnSets` by the vault on show (`active.scopeId`) instead of the
