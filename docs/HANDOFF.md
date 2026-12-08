@@ -10,8 +10,13 @@ Antigravity CLI hooks load, 0.3.36** (owner request, 2026-12-08,
   Antigravity CLI runs with Schema hooks no longer stop before their first
   tool: `SessionStart` and `PreInvocation` are written in the shape the CLI
   documents.
-- **State.** On the branch `claude/remote-schema-settings`, pull request open;
-  not merged or published. The owner decides whether to merge and publish.
+- **State.** Merged in [#454](https://github.com/DeL-TaiseiOzaki/irori/pull/454)
+  and published as `v0.3.36-preview.1` by `publish.yml` with no hand step; its
+  three assets match `SHA256SUMS.txt` and the download page offers 0.3.36. Not
+  yet tried on a real SSH host or with a real Antigravity CLI. The merged
+  branches `claude/remote-schema-settings`, `claude/remote-knowledge-editing`
+  and `claude/container-contents-parity` are still on GitHub: this environment
+  may not delete a branch there.
 - **Check.** On the owner's GPU host, open a vault: edit `AGENTS.md` from the
   Schema settings and rename the vault from its settings. Run the Antigravity
   CLI with a Schema hook; if it still stops before its first tool, the CLI is
@@ -34,9 +39,7 @@ Antigravity CLI hooks load, 0.3.36** (owner request, 2026-12-08,
 - **State.** Merged in [#452](https://github.com/DeL-TaiseiOzaki/irori/pull/452)
   and published as `v0.3.35-preview.1` by `publish.yml` with no hand step; its
   three assets match `SHA256SUMS.txt` and the download page offers 0.3.35. Not
-  yet tried on a real SSH host. The merged branches
-  `claude/remote-knowledge-editing` and `claude/container-contents-parity` are
-  still on GitHub: this environment may not delete a branch there.
+  yet tried on a real SSH host.
 - **Check.** On the owner's GPU host, open a vault: create a note in
   Knowledge, edit it, rename it with a link to it in another note (the link is
   rewritten), delete it and restore it from the vault's menu.
