@@ -3,8 +3,12 @@
 A vault on an SSH host changes its Schema and settings from the window, and
 Antigravity CLI hooks load, 2026-12-08 (**0.3.36**, owner request,
 [ADR 086](decisions/086-a-vault-on-an-ssh-host-changes-its-schema-and-settings-from-the-window.md),
-[0.3.36-preview.1](releases/0.3.36-preview.1.md), pull request open, not
-merged): the owner asked that the Schema and the vault's settings on an SSH host
+[0.3.36-preview.1](releases/0.3.36-preview.1.md),
+[#454](https://github.com/DeL-TaiseiOzaki/irori/pull/454), published as
+`v0.3.36-preview.1` from `227f276` by `publish.yml`: the merge's push started
+it within a second; verified by its pull request CI, its three assets,
+downloaded anonymously, match `SHA256SUMS.txt`, and https://irori-ai.com/
+offers 0.3.36): the owner asked that the Schema and the vault's settings on an SSH host
 be editable too, and reported Antigravity CLI runs stopped with "Antigravity CLI
 が irori のフックを読み込まなかったため…". `renameSchemaEntry` and
 `trashSchemaEntry` moved into `src/host/knowledge-edits.ts`; the host's
