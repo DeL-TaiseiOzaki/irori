@@ -10,8 +10,8 @@ request, 2026-12-08,
   (across to a vault here too) and the path copies. **Download…** replaces
   **Show in the file manager** for such a vault. Knowledge and Schema there
   stay read-only.
-- **State.** On branch `claude/container-contents-parity`, pull request open,
-  not merged.
+- **State.** Open as [#450](https://github.com/DeL-TaiseiOzaki/irori/pull/450)
+  on `claude/container-contents-parity`, not merged.
 - **Check.** On the owner's GPU host, open the Container: make a folder in
   Contents, drop a file from this computer's file manager onto it, edit a
   note, rename and delete it (the host's `~/.local/share/Trash` holds it), and
