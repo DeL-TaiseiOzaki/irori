@@ -2,7 +2,12 @@
 
 A vault on an SSH host connects folders of its host, 2026-12-07 (**0.3.33**,
 owner request, [ADR 083](decisions/083-a-vault-on-an-ssh-host-connects-folders-of-its-host.md),
-[0.3.33-preview.1](releases/0.3.33-preview.1.md)): the owner's Container that
+[0.3.33-preview.1](releases/0.3.33-preview.1.md),
+[#449](https://github.com/DeL-TaiseiOzaki/irori/pull/449), published as
+`v0.3.33-preview.1` from `137b543` by `publish.yml` on the merge's push, which
+started within seconds; verified by its pull request CI, its three assets,
+downloaded anonymously, match `SHA256SUMS.txt`, and https://irori-ai.com/
+offers 0.3.33): the owner's Container that
 ADR 082 was for lives on an SSH host, where Contents offered no connection and
 `cloudConnections` was answered empty. The owner wants another folder of that
 host in its Contents, not a folder of their computer. The HostAPI's connection

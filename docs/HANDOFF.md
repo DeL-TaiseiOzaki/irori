@@ -9,7 +9,10 @@ request, 2026-12-07,
   connection operations, links the folders there and relinks them as it
   starts. The dialog walks the host's folders; this computer's folders, GitHub
   and Drive are not offered.
-- **State.** On a pull request when written; see STATUS for what was run.
+- **State.** Merged in [#449](https://github.com/DeL-TaiseiOzaki/irori/pull/449)
+  and published as `v0.3.33-preview.1` by `publish.yml` with no hand step; its
+  three assets match `SHA256SUMS.txt` and the download page offers 0.3.33. Not
+  yet tried on a real SSH host.
 - **Check.** On the owner's GPU host, open the Container, choose the button
   beside Contents, pick another folder of the host and connect it: it heads
   Contents and its files open read-only; the vault agent there can use it.
