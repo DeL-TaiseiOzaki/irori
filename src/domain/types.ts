@@ -630,6 +630,19 @@ export interface HostAPI {
   /** This device's Git author (`git config --global`), with the account's offered while unset. */
   gitAuthor(): Promise<import('./git').GitAuthor>;
   saveGitAuthor(identity: import('./git').GitIdentity): Promise<import('./git').GitAuthor>;
+  /**
+   * The author a commit in this repository carries: Git's own configuration where
+   * the vault is, here or on its SSH host, each part empty while unset (ADR 087).
+   */
+  gitIdentity(target: GitTarget): Promise<import('./git').GitIdentity>;
+  /**
+   * Sets the Git author of the SSH host a vault is on (`git config --global` there),
+   * which its commits there carry unless the repository sets its own (ADR 087).
+   */
+  saveHostGitAuthor(
+    scopeId: string,
+    identity: import('./git').GitIdentity,
+  ): Promise<import('./git').GitIdentity>;
   /** Creates a GitHub repository for a vault without a remote and pushes to it. */
   gitPublish(
     scopeId: string,

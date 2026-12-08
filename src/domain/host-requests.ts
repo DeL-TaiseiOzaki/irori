@@ -43,6 +43,13 @@ const repository = z
   );
 const passphrase = z.string().min(passphraseLength.min).max(passphraseLength.max);
 const target = z.union([id, z.object({ scopeId: id, repository }).strict()]);
+// A Git author: what Git can record as a name and an email.
+const identity = z
+  .object({
+    name: z.string().trim().refine(validGitName),
+    email: z.string().trim().refine(validGitEmail),
+  })
+  .strict();
 // A tab dragged out of its window (ADR 063, 064): the workspace, where it was left, and
 // the screen point it was let go at, which may lie left of or above the main screen.
 const movedTab = z
@@ -128,14 +135,9 @@ export const hostArguments = {
   finishGitHubSignIn: z.tuple([]),
   cancelGitHubSignIn: z.tuple([]),
   gitAuthor: z.tuple([]),
-  saveGitAuthor: z.tuple([
-    z
-      .object({
-        name: z.string().trim().refine(validGitName),
-        email: z.string().trim().refine(validGitEmail),
-      })
-      .strict(),
-  ]),
+  saveGitAuthor: z.tuple([identity]),
+  gitIdentity: z.tuple([target]),
+  saveHostGitAuthor: z.tuple([id, identity]),
   environment: z.tuple([]),
   saveEnvironment: z.tuple([passphrase.optional()]),
   restoreEnvironment: z.tuple([

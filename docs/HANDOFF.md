@@ -1,5 +1,23 @@
 # irori continuation handoff
 
+**A vault on an SSH host commits and syncs from the window, 0.3.37** (owner
+request, 2026-12-08,
+[ADR 087](decisions/087-a-vault-on-an-ssh-host-commits-and-syncs-from-the-window.md),
+[0.3.37-preview.1](releases/0.3.37-preview.1.md)).
+- **What changed.** **Changes** of a vault on an SSH host stages, commits,
+  pushes, fetches, pulls, merges, resolves conflicts and adds submodules, with
+  the host's Git, configuration and sign-in. The commit author is the host's;
+  when it has none, **Set the author…** saves this computer's author there.
+- **State.** Pull request open on `claude/remote-git`; not merged or published.
+  The owner decides whether to merge. Not yet tried on a real SSH host.
+- **Check.** On the owner's GPU host, open a vault with a remote: set the
+  author if asked, commit, push, then pull a commit made elsewhere. A push the
+  host's keys cannot make is refused in Git's words; fix it in the host's
+  terminal.
+- **Next, if asked.** **Publish to GitHub…** on a host (with the host's `gh`
+  account shown), kept copies of materials, choosing the work folder there, and
+  a GitHub repository or Drive connected on a host.
+
 **A vault on an SSH host changes its Schema and settings from the window, and
 Antigravity CLI hooks load, 0.3.36** (owner request, 2026-12-08,
 [ADR 086](decisions/086-a-vault-on-an-ssh-host-changes-its-schema-and-settings-from-the-window.md),

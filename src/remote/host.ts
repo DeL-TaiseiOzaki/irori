@@ -7,6 +7,7 @@ import type { AgentEvent, HostEvent, Space } from '../domain/types';
 import type { RemoteFolders, RemoteHostAbout } from '../domain/remote-hosts';
 import { t } from '../domain/i18n';
 import { classify, ownContents, within } from '../domain/scopes';
+import { gitScope } from '../domain/git';
 import { FileService, watcherIgnored } from '../host/files';
 import { SearchService } from '../host/search';
 import { BundleService } from '../host/bundle';
@@ -29,6 +30,7 @@ import { CloudService } from '../cloud/service';
 import { RepositoryGit } from '../cloud/repositories';
 import { GitService } from '../git/service';
 import { approveGitConfig, GitConfigApprovals } from '../git/config-approval';
+import { GitAuthorStore } from '../git/author';
 import { AgentService } from '../agents/service';
 import { moveConversationFolders } from '../agents/conversation-migration';
 import { dataSessionsFolder } from '../agents/conversations';
@@ -38,6 +40,7 @@ import {
   forwardedAgent,
   forwardedConnections,
   forwardedContents,
+  forwardedGit,
   forwardedKnowledge,
   forwardedReads,
   forwardedSettings,
@@ -45,12 +48,14 @@ import {
   isForwardedAgent,
   isForwardedConnection,
   isForwardedContents,
+  isForwardedGit,
   isForwardedKnowledge,
   isForwardedRead,
   isForwardedSettings,
   type ForwardedAgent,
   type ForwardedConnection,
   type ForwardedContents,
+  type ForwardedGit,
   type ForwardedKnowledge,
   type ForwardedRead,
   type ForwardedSettings,
@@ -453,6 +458,27 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     saveSpaceIcon: (scopeId, bytes) =>
       changeFiles(() => files.saveIcon(scopeId, bytes, imageType(bytes))),
   } satisfies Pick<HostHandlers, ForwardedSettings>;
+  /** The Git author of this host, which a vault's commits here carry unless it sets its own. */
+  const author = new GitAuthorStore(files.dataDir);
+  // A vault's Git is written from the person's window as the main process writes it on
+  // their device (ADR 087): `GitService` waits for this host's file changes, connection
+  // setup and, for what changes the vault's files, its runs; the window hears of the
+  // change. Git uses this host's configuration, credentials and SSH keys.
+  const gitWrites = {
+    gitStage: (...args) => changed(gitScope(args[0]), () => git.stage(...args)),
+    gitStageMany: (...args) => changed(gitScope(args[0]), () => git.stageMany(...args)),
+    gitCommit: (...args) => changed(gitScope(args[0]), () => git.commit(...args)),
+    gitSync: (...args) => changed(gitScope(args[0]), () => git.sync(...args)),
+    gitResolve: (...args) => changed(gitScope(args[0]), () => git.resolve(...args)),
+    gitInit: (id) => changed(id, () => git.init(id)),
+    gitSubmoduleInit: (...args) => changed(args[0], () => git.initSubmodules(...args)),
+    gitSubmoduleAdd: (...args) => changed(args[0], () => git.addSubmodule(...args)),
+    saveHostGitAuthor: async (scopeId, identity) => {
+      files.get(scopeId);
+      await author.write(identity);
+      return git.identity(scopeId);
+    },
+  } satisfies Pick<HostHandlers, ForwardedGit>;
   // `dispatchHost` checks the arguments as the main process does; only these are here.
   const forwarded = Object.fromEntries([
     ...forwardedReads.map((method) => [method, reads[method]]),
@@ -461,6 +487,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     ...forwardedContents.map((method) => [method, contents[method]]),
     ...forwardedKnowledge.map((method) => [method, notes[method]]),
     ...forwardedSettings.map((method) => [method, settings[method]]),
+    ...forwardedGit.map((method) => [method, gitWrites[method]]),
   ]) as unknown as HostHandlers;
 
   /** Hand-offs by their run: the events still unanswered, and how each ended. */
@@ -665,7 +692,8 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
         isForwardedConnection(method) ||
         isForwardedContents(method) ||
         isForwardedKnowledge(method) ||
-        isForwardedSettings(method)
+        isForwardedSettings(method) ||
+        isForwardedGit(method)
       )
         return dispatchHost(forwarded, method, args);
       if (!Object.hasOwn(hostOperations, method)) throw Error('Unknown vault host operation');
@@ -683,6 +711,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
       await agents.cancel().catch(() => {});
       await agents.flush().catch(() => {});
       await git.close().catch(() => {});
+      await author.close().catch(() => {});
       await cloud.close().catch(() => {});
       for (const timer of timers.values()) clearTimeout(timer);
       await Promise.all([...watchers.values()].map((watcher) => watcher.close()));

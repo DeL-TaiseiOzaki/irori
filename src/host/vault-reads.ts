@@ -62,6 +62,7 @@ export function vaultReads({
     gitCommitDiff: (...args) => git.commitDiff(...args),
     gitConflict: (...args) => git.conflict(...args),
     gitSubmodules: (id) => git.submodules(id),
+    gitIdentity: (target) => git.identity(target),
     ontology: (id) => bundle.ontology(id),
     ontologyPages: (id) => bundle.pages(id),
     skillReach: (id) => readSkillReach(files, id),

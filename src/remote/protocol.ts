@@ -33,6 +33,7 @@ export const forwardedReads = [
   'gitCommitDiff',
   'gitConflict',
   'gitSubmodules',
+  'gitIdentity',
   'ontology',
   'ontologyPages',
   'skillReach',
@@ -161,6 +162,27 @@ export const forwardedSettings = [
 export type ForwardedSettings = (typeof forwardedSettings)[number];
 export const isForwardedSettings = (method: string): method is ForwardedSettings =>
   (forwardedSettings as readonly string[]).includes(method);
+/**
+ * The operations of the HostAPI that write a vault's Git repository, which a vault host
+ * answers for the vaults on its SSH host as the main process does on the person's
+ * device (ADR 087): staging, commits, Fetch, Pull, merging and Push, resolving a
+ * conflict, starting Git, fetching and adding submodules, and the Git author there.
+ * Git runs on the host, with the host's configuration, credentials and SSH keys.
+ */
+export const forwardedGit = [
+  'gitStage',
+  'gitStageMany',
+  'gitCommit',
+  'gitSync',
+  'gitResolve',
+  'gitInit',
+  'gitSubmoduleInit',
+  'gitSubmoduleAdd',
+  'saveHostGitAuthor',
+] as const satisfies readonly (keyof HostHandlers)[];
+export type ForwardedGit = (typeof forwardedGit)[number];
+export const isForwardedGit = (method: string): method is ForwardedGit =>
+  (forwardedGit as readonly string[]).includes(method);
 /**
  * How many of an operation's arguments a vault host takes, for those whose last
  * names the irori agent's workspace, which a vault's conversations are not kept by.

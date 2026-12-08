@@ -156,6 +156,20 @@ set for a later **Push**; the repository on GitHub is never deleted by irori.
 gh keeps the token; irori reads only account names and exit status, and its
 diagnostics are redacted like Git's.
 
+### A vault on an SSH host
+
+Since 0.3.37 a vault on an SSH host takes the same Git actions from the window
+([ADR 087](decisions/087-a-vault-on-an-ssh-host-commits-and-syncs-from-the-window.md)):
+staging, **コミット**, Fetch, Pull, **履歴を統合** with conflict resolution, Push,
+**Git を始める**, submodules and **GitHub を開く**. The vault host's `GitService`
+runs them on the host, with the host's Git configuration, credential helpers,
+GitHub CLI and SSH keys; nothing of this device's is sent. The panel says
+**<host> の Git**. A commit there carries the author Git's configuration names
+there (`gitIdentity`); while it names no one, the commit form waits and offers
+**作成者を設定…**, which writes `git config --global` on the host, filled in
+with this device's author to check. **GitHub に公開…** is not offered for such a
+vault: it would use the host's GitHub CLI account.
+
 ## Boundaries and recovery
 
 - Native Git runs through typed, Zod-validated HostAPI calls. No raw renderer command/IPC interface is added. Arguments and literal pathspecs preserve spaces, Japanese, newlines and glob-like filenames without shell interpolation. Native credential helpers, SSH, hooks and signing remain effective; provider model calls are unnecessary.

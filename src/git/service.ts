@@ -17,6 +17,7 @@ import type {
   GitConflict,
   GitDiff,
   GitHistory,
+  GitIdentity,
   GitRemote,
   GitStatus,
   GitSyncAction,
@@ -348,6 +349,14 @@ export class GitService {
   /** The person's Git author email for this space's checkout, or '' when unset. */
   async userEmail(id: string): Promise<string> {
     return this.config(main(this.files.get(id)), 'user.email');
+  }
+  /**
+   * The author a commit in this repository carries, as Git's configuration for it
+   * says: the repository's own, else the person's; each part '' while unset.
+   */
+  async identity(target: GitTarget): Promise<GitIdentity> {
+    const s = await this.repo(target);
+    return { name: await this.config(s, 'user.name'), email: await this.config(s, 'user.email') };
   }
   private async config(s: Repo, key: string) {
     return this.optional(s, ['config', '--get', key]);

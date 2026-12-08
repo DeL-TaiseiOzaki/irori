@@ -1,5 +1,36 @@
 # Implementation status — notes, native agents and connection onboarding
 
+A vault on an SSH host commits and syncs from the window, 2026-12-08
+(**0.3.37**, owner request,
+[ADR 087](decisions/087-a-vault-on-an-ssh-host-commits-and-syncs-from-the-window.md),
+[0.3.37-preview.1](releases/0.3.37-preview.1.md); pull request open on
+`claude/remote-git`, not merged): the owner asked that Git's commit and sync
+work for a vault on an SSH host too, done properly. `forwardedGit`
+(`src/remote/protocol.ts`) sends `gitStage`, `gitStageMany`, `gitCommit`,
+`gitSync`, `gitResolve`, `gitInit`, `gitSubmoduleInit`, `gitSubmoduleAdd` and
+`saveHostGitAuthor` to the host's `gitWrites` (`src/remote/host.ts`), which run
+the host's `GitService` under its own guards and announce the change; Git there
+uses the host's configuration, keys and credential helpers. `gitIdentity` (a
+new read, forwarded too) gives the author a commit in the repository carries;
+the Git panel of such a vault names the host's Git (`HostGitNote`), shows that
+author and holds **Commit** until one is set, and **Set the author…**
+(`src/app/HostGitAuthor.tsx`) writes this device's author, once checked, to the
+host's `git config --global`. `main.ts` wraps `gitSync` in `hosted` to reload
+the host's vaults after a Pull or merge (a pulled `.irori/scope.json`), and
+opens **Open on GitHub** here from the host's status. **Publish to GitHub…** is
+not offered there; the window's `shownOnly` locks are gone, and the vault's
+home says **Review and commit** for every vault.
+- **Verification** (Linux). `npm run build`, `npm test` and `npm run test:ui`
+  pass; `npm run build:website` and `npm run test:website` pass.
+  `tests/remote-hosts.test.ts` runs the whole journey against a stand-in host
+  with its own global Git configuration: start, author, stage, commit, push to
+  a bare remote, fetch and pull, a rejected push, a merge conflict resolved and
+  pushed with its authorship notes, a pulled `.irori/scope.json` reloaded, and
+  a non-GitHub submodule refused. `scripts/remote-hosts-ui-smoke.ts` does it
+  through the window: **Start Git**, the missing author set from the dialog,
+  **Stage all**, **Commit**, **Push**, **Fetch** and **Pull**. Not run: a real
+  SSH host with its own keys or credential helper, macOS and Windows.
+
 A vault on an SSH host changes its Schema and settings from the window, and
 Antigravity CLI hooks load, 2026-12-08 (**0.3.36**, owner request,
 [ADR 086](decisions/086-a-vault-on-an-ssh-host-changes-its-schema-and-settings-from-the-window.md),

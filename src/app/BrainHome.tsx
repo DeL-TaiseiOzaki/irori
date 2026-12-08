@@ -150,9 +150,8 @@ export function BrainHome({
 }) {
   const [reach, setReach] = useState(false);
   const shown = useWindowItems();
-  // A vault on an SSH host changes its files and settings as any vault does (ADR 083-086);
-  // its Git is only shown here.
-  const remote = !!space.host;
+  // A vault on an SSH host changes its files, settings and Git as any vault does, its
+  // host answering for them (ADR 083-087).
   // The layers the vault has (ADR 070): one left out has no card and no action here.
   const notes = hasLayer(space, 'Knowledge_Base');
   const knowledgeRoot =
@@ -291,11 +290,7 @@ export function BrainHome({
               action={
                 <Button
                   variant="primary"
-                  label={
-                    remote
-                      ? t('変更を見る', 'View changes')
-                      : t('確認してコミット', 'Review and commit')
-                  }
+                  label={t('確認してコミット', 'Review and commit')}
                   onClick={onChanges}
                 />
               }

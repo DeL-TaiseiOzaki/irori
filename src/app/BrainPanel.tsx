@@ -1030,8 +1030,8 @@ export const BrainPanel = memo(function BrainPanel({
   children?: ReactNode;
 }) {
   useLanguage();
-  // A vault on an SSH host changes its files and settings as any vault does, its host
-  // answering for them (ADR 083-086).
+  // A vault on an SSH host changes its files, settings and Git as any vault does, its host
+  // answering for them (ADR 083-087).
   const notes = hasLayer(space, 'Knowledge_Base');
   const [folded, setFolded] = useState<Layer[]>([]);
   const [schemaFiles, setSchemaFiles] = useState(false);
