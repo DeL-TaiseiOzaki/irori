@@ -7,8 +7,14 @@
   workspace: another vault, Container or Corpus shows its own, one until it is
   split. Opening a vault's agent from irori mode changes that vault's first
   column, not the one left behind.
-- **State.** On branch `claude/dock-columns-per-vault`, in a pull request
-  against `main`; not yet merged or published.
+- **State.** Merged in [#458](https://github.com/DeL-TaiseiOzaki/irori/pull/458)
+  and published as `v0.3.38-preview.1` by `publish.yml` with no hand step; its
+  three assets match `SHA256SUMS.txt` and the download page offers 0.3.38. Not
+  yet tried on macOS or Windows. The merged branches
+  `claude/dock-columns-per-vault`, `claude/remote-git`,
+  `claude/remote-schema-settings`, `claude/remote-knowledge-editing` and
+  `claude/container-contents-parity` are still on GitHub: this environment
+  may not delete a branch there.
 - **Check.** In a workspace with two vaults, split one into three columns,
   move to the other (one column) and back (three, with their drafts).
 - **Next, if asked.** Whether the dock's width should also be kept per vault.
@@ -24,10 +30,7 @@ request, 2026-12-08,
 - **State.** Merged in [#456](https://github.com/DeL-TaiseiOzaki/irori/pull/456)
   and published as `v0.3.37-preview.1` by `publish.yml` with no hand step; its
   three assets match `SHA256SUMS.txt` and the download page offers 0.3.37. Not
-  yet tried on a real SSH host. The merged branches `claude/remote-git`,
-  `claude/remote-schema-settings`, `claude/remote-knowledge-editing` and
-  `claude/container-contents-parity` are still on GitHub: this environment
-  may not delete a branch there.
+  yet tried on a real SSH host.
 - **Check.** On the owner's GPU host, open a vault with a remote: set the
   author if asked, commit, push, then pull a commit made elsewhere. A push the
   host's keys cannot make is refused in Git's words; fix it in the host's
