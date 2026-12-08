@@ -1,5 +1,18 @@
 # irori continuation handoff
 
+**Each vault keeps its own agent columns, 0.3.38** (owner report, 2026-12-08,
+[ADR 021](decisions/021-optional-hibachi-agent-and-agent-dock.md) D2 amended,
+[0.3.38-preview.1](releases/0.3.38-preview.1.md)).
+- **What changed.** The agent dock's columns are kept per vault, not per
+  workspace: another vault, Container or Corpus shows its own, one until it is
+  split. Opening a vault's agent from irori mode changes that vault's first
+  column, not the one left behind.
+- **State.** On branch `claude/dock-columns-per-vault`, in a pull request
+  against `main`; not yet merged or published.
+- **Check.** In a workspace with two vaults, split one into three columns,
+  move to the other (one column) and back (three, with their drafts).
+- **Next, if asked.** Whether the dock's width should also be kept per vault.
+
 **A vault on an SSH host commits and syncs from the window, 0.3.37** (owner
 request, 2026-12-08,
 [ADR 087](decisions/087-a-vault-on-an-ssh-host-commits-and-syncs-from-the-window.md),

@@ -21,8 +21,13 @@ const fieldRoot = path.join(base, 'Field notes');
 await mkdir(path.join(fieldRoot, 'Knowledge_Base'), { recursive: true });
 await writeFile(path.join(fieldRoot, 'Knowledge_Base', 'site.md'), '# Site\n');
 const field = await files.register(fieldRoot, 'Field notes', 'personal');
+// A Container (Schema and Contents) beside Research in the same workspace.
+const codeRoot = path.join(base, 'Code');
+await mkdir(codeRoot, { recursive: true });
+await writeFile(path.join(codeRoot, 'README.md'), '# Code\n');
+const code = await files.register(codeRoot, 'Code', 'personal', ['contents']);
 const workspaces = new WorkspaceService(files);
-await workspaces.save('Lab', [space.scopeId]);
+await workspaces.save('Lab', [space.scopeId, code.scopeId]);
 await workspaces.save('Field', [field.scopeId]);
 await chooseJapanese(files.dataDir);
 await showEveryWindowItem(files.dataDir);
@@ -99,6 +104,42 @@ try {
   await tabStrip.getByRole('button', { name: 'Lab', exact: true }).click();
   await expect(columns).toHaveCount(2);
   await expect(columns.nth(1)).toHaveAttribute('aria-label', 'Research agent');
+  await expect(second).toHaveValue('二列目の下書き');
+
+  // Each vault keeps its own columns too: the Container beside it in the workspace
+  // shows one, and coming back to Research shows both, with the second's draft.
+  const rail = page.getByRole('navigation', { name: 'vault' });
+  await rail.getByRole('button', { name: /^Code・AI/ }).click();
+  await expect(columns).toHaveCount(1);
+  await expect(columns.first()).toHaveAttribute('aria-label', 'Code agent');
+  await rail.getByRole('button', { name: /^Research・AI/ }).click();
+  await expect(columns).toHaveCount(2);
+  await expect(columns.first()).toHaveAttribute('aria-label', 'Research agent');
+  await expect(columns.nth(1)).toHaveAttribute('aria-label', 'Research agent');
+  await expect(second).toHaveValue('二列目の下書き');
+  // Opening the Container's agent from irori mode shows it in the Container's first
+  // column, though that column was left showing the irori agent; Research's stay.
+  await rail.getByRole('button', { name: /^Code・AI/ }).click();
+  await columns
+    .first()
+    .getByRole('button', { name: /^表示するエージェント/ })
+    .click();
+  await page.getByRole('menuitemradio', { name: 'irori agent' }).click();
+  await expect(columns.first()).toHaveAttribute('aria-label', 'irori agent');
+  await rail.getByRole('button', { name: /^Research・AI/ }).click();
+  await expect(columns).toHaveCount(2);
+  await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
+  await page.getByRole('radio', { name: 'vault agent', exact: true }).click();
+  await page
+    .getByRole('complementary', { name: 'vault agent' })
+    .getByRole('group', { name: 'Code agent' })
+    .getByRole('button', { name: 'container agent', exact: true })
+    .click();
+  await expect(columns).toHaveCount(1);
+  await expect(columns.first()).toHaveAttribute('aria-label', 'Code agent');
+  await rail.getByRole('button', { name: /^Research・AI/ }).click();
+  await expect(columns).toHaveCount(2);
+  await expect(columns.first()).toHaveAttribute('aria-label', 'Research agent');
   await expect(second).toHaveValue('二列目の下書き');
 
   // The column can show the irori agent instead.
@@ -180,7 +221,6 @@ try {
     .toBe(false);
 
   // Each layer folds away: the vault panel, the agents and the page.
-  const rail = page.getByRole('navigation', { name: 'vault' });
   const research = rail.getByRole('button', { name: /^Research・AI/ });
   await page.keyboard.press('ControlOrMeta+Shift+KeyE');
   await expect.poll(() => width(page, '.brain-pane')).toBeLessThan(2);
@@ -247,5 +287,5 @@ try {
 }
 if (errors.length) throw Error(errors.join('\n'));
 console.log(
-  'Dock UI smoke passed: optional vault agent, columns side by side and kept per workspace, page hidden, layers folded',
+  'Dock UI smoke passed: optional vault agent, columns side by side and kept per vault, page hidden, layers folded',
 );
