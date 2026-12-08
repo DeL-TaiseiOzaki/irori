@@ -795,6 +795,9 @@ test(
 
 // Reads `.agents/hooks.json` in each `--add-dir` folder, as the CLI reads `.agents/`
 // in every workspace folder, and runs its hooks; `agy-ignores-hooks` makes it not.
+// As the CLI documents: PreToolUse and PostToolUse take `{ matcher, hooks }` entries,
+// the other events a list of handlers directly, and an entry with no command is
+// skipped. It shows a tool's step before its PreToolUse hook runs.
 const agyStandIn = `#!/usr/bin/env node
 const fs = require('node:fs');
 const path = require('node:path');
@@ -809,7 +812,12 @@ if (!fs.existsSync('agy-ignores-hooks'))
     const file = path.join(args[i + 1], '.agents', 'hooks.json');
     if (!fs.existsSync(file)) return;
     for (const group of Object.values(JSON.parse(fs.readFileSync(file, 'utf8'))))
-      for (const [event, list] of Object.entries(group)) hooks[event] = list[0].hooks[0].command;
+      for (const [event, list] of Object.entries(group)) {
+        const command = ['PreToolUse', 'PostToolUse'].includes(event)
+          ? list[0].hooks?.[0]?.command
+          : list[0].command;
+        if (command) hooks[event] = command;
+      }
   });
 const run = (event, payload) => hooks[event] ? spawnSync('/bin/sh', ['-c', hooks[event]], { input: JSON.stringify(payload), encoding: 'utf8' }).stdout : undefined;
 let input = '';
@@ -820,8 +828,8 @@ process.stdin.on('data', (c) => (input += c)).on('end', () => {
   run('SessionStart', {});
   log({ type: 'invocation', stdout: run('PreInvocation', { invocationNum: 0 }) });
   if (prompt.includes('schema-hooks')) {
-    log({ type: 'pre', stdout: run('PreToolUse', { toolCall: { name: 'run_command', args: { CommandLine: 'rm -rf data' } }, stepIdx: 1 }) });
     send({ event: 'step_update', step_update: { conversation_id: 'conv-1', step_index: 1, step_type: 'tool', state: 'ACTIVE', tool_info: { name: 'run_command' } } });
+    log({ type: 'pre', stdout: run('PreToolUse', { toolCall: { name: 'run_command', args: { CommandLine: 'rm -rf data' } }, stepIdx: 1 }) });
     log({ type: 'post', stdout: run('PostToolUse', { toolCall: { name: 'view_file', args: { AbsolutePath: '/kb/note.md' } }, stepIdx: 2 }) });
     log({ type: 'invocation', stdout: run('PreInvocation', { invocationNum: 1 }) });
   }
@@ -866,7 +874,11 @@ test(
     assert.deepEqual(invocations[0], {});
     assert.deepEqual(invocations[1], {
       injectSteps: [
-        { ephemeralMessage: 'PostToolUse hook feedback from the Schema:\nREAD-CAREFULLY' },
+        {
+          systemMessage: {
+            systemMessage: 'PostToolUse hook feedback from the Schema:\nREAD-CAREFULLY',
+          },
+        },
       ],
     });
     // The folder of hooks is irori's, in its data directory, and gone after the run.

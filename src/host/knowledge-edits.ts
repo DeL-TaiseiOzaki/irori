@@ -14,7 +14,7 @@ import { relink } from './relink';
 import { carryMove } from './layer-folders';
 import { moveFolderComments, moveNoteComments } from './comments';
 
-/** What edits a vault's knowledge, on the person's device or on the vault's SSH host. */
+/** What edits a vault's knowledge and Schema, on the person's device or on the vault's SSH host. */
 export interface KnowledgeEditServices {
   files: FileService;
   search: SearchService;
@@ -26,9 +26,10 @@ export interface KnowledgeEditServices {
 }
 
 /**
- * The edits of knowledge that carry what names a file with it: material IDs,
- * comments, the record of human-written lines and links. The main process and a
- * vault host (ADR 085) make them the same way; each wraps them in its own guards.
+ * The edits of knowledge and the Schema that carry what names a file with it:
+ * material IDs, comments, the record of human-written lines and links. The main
+ * process and a vault host (ADR 085, 086) make them the same way; each wraps them in
+ * its own guards.
  */
 export function knowledgeEdits({
   files,
@@ -197,6 +198,17 @@ export function knowledgeEdits({
       await files.trashNote({ scopeId, path: target, hash: doc.hash });
     } else await files.trashEntry(scopeId, target, trash);
   }
+  /** Renames a file or folder of the Schema layer; its comments and drafts follow it. */
+  async function renameSchemaEntry(scopeId: string, from: string, to: string): Promise<EntryMove> {
+    const { entry, files: moved } = await files.renameSchemaEntry(scopeId, from, to);
+    if (from === to) return { entry };
+    const carried = await carryMove({ files, authorship }, scopeId, { from, to }, moved);
+    return carried.notices.length ? { entry, notice: carried.notices.join(' ') } : { entry };
+  }
+  /** Deletes a file or folder of the Schema layer to the trash of the vault's machine. */
+  async function trashSchemaEntry(scopeId: string, target: string) {
+    await files.trashSchemaEntry(scopeId, target, trash);
+  }
   return {
     moveNoteCarrying,
     isNote,
@@ -205,5 +217,7 @@ export function knowledgeEdits({
     moveToVault,
     copyEntry,
     trashKnowledgeEntry,
+    renameSchemaEntry,
+    trashSchemaEntry,
   };
 }

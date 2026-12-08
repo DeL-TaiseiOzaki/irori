@@ -1,5 +1,26 @@
 # irori continuation handoff
 
+**A vault on an SSH host changes its Schema and settings from the window, and
+Antigravity CLI hooks load, 0.3.36** (owner request, 2026-12-08,
+[ADR 086](decisions/086-a-vault-on-an-ssh-host-changes-its-schema-and-settings-from-the-window.md),
+[0.3.36-preview.1](releases/0.3.36-preview.1.md)).
+- **What changed.** A vault's Schema on an SSH host is edited as one here
+  (instructions, rules, skills, hooks, rename and delete), and **vault
+  settings** opens for it (name, category, look, layers), written on the host.
+  Antigravity CLI runs with Schema hooks no longer stop before their first
+  tool: `SessionStart` and `PreInvocation` are written in the shape the CLI
+  documents.
+- **State.** On the branch `claude/remote-schema-settings`, pull request open;
+  not merged or published. The owner decides whether to merge and publish.
+- **Check.** On the owner's GPU host, open a vault: edit `AGENTS.md` from the
+  Schema settings and rename the vault from its settings. Run the Antigravity
+  CLI with a Schema hook; if it still stops before its first tool, the CLI is
+  probably holding back the hooks of irori's untrusted `--add-dir` folder in
+  headless mode (ADR 058, unverified).
+- **Next, if asked.** Git's commit and sync on a host, kept copies of materials,
+  choosing the work folder there, and a GitHub repository or Drive connected
+  on a host.
+
 **A vault on an SSH host edits its knowledge from the window, 0.3.35**
 (owner request, 2026-12-08,
 [ADR 085](decisions/085-a-vault-on-an-ssh-host-edits-its-knowledge-from-the-window.md),

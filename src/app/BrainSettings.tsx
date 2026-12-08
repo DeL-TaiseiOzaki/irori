@@ -690,8 +690,12 @@ export function BrainSettings({
               className="danger"
               variant="ghost"
               size="md"
-              label={t(`${kindWord(space)} を削除`, `Remove ${kindWord(space)}`)}
-              icon={<Icon name="trash" size={14} />}
+              label={
+                space.host
+                  ? t('一覧から外す', 'Take off the list')
+                  : t(`${kindWord(space)} を削除`, `Remove ${kindWord(space)}`)
+              }
+              icon={<Icon name={space.host ? 'close' : 'trash'} size={14} />}
               disabled={saving || running}
               onClick={() => setRemoving(true)}
             />
@@ -722,7 +726,8 @@ export function BrainSettings({
 /**
  * Where the vault's agents keep scratch files, intermediate results and trial
  * scripts on this device: `work` in the vault's contents unless another folder is
- * chosen. A change applies at once, as a connection's does.
+ * chosen. A change applies at once, as a connection's does. A vault on an SSH host
+ * shows the folder its agents use there; it is chosen on that host, not here.
  */
 function WorkFolderSection({ space }: { space: Space }) {
   const [revision, setRevision] = useState(0);
@@ -752,40 +757,49 @@ function WorkFolderSection({ space }: { space: Space }) {
           )}
         </small>
       )}
-      <div className="brain-sheet-work-actions">
-        <Button
-          type="button"
-          variant="secondary"
-          size="md"
-          label={t('開く', 'Open')}
-          icon={<Icon name="folder" size={15} />}
-          disabled={busy || !current}
-          onClick={() => void run(() => host.openWorkFolder(space.scopeId))}
-        />
-        <Button
-          type="button"
-          variant="secondary"
-          size="md"
-          label={t('フォルダを選ぶ', 'Choose a folder')}
-          disabled={busy}
-          onClick={() =>
-            void change(async () => {
-              const chosen = await host.chooseFolder();
-              if (chosen) await host.setWorkFolder(space.scopeId, chosen);
-            })
-          }
-        />
-        {current?.chosen && (
+      {space.host ? (
+        <small>
+          {t(
+            `SSH ホスト「${space.host.name}」のフォルダです。`,
+            `A folder on the SSH host ${space.host.name}.`,
+          )}
+        </small>
+      ) : (
+        <div className="brain-sheet-work-actions">
           <Button
             type="button"
             variant="secondary"
             size="md"
-            label={t('既定に戻す', 'Use the default')}
-            disabled={busy}
-            onClick={() => void change(() => host.setWorkFolder(space.scopeId, null))}
+            label={t('開く', 'Open')}
+            icon={<Icon name="folder" size={15} />}
+            disabled={busy || !current}
+            onClick={() => void run(() => host.openWorkFolder(space.scopeId))}
           />
-        )}
-      </div>
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            label={t('フォルダを選ぶ', 'Choose a folder')}
+            disabled={busy}
+            onClick={() =>
+              void change(async () => {
+                const chosen = await host.chooseFolder();
+                if (chosen) await host.setWorkFolder(space.scopeId, chosen);
+              })
+            }
+          />
+          {current?.chosen && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              label={t('既定に戻す', 'Use the default')}
+              disabled={busy}
+              onClick={() => void change(() => host.setWorkFolder(space.scopeId, null))}
+            />
+          )}
+        </div>
+      )}
       {(error || folder.error) && <ErrorMessage text={error || folder.error!} />}
     </section>
   );

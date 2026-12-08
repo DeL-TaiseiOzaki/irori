@@ -7,7 +7,7 @@ description: Show a vault that lives on a Linux machine you reach with ssh, and 
 
 A vault does not have to be on this computer. A vault on a Linux machine you reach with `ssh` (an SSH host) shows in a workspace beside your other vaults.
 
-That vault's agent runs on the host, so code runs on the other machine while you talk to it and to your notes here. Its terminal opens on the host too. Its **Contents** and knowledge change from the window as a vault's on this computer do, and each change is written to the files on the host. Its Schema is shown, not changed.
+That vault's agent runs on the host, so code runs on the other machine while you talk to it and to your notes here. Its terminal opens on the host too. Its **Contents**, knowledge, Schema and settings change from the window as a vault's on this computer do, and each change is written to the files on the host.
 
 ## Before you start
 
@@ -61,7 +61,7 @@ In [irori mode](irori-mode.md) you can also ask the irori agent: "make the folde
 
 ## What you see
 
-Its files, notes, search, backlinks, comments, properties, ontology, and Git status, history and diffs are read through the host. A note of its Schema opens read-only.
+Its files, notes, search, backlinks, comments, properties, ontology, and Git status, history and diffs are read through the host.
 
 The vault's panel names its host. When the host cannot be reached, **Connect** connects it again. **Take off the list** in the vault's menu takes it off this computer's list and leaves the folder on the host as it is.
 
@@ -86,6 +86,15 @@ The knowledge (Knowledge_Base) of a vault on a host is edited as a vault's knowl
 - A deleted note goes to the host's deleted notes; bring it back with **Restore deleted notes** in the vault's menu. Other files and folders go to the host's trash.
 - It moves into another vault on the same host. It does not move into a vault on another computer: copy it, then delete the original. A copy carries the files as they are, without rewriting the links in them.
 - While the vault's agent runs, adding and editing go on as on this computer, and moving, renaming and deleting wait until the run ends.
+
+## Change its Schema and settings
+
+A vault on a host has its [Schema](schema.md) and its settings changed as a vault on this computer does. Each change is written to the files on the host, and the vault's agent there reads it from its next run.
+
+- Edit the Schema's instructions (`AGENTS.md`), rules and skills, add or move a skill, and rename or delete a file of the Schema. A deleted file goes to the host's trash.
+- In **vault settings**, change its name, category, icon and color, and each [layer](layers.md)'s name, folder and whether the vault has it. The settings are kept in `.irori/scope.json` on the host.
+- Its **Work folder** is a folder on the host. Vault settings show which host it is on, and a folder of this computer cannot be chosen.
+- **Take off the list** in vault settings takes the vault off this computer's list only; its folder stays on the host.
 
 ## Connect folders of the host
 
@@ -124,5 +133,5 @@ The terminal of such a vault (``Ctrl+` ``, or **Terminal** where it is shown) ru
 ## Things to know
 
 - Text you or the irori agent send to a host, in an instruction, a task, an attached file or with `irori send`, stays on that machine and is readable by whoever administers it, as are the conversations and the CLI's records there.
-- Not yet for a vault on a host: changing its Schema or the vault's settings from the window, Git's commit and sync, its agent's `irori` command, connecting a folder of this computer, a repository or Drive, and routines.
+- Not yet for a vault on a host: Git's commit and sync, choosing its work folder, its agent's `irori` command, connecting a folder of this computer, a repository or Drive, and routines.
 - On another computer where the environment is restored, such a vault shows as unavailable until its host is added there.

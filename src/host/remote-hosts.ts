@@ -40,6 +40,7 @@ import {
   type ForwardedContents,
   type ForwardedKnowledge,
   type ForwardedRead,
+  type ForwardedSettings,
   type HandOffState,
   type NewVault,
 } from '../remote/protocol';
@@ -688,13 +689,27 @@ export class RemoteHosts implements RemoteVaults {
   /** One of the HostAPI's reads, or an operation on its connected folders, answered by the vault's host. */
   forward<T>(
     scopeId: string,
-    method: ForwardedRead | ForwardedConnection | ForwardedContents | ForwardedKnowledge,
+    method:
+      | ForwardedRead
+      | ForwardedConnection
+      | ForwardedContents
+      | ForwardedKnowledge
+      | ForwardedSettings,
     args: unknown[],
   ): Promise<T> {
     // A line of the protocol is JSON, where an argument left out would arrive as null.
     const sent = [...args];
     while (sent.length && sent.at(-1) === undefined) sent.pop();
     return this.request<T>(scopeId, method, sent);
+  }
+  /**
+   * Brings this device's record of a vault on a host up to date with the host, after
+   * its settings changed there (ADR 086), and returns the vault as this device lists it.
+   */
+  async reload(scopeId: string): Promise<RemoteVault> {
+    const id = this.hostOf(scopeId).id;
+    await this.refresh(id, await this.link(id));
+    return this.list().find((vault) => vault.scopeId === scopeId)!;
   }
   /** Whether two vaults on hosts are on the same one. */
   together(scopeId: string, other: string) {
