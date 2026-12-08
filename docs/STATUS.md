@@ -3,7 +3,11 @@
 A vault on an SSH host changes its Contents from the window, 2026-12-08
 (**0.3.34**, owner request, [ADR 084](decisions/084-a-vault-on-an-ssh-host-changes-its-contents-from-the-window.md),
 [0.3.34-preview.1](releases/0.3.34-preview.1.md),
-[#450](https://github.com/DeL-TaiseiOzaki/irori/pull/450), open): the owner
+[#450](https://github.com/DeL-TaiseiOzaki/irori/pull/450), published as
+`v0.3.34-preview.1` from `ad58a42` by `publish.yml`: the merge's push started
+it within seconds and handed it to `main`'s run, whose completion published;
+verified by its pull request CI, its three assets, downloaded anonymously,
+match `SHA256SUMS.txt`, and https://irori-ai.com/ offers 0.3.34): the owner
 said a Vault's and a Container's Contents are the same thing, so every action
 must work the same, on an SSH host as here, and that a file dropped from this
 computer's file manager onto Contents on a host did nothing. Compared menu by
