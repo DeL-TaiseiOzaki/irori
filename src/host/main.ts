@@ -26,7 +26,12 @@ import { RemoteHosts } from './remote-hosts';
 import { readSshConfigHosts } from './ssh-config';
 import { shippedPayload, sshLauncher, sshTerminalArgs } from './remote-payload';
 import { SshAskpass } from './ssh-askpass';
-import { isByConversation, isForwardedAgent, isForwardedRead } from '../remote/protocol';
+import {
+  isByConversation,
+  isForwardedAgent,
+  isForwardedConnection,
+  isForwardedRead,
+} from '../remote/protocol';
 import { SettingsService } from './settings';
 import { SearchService } from './search';
 import { relink } from './relink';
@@ -1499,9 +1504,6 @@ app
       // Drafts are this device's, wherever the vault is.
       draftRead: handlers.draftRead,
       draftWrite: handlers.draftWrite,
-      // Connected folders come later; the window shows none.
-      cloudConnections: async () => [],
-      contentsStrays: async () => [],
       // Its own agent runs on its host (ADR 061, amended 0.2.79), and a file the person
       // attached on this device goes there first, under the same id.
       queueAgentMessage: async (input) =>
@@ -1559,7 +1561,9 @@ app
           const own = hosted[method as keyof HostHandlers] as
             ((...args: unknown[]) => unknown) | undefined;
           if (own) return own(...args);
-          if (isForwardedRead(method)) return remote.forward(scopeId, method, args);
+          // Its connected folders are folders of its host, connected there (ADR 083).
+          if (isForwardedRead(method) || isForwardedConnection(method))
+            return remote.forward(scopeId, method, args);
           if (isForwardedAgent(method)) return remote.agent(method, args);
           throw Error(RemoteHosts.notYet());
         };

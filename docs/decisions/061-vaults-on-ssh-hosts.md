@@ -1,6 +1,8 @@
 # 061 — A vault can live on an SSH host
 
 Date: 2026-11-13. Status: owner request; first step implemented for 0.2.68.
+Amended by [ADR 083](083-a-vault-on-an-ssh-host-connects-folders-of-its-host.md)
+(0.3.33): such a vault connects folders of its host.
 Builds on [ADR 033](033-vaults.md) (vaults), [ADR 050](050-vault-agents-and-their-sub-agents.md)
 (a hand-off is `irori call`), [ADR 042](042-waiting-folders-and-work-folders.md)
 (work folders) and [ADR 051](051-multiple-windows.md) (several windows). Keeps
@@ -221,7 +223,8 @@ weighed and dropped:
   environment saved on GitHub, and a workspace restored on another device shows
   such a vault as unavailable until the host is added there.
 - Not in this step: editing, creating, moving and deleting in a vault on a
-  host; its agent's `irori` command; connected folders; routines; the shared
+  host; its agent's `irori` command; connected folders (folders of its host
+  since 0.3.33, ADR 083); routines; the shared
   Schema for runs there; hosts other than Linux on x64 and arm64. (SSH's
   prompts are answered in the window since 0.2.78; conversations with its own
   agent and the terminal since 0.2.79. The irori agent registers, creates and

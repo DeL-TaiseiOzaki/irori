@@ -85,12 +85,16 @@ host's key are asked in a window (`RemoteHost.asking`, the dialog `SshQuestions`
   first argument is a conversation goes in `byConversation` too, and one whose
   last is the irori agent's workspace gets its `hostArity`: a protocol line is
   JSON, where an argument left out in the middle arrives as null.
+- An operation on a vault's connected folders: add it to `forwardedConnections`,
+  and its handler to `connections` in `host.ts` with the guards `main.ts` gives
+  it. A path it names is the host's (ADR 083).
 - Something this device answers for such a vault without asking the host: add
   it to `hosted` in `main.ts`.
 
 A write needs more than a row: its guards in `main.ts` (`changeFiles`,
 `changeVault`) are not on the vault host yet, and the window treats such a
-vault as read-only.
+vault as read-only. Connections are the one change made there: they keep the
+guards of `addCloud` and `takeCloud` in `host.ts`.
 
 ## Trying it
 

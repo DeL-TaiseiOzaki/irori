@@ -1,5 +1,5 @@
 import { _electron as electron, expect, type Page } from '@playwright/test';
-import { chmod, mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, readlink, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
@@ -21,6 +21,13 @@ await mkdir(path.join(notes, 'Knowledge_Base'), { recursive: true });
 await writeFile(
   path.join(notes, 'Knowledge_Base', 'welcome.md'),
   '# Welcome\n\nThis note lives on the SSH host.\n',
+);
+// Another folder of the host, which the vault connects to its Contents.
+const datasets = path.join(remoteHome, 'datasets');
+await mkdir(datasets);
+await writeFile(
+  path.join(datasets, 'labels.md'),
+  '# Labels\n\nKept on the host beside the vault.\n',
 );
 const bin = path.join(base, 'bin');
 await mkdir(bin);
@@ -278,6 +285,36 @@ try {
   for (const name of ['名前を変更', '移動', '削除', '新しいノート', 'コピー', '切り取り'])
     await expect(page.getByRole('menuitem', { name, exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
+
+  // Contents connects another folder of the host (ADR 083), chosen by walking the host's
+  // folders and linked there; it shows beside what Contents holds, read-only as the rest.
+  const contents = panel.getByRole('region', { name: 'Contents', exact: true });
+  await contents.getByRole('button', { name: 'Remote notes のクラウド接続', exact: true }).click();
+  const connect = page.getByRole('dialog', { name: 'クラウド接続' });
+  await expect(connect.getByRole('button', { name: 'GitHub', exact: true })).toHaveCount(0);
+  await connect.getByRole('button', { name: 'フォルダを選ぶ', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Lab server のフォルダを Remote notes に接続' });
+  await picker.getByRole('listitem').filter({ hasText: 'datasets' }).click();
+  await expect(picker.getByRole('textbox', { name: 'ホストのフォルダのパス' })).toHaveValue(
+    datasets,
+  );
+  await picker.getByRole('button', { name: 'このフォルダを選ぶ', exact: true }).click();
+  await expect(picker).toHaveCount(0);
+  await connect.getByRole('button', { name: '登録して接続', exact: true }).click();
+  const card = connect.locator('.connection-card').filter({ hasText: 'datasets' });
+  await expect(card).toContainText('接続済み');
+  await expect(card).toContainText('Lab server');
+  await expect(card.getByRole('button', { name: 'フォルダを開く' })).toHaveCount(0);
+  await connect.getByRole('button', { name: '閉じる', exact: true }).click();
+  await expect(connect).toHaveCount(0);
+  const linked = contents.locator('.tree-row[data-entry="contents/datasets"]');
+  await expect(linked).toBeVisible();
+  await linked.click();
+  await contents.locator('.tree-row[data-entry="contents/datasets/labels.md"]').click();
+  await expect(page.locator('.ProseMirror')).toContainText('Kept on the host beside the vault.');
+  await expect(page.locator('.stage-bar')).toContainText('読み取り専用');
+  // The link is the host's, in the vault's folder there.
+  expect(await readlink(path.join(notes, 'contents', 'datasets'))).toBe(datasets);
 
   // Its note opens read-only, with its text from the host.
   await welcome.click();

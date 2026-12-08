@@ -7,7 +7,7 @@ description: Show a vault that lives on a Linux machine you reach with ssh, and 
 
 A vault does not have to be on this computer. A vault on a Linux machine you reach with `ssh` (an SSH host) shows in a workspace beside your other vaults.
 
-That vault's agent runs on the host, so code runs on the other machine while you talk to it and to your notes here. Its terminal opens on the host too. For now the window **shows such a vault without changing it**: nothing in the explorer or the editor edits it.
+That vault's agent runs on the host, so code runs on the other machine while you talk to it and to your notes here. Its terminal opens on the host too. For now the window **shows such a vault without changing it**: nothing in the explorer or the editor edits it. What it does change is which folders of the host the vault connects to its Contents.
 
 ## Before you start
 
@@ -65,6 +65,18 @@ Its files, notes, search, backlinks, comments, properties, ontology, and Git sta
 
 The vault's panel names its host. When the host cannot be reached, **Connect** connects it again. **Take off the list** in the vault's menu takes it off this computer's list and leaves the folder on the host as it is.
 
+## Connect folders of the host
+
+A vault on a host connects other folders of **that host** to its Contents, as a vault on this computer connects folders of this computer (a Container too). Use this for data, checkpoints or another repository that lives on the same machine.
+
+1. Choose the cloud connection button beside **Contents**, or **Cloud connection** in the vault's menu.
+2. **Choose folder** opens a dialog that walks the host's folders. Choose one, or type a path starting with `/`, then **Choose this folder**.
+3. Set the folder's name in Contents and whether its agent may edit it, then **Register and connect**.
+
+The folder shows under Contents beside what the vault holds, and opens read-only like the rest of the vault. The link is made on the host, inside the vault's folder, and the vault's agent there is given the folder: with editing allowed it may change it. When irori starts on the host again, it links the vault's folders again by itself.
+
+A folder of this computer, a GitHub repository and Google Drive are not offered for such a vault. To bring work from this computer, use [irori mode](irori-mode.md).
+
 ## Talk with its agent
 
 The vault agent's column works for such a vault as for one on this computer. A line above the conversation names the host: the agent runs **on the host**, in the vault, on the CLI installed and signed in there.
@@ -90,5 +102,5 @@ The terminal of such a vault (``Ctrl+` ``, or **Terminal** where it is shown) ru
 ## Things to know
 
 - Text you or the irori agent send to a host, in an instruction, a task, an attached file or with `irori send`, stays on that machine and is readable by whoever administers it, as are the conversations and the CLI's records there.
-- Not yet for a vault on a host: editing it from the window, its agent's `irori` command, connected folders and routines.
+- Not yet for a vault on a host: editing it from the window, its agent's `irori` command, connecting a folder of this computer, a repository or Drive, and routines.
 - On another computer where the environment is restored, such a vault shows as unavailable until its host is added there.

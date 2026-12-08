@@ -11,6 +11,7 @@ import { t } from '../domain/i18n';
 import { BrainTile } from './BrainTile';
 import { Icon } from './Icon';
 import { Button, IconButton } from './controls';
+import { HostFolderDialog } from './RemoteHosts';
 import './connections.css';
 const host = window.irori;
 // States are looked up inside render so they resolve in the current language.
@@ -142,6 +143,19 @@ export function Connections({
   const [editing, setEditing] = useState<string>(),
     [newName, setNewName] = useState('');
   const form = useRef<HTMLFormElement>(null);
+  // A vault on an SSH host connects folders of that host, chosen by walking them there
+  // (ADR 083); a folder of this computer or a repository is not offered for it.
+  const onHost = space.host;
+  const [picking, setPicking] = useState<(folder: string | undefined) => void>();
+  /** A folder of this computer, or of the SSH host a vault there lives on. */
+  function chooseFolder(): Promise<string | null | undefined> {
+    if (!onHost) return host.chooseFolder();
+    return new Promise((resolve) => setPicking(() => resolve));
+  }
+  function picked(folder?: string) {
+    picking?.(folder);
+    setPicking(undefined);
+  }
   const overview = useResource(
     () => host.cloudConnections(space.scopeId),
     [space.scopeId, revision],
@@ -168,7 +182,7 @@ export function Connections({
     form.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
   async function chooseLocal() {
-    const folder = await host.chooseFolder();
+    const folder = await chooseFolder();
     if (!folder) return;
     setLocalPath(folder);
     setName(folderName(folder));
@@ -176,7 +190,7 @@ export function Connections({
   }
   /** For a repository: a clone of it (`clone`), or the folder irori clones it into. */
   async function chooseRepositoryFolder(clone: boolean) {
-    const folder = await host.chooseFolder();
+    const folder = await chooseFolder();
     if (!folder) return;
     setExisting(clone);
     setLocalPath(folder);
@@ -185,7 +199,7 @@ export function Connections({
   }
   /** Registers a stray link as a connection and connects it; a link to nowhere takes a chosen folder. */
   async function adopt(stray: StrayEntry) {
-    const folder = stray.missing ? ((await host.chooseFolder()) ?? undefined) : undefined;
+    const folder = stray.missing ? ((await chooseFolder()) ?? undefined) : undefined;
     if (stray.missing && !folder) return;
     const connection = await host.adoptStray(space.scopeId, stray.contentsRoot, stray.name, folder);
     await host.connectCloud(space.scopeId, connection.mountId);
@@ -212,6 +226,13 @@ export function Connections({
       onClose={onClose}
       className="modal-dialog connect-dialog"
     >
+      {picking && onHost && (
+        <HostFolderDialog
+          space={{ name: space.name, host: onHost }}
+          onChosen={(folder) => picked(folder)}
+          onCancel={() => picked()}
+        />
+      )}
       <div className="connections connect-sheet" aria-busy={!overview.data && !overview.error}>
         <header className="connect-head">
           <Icon name="cloud" size={20} className="connect-mark" />
@@ -243,11 +264,12 @@ export function Connections({
               done={!!localPath}
             >
               <div className="connect-source" role="group" aria-label={t('接続元', 'Source')}>
-                {(
-                  [
-                    ['local', 'folder', t('このコンピューター', 'This computer')],
-                    ['github', 'branch', 'GitHub'],
-                  ] as const
+                {(onHost
+                  ? ([['local', 'server', onHost.name]] as const)
+                  : ([
+                      ['local', 'folder', t('このコンピューター', 'This computer')],
+                      ['github', 'branch', 'GitHub'],
+                    ] as const)
                 ).map(([value, icon, label]) => (
                   <Button
                     key={value}
@@ -464,7 +486,7 @@ export function Connections({
                   <span>
                     {connection.provider === 'github'
                       ? 'GitHub'
-                      : t('このコンピューター', 'This computer')}
+                      : (onHost?.name ?? t('このコンピューター', 'This computer'))}
                   </span>
                   <span className="connect-dot" aria-hidden="true" />
                   <span>
@@ -498,7 +520,7 @@ export function Connections({
                       disabled={busy}
                       onClick={() =>
                         void perform(async () => {
-                          const folder = await host.chooseFolder();
+                          const folder = await chooseFolder();
                           if (!folder) return;
                           await clone(connection.mountId, () =>
                             host.cloneRepository(space.scopeId, connection.mountId, folder),
@@ -509,16 +531,19 @@ export function Connections({
                     />
                   ) : connection.state === 'mounted' ? (
                     <>
-                      <Button
-                        label={t('フォルダを開く', 'Open folder')}
-                        size="md"
-                        disabled={busy}
-                        onClick={() =>
-                          void perform(() =>
-                            host.openCloudFolder(space.scopeId, connection.mountId),
-                          )
-                        }
-                      />
+                      {/* A folder of an SSH host does not open in this computer's file manager. */}
+                      {!onHost && (
+                        <Button
+                          label={t('フォルダを開く', 'Open folder')}
+                          size="md"
+                          disabled={busy}
+                          onClick={() =>
+                            void perform(() =>
+                              host.openCloudFolder(space.scopeId, connection.mountId),
+                            )
+                          }
+                        />
+                      )}
                       {connection.provider === 'github' && (
                         <Button
                           label={t('最新にする', 'Update')}
@@ -604,7 +629,7 @@ export function Connections({
                         isDisabled={busy}
                         onClick={() =>
                           void perform(async () => {
-                            const folder = await host.chooseFolder();
+                            const folder = await chooseFolder();
                             if (folder)
                               await host.bindLocalFolder(space.scopeId, connection.mountId, folder);
                           })

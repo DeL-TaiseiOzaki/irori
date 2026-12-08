@@ -69,10 +69,11 @@ export function VaultFiles({
     enabled: !!space,
     refresh: revision,
   });
+  // Polled as the brain panel polls them; a vault on an SSH host is not (ADR 083).
   const connections = useResource(() => host.cloudConnections(space!.scopeId), [space?.scopeId], {
     enabled: !!space,
     refresh: revision,
-    interval: 5000,
+    interval: space?.host ? undefined : 5000,
   });
   const layout = useDefaultLayout({
     id: 'irori-overview-files',

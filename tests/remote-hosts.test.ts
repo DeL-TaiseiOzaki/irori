@@ -21,7 +21,7 @@ import {
   sshDestination,
 } from '../src/domain/remote-hosts';
 import { brainsCommandPreamble } from '../prompts';
-import type { AgentEvent, HostEvent } from '../src/domain/types';
+import type { AgentEvent, CloudConnection, HostEvent } from '../src/domain/types';
 import type { Conversation, ConversationSummary } from '../src/domain/conversation';
 import { AttachmentStore } from '../src/agents/attachments';
 import { sshTerminalArgs } from '../src/host/remote-payload';
@@ -271,6 +271,84 @@ test(
     await assert.rejects(remote.removeHost('00000000-0000-4000-8000-000000000000'));
     await remote.removeHost(host.id);
     assert.deepEqual(remote.hosts(), []);
+  },
+);
+
+test(
+  'a vault on a host connects another folder of that host to its Contents',
+  posixOnly,
+  async (t) => {
+    const far = await farHost(t);
+    const { remote, host, events } = await hub(t, far);
+    await remote.connect(host.id);
+    // A Container: its own files are Contents, as the owner's vault on a GPU host is.
+    const vault = await remote.register(host.id, far.code, 'Code', 'team', ['contents']);
+    const data = path.join(far.home, 'data', 'papers');
+    await mkdir(data, { recursive: true });
+    await writeFile(path.join(data, 'paper.md'), '# Paper\n\nKept beside the vault.\n');
+    const [contentsRoot] = vault.contents;
+    const call = <T>(method: Parameters<typeof remote.forward>[1], ...args: unknown[]) =>
+      remote.forward<T>(vault.scopeId, method, args);
+    const listed = () => call<CloudConnection[]>('cloudConnections', vault.scopeId);
+    assert.deepEqual(await listed(), []);
+    // The path is the host's: the vault host checks it there and links it into Contents.
+    const added = await call<CloudConnection>('addLocalFolder', {
+      scopeId: vault.scopeId,
+      path: data,
+      contentsRoot,
+      name: 'papers',
+      access: 'read-only',
+    });
+    await call('connectCloud', vault.scopeId, added.mountId);
+    const [connected] = await listed();
+    assert.equal(connected.name, 'papers');
+    assert.equal(connected.state, 'mounted');
+    assert.ok(events.some((event) => event.type === 'files' && event.scopeId === vault.scopeId));
+    const at = `${contentsRoot}/papers`;
+    const inside = await remote.entries(vault.scopeId, at);
+    assert.deepEqual(
+      inside.map((entry) => entry.path),
+      [`${at}/paper.md`],
+    );
+    assert.match((await remote.read(vault.scopeId, `${at}/paper.md`)).text, /beside the vault/);
+    // A second folder of the host joins the first; Contents holds both.
+    const runs = path.join(far.home, 'data', 'runs');
+    await mkdir(runs);
+    const second = await call<CloudConnection>('addLocalFolder', {
+      scopeId: vault.scopeId,
+      path: runs,
+      contentsRoot,
+      name: 'runs',
+    });
+    await call('connectCloud', vault.scopeId, second.mountId);
+    assert.deepEqual(
+      (await listed()).map((item) => [item.name, item.state]),
+      [
+        ['papers', 'mounted'],
+        ['runs', 'mounted'],
+      ],
+    );
+    // A new vault host links them again by itself: the one that linked them ends once idle.
+    const pid = await readFile(path.join(far.home, '.irori-host/data/host.pid'), 'utf8');
+    process.kill(Number(pid), 'SIGTERM');
+    await until(async () => (await remote.connect(host.id)).state === 'connected', 30000);
+    await until(async () =>
+      (await listed().catch(() => [])).every((item) => item.state === 'mounted'),
+    );
+    assert.match((await remote.read(vault.scopeId, `${at}/paper.md`)).text, /beside the vault/);
+    // Taken out again: the link goes, the folder on the host stays.
+    await call('disconnectCloud', vault.scopeId, added.mountId);
+    await call('removeCloud', vault.scopeId, added.mountId);
+    assert.deepEqual(
+      (await listed()).map((item) => item.name),
+      ['runs'],
+    );
+    await assert.rejects(remote.read(vault.scopeId, `${at}/paper.md`));
+    assert.match(await readFile(path.join(data, 'paper.md'), 'utf8'), /beside the vault/);
+    // Off the list, the vault's folder keeps no link to the host's other folders.
+    await remote.unregister(vault.scopeId);
+    const contents = path.join(far.code, contentsRoot);
+    assert.deepEqual(await readdir(contents).catch(() => []), []);
   },
 );
 

@@ -1,5 +1,19 @@
 # irori continuation handoff
 
+**A vault on an SSH host connects folders of its host, 0.3.33** (owner
+request, 2026-12-07,
+[ADR 083](decisions/083-a-vault-on-an-ssh-host-connects-folders-of-its-host.md),
+[0.3.33-preview.1](releases/0.3.33-preview.1.md)).
+- **What changed.** A vault on an SSH host, a Container included, connects
+  other folders of that host to Contents: the vault host answers the
+  connection operations, links the folders there and relinks them as it
+  starts. The dialog walks the host's folders; this computer's folders, GitHub
+  and Drive are not offered.
+- **State.** On a pull request when written; see STATUS for what was run.
+- **Check.** On the owner's GPU host, open the Container, choose the button
+  beside Contents, pick another folder of the host and connect it: it heads
+  Contents and its files open read-only; the vault agent there can use it.
+
 **Automatic publishing catches up a lost push** (owner request, 2026-12-07,
 [DISTRIBUTION](DISTRIBUTION.md)).
 - **What changed.** `publish.yml` also runs every quarter hour and on dispatch.
