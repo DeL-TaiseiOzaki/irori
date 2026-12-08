@@ -162,6 +162,17 @@ The owner answered that all of it must be fixed, and that 1 to 3 are fatal.
        makes in its data directory and adds with `--add-dir`.
        - PostToolUse feedback goes before the next model call (PreInvocation).
        - A tool call before irori has heard from those hooks stops the run.
+       - _Amended 2026-12-08 (0.3.36), owner report: runs with tool hooks
+         stopped before their first tool call ("did not load irori's hooks").
+         The CLI documents `SessionStart` and `PreInvocation` as a list of
+         handlers directly under the event, and ignores the `{ matcher, hooks }`
+         entries irori wrote for them
+         ([hooks](https://antigravity.google/docs/hooks)). Nothing reached irori
+         before the CLI showed the first tool step, which can come before its
+         PreToolUse hook. irori now writes those two events flat, so
+         PreInvocation is heard before the first model call, and gives the
+         feedback as a `systemMessage`, the form the CLI documents in place of
+         the deprecated `ephemeralMessage`._
      - **Hermes Agent.** It reports a call to irori only once the call has run.
        - Its PostToolUse (or PostToolUseFailure) hooks run then, and what they
          say goes with the next request, at most 8 requests in a row.
@@ -216,7 +227,11 @@ The owner answered that all of it must be fixed, and that 1 to 3 are fatal.
   Codex's own test vectors check the trust hash.
 - Inferred, not documented: that the Antigravity CLI reads `.agents/hooks.json`
   from a folder added with `--add-dir`. If it does not, a run with tool hooks
-  stops before its first tool call.
+  stops before its first tool call. _Amended 2026-12-08 (0.3.36): its
+  [customization discovery](https://antigravity.google/docs/customization-discovery)
+  documents it (every `--add-dir` folder's `.agents/`). Unverified with a real
+  CLI: whether a headless run holds back the hooks of a folder the person has
+  not trusted; if it does, such a run still stops before its first tool call._
 - On Windows, hooks run in Git Bash when it is installed, otherwise in
   PowerShell, as in Claude Code. Codex's Windows trust key is unverified there:
   `hooks/list` refuses the run, or the second start corrects it.

@@ -10,7 +10,7 @@ import { classify, ownContents, within } from '../domain/scopes';
 import { FileService, watcherIgnored } from '../host/files';
 import { SearchService } from '../host/search';
 import { BundleService } from '../host/bundle';
-import { ImageService } from '../host/images';
+import { ImageService, imageType } from '../host/images';
 import { WorkFolders } from '../host/work-folders';
 import { SchemaSettingsService } from '../host/schema-settings';
 import { inspectRepository } from '../host/workspaces';
@@ -22,6 +22,7 @@ import { knowledgeEdits } from '../host/knowledge-edits';
 import { noteDirectory, openDailyNote } from '../host/notes';
 import { createTypedNote } from '../host/properties';
 import { addNoteComment, removeNoteComment } from '../host/comments';
+import { renameLayerFolder } from '../host/layer-folders';
 import { KnowledgeStore } from '../knowledge/store';
 import { AuthorshipStore } from '../knowledge/authorship';
 import { CloudService } from '../cloud/service';
@@ -39,17 +40,20 @@ import {
   forwardedContents,
   forwardedKnowledge,
   forwardedReads,
+  forwardedSettings,
   hostOperations,
   isForwardedAgent,
   isForwardedConnection,
   isForwardedContents,
   isForwardedKnowledge,
   isForwardedRead,
+  isForwardedSettings,
   type ForwardedAgent,
   type ForwardedConnection,
   type ForwardedContents,
   type ForwardedKnowledge,
   type ForwardedRead,
+  type ForwardedSettings,
   type HandOffState,
   type HostOperation,
 } from './protocol';
@@ -270,12 +274,11 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
       return changed(args[0], () => cloud.removeStray(...args));
     },
   } satisfies Pick<HostHandlers, ForwardedConnection>;
-  // A vault's Contents and knowledge are changed from the person's window as the main
-  // process changes them on their device (ADR 084, 085), under the same guards: every
-  // change waits for a Git operation and holds Git while it runs; what moves or deletes
-  // knowledge or the vault's own files waits for its runs and for connection setup
-  // (ADR 020 D5, ADR 071 D6), and what adds or edits goes on during runs. The Schema is
-  // shown and not changed from the window.
+  // A vault's files and settings are changed from the person's window as the main
+  // process changes them on their device (ADR 084, 085, 086), under the same guards:
+  // every change waits for a Git operation and holds Git while it runs; what moves or
+  // deletes knowledge, the Schema or the vault's own files waits for its runs and for
+  // connection setup (ADR 020 D5, ADR 071 D6), and what adds or edits goes on during runs.
   const changeFiles = async <T>(operation: () => Promise<T>) => {
     if (git.busy) throw Error(busy());
     fileMutations++;
@@ -286,15 +289,6 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     }
   };
   const layerOf = (scopeId: string, rel: string) => classify(files.get(scopeId), rel);
-  const notSchema = (scopeId: string, ...paths: string[]) => {
-    if (paths.some((rel) => layerOf(scopeId, rel) === 'schema'))
-      throw Error(
-        t(
-          'SSH ホストにある vault の Schema は、ウィンドウからは変更できません。',
-          'The Schema of a vault on an SSH host is not changed from the window.',
-        ),
-      );
-  };
   const organizing = () =>
     t(
       '実行と接続の準備が終わってからノートを整理してください。',
@@ -318,24 +312,19 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     );
   const edits = knowledgeEdits({ files, search, knowledge, authorship, cloud, trash: trashOnHost });
   const contents = {
-    createEntry: async (scopeId, directory, entry) => {
-      notSchema(scopeId, directory);
-      return changeFiles(() =>
+    createEntry: (scopeId, directory, entry) =>
+      changeFiles(() =>
         changed(scopeId, () =>
           layerOf(scopeId, directory) === 'contents'
             ? cloud.createEntry(scopeId, directory, entry)
             : files.createEntry(scopeId, directory, entry),
         ),
-      );
-    },
+      ),
     appendEntry: (upload, bytes) => changeFiles(() => appendUpload(upload, bytes)),
     discardEntry: (upload) => discardUpload(upload),
-    createCloudNote: async (scopeId, directory, name) => {
-      notSchema(scopeId, directory);
-      return changeFiles(() => changed(scopeId, () => cloud.createNote(scopeId, directory, name)));
-    },
+    createCloudNote: (scopeId, directory, name) =>
+      changeFiles(() => changed(scopeId, () => cloud.createNote(scopeId, directory, name))),
     moveEntry: async (scopeId, from, to) => {
-      notSchema(scopeId, from, to);
       if (ownContents(files.get(scopeId), from))
         return changeVault(scopeId, organizing(), async () => ({
           entry: await cloud.moveEntry(scopeId, from, to),
@@ -344,27 +333,26 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
         return changeFiles(() =>
           changed(scopeId, async () => ({ entry: await cloud.moveEntry(scopeId, from, to) })),
         );
+      if (layerOf(scopeId, from) === 'schema')
+        return changeVault(scopeId, organizing(), () => edits.renameSchemaEntry(scopeId, from, to));
       return changeVault(scopeId, organizing(), () => edits.moveKnowledgeEntry(scopeId, from, to));
     },
-    // Within this host: what is copied may be anything the window shows, into Contents or
-    // knowledge.
-    copyEntry: async (scopeId, from, toScopeId, directory) => {
-      notSchema(toScopeId, directory);
-      return changeFiles(() =>
+    // Within this host: what is copied may be anything the window shows.
+    copyEntry: (scopeId, from, toScopeId, directory) =>
+      changeFiles(() =>
         changed(toScopeId, () => edits.copyEntry(scopeId, from, toScopeId, directory)),
-      );
-    },
+      ),
     trashEntry: async (scopeId, target) => {
-      notSchema(scopeId, target);
       if (ownContents(files.get(scopeId), target))
         return changeVault(scopeId, organizing(), () => cloud.deleteEntry(scopeId, target));
       if (layerOf(scopeId, target) === 'contents')
         return changeFiles(() => changed(scopeId, () => cloud.deleteEntry(scopeId, target)));
+      if (layerOf(scopeId, target) === 'schema')
+        return changeVault(scopeId, organizing(), () => edits.trashSchemaEntry(scopeId, target));
       return changeVault(scopeId, organizing(), () => edits.trashKnowledgeEntry(scopeId, target));
     },
-    save: async (doc) => {
-      notSchema(doc.scopeId, doc.path);
-      return changeFiles(async () => {
+    save: (doc) =>
+      changeFiles(async () => {
         // As on the person's device: only the lines a save introduces are the person's.
         const before = await files.read(doc.scopeId, doc.path).catch(() => undefined);
         const saved = await files.save(doc);
@@ -373,16 +361,9 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
             .observe({ scopeId: saved.scopeId, path: saved.path }, saved.text, before.text)
             .catch(() => {});
         return saved;
-      });
-    },
-    draft: async (doc) => {
-      notSchema(doc.scopeId, doc.path);
-      return files.draft(doc);
-    },
-    saveImage: async (scopeId, note, bytes) => {
-      notSchema(scopeId, note);
-      return changeFiles(() => images.save(scopeId, note, bytes));
-    },
+      }),
+    draft: (doc) => files.draft(doc),
+    saveImage: (scopeId, note, bytes) => changeFiles(() => images.save(scopeId, note, bytes)),
   } satisfies Pick<HostHandlers, ForwardedContents>;
   const notes = {
     createNote: (id, name, directory, type) =>
@@ -431,6 +412,47 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     rebindSource: (source, next) => changeFiles(() => knowledge.rebind(source, next)),
     registerArtifact: (source, runId) => changeFiles(() => knowledge.artifact(source, runId)),
   } satisfies Pick<HostHandlers, ForwardedKnowledge>;
+  /**
+   * A Schema setting is the person's instructions, edited as a note is: it goes on
+   * during runs and waits for Git and connection setup (ADR 020 D5).
+   */
+  const changeSchema = <T>(scopeId: string, operation: () => Promise<T>) =>
+    addToVault(
+      scopeId,
+      t(
+        '接続の準備が終わってから Schema を変更してください。',
+        'Wait for connection setup to finish before changing the Schema.',
+      ),
+      operation,
+    );
+  // The Schema's settings and the vault's own, as the main process changes them (ADR 086).
+  const settings = {
+    writeSchemaFile: (id, rel, text, expected) =>
+      changeSchema(id, () => schemaSettings.write(id, rel, text, expected)),
+    moveSkill: (id, name, to) => changeSchema(id, () => schemaSettings.moveSkill(id, name, to)),
+    // A vault's name, category, look and layer names: a run keeps what it was told.
+    updateSpace: async (scopeId, change) => {
+      if (cloud.busy || git.busy)
+        throw Error(
+          t(
+            'Git 操作・接続が終わってから vault の設定を変えてください。',
+            "Change the vault's settings after the Git operation and connection finish.",
+          ),
+        );
+      return changeFiles(() => files.update(scopeId, change));
+    },
+    renameLayerFolder: (scopeId, layer, name) =>
+      changeVault(
+        scopeId,
+        t(
+          '実行と接続の準備が終わってからフォルダ名を変えてください。',
+          'Wait for runs and connection setup to finish before renaming the folder.',
+        ),
+        () => renameLayerFolder({ files, cloud, knowledge, authorship }, scopeId, layer, name),
+      ),
+    saveSpaceIcon: (scopeId, bytes) =>
+      changeFiles(() => files.saveIcon(scopeId, bytes, imageType(bytes))),
+  } satisfies Pick<HostHandlers, ForwardedSettings>;
   // `dispatchHost` checks the arguments as the main process does; only these are here.
   const forwarded = Object.fromEntries([
     ...forwardedReads.map((method) => [method, reads[method]]),
@@ -438,6 +460,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     ...forwardedConnections.map((method) => [method, connections[method]]),
     ...forwardedContents.map((method) => [method, contents[method]]),
     ...forwardedKnowledge.map((method) => [method, notes[method]]),
+    ...forwardedSettings.map((method) => [method, settings[method]]),
   ]) as unknown as HostHandlers;
 
   /** Hand-offs by their run: the events still unanswered, and how each ended. */
@@ -641,7 +664,8 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
         isForwardedAgent(method) ||
         isForwardedConnection(method) ||
         isForwardedContents(method) ||
-        isForwardedKnowledge(method)
+        isForwardedKnowledge(method) ||
+        isForwardedSettings(method)
       )
         return dispatchHost(forwarded, method, args);
       if (!Object.hasOwn(hostOperations, method)) throw Error('Unknown vault host operation');

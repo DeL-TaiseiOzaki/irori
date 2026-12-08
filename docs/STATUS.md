@@ -1,5 +1,37 @@
 # Implementation status — notes, native agents and connection onboarding
 
+A vault on an SSH host changes its Schema and settings from the window, and
+Antigravity CLI hooks load, 2026-12-08 (**0.3.36**, owner request,
+[ADR 086](decisions/086-a-vault-on-an-ssh-host-changes-its-schema-and-settings-from-the-window.md),
+[0.3.36-preview.1](releases/0.3.36-preview.1.md), pull request open, not
+merged): the owner asked that the Schema and the vault's settings on an SSH host
+be editable too, and reported Antigravity CLI runs stopped with "Antigravity CLI
+が irori のフックを読み込まなかったため…". `renameSchemaEntry` and
+`trashSchemaEntry` moved into `src/host/knowledge-edits.ts`; the host's
+`moveEntry` and `trashEntry` run them for the Schema instead of refusing it
+(`notSchema` is gone). `forwardedSettings` (`src/remote/protocol.ts`) sends
+`writeSchemaFile`, `moveSkill`, `updateSpace`, `renameLayerFolder` and
+`saveSpaceIcon` to the host's `settings` handlers, under the main process's
+guards; `main.ts` wraps `updateSpace` and `renameLayerFolder` in `hosted` to
+re-read the host's vaults (`RemoteHosts.reload`) so the window shows the
+host's record. The window drops its `host` locks on the Schema and opens
+**vault settings** for such a vault, whose work folder shows the host's folder
+and whose removal stays **Take off the list**. Antigravity: irori's
+`.agents/hooks.json` gave `SessionStart` and `PreInvocation` the `{ matcher,
+hooks }` shape, which the CLI documents only for the tool events and ignores
+for those two; nothing reached irori before the first tool step, so the guard
+stopped the run. They are now flat lists of handlers, and PostToolUse feedback
+goes back as a `systemMessage` (ADR 058 amended).
+- **Verification** (Linux). `npm run build`, `npm test` and `npm run test:ui`
+  pass; `npm run build:website` and `npm run test:website` pass.
+  `tests/remote-hosts.test.ts` changes a stand-in host's Schema and settings;
+  `tests/schema-reach.test.ts`'s stand-in Antigravity CLI reads the documented
+  hook shape and shows its tool step before PreToolUse (it reproduced the
+  owner's error against the old file). `scripts/remote-hosts-ui-smoke.ts`
+  saves the instructions there and renames the vault and a layer from its
+  settings. Not run: a real SSH host, a real Antigravity CLI (headless trust of
+  an `--add-dir` folder's hooks is unverified), macOS and Windows.
+
 A vault on an SSH host edits its knowledge from the window, 2026-12-08
 (**0.3.35**, owner request, [ADR 085](decisions/085-a-vault-on-an-ssh-host-edits-its-knowledge-from-the-window.md),
 [0.3.35-preview.1](releases/0.3.35-preview.1.md),

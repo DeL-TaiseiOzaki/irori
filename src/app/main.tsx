@@ -206,7 +206,7 @@ import { BrainPanel, SideBrainPanel, type BrainMode } from './BrainPanel';
 import { SchemaEditor, SchemaList, type SchemaTarget } from './SchemaSettings';
 import { BrainTile } from './BrainTile';
 import { BrainHome } from './BrainHome';
-import { BrainSettings, RemoveVault } from './BrainSettings';
+import { BrainSettings } from './BrainSettings';
 import { AiToggle, Crumbs, fileCrumbs, NoteInfo, NoteMenu } from './NoteBar';
 import { NoteComments, type CommentRequest } from './NoteComments';
 import { Backlinks } from './Backlinks';
@@ -3249,7 +3249,7 @@ function App() {
           scopeId={active.scopeId}
           revision={revision}
           selected={schemaSelected}
-          locked={connecting || gitBusy || !!active.host}
+          locked={connecting || gitBusy}
           remote={!!active.host}
           onSelect={act.selectSchema}
           onOpenFile={act.openSchemaFile}
@@ -4284,7 +4284,7 @@ function App() {
                         scopeId={active.scopeId}
                         space={active}
                         target={schemaTarget}
-                        locked={connecting || gitBusy || !!active.host}
+                        locked={connecting || gitBusy}
                         revision={revision}
                         onSelect={(target) => {
                           if (target) setSchemaTarget({ ...target, scopeId: active.scopeId });
@@ -4702,24 +4702,9 @@ function App() {
           }}
         />
       )}
-      {brainSettings && active?.host && (
-        // A vault on an SSH host has no settings here yet: it can only leave the list (ADR 061).
-        <RemoveVault
-          space={active}
-          onClose={() => setBrainSettings(false)}
-          onRemoved={() => {
-            setBrainSettings(false);
-            void vaultRemoved(
-              active.scopeId,
-              t(
-                `${kindWord(active)} を一覧から外しました。`,
-                `Took the ${kindWord(active)} off the list.`,
-              ),
-            ).catch(report);
-          }}
-        />
-      )}
-      {brainSettings && active && !active.host && (
+      {/* A vault on an SSH host changes its settings there, and leaves only this device's
+          list when it is removed (ADR 061, 086). */}
+      {brainSettings && active && (
         <BrainSettings
           key={active.scopeId}
           space={active}
@@ -4731,7 +4716,12 @@ function App() {
             setBrainSettings(false);
             void vaultRemoved(
               active.scopeId,
-              t(`${kindWord(active)} を削除しました。`, `Removed the ${kindWord(active)}.`),
+              active.host
+                ? t(
+                    `${kindWord(active)} を一覧から外しました。`,
+                    `Took the ${kindWord(active)} off the list.`,
+                  )
+                : t(`${kindWord(active)} を削除しました。`, `Removed the ${kindWord(active)}.`),
             ).catch(report);
           }}
           onSaved={(next, renamed) => {
@@ -4859,15 +4849,11 @@ function App() {
           spaces={vaultAgent ? workspaceSpaces : []}
           // It shows the shared Schema, the irori agent's and every vault's: a change in any of them.
           revision={anyRevision(revisions) + youRevision}
-          // A Schema is edited as a note is, during runs too (ADR 020 D5), except on SSH hosts.
-          locked={(scopeId) => {
-            const target = spaces.find((item) => item.scopeId === scopeId);
-            return (
-              connecting ||
-              !!target?.host ||
-              (scopeId !== you?.id && scopeId !== sharedSchemaId && gitBusy)
-            );
-          }}
+          // A Schema is edited as a note is, during runs too (ADR 020 D5), on SSH hosts too
+          // (ADR 086).
+          locked={(scopeId) =>
+            connecting || (scopeId !== you?.id && scopeId !== sharedSchemaId && gitBusy)
+          }
           onOpenFile={(scopeId, file) => {
             const target = spaces.find((item) => item.scopeId === scopeId);
             if (target) void open(target, fileEntry(file, 'schema'));

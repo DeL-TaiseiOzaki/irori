@@ -1030,9 +1030,8 @@ export const BrainPanel = memo(function BrainPanel({
   children?: ReactNode;
 }) {
   useLanguage();
-  // A vault on an SSH host changes its knowledge and Contents as any vault does, its host
-  // answering for them (ADR 083, 084, 085); its Schema is shown, not changed (ADR 061).
-  const remote = !!space.host;
+  // A vault on an SSH host changes its files and settings as any vault does, its host
+  // answering for them (ADR 083-086).
   const notes = hasLayer(space, 'Knowledge_Base');
   const [folded, setFolded] = useState<Layer[]>([]);
   const [schemaFiles, setSchemaFiles] = useState(false);
@@ -1153,7 +1152,7 @@ export const BrainPanel = memo(function BrainPanel({
           {...(!locked &&
             (layer === 'Knowledge_Base'
               ? { explorer: held ? addingOnly(explorer) : explorer, writable: true }
-              : held || remote
+              : held
                 ? {}
                 : // Schema's files and folders are only renamed and deleted here.
                   {
@@ -1202,14 +1201,12 @@ export const BrainPanel = memo(function BrainPanel({
               onClick={onSplit}
             />
           )}
-          {!remote && (
-            <IconButton
-              label={t(`${space.name} の設定`, `${space.name} settings`)}
-              icon={<Icon name="sliders" size={15} />}
-              disabled={locked || held}
-              onClick={onSettings}
-            />
-          )}
+          <IconButton
+            label={t(`${space.name} の設定`, `${space.name} settings`)}
+            icon={<Icon name="sliders" size={15} />}
+            disabled={locked || held}
+            onClick={onSettings}
+          />
           <DropdownMenu
             placement="below"
             alignment="end"
@@ -1224,13 +1221,9 @@ export const BrainPanel = memo(function BrainPanel({
             {/* Views and additions stay open during a run; what would move its
                 files waits inside them (ADR 020 D5). */}
             <DropdownMenuItem
-              icon={<Icon name={remote ? 'close' : 'penLine'} size={14} />}
-              label={
-                remote
-                  ? t('一覧から外す', 'Take off the list')
-                  : t(`${kindWord(space)} の設定`, `${kindWord(space)} settings`)
-              }
-              isDisabled={locked || (remote && held)}
+              icon={<Icon name="penLine" size={14} />}
+              label={t(`${kindWord(space)} の設定`, `${kindWord(space)} settings`)}
+              isDisabled={locked}
               onClick={onSettings}
             />
             <DropdownMenuItem

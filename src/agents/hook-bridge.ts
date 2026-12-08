@@ -460,9 +460,12 @@ export class ForwardedHooks {
       if (reply.feedback) this.pending.push(reply.feedback);
       return {};
     }
+    // As a system message, the form the CLI documents; it stays in the conversation.
     if (event === 'PreInvocation') {
       const words = this.pending.splice(0);
-      return words.length ? { injectSteps: words.map((text) => ({ ephemeralMessage: text })) } : {};
+      return words.length
+        ? { injectSteps: words.map((text) => ({ systemMessage: { systemMessage: text } })) }
+        : {};
     }
     return {};
   }
@@ -502,7 +505,13 @@ export async function forwardedHookBridge(
  * The Antigravity CLI reads hooks from a workspace folder's `.agents/hooks.json`
  * and takes none for one run; irori makes the run a folder of its own in its data
  * directory, given with `--add-dir` (the CLI reads `.agents/` in every workspace
- * folder), whose hooks hand each event to the forwarder.
+ * folder, https://antigravity.google/docs/customization-discovery), whose hooks
+ * hand each event to the forwarder. The file maps a name to its events
+ * (https://antigravity.google/docs/hooks): `PreToolUse` and `PostToolUse` take
+ * `{ matcher, hooks }` entries, and `SessionStart` and `PreInvocation` a list of
+ * handlers directly; an entry of another shape is ignored, and with it the
+ * PreInvocation that tells irori, before the first model call, that its hooks
+ * were loaded.
  */
 export async function antigravityHookFolder(
   dataDir: string,
@@ -512,21 +521,21 @@ export async function antigravityHookFolder(
 ) {
   const folder = path.join(dataDir, 'agy-hooks', runId);
   await mkdir(path.join(folder, '.agents'), { recursive: true, mode: 0o700 });
-  const hook = (event: string, timeout: number, matcher?: string) => [
-    {
-      ...(matcher && { matcher }),
-      hooks: [{ type: 'command', command: `${launcher} antigravity ${event} ${url}`, timeout }],
-    },
-  ];
+  const handler = (event: string, timeout: number) => ({
+    type: 'command',
+    command: `${launcher} antigravity ${event} ${url}`,
+    timeout,
+  });
+  const tool = (event: string) => [{ matcher: '.*', hooks: [handler(event, forwardTimeout)] }];
   await writeFileAtomic(
     path.join(folder, '.agents', 'hooks.json'),
     JSON.stringify(
       {
         'irori-schema-hooks': {
-          SessionStart: hook('SessionStart', 60),
-          PreInvocation: hook('PreInvocation', 60),
-          PreToolUse: hook('PreToolUse', forwardTimeout, '.*'),
-          PostToolUse: hook('PostToolUse', forwardTimeout, '.*'),
+          SessionStart: [handler('SessionStart', 60)],
+          PreInvocation: [handler('PreInvocation', 60)],
+          PreToolUse: tool('PreToolUse'),
+          PostToolUse: tool('PostToolUse'),
         },
       },
       null,

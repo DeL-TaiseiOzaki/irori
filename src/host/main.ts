@@ -42,12 +42,13 @@ import {
   isForwardedConnection,
   isForwardedContents,
   isForwardedKnowledge,
+  isForwardedSettings,
   isForwardedRead,
 } from '../remote/protocol';
 import { SettingsService } from './settings';
 import { SearchService } from './search';
 import { knowledgeEdits } from './knowledge-edits';
-import { carryMove, renameLayerFolder } from './layer-folders';
+import { renameLayerFolder } from './layer-folders';
 import { appendUpload, discardUpload, writeNewEntry } from './entries';
 import { broughtChunkBytes, entryNameError } from '../domain/connections';
 import {
@@ -106,8 +107,8 @@ import {
   type Category,
   type DeviceSettings,
   type Entry,
-  type EntryMove,
   type HostEvent,
+  type LayerFolderRename,
   type Space,
   type StartRun,
 } from '../domain/types';
@@ -782,14 +783,16 @@ app
         }),
       );
     }
-    // This process and a vault host edit knowledge alike (ADR 085): what names a note
-    // moves with it.
+    // This process and a vault host edit knowledge and the Schema alike (ADR 085, 086):
+    // what names a file moves with it.
     const {
       moveNoteCarrying,
       moveKnowledgeEntry,
       vaultMoveLinks,
       copyEntry,
       trashKnowledgeEntry,
+      renameSchemaEntry,
+      trashSchemaEntry,
       ...edits
     } = knowledgeEdits({
       files,
@@ -808,17 +811,6 @@ app
     ) {
       if (agents.busy(toScopeId)) throw Error(organizing());
       return edits.moveToVault(scopeId, from, toScopeId, directory);
-    }
-    /** Renames a file or folder of the Schema layer; its comments and drafts follow it. */
-    async function renameSchemaEntry(
-      scopeId: string,
-      from: string,
-      to: string,
-    ): Promise<EntryMove> {
-      const { entry, files: moved } = await files.renameSchemaEntry(scopeId, from, to);
-      if (from === to) return { entry };
-      const carried = await carryMove({ files, authorship }, scopeId, { from, to }, moved);
-      return carried.notices.length ? { entry, notice: carried.notices.join(' ') } : { entry };
     }
     /** A change an agent asks for with the `irori` command, during its own run (ADR 031). */
     function agentChange<T>(scopeId: string, operation: () => Promise<T>) {
@@ -1113,9 +1105,7 @@ app
           : classify(files.get(scopeId), target) === 'contents'
             ? changeFiles(() => changed(scopeId, () => cloud.deleteEntry(scopeId, target)))
             : classify(files.get(scopeId), target) === 'schema'
-              ? changeVault(scopeId, organizing(), () =>
-                  files.trashSchemaEntry(scopeId, target, (filename) => shell.trashItem(filename)),
-                )
+              ? changeVault(scopeId, organizing(), () => trashSchemaEntry(scopeId, target))
               : changeVault(scopeId, organizing(), () => trashKnowledgeEntry(scopeId, target)),
       vaultMoveLinks: (scopeId, target) => vaultMoveLinks(scopeId, target),
       moveToVault: (scopeId, from, toScopeId, directory) =>
@@ -1414,11 +1404,18 @@ app
      * version and is refused in words the window shows.
      */
     const hosted: Partial<HostHandlers> = {
-      // Its Contents and knowledge are changed from the window, as the host says they may
-      // be (ADR 084, 085); its Schema is shown, not changed, and opens read-only.
-      read: async (scopeId, rel) => {
-        const doc = await remote.read(scopeId, rel);
-        return classify(remoteVault(scopeId), rel) === 'schema' ? { ...doc, readOnly: true } : doc;
+      // Its settings change there; this device's record of it follows (ADR 086).
+      updateSpace: async (scopeId, change) => {
+        await remote.forward(scopeId, 'updateSpace', [scopeId, change]);
+        return remote.reload(scopeId);
+      },
+      renameLayerFolder: async (scopeId, layer, name) => {
+        const done = await remote.forward<LayerFolderRename>(scopeId, 'renameLayerFolder', [
+          scopeId,
+          layer,
+          name,
+        ]);
+        return { ...done, space: await remote.reload(scopeId) };
       },
       // A file brought in from this device is written there piece by piece (ADR 084).
       createEntry: async (scopeId, directory, entry) => {
@@ -1499,12 +1496,6 @@ app
     };
     /** The largest file of an SSH host fetched to open in its application here. */
     const fetchedFileLimit = 2 * 1024 ** 3;
-    /** A vault on an SSH host, as this device lists it. */
-    function remoteVault(scopeId: string) {
-      const vault = remote.list().find((item) => item.scopeId === scopeId);
-      if (!vault) throw Error(t('vault が見つかりません。', 'The vault was not found.'));
-      return vault;
-    }
     /** Files being brought into a vault on an SSH host, by their upload there, with the bytes still to come. */
     const uploadsThere = new Map<string, { scopeId: string; left: number }>();
     /** The next piece of a file brought into a vault on an SSH host, or that file given up. */
@@ -1637,7 +1628,8 @@ app
             isForwardedRead(method) ||
             isForwardedConnection(method) ||
             isForwardedContents(method) ||
-            isForwardedKnowledge(method)
+            isForwardedKnowledge(method) ||
+            isForwardedSettings(method)
           )
             return remote.forward(scopeId, method, args);
           if (isForwardedAgent(method)) return remote.agent(method, args);

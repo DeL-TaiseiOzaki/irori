@@ -102,7 +102,7 @@ export const isForwardedConnection = (method: string): method is ForwardedConnec
  * Contents of the vaults on its SSH host, as the main process does on the person's
  * device (ADR 084): new files, folders and notes, files brought in piece by piece,
  * renames and moves, copies, deletion to the host's trash, and saves. They change
- * knowledge too (ADR 085); a path one names in the Schema is refused there.
+ * knowledge (ADR 085) and the Schema (ADR 086) too.
  */
 export const forwardedContents = [
   'createEntry',
@@ -125,7 +125,7 @@ export const isForwardedContents = (method: string): method is ForwardedContents
  * device (ADR 085): new notes and today's note, moves and deletions that carry links,
  * comments and material IDs, restoring a deleted note, comments, the indexes, and a
  * move into another vault on the same host. Edits through `forwardedContents` reach
- * knowledge too; only the Schema stays as it is.
+ * knowledge too.
  */
 export const forwardedKnowledge = [
   'createNote',
@@ -144,6 +144,23 @@ export const forwardedKnowledge = [
 export type ForwardedKnowledge = (typeof forwardedKnowledge)[number];
 export const isForwardedKnowledge = (method: string): method is ForwardedKnowledge =>
   (forwardedKnowledge as readonly string[]).includes(method);
+/**
+ * The operations of the HostAPI that change a vault's settings, which a vault host
+ * answers for the vaults on its SSH host as the main process does on the person's
+ * device (ADR 086): the Schema's settings (instructions, rules, skills, hooks) and the
+ * vault's own: its name, category, look and icon, its layers and their folders. The
+ * window keeps its record of such a vault up to date after a change.
+ */
+export const forwardedSettings = [
+  'writeSchemaFile',
+  'moveSkill',
+  'updateSpace',
+  'renameLayerFolder',
+  'saveSpaceIcon',
+] as const satisfies readonly (keyof HostHandlers)[];
+export type ForwardedSettings = (typeof forwardedSettings)[number];
+export const isForwardedSettings = (method: string): method is ForwardedSettings =>
+  (forwardedSettings as readonly string[]).includes(method);
 /**
  * How many of an operation's arguments a vault host takes, for those whose last
  * names the irori agent's workspace, which a vault's conversations are not kept by.

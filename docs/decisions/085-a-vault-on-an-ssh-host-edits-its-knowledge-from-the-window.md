@@ -4,7 +4,9 @@ Date: 2026-12-08. Status: owner request; implemented for 0.3.35. Amends
 [ADR 061](061-vaults-on-ssh-hosts.md) D7 ("shown, not changed") for knowledge,
 and [ADR 084](084-a-vault-on-an-ssh-host-changes-its-contents-from-the-window.md)
 D2 and its "Not in this step" item on editing knowledge. Keeps ADR 061 D7 for
-the Schema, the vault's settings and Git's writing operations.
+the Schema, the vault's settings and Git's writing operations. Amended by
+[ADR 086](086-a-vault-on-an-ssh-host-changes-its-schema-and-settings-from-the-window.md)
+(0.3.36): the Schema and the vault's settings change from the window too.
 
 ## Context
 
@@ -49,6 +51,9 @@ already runs the same `FileService`, `SearchService`, `KnowledgeStore`,
 6. **The Schema stays as it was.** The host refuses, in words, a change to a
    path in the Schema, and its files open read-only. The vault's settings and
    Git's writing operations (commit, sync) are not offered for such a vault.
+   _Amended 2026-12-08 (0.3.36), owner request: the Schema and the vault's
+   settings change from the window too (ADR 086); Git's writing operations stay
+   off._
 7. **An argument left out at the end is not sent.** A line of the protocol is
    JSON, where a trailing `undefined` would arrive as `null` and fail the
    host's argument check; `RemoteHosts.forward` drops it, as the agent's
@@ -69,4 +74,5 @@ already runs the same `FileService`, `SearchService`, `KnowledgeStore`,
 - Not in this step: the vault's settings (its name, category, layers and
   folder names), Git's commit and sync, the Schema, and kept copies of
   materials (`sourceText`, `locateSource`, `restoreSource`) for such a vault.
+  The settings and the Schema followed in 0.3.36 (ADR 086).
 - irori-templete is not changed.

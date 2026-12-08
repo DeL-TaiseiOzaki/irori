@@ -89,23 +89,27 @@ host's key are asked in a window (`RemoteHost.asking`, the dialog `SshQuestions`
   and its handler to `connections` in `host.ts` with the guards `main.ts` gives
   it. A path it names is the host's (ADR 083).
 - An operation that changes a vault's files: add it to `forwardedContents`,
-  and its handler to `contents` in `host.ts`, through `changeFiles` and, for a
-  path it names, `notSchema`; a move or delete of the vault's own Contents or
-  of its knowledge also through `changeVault` (ADR 084, 085).
+  and its handler to `contents` in `host.ts`, through `changeFiles`; a move or
+  delete of the vault's own Contents, of its knowledge or of its Schema also
+  through `changeVault` (ADR 084, 085, 086).
 - An operation that edits a vault's knowledge as notes (new notes, comments,
   deleted notes, moves that carry links): add it to `forwardedKnowledge`, and
   its handler to `notes` in `host.ts`. What a move carries is written once in
   `src/host/knowledge-edits.ts`, which the main process and the vault host both
   build from their own services (ADR 085).
+- An operation that changes a vault's settings or its Schema's settings: add it
+  to `forwardedSettings`, and its handler to `settings` in `host.ts`. One that
+  changes what this device lists of the vault (its name, look, layers) gets a
+  wrapper in `hosted` in `main.ts` that calls `remote.reload` after it (ADR 086).
 - Something this device answers for such a vault without asking the host: add
   it to `hosted` in `main.ts`.
 
-Contents and knowledge change from the window, on the host, with the guards
-`main.ts` gives a vault here: `changeFiles` in `host.ts` waits for Git there,
-`changeVault` for the vault's runs and connection setup, and `addToVault` for
-connection setup. The Schema is shown read-only, and the vault's settings and
-Git's commit and sync are not offered. Knowledge moves into another vault only
-on the same host.
+Every layer and the vault's settings change from the window, on the host, with
+the guards `main.ts` gives a vault here: `changeFiles` in `host.ts` waits for
+Git there, `changeVault` for the vault's runs and connection setup, and
+`addToVault` (with `changeSchema`) for connection setup. Git's commit and sync
+are not offered, and the work folder is shown, not chosen. Knowledge moves into
+another vault only on the same host.
 Connections keep the guards of `addCloud` and `takeCloud` in `host.ts`.
 What crosses between this device and a host goes through `copy-across.ts`: a
 copy between vaults (`copyAcross` in `main.ts`), a file opened in an

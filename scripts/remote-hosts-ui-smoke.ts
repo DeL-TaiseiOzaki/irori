@@ -32,6 +32,7 @@ await writeFile(
   path.join(notes, 'Knowledge_Base', 'welcome.md'),
   '# Welcome\n\nThis note lives on the SSH host.\n',
 );
+await writeFile(path.join(notes, 'AGENTS.md'), '# Remote notes\n\nUse the GPU.\n');
 // Another folder of the host, which the vault connects to its Contents.
 const datasets = path.join(remoteHome, 'datasets');
 await mkdir(datasets);
@@ -588,12 +589,42 @@ try {
     .click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  await panel.getByRole('button', { name: 'vault のメニュー' }).click();
-  await page.getByRole('menuitem', { name: '一覧から外す' }).click();
-  const leave = page.getByRole('dialog', { name: 'Remote notes を一覧から外す' });
+  // Its Schema is edited from the window as a vault's here is (ADR 086), and saved there.
+  const schema = panel.getByRole('region', { name: 'Schema', exact: true });
+  const stage = page.getByRole('region', { name: 'Schema の設定' });
+  await schema
+    .getByRole('group', { name: 'Schema の指示', exact: true })
+    .getByRole('button', { name: 'AGENTS.md', exact: true })
+    .click();
+  const instructions = stage.getByRole('textbox', { name: '指示', exact: true });
+  await expect(instructions).toHaveValue('# Remote notes\n\nUse the GPU.\n');
+  await instructions.fill('# Remote notes\n\nUse the GPU.\nKeep the seed.\n');
+  await stage.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(stage.getByRole('status')).toContainText('保存しました');
+  expect(await readFile(path.join(notes, 'AGENTS.md'), 'utf8')).toBe(
+    '# Remote notes\n\nUse the GPU.\nKeep the seed.\n',
+  );
+  // Its settings change there, and the window follows.
+  await panel.getByRole('button', { name: 'Remote notes の設定', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'vault の設定' });
+  await sheet.getByRole('textbox', { name: '名前' }).fill('Remote lab');
+  await sheet.getByRole('textbox', { name: 'Knowledge の表示名' }).fill('Lab notes');
+  await sheet.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(panel).toHaveAttribute('aria-label', 'Remote lab');
+  await expect(panel.locator('.brain-header')).toContainText('Lab server');
+  await expect(panel.getByRole('region', { name: 'Lab notes', exact: true })).toBeVisible();
+  const declared = JSON.parse(await readFile(path.join(notes, '.irori', 'scope.json'), 'utf8'));
+  expect(declared.name).toBe('Remote lab');
+  expect(declared.labels).toEqual({ Knowledge_Base: 'Lab notes' });
+
+  // Taken off the list from its settings; the folder on the host stays.
+  await panel.getByRole('button', { name: 'Remote lab の設定', exact: true }).click();
+  await sheet.getByRole('button', { name: '一覧から外す' }).click();
+  const leave = page.getByRole('dialog', { name: 'Remote lab を一覧から外す' });
   await expect(leave).toContainText('そのまま残ります');
   await leave.getByRole('button', { name: '一覧から外す' }).click();
-  await expect(tile(page, 'Remote notes')).toHaveCount(0);
+  await expect(tile(page, 'Remote lab')).toHaveCount(0);
   await expect(page.locator('.brain-panel').first()).toHaveAttribute('aria-label', 'Home');
   await expect(banner(page)).toHaveCount(0);
 } catch (error) {
@@ -624,5 +655,5 @@ if (pid)
 await rm(base, { recursive: true, force: true });
 expect(errors).toEqual([]);
 console.log(
-  'Remote hosts UI passed: host added and connected, folder made a vault, its Contents and its Knowledge changed from the window, taken off the list.',
+  'Remote hosts UI passed: host added and connected, folder made a vault, its Contents, Knowledge, Schema and settings changed from the window, taken off the list.',
 );
