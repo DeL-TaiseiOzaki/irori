@@ -26,9 +26,12 @@ import type {
   CloudConnection,
   Document,
   Entry,
+  EntryMove,
   HostEvent,
   NewEntry,
 } from '../src/domain/types';
+import type { NoteComment } from '../src/domain/comments';
+import type { TrashedNote } from '../src/domain/note-operations';
 import { broughtChunkBytes } from '../src/domain/connections';
 import { copiedPiece, copiedTree, writeCopy } from '../src/host/copy-across';
 import type { Conversation, ConversationSummary } from '../src/domain/conversation';
@@ -492,15 +495,135 @@ test(
     assert.equal(sent.upload, undefined);
     assert.ok(whole.equals(await readFile(path.join(data, 'here', 'inner', 'big.bin'))));
 
-    // Nothing outside Contents changes from the window: its Schema is shown, not changed.
+    // Its Schema is shown from the window, not changed.
     await assert.rejects(
       call('createEntry', vault.scopeId, '.agents', { kind: 'file', name: 'x.md' }),
-      /only Contents/,
+      /Schema/,
     );
     const schema = await remote.read(vault.scopeId, 'AGENTS.md');
-    await assert.rejects(call('save', { ...schema, text: 'Changed\n' }), /only Contents/);
-    await assert.rejects(call('trashEntry', vault.scopeId, 'AGENTS.md'), /only Contents/);
+    await assert.rejects(call('save', { ...schema, text: 'Changed\n' }), /Schema/);
+    await assert.rejects(call('trashEntry', vault.scopeId, 'AGENTS.md'), /Schema/);
     assert.equal(await readFile(path.join(far.code, 'AGENTS.md'), 'utf8'), '# Code vault\n');
+  },
+);
+
+test(
+  'a vault on a host edits its knowledge from the window as one here does',
+  posixOnly,
+  async (t) => {
+    const far = await farHost(t);
+    const { remote, host } = await hub(t, far);
+    await remote.connect(host.id);
+    const vault = await remote.register(host.id, far.code, 'Code', 'team');
+    const call = <T>(method: Parameters<typeof remote.forward>[1], ...args: unknown[]) =>
+      remote.forward<T>(vault.scopeId, method, args);
+    const at = (rel: string) => readFile(path.join(far.code, rel), 'utf8');
+    // A new note is written there and opens to be edited.
+    // As the window sends it: no note type, left out at the end.
+    const plan = await call<Document>('createNote', vault.scopeId, 'Plan', 'notes', undefined);
+    assert.equal(plan.path, 'notes/Plan.md');
+    assert.ok(!plan.readOnly);
+    const saved = await call<Document>('save', {
+      ...plan,
+      text: '# Plan\n\nRead [the training note](train.md) first.\n',
+    });
+    assert.match(await at('notes/Plan.md'), /the training note/);
+    // A note moved into a folder carries the links into it, rewritten there.
+    await call('createEntry', vault.scopeId, 'notes', { kind: 'folder', name: 'runs' });
+    const moved = await call<EntryMove>(
+      'moveEntry',
+      vault.scopeId,
+      'notes/train.md',
+      'notes/runs/train.md',
+    );
+    assert.equal(moved.entry.path, 'notes/runs/train.md');
+    assert.equal(moved.links?.notes, 1);
+    assert.match(await at('notes/Plan.md'), /\(runs\/train\.md\)/);
+    // A note renamed with moveNote, as the editor's title does.
+    const plan2 = await remote.read(vault.scopeId, 'notes/Plan.md');
+    const renamed = await call<Document>(
+      'moveNote',
+      { scopeId: vault.scopeId, path: plan2.path, hash: plan2.hash },
+      'notes/Roadmap.md',
+      true,
+    );
+    assert.equal(renamed.path, 'notes/Roadmap.md');
+    assert.ok(saved.hash);
+    // Comments are kept there with the note.
+    const comments = await call<NoteComment[]>(
+      'addNoteComment',
+      vault.scopeId,
+      'notes/Roadmap.md',
+      {
+        body: 'Check the seed.',
+      },
+    );
+    assert.equal(comments.length, 1);
+    assert.deepEqual(
+      await call('removeNoteComment', vault.scopeId, 'notes/Roadmap.md', comments[0].id),
+      [],
+    );
+    // Today's note, where the vault says it goes.
+    await mkdir(path.join(far.code, '.irori'), { recursive: true });
+    await writeFile(
+      path.join(far.code, '.irori', 'notes.json'),
+      JSON.stringify({ schemaVersion: 1, daily: { path: 'notes/daily/{{date}}.md' } }),
+    );
+    const today = await call<Document>('dailyNote', vault.scopeId);
+    assert.match(today.path, /^notes\/daily\/\d{4}-\d{2}-\d{2}\.md$/);
+    await at(today.path);
+    // A deleted note goes to irori's deleted notes there and comes back.
+    await call('trashEntry', vault.scopeId, 'notes/Roadmap.md');
+    await assert.rejects(at('notes/Roadmap.md'));
+    const trashed = await call<TrashedNote[]>('trashedNotes', vault.scopeId);
+    assert.equal(trashed.length, 1);
+    const restored = await call<Document>('restoreNote', vault.scopeId, trashed[0].id);
+    assert.equal(restored.path, 'notes/Roadmap.md');
+    // Another file of knowledge goes to the host's trash.
+    await writeFile(path.join(far.code, 'notes', 'scratch.txt'), 'scratch\n');
+    await call('trashEntry', vault.scopeId, 'notes/scratch.txt');
+    assert.deepEqual(await readdir(path.join(far.home, '.local', 'share', 'Trash', 'files')), [
+      'scratch.txt',
+    ]);
+    // A copy from Contents into knowledge, within the host.
+    await mkdir(path.join(far.code, 'contents'), { recursive: true });
+    const copied = await call<Entry>(
+      'copyEntry',
+      vault.scopeId,
+      'notes/runs/train.md',
+      vault.scopeId,
+      'notes',
+    );
+    assert.equal(copied.path, 'notes/train.md');
+    // Into another vault of the same host, with what a move would break counted first.
+    const other = path.join(far.home, 'projects', 'Other');
+    await mkdir(path.join(other, 'notes'), { recursive: true });
+    const second = await remote.register(host.id, other, 'Other', 'team');
+    // The roadmap's link to it is the one a move would break.
+    assert.deepEqual(await call('vaultMoveLinks', vault.scopeId, 'notes/runs/train.md'), {
+      links: 1,
+      incomplete: false,
+    });
+    const across = await call<{ entry: Entry }>(
+      'moveToVault',
+      vault.scopeId,
+      'notes/runs/train.md',
+      second.scopeId,
+      'notes',
+    );
+    assert.equal(across.entry.path, 'notes/train.md');
+    assert.match(await readFile(path.join(other, 'notes', 'train.md'), 'utf8'), /zebrafinch-42/);
+    // The indexes are made again there.
+    await call('updateIndexes', vault.scopeId);
+    // The Schema is still not changed from the window.
+    const schema = await remote.read(vault.scopeId, 'AGENTS.md');
+    await assert.rejects(call('save', { ...schema, text: 'Changed\n' }), /Schema/);
+    await assert.rejects(call('trashEntry', vault.scopeId, 'AGENTS.md'), /Schema/);
+    await assert.rejects(
+      call('moveEntry', vault.scopeId, 'notes/Roadmap.md', '.agents/Roadmap.md'),
+      /Schema/,
+    );
+    assert.equal(await at('AGENTS.md'), '# Code vault\n');
   },
 );
 

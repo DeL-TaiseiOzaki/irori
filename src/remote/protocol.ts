@@ -101,8 +101,8 @@ export const isForwardedConnection = (method: string): method is ForwardedConnec
  * The operations of the HostAPI that change files, which a vault host answers for the
  * Contents of the vaults on its SSH host, as the main process does on the person's
  * device (ADR 084): new files, folders and notes, files brought in piece by piece,
- * renames and moves, copies, deletion to the host's trash, and saves. Whatever path one
- * names outside Contents is refused there.
+ * renames and moves, copies, deletion to the host's trash, and saves. They change
+ * knowledge too (ADR 085); a path one names in the Schema is refused there.
  */
 export const forwardedContents = [
   'createEntry',
@@ -119,6 +119,31 @@ export const forwardedContents = [
 export type ForwardedContents = (typeof forwardedContents)[number];
 export const isForwardedContents = (method: string): method is ForwardedContents =>
   (forwardedContents as readonly string[]).includes(method);
+/**
+ * The operations of the HostAPI that change a vault's knowledge, which a vault host
+ * answers for the vaults on its SSH host as the main process does on the person's
+ * device (ADR 085): new notes and today's note, moves and deletions that carry links,
+ * comments and material IDs, restoring a deleted note, comments, the indexes, and a
+ * move into another vault on the same host. Edits through `forwardedContents` reach
+ * knowledge too; only the Schema stays as it is.
+ */
+export const forwardedKnowledge = [
+  'createNote',
+  'dailyNote',
+  'moveNote',
+  'trashNote',
+  'restoreNote',
+  'addNoteComment',
+  'removeNoteComment',
+  'vaultMoveLinks',
+  'moveToVault',
+  'updateIndexes',
+  'rebindSource',
+  'registerArtifact',
+] as const satisfies readonly (keyof HostHandlers)[];
+export type ForwardedKnowledge = (typeof forwardedKnowledge)[number];
+export const isForwardedKnowledge = (method: string): method is ForwardedKnowledge =>
+  (forwardedKnowledge as readonly string[]).includes(method);
 /**
  * How many of an operation's arguments a vault host takes, for those whose last
  * names the irori agent's workspace, which a vault's conversations are not kept by.

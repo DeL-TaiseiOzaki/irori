@@ -88,16 +88,24 @@ host's key are asked in a window (`RemoteHost.asking`, the dialog `SshQuestions`
 - An operation on a vault's connected folders: add it to `forwardedConnections`,
   and its handler to `connections` in `host.ts` with the guards `main.ts` gives
   it. A path it names is the host's (ADR 083).
-- An operation that changes a vault's Contents: add it to `forwardedContents`,
+- An operation that changes a vault's files: add it to `forwardedContents`,
   and its handler to `contents` in `host.ts`, through `changeFiles` and, for a
-  path it names, `inContents`; a move or delete of the vault's own Contents
-  also through `organize` (ADR 084).
+  path it names, `notSchema`; a move or delete of the vault's own Contents or
+  of its knowledge also through `changeVault` (ADR 084, 085).
+- An operation that edits a vault's knowledge as notes (new notes, comments,
+  deleted notes, moves that carry links): add it to `forwardedKnowledge`, and
+  its handler to `notes` in `host.ts`. What a move carries is written once in
+  `src/host/knowledge-edits.ts`, which the main process and the vault host both
+  build from their own services (ADR 085).
 - Something this device answers for such a vault without asking the host: add
   it to `hosted` in `main.ts`.
 
-Only Contents changes from the window, on the host, with the guards `main.ts`
-gives a vault here: `changeFiles` in `host.ts` waits for Git there, and
-`organize` for the vault's runs. Knowledge and Schema are shown read-only.
+Contents and knowledge change from the window, on the host, with the guards
+`main.ts` gives a vault here: `changeFiles` in `host.ts` waits for Git there,
+`changeVault` for the vault's runs and connection setup, and `addToVault` for
+connection setup. The Schema is shown read-only, and the vault's settings and
+Git's commit and sync are not offered. Knowledge moves into another vault only
+on the same host.
 Connections keep the guards of `addCloud` and `takeCloud` in `host.ts`.
 What crosses between this device and a host goes through `copy-across.ts`: a
 copy between vaults (`copyAcross` in `main.ts`), a file opened in an

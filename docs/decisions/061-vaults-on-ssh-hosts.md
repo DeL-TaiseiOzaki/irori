@@ -4,7 +4,9 @@ Date: 2026-11-13. Status: owner request; first step implemented for 0.2.68.
 Amended by [ADR 083](083-a-vault-on-an-ssh-host-connects-folders-of-its-host.md)
 (0.3.33): such a vault connects folders of its host; and by
 [ADR 084](084-a-vault-on-an-ssh-host-changes-its-contents-from-the-window.md)
-(0.3.34): its Contents changes from the window (D7 keeps Knowledge and Schema).
+(0.3.34): its Contents changes from the window; and by
+[ADR 085](085-a-vault-on-an-ssh-host-edits-its-knowledge-from-the-window.md)
+(0.3.35): its knowledge is edited from the window (D7 keeps the Schema).
 Builds on [ADR 033](033-vaults.md) (vaults), [ADR 050](050-vault-agents-and-their-sub-agents.md)
 (a hand-off is `irori call`), [ADR 042](042-waiting-folders-and-work-folders.md)
 (work folders) and [ADR 051](051-multiple-windows.md) (several windows). Keeps
@@ -164,6 +166,10 @@ weighed and dropped:
    from the window as a vault's here does, on its host
    ([ADR 084](084-a-vault-on-an-ssh-host-changes-its-contents-from-the-window.md)).
    Knowledge and Schema stay shown, not changed.*
+   *Amended 2026-12-08 (0.3.35), owner request: its knowledge is edited from
+   the window as well, carrying links, comments, material IDs and authorship on
+   its host ([ADR 085](085-a-vault-on-an-ssh-host-edits-its-knowledge-from-the-window.md)).
+   The Schema stays shown, not changed.*
 8. **The irori agent reaches it, and only the irori agent.** In irori mode the
    workspace's vaults are handed as before. For one on a host:
    - `irori call` starts its vault agent **on the host**, in the vault, through

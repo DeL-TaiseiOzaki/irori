@@ -1,5 +1,35 @@
 # Implementation status — notes, native agents and connection onboarding
 
+A vault on an SSH host edits its knowledge from the window, 2026-12-08
+(**0.3.35**, owner request, [ADR 085](decisions/085-a-vault-on-an-ssh-host-edits-its-knowledge-from-the-window.md),
+[0.3.35-preview.1](releases/0.3.35-preview.1.md), not yet merged): the owner
+asked that knowledge on an SSH host be editable too. The edits that carry a
+note's links, comments, material IDs and authorship moved out of `main.ts`
+into `src/host/knowledge-edits.ts`, which the main process and the vault host
+both build from their own services. `forwardedKnowledge`
+(`src/remote/protocol.ts`) sends new notes, today's note, note moves and
+deletions, restoring a deleted note, comments, the links a move to another
+vault would break, the indexes and material IDs to the host, whose `notes`
+handlers run them under the main process's guards (`changeFiles` for Git,
+`changeVault` for runs and connection setup, `addToVault` for connection
+setup). The ADR 084 entry and document operations now reach knowledge there
+too; the host refuses only the Schema (`notSchema`). A deleted note stays in
+the host's deleted notes; knowledge moves into another vault only on the same
+host. `RemoteHosts.forward` drops a trailing `undefined`, which JSON would turn
+into `null` (found by the UI smoke: **Create note** without a type failed the
+host's argument check). The panel and home offer such a vault's knowledge the
+explorer, **Create note**, today's note and **Restore deleted notes**; the
+vault's settings and Git's commit and sync stay off.
+- **Verification** (Linux). `npm run build`, `npm test` and `npm run test:ui`
+  pass; `npm run build:website` and `npm run test:website` pass.
+  `tests/remote-hosts.test.ts` edits a stand-in host's knowledge from the
+  window: create, save, a move that rewrites a link, rename, comments, today's
+  note, delete and restore, the host trash, a copy, the links a move would
+  break, a move to another vault there, the indexes and refusals in the
+  Schema. `scripts/remote-hosts-ui-smoke.ts` edits a note there and saves it,
+  creates one, deletes it and restores it. Not run: a real SSH host, macOS and
+  Windows.
+
 A vault on an SSH host changes its Contents from the window, 2026-12-08
 (**0.3.34**, owner request, [ADR 084](decisions/084-a-vault-on-an-ssh-host-changes-its-contents-from-the-window.md),
 [0.3.34-preview.1](releases/0.3.34-preview.1.md),

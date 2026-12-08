@@ -289,13 +289,11 @@ try {
   const knowledge = panel.getByRole('region', { name: 'Knowledge', exact: true });
   const welcome = knowledge.getByRole('button', { name: 'welcome', exact: true });
   await expect(welcome).toBeVisible();
-  // The explorer offers nothing that edits.
-  await expect(panel.getByRole('button', { name: 'Remote notes にノートを作成' })).toHaveCount(0);
-  await expect(panel.getByRole('button', { name: '新しいフォルダ' })).toHaveCount(0);
+  // Its knowledge is edited from the window as a vault's here is (ADR 085).
+  await expect(panel.getByRole('button', { name: 'Remote notes にノートを作成' })).toBeVisible();
   await welcome.click({ button: 'right' });
-  await expect(page.getByRole('menuitem', { name: '開く', exact: true })).toBeVisible();
-  for (const name of ['名前を変更', '移動', '削除', '新しいノート', 'コピー', '切り取り'])
-    await expect(page.getByRole('menuitem', { name, exact: true })).toHaveCount(0);
+  for (const name of ['開く', '名前を変更', '移動', '削除', 'コピー', '切り取り'])
+    await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
 
   // Contents connects another folder of the host (ADR 083), chosen by walking the host's
@@ -410,10 +408,41 @@ try {
     .poll(() => readFile(path.join(downloads, 'results', 'here.md'), 'utf8').catch(() => ''))
     .toBe('# Here\n');
 
-  // Its note opens read-only, with its text from the host: Knowledge is shown, not changed.
+  // Its note opens with its text from the host, to be edited and saved there (ADR 085).
   await welcome.click();
-  await expect(page.locator('.ProseMirror')).toContainText('This note lives on the SSH host.');
-  await expect(page.locator('.stage-bar')).toContainText('読み取り専用');
+  const note = page.locator('.ProseMirror');
+  await expect(note).toContainText('This note lives on the SSH host.');
+  await expect(page.locator('.stage-bar')).not.toContainText('読み取り専用');
+  await note.getByText('This note lives on the SSH host.').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Edited here.');
+  const welcomeFile = path.join(notes, 'Knowledge_Base', 'welcome.md');
+  await expect
+    .poll(() => readFile(welcomeFile, 'utf8'), { timeout: 15_000 })
+    .toContain('This note lives on the SSH host. Edited here.');
+  // A new note is written there, deleted to the deleted notes there, and restored.
+  await panel.getByRole('button', { name: 'Remote notes にノートを作成' }).click();
+  const create = page.getByRole('dialog', { name: 'ノートを作成', exact: true });
+  await create.getByLabel('ノート名', { exact: true }).fill('ideas');
+  await create.getByLabel('保存先フォルダー', { exact: true }).fill('Knowledge_Base');
+  await create.getByRole('button', { name: '作成', exact: true }).click();
+  await expect(create).toHaveCount(0);
+  const ideasFile = path.join(notes, 'Knowledge_Base', 'ideas.md');
+  await expect.poll(() => readFile(ideasFile, 'utf8').catch(() => '')).toContain('ideas');
+  const ideas = knowledge.getByRole('button', { name: 'ideas', exact: true });
+  await ideas.click({ button: 'right' });
+  await menuItem('削除').click();
+  const deleting = page.getByRole('dialog', { name: '削除' });
+  await deleting.getByRole('button', { name: '削除済みに移す', exact: true }).click();
+  await expect.poll(() => readFile(ideasFile, 'utf8').catch(() => 'gone')).toBe('gone');
+  await panel.getByRole('button', { name: 'vault のメニュー', exact: true }).click();
+  await menuItem('削除したノートを復元').click();
+  const restore = page.getByRole('dialog', { name: '削除済みノート', exact: true });
+  await restore
+    .getByRole('button', { name: 'Knowledge_Base/ideas.md を復元', exact: true })
+    .click();
+  await expect(restore).toHaveCount(0);
+  await expect.poll(() => readFile(ideasFile, 'utf8').catch(() => '')).toContain('ideas');
   // It comes down as a copy, too; the file manager here cannot show a host's file.
   await welcome.click({ button: 'right' });
   await expect(menuItem('ダウンロード…')).toBeVisible();
@@ -574,9 +603,9 @@ try {
   await app.close();
 }
 
-// The folder on the host and its note are untouched; the vault's declaration stays there.
+// The folder on the host keeps its notes as edited; the vault's declaration stays there.
 expect(await readFile(path.join(notes, 'Knowledge_Base', 'welcome.md'), 'utf8')).toContain(
-  'This note lives on the SSH host.',
+  'This note lives on the SSH host. Edited here.',
 );
 await stat(path.join(notes, '.irori', 'scope.json'));
 const workspaces = JSON.parse(await readFile(path.join(files.dataDir, 'workspaces.json'), 'utf8'));
@@ -595,5 +624,5 @@ if (pid)
 await rm(base, { recursive: true, force: true });
 expect(errors).toEqual([]);
 console.log(
-  'Remote hosts UI passed: host added and connected, folder made a vault, its Contents changed from the window, its Knowledge shown read-only, taken off the list.',
+  'Remote hosts UI passed: host added and connected, folder made a vault, its Contents and its Knowledge changed from the window, taken off the list.',
 );

@@ -1,5 +1,24 @@
 # irori continuation handoff
 
+**A vault on an SSH host edits its knowledge from the window, 0.3.35**
+(owner request, 2026-12-08,
+[ADR 085](decisions/085-a-vault-on-an-ssh-host-edits-its-knowledge-from-the-window.md),
+[0.3.35-preview.1](releases/0.3.35-preview.1.md)).
+- **What changed.** A vault's knowledge on an SSH host is edited as one here:
+  **Create note**, today's note, edit and save, rename and move (links,
+  comments, material IDs and authorship carried on the host), delete to the
+  host's deleted notes or trash, **Restore deleted notes**, comments, copy, and
+  a move into another vault on the same host. The Schema there stays
+  read-only; the vault's settings and Git's commit and sync are not offered.
+- **State.** On branch `claude/remote-knowledge-editing`, pull request open,
+  not merged. Not yet tried on a real SSH host.
+- **Check.** On the owner's GPU host, open a vault: create a note in
+  Knowledge, edit it, rename it with a link to it in another note (the link is
+  rewritten), delete it and restore it from the vault's menu.
+- **Next, if asked.** The Schema and the vault's settings on a host, Git's
+  commit and sync there, kept copies of materials, and a GitHub repository or
+  Drive connected on a host.
+
 **A vault on an SSH host changes its Contents from the window, 0.3.34** (owner
 request, 2026-12-08,
 [ADR 084](decisions/084-a-vault-on-an-ssh-host-changes-its-contents-from-the-window.md),
@@ -20,8 +39,8 @@ request, 2026-12-08,
   Contents, drop a file from this computer's file manager onto it, edit a
   note, rename and delete it (the host's `~/.local/share/Trash` holds it), and
   download a folder.
-- **Next, if asked.** Editing Knowledge of a vault on a host, and a GitHub
-  repository or Drive connected on a host (ADR 083's "Not in this step").
+- **Next, if asked.** A GitHub repository or Drive connected on a host
+  (ADR 083's "Not in this step"). Editing Knowledge there followed in 0.3.35.
 
 **A vault on an SSH host connects folders of its host, 0.3.33** (owner
 request, 2026-12-07,
