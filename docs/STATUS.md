@@ -2,8 +2,13 @@
 
 A vault on an SSH host edits its knowledge from the window, 2026-12-08
 (**0.3.35**, owner request, [ADR 085](decisions/085-a-vault-on-an-ssh-host-edits-its-knowledge-from-the-window.md),
-[0.3.35-preview.1](releases/0.3.35-preview.1.md), not yet merged): the owner
-asked that knowledge on an SSH host be editable too. The edits that carry a
+[0.3.35-preview.1](releases/0.3.35-preview.1.md),
+[#452](https://github.com/DeL-TaiseiOzaki/irori/pull/452), published as
+`v0.3.35-preview.1` from `a8a3c73` by `publish.yml`: the merge's push started
+it within seconds and it published from the pull request's run; verified by
+its pull request CI, its three assets, downloaded anonymously, match
+`SHA256SUMS.txt`, and https://irori-ai.com/ offers 0.3.35): the owner asked
+that knowledge on an SSH host be editable too. The edits that carry a
 note's links, comments, material IDs and authorship moved out of `main.ts`
 into `src/host/knowledge-edits.ts`, which the main process and the vault host
 both build from their own services. `forwardedKnowledge`

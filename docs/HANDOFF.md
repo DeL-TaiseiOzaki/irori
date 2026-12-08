@@ -10,8 +10,12 @@
   host's deleted notes or trash, **Restore deleted notes**, comments, copy, and
   a move into another vault on the same host. The Schema there stays
   read-only; the vault's settings and Git's commit and sync are not offered.
-- **State.** On branch `claude/remote-knowledge-editing`, pull request open,
-  not merged. Not yet tried on a real SSH host.
+- **State.** Merged in [#452](https://github.com/DeL-TaiseiOzaki/irori/pull/452)
+  and published as `v0.3.35-preview.1` by `publish.yml` with no hand step; its
+  three assets match `SHA256SUMS.txt` and the download page offers 0.3.35. Not
+  yet tried on a real SSH host. The merged branches
+  `claude/remote-knowledge-editing` and `claude/container-contents-parity` are
+  still on GitHub: this environment may not delete a branch there.
 - **Check.** On the owner's GPU host, open a vault: create a note in
   Knowledge, edit it, rename it with a link to it in another note (the link is
   rewritten), delete it and restore it from the vault's menu.
@@ -32,9 +36,7 @@ request, 2026-12-08,
 - **State.** Merged in [#450](https://github.com/DeL-TaiseiOzaki/irori/pull/450)
   and published as `v0.3.34-preview.1` by `publish.yml` with no hand step; its
   three assets match `SHA256SUMS.txt` and the download page offers 0.3.34. Not
-  yet tried on a real SSH host. The merged branch
-  `claude/container-contents-parity` is still on GitHub: this environment may
-  not delete a branch there.
+  yet tried on a real SSH host.
 - **Check.** On the owner's GPU host, open the Container: make a folder in
   Contents, drop a file from this computer's file manager onto it, edit a
   note, rename and delete it (the host's `~/.local/share/Trash` holds it), and
