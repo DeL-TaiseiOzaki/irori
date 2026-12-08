@@ -824,8 +824,7 @@ export function VaultSections({
                 revision={revision}
                 selected={selected}
                 onOpen={onOpen}
-                // The knowledge of a vault on an SSH host is shown, not changed (ADR 061, 084).
-                {...(explorer && !space.host && { explorer, writable: true })}
+                {...(explorer && { explorer, writable: true })}
               />
             ) : (
               <ContentsTrees
@@ -1031,10 +1030,9 @@ export const BrainPanel = memo(function BrainPanel({
   children?: ReactNode;
 }) {
   useLanguage();
-  // A vault on an SSH host changes its Contents as any vault does, its host answering for
-  // them (ADR 083, 084); the rest of it is shown, not changed (ADR 061).
+  // A vault on an SSH host changes its knowledge and Contents as any vault does, its host
+  // answering for them (ADR 083, 084, 085); its Schema is shown, not changed (ADR 061).
   const remote = !!space.host;
-  const editLocked = locked || remote;
   const notes = hasLayer(space, 'Knowledge_Base');
   const [folded, setFolded] = useState<Layer[]>([]);
   const [schemaFiles, setSchemaFiles] = useState(false);
@@ -1081,7 +1079,7 @@ export const BrainPanel = memo(function BrainPanel({
     ),
     Knowledge_Base: (
       <>
-        {daily && !remote && (
+        {daily && (
           <SectionAction
             icon="calendar"
             label={t('今日のノート', "Today's note")}
@@ -1089,22 +1087,18 @@ export const BrainPanel = memo(function BrainPanel({
             onClick={onDaily}
           />
         )}
-        {!remote && (
-          <SectionAction
-            icon="plus"
-            label={t(`${space.name} にノートを作成`, `Create a note in ${space.name}`)}
-            disabled={locked}
-            onClick={onNewNote}
-          />
-        )}
-        {!remote && (
-          <SectionAction
-            icon="folderPlus"
-            label={t('新しいフォルダ', 'New folder')}
-            disabled={locked || !explorer}
-            onClick={() => explorer?.create(knowledgeFolder(space), 'folder')}
-          />
-        )}
+        <SectionAction
+          icon="plus"
+          label={t(`${space.name} にノートを作成`, `Create a note in ${space.name}`)}
+          disabled={locked}
+          onClick={onNewNote}
+        />
+        <SectionAction
+          icon="folderPlus"
+          label={t('新しいフォルダ', 'New folder')}
+          disabled={locked || !explorer}
+          onClick={() => explorer?.create(knowledgeFolder(space), 'folder')}
+        />
         <SectionAction
           icon="graph"
           label={t('オントロジー', 'Ontology')}
@@ -1156,10 +1150,10 @@ export const BrainPanel = memo(function BrainPanel({
           revision={revision}
           selected={selected}
           onOpen={onOpen}
-          {...(!editLocked &&
+          {...(!locked &&
             (layer === 'Knowledge_Base'
               ? { explorer: held ? addingOnly(explorer) : explorer, writable: true }
-              : held
+              : held || remote
                 ? {}
                 : // Schema's files and folders are only renamed and deleted here.
                   {
@@ -1262,7 +1256,7 @@ export const BrainPanel = memo(function BrainPanel({
                 onClick={onConnect}
               />
             )}
-            {!remote && notes && (
+            {notes && (
               <DropdownMenuItem
                 icon={<Icon name="trash" size={14} />}
                 label={t('削除したノートを復元', 'Restore deleted notes')}

@@ -4,7 +4,9 @@ Date: 2026-12-08. Status: owner request; implemented for 0.3.34. Amends
 [ADR 061](061-vaults-on-ssh-hosts.md) D7 ("shown, not changed") for Contents,
 and [ADR 083](083-a-vault-on-an-ssh-host-connects-folders-of-its-host.md) D5
 and its "Not in this step" item on editing a connected folder from the window.
-Keeps ADR 061 D7 for Knowledge and Schema. Builds on
+Keeps ADR 061 D7 for Knowledge and Schema. Amended by
+[ADR 085](085-a-vault-on-an-ssh-host-edits-its-knowledge-from-the-window.md)
+(0.3.35): knowledge is edited from the window too; D2 keeps the Schema. Builds on
 [ADR 071](071-a-vaults-own-files-in-contents.md) (a Container's own files
 are Contents) and [ADR 082](082-a-containers-contents-shows-what-is-connected.md).
 
@@ -47,6 +49,8 @@ The comparison, menu by menu, in the panel:
    the vault ("only Contents can be changed from the window"). Knowledge and
    Schema stay shown, not changed: their files open read-only, and the
    Knowledge Tree of such a vault has no explorer actions.
+   _Amended 2026-12-08 (0.3.35), owner request: knowledge changes from the
+   window as well (ADR 085); only the Schema is refused._
 3. **The host keeps the guards this computer keeps.** A change waits for a Git
    operation there and a Git operation waits for a change; moving or deleting
    the vault's own Contents waits for its runs (ADR 071 D6); each change tells
@@ -92,6 +96,7 @@ The comparison, menu by menu, in the panel:
   deletes it, pastes a note of a vault here, and downloads the folder.
 - Temporary copies opened in an application stay in the system's temporary
   folder until the system clears it.
-- Not in this step: editing Knowledge of a vault on a host, and a GitHub
-  repository or Google Drive connected on the host (ADR 083).
+- Not in this step: editing Knowledge of a vault on a host (done in 0.3.35,
+  ADR 085), and a GitHub repository or Google Drive connected on the host
+  (ADR 083).
 - irori-templete is not changed.

@@ -150,8 +150,8 @@ export function BrainHome({
 }) {
   const [reach, setReach] = useState(false);
   const shown = useWindowItems();
-  // A vault on an SSH host is shown, not changed (ADR 061), except its Contents, which
-  // connects and changes as any vault's (ADR 083, 084).
+  // A vault on an SSH host changes its knowledge and Contents as any vault does (ADR 083,
+  // 084, 085); its settings and Git stay on its host.
   const remote = !!space.host;
   // The layers the vault has (ADR 070): one left out has no card and no action here.
   const notes = hasLayer(space, 'Knowledge_Base');
@@ -248,16 +248,7 @@ export function BrainHome({
           </div>
         </div>
         <div className="home-actions">
-          {remote && notes && (
-            <span className="save-state" role="status">
-              <Icon name="lock" size={13} />
-              {t(
-                `${layerLabel(space, 'Knowledge_Base')} は読み取り専用`,
-                `${layerLabel(space, 'Knowledge_Base')} is read-only`,
-              )}
-            </span>
-          )}
-          {daily && notes && !remote && (
+          {daily && notes && (
             <Button
               className={primary === 'daily' ? 'home-button' : undefined}
               variant={primary === 'daily' ? 'primary' : 'secondary'}
@@ -268,7 +259,7 @@ export function BrainHome({
               onClick={onDaily}
             />
           )}
-          {notes && !remote && (
+          {notes && (
             <Button
               className={primary === 'note' ? 'home-button' : undefined}
               variant={primary === 'note' ? 'primary' : 'secondary'}

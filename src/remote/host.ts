@@ -18,6 +18,10 @@ import { readSkills } from '../host/skills';
 import { vaultReads } from '../host/vault-reads';
 import { appendUpload, discardUpload } from '../host/entries';
 import { copiedPiece, copiedTree } from '../host/copy-across';
+import { knowledgeEdits } from '../host/knowledge-edits';
+import { noteDirectory, openDailyNote } from '../host/notes';
+import { createTypedNote } from '../host/properties';
+import { addNoteComment, removeNoteComment } from '../host/comments';
 import { KnowledgeStore } from '../knowledge/store';
 import { AuthorshipStore } from '../knowledge/authorship';
 import { CloudService } from '../cloud/service';
@@ -33,15 +37,18 @@ import {
   forwardedAgent,
   forwardedConnections,
   forwardedContents,
+  forwardedKnowledge,
   forwardedReads,
   hostOperations,
   isForwardedAgent,
   isForwardedConnection,
   isForwardedContents,
+  isForwardedKnowledge,
   isForwardedRead,
   type ForwardedAgent,
   type ForwardedConnection,
   type ForwardedContents,
+  type ForwardedKnowledge,
   type ForwardedRead,
   type HandOffState,
   type HostOperation,
@@ -263,11 +270,12 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
       return changed(args[0], () => cloud.removeStray(...args));
     },
   } satisfies Pick<HostHandlers, ForwardedConnection>;
-  // A vault's Contents is changed from the person's window as the main process changes it
-  // on their device (ADR 084), under the same guards: every change waits for a Git
-  // operation and holds Git while it runs; moving or deleting the vault's own files waits
-  // for its runs and for connection setup (ADR 071 D6), and the rest goes on during runs.
-  // Only Contents: the window shows the rest of such a vault and does not change it.
+  // A vault's Contents and knowledge are changed from the person's window as the main
+  // process changes them on their device (ADR 084, 085), under the same guards: every
+  // change waits for a Git operation and holds Git while it runs; what moves or deletes
+  // knowledge or the vault's own files waits for its runs and for connection setup
+  // (ADR 020 D5, ADR 071 D6), and what adds or edits goes on during runs. The Schema is
+  // shown and not changed from the window.
   const changeFiles = async <T>(operation: () => Promise<T>) => {
     if (git.busy) throw Error(busy());
     fileMutations++;
@@ -277,86 +285,159 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
       fileMutations--;
     }
   };
-  const inContents = (scopeId: string, ...paths: string[]) => {
-    const space = files.get(scopeId);
-    if (paths.some((rel) => classify(space, rel) !== 'contents'))
+  const layerOf = (scopeId: string, rel: string) => classify(files.get(scopeId), rel);
+  const notSchema = (scopeId: string, ...paths: string[]) => {
+    if (paths.some((rel) => layerOf(scopeId, rel) === 'schema'))
       throw Error(
         t(
-          'SSH ホストにある vault では、ウィンドウから変更できるのは Contents だけです。',
-          'In a vault on an SSH host, only Contents can be changed from the window.',
+          'SSH ホストにある vault の Schema は、ウィンドウからは変更できません。',
+          'The Schema of a vault on an SSH host is not changed from the window.',
         ),
       );
   };
   const organizing = () =>
     t(
-      '実行と接続の準備が終わってからファイルを整理してください。',
-      'Wait for runs and connection setup to finish before organizing files.',
+      '実行と接続の準備が終わってからノートを整理してください。',
+      'Wait for runs and connection setup to finish before organizing notes.',
     );
-  /** Moves or deletes `rel`: one of the vault's own files waits for its runs. */
-  const organize = <T>(scopeId: string, rel: string, operation: () => Promise<T>) =>
+  /** A change that adds or edits: it goes on during runs and waits for connection setup. */
+  const addToVault = <T>(scopeId: string, refusal: string, operation: () => Promise<T>) =>
     changeFiles(() =>
       changed(scopeId, async () => {
-        if (ownContents(files.get(scopeId), rel) && (agents.busy(scopeId) || cloud.busy))
-          throw Error(organizing());
+        if (cloud.busy) throw Error(refusal);
         return operation();
       }),
     );
+  /** A change that moves or removes a vault's files: it waits for its runs as well. */
+  const changeVault = <T>(scopeId: string, refusal: string, operation: () => Promise<T>) =>
+    changeFiles(() =>
+      changed(scopeId, async () => {
+        if (agents.busy(scopeId) || cloud.busy) throw Error(refusal);
+        return operation();
+      }),
+    );
+  const edits = knowledgeEdits({ files, search, knowledge, authorship, cloud, trash: trashOnHost });
   const contents = {
     createEntry: async (scopeId, directory, entry) => {
-      inContents(scopeId, directory);
+      notSchema(scopeId, directory);
       return changeFiles(() =>
-        changed(scopeId, () => cloud.createEntry(scopeId, directory, entry)),
+        changed(scopeId, () =>
+          layerOf(scopeId, directory) === 'contents'
+            ? cloud.createEntry(scopeId, directory, entry)
+            : files.createEntry(scopeId, directory, entry),
+        ),
       );
     },
     appendEntry: (upload, bytes) => changeFiles(() => appendUpload(upload, bytes)),
     discardEntry: (upload) => discardUpload(upload),
     createCloudNote: async (scopeId, directory, name) => {
-      inContents(scopeId, directory);
+      notSchema(scopeId, directory);
       return changeFiles(() => changed(scopeId, () => cloud.createNote(scopeId, directory, name)));
     },
     moveEntry: async (scopeId, from, to) => {
-      inContents(scopeId, from, to);
-      return organize(scopeId, from, async () => ({
-        entry: await cloud.moveEntry(scopeId, from, to),
-      }));
+      notSchema(scopeId, from, to);
+      if (ownContents(files.get(scopeId), from))
+        return changeVault(scopeId, organizing(), async () => ({
+          entry: await cloud.moveEntry(scopeId, from, to),
+        }));
+      if (layerOf(scopeId, from) === 'contents')
+        return changeFiles(() =>
+          changed(scopeId, async () => ({ entry: await cloud.moveEntry(scopeId, from, to) })),
+        );
+      return changeVault(scopeId, organizing(), () => edits.moveKnowledgeEntry(scopeId, from, to));
     },
-    // Within this host: what is copied may be anything the window shows, into Contents.
+    // Within this host: what is copied may be anything the window shows, into Contents or
+    // knowledge.
     copyEntry: async (scopeId, from, toScopeId, directory) => {
-      inContents(toScopeId, directory);
+      notSchema(toScopeId, directory);
       return changeFiles(() =>
-        changed(toScopeId, async () =>
-          cloud.copyEntry(
-            toScopeId,
-            directory,
-            await files.copySource(scopeId, from),
-            path.posix.basename(from),
-          ),
-        ),
+        changed(toScopeId, () => edits.copyEntry(scopeId, from, toScopeId, directory)),
       );
     },
     trashEntry: async (scopeId, target) => {
-      inContents(scopeId, target);
-      return organize(scopeId, target, () => cloud.deleteEntry(scopeId, target));
+      notSchema(scopeId, target);
+      if (ownContents(files.get(scopeId), target))
+        return changeVault(scopeId, organizing(), () => cloud.deleteEntry(scopeId, target));
+      if (layerOf(scopeId, target) === 'contents')
+        return changeFiles(() => changed(scopeId, () => cloud.deleteEntry(scopeId, target)));
+      return changeVault(scopeId, organizing(), () => edits.trashKnowledgeEntry(scopeId, target));
     },
     save: async (doc) => {
-      inContents(doc.scopeId, doc.path);
-      return changeFiles(() => files.save(doc));
+      notSchema(doc.scopeId, doc.path);
+      return changeFiles(async () => {
+        // As on the person's device: only the lines a save introduces are the person's.
+        const before = await files.read(doc.scopeId, doc.path).catch(() => undefined);
+        const saved = await files.save(doc);
+        if (before?.hash === doc.hash && !saved.cloud)
+          void authorship
+            .observe({ scopeId: saved.scopeId, path: saved.path }, saved.text, before.text)
+            .catch(() => {});
+        return saved;
+      });
     },
     draft: async (doc) => {
-      inContents(doc.scopeId, doc.path);
+      notSchema(doc.scopeId, doc.path);
       return files.draft(doc);
     },
     saveImage: async (scopeId, note, bytes) => {
-      inContents(scopeId, note);
+      notSchema(scopeId, note);
       return changeFiles(() => images.save(scopeId, note, bytes));
     },
   } satisfies Pick<HostHandlers, ForwardedContents>;
+  const notes = {
+    createNote: (id, name, directory, type) =>
+      changeFiles(async () => {
+        const folder = directory ?? (await noteDirectory(files, id));
+        return type
+          ? createTypedNote(files, git, id, name, folder, type)
+          : files.createNote(id, name, folder);
+      }),
+    dailyNote: (id) => changeFiles(() => openDailyNote(files, id)),
+    moveNote: (ref, destination, links) =>
+      changeVault(ref.scopeId, organizing(), () => edits.moveNoteCarrying(ref, destination, links)),
+    trashNote: (ref) => changeVault(ref.scopeId, organizing(), () => files.trashNote(ref)),
+    // A restored note only comes back where nothing stands now.
+    restoreNote: (id, trashId) =>
+      addToVault(
+        id,
+        t(
+          '接続の準備が終わってから復元してください。',
+          'Wait for connection setup to finish before restoring.',
+        ),
+        () => files.restoreNote(id, trashId),
+      ),
+    addNoteComment: (id, rel, comment) =>
+      changeFiles(() => addNoteComment(files, git, id, rel, comment)),
+    removeNoteComment: (id, rel, commentId) =>
+      changeFiles(() => removeNoteComment(files, id, rel, commentId)),
+    vaultMoveLinks: (scopeId, from) => edits.vaultMoveLinks(scopeId, from),
+    // Into another vault of this host; a vault elsewhere is refused by the window.
+    moveToVault: (scopeId, from, toScopeId, directory) =>
+      changeVault(scopeId, organizing(), () =>
+        changed(toScopeId, async () => {
+          if (agents.busy(toScopeId)) throw Error(organizing());
+          return edits.moveToVault(scopeId, from, toScopeId, directory);
+        }),
+      ),
+    updateIndexes: (id) =>
+      changeVault(
+        id,
+        t(
+          '実行と接続の準備が終わってから索引を更新してください。',
+          'Wait for runs and connection setup to finish before updating the indexes.',
+        ),
+        () => bundle.update(id),
+      ),
+    rebindSource: (source, next) => changeFiles(() => knowledge.rebind(source, next)),
+    registerArtifact: (source, runId) => changeFiles(() => knowledge.artifact(source, runId)),
+  } satisfies Pick<HostHandlers, ForwardedKnowledge>;
   // `dispatchHost` checks the arguments as the main process does; only these are here.
   const forwarded = Object.fromEntries([
     ...forwardedReads.map((method) => [method, reads[method]]),
     ...forwardedAgent.map((method) => [method, conversations[method]]),
     ...forwardedConnections.map((method) => [method, connections[method]]),
     ...forwardedContents.map((method) => [method, contents[method]]),
+    ...forwardedKnowledge.map((method) => [method, notes[method]]),
   ]) as unknown as HostHandlers;
 
   /** Hand-offs by their run: the events still unanswered, and how each ended. */
@@ -559,7 +640,8 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
         isForwardedRead(method) ||
         isForwardedAgent(method) ||
         isForwardedConnection(method) ||
-        isForwardedContents(method)
+        isForwardedContents(method) ||
+        isForwardedKnowledge(method)
       )
         return dispatchHost(forwarded, method, args);
       if (!Object.hasOwn(hostOperations, method)) throw Error('Unknown vault host operation');

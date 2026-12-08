@@ -38,6 +38,7 @@ import {
   type ForwardedAgent,
   type ForwardedConnection,
   type ForwardedContents,
+  type ForwardedKnowledge,
   type ForwardedRead,
   type HandOffState,
   type NewVault,
@@ -687,10 +688,13 @@ export class RemoteHosts implements RemoteVaults {
   /** One of the HostAPI's reads, or an operation on its connected folders, answered by the vault's host. */
   forward<T>(
     scopeId: string,
-    method: ForwardedRead | ForwardedConnection | ForwardedContents,
+    method: ForwardedRead | ForwardedConnection | ForwardedContents | ForwardedKnowledge,
     args: unknown[],
   ): Promise<T> {
-    return this.request<T>(scopeId, method, args);
+    // A line of the protocol is JSON, where an argument left out would arrive as null.
+    const sent = [...args];
+    while (sent.length && sent.at(-1) === undefined) sent.pop();
+    return this.request<T>(scopeId, method, sent);
   }
   /** Whether two vaults on hosts are on the same one. */
   together(scopeId: string, other: string) {

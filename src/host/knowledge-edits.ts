@@ -1,0 +1,209 @@
+import path from 'node:path';
+import { lstat } from 'node:fs/promises';
+import { t } from '../domain/i18n';
+import { classify } from '../domain/scopes';
+import { brokenLinks } from '../domain/vault-move';
+import type { NoteRef } from '../domain/note-operations';
+import type { EntryMove } from '../domain/types';
+import type { KnowledgeStore } from '../knowledge/store';
+import type { AuthorshipStore } from '../knowledge/authorship';
+import type { CloudService } from '../cloud/service';
+import type { FileService } from './files';
+import type { SearchService } from './search';
+import { relink } from './relink';
+import { carryMove } from './layer-folders';
+import { moveFolderComments, moveNoteComments } from './comments';
+
+/** What edits a vault's knowledge, on the person's device or on the vault's SSH host. */
+export interface KnowledgeEditServices {
+  files: FileService;
+  search: SearchService;
+  knowledge: KnowledgeStore;
+  authorship: AuthorshipStore;
+  cloud: CloudService;
+  /** Moves a file or folder that is not a note to the trash of the machine the vault is on. */
+  trash(filename: string): Promise<void>;
+}
+
+/**
+ * The edits of knowledge that carry what names a file with it: material IDs,
+ * comments, the record of human-written lines and links. The main process and a
+ * vault host (ADR 085) make them the same way; each wraps them in its own guards.
+ */
+export function knowledgeEdits({
+  files,
+  search,
+  knowledge,
+  authorship,
+  cloud,
+  trash,
+}: KnowledgeEditServices) {
+  /**
+   * Moves a note and carries what names it: material IDs, comments, the record of
+   * human-written lines and, with `links`, the links into it.
+   */
+  async function moveNoteCarrying(ref: NoteRef, destination: string, links: boolean) {
+    const source = await knowledge.capture(ref);
+    if (source.hash !== ref.hash)
+      throw Error(t('ノートが変更されています。', 'The note has changed.'));
+    const next = await files.moveNote(ref, destination, links);
+    if (next.path === ref.path) return next;
+    // The record is rebound to the bytes as moved, before any link is rewritten.
+    let notice = await knowledge.rebind(source, { scopeId: next.scopeId, path: next.path }).then(
+      () => undefined,
+      () =>
+        t(
+          'ノートは移動しましたが、資料 ID を再接続できませんでした。',
+          'The note moved, but its material IDs could not be reconnected.',
+        ),
+    );
+    const addNotice = (more: string) => {
+      notice = [notice, more].filter(Boolean).join(' ');
+    };
+    try {
+      await moveNoteComments(files, ref.scopeId, ref.path, next.path);
+    } catch {
+      addNotice(
+        t(
+          'ノートは移動しましたが、コメントを移せませんでした。',
+          'The note moved, but its comments could not be moved with it.',
+        ),
+      );
+    }
+    try {
+      await authorship.carry(ref, next, next.text);
+    } catch {
+      addNotice(
+        t(
+          'ノートは移動しましたが、人の行の記録を引き継げませんでした。',
+          'The note moved, but the record of human-written lines could not be carried over.',
+        ),
+      );
+    }
+    if (!links) return { ...next, notice };
+    const update = await relink(files, search, next, ref.path, async (before, after) => {
+      try {
+        await authorship.carry(before, after, before.text, after.text);
+      } catch {
+        addNotice(
+          t(
+            `${after.path} のリンクは更新しましたが、人の行の記録を引き継げませんでした。`,
+            `Links in ${after.path} were updated, but the record of human-written lines could not be carried over.`,
+          ),
+        );
+      }
+    });
+    return { ...update.doc, notice, links: update.links };
+  }
+  /** Whether a path of knowledge is a Markdown note: a file whose name ends in `.md`. */
+  async function isNote(scopeId: string, rel: string) {
+    if (!/\.md$/i.test(rel)) return false;
+    return (await lstat(await files.resolve(scopeId, rel))).isFile();
+  }
+  /**
+   * Moves a file or folder within knowledge, as the explorer does. A note that
+   * stays a note moves as one (`moveNoteCarrying`); anything else moves as it
+   * is, and what names its paths follows it (`carryMove`).
+   */
+  async function moveKnowledgeEntry(scopeId: string, from: string, to: string): Promise<EntryMove> {
+    if (/\.md$/i.test(to) && (await isNote(scopeId, from))) {
+      const doc = await files.read(scopeId, from);
+      const moved = await moveNoteCarrying({ scopeId, path: from, hash: doc.hash }, to, true);
+      return {
+        entry: {
+          path: moved.path,
+          name: path.posix.basename(moved.path),
+          directory: false,
+          layer: 'Knowledge_Base',
+          note: true,
+        },
+        notice: 'notice' in moved ? moved.notice : undefined,
+        links: 'links' in moved ? moved.links : undefined,
+      };
+    }
+    const { entry, files: moved } = await files.moveEntry(scopeId, from, to);
+    if (from === to) return { entry };
+    const carried = await carryMove({ files, knowledge, authorship }, scopeId, { from, to }, moved);
+    return {
+      entry,
+      links: { self: 0, ...carried.links, incomplete: false },
+      ...(carried.notices.length ? { notice: carried.notices.join(' ') } : {}),
+    };
+  }
+  /**
+   * The links a move of `rel` into another vault would break (ADR 038), from
+   * the vault's Markdown in knowledge; `incomplete` past 5,000 notes.
+   */
+  async function vaultMoveLinks(scopeId: string, rel: string) {
+    const notes: { path: string; text: string }[] = [];
+    const folders = [''];
+    let incomplete = false;
+    for (let at = 0; at < folders.length && !incomplete; at++)
+      for (const entry of await files.entries(scopeId, folders[at])) {
+        if (entry.blocked || entry.layer !== 'Knowledge_Base') continue;
+        if (entry.directory) folders.push(entry.path);
+        else if (entry.note) {
+          if (notes.length >= 5000) {
+            incomplete = true;
+            break;
+          }
+          const doc = await files.read(scopeId, entry.path).catch(() => undefined);
+          if (doc && !doc.viewer) notes.push({ path: entry.path, text: doc.text });
+        }
+      }
+    return { links: brokenLinks(notes, rel), incomplete };
+  }
+  /** Moves a file or folder of knowledge into another vault's, with its comments (ADR 038). */
+  async function moveToVault(scopeId: string, from: string, toScopeId: string, directory: string) {
+    const { entry } = await files.moveAcross(scopeId, from, toScopeId, directory, trash);
+    const kept = await moveFolderComments(
+      files,
+      scopeId,
+      { from, to: entry.path },
+      toScopeId,
+    ).catch(() => [from]);
+    return {
+      entry,
+      ...(kept.length && {
+        notice: t(
+          `${kept.length} 件のファイルのコメントを移せませんでした。`,
+          `Comments on ${kept.length} files could not be moved.`,
+        ),
+      }),
+    };
+  }
+  /**
+   * Copies a file or folder of knowledge or contents into a folder of either, in
+   * this vault or another; it only adds, so it does not wait for runs.
+   */
+  async function copyEntry(scopeId: string, from: string, toScopeId: string, directory: string) {
+    const source = await files.copySource(scopeId, from);
+    const name = path.posix.basename(from);
+    if (classify(files.get(toScopeId), directory) === 'contents')
+      return cloud.copyEntry(toScopeId, directory, source, name);
+    const knowledge = classify(files.get(scopeId), from) === 'Knowledge_Base';
+    return files.copyEntry(
+      toScopeId,
+      directory,
+      source,
+      name,
+      knowledge ? { scopeId, path: from } : undefined,
+    );
+  }
+  /** Deletes a file or folder of knowledge: a note to irori's deleted notes, the rest to the trash. */
+  async function trashKnowledgeEntry(scopeId: string, target: string) {
+    if (await isNote(scopeId, target)) {
+      const doc = await files.read(scopeId, target);
+      await files.trashNote({ scopeId, path: target, hash: doc.hash });
+    } else await files.trashEntry(scopeId, target, trash);
+  }
+  return {
+    moveNoteCarrying,
+    isNote,
+    moveKnowledgeEntry,
+    vaultMoveLinks,
+    moveToVault,
+    copyEntry,
+    trashKnowledgeEntry,
+  };
+}

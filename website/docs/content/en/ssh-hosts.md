@@ -7,7 +7,7 @@ description: Show a vault that lives on a Linux machine you reach with ssh, and 
 
 A vault does not have to be on this computer. A vault on a Linux machine you reach with `ssh` (an SSH host) shows in a workspace beside your other vaults.
 
-That vault's agent runs on the host, so code runs on the other machine while you talk to it and to your notes here. Its terminal opens on the host too. Its **Contents** changes from the window as a vault's on this computer does, and each change is written to the files on the host. Its knowledge and Schema are shown, not changed.
+That vault's agent runs on the host, so code runs on the other machine while you talk to it and to your notes here. Its terminal opens on the host too. Its **Contents** and knowledge change from the window as a vault's on this computer do, and each change is written to the files on the host. Its Schema is shown, not changed.
 
 ## Before you start
 
@@ -61,7 +61,7 @@ In [irori mode](irori-mode.md) you can also ask the irori agent: "make the folde
 
 ## What you see
 
-Its files, notes, search, backlinks, comments, properties, ontology, and Git status, history and diffs are read through the host. A note of its knowledge or Schema opens read-only.
+Its files, notes, search, backlinks, comments, properties, ontology, and Git status, history and diffs are read through the host. A note of its Schema opens read-only.
 
 The vault's panel names its host. When the host cannot be reached, **Connect** connects it again. **Take off the list** in the vault's menu takes it off this computer's list and leaves the folder on the host as it is.
 
@@ -76,6 +76,16 @@ The Contents of a vault on a host takes the same actions as a vault's Contents o
 - A copy pasted between it and a vault on this computer is carried through this computer.
 - A file that opens in another application opens as a read-only copy in this computer's temporary folder, up to 2 GiB. Changes to that copy do not go back to the host.
 - This computer's file manager cannot show a file on the host, so the menu offers **Download…** in place of **Show in the file manager**. It copies the entry into a folder of this computer you pick and shows it there. Files and folders of its knowledge download too.
+
+## Edit its knowledge
+
+The knowledge (Knowledge_Base) of a vault on a host is edited as a vault's knowledge on this computer is. Each action acts on the files on the host.
+
+- **Create note**, [daily notes](daily-notes.md), new folders, editing notes and [comments](comments.md). Edits are saved on the host.
+- Renaming or moving updates the [links](links.md) to the note or folder, as on this computer, and its comments move with it.
+- A deleted note goes to the host's deleted notes; bring it back with **Restore deleted notes** in the vault's menu. Other files and folders go to the host's trash.
+- It moves into another vault on the same host. It does not move into a vault on another computer: copy it, then delete the original. A copy carries the files as they are, without rewriting the links in them.
+- While the vault's agent runs, adding and editing go on as on this computer, and moving, renaming and deleting wait until the run ends.
 
 ## Connect folders of the host
 
@@ -114,5 +124,5 @@ The terminal of such a vault (``Ctrl+` ``, or **Terminal** where it is shown) ru
 ## Things to know
 
 - Text you or the irori agent send to a host, in an instruction, a task, an attached file or with `irori send`, stays on that machine and is readable by whoever administers it, as are the conversations and the CLI's records there.
-- Not yet for a vault on a host: editing its knowledge or Schema from the window, its agent's `irori` command, connecting a folder of this computer, a repository or Drive, and routines.
+- Not yet for a vault on a host: changing its Schema or the vault's settings from the window, Git's commit and sync, its agent's `irori` command, connecting a folder of this computer, a repository or Drive, and routines.
 - On another computer where the environment is restored, such a vault shows as unavailable until its host is added there.

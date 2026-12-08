@@ -41,11 +41,12 @@ import {
   isForwardedAgent,
   isForwardedConnection,
   isForwardedContents,
+  isForwardedKnowledge,
   isForwardedRead,
 } from '../remote/protocol';
 import { SettingsService } from './settings';
 import { SearchService } from './search';
-import { relink } from './relink';
+import { knowledgeEdits } from './knowledge-edits';
 import { carryMove, renameLayerFolder } from './layer-folders';
 import { appendUpload, discardUpload, writeNewEntry } from './entries';
 import { broughtChunkBytes, entryNameError } from '../domain/connections';
@@ -88,16 +89,9 @@ import { GitHubSignInService } from './github-sign-in';
 import { gitScope } from '../domain/git';
 import { isAppDocument } from './trust';
 import { BundleService } from './bundle';
-import { brokenLinks } from '../domain/vault-move';
 import { noteDirectory, openDailyNote } from './notes';
 import { createTypedNote } from './properties';
-import {
-  addNoteComment,
-  moveFolderComments,
-  moveNoteComments,
-  removeNoteComment,
-  resolveNoteComment,
-} from './comments';
+import { addNoteComment, removeNoteComment, resolveNoteComment } from './comments';
 import { readFolderSkills, readSkills } from './skills';
 import { SchemaSettingsService } from './schema-settings';
 import { RoutineService } from './routines';
@@ -788,106 +782,32 @@ app
         }),
       );
     }
-    /**
-     * Moves a note and carries what names it: material IDs, comments, the record of
-     * human-written lines and, with `links`, the links into it.
-     */
-    async function moveNoteCarrying(ref: NoteRef, destination: string, links: boolean) {
-      const source = await knowledge.capture(ref);
-      if (source.hash !== ref.hash)
-        throw Error(t('ノートが変更されています。', 'The note has changed.'));
-      const next = await files.moveNote(ref, destination, links);
-      if (next.path === ref.path) return next;
-      // The record is rebound to the bytes as moved, before any link is rewritten.
-      let notice = await knowledge.rebind(source, { scopeId: next.scopeId, path: next.path }).then(
-        () => undefined,
-        () =>
-          t(
-            'ノートは移動しましたが、資料 ID を再接続できませんでした。',
-            'The note moved, but its material IDs could not be reconnected.',
-          ),
-      );
-      const addNotice = (more: string) => {
-        notice = [notice, more].filter(Boolean).join(' ');
-      };
-      try {
-        await moveNoteComments(files, ref.scopeId, ref.path, next.path);
-      } catch {
-        addNotice(
-          t(
-            'ノートは移動しましたが、コメントを移せませんでした。',
-            'The note moved, but its comments could not be moved with it.',
-          ),
-        );
-      }
-      try {
-        await authorship.carry(ref, next, next.text);
-      } catch {
-        addNotice(
-          t(
-            'ノートは移動しましたが、人の行の記録を引き継げませんでした。',
-            'The note moved, but the record of human-written lines could not be carried over.',
-          ),
-        );
-      }
-      if (!links) return { ...next, notice };
-      const update = await relink(files, search, next, ref.path, async (before, after) => {
-        try {
-          await authorship.carry(before, after, before.text, after.text);
-        } catch {
-          addNotice(
-            t(
-              `${after.path} のリンクは更新しましたが、人の行の記録を引き継げませんでした。`,
-              `Links in ${after.path} were updated, but the record of human-written lines could not be carried over.`,
-            ),
-          );
-        }
-      });
-      return { ...update.doc, notice, links: update.links };
-    }
-    /** Whether a path of knowledge is a Markdown note: a file whose name ends in `.md`. */
-    async function isNote(scopeId: string, rel: string) {
-      if (!/\.md$/i.test(rel)) return false;
-      return (await lstat(await files.resolve(scopeId, rel))).isFile();
-    }
-    /**
-     * Moves a file or folder within knowledge, as the explorer does. A note that
-     * stays a note moves as one (`moveNoteCarrying`); anything else moves as it
-     * is, and what names its paths follows it (`carryMove`).
-     */
-    async function moveKnowledgeEntry(
+    // This process and a vault host edit knowledge alike (ADR 085): what names a note
+    // moves with it.
+    const {
+      moveNoteCarrying,
+      moveKnowledgeEntry,
+      vaultMoveLinks,
+      copyEntry,
+      trashKnowledgeEntry,
+      ...edits
+    } = knowledgeEdits({
+      files,
+      search,
+      knowledge,
+      authorship,
+      cloud,
+      trash: (filename) => shell.trashItem(filename),
+    });
+    /** Moves a file or folder of knowledge into another vault's, once that vault's runs end. */
+    async function moveToVault(
       scopeId: string,
       from: string,
-      to: string,
-    ): Promise<EntryMove> {
-      if (/\.md$/i.test(to) && (await isNote(scopeId, from))) {
-        const doc = await files.read(scopeId, from);
-        const moved = await moveNoteCarrying({ scopeId, path: from, hash: doc.hash }, to, true);
-        return {
-          entry: {
-            path: moved.path,
-            name: path.posix.basename(moved.path),
-            directory: false,
-            layer: 'Knowledge_Base',
-            note: true,
-          },
-          notice: 'notice' in moved ? moved.notice : undefined,
-          links: 'links' in moved ? moved.links : undefined,
-        };
-      }
-      const { entry, files: moved } = await files.moveEntry(scopeId, from, to);
-      if (from === to) return { entry };
-      const carried = await carryMove(
-        { files, knowledge, authorship },
-        scopeId,
-        { from, to },
-        moved,
-      );
-      return {
-        entry,
-        links: { self: 0, ...carried.links, incomplete: false },
-        ...(carried.notices.length ? { notice: carried.notices.join(' ') } : {}),
-      };
+      toScopeId: string,
+      directory: string,
+    ) {
+      if (agents.busy(toScopeId)) throw Error(organizing());
+      return edits.moveToVault(scopeId, from, toScopeId, directory);
     }
     /** Renames a file or folder of the Schema layer; its comments and drafts follow it. */
     async function renameSchemaEntry(
@@ -899,81 +819,6 @@ app
       if (from === to) return { entry };
       const carried = await carryMove({ files, authorship }, scopeId, { from, to }, moved);
       return carried.notices.length ? { entry, notice: carried.notices.join(' ') } : { entry };
-    }
-    /**
-     * The links a move of `rel` into another vault would break (ADR 038), from
-     * the vault's Markdown in knowledge; `incomplete` past 5,000 notes.
-     */
-    async function vaultMoveLinks(scopeId: string, rel: string) {
-      const notes: { path: string; text: string }[] = [];
-      const folders = [''];
-      let incomplete = false;
-      for (let at = 0; at < folders.length && !incomplete; at++)
-        for (const entry of await files.entries(scopeId, folders[at])) {
-          if (entry.blocked || entry.layer !== 'Knowledge_Base') continue;
-          if (entry.directory) folders.push(entry.path);
-          else if (entry.note) {
-            if (notes.length >= 5000) {
-              incomplete = true;
-              break;
-            }
-            const doc = await files.read(scopeId, entry.path).catch(() => undefined);
-            if (doc && !doc.viewer) notes.push({ path: entry.path, text: doc.text });
-          }
-        }
-      return { links: brokenLinks(notes, rel), incomplete };
-    }
-    /** Moves a file or folder of knowledge into another vault's, with its comments (ADR 038). */
-    async function moveToVault(
-      scopeId: string,
-      from: string,
-      toScopeId: string,
-      directory: string,
-    ) {
-      if (agents.busy(toScopeId)) throw Error(organizing());
-      const { entry } = await files.moveAcross(scopeId, from, toScopeId, directory, (filename) =>
-        shell.trashItem(filename),
-      );
-      const kept = await moveFolderComments(
-        files,
-        scopeId,
-        { from, to: entry.path },
-        toScopeId,
-      ).catch(() => [from]);
-      return {
-        entry,
-        ...(kept.length && {
-          notice: t(
-            `${kept.length} 件のファイルのコメントを移せませんでした。`,
-            `Comments on ${kept.length} files could not be moved.`,
-          ),
-        }),
-      };
-    }
-    /**
-     * Copies a file or folder of knowledge or contents into a folder of either, in
-     * this vault or another; it only adds, so it does not wait for runs.
-     */
-    async function copyEntry(scopeId: string, from: string, toScopeId: string, directory: string) {
-      const source = await files.copySource(scopeId, from);
-      const name = path.posix.basename(from);
-      if (classify(files.get(toScopeId), directory) === 'contents')
-        return cloud.copyEntry(toScopeId, directory, source, name);
-      const knowledge = classify(files.get(scopeId), from) === 'Knowledge_Base';
-      return files.copyEntry(
-        toScopeId,
-        directory,
-        source,
-        name,
-        knowledge ? { scopeId, path: from } : undefined,
-      );
-    }
-    /** Deletes a file or folder of knowledge: a note to irori's deleted notes, the rest to the system trash. */
-    async function trashKnowledgeEntry(scopeId: string, target: string) {
-      if (await isNote(scopeId, target)) {
-        const doc = await files.read(scopeId, target);
-        await files.trashNote({ scopeId, path: target, hash: doc.hash });
-      } else await files.trashEntry(scopeId, target, (filename) => shell.trashItem(filename));
     }
     /** A change an agent asks for with the `irori` command, during its own run (ADR 031). */
     function agentChange<T>(scopeId: string, operation: () => Promise<T>) {
@@ -1569,13 +1414,11 @@ app
      * version and is refused in words the window shows.
      */
     const hosted: Partial<HostHandlers> = {
-      // Its Contents is changed from the window, as the host says it may be (ADR 084);
-      // the rest is shown, not changed, and opens read-only.
+      // Its Contents and knowledge are changed from the window, as the host says they may
+      // be (ADR 084, 085); its Schema is shown, not changed, and opens read-only.
       read: async (scopeId, rel) => {
         const doc = await remote.read(scopeId, rel);
-        return classify(remoteVault(scopeId), rel) === 'contents'
-          ? doc
-          : { ...doc, readOnly: true };
+        return classify(remoteVault(scopeId), rel) === 'schema' ? { ...doc, readOnly: true } : doc;
       },
       // A file brought in from this device is written there piece by piece (ADR 084).
       createEntry: async (scopeId, directory, entry) => {
@@ -1770,9 +1613,19 @@ app
           // A copy between vaults crosses to or from a host through this device (ADR 084).
           if (method === 'copyEntry' && (remote.has(args[0]) || remote.has(args[2])))
             return copyAcross(...(args as Parameters<HostHandlers['copyEntry']>));
-          // Knowledge moved into another vault does not cross to or from a host.
-          if (method === 'moveToVault' && (remote.has(args[0]) || remote.has(args[2])))
-            throw Error(RemoteHosts.notYet());
+          // Knowledge moves into another vault of the same host there (ADR 085); it does not
+          // cross between machines, where a copy does.
+          if (method === 'moveToVault' && (remote.has(args[0]) || remote.has(args[2]))) {
+            const [from, , to] = args as Parameters<HostHandlers['moveToVault']>;
+            if (remote.has(from) && remote.has(to) && remote.together(from, to))
+              return remote.forward(from, 'moveToVault', args);
+            throw Error(
+              t(
+                'ナレッジは、別のコンピューターにある vault へは移動できません。コピーしてから元を削除してください。',
+                'Knowledge does not move to a vault on another computer. Copy it, then delete the original.',
+              ),
+            );
+          }
           // A conversation of a vault agent on an SSH host is kept, and changed, there.
           if (isByConversation(method) && remote.keeps(first)) return remote.agent(method, args);
           if (!remote.has(scopeId) || servedHere.has(method)) return handler(...args);
@@ -1783,7 +1636,8 @@ app
           if (
             isForwardedRead(method) ||
             isForwardedConnection(method) ||
-            isForwardedContents(method)
+            isForwardedContents(method) ||
+            isForwardedKnowledge(method)
           )
             return remote.forward(scopeId, method, args);
           if (isForwardedAgent(method)) return remote.agent(method, args);
