@@ -5,7 +5,8 @@ Date: 2026-12-08. Status: owner request; implemented for 0.3.36. Amends
 and the vault's settings, and
 [ADR 085](085-a-vault-on-an-ssh-host-edits-its-knowledge-from-the-window.md) D6
 and its "Not in this step" item on them. Keeps ADR 061 D7 for Git's writing
-operations.
+operations, which [ADR 087](087-a-vault-on-an-ssh-host-commits-and-syncs-from-the-window.md)
+(0.3.37) amends in turn.
 
 ## Context
 
@@ -57,5 +58,7 @@ The vault host already ran the `SchemaSettingsService`, `FileService` and
   takes it off the list from there.
 - Not in this step: Git's commit and sync, kept copies of materials
   (`sourceText`, `locateSource`, `restoreSource`), and choosing the work folder
-  for such a vault.
+  for such a vault. _Amended 2026-12-08 (0.3.37): Git's commit and sync are
+  done from the window by the host's Git
+  ([ADR 087](087-a-vault-on-an-ssh-host-commits-and-syncs-from-the-window.md))._
 - irori-templete is not changed.

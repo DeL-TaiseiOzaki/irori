@@ -7,7 +7,7 @@ description: Show a vault that lives on a Linux machine you reach with ssh, and 
 
 A vault does not have to be on this computer. A vault on a Linux machine you reach with `ssh` (an SSH host) shows in a workspace beside your other vaults.
 
-That vault's agent runs on the host, so code runs on the other machine while you talk to it and to your notes here. Its terminal opens on the host too. Its **Contents**, knowledge, Schema and settings change from the window as a vault's on this computer do, and each change is written to the files on the host.
+That vault's agent runs on the host, so code runs on the other machine while you talk to it and to your notes here. Its terminal opens on the host too. Its **Contents**, knowledge, Schema and settings change from the window as a vault's on this computer do, and each change is written to the files on the host. Its Git commits, pushes and pulls from the window too, run by Git on the host.
 
 ## Before you start
 
@@ -96,6 +96,19 @@ A vault on a host has its [Schema](schema.md) and its settings changed as a vaul
 - Its **Work folder** is a folder on the host. Vault settings show which host it is on, and a folder of this computer cannot be chosen.
 - **Take off the list** in vault settings takes the vault off this computer's list only; its folder stays on the host.
 
+## Commit and sync with Git
+
+**Changes** works for a vault on a host as [Git does](git.md) for a vault on this computer. Git runs **on the host**, with the host's Git configuration, and **Changes** names it: "Git on (the host)".
+
+- **Start Git**, staging (**Stage all** or one file), **Commit**, **Push**, **Fetch** in **More Git actions**, **Pull**, **Merge history**, resolving conflicts, and adding and fetching submodules.
+- A remote is reached with the host's own configuration, SSH keys, credentials and `gh` sign-in, not this computer's. When a push or a pull is refused for its sign-in, set it up in the host's [terminal](#section-14).
+- A commit's author is the host's Git configuration (`user.name` and `user.email` of `git config --global`). When the host has none, **Changes** says so and **Commit** stays off. **Set the author…** opens a dialog filled with this computer's author: check it and choose **Save** to write it to the host's Git configuration. Once set, **Change…** beside **Author** corrects it.
+- When a pull or a merge changes `.irori/scope.json` on the host, the vault's name and the rest of its record show the new content.
+- **Open on GitHub** opens in this computer's browser.
+- What waits while the vault's agent runs is the same as on this computer.
+
+Add a remote in the host's terminal with `git remote add`. **Publish to GitHub…** is not offered for a vault on a host.
+
 ## Connect folders of the host
 
 A vault on a host connects other folders of **that host** to its Contents, as a vault on this computer connects folders of this computer (a Container too). Use this for data, checkpoints or another repository that lives on the same machine.
@@ -133,5 +146,5 @@ The terminal of such a vault (``Ctrl+` ``, or **Terminal** where it is shown) ru
 ## Things to know
 
 - Text you or the irori agent send to a host, in an instruction, a task, an attached file or with `irori send`, stays on that machine and is readable by whoever administers it, as are the conversations and the CLI's records there.
-- Not yet for a vault on a host: Git's commit and sync, choosing its work folder, its agent's `irori` command, connecting a folder of this computer, a repository or Drive, and routines.
+- Not yet for a vault on a host: **Publish to GitHub…**, choosing its work folder, its agent's `irori` command, connecting a folder of this computer, a repository or Drive, and routines.
 - On another computer where the environment is restored, such a vault shows as unavailable until its host is added there.

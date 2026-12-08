@@ -101,15 +101,22 @@ host's key are asked in a window (`RemoteHost.asking`, the dialog `SshQuestions`
   to `forwardedSettings`, and its handler to `settings` in `host.ts`. One that
   changes what this device lists of the vault (its name, look, layers) gets a
   wrapper in `hosted` in `main.ts` that calls `remote.reload` after it (ADR 086).
+- An operation that writes a vault's Git: add it to `forwardedGit`, and its
+  handler to `gitWrites` in `host.ts`, through the host's `GitService`, whose
+  `canMutate` keeps the main process's guards. A Pull or merge also reloads the
+  vault in `hosted`, for a declaration it took in (ADR 087).
 - Something this device answers for such a vault without asking the host: add
   it to `hosted` in `main.ts`.
 
-Every layer and the vault's settings change from the window, on the host, with
-the guards `main.ts` gives a vault here: `changeFiles` in `host.ts` waits for
-Git there, `changeVault` for the vault's runs and connection setup, and
-`addToVault` (with `changeSchema`) for connection setup. Git's commit and sync
-are not offered, and the work folder is shown, not chosen. Knowledge moves into
-another vault only on the same host.
+Every layer, the vault's settings and its Git change from the window, on the
+host, with the guards `main.ts` gives a vault here: `changeFiles` in `host.ts`
+waits for Git there, `changeVault` for the vault's runs and connection setup,
+and `addToVault` (with `changeSchema`) for connection setup; Git waits for the
+host's file changes, connection setup and, for a Pull or merge, the vault's
+runs. Git there uses the host's configuration, credentials and SSH keys, and
+commits carry the author set there (`gitIdentity`, `saveHostGitAuthor`).
+**Publish to GitHub…** is not offered, and the work folder is shown, not
+chosen. Knowledge moves into another vault only on the same host.
 Connections keep the guards of `addCloud` and `takeCloud` in `host.ts`.
 What crosses between this device and a host goes through `copy-across.ts`: a
 copy between vaults (`copyAcross` in `main.ts`), a file opened in an

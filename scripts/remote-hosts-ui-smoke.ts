@@ -11,6 +11,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
@@ -113,6 +114,26 @@ const env = {
 delete env.ELECTRON_RUN_AS_NODE;
 // What the host deletes goes to the trash in its home, never to this machine's own.
 delete env.XDG_DATA_HOME;
+// Git reads each side's own home: this computer has an author, the host none yet.
+delete env.GIT_CONFIG_GLOBAL;
+env.GIT_CONFIG_NOSYSTEM = '1';
+const gitDefaults = '[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n';
+await mkdir(env.HOME, { recursive: true });
+await writeFile(
+  path.join(env.HOME, '.gitconfig'),
+  `[user]\n\tname = Device Person\n\temail = device@example.invalid\n${gitDefaults}`,
+);
+await writeFile(path.join(remoteHome, '.gitconfig'), gitDefaults);
+/** Git on the host's side, as someone working there outside irori would run it. */
+const gitThere = (cwd: string, ...args: string[]) => {
+  const done = spawnSync(
+    'git',
+    ['-c', 'user.name=Elsewhere', '-c', 'user.email=elsewhere@example.invalid', ...args],
+    { cwd, encoding: 'utf8', env: { ...env, HOME: remoteHome } },
+  );
+  if (done.status !== 0) throw Error(`git ${args.join(' ')}: ${done.stderr}`);
+  return done.stdout.trim();
+};
 // The person's own ssh configuration: a host by name, sixty more in an included file, and
 // patterns, which are no hosts but say where the hosts they match are.
 await mkdir(path.join(env.HOME, '.ssh'), { recursive: true });
@@ -618,6 +639,76 @@ try {
   expect(declared.name).toBe('Remote lab');
   expect(declared.labels).toEqual({ Knowledge_Base: 'Lab notes' });
 
+  // Its Git is written there by the host's Git (ADR 087): started, committed with the
+  // author set there, offered as this computer's, then pushed and pulled.
+  await panel
+    .getByRole('radiogroup', { name: 'vault の表示' })
+    .getByRole('radio', { name: /^変更/ })
+    .click();
+  const source = page.locator('.git-sidebar');
+  await source.getByRole('button', { name: 'Git を始める', exact: true }).click();
+  await expect(source.getByRole('note')).toContainText('Lab server の Git');
+  await expect(source).toContainText('Lab server の Git に commit の作成者');
+  await expect(source.getByRole('button', { name: 'コミット', exact: true })).toBeDisabled();
+  await source.getByRole('button', { name: '作成者を設定…', exact: true }).click();
+  const authorDialog = page.getByRole('dialog', { name: 'Lab server の commit の作成者' });
+  await expect(authorDialog.getByRole('textbox', { name: '名前' })).toHaveValue('Device Person');
+  await expect(authorDialog.getByRole('textbox', { name: 'メールアドレス' })).toHaveValue(
+    'device@example.invalid',
+  );
+  await authorDialog.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(authorDialog).toHaveCount(0);
+  await expect(source).toContainText('作成者: Device Person <device@example.invalid>');
+  expect(await readFile(path.join(remoteHome, '.gitconfig'), 'utf8')).toContain('Device Person');
+  await source.getByRole('button', { name: 'すべて追加', exact: true }).click();
+  await expect(source.getByRole('status').last()).toContainText('すべて追加しました');
+  await source.getByRole('textbox', { name: 'commit メッセージ' }).fill('Notes from the window');
+  await source.getByRole('button', { name: 'コミット', exact: true }).click();
+  await expect(source.getByRole('status').last()).toContainText('コミットしました');
+  expect(gitThere(notes, 'log', '-1', '--format=%an <%ae> %s')).toBe(
+    'Device Person <device@example.invalid> Notes from the window',
+  );
+  // Pushed with the host's own access to its remote.
+  const bare = path.join(base, 'notes.git');
+  gitThere(base, 'init', '-q', '--bare', bare);
+  gitThere(bare, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+  gitThere(notes, 'remote', 'add', 'origin', bare);
+  gitThere(notes, 'config', 'branch.main.remote', 'origin');
+  gitThere(notes, 'config', 'branch.main.merge', 'refs/heads/main');
+  await source.getByRole('button', { name: '更新', exact: true }).click();
+  await source.getByRole('button', { name: 'Push', exact: true }).click();
+  const confirmation = source.getByRole('region', { name: 'Git 操作の確認' });
+  await confirmation.getByRole('button', { name: 'Push', exact: true }).click();
+  await expect(source.getByRole('status').last()).toContainText('送信しました');
+  expect(gitThere(bare, 'log', '-1', '--format=%s', 'main')).toBe('Notes from the window');
+  // What was pushed elsewhere is fetched and pulled into the files there.
+  const elsewhere = path.join(base, 'elsewhere');
+  gitThere(base, 'clone', '-q', bare, elsewhere);
+  await writeFile(path.join(elsewhere, 'Knowledge_Base', 'from-elsewhere.md'), '# Elsewhere\n');
+  gitThere(elsewhere, 'add', '.');
+  gitThere(elsewhere, 'commit', '-qm', 'From elsewhere');
+  gitThere(elsewhere, 'push', '-q', 'origin', 'main');
+  await source.getByRole('button', { name: 'その他の Git 操作' }).click();
+  await page.getByRole('menuitem', { name: 'Fetch', exact: true }).click();
+  await expect(source.getByRole('status').last()).toContainText('取得しました');
+  await expect(source.locator('.git-ahead')).toHaveText('↑0 ↓1');
+  await source.getByRole('button', { name: 'Pull', exact: true }).click();
+  await confirmation.getByRole('button', { name: 'Pull', exact: true }).click();
+  await expect(source.getByRole('status').last()).toContainText('受信しました');
+  expect(await readFile(path.join(notes, 'Knowledge_Base', 'from-elsewhere.md'), 'utf8')).toBe(
+    '# Elsewhere\n',
+  );
+  await page.screenshot({ path: 'test-results/remote-hosts-git.png' });
+  await panel
+    .getByRole('radiogroup', { name: 'vault の表示' })
+    .getByRole('radio', { name: 'ファイル', exact: true })
+    .click();
+  await expect(
+    panel
+      .getByRole('region', { name: 'Lab notes', exact: true })
+      .getByRole('button', { name: 'from-elsewhere', exact: true }),
+  ).toBeVisible();
+
   // Taken off the list from its settings; the folder on the host stays.
   await panel.getByRole('button', { name: 'Remote lab の設定', exact: true }).click();
   await sheet.getByRole('button', { name: '一覧から外す' }).click();
@@ -655,5 +746,5 @@ if (pid)
 await rm(base, { recursive: true, force: true });
 expect(errors).toEqual([]);
 console.log(
-  'Remote hosts UI passed: host added and connected, folder made a vault, its Contents, Knowledge, Schema and settings changed from the window, taken off the list.',
+  'Remote hosts UI passed: host added and connected, folder made a vault, its Contents, Knowledge, Schema and settings changed from the window, its Git started, committed with the author set there, pushed and pulled, taken off the list.',
 );

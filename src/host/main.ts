@@ -41,6 +41,7 @@ import {
   isForwardedAgent,
   isForwardedConnection,
   isForwardedContents,
+  isForwardedGit,
   isForwardedKnowledge,
   isForwardedSettings,
   isForwardedRead,
@@ -87,7 +88,7 @@ import { GitAuthorStore } from '../git/author';
 import { approveGitConfig, GitConfigApprovals } from '../git/config-approval';
 import { EnvironmentService } from './environment';
 import { GitHubSignInService } from './github-sign-in';
-import { gitScope } from '../domain/git';
+import { gitScope, type GitStatus } from '../domain/git';
 import { isAppDocument } from './trust';
 import { BundleService } from './bundle';
 import { noteDirectory, openDailyNote } from './notes';
@@ -1009,6 +1010,16 @@ app
       cancelGitHubSignIn: () => githubSignIn.cancel(),
       gitAuthor: () => githubSignIn.author(),
       saveGitAuthor: (identity) => githubSignIn.saveAuthor(identity),
+      gitIdentity: (target) => git.identity(target),
+      // A vault here carries this device's author, which the settings change (ADR 062).
+      saveHostGitAuthor: async () => {
+        throw Error(
+          t(
+            'この vault はこのコンピューターにあります。作成者は設定で変更してください。',
+            'This vault is on this computer. Change its author in the settings.',
+          ),
+        );
+      },
       environment: () => environment.state(),
       saveEnvironment: (passphrase) => environment.save(passphrase),
       restoreEnvironment: async (input) => {
@@ -1417,6 +1428,31 @@ app
         ]);
         return { ...done, space: await remote.reload(scopeId) };
       },
+      // Its Git runs there, with the host's configuration and credentials (ADR 087). A
+      // pulled or merged `.irori/scope.json` is taken in there, and this device's record
+      // of the vault follows, as it does here.
+      gitSync: async (...args) => {
+        const scopeId = gitScope(args[0]);
+        try {
+          return await remote.forward<GitStatus>(scopeId, 'gitSync', args);
+        } finally {
+          if (args[1] === 'pull' || args[1] === 'merge')
+            await remote.reload(scopeId).catch(() => {});
+        }
+      },
+      // Its repository on GitHub, as the host's Git names it, opens here.
+      gitOpenRepository: async (target) => {
+        const status = await remote.forward<GitStatus>(gitScope(target), 'gitStatus', [target]);
+        const repository = status.remote?.repository;
+        if (!repository || !/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(repository))
+          throw Error(
+            t(
+              'GitHub のリポジトリ URL を確認できません。',
+              'Could not determine the GitHub repository URL.',
+            ),
+          );
+        await shell.openExternal(`https://github.com/${repository}`);
+      },
       // A file brought in from this device is written there piece by piece (ADR 084).
       createEntry: async (scopeId, directory, entry) => {
         const made = await remote.forward<Entry>(scopeId, 'createEntry', [
@@ -1629,7 +1665,8 @@ app
             isForwardedConnection(method) ||
             isForwardedContents(method) ||
             isForwardedKnowledge(method) ||
-            isForwardedSettings(method)
+            isForwardedSettings(method) ||
+            isForwardedGit(method)
           )
             return remote.forward(scopeId, method, args);
           if (isForwardedAgent(method)) return remote.agent(method, args);

@@ -38,6 +38,7 @@ import {
   type ForwardedAgent,
   type ForwardedConnection,
   type ForwardedContents,
+  type ForwardedGit,
   type ForwardedKnowledge,
   type ForwardedRead,
   type ForwardedSettings,
@@ -694,7 +695,8 @@ export class RemoteHosts implements RemoteVaults {
       | ForwardedConnection
       | ForwardedContents
       | ForwardedKnowledge
-      | ForwardedSettings,
+      | ForwardedSettings
+      | ForwardedGit,
     args: unknown[],
   ): Promise<T> {
     // A line of the protocol is JSON, where an argument left out would arrive as null.

@@ -32,6 +32,7 @@ import type {
   NewEntry,
 } from '../src/domain/types';
 import type { SchemaSettings } from '../src/domain/schema-settings';
+import type { GitConflict, GitDiff, GitIdentity, GitStatus } from '../src/domain/git';
 import type { NoteComment } from '../src/domain/comments';
 import type { TrashedNote } from '../src/domain/note-operations';
 import { broughtChunkBytes } from '../src/domain/connections';
@@ -689,6 +690,176 @@ test(
     assert.deepEqual(folder.space.contents, ['materials']);
     assert.equal(await at('materials/labels.csv'), 'a,b\n');
     assert.deepEqual((await remote.reload(vault.scopeId)).contents, ['materials']);
+  },
+);
+
+test(
+  'a vault on a host commits and syncs from the window, with the Git of its host',
+  posixOnly,
+  async (t) => {
+    const far = await farHost(t);
+    // Git on the far side: no author yet, nothing from the system, a branch named main.
+    const global = path.join(far.base, 'far gitconfig');
+    await writeFile(global, '[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n');
+    const previous = {
+      global: process.env.GIT_CONFIG_GLOBAL,
+      system: process.env.GIT_CONFIG_NOSYSTEM,
+    };
+    process.env.GIT_CONFIG_GLOBAL = global;
+    process.env.GIT_CONFIG_NOSYSTEM = '1';
+    t.after(() => {
+      for (const [key, value] of [
+        ['GIT_CONFIG_GLOBAL', previous.global],
+        ['GIT_CONFIG_NOSYSTEM', previous.system],
+      ] as const)
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+    });
+    // Another clone, where someone else works, signs as itself.
+    const git = (cwd: string, ...args: string[]) => {
+      const done = spawnSync(
+        'git',
+        ['-c', 'user.name=Elsewhere', '-c', 'user.email=elsewhere@example.invalid', ...args],
+        { cwd, encoding: 'utf8' },
+      );
+      assert.equal(done.status, 0, done.stderr);
+      return done.stdout.trim();
+    };
+    const { remote, host, events } = await hub(t, far);
+    await remote.connect(host.id);
+    const vault = await remote.register(host.id, far.code, 'Code', 'team');
+    const call = <T = GitStatus>(
+      method: Parameters<typeof remote.forward>[1],
+      ...args: unknown[]
+    ) => remote.forward<T>(vault.scopeId, method, args);
+
+    // An ordinary folder there starts Git from the window.
+    let status = await call('gitStatus', vault.scopeId);
+    assert.equal(status.available, false);
+    assert.ok(status.initializable);
+    status = await call('gitInit', vault.scopeId);
+    assert.equal(status.available, true);
+    assert.equal(status.branch, 'main');
+    // Its commits carry the author Git there names; with none, one is set there.
+    assert.deepEqual(await call<GitIdentity>('gitIdentity', vault.scopeId), {
+      name: '',
+      email: '',
+    });
+    const author = { name: 'Far Person', email: 'far@example.invalid' };
+    assert.deepEqual(await call<GitIdentity>('saveHostGitAuthor', vault.scopeId, author), author);
+    assert.match(await readFile(global, 'utf8'), /name = Far Person/);
+    assert.deepEqual(await call<GitIdentity>('gitIdentity', vault.scopeId), author);
+    // Staged and committed there, as the window does it.
+    status = await call(
+      'gitStageMany',
+      vault.scopeId,
+      status.changes.filter((change) => !change.blocked).map((change) => change.path),
+      true,
+      status.version,
+    );
+    status = await call('gitCommit', vault.scopeId, 'First notes', status.version);
+    assert.ok(status.head);
+    assert.equal(
+      git(far.code, 'log', '-1', '--format=%an <%ae> %s'),
+      'Far Person <far@example.invalid> First notes',
+    );
+    assert.deepEqual(status.changes, []);
+    assert.ok(events.some((event) => event.type === 'files' && event.scopeId === vault.scopeId));
+
+    // Pushed to its remote, with the host's own access to it.
+    const bare = path.join(far.base, 'code.git');
+    git(far.base, 'init', '-q', '--bare', bare);
+    git(bare, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+    git(far.code, 'remote', 'add', 'origin', bare);
+    git(far.code, 'config', 'branch.main.remote', 'origin');
+    git(far.code, 'config', 'branch.main.merge', 'refs/heads/main');
+    status = await call('gitStatus', vault.scopeId);
+    assert.ok(status.remote);
+    status = await call('gitSync', vault.scopeId, 'push', status.version);
+    assert.equal(git(bare, 'log', '-1', '--format=%s', 'main'), 'First notes');
+    assert.equal(status.ahead, 0);
+
+    // Fetched and pulled: what was pushed elsewhere arrives in the files there.
+    const elsewhere = path.join(far.base, 'elsewhere');
+    git(far.base, 'clone', '-q', bare, elsewhere);
+    const train = (rel: string) => path.join(rel, 'notes', 'train.md');
+    await writeFile(
+      train(elsewhere),
+      '# Training\n\nThe run uses the zebrafinch-42 seed.\nTwo epochs.\n',
+    );
+    git(elsewhere, 'commit', '-qam', 'Two epochs');
+    git(elsewhere, 'push', '-q', 'origin', 'main');
+    status = await call('gitSync', vault.scopeId, 'fetch', status.version);
+    assert.equal(status.behind, 1);
+    status = await call('gitSync', vault.scopeId, 'pull', status.version);
+    assert.equal(status.behind, 0);
+    assert.match(await readFile(train(far.code), 'utf8'), /Two epochs/);
+
+    // Both sides change one line. A push is refused in words; merging stops at the
+    // conflict, which is resolved, committed and pushed from the window.
+    await writeFile(
+      train(elsewhere),
+      '# Training\n\nThe run uses the zebrafinch-42 seed.\nThree epochs.\n',
+    );
+    git(elsewhere, 'commit', '-qam', 'Three epochs');
+    git(elsewhere, 'push', '-q', 'origin', 'main');
+    const note = await remote.read(vault.scopeId, 'notes/train.md');
+    await call('save', {
+      ...note,
+      text: '# Training\n\nThe run uses the zebrafinch-42 seed.\nFour epochs.\n',
+    });
+    // A file is staged from its diff, as the window shows it.
+    const diff = await call<GitDiff>('gitDiff', vault.scopeId, 'notes/train.md', false);
+    assert.match(diff.patch, /\+Four epochs/);
+    status = await call('gitStage', vault.scopeId, 'notes/train.md', true, diff.version);
+    status = await call('gitCommit', vault.scopeId, 'Four epochs', status.version);
+    await assert.rejects(call('gitSync', vault.scopeId, 'push', status.version), /rejected/);
+    status = await call('gitStatus', vault.scopeId);
+    status = await call('gitSync', vault.scopeId, 'fetch', status.version);
+    assert.equal(status.ahead, 1);
+    assert.equal(status.behind, 1);
+    await call('gitSync', vault.scopeId, 'merge', status.version).catch(() => undefined);
+    status = await call('gitStatus', vault.scopeId);
+    assert.equal(status.operation, 'merge');
+    assert.deepEqual(
+      status.changes.filter((change) => change.conflict).map((change) => change.path),
+      ['notes/train.md'],
+    );
+    const conflict = await call<GitConflict>('gitConflict', vault.scopeId, 'notes/train.md');
+    assert.match(conflict.ours ?? '', /Four epochs/);
+    assert.match(conflict.theirs ?? '', /Three epochs/);
+    status = await call(
+      'gitResolve',
+      vault.scopeId,
+      'notes/train.md',
+      '# Training\n\nThe run uses the zebrafinch-42 seed.\nThree or four epochs.\n',
+      conflict.version,
+    );
+    status = await call('gitCommit', vault.scopeId, 'Merge the epochs', status.version);
+    assert.equal(status.operation, 'none');
+    status = await call('gitSync', vault.scopeId, 'push', status.version);
+    assert.equal(git(bare, 'log', '-1', '--format=%s', 'main'), 'Merge the epochs');
+    // The lines the person wrote went with the commits, as from a vault here.
+    assert.notEqual(git(bare, 'for-each-ref', 'refs/notes/ai'), '');
+
+    // A declaration pulled there is taken in, and this device's record follows.
+    git(elsewhere, 'pull', '-q', '--no-rebase', 'origin', 'main');
+    const declaration = path.join(elsewhere, '.irori', 'scope.json');
+    const declared = JSON.parse(await readFile(declaration, 'utf8'));
+    await writeFile(declaration, JSON.stringify({ ...declared, name: 'Code lab' }, null, 2) + '\n');
+    git(elsewhere, 'commit', '-qam', 'Rename the vault');
+    git(elsewhere, 'push', '-q', 'origin', 'main');
+    status = await call('gitSync', vault.scopeId, 'fetch', status.version);
+    status = await call('gitSync', vault.scopeId, 'pull', status.version);
+    events.length = 0;
+    assert.equal((await remote.reload(vault.scopeId)).name, 'Code lab');
+    assert.ok(events.some((event) => event.type === 'vaults'));
+
+    // A submodule is added there, by the host's rules for where one may come from.
+    await assert.rejects(
+      call('gitSubmoduleAdd', vault.scopeId, { url: bare, path: 'notes/lib' }),
+      /GitHub/,
+    );
   },
 );
 

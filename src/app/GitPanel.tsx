@@ -12,6 +12,7 @@ import type {
   GitCommit,
   GitConflict,
   GitDiff,
+  GitIdentity,
   GitStatus,
   GitSubmodule,
   GitSyncAction,
@@ -24,6 +25,7 @@ import { displayLocale, t } from '../domain/i18n';
 import { ErrorMessage, errorText } from './ErrorMessage';
 import { PublishDialog } from './GitHubPublish';
 import { AddSubmoduleDialog, RepositoryPicker, UnfetchedSubmodule } from './GitSubmodules';
+import { authorComplete, HostGitAuthor, HostGitNote } from './HostGitAuthor';
 import './git-panel.css';
 const host = window.irori;
 // A function so each entry is read in the language of the current render.
@@ -333,8 +335,8 @@ function RepositoryPanel({
         `An agent runs in this ${kindWord(space)}. Pull and merge, which change its files, can be done once the run ends.`,
       )
     : undefined;
-  // A vault on an SSH host shows its status and diffs; nothing here changes it (ADR 061).
-  const shownOnly = !!space.host;
+  // A vault on an SSH host is committed and synced there, by the host's Git (ADR 087).
+  const onHost = !!space.host;
   const target: GitTarget = repository ? { scopeId: space.scopeId, repository } : space.scopeId;
   // Paths Git reports are the repository's; the vault's layers are decided from its root.
   const prefix = repository ? repository + '/' : '';
@@ -444,6 +446,21 @@ function RepositoryPanel({
       cancelled = true;
     };
   }, [space.scopeId, externalRevision, conflictDirty]);
+  // Who a commit on an SSH host carries is Git's configuration there (ADR 087). It is read
+  // again with each status, so an author set in the host's terminal shows after a refresh.
+  const [hostAuthor, setHostAuthor] = useState<{ identity?: GitIdentity; error?: string }>({});
+  const gitReady = !!status?.available;
+  useEffect(() => {
+    if (!onHost || !gitReady) return;
+    let live = true;
+    void host.gitIdentity(target).then(
+      (identity) => live && setHostAuthor({ identity }),
+      (e) => live && setHostAuthor({ error: errorText(e) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [space.scopeId, repository, gitReady, revision]);
   async function perform(fn: () => Promise<GitStatus | void>, success = '') {
     if (active.current) {
       setNotice(t('別の Git 操作を実行中です。', 'Another Git operation is running.'));
@@ -580,7 +597,7 @@ function RepositoryPanel({
       </p>
     );
   if (!status.available)
-    return status.initializable && !shownOnly ? (
+    return status.initializable ? (
       <div className="git-empty-state">
         <EmptyState
           isCompact
@@ -626,6 +643,7 @@ function RepositoryPanel({
     status.operation !== 'other' &&
     !conflicts.length &&
     !staged.some((c) => c.blocked) &&
+    (!onHost || authorComplete(hostAuthor.identity)) &&
     (!!staged.length || status.operation === 'merge');
   const canSync = !!status.remote && !!status.head && !!status.branch;
   const remoteLabel = `${status.remote?.label ?? t('リモート未設定', 'No remote set')} / ${status.remote?.branch ?? ''}`;
@@ -682,9 +700,10 @@ function RepositoryPanel({
             {t('受信元', 'Fetches from')}: {status.remote.fetchLabel}
           </small>
         )}
+        {onHost && <HostGitNote space={space} />}
         {!status.remote &&
           !repository &&
-          !shownOnly &&
+          !onHost &&
           (status.head && status.branch ? (
             <Button
               className="git-publish"
@@ -716,125 +735,128 @@ function RepositoryPanel({
             })
           }
         />
-        {!shownOnly && (
-          <>
-            <DropdownMenu
-              placement="below"
-              alignment="start"
-              renderTrigger={(trigger) => (
-                <IconButton
-                  {...trigger}
-                  variant="secondary"
-                  className="git-more-actions"
-                  label={t('その他の Git 操作', 'More Git actions')}
-                  icon={<Icon name="more" size={15} />}
-                />
-              )}
-            >
-              <DropdownMenuItem
-                label="Fetch"
-                isDisabled={busy || conflictDirty || draftBlocked || !canSync}
-                onClick={() =>
-                  void perform(
-                    () => host.gitSync(target, 'fetch', status.version),
-                    t('取得しました。', 'Fetched.'),
-                  )
-                }
-              />
-              <DropdownMenuItem
-                label={<span title={heldNote}>{t('履歴を統合', 'Merge history')}</span>}
-                isDisabled={
-                  busy || held || !canSync || !!status.changes.length || status.operation !== 'none'
-                }
-                onClick={() => confirm('merge')}
-              />
-              {status.remote?.repository && (
-                <DropdownMenuItem
-                  label={t('GitHub を開く', 'Open on GitHub')}
-                  isDisabled={busy}
-                  onClick={() =>
-                    void host.gitOpenRepository(target).catch((e) => setError(errorText(e)))
-                  }
-                />
-              )}
-              {!repository && (
-                <DropdownMenuItem
-                  label={t('submodule を追加…', 'Add a submodule…')}
-                  isDisabled={busy || conflictDirty || draftBlocked || status.operation !== 'none'}
-                  onClick={onAddSubmodule}
-                />
-              )}
-            </DropdownMenu>
-            <Button
-              className="git-pull"
-              label="Pull"
-              icon={<Icon name="down" size={14} />}
-              disabled={
-                busy ||
-                held ||
-                conflictDirty ||
-                !canSync ||
-                !!status.changes.length ||
-                status.operation !== 'none'
-              }
-              title={heldNote}
-              onClick={() => confirm('pull')}
+        <DropdownMenu
+          placement="below"
+          alignment="start"
+          renderTrigger={(trigger) => (
+            <IconButton
+              {...trigger}
+              variant="secondary"
+              className="git-more-actions"
+              label={t('その他の Git 操作', 'More Git actions')}
+              icon={<Icon name="more" size={15} />}
             />
-            <Button
-              variant="primary"
-              className="git-push"
-              label="Push"
-              icon={<Icon name="up" size={14} />}
-              disabled={
-                busy || conflictDirty || draftBlocked || !canSync || status.operation !== 'none'
-              }
-              onClick={() => confirm('push')}
-            />
-          </>
-        )}
-      </div>
-      {!shownOnly && (
-        <form
-          className="git-commit-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!canCommit || !message.trim()) return;
-            void perform(
-              async () => {
-                const acknowledged = messageDraft.snapshot().record?.revision;
-                const value = await host.gitCommit(target, message, status.version);
-                if (!(await messageDraft.clear(acknowledged)))
-                  throw Error(
-                    t('下書きの完了を保存できませんでした。', 'Could not mark the draft complete.'),
-                  );
-                return value;
-              },
-              t('コミットしました。', 'Committed.'),
-            );
-          }}
+          )}
         >
-          <input
-            aria-label={t('commit メッセージ', 'Commit message')}
-            value={message}
-            onChange={(e) => messageDraft.setText(e.target.value)}
-            placeholder={t('メッセージ', 'Message')}
-            maxLength={10000}
-            disabled={busy || !messageDraft.ready}
-            required
+          <DropdownMenuItem
+            label="Fetch"
+            isDisabled={busy || conflictDirty || draftBlocked || !canSync}
+            onClick={() =>
+              void perform(
+                () => host.gitSync(target, 'fetch', status.version),
+                t('取得しました。', 'Fetched.'),
+              )
+            }
           />
-          <Button
-            type="submit"
-            variant="primary"
-            size="md"
-            label={t('コミット', 'Commit')}
-            icon={<Icon name="check" size={14} />}
-            disabled={busy || !canCommit || !message.trim()}
-          >
-            {t('コミット', 'Commit')}
-            {staged.length ? ` (${staged.length})` : ''}
-          </Button>
-        </form>
+          <DropdownMenuItem
+            label={<span title={heldNote}>{t('履歴を統合', 'Merge history')}</span>}
+            isDisabled={
+              busy || held || !canSync || !!status.changes.length || status.operation !== 'none'
+            }
+            onClick={() => confirm('merge')}
+          />
+          {status.remote?.repository && (
+            <DropdownMenuItem
+              label={t('GitHub を開く', 'Open on GitHub')}
+              isDisabled={busy}
+              onClick={() =>
+                void host.gitOpenRepository(target).catch((e) => setError(errorText(e)))
+              }
+            />
+          )}
+          {!repository && (
+            <DropdownMenuItem
+              label={t('submodule を追加…', 'Add a submodule…')}
+              isDisabled={busy || conflictDirty || draftBlocked || status.operation !== 'none'}
+              onClick={onAddSubmodule}
+            />
+          )}
+        </DropdownMenu>
+        <Button
+          className="git-pull"
+          label="Pull"
+          icon={<Icon name="down" size={14} />}
+          disabled={
+            busy ||
+            held ||
+            conflictDirty ||
+            !canSync ||
+            !!status.changes.length ||
+            status.operation !== 'none'
+          }
+          title={heldNote}
+          onClick={() => confirm('pull')}
+        />
+        <Button
+          variant="primary"
+          className="git-push"
+          label="Push"
+          icon={<Icon name="up" size={14} />}
+          disabled={
+            busy || conflictDirty || draftBlocked || !canSync || status.operation !== 'none'
+          }
+          onClick={() => confirm('push')}
+        />
+      </div>
+      {onHost && (
+        <HostGitAuthor
+          space={space}
+          identity={hostAuthor.identity}
+          error={hostAuthor.error}
+          disabled={busy}
+          onSaved={(identity) => setHostAuthor({ identity })}
+        />
       )}
+      <form
+        className="git-commit-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!canCommit || !message.trim()) return;
+          void perform(
+            async () => {
+              const acknowledged = messageDraft.snapshot().record?.revision;
+              const value = await host.gitCommit(target, message, status.version);
+              if (!(await messageDraft.clear(acknowledged)))
+                throw Error(
+                  t('下書きの完了を保存できませんでした。', 'Could not mark the draft complete.'),
+                );
+              return value;
+            },
+            t('コミットしました。', 'Committed.'),
+          );
+        }}
+      >
+        <input
+          aria-label={t('commit メッセージ', 'Commit message')}
+          value={message}
+          onChange={(e) => messageDraft.setText(e.target.value)}
+          placeholder={t('メッセージ', 'Message')}
+          maxLength={10000}
+          disabled={busy || !messageDraft.ready}
+          required
+        />
+        <Button
+          type="submit"
+          variant="primary"
+          size="md"
+          label={t('コミット', 'Commit')}
+          icon={<Icon name="check" size={14} />}
+          disabled={busy || !canCommit || !message.trim()}
+        >
+          {t('コミット', 'Commit')}
+          {staged.length ? ` (${staged.length})` : ''}
+        </Button>
+      </form>
       {(messageDraft.error || storedResolution.error) && (
         <div className="git-notice error" role="alert">
           <p>{messageDraft.error || storedResolution.error}</p>
@@ -907,39 +929,37 @@ function RepositoryPanel({
                 <h3>
                   {group.title}
                   <span>{group.entries.length}</span>
-                  {!shownOnly && (
-                    <button
-                      className="git-stage-all"
-                      disabled={
-                        busy ||
-                        conflictDirty ||
-                        status.operation === 'other' ||
-                        !group.entries.some(
-                          (entry) => !entry.conflict && (group.staged || !entry.blocked),
-                        )
-                      }
-                      onClick={() =>
-                        void perform(
-                          () =>
-                            host.gitStageMany(
-                              target,
-                              group.entries
-                                .filter(
-                                  (entry) => !entry.conflict && (group.staged || !entry.blocked),
-                                )
-                                .map((entry) => entry.path),
-                              !group.staged,
-                              status.version,
-                            ),
-                          group.staged
-                            ? t('対象をすべて外しました。', 'Unstaged everything.')
-                            : t('すべて追加しました。', 'Staged all.'),
-                        )
-                      }
-                    >
-                      {group.staged ? t('すべて解除', 'Unstage all') : t('すべて追加', 'Stage all')}
-                    </button>
-                  )}
+                  <button
+                    className="git-stage-all"
+                    disabled={
+                      busy ||
+                      conflictDirty ||
+                      status.operation === 'other' ||
+                      !group.entries.some(
+                        (entry) => !entry.conflict && (group.staged || !entry.blocked),
+                      )
+                    }
+                    onClick={() =>
+                      void perform(
+                        () =>
+                          host.gitStageMany(
+                            target,
+                            group.entries
+                              .filter(
+                                (entry) => !entry.conflict && (group.staged || !entry.blocked),
+                              )
+                              .map((entry) => entry.path),
+                            !group.staged,
+                            status.version,
+                          ),
+                        group.staged
+                          ? t('対象をすべて外しました。', 'Unstaged everything.')
+                          : t('すべて追加しました。', 'Staged all.'),
+                      )
+                    }
+                  >
+                    {group.staged ? t('すべて解除', 'Unstage all') : t('すべて追加', 'Stage all')}
+                  </button>
                 </h3>
                 {!group.entries.length && <p className="muted">—</p>}
                 {group.entries.map((entry) => {
@@ -979,42 +999,40 @@ function RepositoryPanel({
                         </span>
                         {entry.blocked && <small>{t('対象外', 'Excluded')}</small>}
                       </button>
-                      {!shownOnly && (
-                        <button
-                          className="git-stage-file"
-                          aria-label={
+                      <button
+                        className="git-stage-file"
+                        aria-label={
+                          group.staged
+                            ? t(`${entry.path} をステージから外す`, `Unstage ${entry.path}`)
+                            : t(`${entry.path} をステージする`, `Stage ${entry.path}`)
+                        }
+                        title={
+                          group.staged ? t('ステージから外す', 'Unstage') : t('ステージ', 'Stage')
+                        }
+                        disabled={
+                          busy ||
+                          conflictDirty ||
+                          entry.conflict ||
+                          status.operation === 'other' ||
+                          (!group.staged && !!entry.blocked)
+                        }
+                        onClick={() =>
+                          void perform(
+                            () =>
+                              host.gitStageMany(
+                                target,
+                                [entry.path],
+                                !group.staged,
+                                status.version,
+                              ),
                             group.staged
-                              ? t(`${entry.path} をステージから外す`, `Unstage ${entry.path}`)
-                              : t(`${entry.path} をステージする`, `Stage ${entry.path}`)
-                          }
-                          title={
-                            group.staged ? t('ステージから外す', 'Unstage') : t('ステージ', 'Stage')
-                          }
-                          disabled={
-                            busy ||
-                            conflictDirty ||
-                            entry.conflict ||
-                            status.operation === 'other' ||
-                            (!group.staged && !!entry.blocked)
-                          }
-                          onClick={() =>
-                            void perform(
-                              () =>
-                                host.gitStageMany(
-                                  target,
-                                  [entry.path],
-                                  !group.staged,
-                                  status.version,
-                                ),
-                              group.staged
-                                ? t('ステージから外しました。', 'Unstaged.')
-                                : t('ステージに追加しました。', 'Staged.'),
-                            )
-                          }
-                        >
-                          <Icon name={group.staged ? 'minus' : 'plus'} size={13} />
-                        </button>
-                      )}
+                              ? t('ステージから外しました。', 'Unstaged.')
+                              : t('ステージに追加しました。', 'Staged.'),
+                          )
+                        }
+                      >
+                        <Icon name={group.staged ? 'minus' : 'plus'} size={13} />
+                      </button>
                     </div>
                   );
                 })}
@@ -1084,7 +1102,7 @@ function RepositoryPanel({
                         : t('作業差分', 'Working diff')}
                   </span>
                 )}
-                {selection && diff && !chosen?.conflict && !shownOnly && (
+                {selection && diff && !chosen?.conflict && (
                   <Button
                     variant="secondary"
                     size="md"
@@ -1206,7 +1224,7 @@ function RepositoryPanel({
                       </details>
                     ))}
                   </div>
-                  {conflict.editable && !shownOnly ? (
+                  {conflict.editable ? (
                     <div className="git-resolution">
                       <label>
                         {t('統合する内容', 'Merged content')}

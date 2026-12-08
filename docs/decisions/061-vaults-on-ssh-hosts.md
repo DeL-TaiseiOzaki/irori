@@ -8,8 +8,9 @@ Amended by [ADR 083](083-a-vault-on-an-ssh-host-connects-folders-of-its-host.md)
 [ADR 085](085-a-vault-on-an-ssh-host-edits-its-knowledge-from-the-window.md)
 (0.3.35): its knowledge is edited from the window; and by
 [ADR 086](086-a-vault-on-an-ssh-host-changes-its-schema-and-settings-from-the-window.md)
-(0.3.36): its Schema and settings change from the window (D7 keeps Git's writing
-operations).
+(0.3.36): its Schema and settings change from the window; and by
+[ADR 087](087-a-vault-on-an-ssh-host-commits-and-syncs-from-the-window.md)
+(0.3.37): its Git commits and syncs from the window.
 Builds on [ADR 033](033-vaults.md) (vaults), [ADR 050](050-vault-agents-and-their-sub-agents.md)
 (a hand-off is `irori call`), [ADR 042](042-waiting-folders-and-work-folders.md)
 (work folders) and [ADR 051](051-multiple-windows.md) (several windows). Keeps
@@ -177,6 +178,11 @@ weighed and dropped:
    change from the window too, on its host
    ([ADR 086](086-a-vault-on-an-ssh-host-changes-its-schema-and-settings-from-the-window.md)).
    Git's commit and sync stay on the host.*
+   *Amended 2026-12-08 (0.3.37), owner request: its Git is staged, committed,
+   fetched, pulled, merged and pushed from the window, by the host's Git with
+   the host's configuration and access, under an author set there
+   ([ADR 087](087-a-vault-on-an-ssh-host-commits-and-syncs-from-the-window.md)).
+   Nothing of decision 7's "shown, not changed" remains.*
 8. **The irori agent reaches it, and only the irori agent.** In irori mode the
    workspace's vaults are handed as before. For one on a host:
    - `irori call` starts its vault agent **on the host**, in the vault, through
