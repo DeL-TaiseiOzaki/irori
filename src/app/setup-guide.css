@@ -191,6 +191,7 @@
 }
 .setup-author input,
 .setup-field input,
+.setup-field select,
 .setup-repositories input {
   height: 32px;
   padding: 0 10px;
@@ -248,7 +249,8 @@
   font-size: 12.5px;
   color: var(--tx-2);
 }
-.setup-field input {
+.setup-field input,
+.setup-field select {
   max-width: 420px;
   height: 36px;
   font-size: 14px;

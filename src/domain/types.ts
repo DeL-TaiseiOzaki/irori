@@ -608,6 +608,16 @@ export interface HostAPI {
   /** Fetches the files of one submodule not yet here, or of every such submodule. */
   gitSubmoduleInit(scopeId: string, path?: string): Promise<import('./git').GitSubmodules>;
   gitClone(input: CloneRepository): Promise<import('./git').CloneResult>;
+  /** The branches of a GitHub repository not cloned yet, for choosing the one a clone checks out. */
+  gitRemoteBranches(url: string): Promise<import('./git').RemoteBranches>;
+  /** The branches the vault's repository, or one of its submodules, can switch to. */
+  gitBranches(target: GitTarget): Promise<import('./git').GitBranches>;
+  /**
+   * Checks out another branch of the vault's repository or a submodule; one only
+   * its remote has is fetched and made here, tracking it. Nothing uncommitted may
+   * be in the way.
+   */
+  gitSwitchBranch(target: GitTarget, branch: string, version: string): Promise<GitStatus>;
   /** Makes a vault that is an ordinary folder a Git repository on `main`. */
   gitInit(scopeId: string): Promise<GitStatus>;
   /** The account the GitHub CLI is signed in to and its organizations. */
@@ -678,6 +688,13 @@ export interface HostAPI {
   cloneRepository(scopeId: string, mountId: string, parent: string): Promise<void>;
   /** Fetches a repository's clone and moves its branch forward when nothing stands in the way. */
   updateRepository(scopeId: string, mountId: string): Promise<RepositoryUpdate>;
+  /** The branches a repository's clone on this device can switch to. */
+  repositoryBranches(scopeId: string, mountId: string): Promise<import('./git').GitBranches>;
+  /**
+   * Checks out another branch in a repository's clone on this device and records
+   * it as the branch the connection shows (ADR 046).
+   */
+  switchRepositoryBranch(scopeId: string, mountId: string, branch: string): Promise<void>;
   /** Chooses the folder a local connection uses on this device. */
   bindLocalFolder(scopeId: string, mountId: string, path: string): Promise<void>;
   renameCloud(scopeId: string, mountId: string, name: string): Promise<void>;

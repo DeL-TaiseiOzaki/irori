@@ -23,6 +23,12 @@ For a [vault on an SSH host](ssh-hosts.md#section-10), Git runs on the host, wit
 
 While an agent runs, you can still stage, commit, push, and fetch. **Pull**, **Merge history**, resolving a conflict, and fetching a submodule change the vault's files, so they wait until runs in that vault end; runs in other vaults do not hold them. While a routine runs, every Git operation waits so that its record of changes stays right.
 
+## Switch branches
+
+Choose the branch name in the repository row of **Changes** to open **Switch branch**. Pick a branch and choose **Switch**. The list holds this computer's branches and, under **Only on the remote**, branches only the remote has. A remote-only branch is fetched, and a local branch of the same name is made to track it. When the remote cannot be reached, the list shows the branches last fetched.
+
+A switch waits until nothing is uncommitted and no other Git operation is underway: commit or discard changes first. It is also refused when the branch has no definition of this vault (`.irori/scope.json`) or has another vault's. Because switching changes the vault's files, it waits, like **Pull**, until runs in that vault end. Switching the vault moves its submodules to the commits that branch records, as a pull does.
+
 ## Review history and conflicts
 
 Open earlier commits and diffs in **History**. To integrate diverged history, choose **More Git actions → Merge history**.
@@ -39,7 +45,7 @@ This requires the GitHub CLI `gh` and its authentication. Review the account, re
 
 A vault can hold other GitHub repositories as submodules. In **Changes**, choose **More Git actions → Add a submodule…**, enter the **GitHub repository URL** and a new **Folder** in Knowledge, and choose **Add**. Git stages the submodule; commit it in the vault to record it.
 
-Once a vault has submodules, the **Repository** picker in **Changes** chooses the vault or a submodule. Each commits, pushes, pulls and keeps its history on its own, and the vault records which commit each submodule is on.
+Once a vault has submodules, the **Repository** picker in **Changes** chooses the vault or a submodule. Each commits, pushes, pulls and keeps its history and branches on its own, and the vault records which commit each submodule is on. A submodule's branch is [switched](#section-4) from its branch name too; that changes the submodule's commit, so commit it in the vault to record it.
 
 Pulling the vault moves a submodule along when it has nothing uncommitted. A submodule that cannot move stays where it is, and the result says so. Cloning a vault with **Clone from GitHub** on the start screen fetches its submodules too. A submodule not fetched yet shows as **Not fetched**, with **Fetch**.
 
@@ -50,6 +56,8 @@ A vault's Contents can hold a GitHub repository, such as a project's code. In th
 The vault records only the repository's URL, in `.irori/repositories.json`; each computer keeps its own clone. On another computer, the connection's **Clone** clones it where you choose.
 
 A repository connection is read-only unless you turn on **Allow editing**. **Update** fetches and moves the checked-out branch forward. It changes nothing, and says why, when the clone has uncommitted changes or commits of its own. irori does not commit or push there; use a terminal or an agent. See [synced folders](sync-folders.md) for what all connections share.
+
+**Switch branch** moves the clone to one of its branches or to a branch only the remote has. It waits until nothing is uncommitted. The branch chosen is recorded in `.irori/repositories.json`, so another computer's **Clone** checks out that branch too.
 
 **GitHub repositories and branches**, the branch button in the explorer's Knowledge heading and on the Knowledge card of a vault's home, lists the vault's own repository, its submodules and the repositories connected in Contents, each with its branch. **Open on GitHub** opens one at that branch.
 

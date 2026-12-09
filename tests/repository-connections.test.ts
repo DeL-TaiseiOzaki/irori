@@ -133,6 +133,50 @@ test('最新にする moves the clone forward, and refuses when it has changes o
   assert.equal(await readFile(path.join(clone, 'README.md'), 'utf8'), 'Edited here\n');
 });
 
+test("A repository's clone switches to another branch, which the vault records for other devices", async (t) => {
+  const { space, cloud, clones, git, base } = await repositoryFixture(t);
+  const { mountId } = await cloud.addRepository({
+    scopeId: space.scopeId,
+    url,
+    folder: clones,
+    existing: false,
+    contentsRoot: 'contents',
+    name: 'project',
+  });
+  const clone = path.join(clones, 'project');
+  // Someone pushes a branch with a guide main lacks.
+  const work = path.join(base, 'author');
+  await git(work, 'checkout', '--quiet', '-b', 'docs/v2');
+  await writeFile(path.join(work, 'guide.md'), '# Guide v2\n');
+  await git(work, 'add', '.');
+  await git(work, 'commit', '--quiet', '-m', 'Guide v2');
+  await git(work, 'push', '--quiet', 'origin', 'docs/v2');
+  assert.deepEqual(await cloud.repositoryBranches(space.scopeId, mountId), {
+    current: 'main',
+    local: ['main'],
+    remote: ['docs/v2'],
+  });
+  await cloud.switchRepositoryBranch(space.scopeId, mountId, 'docs/v2');
+  assert.equal(await readFile(path.join(clone, 'guide.md'), 'utf8'), '# Guide v2\n');
+  const branch = (await git(clone, 'branch', '--show-current')).stdout.trim();
+  assert.equal(branch, 'docs/v2');
+  const [connection] = await cloud.connections(space.scopeId);
+  assert.equal(connection.provider === 'github' && connection.branch, 'docs/v2');
+  // Back to a branch it has, then nothing moves over its own changes.
+  await cloud.switchRepositoryBranch(space.scopeId, mountId, 'main');
+  await assert.rejects(readFile(path.join(clone, 'guide.md')), { code: 'ENOENT' });
+  await writeFile(path.join(clone, 'README.md'), 'Edited here\n');
+  await assert.rejects(
+    cloud.switchRepositoryBranch(space.scopeId, mountId, 'docs/v2'),
+    /uncommitted|コミットしていない/,
+  );
+  assert.equal((await git(clone, 'branch', '--show-current')).stdout.trim(), 'main');
+  await assert.rejects(
+    cloud.switchRepositoryBranch(space.scopeId, mountId, '--orphan'),
+    /branch name|ブランチ名/,
+  );
+});
+
 test('Another device clones the recorded repository, or uses its own clone of it', async (t) => {
   const { files, space, cloud, clones, git, base } = await repositoryFixture(t);
   const { mountId } = await cloud.addRepository({

@@ -1,4 +1,5 @@
 import { _electron as electron, expect } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile, readFile, readlink, lstat, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -31,8 +32,62 @@ const sharedLink = path.join(spaces[0].root, 'contents', '共有 資料');
 for (const folder of [drive, research]) await mkdir(folder, { recursive: true });
 await writeFile(path.join(drive, 'memo.md'), '# 共有メモ\n');
 await writeFile(path.join(research, 'memo.md'), '# 研究メモ\n');
+// A clone on this computer of github.com/owner/project, with a second branch. Git reaches
+// the repository through a disposable configuration's URL rewrite to a folder, which irori's
+// HTTPS- and SSH-only transports refuse, so no request leaves this computer.
+const gitConfig = path.join(base, 'gitconfig');
+const projectSeed = path.join(base, 'project-seed'),
+  projectRemote = path.join(base, 'remotes', 'project.git'),
+  projectClone = path.join(base, 'Code', 'project');
+const fixtureGit = (cwd: string, ...args: string[]) =>
+  execFileSync(
+    'git',
+    [
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=fixture@example.invalid',
+      '-c',
+      'commit.gpgsign=false',
+      ...args,
+    ],
+    {
+      cwd,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, GIT_CONFIG_GLOBAL: gitConfig },
+    },
+  );
+await writeFile(gitConfig, '');
+await mkdir(projectSeed);
+fixtureGit(projectSeed, 'init', '-q', '-b', 'main');
+await writeFile(path.join(projectSeed, 'README.md'), '# Project\n');
+fixtureGit(projectSeed, 'add', '.');
+fixtureGit(projectSeed, 'commit', '-qm', 'First');
+fixtureGit(projectSeed, 'checkout', '-q', '-b', 'docs');
+await writeFile(path.join(projectSeed, 'guide.md'), '# Guide\n');
+fixtureGit(projectSeed, 'add', '.');
+fixtureGit(projectSeed, 'commit', '-qm', 'Guide');
+fixtureGit(projectSeed, 'checkout', '-q', 'main');
+await mkdir(path.dirname(projectRemote), { recursive: true });
+await mkdir(path.dirname(projectClone), { recursive: true });
+fixtureGit(base, 'clone', '-q', '--bare', projectSeed, projectRemote);
+fixtureGit(base, 'clone', '-q', projectRemote, projectClone);
+fixtureGit(projectClone, 'branch', '-q', 'docs', 'origin/docs');
+fixtureGit(projectClone, 'remote', 'set-url', 'origin', 'https://github.com/owner/project.git');
+fixtureGit(
+  base,
+  'config',
+  '--file',
+  gitConfig,
+  `url.${projectRemote}.insteadOf`,
+  'https://github.com/owner/project.git',
+);
 await chooseJapanese(files.dataDir);
-const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
+const env = {
+  ...process.env,
+  IRORI_DATA_DIR: files.dataDir,
+  GIT_CONFIG_GLOBAL: gitConfig,
+} as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
 const launch = () =>
   electron.launch({
@@ -177,6 +232,42 @@ try {
   await adopted.getByRole('button', { name: '接続先の操作' }).click();
   await page.getByRole('menuitem', { name: '登録を解除', exact: true }).click();
   await expect(adopted).toHaveCount(0);
+  // A clone of a GitHub repository switches to another branch from its card, and the
+  // vault records that branch for the clone another computer makes.
+  await dialog.getByRole('button', { name: 'GitHub', exact: true }).click();
+  await dialog.getByLabel('URL').fill('https://github.com/owner/project.git');
+  await choose(projectClone);
+  await dialog.getByRole('button', { name: '手元のクローンを選ぶ', exact: true }).click();
+  await dialog.getByRole('button', { name: '登録して接続', exact: true }).click();
+  const project = cards.filter({ hasText: 'owner/project' });
+  await expect(project.locator('.connection-state')).toHaveText('接続済み');
+  await project.getByRole('button', { name: 'ブランチを切り替え', exact: true }).click();
+  const switcher = page.getByRole('form', { name: 'ブランチを切り替え' });
+  const branchChoice = switcher.getByRole('combobox', { name: 'ブランチ', exact: true });
+  await expect(branchChoice.locator('option')).toHaveText([
+    'ブランチを選んでください',
+    'docs',
+    'main（現在）',
+  ]);
+  // The rewritten remote is out of reach, so the list is the clone's as last fetched.
+  await expect(switcher.getByRole('note')).toContainText('前回取得した');
+  await branchChoice.selectOption('docs');
+  await switcher.getByRole('button', { name: '切り替え', exact: true }).click();
+  await expect(switcher).toHaveCount(0);
+  await expect(project).toContainText('owner/project · docs');
+  await expect(project.getByRole('status')).toHaveText('docs に切り替えました。');
+  expect(fixtureGit(projectClone, 'branch', '--show-current').toString().trim()).toBe('docs');
+  expect(await readFile(path.join(projectClone, 'guide.md'), 'utf8')).toBe('# Guide\n');
+  expect(
+    JSON.parse(await readFile(path.join(spaces[0].root, '.irori/repositories.json'), 'utf8'))[0]
+      .branch,
+  ).toBe('docs');
+  await project.getByRole('button', { name: '接続先の操作' }).click();
+  await page.getByRole('menuitem', { name: '接続を解除' }).click();
+  await expect(project.locator('.connection-state')).toHaveText('未接続');
+  await project.getByRole('button', { name: '接続先の操作' }).click();
+  await page.getByRole('menuitem', { name: '登録を解除', exact: true }).click();
+  await expect(project).toHaveCount(0);
 } finally {
   await app.close();
 }
@@ -232,6 +323,7 @@ try {
           'dialog text contrast in light and dark themes',
           'disconnect removes only the link; unregistering keeps the folder files',
           'links left without records listed as unregistered, registered again or removed alone',
+          "a GitHub repository's own clone, registered and connected, switches to another branch from its card, which the vault records",
           'restart reconnects folders; one unreadable record does not stop another vault',
           'device paths excluded from portable records',
         ],

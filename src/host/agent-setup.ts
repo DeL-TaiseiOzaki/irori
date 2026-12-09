@@ -526,7 +526,10 @@ export class AgentSetup {
         `${JSON.stringify(destination)} already exists. Name another folder with --folder, or register a checkout with "irori add".`,
       );
     }
-    const cloned = await this.host.git.clone({ url: command.url, parent, name: folder }, true);
+    const cloned = await this.host.git.clone(
+      { url: command.url, parent, name: folder, ...(command.branch && { branch: command.branch }) },
+      true,
+    );
     const space = await this.register(
       cloned.path,
       command.name ?? repository.split('/')[1],
@@ -701,7 +704,10 @@ export class AgentSetup {
         name: command.name ?? (command.kind === 'clone' ? repository!.split('/')[1] : folder),
         ...(command.category && { category: command.category }),
         ...(command.layers && { layers: command.layers }),
-        ...(command.kind === 'clone' && { url: command.url }),
+        ...(command.kind === 'clone' && {
+          url: command.url,
+          ...(command.branch && { branch: command.branch }),
+        }),
       }));
     }
     return vaultRegistered(

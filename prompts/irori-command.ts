@@ -78,10 +78,11 @@ irori list
   work in, and whether they are in this workspace. Then the vaults on SSH
   hosts, the workspaces, and where new vaults go.
 
-irori clone <GitHub URL or owner/name> [--folder <name>] [--parent <folder>] [--name <vault name>] [--category <category>] [--layers <layers>]
+irori clone <GitHub URL or owner/name> [--branch <branch>] [--folder <name>] [--parent <folder>] [--name <vault name>] [--category <category>] [--layers <layers>]
   Clones the repository into a new folder and registers it as a vault in
   this workspace. A repository already registered here joins the workspace
   instead. The folder is the repository's name unless --folder says otherwise.
+  The clone checks out --branch, or the repository's default branch.
   --category is optional: personal, team, organization or a name of your
   own, one line of at most 40 characters. A vault has none unless given one.
   --layers says which layers the vault has, as for "irori set": a repository

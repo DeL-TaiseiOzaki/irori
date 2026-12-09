@@ -134,6 +134,30 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
   );
   await chmod(gh, 0o755);
   const { home, launch } = await device('git', bin);
+  // octo/notes is a folder here, with a second branch to choose; no request reaches GitHub.
+  const notesSeed = path.join(base, 'notes-seed'),
+    notesRemote = path.join(base, 'notes.git');
+  const fixtureGit = (cwd: string, ...args: string[]) =>
+    execFileSync(
+      'git',
+      ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...args],
+      { cwd, stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+  await mkdir(notesSeed);
+  fixtureGit(notesSeed, 'init', '-q', '-b', 'main');
+  await writeFile(path.join(notesSeed, 'README.md'), '# Notes\n');
+  fixtureGit(notesSeed, 'add', '.');
+  fixtureGit(notesSeed, 'commit', '-qm', 'Notes', '--no-gpg-sign');
+  fixtureGit(notesSeed, 'branch', 'drafts');
+  fixtureGit(base, 'clone', '-q', '--bare', notesSeed, notesRemote);
+  fixtureGit(
+    base,
+    'config',
+    '--file',
+    path.join(home, '.gitconfig'),
+    `url.${notesRemote}.insteadOf`,
+    'https://github.com/octo/notes.git',
+  );
   const app = await launch();
   try {
     const page = await open(app);
@@ -172,6 +196,11 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
     const list = page.getByRole('radiogroup', { name: 'リポジトリ' });
     await expect(list.getByRole('radio')).toHaveCount(2);
     await list.getByRole('radio', { name: /octo\/notes/ }).click();
+    // Its branches are offered, the default first and chosen.
+    const branch = page.getByRole('combobox', { name: 'ブランチ' });
+    await expect(branch.locator('option')).toHaveText(['main（既定）', 'drafts']);
+    await expect(branch).toHaveValue('');
+    await branch.selectOption('drafts');
     await expect(page.getByLabel('vault の名前')).toHaveValue('notes');
     await expect(page.locator('.setup-location code')).toHaveText(
       path.join(home, 'irori', 'notes'),
@@ -261,5 +290,5 @@ await writeFile(
   JSON.stringify({ screens, errors }, null, 2),
 );
 console.log(
-  'Setup guide UI passed: without Git a vault is made and opened with no typing; with Git the checklist, author, repository list and a new repository work; putting the guide aside is kept and it opens again on request; a device that has a vault skips it.',
+  "Setup guide UI passed: without Git a vault is made and opened with no typing; with Git the checklist, author, repository list with the chosen repository's branches and a new repository work; putting the guide aside is kept and it opens again on request; a device that has a vault skips it.",
 );

@@ -34,6 +34,8 @@ export type IroriCommand =
   | {
       kind: 'clone';
       url: string;
+      /** The branch a new clone checks out; the one the repository's HEAD names when not given. */
+      branch?: string;
       folder?: string;
       parent?: string;
       name?: string;
@@ -124,7 +126,7 @@ export const iroriArgumentLimit = { count: 20, length: 4096 };
 
 const options: Record<Exclude<IroriCommand['kind'], 'help' | 'list' | 'routines'>, string[]> = {
   hosts: ['add', 'name', 'port'],
-  clone: ['folder', 'parent', 'name', 'category', 'layers', 'host'],
+  clone: ['branch', 'folder', 'parent', 'name', 'category', 'layers', 'host'],
   create: ['parent', 'name', 'category', 'layers', 'host'],
   add: ['name', 'category', 'layers', 'host'],
   connect: ['name', 'read-only', 'into', 'existing', 'branch', 'editable'],
@@ -318,9 +320,12 @@ export function parseIroriCommand(argv: unknown): IroriCommand {
       };
     }
     case 'clone': {
+      if (text('branch') && !isBranchName(text('branch')!))
+        throw Error('--branch is not a branch name.');
       return {
         kind,
         url: githubRepositoryURL(words[0]),
+        ...(text('branch') && { branch: text('branch') }),
         ...(text('folder') && { folder: text('folder') }),
         ...(text('parent') && { parent: text('parent') }),
         ...starting,

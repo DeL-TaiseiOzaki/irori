@@ -80,7 +80,7 @@ the merge commits of a plain merge or in irori's own device records. `git notes
 merge` can also refuse when another tool left a notes merge unfinished in the
 repository; the result names it and the branch operation is unaffected.
 
-**スペースを追加 → GitHub から取得** accepts a GitHub HTTPS/SSH repository URL, a chosen parent directory and a new folder name. Native clone runs without recursive submodule initialization, imports the authorship notes, fetches the vault's submodules (see below), and then returns to the existing inspected registration flow. A notes-only failure still permits registration of the completed checkout and displays a notice. Existing directories are never overwritten. Failed-clone leftovers are not removed by irori; retries can use another name. A duplicate portable scope identity still follows the existing registration policy.
+**スペースを追加 → GitHub から取得** accepts a GitHub HTTPS/SSH repository URL, a chosen parent directory and a new folder name. Since 0.3.39 it also lists the repository's branches (`ls-remote --symref`, HEAD's first and chosen as the default) and clones the one picked with `--branch`; when the list cannot be read, a branch name may be typed, empty for the default ([ADR 088](decisions/088-branches-are-chosen-at-clone-and-switched-from-the-window.md)). Native clone runs without recursive submodule initialization, imports the authorship notes, fetches the vault's submodules (see below), and then returns to the existing inspected registration flow. A notes-only failure still permits registration of the completed checkout and displays a notice. Existing directories are never overwritten. Failed-clone leftovers are not removed by irori; retries can use another name. A duplicate portable scope identity still follows the existing registration policy.
 
 ### Submodules
 
@@ -98,6 +98,28 @@ submodule. Submodules not fetched yet show as 未取得 with **取得**; cloning
 vault fetches them. A fetched submodule is put on its branch at the recorded
 commit when that commit is on it. Only GitHub HTTPS/SSH remotes are fetched,
 with every other Git transport turned off for the command.
+
+### Switching branches
+
+Since 0.3.39 the branch name in the repository bar opens **ブランチを切り替え**
+for the repository the view acts on, the vault or a submodule
+([ADR 088](decisions/088-branches-are-chosen-at-clone-and-switched-from-the-window.md)).
+`GitService.branches` lists local branches and the remote's (`ls-remote` of the
+branch's remote, else `origin`), falling back to the remote-tracking refs last
+fetched, with a notice, when the remote cannot be reached. `switchBranch` runs in
+the files queue, like a pull: it refuses an operation in progress, any change,
+an unborn HEAD and a stale review token; fetches a remote-only branch into its
+remote-tracking ref; checks the paths the switch would change as a pull's
+incoming paths (no contents or nested scope) and, when `.irori/scope.json`
+differs, that the branch's declaration exists, keeps the `scopeId` and passes the
+pulled-declaration checks; then runs `git switch --no-guess
+--no-overwrite-ignore`, creating a tracking branch for a remote-only one. A
+changed declaration is reloaded, and a vault switch moves clean submodules as a
+pull does. A submodule switch leaves the vault with the gitlink move to commit.
+A contents repository's card switches its clone with `RepositoryGit.switch`
+(HTTPS/SSH transports only) and records the branch in
+`.irori/repositories.json`. For a vault on an SSH host the list and the switch
+run on the host.
 
 ### Making a vault here and publishing it
 
@@ -179,7 +201,7 @@ vault: it would use the host's GitHub CLI account.
 - No hard reset, worktree restore, implicit stash, forced push or automatic conflict choice is used. Index-only removal is explicit, including removing an initial staged file whose working bytes have changed. Existing hooks may reject an operation; their raw output and credential-bearing transport diagnostics are not returned to the renderer.
 - The authorship note is written after `git commit` returns, through `git fast-import` with the current `refs/notes/ai` tip as its parent, which git refuses to move unless the new tip contains that one; a note another process attached in between is kept and the commit result says the note was not written. An existing note on the commit is merged, never replaced; one irori cannot read is left alone.
 
-These checks coordinate this application instance, not arbitrary external Git clients or hostile concurrent filesystem writers. There remains a narrow check-to-operation race; native Git's own index/ref locks and conflict checks still apply. Hooks and native configuration belong to the user's repository trust model. Rebase/cherry-pick continuation, merge abort, branch creation/switching, remote editing, automatic fetch, and binary/large-file conflict editing are outside this slice. Uncommitted resolution typing survives refresh/rejection in the live sheet but is not a persistent crash-recovery draft. Text review/resolution is bounded at 2 MiB; Git output and change lists also have limits.
+These checks coordinate this application instance, not arbitrary external Git clients or hostile concurrent filesystem writers. There remains a narrow check-to-operation race; native Git's own index/ref locks and conflict checks still apply. Hooks and native configuration belong to the user's repository trust model. Rebase/cherry-pick continuation, merge abort, branch creation, renaming and deletion, switching with uncommitted changes, remote editing, automatic fetch, and binary/large-file conflict editing are outside this slice. Uncommitted resolution typing survives refresh/rejection in the live sheet but is not a persistent crash-recovery draft. Text review/resolution is bounded at 2 MiB; Git output and change lists also have limits.
 
 ## Verification
 

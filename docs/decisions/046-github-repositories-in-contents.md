@@ -52,7 +52,10 @@ dropped: agents read contents as files on disk, and editing needs a working tree
    branch to its upstream. Nothing moves, and the reason is shown, when no branch
    is checked out, the branch tracks nothing, a tracked file has changes, or the
    branch has commits of its own. irori never commits, pushes, merges or
-   switches branches there.
+   switches branches there. *(Amended 2026-12-09, 0.3.39,
+   [ADR 088](088-branches-are-chosen-at-clone-and-switched-from-the-window.md):
+   **ブランチを切り替え** on the card switches the clone's branch and records it
+   for the vault; irori still does not commit, push or merge there.)*
 7. **Agents do the same through `irori connect`.** `irori connect <vault>
    <GitHub URL> --into <folder>` clones, `--existing <clone>` takes a clone,
    `--branch` and `--editable` apply, and a repository the vault records but

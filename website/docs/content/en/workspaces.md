@@ -12,11 +12,13 @@ There are four ways to add one.
 | Method             | Action                                                                       |
 | ------------------ | ---------------------------------------------------------------------------- |
 | Use a local folder | **Open a KB folder**, or **Add vault → Existing folder**                   |
-| Clone from GitHub  | **Clone from GitHub**, then enter a URL, parent folder, and new folder name  |
+| Clone from GitHub  | **Clone from GitHub**, then enter a URL, branch, parent folder, and new folder name |
 | Create a new one   | **Create new**, then choose the parent folder, folder name, and display name |
 | On an SSH host     | **From an SSH host**, then choose a folder there ([vaults on SSH hosts](ssh-hosts.md)) |
 
-A new vault starts as a Git repository. You can also choose to [publish it to GitHub](git.md#section-4).
+In **Clone from GitHub**, **Branch** lists the repository's branches once the URL is entered, with its default branch chosen. Choose another to clone that branch instead.
+
+A new vault starts as a Git repository. You can also choose to [publish it to GitHub](git.md#section-6).
 
 Each of these forms has **The layers this vault has**. Leave both Knowledge and Contents on for a knowledge base, or turn Knowledge off for a repository of code, whose files then show in Contents. A folder that is already a vault keeps the layers it declares. You can change the choice later in the vault's settings; see [choosing a vault's layers](layers.md).
 

@@ -261,6 +261,12 @@ execFileSync('git', ['notes', '--ref=ai', 'add', '-F', '-', catalogCommit], {
     }),
   stdio: ['pipe', 'pipe', 'pipe'],
 });
+// A second branch, with a file main lacks, to clone by choosing it.
+git(seed, 'checkout', '-q', '-b', 'drafts');
+await writeFile(path.join(seed, 'draft.md'), '# Draft\n');
+git(seed, 'add', 'draft.md');
+git(seed, 'commit', '-m', 'Catalog draft');
+git(seed, 'checkout', '-q', 'main');
 git(base, 'clone', '--bare', seed, cloneRemote);
 git(seed, 'push', cloneRemote, 'refs/notes/ai:refs/notes/ai');
 const globalConfig = path.join(base, 'gitconfig');
@@ -450,6 +456,35 @@ try {
   await expect(panel.getByRole('status')).toContainText('送信しました');
   expect(git(remote, 'show', 'main:memo.md')).toContain('UI saved 日本語');
   expect(git(remote, 'rev-parse', 'refs/notes/ai')).toBe(git(root, 'rev-parse', 'refs/notes/ai'));
+
+  // The branch's name switches the vault to another branch, here one only its remote has,
+  // made from the peer's older main, and back.
+  git(peer, 'push', '-q', 'origin', 'main:review');
+  const switcher = page.getByRole('form', { name: 'ブランチを切り替え' });
+  await panel.getByRole('button', { name: 'ブランチを切り替え', exact: true }).click();
+  const branchChoice = switcher.getByRole('combobox', { name: 'ブランチ', exact: true });
+  await expect(branchChoice.locator('option')).toHaveText([
+    'ブランチを選んでください',
+    'main（現在）',
+    'review',
+  ]);
+  await branchChoice.selectOption('review');
+  // Let the dialog's entrance settle before the evidence image.
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: 'test-results/irori-switch-branch.png' });
+  await switcher.getByRole('button', { name: '切り替え', exact: true }).click();
+  await expect(switcher).toHaveCount(0);
+  await expect(panel.getByRole('status')).toContainText('review に切り替えました');
+  await expect(panel.locator('.git-branch')).toContainText('review');
+  expect(git(root, 'rev-parse', '--abbrev-ref', '@{upstream}')).toBe('origin/review');
+  expect(await readFile(path.join(root, 'memo.md'), 'utf8')).not.toContain('UI saved 日本語');
+  await panel.getByRole('button', { name: 'ブランチを切り替え', exact: true }).click();
+  await switcher.getByRole('combobox', { name: 'ブランチ', exact: true }).selectOption('main');
+  await switcher.getByRole('button', { name: '切り替え', exact: true }).click();
+  await expect(switcher).toHaveCount(0);
+  await expect(panel.locator('.git-branch')).toContainText('main');
+  expect(git(root, 'branch', '--show-current')).toBe('main');
+  expect(await readFile(path.join(root, 'memo.md'), 'utf8')).toContain('UI saved 日本語');
 
   git(peer, 'pull', '--ff-only');
   await writeFile(path.join(peer, 'memo.md'), '# Peer 日本語\n');
@@ -653,6 +688,14 @@ try {
     .fill('https://github.com/irori-fixture/missing.git');
   await page.getByRole('textbox', { name: '保存先の親フォルダ' }).fill(base);
   await page.getByRole('textbox', { name: '新しいフォルダ名' }).fill('取得した KB');
+  // A repository whose branches cannot be read takes a typed branch name instead.
+  const typedBranch = registration.getByRole('textbox', { name: 'ブランチ', exact: true });
+  await expect(typedBranch).toBeVisible();
+  await expect(registration.getByRole('note')).toContainText('名前を入力できます');
+  await typedBranch.fill('main..drafts');
+  await expect(registration.getByRole('note')).toHaveText('ブランチ名を確認してください。');
+  await expect(page.getByRole('button', { name: 'リポジトリを取得', exact: true })).toBeDisabled();
+  await typedBranch.fill('');
   await page.getByRole('button', { name: 'リポジトリを取得', exact: true }).click();
   // A failed clone gives advice once, folds Git's own output, and leaves no folder behind.
   const failure = registration.getByRole('alert');
@@ -670,12 +713,21 @@ try {
   await page
     .getByRole('textbox', { name: 'GitHub リポジトリ URL' })
     .fill('https://github.com/irori-fixture/catalog.git');
+  // The repository's branches are offered, the default first and chosen.
+  const branch = registration.getByRole('combobox', { name: 'ブランチ', exact: true });
+  await expect(branch.locator('option')).toHaveText(['main（既定）', 'drafts']);
+  await expect(branch).toHaveValue('');
+  await branch.selectOption('drafts');
+  await page.screenshot({ path: 'test-results/irori-clone-branch.png' });
   await page.getByRole('button', { name: 'リポジトリを取得', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'KBフォルダ', exact: true })).toHaveValue(
     path.join(base, '取得した KB'),
   );
   expect(await readFile(path.join(base, '取得した KB/memo.md'), 'utf8')).toBe('# Catalog\n');
-  expect(git(path.join(base, '取得した KB'), 'notes', '--ref=ai', 'show', 'HEAD')).toContain(
+  expect(await readFile(path.join(base, '取得した KB/draft.md'), 'utf8')).toBe('# Draft\n');
+  expect(git(path.join(base, '取得した KB'), 'branch', '--show-current')).toBe('drafts');
+  await expect(registration.locator('.repository-preview')).toContainText('drafts');
+  expect(git(path.join(base, '取得した KB'), 'notes', '--ref=ai', 'show', catalogCommit)).toContain(
     'h_0123456789abcd 1',
   );
   await page.getByRole('button', { name: '登録して開く', exact: true }).click();
@@ -808,6 +860,7 @@ try {
           'per-space history isolation',
           "the vault's Changes count follows a commit made outside irori without Refresh",
           'explicit single-branch push to disposable bare remote',
+          "the branch's name switches the vault to a branch only its remote has, tracking it, and back",
           'fetch and divergent receive refusal',
           'native merge, both conflict versions, manual resolution and merge commit',
           'dirty conflict blocks closing, repository switching and returning to the note',
@@ -819,6 +872,7 @@ try {
           '1024px sidebar bounds',
           'a failed clone folds redacted Git output under one advice line and removes its empty folder',
           'real Git clone with fixture-only URL rewrite and normal scope registration',
+          "the clone offers the repository's branches with its default chosen and checks out the one chosen; a repository whose branches cannot be read takes a typed name, refusing one Git could misread",
           'a vault created in the app is a repository on main whose first commit holds only .irori/scope.json and .gitignore',
           'a GitHub refusal while creating keeps the vault and its form open, and Source control publishes it afterwards through a fake gh',
           'an ordinary-folder vault starts Git, commits, and publishes to an organization as a public repository',

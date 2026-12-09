@@ -26,6 +26,7 @@ import { ErrorMessage, errorText } from './ErrorMessage';
 import { PublishDialog } from './GitHubPublish';
 import { AddSubmoduleDialog, RepositoryPicker, UnfetchedSubmodule } from './GitSubmodules';
 import { authorComplete, HostGitAuthor, HostGitNote } from './HostGitAuthor';
+import { SwitchBranchDialog } from './SwitchBranch';
 import './git-panel.css';
 const host = window.irori;
 // A function so each entry is read in the language of the current render.
@@ -351,7 +352,8 @@ function RepositoryPanel({
     [conflict, setConflict] = useState<GitConflict>(),
     [resolution, setResolution] = useState('');
   const [confirmation, setConfirmation] = useState<GitSyncAction>();
-  const [publishing, setPublishing] = useState(false);
+  const [publishing, setPublishing] = useState(false),
+    [switching, setSwitching] = useState(false);
   const [history, setHistory] = useState<GitCommit[]>([]),
     [more, setMore] = useState(false),
     [commit, setCommit] = useState<GitCommit>(),
@@ -686,7 +688,16 @@ function RepositoryPanel({
       <div className="git-repository-bar">
         <div className="git-branch">
           <Icon name="branch" size={14} />
-          <strong>{status.branch ?? 'detached HEAD'}</strong>
+          <Button
+            variant="ghost"
+            className="git-branch-switch"
+            label={t('ブランチを切り替え', 'Switch branch')}
+            title={t('ブランチを切り替え', 'Switch branch')}
+            disabled={busy || conflictDirty || draftBlocked}
+            onClick={() => setSwitching(true)}
+          >
+            <strong>{status.branch ?? 'detached HEAD'}</strong>
+          </Button>
           <Icon name="arrow" size={12} className="git-arrow" />
           <span className="git-remote">{remoteLabel}</span>
           <span className="git-ahead">
@@ -1295,6 +1306,66 @@ function RepositoryPanel({
             </div>
           </section>,
           detailTarget,
+        )}
+      {/* Outside the chrome, so the dialog has the stage's fields and buttons. */}
+      {switching &&
+        createPortal(
+          <SwitchBranchDialog
+            name={repository || space.name}
+            load={() => host.gitBranches(target)}
+            blocked={
+              status.operation !== 'none'
+                ? t('別の Git 操作が進行中です。', 'Another Git operation is in progress.')
+                : status.changes.length
+                  ? t(
+                      'commit していない変更があります。commit するか取り消してから切り替えます。',
+                      'There are uncommitted changes. Commit or discard them before switching.',
+                    )
+                  : !status.head
+                    ? t(
+                        '最初の commit のあとで切り替えられます。',
+                        'Branches can be switched after the first commit.',
+                      )
+                    : held
+                      ? t(
+                          `この ${kindWord(space)} でエージェントが実行中です。ファイルを書き換える切り替えは、実行が終わってからできます。`,
+                          `An agent runs in this ${kindWord(space)}. Switching, which changes its files, can be done once the run ends.`,
+                        )
+                      : undefined
+            }
+            onCancel={() => setSwitching(false)}
+            onSwitch={async (branch) => {
+              if (active.current || !(await beforeAction()))
+                throw Error(t('別の操作を実行中です。', 'Another operation is running.'));
+              active.current = true;
+              statusReads.current++;
+              setBusy(true);
+              onBusy(true);
+              try {
+                if (!(await messageDraft.flush()) || !(await storedResolution.flush()))
+                  throw Error(t('下書きを保存できませんでした。', 'Could not save the draft.'));
+                const next = await host.gitSwitchBranch(target, branch, status.version);
+                accept(next);
+                setSwitching(false);
+                setError('');
+                setNotice(
+                  [t(`${branch} に切り替えました。`, `Switched to ${branch}.`), next.notice]
+                    .filter(Boolean)
+                    .join(' '),
+                );
+                if (tab === 'history') await loadHistory();
+              } catch (e) {
+                await host.gitStatus(target).then(accept, () => {});
+                throw e;
+              } finally {
+                active.current = false;
+                if (alive.current) setBusy(false);
+                onBusy(false);
+                onChanged();
+              }
+            }}
+          />,
+          document.body,
         )}
       {publishing && (
         <PublishDialog

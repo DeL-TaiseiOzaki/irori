@@ -1000,6 +1000,18 @@ app
       gitSubmoduleAdd: (...args) => changed(args[0], () => git.addSubmodule(...args)),
       gitSubmoduleInit: (...args) => changed(args[0], () => git.initSubmodules(...args)),
       gitClone: (input) => git.clone(input),
+      gitRemoteBranches: (url) => git.remoteBranches(url),
+      gitSwitchBranch: (...args) =>
+        changed(gitScope(args[0]), async () => {
+          const before = files.list().find((space) => space.scopeId === gitScope(args[0]));
+          try {
+            return await git.switchBranch(...args);
+          } finally {
+            // A switched `.irori/scope.json` was taken in: the window reads the vaults again.
+            const after = files.list().find((space) => space.scopeId === gitScope(args[0]));
+            if (before && after && before !== after) emit({ type: 'vaults' });
+          }
+        }),
       gitInit: (id) => changed(id, () => git.init(id)),
       githubAccount: () => git.githubAccount(),
       githubStatus: () => githubSignIn.status(),
@@ -1154,6 +1166,9 @@ app
       addRepository: (input) => addCloud(input.scopeId, () => cloud.addRepository(input)),
       cloneRepository: (...args) => addCloud(args[0], () => cloud.cloneRepository(...args)),
       updateRepository: (...args) => changeCloud(args[0], () => cloud.updateRepository(...args)),
+      repositoryBranches: (...args) => cloud.repositoryBranches(...args),
+      switchRepositoryBranch: (...args) =>
+        changeCloud(args[0], () => cloud.switchRepositoryBranch(...args)),
       bindLocalFolder: (...args) => addCloud(args[0], () => cloud.bindLocal(...args)),
       spaces: () => [...files.list(), ...remote.list()],
       remoteHosts: () => remote.hosts(),
@@ -1438,6 +1453,14 @@ app
         } finally {
           if (args[1] === 'pull' || args[1] === 'merge')
             await remote.reload(scopeId).catch(() => {});
+        }
+      },
+      gitSwitchBranch: async (...args) => {
+        const scopeId = gitScope(args[0]);
+        try {
+          return await remote.forward<GitStatus>(scopeId, 'gitSwitchBranch', args);
+        } finally {
+          await remote.reload(scopeId).catch(() => {});
         }
       },
       // Its repository on GitHub, as the host's Git names it, opens here.

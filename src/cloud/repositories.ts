@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { GitProcess } from '../git/process';
-import { githubRepository } from '../domain/git';
+import { githubRepository, isBranchName, type GitBranches } from '../domain/git';
 import type { RepositoryUpdate } from '../domain/types';
 import { t } from '../domain/i18n';
 
@@ -10,9 +10,9 @@ const longTimeout = 30 * 60_000;
 
 /**
  * The Git work of a GitHub repository in contents (ADR 046): cloning it on this
- * device, checking that a chosen folder is a clone of it, and bringing a clone up
- * to date. Everything else, commits and pushes among them, is the person's or an
- * agent's, in a terminal.
+ * device, checking that a chosen folder is a clone of it, bringing a clone up to
+ * date and switching its branch. Everything else, commits and pushes among them,
+ * is the person's or an agent's, in a terminal.
  */
 export class RepositoryGit {
   constructor(
@@ -132,5 +132,94 @@ export class RepositoryGit {
       timeout: longTimeout,
     });
     return { branch, commits };
+  }
+  /**
+   * The clone's branches: its own, and those `origin` has that it lacks, read from
+   * the remote, or as last fetched when it cannot be reached.
+   */
+  async branches(folder: string): Promise<GitBranches> {
+    const git = (args: string[], options?: Parameters<GitProcess['run']>[2]) =>
+      this.process.run(folder, args, options).then((value) => value.trim());
+    const names = (text: string) => text.split('\n').filter(Boolean);
+    const byName = (a: string, b: string) => a.localeCompare(b);
+    const current = await git(['symbolic-ref', '--quiet', '--short', 'HEAD'], { codes: [0, 1] });
+    const local = names(await git(['for-each-ref', '--format=%(refname:strip=2)', 'refs/heads/']))
+      .filter(isBranchName)
+      .sort(byName);
+    let there: string[];
+    let notice: string | undefined;
+    try {
+      const output = await git(
+        [...this.transports(), 'ls-remote', '--', 'origin', 'refs/heads/*'],
+        {
+          network: true,
+        },
+      );
+      there = names(output).flatMap((line) => {
+        const ref = line.split('\t')[1] ?? '';
+        return ref.startsWith('refs/heads/') ? [ref.slice('refs/heads/'.length)] : [];
+      });
+    } catch {
+      there = names(
+        await git(['for-each-ref', '--format=%(refname:strip=3)', 'refs/remotes/origin/']),
+      ).filter((name) => name !== 'HEAD');
+      notice = t(
+        'リモートに接続できなかったため、前回取得したブランチを表示しています。',
+        'The remote could not be reached, so its branches are as last fetched.',
+      );
+    }
+    const remote = [...new Set(there)]
+      .filter((name) => isBranchName(name) && !local.includes(name))
+      .sort(byName);
+    return { ...(current && { current }), local, remote, ...(notice && { notice }) };
+  }
+  /**
+   * Checks out another branch of the clone; one only `origin` has is fetched and
+   * made here, tracking it. Nothing moves when a tracked file has changes, and Git
+   * leaves ignored files as they are.
+   */
+  async switch(folder: string, branch: string) {
+    if (!isBranchName(branch))
+      throw Error(t('ブランチ名を確認してください。', 'Check the branch name.'));
+    const git = (args: string[], options?: Parameters<GitProcess['run']>[2]) =>
+      this.process.run(folder, args, options).then((value) => value.trim());
+    if (await git(['status', '--porcelain', '--untracked-files=no', '--ignore-submodules']))
+      throw Error(
+        t(
+          'コミットしていない変更があるため、ブランチを切り替えません。',
+          'It has uncommitted changes, so the branch was not switched.',
+        ),
+      );
+    if ((await git(['symbolic-ref', '--quiet', '--short', 'HEAD'], { codes: [0, 1] })) === branch)
+      return;
+    const here = await git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], {
+      codes: [0, 1],
+    });
+    const tracking = `refs/remotes/origin/${branch}`;
+    if (!here)
+      await git(
+        [
+          ...this.transports(),
+          'fetch',
+          '--quiet',
+          '--no-tags',
+          '--no-recurse-submodules',
+          'origin',
+          `+refs/heads/${branch}:${tracking}`,
+        ],
+        { network: true, timeout: longTimeout },
+      );
+    // Checking out fetches the files of that version, so it may use the network.
+    await git(
+      [
+        ...this.transports(),
+        'switch',
+        '--quiet',
+        '--no-guess',
+        '--no-overwrite-ignore',
+        ...(here ? [branch] : ['--track', '-c', branch, tracking]),
+      ],
+      { network: true, timeout: longTimeout },
+    );
   }
 }
