@@ -3,8 +3,12 @@
 Branches are chosen at clone and switched from the window, 2026-12-09
 (**0.3.39**, owner request, [ADR 088](decisions/088-branches-are-chosen-at-clone-and-switched-from-the-window.md),
 [ADR 046](decisions/046-github-repositories-in-contents.md) D6 amended,
-[0.3.39-preview.1](releases/0.3.39-preview.1.md), on branch
-`claude/clone-branch-choice` in a pull request, not merged or published): the
+[0.3.39-preview.1](releases/0.3.39-preview.1.md),
+[#460](https://github.com/DeL-TaiseiOzaki/irori/pull/460), published as
+`v0.3.39-preview.1` from `363255f` by `publish.yml`: the merge's push started
+it within seconds; verified by its pull request CI, its three assets,
+downloaded anonymously, match `SHA256SUMS.txt`, and https://irori-ai.com/
+offers 0.3.39): the
 owner asked to choose the branch when making a vault from GitHub, and to switch
 branches later for the vault, its knowledge (submodules) and the repositories
 tied to its contents. `GitService.remoteBranches` reads a URL's branches with

@@ -9,8 +9,14 @@ request, 2026-12-09, [ADR 088](decisions/088-branches-are-chosen-at-clone-and-sw
   Contents repository's card has **ブランチを切り替え**, which also records the
   branch for other devices. Switching refuses uncommitted changes and a branch
   without this vault's `.irori/scope.json`.
-- **State.** On branch `claude/clone-branch-choice`, in a pull request against
-  `main`; not merged or published. Not yet tried on macOS or Windows.
+- **State.** Merged in [#460](https://github.com/DeL-TaiseiOzaki/irori/pull/460)
+  and published as `v0.3.39-preview.1` by `publish.yml` with no hand step; its
+  three assets match `SHA256SUMS.txt` and the download page offers 0.3.39. Not
+  yet tried on macOS or Windows. The merged branches
+  `claude/clone-branch-choice`, `claude/dock-columns-per-vault`,
+  `claude/remote-git`, `claude/remote-schema-settings`,
+  `claude/remote-knowledge-editing` and `claude/container-contents-parity`
+  are still on GitHub: this environment may not delete a branch there.
 - **Check.** Clone a vault on a non-default branch from the start screen; in
   **変更**, switch to a branch only the remote has and back; switch a Contents
   repository's branch and see `.irori/repositories.json` name it.
@@ -27,11 +33,7 @@ request, 2026-12-09, [ADR 088](decisions/088-branches-are-chosen-at-clone-and-sw
 - **State.** Merged in [#458](https://github.com/DeL-TaiseiOzaki/irori/pull/458)
   and published as `v0.3.38-preview.1` by `publish.yml` with no hand step; its
   three assets match `SHA256SUMS.txt` and the download page offers 0.3.38. Not
-  yet tried on macOS or Windows. The merged branches
-  `claude/dock-columns-per-vault`, `claude/remote-git`,
-  `claude/remote-schema-settings`, `claude/remote-knowledge-editing` and
-  `claude/container-contents-parity` are still on GitHub: this environment
-  may not delete a branch there.
+  yet tried on macOS or Windows.
 - **Check.** In a workspace with two vaults, split one into three columns,
   move to the other (one column) and back (three, with their drafts).
 - **Next, if asked.** Whether the dock's width should also be kept per vault.
