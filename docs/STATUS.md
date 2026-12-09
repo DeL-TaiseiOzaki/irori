@@ -1,5 +1,39 @@
 # Implementation status — notes, native agents and connection onboarding
 
+Branches are chosen at clone and switched from the window, 2026-12-09
+(**0.3.39**, owner request, [ADR 088](decisions/088-branches-are-chosen-at-clone-and-switched-from-the-window.md),
+[ADR 046](decisions/046-github-repositories-in-contents.md) D6 amended,
+[0.3.39-preview.1](releases/0.3.39-preview.1.md), on branch
+`claude/clone-branch-choice` in a pull request, not merged or published): the
+owner asked to choose the branch when making a vault from GitHub, and to switch
+branches later for the vault, its knowledge (submodules) and the repositories
+tied to its contents. `GitService.remoteBranches` reads a URL's branches with
+`ls-remote --symref` (in the temporary directory, so no repository's config
+applies) and `clone` takes `branch`; `CloneBranch.tsx` offers them on the start
+screen and in the setup guide, falling back to a typed name, and `irori clone
+--branch` and an SSH host's `newVault` pass it on. `GitService.branches` lists
+local and remote branches (falling back to the remote-tracking refs with a
+notice), and `switchBranch` runs in the files queue: it refuses an operation,
+changes, an unborn HEAD and a stale token, fetches a remote-only branch, checks
+the changed paths with `checkPaths` (split out of `checkIncoming`) and a changed
+declaration with `checkSwitchedDeclaration`, then `git switch --no-guess
+--no-overwrite-ignore`, reloads a changed declaration and moves submodules after
+a vault switch. `gitBranches` and `gitSwitchBranch` are forwarded to an SSH
+host's vault. The Git panel's branch name opens `SwitchBranch.tsx`'s dialog,
+portaled out of the chrome. `RepositoryGit.branches`/`switch` and
+`CloudService.repositoryBranches`/`switchRepositoryBranch` switch a Contents
+repository from its card and write the branch to `.irori/repositories.json`.
+The guide's `git.md#section-N` links, off by one since "Git がない場合" was
+added, are renumbered.
+- **Verification** (Linux). `npm run build`, `npm run format:check`, `npm test`
+  and `npm run test:ui` pass; `npm run build:website` and
+  `npm run test:website` pass. New behavior tests in `tests/git.test.ts`,
+  `tests/git-submodules.test.ts`, `tests/repository-connections.test.ts`,
+  `tests/irori-command.test.ts` and `tests/remote-hosts.test.ts`; the Git,
+  setup-guide and cloud smokes choose a branch at clone and switch a vault and a
+  Contents repository through the window. Not run: macOS, Windows and a clone
+  from GitHub itself (local bare repositories through `insteadOf`).
+
 Each vault keeps its own agent columns, 2026-12-08 (**0.3.38**, owner report,
 [ADR 021](decisions/021-optional-hibachi-agent-and-agent-dock.md) D2 amended,
 [0.3.38-preview.1](releases/0.3.38-preview.1.md),

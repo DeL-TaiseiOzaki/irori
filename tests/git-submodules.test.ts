@@ -190,6 +190,33 @@ test('another device fetches the submodule on its branch and a pull moves it alo
   assert.deepEqual(state.changes, []);
 });
 
+test('a submodule switches to another branch of its repository, and the vault records its new commit', async (t) => {
+  const { service, space, root, library, base } = await fixture(t);
+  const id = space.scopeId;
+  await service.addSubmodule(id, { url: library, path: 'projects/library' });
+  await commitAll(service, id, 'Add the library');
+  // A branch only the library's remote has, with a note main lacks.
+  const seed = path.join(base, 'seed');
+  git(seed, 'checkout', '-b', 'next');
+  await writeFile(path.join(seed, 'next.md'), '# Next\n');
+  git(seed, 'add', '.');
+  git(seed, 'commit', '-m', 'Next note');
+  git(seed, 'push', 'origin', 'next');
+  const target = { scopeId: id, repository: 'projects/library' };
+  assert.deepEqual(await service.branches(target), {
+    current: 'main',
+    local: ['main'],
+    remote: ['next'],
+  });
+  const state = await service.switchBranch(target, 'next', (await service.status(target)).version);
+  assert.equal(state.branch, 'next');
+  assert.equal(await readFile(path.join(root, 'projects/library/next.md'), 'utf8'), '# Next\n');
+  assert.deepEqual(
+    (await service.status(id)).changes.map((change) => change.path),
+    ['projects/library'],
+  );
+});
+
 test('a pull leaves a submodule with its own uncommitted edit where it is, and says so', async (t) => {
   const f = await fixture(t);
   const id = f.space.scopeId;

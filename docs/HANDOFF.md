@@ -1,5 +1,22 @@
 # irori continuation handoff
 
+**Branches are chosen at clone and switched from the window, 0.3.39** (owner
+request, 2026-12-09, [ADR 088](decisions/088-branches-are-chosen-at-clone-and-switched-from-the-window.md),
+[0.3.39-preview.1](releases/0.3.39-preview.1.md)).
+- **What changed.** **GitHub から取得** (start screen and setup guide) lists the
+  repository's branches and clones the one chosen; `irori clone --branch` too.
+  The branch name in **変更** switches the vault's or a submodule's branch; a
+  Contents repository's card has **ブランチを切り替え**, which also records the
+  branch for other devices. Switching refuses uncommitted changes and a branch
+  without this vault's `.irori/scope.json`.
+- **State.** On branch `claude/clone-branch-choice`, in a pull request against
+  `main`; not merged or published. Not yet tried on macOS or Windows.
+- **Check.** Clone a vault on a non-default branch from the start screen; in
+  **変更**, switch to a branch only the remote has and back; switch a Contents
+  repository's branch and see `.irori/repositories.json` name it.
+- **Next, if asked.** Creating branches from the window, and whether a switch
+  made in a terminal in a Contents repository should update its record.
+
 **Each vault keeps its own agent columns, 0.3.38** (owner report, 2026-12-08,
 [ADR 021](decisions/021-optional-hibachi-agent-and-agent-dock.md) D2 amended,
 [0.3.38-preview.1](releases/0.3.38-preview.1.md)).

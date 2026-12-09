@@ -13,7 +13,13 @@ import { deviceSettingsPatchSchema } from './settings';
 import { brainLook, categoryText } from './brains';
 import { remoteAnswerLimit, remoteHostInput, remotePath } from './remote-hosts';
 import { knowledgeFolderName, layerLabelChanges, layerSelection } from './layers';
-import { githubOwnerPattern, validGitEmail, validGitName, validRepositoryName } from './git';
+import {
+  githubOwnerPattern,
+  isBranchName,
+  validGitEmail,
+  validGitName,
+  validRepositoryName,
+} from './git';
 import { routineRef, secretName, secretValue, storedSecretName } from './routines';
 import { newComment } from './comments';
 import { attachmentByteLimit } from './attachments';
@@ -124,7 +130,17 @@ export const hostArguments = {
   gitSubmodules: z.tuple([id]),
   gitSubmoduleAdd: z.tuple([id, z.object({ url: z.string().max(2048), path: repository })]),
   gitSubmoduleInit: z.tuple([id, repository.optional()]),
-  gitClone: z.tuple([z.object({ url: z.string().max(2048), parent: path, name })]),
+  gitClone: z.tuple([
+    z.object({
+      url: z.string().max(2048),
+      parent: path,
+      name,
+      branch: z.string().refine(isBranchName).optional(),
+    }),
+  ]),
+  gitRemoteBranches: z.tuple([z.string().max(2048)]),
+  gitBranches: z.tuple([target]),
+  gitSwitchBranch: z.tuple([target, z.string().refine(isBranchName), version]),
   gitOpenRepository: z.tuple([target]),
   gitInit: z.tuple([id]),
   githubAccount: z.tuple([]),
@@ -206,6 +222,8 @@ export const hostArguments = {
   ]),
   cloneRepository: z.tuple([id, id, path.min(1)]),
   updateRepository: z.tuple([id, id]),
+  repositoryBranches: z.tuple([id, id]),
+  switchRepositoryBranch: z.tuple([id, id, z.string().refine(isBranchName)]),
   bindLocalFolder: z.tuple([id, id, path.min(1)]),
   renameCloud: z.tuple([id, id, z.string().max(200)]),
   removeCloud: z.tuple([id, id]),

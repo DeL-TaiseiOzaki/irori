@@ -12,6 +12,7 @@ import { BrainTile } from './BrainTile';
 import { Icon } from './Icon';
 import { Button, IconButton } from './controls';
 import { HostFolderDialog } from './RemoteHosts';
+import { SwitchBranchDialog } from './SwitchBranch';
 import './connections.css';
 const host = window.irori;
 // States are looked up inside render so they resolve in the current language.
@@ -136,6 +137,8 @@ export function Connections({
     [contentsRoot, setContentsRoot] = useState(space.contents[0]),
     [localPath, setLocalPath] = useState('');
   const [updated, setUpdated] = useState<{ mountId: string; text: string }>();
+  // The repository whose clone is switching to another branch.
+  const [switching, setSwitching] = useState<{ mountId: string; name: string }>();
   // A repository being cloned: its card, or the new connection's form (`''`).
   const [cloning, setCloning] = useState<string>();
   const [revision, setRevision] = useState(0);
@@ -226,6 +229,25 @@ export function Connections({
       onClose={onClose}
       className="modal-dialog connect-dialog"
     >
+      {switching && (
+        <SwitchBranchDialog
+          name={switching.name}
+          load={() => host.repositoryBranches(space.scopeId, switching.mountId)}
+          onCancel={() => setSwitching(undefined)}
+          onSwitch={async (branch) => {
+            try {
+              await host.switchRepositoryBranch(space.scopeId, switching.mountId, branch);
+            } finally {
+              setRevision((v) => v + 1);
+            }
+            setSwitching(undefined);
+            setUpdated({
+              mountId: switching.mountId,
+              text: t(`${branch} に切り替えました。`, `Switched to ${branch}.`),
+            });
+          }}
+        />
+      )}
       {picking && onHost && (
         <HostFolderDialog
           space={{ name: space.name, host: onHost }}
@@ -571,6 +593,21 @@ export function Connections({
                               });
                             })
                           }
+                        />
+                      )}
+                      {connection.provider === 'github' && (
+                        <Button
+                          label={t('ブランチを切り替え', 'Switch branch')}
+                          size="md"
+                          icon={<Icon name="branch" size={13} />}
+                          disabled={disabled}
+                          onClick={() => {
+                            setUpdated(undefined);
+                            setSwitching({
+                              mountId: connection.mountId,
+                              name: githubRepository(connection.url) ?? connection.name,
+                            });
+                          }}
                         />
                       )}
                     </>

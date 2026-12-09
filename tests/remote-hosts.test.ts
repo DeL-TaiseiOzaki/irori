@@ -911,6 +911,11 @@ test(
     await writeFile(path.join(seed, 'README.md'), '# KB\n');
     git(seed, 'add', '.');
     git(seed, 'commit', '-qm', 'seed');
+    git(seed, 'checkout', '-q', '-b', 'drafts');
+    await writeFile(path.join(seed, 'draft.md'), '# Draft\n');
+    git(seed, 'add', '.');
+    git(seed, 'commit', '-qm', 'draft');
+    git(seed, 'checkout', '-q', 'main');
     git(far.base, 'clone', '-q', '--bare', seed, bare);
 
     const { remote, files, dataDir } = await hub(t, far);
@@ -974,9 +979,20 @@ test(
       /already exists|同じ名前/,
     );
 
-    // A clone there, into a folder under the home named by --parent.
+    // A clone there of the branch --branch names, into a folder under the home named by --parent.
     const cloned = await setup.run(
-      ['clone', 'octo/kb', '--host', 'box', '--parent', 'projects', '--name', 'Team KB'],
+      [
+        'clone',
+        'octo/kb',
+        '--host',
+        'box',
+        '--parent',
+        'projects',
+        '--name',
+        'Team KB',
+        '--branch',
+        'drafts',
+      ],
       far.base,
       context,
     );
@@ -987,6 +1003,8 @@ test(
     const kb = remote.list().find((vault) => vault.name === 'Team KB')!;
     assert.equal(kb.root, path.join(far.home, 'projects', 'kb'));
     assert.equal(await readFile(path.join(kb.root, 'README.md'), 'utf8'), '# KB\n');
+    assert.equal(await readFile(path.join(kb.root, 'draft.md'), 'utf8'), '# Draft\n');
+    assert.equal(git(kb.root, 'branch', '--show-current').trim(), 'drafts');
 
     // All three are in the workspace, and the list and hosts name them with their host.
     assert.deepEqual((await workspaces.list())[0].scopeIds, [

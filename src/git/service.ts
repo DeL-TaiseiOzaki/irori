@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { FileService, hash, utf8Text } from '../host/files';
 import { textFileByteLimit } from '../domain/viewers';
@@ -25,8 +26,16 @@ import type {
   GitSubmodule,
   GitSubmodules,
   AddSubmodule,
+  GitBranches,
+  RemoteBranches,
 } from '../domain/git';
-import { githubCloneURL, githubRepository, gitRepository, gitScope } from '../domain/git';
+import {
+  githubCloneURL,
+  githubRepository,
+  gitRepository,
+  gitScope,
+  isBranchName,
+} from '../domain/git';
 import { GitError, GitMissingError, GitProcess } from './process';
 import { GitHubCli } from './github';
 import { t } from '../domain/i18n';
@@ -1057,25 +1066,176 @@ export class GitService {
   }
   private async checkIncoming(s: Repo, head: string, target: string) {
     const base = (await this.git(s, ['merge-base', head, target])).trim();
-    const names = (
-      await this.git(s, ['diff', '--name-only', '-z', '--no-renames', base, target, '--'])
-    )
+    const declaration = await this.checkPaths(s, base, target);
+    if (declaration) await this.checkIncomingDeclaration(s, base, head, target);
+    return declaration;
+  }
+  /**
+   * Checks each path that differs between two commits as one Git may write here,
+   * and says whether the vault's `.irori/scope.json` is among them.
+   */
+  private async checkPaths(s: Repo, from: string, to: string) {
+    const names = (await this.git(s, ['diff', '--name-only', '-z', '--no-renames', from, to, '--']))
       .split('\0')
       .filter(Boolean);
-    // A submodule the incoming side records is named as a whole, like one already here.
+    // A submodule the other side records is named as a whole, like one already here.
     const gitlinks = new Set([
       ...(await this.submodulePaths(s)),
-      ...(await this.movedSubmodules(s, base, target)).keys(),
+      ...(await this.movedSubmodules(s, from, to)).keys(),
     ]);
     let declaration = false;
     for (const p of names) {
       await this.safePath(s, p, gitlinks);
-      if (!s.prefix && p === '.irori/scope.json') {
-        await this.checkIncomingDeclaration(s, base, head, target);
-        declaration = true;
-      }
+      if (!s.prefix && p === '.irori/scope.json') declaration = true;
     }
     return declaration;
+  }
+  /**
+   * The `.irori/scope.json` of a branch switched to replaces the vault's: it must
+   * be there, keep the vault's identity and pass the checks a pulled one does.
+   */
+  private async checkSwitchedDeclaration(s: Repo, target: string) {
+    const theirs = await this.optional(s, [
+      'rev-parse',
+      '--verify',
+      '--quiet',
+      `${target}:.irori/scope.json`,
+    ]);
+    const refused = () =>
+      Error(
+        t(
+          'このブランチには、この vault の定義（.irori/scope.json）がないため切り替えられません。',
+          "This branch does not hold this vault's definition (.irori/scope.json), so it was not switched to.",
+        ),
+      );
+    if (!oidPattern.test(theirs)) throw refused();
+    if (Number(await this.git(s, ['cat-file', '-s', theirs])) > 64 * 1024) throw refused();
+    const text = await this.git(s, ['cat-file', 'blob', theirs]);
+    if (await this.files.incomingDeclarationProblem(s.space.scopeId, text)) throw refused();
+  }
+  /** The remote a branch is fetched from to switch to it: the current branch's, else `origin`. */
+  private async switchRemote(s: Repo, branch?: string) {
+    const name = (branch && (await this.config(s, `branch.${branch}.remote`))) || 'origin';
+    if (!/^[\w.][\w.-]*$/.test(name) || name === '.' || name === '..') return undefined;
+    return (await this.config(s, `remote.${name}.url`)) ? name : undefined;
+  }
+  /**
+   * The branches a repository can switch to: its own, and those its remote has
+   * that it lacks, read from the remote, or as last fetched when it cannot be reached.
+   */
+  async branches(id: GitTarget): Promise<GitBranches> {
+    const s = await this.repo(id);
+    const names = (text: string) => text.split('\n').filter(Boolean);
+    const byName = (a: string, b: string) => a.localeCompare(b);
+    const [current, here] = await Promise.all([
+      this.optional(s, ['symbolic-ref', '--quiet', '--short', 'HEAD']),
+      this.optional(s, ['for-each-ref', '--format=%(refname:strip=2)', 'refs/heads/']),
+    ]);
+    const local = names(here).filter(isBranchName).sort(byName);
+    const remoteName = await this.switchRemote(s, current || undefined);
+    let there: string[] = [];
+    let notice: string | undefined;
+    if (remoteName) {
+      try {
+        const output = await this.git(s, ['ls-remote', '--', remoteName, 'refs/heads/*'], {
+          network: true,
+        });
+        there = names(output).flatMap((line) => {
+          const ref = line.split('\t')[1] ?? '';
+          return ref.startsWith('refs/heads/') ? [ref.slice('refs/heads/'.length)] : [];
+        });
+      } catch {
+        there = names(
+          await this.optional(s, [
+            'for-each-ref',
+            '--format=%(refname:strip=3)',
+            `refs/remotes/${remoteName}/`,
+          ]),
+        ).filter((name) => name !== 'HEAD');
+        notice = t(
+          'リモートに接続できなかったため、前回取得したブランチを表示しています。',
+          'The remote could not be reached, so its branches are as last fetched.',
+        );
+      }
+    }
+    const remote = [...new Set(there)]
+      .filter((name) => isBranchName(name) && !local.includes(name))
+      .sort(byName);
+    return { ...(current && { current }), local, remote, ...(notice && { notice }) };
+  }
+  /**
+   * Checks out another branch. One only the remote has is fetched and made here,
+   * tracking the remote's. Nothing uncommitted may be in the way, and Git leaves
+   * ignored files as they are. After a vault's switch, its submodules follow as
+   * after a pull, and a changed declaration is taken in.
+   */
+  async switchBranch(id: GitTarget, branch: string, version: string): Promise<GitStatus> {
+    if (!isBranchName(branch))
+      throw Error(t('ブランチ名を確認してください。', 'Check the branch name.'));
+    return this.mutateFiles(true, id, async (s) => {
+      const state = await this.checked(s, version);
+      if (state.operation !== 'none')
+        throw Error(t('別の Git 操作が進行中です。', 'Another Git operation is in progress.'));
+      if (state.changes.length)
+        throw Error(
+          t(
+            'commit していない変更があるため、ブランチを切り替えられません。commit するか取り消してから切り替えてください。',
+            'There are uncommitted changes, so the branch was not switched. Commit or discard them first.',
+          ),
+        );
+      if (!state.head)
+        throw Error(
+          t(
+            '最初の commit のあとでブランチを切り替えられます。',
+            'Branches can be switched after the first commit.',
+          ),
+        );
+      if (state.branch === branch) return state;
+      let target = await this.ref(s, `refs/heads/${branch}`);
+      let tracking: string | undefined;
+      if (!target) {
+        const remote = await this.switchRemote(s, state.branch);
+        if (!remote)
+          throw Error(t(`ブランチ ${branch} はありません。`, `There is no branch ${branch}.`));
+        tracking = `refs/remotes/${remote}/${branch}`;
+        await this.git(
+          s,
+          [
+            'fetch',
+            '--no-tags',
+            '--no-recurse-submodules',
+            remote,
+            `+refs/heads/${branch}:${tracking}`,
+          ],
+          { network: true },
+        );
+        this.fetched.set(s.root, new Date().toISOString());
+        target = await this.ref(s, `${tracking}^{commit}`);
+        if (!target)
+          throw Error(t(`ブランチ ${branch} はありません。`, `There is no branch ${branch}.`));
+      }
+      const now = await this.snapshot(s);
+      if (
+        now.head !== state.head ||
+        now.branch !== state.branch ||
+        now.changes.length ||
+        now.operation !== 'none'
+      )
+        throw stale();
+      const declaration = await this.checkPaths(s, state.head, target);
+      if (declaration) await this.checkSwitchedDeclaration(s, target);
+      await this.git(
+        s,
+        tracking
+          ? ['switch', '--no-guess', '--no-overwrite-ignore', '--track', '-c', branch, tracking]
+          : ['switch', '--no-guess', '--no-overwrite-ignore', branch],
+      );
+      // Renamed layers, their names and the look apply now, without a restart (ADR 028).
+      if (declaration) await this.files.reloadDeclaration(s.space.scopeId);
+      const notice = s.prefix ? undefined : await this.follow(s, state.head, target);
+      const status = await this.snapshot(s);
+      return notice ? { ...status, notice } : status;
+    });
   }
   /**
    * An incoming `.irori/scope.json` is taken when it keeps the vault's identity
@@ -1654,6 +1814,8 @@ export class GitService {
     if ((!duringRuns && !this.canMutate(undefined, false)) || this.busy)
       throw Error(t('別の処理が実行中です。', 'Another operation is running.'));
     if (!githubCloneURL(input.url)) throw cloneURLRequired();
+    if (input.branch !== undefined && !isBranchName(input.branch))
+      throw Error(t('ブランチ名を確認してください。', 'Check the branch name.'));
     this.pending++;
     try {
       const { parent, destination } = await this.newFolder(input.parent, input.name, 'clone');
@@ -1666,6 +1828,7 @@ export class GitService {
             'origin',
             '--no-recurse-submodules',
             '--no-hardlinks',
+            ...(input.branch ? ['--branch', input.branch] : []),
             '--',
             input.url,
             destination,
@@ -1698,6 +1861,31 @@ export class GitService {
     } finally {
       this.pending--;
     }
+  }
+  /**
+   * The branches of a GitHub repository not cloned yet, for choosing the one a
+   * clone checks out. Nothing is written; the remote is only asked.
+   */
+  async remoteBranches(url: string): Promise<RemoteBranches> {
+    if (!githubCloneURL(url)) throw cloneURLRequired();
+    // Outside every repository, so no repository's own configuration takes part.
+    const output = await this.process.run(
+      tmpdir(),
+      ['ls-remote', '--symref', '--', url, 'HEAD', 'refs/heads/*'],
+      { network: true },
+    );
+    let head: string | undefined;
+    const names = new Set<string>();
+    for (const line of output.split('\n')) {
+      const [ref = '', name] = line.split('\t');
+      const symref = /^ref: refs\/heads\/(.+)$/.exec(ref);
+      if (symref && name === 'HEAD') head = symref[1];
+      else if (name?.startsWith('refs/heads/')) names.add(name.slice('refs/heads/'.length));
+    }
+    const branches = [...names].filter(isBranchName).sort((a, b) => a.localeCompare(b));
+    // An empty repository's HEAD names a branch that does not exist yet.
+    if (!head || !branches.includes(head)) return { branches };
+    return { head, branches: [head, ...branches.filter((branch) => branch !== head)] };
   }
   /**
    * The folder of a new vault: created empty and made a Git repository on

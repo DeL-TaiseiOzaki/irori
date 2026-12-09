@@ -68,6 +68,15 @@ test('the command reads its forms, options and owner/name shorthand', () => {
     name: 'Notes',
     folder: 'n',
   });
+  assert.deepEqual(parseIroriCommand(['clone', 'octo/notes', '--branch', 'drafts/2026']), {
+    kind: 'clone',
+    url: 'https://github.com/octo/notes.git',
+    branch: 'drafts/2026',
+  });
+  assert.throws(
+    () => parseIroriCommand(['clone', 'octo/notes', '--branch=main..dev']),
+    /--branch is not a branch name/,
+  );
   assert.equal(githubRepositoryURL('octo/kb.git'), 'https://github.com/octo/kb.git');
   assert.equal(
     githubRepositoryURL('git@github.com:octo/kb.git'),

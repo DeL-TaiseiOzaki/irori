@@ -469,6 +469,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     gitStageMany: (...args) => changed(gitScope(args[0]), () => git.stageMany(...args)),
     gitCommit: (...args) => changed(gitScope(args[0]), () => git.commit(...args)),
     gitSync: (...args) => changed(gitScope(args[0]), () => git.sync(...args)),
+    gitSwitchBranch: (...args) => changed(gitScope(args[0]), () => git.switchBranch(...args)),
     gitResolve: (...args) => changed(gitScope(args[0]), () => git.resolve(...args)),
     gitInit: (id) => changed(id, () => git.init(id)),
     gitSubmoduleInit: (...args) => changed(args[0], () => git.initSubmodules(...args)),
@@ -551,7 +552,15 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
       let root: string;
       let notice: string | undefined;
       if (input.url) {
-        const cloned = await git.clone({ url: input.url, parent, name: input.folder }, true);
+        const cloned = await git.clone(
+          {
+            url: input.url,
+            parent,
+            name: input.folder,
+            ...(input.branch && { branch: input.branch }),
+          },
+          true,
+        );
         root = cloned.path;
         notice = cloned.notice;
       } else root = await git.create({ parent, folder: input.folder }, true);

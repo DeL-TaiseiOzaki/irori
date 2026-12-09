@@ -5,7 +5,7 @@ description: Use folders on your computer, such as those the Google Drive, Dropb
 
 ## How it works
 
-Each service's own app keeps cloud folders in sync on this computer. irori shows a folder from there in a vault's Contents, edits its notes, and lets vault agents work on it. irori never connects to the cloud itself; the service's app does the syncing. Any other folder on this computer connects the same way. For GitHub repositories, see [Git and sharing](git.md#section-6).
+Each service's own app keeps cloud folders in sync on this computer. irori shows a folder from there in a vault's Contents, edits its notes, and lets vault agents work on it. irori never connects to the cloud itself; the service's app does the syncing. Any other folder on this computer connects the same way. For GitHub repositories, see [Git and sharing](git.md#section-8).
 
 ## Before you start
 

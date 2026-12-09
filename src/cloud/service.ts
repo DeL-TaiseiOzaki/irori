@@ -10,7 +10,7 @@ import {
   nameKey,
   repositoryDeclaration,
 } from '../domain/connections';
-import { githubCloneURL, isBranchName, repositoryFolder } from '../domain/git';
+import { githubCloneURL, isBranchName, repositoryFolder, type GitBranches } from '../domain/git';
 import type { RepositoryGit } from './repositories';
 import { ownContents, ownLayer, owner, within } from '../domain/scopes';
 import { isMissing, readLocalJson, writeLocalFile, writeLocalJson } from '../host/local-json';
@@ -166,8 +166,8 @@ export class CloudService {
   }) => Promise<boolean>;
   /** Where a vault's agents work (ADR 044), shown as `<contents>/work` (ADR 045). */
   workFolder?: (scopeId: string) => Promise<WorkFolder>;
-  /** Clones and updates GitHub repositories in contents (ADR 046). */
-  repositories?: Pick<RepositoryGit, 'clone' | 'check' | 'update'>;
+  /** Clones, updates and switches the branch of GitHub repositories in contents (ADR 046). */
+  repositories?: Pick<RepositoryGit, 'clone' | 'check' | 'update' | 'branches' | 'switch'>;
   /** Repository connections being cloned or updated now, outside the queue. */
   private fetching = new Set<string>();
   // Each vault's work folder as last looked at, so writability can be answered without I/O.
@@ -808,6 +808,52 @@ export class CloudService {
     } finally {
       this.fetching.delete(key);
     }
+  }
+  /** The branches a repository's clone on this device can switch to. */
+  async repositoryBranches(scopeId: string, mountId: string): Promise<GitBranches> {
+    const record = await this.repository(scopeId, mountId);
+    const binding = await this.localBinding(scopeId, mountId);
+    if (!binding)
+      throw Error(t('この端末のフォルダを選んでください。', 'Choose the folder on this device.'));
+    const target = await this.localTarget(binding.path);
+    const git = this.repositoryGit();
+    await git.check(target, record.url);
+    return git.branches(target);
+  }
+  /**
+   * Checks out another branch in a repository's clone on this device, and records
+   * it as the branch the connection shows, which a clone on another device checks
+   * out. Outside the queue, as a clone is; the record is written in it.
+   */
+  async switchRepositoryBranch(scopeId: string, mountId: string, branch: string) {
+    if (!isBranchName(branch))
+      throw Error(t('ブランチ名を確認してください。', 'Check the branch name.'));
+    const git = this.repositoryGit();
+    const record = await this.repository(scopeId, mountId);
+    const binding = await this.localBinding(scopeId, mountId);
+    if (!binding)
+      throw Error(t('この端末のフォルダを選んでください。', 'Choose the folder on this device.'));
+    const key = this.key(scopeId, mountId);
+    if (this.fetching.has(key))
+      throw Error(t('このリポジトリは取得中です。', 'This repository is being fetched.'));
+    this.fetching.add(key);
+    try {
+      const target = await this.localTarget(binding.path);
+      await git.check(target, record.url);
+      await git.switch(target, branch);
+    } finally {
+      this.fetching.delete(key);
+    }
+    await this.mutate(async () => {
+      const records = await this.localDeclarations(scopeId);
+      const current = records.find((item) => item.mountId === mountId);
+      if (current?.provider !== 'github' || current.branch === branch) return;
+      await this.writeLocal(
+        scopeId,
+        records,
+        records.map((item) => (item.mountId === mountId ? { ...item, branch } : item)),
+      );
+    });
   }
   /** Chooses the folder a local connection uses on this device, for example after a move. */
   bindLocal(scopeId: string, mountId: string, chosen: string) {

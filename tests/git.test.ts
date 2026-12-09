@@ -403,6 +403,114 @@ test('clone validates URLs, reserved destinations and credentials without networ
   assert.equal(git(root, 'log', '-1', '--format=%s'), 'Initial notes');
 });
 
+test("clone lists a repository's branches, HEAD's first, and checks out the one chosen", async (t) => {
+  const { service, base, root } = await fixture(t);
+  const remote = path.join(base, 'remote.git');
+  git(base, 'init', '--bare', '--initial-branch=main', remote);
+  git(root, 'remote', 'add', 'origin', remote);
+  git(root, 'push', 'origin', 'main', 'main:archive');
+  git(root, 'checkout', '-b', 'drafts/2026');
+  await writeFile(path.join(root, 'draft.md'), '# Draft\n');
+  git(root, 'add', 'draft.md');
+  git(root, 'commit', '-m', 'Draft');
+  git(root, 'push', 'origin', 'drafts/2026');
+  const url = 'https://github.com/fixture/kb.git';
+  const config = path.join(base, 'fixture.gitconfig');
+  git(base, 'config', '--file', config, `url.${remote}.insteadOf`, url);
+  const original = process.env.GIT_CONFIG_GLOBAL;
+  process.env.GIT_CONFIG_GLOBAL = config;
+  t.after(() => {
+    if (original === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+    else process.env.GIT_CONFIG_GLOBAL = original;
+  });
+
+  assert.deepEqual(await service.remoteBranches(url), {
+    head: 'main',
+    branches: ['main', 'archive', 'drafts/2026'],
+  });
+  await assert.rejects(service.remoteBranches('file:///private/repo'), /URL/);
+
+  const chosen = await service.clone({ url, parent: base, name: 'drafts', branch: 'drafts/2026' });
+  assert.equal(git(chosen.path, 'branch', '--show-current'), 'drafts/2026');
+  assert.equal(git(chosen.path, 'rev-parse', '--abbrev-ref', '@{upstream}'), 'origin/drafts/2026');
+  assert.equal(await readFile(path.join(chosen.path, 'draft.md'), 'utf8'), '# Draft\n');
+  const plain = await service.clone({ url, parent: base, name: 'plain' });
+  assert.equal(git(plain.path, 'branch', '--show-current'), 'main');
+
+  // A name Git could read as an option or a range is refused before any folder is made.
+  for (const branch of ['--upload-pack=touch', 'main..archive', 'main.lock', ''])
+    await assert.rejects(
+      service.clone({ url, parent: base, name: 'refused', branch }),
+      /ブランチ名|branch name/,
+    );
+  // A branch the repository lacks fails the clone and leaves no folder behind.
+  await assert.rejects(service.clone({ url, parent: base, name: 'missing', branch: 'missing' }));
+  const left = await readdir(base);
+  assert.ok(!left.includes('refused') && !left.includes('missing'), left.join(', '));
+});
+
+test('a vault switches to a branch here or one only its remote has, with nothing uncommitted and its definition kept', async (t) => {
+  const { service, space, root, peer, remote } = await remoteFixture(t);
+  const id = space.scopeId;
+  git(root, 'branch', 'feature');
+  git(peer, 'checkout', '-b', 'drafts/2026');
+  await writeFile(path.join(peer, 'draft.md'), '# Draft\n');
+  git(peer, 'add', 'draft.md');
+  git(peer, 'commit', '-m', 'Draft');
+  git(peer, 'push', 'origin', 'drafts/2026');
+  // A branch made before the folder was a vault has no definition to switch to.
+  git(peer, 'checkout', '--orphan', 'before-irori');
+  git(peer, 'rm', '-rq', '--cached', '.');
+  await rm(path.join(peer, '.irori'), { recursive: true, force: true });
+  git(peer, 'add', 'other.md');
+  git(peer, 'commit', '-m', 'Before irori');
+  git(peer, 'push', 'origin', 'before-irori');
+
+  assert.deepEqual(await service.branches(id), {
+    current: 'main',
+    local: ['feature', 'main'],
+    remote: ['before-irori', 'drafts/2026'],
+  });
+
+  let state = await service.switchBranch(id, 'feature', (await service.status(id)).version);
+  assert.equal(state.branch, 'feature');
+  state = await service.switchBranch(id, 'drafts/2026', state.version);
+  assert.equal(state.branch, 'drafts/2026');
+  assert.equal(git(root, 'rev-parse', '--abbrev-ref', '@{upstream}'), 'origin/drafts/2026');
+  assert.equal(await readFile(path.join(root, 'draft.md'), 'utf8'), '# Draft\n');
+  assert.equal(state.remote?.branch, 'drafts/2026');
+
+  // Not over uncommitted work, an old view of the repository, or the vault's definition.
+  await writeFile(path.join(root, 'other.md'), '# Changed\n');
+  await assert.rejects(
+    service.switchBranch(id, 'main', (await service.status(id)).version),
+    /commit していない変更|uncommitted/,
+  );
+  git(root, 'checkout', '--', 'other.md');
+  await assert.rejects(service.switchBranch(id, 'main', state.version), /確認後に|changed after/);
+  await assert.rejects(
+    service.switchBranch(id, 'before-irori', (await service.status(id)).version),
+    /scope\.json/,
+  );
+  assert.equal(git(root, 'branch', '--show-current'), 'drafts/2026');
+  await assert.rejects(
+    service.switchBranch(id, 'main..feature', (await service.status(id)).version),
+    /ブランチ名|branch name/,
+  );
+  await assert.rejects(service.switchBranch(id, 'nowhere', (await service.status(id)).version));
+  assert.equal(git(root, 'branch', '--show-current'), 'drafts/2026');
+  state = await service.switchBranch(id, 'main', (await service.status(id)).version);
+  assert.equal(state.branch, 'main');
+  await assert.rejects(readFile(path.join(root, 'draft.md')), { code: 'ENOENT' });
+
+  // Without the remote, its branches are those last fetched (the refused one was), and the list says so.
+  git(root, 'remote', 'set-url', 'origin', path.join(remote, 'gone'));
+  const offline = await service.branches(id);
+  assert.deepEqual(offline.local, ['drafts/2026', 'feature', 'main']);
+  assert.deepEqual(offline.remote, ['before-irori']);
+  assert.match(offline.notice!, /前回取得|last fetched/);
+});
+
 test('duplicate commits serialize, native hook rejection preserves the index, and diagnostics omit credentials', async (t) => {
   const { service, space, root } = await fixture(t);
   await writeFile(path.join(root, 'other.md'), 'Reviewed bytes\n');

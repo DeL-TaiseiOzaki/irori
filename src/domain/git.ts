@@ -77,6 +77,26 @@ export interface CloneRepository {
   url: string;
   parent: string;
   name: string;
+  /** The branch the clone checks out; the one the repository's HEAD names when not given. */
+  branch?: string;
+}
+/** The branches a repository can switch to. */
+export interface GitBranches {
+  /** The branch checked out; none when HEAD is detached. */
+  current?: string;
+  /** The branches here, by name. */
+  local: string[];
+  /** Those the remote has and this repository lacks; switching to one makes it here, tracking the remote's. */
+  remote: string[];
+  /** Why `remote` is what was last fetched rather than what the remote has now. */
+  notice?: string;
+}
+/** A GitHub repository's branches, read before it is cloned. */
+export interface RemoteBranches {
+  /** The branch the repository's HEAD names, which a clone checks out when none is given. */
+  head?: string;
+  /** Every branch: `head` first, then the rest by name. */
+  branches: string[];
 }
 export interface CloneResult {
   path: string;

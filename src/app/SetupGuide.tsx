@@ -32,6 +32,7 @@ import { initialPublish, PublishFields, publishReady } from './GitHubPublish';
 import { Icon, type IconName } from './Icon';
 import { LayerChoice } from './LayerChoice';
 import { ArrowFillButton } from './obsidian/ArrowFillButton';
+import { CloneBranch, cloneBranchReady } from './CloneBranch';
 import { useAction } from './useAction';
 import { useLanguage } from './useLanguage';
 import './setup-guide.css';
@@ -523,10 +524,12 @@ function VaultStep({
   const [publishing, setPublishing] = useState(true);
   const [publish, setPublish] = useState<PublishRepository>();
   const [repository, setRepository] = useState('');
+  // The branch the clone checks out; '' for the one the repository's HEAD names.
+  const [branch, setBranch] = useState('');
   const [folder, setFolder] = useState('');
   const [created, setCreated] = useState<Space>();
   // A clone whose registration failed is registered on the next try, not cloned again.
-  const [cloned, setCloned] = useState<{ repository: string; path: string }>();
+  const [cloned, setCloned] = useState<{ repository: string; branch: string; path: string }>();
   const { busy, error, setError, run } = useAction();
   const sourceLabel: Record<SetupSource, () => string> = {
     create: () => t('新しく作る', 'Create new'),
@@ -579,12 +582,18 @@ function VaultStep({
         return onDone(result.space);
       }
       if (source === 'clone') {
-        let root = cloned?.repository === repository ? cloned.path : undefined;
+        let root =
+          cloned?.repository === repository && cloned.branch === branch ? cloned.path : undefined;
         if (!root) {
           root = (
-            await host.gitClone({ url: cloneURL, parent: await parentFolder(), name: folderName })
+            await host.gitClone({
+              url: cloneURL,
+              parent: await parentFolder(),
+              name: folderName,
+              ...(branch.trim() && { branch: branch.trim() }),
+            })
           ).path;
-          setCloned({ repository, path: root });
+          setCloned({ repository, branch, path: root });
         }
         return onDone(await host.register(root, vaultName, undefined, layers));
       }
@@ -599,7 +608,11 @@ function VaultStep({
       : source === 'create'
         ? !!parent && !!folderName && !!vaultName && (!withGitHub || publishReady(publishValue))
         : source === 'clone'
-          ? !!parent && githubCloneURL(cloneURL) && !!folderName && !!vaultName
+          ? !!parent &&
+            githubCloneURL(cloneURL) &&
+            cloneBranchReady(branch) &&
+            !!folderName &&
+            !!vaultName
           : !!folder && !!vaultName);
   const location = (
     <div className="setup-location">
@@ -664,7 +677,23 @@ function VaultStep({
         }}
       >
         {source === 'clone' && (
-          <RepositoryPicker value={repository} disabled={busy} onChange={setRepository} />
+          <RepositoryPicker
+            value={repository}
+            disabled={busy}
+            onChange={(next) => {
+              setRepository(next);
+              setBranch('');
+            }}
+          />
+        )}
+        {source === 'clone' && repository && (
+          <CloneBranch
+            className="setup-field"
+            url={cloneURL}
+            value={branch}
+            disabled={busy}
+            onChange={setBranch}
+          />
         )}
         {source === 'folder' && (
           <div className="setup-location">

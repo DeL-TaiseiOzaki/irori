@@ -22,6 +22,7 @@ import { LayerChoice } from './LayerChoice';
 import { RemoteFolderDialog, RemoteHostChoice } from './RemoteHosts';
 import type { RemoteHost } from '../domain/remote-hosts';
 import { SetupGuide } from './SetupGuide';
+import { CloneBranch, cloneBranchReady } from './CloneBranch';
 import { chooseSetupDone, currentSetupDone } from './device-settings';
 import './startup.css';
 const host = window.irori;
@@ -42,6 +43,8 @@ export function RegisterSpace({
   const [layers, setLayers] = useState<NamedLayer[]>(() => [...namedLayers]);
   const [way, setWay] = useState(mode),
     [url, setUrl] = useState(''),
+    // The branch the clone checks out; '' for the one the repository's HEAD names.
+    [branch, setBranch] = useState(''),
     [parent, setParent] = useState(''),
     [cloneName, setCloneName] = useState('');
   const { busy, error, setError, run } = useAction();
@@ -93,7 +96,12 @@ export function RegisterSpace({
     await run(async () => {
       if (creating) await create();
       else if (cloneMode && !folder) {
-        const result = await host.gitClone({ url, parent, name: cloneName });
+        const result = await host.gitClone({
+          url: url.trim(),
+          parent,
+          name: cloneName,
+          ...(branch.trim() && { branch: branch.trim() }),
+        });
         setFolder(result.path);
         setCloneNotice(result.notice ?? '');
         if (!name) setName(cloneName);
@@ -211,12 +219,16 @@ export function RegisterSpace({
                   if (input) input.autofocus = true;
                 }}
                 value={url}
-                onChange={(e) => setUrl(e.target.value)}
+                onChange={(e) => {
+                  setUrl(e.target.value);
+                  setBranch('');
+                }}
                 placeholder="https://github.com/team/knowledge.git"
                 disabled={busy}
                 required
               />
             </label>
+            <CloneBranch url={url.trim()} value={branch} disabled={busy} onChange={setBranch} />
             <label>
               {t('保存先の親フォルダ', 'Parent folder to save into')}
               <div className="actions">
@@ -380,7 +392,9 @@ export function RegisterSpace({
               busy ||
               (creating
                 ? !created && publishing && !publishReady(publish)
-                : !(cloneMode && !folder) && (!info || info.kind === 'unavailable'))
+                : cloneMode && !folder
+                  ? !cloneBranchReady(branch)
+                  : !info || info.kind === 'unavailable')
             }
           >
             {created

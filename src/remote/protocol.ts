@@ -7,7 +7,7 @@ import { categoryText } from '../domain/brains';
 import { layerSelection } from '../domain/layers';
 import { languages } from '../domain/i18n';
 import { remotePath, sentFileName, type RemoteHostAbout } from '../domain/remote-hosts';
-import { githubCloneURL } from '../domain/git';
+import { githubCloneURL, isBranchName } from '../domain/git';
 import { broughtChunkBytes } from '../domain/connections';
 import type { VaultRead } from '../host/vault-reads';
 import type { HandOffResult } from '../agents/remote-vaults';
@@ -34,6 +34,7 @@ export const forwardedReads = [
   'gitConflict',
   'gitSubmodules',
   'gitIdentity',
+  'gitBranches',
   'ontology',
   'ontologyPages',
   'skillReach',
@@ -165,8 +166,9 @@ export const isForwardedSettings = (method: string): method is ForwardedSettings
 /**
  * The operations of the HostAPI that write a vault's Git repository, which a vault host
  * answers for the vaults on its SSH host as the main process does on the person's
- * device (ADR 087): staging, commits, Fetch, Pull, merging and Push, resolving a
- * conflict, starting Git, fetching and adding submodules, and the Git author there.
+ * device (ADR 087): staging, commits, Fetch, Pull, merging and Push, switching
+ * branches, resolving a conflict, starting Git, fetching and adding submodules, and
+ * the Git author there.
  * Git runs on the host, with the host's configuration, credentials and SSH keys.
  */
 export const forwardedGit = [
@@ -174,6 +176,7 @@ export const forwardedGit = [
   'gitStageMany',
   'gitCommit',
   'gitSync',
+  'gitSwitchBranch',
   'gitResolve',
   'gitInit',
   'gitSubmoduleInit',
@@ -240,6 +243,8 @@ export const newVault = z.object({
     .max(4096)
     .refine((url) => !!githubCloneURL(url))
     .nullish(),
+  /** The branch the clone of `url` checks out; the one its HEAD names when not given. */
+  branch: z.string().refine(isBranchName).nullish(),
 });
 export type NewVault = z.input<typeof newVault>;
 
