@@ -6,8 +6,9 @@
   workspace ID: the lanes, the focused vault, the other lanes' parts). A
   workspace opened without a tab's memory, after a restart too, comes back with
   them.
-- **State.** On branch `feature/lanes-kept`, in a pull request against `main`;
-  not merged or published.
+- **State.** Merged to `main` in #465 and published as v0.3.43-preview.1
+  (2026-12-10); dev-irori pins it (dev-irori#100). With D7, ADR 089 is
+  implemented in full.
 - **Check.** Open two lanes, fold the other lane's files, quit irori, start it
   and open the workspace: the same lanes, focus and folds.
 
