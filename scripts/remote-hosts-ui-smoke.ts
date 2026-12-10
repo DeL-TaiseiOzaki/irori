@@ -559,7 +559,7 @@ app = await launch();
 try {
   const page = await app.firstWindow();
   await openLab(page);
-  await tile(page, 'Remote notes').click();
+  // The workspace opens on the vault it was left on (ADR 089 D7).
   const panel = page.locator('.brain-panel').first();
   await expect(panel).toHaveAttribute('aria-label', 'Remote notes');
   const offline = panel.locator('.remote-vault-state');

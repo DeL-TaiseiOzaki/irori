@@ -86,9 +86,11 @@ import {
   chooseYourAi,
   currentAgentAccess,
   currentEditorAssistance,
+  currentKeptLanes,
   currentVaultAgent,
   currentWindowItems,
   currentYourAi,
+  keepLanes,
   layoutStorage,
   loadDeviceSettings,
   watchSystemTheme,
@@ -230,8 +232,10 @@ import {
   addLane,
   closeLane,
   firstParts,
+  keptLanes,
   laneLimit,
   lanesOn,
+  lanesToOpen,
   showInLanes,
   vaultDragType,
   type LaneParts,
@@ -1011,6 +1015,11 @@ function App() {
   // What each lane beside the focused one shows of its vault; the focused lane's are
   // the window's folds, kept here while another lane has the focus.
   const [laneParts, setLaneParts] = useState<Record<string, LaneParts>>({});
+  // The workspace on show keeps its lanes on this device, to open with them again.
+  useEffect(() => {
+    if (startup || !workspace || !active) return;
+    keepLanes(workspace.id, keptLanes(lanes, active.scopeId, laneParts));
+  }, [startup, workspace?.id, lanes, active?.scopeId, laneParts]);
   const lanesElement = useRef<HTMLDivElement>(null);
   // A vault dragged from the rail, and where it would open as a lane.
   const [draggedVault, setDraggedVault] = useState<string>();
@@ -2078,11 +2087,14 @@ function App() {
     if (shownTab && workspaceTabs.some((tab) => tab.key === shownTab))
       tabViews.current[shownTab] = placeOnShow();
     const left = tabViews.current[tabKey];
+    // A workspace opened anew comes back with the lanes this device last showed of it.
+    const kept = left ? undefined : lanesToOpen(currentKeptLanes(profile.id), profile.scopeIds);
     setBrainMode('files');
     setGitReview(false);
     setSources({});
     const available = spaces.filter((space) => profile.scopeIds.includes(space.scopeId));
-    const shown = available.find((space) => space.scopeId === left?.scopeId) ?? available[0];
+    const shown =
+      available.find((space) => space.scopeId === (left?.scopeId ?? kept?.focus)) ?? available[0];
     setWorkspaceTabs((all) => openTab(all, tabOf(profile, tabKey), shownTab));
     setShownTab(tabKey);
     setWorkspace(profile);
@@ -2093,7 +2105,15 @@ function App() {
     setOverviewFile(left?.overviewFile);
     setView('note');
     // A tab left with a vault beside (ADR 038) comes back with it as a lane.
-    setLaneIds(left?.lanes ?? (left?.side && left.scopeId ? [left.scopeId, left.side] : undefined));
+    setLaneIds(
+      left?.lanes ??
+        (left?.side && left.scopeId ? [left.scopeId, left.side] : undefined) ??
+        kept?.lanes,
+    );
+    if (kept?.parts) setLaneParts((all) => ({ ...all, ...kept.parts }));
+    // Opening a workspace is no move of the focus between its lanes: the window's
+    // folds stay out of the parts its lanes were left with.
+    focusedBefore.current = shown?.scopeId;
     setActive(shown);
     activeNow.current = shown?.scopeId;
     unload();

@@ -1,7 +1,7 @@
 # 089 — Vaults side by side in lanes
 
-Date: 2026-12-10. Status: owner request; D1–D6 implemented for 0.3.42. Lanes
-kept across restarts are planned. Replaces [ADR 038](038-vaults-side-by-side.md)
+Date: 2026-12-10. Status: owner request; D1–D6 implemented for 0.3.42, D7 for
+0.3.43. Replaces [ADR 038](038-vaults-side-by-side.md)
 D1–D2 (the vault beside); its moves between knowledge (D3–D7) stay.
 
 ## Context
@@ -47,13 +47,18 @@ is the lane it is in.
    taking the focus.
 6. **Each lane has its own terminal,** at the lane's foot, in that lane's vault.
    With one lane, that is the drawer across the window (0.3.41).
+7. **A workspace opens as its lanes were left.** On this device, a workspace
+   opened again, after a restart too, comes back with its lanes in their order,
+   the focus on the vault it was on, and what each other lane showed. A vault
+   since taken out of the workspace drops out; if it was the focused one, the
+   workspace opens on one lane. Terminals start closed, as shells do not
+   outlive the app.
 
 ## Order of work
 
 - D1–D6 (0.3.42): the header, lanes, the focus, agents and a terminal in every
   lane; the vault beside goes.
-- Next: lanes kept across restarts. A workspace tab already keeps its lanes
-  while the window is open.
+- D7 (0.3.43): lanes kept across restarts.
 
 ## How it works
 
@@ -81,6 +86,13 @@ is the lane it is in.
   whose vault has no lane waits out of sight, still running, and shows again
   with the vault. **ターミナル** in the status bar and Ctrl+` act on the focused
   lane; each lane header has its own button.
+
+- **Kept lanes.** The device record (`device-settings.json`) holds `lanes`, by
+  workspace ID: `KeptLanes` with the lanes, the focused vault and the other
+  lanes' parts. The focused lane's own folds are the window's pane layouts,
+  kept as before. A workspace opened without a tab's memory reads them through
+  `lanesToOpen`, which drops vaults the workspace no longer holds. They are
+  not part of the environment saved to GitHub.
 
 ## Consequences
 

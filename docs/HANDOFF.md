@@ -1,5 +1,16 @@
 # irori continuation handoff
 
+**A workspace opens with its lanes, 0.3.43** (owner request, 2026-12-10,
+[ADR 089](decisions/089-vault-lanes.md) D7, [0.3.43-preview.1](releases/0.3.43-preview.1.md)).
+- **What changed.** The device record keeps each workspace's lanes (`lanes`, by
+  workspace ID: the lanes, the focused vault, the other lanes' parts). A
+  workspace opened without a tab's memory, after a restart too, comes back with
+  them.
+- **State.** On branch `feature/lanes-kept`, in a pull request against `main`;
+  not merged or published.
+- **Check.** Open two lanes, fold the other lane's files, quit irori, start it
+  and open the workspace: the same lanes, focus and folds.
+
 **Vaults side by side in lanes, 0.3.42** (owner request, 2026-12-10,
 [ADR 089](decisions/089-vault-lanes.md), [0.3.42-preview.1](releases/0.3.42-preview.1.md)).
 - **What changed.** The vault screen is a lane with a header in the vault's
@@ -10,10 +21,8 @@
   terminal at its foot, which keeps running as the focus moves (rendered
   through a portal into an element that moves between lanes). The vault beside
   (`SideBrainPanel`) is gone.
-- **State.** On branch `feature/vault-lanes`, in a pull request against `main`;
-  not merged or published.
-- **Next.** Keep lanes across restarts (a workspace tab keeps them only while
-  the window is open).
+- **State.** Merged to `main` in #464 and published as v0.3.42-preview.1.
+  Lanes kept across restarts followed in 0.3.43.
 - **Check.** Open a workspace of two vaults, drag the second from the rail onto
   the right half, fold the lanes' parts from their headers, open a terminal in
   each, and click the other lane's page: the editor moves there, each lane keeps

@@ -1,5 +1,5 @@
 import { _electron as electron, expect, type Page } from '@playwright/test';
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
@@ -25,13 +25,15 @@ await showEveryWindowItem(files.dataDir);
 const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
 const errors: string[] = [];
-const app = await electron.launch({
-  args: [
-    ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
-    '.',
-  ],
-  env,
-});
+const launch = () =>
+  electron.launch({
+    args: [
+      ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+      '.',
+    ],
+    env,
+  });
+let app = await launch();
 const width = (page: Page, selector: string) =>
   page.locator(selector).evaluate((element) => element.getBoundingClientRect().width);
 
@@ -179,9 +181,63 @@ try {
     .click();
   await expect(paperTerminal).toHaveCount(0);
 
+  // The workspace comes back after a restart with its lanes, its focus and what the
+  // other lanes showed (ADR 089).
+  await page
+    .locator('.focused-lane .brain-panel')
+    .getByRole('button', { name: '横に vault を開く' })
+    .click();
+  await expect(page.locator('.other-lane .lane-name')).toHaveText('Research');
+  const researchParts = page
+    .locator('.other-lane')
+    .getByRole('group', { name: 'Research に出すもの' });
+  await researchParts.getByRole('button', { name: 'ツリー', exact: true }).click();
+  const shownParts = (group: typeof researchParts) =>
+    Promise.all(
+      ['ツリー', 'ページ', 'エージェント'].map((name) =>
+        group.getByRole('button', { name, exact: true }).getAttribute('aria-pressed'),
+      ),
+    );
+  const before = await shownParts(researchParts);
+  await expect
+    .poll(async () => {
+      const kept = JSON.parse(
+        await readFile(path.join(files.dataDir, 'device-settings.json'), 'utf8').catch(() => '{}'),
+      ) as { lanes?: Record<string, { lanes: string[]; parts?: Record<string, unknown> }> };
+      const lab = Object.values(kept.lanes ?? {})[0];
+      const research = lab?.parts?.[space.scopeId] as Record<string, boolean> | undefined;
+      return research && [research.files, research.page, research.agents].map(String);
+    })
+    .toEqual(before);
+  expect(errors).toEqual([]);
+  await app.close();
+  app = await launch();
+  const again = await app.firstWindow();
+  again.on('pageerror', (error) => errors.push(String(error)));
+  await again.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
+  await expect(again.locator('.focused-lane .lane-name')).toHaveText('Paper');
+  await expect(again.locator('.other-lane .lane-name')).toHaveText('Research');
+  expect(
+    await again.locator('[data-lane]').evaluateAll((lanes) =>
+      lanes
+        .filter((lane) => lane.matches('.focused-lane, .other-lane'))
+        .sort(
+          (a, b) =>
+            Number(getComputedStyle(a.closest('.lane-slot') ?? a).order) -
+            Number(getComputedStyle(b.closest('.lane-slot') ?? b).order),
+        )
+        .map((lane) => lane.querySelector('.lane-name')?.textContent),
+    ),
+  ).toEqual(['Paper', 'Research']);
+  const keptParts = again
+    .locator('.other-lane')
+    .getByRole('group', { name: 'Research に出すもの' });
+  await expect(keptParts).toBeVisible();
+  expect(await shownParts(keptParts)).toEqual(before);
+
   expect(errors).toEqual([]);
   console.log(
-    'Lanes UI passed: the lane header shows the vault, and its files, page and agents are shown and hidden from it in every combination that leaves the page or the agents; a second lane shows its own files and agents and moves the focus there, keeping what it showed; each lane has its own terminal at its foot, kept running as the focus moves.',
+    'Lanes UI passed: the lane header shows the vault, and its files, page and agents are shown and hidden from it in every combination that leaves the page or the agents; a second lane shows its own files and agents and moves the focus there, keeping what it showed; each lane has its own terminal at its foot, kept running as the focus moves; the lanes come back after a restart.',
   );
 } finally {
   await app.close();
