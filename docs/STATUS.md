@@ -1,5 +1,13 @@
 # Implementation status — notes, native agents and connection onboarding
 
+A vault's terminal opens across the window, 2026-12-10 (**0.3.41**, owner
+request, [0.3.41-preview.1](releases/0.3.41-preview.1.md)): the vault's
+`TerminalPanel` moves out of the stage's vertical pane group into a
+`TerminalDrawer` in the `.app-body` grid's second row, as irori mode's; it is
+hidden while irori mode shows. The stage's document pane is a plain element,
+and `irori-document` layouts are no longer written.
+- **Verification** (Linux). See the release notes.
+
 Branches are chosen at clone and switched from the window, 2026-12-09
 (**0.3.39**, owner request, [ADR 088](decisions/088-branches-are-chosen-at-clone-and-switched-from-the-window.md),
 [ADR 046](decisions/046-github-repositories-in-contents.md) D6 amended,

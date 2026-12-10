@@ -1,5 +1,16 @@
 # irori continuation handoff
 
+**A vault's terminal opens across the window, 0.3.41** (owner request,
+2026-12-10, [0.3.41-preview.1](releases/0.3.41-preview.1.md)).
+- **What changed.** A vault's terminal is a `TerminalDrawer` across the window's
+  foot beside the rail, like irori mode's, instead of a pane under the page.
+- **State.** On branch `feature/terminal-full-width`, in a pull request against
+  `main`; not merged or published. The owner chose vault lanes for vaults side
+  by side (2026-12-10); with several lanes each lane will have its own terminal
+  at its foot, so this drawer is the one-lane case.
+- **Check.** Open a vault's terminal with the agents open and see it span the
+  vault panel, the page and the agents.
+
 **Branches are chosen at clone and switched from the window, 0.3.39** (owner
 request, 2026-12-09, [ADR 088](decisions/088-branches-are-chosen-at-clone-and-switched-from-the-window.md),
 [0.3.39-preview.1](releases/0.3.39-preview.1.md)).
