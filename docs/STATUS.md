@@ -1,5 +1,21 @@
 # Implementation status — notes, native agents and connection onboarding
 
+Vaults side by side in lanes, 2026-12-10 (**0.3.42**, owner request,
+[ADR 089](decisions/089-vault-lanes.md), [0.3.42-preview.1](releases/0.3.42-preview.1.md)):
+`src/domain/lanes.ts` keeps the list of lanes (at most `laneLimit`, three, from the
+workspace on show, the focused vault among them). The focused lane is the islands
+as before, under a `LaneHeader`; the other lanes are `OtherLane` (`LaneFiles`, a
+`StagePreview` of the vault's focused stage column, and its `DockColumnView`
+columns with the dock's actions bound to that vault through `actFor`). Lanes
+are placed with CSS `order` so the islands never remount. The focus moving
+stores the window's folds as the lane left's `LaneParts` and sets the islands'
+whole layout for the lane coming. The rail's vault marks drag into a lane's
+half. Vault terminals are `terminalIds`, each rendered through a portal into
+its own element that a `LaneTerminal` at the lane's foot holds, so a shell
+survives the focus moving; with no lane it waits in a hidden parking element.
+`SideBrainPanel` and the side pane are gone; a tab stores `lanes`.
+- **Verification** (Linux). See the release notes.
+
 A vault's terminal opens across the window, 2026-12-10 (**0.3.41**, owner
 request, [0.3.41-preview.1](releases/0.3.41-preview.1.md)): the vault's
 `TerminalPanel` moves out of the stage's vertical pane group into a

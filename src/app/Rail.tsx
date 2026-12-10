@@ -14,6 +14,7 @@ import {
 import { t } from '../domain/i18n';
 import { appIcon } from './branding';
 import { BrainTile } from './BrainTile';
+import { vaultDragType } from '../domain/lanes';
 import { Dialog } from './Dialog';
 import { Icon } from './Icon';
 import { Button } from './controls';
@@ -32,6 +33,7 @@ export type BrainAiState = 'running' | 'waiting' | 'idle';
 export const Rail = memo(function Rail({
   spaces,
   activeId,
+  laneIds,
   overview,
   routines,
   aiState,
@@ -43,6 +45,7 @@ export const Rail = memo(function Rail({
   onOverview,
   onRoutines,
   onSelect,
+  onDragVault,
   onAdd,
   onSearch,
   groups,
@@ -51,6 +54,8 @@ export const Rail = memo(function Rail({
 }: {
   spaces: Space[];
   activeId?: string;
+  /** The vaults shown in lanes beside the one on show (ADR 089). */
+  laneIds?: string[];
   /** The Overview is on show instead of a brain. */
   overview: boolean;
   /** The workspace's routines are on show. */
@@ -65,6 +70,8 @@ export const Rail = memo(function Rail({
   onOverview: () => void;
   onRoutines: () => void;
   onSelect: (space: Space) => void;
+  /** A vault is dragged out of the rail to open as a lane, or the drag ended. */
+  onDragVault?: (scopeId?: string) => void;
   onAdd: () => void;
   onSearch: () => void;
   /** The workspace's named groups of vaults, each opened or closed in the rail. */
@@ -78,6 +85,8 @@ export const Rail = memo(function Rail({
   // A vault in the rail; its menu gathers it into a named group or takes it out.
   const slot = (space: Space, groupId?: string) => {
     const active = !overview && space.scopeId === activeId;
+    // A vault in a lane beside the one on show keeps a fainter bar (ADR 089).
+    const inLane = !overview && !active && !!laneIds?.includes(space.scopeId);
     const state = aiState(space.scopeId);
     return (
       <ContextMenu
@@ -110,8 +119,11 @@ export const Rail = memo(function Rail({
           </>
         }
       >
-        <div className={`rail-slot rail-brain-slot ${active ? 'active' : ''}`} data-ai={state}>
-          {active && <span className="rail-bar" aria-hidden="true" />}
+        <div
+          className={`rail-slot rail-brain-slot ${active ? 'active' : ''} ${inLane ? 'in-lane' : ''}`}
+          data-ai={state}
+        >
+          {(active || inLane) && <span className="rail-bar" aria-hidden="true" />}
           <button
             className="rail-brain"
             aria-label={t(
@@ -121,6 +133,13 @@ export const Rail = memo(function Rail({
             aria-current={active ? 'true' : undefined}
             disabled={locked && !active}
             onClick={() => onSelect(space)}
+            draggable={!locked && !overview && !!onDragVault}
+            onDragStart={(event) => {
+              event.dataTransfer.setData(vaultDragType, space.scopeId);
+              event.dataTransfer.effectAllowed = 'copy';
+              onDragVault?.(space.scopeId);
+            }}
+            onDragEnd={() => onDragVault?.()}
           >
             {state === 'running' && (
               <span className="rail-ring" aria-hidden="true">

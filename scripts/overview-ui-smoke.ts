@@ -251,17 +251,17 @@ try {
   await page.getByRole('radio', { name: 'マッピング', exact: true }).click();
   await map.getByRole('button', { name: 'Product を開く' }).click();
   // The Overview zooms away around the brain while the brain settles in.
-  await expect(page.locator('.lane.level-enter')).toHaveCount(1);
+  await expect(page.locator('.lanes.level-enter')).toHaveCount(1);
   await expect(page.locator('.brain-names strong')).toHaveText('Product');
   await expect(map).toHaveCount(0);
-  await expect(page.locator('.lane.level-enter')).toHaveCount(0);
+  await expect(page.locator('.lanes.level-enter')).toHaveCount(0);
   // Asked for less motion, the levels change at once.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
   await expect(map).toBeVisible();
-  expect(await page.locator('.lane.level-exit, .overview.level-return').count()).toBe(0);
+  expect(await page.locator('.lanes.level-exit, .overview.level-return').count()).toBe(0);
   await map.getByRole('button', { name: 'Product を開く' }).click();
-  expect(await page.locator('.overview.level-leave, .lane.level-enter').count()).toBe(0);
+  expect(await page.locator('.overview.level-leave, .lanes.level-enter').count()).toBe(0);
   await expect(map).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 

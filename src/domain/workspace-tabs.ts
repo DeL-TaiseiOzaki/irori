@@ -84,8 +84,10 @@ export type TabPlace = {
   overviewView: (typeof overviewViews)[number];
   /** The vault on show. */
   scopeId?: string;
-  /** The vault beside, when one was open (ADR 038). */
+  /** The vault beside, when one was open (ADR 038); a tab kept before lanes. */
   side?: string;
+  /** The vault lanes, left to right, when there were two or more (ADR 089). */
+  lanes?: string[];
   /** The file irori mode's files view showed (ADR 068). */
   overviewFile?: { scopeId: string; path: string };
 };

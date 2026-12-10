@@ -522,7 +522,7 @@ try {
   await rail(page).getByRole('button', { name: 'irori mode', exact: true }).click();
   const mapping = page.getByRole('region', { name: 'vault マッピング' });
   await expect(mapping).toBeVisible();
-  await expect(page.locator('.lane.level-exit, .overview.level-return')).toHaveCount(0);
+  await expect(page.locator('.lanes.level-exit, .overview.level-return')).toHaveCount(0);
   const area = mapping.locator('.map-host');
   await expect(area).toHaveCount(1);
   await expect(area).toContainText('Lab server');

@@ -281,11 +281,9 @@
 .app-body > .rail {
   grid-row: 1 / -1;
 }
-/* A terminal is a drawer across the window's foot, beside the rail: a vault's
-   below its files, page and agents, irori mode's below the Overview. */
-.app-body > .terminal-drawer {
-  grid-column: 2;
-  grid-row: 2;
+/* A terminal is a drawer: a vault's at its lane's foot, below its files, page and
+   agents (ADR 089 D6); irori mode's across the window's foot, below the Overview. */
+.terminal-drawer {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -293,8 +291,19 @@
   overflow: hidden;
   background: var(--term);
 }
-.app-body > .terminal-drawer[hidden] {
+.terminal-drawer[hidden] {
   display: none;
+}
+.app-body > .terminal-drawer {
+  grid-column: 2;
+  grid-row: 2;
+}
+.lane-terminal,
+.terminal-node {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 /* The window's error, over whatever shares that place when the stage is out of sight. */
 .app-body > .window-error {
@@ -311,19 +320,101 @@
    brain's islands stay mounted under the Overview so the note, the terminal and
    the panes keep their state. */
 .app-body > .overview,
-.app-body > .lane {
+.app-body > .lanes {
   grid-column: 2;
   grid-row: 1;
   min-width: 0;
   min-height: 0;
 }
-/* A vault lane (ADR 089): its header in the vault's colour over its islands. */
-.lane {
+/* Vault lanes side by side (ADR 089), placed by `order`; each lane's header in its
+   vault's colour over its parts. */
+.lanes {
+  position: relative;
+  display: flex;
+  gap: 1px;
+  background: var(--hair);
+}
+.lanes[inert] {
+  visibility: hidden;
+}
+.lane,
+.lane-slot {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
+  background: var(--panel);
 }
-.lane[inert] {
-  visibility: hidden;
+.lane-slot > .lane {
+  flex: 1;
+}
+.lane-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 1px;
+  background: var(--hair);
+}
+.lane-part {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+}
+.lane-files-part {
+  flex: 0 0 240px;
+}
+.lane-files-part > .lane-files {
+  flex: 1;
+  min-height: 0;
+}
+.lane-page-part {
+  flex: 1 1 0;
+  background: var(--stage);
+  color: var(--ink);
+}
+.lane-page-bar {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 8px 0;
+}
+.lane-page {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.lane-hint {
+  padding: 24px;
+}
+.lane-agents-part {
+  flex: 0 0 340px;
+}
+.lane-agents-part.wide {
+  flex: 1 1 0;
+}
+.lane-agents-part > .agent-dock {
+  flex: 1;
+  min-height: 0;
+}
+/* Where a vault dragged from the rail would open: half of the lane under the pointer. */
+.lane-drop {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  border: 2px dashed var(--focus);
+  background: color-mix(in srgb, var(--focus) 18%, transparent);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: none;
 }
 .lane-header {
   flex: none;
@@ -355,8 +446,8 @@
 }
 /* React Flow writes `visibility: visible` on its nodes and edge labels, which showed the
    ontology's boxes through the hidden level (over irori mode, say). */
-.lane[inert]:not(.level-exit) .react-flow__node,
-.lane[inert]:not(.level-exit) .react-flow__edge-textwrapper {
+.lanes[inert]:not(.level-exit) .react-flow__node,
+.lanes[inert]:not(.level-exit) .react-flow__edge-textwrapper {
   visibility: hidden !important;
 }
 .brain-pane,
@@ -550,6 +641,9 @@
   height: 20px;
   border-radius: 0 2px 2px 0;
   background: var(--solid);
+}
+.in-lane > .rail-bar {
+  opacity: 0.4;
 }
 /* A vault whose agent works: a neutral arc turns around its tile. Motion, not
    colour, says it runs. */
@@ -1744,7 +1838,7 @@ label:focus-within > .file-button {
     transform: scale(2.3);
   }
 }
-.lane.level-enter {
+.lanes.level-enter {
   animation: level-enter 480ms cubic-bezier(0.16, 1, 0.3, 1) 80ms both;
 }
 @keyframes level-enter {
@@ -1753,7 +1847,7 @@ label:focus-within > .file-button {
     transform: scale(0.9);
   }
 }
-.lane.level-exit {
+.lanes.level-exit {
   z-index: 2;
   visibility: visible;
   pointer-events: none;

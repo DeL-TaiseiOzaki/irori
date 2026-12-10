@@ -675,7 +675,7 @@ button.save-state > i {
   margin: 18px 0 8px;
 }
 
-/* The terminal: a drawer at the window's foot. */
+/* The terminal: a drawer at its lane's foot, or irori mode's at the window's. */
 .drawer-handle {
   position: relative;
   height: 8px;

@@ -3,15 +3,14 @@ import { brainAppearance } from '../domain/brains';
 import { t } from '../domain/i18n';
 import type { Space } from '../domain/types';
 import { BrainTile } from './BrainTile';
-import { Button } from './controls';
+import { Button, IconButton } from './controls';
 import { Icon } from './Icon';
-
-/** What a lane shows of its vault, each part on or off (ADR 089 D2). */
-export type LaneParts = { files: boolean; page: boolean; agents: boolean };
+import type { LaneParts } from '../domain/lanes';
 
 /**
  * A vault lane's header: the vault's mark and name, in its colour, and a button
- * each for its files, its page and its agents, shown or hidden on the spot.
+ * each for its files, its page and its agents, shown or hidden on the spot, and one
+ * for the terminal at the lane's foot.
  */
 export function LaneHeader({
   space,
@@ -20,6 +19,9 @@ export function LaneHeader({
   onFiles,
   onPage,
   onAgents,
+  terminal,
+  onTerminal,
+  onClose,
 }: {
   space: Space;
   parts: LaneParts;
@@ -27,6 +29,11 @@ export function LaneHeader({
   onFiles: () => void;
   onPage: () => void;
   onAgents: () => void;
+  /** Whether the lane's terminal is open at its foot. */
+  terminal?: boolean;
+  onTerminal?: () => void;
+  /** Closes the lane, while it has others beside it. */
+  onClose?: () => void;
 }) {
   const { color } = brainAppearance(space);
   const toggles = [
@@ -64,6 +71,23 @@ export function LaneHeader({
           />
         ))}
       </div>
+      {onTerminal && (
+        <IconButton
+          label={t(`${space.name} のターミナル`, `Terminal of ${space.name}`)}
+          title={t('ターミナル', 'Terminal')}
+          icon={<Icon name="terminal" size={14} />}
+          aria-pressed={!!terminal}
+          onClick={onTerminal}
+        />
+      )}
+      {onClose && (
+        <IconButton
+          label={t(`${space.name} のレーンを閉じる`, `Close the lane of ${space.name}`)}
+          title={t('レーンを閉じる', 'Close the lane')}
+          icon={<Icon name="close" size={15} />}
+          onClick={onClose}
+        />
+      )}
     </header>
   );
 }

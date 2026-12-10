@@ -8,8 +8,8 @@ const minHeight = 120;
 const keepAbove = 200;
 
 /**
- * A terminal at the window's foot, across everything beside the rail: a vault's
- * under its files, page and agents, or the irori agent's under irori mode. It
+ * A terminal drawer: a vault's at its lane's foot, under its files, page and agents
+ * (ADR 089 D6), or the irori agent's across the window's foot under irori mode. It
  * stays mounted while the other screen is on show, hidden, so its shell keeps running.
  */
 export function TerminalDrawer({ hidden, children }: { hidden: boolean; children: ReactNode }) {
@@ -18,7 +18,8 @@ export function TerminalDrawer({ hidden, children }: { hidden: boolean; children
   const [height, setHeight] = useState(() => Number(layoutStorage.getItem(key)) || 240);
   const [dragging, setDragging] = useState(false);
   function resize(next: number) {
-    const room = (drawer.current?.parentElement?.clientHeight ?? window.innerHeight) - keepAbove;
+    const place = drawer.current?.closest('.lane-slot, .lane, .app-body');
+    const room = (place?.clientHeight ?? window.innerHeight) - keepAbove;
     const value = Math.round(Math.max(minHeight, Math.min(next, room)));
     setHeight(value);
     layoutStorage.setItem(key, String(value));

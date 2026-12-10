@@ -15,7 +15,11 @@ await writeFile(path.join(root, 'Knowledge_Base', 'welcome.md'), '# Welcome\n\nP
 const files = new FileService(path.join(base, 'device'));
 await files.init();
 const space = await files.register(root, 'Research', 'personal');
-await new WorkspaceService(files).save('Lab', [space.scopeId]);
+const paperRoot = path.join(base, 'Paper');
+await mkdir(path.join(paperRoot, 'Knowledge_Base'), { recursive: true });
+await writeFile(path.join(paperRoot, 'Knowledge_Base', 'draft.md'), '# Draft\n\nThe paper.\n');
+const paper = await files.register(paperRoot, 'Paper', 'personal');
+await new WorkspaceService(files).save('Lab', [space.scopeId, paper.scopeId]);
 await chooseJapanese(files.dataDir);
 await showEveryWindowItem(files.dataDir);
 const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
@@ -78,9 +82,106 @@ try {
   await expect.poll(() => width(page, '.brain-pane')).toBeGreaterThan(200);
   await expect(filesButton).toHaveAttribute('aria-pressed', 'true');
 
+  // A second lane: Paper beside Research, with its own buttons.
+  await page
+    .locator('.focused-lane .brain-panel')
+    .getByRole('button', { name: '横に vault を開く' })
+    .click();
+  const other = page.locator('.other-lane');
+  await expect(other.locator('.lane-name')).toHaveText('Paper');
+  await expect(page.locator('.rail-brain-slot.in-lane')).toHaveCount(1);
+  const otherParts = other.getByRole('group', { name: 'Paper に出すもの' });
+  await expect(otherParts.getByRole('button', { name: 'ツリー', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(other.locator('.lane-files')).toBeVisible();
+  // Its agents show beside its page, and its files go, without moving the focus.
+  await otherParts.getByRole('button', { name: 'エージェント', exact: true }).click();
+  await expect(other.locator('.agent-panel').first()).toBeVisible();
+  await otherParts.getByRole('button', { name: 'ツリー', exact: true }).click();
+  await expect(other.locator('.lane-files')).toHaveCount(0);
+  await expect(page.locator('.focused-lane .lane-name')).toHaveText('Research');
+  // Editing in it moves the focus, and the editor, there.
+  await other.getByRole('button', { name: 'ここで編集', exact: true }).click();
+  await expect(page.locator('.focused-lane .lane-name')).toHaveText('Paper');
+  await expect(page.locator('.other-lane .lane-name')).toHaveText('Research');
+  // The lane in focus shows what it showed beside: its page and agents, without files.
+  const focusedParts = page
+    .locator('.focused-lane')
+    .getByRole('group', { name: 'Paper に出すもの' });
+  await expect(
+    focusedParts.getByRole('button', { name: 'エージェント', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(focusedParts.getByRole('button', { name: 'ツリー', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  // Each lane has its own terminal at its foot, under that lane alone (ADR 089 D6).
+  const box = (selector: string) =>
+    page.locator(selector).evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return { left: rect.left, right: rect.right, bottom: rect.bottom };
+    });
+  await page.getByRole('button', { name: 'Research のターミナル', exact: true }).click();
+  const researchTerminal = page.getByRole('region', { name: 'Research のターミナル' });
+  await expect(researchTerminal.locator('.terminal-state')).toHaveText('実行中');
+  await page.getByRole('button', { name: 'Paper のターミナル', exact: true }).click();
+  const paperTerminal = page.getByRole('region', { name: 'Paper のターミナル' });
+  await expect(paperTerminal.locator('.terminal-state')).toHaveText('実行中');
+  for (const [lane, terminal] of [
+    ['.focused-lane', paperTerminal],
+    ['.lane-slot', researchTerminal],
+  ] as const) {
+    const area = await box(lane);
+    const drawn = (await terminal.boundingBox())!;
+    expect(Math.abs(drawn.x - area.left)).toBeLessThanOrEqual(1);
+    expect(Math.abs(drawn.x + drawn.width - area.right)).toBeLessThanOrEqual(1);
+    expect(Math.abs(drawn.y + drawn.height - area.bottom)).toBeLessThanOrEqual(1);
+  }
+  await expect(
+    page.locator('.status-bar').getByRole('button', { name: 'ターミナル', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  // The focus moving keeps each shell: what was typed stays on its screen.
+  await researchTerminal.locator('.xterm-helper-textarea').focus();
+  await page.keyboard.insertText('echo lane-shell-kept');
+  await page.keyboard.press('Enter');
+  await expect(researchTerminal.locator('.xterm-rows')).toContainText('lane-shell-kept');
+  await page.screenshot({ path: 'test-results/irori-lanes.png' });
+  await page
+    .getByRole('navigation', { name: 'vault' })
+    .getByRole('button', { name: /^Research/ })
+    .click();
+  await expect(page.locator('.focused-lane .lane-name')).toHaveText('Research');
+  await expect(page.locator('.other-lane .lane-name')).toHaveText('Paper');
+  await expect(
+    page.locator('.focused-lane').getByRole('region', { name: 'Research のターミナル' }),
+  ).toBeVisible();
+  await expect(researchTerminal.locator('.xterm-rows')).toContainText('lane-shell-kept');
+  await expect(paperTerminal.locator('.terminal-state')).toHaveText('実行中');
+  // Closing a lane leaves its shell running out of sight; the lane coming back shows it.
+  await page.getByRole('button', { name: 'Paper のレーンを閉じる', exact: true }).click();
+  await expect(page.locator('.other-lane')).toHaveCount(0);
+  await expect(paperTerminal).toBeHidden();
+  await page.getByRole('button', { name: 'Research のターミナル', exact: true }).click();
+  await expect(researchTerminal).toHaveCount(0);
+  // Paper shown again brings its shell back with it; the status bar closes it.
+  await page
+    .getByRole('navigation', { name: 'vault' })
+    .getByRole('button', { name: /^Paper/ })
+    .click();
+  await expect(page.locator('.focused-lane .lane-name')).toHaveText('Paper');
+  await expect(paperTerminal).toBeVisible();
+  await expect(paperTerminal.locator('.terminal-state')).toHaveText('実行中');
+  await page
+    .locator('.status-bar')
+    .getByRole('button', { name: 'ターミナル', exact: true })
+    .click();
+  await expect(paperTerminal).toHaveCount(0);
+
   expect(errors).toEqual([]);
   console.log(
-    'Lanes UI passed: the lane header shows the vault, and its files, page and agents are shown and hidden from it in every combination that leaves the page or the agents.',
+    'Lanes UI passed: the lane header shows the vault, and its files, page and agents are shown and hidden from it in every combination that leaves the page or the agents; a second lane shows its own files and agents and moves the focus there, keeping what it showed; each lane has its own terminal at its foot, kept running as the focus moves.',
   );
 } finally {
   await app.close();

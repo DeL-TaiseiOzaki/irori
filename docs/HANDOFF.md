@@ -1,13 +1,30 @@
 # irori continuation handoff
 
+**Vaults side by side in lanes, 0.3.42** (owner request, 2026-12-10,
+[ADR 089](decisions/089-vault-lanes.md), [0.3.42-preview.1](releases/0.3.42-preview.1.md)).
+- **What changed.** The vault screen is a lane with a header in the vault's
+  colour that shows or hides its files, page and agents. Up to three lanes stand
+  side by side, opened by dragging a vault from the rail onto a lane's half or
+  from **横に vault を開く**. Only the focused lane edits; the others show their
+  page read-only, their own agent columns and their files. Each lane has its own
+  terminal at its foot, which keeps running as the focus moves (rendered
+  through a portal into an element that moves between lanes). The vault beside
+  (`SideBrainPanel`) is gone.
+- **State.** On branch `feature/vault-lanes`, in a pull request against `main`;
+  not merged or published.
+- **Next.** Keep lanes across restarts (a workspace tab keeps them only while
+  the window is open).
+- **Check.** Open a workspace of two vaults, drag the second from the rail onto
+  the right half, fold the lanes' parts from their headers, open a terminal in
+  each, and click the other lane's page: the editor moves there, each lane keeps
+  what it showed, and both shells keep running.
+
 **A vault's terminal opens across the window, 0.3.41** (owner request,
 2026-12-10, [0.3.41-preview.1](releases/0.3.41-preview.1.md)).
 - **What changed.** A vault's terminal is a `TerminalDrawer` across the window's
   foot beside the rail, like irori mode's, instead of a pane under the page.
-- **State.** On branch `feature/terminal-full-width`, in a pull request against
-  `main`; not merged or published. The owner chose vault lanes for vaults side
-  by side (2026-12-10); with several lanes each lane will have its own terminal
-  at its foot, so this drawer is the one-lane case.
+- **State.** Merged to `main` in #463 and published. With lanes (0.3.42) each
+  lane has its own terminal at its foot; this drawer is the one-lane case.
 - **Check.** Open a vault's terminal with the agents open and see it span the
   vault panel, the page and the agents.
 

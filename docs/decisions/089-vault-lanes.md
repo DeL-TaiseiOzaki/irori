@@ -1,8 +1,8 @@
 # 089 — Vaults side by side in lanes
 
-Date: 2026-12-10. Status: owner request; D2 implemented for 0.3.42, the rest planned.
-Replaces [ADR 038](038-vaults-side-by-side.md) D1–D2 (the vault beside) once D3
-lands; its moves between knowledge (D3–D7) stay.
+Date: 2026-12-10. Status: owner request; D1–D6 implemented for 0.3.42. Lanes
+kept across restarts are planned. Replaces [ADR 038](038-vaults-side-by-side.md)
+D1–D2 (the vault beside); its moves between knowledge (D3–D7) stay.
 
 ## Context
 
@@ -50,11 +50,43 @@ is the lane it is in.
 
 ## Order of work
 
-- D1–D2 for the vault screen as it is (0.3.42).
-- D3–D5: lanes, the focus, agents in every lane; the vault beside goes.
-- D6, and keeping lanes across restarts.
+- D1–D6 (0.3.42): the header, lanes, the focus, agents and a terminal in every
+  lane; the vault beside goes.
+- Next: lanes kept across restarts. A workspace tab already keeps its lanes
+  while the window is open.
+
+## How it works
+
+- **Lanes.** `src/domain/lanes.ts` holds the list of lanes as pure functions:
+  at most three, all from the workspace on show, the focused vault always among
+  them. Choosing a vault that has no lane puts it in the focused lane's place,
+  so the lanes stay where they are; choosing one that has a lane moves the focus
+  there. **横に vault を開く** in the vault panel adds the next vault on the right.
+  The rail's vault marks drag with the `application/x-irori-vault` type, and
+  the half of a lane under the pointer shows where the vault would open.
+- **The focused lane** is the vault screen as before (islands, `stagePanel`,
+  `brainPanel`, the dock). The other lanes are `OtherLane`: `LaneFiles` (the
+  `VaultSections` of `BrainPanel`), a `StagePreview` of the page that vault's
+  focused stage column shows, and its own agent columns (`DockColumnView`
+  with the dock's actions bound to that vault). Lanes are placed with CSS
+  `order`, so the focus moving never remounts the islands.
+- **The focus moving** keeps what each lane showed: the lane left stores the
+  window's folds as its `LaneParts`, and the lane coming into focus sets the
+  islands' whole layout at once. A pane's own `collapse` is refused when the
+  pane beside it is folded and has no room to take the width.
+- **Terminals.** `terminalIds` lists the vaults whose terminal is open. Each
+  renders once, through a portal, into an element of its own. A `LaneTerminal`
+  at the lane's foot holds that element. When the lane moves or the focus
+  changes, the element moves with it and its shell keeps running. A terminal
+  whose vault has no lane waits out of sight, still running, and shows again
+  with the vault. **ターミナル** in the status bar and Ctrl+` act on the focused
+  lane; each lane header has its own button.
 
 ## Consequences
 
-- `LaneHeader.tsx` holds the header. The islands sit in a `.lane` element that
-  takes the level animations and `inert` the islands had.
+- `SideBrainPanel` and the side pane in the islands are gone. A workspace tab
+  stores `lanes`; a tab saved with `side` opens with that vault in a lane.
+- With one lane, a vault's terminal spans the lane, as in 0.3.41. Switching
+  vaults no longer carries the terminal along: each vault keeps its own.
+- `LaneHeader.tsx` holds the header. The islands sit in the focused `.lane`, in a
+  `.lanes` element that takes the level animations and `inert` the islands had.
