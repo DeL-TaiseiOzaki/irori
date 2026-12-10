@@ -7,9 +7,10 @@ import { FileService } from '../src/host/files';
 import { WorkspaceService } from '../src/host/workspaces';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 
-// A second vault beside the first (ADR 038): opened from the vault panel,
-// swapped for another from its menu, and files dragged between the two
-// knowledge trees, with the person asked first when links would break.
+// Vaults side by side in lanes (ADR 089, which took over ADR 038's vault beside):
+// a lane opened from the vault panel and another dragged in from the rail, and
+// files dragged between their knowledge trees, with the person asked first when
+// links would break (ADR 038 D3–D7).
 const base = await mkdtemp(path.join(tmpdir(), 'irori vault split UI '));
 const files = new FileService(path.join(base, 'device'));
 await files.init();
@@ -41,8 +42,20 @@ const exists = (file: string) =>
     () => true,
     () => false,
   );
-const main = (page: Page) => page.locator('.brain-panel:not(.side-panel)');
-const side = (page: Page) => page.locator('.side-panel');
+const main = (page: Page) => page.locator('.focused-lane .brain-panel');
+const side = (page: Page) => page.locator('.other-lane').first().locator('.lane-files');
+const laneNames = (page: Page) =>
+  page
+    .locator('.lanes')
+    .evaluate((lanes) =>
+      [...lanes.querySelectorAll<HTMLElement>('.lane')]
+        .sort(
+          (a, b) =>
+            Number(getComputedStyle(a.closest('.lane-slot') ?? a).order) -
+            Number(getComputedStyle(b.closest('.lane-slot') ?? b).order),
+        )
+        .map((lane) => lane.querySelector('.lane-name')?.textContent),
+    );
 const row = (panel: ReturnType<typeof main>, name: string) =>
   panel.getByRole('button', { name, exact: true });
 
@@ -60,16 +73,21 @@ try {
   await page.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
   await expect(main(page).locator('.brain-names strong')).toHaveText('Home');
 
-  // The vault panel opens the next vault beside it; its menu picks another.
+  // The vault panel opens the next vault in a lane on the right.
   await main(page).getByRole('button', { name: '横に vault を開く' }).click();
-  await expect(side(page).locator('.side-names strong')).toHaveText('Paper');
+  await expect.poll(() => laneNames(page)).toEqual(['Home', 'Paper']);
+  // A vault dragged from the rail opens on the side of the lane it is let go over.
+  const rail = page.getByRole('navigation', { name: 'vault' });
+  const paperLane = page.locator('.other-lane', { hasText: 'Paper' });
+  const box = (await paperLane.boundingBox())!;
+  await rail
+    .getByRole('button', { name: /^Data/ })
+    .dragTo(paperLane, { targetPosition: { x: box.width * 0.2, y: box.height / 2 } });
+  await expect.poll(() => laneNames(page)).toEqual(['Home', 'Data', 'Paper']);
+  // Three lanes are the most: the vault panel offers no more.
   await expect(main(page).getByRole('button', { name: '横に vault を開く' })).toHaveCount(0);
-  await side(page).getByRole('button', { name: '横の vault: Paper' }).click();
-  await page.getByRole('menuitem', { name: 'Data' }).click();
-  await expect(side(page).locator('.side-names strong')).toHaveText('Data');
-  await side(page).getByRole('button', { name: '横の vault: Data' }).click();
-  await page.getByRole('menuitem', { name: 'Paper' }).click();
-  await expect(side(page).locator('.side-names strong')).toHaveText('Paper');
+  await page.getByRole('button', { name: 'Data のレーンを閉じる' }).click();
+  await expect.poll(() => laneNames(page)).toEqual(['Home', 'Paper']);
 
   // A note no other note links to moves at once.
   await row(main(page), 'quiet').dragTo(row(side(page), 'Knowledge_Base'));
@@ -98,10 +116,11 @@ try {
   await expect(row(main(page), 'quiet')).toBeVisible();
   expect(await exists(knowledge('Home', 'quiet.md'))).toBe(true);
 
-  // A note opened beside brings its vault to the main panel; the two trade places.
+  // A note opened in the other lane moves the focus there; the lanes keep their places.
   await row(side(page), 'moving').click();
   await expect(main(page).locator('.brain-names strong')).toHaveText('Paper');
-  await expect(side(page).locator('.side-names strong')).toHaveText('Home');
+  await expect(page.locator('.other-lane .lane-name')).toHaveText('Home');
+  await expect.poll(() => laneNames(page)).toEqual(['Home', 'Paper']);
   await expect(page.locator('.ProseMirror h1')).toHaveText('Moving');
   await expect(page.locator('.ProseMirror img')).toHaveJSProperty('complete', true);
   expect(
@@ -134,13 +153,13 @@ try {
   await page.waitForTimeout(1000);
   await expect(page.getByRole('alert')).toHaveCount(0);
 
-  await side(page).getByRole('button', { name: '横の vault を閉じる' }).click();
-  await expect(side(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Paper のレーンを閉じる' }).click();
+  await expect(page.locator('.other-lane')).toHaveCount(0);
   await expect(main(page).getByRole('button', { name: '横に vault を開く' })).toBeVisible();
 } finally {
   await app.close();
 }
 expect(errors).toEqual([]);
 console.log(
-  'Vault split UI passed: opened beside, swapped from its menu, notes dragged both ways, a link-breaking move asked and cancelled, its image carried, the panels traded on open, and the open note followed to the other vault without an error.',
+  'Vault split UI passed: a lane opened from the vault panel and one dragged in from the rail, at most three, notes dragged both ways, a link-breaking move asked and cancelled, its image carried, the focus moved on open with the lanes in place, and the open note followed to the other vault without an error.',
 );

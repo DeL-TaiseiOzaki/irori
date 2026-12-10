@@ -845,34 +845,22 @@ export function VaultSections({
 }
 
 /**
- * One brain: its Schema, Knowledge and Contents, and its changes. Memoised: it
- * re-renders for its own data, not for every keystroke in the editor.
+ * A vault lane's files beside the focused lane (ADR 089): its knowledge and
+ * contents, with the same explorer, so files carry between lanes by drag and drop.
  */
-/**
- * A second vault beside the first (ADR 038): its knowledge and contents, to
- * open files from and to carry them between the two by drag and drop. Opening a
- * file here brings this vault to the main panel; the menu chooses another.
- */
-export const SideBrainPanel = memo(function SideBrainPanel({
+export const LaneFiles = memo(function LaneFiles({
   space,
-  choices,
   roots,
   revision,
-  selected,
   connections,
   locked,
   held,
   explorer,
   onOpen,
-  onChoose,
-  onClose,
 }: {
   space: Space;
-  /** The other vaults of the workspace that may stand here instead. */
-  choices: Space[];
   roots?: Listing;
   revision: number;
-  selected?: Document;
   connections: CloudConnection[];
   /** Git or a connection holds what would change it. */
   locked: boolean;
@@ -880,70 +868,18 @@ export const SideBrainPanel = memo(function SideBrainPanel({
   held: boolean;
   explorer?: Explorer;
   onOpen: (space: Space, entry: Entry) => void;
-  onChoose: (space: Space) => void;
-  onClose: () => void;
 }) {
   useLanguage();
-  // A vault on an SSH host changes only its Contents (ADR 084); `VaultSections` keeps the rest.
   const shown = locked ? undefined : held ? addingOnly(explorer) : explorer;
-  const identity = (
-    <>
-      <BrainTile space={space} size={28} />
-      <span className="brain-names side-names">
-        <strong>{space.name}</strong>
-        {space.host && (
-          <small>
-            <RemoteVaultPlace space={space} />
-          </small>
-        )}
-      </span>
-    </>
-  );
   return (
-    <section className="brain-panel side-panel chrome" aria-label={space.name}>
-      <header className="brain-header">
-        <div className="brain-identity">
-          {choices.length ? (
-            <DropdownMenu
-              placement="below"
-              alignment="start"
-              renderTrigger={(trigger) => (
-                <button
-                  type="button"
-                  {...trigger}
-                  className="brain-home-link"
-                  aria-label={t(`横の vault: ${space.name}`, `vault beside: ${space.name}`)}
-                >
-                  {identity}
-                  <Icon name="chevronDown" size={14} />
-                </button>
-              )}
-            >
-              {choices.map((choice) => (
-                <DropdownMenuItem
-                  key={choice.scopeId}
-                  icon={<BrainTile space={choice} size={16} />}
-                  label={choice.name}
-                  onClick={() => onChoose(choice)}
-                />
-              ))}
-            </DropdownMenu>
-          ) : (
-            <span className="brain-home-link">{identity}</span>
-          )}
-          <IconButton
-            label={t('横の vault を閉じる', 'Close the vault beside')}
-            title={t('閉じる', 'Close')}
-            icon={<Icon name="close" size={16} />}
-            onClick={onClose}
-          />
-        </div>
-      </header>
+    <section
+      className="brain-panel side-panel lane-files chrome"
+      aria-label={t(`${space.name} のファイル`, `Files of ${space.name}`)}
+    >
       <VaultSections
         space={space}
         roots={roots}
         revision={revision}
-        selected={selected}
         connections={connections}
         explorer={shown}
         onOpen={onOpen}

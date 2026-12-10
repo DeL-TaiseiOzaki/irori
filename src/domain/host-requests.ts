@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { laneLimit } from './lanes';
 import { agentIds } from './types';
 import type { HostRequests } from './host-bridge';
 import { sourceDestination, sourceRef, sourceVersion } from './knowledge';
@@ -67,6 +68,7 @@ const movedTab = z
         overviewView: z.enum(overviewViews),
         scopeId: id.optional(),
         side: id.optional(),
+        lanes: z.array(id).max(laneLimit).optional(),
         overviewFile: z.object({ scopeId: id, path }).strict().optional(),
       })
       .strict()
