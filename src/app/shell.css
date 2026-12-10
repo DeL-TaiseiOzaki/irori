@@ -311,24 +311,52 @@
    brain's islands stay mounted under the Overview so the note, the terminal and
    the panes keep their state. */
 .app-body > .overview,
-.app-body > .islands {
+.app-body > .lane {
   grid-column: 2;
   grid-row: 1;
   min-width: 0;
   min-height: 0;
 }
+/* A vault lane (ADR 089): its header in the vault's colour over its islands. */
+.lane {
+  display: flex;
+  flex-direction: column;
+}
+.lane[inert] {
+  visibility: hidden;
+}
+.lane-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 10px 0 12px;
+  border-top: 2px solid var(--lane, var(--hair));
+  border-bottom: 1px solid var(--hair);
+}
+.lane-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+.lane-parts {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
 .islands {
   flex: 1;
   min-width: 0;
-  border-top: 1px solid var(--hair);
-}
-.islands[inert] {
-  visibility: hidden;
+  min-height: 0;
 }
 /* React Flow writes `visibility: visible` on its nodes and edge labels, which showed the
    ontology's boxes through the hidden level (over irori mode, say). */
-.islands[inert]:not(.level-exit) .react-flow__node,
-.islands[inert]:not(.level-exit) .react-flow__edge-textwrapper {
+.lane[inert]:not(.level-exit) .react-flow__node,
+.lane[inert]:not(.level-exit) .react-flow__edge-textwrapper {
   visibility: hidden !important;
 }
 .brain-pane,
@@ -1716,7 +1744,7 @@ label:focus-within > .file-button {
     transform: scale(2.3);
   }
 }
-.islands.level-enter {
+.lane.level-enter {
   animation: level-enter 480ms cubic-bezier(0.16, 1, 0.3, 1) 80ms both;
 }
 @keyframes level-enter {
@@ -1725,7 +1753,7 @@ label:focus-within > .file-button {
     transform: scale(0.9);
   }
 }
-.islands.level-exit {
+.lane.level-exit {
   z-index: 2;
   visibility: visible;
   pointer-events: none;

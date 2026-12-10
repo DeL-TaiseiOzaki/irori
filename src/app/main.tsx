@@ -220,6 +220,7 @@ import { VaultFiles, type OverviewFile } from './VaultFiles';
 import { YourAiScreen } from './YourAiScreen';
 import { StatusBar } from './StatusBar';
 import { TerminalDrawer } from './TerminalDrawer';
+import { LaneHeader } from './LaneHeader';
 import { errorText } from './ErrorMessage';
 import { hostEvents } from './host-events';
 const host = window.irori;
@@ -3792,797 +3793,822 @@ function App() {
             }}
           />
         )}
-        <PaneGroup
-          className={`islands ${scene?.leaving === 'overview' ? 'level-enter' : ''} ${scene?.leaving === 'brain' ? 'level-exit' : ''}`}
+        {/* A vault lane: its header, then its files, page and agents (ADR 089). */}
+        <div
+          className={`lane ${scene?.leaving === 'overview' ? 'level-enter' : ''} ${scene?.leaving === 'brain' ? 'level-exit' : ''}`}
           inert={level !== 'brain'}
-          orientation="horizontal"
-          defaultLayout={islandLayout.defaultLayout}
-          onLayoutChanged={onIslandLayoutChanged}
-          elementRef={islandElement}
-          groupRef={islandGroup}
         >
-          <Pane
-            id={filesPaneId}
-            className="brain-pane"
-            panelRef={brainPanel}
-            defaultSize={autoFoldFiles ? 0 : 280}
-            minSize={autoFoldFiles ? 0 : filesMin}
-            maxSize={autoFoldFiles ? 0 : 480}
-            collapsible
-            collapsedSize={0}
-            onResize={(size) => setBrainHidden(size.inPixels < 1)}
-            inert={brainHidden}
-          >
-            {active ? (
-              <BrainPanel
-                space={active}
-                roots={roots}
-                mode={brainMode}
-                onModeChange={act.changeBrainMode}
-                filesDisabled={gitBusy}
-                changesDisabled={connecting || gitBusy}
-                changes={gitRead.data?.available ? gitRead.data.changes.length : undefined}
-                selected={doc}
-                revision={revision}
-                locked={connecting || gitBusy}
-                held={brainHeld}
-                daily={!!notesDeclared?.daily}
-                dirty={dirty}
-                connections={connections}
-                onOpen={act.openEntry}
-                onRefresh={act.refreshBrain}
-                onHome={act.showHome}
-                onDaily={act.openDaily}
-                onNewNote={act.newNoteHere}
-                onGraph={act.showGraph}
-                onConnect={act.connectHere}
-                onTrash={act.openTrash}
-                onMaterials={act.openMaterials}
-                onSettings={act.openBrainSettings}
-                onSearch={act.searchHere}
-                explorer={explorer}
-                schema={schemaList}
-                onSplit={workspaceSpaces.length > 1 && !sideSpace ? act.openSide : undefined}
-              >
-                {gitPanel}
-              </BrainPanel>
-            ) : (
-              <section className="brain-panel brain-empty chrome">
-                <p>
-                  {t(
-                    'このワークスペースに vault がありません。',
-                    'This workspace has no vault yet.',
-                  )}
-                </p>
-                <Button
-                  variant="primary"
-                  label={t('vault を追加', 'Add a vault')}
-                  icon={<Icon name="plus" size={14} />}
-                  onClick={() => setAdd(true)}
-                />
-              </section>
-            )}
-          </Pane>
-          <PaneSeparator
-            className="island-handle"
-            disabled={autoFoldFiles}
-            aria-label={t('vault パネルの幅', 'vault panel width')}
-          />
-          {sideSpace && (
-            <>
-              <Pane
-                id="side"
-                className="brain-pane"
-                defaultSize={260}
-                minSize={sideMin}
-                maxSize={440}
-              >
-                <SideBrainPanel
-                  space={sideSpace}
-                  choices={sideChoices}
-                  roots={sideRoots}
-                  revision={sideRevision}
-                  selected={doc}
-                  connections={sideConnections}
-                  locked={gitBusy || connecting}
-                  held={runningScopes.includes(sideSpace.scopeId) || heldByYou(sideSpace.scopeId)}
-                  explorer={sideExplorer}
-                  onOpen={act.openEntry}
-                  onChoose={act.chooseSide}
-                  onClose={act.closeSide}
-                />
-              </Pane>
-              <PaneSeparator
-                className="island-handle"
-                aria-label={t('横の vault パネルの幅', 'Width of the vault beside')}
-              />
-            </>
+          {active && (
+            <LaneHeader
+              space={active}
+              parts={{ files: !brainHidden, page: !stageHidden, agents: panel }}
+              onFiles={toggleBrain}
+              onPage={toggleStageFromKeys}
+              onAgents={toggleDock}
+            />
           )}
-          <Pane
-            id="stage"
-            className="stage-pane"
-            minSize={filesRequested ? 200 : 360}
-            panelRef={stagePanel}
-            collapsible={panel}
-            collapsedSize={0}
-            onResize={(size) => setStageHidden(size.inPixels < 1)}
+          <PaneGroup
+            className="islands"
+            orientation="horizontal"
+            defaultLayout={islandLayout.defaultLayout}
+            onLayoutChanged={onIslandLayoutChanged}
+            elementRef={islandElement}
+            groupRef={islandGroup}
           >
-            <main id="editor-main" className="stage on-stage" tabIndex={-1} inert={stageHidden}>
-              <div className="stage-top" hidden={!stageTop}>
-                <header className="stage-bar">
-                  {onNote && doc && docLayer ? (
-                    <Crumbs
-                      space={docSpace}
-                      {...fileCrumbs(docSpace, docLayer, doc.path)}
-                      onBrain={
-                        docSpace && docSpace.scopeId === active?.scopeId
-                          ? () => setView('home')
-                          : undefined
-                      }
-                    />
-                  ) : (
-                    <Crumbs
-                      space={active}
-                      items={[]}
-                      here={active ? t('ホーム', 'Home') : t('ようこそ', 'Welcome')}
-                      hereIcon={active ? 'home' : undefined}
-                    />
-                  )}
-                  <div className="stage-actions">
-                    {connecting && (
-                      <small className="stage-note">
-                        {t('接続を準備中…', 'Preparing connection…')}
-                      </small>
+            <Pane
+              id={filesPaneId}
+              className="brain-pane"
+              panelRef={brainPanel}
+              defaultSize={autoFoldFiles ? 0 : 280}
+              minSize={autoFoldFiles ? 0 : filesMin}
+              maxSize={autoFoldFiles ? 0 : 480}
+              collapsible
+              collapsedSize={0}
+              onResize={(size) => setBrainHidden(size.inPixels < 1)}
+              inert={brainHidden}
+            >
+              {active ? (
+                <BrainPanel
+                  space={active}
+                  roots={roots}
+                  mode={brainMode}
+                  onModeChange={act.changeBrainMode}
+                  filesDisabled={gitBusy}
+                  changesDisabled={connecting || gitBusy}
+                  changes={gitRead.data?.available ? gitRead.data.changes.length : undefined}
+                  selected={doc}
+                  revision={revision}
+                  locked={connecting || gitBusy}
+                  held={brainHeld}
+                  daily={!!notesDeclared?.daily}
+                  dirty={dirty}
+                  connections={connections}
+                  onOpen={act.openEntry}
+                  onRefresh={act.refreshBrain}
+                  onHome={act.showHome}
+                  onDaily={act.openDaily}
+                  onNewNote={act.newNoteHere}
+                  onGraph={act.showGraph}
+                  onConnect={act.connectHere}
+                  onTrash={act.openTrash}
+                  onMaterials={act.openMaterials}
+                  onSettings={act.openBrainSettings}
+                  onSearch={act.searchHere}
+                  explorer={explorer}
+                  schema={schemaList}
+                  onSplit={workspaceSpaces.length > 1 && !sideSpace ? act.openSide : undefined}
+                >
+                  {gitPanel}
+                </BrainPanel>
+              ) : (
+                <section className="brain-panel brain-empty chrome">
+                  <p>
+                    {t(
+                      'このワークスペースに vault がありません。',
+                      'This workspace has no vault yet.',
                     )}
-                    {onNote &&
-                      doc &&
-                      (doc.viewer ? (
-                        <span className="save-state" role="status">
-                          <Icon name="file" size={13} />
-                          {t('表示のみ', 'View only')}
-                        </span>
-                      ) : doc.readOnly ? (
-                        <span className="save-state" role="status">
-                          <Icon name="lock" size={13} />
-                          {t('読み取り専用', 'Read-only')}
-                        </span>
-                      ) : dirty ? (
-                        <button
-                          className="save-state pending"
-                          disabled={!!external}
-                          onClick={() => void save()}
-                        >
-                          <i />
-                          {t('保存', 'Save')}
-                        </button>
-                      ) : (
-                        <span className="save-state" role="status">
-                          <Icon name="check" size={13} strokeWidth={2.4} />
-                          {t('保存済み', 'Saved')}
-                        </span>
-                      ))}
-                    {onNote && <span className="stage-divider" aria-hidden="true" />}
-                    {onNote && doc && (
-                      <Backlinks
-                        key={`${doc.scopeId}:${doc.path}`}
-                        scopeId={doc.scopeId}
-                        path={doc.path}
-                        revision={docRevision}
-                        onOpen={async (hit) => {
-                          const space = docSpace;
-                          const opened =
-                            space &&
-                            (await open(
-                              space,
-                              fileEntry(hit.path, 'Knowledge_Base', true),
-                              // No label — an image, a reference definition — still opens the note
-                              // and says so, since the line is known but the link is not selectable.
-                              {
-                                query: hit.label ?? '',
-                                line: hit.line,
-                                preview: hit.preview,
-                                column: hit.column,
-                                link: true,
-                              },
-                            ));
-                          if (!opened)
-                            throw Error(
-                              t('ノートを開けませんでした。', 'Could not open the note.'),
-                            );
-                        }}
+                  </p>
+                  <Button
+                    variant="primary"
+                    label={t('vault を追加', 'Add a vault')}
+                    icon={<Icon name="plus" size={14} />}
+                    onClick={() => setAdd(true)}
+                  />
+                </section>
+              )}
+            </Pane>
+            <PaneSeparator
+              className="island-handle"
+              disabled={autoFoldFiles}
+              aria-label={t('vault パネルの幅', 'vault panel width')}
+            />
+            {sideSpace && (
+              <>
+                <Pane
+                  id="side"
+                  className="brain-pane"
+                  defaultSize={260}
+                  minSize={sideMin}
+                  maxSize={440}
+                >
+                  <SideBrainPanel
+                    space={sideSpace}
+                    choices={sideChoices}
+                    roots={sideRoots}
+                    revision={sideRevision}
+                    selected={doc}
+                    connections={sideConnections}
+                    locked={gitBusy || connecting}
+                    held={runningScopes.includes(sideSpace.scopeId) || heldByYou(sideSpace.scopeId)}
+                    explorer={sideExplorer}
+                    onOpen={act.openEntry}
+                    onChoose={act.chooseSide}
+                    onClose={act.closeSide}
+                  />
+                </Pane>
+                <PaneSeparator
+                  className="island-handle"
+                  aria-label={t('横の vault パネルの幅', 'Width of the vault beside')}
+                />
+              </>
+            )}
+            <Pane
+              id="stage"
+              className="stage-pane"
+              minSize={filesRequested ? 200 : 360}
+              panelRef={stagePanel}
+              collapsible={panel}
+              collapsedSize={0}
+              onResize={(size) => setStageHidden(size.inPixels < 1)}
+            >
+              <main id="editor-main" className="stage on-stage" tabIndex={-1} inert={stageHidden}>
+                <div className="stage-top" hidden={!stageTop}>
+                  <header className="stage-bar">
+                    {onNote && doc && docLayer ? (
+                      <Crumbs
+                        space={docSpace}
+                        {...fileCrumbs(docSpace, docLayer, doc.path)}
+                        onBrain={
+                          docSpace && docSpace.scopeId === active?.scopeId
+                            ? () => setView('home')
+                            : undefined
+                        }
+                      />
+                    ) : (
+                      <Crumbs
+                        space={active}
+                        items={[]}
+                        here={active ? t('ホーム', 'Home') : t('ようこそ', 'Welcome')}
+                        hereIcon={active ? 'home' : undefined}
                       />
                     )}
-                    {onNote &&
-                      doc &&
-                      !doc.cloud &&
-                      !doc.viewer &&
-                      docSpace &&
-                      /\.md$/i.test(doc.path) && (
-                        <NoteComments
-                          key={`comments:${doc.scopeId}:${doc.path}`}
+                    <div className="stage-actions">
+                      {connecting && (
+                        <small className="stage-note">
+                          {t('接続を準備中…', 'Preparing connection…')}
+                        </small>
+                      )}
+                      {onNote &&
+                        doc &&
+                        (doc.viewer ? (
+                          <span className="save-state" role="status">
+                            <Icon name="file" size={13} />
+                            {t('表示のみ', 'View only')}
+                          </span>
+                        ) : doc.readOnly ? (
+                          <span className="save-state" role="status">
+                            <Icon name="lock" size={13} />
+                            {t('読み取り専用', 'Read-only')}
+                          </span>
+                        ) : dirty ? (
+                          <button
+                            className="save-state pending"
+                            disabled={!!external}
+                            onClick={() => void save()}
+                          >
+                            <i />
+                            {t('保存', 'Save')}
+                          </button>
+                        ) : (
+                          <span className="save-state" role="status">
+                            <Icon name="check" size={13} strokeWidth={2.4} />
+                            {t('保存済み', 'Saved')}
+                          </span>
+                        ))}
+                      {onNote && <span className="stage-divider" aria-hidden="true" />}
+                      {onNote && doc && (
+                        <Backlinks
+                          key={`${doc.scopeId}:${doc.path}`}
                           scopeId={doc.scopeId}
                           path={doc.path}
                           revision={docRevision}
-                          selection={() => editor.current?.selection()}
-                          request={commentRequest}
-                          onReveal={(comment) =>
-                            !!comment.quote &&
-                            view === 'note' &&
-                            !!editor.current?.reveal(comment.quote, comment.line)
-                          }
+                          onOpen={async (hit) => {
+                            const space = docSpace;
+                            const opened =
+                              space &&
+                              (await open(
+                                space,
+                                fileEntry(hit.path, 'Knowledge_Base', true),
+                                // No label — an image, a reference definition — still opens the note
+                                // and says so, since the line is known but the link is not selectable.
+                                {
+                                  query: hit.label ?? '',
+                                  line: hit.line,
+                                  preview: hit.preview,
+                                  column: hit.column,
+                                  link: true,
+                                },
+                              ));
+                            if (!opened)
+                              throw Error(
+                                t('ノートを開けませんでした。', 'Could not open the note.'),
+                              );
+                          }}
                         />
                       )}
-                    {onNote && doc && (
-                      <NoteInfo label={t('ノートの情報', 'Note details')}>
-                        <h3>{baseName(doc.path)}</h3>
-                        <dl>
-                          <dt>{t('場所', 'Location')}</dt>
-                          <dd className="mono">{doc.path}</dd>
-                          <dt>Brain</dt>
-                          <dd>{docSpace?.name ?? workspace?.name}</dd>
-                          {docLayer && (
+                      {onNote &&
+                        doc &&
+                        !doc.cloud &&
+                        !doc.viewer &&
+                        docSpace &&
+                        /\.md$/i.test(doc.path) && (
+                          <NoteComments
+                            key={`comments:${doc.scopeId}:${doc.path}`}
+                            scopeId={doc.scopeId}
+                            path={doc.path}
+                            revision={docRevision}
+                            selection={() => editor.current?.selection()}
+                            request={commentRequest}
+                            onReveal={(comment) =>
+                              !!comment.quote &&
+                              view === 'note' &&
+                              !!editor.current?.reveal(comment.quote, comment.line)
+                            }
+                          />
+                        )}
+                      {onNote && doc && (
+                        <NoteInfo label={t('ノートの情報', 'Note details')}>
+                          <h3>{baseName(doc.path)}</h3>
+                          <dl>
+                            <dt>{t('場所', 'Location')}</dt>
+                            <dd className="mono">{doc.path}</dd>
+                            <dt>Brain</dt>
+                            <dd>{docSpace?.name ?? workspace?.name}</dd>
+                            {docLayer && (
+                              <>
+                                <dt>{t('層', 'Layer')}</dt>
+                                <dd>{fileCrumbs(docSpace, docLayer, doc.path).items[0].label}</dd>
+                              </>
+                            )}
+                          </dl>
+                          {personLineCount > 0 && (
+                            <p className="authorship" role="status">
+                              <Icon name="penLine" size={13} />
+                              {t(
+                                `人が書いた行 ${personLineCount}`,
+                                `Human-written lines ${personLineCount}`,
+                              )}
+                            </p>
+                          )}
+                          <small>{status}</small>
+                        </NoteInfo>
+                      )}
+                      {onNote && doc && (
+                        <NoteMenu>
+                          {noteActionsApply(doc) && docLayer === 'Knowledge_Base' && (
                             <>
-                              <dt>{t('層', 'Layer')}</dt>
-                              <dd>{fileCrumbs(docSpace, docLayer, doc.path).items[0].label}</dd>
+                              <DropdownMenuItem
+                                icon={<Icon name="penLine" size={14} />}
+                                label={t('名前・場所', 'Name & location')}
+                                onClick={() => setNoteAction('move')}
+                              />
+                              <DropdownMenuItem
+                                icon={<Icon name="trash" size={14} />}
+                                label={t('削除', 'Delete')}
+                                variant="destructive"
+                                onClick={() => setNoteAction('trash')}
+                              />
                             </>
                           )}
-                        </dl>
-                        {personLineCount > 0 && (
-                          <p className="authorship" role="status">
-                            <Icon name="penLine" size={13} />
-                            {t(
-                              `人が書いた行 ${personLineCount}`,
-                              `Human-written lines ${personLineCount}`,
-                            )}
-                          </p>
-                        )}
-                        <small>{status}</small>
-                      </NoteInfo>
-                    )}
-                    {onNote && doc && (
-                      <NoteMenu>
-                        {noteActionsApply(doc) && docLayer === 'Knowledge_Base' && (
-                          <>
+                          {/* A connected folder's file, or a file of knowledge that is not a note. */}
+                          {!doc.readOnly &&
+                            (doc.cloud ||
+                              (docLayer === 'Knowledge_Base' && !noteActionsApply(doc))) &&
+                            entryActions.map((action) => (
+                              <DropdownMenuItem
+                                key={action}
+                                icon={
+                                  <Icon
+                                    name={action === 'delete' ? 'trash' : 'penLine'}
+                                    size={14}
+                                  />
+                                }
+                                label={actionLabel(action)}
+                                variant={action === 'delete' ? 'destructive' : 'default'}
+                                onClick={() => {
+                                  const space = docSpace;
+                                  if (space)
+                                    setEntryAction({
+                                      space,
+                                      entry: {
+                                        ...fileEntry(
+                                          doc.path,
+                                          doc.cloud ? 'contents' : 'Knowledge_Base',
+                                        ),
+                                        writable: true,
+                                      },
+                                      action,
+                                    });
+                                }}
+                              />
+                            ))}
+                          {!doc.viewer && !doc.readOnly && (
+                            <DropdownMenuCheckboxItem
+                              label={t('開いてからの変更', 'Changes since opening')}
+                              value={changesOpen}
+                              onChange={setChangesOpen}
+                            />
+                          )}
+                          {doc.viewer !== 'image' && (
                             <DropdownMenuItem
-                              icon={<Icon name="penLine" size={14} />}
-                              label={t('名前・場所', 'Name & location')}
-                              onClick={() => setNoteAction('move')}
+                              icon={<Icon name="search" size={14} />}
+                              label={t('ファイル内を検索', 'Find in file')}
+                              endContent={<Kbd className="menu-key" keys="mod+f" />}
+                              onClick={() => findInFile.current?.open()}
                             />
+                          )}
+                          <DropdownMenuItem
+                            icon={<Icon name="refresh" size={14} />}
+                            label={t('再読み込み', 'Reload')}
+                            isDisabled={gitBusy}
+                            onClick={() => void reconcile()}
+                          />
+                          {dirty && (
                             <DropdownMenuItem
-                              icon={<Icon name="trash" size={14} />}
-                              label={t('削除', 'Delete')}
-                              variant="destructive"
-                              onClick={() => setNoteAction('trash')}
+                              icon={<Icon name="check" size={14} />}
+                              label={t('保存', 'Save')}
+                              isDisabled={!!external}
+                              onClick={() => void save()}
                             />
-                          </>
-                        )}
-                        {/* A connected folder's file, or a file of knowledge that is not a note. */}
-                        {!doc.readOnly &&
-                          (doc.cloud ||
-                            (docLayer === 'Knowledge_Base' && !noteActionsApply(doc))) &&
-                          entryActions.map((action) => (
-                            <DropdownMenuItem
-                              key={action}
-                              icon={
-                                <Icon name={action === 'delete' ? 'trash' : 'penLine'} size={14} />
-                              }
-                              label={actionLabel(action)}
-                              variant={action === 'delete' ? 'destructive' : 'default'}
-                              onClick={() => {
-                                const space = docSpace;
-                                if (space)
-                                  setEntryAction({
-                                    space,
-                                    entry: {
-                                      ...fileEntry(
-                                        doc.path,
-                                        doc.cloud ? 'contents' : 'Knowledge_Base',
-                                      ),
-                                      writable: true,
-                                    },
-                                    action,
-                                  });
-                              }}
-                            />
-                          ))}
-                        {!doc.viewer && !doc.readOnly && (
-                          <DropdownMenuCheckboxItem
-                            label={t('開いてからの変更', 'Changes since opening')}
-                            value={changesOpen}
-                            onChange={setChangesOpen}
-                          />
-                        )}
-                        {doc.viewer !== 'image' && (
-                          <DropdownMenuItem
-                            icon={<Icon name="search" size={14} />}
-                            label={t('ファイル内を検索', 'Find in file')}
-                            endContent={<Kbd className="menu-key" keys="mod+f" />}
-                            onClick={() => findInFile.current?.open()}
-                          />
-                        )}
-                        <DropdownMenuItem
-                          icon={<Icon name="refresh" size={14} />}
-                          label={t('再読み込み', 'Reload')}
-                          isDisabled={gitBusy}
-                          onClick={() => void reconcile()}
-                        />
-                        {dirty && (
-                          <DropdownMenuItem
-                            icon={<Icon name="check" size={14} />}
-                            label={t('保存', 'Save')}
-                            isDisabled={!!external}
-                            onClick={() => void save()}
-                          />
-                        )}
-                        {!doc.viewer && (/\.csv$/i.test(doc.path) || mode !== 'table') && (
-                          <DropdownMenuDivider />
-                        )}
-                        {/\.md$/i.test(doc.path) && mode === 'source' && (
-                          <DropdownMenuItem
-                            label={t('ノート表示に戻る', 'Return to rendered note')}
-                            onClick={() => switchView('rich')}
-                          />
-                        )}
-                        {/\.csv$/i.test(doc.path) && (
-                          <DropdownMenuRadioGroup
-                            label={t('表示', 'View')}
-                            value={mode}
-                            onChange={(value) => switchView(value as 'source' | 'table')}
-                          >
-                            <DropdownMenuRadioItem
-                              value="table"
-                              icon={<Icon name="table" size={14} />}
-                              label={t('表', 'Table')}
-                            />
-                            <DropdownMenuRadioItem
-                              value="source"
-                              icon={<Icon name="code" size={14} />}
-                              label={t('ソース', 'Source')}
-                            />
-                          </DropdownMenuRadioGroup>
-                        )}
-                        {mode !== 'table' && !doc.viewer && (
-                          <DropdownMenuCheckboxItem
-                            icon={<Icon name="code" size={14} />}
-                            label={t('コード支援', 'Code assistance')}
-                            value={editorAssistance}
-                            isDisabled={savingAssistance}
-                            onChange={chooseAssistance}
-                          />
-                        )}
-                        {active && (
-                          <>
+                          )}
+                          {!doc.viewer && (/\.csv$/i.test(doc.path) || mode !== 'table') && (
                             <DropdownMenuDivider />
+                          )}
+                          {/\.md$/i.test(doc.path) && mode === 'source' && (
                             <DropdownMenuItem
-                              icon={<Icon name="archive" size={14} />}
-                              label={t('資料と成果物', 'Materials and outputs')}
-                              onClick={openMaterials}
+                              label={t('ノート表示に戻る', 'Return to rendered note')}
+                              onClick={() => switchView('rich')}
                             />
-                          </>
-                        )}
-                      </NoteMenu>
-                    )}
-                    {onNote && doc && (
-                      <IconButton
-                        label={t('横に並べて開く', 'Open beside')}
-                        icon={<Icon name="split" size={16} />}
-                        disabled={stageSet.columns.length >= stageColumnLimit || gitBusy}
-                        onClick={() => void splitStage()}
+                          )}
+                          {/\.csv$/i.test(doc.path) && (
+                            <DropdownMenuRadioGroup
+                              label={t('表示', 'View')}
+                              value={mode}
+                              onChange={(value) => switchView(value as 'source' | 'table')}
+                            >
+                              <DropdownMenuRadioItem
+                                value="table"
+                                icon={<Icon name="table" size={14} />}
+                                label={t('表', 'Table')}
+                              />
+                              <DropdownMenuRadioItem
+                                value="source"
+                                icon={<Icon name="code" size={14} />}
+                                label={t('ソース', 'Source')}
+                              />
+                            </DropdownMenuRadioGroup>
+                          )}
+                          {mode !== 'table' && !doc.viewer && (
+                            <DropdownMenuCheckboxItem
+                              icon={<Icon name="code" size={14} />}
+                              label={t('コード支援', 'Code assistance')}
+                              value={editorAssistance}
+                              isDisabled={savingAssistance}
+                              onChange={chooseAssistance}
+                            />
+                          )}
+                          {active && (
+                            <>
+                              <DropdownMenuDivider />
+                              <DropdownMenuItem
+                                icon={<Icon name="archive" size={14} />}
+                                label={t('資料と成果物', 'Materials and outputs')}
+                                onClick={openMaterials}
+                              />
+                            </>
+                          )}
+                        </NoteMenu>
+                      )}
+                      {onNote && doc && (
+                        <IconButton
+                          label={t('横に並べて開く', 'Open beside')}
+                          icon={<Icon name="split" size={16} />}
+                          disabled={stageSet.columns.length >= stageColumnLimit || gitBusy}
+                          onClick={() => void splitStage()}
+                        />
+                      )}
+                      {onNote && <span className="stage-divider" aria-hidden="true" />}
+                      <AiToggle
+                        open={panel}
+                        name={ownerOf(columns[0]) === 'irori' ? 'irori agent' : agentWord(active)}
+                        onToggle={toggleDock}
                       />
-                    )}
-                    {onNote && <span className="stage-divider" aria-hidden="true" />}
-                    <AiToggle
-                      open={panel}
-                      name={ownerOf(columns[0]) === 'irori' ? 'irori agent' : agentWord(active)}
-                      onToggle={toggleDock}
-                    />
-                  </div>
-                </header>
-                {!doc && status && (
-                  <p className="hint" role="status">
-                    {status}
-                  </p>
-                )}
-                {error && errorOnStage && (
-                  <div className="error" role="alert">
-                    {error}
-                    <button onClick={() => setError('')}>{t('閉じる', 'Close')}</button>
-                  </div>
-                )}
-                {external && (
-                  <div className="conflict" role="alert">
-                    <strong>
-                      {t('外部でノートが変更されました。', 'The note changed outside irori.')}
-                    </strong>
-                    <div className="versions">
-                      <label>
-                        {t('あなたの編集', 'Your edit')}
-                        <pre>{buffer}</pre>
-                      </label>
-                      <label>
-                        {t('ディスク版', 'Disk version')}
-                        <pre>{external.text}</pre>
-                      </label>
                     </div>
-                    <button onClick={() => displayDocument(external)}>
-                      {t('ディスク版を表示', 'Show the disk version')}
-                    </button>
-                    <button
-                      onClick={() => {
-                        setDoc(external);
-                        setExternal(undefined);
-                        setStatus(t('要確認', 'Needs review'));
-                      }}
-                    >
-                      {t('編集を維持して手動で統合', 'Keep the edit and merge manually')}
-                    </button>
-                  </div>
-                )}
-                {doc?.draft && doc.draft.text !== doc.text && (
-                  <div className="hint">
-                    {t('下書きあり', 'Draft available')}
-                    <button
-                      onClick={() => {
-                        setBuffer(doc.draft!.text);
-                        setMode(/\.md$/i.test(doc.path) ? 'rich' : 'source');
-                        setEditorKey((k) => k + 1);
-                        if (doc.draft!.baseHash !== doc.hash) setExternal(doc);
-                      }}
-                    >
-                      {t('下書きを復元', 'Restore draft')}
-                    </button>
-                  </div>
-                )}
-              </div>
-              <div className="document-pane">
-                <div className="git-detail-slot" ref={setGitDetailTarget} hidden={!gitReview} />
-                {view === 'records' && active && !gitReview && (
-                  <KnowledgePanel
-                    key={active.scopeId}
-                    space={active}
-                    doc={doc}
-                    sourceNames={Object.fromEntries([
-                      ...spaces
-                        .filter((item) => workspace?.scopeIds.includes(item.scopeId))
-                        .map((item) => [item.scopeId, item.name]),
-                    ])}
-                    onOpen={async (source) => {
-                      const target = spaces.find(
-                        (item) =>
-                          item.scopeId === source.scopeId &&
-                          workspace?.scopeIds.includes(item.scopeId),
-                      );
-                      const entry = fileEntry(source.path, 'Knowledge_Base');
-                      if (!target)
-                        throw Error(
-                          t(
-                            'このスペースはワークスペースにありません。',
-                            "This space isn't in the workspace.",
-                          ),
-                        );
-                      const opened = await open(target, entry);
-                      if (!opened)
-                        throw Error(t('ファイルを開けませんでした。', 'Could not open the file.'));
-                      setView('note');
-                    }}
-                    onClose={() => setView('note')}
-                  />
-                )}
-                {view === 'schema' &&
-                  active &&
-                  schemaTarget?.scopeId === active.scopeId &&
-                  !gitReview && (
-                    <SchemaEditor
+                  </header>
+                  {!doc && status && (
+                    <p className="hint" role="status">
+                      {status}
+                    </p>
+                  )}
+                  {error && errorOnStage && (
+                    <div className="error" role="alert">
+                      {error}
+                      <button onClick={() => setError('')}>{t('閉じる', 'Close')}</button>
+                    </div>
+                  )}
+                  {external && (
+                    <div className="conflict" role="alert">
+                      <strong>
+                        {t('外部でノートが変更されました。', 'The note changed outside irori.')}
+                      </strong>
+                      <div className="versions">
+                        <label>
+                          {t('あなたの編集', 'Your edit')}
+                          <pre>{buffer}</pre>
+                        </label>
+                        <label>
+                          {t('ディスク版', 'Disk version')}
+                          <pre>{external.text}</pre>
+                        </label>
+                      </div>
+                      <button onClick={() => displayDocument(external)}>
+                        {t('ディスク版を表示', 'Show the disk version')}
+                      </button>
+                      <button
+                        onClick={() => {
+                          setDoc(external);
+                          setExternal(undefined);
+                          setStatus(t('要確認', 'Needs review'));
+                        }}
+                      >
+                        {t('編集を維持して手動で統合', 'Keep the edit and merge manually')}
+                      </button>
+                    </div>
+                  )}
+                  {doc?.draft && doc.draft.text !== doc.text && (
+                    <div className="hint">
+                      {t('下書きあり', 'Draft available')}
+                      <button
+                        onClick={() => {
+                          setBuffer(doc.draft!.text);
+                          setMode(/\.md$/i.test(doc.path) ? 'rich' : 'source');
+                          setEditorKey((k) => k + 1);
+                          if (doc.draft!.baseHash !== doc.hash) setExternal(doc);
+                        }}
+                      >
+                        {t('下書きを復元', 'Restore draft')}
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <div className="document-pane">
+                  <div className="git-detail-slot" ref={setGitDetailTarget} hidden={!gitReview} />
+                  {view === 'records' && active && !gitReview && (
+                    <KnowledgePanel
                       key={active.scopeId}
-                      scopeId={active.scopeId}
                       space={active}
-                      target={schemaTarget}
-                      locked={connecting || gitBusy}
-                      revision={revision}
-                      onSelect={(target) => {
-                        if (target) setSchemaTarget({ ...target, scopeId: active.scopeId });
-                        else setView('note');
+                      doc={doc}
+                      sourceNames={Object.fromEntries([
+                        ...spaces
+                          .filter((item) => workspace?.scopeIds.includes(item.scopeId))
+                          .map((item) => [item.scopeId, item.name]),
+                      ])}
+                      onOpen={async (source) => {
+                        const target = spaces.find(
+                          (item) =>
+                            item.scopeId === source.scopeId &&
+                            workspace?.scopeIds.includes(item.scopeId),
+                        );
+                        const entry = fileEntry(source.path, 'Knowledge_Base');
+                        if (!target)
+                          throw Error(
+                            t(
+                              'このスペースはワークスペースにありません。',
+                              "This space isn't in the workspace.",
+                            ),
+                          );
+                        const opened = await open(target, entry);
+                        if (!opened)
+                          throw Error(
+                            t('ファイルを開けませんでした。', 'Could not open the file.'),
+                          );
+                        setView('note');
                       }}
                       onClose={() => setView('note')}
                     />
                   )}
-                {view === 'graph' && active && !gitReview && (
-                  <Suspense
-                    fallback={
-                      <p className="hint">
-                        {t('オントロジーを開いています…', 'Opening the ontology…')}
-                      </p>
+                  {view === 'schema' &&
+                    active &&
+                    schemaTarget?.scopeId === active.scopeId &&
+                    !gitReview && (
+                      <SchemaEditor
+                        key={active.scopeId}
+                        scopeId={active.scopeId}
+                        space={active}
+                        target={schemaTarget}
+                        locked={connecting || gitBusy}
+                        revision={revision}
+                        onSelect={(target) => {
+                          if (target) setSchemaTarget({ ...target, scopeId: active.scopeId });
+                          else setView('note');
+                        }}
+                        onClose={() => setView('note')}
+                      />
+                    )}
+                  {view === 'graph' && active && !gitReview && (
+                    <Suspense
+                      fallback={
+                        <p className="hint">
+                          {t('オントロジーを開いています…', 'Opening the ontology…')}
+                        </p>
+                      }
+                    >
+                      <OntologyPanel
+                        space={active}
+                        revision={revision}
+                        held={brainHeld}
+                        onClose={() => setView('note')}
+                        onConfigure={
+                          vaultAgent
+                            ? () => {
+                                setView('note');
+                                openDock('vault');
+                                const request = t(
+                                  'この KB のオントロジー（.property/property.json が宣言する種類と関係）を一緒に見直してください。まず宣言とページを調べ、宣言にない名前と、宣言と違う使い方を挙げてください。そのうえで、宣言を直すのかページを直すのかを、1 件ずつ理由を添えて提案してください。合意するまでは .property/property.json もページも変更しないでください。別の KB や contents は変更しないでください。',
+                                  "Please review this KB's ontology with me: the types and relations .property/property.json declares. First read the declaration and the pages, and list the names pages use that are not declared and the uses that differ from the declaration. Then propose, one at a time and with the reason, whether to change the declaration or the pages. Change neither .property/property.json nor any page before we agree. Do not change another KB or contents.",
+                                );
+                                setPrompt((previous) =>
+                                  previous ? `${previous}\n\n${request}` : request,
+                                );
+                              }
+                            : undefined
+                        }
+                        onOpen={(relative) => {
+                          setView('note');
+                          void open(active, fileEntry(relative, 'Knowledge_Base'));
+                        }}
+                      />
+                    </Suspense>
+                  )}
+                  <div
+                    className="note-surface"
+                    hidden={
+                      gitReview || view === 'graph' || view === 'records' || view === 'schema'
                     }
                   >
-                    <OntologyPanel
-                      space={active}
-                      revision={revision}
-                      held={brainHeld}
-                      onClose={() => setView('note')}
-                      onConfigure={
-                        vaultAgent
-                          ? () => {
-                              setView('note');
-                              openDock('vault');
-                              const request = t(
-                                'この KB のオントロジー（.property/property.json が宣言する種類と関係）を一緒に見直してください。まず宣言とページを調べ、宣言にない名前と、宣言と違う使い方を挙げてください。そのうえで、宣言を直すのかページを直すのかを、1 件ずつ理由を添えて提案してください。合意するまでは .property/property.json もページも変更しないでください。別の KB や contents は変更しないでください。',
-                                "Please review this KB's ontology with me: the types and relations .property/property.json declares. First read the declaration and the pages, and list the names pages use that are not declared and the uses that differ from the declaration. Then propose, one at a time and with the reason, whether to change the declaration or the pages. Change neither .property/property.json nor any page before we agree. Do not change another KB or contents.",
-                              );
-                              setPrompt((previous) =>
-                                previous ? `${previous}\n\n${request}` : request,
-                              );
+                    {stageColumns(
+                      <>
+                        {doc && (
+                          <FindScope
+                            ref={findInFile}
+                            hidden={
+                              view !== 'note' || level !== 'brain' || stageHidden || gitReview
                             }
-                          : undefined
-                      }
-                      onOpen={(relative) => {
-                        setView('note');
-                        void open(active, fileEntry(relative, 'Knowledge_Base'));
-                      }}
-                    />
-                  </Suspense>
-                )}
-                <div
-                  className="note-surface"
-                  hidden={gitReview || view === 'graph' || view === 'records' || view === 'schema'}
-                >
-                  {stageColumns(
-                    <>
-                      {doc && (
-                        <FindScope
-                          ref={findInFile}
-                          hidden={view !== 'note' || level !== 'brain' || stageHidden || gitReview}
-                        >
-                          <div className="document-scroll" hidden={view !== 'note'}>
-                            {searchNotice && (
-                              <p className="hint" role="status">
-                                {searchNotice}
-                              </p>
-                            )}
-                            <Suspense
-                              fallback={
-                                <p className="hint">
-                                  {t('エディタを開いています…', 'Opening the editor…')}
+                          >
+                            <div className="document-scroll" hidden={view !== 'note'}>
+                              {searchNotice && (
+                                <p className="hint" role="status">
+                                  {searchNotice}
                                 </p>
-                              }
-                            >
-                              {doc.viewer ? (
-                                <FileViewer
-                                  key={editorKey}
-                                  doc={{ ...doc, viewer: doc.viewer }}
-                                  load={(scopeId, path) => host.viewerBytes(scopeId, path)}
-                                  onExternal={() =>
-                                    void host.openExternal(doc.scopeId, doc.path).catch(report)
-                                  }
-                                  onLink={(url) => void host.openUrl(url).catch(report)}
-                                />
-                              ) : mode === 'table' ? (
-                                <CsvPreview key={editorKey} text={buffer} />
-                              ) : (
-                                <PageEditor
-                                  ref={editor}
-                                  key={editorKey}
-                                  positionKey={JSON.stringify([doc.scopeId, doc.path])}
-                                  page={
-                                    !doc.cloud && !!docSpace && isPropertyPage(docSpace, doc.path)
-                                  }
-                                  properties={propertiesRead.data}
-                                  scopeId={doc.scopeId}
-                                  text={buffer}
-                                  mode={mode}
-                                  filename={doc.path}
-                                  assistance={editorAssistance}
-                                  readOnly={doc.readOnly}
-                                  onChange={setBuffer}
-                                  onError={report}
-                                  searchTarget={searchTarget}
-                                  authorship={authorship}
-                                  onFollowLink={(href) => void followLink(href)}
-                                  // Only where the note bar offers comments.
-                                  onComment={
-                                    onNote && !doc.cloud && docSpace && /\.md$/i.test(doc.path)
-                                      ? (rect) =>
-                                          setCommentRequest((last) => ({
-                                            rect,
-                                            sequence: (last?.sequence ?? 0) + 1,
-                                          }))
-                                      : undefined
-                                  }
-                                  onSearchResult={(found) => {
-                                    if (searchTarget)
-                                      setSearchNotice(navigationNotice(searchTarget, found));
-                                  }}
-                                  onUpload={
-                                    doc.readOnly
-                                      ? undefined
-                                      : async (file) =>
-                                          host.saveImage(
-                                            doc.scopeId,
-                                            doc.path,
-                                            new Uint8Array(await file.arrayBuffer()),
-                                          )
-                                  }
-                                  resolveImage={(url) => host.readImage(doc.scopeId, doc.path, url)}
-                                />
                               )}
-                            </Suspense>
-                          </div>
-                          {changesOpen && onNote && !doc.viewer && (
-                            <NoteChanges
-                              original={openingText.current}
-                              current={buffer}
-                              onClose={() => setChangesOpen(false)}
-                              onLine={(line) => {
-                                if (mode === 'source') {
-                                  editor.current?.focusSourceLine(line);
-                                  return;
+                              <Suspense
+                                fallback={
+                                  <p className="hint">
+                                    {t('エディタを開いています…', 'Opening the editor…')}
+                                  </p>
                                 }
-                                switchView('source');
-                                setSearchTarget({
-                                  line,
-                                  query: '',
-                                  preview: '',
-                                  sourceLineOnly: true,
-                                  pointed: true,
-                                });
-                              }}
-                            />
-                          )}
-                        </FindScope>
-                      )}
-                      {active && (!doc || view === 'home') ? (
-                        <BrainHome
-                          space={active}
-                          roots={roots}
-                          git={gitRead.data}
-                          connections={connections}
-                          skills={skills}
-                          schemaLayer={vaultAgent}
-                          daily={!!notesDeclared?.daily}
-                          locked={connecting || gitBusy}
-                          held={brainHeld}
-                          revision={revision}
-                          onOpen={(entry) => void open(active, entry)}
-                          onDaily={openDaily}
-                          onNewNote={() => newNoteIn(active)}
-                          onTerminal={() => setTerminalSpace((value) => value ?? active)}
-                          onRefresh={act.refreshBrain}
-                          onGraph={() => setView('graph')}
-                          onConnect={() => showConnections(active)}
-                          onChanges={() => {
-                            void save().then((saved) => {
-                              if (saved) setBrainMode('changes');
-                            });
-                          }}
-                          onMaterials={openMaterials}
-                          onSettings={() => setBrainSettings(true)}
-                        />
-                      ) : (
-                        !doc && (
-                          <div className="welcome">
-                            {active ? (
-                              <BrainTile space={active} size={64} />
-                            ) : (
-                              <img
-                                className="welcome-mark"
-                                src={appIcon}
-                                alt=""
-                                width="64"
-                                height="64"
+                              >
+                                {doc.viewer ? (
+                                  <FileViewer
+                                    key={editorKey}
+                                    doc={{ ...doc, viewer: doc.viewer }}
+                                    load={(scopeId, path) => host.viewerBytes(scopeId, path)}
+                                    onExternal={() =>
+                                      void host.openExternal(doc.scopeId, doc.path).catch(report)
+                                    }
+                                    onLink={(url) => void host.openUrl(url).catch(report)}
+                                  />
+                                ) : mode === 'table' ? (
+                                  <CsvPreview key={editorKey} text={buffer} />
+                                ) : (
+                                  <PageEditor
+                                    ref={editor}
+                                    key={editorKey}
+                                    positionKey={JSON.stringify([doc.scopeId, doc.path])}
+                                    page={
+                                      !doc.cloud && !!docSpace && isPropertyPage(docSpace, doc.path)
+                                    }
+                                    properties={propertiesRead.data}
+                                    scopeId={doc.scopeId}
+                                    text={buffer}
+                                    mode={mode}
+                                    filename={doc.path}
+                                    assistance={editorAssistance}
+                                    readOnly={doc.readOnly}
+                                    onChange={setBuffer}
+                                    onError={report}
+                                    searchTarget={searchTarget}
+                                    authorship={authorship}
+                                    onFollowLink={(href) => void followLink(href)}
+                                    // Only where the note bar offers comments.
+                                    onComment={
+                                      onNote && !doc.cloud && docSpace && /\.md$/i.test(doc.path)
+                                        ? (rect) =>
+                                            setCommentRequest((last) => ({
+                                              rect,
+                                              sequence: (last?.sequence ?? 0) + 1,
+                                            }))
+                                        : undefined
+                                    }
+                                    onSearchResult={(found) => {
+                                      if (searchTarget)
+                                        setSearchNotice(navigationNotice(searchTarget, found));
+                                    }}
+                                    onUpload={
+                                      doc.readOnly
+                                        ? undefined
+                                        : async (file) =>
+                                            host.saveImage(
+                                              doc.scopeId,
+                                              doc.path,
+                                              new Uint8Array(await file.arrayBuffer()),
+                                            )
+                                    }
+                                    resolveImage={(url) =>
+                                      host.readImage(doc.scopeId, doc.path, url)
+                                    }
+                                  />
+                                )}
+                              </Suspense>
+                            </div>
+                            {changesOpen && onNote && !doc.viewer && (
+                              <NoteChanges
+                                original={openingText.current}
+                                current={buffer}
+                                onClose={() => setChangesOpen(false)}
+                                onLine={(line) => {
+                                  if (mode === 'source') {
+                                    editor.current?.focusSourceLine(line);
+                                    return;
+                                  }
+                                  switchView('source');
+                                  setSearchTarget({
+                                    line,
+                                    query: '',
+                                    preview: '',
+                                    sourceLineOnly: true,
+                                    pointed: true,
+                                  });
+                                }}
                               />
                             )}
-                            <div className="welcome-actions">
-                              <ArrowFillButton
-                                disabled={
-                                  !active || connecting || !hasLayer(active, 'Knowledge_Base')
-                                }
-                                onClick={() => {
-                                  setNoteDirectory(defaultNoteDirectory);
-                                  setNewNote(true);
-                                }}
-                              >
-                                {t('新しいノートを作成', 'Create a new note')}
-                              </ArrowFillButton>
-                              {notesDeclared?.daily && (
+                          </FindScope>
+                        )}
+                        {active && (!doc || view === 'home') ? (
+                          <BrainHome
+                            space={active}
+                            roots={roots}
+                            git={gitRead.data}
+                            connections={connections}
+                            skills={skills}
+                            schemaLayer={vaultAgent}
+                            daily={!!notesDeclared?.daily}
+                            locked={connecting || gitBusy}
+                            held={brainHeld}
+                            revision={revision}
+                            onOpen={(entry) => void open(active, entry)}
+                            onDaily={openDaily}
+                            onNewNote={() => newNoteIn(active)}
+                            onTerminal={() => setTerminalSpace((value) => value ?? active)}
+                            onRefresh={act.refreshBrain}
+                            onGraph={() => setView('graph')}
+                            onConnect={() => showConnections(active)}
+                            onChanges={() => {
+                              void save().then((saved) => {
+                                if (saved) setBrainMode('changes');
+                              });
+                            }}
+                            onMaterials={openMaterials}
+                            onSettings={() => setBrainSettings(true)}
+                          />
+                        ) : (
+                          !doc && (
+                            <div className="welcome">
+                              {active ? (
+                                <BrainTile space={active} size={64} />
+                              ) : (
+                                <img
+                                  className="welcome-mark"
+                                  src={appIcon}
+                                  alt=""
+                                  width="64"
+                                  height="64"
+                                />
+                              )}
+                              <div className="welcome-actions">
+                                <ArrowFillButton
+                                  disabled={
+                                    !active || connecting || !hasLayer(active, 'Knowledge_Base')
+                                  }
+                                  onClick={() => {
+                                    setNoteDirectory(defaultNoteDirectory);
+                                    setNewNote(true);
+                                  }}
+                                >
+                                  {t('新しいノートを作成', 'Create a new note')}
+                                </ArrowFillButton>
+                                {notesDeclared?.daily && (
+                                  <Button
+                                    variant="secondary"
+                                    size="md"
+                                    label={t('今日のノート', "Today's note")}
+                                    icon={<Icon name="calendar" size={15} />}
+                                    disabled={!active || connecting}
+                                    onClick={openDaily}
+                                  />
+                                )}
                                 <Button
                                   variant="secondary"
                                   size="md"
-                                  label={t('今日のノート', "Today's note")}
-                                  icon={<Icon name="calendar" size={15} />}
-                                  disabled={!active || connecting}
-                                  onClick={openDaily}
+                                  label={t('KBフォルダを開く', 'Open a KB folder')}
+                                  icon={<Icon name="folder" size={15} />}
+                                  onClick={() => setAdd(true)}
                                 />
-                              )}
-                              <Button
-                                variant="secondary"
-                                size="md"
-                                label={t('KBフォルダを開く', 'Open a KB folder')}
-                                icon={<Icon name="folder" size={15} />}
-                                onClick={() => setAdd(true)}
-                              />
+                              </div>
                             </div>
-                          </div>
-                        )
-                      )}
-                    </>,
-                  )}
+                          )
+                        )}
+                      </>,
+                    )}
+                  </div>
                 </div>
-              </div>
-            </main>
-          </Pane>
-          {panel && (
-            <>
-              <PaneSeparator
-                className="island-handle"
-                aria-label={t('エージェントの幅', 'Agents width')}
-              />
-              <Pane
-                id="assistant"
-                className="assistant-pane"
-                panelRef={dockPanel}
-                defaultSize={autoFoldFiles ? dockMin : 352 + (boardShown ? boardWidth : 0)}
-                minSize={dockMin}
-              >
-                <PaneGroup
-                  className="agent-dock"
-                  orientation="horizontal"
-                  defaultLayout={dockLayout.defaultLayout}
-                  onLayoutChanged={dockLayout.onLayoutChanged}
+              </main>
+            </Pane>
+            {panel && (
+              <>
+                <PaneSeparator
+                  className="island-handle"
+                  aria-label={t('エージェントの幅', 'Agents width')}
+                />
+                <Pane
+                  id="assistant"
+                  className="assistant-pane"
+                  panelRef={dockPanel}
+                  defaultSize={autoFoldFiles ? dockMin : 352 + (boardShown ? boardWidth : 0)}
+                  minSize={dockMin}
                 >
-                  {columns.map((column, index) => {
-                    const owner = ownerOf(column);
-                    return [
-                      index > 0 && (
-                        <PaneSeparator
-                          key={`${column.id}-handle`}
-                          className="island-handle dock-handle"
-                          aria-label={t('列の幅', 'Column width')}
-                        />
-                      ),
-                      <Pane
-                        key={column.id}
-                        id={column.id}
-                        className="dock-column-pane"
-                        minSize={280}
-                      >
-                        <DockColumnView
-                          key={`${column.id}:${owner}`}
-                          column={column}
-                          owner={owner}
-                          first={index === 0}
-                          alone={columns.length === 1}
-                          shared={dockShared}
-                          active={active}
-                          you={you}
-                          shown={shown}
-                          tabs={tabs}
-                          agentChoice={agentChoice}
-                          yourChoice={yourChoice}
-                          accessChoice={accessChoice}
-                          preferredAccess={agentAccess}
-                          modelChoice={modelChoice}
-                          effortChoice={effortChoice}
-                          skills={composerSkills}
-                          skillsRetired={skillsRetired}
-                          skillProblems={skillProblems}
-                          roots={roots}
-                          sources={sources[sourcesAt(column.id, active?.scopeId)] ?? noSources}
-                          vaultAgent={vaultAgent}
-                          stageHidden={stageHidden}
-                          workspaceScopeIds={workspaceScopeIds}
-                          workspaceId={workspace?.id}
-                          yourKey={yourKey}
-                          act={act}
-                        />
-                      </Pane>,
-                    ];
-                  })}
-                  {sessionHandle}
-                  {sessionPane}
-                </PaneGroup>
-              </Pane>
-            </>
-          )}
-        </PaneGroup>
+                  <PaneGroup
+                    className="agent-dock"
+                    orientation="horizontal"
+                    defaultLayout={dockLayout.defaultLayout}
+                    onLayoutChanged={dockLayout.onLayoutChanged}
+                  >
+                    {columns.map((column, index) => {
+                      const owner = ownerOf(column);
+                      return [
+                        index > 0 && (
+                          <PaneSeparator
+                            key={`${column.id}-handle`}
+                            className="island-handle dock-handle"
+                            aria-label={t('列の幅', 'Column width')}
+                          />
+                        ),
+                        <Pane
+                          key={column.id}
+                          id={column.id}
+                          className="dock-column-pane"
+                          minSize={280}
+                        >
+                          <DockColumnView
+                            key={`${column.id}:${owner}`}
+                            column={column}
+                            owner={owner}
+                            first={index === 0}
+                            alone={columns.length === 1}
+                            shared={dockShared}
+                            active={active}
+                            you={you}
+                            shown={shown}
+                            tabs={tabs}
+                            agentChoice={agentChoice}
+                            yourChoice={yourChoice}
+                            accessChoice={accessChoice}
+                            preferredAccess={agentAccess}
+                            modelChoice={modelChoice}
+                            effortChoice={effortChoice}
+                            skills={composerSkills}
+                            skillsRetired={skillsRetired}
+                            skillProblems={skillProblems}
+                            roots={roots}
+                            sources={sources[sourcesAt(column.id, active?.scopeId)] ?? noSources}
+                            vaultAgent={vaultAgent}
+                            stageHidden={stageHidden}
+                            workspaceScopeIds={workspaceScopeIds}
+                            workspaceId={workspace?.id}
+                            yourKey={yourKey}
+                            act={act}
+                          />
+                        </Pane>,
+                      ];
+                    })}
+                    {sessionHandle}
+                    {sessionPane}
+                  </PaneGroup>
+                </Pane>
+              </>
+            )}
+          </PaneGroup>
+        </div>
         {/* With the stage's top out of sight, its banner shows over the window instead. */}
         {error && !errorOnStage && (
           <div className="error window-error" role="alert">

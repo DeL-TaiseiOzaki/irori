@@ -18,6 +18,7 @@ export const uiSmokeGroups = [
     'scripts/knowledge-ui-smoke.ts',
     'scripts/ontology-ui-smoke.ts',
     'scripts/terminal-ui-smoke.ts',
+    'scripts/lanes-ui-smoke.ts',
   ],
   [
     'scripts/windows-ui-smoke.ts',
