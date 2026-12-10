@@ -1,5 +1,16 @@
 # irori continuation handoff
 
+**A routine runs beside a submodule the vault has not committed, 0.3.40**
+(owner report, 2026-12-10, [0.3.40-preview.1](releases/0.3.40-preview.1.md)).
+- **What changed.** A run noted each changed path's content before its first
+  step by reading the file; a submodule the vault had not committed is a
+  directory, so the run failed with `EISDIR` before any step. A submodule is now
+  noted by its commit, and a path that cannot be read counts as missing.
+- **State.** On branch `fix/routine-changes-directory`, in a pull request
+  against `main`; not merged or published.
+- **Check.** Move a submodule of a vault one commit without committing the
+  vault, run a routine of that vault, and see it reach its first step.
+
 **Branches are chosen at clone and switched from the window, 0.3.39** (owner
 request, 2026-12-09, [ADR 088](decisions/088-branches-are-chosen-at-clone-and-switched-from-the-window.md),
 [0.3.39-preview.1](releases/0.3.39-preview.1.md)).
