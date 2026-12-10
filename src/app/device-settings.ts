@@ -2,6 +2,7 @@ import type { DeviceSettings } from '../domain/types';
 import { defaultDeviceSettings, mergeDeviceSettings } from '../domain/settings';
 import { setLanguage } from '../domain/i18n';
 import type { SkillAudience } from '../domain/skills';
+import type { KeptLanes } from '../domain/lanes';
 import {
   windowItems,
   windowItemsShown,
@@ -259,6 +260,17 @@ export function currentSkillAudience(scopeId: string): SkillAudience {
 
 export function chooseSkillAudience(scopeId: string, audience: SkillAudience) {
   return save({ skillAudiences: { [scopeId]: audience } });
+}
+
+/** A workspace's lanes as this device last showed them (ADR 089). */
+export function currentKeptLanes(workspaceId: string): KeptLanes | undefined {
+  return current.lanes[workspaceId];
+}
+
+/** Keeps a workspace's lanes for the next time it opens; the same lanes write nothing. */
+export function keepLanes(workspaceId: string, kept: KeptLanes) {
+  if (JSON.stringify(current.lanes[workspaceId]) === JSON.stringify(kept)) return;
+  void save({ lanes: { [workspaceId]: kept } }).catch(() => undefined);
 }
 
 export function currentSetupDone() {

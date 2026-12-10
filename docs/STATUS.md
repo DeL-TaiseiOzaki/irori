@@ -1,5 +1,15 @@
 # Implementation status — notes, native agents and connection onboarding
 
+A workspace opens with its lanes, 2026-12-10 (**0.3.43**, owner request,
+[ADR 089](decisions/089-vault-lanes.md) D7, [0.3.43-preview.1](releases/0.3.43-preview.1.md)):
+`DeviceSettings.lanes` keeps `KeptLanes` per workspace ID (bounded: three lanes,
+500 workspaces, merged by key). The renderer writes it through `keepLanes`
+whenever the lanes, the focus or the parts change, and `openWorkspace` reads it
+through `lanesToOpen` when no tab memory exists. Opening a workspace sets
+`focusedBefore` to the vault shown, so the window's folds do not overwrite the
+kept parts. The environment saved to GitHub leaves it out.
+- **Verification** (Linux). See the release notes.
+
 Vaults side by side in lanes, 2026-12-10 (**0.3.42**, owner request,
 [ADR 089](decisions/089-vault-lanes.md), [0.3.42-preview.1](releases/0.3.42-preview.1.md)):
 `src/domain/lanes.ts` keeps the list of lanes (at most `laneLimit`, three, from the

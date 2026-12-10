@@ -16,6 +16,40 @@ export type LaneParts = { files: boolean; page: boolean; agents: boolean };
 export const firstParts: LaneParts = { files: true, page: true, agents: false };
 
 /**
+ * A workspace's lanes as this device last showed them, to open it with again:
+ * the lanes left to right, the focused one's vault, and what each other lane showed.
+ */
+export type KeptLanes = { lanes: string[]; focus: string; parts?: Record<string, LaneParts> };
+
+/** What is kept of the lanes on show: the focused lane shows the window's own folds. */
+export function keptLanes(
+  lanes: string[],
+  focus: string,
+  parts: Record<string, LaneParts>,
+): KeptLanes {
+  const others = lanes.filter((id) => id !== focus && parts[id]);
+  return {
+    lanes,
+    focus,
+    ...(others.length && { parts: Object.fromEntries(others.map((id) => [id, parts[id]])) }),
+  };
+}
+
+/**
+ * Where a workspace opens from what was kept of it: the lanes among the vaults it
+ * still holds, and the focused vault, if it is still one of them.
+ */
+export function lanesToOpen(kept: KeptLanes | undefined, scopeIds: string[]) {
+  if (!kept) return undefined;
+  const lanes = lanesOn(kept.lanes, kept.focus, scopeIds);
+  const focus = scopeIds.includes(kept.focus) ? kept.focus : undefined;
+  const parts = Object.fromEntries(
+    Object.entries(kept.parts ?? {}).filter(([id]) => lanes.includes(id) && id !== focus),
+  );
+  return { lanes: focus && lanes.length > 1 ? lanes : undefined, focus, parts };
+}
+
+/**
  * The lanes on show: `lanes` while it holds the vault on show and another of
  * the workspace's vaults, or else the vault on show alone.
  */

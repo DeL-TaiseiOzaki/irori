@@ -33,6 +33,7 @@ const defaults = {
   agentAccess: 'default',
   layouts: {},
   skillAudiences: {},
+  lanes: {},
   yourAi: { agent: 'claude', models: {} },
   routineRuntimes: [],
   windowItems: {},

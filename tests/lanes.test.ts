@@ -1,6 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addLane, closeLane, laneLimit, lanesOn, showInLanes } from '../src/domain/lanes';
+import {
+  addLane,
+  closeLane,
+  keptLanes,
+  laneLimit,
+  lanesOn,
+  lanesToOpen,
+  showInLanes,
+} from '../src/domain/lanes';
+import {
+  deviceSettingsSchema,
+  mergeDeviceSettings,
+  defaultDeviceSettings,
+} from '../src/domain/settings';
 
 test('the lanes on show hold the vault on show, or it stands alone', () => {
   assert.deepEqual(lanesOn(undefined, 'a'), ['a']);
@@ -34,4 +47,41 @@ test("a vault shown without a lane takes the focused lane's place", () => {
   assert.deepEqual(showInLanes(['a', 'b'], 'b', 'c'), ['a', 'c']);
   assert.deepEqual(showInLanes(['a', 'b'], 'a', 'b'), ['a', 'b']);
   assert.deepEqual(showInLanes(['a', 'b'], undefined, 'c'), ['c']);
+});
+
+test('a workspace opens with the lanes it was left with, among the vaults it still has', () => {
+  const tree = { files: false, page: true, agents: true };
+  const kept = keptLanes(['a', 'b', 'c'], 'b', { a: tree, b: tree, x: tree });
+  // The focused lane shows the window's own folds; only the others' parts are kept.
+  assert.deepEqual(kept, { lanes: ['a', 'b', 'c'], focus: 'b', parts: { a: tree } });
+  assert.deepEqual(keptLanes(['a'], 'a', {}), { lanes: ['a'], focus: 'a' });
+  assert.deepEqual(lanesToOpen(kept, ['a', 'b', 'c']), {
+    lanes: ['a', 'b', 'c'],
+    focus: 'b',
+    parts: { a: tree },
+  });
+  // A vault that left the workspace leaves its lane; the focused one leaving ends them.
+  assert.deepEqual(lanesToOpen(kept, ['b', 'c']), { lanes: ['b', 'c'], focus: 'b', parts: {} });
+  assert.deepEqual(lanesToOpen(kept, ['a', 'c']), {
+    lanes: undefined,
+    focus: undefined,
+    parts: {},
+  });
+  assert.deepEqual(lanesToOpen(kept, ['b']), { lanes: undefined, focus: 'b', parts: {} });
+  assert.equal(lanesToOpen(undefined, ['a']), undefined);
+});
+
+test('the device record keeps the lanes of each workspace by its ID', () => {
+  const first = mergeDeviceSettings(defaultDeviceSettings(), {
+    lanes: { w1: { lanes: ['a', 'b'], focus: 'a' } },
+  });
+  const both = mergeDeviceSettings(first, { lanes: { w2: { lanes: ['c'], focus: 'c' } } });
+  assert.deepEqual(Object.keys(both.lanes), ['w1', 'w2']);
+  assert.equal(deviceSettingsSchema.safeParse(both).success, true);
+  // More lanes than three, or an unknown field, are refused.
+  const tooMany = { lanes: { w1: { lanes: ['a', 'b', 'c', 'd'], focus: 'a' } } };
+  assert.equal(deviceSettingsSchema.safeParse(tooMany).success, false);
+  const extra = { lanes: { w1: { lanes: ['a'], focus: 'a', side: 'b' } } };
+  assert.equal(deviceSettingsSchema.safeParse(extra).success, false);
+  assert.deepEqual(defaultDeviceSettings().lanes, {});
 });

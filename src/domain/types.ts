@@ -498,6 +498,8 @@ export interface DeviceSettings {
   layouts: Record<string, string>;
   /** The reader's role and project per KB, which narrows that KB's skill picker. */
   skillAudiences: Record<string, import('./skills').SkillAudience>;
+  /** Each workspace's vault lanes as this device last showed them (ADR 089), by workspace ID. */
+  lanes: Record<string, import('./lanes').KeptLanes>;
   /** The runtimes routines may use on this device, added by the person. */
   routineRuntimes: import('./routines').RoutineRuntime[];
   /**

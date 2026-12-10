@@ -13,6 +13,10 @@ import { skillAudience } from './skills';
 import { languages } from './i18n';
 import { routineRuntimeList } from './routines';
 import { windowItemChoices } from './window-items';
+import { laneLimit } from './lanes';
+
+const scope = z.string().max(64);
+const laneParts = z.object({ files: z.boolean(), page: z.boolean(), agents: z.boolean() }).strict();
 
 const deviceSettingsFields = {
   theme: z.enum(themes),
@@ -33,6 +37,22 @@ const deviceSettingsFields = {
     .refine((value) => Object.keys(value).length <= 200),
   skillAudiences: z
     .record(z.string().max(64), skillAudience)
+    .refine((value) => Object.keys(value).length <= 500),
+  // Each workspace's lanes as this device last showed them (ADR 089), by workspace ID.
+  lanes: z
+    .record(
+      scope,
+      z
+        .object({
+          lanes: z.array(scope).max(laneLimit),
+          focus: scope,
+          parts: z
+            .record(scope, laneParts)
+            .refine((value) => Object.keys(value).length <= laneLimit)
+            .optional(),
+        })
+        .strict(),
+    )
     .refine((value) => Object.keys(value).length <= 500),
   yourAi: yourAiChoice,
   routineRuntimes: routineRuntimeList,
@@ -55,6 +75,7 @@ export const deviceSettingsSchema = z.object({
   agentAccess: deviceSettingsFields.agentAccess.default('default'),
   layouts: deviceSettingsFields.layouts.default({}),
   skillAudiences: deviceSettingsFields.skillAudiences.default({}),
+  lanes: deviceSettingsFields.lanes.default({}),
   yourAi: deviceSettingsFields.yourAi.default({ agent: 'claude', models: {} }),
   routineRuntimes: deviceSettingsFields.routineRuntimes.default([]),
   windowItems: deviceSettingsFields.windowItems.default({}),
@@ -71,7 +92,7 @@ export function defaultDeviceSettings(): DeviceSettings {
 
 /**
  * A patch laid over device settings, as the device record keeps it: a value left undefined
- * stays as it was, and the choices kept per key (layouts, skill audiences, window items)
+ * stays as it was, and the choices kept per key (layouts, skill audiences, lanes, window items)
  * merge by key. The host stores this; the renderer shows it before the host answers.
  */
 export function mergeDeviceSettings(
@@ -86,6 +107,7 @@ export function mergeDeviceSettings(
     ...defined,
     layouts: { ...current.layouts, ...(patch.layouts ?? {}) },
     skillAudiences: { ...current.skillAudiences, ...(patch.skillAudiences ?? {}) },
+    lanes: { ...current.lanes, ...(patch.lanes ?? {}) },
     windowItems: { ...current.windowItems, ...(patch.windowItems ?? {}) },
   };
 }
