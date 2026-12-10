@@ -2333,19 +2333,9 @@ function App() {
     () => [filesPaneId, ...(sideSpace ? ['side'] : []), 'stage', ...(panel ? ['assistant'] : [])],
     [filesPaneId, panel, !!sideSpace],
   );
-  const documentPanes = useMemo(
-    () => (terminalSpace ? ['document', 'terminal'] : ['document']),
-    [terminalSpace],
-  );
   const islandLayout = useDefaultLayout({
     id: 'irori-islands',
     panelIds: islandPanes,
-    onlySaveAfterUserInteractions: true,
-    storage: layoutStorage,
-  });
-  const documentLayout = useDefaultLayout({
-    id: 'irori-document',
-    panelIds: documentPanes,
     onlySaveAfterUserInteractions: true,
     storage: layoutStorage,
   });
@@ -4244,316 +4234,279 @@ function App() {
                   </div>
                 )}
               </div>
-              <PaneGroup
-                className="document-panes"
-                orientation="vertical"
-                defaultLayout={documentLayout.defaultLayout}
-                onLayoutChanged={documentLayout.onLayoutChanged}
-              >
-                <Pane id="document" className="document-pane" minSize={180}>
-                  <div className="git-detail-slot" ref={setGitDetailTarget} hidden={!gitReview} />
-                  {view === 'records' && active && !gitReview && (
-                    <KnowledgePanel
-                      key={active.scopeId}
-                      space={active}
-                      doc={doc}
-                      sourceNames={Object.fromEntries([
-                        ...spaces
-                          .filter((item) => workspace?.scopeIds.includes(item.scopeId))
-                          .map((item) => [item.scopeId, item.name]),
-                      ])}
-                      onOpen={async (source) => {
-                        const target = spaces.find(
-                          (item) =>
-                            item.scopeId === source.scopeId &&
-                            workspace?.scopeIds.includes(item.scopeId),
+              <div className="document-pane">
+                <div className="git-detail-slot" ref={setGitDetailTarget} hidden={!gitReview} />
+                {view === 'records' && active && !gitReview && (
+                  <KnowledgePanel
+                    key={active.scopeId}
+                    space={active}
+                    doc={doc}
+                    sourceNames={Object.fromEntries([
+                      ...spaces
+                        .filter((item) => workspace?.scopeIds.includes(item.scopeId))
+                        .map((item) => [item.scopeId, item.name]),
+                    ])}
+                    onOpen={async (source) => {
+                      const target = spaces.find(
+                        (item) =>
+                          item.scopeId === source.scopeId &&
+                          workspace?.scopeIds.includes(item.scopeId),
+                      );
+                      const entry = fileEntry(source.path, 'Knowledge_Base');
+                      if (!target)
+                        throw Error(
+                          t(
+                            'このスペースはワークスペースにありません。',
+                            "This space isn't in the workspace.",
+                          ),
                         );
-                        const entry = fileEntry(source.path, 'Knowledge_Base');
-                        if (!target)
-                          throw Error(
-                            t(
-                              'このスペースはワークスペースにありません。',
-                              "This space isn't in the workspace.",
-                            ),
-                          );
-                        const opened = await open(target, entry);
-                        if (!opened)
-                          throw Error(
-                            t('ファイルを開けませんでした。', 'Could not open the file.'),
-                          );
-                        setView('note');
+                      const opened = await open(target, entry);
+                      if (!opened)
+                        throw Error(t('ファイルを開けませんでした。', 'Could not open the file.'));
+                      setView('note');
+                    }}
+                    onClose={() => setView('note')}
+                  />
+                )}
+                {view === 'schema' &&
+                  active &&
+                  schemaTarget?.scopeId === active.scopeId &&
+                  !gitReview && (
+                    <SchemaEditor
+                      key={active.scopeId}
+                      scopeId={active.scopeId}
+                      space={active}
+                      target={schemaTarget}
+                      locked={connecting || gitBusy}
+                      revision={revision}
+                      onSelect={(target) => {
+                        if (target) setSchemaTarget({ ...target, scopeId: active.scopeId });
+                        else setView('note');
                       }}
                       onClose={() => setView('note')}
                     />
                   )}
-                  {view === 'schema' &&
-                    active &&
-                    schemaTarget?.scopeId === active.scopeId &&
-                    !gitReview && (
-                      <SchemaEditor
-                        key={active.scopeId}
-                        scopeId={active.scopeId}
-                        space={active}
-                        target={schemaTarget}
-                        locked={connecting || gitBusy}
-                        revision={revision}
-                        onSelect={(target) => {
-                          if (target) setSchemaTarget({ ...target, scopeId: active.scopeId });
-                          else setView('note');
-                        }}
-                        onClose={() => setView('note')}
-                      />
-                    )}
-                  {view === 'graph' && active && !gitReview && (
-                    <Suspense
-                      fallback={
-                        <p className="hint">
-                          {t('オントロジーを開いています…', 'Opening the ontology…')}
-                        </p>
-                      }
-                    >
-                      <OntologyPanel
-                        space={active}
-                        revision={revision}
-                        held={brainHeld}
-                        onClose={() => setView('note')}
-                        onConfigure={
-                          vaultAgent
-                            ? () => {
-                                setView('note');
-                                openDock('vault');
-                                const request = t(
-                                  'この KB のオントロジー（.property/property.json が宣言する種類と関係）を一緒に見直してください。まず宣言とページを調べ、宣言にない名前と、宣言と違う使い方を挙げてください。そのうえで、宣言を直すのかページを直すのかを、1 件ずつ理由を添えて提案してください。合意するまでは .property/property.json もページも変更しないでください。別の KB や contents は変更しないでください。',
-                                  "Please review this KB's ontology with me: the types and relations .property/property.json declares. First read the declaration and the pages, and list the names pages use that are not declared and the uses that differ from the declaration. Then propose, one at a time and with the reason, whether to change the declaration or the pages. Change neither .property/property.json nor any page before we agree. Do not change another KB or contents.",
-                                );
-                                setPrompt((previous) =>
-                                  previous ? `${previous}\n\n${request}` : request,
-                                );
-                              }
-                            : undefined
-                        }
-                        onOpen={(relative) => {
-                          setView('note');
-                          void open(active, fileEntry(relative, 'Knowledge_Base'));
-                        }}
-                      />
-                    </Suspense>
-                  )}
-                  <div
-                    className="note-surface"
-                    hidden={
-                      gitReview || view === 'graph' || view === 'records' || view === 'schema'
+                {view === 'graph' && active && !gitReview && (
+                  <Suspense
+                    fallback={
+                      <p className="hint">
+                        {t('オントロジーを開いています…', 'Opening the ontology…')}
+                      </p>
                     }
                   >
-                    {stageColumns(
-                      <>
-                        {doc && (
-                          <FindScope
-                            ref={findInFile}
-                            hidden={
-                              view !== 'note' || level !== 'brain' || stageHidden || gitReview
+                    <OntologyPanel
+                      space={active}
+                      revision={revision}
+                      held={brainHeld}
+                      onClose={() => setView('note')}
+                      onConfigure={
+                        vaultAgent
+                          ? () => {
+                              setView('note');
+                              openDock('vault');
+                              const request = t(
+                                'この KB のオントロジー（.property/property.json が宣言する種類と関係）を一緒に見直してください。まず宣言とページを調べ、宣言にない名前と、宣言と違う使い方を挙げてください。そのうえで、宣言を直すのかページを直すのかを、1 件ずつ理由を添えて提案してください。合意するまでは .property/property.json もページも変更しないでください。別の KB や contents は変更しないでください。',
+                                "Please review this KB's ontology with me: the types and relations .property/property.json declares. First read the declaration and the pages, and list the names pages use that are not declared and the uses that differ from the declaration. Then propose, one at a time and with the reason, whether to change the declaration or the pages. Change neither .property/property.json nor any page before we agree. Do not change another KB or contents.",
+                              );
+                              setPrompt((previous) =>
+                                previous ? `${previous}\n\n${request}` : request,
+                              );
                             }
-                          >
-                            <div className="document-scroll" hidden={view !== 'note'}>
-                              {searchNotice && (
-                                <p className="hint" role="status">
-                                  {searchNotice}
-                                </p>
-                              )}
-                              <Suspense
-                                fallback={
-                                  <p className="hint">
-                                    {t('エディタを開いています…', 'Opening the editor…')}
-                                  </p>
-                                }
-                              >
-                                {doc.viewer ? (
-                                  <FileViewer
-                                    key={editorKey}
-                                    doc={{ ...doc, viewer: doc.viewer }}
-                                    load={(scopeId, path) => host.viewerBytes(scopeId, path)}
-                                    onExternal={() =>
-                                      void host.openExternal(doc.scopeId, doc.path).catch(report)
-                                    }
-                                    onLink={(url) => void host.openUrl(url).catch(report)}
-                                  />
-                                ) : mode === 'table' ? (
-                                  <CsvPreview key={editorKey} text={buffer} />
-                                ) : (
-                                  <PageEditor
-                                    ref={editor}
-                                    key={editorKey}
-                                    positionKey={JSON.stringify([doc.scopeId, doc.path])}
-                                    page={
-                                      !doc.cloud && !!docSpace && isPropertyPage(docSpace, doc.path)
-                                    }
-                                    properties={propertiesRead.data}
-                                    scopeId={doc.scopeId}
-                                    text={buffer}
-                                    mode={mode}
-                                    filename={doc.path}
-                                    assistance={editorAssistance}
-                                    readOnly={doc.readOnly}
-                                    onChange={setBuffer}
-                                    onError={report}
-                                    searchTarget={searchTarget}
-                                    authorship={authorship}
-                                    onFollowLink={(href) => void followLink(href)}
-                                    // Only where the note bar offers comments.
-                                    onComment={
-                                      onNote && !doc.cloud && docSpace && /\.md$/i.test(doc.path)
-                                        ? (rect) =>
-                                            setCommentRequest((last) => ({
-                                              rect,
-                                              sequence: (last?.sequence ?? 0) + 1,
-                                            }))
-                                        : undefined
-                                    }
-                                    onSearchResult={(found) => {
-                                      if (searchTarget)
-                                        setSearchNotice(navigationNotice(searchTarget, found));
-                                    }}
-                                    onUpload={
-                                      doc.readOnly
-                                        ? undefined
-                                        : async (file) =>
-                                            host.saveImage(
-                                              doc.scopeId,
-                                              doc.path,
-                                              new Uint8Array(await file.arrayBuffer()),
-                                            )
-                                    }
-                                    resolveImage={(url) =>
-                                      host.readImage(doc.scopeId, doc.path, url)
-                                    }
-                                  />
-                                )}
-                              </Suspense>
-                            </div>
-                            {changesOpen && onNote && !doc.viewer && (
-                              <NoteChanges
-                                original={openingText.current}
-                                current={buffer}
-                                onClose={() => setChangesOpen(false)}
-                                onLine={(line) => {
-                                  if (mode === 'source') {
-                                    editor.current?.focusSourceLine(line);
-                                    return;
-                                  }
-                                  switchView('source');
-                                  setSearchTarget({
-                                    line,
-                                    query: '',
-                                    preview: '',
-                                    sourceLineOnly: true,
-                                    pointed: true,
-                                  });
-                                }}
-                              />
+                          : undefined
+                      }
+                      onOpen={(relative) => {
+                        setView('note');
+                        void open(active, fileEntry(relative, 'Knowledge_Base'));
+                      }}
+                    />
+                  </Suspense>
+                )}
+                <div
+                  className="note-surface"
+                  hidden={gitReview || view === 'graph' || view === 'records' || view === 'schema'}
+                >
+                  {stageColumns(
+                    <>
+                      {doc && (
+                        <FindScope
+                          ref={findInFile}
+                          hidden={view !== 'note' || level !== 'brain' || stageHidden || gitReview}
+                        >
+                          <div className="document-scroll" hidden={view !== 'note'}>
+                            {searchNotice && (
+                              <p className="hint" role="status">
+                                {searchNotice}
+                              </p>
                             )}
-                          </FindScope>
-                        )}
-                        {active && (!doc || view === 'home') ? (
-                          <BrainHome
-                            space={active}
-                            roots={roots}
-                            git={gitRead.data}
-                            connections={connections}
-                            skills={skills}
-                            schemaLayer={vaultAgent}
-                            daily={!!notesDeclared?.daily}
-                            locked={connecting || gitBusy}
-                            held={brainHeld}
-                            revision={revision}
-                            onOpen={(entry) => void open(active, entry)}
-                            onDaily={openDaily}
-                            onNewNote={() => newNoteIn(active)}
-                            onTerminal={() => setTerminalSpace((value) => value ?? active)}
-                            onRefresh={act.refreshBrain}
-                            onGraph={() => setView('graph')}
-                            onConnect={() => showConnections(active)}
-                            onChanges={() => {
-                              void save().then((saved) => {
-                                if (saved) setBrainMode('changes');
-                              });
-                            }}
-                            onMaterials={openMaterials}
-                            onSettings={() => setBrainSettings(true)}
-                          />
-                        ) : (
-                          !doc && (
-                            <div className="welcome">
-                              {active ? (
-                                <BrainTile space={active} size={64} />
+                            <Suspense
+                              fallback={
+                                <p className="hint">
+                                  {t('エディタを開いています…', 'Opening the editor…')}
+                                </p>
+                              }
+                            >
+                              {doc.viewer ? (
+                                <FileViewer
+                                  key={editorKey}
+                                  doc={{ ...doc, viewer: doc.viewer }}
+                                  load={(scopeId, path) => host.viewerBytes(scopeId, path)}
+                                  onExternal={() =>
+                                    void host.openExternal(doc.scopeId, doc.path).catch(report)
+                                  }
+                                  onLink={(url) => void host.openUrl(url).catch(report)}
+                                />
+                              ) : mode === 'table' ? (
+                                <CsvPreview key={editorKey} text={buffer} />
                               ) : (
-                                <img
-                                  className="welcome-mark"
-                                  src={appIcon}
-                                  alt=""
-                                  width="64"
-                                  height="64"
+                                <PageEditor
+                                  ref={editor}
+                                  key={editorKey}
+                                  positionKey={JSON.stringify([doc.scopeId, doc.path])}
+                                  page={
+                                    !doc.cloud && !!docSpace && isPropertyPage(docSpace, doc.path)
+                                  }
+                                  properties={propertiesRead.data}
+                                  scopeId={doc.scopeId}
+                                  text={buffer}
+                                  mode={mode}
+                                  filename={doc.path}
+                                  assistance={editorAssistance}
+                                  readOnly={doc.readOnly}
+                                  onChange={setBuffer}
+                                  onError={report}
+                                  searchTarget={searchTarget}
+                                  authorship={authorship}
+                                  onFollowLink={(href) => void followLink(href)}
+                                  // Only where the note bar offers comments.
+                                  onComment={
+                                    onNote && !doc.cloud && docSpace && /\.md$/i.test(doc.path)
+                                      ? (rect) =>
+                                          setCommentRequest((last) => ({
+                                            rect,
+                                            sequence: (last?.sequence ?? 0) + 1,
+                                          }))
+                                      : undefined
+                                  }
+                                  onSearchResult={(found) => {
+                                    if (searchTarget)
+                                      setSearchNotice(navigationNotice(searchTarget, found));
+                                  }}
+                                  onUpload={
+                                    doc.readOnly
+                                      ? undefined
+                                      : async (file) =>
+                                          host.saveImage(
+                                            doc.scopeId,
+                                            doc.path,
+                                            new Uint8Array(await file.arrayBuffer()),
+                                          )
+                                  }
+                                  resolveImage={(url) => host.readImage(doc.scopeId, doc.path, url)}
                                 />
                               )}
-                              <div className="welcome-actions">
-                                <ArrowFillButton
-                                  disabled={
-                                    !active || connecting || !hasLayer(active, 'Knowledge_Base')
-                                  }
-                                  onClick={() => {
-                                    setNoteDirectory(defaultNoteDirectory);
-                                    setNewNote(true);
-                                  }}
-                                >
-                                  {t('新しいノートを作成', 'Create a new note')}
-                                </ArrowFillButton>
-                                {notesDeclared?.daily && (
-                                  <Button
-                                    variant="secondary"
-                                    size="md"
-                                    label={t('今日のノート', "Today's note")}
-                                    icon={<Icon name="calendar" size={15} />}
-                                    disabled={!active || connecting}
-                                    onClick={openDaily}
-                                  />
-                                )}
+                            </Suspense>
+                          </div>
+                          {changesOpen && onNote && !doc.viewer && (
+                            <NoteChanges
+                              original={openingText.current}
+                              current={buffer}
+                              onClose={() => setChangesOpen(false)}
+                              onLine={(line) => {
+                                if (mode === 'source') {
+                                  editor.current?.focusSourceLine(line);
+                                  return;
+                                }
+                                switchView('source');
+                                setSearchTarget({
+                                  line,
+                                  query: '',
+                                  preview: '',
+                                  sourceLineOnly: true,
+                                  pointed: true,
+                                });
+                              }}
+                            />
+                          )}
+                        </FindScope>
+                      )}
+                      {active && (!doc || view === 'home') ? (
+                        <BrainHome
+                          space={active}
+                          roots={roots}
+                          git={gitRead.data}
+                          connections={connections}
+                          skills={skills}
+                          schemaLayer={vaultAgent}
+                          daily={!!notesDeclared?.daily}
+                          locked={connecting || gitBusy}
+                          held={brainHeld}
+                          revision={revision}
+                          onOpen={(entry) => void open(active, entry)}
+                          onDaily={openDaily}
+                          onNewNote={() => newNoteIn(active)}
+                          onTerminal={() => setTerminalSpace((value) => value ?? active)}
+                          onRefresh={act.refreshBrain}
+                          onGraph={() => setView('graph')}
+                          onConnect={() => showConnections(active)}
+                          onChanges={() => {
+                            void save().then((saved) => {
+                              if (saved) setBrainMode('changes');
+                            });
+                          }}
+                          onMaterials={openMaterials}
+                          onSettings={() => setBrainSettings(true)}
+                        />
+                      ) : (
+                        !doc && (
+                          <div className="welcome">
+                            {active ? (
+                              <BrainTile space={active} size={64} />
+                            ) : (
+                              <img
+                                className="welcome-mark"
+                                src={appIcon}
+                                alt=""
+                                width="64"
+                                height="64"
+                              />
+                            )}
+                            <div className="welcome-actions">
+                              <ArrowFillButton
+                                disabled={
+                                  !active || connecting || !hasLayer(active, 'Knowledge_Base')
+                                }
+                                onClick={() => {
+                                  setNoteDirectory(defaultNoteDirectory);
+                                  setNewNote(true);
+                                }}
+                              >
+                                {t('新しいノートを作成', 'Create a new note')}
+                              </ArrowFillButton>
+                              {notesDeclared?.daily && (
                                 <Button
                                   variant="secondary"
                                   size="md"
-                                  label={t('KBフォルダを開く', 'Open a KB folder')}
-                                  icon={<Icon name="folder" size={15} />}
-                                  onClick={() => setAdd(true)}
+                                  label={t('今日のノート', "Today's note")}
+                                  icon={<Icon name="calendar" size={15} />}
+                                  disabled={!active || connecting}
+                                  onClick={openDaily}
                                 />
-                              </div>
+                              )}
+                              <Button
+                                variant="secondary"
+                                size="md"
+                                label={t('KBフォルダを開く', 'Open a KB folder')}
+                                icon={<Icon name="folder" size={15} />}
+                                onClick={() => setAdd(true)}
+                              />
                             </div>
-                          )
-                        )}
-                      </>,
-                    )}
-                  </div>
-                </Pane>
-                {terminalSpace && (
-                  <>
-                    <PaneSeparator
-                      className="drawer-handle"
-                      aria-label={t('ターミナルの高さ', 'Terminal height')}
-                    />
-                    <Pane id="terminal" className="terminal-pane" defaultSize={240} minSize={120}>
-                      <Suspense
-                        fallback={
-                          <p className="hint">
-                            {t('ターミナルを開いています…', 'Opening the terminal…')}
-                          </p>
-                        }
-                      >
-                        <TerminalPanel
-                          space={terminalSpace}
-                          onClose={() => setTerminalSpace(undefined)}
-                        />
-                      </Suspense>
-                    </Pane>
-                  </>
-                )}
-              </PaneGroup>
+                          </div>
+                        )
+                      )}
+                    </>,
+                  )}
+                </div>
+              </div>
             </main>
           </Pane>
           {panel && (
@@ -4636,6 +4589,19 @@ function App() {
             {error}
             <button onClick={() => setError('')}>{t('閉じる', 'Close')}</button>
           </div>
+        )}
+        {/* A vault's terminal spans the window below its files, page and agents, as an
+            editor's panel does; it stays mounted while irori mode is on show. */}
+        {terminalSpace && (
+          <TerminalDrawer hidden={iroriShown}>
+            <Suspense
+              fallback={
+                <p className="hint">{t('ターミナルを開いています…', 'Opening the terminal…')}</p>
+              }
+            >
+              <TerminalPanel space={terminalSpace} onClose={() => setTerminalSpace(undefined)} />
+            </Suspense>
+          </TerminalDrawer>
         )}
         {iroriTerminal && you && (
           <TerminalDrawer hidden={!iroriShown}>

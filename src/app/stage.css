@@ -1,4 +1,4 @@
-/* The paper stage: the crumb bar, the note, banners and the terminal drawer.
+/* The paper stage: the crumb bar, the note and banners.
    It is the only lit surface in the window, so the eye lands on the note first
    (ADR 053); it needs no frame or shadow to stand out. Its corners are rounded
    off the chrome like Astryx's elevated surface (ADR 076), so the hairlines at its
@@ -675,7 +675,7 @@ button.save-state > i {
   margin: 18px 0 8px;
 }
 
-/* The terminal: a drawer at the stage's foot. */
+/* The terminal: a drawer at the window's foot. */
 .drawer-handle {
   position: relative;
   height: 8px;
