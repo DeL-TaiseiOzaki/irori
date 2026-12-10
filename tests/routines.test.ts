@@ -54,6 +54,7 @@ import {
   type RunRoutine,
 } from '../src/domain/routines';
 import type { AgentEvent } from '../src/domain/types';
+import type { GitTarget } from '../src/domain/git';
 
 const fixtureOptions = {
   skip: process.platform === 'win32' && 'POSIX executable fixture',
@@ -354,7 +355,7 @@ async function setup(t: TestContext, { javascript = true, keychain = true } = {}
     agents,
     workspaces: () => workspaces.list(),
     settings: () => settings.read(),
-    gitStatus: (id: string) => gitService.status(id),
+    gitStatus: (target: GitTarget) => gitService.status(target),
     secrets,
     canStart: () => {},
     emit: (run: RoutineRun) => emitted.push(structuredClone(run)),
@@ -1016,6 +1017,48 @@ test('a run records the files each vault Git status shows changed', fixtureOptio
     { scopeId: space.scopeId, name: 'Product', paths: ['inbox/new.md', 'note.md'] },
   ]);
 });
+
+test(
+  'a run starts with a submodule the vault has not committed, and records the commit it moves to',
+  fixtureOptions,
+  async (t) => {
+    const { routine, start, ended, root, space } = await setup(t);
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync(
+        'git',
+        [
+          '-c',
+          'user.name=Test',
+          '-c',
+          'user.email=test@example.invalid',
+          '-c',
+          'protocol.file.allow=always',
+          ...args,
+        ],
+        { cwd, stdio: 'pipe' },
+      );
+    const source = path.join(path.dirname(root), 'kb source');
+    await mkdir(source);
+    await writeFile(path.join(source, 'index.md'), '# KB\n');
+    git(source, 'init', '-q', '-b', 'main');
+    git(source, 'add', '.');
+    git(source, 'commit', '-q', '-m', 'Start');
+    git(root, 'submodule', 'add', '-q', source, 'Knowledge_Base');
+    git(root, 'commit', '-q', '-m', 'Add the KB');
+    // The submodule moves on, and the vault does not record it: ` M Knowledge_Base`.
+    const kb = path.join(root, 'Knowledge_Base');
+    git(kb, 'commit', '-q', '--allow-empty', '-m', 'Ahead');
+    const ref = await routine('advance', {
+      'routine.yaml':
+        'name: Advance\nsteps:\n  - run: [git, -C, Knowledge_Base, -c, user.name=Test, -c, user.email=test@example.invalid, commit, -q, --allow-empty, -m, Again]\n',
+    });
+    const run = await ended(ref, await start(ref));
+    assert.equal(run.state, 'succeeded', JSON.stringify(run));
+    assert.deepEqual(run.changes, [
+      { scopeId: space.scopeId, name: 'Product', paths: ['Knowledge_Base'] },
+    ]);
+  },
+);
 
 test(
   'an agent step is an ordinary run in a fresh session, with the preamble, the variables and its report',

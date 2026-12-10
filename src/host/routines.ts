@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { t } from '../domain/i18n';
 import { agentIds } from '../domain/types';
 import type { AgentId, DeviceSettings, Space, WorkspaceProfile } from '../domain/types';
-import type { GitStatus } from '../domain/git';
+import type { GitStatus, GitTarget } from '../domain/git';
 import { requireAgentAccess } from '../domain/agent-access';
 import { within } from '../domain/scopes';
 import {
@@ -255,7 +255,8 @@ export interface RoutineHost {
   agents: AgentService;
   workspaces: () => Promise<WorkspaceProfile[]>;
   settings: () => Promise<DeviceSettings>;
-  gitStatus: (scopeId: string) => Promise<GitStatus>;
+  /** A vault's Git status, or a submodule's when `repository` names it. */
+  gitStatus: (target: GitTarget) => Promise<GitStatus>;
   /** The device's secrets, handed to the `run` steps that name them (D5). */
   secrets: SecretStore;
   /** Throws while Git, a save or a cloud connection keeps agents from starting. */
@@ -1178,7 +1179,7 @@ export class RoutineService {
       signal.removeEventListener('abort', stop);
     }
   }
-  /** Each vault's changed paths with their state and content hash, from Git. */
+  /** Each vault's changed paths with their state and content hash (a submodule's commit), from Git. */
   private async changes(spaces: Space[]) {
     const found = new Map<string, Map<string, string>>();
     for (const space of spaces) {
@@ -1189,15 +1190,21 @@ export class RoutineService {
       for (const change of status.changes) {
         const code = change.index + change.worktree;
         const file = path.join(space.root, change.path);
+        // A file that cannot be read is told apart by its state alone: it never stops the run.
         const content =
           hashing && !change.blocked
-            ? await fs.stat(file).then(
-                (stat) =>
-                  stat.size > 10 * 1024 * 1024
-                    ? `${stat.size}:${stat.mtimeMs}`
-                    : fs.readFile(file).then(sha256),
-                () => 'missing',
-              )
+            ? await fs
+                .stat(file)
+                .then((stat) =>
+                  stat.isDirectory()
+                    ? this.host
+                        .gitStatus({ scopeId: space.scopeId, repository: change.path })
+                        .then((inner) => `commit:${inner.head ?? ''}`)
+                    : stat.size > 10 * 1024 * 1024
+                      ? `${stat.size}:${stat.mtimeMs}`
+                      : fs.readFile(file).then(sha256),
+                )
+                .catch(() => 'missing')
             : '';
         entries.set(change.path, `${code}:${content}`);
       }
