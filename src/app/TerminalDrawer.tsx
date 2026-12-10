@@ -4,12 +4,13 @@ import { t } from '../domain/i18n';
 
 const key = 'irori-terminal-drawer';
 const minHeight = 120;
-// What the drawer leaves above it for irori mode itself.
+// What the drawer leaves above it for the screen itself.
 const keepAbove = 200;
 
 /**
- * The irori agent's terminal at the foot of irori mode. It stays mounted while
- * a vault is on show, hidden, so its shell keeps running like a vault's.
+ * A terminal at the window's foot, across everything beside the rail: a vault's
+ * under its files, page and agents, or the irori agent's under irori mode. It
+ * stays mounted while the other screen is on show, hidden, so its shell keeps running.
  */
 export function TerminalDrawer({ hidden, children }: { hidden: boolean; children: ReactNode }) {
   const drawer = useRef<HTMLDivElement>(null);

@@ -1,13 +1,23 @@
 # irori continuation handoff
 
+**A vault's terminal opens across the window, 0.3.41** (owner request,
+2026-12-10, [0.3.41-preview.1](releases/0.3.41-preview.1.md)).
+- **What changed.** A vault's terminal is a `TerminalDrawer` across the window's
+  foot beside the rail, like irori mode's, instead of a pane under the page.
+- **State.** On branch `feature/terminal-full-width`, in a pull request against
+  `main`; not merged or published. The owner chose vault lanes for vaults side
+  by side (2026-12-10); with several lanes each lane will have its own terminal
+  at its foot, so this drawer is the one-lane case.
+- **Check.** Open a vault's terminal with the agents open and see it span the
+  vault panel, the page and the agents.
+
 **A routine runs beside a submodule the vault has not committed, 0.3.40**
 (owner report, 2026-12-10, [0.3.40-preview.1](releases/0.3.40-preview.1.md)).
 - **What changed.** A run noted each changed path's content before its first
   step by reading the file; a submodule the vault had not committed is a
   directory, so the run failed with `EISDIR` before any step. A submodule is now
   noted by its commit, and a path that cannot be read counts as missing.
-- **State.** On branch `fix/routine-changes-directory`, in a pull request
-  against `main`; not merged or published.
+- **State.** Merged to `main` in #462; `publish.yml` started on the merge.
 - **Check.** Move a submodule of a vault one commit without committing the
   vault, run a routine of that vault, and see it reach its first step.
 

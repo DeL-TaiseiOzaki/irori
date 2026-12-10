@@ -106,6 +106,12 @@ try {
 
   await page.setViewportSize({ width: 1000, height: 720 });
   await expect(panel).toBeVisible();
+  // The terminal spans the window below the vault panel, the page and the agents.
+  const islands = (await page.locator('.islands').boundingBox())!;
+  const drawn = (await panel.boundingBox())!;
+  expect(Math.abs(drawn.x - islands.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(drawn.x + drawn.width - (islands.x + islands.width))).toBeLessThanOrEqual(1);
+  expect(drawn.y).toBeGreaterThanOrEqual(islands.y + islands.height - 1);
   const footer = await page.locator('.status-bar').boundingBox();
   expect(footer!.y + footer!.height).toBeLessThanOrEqual(720);
   const home = page.getByRole('button', { name: 'ワークスペースを選択', exact: true });

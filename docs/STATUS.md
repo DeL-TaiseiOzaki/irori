@@ -1,5 +1,12 @@
 # Implementation status — notes, native agents and connection onboarding
 
+A vault's terminal opens across the window, 2026-12-10 (**0.3.41**, owner
+request, [0.3.41-preview.1](releases/0.3.41-preview.1.md)): the vault's
+`TerminalPanel` moves out of the stage's vertical pane group into a
+`TerminalDrawer` in the `.app-body` grid's second row, as irori mode's; it is
+hidden while irori mode shows. The stage's document pane is a plain element,
+and `irori-document` layouts are no longer written.
+
 A routine runs beside a submodule the vault has not committed, 2026-12-10
 (**0.3.40**, owner report, [0.3.40-preview.1](releases/0.3.40-preview.1.md)):
 `RoutineService.changes` hashed each path Git status lists with `fs.readFile`

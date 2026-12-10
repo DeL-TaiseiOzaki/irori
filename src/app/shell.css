@@ -281,8 +281,8 @@
 .app-body > .rail {
   grid-row: 1 / -1;
 }
-/* irori mode's terminal: a drawer under the Overview, the way a vault's sits
-   at its stage's foot. */
+/* A terminal is a drawer across the window's foot, beside the rail: a vault's
+   below its files, page and agents, irori mode's below the Overview. */
 .app-body > .terminal-drawer {
   grid-column: 2;
   grid-row: 2;
@@ -334,13 +334,14 @@
 .brain-pane,
 .stage-pane,
 .assistant-pane,
-.document-panes,
-.document-pane,
-.terminal-pane {
+.document-pane {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+}
+.document-pane {
+  flex: 1;
 }
 /* The pane library wraps each classed element in its own [data-panel] element. */
 .brain-pane > *,
