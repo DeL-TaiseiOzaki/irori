@@ -126,9 +126,11 @@ host's trash (`src/remote/trash.ts`).
 
 ## Trying it
 
-`tests/remote-hosts.test.ts` stands this machine in for a host: each login is a
-shell with another home, and the vault host runs from source. Nothing leaves
-the machine.
+`tests/remote-hosts.test.ts` (vaults and logins), `tests/remote-hosts-hand-off.test.ts`
+(the irori agent's hand-offs) and `tests/remote-hosts-agents.test.ts` (a vault's own
+agent) stand this machine in for a host with `tests/fixtures/remote-hosts.ts`: each
+login is a shell with another home, and the vault host runs from source. Nothing
+leaves the machine.
 
 A real host, after `npm run build`:
 
