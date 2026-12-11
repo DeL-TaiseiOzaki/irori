@@ -32,4 +32,4 @@ Include the following in [GitHub Issues](https://github.com/DeL-TaiseiOzaki/iror
 - The message actually displayed
 - Whether it can be reproduced
 
-Leave out note contents, credentials, and OAuth URLs. The [implementation status](https://github.com/DeL-TaiseiOzaki/irori/blob/main/docs/STATUS.md) records the scope of existing verification.
+Leave out note contents, credentials, and OAuth URLs. Each version's [release notes](https://github.com/DeL-TaiseiOzaki/irori/tree/main/docs/releases) record what was verified for it.

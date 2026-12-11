@@ -15,8 +15,9 @@ skills and runtime configuration live at the workspace root. Load only the
 context needed for the task:
 
 - Current features: [README](README.md); running from source and verification: [development guide](docs/DEVELOPMENT.md).
-- Resuming development or checking completion: [STATUS](docs/STATUS.md),
-  [HANDOFF](docs/HANDOFF.md) and the actual Git diff.
+- Resuming development or checking completion: [HANDOFF](docs/HANDOFF.md)
+  (the threads still open), the newest [release notes](docs/releases/) and the
+  actual Git diff. [STATUS](docs/STATUS.md) says where each kind of record is kept.
 - Host or architecture changes: [initial host decision](docs/decisions/001-initial-host.md).
 - Product behavior: relevant [decisions](docs/decisions/) and
   [acceptance backlog](docs/ACCEPTANCE.md). The initial specifications in
@@ -40,6 +41,13 @@ catch-up schedule runs hours late. If none started, dispatch `publish.yml` on
 `main` (owner request, 2026-12-07). The owner has authorized agents to publish
 previews after an authorized merge. Signing identities, notarization, non-preview
 releases and account changes still need separate authorization.
+
+A change's record is its release notes when it ships and its pull request when it
+does not; the pull request also carries the implementation detail the next
+developer needs. Do not add a per-change entry to STATUS or HANDOFF: change
+HANDOFF only when a thread opens or closes. Do not commit a record of a
+publication: the release, its **Exact package** section and the drift check hold
+it, so report the checks after a merge to the owner instead.
 
 Words irori gives a CLI agent — request preambles, sub-agent definitions,
 hook notices, refusal reasons — live in [prompts/](prompts/README.md), one file

@@ -29,4 +29,5 @@ an enabled button is not evidence that those features exist.
 
 Verification covers persisted preferences and input validation, live editor
 reconfiguration, and the actual Electron button, document contents, Undo and
-restart behavior. Exact completed results belong in [STATUS](STATUS.md).
+restart behavior. Exact completed results are in the release notes (before
+0.3.46, [STATUS-HISTORY](STATUS-HISTORY.md)).

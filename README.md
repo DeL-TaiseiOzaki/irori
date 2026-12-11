@@ -135,7 +135,7 @@ irori は **検証版（preview）** です。main に入った変更は検証�
 - Windows 11 / macOS の実機での受け入れ確認（インストール、日本語入力、CLI 連携、Google Drive）を続けています。まずは使い捨てのフォルダやコピーでお試しください。
 - 配布用の署名（Windows の署名、Apple の Developer ID・notarization）は未対応です。
 
-詳しい進み具合は [STATUS](docs/STATUS.md)、確認済みの範囲は [ACCEPTANCE](docs/ACCEPTANCE.md) にあります。
+各バージョンの変更点と確認内容は [リリースノート](docs/releases/) に、記録の置き場所は [STATUS](docs/STATUS.md) に、確認済みの範囲は [ACCEPTANCE](docs/ACCEPTANCE.md) にあります。
 
 ## フィードバック
 
