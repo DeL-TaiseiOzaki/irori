@@ -1,5 +1,23 @@
 # Implementation status — notes, native agents and connection onboarding
 
+irori mode closes any column and hides its main part or agents, 2026-12-11
+(**0.3.45**, owner request, [ADR 034](decisions/034-irori-mode-threads.md) D1
+amended, [0.3.45-preview.1](releases/0.3.45-preview.1.md)):
+`closeYourColumn` closes the first column too: the next column's shown
+conversation, tabs and status move into the first's slot, as `closeColumn` does
+for a vault's `main`, and the last one calls `hideYourAgents`. `yourAgents` and
+`yourMainHidden` (window state, not kept) say what irori mode shows where the
+agents sit beside the main part (`yourBeside`: the map, the files, the
+routines). `Overview` makes `overview-main` collapsible through `mainPanel`
+while the agents show, marks its content `inert` while folded, and puts
+**メイン** and **エージェント** (`overview-parts`, icon buttons) in its header,
+whose labels now give way to their icons at 720 px of the main part instead of
+620. Ctrl/⌘+Shift+P and A call `toggleYourMain` and `toggleYourAgents`. The
+first irori column takes the stage button (**メインを表示**/**メインを隠す**), and
+the vault agents' head carries it while the main part is hidden.
+`AgentColumn`'s `closable` prop is gone.
+- **Verification** (Linux). See the release notes.
+
 Each conversation keeps its own model and thinking level, 2026-12-11 (**0.3.44**,
 owner request, [ADR 059](decisions/059-the-window-shows-the-work.md) D2 amended,
 [0.3.44-preview.1](releases/0.3.44-preview.1.md)): the window keeps `modelChoice`

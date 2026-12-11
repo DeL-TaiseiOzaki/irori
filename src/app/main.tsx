@@ -356,6 +356,8 @@ const noGroups: VaultGroup[] = [];
 interface DockActions {
   report: (error: unknown) => void;
   toggleStage: () => void;
+  /** irori mode's own: its main part beside the irori agent's columns. */
+  toggleYourMain: () => void;
   chooseYour: (choice: ReturnType<typeof currentYourAi>) => void;
   remember: (scopeId: string, agent: AgentId) => void;
   newConversation: (
@@ -486,8 +488,11 @@ const DockColumnView = memo(function DockColumnView({
     else if (active) act.remember(active.scopeId, next);
   };
   const stage = useMemo(
-    () => (first ? { hidden: stageHidden, onToggle: act.toggleStage } : undefined),
-    [first, stageHidden, act],
+    () =>
+      first
+        ? { hidden: stageHidden, onToggle: irori ? act.toggleYourMain : act.toggleStage }
+        : undefined,
+    [first, stageHidden, act, irori],
   );
   const dockColumn = useMemo(() => ({ ...column, owner }), [column, owner]);
   return (
@@ -515,7 +520,6 @@ const DockColumnView = memo(function DockColumnView({
       ownerChoice={vaultAgent && !isYourColumn(column.id)}
       vaultAgentName={agentWord(active)}
       stage={stage}
-      closable={column.id !== yourFirst}
       closesDock={alone}
       canSplit={canSplit}
       seed={seed}
@@ -1280,14 +1284,70 @@ function App() {
       ],
     }));
   }
-  /** Closes a later column; its conversation's run goes on, and comes back as a tab. */
+  /**
+   * Closes a column; its conversation's run goes on, and comes back as a tab. The
+   * first closes alone too, as a vault's does: the one beside it takes its place
+   * with its conversation and tabs. The last one hides the agents beside the map.
+   */
   function closeYourColumn(column: DockColumn) {
-    if (!workspace || column.id === yourFirst) return;
+    if (!workspace) return;
+    const others = yourColumns.filter((item) => item.id !== column.id);
+    if (column.id !== yourFirst) {
+      setYourColumnSets((all) => ({ ...all, [workspace.id]: others }));
+      setColumnStatus(({ [column.id]: _, ...rest }) => rest);
+      return;
+    }
+    const next = others[0];
+    if (!next) return hideYourAgents();
+    if (yourKey) {
+      const from = slot(next.id, yourKey);
+      setShown(({ [from]: moved, [yourKey]: _, ...rest }) =>
+        moved ? { ...rest, [yourKey]: moved } : rest,
+      );
+      setTabs(({ [from]: moved, ...rest }) => ({ ...rest, [yourKey]: moved ?? [] }));
+    }
+    setColumnStatus(({ [next.id]: moved, [yourFirst]: _, ...rest }) =>
+      moved ? { ...rest, [yourFirst]: moved } : rest,
+    );
     setYourColumnSets((all) => ({
       ...all,
-      [workspace.id]: yourColumns.filter((item) => item.id !== column.id),
+      [workspace.id]: [{ ...column }, ...others.filter((item) => item.id !== next.id)],
     }));
-    setColumnStatus(({ [column.id]: _, ...rest }) => rest);
+  }
+  // irori mode shows its map (or files, or routines) and the irori agent's columns
+  // beside it; either can be hidden, never both, as a vault's page and agents can
+  // (ADR 089 D2). The main part folds to nothing and comes back as wide as it was.
+  const [yourAgents, setYourAgents] = useState(true);
+  const [yourMainHidden, setYourMainHidden] = useState(false);
+  const yourMainPanel = usePanelRef();
+  // Where the agents sit beside the main part: the map, the files and the routines.
+  const yourBeside =
+    level === 'routines' || (overviewView !== 'columns' && workspaceSpaces.length > 0);
+  function hideYourAgents() {
+    yourMainPanel.current?.expand();
+    setYourMainHidden(false);
+    setYourAgents(false);
+  }
+  function toggleYourAgents() {
+    if (yourAgents) hideYourAgents();
+    else setYourAgents(true);
+  }
+  // Hiding the main part with the agents hidden brings them back first.
+  const hideYourMainOnOpen = useRef(false);
+  useEffect(() => {
+    if (!yourAgents || !hideYourMainOnOpen.current) return;
+    hideYourMainOnOpen.current = false;
+    requestAnimationFrame(() => yourMainPanel.current?.collapse());
+  }, [yourAgents]);
+  function toggleYourMain() {
+    if (!yourAgents) {
+      hideYourMainOnOpen.current = true;
+      return setYourAgents(true);
+    }
+    const pane = yourMainPanel.current;
+    if (!pane) return;
+    if (pane.isCollapsed()) pane.expand();
+    else pane.collapse();
   }
   // Words for irori mode's first column, from the routines page's request.
   const [yourSeed, setYourSeed] = useState<{ text: string; key: number }>();
@@ -1822,6 +1882,22 @@ function App() {
       level === 'brain'
     ) {
       const fold = { KeyE: toggleBrain, KeyA: toggleDock, KeyP: toggleStageFromKeys }[e.code];
+      if (fold) {
+        e.preventDefault();
+        fold();
+      }
+    }
+    // And Ctrl/⌘+Shift+A and P the agents and the main part beside them in irori mode.
+    if (
+      (e.metaKey || e.ctrlKey) &&
+      e.shiftKey &&
+      !e.altKey &&
+      !e.defaultPrevented &&
+      !startup &&
+      (level === 'overview' || level === 'routines') &&
+      yourBeside
+    ) {
+      const fold = { KeyA: toggleYourAgents, KeyP: toggleYourMain }[e.code];
       if (fold) {
         e.preventDefault();
         fold();
@@ -3051,6 +3127,7 @@ function App() {
     },
     toggleTerminal,
     toggleStage,
+    toggleYourMain,
     hideBoard: () => showBoard(false),
     chooseVault,
     environmentRestored,
@@ -3362,7 +3439,8 @@ function App() {
           <DockColumnView
             column={column}
             owner="irori"
-            first={false}
+            // The first holds the button that brings the main part back, as in a vault.
+            first={index === 0 && yourBeside}
             shared={yourShared}
             active={active}
             you={you}
@@ -3381,11 +3459,12 @@ function App() {
             skillProblems={noProblems}
             sources={noSources}
             vaultAgent={vaultAgent}
-            stageHidden={false}
+            stageHidden={yourMainHidden}
             workspaceScopeIds={workspaceScopeIds}
             workspaceId={workspace?.id}
             yourKey={yourKey}
             canSplit={yourColumns.length < yourColumnLimit}
+            alone={yourColumns.length === 1}
             seed={column.id === yourFirst ? yourSeed : undefined}
             act={act}
           />
@@ -4033,6 +4112,11 @@ function App() {
               onShowYou={act.showYou}
               yourDock={yourDock}
               yourColumnCount={yourColumns.length}
+              mainPanel={yourMainPanel}
+              parts={{ main: !yourMainHidden, agents: yourAgents }}
+              onMainHidden={setYourMainHidden}
+              onToggleMain={toggleYourMain}
+              onToggleAgents={toggleYourAgents}
               yourBoard={boardShown ? { width: boardWidth, minimum: boardMinimum } : undefined}
               yourWatched={yourWatched}
               files={

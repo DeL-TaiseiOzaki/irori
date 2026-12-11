@@ -146,7 +146,6 @@ export function AgentColumn({
   ownerChoice,
   vaultAgentName,
   stage,
-  closable = true,
   closesDock = false,
   canSplit = true,
   seed,
@@ -211,9 +210,7 @@ export function AgentColumn({
   vaultAgentName: string;
   /** The first column hides and shows the stage beside the dock. */
   stage?: { hidden: boolean; onToggle: () => void };
-  /** The column can be closed: irori mode's first column stays. */
-  closable?: boolean;
-  /** Closing the column closes the whole dock: it is the only one. */
+  /** Closing the column hides the agents (a vault's dock, or irori mode's): it is the only one. */
   closesDock?: boolean;
   /** Another column fits beside this one. */
   canSplit?: boolean;
@@ -788,9 +785,14 @@ export function AgentColumn({
       </span>
     )
   );
-  const stageLabel = stage?.hidden
-    ? t('本文を表示', 'Show the page')
-    : t('本文を隠す', 'Hide the page');
+  // In irori mode the part beside the columns is its main part: the map, the files or the routines.
+  const stageLabel = irori
+    ? stage?.hidden
+      ? t('メインを表示', 'Show the main part')
+      : t('メインを隠す', 'Hide the main part')
+    : stage?.hidden
+      ? t('本文を表示', 'Show the page')
+      : t('本文を隠す', 'Hide the page');
   const schemaTitle =
     !irori && space
       ? `${ownerName} (${space.name} · ${instructionFile ?? '—'} · ${skills.length})`
@@ -914,21 +916,19 @@ export function AgentColumn({
             onClick={stage.onToggle}
           />
         )}
-        {closable && (
-          <IconButton
-            label={
-              closesDock
-                ? t(`${kind} を閉じる`, `Close ${kind}`)
-                : t('この列を閉じる', 'Close this column')
-            }
-            icon={<Icon name="close" size={16} />}
-            onClick={() => {
-              void composer.flush().then((saved) => {
-                if (saved) onClose();
-              });
-            }}
-          />
-        )}
+        <IconButton
+          label={
+            closesDock
+              ? t(`${kind} を閉じる`, `Close ${kind}`)
+              : t('この列を閉じる', 'Close this column')
+          }
+          icon={<Icon name="close" size={16} />}
+          onClick={() => {
+            void composer.flush().then((saved) => {
+              if (saved) onClose();
+            });
+          }}
+        />
         {shownRunning && (
           <span className="agent-progress" aria-hidden="true">
             <span />

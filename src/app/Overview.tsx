@@ -738,6 +738,11 @@ export function Overview({
   onShowYou,
   yourDock,
   yourColumnCount,
+  mainPanel,
+  parts,
+  onMainHidden,
+  onToggleMain,
+  onToggleAgents,
   yourBoard,
   yourWatched,
   files,
@@ -774,6 +779,13 @@ export function Overview({
   /** The irori agent's columns in this workspace (ADR 034). */
   yourDock: ReactNode;
   yourColumnCount: number;
+  /** The main part (the map, the files or the routines), which folds beside the agents. */
+  mainPanel: ReturnType<typeof usePanelRef>;
+  /** What is shown beside the rail: either can be hidden, never both (ADR 089 D2). */
+  parts: { main: boolean; agents: boolean };
+  onMainHidden: (hidden: boolean) => void;
+  onToggleMain: () => void;
+  onToggleAgents: () => void;
   /** The session board after the irori agent's columns, when shown (ADR 069). */
   yourBoard?: { width: number; minimum: number };
   /** The irori agent's conversations the map follows: those on show and those running. */
@@ -837,10 +849,17 @@ export function Overview({
   };
   // The AI island beside the map and the routines is as wide as the person drags it.
   const beside = routines || (view !== 'columns' && !!spaces.length);
+  const agentsBeside = beside && parts.agents;
   const panes = useMemo(
-    () => (beside ? ['overview-main', 'overview-ai'] : ['overview-main']),
-    [beside],
+    () => (agentsBeside ? ['overview-main', 'overview-ai'] : ['overview-main']),
+    [agentsBeside],
   );
+  // The main part's button, where the agents are when it is hidden.
+  const mainLabel = parts.main
+    ? t('メインを隠す', 'Hide the main part')
+    : t('メインを表示', 'Show the main part');
+  const hint = (words: string, key: string) =>
+    t(`${words}（${shortcut(`Shift+${key}`)}）`, `${words} (${shortcut(`Shift+${key}`)})`);
   const layout = useDefaultLayout({
     id: 'irori-overview',
     panelIds: panes,
@@ -888,158 +907,198 @@ export function Overview({
         defaultLayout={layout.defaultLayout}
         onLayoutChanged={layout.onLayoutChanged}
       >
-        <Pane id="overview-main" className="overview-main" minSize={360}>
-          <header className="overview-header">
-            <h1>{routines ? t('ルーティン', 'Routines') : t('irori mode', 'irori mode')}</h1>
-            <span className="overview-sub">
-              {workspace.name} ·{' '}
-              {t(
-                `${spaces.length} vault`,
-                `${spaces.length} vault${spaces.length === 1 ? '' : 's'}`,
-              )}
-            </span>
-            {!routines && (
-              <Segmented
-                className="overview-views"
-                label={t('irori mode の表示', 'irori mode layout')}
-                value={view}
-                onValueChange={onView}
-                options={[
-                  {
-                    value: 'map',
-                    label: t('マッピング', 'Mapping'),
-                    icon: <Icon name="map" size={14} />,
-                  },
-                  {
-                    value: 'columns',
-                    label: t('並列', 'Columns'),
-                    icon: <Icon name="columns" size={14} />,
-                  },
-                  {
-                    value: 'files',
-                    label: t('ファイル', 'Files'),
-                    icon: <Icon name="folderOpen" size={14} />,
-                  },
-                ]}
-              />
-            )}
-            <span className="overview-space" />
-            {routines && (
-              <>
-                <Button
-                  label={t('irori agent に頼む', 'Ask the irori agent')}
-                  icon={<Icon name="agent" size={14} />}
-                  onClick={() => {
-                    setIsland('you');
-                    onAskYou(t('ルーティンを作って：', 'Write a routine: '));
-                  }}
-                >
-                  <span className="overview-label">
-                    {t('irori agent に頼む', 'Ask the irori agent')}
-                  </span>
-                </Button>
-                <Button
-                  label={t('シークレット', 'Secrets')}
-                  icon={<Icon name="lock" size={14} />}
-                  onClick={() => setRoutineSheet('secrets')}
-                >
-                  <span className="overview-label">{t('シークレット', 'Secrets')}</span>
-                </Button>
-                <Button
-                  className="overview-add"
-                  label={t('新しいルーティン', 'New routine')}
-                  icon={<Icon name="plus" size={14} />}
-                  disabled={!routineOwners(you, spaces).length}
-                  onClick={() => setRoutineSheet('create')}
-                >
-                  <span className="overview-label">{t('新しいルーティン', 'New routine')}</span>
-                </Button>
-              </>
-            )}
-            {!routines && (
-              <>
-                <button
-                  className="overview-search"
-                  disabled={!spaces.length}
-                  onClick={onSearch}
-                  aria-label={t(
-                    `vault を検索（${shortcut('K')}）`,
-                    `Search vaults (${shortcut('K')})`,
-                  )}
-                >
-                  <Icon name="search" size={15} />
-                  <span className="overview-label">{t('vault を検索', 'Search vaults')}</span>
-                  <Kbd className="overview-search-keys" keys="mod+k" />
-                </button>
-                <Button
-                  className="overview-add"
-                  label={t('vault を追加', 'Add a vault')}
-                  icon={<Icon name="plus" size={14} />}
-                  disabled={addDisabled}
-                  onClick={onAdd}
-                >
-                  <span className="overview-label">{t('vault を追加', 'Add a vault')}</span>
-                </Button>
-              </>
-            )}
-          </header>
-          {routines ? (
-            <RoutinesView
-              workspaceId={workspace.id}
-              spaces={spaces}
-              you={you}
-              revision={scopeRevision(revisions, you?.id)}
-              sheet={routineSheet}
-              onCloseSheet={() => setRoutineSheet(undefined)}
-              choices={routineChoices}
-              onOpenConversation={(conversation) => {
-                if (conversation.conversationId)
-                  onShowConversation(
-                    conversation.scopeId,
-                    conversation.conversationId,
-                    conversation.agent,
-                  );
-                const space = spaces.find((item) => item.scopeId === conversation.scopeId);
-                if (space) actions.onEnter(space, { ai: true });
-                else setIsland('you');
-              }}
-              onError={actions.onError}
-            />
-          ) : !spaces.length ? (
-            <div className="overview-empty">
-              <EmptyState
-                headingLevel={2}
-                title={t(
-                  'このワークスペースに vault がありません。',
-                  'This workspace has no vault yet.',
+        <Pane
+          id="overview-main"
+          className="overview-main"
+          minSize={360}
+          panelRef={mainPanel}
+          collapsible={agentsBeside}
+          collapsedSize={0}
+          onResize={(size) => onMainHidden(size.inPixels < 1)}
+        >
+          <div className="overview-main-inner" inert={!parts.main}>
+            <header className="overview-header">
+              <h1>{routines ? t('ルーティン', 'Routines') : t('irori mode', 'irori mode')}</h1>
+              <span className="overview-sub">
+                {workspace.name} ·{' '}
+                {t(
+                  `${spaces.length} vault`,
+                  `${spaces.length} vault${spaces.length === 1 ? '' : 's'}`,
                 )}
+              </span>
+              {!routines && (
+                <Segmented
+                  className="overview-views"
+                  label={t('irori mode の表示', 'irori mode layout')}
+                  value={view}
+                  onValueChange={onView}
+                  options={[
+                    {
+                      value: 'map',
+                      label: t('マッピング', 'Mapping'),
+                      icon: <Icon name="map" size={14} />,
+                    },
+                    {
+                      value: 'columns',
+                      label: t('並列', 'Columns'),
+                      icon: <Icon name="columns" size={14} />,
+                    },
+                    {
+                      value: 'files',
+                      label: t('ファイル', 'Files'),
+                      icon: <Icon name="folderOpen" size={14} />,
+                    },
+                  ]}
+                />
+              )}
+              <span className="overview-space" />
+              {routines && (
+                <>
+                  <Button
+                    label={t('irori agent に頼む', 'Ask the irori agent')}
+                    icon={<Icon name="agent" size={14} />}
+                    onClick={() => {
+                      setIsland('you');
+                      onAskYou(t('ルーティンを作って：', 'Write a routine: '));
+                    }}
+                  >
+                    <span className="overview-label">
+                      {t('irori agent に頼む', 'Ask the irori agent')}
+                    </span>
+                  </Button>
+                  <Button
+                    label={t('シークレット', 'Secrets')}
+                    icon={<Icon name="lock" size={14} />}
+                    onClick={() => setRoutineSheet('secrets')}
+                  >
+                    <span className="overview-label">{t('シークレット', 'Secrets')}</span>
+                  </Button>
+                  <Button
+                    className="overview-add"
+                    label={t('新しいルーティン', 'New routine')}
+                    icon={<Icon name="plus" size={14} />}
+                    disabled={!routineOwners(you, spaces).length}
+                    onClick={() => setRoutineSheet('create')}
+                  >
+                    <span className="overview-label">{t('新しいルーティン', 'New routine')}</span>
+                  </Button>
+                </>
+              )}
+              {beside && (
+                <div
+                  className="overview-parts"
+                  role="group"
+                  aria-label={t('irori mode に出すもの', 'What irori mode shows')}
+                >
+                  {/* Icons only, so the header keeps one line; the hint says what each does. */}
+                  <IconButton
+                    label={t('メイン', 'Main')}
+                    title={hint(mainLabel, 'P')}
+                    icon={<Icon name="stageHide" size={15} />}
+                    variant={parts.main ? 'secondary' : 'ghost'}
+                    aria-pressed={parts.main}
+                    onClick={onToggleMain}
+                  />
+                  <IconButton
+                    label={t('エージェント', 'Agents')}
+                    title={hint(
+                      parts.agents
+                        ? t('エージェントを隠す', 'Hide the agents')
+                        : t('エージェントを表示', 'Show the agents'),
+                      'A',
+                    )}
+                    icon={<Icon name="agent" size={15} />}
+                    variant={parts.agents ? 'secondary' : 'ghost'}
+                    aria-pressed={parts.agents}
+                    onClick={onToggleAgents}
+                  />
+                </div>
+              )}
+              {!routines && (
+                <>
+                  <button
+                    className="overview-search"
+                    disabled={!spaces.length}
+                    onClick={onSearch}
+                    aria-label={t(
+                      `vault を検索（${shortcut('K')}）`,
+                      `Search vaults (${shortcut('K')})`,
+                    )}
+                  >
+                    <Icon name="search" size={15} />
+                    <span className="overview-label">{t('vault を検索', 'Search vaults')}</span>
+                    <Kbd className="overview-search-keys" keys="mod+k" />
+                  </button>
+                  <Button
+                    className="overview-add"
+                    label={t('vault を追加', 'Add a vault')}
+                    icon={<Icon name="plus" size={14} />}
+                    disabled={addDisabled}
+                    onClick={onAdd}
+                  >
+                    <span className="overview-label">{t('vault を追加', 'Add a vault')}</span>
+                  </Button>
+                </>
+              )}
+            </header>
+            {routines ? (
+              <RoutinesView
+                workspaceId={workspace.id}
+                spaces={spaces}
+                you={you}
+                revision={scopeRevision(revisions, you?.id)}
+                sheet={routineSheet}
+                onCloseSheet={() => setRoutineSheet(undefined)}
+                choices={routineChoices}
+                onOpenConversation={(conversation) => {
+                  if (conversation.conversationId)
+                    onShowConversation(
+                      conversation.scopeId,
+                      conversation.conversationId,
+                      conversation.agent,
+                    );
+                  const space = spaces.find((item) => item.scopeId === conversation.scopeId);
+                  if (space) actions.onEnter(space, { ai: true });
+                  else setIsland('you');
+                }}
+                onError={actions.onError}
               />
-            </div>
-          ) : view === 'files' ? (
-            files
-          ) : view === 'map' ? (
-            <OverviewMap
-              spaces={spaces}
-              ais={ais}
-              refresh={anyRevision(revisions)}
-              you={you}
-              yourAis={followed}
-              onShowYou={onShowYou}
-              onEnter={actions.onEnter}
-            />
-          ) : (
-            <OverviewColumns
-              spaces={spaces}
-              ais={ais}
-              agentFor={agentFor}
-              vaultAgent={vaultAgent}
-              revisions={revisions}
-              onConnect={onConnect}
-              {...shared}
-            />
-          )}
+            ) : !spaces.length ? (
+              <div className="overview-empty">
+                <EmptyState
+                  headingLevel={2}
+                  title={t(
+                    'このワークスペースに vault がありません。',
+                    'This workspace has no vault yet.',
+                  )}
+                />
+              </div>
+            ) : view === 'files' ? (
+              files
+            ) : view === 'map' ? (
+              <OverviewMap
+                spaces={spaces}
+                ais={ais}
+                refresh={anyRevision(revisions)}
+                you={you}
+                yourAis={followed}
+                onShowYou={onShowYou}
+                onEnter={actions.onEnter}
+              />
+            ) : (
+              <OverviewColumns
+                spaces={spaces}
+                ais={ais}
+                agentFor={agentFor}
+                vaultAgent={vaultAgent}
+                revisions={revisions}
+                onConnect={onConnect}
+                {...shared}
+              />
+            )}
+          </div>
         </Pane>
-        {beside && (
+        {agentsBeside && (
           <>
             <PaneSeparator
               className="island-handle"
@@ -1111,6 +1170,16 @@ export function Overview({
                           </small>
                         )}
                       </span>
+                      {/* The irori agent's first column holds this button; here it is the head's. */}
+                      {!parts.main && (
+                        <IconButton
+                          className="overview-ai-main"
+                          aria-pressed
+                          label={mainLabel}
+                          icon={<Icon name="stageShow" size={16} />}
+                          onClick={onToggleMain}
+                        />
+                      )}
                     </header>
                     <div className="overview-ai-list">
                       {spaces.map((space) => (
