@@ -1,5 +1,19 @@
 # irori continuation handoff
 
+**Each conversation keeps its own model and thinking level, 0.3.44** (owner
+request, 2026-12-11, [ADR 059](decisions/059-the-window-shows-the-work.md) D2
+amended, [0.3.44-preview.1](releases/0.3.44-preview.1.md)).
+- **What changed.** A model or level chosen in one conversation changed every
+  conversation of that vault and CLI (the irori agent's, every window's). They
+  are now kept per conversation in the window and, from its last run, in the
+  conversation's metadata (`model`, `effort`). A new conversation starts with
+  the last chosen for its CLI in the vault.
+- **State.** On branch `claude/conversation-model-effort`; not merged or
+  published.
+- **Check.** In one vault, choose a model and level in a conversation, open a
+  new conversation and choose others, then go back to the first tab: it keeps
+  its own. Restart irori: each conversation shows what its last run used.
+
 **A workspace opens with its lanes, 0.3.43** (owner request, 2026-12-10,
 [ADR 089](decisions/089-vault-lanes.md) D7, [0.3.43-preview.1](releases/0.3.43-preview.1.md)).
 - **What changed.** The device record keeps each workspace's lanes (`lanes`, by

@@ -1,5 +1,18 @@
 # Implementation status — notes, native agents and connection onboarding
 
+Each conversation keeps its own model and thinking level, 2026-12-11 (**0.3.44**,
+owner request, [ADR 059](decisions/059-the-window-shows-the-work.md) D2 amended,
+[0.3.44-preview.1](releases/0.3.44-preview.1.md)): the window keeps `modelChoice`
+and `effortChoice` by conversation id, as `accessChoice`; the per vault and CLI
+maps (`modelStart`, `effortStart`) and the irori agent's device record only say
+what a new conversation starts with. `ConversationStore.begin` writes the run's
+`model` (null for the CLI's default) and `effort` into the metadata, the summary
+returns both, and a copy keeps them. `AgentColumn` resolves each through
+`conversationRun` (chosen, else the last run's, else, before the first
+instruction, the start), and a conversation not begun takes its start values when
+it is first shown, so a later choice elsewhere does not move it.
+- **Verification** (Linux). See the release notes.
+
 A workspace opens with its lanes, 2026-12-10 (**0.3.43**, owner request,
 [ADR 089](decisions/089-vault-lanes.md) D7, [0.3.43-preview.1](releases/0.3.43-preview.1.md)):
 `DeviceSettings.lanes` keeps `KeptLanes` per workspace ID (bounded: three lanes,

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { AgentService } from '../src/agents/service';
 import { ModelCatalog } from '../src/agents/models';
 import { FileService } from '../src/host/files';
-import { effortChoices, keptEffort } from '../src/domain/agent-effort';
+import { conversationRun, effortChoices, keptEffort } from '../src/domain/agent-effort';
 import { hostArguments } from '../src/domain/host-requests';
 import type { AgentEvent, AgentId, StartRun } from '../src/domain/types';
 
@@ -217,3 +217,18 @@ test(
     assert.equal(second.includes('--effort'), false);
   },
 );
+
+test('A conversation runs with its own model and level, never another’s', () => {
+  // Chosen for it, the CLI's default ('') included, before anything else.
+  assert.equal(conversationRun('opus', { begun: true, value: 'sonnet' }, 'fable'), 'opus');
+  assert.equal(conversationRun('', { begun: true, value: 'sonnet' }, 'fable'), '');
+  // Else what its last run used, the CLI's default included: never what was chosen
+  // since for a new conversation.
+  assert.equal(conversationRun(undefined, { begun: true, value: 'sonnet' }, 'fable'), 'sonnet');
+  assert.equal(conversationRun(undefined, { begun: true, value: null }, 'fable'), '');
+  assert.equal(conversationRun(undefined, { begun: true }, 'fable'), '');
+  // Before its first instruction, or while it is read, what a new one starts with.
+  assert.equal(conversationRun(undefined, { begun: false }, 'fable'), 'fable');
+  assert.equal(conversationRun(undefined, undefined, 'fable'), 'fable');
+  assert.equal(conversationRun(undefined, undefined, undefined), '');
+});

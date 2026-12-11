@@ -1,6 +1,7 @@
 # 059 — The window shows the work; what can be set is in the settings
 
-Date: 2026-11-10. Status: owner request; implemented for 0.2.63.
+Date: 2026-11-10. Status: owner request; implemented for 0.2.63. Decision 2
+amended on 2026-12-11 for 0.3.44 (the model and level are each conversation's).
 Builds on [ADR 053](053-priority-and-colour-roles.md) (one subject per screen)
 and [ADR 057](057-settings-by-part.md) (the settings, one part at a time).
 
@@ -58,6 +59,24 @@ control panel.
    opens a menu in three parts (モデル, 思考量, アクセス); the menu stays open
    while several are chosen. `access` and `model` each take their part out of
    the menu, and with both off the button goes too.
+
+   *Amended 2026-12-11 (0.3.44), owner request: the model and the thinking
+   level are each conversation's own.* The access was kept per conversation
+   since ADR 009, but the model and level were kept per vault and CLI for the
+   window's life, and the irori agent's on the device. A change made in one
+   conversation so changed every other conversation of that vault and CLI, and
+   for the irori agent every conversation in every window. The owner saw this
+   with Claude Code and Codex alike, and asked to choose them per session.
+   - A conversation runs with the model and level chosen for it in the window,
+     else with those its last run used, which the host keeps beside its access
+     (`model`, null for the CLI's default, and `effort` in its metadata). A
+     choice made in one conversation never changes another.
+   - A new conversation starts with the model and level last chosen for its CLI
+     in that vault (for the irori agent, on this device), and keeps them from
+     the moment it is shown. These are also the panel's model and level that a
+     routine's agent step without a model of its own takes (ADR 016).
+   - A conversation that ran before 0.3.44 shows the model it last named and
+     the CLI's default level, as its metadata held no level.
 
 3. **表示 → 画面に出すもの** is where they are set. The part groups the items by
    where they appear. Each is a switch whose description says what turning it on
