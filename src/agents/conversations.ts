@@ -682,6 +682,7 @@ export class ConversationStore {
         owner: placement.owner,
         agent: placement.agent,
         model: input.model ?? null,
+        ...(input.effort && { effort: input.effort }),
         title: placement.title ?? conversationTitle(input.prompt),
         titleSource: placement.titleSource ?? 'first-message',
         createdAt: this.now(),
@@ -812,6 +813,7 @@ export class ConversationStore {
       id: meta.id,
       agent: meta.agent,
       model: meta.model,
+      ...(meta.effort && { effort: meta.effort }),
       title: meta.title,
       createdAt: meta.createdAt,
       updatedAt: meta.updatedAt,
@@ -1108,11 +1110,15 @@ export class ConversationStore {
             at,
           ),
         ]);
+        // The run's model and level are the conversation's own from now on, the
+        // CLI's default included: the next run keeps them (ADR 059 D2).
+        const { effort: _, ...rest } = meta;
         return await this.writeMeta({
-          ...meta,
+          ...rest,
           updatedAt: at,
           archived: false,
-          ...(input.model && { model: input.model }),
+          model: input.model ?? null,
+          ...(input.effort && { effort: input.effort }),
           access: input.access ?? 'default',
         });
       } catch (error) {
@@ -1309,6 +1315,7 @@ export class ConversationStore {
           owner: meta.owner,
           agent: meta.agent,
           model: meta.model,
+          ...(meta.effort && { effort: meta.effort }),
           title: forkTitle(meta.title),
           titleSource: meta.titleSource,
           createdAt: at,

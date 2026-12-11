@@ -72,7 +72,13 @@ export const conversationMeta = z.looseObject({
     name: z.string().max(200),
   }),
   agent: z.enum(agentIds),
+  /**
+   * The model its last run used, null for the CLI's default (before 0.3.44, the
+   * last one named). The next run keeps it unless the person changes it.
+   */
   model: agentModel.nullable(),
+  /** The thinking level its last run used; absent for the CLI's default. */
+  effort: agentEffort.optional(),
   /** The access its last run used; the next one keeps it unless the person changes it. */
   access: z.enum(agentAccessModes).optional(),
   title: z.string().min(1).max(200),
@@ -150,7 +156,10 @@ export const conversationOwner = (id: string, vault?: string): ConversationOwner
 export interface ConversationSummary {
   id: string;
   agent: AgentId;
+  /** The model its last run used; null for the CLI's default. */
   model: string | null;
+  /** The thinking level its last run used; absent for the CLI's default. */
+  effort?: string;
   title: string;
   createdAt: string;
   updatedAt: string;

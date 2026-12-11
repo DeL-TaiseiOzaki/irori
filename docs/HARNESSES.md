@@ -103,8 +103,12 @@ OpenCode's levels are each model's variants in its own configuration, so one is
 typed in and sent as the prompt's `variant`. Hermes Agent's `hermes chat` has no
 level option, so no pill is shown and none is passed. A level must match
 `^[A-Za-z0-9][\w-]{0,39}$`; one the newly chosen model does not take goes back to
-the default. It is kept like the model (the irori agent's on the device), goes to
-routine agent steps that use the panel's model, and to `irori call` hand-offs.
+the default. Like the model, it is each conversation's own (ADR 059 D2, amended
+for 0.3.44): the host keeps those its last run used in its metadata, and a new
+conversation starts with those last chosen for its CLI in the vault (the irori
+agent's on the device). The last chosen go to routine agent steps that use the
+panel's model, and an irori agent conversation's own go to its `irori call`
+hand-offs.
 Codex 0.160.0's schema and Claude Agent SDK 0.3.269's types were read here; Pi,
 OpenCode and Hermes are checked against fixtures only.
 

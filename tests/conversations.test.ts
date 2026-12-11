@@ -570,3 +570,42 @@ test('The irori agent keeps a history per workspace; a vault keeps one wherever 
   );
   assert.equal(await restarted.pending(vault.id, b), 1);
 });
+
+test('Each conversation keeps the model and level its last run used, the CLI’s default included', async (t) => {
+  const { open, store, placement, input, file } = await fixture(t);
+  const deep = randomUUID();
+  const plain = randomUUID();
+  const run = async (id: string, extra: Partial<StartRun>) => {
+    const runId = randomUUID();
+    await store.begin(id, placement, { runId, eventId: randomUUID() }, input('x', extra));
+    await store.finish(id, { runId, type: 'done', text: '完了', outcome: 'completed' });
+  };
+  await run(deep, { model: 'openai/gpt-deep', effort: 'high' });
+  await run(plain, {});
+  // One conversation's choice is its own: the other keeps the CLI's default.
+  assert.equal((await header(file(deep))).model, 'openai/gpt-deep');
+  assert.equal((await header(file(deep))).effort, 'high');
+  assert.equal((await header(file(plain))).model, null);
+  assert.equal((await header(file(plain))).effort, undefined);
+  const restarted = open();
+  const rows = await restarted.list(placement.owner.id);
+  const row = (id: string) => rows.find((item) => item.id === id);
+  assert.ok(row(deep) && !('damaged' in row(deep)!));
+  assert.deepEqual(
+    [row(deep)!, row(plain)!].map((item) => 'model' in item && [item.model, item.effort]),
+    [
+      ['openai/gpt-deep', 'high'],
+      [null, undefined],
+    ],
+  );
+  // A copy goes on with what the conversation had.
+  const { events } = await restarted.read(deep);
+  const copy = await restarted.fork(deep, events.at(-1)!.id!, randomUUID(), async (refs) => refs);
+  assert.deepEqual([copy.model, copy.effort], ['openai/gpt-deep', 'high']);
+  // Going back to the CLI's default is kept too, rather than the last one named.
+  await run(deep, { effort: 'low' });
+  assert.equal((await header(file(deep))).model, null);
+  assert.equal((await header(file(deep))).effort, 'low');
+  await run(deep, {});
+  assert.equal((await header(file(deep))).effort, undefined);
+});
