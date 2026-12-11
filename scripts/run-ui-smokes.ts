@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // The CI groups use the same scripts and local ordering as the full suite.
@@ -60,17 +61,65 @@ export const uiSmokeGroups = [
   ],
 ];
 
+/** A smoke's short name: `lanes` for scripts/lanes-ui-smoke.ts, `ui` for scripts/ui-smoke.ts. */
+export function smokeName(script: string) {
+  return path.basename(script, '.ts').replace(/-?ui-smoke$/, '') || 'ui';
+}
+
+const usage = 'Usage: npm run test:ui -- [1|2|3 | <name>...] [--keep-going]';
+
+/**
+ * What `npm run test:ui -- <arguments>` runs: every smoke, one CI group, or smokes by name
+ * (`lanes`, `lanes-ui-smoke` or `scripts/lanes-ui-smoke.ts`), so that a change can be tried
+ * against the smokes of its area while the pull request's CI runs them all. A failure stops
+ * the run unless `--keep-going` asks for the rest too.
+ */
+export function chooseSmokes(args: string[]): { scripts: string[]; keepGoing: boolean } {
+  const keepGoing = args.includes('--keep-going');
+  const rest = args.filter((arg) => arg !== '--keep-going');
+  const all = uiSmokeGroups.flat();
+  const option = rest.find((arg) => arg.startsWith('-'));
+  if (option) throw Error(`Unknown option ${option}. ${usage}`);
+  if (rest.length === 0) return { scripts: all, keepGoing };
+  if (rest.length === 1 && /^\d+$/.test(rest[0])) {
+    const group = uiSmokeGroups[Number(rest[0]) - 1];
+    if (!group) throw Error(`There is no CI group ${rest[0]}. ${usage}`);
+    return { scripts: group, keepGoing };
+  }
+  const scripts = rest.map((arg) => {
+    const found = all.find((script) => smokeName(script) === smokeName(arg));
+    if (!found)
+      throw Error(`No UI smoke is named ${arg}. They are: ${all.map(smokeName).join(', ')}`);
+    return found;
+  });
+  return { scripts: [...new Set(scripts)], keepGoing };
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const args = process.argv.slice(2);
-  const group = uiSmokeGroups[Number(args[0]) - 1];
-  if (args.length > 0 && (args.length !== 1 || !/^[1-9]$/.test(args[0]) || !group)) {
-    throw new Error('Usage: npm run test:ui -- [1|2|3]');
+  let run: ReturnType<typeof chooseSmokes>;
+  try {
+    run = chooseSmokes(process.argv.slice(2));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(2);
   }
 
-  for (const script of group ?? uiSmokeGroups.flat()) {
+  const results: { script: string; seconds: number; status: number }[] = [];
+  for (const script of run.scripts) {
     console.log(`Running ${script}`);
+    const started = Date.now();
     const result = spawnSync(process.execPath, ['--import', 'tsx', script], { stdio: 'inherit' });
     if (result.error) throw result.error;
-    if (result.status !== 0) process.exit(result.status ?? 1);
+    const status = result.status ?? 1;
+    results.push({ script, seconds: Math.round((Date.now() - started) / 1000), status });
+    if (status !== 0 && !run.keepGoing) break;
   }
+
+  const failed = results.filter((result) => result.status !== 0);
+  const notRun = run.scripts.length - results.length;
+  console.log(`\nUI smokes: ${results.length - failed.length} of ${run.scripts.length} passed`);
+  for (const { script, seconds, status } of results)
+    console.log(`  ${status === 0 ? 'ok  ' : 'FAIL'} ${String(seconds).padStart(4)}s  ${script}`);
+  if (notRun > 0) console.log(`  ${notRun} not run after the failure; --keep-going runs them too.`);
+  if (failed.length > 0) process.exit(failed[0].status);
 }

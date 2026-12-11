@@ -59,9 +59,12 @@ Never expose raw IPC, Node access or shell execution to document content.
 Use disposable KBs for mutation tests. Keep credentials, provider transcripts
 and machine paths out of tracked evidence.
 
-For code changes, `npm run build` and `npm test` are required; also run
-`npm run test:ui` for renderer changes. Documentation-only changes need link
-and diff checks. Real provider tests use the user's existing CLI account and
+For code changes, `npm run build` and `npm test` are required. For renderer
+changes, also run the UI smokes of the areas the change touches, by name
+(`npm run test:ui -- lanes git`, see [DEVELOPMENT](docs/DEVELOPMENT.md#verification));
+the pull request's CI runs every smoke. Run the whole `npm run test:ui` when a
+change reaches the shell, layout or styles every screen shares.
+Documentation-only changes need link and diff checks. Real provider tests use the user's existing CLI account and
 may consume its allowance; run them only when agent execution testing is
 authorized. Do not bypass provider permissions or modify authentication to
 make a test pass. Mocks and model-API chat cannot substitute for a real local

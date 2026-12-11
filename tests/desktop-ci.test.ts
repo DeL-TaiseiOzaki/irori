@@ -12,7 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { uiSmokeGroups } from '../scripts/run-ui-smokes';
+import { chooseSmokes, smokeName, uiSmokeGroups } from '../scripts/run-ui-smokes';
 
 const project = process.cwd();
 
@@ -74,6 +74,25 @@ test('every Electron UI smoke is in exactly one CI group', () => {
     .sort();
   assert.equal(uiSmokeGroups.length, 3);
   assert.deepEqual(uiSmokeGroups.flat().sort(), expected);
+});
+
+test('test:ui runs every smoke, a CI group, or the smokes named', () => {
+  const all = uiSmokeGroups.flat();
+  assert.deepEqual(chooseSmokes([]), { scripts: all, keepGoing: false });
+  assert.deepEqual(chooseSmokes(['2']), { scripts: uiSmokeGroups[1], keepGoing: false });
+  assert.deepEqual(chooseSmokes(['lanes', 'scripts/git-ui-smoke.ts', 'ui', 'lanes-ui-smoke']), {
+    scripts: ['scripts/lanes-ui-smoke.ts', 'scripts/git-ui-smoke.ts', 'scripts/ui-smoke.ts'],
+    keepGoing: false,
+  });
+  assert.deepEqual(chooseSmokes(['--keep-going', 'terminal']), {
+    scripts: ['scripts/terminal-ui-smoke.ts'],
+    keepGoing: true,
+  });
+  // Every smoke has a name of its own, so a name never stands for two of them.
+  assert.equal(new Set(all.map(smokeName)).size, all.length);
+  assert.throws(() => chooseSmokes(['4']), /no CI group 4/);
+  assert.throws(() => chooseSmokes(['lane']), /No UI smoke is named lane\. They are: ui, dock,/);
+  assert.throws(() => chooseSmokes(['--keepgoing']), /Unknown option --keepgoing/);
 });
 
 const bashFixtures = { skip: process.platform === 'win32' && 'CI plan runs on Linux' };

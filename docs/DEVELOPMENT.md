@@ -45,12 +45,25 @@ npm run build
 npm test
 # Actual Electron; Linux CI needs xvfb-run -a before this command:
 npm run test:ui
+# Only the smokes named (scripts/<name>-ui-smoke.ts), going on past a failure:
+npm run test:ui -- lanes git --keep-going
 # Actual provider accounts and disposable KBs; consumes native account allowance:
 npm run test:agents
 npm run test:lifecycle
 # Both providers through the actual UI (POSIX example):
 IRORI_UI_REAL_AGENTS=1 xvfb-run -a npm run test:ui
 ```
+
+`npm run test:ui` runs every Electron smoke, one after another (about ten minutes on a
+four-core Linux machine). While working on a renderer change, run the smokes of its area
+by name; the pull request's CI runs all of them in three groups (`npm run test:ui -- 2`
+runs the second). A failure stops the run unless `--keep-going` is given, and the run
+ends with each smoke's result and time; a name that is not a smoke lists them all.
+
+`npm test` runs test files side by side but the tests of one file one after another, so
+a file whose tests mostly wait (on processes, timers or a reconnection) sets how long the
+whole run takes. Keep such a file short, or split it by subject with its fixture under
+`tests/fixtures/`, as `tests/remote-hosts*.test.ts` are.
 
 `IRORI_TEST_SSH=<destination> npm test` also checks vaults on SSH hosts over a real connection to a disposable Linux machine ([SSH-HOSTS](SSH-HOSTS.md#trying-it)); without it that test is skipped and the rest stand this machine in for a host.
 

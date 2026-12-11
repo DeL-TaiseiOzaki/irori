@@ -230,7 +230,7 @@ reach the folder through `irori sessions` (ADR 081).
   a link removed, a second start). `tests/harnesses.test.ts` keeps one through
   the agent service with the Antigravity CLI and Pi fixtures in
   `~/irori/sessions`; `tests/irori-command.test.ts` runs `irori sessions` as the
-  irori agent and a vault agent; `tests/remote-hosts.test.ts` finds a vault
+  irori agent and a vault agent; `tests/remote-hosts-agents.test.ts` finds a vault
   host's in its `<data>/sessions`.
 - `tests/conversations.test.ts`: the file, title and file modes; appends,
   streamed ids across writes and the 1 MiB mark; a damaged first line, a damaged

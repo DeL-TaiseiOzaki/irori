@@ -36,6 +36,7 @@ test('Only paths that cannot reach the package are exempt from a release', () =>
     'tests/updates.test.ts',
     'website/releases.json',
     'scripts/ui-smoke.ts',
+    'scripts/run-ui-smokes.ts',
     'scripts/ui-screens.ts',
     'scripts/remote-hosts-acceptance.ts',
     'scripts/package-smoke.ts',

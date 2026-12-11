@@ -18,7 +18,7 @@ const notShipped = [
   /^scripts\/[^/]+-(smoke|acceptance)\.ts$/,
   /^scripts\/extension-compatibility\//,
   // Release and verification tooling that only workflows or developers run; the build never reads it.
-  /^scripts\/(real-agents|lifecycle-agents|preview-vm|process-metrics|release-policy|release-source|ui-screens|website-screens)\.ts$/,
+  /^scripts\/(real-agents|lifecycle-agents|preview-vm|process-metrics|release-policy|release-source|run-ui-smokes|ui-screens|website-screens)\.ts$/,
   /^scripts\/(preview-vm\.html|record-evidence\.mjs|start\.mjs)$/,
   /^(README(\.[a-z]+)?\.md|AGENTS\.md|\.gitignore|\.prettierrc\.json)$/,
 ];
