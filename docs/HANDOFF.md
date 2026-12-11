@@ -7,8 +7,8 @@ amended, [0.3.45-preview.1](releases/0.3.45-preview.1.md)).
   vault's does, and the last hides the agents. The header's **メイン** and
   **エージェント** (Ctrl/⌘+Shift+P and A) hide and show the main part and the
   agents beside the map, the files and the routines; one always stays.
-- **State.** On branch `claude/ecstatic-faraday-pnvruo`; not merged or
-  published.
+- **State.** Merged to `main` in #468 and published as v0.3.45-preview.1
+  (2026-12-11).
 - **Check.** In irori mode, open two columns and close the first: the second's
   conversation takes its place. Close the last, bring the agents back with
   **エージェント**, hide the map with **メイン** and bring it back from the
