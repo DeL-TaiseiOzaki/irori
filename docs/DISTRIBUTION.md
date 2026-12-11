@@ -127,8 +127,9 @@ The READMEs name no version, size or digest. They point to the download website
 and the releases page, so a release does not leave them behind.
 
 The owner's authorization above still covers the steps after a merge: download
-the published files anonymously, check them against `SHA256SUMS.txt`, and record
-the release. Neither the automatic nor the hand path signs, notarizes or makes a
+the published files anonymously, check them against `SHA256SUMS.txt`, and report
+the result to the owner. The release itself is the record of a publication; no
+commit writes it back ([STATUS](STATUS.md)). Neither the automatic nor the hand path signs, notarizes or makes a
 non-preview release.
 
 ## In-app updates

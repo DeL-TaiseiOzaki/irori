@@ -26,4 +26,4 @@ Identities and records remain device-local and indexed by scope; this is not por
 
 Behavior regressions exercise repeated moves and restart, historical versions, reused paths, copies, wrong versions, occupied/unknown/duplicate IDs, unavailable files/connections, cross-KB aliases and invalid HostAPI paths. The Electron record-navigation suite uses real disposable files and persisted run/artifact records. It verifies normalized search, binary artifact links, workspace membership rejection, version-aware reconnection, reverse-link focus, editor navigation and history after host restart. Its binary fixture is not a generated PPTX or model-turn acceptance test.
 
-Exact completed build, behavior, UI and remote packaging checks are recorded in [STATUS](STATUS.md) and [HANDOFF](HANDOFF.md). Google consent/mounts/uploads, native model execution and Windows/macOS device acceptance remain separate gates.
+Exact completed build, behavior, UI and remote packaging checks are recorded in [STATUS-HISTORY](STATUS-HISTORY.md) and [HANDOFF-HISTORY](HANDOFF-HISTORY.md). Google consent/mounts/uploads, native model execution and Windows/macOS device acceptance remain separate gates.

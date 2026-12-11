@@ -118,7 +118,7 @@ irori is a **testing preview**. Changes merged into `main` are published as a pr
 - Acceptance on real Windows 11 and macOS devices is ongoing: installation, Japanese input, CLI integration and Google Drive. Start with a disposable folder or a copy.
 - Distribution signing (Windows signing, Apple Developer ID and notarization) is not in place yet.
 
-See [STATUS](docs/STATUS.md) for progress and [ACCEPTANCE](docs/ACCEPTANCE.md) for what has been confirmed.
+Each version's changes and checks are in its [release notes](docs/releases/); [STATUS](docs/STATUS.md) says where each kind of record is kept, and [ACCEPTANCE](docs/ACCEPTANCE.md) what has been confirmed.
 
 ## Feedback
 

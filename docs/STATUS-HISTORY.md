@@ -1,4 +1,10 @@
-# Implementation status — notes, native agents and connection onboarding
+# Implementation status to 0.3.45 — history
+
+Entries up to 0.3.45 (2026-12-11), newest first, as they were kept until then. From
+0.3.46 a change's record is its release notes or its pull request; [STATUS](STATUS.md)
+says where each kind of record is kept.
+
+Formerly: Implementation status — notes, native agents and connection onboarding.
 
 irori mode closes any column and hides its main part or agents, 2026-12-11
 (**0.3.45**, owner request, [ADR 034](decisions/034-irori-mode-threads.md) D1

@@ -397,7 +397,7 @@ line) and no saved session. Document content cannot start a routine.
 - Changes under a vault's contents folders and in vaults that are not Git
   repositories are not in the change record.
 - Agent steps ran on real Claude Code 2.1.280 and Codex 0.156.1 only
-  ([STATUS](STATUS.md)); Pi, OpenCode and Hermes Agent steps are covered by
+  ([STATUS-HISTORY](STATUS-HISTORY.md)); Pi, OpenCode and Hermes Agent steps are covered by
   protocol fixtures.
 - A step's `#!` interpreter is only found when the program starts; a missing
   one fails that step.

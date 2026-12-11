@@ -1,0 +1,46 @@
+# irori continuation handoff
+
+The threads still open, as of 2026-12-11 after 0.3.45. What changed is in the
+[release notes](releases/) and pull requests, not here; [STATUS](STATUS.md) says
+where each kind of record is kept, and [HANDOFF-HISTORY](HANDOFF-HISTORY.md)
+holds the handoff entries up to 0.3.45.
+
+Add a thread when work is handed over unfinished, the owner is asked something,
+or the owner wants a follow-up kept, and remove it when it closes. Open pull
+requests are on GitHub and are not listed here.
+
+## For the owner
+
+- **Merged branches stay on GitHub.** The repository holds over a hundred
+  branches, most of them merged; agents here may not delete a branch there. The
+  repository setting **Automatically delete head branches** would remove each
+  one at its merge.
+
+## Follow-ups to take up when asked
+
+- **Branches** (0.3.39, [ADR 088](decisions/088-branches-are-chosen-at-clone-and-switched-from-the-window.md)):
+  creating a branch from the window, and whether a switch made in a terminal
+  inside a Contents repository should update `.irori/repositories.json`.
+- **The agent dock** (0.3.38): whether its width should also be kept per vault.
+- **A vault on an SSH host** (0.3.37, [ADR 083](decisions/083-a-vault-on-an-ssh-host-connects-folders-of-its-host.md)'s
+  "Not in this step"): **Publish to GitHub…** there, with the host's `gh` account
+  shown; kept copies of materials; choosing the work folder there; a GitHub
+  repository or Drive connected on a host.
+
+## Not yet verified
+
+- **macOS and Windows.** The release notes of the 0.3 series were verified on
+  Linux, and most list macOS and Windows as not run. CI builds and launches the
+  packages on both; no trial of those changes on the owner's devices is recorded.
+- **Tests that fail on some machines without any change.** Each is reported in
+  release notes and not yet fixed:
+  - `scripts/vault-split-ui-smoke.ts`, at closing the third lane: another lane
+    covers its button (0.3.45's machine and a Linux cloud container; it passes
+    in CI).
+  - `tests/ssh-config.test.ts`, "what is shown of each host is what ssh itself
+    resolves (ssh -G)": "Bad owner or permissions" (0.3.42 and 0.3.43).
+  - `scripts/explorer-ui-smoke.ts`, at the system trash (0.3.43).
+- **Older gates.** Google consent and real Drive mounts, Japanese IME on an
+  installed build, a real `gh` on github.com and real model runs on every CLI
+  are tracked in [ACCEPTANCE](ACCEPTANCE.md) and the history. Check whether a
+  later release closed one before relying on it.

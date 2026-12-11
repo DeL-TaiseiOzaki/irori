@@ -1,4 +1,8 @@
-# irori continuation handoff
+# irori continuation handoff to 0.3.45 — history
+
+Handoff entries up to 0.3.45 (2026-12-11), newest first, as they were kept until then.
+Open threads now live in [HANDOFF](HANDOFF.md); [STATUS](STATUS.md) says where each
+kind of record is kept.
 
 **irori mode closes any column and hides its main part or agents, 0.3.45**
 (owner request, 2026-12-11, [ADR 034](decisions/034-irori-mode-threads.md) D1
@@ -344,7 +348,7 @@ request, 2026-12-07, [0.3.30-preview.1](releases/0.3.30-preview.1.md)).
   the owner set the goal at one vault ready.
 
 **Note editing and agent references, 0.3.24 preview 1.** The published desktop
-build and its checks are recorded in [implementation status](STATUS.md).
+build and its checks are recorded in [implementation status](STATUS-HISTORY.md).
 For future layout work, the design study and its interactive prototype retain
 the existing agent column. [Design study](UI-MIGRATION-PROPOSAL.md) · [Interactive prototype](prototypes/work-surface/index.html)
 
@@ -2245,7 +2249,7 @@ It carries the 0.1.27 access-policy work (PR #75) and the 0.1.28 code-assistance
 toggle (PR #76); 0.1.27 was not published on its own. PR #77 added the notes and
 download manifest, PR #78 the records, and main was `95fbc12`.
 [HANDOFF-PROMPT](HANDOFF-PROMPT.md) carries the current next work.
-Read the newest [STATUS](STATUS.md), [ADR 009](decisions/009-agent-access-and-extension-compatibility.md),
+Read the newest [STATUS](STATUS-HISTORY.md), [ADR 009](decisions/009-agent-access-and-extension-compatibility.md),
 [real native acceptance](REAL-AGENT-ACCEPTANCE-2026-09-23.md) and
 [VS Code compatibility evidence](research/VSCODE-EXTENSION-COMPATIBILITY-2026-09-23.md).
 
@@ -2270,7 +2274,7 @@ Current continuation, 2026-09-22: main is `9c92f39`, with **0.1.25** published.
 The owner's follow-up audit and implementation are on `fix/audit-recovery`,
 prepared as **0.1.26**; they need pull-request review and an authorized merge.
 Read [the audit and remaining work](AUDIT-2026-09-22.md), current
-[STATUS](STATUS.md), and [HANDOFF-PROMPT](HANDOFF-PROMPT.md) before the historical
+[STATUS](STATUS-HISTORY.md), and [HANDOFF-PROMPT](HANDOFF-PROMPT.md) before the historical
 entries below. Note/reference and authorship preservation, graph regeneration,
 Drive recovery, initial clone notes and exact cloud-preparation binding have
 been addressed in that branch. Real device/model acceptance and the remainder
@@ -2598,7 +2602,7 @@ Read [continuous editing and retained records](EDITING-AND-RECORDS.md) before ex
 
 Continue development in `/workspace/KB_design/irori`, an independent Git repository on `main`, remote `https://github.com/DeL-TaiseiOzaki/irori.git`. Inspect `git status` and the relevant recent commits before making changes; check remote release/CI state when the task concerns delivery. Preserve any work added after this checkpoint. irori-extention provides irori capabilities in VS Code, and `irori-templete` is the recommended main-KB repository template under development. Each has an independent history; change a sibling only when the current task includes it.
 
-Follow [AGENTS](../AGENTS.md) and use [STATUS](STATUS.md) to locate the current work. Load [DEVELOPMENT](DEVELOPMENT.md) for setup, the [host decision](decisions/001-initial-host.md) for architecture changes, [confirmed product decisions](decisions/002-release-and-workspace.md) for product constraints, and [CHECKPOINT](CHECKPOINT.md) / [RELEASE-PLAN](RELEASE-PLAN.md) for delivery. The current sections and actual code supersede historical milestone statements. Open only the topic needed from [DISTRIBUTOR-GOOGLE](DISTRIBUTOR-GOOGLE.md), [CLOUD-SETUP](CLOUD-SETUP.md), [TERMINAL](TERMINAL.md), [PACKAGING](PACKAGING.md), [ACCEPTANCE](ACCEPTANCE.md), [WORKSPACE-DRIVE](WORKSPACE-DRIVE.md) and [ONTOLOGY](ONTOLOGY.md). The [initial workspace specifications](../../docs/irori/) are historical; their old Q01/Q02 proposals are superseded by ADR 002.
+Follow [AGENTS](../AGENTS.md) and use [STATUS](STATUS-HISTORY.md) to locate the current work. Load [DEVELOPMENT](DEVELOPMENT.md) for setup, the [host decision](decisions/001-initial-host.md) for architecture changes, [confirmed product decisions](decisions/002-release-and-workspace.md) for product constraints, and [CHECKPOINT](CHECKPOINT.md) / [RELEASE-PLAN](RELEASE-PLAN.md) for delivery. The current sections and actual code supersede historical milestone statements. Open only the topic needed from [DISTRIBUTOR-GOOGLE](DISTRIBUTOR-GOOGLE.md), [CLOUD-SETUP](CLOUD-SETUP.md), [TERMINAL](TERMINAL.md), [PACKAGING](PACKAGING.md), [ACCEPTANCE](ACCEPTANCE.md), [WORKSPACE-DRIVE](WORKSPACE-DRIVE.md) and [ONTOLOGY](ONTOLOGY.md). The [initial workspace specifications](../../docs/irori/) are historical; their old Q01/Q02 proposals are superseded by ADR 002.
 
 Respond in Japanese. Write code, identifiers, technical documents and commit messages in English. The user prioritizes simple code and established libraries, expects implementation and verification, and has authorized feature-branch commit/push and PR creation. Every new feature must follow the branch/PR workflow above. Complete independent work while waiting for device/account input. Read [the completed reuse assessment](REUSE-COMPLETION-2026-09-13.md) before proposing another broad library migration; Git collaboration and native adapters already exist.
 

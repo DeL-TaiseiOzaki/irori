@@ -1,5 +1,8 @@
 # irori — Continuation prompt
 
+> Historical: this prompt describes the state of 2026-09-26 and is no longer
+> updated. To continue development, start from [HANDOFF](HANDOFF.md).
+
 Updated 2026-09-26, after the UI v5 switch was merged. Give this file to the
 next agent, or copy its contents into a new session. Inspect current files and
 Git state before acting; later work takes precedence over this file.

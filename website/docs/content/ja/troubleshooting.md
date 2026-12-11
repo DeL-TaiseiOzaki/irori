@@ -32,4 +32,4 @@ Contents で **未登録** と表示されるものは、どの接続にも当�
 - 実際に表示されたメッセージ
 - 再現するかどうか
 
-ノート本文、認証情報、OAuth の URL は載せないでください。既知の確認範囲は[実装状況](https://github.com/DeL-TaiseiOzaki/irori/blob/main/docs/STATUS.md)にあります。
+ノート本文、認証情報、OAuth の URL は載せないでください。各バージョンで確認した範囲は[リリースノート](https://github.com/DeL-TaiseiOzaki/irori/tree/main/docs/releases)にあります。
