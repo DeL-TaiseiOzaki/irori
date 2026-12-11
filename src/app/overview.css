@@ -22,6 +22,15 @@
 .overview-main {
   container: overview-main / inline-size;
 }
+/* Its content, which takes no input while the main part is folded beside the agents. */
+.overview-main-inner {
+  display: contents;
+}
+/* The buttons that show or hide the main part and the agents, as a lane's header has. */
+.overview-parts {
+  display: flex;
+  gap: 4px;
+}
 /* One line however narrow the pane: the count goes first, then the labels
    give way to their icons, which keep the labels as their names. */
 .overview-header {
@@ -84,7 +93,8 @@
     display: none;
   }
 }
-@container overview-main (max-width: 620px) {
+/* About 700 px holds every label with the buttons for the main part and the agents. */
+@container overview-main (max-width: 720px) {
   .overview-header {
     gap: 8px;
   }
@@ -335,7 +345,7 @@
   padding: 13px 16px;
   box-shadow: inset 0 -1px 0 var(--hair);
 }
-.overview-ai-head > span:last-child {
+.overview-ai-head > span:not(.overview-orb) {
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -805,4 +815,8 @@ button.column-row:hover {
   padding: 24px;
   color: var(--ink-3);
   opacity: 0.45;
+}
+/* With the main part folded, the vault agents' head brings it back. */
+.overview-ai-head .overview-ai-main {
+  margin-left: auto;
 }

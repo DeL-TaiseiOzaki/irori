@@ -1,5 +1,19 @@
 # irori continuation handoff
 
+**irori mode closes any column and hides its main part or agents, 0.3.45**
+(owner request, 2026-12-11, [ADR 034](decisions/034-irori-mode-threads.md) D1
+amended, [0.3.45-preview.1](releases/0.3.45-preview.1.md)).
+- **What changed.** The first of several irori agent columns closes alone, as a
+  vault's does, and the last hides the agents. The header's **メイン** and
+  **エージェント** (Ctrl/⌘+Shift+P and A) hide and show the main part and the
+  agents beside the map, the files and the routines; one always stays.
+- **State.** On branch `claude/ecstatic-faraday-pnvruo`; not merged or
+  published.
+- **Check.** In irori mode, open two columns and close the first: the second's
+  conversation takes its place. Close the last, bring the agents back with
+  **エージェント**, hide the map with **メイン** and bring it back from the
+  column's button.
+
 **Each conversation keeps its own model and thinking level, 0.3.44** (owner
 request, 2026-12-11, [ADR 059](decisions/059-the-window-shows-the-work.md) D2
 amended, [0.3.44-preview.1](releases/0.3.44-preview.1.md)).
@@ -8,8 +22,8 @@ amended, [0.3.44-preview.1](releases/0.3.44-preview.1.md)).
   are now kept per conversation in the window and, from its last run, in the
   conversation's metadata (`model`, `effort`). A new conversation starts with
   the last chosen for its CLI in the vault.
-- **State.** On branch `claude/conversation-model-effort`; not merged or
-  published.
+- **State.** Merged to `main` in #467 and published as v0.3.44-preview.1
+  (2026-12-11).
 - **Check.** In one vault, choose a model and level in a conversation, open a
   new conversation and choose others, then go back to the first tab: it keeps
   its own. Restart irori: each conversation shows what its last run used.

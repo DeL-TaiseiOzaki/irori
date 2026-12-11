@@ -1,6 +1,8 @@
 # 034 — irori mode runs the irori agent's threads side by side
 
-Date: 2026-10-12. Status: owner request; implemented for 0.1.99.
+Date: 2026-10-12. Status: owner request; implemented for 0.1.99. Decision 1
+amended on 2026-12-11 for 0.3.45 (every column closes, and the main part and
+the agents hide).
 Replaces, for irori mode, the last bullet of
 [ADR 020 D4](020-parallel-conversations.md#d4--tabs-in-the-hibachi-agents-panel)
 ("The irori agent's panel keeps one conversation on show with 履歴") and its
@@ -54,6 +56,25 @@ column showed one only as a small button under the queue.
   runs.
 - The irori agent's screen opens from the map's hearth, and from the mark at
   the start of each irori mode column.
+
+*Amended 2026-12-11 (0.3.45), owner request: every column closes, and the main
+part and the agents hide, as in a vault.* With several columns open, every
+column but the first had a ✕. A vault's dock let its first column close alone
+since 0.2.42, and a vault's lane hides its page or its agents (ADR 089 D2); the
+owner asked for both in irori mode.
+- Every column has a ✕. The first closes alone, as a vault's does: the column
+  beside it takes its place with its conversation and tabs. The last one's ✕
+  (**irori agent を閉じる**) hides the agents.
+- Beside the map, the files and the routines, the header's **メイン** and
+  **エージェント** buttons show or hide the main part and the agents, pressed while
+  shown. Ctrl/⌘+Shift+P and A do the same. irori mode never empties: hiding the
+  main part with the agents hidden opens them, and hiding the agents with the
+  main part hidden brings it back. With the main part hidden, the first column
+  (or, on the vault agents' tab, its head) holds **メインを表示**. The main part
+  comes back as wide as it was. The vaults' columns view (並列) has no agents
+  beside it, so neither button is there.
+- What the buttons and keys hide shows again when irori starts. A main part
+  dragged closed by its edge stays closed, as every dragged width is kept.
 
 ### D2 — Everything the irori agent shows is per workspace
 
