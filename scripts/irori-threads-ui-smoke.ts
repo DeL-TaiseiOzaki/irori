@@ -15,7 +15,9 @@ import { runSettings } from '../tests/fixtures/run-settings';
 // threads and columns, a conversation of another workspace is never shown, a
 // stopped conversation takes a new instruction after its queued one, and a queued
 // instruction sent now joins the running turn (ADR 056), in irori mode and in a
-// vault's column. `codex` is a protocol fixture; no model runs.
+// vault's column. The first column closes alone, the last hides the agents, and the
+// main part and the agents hide and come back (ADR 089 D2). `codex` is a protocol
+// fixture; no model runs.
 if (process.platform === 'win32') {
   console.log('irori mode thread UI executable fixtures are POSIX only.');
   process.exit(0);
@@ -401,6 +403,49 @@ try {
   );
   expect(refused).toContain('別のワークスペース');
 
+  // The first of two columns closes alone, as a vault's does: the one beside it
+  // takes its place with its conversation.
+  await send(column(2), 'irori agent への指示', 'moves first');
+  await expect(column(2).getByRole('log')).toContainText('reply to moves first');
+  await settled(first.id);
+  await column(1).getByRole('button', { name: 'この列を閉じる' }).click();
+  await expect(column(2)).toHaveCount(0);
+  await expect(column(1).getByRole('log')).toContainText('reply to moves first');
+  // The last one hides the agents; the map stays, and they come back from the header.
+  const parts = page.getByRole('group', { name: 'irori mode に出すもの' });
+  const agents = parts.getByRole('button', { name: 'エージェント', exact: true });
+  const main = parts.getByRole('button', { name: 'メイン', exact: true });
+  const mainInner = page.locator('.overview-main-inner');
+  const overviewMap = page.getByRole('region', { name: 'vault マッピング' });
+  await expect(column(1).getByRole('button', { name: 'この列を閉じる' })).toHaveCount(0);
+  await column(1).getByRole('button', { name: 'irori agent を閉じる', exact: true }).click();
+  await expect(column(1)).toHaveCount(0);
+  await expect(agents).toHaveAttribute('aria-pressed', 'false');
+  await expect(overviewMap).toBeVisible();
+  await agents.click();
+  await expect(column(1)).toBeVisible();
+  await expect(column(1).getByRole('log')).toContainText('reply to moves first');
+  // The main part hides beside the agents; the first column brings it back.
+  await main.click();
+  await expect(mainInner).toHaveAttribute('inert', '');
+  await expect
+    .poll(async () => (await page.locator('.overview-main').boundingBox())?.width ?? 0)
+    .toBeLessThan(1);
+  await page.screenshot({ path: 'test-results/irori-main-hidden.png' });
+  await column(1).getByRole('button', { name: 'メインを表示', exact: true }).click();
+  await expect(mainInner).not.toHaveAttribute('inert', '');
+  await expect(main).toHaveAttribute('aria-pressed', 'true');
+  // Ctrl/⌘+Shift+A and P do the same; P with the agents hidden opens them first.
+  const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+  await page.keyboard.press(`${mod}+Shift+KeyA`);
+  await expect(column(1)).toHaveCount(0);
+  await page.keyboard.press(`${mod}+Shift+KeyP`);
+  await expect(column(1)).toBeVisible();
+  await expect(mainInner).toHaveAttribute('inert', '');
+  await page.keyboard.press(`${mod}+Shift+KeyP`);
+  await expect(mainInner).not.toHaveAttribute('inert', '');
+  await expect(overviewMap).toBeVisible();
+
   // The same in a vault's own column: stopped with an instruction queued, the next
   // send lets both go, in order.
   await rail.getByRole('button', { name: /^Alpha/ }).click();
@@ -481,7 +526,7 @@ try {
 
   expect(errors).toEqual([]);
   console.log(
-    'irori mode threads UI passed: two irori agent threads running at once in columns, at most four columns, a closed column’s run kept as a tab, a stopped thread taking a new send after its queued one and a queued instruction sent now joining the running turn, a sent message edited and resent and a run branched into a copy, the irori agent’s threads always in full access, and each vault conversation keeping its own access with the settings choosing where new ones start, and threads, columns and history kept per workspace with another workspace’s conversation refused. Protocol fixtures only.',
+    'irori mode threads UI passed: two irori agent threads running at once in columns, at most four columns, a closed column’s run kept as a tab, a stopped thread taking a new send after its queued one and a queued instruction sent now joining the running turn, the first of two columns closing alone and the last hiding the agents, the main part and the agents hidden and shown by their buttons and keys, a sent message edited and resent and a run branched into a copy, the irori agent’s threads always in full access, and each vault conversation keeping its own access with the settings choosing where new ones start, and threads, columns and history kept per workspace with another workspace’s conversation refused. Protocol fixtures only.',
   );
 } finally {
   // A turn still held would keep its run, and the app, open.

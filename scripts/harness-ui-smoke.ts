@@ -590,6 +590,33 @@ try {
   expect(
     (await fixtureLog()).filter((call) => call.type === 'set_thinking_level').at(-1)?.level,
   ).toBe('high');
+  // The model and level are the conversation's own (ADR 059 D2): the host keeps those its
+  // last run used, a new conversation starts with those last chosen for its CLI, and a
+  // choice made there leaves the other conversation as it was.
+  const rows = await page.evaluate((id) => window.irori.agentConversations(id), space.scopeId);
+  const [chosen] = rows.flatMap((row) =>
+    'model' in row && row.model === 'anthropic/claude-fixture' ? [row] : [],
+  );
+  expect(chosen?.effort).toBe('high');
+  await page.getByRole('button', { name: '新しい会話', exact: true }).click();
+  await expect(page.locator('.message.user')).toHaveCount(0);
+  await run().model('anthropic/claude-fixture');
+  await run().effort('high');
+  await run().open();
+  await run().choice('openai/gpt-fixture').click();
+  await run().choice('既定').click();
+  await run().close();
+  await run().model('openai/gpt-fixture');
+  await run().effort('');
+  const openTabs = page.getByRole('tablist', { name: '開いている会話' });
+  await openTabs.getByRole('tab', { name: chosen!.title, exact: true }).click();
+  await expect(page.locator('.message.user').last()).toHaveText('model fixture');
+  await run().model('anthropic/claude-fixture');
+  await run().effort('high');
+  await openTabs.getByRole('tab', { name: '新しい会話', exact: true }).click();
+  await expect(page.locator('.message.user')).toHaveCount(0);
+  await run().model('openai/gpt-fixture');
+  await run().effort('');
   // Hermes Agent lists no models: a name is typed in. It starts in standard access.
   await page.getByLabel('エージェント', { exact: true }).selectOption('hermes');
   await run().access('default');

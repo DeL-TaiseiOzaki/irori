@@ -99,7 +99,7 @@ exclusive note organization/recovery and asset integrity, bounded release
 validation, and source/rendered match mapping. Electron suites cover actual
 composer and Git restart recovery, the note-organization journey, missing-image
 feedback, search selection and update UI states without model inference.
-Final combined checks and PR evidence are recorded in [STATUS](STATUS.md).
+Final combined checks and PR evidence are recorded in [STATUS-HISTORY](STATUS-HISTORY.md).
 
 Historical session browsing, full transcript archives, Git branch/rebase/abort
 controls, cross-KB/cloud search, rewriting of wiki or HTML references,

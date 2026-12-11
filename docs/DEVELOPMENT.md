@@ -94,4 +94,4 @@ Design decisions are recorded in [ADR 001 (host)](decisions/001-initial-host.md)
 | File viewers | [file viewer libraries](libraries/file-viewers.md) |
 | Development environment | [VM-PREVIEW](VM-PREVIEW.md) / [compatibility matrix](compatibility/MATRIX.md) / [measurements](measurements/2026-09-12.md) |
 
-To continue development, start from [HANDOFF](HANDOFF.md) and the [continuation prompt](HANDOFF-PROMPT.md). The contributor contract is [AGENTS.md](../AGENTS.md).
+To continue development, start from [HANDOFF](HANDOFF.md) and the newest [release notes](releases/); [STATUS](STATUS.md) says where each kind of record is kept. The contributor contract is [AGENTS.md](../AGENTS.md).

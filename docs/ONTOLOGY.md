@@ -177,5 +177,5 @@ base that declares nothing, the diagram, the tables, findings that open their
 page and follow the files, the folder indexes, the stage view's keyboard
 handling and a CSV's table/source/save. Packaged-app smoke loads the view's
 lazy chunk outside the checkout. None of these tests calls a model or a Google
-account. Latest suite and native CI results belong in [STATUS](STATUS.md) and
-[PACKAGING](PACKAGING.md).
+account. Suite and native CI results are in the release notes (before 0.3.46,
+[STATUS-HISTORY](STATUS-HISTORY.md)) and [PACKAGING](PACKAGING.md).

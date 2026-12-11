@@ -25,9 +25,11 @@ import {
   steeringAgents,
   trimConversation,
   withRequests,
+  type ConversationSummary,
   type QueuedMessage,
 } from '../domain/conversation';
 import { agentAccessLabel, agentAccessOptions, conversationAccess } from '../domain/agent-access';
+import { conversationRun } from '../domain/agent-effort';
 import { retirementNotice, type AgentSkill, type SkillProblem } from '../domain/skills';
 import { t } from '../domain/i18n';
 import { baseName } from '../domain/paths';
@@ -131,8 +133,9 @@ export function AgentColumn({
   target,
   tabs,
   agent,
-  model,
-  effort,
+  modelChoice,
+  effortChoice,
+  startWith,
   accessChoice,
   preferredAccess,
   skills,
@@ -143,13 +146,13 @@ export function AgentColumn({
   ownerChoice,
   vaultAgentName,
   stage,
-  closable = true,
   closesDock = false,
   canSplit = true,
   seed,
   onShowSchema,
   onModel,
   onEffort,
+  onUnbegun,
   onAccess,
   onAgent,
   onPick,
@@ -182,9 +185,15 @@ export function AgentColumn({
   target?: Tab;
   tabs: Tab[];
   agent: AgentId;
-  model?: string;
-  /** How much the CLI thinks; its own default when absent. */
-  effort?: string;
+  /**
+   * The model the person chose for the conversation on show, '' for the CLI's
+   * default; absent when they chose none for it.
+   */
+  modelChoice?: string;
+  /** And how much the CLI thinks in it, '' for its own default. */
+  effortChoice?: string;
+  /** The model and level a new conversation with this CLI starts with: the last chosen for it. */
+  startWith: { model?: string; effort?: string };
   /** The access the person chose for the conversation on show, if they did. */
   accessChoice?: AgentAccess;
   /** The access a new conversation starts in, from the settings. */
@@ -201,9 +210,7 @@ export function AgentColumn({
   vaultAgentName: string;
   /** The first column hides and shows the stage beside the dock. */
   stage?: { hidden: boolean; onToggle: () => void };
-  /** The column can be closed: irori mode's first column stays. */
-  closable?: boolean;
-  /** Closing the column closes the whole dock: it is the only one. */
+  /** Closing the column hides the agents (a vault's dock, or irori mode's): it is the only one. */
   closesDock?: boolean;
   /** Another column fits beside this one. */
   canSplit?: boolean;
@@ -213,6 +220,8 @@ export function AgentColumn({
   onShowSchema?: () => void;
   onModel: (model: string) => void;
   onEffort: (effort: string) => void;
+  /** A conversation not begun is on show: it keeps the model and level it starts with. */
+  onUnbegun: (id: string) => void;
   onAccess: (access: AgentAccess) => void;
   /** Another CLI is another conversation; `replace` lets an empty one on show give way. */
   onAgent: (agent: AgentId, replace: boolean) => void;
@@ -300,6 +309,16 @@ export function AgentColumn({
   // Every send keeps the conversation's own access, unless the person changes it;
   // the irori agent's is always full access (ADR 050 decision 2, amended).
   const access = conversationAccess(agent, accessChoice, savedAccess, preferredAccess, irori);
+  // The conversation's last run as the host keeps it: null before its first
+  // instruction, undefined while it is read.
+  const [savedRun, setSavedRun] = useState<ConversationSummary | null>();
+  const last = (value?: string | null) =>
+    savedRun === undefined ? undefined : { begun: !!savedRun, value };
+  // Its model and level are its own, as its access is: what the person chose for
+  // it, else what its last run used (ADR 059 D2).
+  const model = conversationRun(modelChoice, last(savedRun?.model), startWith.model) || undefined;
+  const effort =
+    conversationRun(effortChoice, last(savedRun?.effort), startWith.effort) || undefined;
   const [queuePaused, setQueuePaused] = useState(false);
   // A send to a paused queue, after 停止 or a failure, lets it go on once no run is
   // under way, even when the stopped run is still ending (ADR 034).
@@ -433,6 +452,7 @@ export function AgentColumn({
     setQueued([]);
     setEditing(undefined);
     setSavedAccess(undefined);
+    setSavedRun(undefined);
     setQueuePaused(true);
     setResumeWanted(false);
     setConversationReady(false);
@@ -465,6 +485,9 @@ export function AgentColumn({
         setEvents(next);
         setQueued(value.queued);
         setSavedAccess(value.access);
+        setSavedRun(value.summary ?? null);
+        // One not begun keeps what it starts with now, whatever is chosen elsewhere later.
+        if (!value.summary) onUnbegun(target.id);
         // Only the conversation holding the run knows the requests it waits on.
         if (value.activeRunId) {
           shared.addRun(value.activeRunId, scopeId, target.id);
@@ -762,9 +785,14 @@ export function AgentColumn({
       </span>
     )
   );
-  const stageLabel = stage?.hidden
-    ? t('本文を表示', 'Show the page')
-    : t('本文を隠す', 'Hide the page');
+  // In irori mode the part beside the columns is its main part: the map, the files or the routines.
+  const stageLabel = irori
+    ? stage?.hidden
+      ? t('メインを表示', 'Show the main part')
+      : t('メインを隠す', 'Hide the main part')
+    : stage?.hidden
+      ? t('本文を表示', 'Show the page')
+      : t('本文を隠す', 'Hide the page');
   const schemaTitle =
     !irori && space
       ? `${ownerName} (${space.name} · ${instructionFile ?? '—'} · ${skills.length})`
@@ -888,21 +916,19 @@ export function AgentColumn({
             onClick={stage.onToggle}
           />
         )}
-        {closable && (
-          <IconButton
-            label={
-              closesDock
-                ? t(`${kind} を閉じる`, `Close ${kind}`)
-                : t('この列を閉じる', 'Close this column')
-            }
-            icon={<Icon name="close" size={16} />}
-            onClick={() => {
-              void composer.flush().then((saved) => {
-                if (saved) onClose();
-              });
-            }}
-          />
-        )}
+        <IconButton
+          label={
+            closesDock
+              ? t(`${kind} を閉じる`, `Close ${kind}`)
+              : t('この列を閉じる', 'Close this column')
+          }
+          icon={<Icon name="close" size={16} />}
+          onClick={() => {
+            void composer.flush().then((saved) => {
+              if (saved) onClose();
+            });
+          }}
+        />
         {shownRunning && (
           <span className="agent-progress" aria-hidden="true">
             <span />

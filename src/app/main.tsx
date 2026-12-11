@@ -52,7 +52,8 @@ import type { PreviewTarget } from './StagePreview';
 import type { PathTarget } from '../domain/path-links';
 import type { PathOpener } from './path-links';
 import type { NoteAuthorship, SourceRef } from '../domain/knowledge';
-import { type Conversation, isDamaged } from '../domain/conversation';
+import { type Conversation, type ConversationSummary, isDamaged } from '../domain/conversation';
+import { conversationRun } from '../domain/agent-effort';
 import { conversationAccess } from '../domain/agent-access';
 import { Dialog } from './Dialog';
 import {
@@ -355,6 +356,8 @@ const noGroups: VaultGroup[] = [];
 interface DockActions {
   report: (error: unknown) => void;
   toggleStage: () => void;
+  /** irori mode's own: its main part beside the irori agent's columns. */
+  toggleYourMain: () => void;
   chooseYour: (choice: ReturnType<typeof currentYourAi>) => void;
   remember: (scopeId: string, agent: AgentId) => void;
   newConversation: (
@@ -376,6 +379,8 @@ interface DockActions {
   setTabs: Dispatch<SetStateAction<Record<string, Tab[]>>>;
   setSources: Dispatch<SetStateAction<Record<string, SourceRef[]>>>;
   setColumns: Dispatch<SetStateAction<DockColumn[]>>;
+  setModelStart: Dispatch<SetStateAction<Record<string, string>>>;
+  setEffortStart: Dispatch<SetStateAction<Record<string, string>>>;
   setModelChoice: Dispatch<SetStateAction<Record<string, string>>>;
   setEffortChoice: Dispatch<SetStateAction<Record<string, string>>>;
   setAccessChoice: Dispatch<SetStateAction<Record<string, AgentAccess>>>;
@@ -401,6 +406,8 @@ const DockColumnView = memo(function DockColumnView({
   yourChoice,
   accessChoice,
   preferredAccess,
+  modelStart,
+  effortStart,
   modelChoice,
   effortChoice,
   skills,
@@ -433,6 +440,10 @@ const DockColumnView = memo(function DockColumnView({
   accessChoice: Record<string, AgentAccess>;
   /** The access a new conversation starts in, from the settings. */
   preferredAccess: AgentAccess;
+  /** What a new conversation of each vault's CLI starts with, by `scopeId:agent`. */
+  modelStart: Record<string, string>;
+  effortStart: Record<string, string>;
+  /** The model and level the person chose for each conversation, by its id. */
   modelChoice: Record<string, string>;
   effortChoice: Record<string, string>;
   skills: AgentSkill[];
@@ -463,13 +474,25 @@ const DockColumnView = memo(function DockColumnView({
     target?.agent ?? (irori ? yourChoice.agent : agentOf(agentChoice, active?.scopeId));
   // The conversation on show keeps its own access (ADR 009); the column holds none.
   const accessChosen = target ? accessChoice[target.id] : undefined;
+  // What a new conversation with the column's CLI starts with: the last chosen for
+  // that CLI in the vault, or for the irori agent on this device.
+  const startKey = `${active?.scopeId}:${columnAgent}`;
+  const startModel = irori ? yourChoice.models[columnAgent] : active && modelStart[startKey];
+  const startEffort = irori ? yourChoice.efforts?.[columnAgent] : active && effortStart[startKey];
+  const start = useMemo(
+    () => ({ model: startModel || undefined, effort: startEffort || undefined }),
+    [startModel, startEffort],
+  );
   const rememberAgent = (next: AgentId) => {
     if (irori) act.chooseYour({ ...yourChoice, agent: next });
     else if (active) act.remember(active.scopeId, next);
   };
   const stage = useMemo(
-    () => (first ? { hidden: stageHidden, onToggle: act.toggleStage } : undefined),
-    [first, stageHidden, act],
+    () =>
+      first
+        ? { hidden: stageHidden, onToggle: irori ? act.toggleYourMain : act.toggleStage }
+        : undefined,
+    [first, stageHidden, act, irori],
   );
   const dockColumn = useMemo(() => ({ ...column, owner }), [column, owner]);
   return (
@@ -484,11 +507,9 @@ const DockColumnView = memo(function DockColumnView({
       target={target}
       tabs={key ? openTabs(tabs, shown, key) : noTabs}
       agent={columnAgent}
-      model={
-        irori
-          ? yourChoice.models[columnAgent] || undefined
-          : active && (modelChoice[`${active.scopeId}:${columnAgent}`] || undefined)
-      }
+      modelChoice={target ? modelChoice[target.id] : undefined}
+      effortChoice={target ? effortChoice[target.id] : undefined}
+      startWith={start}
       accessChoice={accessChosen}
       preferredAccess={preferredAccess}
       skills={irori ? noSkills : skills}
@@ -499,39 +520,41 @@ const DockColumnView = memo(function DockColumnView({
       ownerChoice={vaultAgent && !isYourColumn(column.id)}
       vaultAgentName={agentWord(active)}
       stage={stage}
-      closable={column.id !== yourFirst}
       closesDock={alone}
       canSplit={canSplit}
       seed={seed}
       onShowSchema={isYourColumn(column.id) ? act.showYou : undefined}
-      effort={
-        irori
-          ? yourChoice.efforts?.[columnAgent] || undefined
-          : active && (effortChoice[`${active.scopeId}:${columnAgent}`] || undefined)
-      }
+      // The choice is the conversation's own; the next new conversation with this
+      // CLI starts with it too, and no other conversation changes (ADR 059 D2).
       onModel={(next) => {
+        if (target) act.setModelChoice((all) => ({ ...all, [target.id]: next }));
         if (irori) {
           const models = { ...yourChoice.models };
           if (next) models[columnAgent] = next;
           else delete models[columnAgent];
           act.chooseYour({ ...yourChoice, models });
         } else if (active)
-          act.setModelChoice((all) => ({
+          act.setModelStart((all) => ({
             ...all,
             [`${active.scopeId}:${columnAgent}`]: next,
           }));
       }}
       onEffort={(next) => {
+        if (target) act.setEffortChoice((all) => ({ ...all, [target.id]: next }));
         if (irori) {
           const efforts = { ...yourChoice.efforts };
           if (next) efforts[columnAgent] = next;
           else delete efforts[columnAgent];
           act.chooseYour({ ...yourChoice, efforts });
         } else if (active)
-          act.setEffortChoice((all) => ({
+          act.setEffortStart((all) => ({
             ...all,
             [`${active.scopeId}:${columnAgent}`]: next,
           }));
+      }}
+      onUnbegun={(id) => {
+        act.setModelChoice((all) => (id in all ? all : { ...all, [id]: start.model ?? '' }));
+        act.setEffortChoice((all) => (id in all ? all : { ...all, [id]: start.effort ?? '' }));
       }}
       onAccess={(value) => {
         if (target) act.setAccessChoice((all) => ({ ...all, [target.id]: value }));
@@ -901,14 +924,33 @@ function App() {
       replace,
     );
   }
-  // Each brain keeps the model chosen for each CLI; '' is the CLI's own default.
+  // The model and thinking level the person chose for a conversation, by its id
+  // ('' for the CLI's own): each conversation keeps its own, as it keeps its
+  // access, and one not chosen for runs with what its last run used (ADR 059 D2).
   const [modelChoice, setModelChoice] = useState<Record<string, string>>({});
-  const modelFor = (scopeId: string, agentId: AgentId) =>
-    modelChoice[`${scopeId}:${agentId}`] || undefined;
-  // And the thinking level chosen for each CLI, beside its model; '' is the CLI's own.
   const [effortChoice, setEffortChoice] = useState<Record<string, string>>({});
+  // What a new conversation of each brain's CLI starts with, and what a routine's
+  // step takes from the panel: the model and level last chosen for that CLI there.
+  const [modelStart, setModelStart] = useState<Record<string, string>>({});
+  const modelFor = (scopeId: string, agentId: AgentId) =>
+    modelStart[`${scopeId}:${agentId}`] || undefined;
+  const [effortStart, setEffortStart] = useState<Record<string, string>>({});
   const effortFor = (scopeId: string, agentId: AgentId) =>
-    effortChoice[`${scopeId}:${agentId}`] || undefined;
+    effortStart[`${scopeId}:${agentId}`] || undefined;
+  /** The model and level a send to a conversation runs with (none: a new one). */
+  const runOf = (
+    id: string | undefined,
+    summary: ConversationSummary | undefined,
+    model?: string,
+    effort?: string,
+  ) => {
+    if (!id) return { model, effort };
+    const last = (value?: string | null) => ({ begun: !!summary, value });
+    return {
+      model: conversationRun(modelChoice[id], last(summary?.model), model) || undefined,
+      effort: conversationRun(effortChoice[id], last(summary?.effort), effort) || undefined,
+    };
+  };
   // Your AI's CLI and models are kept on the device.
   const [yourChoice, setYourChoice] = useState(currentYourAi);
   function chooseYour(next: typeof yourChoice) {
@@ -1242,14 +1284,70 @@ function App() {
       ],
     }));
   }
-  /** Closes a later column; its conversation's run goes on, and comes back as a tab. */
+  /**
+   * Closes a column; its conversation's run goes on, and comes back as a tab. The
+   * first closes alone too, as a vault's does: the one beside it takes its place
+   * with its conversation and tabs. The last one hides the agents beside the map.
+   */
   function closeYourColumn(column: DockColumn) {
-    if (!workspace || column.id === yourFirst) return;
+    if (!workspace) return;
+    const others = yourColumns.filter((item) => item.id !== column.id);
+    if (column.id !== yourFirst) {
+      setYourColumnSets((all) => ({ ...all, [workspace.id]: others }));
+      setColumnStatus(({ [column.id]: _, ...rest }) => rest);
+      return;
+    }
+    const next = others[0];
+    if (!next) return hideYourAgents();
+    if (yourKey) {
+      const from = slot(next.id, yourKey);
+      setShown(({ [from]: moved, [yourKey]: _, ...rest }) =>
+        moved ? { ...rest, [yourKey]: moved } : rest,
+      );
+      setTabs(({ [from]: moved, ...rest }) => ({ ...rest, [yourKey]: moved ?? [] }));
+    }
+    setColumnStatus(({ [next.id]: moved, [yourFirst]: _, ...rest }) =>
+      moved ? { ...rest, [yourFirst]: moved } : rest,
+    );
     setYourColumnSets((all) => ({
       ...all,
-      [workspace.id]: yourColumns.filter((item) => item.id !== column.id),
+      [workspace.id]: [{ ...column }, ...others.filter((item) => item.id !== next.id)],
     }));
-    setColumnStatus(({ [column.id]: _, ...rest }) => rest);
+  }
+  // irori mode shows its map (or files, or routines) and the irori agent's columns
+  // beside it; either can be hidden, never both, as a vault's page and agents can
+  // (ADR 089 D2). The main part folds to nothing and comes back as wide as it was.
+  const [yourAgents, setYourAgents] = useState(true);
+  const [yourMainHidden, setYourMainHidden] = useState(false);
+  const yourMainPanel = usePanelRef();
+  // Where the agents sit beside the main part: the map, the files and the routines.
+  const yourBeside =
+    level === 'routines' || (overviewView !== 'columns' && workspaceSpaces.length > 0);
+  function hideYourAgents() {
+    yourMainPanel.current?.expand();
+    setYourMainHidden(false);
+    setYourAgents(false);
+  }
+  function toggleYourAgents() {
+    if (yourAgents) hideYourAgents();
+    else setYourAgents(true);
+  }
+  // Hiding the main part with the agents hidden brings them back first.
+  const hideYourMainOnOpen = useRef(false);
+  useEffect(() => {
+    if (!yourAgents || !hideYourMainOnOpen.current) return;
+    hideYourMainOnOpen.current = false;
+    requestAnimationFrame(() => yourMainPanel.current?.collapse());
+  }, [yourAgents]);
+  function toggleYourMain() {
+    if (!yourAgents) {
+      hideYourMainOnOpen.current = true;
+      return setYourAgents(true);
+    }
+    const pane = yourMainPanel.current;
+    if (!pane) return;
+    if (pane.isCollapsed()) pane.expand();
+    else pane.collapse();
   }
   // Words for irori mode's first column, from the routines page's request.
   const [yourSeed, setYourSeed] = useState<{ text: string; key: number }>();
@@ -1789,6 +1887,22 @@ function App() {
         fold();
       }
     }
+    // And Ctrl/⌘+Shift+A and P the agents and the main part beside them in irori mode.
+    if (
+      (e.metaKey || e.ctrlKey) &&
+      e.shiftKey &&
+      !e.altKey &&
+      !e.defaultPrevented &&
+      !startup &&
+      (level === 'overview' || level === 'routines') &&
+      yourBeside
+    ) {
+      const fold = { KeyA: toggleYourAgents, KeyP: toggleYourMain }[e.code];
+      if (fold) {
+        e.preventDefault();
+        fold();
+      }
+    }
   };
   useEffect(() => {
     const key = (e: KeyboardEvent) => onKey.current(e);
@@ -2002,8 +2116,13 @@ function App() {
         conversationId ? value.access : undefined,
         agentAccess,
       ),
-      model: modelFor(scopeId, agentId),
-      effort: effortFor(scopeId, agentId),
+      // And its own model and level; a new one starts with those last chosen.
+      ...runOf(
+        conversationId,
+        value.summary,
+        modelFor(scopeId, agentId),
+        effortFor(scopeId, agentId),
+      ),
       prompt: message,
     };
     if (behind(input.conversationId, value)) {
@@ -3008,6 +3127,7 @@ function App() {
     },
     toggleTerminal,
     toggleStage,
+    toggleYourMain,
     hideBoard: () => showBoard(false),
     chooseVault,
     environmentRestored,
@@ -3030,6 +3150,8 @@ function App() {
     setTabs,
     setSources,
     setColumns,
+    setModelStart,
+    setEffortStart,
     setModelChoice,
     setEffortChoice,
     setAccessChoice,
@@ -3317,7 +3439,8 @@ function App() {
           <DockColumnView
             column={column}
             owner="irori"
-            first={false}
+            // The first holds the button that brings the main part back, as in a vault.
+            first={index === 0 && yourBeside}
             shared={yourShared}
             active={active}
             you={you}
@@ -3327,6 +3450,8 @@ function App() {
             yourChoice={yourChoice}
             accessChoice={accessChoice}
             preferredAccess={agentAccess}
+            modelStart={modelStart}
+            effortStart={effortStart}
             modelChoice={modelChoice}
             effortChoice={effortChoice}
             skills={noSkills}
@@ -3334,11 +3459,12 @@ function App() {
             skillProblems={noProblems}
             sources={noSources}
             vaultAgent={vaultAgent}
-            stageHidden={false}
+            stageHidden={yourMainHidden}
             workspaceScopeIds={workspaceScopeIds}
             workspaceId={workspace?.id}
             yourKey={yourKey}
             canSplit={yourColumns.length < yourColumnLimit}
+            alone={yourColumns.length === 1}
             seed={column.id === yourFirst ? yourSeed : undefined}
             act={act}
           />
@@ -3897,6 +4023,8 @@ function App() {
                 yourChoice={yourChoice}
                 accessChoice={accessChoice}
                 preferredAccess={agentAccess}
+                modelStart={modelStart}
+                effortStart={effortStart}
                 modelChoice={modelChoice}
                 effortChoice={effortChoice}
                 skills={noSkills}
@@ -3984,6 +4112,11 @@ function App() {
               onShowYou={act.showYou}
               yourDock={yourDock}
               yourColumnCount={yourColumns.length}
+              mainPanel={yourMainPanel}
+              parts={{ main: !yourMainHidden, agents: yourAgents }}
+              onMainHidden={setYourMainHidden}
+              onToggleMain={toggleYourMain}
+              onToggleAgents={toggleYourAgents}
               yourBoard={boardShown ? { width: boardWidth, minimum: boardMinimum } : undefined}
               yourWatched={yourWatched}
               files={
@@ -4832,6 +4965,8 @@ function App() {
                               yourChoice={yourChoice}
                               accessChoice={accessChoice}
                               preferredAccess={agentAccess}
+                              modelStart={modelStart}
+                              effortStart={effortStart}
                               modelChoice={modelChoice}
                               effortChoice={effortChoice}
                               skills={composerSkills}

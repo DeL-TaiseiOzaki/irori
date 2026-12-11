@@ -144,6 +144,11 @@ disagree, this section stands.
   is. The page folds only beside the agents (Ctrl/⌘+Shift+P opens them first);
   the agents open and close with Ctrl/⌘+Shift+A as with their toggle. A folded
   pane is `inert`. Ctrl+B stays the editor's bold.
+  irori mode (0.3.45) folds its main part (the map, the files, the routines)
+  and the irori agent's columns the same way, with Ctrl/⌘+Shift+P and A and
+  the header's **メイン** and **エージェント**, as a lane's header does (ADR 089
+  D2). The main part is `collapsible` only beside the agents, and the first
+  column holds the button that brings it back.
   The session board (0.3.15) hides with its own header button and comes back
   with Ctrl/⌘+Shift+B, in a vault and in irori mode. Both set its window item
   (`sessions`), so the settings show the same choice and it holds over a
