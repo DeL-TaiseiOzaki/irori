@@ -456,9 +456,11 @@ export const hostArguments = {
   respond: z.tuple([
     id,
     z.boolean(),
+    // An answer is keyed by its question's id, which for Claude Code is the
+    // whole question text: a long question is as long a key.
     z
       .record(
-        z.string().max(256),
+        z.string().max(16000),
         z.union([z.string().max(16000), z.array(z.string().max(16000)).max(100)]),
       )
       .refine((value) => Object.keys(value).length <= 100)
