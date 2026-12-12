@@ -64,11 +64,15 @@ test('Host requests reject unknown/prototype methods and invalid arguments befor
   const scope = '00000000-0000-4000-8000-000000000000';
   await bridge.agentConversation(scope, 'pi', undefined);
   await bridge.agentConversation(scope, 'pi', scope);
+  // Claude Code keys an answer by its question's whole text, however long.
+  const question = '質問'.repeat(400);
+  await bridge.respond(scope, true, { [question]: 'はい' });
   assert.deepEqual(calls, [
     { name: 'spaces', args: [] },
     { name: 'saveWorkspace', args: ['Workspace', ['00000000-0000-4000-8000-000000000000']] },
     { name: 'agentConversation', args: [scope, 'pi', undefined] },
     { name: 'agentConversation', args: [scope, 'pi', scope] },
+    { name: 'respond', args: [scope, true, { [question]: 'はい' }] },
   ]);
 });
 
