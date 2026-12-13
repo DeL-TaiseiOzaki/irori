@@ -40,6 +40,12 @@ requests are on GitHub and are not listed here.
   - `tests/ssh-config.test.ts`, "what is shown of each host is what ssh itself
     resolves (ssh -G)": "Bad owner or permissions" (0.3.42 and 0.3.43).
   - `scripts/explorer-ui-smoke.ts`, at the system trash (0.3.43).
+- **A folder's existing Schema on real CLIs** (0.3.47,
+  [ADR 090](decisions/090-the-schema-a-folder-already-has.md)): skills in
+  `.claude/skills` and `.codex/skills`, `CLAUDE.md`, `GEMINI.md` and
+  `.agents/rules` reaching Claude Code, Codex and the Antigravity CLI were
+  checked with the protocol stand-ins only. That the Antigravity CLI reads
+  `GEMINI.md` and `.agents/rules` by itself is unconfirmed.
 - **Older gates.** Google consent and real Drive mounts, Japanese IME on an
   installed build, a real `gh` on github.com and real model runs on every CLI
   are tracked in [ACCEPTANCE](ACCEPTANCE.md) and the history. Check whether a
