@@ -19,8 +19,19 @@ const defaultLabels: Record<Layer, string> = {
   Knowledge_Base: 'Knowledge',
   contents: 'Contents',
 };
-/** The files at the top of a vault that belong to Schema: its agents' instructions and settings. */
-export const schemaFiles = ['AGENTS.md', 'CLAUDE.md', 'opencode.json', 'opencode.jsonc'];
+/**
+ * The files at the top of a vault that belong to Schema: its agents' instructions
+ * and settings. `opencode.json` stays here for a vault another tool configured,
+ * though irori no longer runs OpenCode (ADR 090).
+ */
+export const schemaFiles = [
+  'AGENTS.md',
+  'AGENTS.override.md',
+  'CLAUDE.md',
+  'GEMINI.md',
+  'opencode.json',
+  'opencode.jsonc',
+];
 /**
  * The repository's front page at the top of a vault is Schema too (ADR 028):
  * it introduces the checkout, it is not a knowledge page. Matched in any case,

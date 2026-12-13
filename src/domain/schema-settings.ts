@@ -1,12 +1,18 @@
-import { skillFile, skillName, skillsRoot } from './skills';
+import { skillFile, skillName } from './skills';
+import { ownInstructionFiles, ruleRootOf, skillRootOf } from './schema-sources';
 
 /**
  * The Schema section as settings: the instructions agents always read, the skill
  * packages, Claude Code's rules and its hooks. They stay ordinary files in the KB;
  * this module says which paths they are and reads and writes their shapes, so the
- * person fills in a form instead of editing front matter or JSON by hand.
+ * person fills in a form instead of editing front matter or JSON by hand. A new
+ * setting is written where irori keeps it (`AGENTS.md`, `.agents/skills`,
+ * `.claude/rules`); one a CLI already keeps in a place of its own (`CLAUDE.md`,
+ * `.claude/skills`, `.agents/rules`, …) is edited where it is (ADR 090).
  */
 export const instructionsFile = 'AGENTS.md';
+/** The instruction files at a folder's root: `AGENTS.md` and those one CLI reads beside it. */
+export const rootInstructionFiles: readonly string[] = [instructionsFile, ...ownInstructionFiles];
 export const rulesRoot = '.claude/rules';
 export const claudeSettingsFile = '.claude/settings.json';
 /** Claude Code's hook events, in the order its documentation lists them. */
@@ -28,16 +34,21 @@ export const hookEvents = [
 
 /** What the host lists for the Schema section beside the skills it already reads. */
 export interface SchemaSettings {
-  /** `AGENTS.md` when the brain has one, then each folder's `AGENTS.md` in its knowledge. */
+  /**
+   * The instruction files at the brain's root that it has (`AGENTS.md`, then
+   * `CLAUDE.md` and the like), then each folder's `AGENTS.md` in its knowledge.
+   */
   instructions: string[];
   /** Knowledge folders that could take their own `AGENTS.md`. */
   folders: string[];
-  /** `.claude/rules/*.md`. */
+  /** `.claude/rules/*.md`, then `.agents/rules/*.md`. */
   rules: string[];
   /** `.claude/settings.json` exists; its `hooks` are the hooks. */
   claudeSettings: boolean;
   /** The other files of each skill package, relative to its folder. */
   attachments: Record<string, string[]>;
+  /** Hook files one CLI keeps for itself and only it runs, such as `.codex/hooks.json`. */
+  ownHooks?: string[];
   /** A limit or an unreadable folder cut the knowledge walk short. */
   incomplete?: boolean;
 }
@@ -72,11 +83,10 @@ export function settingKind(relative: string): SettingKind | undefined {
   const parts = relative.split('/');
   if (parts.some((part) => !part || part === '.' || part === '..' || part.includes('\\')))
     return undefined;
-  if (relative === instructionsFile) return 'instructions';
+  if (rootInstructionFiles.includes(relative)) return 'instructions';
   if (relative === claudeSettingsFile) return 'settings';
-  if (relative.startsWith(`${rulesRoot}/`) && parts.length === 3 && ruleFileName(parts[2]))
-    return 'rule';
-  if (relative.startsWith(`${skillsRoot}/`) && parts.length >= 4) {
+  if (ruleRootOf(relative) && parts.length === 3 && ruleFileName(parts[2])) return 'rule';
+  if (skillRootOf(relative) && parts.length >= 4) {
     if (!skillName.safeParse(parts[2]).success) return undefined;
     const inside = parts.slice(3).join('/');
     return inside === skillFile || attachmentPath(inside) ? 'skill' : undefined;

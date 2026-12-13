@@ -6,16 +6,17 @@ import type { SearchService } from './search';
 import { isMissing, ordinaryFolders, replaceChecked, writeExclusive } from './local-json';
 import { textFileByteLimit } from '../domain/viewers';
 import { schemaPathOf, spaceFolder, type SchemaFolder } from './schema-folder';
-import { skillName, skillsRoot } from '../domain/skills';
+import { retiredFile, skillFile, skillName, skillsRoot } from '../domain/skills';
 import {
   attachmentPath,
   claudeSettingsFile,
   instructionsFile,
+  rootInstructionFiles,
   ruleFileName,
-  rulesRoot,
   settingKind,
   type SchemaSettings,
 } from '../domain/schema-settings';
+import { ownHookFiles, ruleRoots, skillRootOf, skillRoots } from '../domain/schema-sources';
 import type { Document } from '../domain/types';
 import { t } from '../domain/i18n';
 
@@ -29,18 +30,20 @@ const refused = () =>
       'This location cannot be changed as a Schema setting.',
     ),
   );
-const linkedSkill = (name: string) =>
+const linkedSkill = (folder: string) =>
   Error(
     t(
-      `${skillsRoot}/${name} はリンクです。名前の変更や削除はリンク先のフォルダで行ってください。`,
-      `${skillsRoot}/${name} is a link. Rename or delete it in the folder it leads to.`,
+      `${folder} はリンクです。名前の変更や削除はリンク先のフォルダで行ってください。`,
+      `${folder} is a link. Rename or delete it in the folder it leads to.`,
     ),
   );
 
 /**
  * Writes the files behind the Schema settings: `AGENTS.md` (the brain's and a
  * knowledge folder's), `.claude/rules/*.md`, `.claude/settings.json` and the files
- * of a skill package. Nothing else is reachable through it: the path must be one
+ * of a skill package, and the same settings where one CLI already keeps them
+ * (`CLAUDE.md`, `GEMINI.md`, `.agents/rules/*.md`, `.claude/skills`,
+ * `.codex/skills`; ADR 090). Nothing else is reachable through it: the path must be one
  * `settingKind` names, in the layer that kind belongs to, inside the brain, and no
  * folder on the way or the file itself may be an alias, except a folder linked to
  * a folder of the same name elsewhere in the brain's Schema (`.agents/skills` to
@@ -60,10 +63,14 @@ export class SchemaSettingsService {
   /** The instructions, rules and skill files a brain has; skills themselves come from `skills`. */
   async list(scopeId: string): Promise<SchemaSettings> {
     const folder = await this.folderOf(scopeId);
-    const top = await folder.entries('');
-    const instructions = top.some((entry) => entry.path === instructionsFile && !entry.directory)
-      ? [instructionsFile]
-      : [];
+    const present = async (file: string) => {
+      const parent = path.posix.dirname(file);
+      return (await this.optional(() => folder.entries(parent === '.' ? '' : parent))).some(
+        (entry) => entry.path === file && !entry.directory && !entry.blocked,
+      );
+    };
+    const instructions: string[] = [];
+    for (const file of rootInstructionFiles) if (await present(file)) instructions.push(file);
     const folders: string[] = [];
     const nested: string[] = [];
     const walk = folder.knowledge
@@ -79,24 +86,30 @@ export class SchemaSettingsService {
           },
         )
       : { incomplete: false };
-    const rules = (await this.optional(() => folder.entries(rulesRoot)))
-      .filter((entry) => !entry.directory && !entry.blocked && ruleFileName(entry.name))
-      .map((entry) => entry.path);
-    const claudeSettings = (await this.optional(() => folder.entries('.claude'))).some(
-      (entry) => entry.path === claudeSettingsFile && !entry.directory && !entry.blocked,
-    );
+    const rules: string[] = [];
+    for (const root of ruleRoots)
+      rules.push(
+        ...(await this.optional(() => folder.entries(root)))
+          .filter((entry) => !entry.directory && !entry.blocked && ruleFileName(entry.name))
+          .map((entry) => entry.path)
+          .sort((a, b) => a.localeCompare(b)),
+      );
+    const claudeSettings = await present(claudeSettingsFile);
     const attachments: SchemaSettings['attachments'] = {};
-    for (const entry of await this.optional(() => folder.entries(skillsRoot))) {
-      if (!entry.directory || entry.blocked || !skillName.safeParse(entry.name).success) continue;
-      attachments[entry.name] = await this.attachments(folder, entry.path);
+    for (const name of await this.skillNames(folder)) {
+      const directory = await this.skillFolder(folder, name);
+      attachments[name] = await this.attachments(folder, directory);
     }
+    const ownHooks: string[] = [];
+    for (const { file } of ownHookFiles) if (await present(file)) ownHooks.push(file);
     const taken = new Set(nested.map((file) => path.posix.dirname(file)));
     return {
       instructions: [...instructions, ...nested.sort((a, b) => a.localeCompare(b))],
       folders: folders.filter((folder) => !taken.has(folder)).sort((a, b) => a.localeCompare(b)),
-      rules: rules.sort((a, b) => a.localeCompare(b)),
+      rules,
       claudeSettings,
       attachments,
+      ...(ownHooks.length ? { ownHooks } : {}),
       ...(walk.incomplete || folders.length >= folderLimit ? { incomplete: true } : {}),
     };
   }
@@ -184,9 +197,11 @@ export class SchemaSettingsService {
     return this.queue.run(async () => {
       skillName.parse(name);
       if (to !== null) skillName.parse(to);
-      const from = await this.folder(await this.folderOf(scopeId), `${skillsRoot}/${name}`, false);
+      const schema = await this.folderOf(scopeId);
+      const directory = await this.skillFolder(schema, name);
+      const from = await this.folder(schema, directory, false);
       // Renaming or removing a linked package would act on the link, not the skill.
-      if ((await fs.lstat(from)).isSymbolicLink()) throw linkedSkill(name);
+      if ((await fs.lstat(from)).isSymbolicLink()) throw linkedSkill(directory);
       if (to === null) {
         // The folder itself was checked; rm removes links inside it without following them.
         await fs.rm(from, { recursive: true });
@@ -207,6 +222,34 @@ export class SchemaSettingsService {
         );
       await fs.rename(from, destination);
     });
+  }
+
+  /** Every skill package folder's name, across the skill folders, each once. */
+  private async skillNames(schema: SchemaFolder) {
+    const names = new Set<string>();
+    for (const root of skillRoots)
+      for (const entry of await this.optional(() => schema.entries(root)))
+        if (entry.directory && !entry.blocked && skillName.safeParse(entry.name).success)
+          names.add(entry.name);
+    return [...names];
+  }
+
+  /**
+   * Where a skill of this name is kept: the first skill folder holding a
+   * package of it, as the listing takes it, or where irori writes a new one.
+   */
+  private async skillFolder(schema: SchemaFolder, name: string) {
+    const entries = (relative: string) => schema.entries(relative).catch(() => []);
+    for (const root of skillRoots)
+      if (
+        (await entries(`${root}/${name}`)).some(
+          (entry) => !entry.directory && (entry.name === skillFile || entry.name === retiredFile),
+        )
+      )
+        return `${root}/${name}`;
+    for (const root of skillRoots)
+      if ((await entries(root)).some((entry) => entry.name === name)) return `${root}/${name}`;
+    return `${skillsRoot}/${name}`;
   }
 
   private async optional<T>(read: () => Promise<T[]>) {
@@ -239,7 +282,7 @@ export class SchemaSettingsService {
     const layer = schema.layer(relative);
     if (
       !kind ||
-      (kind === 'instructions' && relative !== instructionsFile
+      (kind === 'instructions' && !rootInstructionFiles.includes(relative)
         ? layer !== 'Knowledge_Base'
         : layer !== 'schema')
     )
@@ -269,7 +312,7 @@ export class SchemaSettingsService {
   /** Removes the folders a deletion emptied inside a skill package, never the package itself. */
   private async prune(schema: SchemaFolder, relative: string) {
     const parts = relative.split('/');
-    if (!relative.startsWith(`${skillsRoot}/`)) return;
+    if (!skillRootOf(relative)) return;
     const root = schema.root;
     for (let end = parts.length - 1; end > 3; end--) {
       const folder = path.join(root, ...parts.slice(0, end));

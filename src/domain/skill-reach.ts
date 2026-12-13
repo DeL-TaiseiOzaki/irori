@@ -1,3 +1,4 @@
+import type { SkillRoot } from './schema-sources';
 import type { AgentId } from './types';
 
 /**
@@ -34,6 +35,8 @@ export const userSkillRoots = [...new Set(Object.values(skillReachRules).flatMap
 
 export type SkillReachEntry = {
   name: string;
+  /** The skill folder the package is in; `.agents/skills` when absent. */
+  root?: SkillRoot;
   /** The retirement reason, when the name is a retired one. */
   retired?: string;
   /** Home-relative directories holding a same-named `SKILL.md`; never a machine path. */
