@@ -39,28 +39,12 @@ await writeFile(path.join(root, 'second.md'), '# Other note\n');
 await writeFile(path.join(root, 'My Note.md'), '# Spaced note\n');
 const bin = path.join(base, 'bin');
 await mkdir(bin);
-for (const id of ['pi', 'opencode', 'hermes', 'agy'])
+for (const id of ['codex', 'agy'])
   await writeFile(
     path.join(bin, id),
     `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run(${JSON.stringify(id)}));\n`,
     { mode: 0o700 },
   );
-// Codex's app server, enough to list its skills for the composer's commands (ADR 040).
-await writeFile(
-  path.join(bin, 'codex'),
-  `#!/usr/bin/env node
-if (process.argv.includes('--version')) { console.log('codex-cli 9.9.9'); process.exit(0); }
-const send = (value) => process.stdout.write(JSON.stringify(value) + '\\n');
-require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
-  const m = JSON.parse(line);
-  if (!m.method || m.id === undefined) return;
-  send({ id: m.id, result: m.method === 'skills/list'
-    ? { data: [{ cwd: '', errors: [], skills: [{ name: 'weekly', description: 'Writes the weekly review.', path: '/skills/weekly/SKILL.md', enabled: true }] }] }
-    : {} });
-});
-`,
-  { mode: 0o700 },
-);
 await chooseJapanese(files.dataDir);
 await showEveryWindowItem(files.dataDir);
 const env = {
@@ -95,8 +79,8 @@ try {
     .getByRole('navigation', { name: '設定の項目' })
     .getByRole('button', { name: '共通' })
     .click();
-  // Each fixture CLI answers `--version` with its name and "fixture".
-  await expect(sheet.getByText(/\d fixture$/).first()).toBeVisible();
+  // Each fixture CLI answers `--version`.
+  await expect(sheet.getByText(/^codex-cli \d/).first()).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
   await page.getByRole('button', { name: '新しい会話', exact: true }).click();
@@ -104,23 +88,20 @@ try {
   // The conversation's model, thinking level and access, in one menu under the instruction box.
   // The window is replaced when irori restarts below, so the menu is looked up each time.
   const run = () => runSettings(page);
-  for (const agent of ['pi', 'opencode']) {
+  for (const agent of ['codex', 'antigravity'] as const) {
     await page.getByLabel('エージェント', { exact: true }).selectOption(agent);
     // This pass is about native approvals, so each CLI runs in its standard access.
     await run().access('default');
-    if (agent === 'pi') {
-      // Pi has one access only: the menu says it and offers no other.
-      await run().open();
-      await expect(run().menu.getByRole('menuitemradio', { name: /承認なし/ })).toHaveAttribute(
-        'aria-disabled',
-        'true',
-      );
-      await expect(run().choice('フルアクセス')).toHaveCount(0);
-      await run().close();
+    if (agent === 'antigravity') {
+      // The Antigravity CLI asks nothing during a turn; its edit of the note is read below.
+      await page.getByLabel('エージェントへの指示').fill('ordinary request');
+      await page.getByRole('button', { name: '送信', exact: true }).click();
+      await expect(page.locator('.message.done').last()).toContainText('完了');
+      continue;
     }
     await page.getByLabel('エージェントへの指示').fill('dialog');
     await page.getByRole('button', { name: '送信', exact: true }).click();
-    if (agent === 'pi') {
+    if (agent === 'codex') {
       await page.getByRole('button', { name: 'note', exact: true }).click();
       await page.locator('.ProseMirror').click();
       await page.keyboard.press('ControlOrMeta+End');
@@ -144,21 +125,10 @@ try {
       await expect(page.locator('.ProseMirror')).toContainText('Other note');
     }
     await page.locator('.request').getByRole('button', { name: '拒否', exact: true }).click();
-    if (agent === 'opencode') {
-      // A question offering several choices takes them as checkboxes, beside an answer of one's own.
-      const question = page.getByRole('group', { name: 'エージェントからの質問' });
-      await question.getByRole('checkbox', { name: 'Choice', exact: true }).click();
-      await question.getByRole('checkbox', { name: 'Second', exact: true }).click();
-      await expect(question.getByRole('checkbox', { name: 'Second', exact: true })).toHaveAttribute(
-        'aria-checked',
-        'true',
-      );
-      await expect(question.getByRole('checkbox', { name: /^その他/ })).toBeVisible();
-      await page.screenshot({ path: 'test-results/irori-question.png' });
-    } else await page.getByLabel('Fixture answer', { exact: true }).fill('Choice');
+    await page.getByLabel('Fixture answer', { exact: true }).fill('Choice');
     await page.getByRole('button', { name: '回答する', exact: true }).click();
     await expect(page.locator('.message.done').last()).toContainText('完了');
-    if (agent === 'pi') {
+    if (agent === 'codex') {
       await expect(page.locator('.message.done')).toHaveCount(2);
       const observations = await page.evaluate(
         (id) => window.irori.knowledgeHistory(id),
@@ -329,7 +299,7 @@ try {
         page.on('pageerror', (error) => errors.push(String(error)));
         await page.locator('.workspace-card').filter({ hasText: 'マイワークスペース' }).click();
         await page.getByRole('button', { name: 'vault agent', exact: true }).click();
-        await page.getByLabel('エージェント', { exact: true }).selectOption('pi');
+        await page.getByLabel('エージェント', { exact: true }).selectOption('codex');
         await expect(page.getByLabel('送信待ち', { exact: true })).toContainText(
           'after cancellation',
         );
@@ -340,7 +310,7 @@ try {
         await expect(page.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
         expect((await requests()).length).toBe(3);
         const pending = await page.evaluate(
-          (id) => window.irori.agentConversation(id, 'pi'),
+          (id) => window.irori.agentConversation(id, 'codex'),
           space.scopeId,
         );
         expect(pending.queued[0].notePath).toBe('second.md');
@@ -365,18 +335,18 @@ try {
       await page.reload();
       await page.locator('.workspace-card').filter({ hasText: 'マイワークスペース' }).click();
       await page.getByRole('button', { name: 'vault agent', exact: true }).click();
-      await page.getByLabel('エージェント', { exact: true }).selectOption('pi');
+      await page.getByLabel('エージェント', { exact: true }).selectOption('codex');
       await expect(page.locator('.message.done')).toHaveCount(5);
       await expect(page.locator('.request')).toHaveCount(0);
       await expect(page.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
     }
   }
-  expect(await readFile(path.join(root, 'note.md'), 'utf8')).toContain('Fixture OpenCode edit');
+  expect(await readFile(path.join(root, 'note.md'), 'utf8')).toContain('Fixture Antigravity edit');
   // The person's line from earlier in the conversation is counted and the line
-  // the OpenCode fixture appended is not; a line the person types and saves is.
+  // the Antigravity fixture appended is not; a line the person types and saves is.
   await page.getByRole('button', { name: 'note', exact: true }).click();
   const editor = page.locator('.ProseMirror');
-  await expect(editor).toContainText('Fixture OpenCode edit');
+  await expect(editor).toContainText('Fixture Antigravity edit');
   await expect.poll(() => authorship(page)).toContain('人が書いた行 1');
   await editor.click();
   await page.keyboard.press('ControlOrMeta+End');
@@ -398,7 +368,7 @@ try {
   await expect(page.getByLabel('人の行を伝える', { exact: true })).not.toBeChecked();
   // An assistant reply is Markdown: it reaches the conversation as structure, not
   // as the characters the model wrote.
-  await page.getByLabel('エージェント', { exact: true }).selectOption('pi');
+  await page.getByLabel('エージェント', { exact: true }).selectOption('codex');
   await page.getByLabel('エージェントへの指示').fill('markdown fixture');
   await page.getByRole('button', { name: '送信', exact: true }).click();
   await expect(page.locator('.message-markdown li').first()).toContainText('note.md を開く');
@@ -446,7 +416,7 @@ try {
   await pathLinks.filter({ hasText: 'note.md' }).first().click();
   await expect(page.locator('.ProseMirror')).toContainText('Harness fixture');
   await page.screenshot({ path: 'test-results/irori-path-links.png' });
-  // Files go with an instruction, picked or pasted as an image; Pi is shown the picture.
+  // Files go with an instruction, picked or pasted as an image; Codex is given the picture as a file.
   await page.locator('.composer input[type=file]').setInputFiles({
     name: 'notes.txt',
     mimeType: 'text/plain',
@@ -479,10 +449,11 @@ try {
     .map((line) => JSON.parse(line))
     .filter((entry) => entry.type === 'prompt')
     .at(-1);
-  expect(prompt.images).toEqual([{ type: 'image', data: onePixel, mimeType: 'image/png' }]);
+  expect(prompt.images).toHaveLength(1);
+  expect((await readFile(prompt.images[0].path)).toString('base64')).toBe(onePixel);
   expect(prompt.message).toContain('notes.txt');
   await page.screenshot({ path: 'test-results/irori-attachments-sent.png' });
-  await page.getByLabel('エージェント', { exact: true }).selectOption('opencode');
+  await page.getByLabel('エージェント', { exact: true }).selectOption('antigravity');
   // A brain's vault agent starts in standard access; full access is the person's choice.
   await run().access('default');
   await run().choose('フルアクセス');
@@ -490,7 +461,7 @@ try {
   // In use, full access is said on the button itself (ADR 053).
   await expect(run().button).toContainText('フルアクセス');
   await page.getByLabel('エージェントへの指示').fill('access fixture');
-  // Count only once OpenCode's saved conversation has loaded.
+  // Count only once the saved conversation has loaded.
   await expect(page.getByText('保存した会話を読み込んでいます…')).toHaveCount(0);
   await expect(page.getByRole('button', { name: '送信', exact: true })).toBeEnabled();
   let doneCount = await page.locator('.message.done').count();
@@ -500,14 +471,18 @@ try {
   await expect
     .poll(
       async () =>
-        (await page.evaluate((id) => window.irori.agentConversation(id, 'opencode'), space.scopeId))
-          .session.access,
+        (
+          await page.evaluate(
+            (id) => window.irori.agentConversation(id, 'antigravity'),
+            space.scopeId,
+          )
+        ).session.access,
     )
     .toBe('full-access');
-  // Another CLI is another conversation (ADR 017 D2): back on OpenCode, the log is empty,
+  // Another CLI is another conversation (ADR 017 D2): back on the Antigravity CLI, the log is empty,
   // and the new conversation starts in the standard access, not the last one's.
-  await page.getByLabel('エージェント', { exact: true }).selectOption('pi');
-  await page.getByLabel('エージェント', { exact: true }).selectOption('opencode');
+  await page.getByLabel('エージェント', { exact: true }).selectOption('codex');
+  await page.getByLabel('エージェント', { exact: true }).selectOption('antigravity');
   await run().access('default');
   await expect(page.locator('.message.done')).toHaveCount(0);
   doneCount = 0;
@@ -518,8 +493,12 @@ try {
   await expect
     .poll(
       async () =>
-        (await page.evaluate((id) => window.irori.agentConversation(id, 'opencode'), space.scopeId))
-          .session.access,
+        (
+          await page.evaluate(
+            (id) => window.irori.agentConversation(id, 'antigravity'),
+            space.scopeId,
+          )
+        ).session.access,
     )
     .toBe('default');
   // Typing `/` offers the CLI's commands and skills; a choice fills the box (ADR 040).
@@ -553,19 +532,19 @@ try {
       .split('\n')
       .map((line) => JSON.parse(line));
   const levels = () => run().menu.getByRole('group', { name: '思考量', exact: true });
-  await page.getByLabel('エージェント', { exact: true }).selectOption('pi');
+  await page.getByLabel('エージェント', { exact: true }).selectOption('codex');
   await run().model('');
   await run().open();
-  await expect(run().choice('openai/gpt-fixture')).toHaveCount(1);
-  await run().choice('anthropic/claude-fixture').click();
-  // Under it, the thinking level Pi takes for every model; the menu stays open for both.
+  await expect(run().choice('gpt-fixture')).toHaveCount(1);
+  await run().choice('gpt-other').click();
+  // Under it, the thinking levels the model takes; the menu stays open for both.
   await expect(levels().getByRole('menuitemradio', { name: 'xhigh', exact: true })).toHaveCount(1);
   await run().choice('high').click();
   await run().close();
-  await run().model('anthropic/claude-fixture');
+  await run().model('gpt-other');
   await run().effort('high');
   // The button names both in its own words.
-  await expect(run().button).toContainText('anthropic/claude-fixture');
+  await expect(run().button).toContainText('gpt-other');
   await expect(run().button).toContainText('high');
   await page.getByLabel('エージェントへの指示').fill('model fixture');
   await page.getByRole('button', { name: '送信', exact: true }).click();
@@ -574,74 +553,43 @@ try {
     expect
       .poll(async () => {
         const value = await page.evaluate(
-          ([id, cli]) => window.irori.agentConversation(id, cli as 'pi'),
+          ([id, cli]) => window.irori.agentConversation(id, cli as 'codex'),
           [space.scopeId, agent],
         );
         return !value.activeRunId && value.events.at(-1)?.type === 'done';
       })
       .toBe(true);
-  await settled('pi');
-  expect(
-    (await fixtureLog())
-      .filter((call) => call.type === 'launch')
-      .at(-1)
-      .args.slice(2, 6),
-  ).toEqual(['--provider', 'anthropic', '--model', 'claude-fixture']);
-  expect(
-    (await fixtureLog()).filter((call) => call.type === 'set_thinking_level').at(-1)?.level,
-  ).toBe('high');
+  await settled('codex');
+  const turn = (await fixtureLog()).filter((call) => call.type === 'prompt').at(-1);
+  expect(turn.model).toBe('gpt-other');
+  expect(turn.effort).toBe('high');
   // The model and level are the conversation's own (ADR 059 D2): the host keeps those its
   // last run used, a new conversation starts with those last chosen for its CLI, and a
   // choice made there leaves the other conversation as it was.
   const rows = await page.evaluate((id) => window.irori.agentConversations(id), space.scopeId);
   const [chosen] = rows.flatMap((row) =>
-    'model' in row && row.model === 'anthropic/claude-fixture' ? [row] : [],
+    'model' in row && row.model === 'gpt-other' ? [row] : [],
   );
   expect(chosen?.effort).toBe('high');
   await page.getByRole('button', { name: '新しい会話', exact: true }).click();
   await expect(page.locator('.message.user')).toHaveCount(0);
-  await run().model('anthropic/claude-fixture');
+  await run().model('gpt-other');
   await run().effort('high');
   await run().open();
-  await run().choice('openai/gpt-fixture').click();
+  await run().choice('gpt-fixture').click();
   await run().choice('既定').click();
   await run().close();
-  await run().model('openai/gpt-fixture');
+  await run().model('gpt-fixture');
   await run().effort('');
   const openTabs = page.getByRole('tablist', { name: '開いている会話' });
   await openTabs.getByRole('tab', { name: chosen!.title, exact: true }).click();
   await expect(page.locator('.message.user').last()).toHaveText('model fixture');
-  await run().model('anthropic/claude-fixture');
+  await run().model('gpt-other');
   await run().effort('high');
   await openTabs.getByRole('tab', { name: '新しい会話', exact: true }).click();
   await expect(page.locator('.message.user')).toHaveCount(0);
-  await run().model('openai/gpt-fixture');
+  await run().model('gpt-fixture');
   await run().effort('');
-  // Hermes Agent lists no models: a name is typed in. It starts in standard access.
-  await page.getByLabel('エージェント', { exact: true }).selectOption('hermes');
-  await run().access('default');
-  await run().choose('フルアクセス');
-  await run().model('');
-  // It takes no thinking level, so none is offered.
-  await run().open();
-  await expect(levels()).toHaveCount(0);
-  await run().menu.getByRole('menuitem', { name: 'その他…', exact: true }).click();
-  await page.getByLabel('モデル名', { exact: true }).fill('vendor/model-x');
-  await page.getByLabel('モデル名', { exact: true }).press('Enter');
-  await run().model('vendor/model-x');
-  await page.getByLabel('エージェントへの指示').fill('hermes fixture');
-  await page.getByRole('button', { name: '送信', exact: true }).click();
-  await expect(page.locator('.message.user').last()).toHaveText('hermes fixture');
-  await settled('hermes');
-  await expect(page.locator('.message.done').last()).toContainText('完了');
-  await expect(page.locator('.conversation')).toContainText('の応答');
-  const hermesCall = (await fixtureLog()).filter((call) => call.kind === 'hermes').at(-1);
-  expect(hermesCall.prompt).toContain('hermes fixture');
-  expect(hermesCall.args.slice(5)).toEqual(['-m', 'vendor/model-x', '--yolo']);
-  expect(
-    (await page.evaluate((id) => window.irori.agentConversation(id, 'hermes'), space.scopeId))
-      .session.state,
-  ).toBe('saved');
   // The Antigravity CLI lists its models, each naming its own level, so no level is offered.
   await page.getByLabel('エージェント', { exact: true }).selectOption('antigravity');
   await run().access('default');
@@ -668,15 +616,17 @@ try {
   // Each CLI's conversations are in the vault's history; opening one shows its log.
   await page.getByRole('button', { name: '履歴', exact: true }).click();
   const history = page.getByRole('region', { name: '履歴' });
-  await expect(history.locator('.history-row').filter({ hasText: 'Hermes Agent' })).toHaveCount(1);
+  await expect(
+    history.locator('.history-row').filter({ hasText: 'Antigravity CLI' }).first(),
+  ).toBeVisible();
   await history
     .locator('.history-row')
     .filter({ hasText: /^dialog/ })
-    .filter({ hasText: 'Pi' })
+    .filter({ hasText: 'Codex' })
     .getByRole('button')
     .first()
     .click();
-  await expect(page.getByLabel('エージェント', { exact: true })).toHaveValue('pi');
+  await expect(page.getByLabel('エージェント', { exact: true })).toHaveValue('codex');
   await expect(page.locator('.message.user').first()).toHaveText('dialog');
   expect(errors).toEqual([]);
   await writeFile(
@@ -685,11 +635,11 @@ try {
       {
         evidence: 'Explicit protocol fixtures; no native model inference',
         checks: [
-          'Pi/OpenCode panel selection',
-          'models from the CLI list in the conversation menu, and a typed Hermes model with its full access',
+          'Codex/Antigravity CLI panel selection',
+          'models from the CLI list in the conversation menu',
           'Antigravity CLI selection, its listed model and full access over stream-json stdin',
-          'thinking level for Pi reaching set_thinking_level, absent for Hermes',
-          'native access selection, unsupported Pi modes hidden, and fresh session after downgrade',
+          'thinking level for Codex reaching its turn, absent for the Antigravity CLI',
+          'native access selection and fresh session after downgrade',
           'compact assistant with optional session diagnostics and keyboard dismissal',
           'new conversation intent and cancellation preserve the composer',
           'native-shaped denial and question responses',

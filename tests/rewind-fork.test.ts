@@ -67,18 +67,24 @@ lines.on('line', line => {
 lines.on('close', () => process.exit(0));
 `;
 
-// Hermes Agent, a CLI irori cannot continue from a point of its session.
-const hermesFixture = `#!/usr/bin/env node
+// The Antigravity CLI, a CLI irori cannot continue from a point of its session:
+// one `user` event in, `init`, a reply and one `result` out.
+const agyFixture = `#!/usr/bin/env node
 const fs = require('node:fs');
-let prompt = '';
-process.stdin.on('data', chunk => (prompt += chunk));
+const args = process.argv.slice(2);
+if (args[0] === '--version') { console.log('1.4.2'); process.exit(0); }
+let input = '';
+process.stdin.on('data', chunk => (input += chunk));
 process.stdin.on('end', () => {
-  fs.appendFileSync('hermes.jsonl', JSON.stringify({prompt}) + '\\n');
+  const prompt = JSON.parse(input.trim()).message.content;
+  const resumed = args.includes('--conversation') ? args[args.indexOf('--conversation') + 1] : undefined;
+  fs.appendFileSync('agy.jsonl', JSON.stringify({prompt, resumed}) + '\\n');
   const said = prompt.trim().split('\\n').at(-1);
+  const id = resumed ?? 'agy-conversation';
   const send = value => process.stdout.write(JSON.stringify(value) + '\\n');
-  send({type:'system',subtype:'init',session_id:'hermes-session'});
-  send({type:'text',text:'reply to ' + said});
-  send({type:'result',session_id:'hermes-session',exit_code:0});
+  send({event:'init',conversation_id:id,init:{model:'fixture',cwd:process.cwd(),permission_mode:'request-review'}});
+  send({event:'step_update',step_update:{conversation_id:id,step_index:0,state:'DONE',step_type:'agent_response',text_delta:'reply to ' + said}});
+  send({event:'result',result:{conversation_id:id,num_turns:1,duration_seconds:0.1,status:'SUCCESS',response:'reply to ' + said}});
 });
 `;
 
@@ -95,7 +101,7 @@ async function setup(t: TestContext) {
   await mkdir(root);
   await writeFile(path.join(bin, 'codex'), codexFixture, { mode: 0o700 });
   await writeFile(path.join(bin, 'claude'), claudeFixture, { mode: 0o700 });
-  await writeFile(path.join(bin, 'hermes'), hermesFixture, { mode: 0o700 });
+  await writeFile(path.join(bin, 'agy'), agyFixture, { mode: 0o700 });
   process.env.PATH = bin + path.delimiter + previous;
   const files = new FileService(path.join(base, 'device'));
   await files.init();
@@ -241,26 +247,30 @@ test(
   { skip: process.platform === 'win32' && 'POSIX protocol fixture executable', timeout: 30000 },
   async (t) => {
     const { space, service, say, shown, log } = await setup(t);
-    const id = service.createConversation(space.scopeId, 'hermes');
-    await say('hermes', id, 'alpha');
-    await say('hermes', id, 'beta');
+    const id = service.createConversation(space.scopeId, 'antigravity');
+    await say('antigravity', id, 'alpha');
+    await say('antigravity', id, 'beta');
     // The second turn continued the session without the conversation retold.
-    assert.doesNotMatch((await log('hermes.jsonl'))[1].prompt, /Earlier in this conversation/);
-    const beta = (await shown('hermes', id)).find((event) => event.text === 'beta')!;
+    const second = (await log('agy.jsonl'))[1];
+    assert.equal(second.resumed, 'agy-conversation');
+    assert.doesNotMatch(second.prompt, /Earlier in this conversation/);
+    const beta = (await shown('antigravity', id)).find((event) => event.text === 'beta')!;
     await service.rewind(space.scopeId, id, beta.id!);
-    await say('hermes', id, 'gamma');
-    const retold = (await log('hermes.jsonl'))[2].prompt as string;
+    await say('antigravity', id, 'gamma');
+    const third = (await log('agy.jsonl'))[2];
+    assert.equal(third.resumed, undefined, 'a new session, not the one that heard beta');
+    const retold = third.prompt as string;
     assert.match(retold, /Earlier in this conversation/);
     assert.match(retold, /User: alpha\n\nAgent: reply to alpha/);
     assert.doesNotMatch(retold, /beta/);
     assert.match(retold, /gamma$/);
-    const shownNow = await shown('hermes', id);
+    const shownNow = await shown('antigravity', id);
     assert.ok(shownNow.some((event) => /これまでの会話|conversation so far/.test(event.text)));
     // A copy, too, retells what it holds.
     const done = shownNow.find((event) => event.type === 'done')!;
     const copy = await service.fork(space.scopeId, id, done.id!);
-    await say('hermes', copy, 'delta');
-    const copied = (await log('hermes.jsonl')).at(-1).prompt as string;
+    await say('antigravity', copy, 'delta');
+    const copied = (await log('agy.jsonl')).at(-1).prompt as string;
     assert.match(copied, /User: alpha/);
     assert.doesNotMatch(copied, /gamma/);
   },

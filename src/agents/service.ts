@@ -24,16 +24,11 @@ import { rm } from 'node:fs/promises';
 import writeFileAtomic from 'write-file-atomic';
 import { agentIds, agentNames } from '../domain/types';
 import { defaultAgentAccess, requireAgentAccess } from '../domain/agent-access';
-import { runPi } from './pi';
-import { runOpenCode } from './opencode';
-import { mergeOpenCodeConfig } from './opencode-config';
-import { runHermes } from './hermes';
 import { runAntigravity } from './antigravity';
 import { codexServer, initializeCodex, refuseCodex } from './codex';
 import { ModelCatalog } from './models';
 import { CommandCatalog, codexSkills, commandWords } from './commands';
 import { ConfigApprovals, type ConfigPlace, type FoundConfig } from './config-approval';
-import { personLinesBridge } from './person-lines';
 import { handOffTaskLimit, iroriBridge } from './irori-bridge';
 import type { HandOff, HandOffResult, HandedTask, RemoteVaults } from './remote-vaults';
 import { isReachCommand, reachVault } from './vault-reach';
@@ -116,7 +111,6 @@ import {
   antigravityHookFolder,
   codexHookConfig,
   forwardedHookBridge,
-  hookBridge,
   pruneAntigravityHookFolders,
   type BridgeEvent,
 } from './hook-bridge';
@@ -129,14 +123,7 @@ import {
   unlinkClaudeSkills,
   type LinkedSkill,
 } from './claude-skills';
-import {
-  giveSkills,
-  openCodeSkillNames,
-  openCodeSkillPaths,
-  pruneGivenSkills,
-  removeGivenSkills,
-  type GivenSkills,
-} from './given-skills';
+import { giveSkills, pruneGivenSkills, removeGivenSkills, type GivenSkills } from './given-skills';
 import { spaceFolder } from '../host/schema-folder';
 import { t } from '../domain/i18n';
 import type { YourAiService } from '../host/you';
@@ -155,9 +142,7 @@ import {
 import { categoryName } from '../domain/brains';
 import { agentWord, hasLayer, kindWord, knowledgeFolder, shownFolder } from '../domain/layers';
 import {
-  brainOfPath,
   onThisDevice,
-  editedPath,
   vaultOf,
   toolFile,
   writeDecision,
@@ -257,7 +242,6 @@ const atLeast = (version: number[], than: number[]) => {
 /** What a CLI is started with besides the request, made once per run (ADR 058). */
 type CliSetup = {
   env?: NodeJS.ProcessEnv;
-  args: string[];
   /** Folders added to the CLI's workspace: the Antigravity CLI's folder of hooks. */
   folders: string[];
   closers: (() => void)[];
@@ -265,8 +249,6 @@ type CliSetup = {
   forwarded?: Awaited<ReturnType<typeof forwardedHookBridge>>;
   /** Codex: the events its hooks hand irori. */
   codexHooks?: string[];
-  /** OpenCode: whether its plugin has spoken to irori, so the Schema's tool hooks are live. */
-  loaded?: { heard: boolean };
 };
 /** Only the digests that are there, as the native record keeps them. */
 const heardDigests = (heard: Heard) =>
@@ -341,8 +323,6 @@ type Run = {
   reply: Tail;
   /** What hooks said after the turn could take it, for its next turn. */
   later: string[];
-  /** Hooks still running for calls the CLI reported once they ran. */
-  pending: Set<Promise<void>>;
   /** What the CLI is started with besides the request, made on its first turn. */
   setup?: CliSetup;
   /** The session handle the CLI last named in this run. */
@@ -378,7 +358,7 @@ type Run = {
   commands?: () => void;
   /** For Claude Code: the folder of links to the skills it does not find itself (ADR 049). */
   claudeSkills?: string;
-  /** For Codex, OpenCode and the Antigravity CLI: the shared Schema's skills irori gives it (ADR 066). */
+  /** For Codex and the Antigravity CLI: the shared Schema's skills irori gives it (ADR 066). */
   givenSkills?: GivenSkills;
   /** The folder's sub-agents this CLI does not load itself, and those it must not use (ADR 050). */
   subAgents?: { foreign: AgentDefinition[]; refused: string[] };
@@ -1035,7 +1015,6 @@ export class AgentService {
       sent: {},
       reply: new Tail(20_000),
       later: [],
-      pending: new Set(),
       title,
       accepted,
       accept,
@@ -1462,13 +1441,12 @@ export class AgentService {
     }
   }
   /**
-   * Gives Codex, OpenCode and the Antigravity CLI the shared Schema's skills as
-   * their own (ADR 066). Each finds the folder's `.agents/skills` itself, so a
-   * shared skill goes only where the folder has no skill folder of its name
-   * (a malformed or retired one too), nor, for OpenCode, one in its
-   * `.claude/skills` or `.opencode/skills`. OpenCode and the Antigravity CLI get
-   * copies, as either would change the shared Schema through a link. A failure
-   * leaves the skills to the words, as before, and says so.
+   * Gives Codex and the Antigravity CLI the shared Schema's skills as their own
+   * (ADR 066). Each finds the folder's `.agents/skills` itself, so a shared skill
+   * goes only where the folder has no skill folder of its name (a malformed or
+   * retired one too). The Antigravity CLI gets copies, as it would change the
+   * shared Schema through a link. A failure leaves the skills to the words, as
+   * before, and says so.
    */
   private async giveSharedSkills(
     run: Run,
@@ -1479,7 +1457,7 @@ export class AgentService {
   ) {
     const reach = sharedSkillReach[input.agent];
     if (!shared?.skills.length) return;
-    if (reach !== 'extra-root' && reach !== 'config-path' && reach !== 'workspace-copy') return;
+    if (reach !== 'extra-root' && reach !== 'workspace-copy') return;
     try {
       const folder = you
         ? await this.you!.schemaFolder(input.workspace)
@@ -1489,7 +1467,6 @@ export class AgentService {
         ...own.skills.map((skill) => skill.name),
         ...own.retired.map((skill) => skill.name),
         ...(await skillFolderNames(folder)),
-        ...(reach === 'config-path' ? await openCodeSkillNames(root) : []),
       ]);
       run.givenSkills = await giveSkills(
         this.files.dataDir,
@@ -1797,36 +1774,21 @@ export class AgentService {
   }
   /**
    * What the run's CLI is started with besides the request, made once per run
-   * (ADR 058, 049): the person's-lines notice and the Schema's hooks through
-   * the CLI's plugin, extension or own hooks; Pi's skills; for Codex, how much
-   * of AGENTS.md it keeps.
+   * (ADR 058, 066): the Schema's hooks through the CLI's own hooks, and the
+   * folder of the shared Schema's skills the Antigravity CLI reads.
    */
   private async cliSetup(run: Run, input: StartRun, root: string): Promise<CliSetup> {
-    const setup: CliSetup = { args: [], folders: [], closers: [] };
+    const setup: CliSetup = { folders: [], closers: [] };
     const agent = input.agent;
-    let env = run.env ?? agentEnv();
     const hooks = run.hooks;
     const tools = hooks?.runner
       .events()
       .some((event) =>
-        [
-          'PreToolUse',
-          'PostToolUse',
-          'PostToolUseFailure',
-          'PreCompact',
-          'SubagentStart',
-          'SubagentStop',
-        ].includes(event),
+        ['PreToolUse', 'PostToolUse', 'PreCompact', 'SubagentStart', 'SubagentStop'].includes(
+          event,
+        ),
       );
     const answer = (event: BridgeEvent) => hooks!.answer(event);
-    if (hooks && tools && (agent === 'pi' || agent === 'opencode')) {
-      const bridge = await hookBridge(this.files.dataDir, agent, answer, env);
-      env = bridge.env;
-      setup.args.push(...bridge.args);
-      setup.closers.push(bridge.close);
-      // Pi stops when its extension does not load; OpenCode goes on without a plugin.
-      if (agent === 'opencode') setup.loaded = bridge.state;
-    }
     if (hooks && tools && (agent === 'codex' || agent === 'antigravity')) {
       const bridge = await forwardedHookBridge(this.files.dataDir, agent, answer);
       setup.closers.push(bridge.close);
@@ -1849,67 +1811,12 @@ export class AgentService {
             ),
           );
     }
-    if (agent === 'pi' || agent === 'opencode') {
-      // The same word Claude Code gets from its hook, through each CLI's own
-      // hook: which of the person's lines a file tool call would change.
-      const delegation = run.delegation;
-      const lines = await personLinesBridge(
-        this.files.dataDir,
-        agent,
-        async (tool, edit) => {
-          if (!delegation)
-            return personLinesNotice(this.files, this.authorship, input.scopeId, tool, edit, {
-              quick: true,
-            });
-          // Your AI names a brain's file by its absolute path.
-          const file = editedPath(edit);
-          const brain = file && path.isAbsolute(file) ? brainOfPath(delegation, file) : undefined;
-          return brain
-            ? personLinesNotice(this.files, this.authorship, brain.scopeId, tool, edit, {
-                quick: true,
-              })
-            : undefined;
-        },
-        env,
-      );
-      env = lines.env;
-      setup.args.push(...lines.args);
-      setup.closers.push(lines.close);
-    }
-    // The shared Schema's skills (ADR 066): a skill path irori's plugin adds to
-    // OpenCode's own, and a workspace folder whose `.agents/skills` the Antigravity
-    // CLI reads. Codex takes them from its app server (`skills/extraRoots/set`).
-    if (run.givenSkills && agent === 'opencode')
-      env = await openCodeSkillPaths(this.files.dataDir, [run.givenSkills.skills], env);
+    // The shared Schema's skills (ADR 066): a workspace folder whose
+    // `.agents/skills` the Antigravity CLI reads. Codex takes them from its app
+    // server (`skills/extraRoots/set`).
     if (run.givenSkills && agent === 'antigravity') setup.folders.push(run.givenSkills.root);
-    // Pi finds a folder's skills only in a trusted project; irori names each skill (ADR 058).
-    if (agent === 'pi')
-      setup.args.push(...(await this.piSkills(input)).flatMap((dir) => ['--skill', dir]));
-    setup.env = env;
+    setup.env = run.env ?? agentEnv();
     return setup;
-  }
-  /** The skill folders Pi is given: the folder's own, then the shared Schema's whose names it lacks. */
-  private async piSkills(input: StartRun) {
-    const you = this.isYou(input.scopeId);
-    try {
-      const folder = you
-        ? await this.you!.schemaFolder(input.workspace)
-        : spaceFolder(this.files, input.scopeId);
-      const own = await readFolderSkills(folder);
-      const taken = new Set([
-        ...own.skills.map((skill) => skill.name),
-        ...own.retired.map((skill) => skill.name),
-      ]);
-      const shared = (await this.you?.shared().catch(() => undefined))?.skills ?? [];
-      return [
-        ...own.skills.map((skill) => path.dirname(path.join(folder.root, skill.path))),
-        ...shared
-          .filter((skill) => !taken.has(skill.name))
-          .map((skill) => path.dirname(skill.path)),
-      ];
-    } catch {
-      return [];
-    }
   }
   /**
    * Runs one turn of the run's CLI in `root`: the request, in the session it
@@ -1960,79 +1867,46 @@ export class AgentService {
       session,
       access: run.access,
       model: input.model,
-      effort,
       attached: run.attached,
       env: runEnv(run, setup.env ?? run.env),
-      args: setup.args,
       folders: setup.folders,
       signal: run.abort.signal,
       child: (child) => {
         run.child = child;
       },
       event: (type, text, extra) => this.event(run, type, text, extra),
-      ask: async (text, details, questions, tool) =>
-        (tool && (await this.permissionHooks(run, tool.name, tool.input))) ??
-        this.ask(run, text, details, questions),
       saveSession: async (handle) => {
         run.handle = handle;
         await this.saveSession(run, handle);
       },
-      compacted: () => {
-        run.compacted = true;
-        run.hooks?.postCompact();
-      },
-      // The Antigravity CLI's and OpenCode's tool calls go through irori's hooks
-      // only once its hooks or plugin have spoken to irori; a call before that
-      // stops the run, as the Schema's hooks could not see it.
+      // The Antigravity CLI's tool calls go through irori's hooks only once its
+      // hooks have spoken to irori; a call before that stops the run, as the
+      // Schema's hooks could not see it.
       toolStarted: () =>
-        (forwarded && !forwarded.state.heard) || (setup.loaded && !setup.loaded.heard)
+        forwarded && !forwarded.state.heard
           ? t(
               `${agentNames[input.agent]} が irori のフックを読み込まなかったため、Schema のフックを通らないツール実行の前に止めました。`,
               `${agentNames[input.agent]} did not load irori's hooks, so the run stopped before a tool call the Schema's hooks could not see.`,
             )
           : undefined,
-      // Hermes Agent hands irori a call once it ran: its PostToolUse hooks run
-      // then, and what they say goes with the next turn (ADR 058).
-      toolFinished:
-        input.agent === 'hermes' && run.hooks
-          ? (call) => {
-              const job = run
-                .hooks!.answer({
-                  event: call.error ? 'PostToolUseFailure' : 'PostToolUse',
-                  tool: call.tool,
-                  input: call.input,
-                  call: call.id,
-                  output: call.output,
-                })
-                .then((reply) => {
-                  if (reply.feedback) run.later.push(reply.feedback);
-                })
-                .catch(() => {});
-              run.pending.add(job);
-              void job.finally(() => run.pending.delete(job));
-            }
-          : undefined,
     };
-    if (input.agent === 'pi') await runPi(context);
-    else if (input.agent === 'opencode') await runOpenCode(context);
-    else if (input.agent === 'antigravity') await runAntigravity(context);
-    else await runHermes(context);
+    await runAntigravity(context);
   }
   /**
    * After a turn of a CLI irori runs hooks for (ADR 058): Stop hooks decide
    * whether the turn may end, as in Claude Code, and at most `stopHookCap` times
-   * in a row keep it going; what Hermes Agent's PostToolUse hooks said during
-   * its turn goes with the next. Each next turn is a request in the same session.
+   * in a row keep it going; what a hook that ran on said once the turn could no
+   * longer take it (`asyncRewake`) goes with the next. Each next turn is a
+   * request in the same session.
    */
   private async afterTurn(run: Run, input: StartRun, root: string, effort: string | undefined) {
     const cap = stopHookCap(runEnv(run));
     // Stop continuations in a row without a tool call, and turns that only pass
-    // on what hooks said after a call (Hermes Agent); each kind at most `cap`.
+    // on what hooks said after the turn; each kind at most `cap`.
     let stops = 0;
     let passed = 0;
     let active = false;
     while (!run.cancelled && !run.halted) {
-      await Promise.all([...run.pending]);
       // As in Claude Code, the count starts again whenever the agent calls a tool.
       if (run.toolsUsed) stops = 0;
       run.toolsUsed = false;
@@ -2088,7 +1962,7 @@ export class AgentService {
    * The folder's sub-agent definitions in every format, so that they work on
    * whichever CLI runs there (ADR 050). The CLI loads its own format itself;
    * the others irori gives it: Claude Code as the SDK's agents, Codex as roles in
-   * its configuration, OpenCode as agents in its configuration content. A
+   * its configuration. A
    * vault's definition of its own agent is not one of its sub-agents, and the
    * `vault-` definitions earlier irori versions wrote into the irori agent's
    * folder are not used: the irori agent hands a vault's work with `irori call`.
@@ -2111,23 +1985,6 @@ export class AgentService {
     if (!foreign.length) return;
     if (agent === 'codex')
       run.codexRoles = await writeCodexRoles(this.files.dataDir, run.id, foreign);
-    if (agent === 'opencode') {
-      const env = run.env ?? agentEnv();
-      run.env = mergeOpenCodeConfig(env, (content) => ({
-        ...content,
-        agent: {
-          ...Object.fromEntries(
-            foreign.map((item) => [
-              item.name,
-              { description: item.description, prompt: item.instructions, mode: 'subagent' },
-            ]),
-          ),
-          ...(content.agent && typeof content.agent === 'object' && !Array.isArray(content.agent)
-            ? content.agent
-            : {}),
-        },
-      }));
-    }
   }
   private async execute(run: Run, input: StartRun) {
     let outcome: AgentEvent['outcome'] = 'completed';
@@ -2424,7 +2281,7 @@ export class AgentService {
       // A CLI that does not say when it compacts a session hears everything whole each time (ADR 058).
       run.pointers = schemaReach[input.agent].compaction;
       if (run.cancelled) return;
-      // A CLI's own command (`/compact`, a Pi extension's) works only as the
+      // A CLI's own command (`/compact`) works only as the
       // whole request, so nothing irori adds goes before it, and nothing counts as heard.
       const command = !selectedSkill && !run.attached?.length && commandWords.test(input.prompt);
       run.words = input.prompt;
@@ -2467,7 +2324,7 @@ export class AgentService {
         return undefined;
       });
       // The skills of the shared Schema, and for Claude Code the folder's too, as the
-      // CLI's own skills (ADR 049, ADR 066); Pi gets them with its other arguments.
+      // CLI's own skills (ADR 049, ADR 066).
       if (input.agent === 'claude') await this.linkSkills(run, input, you, space.root, shared);
       else await this.giveSharedSkills(run, input, you, space.root, shared);
       await this.prepareSubAgents(run, input.agent, you, space.root);
@@ -2512,8 +2369,7 @@ export class AgentService {
         input.agent === 'claude' ? undefined : await this.schemaHooks(run, input, space.root);
       // The composer already shows the CLI, folder, access, model and level, so
       // a turn repeats none of them; only a change of session is worth a line.
-      // Hermes Agent takes no level, and the Antigravity CLI's models name
-      // theirs; one sent anyway is not passed on.
+      // The Antigravity CLI's models name their level; one sent anyway is not passed on.
       // What runs without asking (hooks, MCP servers, plugins, settings) runs as allowed.
       const sharedHooks =
         input.agent === 'claude'
@@ -2580,11 +2436,10 @@ export class AgentService {
         if (run.halted) throw new NotSent(run.halted);
       }
       if (run.cancelled) return;
-      const effort =
-        input.agent === 'hermes' || input.agent === 'antigravity' ? undefined : input.effort;
+      const effort = input.agent === 'antigravity' ? undefined : input.effort;
       run.sending = true;
       await this.runCli(run, input, space.root, prompt, saved, branch, effort);
-      // Stop hooks, and feedback Hermes could not take during its turn, go on in the same session.
+      // Stop hooks, and what a hook said once the turn could not take it, go on in the same session.
       if (run.hooks && !command) await this.afterTurn(run, input, space.root, effort);
     } catch (e) {
       run.reject(e);

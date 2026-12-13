@@ -48,9 +48,8 @@ export function lineKey(line: string): string | null {
 /**
  * The text a file tool would leave in a note, or undefined for an input this
  * does not recognise, since nothing is guessed: Claude Code's Write, Edit and
- * MultiEdit, OpenCode's write and edit, Pi's write and edit. An old string that
- * is not in the text is an edit the tool itself will refuse. Pi matches its
- * `oldText` loosely, so an edit only Pi would apply is one this does not see.
+ * MultiEdit. An old string that is not in the text is an edit the tool itself
+ * will refuse.
  */
 /** Cap on simulated edit output and edit count so a hostile replace_all cannot amplify memory. */
 const editedTextLimit = 4 * 1024 * 1024;
@@ -60,9 +59,9 @@ export function editedText(tool: string, input: unknown, current: string): strin
   const value = (input ?? {}) as Record<string, unknown>;
   const replace = (text: string | undefined, edit: unknown) => {
     const e = (edit ?? {}) as Record<string, unknown>;
-    const from = e.old_string ?? e.oldString ?? e.oldText;
-    const to = e.new_string ?? e.newString ?? e.newText;
-    const all = e.replace_all ?? e.replaceAll;
+    const from = e.old_string;
+    const to = e.new_string;
+    const all = e.replace_all;
     if (text === undefined || typeof from !== 'string' || typeof to !== 'string') return;
     if (!from || !text.includes(from)) return;
     if (all === true) {

@@ -145,9 +145,7 @@ async function accept(cli: AgentId) {
     );
     check(
       `${cli}: irori wrote no vault definitions into the irori agent's folder`,
-      ['.claude', '.codex', '.opencode'].every(
-        (dir) => !existsSync(path.join(root, dir, 'agents')),
-      ),
+      ['.claude', '.codex'].every((dir) => !existsSync(path.join(root, dir, 'agents'))),
     );
     log.push({ cli, hello, note });
   } finally {

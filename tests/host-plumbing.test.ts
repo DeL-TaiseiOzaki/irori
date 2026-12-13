@@ -47,7 +47,7 @@ test('Host requests reject unknown/prototype methods and invalid arguments befor
     ['read', ['not-a-uuid', 'note.md']],
     ['gitStage', ['00000000-0000-4000-8000-000000000000', 'note.md', true, 'stale']],
     ['respond', ['00000000-0000-4000-8000-000000000000', true, { q: [1] }]],
-    ['agentConversation', ['00000000-0000-4000-8000-000000000000', 'pi', 'not-a-uuid']],
+    ['agentConversation', ['00000000-0000-4000-8000-000000000000', 'codex', 'not-a-uuid']],
     ['renameConversation', ['00000000-0000-4000-8000-000000000000', 'x'.repeat(1001)]],
   ] as const)
     assert.throws(() => dispatchHost(handlers, method, [...args]));
@@ -62,16 +62,16 @@ test('Host requests reject unknown/prototype methods and invalid arguments befor
   await bridge.saveWorkspace('  Workspace  ', ['00000000-0000-4000-8000-000000000000']);
   // A view that follows the owner's conversation on show names none.
   const scope = '00000000-0000-4000-8000-000000000000';
-  await bridge.agentConversation(scope, 'pi', undefined);
-  await bridge.agentConversation(scope, 'pi', scope);
+  await bridge.agentConversation(scope, 'codex', undefined);
+  await bridge.agentConversation(scope, 'codex', scope);
   // Claude Code keys an answer by its question's whole text, however long.
   const question = '質問'.repeat(400);
   await bridge.respond(scope, true, { [question]: 'はい' });
   assert.deepEqual(calls, [
     { name: 'spaces', args: [] },
     { name: 'saveWorkspace', args: ['Workspace', ['00000000-0000-4000-8000-000000000000']] },
-    { name: 'agentConversation', args: [scope, 'pi', undefined] },
-    { name: 'agentConversation', args: [scope, 'pi', scope] },
+    { name: 'agentConversation', args: [scope, 'codex', undefined] },
+    { name: 'agentConversation', args: [scope, 'codex', scope] },
     { name: 'respond', args: [scope, true, { [question]: 'はい' }] },
   ]);
 });

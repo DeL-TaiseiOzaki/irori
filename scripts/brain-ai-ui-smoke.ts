@@ -27,7 +27,7 @@ const fixture = window.brainFixture = {
     for (const listener of fixture.listeners) listener({ type: 'agent', event });
   },
   finish() {
-    if (fixture.stream) fixture.emit({ scopeId: 'scope', agent: 'pi',
+    if (fixture.stream) fixture.emit({ scopeId: 'scope', agent: 'codex',
       conversationId: 'conversation', runId: 'run', type: 'text', text: 'Streaming' });
     const next = fixture.pending.shift(); next.resolve(next.value);
   },
@@ -45,7 +45,7 @@ window.irori = {
 };
 const { useBrainAi, openRequest } = await import('./src/app/useBrainAi');
 function Fixture() {
-  const ai = useBrainAi('scope', 'pi', 0, 'conversation');
+  const ai = useBrainAi('scope', 'codex', 0, 'conversation');
   const request = openRequest(ai);
   return <div><output>{request?.text ?? 'No request'}</output>
     <span data-ready={ai.ready}>{ai.events.map(event => event.text).join('|')}</span></div>;
@@ -139,7 +139,7 @@ app.on('window-all-closed', () => app.quit());`,
   );
   const permission = {
     scopeId: 'scope',
-    agent: 'pi',
+    agent: 'codex',
     conversationId: 'conversation',
     runId: 'run',
     type: 'permission',

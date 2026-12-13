@@ -76,7 +76,10 @@ export const deviceSettingsSchema = z.object({
   layouts: deviceSettingsFields.layouts.default({}),
   skillAudiences: deviceSettingsFields.skillAudiences.default({}),
   lanes: deviceSettingsFields.lanes.default({}),
-  yourAi: deviceSettingsFields.yourAi.default({ agent: 'claude', models: {} }),
+  // A CLI choice this version cannot read is the default one; the other settings stand.
+  yourAi: deviceSettingsFields.yourAi
+    .catch({ agent: 'claude', models: {} })
+    .default({ agent: 'claude', models: {} }),
   routineRuntimes: deviceSettingsFields.routineRuntimes.default([]),
   windowItems: deviceSettingsFields.windowItems.default({}),
   setupDone: deviceSettingsFields.setupDone.default(false),

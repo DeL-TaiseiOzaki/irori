@@ -93,7 +93,7 @@ async function read(agent: AgentId, cwd: string, own = true): Promise<AgentComma
       ...skills.map(({ name, description }) => ({ name, description, skill: true })),
     ];
   }
-  return []; // OpenCode, Pi, Hermes Agent and the Antigravity CLI are not asked (ADR 040).
+  return []; // The Antigravity CLI is not asked (ADR 040).
 }
 
 /** How long a folder's list is kept: skills may be added while irori runs. */

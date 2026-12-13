@@ -13,13 +13,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import {
-  giveSkills,
-  openCodeSkillNames,
-  openCodeSkillPaths,
-  pruneGivenSkills,
-} from '../src/agents/given-skills';
+import { giveSkills, pruneGivenSkills } from '../src/agents/given-skills';
 import { sharedSkillReach } from '../src/domain/schema-reach';
 import { agentIds } from '../src/domain/types';
 
@@ -97,47 +91,3 @@ test(
     assert.deepEqual(await readdir(path.join(data, 'given-skills')), ['conversation-2']);
   },
 );
-
-test("OpenCode's other skill folders keep their names from the shared Schema", async (t) => {
-  const root = await mkdtemp(path.join(tmpdir(), 'irori opencode skills '));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  await writeSkill(path.join(root, '.claude', 'skills'), 'from-claude');
-  await writeSkill(path.join(root, '.opencode', 'skills'), 'from-opencode');
-  await writeSkill(path.join(root, '.opencode', 'skill'), 'from-singular');
-  await writeFile(path.join(root, '.opencode', 'skills', 'not-a-skill.md'), '');
-  assert.deepEqual((await openCodeSkillNames(root)).sort(), [
-    'from-claude',
-    'from-opencode',
-    'from-singular',
-  ]);
-});
-
-test("irori's OpenCode plugin adds its folders to the person's skill paths", async (t) => {
-  const data = await mkdtemp(path.join(tmpdir(), 'irori opencode plugin '));
-  t.after(() => rm(data, { recursive: true, force: true }));
-  const env = await openCodeSkillPaths(data, ['/given/skills'], {
-    OPENCODE_CONFIG_CONTENT: JSON.stringify({ plugin: ['/other/plugin.js'], agent: { a: {} } }),
-  });
-  const content = JSON.parse(env.OPENCODE_CONFIG_CONTENT!);
-  // Other plugins and settings stay; no skill path is set that would replace the person's.
-  assert.equal(content.plugin[0], '/other/plugin.js');
-  assert.deepEqual(content.agent, { a: {} });
-  assert.equal(content.skills, undefined);
-  const plugin = await import(pathToFileURL(content.plugin[1]).href);
-  const old = process.env.IRORI_SKILL_PATHS;
-  process.env.IRORI_SKILL_PATHS = env.IRORI_SKILL_PATHS;
-  t.after(() => {
-    if (old === undefined) delete process.env.IRORI_SKILL_PATHS;
-    else process.env.IRORI_SKILL_PATHS = old;
-  });
-  const hooks = await plugin.IroriSkillPaths({});
-  const own = { skills: { paths: ['~/my-skills'], urls: ['https://example.com/skills'] } };
-  await hooks.config(own);
-  assert.deepEqual(own.skills, {
-    paths: ['~/my-skills', '/given/skills'],
-    urls: ['https://example.com/skills'],
-  });
-  const none: { skills?: { paths: string[] } } = {};
-  await hooks.config(none);
-  assert.deepEqual(none.skills, { paths: ['/given/skills'] });
-});

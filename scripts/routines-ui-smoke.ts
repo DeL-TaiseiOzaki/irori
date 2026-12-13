@@ -18,7 +18,7 @@ import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 // files, the nothing-to-do gate, 停止, an agent step's request answered in its
 // step, and its conversation. A secret is entered from its row, hidden in the
 // output, written back and deleted; the display has no keychain, so the app
-// runs with its reversible test store. `pi` is a protocol fixture; no model runs.
+// runs with its reversible test store. `codex` is a protocol fixture; no model runs.
 if (process.platform === 'win32') {
   console.log('Routines UI executable fixtures are POSIX only.');
   process.exit(0);
@@ -77,7 +77,7 @@ await routine(path.join(routines, 'summary'), {
 });
 await routine(path.join(routines, 'ask'), {
   'routine.yaml':
-    'name: Ask\nsteps:\n  - agent: vault\n    cli: pi\n    access: default\n    prompt: dialog\n',
+    'name: Ask\nsteps:\n  - agent: vault\n    cli: codex\n    access: default\n    prompt: dialog\n',
 });
 await routine(path.join(routines, 'broken'), {
   'routine.yaml': 'name: Broken\nsteps:\n  - agent: vault\n    prompt: go\n',
@@ -94,8 +94,8 @@ await routine(path.join(youRoot, 'routines', 'version'), {
 const bin = path.join(base, 'bin');
 await mkdir(bin);
 await writeFile(
-  path.join(bin, 'pi'),
-  `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('pi'));\n`,
+  path.join(bin, 'codex'),
+  `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('codex'));\n`,
   { mode: 0o700 },
 );
 await chooseJapanese(files.dataDir);
@@ -486,7 +486,7 @@ try {
   )[0];
   // The step is a conversation of its own (ADR 017), named in the run's record.
   const conversation = await page.evaluate(
-    ({ scopeId, id }) => window.irori.agentConversation(scopeId, 'pi', id),
+    ({ scopeId, id }) => window.irori.agentConversation(scopeId, 'codex', id),
     { scopeId: product.scopeId, id: run.steps[0].conversation?.conversationId },
   );
   expect(conversation.summary?.title).toBe('ルーティン: Ask（ステップ 1）');

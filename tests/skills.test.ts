@@ -149,7 +149,7 @@ test('A retirement marker says when, why and what replaces a skill, and never lo
     ['---\nretired: yesterday\nreason: r\n---\n', /YYYY-MM-DD/],
     ['---\nretired: 2026-09-21\n---\n', /reason/],
     ['---\nretired: 2026-09-21\nreason: r\nreplacement: ../x\n---\n', /lowercase/],
-    // Pi loads a nested .md under .agents/skills as a skill once it has a description.
+    // A CLI may load a nested .md under .agents/skills as a skill once it has a description.
     ['---\nretired: 2026-09-21\nreason: r\ndescription: d\n---\n', /must not declare/],
     ['---\nretired: 2026-09-21\nreason: r\nname: old\n---\n', /must not declare/],
     ['Just prose.', /front matter/],
@@ -369,21 +369,18 @@ test('A retired skill is listed with its reason, refused for a run, and checked 
   await personal('.claude/skills', 'capture', body('capture'));
   await personal('.agents/skills', 'old', body('old'));
   await personal('.codex/skills', 'promote');
-  await personal('.pi/agent/skills', 'promote', body('promote'));
+  await personal('.gemini/config/skills', 'promote', body('promote'));
   const reach = await readSkillReach(files, space.scopeId, home);
   assert.deepEqual(reach.entries, [
     { name: 'capture', found: ['~/.claude/skills'] },
     { name: 'old', retired: 'Folded into journal.', found: ['~/.agents/skills'] },
-    { name: 'promote', found: ['~/.pi/agent/skills'] },
+    { name: 'promote', found: ['~/.gemini/config/skills'] },
   ]);
   assert.equal(JSON.stringify(reach).includes(home), false, 'no machine path leaves the host');
   assert.deepEqual(userSkillRoots, [
     '~/.agents/skills',
     '~/.codex/skills',
     '~/.claude/skills',
-    '~/.config/opencode/skills',
-    '~/.pi/agent/skills',
-    '~/.hermes/skills',
     '~/.gemini/config/skills',
   ]);
   assert.ok(

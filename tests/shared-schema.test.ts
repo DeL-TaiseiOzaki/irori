@@ -194,7 +194,7 @@ test(
     t.after(() => {
       process.env.PATH = old;
     });
-    for (const id of ['pi', 'hermes'])
+    for (const id of ['codex', 'agy'])
       await writeFile(
         path.join(bin, id),
         `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run(${JSON.stringify(id)}));\n`,
@@ -204,17 +204,13 @@ test(
     await mkdir(kb);
     await writeFile(path.join(kb, 'note.md'), '# Fixture\n');
     const space = await files.register(kb, 'Fixture', 'personal');
-    const prompts = async (kind = 'pi') =>
+    const prompts = async (kind = 'codex') =>
       (await readFile(path.join(kb, 'fixture-requests.jsonl'), 'utf8'))
         .trim()
         .split('\n')
         .map((line) => JSON.parse(line))
-        .filter((call) =>
-          kind === 'pi'
-            ? call.kind === 'pi' && call.type === 'prompt'
-            : call.kind === kind && call.prompt !== undefined,
-        )
-        .map((call) => (call.kind === 'pi' ? call.message : call.prompt) as string);
+        .filter((call) => call.kind === kind && call.type === 'prompt')
+        .map((call) => call.message as string);
     const execute = async (prompt: string, extra: Partial<StartRun> = {}) => {
       const events: AgentEvent[] = [];
       let end!: () => void;
@@ -232,7 +228,7 @@ test(
         you,
       );
       t.after(() => service.cancel());
-      service.start({ scopeId: space.scopeId, agent: 'pi', prompt, ...extra });
+      service.start({ scopeId: space.scopeId, agent: 'codex', prompt, ...extra });
       await done;
       return events;
     };
@@ -294,9 +290,9 @@ test(
     const missing = await execute('seventh words', { skill: 'absent' });
     assert.equal(missing.at(-1)?.outcome, 'failed');
     assert.equal((await prompts()).length, 6);
-    // Hermes Agent compresses a session in place without a word, so what irori
-    // says goes whole on every request there (ADR 058).
-    const hermes = async (prompt: string) => {
+    // The Antigravity CLI compacts a session without a word, so what irori says
+    // goes whole on every request there (ADR 058).
+    const antigravity = async (prompt: string) => {
       let end!: () => void;
       const done = new Promise<void>((resolve) => {
         end = resolve;
@@ -311,16 +307,16 @@ test(
         you,
       );
       t.after(() => service.cancel());
-      service.start({ scopeId: space.scopeId, agent: 'hermes', prompt });
+      service.start({ scopeId: space.scopeId, agent: 'antigravity', prompt });
       await done;
     };
-    await hermes('hermes one');
-    await hermes('hermes two');
-    const [one, two] = await prompts('hermes');
+    await antigravity('antigravity one');
+    await antigravity('antigravity two');
+    const [one, two] = await prompts('agy');
     for (const request of [one, two]) {
       assert.match(request, /^irori: the shared Schema, which every agent/);
       assert.match(request, /irori: you are the agent of the "Fixture" vault/);
     }
-    assert.match(two, /hermes two$/);
+    assert.match(two, /antigravity two$/);
   },
 );

@@ -2,7 +2,7 @@
  * Files the person attached to the instruction.
  *
  * Sent: just before the person's words, when they attached files. Images are
- * also handed to Claude Code, Codex, OpenCode and Pi as pictures; every file is
+ * also handed to Claude Code and Codex as pictures; every file is
  * named here by its absolute path, so a CLI that takes no pictures can still
  * read it.
  * Channel: the request text.

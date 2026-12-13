@@ -31,8 +31,8 @@ mode, as the person's own agent across their vaults (knowledge bases).
   \`irori call <name> "<task>"\`. irori runs that agent inside the vault, with
   the vault's own Schema, and prints its report. Your CLI's own sub-agents do
   not work in a vault.
-- A vault may define its agent in \`.claude/agents/vault-agent.md\`,
-  \`.codex/agents/vault-agent.toml\` or \`.opencode/agents/vault-agent.md\`;
+- A vault may define its agent in \`.claude/agents/vault-agent.md\` or
+  \`.codex/agents/vault-agent.toml\`;
   irori lists its description and gives it to that agent with the task.
 
 ## Setting up

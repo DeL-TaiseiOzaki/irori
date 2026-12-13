@@ -53,40 +53,6 @@ export const schemaReach: Record<AgentId, SchemaReach> = {
     hooks: false,
     compaction: true,
   },
-  // OpenCode attaches a folder's AGENTS.md on a read there, not on an edit or a write.
-  opencode: {
-    instructions: { reads: true },
-    nested: false,
-    rules: false,
-    skills: true,
-    hooks: false,
-    compaction: true,
-  },
-  // Pi reads AGENTS.md whatever the project's trust; skills come with `--skill`.
-  pi: {
-    instructions: { reads: true, hiddenBy: ['AGENTS.override.md'] },
-    nested: false,
-    rules: false,
-    skills: true,
-    hooks: false,
-    compaction: true,
-  },
-  // Hermes reads one kind of context file, cuts a long one, keeps the system
-  // prompt a session began with, finds project skills only when trusted, and
-  // compresses in place without saying so.
-  hermes: {
-    instructions: {
-      reads: true,
-      limit: 20_000,
-      hiddenBy: ['.hermes.md', 'HERMES.md', 'AGENTS.override.md'],
-      stale: true,
-    },
-    nested: true,
-    rules: false,
-    skills: false,
-    hooks: false,
-    compaction: false,
-  },
   // The Antigravity CLI cuts a rule file at 24,000 bytes and does not say when it compacts.
   antigravity: {
     instructions: { reads: true, limit: 24_000 },
@@ -104,25 +70,16 @@ export const schemaReach: Record<AgentId, SchemaReach> = {
  * agent's folder, which no CLI reads, so irori gives each one its skills:
  *
  * - `links`: Claude Code reads links in a folder irori adds (ADR 049).
- * - `skill-flag`: Pi takes each skill folder with `--skill` (ADR 058).
  * - `extra-root`: Codex's app server takes a folder of links as an extra skill root.
- * - `config-path`: irori's plugin adds a folder of copies to OpenCode's skill paths.
  * - `workspace-copy`: the Antigravity CLI reads copies in a workspace folder irori adds.
- * - `listed`: Hermes Agent takes no skill folder from irori; it hears them listed.
  *
  * A name the folder's own skills have, or retired, is never given (ADR 027 D8).
- * OpenCode and the Antigravity CLI get copies: each may change a skill's folder
+ * The Antigravity CLI gets copies: it may change a workspace folder's files
  * without asking, and through a link it would change the shared Schema.
  */
-export const sharedSkillReach: Record<
-  AgentId,
-  'links' | 'skill-flag' | 'extra-root' | 'config-path' | 'workspace-copy' | 'listed'
-> = {
+export const sharedSkillReach: Record<AgentId, 'links' | 'extra-root' | 'workspace-copy'> = {
   claude: 'links',
   codex: 'extra-root',
-  opencode: 'config-path',
-  pi: 'skill-flag',
-  hermes: 'listed',
   antigravity: 'workspace-copy',
 };
 
@@ -132,9 +89,8 @@ const aroundRun = ['SessionStart', 'UserPromptSubmit', 'Stop', 'SessionEnd', 'No
 /**
  * The hook events irori runs for each CLI that does not run hooks itself: those
  * around the run, those of the CLI's compactions and permission requests irori
- * sees, and the tool events its plugin, extension or own hooks hand irori.
- * Hermes Agent hands irori a tool call only once it ran, so PreToolUse cannot
- * hold one there; Pi, Hermes Agent and the Antigravity CLI ask no permission.
+ * sees, and the tool events its own hooks hand irori. The Antigravity CLI asks
+ * no permission, and reports no compaction or sub-agent.
  */
 export const hookEvents: Record<Exclude<AgentId, 'claude'>, readonly string[]> = {
   codex: [
@@ -147,25 +103,6 @@ export const hookEvents: Record<Exclude<AgentId, 'claude'>, readonly string[]> =
     'SubagentStart',
     'SubagentStop',
   ],
-  opencode: [
-    ...aroundRun,
-    'PreToolUse',
-    'PostToolUse',
-    'PermissionRequest',
-    'PreCompact',
-    'PostCompact',
-    'SubagentStart',
-    'SubagentStop',
-  ],
-  pi: [
-    ...aroundRun,
-    'PreToolUse',
-    'PostToolUse',
-    'PostToolUseFailure',
-    'PreCompact',
-    'PostCompact',
-  ],
-  hermes: [...aroundRun, 'PostToolUse', 'PostToolUseFailure', 'PostCompact', 'SubagentStop'],
   antigravity: [...aroundRun, 'PreToolUse', 'PostToolUse'],
 };
 

@@ -93,7 +93,7 @@ export function parseSkill(directory: string, text: string): AgentSkill {
   };
 }
 
-/** Reads a retirement marker. It must not look like a skill to any CLI: Pi loads
+/** Reads a retirement marker. It must not look like a skill to any CLI: one may load
  * a nested `.md` under `.agents/skills` as a skill once it has a description. */
 export function parseRetired(directory: string, text: string): RetiredSkill {
   const name = valid(skillName, directory, 'directory');

@@ -98,7 +98,7 @@ export function folderSchemaRemoved(root: string) {
 }
 
 /**
- * For a CLI whose session keeps the AGENTS.md it began with (Hermes Agent): the
+ * For a CLI whose session keeps the AGENTS.md it began with: the
  * folder's instructions changed since, so the session hears them again, whole
  * while they fit and otherwise as the file to read.
  */

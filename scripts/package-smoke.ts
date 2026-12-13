@@ -283,7 +283,7 @@ try {
       throw Error('Packaged move did not preserve source identity');
     const trashed = await window.irori.trashNote(moved);
     const composer = await window.irori.draftWrite(
-      { kind: 'composer', scopeId: space.scopeId, agent: 'pi' },
+      { kind: 'composer', scopeId: space.scopeId, agent: 'codex' },
       { text: 'Packaged unsent draft 日本語' },
       null,
     );
@@ -451,10 +451,6 @@ try {
       importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER,
     });
     const fromApp = createRequire(path.join(app.getAppPath(), 'package.json'));
-    const sdk = await importModule(
-      pathToFileURL(path.join(app.getAppPath(), 'node_modules/@opencode-ai/sdk/dist/v2/client.js'))
-        .href,
-    );
     const claude = await importModule(
       pathToFileURL(fromApp.resolve('@anthropic-ai/claude-agent-sdk')).href,
     );
@@ -464,14 +460,12 @@ try {
       version: app.getVersion(),
       electron: process.versions.electron,
       node: process.versions.node,
-      opencode: typeof sdk.createOpencodeClient,
       claude: typeof claude.query,
     };
   });
   assert.equal(runtime.packaged, true);
   assert.equal(runtime.ownsDeviceData, true);
   assert.equal(runtime.version, packaged.version);
-  assert.equal(runtime.opencode, 'function');
   assert.equal(runtime.claude, 'function');
   const conversationScope = await page.evaluate(async () => {
     const space = (await window.irori.spaces())[0];
@@ -558,7 +552,7 @@ try {
     const composerKey = {
       kind: 'composer' as const,
       scopeId: recovery.scopeId,
-      agent: 'pi' as const,
+      agent: 'codex' as const,
     };
     const conflictKey = {
       kind: 'git-resolution' as const,

@@ -8,7 +8,7 @@ import {
 } from '@astryxdesign/core/DropdownMenu';
 import type { AgentAccess, AgentId, AgentModels } from '../domain/types';
 import { agentAccessLabel, agentAccessOptions, agentAccessParts } from '../domain/agent-access';
-import { agentEffort, agentModel } from '../domain/conversation';
+import { agentModel } from '../domain/conversation';
 import { effortChoices, keptEffort } from '../domain/agent-effort';
 import { t } from '../domain/i18n';
 import { errorText } from './ErrorMessage';
@@ -141,11 +141,11 @@ export function RunSettings({
   onAccess: (access: AgentAccess) => void;
 }) {
   const list = useModels(agent, show.model);
-  const [typing, setTyping] = useState<'model' | 'effort'>();
+  const [typing, setTyping] = useState<'model'>();
   useEffect(() => setTyping(undefined), [agent]);
   // "Other…" was chosen: the name is typed once the menu has closed and given the
   // focus back, so that the field keeps it.
-  const wanted = useRef<'model' | 'effort'>(undefined);
+  const wanted = useRef<'model'>(undefined);
   const models = list?.models ?? [];
   const chosen = models.find((entry) => entry.id === model);
   const own = models.find((entry) => entry.default);
@@ -172,21 +172,8 @@ export function RunSettings({
         }}
         onCancel={() => setTyping(undefined)}
       />
-    ) : typing === 'effort' ? (
-      <TypedPill
-        icon="effort"
-        label={t('思考量', 'Effort')}
-        initial={choices?.levels.includes(kept) ? '' : kept}
-        valid={(level) => agentEffort.safeParse(level).success}
-        disabled={disabled}
-        onCommit={(level) => {
-          onEffort(level);
-          setTyping(undefined);
-        }}
-        onCancel={() => setTyping(undefined)}
-      />
     ) : undefined;
-  const levels = choices && (choices.levels.length > 0 || choices.custom) ? choices : undefined;
+  const levels = choices && choices.levels.length > 0 ? choices : undefined;
   const full = access === 'full-access';
   const options = accessOptions ?? agentAccessOptions(agent);
   const modelName = model
@@ -337,15 +324,6 @@ export function RunSettings({
                 <DropdownMenuRadioItem value={kept} label={kept} isDisabled={disabled} />
               )}
             </DropdownMenuRadioGroup>
-            {levels.custom && (
-              <DropdownMenuItem
-                label={t('その他…', 'Other…')}
-                isDisabled={disabled}
-                onClick={() => {
-                  wanted.current = 'effort';
-                }}
-              />
-            )}
           </DropdownMenuGroup>
         )}
         {show.access && (

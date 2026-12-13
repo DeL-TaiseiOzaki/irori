@@ -5,9 +5,9 @@ description: Ask local CLIs to read and revise notes, and see what agents reach 
 
 ## Choose a CLI
 
-irori runs Claude Code, Codex, OpenCode, Pi, Hermes Agent, or the Antigravity CLI (`agy`) using the CLI and authentication on your computer. Install and authenticate the CLI first.
+irori runs Claude Code, Codex, or the Antigravity CLI (`agy`) using the CLI and authentication on your computer. Install and authenticate the CLI first.
 
-Choose a CLI at the top of the AI panel. Choose the model and thinking level in the menu opened from the button under the instruction box, which names the model in use; without a choice the CLI's default model runs. Model options come from the installed CLI. For Hermes Agent, enter the model name. Each CLI's version is under **CLIs on this device** in **Shared** of the settings.
+Choose a CLI at the top of the AI panel. Choose the model and thinking level in the menu opened from the button under the instruction box, which names the model in use; without a choice the CLI's default model runs. Model options come from the installed CLI. Each CLI's version is under **CLIs on this device** in **Shared** of the settings.
 
 ## Ask a vault agent
 
@@ -19,7 +19,7 @@ Try “Extract the decisions from these meeting notes” or “Read the material
 
 ## Check access
 
-A new conversation starts in **Standard**, which follows the CLI's settings: Claude Code and Codex ask when needed, Pi asks for nothing, and the Antigravity CLI allows edits on its own. Switch to **Full access** where the CLI supports it. Switch per conversation under **Access** in the same menu as the model. A conversation in full access says so on the button. Access belongs to each conversation: one you switch keeps that access for its later instructions, after a restart too, while other conversations keep theirs. The access a new conversation starts in is chosen under **Access of a new conversation** in **Shared** of the [settings](settings.md) (Standard by default). Available modes differ by CLI.
+A new conversation starts in **Standard**, which follows the CLI's settings: Claude Code and Codex ask when needed, and the Antigravity CLI allows edits on its own. Switch to **Full access** where the CLI supports it. Switch per conversation under **Access** in the same menu as the model. A conversation in full access says so on the button. Access belongs to each conversation: one you switch keeps that access for its later instructions, after a restart too, while other conversations keep theirs. The access a new conversation starts in is chosen under **Access of a new conversation** in **Shared** of the [settings](settings.md) (Standard by default). Available modes differ by CLI.
 
 In full access an agent reaches anything your user account can read or write. Through the `irori` command a vault agent reaches its own vault only, but that limit does not apply to the CLI's own tools. A read-only connection is read-only only to irori and to file edits by Claude Code and Codex in standard access; full access, shell commands, the terminal and other CLIs can still write there. A conversation in full access also uses configuration that runs without asking, such as hooks, MCP servers, plugins and project settings, without a question, and its log names what it used. A conversation in standard access asks about such configuration the first time and again after it changes.
 
@@ -41,7 +41,7 @@ Choose **Reference** in the vault agent to inspect the open note or search this 
 
 Type `/` in an empty instruction box to list what the CLI offers in this folder. Claude Code lists its commands and skills and runs them as in its terminal. Codex lists its skills with `/compact`, which summarizes the conversation so far, and `/review`, which reviews the uncommitted changes or follows the words after it; `$name` in your words also uses a Codex skill. Choose with the arrow keys and Enter, or keep typing to narrow the list. Other CLIs show no list.
 
-**Attach files** (the paperclip) adds files to an instruction, up to 10 of 25 MB each. You can also drop files on the instruction box or paste an image, and send files without any words. Every CLI is told where each file is; Claude Code, Codex, OpenCode and Pi also see images as pictures. Attached files are kept on this device and deleted with their conversation.
+**Attach files** (the paperclip) adds files to an instruction, up to 10 of 25 MB each. You can also drop files on the instruction box or paste an image, and send files without any words. Every CLI is told where each file is; Claude Code and Codex also see images as pictures. Attached files are kept on this device and deleted with their conversation.
 
 **Dictate** (the microphone) starts the system's dictation in the instruction box: dictation on macOS, voice typing on Windows. irori records nothing itself. It is not offered on Linux.
 

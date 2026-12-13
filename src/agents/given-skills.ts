@@ -1,30 +1,24 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import writeFileAtomic from 'write-file-atomic';
 import type { LinkedSkill } from './claude-skills';
-import { addOpenCodePlugin } from './opencode-config';
 
 /**
- * The shared Schema's skills as skills of Codex, OpenCode and the Antigravity
- * CLI (ADR 066). Each finds the `.agents/skills` of the folder it works in by
+ * The shared Schema's skills as skills of Codex and the Antigravity CLI
+ * (ADR 066). Each finds the `.agents/skills` of the folder it works in by
  * itself, but not the shared Schema's, which is in the irori agent's folder.
  * For each run irori makes `given-skills/<conversation>/.agents/skills/<name>`
  * in its data directory and gives that folder the way each CLI takes more skills:
  *
  * - Codex: an extra skill root of its app server (`skills/extraRoots/set`).
- * - OpenCode: a skill path irori's plugin adds to its configuration.
  * - The Antigravity CLI: a workspace folder (`--add-dir`), whose `.agents/skills`
  *   it reads.
  *
  * Codex gets links to the skill folders, as Claude Code does (ADR 049): it names
- * a skill by its real path, outside the roots its sandbox lets it write. OpenCode
- * and the Antigravity CLI get copies: OpenCode allows any change in a skill's
- * folder (its `external_directory` defaults), the Antigravity CLI's standard mode
- * changes a workspace folder's files without asking, and through a link either
- * would change the shared Schema. The folder is named by the conversation, so a
- * skill's place is the same on every run of it: OpenCode writes each skill's
- * place into its system prompt. Nothing is written into a vault or the irori
- * agent's folder.
+ * a skill by its real path, outside the roots its sandbox lets it write. The
+ * Antigravity CLI gets copies: its standard mode changes a workspace folder's
+ * files without asking, and through a link it would change the shared Schema.
+ * The folder is named by the conversation, so a skill's place is the same on
+ * every run of it. Nothing is written into a vault or the irori agent's folder.
  */
 const givenRoot = (dataDir: string) => path.join(dataDir, 'given-skills');
 
@@ -88,58 +82,4 @@ export async function removeGivenSkills(dataDir: string, conversationId: string)
 export async function pruneGivenSkills(dataDir: string, live: (conversationId: string) => boolean) {
   for (const name of await fs.readdir(givenRoot(dataDir)).catch(() => [] as string[]))
     if (!live(name)) await removeGivenSkills(dataDir, name);
-}
-
-/**
- * The skill names OpenCode finds in a folder besides its `.agents/skills`: those
- * of `.claude/skills` and of `.opencode/skills` (or `skill`). A shared skill of
- * such a name is not given, as the folder's own wins (ADR 027 D8).
- */
-export async function openCodeSkillNames(root: string) {
-  const names: string[] = [];
-  for (const dir of [
-    path.join('.claude', 'skills'),
-    path.join('.opencode', 'skills'),
-    path.join('.opencode', 'skill'),
-  ]) {
-    const entries = await fs.readdir(path.join(root, dir), { withFileTypes: true }).catch(() => []);
-    for (const entry of entries)
-      if (entry.isDirectory() || entry.isSymbolicLink()) names.push(entry.name);
-  }
-  return names;
-}
-
-// OpenCode lets a plugin's `config` hook change its configuration before
-// anything else starts ("Plugin can mutate config so it has to be initialized
-// before anything else"). A skill path set in OPENCODE_CONFIG_CONTENT would
-// replace the person's own `skills.paths`, as OpenCode merges arrays by
-// replacing them, so the plugin adds irori's folders to theirs instead. It is
-// loaded from irori's data directory, never the KB, and reads the folders from
-// its process's environment.
-const openCodeScript = `export const IroriSkillPaths = async () => ({
-  config: async (config) => {
-    const folders = JSON.parse(process.env.IRORI_SKILL_PATHS || '[]');
-    if (!Array.isArray(folders) || !folders.length) return;
-    const skills = config.skills || {};
-    config.skills = { ...skills, paths: [...(skills.paths || []), ...folders] };
-  },
-});
-`;
-
-/** OpenCode's environment with irori's plugin adding `folders` to its skill paths. */
-export async function openCodeSkillPaths(
-  dataDir: string,
-  folders: string[],
-  env: NodeJS.ProcessEnv,
-) {
-  const file = path.join(dataDir, 'agents', 'skill-paths-opencode.js');
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  // Replaced whole: another run's OpenCode may be loading it at this moment.
-  await writeFileAtomic(file, openCodeScript);
-  // OpenCode reads a plugin from an absolute path named in this variable's JSON,
-  // merged after its own files; plugins already named there stay.
-  return {
-    ...addOpenCodePlugin(env, file),
-    IRORI_SKILL_PATHS: JSON.stringify(folders),
-  };
 }

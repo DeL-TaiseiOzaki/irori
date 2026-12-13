@@ -43,10 +43,10 @@ await writeFile(
   `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/claude-your-ai.mjs')).href)}).then(m=>m.run());\n`,
   { mode: 0o700 },
 );
-// Your AI on another CLI: Pi's protocol fixture.
+// Your AI on another CLI: Codex's protocol fixture.
 await writeFile(
-  path.join(bin, 'pi'),
-  `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('pi'));\n`,
+  path.join(bin, 'codex'),
+  `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('codex'));\n`,
   { mode: 0o700 },
 );
 await chooseJapanese(files.dataDir);
@@ -277,7 +277,7 @@ try {
 
   // The Your AI screen: its folder read-only, and each vault's agent. irori
   // wrote no sub-agent definitions into the folder (ADR 050).
-  for (const dir of ['.claude', '.codex', '.opencode'])
+  for (const dir of ['.claude', '.codex'])
     expect(await stat(path.join(you, dir, 'agents')).catch(() => undefined)).toBeUndefined();
   await map.getByRole('button', { name: 'irori agent の Schema を開く' }).click();
   await expect(
@@ -298,32 +298,32 @@ try {
   // vault agent runs in that brain, and its report comes back. The choice is kept.
   const cli = island.getByLabel('エージェント', { exact: true });
   await expect(cli).toHaveValue('claude');
-  await cli.selectOption('pi');
-  await expect(cli).toHaveValue('pi');
-  await run.choose('anthropic/claude-fixture');
-  await run.model('anthropic/claude-fixture');
+  await cli.selectOption('codex');
+  await expect(cli).toHaveValue('codex');
+  await run.choose('gpt-other');
+  await run.model('gpt-other');
   await composer.fill('Tidy both brains.\nrun: irori call Product "Tidy the Product notes."');
   await island.getByRole('button', { name: '送信', exact: true }).click();
-  const piLog = async () =>
+  const otherLog = async () =>
     (await readFile(path.join(you, 'fixture-requests.jsonl'), 'utf8').catch(() => ''))
       .trim()
       .split('\n')
       .filter(Boolean)
       .map((line) => JSON.parse(line));
   await expect
-    .poll(async () => (await piLog()).filter((entry) => entry.type === 'prompt').length)
+    .poll(async () => (await otherLog()).filter((entry) => entry.type === 'prompt').length)
     .toBe(1);
   await expect(island).toContainText('の応答');
   await expect(island.getByRole('list', { name: 'vault への依頼' })).toContainText(
     'Tidy the Product notes.',
   );
   await expect(island.getByRole('list', { name: 'vault への依頼' })).toContainText('完了');
-  const sent = (await piLog()).find((entry) => entry.type === 'prompt').message as string;
+  const sent = (await otherLog()).find((entry) => entry.type === 'prompt').message as string;
   expect(sent).toContain(`folder ${JSON.stringify(roots[0])}, vault agent "vault-product"`);
   expect(sent).toContain('with `irori call` in your shell');
   expect(sent).not.toContain('AGENTS.md');
   expect(sent.endsWith('run: irori call Product "Tidy the Product notes."')).toBe(true);
-  const command = (await piLog()).find((entry) => entry.type === 'command');
+  const command = (await otherLog()).find((entry) => entry.type === 'command');
   expect(command).toMatchObject({ code: 0, stdout: '日本語\u2028の応答\n' });
   // The hand-off is Product's own run, kept in a Product conversation of its own
   // for this irori agent conversation, titled with the task (ADR 017).
@@ -331,7 +331,10 @@ try {
     const rows = await window.irori.agentConversations(scopeId);
     const handed = rows.find((row) => 'origin' in row && row.origin === 'hand-off');
     return handed && 'title' in handed
-      ? { title: handed.title, ...(await window.irori.agentConversation(scopeId, 'pi', handed.id)) }
+      ? {
+          title: handed.title,
+          ...(await window.irori.agentConversation(scopeId, 'codex', handed.id)),
+        }
       : undefined;
   }, product.scopeId);
   expect(productRun?.title).toBe('Tidy the Product notes.');
@@ -342,18 +345,13 @@ try {
     ),
   ).toBe(true);
   expect(productRun.events.at(-1)).toMatchObject({ type: 'done', outcome: 'completed' });
-  expect((await piLog()).find((entry) => entry.type === 'launch').args.slice(2, 6)).toEqual([
-    '--provider',
-    'anthropic',
-    '--model',
-    'claude-fixture',
-  ]);
+  expect((await otherLog()).find((entry) => entry.type === 'prompt').model).toBe('gpt-other');
   expect((await page.evaluate(() => window.irori.deviceSettings())).yourAi).toEqual({
-    agent: 'pi',
-    models: { pi: 'anthropic/claude-fixture' },
+    agent: 'codex',
+    models: { codex: 'gpt-other' },
   });
   await map.getByRole('button', { name: 'irori agent の Schema を開く' }).click();
-  await expect(page.locator('.you-chip')).toHaveText('Pi');
+  await expect(page.locator('.you-chip')).toHaveText('Codex');
   await page.getByRole('button', { name: 'irori mode に戻る' }).click();
 
   // The irori agent registers a folder with the `irori` command: it becomes a
@@ -363,9 +361,9 @@ try {
   await composer.fill(`Register my notes.\nrun: irori add ${JSON.stringify(notes)} --name Notes`);
   await island.getByRole('button', { name: '送信', exact: true }).click();
   await expect
-    .poll(async () => (await piLog()).filter((entry) => entry.type === 'command').length)
+    .poll(async () => (await otherLog()).filter((entry) => entry.type === 'command').length)
     .toBe(2);
-  const registered = (await piLog()).filter((entry) => entry.type === 'command')[1];
+  const registered = (await otherLog()).filter((entry) => entry.type === 'command')[1];
   expect(registered).toMatchObject({ code: 0 });
   // Registering a vault is the person's to allow, each time an agent asks.
   expect((await asked()).some((text) => text.includes(`irori add ${notes} --name Notes`))).toBe(
@@ -374,7 +372,7 @@ try {
   expect(registered.stdout).toContain('Registered the vault "Notes"');
   expect(registered.stdout).toContain('Added it to this workspace');
   // Whole on the session's first request, one line after it (ADR 039).
-  expect((await piLog()).filter((entry) => entry.type === 'prompt')[1].message).toMatch(
+  expect((await otherLog()).filter((entry) => entry.type === 'prompt')[1].message).toMatch(
     /the `irori` command (is|given earlier in this session is still) on your PATH/,
   );
   await expect(rail.getByRole('button', { name: /^Notes/ })).toBeVisible();
@@ -412,7 +410,7 @@ try {
   await expect(composer).toBeVisible();
   expect(errors).toEqual([]);
   console.log(
-    'Your-AI UI passed: setup from the Overview, an error shown over the window in irori mode, a hand-off to a vault agent with irori call that writes without asking, its question answered from irori mode after a view change, and its report, the map’s hand-off line, vaults held while your AI works, your AI kept out of the vaults, no definitions written and each vault agent named on the Your AI screen, the irori agent’s Schema settings (instructions, a rule, a skill, editable while it runs) and its files, your AI on Pi with a listed model handing a brain to its vault agent with irori call, the standard skills offered again when one is missing, and a folder registered with the irori command joining the workspace, the irori agent island widened by its handle, paths in its reply opened where they are rather than in the vault on show, and a folder chosen for the workspace, a folder already holding files refused beside the button. Protocol fixtures only.',
+    'Your-AI UI passed: setup from the Overview, an error shown over the window in irori mode, a hand-off to a vault agent with irori call that writes without asking, its question answered from irori mode after a view change, and its report, the map’s hand-off line, vaults held while your AI works, your AI kept out of the vaults, no definitions written and each vault agent named on the Your AI screen, the irori agent’s Schema settings (instructions, a rule, a skill, editable while it runs) and its files, your AI on Codex with a listed model handing a brain to its vault agent with irori call, the standard skills offered again when one is missing, and a folder registered with the irori command joining the workspace, the irori agent island widened by its handle, paths in its reply opened where they are rather than in the vault on show, and a folder chosen for the workspace, a folder already holding files refused beside the button. Protocol fixtures only.',
   );
 } finally {
   const [first] = app.windows();

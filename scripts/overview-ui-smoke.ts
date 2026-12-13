@@ -35,8 +35,8 @@ await new WorkspaceService(files).save('Side', [research.scopeId]);
 const bin = path.join(base, 'bin');
 await mkdir(bin);
 await writeFile(
-  path.join(bin, 'pi'),
-  `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('pi'));\n`,
+  path.join(bin, 'codex'),
+  `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('codex'));\n`,
   { mode: 0o700 },
 );
 await chooseJapanese(files.dataDir);
@@ -60,7 +60,7 @@ try {
   page.on('pageerror', (error) => errors.push(String(error)));
   page.setDefaultTimeout(20000);
   const conversation = (scopeId: string) =>
-    page.evaluate((id) => window.irori.agentConversation(id, 'pi'), scopeId);
+    page.evaluate((id) => window.irori.agentConversation(id, 'codex'), scopeId);
   const turns = async (scopeId: string) =>
     (await conversation(scopeId)).events
       .filter((event) => event.role === 'user')
@@ -70,7 +70,7 @@ try {
 
   // Product's AI asks for permission and has a second instruction queued behind it.
   await page.getByRole('button', { name: 'vault agent', exact: true }).click();
-  await page.getByLabel('エージェント', { exact: true }).selectOption('pi');
+  await page.getByLabel('エージェント', { exact: true }).selectOption('codex');
   await page.getByLabel('エージェントへの指示').fill('dialog');
   await page.getByRole('button', { name: '送信', exact: true }).click();
   await expect(page.locator('.request')).toContainText('Fixture confirmation');
@@ -81,7 +81,7 @@ try {
   // Another brain can be chosen while Product's AI waits, and run its own AI.
   await rail.getByRole('button', { name: /^Research・AI/ }).click();
   await expect(page.locator('.brain-names strong')).toHaveText('Research');
-  await page.getByLabel('エージェント', { exact: true }).selectOption('pi');
+  await page.getByLabel('エージェント', { exact: true }).selectOption('codex');
   await page.getByLabel('エージェントへの指示').fill('hold');
   await page.getByRole('button', { name: '送信', exact: true }).click();
   await expect(rail.getByRole('button', { name: 'Research・AI 実行中' })).toBeVisible();
@@ -118,7 +118,7 @@ try {
   // Back in Product, the request is still answerable after the switch.
   await rail.getByRole('button', { name: /^Product・AI/ }).click();
   await expect(page.locator('.request').getByRole('button', { name: '拒否' })).toBeVisible();
-  await expect(page.getByLabel('エージェント', { exact: true })).toHaveValue('pi');
+  await expect(page.getByLabel('エージェント', { exact: true })).toHaveValue('codex');
   // Research stays the brain on show, so Product's queue has to go on in the background.
   await rail.getByRole('button', { name: /^Research・AI/ }).click();
   await expect(page.locator('.brain-names strong')).toHaveText('Research');
