@@ -18,6 +18,20 @@ Select an item in a vault's **Schema** to open its form in the center. Use a gro
 
 Rules and hooks are written in Claude Code's format, and they reach every CLI. Claude Code reads and runs them itself. For every other CLI, irori gives the rules in the request and runs the hooks with Claude Code's meaning. Some CLIs cannot run some hooks. irori asks once before running with such a hook, and keeps the answer until the hooks change. Hooks of an event that stops nothing, such as PostCompact, are only named.
 
+## A folder that already has a Schema
+
+When a folder that already holds a Schema written for one CLI becomes a vault, irori reads those places too.
+
+| Item         | Where irori reads it                                                          |
+| ------------ | ----------------------------------------------------------------------------- |
+| Instructions | `CLAUDE.md`, `.claude/CLAUDE.md` (Claude Code), `GEMINI.md` (Antigravity CLI) |
+| Skills       | `.claude/skills/<name>/`, `.codex/skills/<name>/`                             |
+| Rules        | `.agents/rules/*.md`                                                          |
+
+They are listed in the Schema with the rest and edited in the same forms. Editing one keeps it where it is. For a CLI that does not read such a place itself, irori gives the instructions and rules in the request, and gives the skills as that CLI's own skills. When several places hold a skill of the same name, the list shows the first of `.agents/skills`, `.claude/skills`, `.codex/skills`.
+
+Hooks in `.codex/hooks.json` and `.agents/hooks.json` are listed by file name only. That CLI alone runs them; they do not run for the other CLIs.
+
 ## Create and use a skill
 
 Give the skill a name, description, and instructions. Names use lowercase letters, digits, and hyphens and must match their folder. Attach any supporting text files.

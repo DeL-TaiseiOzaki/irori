@@ -1155,7 +1155,7 @@ const partKeywords: Record<PartId, string> = {
   window:
     'toolbar terminal status column session board branch skill model access 表示 ターミナル 画面 ツールバー セッション ブランチ スキル モデル',
   agents:
-    'cli claude codex antigravity gemini access permission shared schema 権限 フルアクセス 確認 共通',
+    'cli claude codex gemini access permission shared schema 権限 フルアクセス 確認 共通',
   'irori-agent': 'workspace folder schema setup ワークスペース 全体 作業フォルダ',
   'vault-agent': 'schema skills instructions vault スキル 指示',
   routines: 'javascript python node uv automation run 自動化 定期実行 スクリプト 実行環境',
