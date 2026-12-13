@@ -27,6 +27,15 @@ await writeFile(
   path.join(root, '.claude', 'settings.json'),
   JSON.stringify({ permissions: { allow: ['Bash(npm test)'] } }),
 );
+// A Schema one CLI already keeps in places of its own (ADR 090).
+await mkdir(path.join(root, '.claude', 'skills', 'review'), { recursive: true });
+await mkdir(path.join(root, '.codex'), { recursive: true });
+await writeFile(
+  path.join(root, '.claude', 'skills', 'review', 'SKILL.md'),
+  '---\ndescription: Reviews a change.\nallowed-tools: Read, Grep\n---\n\nRead the diff first.\n',
+);
+await writeFile(path.join(root, 'CLAUDE.md'), 'Answer in Japanese.\n');
+await writeFile(path.join(root, '.codex', 'hooks.json'), '{"hooks":{}}\n');
 await files.register(root, 'Schema KB', 'personal');
 const read = (relative: string) => readFile(path.join(root, relative), 'utf8');
 
@@ -55,7 +64,9 @@ try {
   await expect(group('指示')).toContainText('AGENTS.md');
   await expect(group('スキル')).toContainText('distill');
   await expect(group('ルール')).toContainText('まだありません');
-  await expect(group('フック')).toContainText('まだありません');
+  // Hooks one CLI keeps for itself are named with the CLI that runs them.
+  await expect(group('フック')).toContainText('.codex/hooks.json');
+  await expect(group('フック')).toContainText('Codex のみ');
 
   // The instructions the agent always reads.
   await group('指示').getByRole('button', { name: 'AGENTS.md', exact: true }).click();
@@ -175,6 +186,35 @@ try {
   await expect(group('指示')).toContainText('Knowledge_Base/projects');
   expect(await read('Knowledge_Base/projects/AGENTS.md')).toBe('Keep one plan per project.\n');
 
+  // A skill and instructions kept in Claude Code's own places are listed and edited there.
+  await expect(group('指示')).toContainText('CLAUDE.md');
+  const kept = group('スキル').getByRole('button', { name: /^review/ });
+  await expect(kept).toContainText('.claude');
+  await kept.click();
+  await expect(stage.getByRole('textbox', { name: '名前', exact: true })).toHaveValue('review');
+  await expect(stage.getByRole('textbox', { name: '説明', exact: true })).toHaveValue(
+    'Reviews a change.',
+  );
+  await stage
+    .getByRole('textbox', { name: '説明', exact: true })
+    .fill('Reviews a change before it merges.');
+  await stage.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(stage.getByRole('status')).toContainText('保存しました');
+  expect(await read('.claude/skills/review/SKILL.md')).toBe(
+    '---\nname: review\ndescription: Reviews a change before it merges.\nallowed-tools: Read, Grep\n---\n\nRead the diff first.\n',
+  );
+  expect((await readdir(path.join(root, '.agents', 'skills'))).sort()).toEqual([
+    'file-away',
+    'weekly-review',
+  ]);
+  await group('指示').getByRole('button', { name: 'CLAUDE.md', exact: true }).click();
+  const claudeMd = stage.getByRole('textbox', { name: '指示', exact: true });
+  await expect(claudeMd).toHaveValue('Answer in Japanese.\n');
+  await claudeMd.fill('Answer in Japanese.\nCite the file.\n');
+  await stage.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(stage.getByRole('status')).toContainText('保存しました');
+  expect(await read('CLAUDE.md')).toBe('Answer in Japanese.\nCite the file.\n');
+
   // Nothing is unreachable: the files are one toggle away.
   await schema.getByRole('button', { name: 'ファイルとして表示', exact: true }).click();
   await expect(schema.getByRole('button', { name: '.agents', exact: true })).toBeVisible();
@@ -194,6 +234,8 @@ try {
           'rule created and deleted after confirmation',
           'hook written into .claude/settings.json beside existing keys',
           'folder AGENTS.md created in a chosen knowledge folder',
+          'a skill in .claude/skills and CLAUDE.md listed and edited where they are kept',
+          'another CLI\'s own hook file named with the CLI that runs it',
           'raw files remain reachable through the toggle',
         ],
         errors,

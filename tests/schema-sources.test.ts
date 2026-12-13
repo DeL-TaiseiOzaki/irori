@@ -181,7 +181,7 @@ test("a skill in .claude/skills is read as Claude Code reads it, the others by t
   const bare = '# Review a change\n\nRead the diff first.\nThen the tests.\n\n## Steps\n\n1. Read.\n';
   const read = parseSkill('review', bare, '.claude/skills');
   assert.equal(read.name, 'review');
-  assert.equal(read.description, 'Review a change', 'its first paragraph, without the heading');
+  assert.equal(read.description, 'Review a change', 'its first line, without the heading marks');
   assert.equal(read.path, '.claude/skills/review/SKILL.md');
   assert.equal(read.instructions, bare.trim());
   const unnamed = parseSkill(
@@ -196,15 +196,19 @@ test("a skill in .claude/skills is read as Claude Code reads it, the others by t
     '.claude/skills',
   );
   assert.equal(undescribed.description, 'Read the diff first.');
-  assert.throws(
-    () => parseSkill('review', '---\nname: other\n---\n\nRead.\n', '.claude/skills'),
-    /does not match its directory/,
-  );
+  // Claude Code runs a skill by its folder's name whatever its front matter calls it.
+  const renamed = parseSkill('review', '---\nname: Code Review\n---\n\nRead.\n', '.claude/skills');
+  assert.deepEqual([renamed.name, renamed.description], ['review', 'Read.']);
+  assert.throws(() => parseSkill('Review', bare, '.claude/skills'), /directory/);
   for (const root of ['.agents/skills', '.codex/skills'] as const) {
     assert.throws(() => parseSkill('review', bare, root), /front matter/);
     assert.throws(
       () => parseSkill('review', '---\ndescription: Reviews.\n---\n\nRead.\n', root),
       /name/,
+    );
+    assert.throws(
+      () => parseSkill('review', skill('other'), root),
+      /does not match its directory/,
     );
     assert.equal(parseSkill('review', skill('review'), root).path, `${root}/review/SKILL.md`);
   }

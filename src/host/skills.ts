@@ -39,10 +39,9 @@ const skillMetadata = z.looseObject({
   description: z.string().min(1),
   metadata: audience,
 });
-// Claude Code names a skill by its folder when the front matter has no `name`,
-// and describes it by its first paragraph when it has no `description`.
+// Claude Code runs a skill by its folder's name whatever `name` its front matter
+// gives it, and describes one without a `description` by its first line.
 const claudeSkillMetadata = z.looseObject({
-  name: skillName.optional(),
   description: z.string().optional(),
   metadata: audience,
 });
@@ -74,19 +73,19 @@ function split(text: string, what: string, optional = false) {
   };
 }
 
-/** The first paragraph of a skill's instructions, as one line without its heading marks. */
-const firstParagraph = (body: string) =>
-  (body.split(/\r?\n[ \t]*\r?\n/).find((part) => part.trim()) ?? '')
+/** The first line of a skill's instructions that says something, without its heading marks. */
+const firstLine = (body: string) =>
+  body
     .split(/\r?\n/)
     .map((line) => line.replace(/^#+[ \t]*/, '').trim())
-    .filter(Boolean)
-    .join(' ');
+    .find(Boolean) ?? '';
 
 /**
  * Reads one package. YAML stays on this side of the boundary; the renderer
  * only ever needs the name rule and the prompt shape. A package in
- * `.claude/skills` is read as Claude Code reads it: its folder names it and its
- * first paragraph describes it when the front matter does not (ADR 090).
+ * `.claude/skills` is read as Claude Code reads it: its folder names it, front
+ * matter is not required, and its first line describes it when no
+ * `description` does (ADR 090).
  */
 export function parseSkill(
   directory: string,
@@ -97,10 +96,10 @@ export function parseSkill(
   const claude = root === '.claude/skills';
   const { metadata: raw, body } = split(text, 'skill package', claude);
   const metadata = claude ? valid(claudeSkillMetadata, raw) : valid(skillMetadata, raw);
-  if (metadata.name !== undefined && metadata.name !== name)
+  if (!claude && metadata.name !== name)
     throw Error(`Front matter name ${JSON.stringify(metadata.name)} does not match its directory`);
   if (!body) throw Error('A skill has no instructions below its front matter');
-  const described = metadata.description?.trim() || firstParagraph(body);
+  const described = metadata.description?.trim() || firstLine(body);
   const length = characters(described);
   const long = length > maxSkillDescription;
   return {
