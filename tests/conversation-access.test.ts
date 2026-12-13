@@ -19,15 +19,16 @@ test('A conversation runs with the access chosen for it, else its last, else sta
   assert.equal(conversationAccess('claude', undefined, 'full-access'), 'full-access');
   assert.equal(conversationAccess('claude', 'default', 'full-access'), 'default');
   assert.equal(conversationAccess('codex', 'full-access', 'default'), 'full-access');
-  // Pi takes its own settings only: nothing else is offered or kept for it.
-  assert.equal(conversationAccess('pi', 'full-access', 'full-access'), 'default');
   // The settings' choice is where a new conversation starts, and only there.
   assert.equal(conversationAccess('codex', undefined, undefined, 'full-access'), 'full-access');
   assert.equal(conversationAccess('codex', undefined, 'default', 'full-access'), 'default');
   assert.equal(conversationAccess('claude', 'default', undefined, 'full-access'), 'default');
-  assert.equal(conversationAccess('pi', undefined, undefined, 'full-access'), 'default');
-  assert.equal(defaultAgentAccess('opencode', 'full-access'), 'full-access');
-  assert.equal(defaultAgentAccess('opencode'), 'default');
+  assert.equal(
+    conversationAccess('antigravity', undefined, undefined, 'full-access'),
+    'full-access',
+  );
+  assert.equal(defaultAgentAccess('antigravity', 'full-access'), 'full-access');
+  assert.equal(defaultAgentAccess('antigravity'), 'default');
 });
 
 test('The device keeps the access new conversations start in, standard until changed', async (t) => {
@@ -140,8 +141,7 @@ test(
 test('the irori agent has full access alone, whatever a conversation saved or the settings give', () => {
   assert.deepEqual(agentAccessOptions('claude', true), ['full-access']);
   assert.deepEqual(agentAccessOptions('codex', true), ['full-access']);
-  // Pi has no approvals either way.
-  assert.deepEqual(agentAccessOptions('pi', true), ['default']);
+  assert.deepEqual(agentAccessOptions('antigravity', true), ['full-access']);
   assert.equal(defaultAgentAccess('claude', 'default', true), 'full-access');
   assert.equal(conversationAccess('claude', undefined, 'default', 'default', true), 'full-access');
   assert.equal(conversationAccess('claude', 'default', undefined, 'default', true), 'full-access');

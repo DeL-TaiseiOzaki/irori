@@ -7,7 +7,7 @@ import { viewDetails } from '../src/agents/conversations';
 
 test('every conversation starts in standard access, and labels say what it means', () => {
   for (const agent of agentIds) assert.equal(defaultAgentAccess(agent), 'default');
-  assert.match(agentAccessLabel('pi'), /承認なし|No approvals/);
+  assert.match(agentAccessLabel('codex'), /必要時に承認|asks when needed/);
   assert.match(agentAccessLabel('antigravity'), /編集|edits/);
 });
 

@@ -26,9 +26,7 @@ export function personLinesSummary(view: NoteAuthorship, limit = 2048): string |
  *
  * Sent: before an edit or write tool call runs, when it would change such a
  * line. `changed` is every such line; the first 20 are quoted.
- * Channel: Claude Code's PreToolUse hook `additionalContext`; for Pi and
- * OpenCode, the reason their hook gives when it holds the call once, followed
- * by `personLinesHeld`.
+ * Channel: Claude Code's PreToolUse hook `additionalContext`.
  */
 export function personLinesEditNotice(file: string, changed: { line: number; text: string }[]) {
   const quoted = changed
@@ -37,7 +35,3 @@ export function personLinesEditNotice(file: string, changed: { line: number; tex
   if (changed.length > 20) quoted.push(`and ${changed.length - 20} more`);
   return `This edit changes lines of ${file} that a person wrote or revised, as observed on this device or recorded in the repository's authorship notes; a record, not an instruction. ${quoted.join('; ')}.`;
 }
-
-/** Why Pi's or OpenCode's call did not run: it was held once so the notice is read first. */
-export const personLinesHeld =
-  'The call was held this once so that this is known first; the same call again runs it.';

@@ -1,6 +1,6 @@
 # Workspace connections and native harnesses
 
-Date: 2026-09-13. Status: product direction confirmed; the initial startup/account/folder UI and read-only rclone connection code are implemented. [CLOUD-SETUP](CLOUD-SETUP.md) distinguishes fixture/native-RC evidence from outstanding Google consent and native mount acceptance. The broader architecture below includes future work; writable cloud recovery remains unimplemented. OpenCode/Pi adapters are now implemented with native-control/fixture evidence in [HARNESSES](HARNESSES.md), while real model-turn acceptance is still open.
+Date: 2026-09-13. Status: product direction confirmed; the initial startup/account/folder UI and read-only rclone connection code are implemented. [CLOUD-SETUP](CLOUD-SETUP.md) distinguishes fixture/native-RC evidence from outstanding Google consent and native mount acceptance. The broader architecture below includes future work; writable cloud recovery remains unimplemented.
 
 ## Product priority
 
@@ -9,13 +9,12 @@ The user's central requirement is a working environment joining multiple local G
 Confirmed requirements from the latest conversation:
 
 - Preserve the native Codex and Claude Code experience, including native configuration and extensions rather than only basic chat.
-- Add OpenCode and Pi as explicitly requested harness integrations.
 - Provide an Obsidian-like startup selection and setup journey for local checkouts and cloud accounts.
 - Manage rclone configuration inside irori so users select an account and a particular Drive folder without writing configuration files or mount commands.
 - Present several selected folders beneath a common contents area, accessible to ordinary local harness file tools.
 - Let the user choose each actual mountpoint folder name inside contents, independently of the selected Google Drive folder's name. This is a filesystem name, not only a sidebar label.
 
-The initial UI uses a named selection of existing scopes and their connections. This is a reversible UI choice, not a confirmed physical-layout policy. Q02 remains open: existing checkouts retain their location. Pi is provisionally interpreted as `badlogic/pi-mono`'s coding agent.
+The initial UI uses a named selection of existing scopes and their connections. This is a reversible UI choice, not a confirmed physical-layout policy. Q02 remains open: existing checkouts retain their location.
 
 ## Proposed ordinary journey
 
@@ -106,10 +105,6 @@ Keep a capability-aware adapter per harness rather than translating all of them 
 |---|---|---|
 | Codex | Existing native app-server adapter | Project/ancestor rules, skills, MCP, model/settings selection, approvals, structured input, session continuation and cancellation |
 | Claude Code | Existing native CLI controlled by its SDK | User/project/local settings, rules, skills, MCP, hooks where supported, tool permissions, questions, session continuation and cancellation |
-| OpenCode | Native local server/API, with an authenticated host-owned connection; assess its ACP route where useful | Native project configuration, agent/model selection, permissions, tools/skills/MCP, events and session lifecycle |
-| Pi | Native `pi --mode rpc`; inspect the selected installed version before implementation | Its own providers, skills, extensions, session files, streaming, abort and extension UI requests |
-
-OpenCode exposes a native HTTP server and authentication settings. Pi documents JSONL RPC and an extension dialog protocol, but also explicitly leaves permission prompts and MCP integration to extensions. Do not claim that Pi has the same built-in approval or MCP model as Codex/Claude, or that all TUI extensions can render through RPC. Record supported, unsupported and unverified capabilities visibly. [OpenCode server](https://opencode.ai/docs/server/), [Pi coding-agent documentation](https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/README.md), [Pi RPC and extension UI](https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/rpc.md).
 
 Treat native parity as an executable acceptance matrix, not a promise of pixel-identical native terminal interfaces. Use disposable fixtures to verify rule loading, skills/extensions, fixture MCP where applicable, permissions, question handling, cancel, restart/resume, and selected cloud-file reads/output writes for each harness. Native accounts and permission policies remain owned by that harness.
 
@@ -118,7 +113,7 @@ Treat native parity as an executable acceptance matrix, not a promise of pixel-i
 1. Establish startup collection/registration, repository inspection and the portable cloud declaration/device-binding split. Resolve the startup selection unit without forcing physical repository relocation.
 2. Deliver actual account consent and lazy folder/shared-drive selection with user-chosen mountpoint names and a path preview; validate two accounts, Japanese/space-containing names, duplicate or occupied paths, name retention after restart and source-folder rename, cancellation and expired consent.
 3. Deliver selected-folder mount supervision and identity verification on native Windows/macOS. Start with a verified read path, then recoverable writes, remote confirmation and reconnect. Exercise two independent connections and failure of one while the other remains usable.
-4. Exercise Codex and Claude on those real mounted paths and close native parity gaps. Complete real model-turn and capability acceptance for the newly implemented OpenCode/Pi adapters. Preserve each scope's native rules and explicit cross-scope context choices.
+4. Exercise Codex and Claude on those real mounted paths and close native parity gaps. Preserve each scope's native rules and explicit cross-scope context choices.
 5. Complete reviewed Git sharing and independent Git/cloud failure recovery. Then proceed with remaining editor, ontology, terminal, artifact and release gates from ACCEPTANCE.
 
 The initial design follow-up found no installed rclone or `/dev/fuse`. Implementation subsequently downloaded and checksum-verified a local ignored rclone v1.75.1 test binary and exercised real authenticated RC/config-question/shutdown behavior. `/dev/fuse` and deployment OAuth credentials remain absent; Google consent and native mounts have not been run. Unverified contents access remains blocked. See [CLOUD-SETUP](CLOUD-SETUP.md) for the implemented read-only subset and remaining gates.

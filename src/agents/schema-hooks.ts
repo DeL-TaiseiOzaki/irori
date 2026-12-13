@@ -12,7 +12,7 @@ import { killTree, launch } from './process';
  * runs a folder's own hooks and is given the shared Schema's as settings; for
  * every other CLI irori runs both, here, with Claude Code's meaning: the same
  * events, the same input on standard input, and the same reading of exit codes
- * and JSON output. Where a CLI lets irori in (its plugin, extension or hook),
+ * and JSON output. Where a CLI lets irori in (its hooks),
  * the tool events come from there; the rest irori sees itself.
  */
 

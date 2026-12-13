@@ -81,7 +81,7 @@ async function runner(
       {
         cwd: base,
         env: { ...process.env, IRORI_TEST: 'yes' },
-        agent: 'pi',
+        agent: 'codex',
         fields: () => ({ session_id: 'session-1', cwd: base, permission_mode: 'default' }),
       },
     ),
@@ -114,7 +114,7 @@ test(
       tool_input: { command: 'ls' },
       tool_use_id: 'call-1',
     });
-    assert.equal(await readFile(path.join(base, 'env.txt'), 'utf8'), `${base}|pi|yes`);
+    assert.equal(await readFile(path.join(base, 'env.txt'), 'utf8'), `${base}|codex|yes`);
   },
 );
 
@@ -208,43 +208,52 @@ test(
   },
 );
 
-test("a Pi tool call is named and shaped as Claude Code's tool, and a hook's input maps back", () => {
-  assert.deepEqual(hookTool('pi', 'bash', { command: 'ls', timeout: 5 }), {
+test("an Antigravity CLI tool call is named and shaped as Claude Code's tool, and a hook's input maps back", () => {
+  assert.deepEqual(hookTool('antigravity', 'run_command', { CommandLine: 'ls' }), {
     name: 'Bash',
-    input: { command: 'ls', timeout: 5 },
-  });
-  assert.deepEqual(hookTool('pi', 'write', { path: 'a.md', content: 'x' }), {
-    name: 'Write',
-    input: { file_path: 'a.md', content: 'x' },
+    input: { command: 'ls' },
   });
   assert.deepEqual(
-    hookTool('pi', 'edit', { path: 'a.md', edits: [{ oldText: 'a', newText: 'b' }] }),
+    hookTool('antigravity', 'write_to_file', { TargetFile: 'a.md', CodeContent: 'x' }),
+    {
+      name: 'Write',
+      input: { file_path: 'a.md', content: 'x' },
+    },
+  );
+  assert.deepEqual(
+    hookTool('antigravity', 'multi_replace_file_content', {
+      TargetFile: 'a.md',
+      ReplacementChunks: [{ TargetContent: 'a', ReplacementContent: 'b' }],
+    }),
     {
       name: 'Edit',
       input: { file_path: 'a.md', old_string: 'a', new_string: 'b' },
     },
   );
   assert.equal(
-    hookTool('pi', 'edit', {
-      path: 'a.md',
-      edits: [
-        { oldText: 'a', newText: 'b' },
-        { oldText: 'c', newText: 'd' },
+    hookTool('antigravity', 'multi_replace_file_content', {
+      TargetFile: 'a.md',
+      ReplacementChunks: [
+        { TargetContent: 'a', ReplacementContent: 'b' },
+        { TargetContent: 'c', ReplacementContent: 'd' },
       ],
     }).name,
     'MultiEdit',
   );
-  assert.deepEqual(hookTool('pi', 'custom', { x: 1 }), { name: 'custom', input: { x: 1 } });
+  assert.deepEqual(hookTool('antigravity', 'custom', { x: 1 }), {
+    name: 'custom',
+    input: { x: 1 },
+  });
   assert.deepEqual(
     cliToolInput(
-      'pi',
-      'edit',
-      { path: 'a.md', edits: [] },
+      'antigravity',
+      'replace_file_content',
+      { TargetFile: 'a.md', TargetContent: 'a', ReplacementContent: 'b' },
       { file_path: 'b.md', old_string: 'x', new_string: 'y' },
     ),
-    { path: 'b.md', edits: [{ oldText: 'x', newText: 'y' }] },
+    { TargetFile: 'b.md', TargetContent: 'x', ReplacementContent: 'y' },
   );
-  assert.equal(cliToolInput('pi', 'custom', {}, { a: 1 }), undefined);
+  assert.equal(cliToolInput('antigravity', 'custom', {}, { a: 1 }), undefined);
 });
 
 test('a run answers its CLI as the hooks decide: deny, ask, input, feedback', posix, async (t) => {
@@ -265,7 +274,7 @@ test('a run answers its CLI as the hooks decide: deny, ask, input, feedback', po
   const asked: string[] = [];
   const said: string[] = [];
   let allow = false;
-  const run = new RunHooks(hooks, 'pi', {
+  const run = new RunHooks(hooks, 'antigravity', {
     status: (text) => said.push(text),
     ask: async (text) => {
       asked.push(text);
@@ -277,31 +286,45 @@ test('a run answers its CLI as the hooks decide: deny, ask, input, feedback', po
     (
       await run.answer({
         event: 'PreToolUse',
-        tool: 'bash',
-        input: { command: 'rm -rf x' },
+        tool: 'run_command',
+        input: { CommandLine: 'rm -rf x' },
         call: '1',
       })
     ).block ?? '',
     /^A PreToolUse hook of the Schema blocked this call: no rm$/,
   );
   assert.ok(
-    (await run.answer({ event: 'PreToolUse', tool: 'write', input: { path: 'a', content: '' } }))
-      .block,
+    (
+      await run.answer({
+        event: 'PreToolUse',
+        tool: 'write_to_file',
+        input: { TargetFile: 'a', CodeContent: '' },
+      })
+    ).block,
   );
   allow = true;
   assert.deepEqual(
-    await run.answer({ event: 'PreToolUse', tool: 'write', input: { path: 'a', content: '' } }),
+    await run.answer({
+      event: 'PreToolUse',
+      tool: 'write_to_file',
+      input: { TargetFile: 'a', CodeContent: '' },
+    }),
     {},
   );
   assert.equal(asked.length, 2);
   assert.deepEqual(
-    await run.answer({ event: 'PreToolUse', tool: 'read', input: { path: 'a.md' }, call: '7' }),
-    { input: { path: 'b.md' } },
+    await run.answer({
+      event: 'PreToolUse',
+      tool: 'view_file',
+      input: { AbsolutePath: 'a.md' },
+      call: '7',
+    }),
+    { input: { AbsolutePath: 'b.md' } },
   );
   const after = await run.answer({
     event: 'PostToolUse',
-    tool: 'read',
-    input: { path: 'b.md' },
+    tool: 'view_file',
+    input: { AbsolutePath: 'b.md' },
     call: '7',
     output: [],
   });
@@ -470,7 +493,7 @@ test(
       {
         cwd: base,
         env: { ...process.env, TOKEN: 'abc', SECRET: 'hidden' },
-        agent: 'pi',
+        agent: 'codex',
         fields: () => ({}),
         rewake: (words) => woken.push(words),
       },
@@ -533,7 +556,7 @@ test(
             from: 'folder',
           },
         ],
-        { cwd: base, env: process.env, agent: 'pi', fields: () => ({}), signal: stopped.signal },
+        { cwd: base, env: process.env, agent: 'codex', fields: () => ({}), signal: stopped.signal },
       );
     let begun = Date.now();
     await make().run('SessionEnd', { reason: 'other' });
@@ -566,17 +589,19 @@ test(
         command: `printf '%s' '{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"also update the index"}}'`,
       },
     ]);
-    const run = new RunHooks(hooks, 'opencode', {
+    const run = new RunHooks(hooks, 'antigravity', {
       status: () => {},
       ask: async () => true,
       halt: () => {},
     });
-    assert.deepEqual(await run.permission('bash', { command: 'rm -rf x' }), {
+    assert.deepEqual(await run.permission('run_command', { CommandLine: 'rm -rf x' }), {
       behavior: 'deny',
       message: 'not here',
     });
-    assert.deepEqual(await run.permission('read', { filePath: 'a.md' }), { behavior: 'allow' });
-    assert.equal(await run.permission('webfetch', { url: 'https://x' }), undefined);
+    assert.deepEqual(await run.permission('view_file', { AbsolutePath: 'a.md' }), {
+      behavior: 'allow',
+    });
+    assert.equal(await run.permission('read_url_content', { Url: 'https://x' }), undefined);
     assert.deepEqual(await run.stop(false, ''), {
       blocked: undefined,
       context: ['also update the index'],

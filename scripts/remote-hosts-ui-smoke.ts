@@ -84,10 +84,10 @@ await writeFile(
   ].join('\n'),
 );
 await chmod(path.join(bin, 'ssh'), 0o755);
-// The vault agent's CLI on the host: the `pi` protocol fixture, on the PATH its vault host inherits.
+// The vault agent's CLI on the host: the `agy` protocol fixture, on the PATH its vault host inherits.
 await writeFile(
-  path.join(bin, 'pi'),
-  `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('pi'));\n`,
+  path.join(bin, 'agy'),
+  `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('agy'));\n`,
   { mode: 0o700 },
 );
 
@@ -476,7 +476,7 @@ try {
   const column = page.getByRole('complementary', { name: 'Remote notes agent' });
   await expect(column.getByRole('note')).toContainText('Lab server');
   await expect(column.getByRole('note')).toHaveAttribute('title', /Lab server/);
-  await column.getByLabel('エージェント', { exact: true }).selectOption('pi');
+  await column.getByLabel('エージェント', { exact: true }).selectOption('antigravity');
   await column
     .getByLabel('エージェントへの指示')
     .fill('run: echo from-the-column > made-there.txt');

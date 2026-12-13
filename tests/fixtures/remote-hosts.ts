@@ -48,8 +48,8 @@ export async function farHost(t: TestContext) {
   const bin = path.join(base, 'bin');
   await mkdir(bin);
   await writeFile(
-    path.join(bin, 'pi'),
-    `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('pi'));\n`,
+    path.join(bin, 'agy'),
+    `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('agy'));\n`,
     { mode: 0o700 },
   );
   const previous = process.env.PATH;

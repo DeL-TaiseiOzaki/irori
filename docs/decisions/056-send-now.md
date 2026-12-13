@@ -28,10 +28,8 @@ The CLIs differ in what they take while a turn works:
   turn, and a turn that has ended, a review and a compaction refuse it. Read
   from the strings of codex-cli 0.160.0's binary (`TurnSteerParams`, "no active
   turn to steer", "cannot steer a review turn"); the binary was not run.
-- **Pi** has an RPC `steer` command, but one sent just as a run settles is
-  queued with no run to take it, and only newer Pi versions report what became
-  of it. **OpenCode**, **Hermes Agent** and the **Antigravity CLI** are driven
-  one request at a time with nothing that joins a turn in progress.
+- The **Antigravity CLI** is driven one request at a time with nothing that
+  joins a turn in progress.
 
 ## Decisions
 
@@ -54,7 +52,7 @@ The CLIs differ in what they take while a turn works:
    words, as `selectedNote` names it in a request. A safer access mode is not
    treated as a match either: the run keeps the access it began with.
 4. **Otherwise it stops the run and starts.** When the CLI cannot take words
-   mid-turn (Pi, OpenCode, Hermes Agent, the Antigravity CLI), the instruction
+   mid-turn (the Antigravity CLI), the instruction
    does not fit (decision 3), or the turn refuses it (it has just ended), the
    instruction moves to the front of the queue, the run stops as 停止 stops it,
    and the instruction starts at once. Without a run in progress it simply
@@ -83,8 +81,6 @@ The CLIs differ in what they take while a turn works:
   `returnQueued`.
 - Every Claude Code turn now uses the SDK's streaming input instead of a string
   prompt; the request reaches the CLI as the same user message as before.
-- Pi's `steer` is left for later: it needs a settled run to report whether a
-  steered message was taken.
 - Verified with protocol fixtures (`tests/send-now.test.ts`,
   `scripts/irori-threads-ui-smoke.ts`); not with a real Claude Code or Codex
   turn.

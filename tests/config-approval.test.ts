@@ -31,9 +31,8 @@ test('what runs without asking is found per CLI, in the folder and beside it', a
     path.join(vault, '.claude/settings.json'),
     path.join(vault, '.mcp.json'),
   ]);
-  // Codex reads no project configuration of an untrusted folder; OpenCode reads its own.
+  // Codex reads no project configuration of an untrusted folder.
   assert.equal(await findConfig({ root: vault }, 'codex'), undefined);
-  assert.equal(await findConfig({ root: vault }, 'opencode'), undefined);
   // A folder given beside the working one brings its whole `.claude`.
   const beside = await findConfig({ root: drive, added: true }, 'claude');
   assert.deepEqual(beside?.files, [path.join(drive, '.claude/skills/x/SKILL.md')]);

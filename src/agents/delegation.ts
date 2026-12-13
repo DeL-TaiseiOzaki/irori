@@ -82,8 +82,8 @@ function fileOf(input: unknown, keys: string[]) {
 }
 /** The file a Claude Code write tool names: `file_path`, or NotebookEdit's `notebook_path`. */
 export const toolFile = (input: unknown) => fileOf(input, ['file_path', 'notebook_path']);
-/** The file a file tool names: `file_path` for Claude Code, `filePath` for OpenCode, `path` for Pi. */
-export const editedPath = (input: unknown) => fileOf(input, ['file_path', 'filePath', 'path']);
+/** The file one of Claude Code's edit tools names. */
+export const editedPath = (input: unknown) => fileOf(input, ['file_path']);
 
 /** Claude Code's tools that write a file, as its hook matcher names them. */
 export const writeToolMatcher = 'Write|Edit|MultiEdit|NotebookEdit';

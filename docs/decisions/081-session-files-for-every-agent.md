@@ -25,8 +25,6 @@ Where the CLIs keep their own sessions (checked on 2026-12-05):
 | Claude Code | `~/.claude/projects/<cwd, every non-alphanumeric as ->/<session id>.jsonl` (`CLAUDE_CONFIG_DIR` moves `~/.claude`); a sub-agent's under `<session id>/` | JSONL of SDK records: messages, attachments, queue operations, routing |
 | Codex | `~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<thread id>.jsonl`, archived ones in `~/.codex/archived_sessions/` (`CODEX_HOME` moves `~/.codex`) | JSONL rollout of the thread's items |
 | Antigravity CLI (`agy`) | `~/.gemini/antigravity-cli/conversations/<conversation id>.db`, with `brain/<id>/.system_generated/logs/transcript.jsonl` (cut) and `transcript_full.jsonl` | SQLite state; JSONL steps, without the working folder |
-| OpenCode, Hermes Agent | their own SQLite databases | — |
-| Pi | `~/.pi/agent/sessions/<cwd>/<time>_<id>.jsonl` | JSONL |
 
 Claude Code's was read on this machine; Codex's from `codex-rs/rollout`
 (`list.rs`, `recorder.rs`) on `main`; the Antigravity CLI's from third-party

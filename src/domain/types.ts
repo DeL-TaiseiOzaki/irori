@@ -1,13 +1,10 @@
-export const agentIds = ['codex', 'claude', 'opencode', 'pi', 'hermes', 'antigravity'] as const;
+export const agentIds = ['codex', 'claude', 'antigravity'] as const;
 export type AgentId = (typeof agentIds)[number];
 export const agentAccessModes = ['default', 'full-access'] as const;
 export type AgentAccess = (typeof agentAccessModes)[number];
 export const agentNames: Record<AgentId, string> = {
   codex: 'Codex',
   claude: 'Claude Code',
-  opencode: 'OpenCode',
-  pi: 'Pi',
-  hermes: 'Hermes Agent',
   antigravity: 'Antigravity CLI',
 };
 /** The categories irori offers first, shown in the reader's language; any other name is kept as written. */
@@ -229,8 +226,6 @@ export interface AgentModels {
   custom: boolean;
   /** Thinking levels for a model that lists none of its own. */
   efforts?: string[];
-  /** A thinking level may be typed in: the CLI names its levels per model, out of reach. */
-  customEffort?: boolean;
   /** Why the list could not be read. */
   error?: string;
 }

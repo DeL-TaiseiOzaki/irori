@@ -49,38 +49,30 @@ test('git config approval catches protocol.ext.allow, config.worktree, continuat
   assert.notEqual(first?.digest, second?.digest);
 });
 
-test(
-  'agent config approval covers codex, antigravity, opencode tools, and symlink targets',
-  posix,
-  async (t) => {
-    const base = await mkdtemp(path.join(tmpdir(), 'irori sec cfg '));
-    t.after(() => rm(base, { recursive: true, force: true }));
-    const vault = path.join(base, 'vault');
-    await mkdir(path.join(vault, '.codex'), { recursive: true });
-    await mkdir(path.join(vault, '.agents'), { recursive: true });
-    await mkdir(path.join(vault, '.claude'), { recursive: true });
-    await mkdir(path.join(vault, '.opencode', 'tools'), { recursive: true });
+test('agent config approval covers codex, antigravity, and symlink targets', posix, async (t) => {
+  const base = await mkdtemp(path.join(tmpdir(), 'irori sec cfg '));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const vault = path.join(base, 'vault');
+  await mkdir(path.join(vault, '.codex'), { recursive: true });
+  await mkdir(path.join(vault, '.agents'), { recursive: true });
+  await mkdir(path.join(vault, '.claude'), { recursive: true });
 
-    await writeFile(path.join(vault, '.codex', 'config.toml'), 'model = "x"\n');
-    assert.ok(await findConfig({ root: vault }, 'codex'));
+  await writeFile(path.join(vault, '.codex', 'config.toml'), 'model = "x"\n');
+  assert.ok(await findConfig({ root: vault }, 'codex'));
 
-    await writeFile(path.join(vault, '.agents', 'hooks.json'), '{}');
-    assert.ok(await findConfig({ root: vault }, 'antigravity'));
-    assert.ok(await findConfig({ root: vault, added: true }, 'antigravity'));
+  await writeFile(path.join(vault, '.agents', 'hooks.json'), '{}');
+  assert.ok(await findConfig({ root: vault }, 'antigravity'));
+  assert.ok(await findConfig({ root: vault, added: true }, 'antigravity'));
 
-    await writeFile(path.join(vault, '.opencode', 'tools', 't.js'), 'export default {}');
-    assert.ok(await findConfig({ root: vault }, 'opencode'));
-
-    const target = path.join(base, 'payload.json');
-    await writeFile(target, '{"v":1}');
-    await symlink(target, path.join(vault, '.mcp.json'));
-    const before = await findConfig({ root: vault }, 'claude');
-    await writeFile(target, '{"v":2}');
-    const after = await findConfig({ root: vault }, 'claude');
-    assert.ok(before && after);
-    assert.notEqual(before.digest, after.digest);
-  },
-);
+  const target = path.join(base, 'payload.json');
+  await writeFile(target, '{"v":1}');
+  await symlink(target, path.join(vault, '.mcp.json'));
+  const before = await findConfig({ root: vault }, 'claude');
+  await writeFile(target, '{"v":2}');
+  const after = await findConfig({ root: vault }, 'claude');
+  assert.ok(before && after);
+  assert.notEqual(before.digest, after.digest);
+});
 
 test(
   'path-guard rejects traversal, backslashes, drive prefixes, and symlink escapes',
@@ -180,7 +172,7 @@ test(
       {
         cwd: vault,
         env: { IRORI_COMMAND: 'http://127.0.0.1:1/secret' },
-        agent: 'pi',
+        agent: 'codex',
         fields: () => ({}),
       },
     );

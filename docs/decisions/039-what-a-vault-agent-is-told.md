@@ -77,8 +77,8 @@ is to make sure `AGENTS.md` is read, and to say what it cannot keep current.
    load them.*
 
 7. **A CLI's own command goes alone.** Words of the form `/name` (with or
-   without arguments, not a path) are the CLI's command, such as `/compact` or
-   a Pi extension's, and work only as the whole request. irori sends them
+   without arguments, not a path) are the CLI's command, such as `/compact`,
+   and work only as the whole request. irori sends them
    without the shared Schema, the introduction or any other part, and counts
    nothing as heard. Before this, the command preamble on every request kept
    such commands from working whenever the run had the `irori` command.

@@ -17,7 +17,7 @@ test('Conversations kept before ADR 017 become conversations once, with their ev
   const sessions = path.join(dataDir, 'agent-sessions');
   await mkdir(conversations);
   await mkdir(sessions);
-  const vault = { scopeId: randomUUID(), agent: 'pi' as const, root: '/work/研究' };
+  const vault = { scopeId: randomUUID(), agent: 'antigravity' as const, root: '/work/研究' };
   const you = { scopeId: randomUUID(), agent: 'claude' as const, root: '/home/me/irori/you' };
   const gone = { scopeId: randomUUID(), agent: 'codex' as const, root: '/old/place/archive' };
   const runId = randomUUID();
@@ -60,12 +60,12 @@ test('Conversations kept before ADR 017 become conversations once, with their ev
     access: 'full-access',
     updatedAt: new Date().toISOString(),
   });
-  await write(sessions, vault, session(vault, 'pi-handle'));
+  await write(sessions, vault, session(vault, 'agy-handle'));
   await write(conversations, you, record(you));
   // A handle alone, from a checkout no longer registered.
   await write(sessions, gone, session(gone, 'codex-handle'));
   // A damaged record and one filed under another binding's name.
-  const damaged = { ...vault, agent: 'hermes' as const };
+  const damaged = { ...vault, agent: 'codex' as const };
   await write(conversations, damaged, '{broken');
   await writeFile(
     path.join(conversations, `${createHash('sha256').update('elsewhere').digest('hex')}.json`),
@@ -97,8 +97,8 @@ test('Conversations kept before ADR 017 become conversations once, with their ev
   assert.deepEqual(own.owner, { kind: 'vault', id: vault.scopeId, name: '研究' });
   assert.equal(own.title, '以前の会話');
   assert.equal(own.titleSource, 'migration');
-  assert.equal(own.agent, 'pi');
-  assert.equal(own.native[deviceId].handle, 'pi-handle');
+  assert.equal(own.agent, 'antigravity');
+  assert.equal(own.native[deviceId].handle, 'agy-handle');
   assert.equal(own.native[deviceId].access, 'full-access');
   assert.equal(own.native[deviceId].root, createHash('sha256').update(vault.root).digest('hex'));
   const yours = metas.find((meta) => meta.owner.id === you.scopeId)!;

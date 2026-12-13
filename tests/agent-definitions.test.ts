@@ -23,7 +23,7 @@ async function folder(files: Record<string, string>) {
   return root;
 }
 
-test('the three formats are read as CLIs read them, and what does not parse is named', async (t) => {
+test('the two formats are read as CLIs read them, and what does not parse is named', async (t) => {
   const root = await folder({
     '.claude/agents/reviewer.md':
       '---\nname: reviewer\ndescription: Reviews a draft.\nmodel: sonnet\ntools: Read, Grep\n---\n\nReview the draft.\n',
@@ -31,9 +31,6 @@ test('the three formats are read as CLIs read them, and what does not parse is n
       'name = "vault-agent"\ndescription = "Product decisions."\nmodel = "gpt-test"\ndeveloper_instructions = """\nFile each decision.\n"""\n',
     '.codex/agents/minutes.toml':
       "description = 'Writes minutes.'\ndeveloper_instructions = 'Write the minutes.'\nnickname_candidates = [\n  \"Ada\",\n]\n",
-    '.opencode/agents/scribe.md':
-      '---\ndescription: Takes notes.\nmode: subagent\n---\nTake notes.\n',
-    '.opencode/agents/build.md': '---\ndescription: Builds.\nmode: primary\n---\nBuild.\n',
     '.claude/agents/broken.md': 'no front matter',
     '.codex/agents/empty.toml': 'description = "No instructions."\n',
     '.claude/agents/notes.txt': 'not a definition',
@@ -50,7 +47,6 @@ test('the three formats are read as CLIs read them, and what does not parse is n
       ['claude', 'reviewer'],
       ['codex', 'minutes'],
       ['codex', 'vault-agent'],
-      ['opencode', 'scribe'],
     ],
   );
   const reviewer = definitions[0];
@@ -58,7 +54,7 @@ test('the three formats are read as CLIs read them, and what does not parse is n
   assert.equal(reviewer.instructions, 'Review the draft.');
   assert.equal(reviewer.model, 'sonnet');
   assert.equal(definitions[2].instructions, 'File each decision.');
-  // A primary OpenCode agent is not a sub-agent; the rest that fail are named.
+  // What fails to parse is named.
   assert.deepEqual(problems.map((item) => item.file).sort(), [
     '.claude/agents/broken.md',
     '.claude/agents/linked.md',
@@ -67,7 +63,7 @@ test('the three formats are read as CLIs read them, and what does not parse is n
 });
 
 test('a CLI gets the formats it does not read, its own name winning, refused names left out', () => {
-  const item = (name: string, format: 'claude' | 'codex' | 'opencode', model?: string) => ({
+  const item = (name: string, format: 'claude' | 'codex', model?: string) => ({
     name,
     format,
     file: `${format}/${name}`,
@@ -79,7 +75,7 @@ test('a CLI gets the formats it does not read, its own name winning, refused nam
     item('reviewer', 'claude'),
     item('reviewer', 'codex'),
     item('minutes', 'codex'),
-    item('minutes', 'opencode'),
+    item('scribe', 'claude'),
     item('vault-agent', 'codex', 'gpt-test'),
     item('vault-agent', 'claude', 'sonnet'),
   ];
@@ -88,20 +84,30 @@ test('a CLI gets the formats it does not read, its own name winning, refused nam
     foreignDefinitions(definitions, 'claude', refused).map((d) => [d.name, d.format]),
     [['minutes', 'codex']],
   );
-  // Codex has both names in its own format.
-  assert.deepEqual(foreignDefinitions(definitions, 'codex', refused), []);
+  // Codex has the first two names in its own format.
   assert.deepEqual(
-    foreignDefinitions(definitions, 'opencode', refused).map((d) => [d.name, d.format]),
-    [['reviewer', 'claude']],
+    foreignDefinitions(definitions, 'codex', refused).map((d) => [d.name, d.format]),
+    [['scribe', 'claude']],
   );
-  // Pi and Hermes Agent load no sub-agents.
-  assert.deepEqual(foreignDefinitions(definitions, 'pi', refused), []);
+  assert.deepEqual(
+    foreignDefinitions(
+      definitions.filter((d) => d.name !== 'scribe'),
+      'codex',
+      refused,
+    ),
+    [],
+  );
+  // The Antigravity CLI takes no sub-agents from irori.
+  assert.deepEqual(foreignDefinitions(definitions, 'antigravity', refused), []);
   // The vault's own agent: the running CLI's format first, its model only in its terms.
   assert.equal(vaultAgentDefinition(definitions, 'codex')?.format, 'codex');
   assert.equal(vaultAgentDefinition(definitions, 'claude')?.format, 'claude');
-  assert.equal(vaultAgentDefinition(definitions, 'pi')?.format, 'codex');
+  assert.equal(vaultAgentDefinition(definitions, 'antigravity')?.format, 'codex');
   assert.equal(definitionModel(vaultAgentDefinition(definitions, 'claude'), 'claude'), 'sonnet');
-  assert.equal(definitionModel(vaultAgentDefinition(definitions, 'pi'), 'pi'), undefined);
+  assert.equal(
+    definitionModel(vaultAgentDefinition(definitions, 'antigravity'), 'antigravity'),
+    undefined,
+  );
   assert.equal(definitionModel(item('x', 'claude', 'inherit'), 'claude'), undefined);
   assert.equal(definitionModel(item('x', 'claude', '--danger'), 'claude'), undefined);
 });

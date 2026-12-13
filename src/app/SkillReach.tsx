@@ -1,7 +1,7 @@
 import { Dialog } from './Dialog';
 import { useResource } from './useResource';
 import { agentIds, agentNames, type AgentId } from '../domain/types';
-import { skillReachRules, type SkillReachEntry } from '../domain/skill-reach';
+import { skillReachOf, skillReachRules, type SkillReachEntry } from '../domain/skill-reach';
 import { t } from '../domain/i18n';
 import './skill-reach.css';
 
@@ -9,9 +9,7 @@ const host = window.irori;
 // Values are functions so that they are read in the language of each render.
 const nativeText = {
   reads: () => t('読む', 'reads it'),
-  trusted: () => t('信頼済みなら読む', 'reads it if trusted'),
   irori: () => t('irori が渡す', 'irori gives it'),
-  listed: () => t('irori が依頼の中で伝える', 'irori names it in the request'),
 };
 const clashText = {
   'user-wins': () => t('そちらが優先される', 'that one takes priority'),
@@ -30,11 +28,12 @@ function cell(entry: SkillReachEntry, agent: AgentId) {
           `A retired name remains in ${copies.join(', ')}`,
         )
       : '—';
-  if (!copies.length) return nativeText[rule.native]();
+  const native = nativeText[skillReachOf(entry, agent)]();
+  if (!copies.length) return native;
   const fate = clashText[rule.clash]();
   return t(
-    `${nativeText[rule.native]()}。同名が ${copies.join('、')} にあり、${fate}`,
-    `${nativeText[rule.native]()}; a same-named one exists in ${copies.join(', ')}, and ${fate}`,
+    `${native}。同名が ${copies.join('、')} にあり、${fate}`,
+    `${native}; a same-named one exists in ${copies.join(', ')}, and ${fate}`,
   );
 }
 

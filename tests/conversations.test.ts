@@ -27,10 +27,10 @@ async function fixture(t: TestContext) {
   const open = () => new ConversationStore(dataDir, new DeviceIdentity(dataDir));
   const store = open();
   const owner = { kind: 'vault' as const, id: randomUUID(), name: 'KB' };
-  const placement = { owner, agent: 'pi' as const, create: true };
+  const placement = { owner, agent: 'antigravity' as const, create: true };
   const input = (prompt: string, extra: Partial<StartRun> = {}): StartRun => ({
     scopeId: owner.id,
-    agent: 'pi',
+    agent: 'antigravity',
     prompt,
     ...extra,
   });
@@ -55,14 +55,14 @@ const afterHeader = (text: string) => text.slice(text.indexOf('\n') + 1);
 
 test('A conversation is one file of metadata and events, made on its first instruction and titled by its first line', async (t) => {
   const { dataDir, open, store, owner, placement, input, file } = await fixture(t);
-  const id = store.reserve(owner.id, 'pi');
+  const id = store.reserve(owner.id, 'antigravity');
   // A reserved id writes nothing until an instruction arrives.
   await assert.rejects(stat(path.join(dataDir, 'sessions')));
   const title = 'あ'.repeat(48) + '👨‍👩‍👧' + 'い'.repeat(10);
   const sources = [{ scopeId: randomUUID(), path: '資料/出典.md' }];
   const queue = await store.enqueue(
     id,
-    { owner, agent: 'pi' },
+    { owner, agent: 'antigravity' },
     input(`\n  ${title}\n次の行  `, { notePath: 'Wiki/選択.md', sources }),
   );
   queue[0].prompt = 'changed';
@@ -71,7 +71,7 @@ test('A conversation is one file of metadata and events, made on its first instr
   assert.equal(meta.type, 'session');
   assert.equal(meta.id, id);
   assert.deepEqual(meta.owner, owner);
-  assert.equal(meta.agent, 'pi');
+  assert.equal(meta.agent, 'antigravity');
   assert.equal(meta.title, 'あ'.repeat(48) + '👨‍👩‍👧' + 'い', 'cut at 50 characters, never inside one');
   assert.equal(meta.titleSource, 'first-message');
   assert.equal(meta.linkedNote, 'Wiki/選択.md');
@@ -94,14 +94,17 @@ test('A conversation is one file of metadata and events, made on its first instr
   }
   // An id nobody reserved, another owner's, or another CLI's is refused.
   await assert.rejects(
-    store.enqueue(randomUUID(), { owner, agent: 'pi' }, input('x')),
+    store.enqueue(randomUUID(), { owner, agent: 'antigravity' }, input('x')),
     /ありません/,
   );
   await assert.rejects(
-    store.enqueue(id, { owner: { ...owner, id: randomUUID() }, agent: 'pi' }, input('x')),
+    store.enqueue(id, { owner: { ...owner, id: randomUUID() }, agent: 'antigravity' }, input('x')),
     /持ち主/,
   );
-  await assert.rejects(store.enqueue(id, { ...placement, agent: 'codex' }, input('x')), /Pi/);
+  await assert.rejects(
+    store.enqueue(id, { ...placement, agent: 'codex' }, input('x')),
+    /Antigravity CLI/,
+  );
   const [row] = await restarted.list(owner.id);
   assert.ok(row && !('damaged' in row));
   assert.equal(row.queued, 1);
@@ -175,7 +178,7 @@ test('Events are appended, a streamed reply keeps one id across writes, and deta
   assert.equal(events[3].result, true);
   assert.equal(events[4].text.length, 2.5 * 1024 * 1024, 'text is kept whole');
   assert.ok(events.every((event) => !event.requestId && !event.questions));
-  assert.ok(events.every((event) => event.conversationId === id && event.agent === 'pi'));
+  assert.ok(events.every((event) => event.conversationId === id && event.agent === 'antigravity'));
 });
 
 test('A damaged first line is listed and never replaced; a damaged line is skipped and later turns still append', async (t) => {
@@ -245,7 +248,11 @@ test('Pending instructions stay on this device, come back paused and run oldest 
   await store.enqueue(x, placement, input('x2\nbody of x2'));
   assert.equal(await store.pending(owner.id), 3);
   assert.equal((await store.nextQueued(owner.id))?.item.prompt, 'x1\nbody of x1');
-  assert.equal(await store.current(owner.id, 'pi'), x, 'the conversation queued longest is shown');
+  assert.equal(
+    await store.current(owner.id, 'antigravity'),
+    x,
+    'the conversation queued longest is shown',
+  );
   // An instruction cannot pass the queue it waits behind, or take another's place.
   await assert.rejects(
     store.begin(x, placement, { runId: randomUUID(), eventId: randomUUID() }, input('now')),
@@ -257,7 +264,11 @@ test('Pending instructions stay on this device, come back paused and run oldest 
   );
   const runId = randomUUID();
   await store.begin(x, placement, { runId, eventId: randomUUID() }, input(x1.prompt), x1.id);
-  assert.equal(await store.current(owner.id, 'pi'), x, 'the running conversation is shown');
+  assert.equal(
+    await store.current(owner.id, 'antigravity'),
+    x,
+    'the running conversation is shown',
+  );
   const running = (await store.list(owner.id)).find((row) => row.id === x);
   assert.ok(running && !('damaged' in running) && running.running);
   await store.finish(x, { runId, type: 'done', text: '完了', outcome: 'completed' });
@@ -364,7 +375,7 @@ test('Rename, pin, archive and delete change only irori’s copy', async (t) => 
   );
   assert.equal((await header(file(one))).titleSource, 'person');
   assert.equal(
-    await store.latest(owner.id, 'pi'),
+    await store.latest(owner.id, 'antigravity'),
     two,
     'the latest not archived; pins do not count',
   );
@@ -525,17 +536,17 @@ test('The irori agent keeps a history per workspace; a vault keeps one wherever 
   const yours = (prompt: string, workspace?: string) => ({
     ...input(prompt, { scopeId: you.id, workspace }),
   });
-  const inA = { owner: you, agent: 'pi' as const, workspace: a };
+  const inA = { owner: you, agent: 'antigravity' as const, workspace: a };
   const inB = { ...inA, workspace: b };
   // Conversations made in each workspace, and one from before workspaces were kept.
-  const first = store.reserve(you.id, 'pi', a);
+  const first = store.reserve(you.id, 'antigravity', a);
   await store.enqueue(first, inA, yours('in a', a));
   const second = randomUUID();
   await store.enqueue(second, { ...inB, create: true }, yours('in b', b));
   const older = randomUUID();
-  await store.enqueue(older, { owner: you, agent: 'pi', create: true }, yours('before'));
+  await store.enqueue(older, { owner: you, agent: 'antigravity', create: true }, yours('before'));
   const theirs = randomUUID();
-  await store.enqueue(theirs, { owner: vault, agent: 'pi', create: true }, input('vault'));
+  await store.enqueue(theirs, { owner: vault, agent: 'antigravity', create: true }, input('vault'));
 
   const restarted = open();
   const ids = async (workspace?: string) =>
@@ -544,8 +555,8 @@ test('The irori agent keeps a history per workspace; a vault keeps one wherever 
   assert.deepEqual(await ids(b), [second]);
   assert.deepEqual(await ids(), [older], 'one begun in no workspace stays out of every workspace');
   assert.equal((await header(path.join(restarted.folder, `${first}.jsonl`))).workspace, a);
-  assert.equal(await restarted.latest(you.id, 'pi', a), first);
-  assert.equal(await restarted.current(you.id, 'pi', b), second);
+  assert.equal(await restarted.latest(you.id, 'antigravity', a), first);
+  assert.equal(await restarted.current(you.id, 'antigravity', b), second);
   assert.equal(await restarted.pending(you.id, a), 1);
   assert.equal((await restarted.nextQueued(you.id, undefined, b))?.conversationId, second);
   assert.equal(restarted.workspaceOf(first), a);
@@ -553,7 +564,7 @@ test('The irori agent keeps a history per workspace; a vault keeps one wherever 
   await assert.rejects(restarted.enqueue(first, inB, yours('moved', b)), /別のワークスペース/);
   await assert.rejects(restarted.enqueue(older, inA, yours('moved', a)), /別のワークスペース/);
   // An id reserved in one workspace is not made in another.
-  const reserved = restarted.reserve(you.id, 'pi', a);
+  const reserved = restarted.reserve(you.id, 'antigravity', a);
   await assert.rejects(restarted.enqueue(reserved, inB, yours('x', b)), /ありません/);
   // A view that names a conversation opens it only in its own workspace.
   const fresh = open();

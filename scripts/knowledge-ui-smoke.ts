@@ -41,7 +41,7 @@ const second = await store.begin(randomUUID(), {
 await store.finish(second, 'completed');
 const unrelated = await store.begin(randomUUID(), {
   scopeId: space.scopeId,
-  agent: 'pi',
+  agent: 'codex',
   prompt: 'record fixture',
   notePath: 'editing.md',
 });

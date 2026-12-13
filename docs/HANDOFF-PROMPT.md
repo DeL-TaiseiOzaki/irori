@@ -179,9 +179,8 @@ checkout on `main`.
 3. **Host errors reach the interface as `Error: Error: …`** (the host sends
    `String(error)` and the preload wraps it again). Small, visible, untested.
 4. **VS Code compatibility, next bounded slice**, as in the research note.
-5. **Codex structured questions**, **Pi and OpenCode real-model acceptance**
-   once the owner sets up those accounts, **device acceptance** (D03/D05,
-   D07–D10) and **D06 provenance**, as before.
+5. **Codex structured questions**, **device acceptance** (D03/D05, D07–D10)
+   and **D06 provenance**, as before.
 
 ## Authorization and protected state
 

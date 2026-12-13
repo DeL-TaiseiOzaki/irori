@@ -101,8 +101,7 @@ file.
   1 MiB on a character boundary, with `cut` holding the original byte count; the
   view shows the first 16,000 characters. Text is kept whole. Claude Code's tool
   results and Codex's finished items (a command's output, a file change) are
-  recorded as results of their calls; Pi, OpenCode and Hermes Agent already
-  reported theirs. The log shows a result under its call.
+  recorded as results of their calls. The log shows a result under its call.
 - **Writes** to one conversation go through one queue; conversations write
   independently. Events are buffered and appended every 250 ms, at the end of a
   turn before its end is reported, and at shutdown, each append followed by
@@ -228,7 +227,7 @@ reach the folder through `irori sessions` (ADR 081).
   events byte for byte, the list and one conversation as text, a rewind and a
   copy, the folders of before moved (a damaged one kept whole, an empty one and
   a link removed, a second start). `tests/harnesses.test.ts` keeps one through
-  the agent service with the Antigravity CLI and Pi fixtures in
+  the agent service with protocol fixtures in
   `~/irori/sessions`; `tests/irori-command.test.ts` runs `irori sessions` as the
   irori agent and a vault agent; `tests/remote-hosts-agents.test.ts` finds a vault
   host's in its `<data>/sessions`.
@@ -242,8 +241,8 @@ reach the folder through `irori sessions` (ADR 081).
 - `tests/rewind-fork.test.ts`: a rewind and a copy on Codex (`thread/fork`
   through the turn before, or the copied one) and Claude Code
   (`--resume-session-at` with `--fork-session`), the set-aside lines out of the
-  view, a conversation's first message, and Hermes Agent hearing the
-  conversation so far in a new session.
+  view, a conversation's first message, and a CLI without a fork of its own
+  hearing the conversation so far in a new session.
 - `tests/send-now.test.ts`: an instruction sent now into a Codex turn
   (`turn/steer`) and a Claude Code turn (`priority: 'next'`), recorded in that
   run; one that does not fit, or that the turn refuses, stopping the run and

@@ -412,13 +412,15 @@ export class YourAiService {
     const parts = await readSchemaParts(await this.sharedSchema());
     if (!parts.instructions && !parts.unreadable && !parts.skills.length && !parts.rules.length)
       return undefined;
+    const fitted = fitParts(parts.instructions, parts.rules);
     return {
       root: parts.root,
       file: parts.file,
-      ...fitParts(parts.instructions, parts.rules),
+      ...(fitted.instructions && { instructions: fitted.instructions }),
       // Instructions irori cannot read here are read by the agent from their file.
-      ...(parts.unreadable && { long: true }),
-      skills: parts.skills,
+      ...((fitted.long || parts.unreadable) && { long: true }),
+      rules: fitted.rules.map(({ file, text }) => ({ file, ...(text !== undefined && { text }) })),
+      skills: parts.skills.map(({ name, description, path }) => ({ name, description, path })),
     };
   }
   /**

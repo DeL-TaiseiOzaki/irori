@@ -19,8 +19,7 @@ export interface HookTool {
 
 /**
  * The files a patch in the `apply_patch` format names (`*** Add File:`,
- * `*** Update File:`, `*** Delete File:`, `*** Move to:`), as Codex and
- * OpenCode write it.
+ * `*** Update File:`, `*** Delete File:`, `*** Move to:`), as Codex writes it.
  */
 export function patchFiles(patch: unknown): string[] {
   if (typeof patch !== 'string') return [];
@@ -53,87 +52,6 @@ function edits(file: unknown, list: { old_string?: string; new_string?: string }
   return list.length === 1
     ? { name: 'Edit', input: defined({ file_path: file, ...list[0] }) }
     : { name: 'MultiEdit', input: defined({ file_path: file, edits: list }) };
-}
-
-function piTool(tool: string, input: Record<string, unknown>): HookTool {
-  switch (tool) {
-    case 'bash':
-    case 'powershell':
-      return {
-        name: 'Bash',
-        input: defined({ command: input.command, timeout: input.timeout }),
-      };
-    case 'read':
-      return {
-        name: 'Read',
-        input: defined({ file_path: input.path, offset: input.offset, limit: input.limit }),
-      };
-    case 'write':
-      return { name: 'Write', input: defined({ file_path: input.path, content: input.content }) };
-    case 'edit': {
-      const list = Array.isArray(input.edits)
-        ? input.edits.filter(isObject).map((edit) => ({
-            old_string: text(edit.oldText),
-            new_string: text(edit.newText),
-          }))
-        : [{ old_string: text(input.oldText), new_string: text(input.newText) }];
-      return edits(input.path, list);
-    }
-    case 'grep':
-      return {
-        name: 'Grep',
-        input: defined({ pattern: input.pattern, path: input.path, glob: input.glob }),
-      };
-    case 'find':
-      return { name: 'Glob', input: defined({ pattern: input.pattern, path: input.path }) };
-    case 'ls':
-      return { name: 'LS', input: defined({ path: input.path }) };
-    default:
-      return { name: tool, input };
-  }
-}
-
-function hermesTool(tool: string, input: Record<string, unknown>): HookTool {
-  switch (tool) {
-    case 'terminal':
-      return { name: 'Bash', input: defined({ command: input.command, timeout: input.timeout }) };
-    case 'read_file':
-      return {
-        name: 'Read',
-        input: defined({ file_path: input.path, offset: input.offset, limit: input.limit }),
-      };
-    case 'write_file':
-      return { name: 'Write', input: defined({ file_path: input.path, content: input.content }) };
-    case 'patch':
-      return {
-        name: 'Edit',
-        input: defined({
-          file_path: input.path,
-          old_string: input.old_string,
-          new_string: input.new_string,
-          replace_all: input.replace_all,
-          patch: input.patch,
-        }),
-      };
-    case 'search_files':
-      return input.target === 'files'
-        ? { name: 'Glob', input: defined({ pattern: input.pattern, path: input.path }) }
-        : {
-            name: 'Grep',
-            input: defined({ pattern: input.pattern, path: input.path, glob: input.file_glob }),
-          };
-    case 'web_search':
-      return { name: 'WebSearch', input: defined({ query: input.query }) };
-    case 'web_extract':
-      return {
-        name: 'WebFetch',
-        input: defined({ url: Array.isArray(input.urls) ? input.urls[0] : input.urls }),
-      };
-    case 'delegate_task':
-      return { name: 'Task', input };
-    default:
-      return { name: tool, input };
-  }
 }
 
 function antigravityTool(tool: string, input: Record<string, unknown>): HookTool {
@@ -193,64 +111,6 @@ function antigravityTool(tool: string, input: Record<string, unknown>): HookTool
   }
 }
 
-function openCodeTool(tool: string, input: Record<string, unknown>): HookTool {
-  switch (tool) {
-    case 'bash':
-      return {
-        name: 'Bash',
-        input: defined({ command: input.command, timeout: input.timeout, workdir: input.workdir }),
-      };
-    case 'read':
-      return {
-        name: 'Read',
-        input: defined({ file_path: input.filePath, offset: input.offset, limit: input.limit }),
-      };
-    case 'write':
-      return {
-        name: 'Write',
-        input: defined({ file_path: input.filePath, content: input.content }),
-      };
-    case 'edit':
-      return {
-        name: 'Edit',
-        input: defined({
-          file_path: input.filePath,
-          old_string: input.oldString,
-          new_string: input.newString,
-          replace_all: input.replaceAll,
-        }),
-      };
-    case 'apply_patch':
-      return patchTool(input.patchText);
-    case 'glob':
-      return { name: 'Glob', input: defined({ pattern: input.pattern, path: input.path }) };
-    case 'grep':
-      return {
-        name: 'Grep',
-        input: defined({ pattern: input.pattern, path: input.path, glob: input.include }),
-      };
-    case 'webfetch':
-      return { name: 'WebFetch', input: defined({ url: input.url }) };
-    case 'websearch':
-      return { name: 'WebSearch', input };
-    case 'task':
-      return {
-        name: 'Task',
-        input: defined({
-          description: input.description,
-          prompt: input.prompt,
-          subagent_type: input.subagent_type,
-        }),
-      };
-    case 'todowrite':
-      return { name: 'TodoWrite', input };
-    case 'skill':
-      return { name: 'Skill', input };
-    default:
-      return { name: tool, input };
-  }
-}
-
 /** Codex names its calls for hooks itself, much as Claude Code does; a patch is read for its files. */
 function codexTool(tool: string, input: Record<string, unknown>): HookTool {
   if (tool === 'apply_patch') return patchTool(input.command);
@@ -260,10 +120,7 @@ function codexTool(tool: string, input: Record<string, unknown>): HookTool {
 /** The call as a Schema hook hears it. */
 export function hookTool(agent: AgentId, tool: string, input: unknown): HookTool {
   const value = isObject(input) ? input : {};
-  if (agent === 'pi') return piTool(tool, value);
-  if (agent === 'hermes') return hermesTool(tool, value);
   if (agent === 'antigravity') return antigravityTool(tool, value);
-  if (agent === 'opencode') return openCodeTool(tool, value);
   if (agent === 'codex') return codexTool(tool, value);
   return { name: tool, input: value };
 }
@@ -278,55 +135,6 @@ export function cliToolInput(
   original: unknown,
   replaced: Record<string, unknown>,
 ): Record<string, unknown> | undefined {
-  const base = isObject(original) ? original : {};
-  if (agent === 'pi') {
-    if (tool === 'bash' || tool === 'powershell')
-      return defined({ ...base, command: replaced.command ?? base.command });
-    if (tool === 'write')
-      return defined({
-        ...base,
-        path: replaced.file_path ?? base.path,
-        content: replaced.content ?? base.content,
-      });
-    if (tool === 'read')
-      return defined({
-        ...base,
-        path: replaced.file_path ?? base.path,
-        offset: replaced.offset ?? base.offset,
-        limit: replaced.limit ?? base.limit,
-      });
-    if (tool === 'edit') {
-      const list = Array.isArray(replaced.edits)
-        ? replaced.edits.filter(isObject)
-        : [{ old_string: replaced.old_string, new_string: replaced.new_string }];
-      return defined({
-        ...base,
-        path: replaced.file_path ?? base.path,
-        edits: list.map((edit) => ({ oldText: edit.old_string, newText: edit.new_string })),
-      });
-    }
-    return undefined;
-  }
-  if (agent === 'opencode') {
-    if (tool === 'bash') return defined({ ...base, command: replaced.command ?? base.command });
-    if (tool === 'write')
-      return defined({
-        ...base,
-        filePath: replaced.file_path ?? base.filePath,
-        content: replaced.content ?? base.content,
-      });
-    if (tool === 'read') return defined({ ...base, filePath: replaced.file_path ?? base.filePath });
-    if (tool === 'edit')
-      return defined({
-        ...base,
-        filePath: replaced.file_path ?? base.filePath,
-        oldString: replaced.old_string ?? base.oldString,
-        newString: replaced.new_string ?? base.newString,
-      });
-    if (tool === 'apply_patch' && typeof replaced.patch === 'string')
-      return { ...base, patchText: replaced.patch };
-    return undefined;
-  }
   if (agent === 'codex') {
     // Codex takes its own tool's input back, as it gave it.
     if (tool === 'apply_patch')

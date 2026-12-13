@@ -127,8 +127,8 @@ async function handOffs(t: TestContext) {
   const bin = path.join(base, 'bin');
   await mkdir(bin);
   await writeFile(
-    path.join(bin, 'pi'),
-    `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('pi'));\n`,
+    path.join(bin, 'agy'),
+    `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('agy'));\n`,
     { mode: 0o700 },
   );
   const previous = process.env.PATH;
@@ -161,7 +161,7 @@ async function handOffs(t: TestContext) {
   const run = async (prompt: string, handed = [brains[0]]) => {
     const runId = await service.startAccepted({
       scopeId: id,
-      agent: 'pi',
+      agent: 'antigravity',
       prompt,
       brains: handed.map((brain) => brain.scopeId),
     });
@@ -177,7 +177,7 @@ async function handOffs(t: TestContext) {
 }
 
 test(
-  'the irori agent on Pi hands a vault to its agent with irori call (protocol fixture)',
+  'the irori agent on the Antigravity CLI hands a vault to its agent with irori call (protocol fixture)',
   posixOnly,
   async (t) => {
     const { base, brains, id, root, service, events, run, log } = await handOffs(t);
@@ -200,7 +200,7 @@ test(
     assert.ok(handed && !('damaged' in handed));
     assert.equal(handed.origin, 'hand-off');
     assert.equal(handed.title, 'Tidy the notes.');
-    const conversation = await service.conversation(product.scopeId, 'pi', handed.id);
+    const conversation = await service.conversation(product.scopeId, 'antigravity', handed.id);
     const mineId = mine.find((event) => event.conversationId)?.conversationId;
     const [origin] = (await service.conversationList(id)).filter(
       (row) => row.id === mineId,
@@ -244,7 +244,7 @@ test(
     // Nothing was written in the irori agent's folder or the KB for the command.
     await assert.rejects(stat(path.join(root, 'irori')));
     assert.ok((await stat(path.join(base, 'device', 'agents', 'irori', 'bin', 'irori'))).isFile());
-    assert.equal((await service.conversation(id, 'pi')).activeRunId, undefined);
+    assert.equal((await service.conversation(id, 'antigravity')).activeRunId, undefined);
   },
 );
 

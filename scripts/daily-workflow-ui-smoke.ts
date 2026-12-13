@@ -92,7 +92,7 @@ async function launch() {
       if (method === 'agents')
         return {
           ok: true,
-          value: ['codex', 'claude', 'opencode', 'pi'].map((id) => ({
+          value: ['codex', 'claude', 'antigravity'].map((id) => ({
             id,
             version: 'UI fixture',
             available: true,

@@ -269,22 +269,35 @@ test("the reader's role and project are kept per KB on the device, not in the KB
 
 test('the CLI and models your AI runs on are kept on the device', async () => {
   const { dir, settings } = await service();
-  await settings.save({ yourAi: { agent: 'hermes', models: { hermes: 'anthropic/claude-x' } } });
+  await settings.save({
+    yourAi: { agent: 'antigravity', models: { antigravity: 'anthropic/claude-x' } },
+  });
   await settings.save({ theme: 'dark' });
   assert.deepEqual((await new SettingsService(dir).read()).yourAi, {
-    agent: 'hermes',
-    models: { hermes: 'anthropic/claude-x' },
+    agent: 'antigravity',
+    models: { antigravity: 'anthropic/claude-x' },
   });
   const save = hostArguments.saveDeviceSettings;
-  assert.equal(save.safeParse([{ yourAi: { agent: 'pi', models: {} } }]).success, true);
+  assert.equal(save.safeParse([{ yourAi: { agent: 'codex', models: {} } }]).success, true);
   assert.equal(save.safeParse([{ yourAi: { agent: 'gpt', models: {} } }]).success, false);
   // A model is passed to a CLI as an argument: never an option or shell syntax.
   for (const model of ['--yolo', 'a b', 'a;rm', '$(x)', ''])
     assert.equal(
-      save.safeParse([{ yourAi: { agent: 'pi', models: { pi: model } } }]).success,
+      save.safeParse([{ yourAi: { agent: 'codex', models: { codex: model } } }]).success,
       false,
       model,
     );
+});
+
+test('a CLI choice this version does not know does not cost it its other settings', async () => {
+  const { dir, settings } = await service();
+  await writeFile(
+    path.join(dir, 'device-settings.json'),
+    JSON.stringify({ theme: 'dark', yourAi: { agent: 'other', models: { other: 'model-x' } } }),
+  );
+  const read = await settings.read();
+  assert.equal(read.theme, 'dark');
+  assert.deepEqual(read.yourAi, { agent: 'claude', models: {} });
 });
 
 test('the runtimes routines may use are added by the person and kept on the device', async () => {

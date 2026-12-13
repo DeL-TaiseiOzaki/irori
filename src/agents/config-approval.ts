@@ -10,8 +10,9 @@ import { SerialQueue } from '../host/serial-queue';
  * The files in the folder a CLI works in that make it run commands, start
  * servers or change where it connects without asking: Claude Code's project
  * settings (hooks, `env`, `apiKeyHelper`, permission rules, plugins) and
- * `.mcp.json`, OpenCode's project config and plugins, Pi's extensions. A vault
- * from someone else can carry any of them, so they run only as the person allowed.
+ * `.mcp.json`, Codex's project configuration and hooks, the Antigravity CLI's
+ * hooks. A vault from someone else can carry any of them, so they run only as
+ * the person allowed.
  */
 const own: Partial<Record<AgentId, { files: string[]; folders: string[] }>> = {
   claude: {
@@ -22,16 +23,6 @@ const own: Partial<Record<AgentId, { files: string[]; folders: string[] }>> = {
     files: ['.codex/config.toml', '.codex/hooks.json'],
     folders: [],
   },
-  opencode: {
-    files: [
-      'opencode.json',
-      'opencode.jsonc',
-      '.opencode/opencode.json',
-      '.opencode/opencode.jsonc',
-    ],
-    folders: ['.opencode/plugin', '.opencode/plugins', '.opencode/tool', '.opencode/tools'],
-  },
-  pi: { files: [], folders: ['.pi/extensions'] },
   antigravity: {
     files: ['.agents/hooks.json'],
     folders: [],

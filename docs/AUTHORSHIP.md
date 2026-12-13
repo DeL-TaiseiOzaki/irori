@@ -69,14 +69,6 @@ An agent is told only when it matters:
   edit that leaves them alone hears nothing.
   - _Claude Code_: irori's `PreToolUse` hook in the Agent SDK adds it as
     `additionalContext` to `Edit`, `MultiEdit` and `Write`; the call runs.
-  - _Pi_ and _OpenCode_: neither protocol gives a hook a word to the model
-    other than stopping the call with a reason it reads (Pi's `tool_call`
-    handler returns `{ block, reason }`; an OpenCode `tool.execute.before` hook
-    throws, and the message is the tool's error text). So irori's script holds
-    an `edit` or `write` once, with the notice, and the same call again runs.
-    The script is loaded from irori's data directory, never the KB — Pi's `-e`
-    flag, OpenCode's `plugin` list in `OPENCODE_CONFIG_CONTENT` — and asks irori
-    over a loopback URL only that process knows (`src/agents/person-lines.ts`).
   - _Codex_: nothing at edit time. Its hooks are read only from `~/.codex` or
     the project's `.codex`, each definition trusted by the person first, and
     irori writes neither; under `workspace-write` with `on-request` a patch
@@ -169,8 +161,5 @@ are not told apart. Reading shared records is bounded to 50 file-history commits
 an external rename that Git's similarity detection cannot identify does not
 recover the old path's marks. Application moves carry their existing marks
 directly and do not depend on that detection. Codex is not told at edit time;
-it gets the person's lines only through the tickbox. Pi matches an edit's `oldText` loosely, so an edit
-that only that looseness lets through is not seen. How each model uses the
-notice, and Pi's and OpenCode's loading of irori's script, were not exercised
-with a real CLI or model turn here: the checks drive the script through
-protocol fixtures.
+it gets the person's lines only through the tickbox. How each model uses the
+notice was not exercised with a real CLI or model turn here.

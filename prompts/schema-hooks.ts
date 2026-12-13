@@ -5,8 +5,8 @@
  * the agent what Claude Code would.
  *
  * Sent: as the hooks decide.
- * Channel: a PreToolUse denial is the reason the CLI's plugin, extension or hook
- * gives for the call it stops; PostToolUse feedback goes with the tool's result
+ * Channel: a PreToolUse denial is the reason the CLI's own hook, which hands
+ * the event to irori, gives for the call it stops; PostToolUse feedback goes with the tool's result
  * where the CLI lets irori add to it; SessionStart and UserPromptSubmit context
  * goes in the request text after the person's words; a Stop hook that keeps the
  * turn going sends the next request in the same session.
@@ -15,10 +15,6 @@
 /** Why a call did not run when irori could not be asked about it: a hook may be a guard. */
 export const hookUnreachable =
   'irori could not run the Schema hooks for this call, so the call did not run.';
-
-/** Said with a call's result when irori could not run its PostToolUse hooks. */
-export const hookUnreachableAfter =
-  'irori could not run the Schema PostToolUse hooks for this call.';
 
 /** Why a call did not run when irori could not read what the CLI's hook sent. */
 export const hookUnreadable = 'irori could not read this hook event, so the call did not run.';
@@ -29,10 +25,7 @@ export function hookDenied(reason: string) {
 }
 
 /** What PostToolUse hooks said about a call that ran, as the agent reads it with the result. */
-export function hookToolFeedback(
-  event: 'PostToolUse' | 'PostToolUseFailure' | 'SubagentStop' | 'Stop',
-  words: string[],
-) {
+export function hookToolFeedback(event: 'PostToolUse' | 'SubagentStop' | 'Stop', words: string[]) {
   return `${event} hook feedback from the Schema:\n${words.join('\n')}`;
 }
 

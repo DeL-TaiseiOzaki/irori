@@ -135,7 +135,7 @@ const renamedSkills: Record<string, string> = {
  */
 async function agentFolder(root: string) {
   // Where irori wrote the definitions before 0.2.34, which no longer writes them (ADR 050).
-  for (const sample of ['.claude/agents/x.md', '.codex/agents/x.toml', '.opencode/agents/x.md']) {
+  for (const sample of ['.claude/agents/x.md', '.codex/agents/x.toml']) {
     const dir = path.join(root, path.dirname(sample));
     const extension = path.extname(sample);
     for (const entry of await entries(dir)) {

@@ -1,6 +1,6 @@
 {
   "name": "irori",
-  "version": "0.3.46",
+  "version": "0.3.47",
   "private": true,
   "type": "module",
   "description": "A note-centered local agent workspace",
@@ -47,7 +47,6 @@
     "@lezer/highlight": "1.2.3",
     "@milkdown/crepe": "7.22.1",
     "@milkdown/kit": "7.22.1",
-    "@opencode-ai/sdk": "1.18.30",
     "@stylexjs/stylex": "0.19.1",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
@@ -58,7 +57,6 @@
     "default-shell": "2.2.0",
     "docx-preview": "0.4.1",
     "electron-squirrel-startup": "1.0.1",
-    "eventsource-parser": "4.1.0",
     "jszip": "3.10.2",
     "lucide-react": "1.46.0",
     "mermaid": "12.1.0",

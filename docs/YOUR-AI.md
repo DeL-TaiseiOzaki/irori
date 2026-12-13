@@ -69,27 +69,25 @@ vault's rules, hooks or `CLAUDE.md`. irori no longer writes these files.
   where its CLI loads the vault's Schema itself, with irori's introduction, the
   shared Schema and the task (next sections).
 - **The vault's own definition of its agent.** A vault may define its agent as
-  `.claude/agents/vault-agent.md`, `.codex/agents/vault-agent.toml` or
-  `.opencode/agents/vault-agent.md` (`vaultAgentName`); the one in the running
+  `.claude/agents/vault-agent.md` or `.codex/agents/vault-agent.toml`
+  (`vaultAgentName`); the one in the running
   CLI's format is chosen first. Its description goes on the vault's line in the
   irori agent's request, and its instructions go with each hand-off
   (`handedTask`). Its model is used when the definition is in the running CLI's
   format; otherwise the irori agent's model stands.
 - **The vault's other definitions are the vault agent's sub-agents, on any
   CLI.** Each CLI loads only its own format: Claude Code `.claude/agents/*.md`,
-  Codex `.codex/agents/*.toml`, OpenCode `.opencode/agents/*.md`. irori reads
-  all three (`readAgentDefinitions`) and gives a CLI the ones in other formats
-  (`foreignDefinitions`), without writing into the vault:
+  Codex `.codex/agents/*.toml`. irori reads both (`readAgentDefinitions`) and
+  gives a CLI the ones in the other format (`foreignDefinitions`), without
+  writing into the vault:
 
-| CLI | How irori gives it the other formats |
+| CLI | How irori gives it the other format |
 | --- | --- |
 | Claude Code | the Agent SDK's `agents` option (description and prompt) |
 | Codex | roles in the thread's configuration, `agents.<name>.description` and `agents.<name>.config_file`, the file in `<irori data>/codex-agents/<run>/` holding `developer_instructions`, removed when the run ends |
-| OpenCode | `agent.<name>` (`description`, `prompt`, `mode: subagent`) in `OPENCODE_CONFIG_CONTENT` |
-| Pi, Hermes Agent, Antigravity CLI | none: irori gives them no sub-agents |
+| Antigravity CLI | none: irori gives it no sub-agents |
 
-- A name the CLI has in its own format wins; among the others the first in the
-  order Claude Code, Codex, OpenCode. A translated definition carries its
+- A name the CLI has in its own format wins. A translated definition carries its
   description and instructions, not its model or tools. `vault-agent` is never
   one of the vault agent's own sub-agents: Claude Code is refused
   `Agent(vault-agent)`. A definition that does not parse is named in the run's
@@ -107,7 +105,7 @@ vault's rules, hooks or `CLAUDE.md`. irori no longer writes these files.
   (`AgentService.accessOf`; ADR 050 decision 2, amended for 0.3.22): the
   person's request is the permission. Until 0.3.22 it started in the standard
   access, as a vault agent does. Its column's conversation menu shows full
-  access and offers no other. Pi offers only its own settings. The owner
+  access and offers no other. The owner
   accepts that the irori agent may read any vault.
 - irori mode sends each request with the workspace's vaults, busy or not
   ([ADR 020](decisions/020-parallel-conversations.md)). The host resolves their
@@ -121,7 +119,7 @@ vault's rules, hooks or `CLAUDE.md`. irori no longer writes these files.
   SDK evaluates hooks before the permission mode, and "a hook deny applies even
   in `bypassPermissions` mode"
   ([Agent SDK permissions](https://code.claude.com/docs/en/agent-sdk/permissions)).
-- Codex and OpenCode have no irori write hook: the preamble tells the irori
+- Codex has no irori write hook: the preamble tells the irori
   agent not to change a vault's files itself, but nothing enforces it.
 - While the irori agent's run lasts, every vault handed to it is busy, as if
   its own vault agent were running: Git operations and vault settings wait.
@@ -293,21 +291,21 @@ agent sets up the person's vaults.
   agent's own write in a vault is refused with `irori call` as the way. In full
   access the irori agent runs in `bypassPermissions` too; as root, where Claude
   Code refuses that mode, both sides start in `default` and nothing is asked. With a vault defining its agent
-  in Codex's format and sub-agents in Codex's and OpenCode's, the irori agent
+  in Codex's format and sub-agents in Codex's, the irori agent
   hears the description, the vault agent the instructions (not Codex's model),
-  and Claude Code gets the two sub-agents; an earlier irori's `vault-*`
+  and Claude Code gets the sub-agents; an earlier irori's `vault-*`
   definition in the irori agent's folder is refused to it.
-- It also runs the irori agent through protocol fixtures on Pi and OpenCode: the
+- It also runs the irori agent through another CLI's protocol fixture: the
   same `irori call` preamble, and no definition written.
-- `tests/agent-definitions.test.ts`: the three formats parsed, names, problems,
+- `tests/agent-definitions.test.ts`: the two formats parsed, names, problems,
   `foreignDefinitions`, the vault's own definition and its model, and the Codex
   role files.
 - `tests/vault-command.test.ts`: name resolution (vault agent name, name,
   ambiguous, not handed), the command preamble, launcher quoting, and the
   bridge through the real launcher (the test's Node as the runtime): the report
   on stdout, the task on stdin, a refused hand-off's exit status and reason, no
-  URL or a forged token refused. Then the irori agent on Pi's fixture runs
-  `irori call vault-product "..."` in its shell: the vault's own Pi fixture run
+  URL or a forged token refused. Then the irori agent on a protocol fixture runs
+  `irori call vault-product "..."` in its shell: the vault's own fixture run
   happens in that vault, is kept in its conversation, and its words come back
   as the command's output and the `reported` event; a vault not handed is
   refused; stopping the irori agent stops a hand-off in progress.
@@ -316,8 +314,8 @@ agent sets up the person's vaults.
   instructions form first, a rule and a skill added in the irori agent's folder,
   the folder as files), a hand-off through `irori call` answered in irori mode
   with the settings locked meanwhile, the report, the map's line, the held
-  vault's panel, and the irori agent's own write refused. Then on Pi a hand-off
-  through `irori call`, run by the app's own Electron as Node: its task in the
+  vault's panel, and the irori agent's own write refused. Then on another CLI's
+  fixture a hand-off through `irori call`, run by the app's own Electron as Node: its task in the
   irori agent's list as done, and the run in Product's conversation.
 - `npm run test:your-ai` (`scripts/your-ai-acceptance.ts`) runs real CLIs
   (`IRORI_ACCEPT_CLIS`, Claude Code and Codex by default) through irori's
@@ -333,11 +331,11 @@ agent sets up the person's vaults.
   registering vaults into the request's workspace while Git refuses other
   work, a repeated clone or add only joining, a taken folder refused; `connect`
   linking a folder and waiting for the vault's own run; the launcher passing
-  its arguments and folder; and the irori agent on Pi's protocol fixture running
+  its arguments and folder; and the irori agent on a protocol fixture running
   `irori add` into its workspace.
 - `scripts/your-ai-ui-smoke.ts` also checks the standard skills in a new folder,
   the + offering a deleted one again while an edited one is kept, and an irori
-  agent request on Pi running `irori add`, after which the rail and the map show
+  agent request on another CLI's fixture running `irori add`, after which the rail and the map show
   the new vault in the workspace.
 
 ## Limits
@@ -347,23 +345,20 @@ agent sets up the person's vaults.
 - A hand-off through `irori call` resumes the vault agent's saved session for
   that CLI, and is refused while that vault has queued instructions of its own.
 - **Long hand-offs on other CLIs.** Claude Code's shell timeout is raised for the
-  irori agent. Whether OpenCode's, Pi's or Hermes Agent's shell tool ends a long
-  `irori call` is unverified.
+  irori agent. Whether another CLI's shell tool ends a long `irori call` is
+  unverified.
 - **The only enforced write boundary is Claude Code's file-editing tools.** The
   hook covers `Write`, `Edit`, `MultiEdit` and `NotebookEdit`; a shell command,
-  Claude Code's `Bash` included, is not limited by it. On Codex, OpenCode, Pi,
-  Hermes Agent and Antigravity CLI the vaults' boundaries are instructions in
+  Claude Code's `Bash` included, is not limited by it. On Codex and the
+  Antigravity CLI the vaults' boundaries are instructions in
   the preamble, not a hook: in full access the CLI can write anywhere its own
   rules allow. Since ADR 020 the busy hold no longer keeps other runs out of a
   handed vault; it holds only irori's own changes there.
-- On those CLIs the person-lines notice reaches Pi and OpenCode only for a
-  vault's file named by its absolute path; Codex and Hermes Agent have no hook.
+- Those CLIs have no person-lines hook.
 - `vault-*` definitions an earlier irori wrote into the irori agent's folder stay
-  there. Claude Code is refused them; Codex and OpenCode still load them from
+  there. Claude Code is refused them; Codex still loads them from
   that folder, and only the preamble tells the irori agent not to use them.
 - A sub-agent definition translated for another CLI loses its model and tool
   limits; only its description and instructions carry over.
-- OpenCode's agents through `OPENCODE_CONFIG_CONTENT` are taken from OpenCode's
-  configuration documentation and a protocol fixture; no real OpenCode ran.
 - Every vault of the workspace is held for the whole run. Holding only the
   vaults a hand-off reaches is later work.

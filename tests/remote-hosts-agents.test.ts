@@ -31,7 +31,7 @@ test(
       await until(() => of(runId).some((event) => event.type === 'done'));
       return of(runId);
     };
-    const id = await remote.agent<string>('createConversation', [vault.scopeId, 'pi']);
+    const id = await remote.agent<string>('createConversation', [vault.scopeId, 'antigravity']);
     assert.ok(remote.keeps(id));
     // A file attached on this device goes to the host first, under the same id.
     const store = new AttachmentStore(dataDir);
@@ -40,7 +40,7 @@ test(
     const runId = await remote.agent<string>('start', [
       {
         scopeId: vault.scopeId,
-        agent: 'pi',
+        agent: 'antigravity',
         conversationId: id,
         prompt: 'run: echo made-by-its-own > own.txt',
         attachments: [ref],
@@ -69,13 +69,17 @@ test(
       rows.map((row) => row.id),
       [id],
     );
-    const read = await remote.agent<Conversation>('agentConversation', [vault.scopeId, 'pi', id]);
+    const read = await remote.agent<Conversation>('agentConversation', [
+      vault.scopeId,
+      'antigravity',
+      id,
+    ]);
     assert.ok(read.events.some((event) => event.role === 'user'));
     // As the window asks: no conversation named, and the workspace open, which a
     // vault's conversations are not kept by. Its latest with that CLI is on show.
     const shown = await remote.agent<Conversation>('agentConversation', [
       vault.scopeId,
-      'pi',
+      'antigravity',
       undefined,
       randomUUID(),
     ]);
@@ -103,7 +107,7 @@ test(
     await remote.agent('queueAgentMessage', [
       {
         scopeId: vault.scopeId,
-        agent: 'pi',
+        agent: 'antigravity',
         conversationId: id,
         prompt: 'run: echo queued-there > queued.txt',
       },
@@ -116,7 +120,7 @@ test(
     );
     // Copied from a message, and gone on from before one, there.
     const message = (
-      await remote.agent<Conversation>('agentConversation', [vault.scopeId, 'pi', id])
+      await remote.agent<Conversation>('agentConversation', [vault.scopeId, 'antigravity', id])
     ).events.find((event) => event.role === 'user' && event.runId === runId)!;
     const copy = await remote.agent<string>('forkConversation', [vault.scopeId, id, message.id!]);
     assert.ok(remote.keeps(copy));
@@ -132,7 +136,12 @@ test(
     assert.equal(again.prompt, 'run: echo made-by-its-own > own.txt');
     // Stopped from here, its run there stops.
     const long = await remote.agent<string>('start', [
-      { scopeId: vault.scopeId, agent: 'pi', conversationId: copy, prompt: 'run: sleep 32' },
+      {
+        scopeId: vault.scopeId,
+        agent: 'antigravity',
+        conversationId: copy,
+        prompt: 'run: sleep 32',
+      },
     ]);
     await until(() => of(long).length > 0);
     await remote.agent('cancel', [vault.scopeId, copy]);
@@ -167,7 +176,7 @@ test(
     // A vault agent is not handed other vaults, there as here.
     await assert.rejects(
       remote.agent('start', [
-        { scopeId: vault.scopeId, agent: 'pi', prompt: 'hi', brains: [vault.scopeId] },
+        { scopeId: vault.scopeId, agent: 'antigravity', prompt: 'hi', brains: [vault.scopeId] },
       ]),
       /Only the irori agent takes vaults/,
     );
@@ -187,7 +196,7 @@ test(
     });
     const vault = await remote.register(host.id, far.code, 'Code', 'team');
     const runId = await remote.agent<string>('start', [
-      { scopeId: vault.scopeId, agent: 'pi', prompt: 'run: touch began && sleep 31' },
+      { scopeId: vault.scopeId, agent: 'antigravity', prompt: 'run: touch began && sleep 31' },
     ]);
     await until(() => existsSync(path.join(far.code, 'began')));
     // The vault host goes, and its run with it, as a restarted machine leaves them.

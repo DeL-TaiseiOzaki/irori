@@ -21,8 +21,8 @@ async function fixture(t: TestContext) {
   const open = () => new ConversationStore(dataDir, new DeviceIdentity(dataDir));
   const store = open();
   const owner = { kind: 'vault' as const, id: randomUUID(), name: 'KB' };
-  const placement = { owner, agent: 'pi' as const, create: true };
-  const input = (prompt: string): StartRun => ({ scopeId: owner.id, agent: 'pi', prompt });
+  const placement = { owner, agent: 'antigravity' as const, create: true };
+  const input = (prompt: string): StartRun => ({ scopeId: owner.id, agent: 'antigravity', prompt });
   const id = randomUUID();
   const runId = randomUUID();
   await store.begin(id, placement, { runId, eventId: randomUUID() }, input('first'));

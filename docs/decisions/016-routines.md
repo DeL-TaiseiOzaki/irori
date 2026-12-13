@@ -191,7 +191,7 @@ agent can write routines. So:
   create or change routines, and that it must report what it changed.
 - A report beginning with `[FAILED]` and a reason fails the step although the
   CLI ended normally. Success is otherwise read from the adapter's end-of-turn
-  result, not the process exit code: Pi's JSON mode exits 0 after a failed turn.
+  result, not the process exit code.
 
 ### D8 — Run records
 

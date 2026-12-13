@@ -172,7 +172,7 @@ test('The irori agent hands vaults with irori call on every CLI, and hears each 
   const call = help.slice(help.indexOf('irori call'), help.indexOf('irori ls'));
   assert.match(call, /on any CLI/);
   for (const text of [call, prompts.callRefused(false)])
-    assert.doesNotMatch(text, /Pi, Hermes Agent or the Antigravity CLI|vault's sub-agent/);
+    assert.doesNotMatch(text, /or the Antigravity CLI|vault's sub-agent/);
   assert.match(prompts.callRefused(false), /handed to this request/);
   // The vault agent gets the task, with the vault's definition when it has one.
   assert.equal(

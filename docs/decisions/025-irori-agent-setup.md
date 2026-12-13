@@ -26,7 +26,7 @@ directory and in the window's state.
 ## Decisions
 
 1. **An `irori` command on every irori agent run.** Like the `hibachi`
-   command (Pi, Hermes Agent), irori puts a launcher on the run's PATH that runs
+   command, irori puts a launcher on the run's PATH that runs
    irori's own runtime as Node and asks irori over a loopback URL with a random
    token, kept only in that run's environment (`IRORI_COMMAND`). Unlike it, the
    command is offered on every CLI, since registration is irori's on all of

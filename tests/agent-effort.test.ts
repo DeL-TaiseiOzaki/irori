@@ -28,18 +28,17 @@ test('A model offers its own thinking levels, else its default model’s, else t
   assert.deepEqual(effortChoices(list, 'fast'), {
     levels: ['low', 'medium'],
     default: 'low',
-    custom: false,
   });
   // The CLI's default model, and a name typed in, take the default model's levels.
   assert.deepEqual(effortChoices(list, '').levels, ['medium', 'high', 'xhigh']);
   assert.deepEqual(effortChoices(list, 'typed-in').levels, ['medium', 'high', 'xhigh']);
   assert.deepEqual(effortChoices(list, 'plain').levels, ['off', 'on']);
-  // Hermes Agent: nothing to pick and nothing to type.
-  assert.deepEqual(effortChoices({ models: [], custom: true }, ''), { levels: [], custom: false });
-  // A level the model does not take is dropped; a typed one is kept where levels are typed.
+  // The Antigravity CLI: nothing to pick.
+  assert.deepEqual(effortChoices({ models: [], custom: true }, ''), { levels: [] });
+  // A level the model does not take is dropped.
   assert.equal(keptEffort(effortChoices(list, 'fast'), 'xhigh'), '');
   assert.equal(keptEffort(effortChoices(list, 'deep'), 'xhigh'), 'xhigh');
-  assert.equal(keptEffort({ levels: [], custom: true }, 'max'), 'max');
+  assert.equal(keptEffort({ levels: [] }, 'max'), '');
 
   // A level is a plain word: never an option, never shell syntax.
   const start = (effort: string) =>
@@ -51,7 +50,7 @@ test('A model offers its own thinking levels, else its default model’s, else t
   assert.equal(start('high; rm -rf'), false);
   assert.equal(
     hostArguments.saveDeviceSettings.safeParse([
-      { yourAi: { agent: 'pi', models: {}, efforts: { pi: 'xhigh' } } },
+      { yourAi: { agent: 'codex', models: {}, efforts: { codex: 'xhigh' } } },
     ]).success,
     true,
   );
@@ -168,7 +167,6 @@ test(
       // A level that could pass for an option is left out, and so is a default it does not list.
       { id: 'gpt-b', label: 'GPT B', efforts: ['minimal'] },
     ]);
-    assert.equal(list.customEffort, undefined);
 
     const events = await execute({ agent: 'codex', model: 'gpt-a', effort: 'xhigh' });
     // The composer shows the level; the turn does not repeat it.

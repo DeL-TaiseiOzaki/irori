@@ -49,12 +49,6 @@ const subAgentTools = new Set([
   // Claude Code
   'Task',
   'Agent',
-  // OpenCode
-  'task',
-  // Pi's sub-agent extension
-  'subagent',
-  // Hermes Agent
-  'delegate_task',
 ]);
 /**
  * Codex reports a sub-agent it started as a `subAgentActivity` item (0.166):
@@ -95,7 +89,7 @@ function inputOf(details?: string): Record<string, unknown> {
     const value = JSON.parse(details) as unknown;
     if (value && typeof value === 'object' && !Array.isArray(value)) {
       const record = value as Record<string, unknown>;
-      // Claude Code's call is its input; others wrap it as `input` or, as Pi does, `args`.
+      // Claude Code's call is its input; others wrap it as `input` or `args`.
       for (const key of ['input', 'args'])
         if (record[key] && typeof record[key] === 'object' && !Array.isArray(record[key]))
           return record[key] as Record<string, unknown>;

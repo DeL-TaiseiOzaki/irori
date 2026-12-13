@@ -6,17 +6,16 @@ import { matchFrontMatter } from '../domain/schema-settings';
 import type { AgentId } from '../domain/types';
 
 /**
- * Sub-agent definitions a folder keeps in its Schema, in the three formats CLIs
+ * Sub-agent definitions a folder keeps in its Schema, in the two formats CLIs
  * load them from (ADR 050). Each CLI reads only its own: Claude Code
- * `.claude/agents/*.md`, Codex `.codex/agents/*.toml`, OpenCode
- * `.opencode/agents/*.md`. irori reads all three, so that a folder's sub-agents
- * work whichever CLI runs in it, and gives a CLI the ones it does not read itself.
+ * `.claude/agents/*.md`, Codex `.codex/agents/*.toml`. irori reads both, so that
+ * a folder's sub-agents work whichever of the two runs in it, and gives a CLI
+ * the ones it does not read itself.
  */
-export type DefinitionFormat = 'claude' | 'codex' | 'opencode';
+export type DefinitionFormat = 'claude' | 'codex';
 export const definitionFolders: Record<DefinitionFormat, { dir: string; ext: string }> = {
   claude: { dir: '.claude/agents', ext: '.md' },
   codex: { dir: '.codex/agents', ext: '.toml' },
-  opencode: { dir: '.opencode/agents', ext: '.md' },
 };
 const formats = Object.keys(definitionFolders) as DefinitionFormat[];
 
@@ -45,10 +44,7 @@ const maxDefinitionBytes = 64 * 1024;
 
 const text = (value: unknown) => (typeof value === 'string' ? value.trim() : undefined);
 
-/**
- * One file's definition; the file name gives the name when the file does not.
- * An OpenCode agent that is not a sub-agent (`mode: primary`) gives none.
- */
+/** One file's definition; the file name gives the name when the file does not. */
 export function parseDefinition(format: DefinitionFormat, file: string, source: string) {
   const stem = path.basename(file, definitionFolders[format].ext);
   let fields: Record<string, unknown>;
@@ -62,7 +58,6 @@ export function parseDefinition(format: DefinitionFormat, file: string, source: 
     const parsed: unknown = parseYaml(match[1], { logLevel: 'error' });
     fields = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
     body = (match[2] ?? '').trim();
-    if (format === 'opencode' && fields.mode === 'primary') return undefined;
   }
   const name = text(fields.name) || stem;
   if (!definitionName.test(name)) throw Error(`The name ${JSON.stringify(name)} is not usable`);
@@ -76,7 +71,7 @@ export function parseDefinition(format: DefinitionFormat, file: string, source: 
 }
 
 /**
- * The definitions in a folder's three agent folders. A link, a file over the
+ * The definitions in a folder's agent folders. A link, a file over the
  * size limit or one that does not parse is left out and named as a problem.
  */
 export async function readAgentDefinitions(root: string) {
@@ -120,7 +115,7 @@ export const readsDefinitions = (agent: AgentId): agent is DefinitionFormat =>
 /**
  * The definitions `agent` does not load itself: those in another format, the
  * first of a name winning, leaving out a name it has in its own format and
- * the names `skip` refuses. Pi and Hermes Agent load no sub-agents, so none.
+ * the names `skip` refuses. The Antigravity CLI takes none from irori.
  */
 export function foreignDefinitions(
   definitions: AgentDefinition[],

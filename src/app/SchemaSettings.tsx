@@ -6,7 +6,6 @@ import { baseName, parentPath } from '../domain/paths';
 import {
   characters,
   maxSkillDescription,
-  retiredFile,
   skillFile,
   skillName,
   skillsRoot,
@@ -18,6 +17,7 @@ import {
   hookEvents,
   instructionsFile,
   readHooks,
+  rootInstructionFiles,
   readSkillText,
   ruleFileName,
   rulesRoot,
@@ -26,6 +26,8 @@ import {
   type HookEntry,
   type SchemaSettings,
 } from '../domain/schema-settings';
+import { ownHookFiles, skillFolderOf, skillRootOf } from '../domain/schema-sources';
+import { agentNames } from '../domain/types';
 import { ContextMenu } from '@astryxdesign/core/ContextMenu';
 import { Dialog } from './Dialog';
 import { ExplorerItems } from './EntryActions';
@@ -78,10 +80,30 @@ const kinds: Record<SchemaKind, { icon: IconName; name: () => string; one: () =>
   hook: { icon: 'zap', name: () => t('フック', 'Hooks'), one: () => t('フック', 'a hook') },
 };
 
-const instructionsLabel = (file: string) => (file === instructionsFile ? file : parentPath(file));
+// A file at the root is shown by its name (`AGENTS.md`, `CLAUDE.md`); a knowledge folder's by the folder.
+const instructionsLabel = (file: string) =>
+  rootInstructionFiles.includes(file) ? file : parentPath(file);
 const hookLabel = (hook: HookEntry) =>
   hook.matcher ? `${hook.event} · ${hook.matcher}` : hook.event;
-const skillPath = (name: string, file = skillFile) => `${skillsRoot}/${name}/${file}`;
+/**
+ * Where a skill is kept: `.agents/skills/<name>`, where irori writes a new one,
+ * or the skill folder of one CLI that already holds it (ADR 090).
+ */
+function skillFolder(skills: SkillListing | undefined, name: string) {
+  const listed = [...(skills?.skills ?? []), ...(skills?.retired ?? [])].find(
+    (skill) => skill.name === name,
+  );
+  if (listed) return skillFolderOf(listed.path);
+  const broken = skills?.problems.find((problem) => problem.directory.split('/')[2] === name);
+  return broken?.directory ?? `${skillsRoot}/${name}`;
+}
+const skillPath = (skills: SkillListing | undefined, name: string, file = skillFile) =>
+  `${skillFolder(skills, name)}/${file}`;
+/** The badge of a skill kept in one CLI's own folder: `.claude` or `.codex`. */
+const keptIn = (file: string) => {
+  const root = skillRootOf(file);
+  return root && root !== skillsRoot ? root.split('/')[0] : undefined;
+};
 
 /** The Schema section as settings: what the agent reads, grouped by what it is. */
 export function SchemaList({
@@ -115,7 +137,11 @@ export function SchemaList({
     );
   const { settings, skills, hooks, hooksError } = data.data;
   const broken = skills.problems
-    .map((problem) => ({ name: problem.directory.split('/')[2], message: problem.message }))
+    .map((problem) => ({
+      name: problem.directory.split('/')[2],
+      message: problem.message,
+      directory: problem.directory,
+    }))
     .filter((problem) => problem.name);
   /** `path` is the file behind a row, for its right-click menu; `file` opens in place of settings. */
   type Item = {
@@ -146,15 +172,15 @@ export function SchemaList({
           key: skill.name,
           label: skill.name,
           title: skill.notice ?? skill.description,
-          badge: skill.notice && t('要確認', 'Check'),
-          path: `${skillsRoot}/${skill.name}/${skillFile}`,
+          badge: skill.notice ? t('要確認', 'Check') : keptIn(skill.path),
+          path: skill.path,
         })),
         ...broken.map((problem) => ({
           key: problem.name,
           label: problem.name,
           title: problem.message,
           badge: t('要確認', 'Check'),
-          path: `${skillsRoot}/${problem.name}`,
+          path: problem.directory,
         })),
         ...skills.retired.map((skill) => ({
           key: skill.name,
@@ -177,11 +203,25 @@ export function SchemaList({
     },
     {
       kind: 'hook',
-      items: hooks.map((hook, index) => ({
-        key: String(index),
-        label: hookLabel(hook),
-        title: hook.command || hook.type,
-      })),
+      items: [
+        ...hooks.map((hook, index) => ({
+          key: String(index),
+          label: hookLabel(hook),
+          title: hook.command || hook.type,
+        })),
+        // Hooks one CLI keeps in a file of its own: only that CLI runs them, and the row opens the file.
+        ...(settings.ownHooks ?? []).map((file) => {
+          const cli = agentNames[ownHookFiles.find((own) => own.file === file)!.cli];
+          return {
+            key: file,
+            label: file,
+            title: t(`${cli} だけが実行するフックです。`, `Only ${cli} runs these hooks.`),
+            badge: t(`${cli} のみ`, `${cli} only`),
+            file,
+            path: file,
+          };
+        }),
+      ],
       error: hooksError,
     },
   ];
@@ -231,10 +271,10 @@ export function SchemaList({
                   item.file
                     ? onOpenFile({
                         path: item.file,
-                        name: retiredFile,
+                        name: baseName(item.file),
                         directory: false,
                         layer: 'schema',
-                        note: true,
+                        note: /\.md$/i.test(item.file),
                       })
                     : onSelect({ kind: group.kind, key: item.key })
                 }
@@ -671,7 +711,8 @@ function RuleForm({ scopeId, target, disabled, run, onSelect, onDelete }: FormPr
       onSubmit={(event) => {
         event.preventDefault();
         void run(async () => {
-          const where = `${rulesRoot}/${filename}`;
+          // A rule stays in the rule folder it is in; a new one goes where irori writes them.
+          const where = `${target.key ? parentPath(target.key) : rulesRoot}/${filename}`;
           if (!target.key || renamed) {
             await host.writeSchemaFile(scopeId, where, value, null);
             if (target.key) await host.writeSchemaFile(scopeId, target.key, null, doc!.hash);
@@ -853,7 +894,7 @@ function HookForm({ scopeId, target, data, disabled, run, onSelect, onDelete }: 
 function SkillForm({ scopeId, target, data, disabled, run, onSelect, onDelete }: FormProps) {
   const { doc, setDoc, error } = useSettingFile(
     scopeId,
-    target.key ? skillPath(target.key) : undefined,
+    target.key ? skillPath(data.skills, target.key) : undefined,
   );
   const [form, setForm] = useState<{ name: string; description: string; body: string }>();
   useEffect(() => {
@@ -887,15 +928,18 @@ function SkillForm({ scopeId, target, data, disabled, run, onSelect, onDelete }:
           void run(async () => {
             const text = writeSkillText(doc?.text, { ...form, description });
             if (!target.key) {
-              await host.writeSchemaFile(scopeId, skillPath(form.name), text, null);
+              await host.writeSchemaFile(scopeId, skillPath(undefined, form.name), text, null);
               return onSelect({ kind: 'skill', key: form.name });
             }
+            const kept = skillFolder(data.skills, target.key);
             if (form.name !== target.key) {
+              // A renamed package stays in the skill folder it was in.
+              const renamed = `${parentPath(kept)}/${form.name}/${skillFile}`;
               await host.moveSkill(scopeId, target.key, form.name);
-              await host.writeSchemaFile(scopeId, skillPath(form.name), text, doc!.hash);
+              await host.writeSchemaFile(scopeId, renamed, text, doc!.hash);
               return onSelect({ kind: 'skill', key: form.name });
             }
-            setDoc(await host.writeSchemaFile(scopeId, skillPath(form.name), text, doc!.hash));
+            setDoc(await host.writeSchemaFile(scopeId, `${kept}/${skillFile}`, text, doc!.hash));
             return saved();
           });
         }}
@@ -939,8 +983,8 @@ function SkillForm({ scopeId, target, data, disabled, run, onSelect, onDelete }:
                 onDelete(
                   t('スキル', 'the skill'),
                   t(
-                    `${skillsRoot}/${target.key}/ とその中のファイルすべて`,
-                    `${skillsRoot}/${target.key}/ and every file in it`,
+                    `${skillFolder(data.skills, target.key!)}/ とその中のファイルすべて`,
+                    `${skillFolder(data.skills, target.key!)}/ and every file in it`,
                   ),
                   async () => {
                     await host.moveSkill(scopeId, target.key!, null);
@@ -963,7 +1007,7 @@ function SkillForm({ scopeId, target, data, disabled, run, onSelect, onDelete }:
       {target.key ? (
         <Attachments
           scopeId={scopeId}
-          skill={target.key}
+          folder={skillFolder(data.skills, target.key)}
           files={data.settings.attachments[target.key] ?? []}
           disabled={disabled}
           run={run}
@@ -977,14 +1021,15 @@ function SkillForm({ scopeId, target, data, disabled, run, onSelect, onDelete }:
 /** The other files of a skill package: scripts, templates, references. */
 function Attachments({
   scopeId,
-  skill,
+  folder,
   files,
   disabled,
   run,
   onDelete,
 }: {
   scopeId: string;
-  skill: string;
+  /** The package's folder, such as `.agents/skills/digest`. */
+  folder: string;
   files: string[];
   disabled: boolean;
   run: FormProps['run'];
@@ -1001,7 +1046,7 @@ function Attachments({
     setDoc(undefined);
     if (!open) return;
     let live = true;
-    host.readSchemaFile(scopeId, skillPath(skill, open)).then(
+    host.readSchemaFile(scopeId, `${folder}/${open}`).then(
       (value) => {
         if (!live) return;
         setDoc(value);
@@ -1012,7 +1057,7 @@ function Attachments({
     return () => {
       live = false;
     };
-  }, [open, skill]);
+  }, [open, folder]);
   const valid = attachmentPath(name.trim());
   async function importFile(file: File) {
     if (file.size > 2 * 1024 * 1024)
@@ -1073,7 +1118,7 @@ function Attachments({
             event.preventDefault();
             const file = name.trim();
             void run(async () => {
-              await host.writeSchemaFile(scopeId, skillPath(skill, file), text, null);
+              await host.writeSchemaFile(scopeId, `${folder}/${file}`, text, null);
               setOpen(file);
               return t(`${file} を追加しました。`, `Added ${file}.`);
             });

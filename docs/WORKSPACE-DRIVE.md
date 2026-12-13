@@ -32,7 +32,7 @@ Removing a workspace with direct Drive attachments is rejected until those attac
 
 ## Verification
 
-- Build passed; 60 behavior tests passed with the existing rclone/OpenCode/Pi native controls enabled, zero failed/skipped, no model inference or Google account use.
+- Build passed; 60 behavior tests passed with the existing rclone native controls enabled, zero failed/skipped, no model inference or Google account use.
 - The five existing UI suites passed. The sixth workspace Drive journey passed with an explicit protocol fixture: empty workspace, two accounts, connection persistence after KB membership change, deletion guard, restart, separate-workspace isolation and unchanged KB note bytes.
 - Service tests cover legacy declaration compatibility, workspace/KB separation, stable mount IDs, preserved local anomaly bytes, blocked unmounted reads, root alias rejection and rejection of a KB inside workspace cloud storage.
 - The screenshot in ignored `test-results/irori-workspace-drive.png` was reviewed: the independent Drive section remains visible below the existing layer explorer; note editing, ownership and connection controls fit the desktop window. It is not evidence of successful provider mounts.

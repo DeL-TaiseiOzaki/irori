@@ -57,13 +57,3 @@ export async function pruneClaudeSkills(dataDir: string, active: (runId: string)
   for (const runId of await fs.readdir(linksRoot(dataDir)).catch(() => [] as string[]))
     if (!active(runId)) await unlinkClaudeSkills(dataDir, runId);
 }
-
-/** The skill names a folder's own `.claude/skills` holds, which Claude Code reads itself. */
-export async function claudeSkillNames(root: string) {
-  const entries = await fs
-    .readdir(path.join(root, '.claude', 'skills'), { withFileTypes: true })
-    .catch(() => []);
-  return entries
-    .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
-    .map((e) => e.name);
-}

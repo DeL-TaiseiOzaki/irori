@@ -67,8 +67,8 @@ an agent needs it only some of the time.
   attribution of a batch of changes to the run that owned the space.
 - Lines the person pasted count as theirs: putting text into the note is their
   decision. Lines identical to one the file already carried are not marked.
-- Only Claude Code is told at edit time. Codex, OpenCode and Pi receive the
-  person's lines only through the tickbox until a comparable hook is used for
-  each; which of them offers one is open.
+- Only Claude Code is told at edit time. Codex receives the person's lines
+  only through the tickbox until a comparable hook is used; whether it offers
+  one is open.
 - The record stays device-local. Writing it to `refs/notes/ai` as `h_` entries,
   and reading it back, is the next step when sharing is wanted.

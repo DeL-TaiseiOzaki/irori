@@ -5,8 +5,7 @@
 /**
  * A task the irori agent hands a vault agent with `irori call`, on every CLI
  * (ADR 050), with the vault's own definition of its agent when it has one
- * (`.claude/agents/vault-agent.md`, `.codex/agents/vault-agent.toml` or
- * `.opencode/agents/vault-agent.md`).
+ * (`.claude/agents/vault-agent.md` or `.codex/agents/vault-agent.toml`).
  *
  * Sent: as the request of the vault agent's run in that vault, after what
  * every vault agent request starts with.
