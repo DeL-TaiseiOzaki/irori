@@ -235,7 +235,7 @@ try {
           'hook written into .claude/settings.json beside existing keys',
           'folder AGENTS.md created in a chosen knowledge folder',
           'a skill in .claude/skills and CLAUDE.md listed and edited where they are kept',
-          'another CLI\'s own hook file named with the CLI that runs it',
+          "another CLI's own hook file named with the CLI that runs it",
           'raw files remain reachable through the toggle',
         ],
         errors,

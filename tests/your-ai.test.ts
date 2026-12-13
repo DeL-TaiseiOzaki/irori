@@ -15,7 +15,7 @@ import { defaultAgentAccess } from '../src/domain/agent-access';
 import { writeDecision, type Delegation } from '../src/agents/delegation';
 import { brainAgentNames } from '../src/domain/you';
 import { iroriAgentSkills, yourAiStarter } from '../prompts';
-import type { AgentEvent, Space } from '../src/domain/types';
+import { agentNames, type AgentEvent, type Space } from '../src/domain/types';
 import { claudeUser } from './fixtures/claude-user';
 
 const fixtureOptions = {
@@ -560,9 +560,8 @@ test(
     const { brains, root, run, fixtureLog } = await delegation(t);
     const [product] = brains;
     // The Product vault defines its agent for Codex, and two sub-agents in
-    // Codex's and OpenCode's formats; the vault agent here runs on Claude Code.
+    // Codex's format; the vault agent here runs on Claude Code.
     await mkdir(path.join(product.root, '.codex', 'agents'), { recursive: true });
-    await mkdir(path.join(product.root, '.opencode', 'agents'), { recursive: true });
     await writeFile(
       path.join(product.root, '.codex', 'agents', 'vault-agent.toml'),
       'name = "vault-agent"\ndescription = "Product decisions and specs."\nmodel = "gpt-test"\ndeveloper_instructions = """\nFile every decision under Knowledge_Base/.\n"""\n',
@@ -572,8 +571,8 @@ test(
       'description = "Reviews a decision."\ndeveloper_instructions = "Review it."\n',
     );
     await writeFile(
-      path.join(product.root, '.opencode', 'agents', 'scribe.md'),
-      '---\ndescription: Writes minutes.\nmode: subagent\n---\n\nWrite the minutes.\n',
+      path.join(product.root, '.codex', 'agents', 'scribe.toml'),
+      'description = "Writes minutes."\ndeveloper_instructions = "Write the minutes."\n',
     );
     // An earlier irori's definition in the irori agent's folder is not used.
     await mkdir(path.join(root, '.claude', 'agents'), { recursive: true });
@@ -630,7 +629,7 @@ test('only your AI takes brains, on any CLI, without notes or materials', async 
   const service = new AgentService(files, () => {}, undefined, undefined, you);
   t.after(() => service.cancel());
   assert.throws(
-    () => service.start({ scopeId: id, agent: 'pi', prompt: 'x', notePath: 'a.md' }),
+    () => service.start({ scopeId: id, agent: 'antigravity', prompt: 'x', notePath: 'a.md' }),
     /vaults, not notes|ノートや資料/,
   );
   assert.throws(
@@ -649,17 +648,18 @@ test('only your AI takes brains, on any CLI, without notes or materials', async 
   );
 });
 
-for (const cli of ['pi', 'opencode'] as const)
+for (const cli of ['antigravity', 'codex'] as const)
   test(
-    `the irori agent on ${cli === 'pi' ? 'Pi' : 'OpenCode'} is told to hand each vault to its agent with irori call (protocol fixture)`,
+    `the irori agent on ${agentNames[cli]} is told to hand each vault to its agent with irori call (protocol fixture)`,
     fixtureOptions,
     async (t) => {
       const { base, you } = await yourAi(t);
       const bin = path.join(base, 'bin');
       await mkdir(bin);
+      const command = cli === 'antigravity' ? 'agy' : cli;
       await writeFile(
-        path.join(bin, cli),
-        `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run(${JSON.stringify(cli)}));\n`,
+        path.join(bin, command),
+        `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run(${JSON.stringify(command)}));\n`,
         { mode: 0o700 },
       );
       const previous = process.env.PATH;
@@ -705,11 +705,7 @@ for (const cli of ['pi', 'opencode'] as const)
         .trim()
         .split('\n')
         .map((line) => JSON.parse(line));
-      const sent = (
-        cli === 'pi'
-          ? requests.find((call) => call.type === 'prompt').message
-          : requests.find((call) => call.route?.endsWith('/message')).body.parts[0].text
-      ) as string;
+      const sent = requests.find((call) => call.type === 'prompt').message as string;
       assert.ok(sent.includes(`Product (チーム): folder ${JSON.stringify(brainRoot)}`), sent);
       assert.ok(sent.endsWith('Tidy the product notes.'));
       // Every CLI hands a vault's work with `irori call` (ADR 050).
@@ -721,7 +717,7 @@ for (const cli of ['pi', 'opencode'] as const)
       // The vault agent reads its own Schema; the irori agent is not told to.
       assert.doesNotMatch(sent, /AGENTS\.md/);
       // irori writes no sub-agent files for the vaults.
-      for (const dir of ['.claude', '.codex', '.opencode'])
+      for (const dir of ['.claude', '.codex'])
         assert.equal(existsSync(path.join(root, dir, 'agents')), false);
     },
   );

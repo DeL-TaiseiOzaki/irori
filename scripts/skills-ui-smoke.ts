@@ -68,8 +68,8 @@ await skill(
 const bin = path.join(base, 'bin');
 await mkdir(bin);
 await writeFile(
-  path.join(bin, 'pi'),
-  `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run("pi"));\n`,
+  path.join(bin, 'agy'),
+  `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('agy'));\n`,
   { mode: 0o700 },
 );
 await chooseJapanese(files.dataDir);
@@ -104,8 +104,6 @@ try {
     'irori が渡す。同名が ~/.claude/skills にあり、そちらが優先される',
   );
   await expect(reach).toContainText('退役した名前が ~/.agents/skills に残っている');
-  // Hermes Agent finds a KB's skills only in a trusted project, so irori names them (ADR 058).
-  await expect(reach).toContainText('irori が依頼の中で伝える');
   expect(await reach.textContent()).not.toContain(home);
   await reach.getByRole('button', { name: '閉じる' }).click();
   await expect(reach).toHaveCount(0);
@@ -114,7 +112,7 @@ try {
   await expect(page.locator('.agent-panel').getByRole('button', { name: '到達確認' })).toHaveCount(
     0,
   );
-  await page.getByLabel('エージェント', { exact: true }).selectOption('pi');
+  await page.getByLabel('エージェント', { exact: true }).selectOption('antigravity');
 
   const picker = page.getByLabel('スキル', { exact: true });
   await expect(picker).toBeVisible();

@@ -253,8 +253,5 @@ export function stepAccessLabel(step: { access: AgentAccess; cli?: AgentId }) {
   if (step.cli) return agentAccessLabel(step.cli, step.access);
   return step.access === 'full-access'
     ? t('フルアクセス', 'Full access')
-    : t(
-        '承認はパネルの CLI 次第（Pi は承認なし）',
-        "Approvals depend on the panel's CLI (Pi asks for none)",
-      );
+    : t('承認はパネルの CLI 次第', "Approvals depend on the panel's CLI");
 }

@@ -88,8 +88,7 @@ test('A folder’s commands are read once a minute per CLI, and only from Claude
   fail = false;
   await catalog.commands('codex', '/kb');
   assert.equal(asked.length, 4, 'a failed read is tried again');
-  assert.deepEqual(await catalog.commands('pi', '/kb'), []);
-  assert.deepEqual(await catalog.commands('hermes', '/kb'), []);
+  assert.deepEqual(await catalog.commands('antigravity', '/kb'), []);
   assert.equal(asked.length, 4);
   assert.equal(
     hostArguments.agentCommands.safeParse([crypto.randomUUID(), 'claude']).success,

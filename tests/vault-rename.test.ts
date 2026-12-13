@@ -104,8 +104,8 @@ test('a device’s records and the irori agent’s folder are renamed once', asy
     'name = "hibachi-notes"\n',
   );
   // A definition whose new name is taken already, and the person's own, stay.
-  await write(path.join(agent, '.opencode', 'agents', 'hibachi-lab.md'), 'old\n');
-  await write(path.join(agent, '.opencode', 'agents', 'vault-lab.md'), 'new\n');
+  await write(path.join(agent, '.codex', 'agents', 'hibachi-lab.toml'), 'old\n');
+  await write(path.join(agent, '.codex', 'agents', 'vault-lab.toml'), 'new\n');
   await write(path.join(agent, '.claude', 'agents', 'reviewer.md'), 'Reviews each hibachi.\n');
   await write(
     path.join(agent, 'AGENTS.md'),
@@ -147,9 +147,10 @@ test('a device’s records and the irori agent’s folder are renamed once', asy
     await readFile(path.join(agent, '.codex', 'agents', 'vault-notes.toml'), 'utf8'),
     'name = "vault-notes"\n',
   );
-  assert.deepEqual(await readdir(path.join(agent, '.opencode', 'agents')), [
-    'hibachi-lab.md',
-    'vault-lab.md',
+  assert.deepEqual(await readdir(path.join(agent, '.codex', 'agents')), [
+    'hibachi-lab.toml',
+    'vault-lab.toml',
+    'vault-notes.toml',
   ]);
   assert.equal(
     await readFile(path.join(agent, 'AGENTS.md'), 'utf8'),

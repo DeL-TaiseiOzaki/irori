@@ -187,7 +187,7 @@ try {
   await sheet.getByRole('radio', { name: 'フルアクセス', exact: true }).check();
   // Each CLI is listed here with its version, or as not found on this device.
   await expect(sheet.getByRole('heading', { name: 'この端末の CLI', exact: true })).toBeVisible();
-  for (const name of ['Codex', 'Claude Code', 'OpenCode', 'Pi'])
+  for (const name of ['Codex', 'Claude Code', 'Antigravity CLI'])
     await expect(sheet.getByText(name, { exact: true })).toBeVisible();
   await expect(sheet.getByText(/^(使えます|未検出)$/)).toHaveCount(agentIds.length);
   await close();

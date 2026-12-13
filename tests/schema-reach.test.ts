@@ -32,12 +32,8 @@ async function harness(t: TestContext) {
   const bin = path.join(base, 'bin');
   await mkdir(home);
   await mkdir(bin);
-  for (const id of ['pi', 'opencode', 'hermes'])
-    await writeFile(
-      path.join(bin, id),
-      `#!/usr/bin/env node\nimport(${JSON.stringify(fixture)}).then(m=>m.run(${JSON.stringify(id)}));\n`,
-      { mode: 0o700 },
-    );
+  // Codex's app server, as the stand-in below; a test of another CLI writes its own.
+  await writeFile(path.join(bin, 'codex'), codexStandIn, { mode: 0o700 });
   const old = process.env.PATH;
   process.env.PATH = bin + path.delimiter + old;
   t.after(() => {
@@ -115,11 +111,17 @@ async function harness(t: TestContext) {
   };
 }
 
-/** The requests the Pi fixture was sent, in order. */
-const piPrompts = async (lines: (file: string) => Promise<any[]>, kb: string) =>
-  (await lines(path.join(kb, 'fixture-requests.jsonl')))
-    .filter((call) => call.kind === 'pi' && call.type === 'prompt')
-    .map((call) => call.message as string);
+/** What the Codex stand-in was sent, in order. */
+const codexLog = (lines: (file: string) => Promise<any[]>, kb: string) =>
+  lines(path.join(kb, 'codex-stand-in.jsonl'));
+/** The words of the turns the Codex stand-in was sent, in order. */
+const codexTurns = async (lines: (file: string) => Promise<any[]>, kb: string) =>
+  (await codexLog(lines, kb))
+    .filter((call) => call.method === 'turn/start')
+    .map(
+      (call) =>
+        call.params.input.find((item: { type: string }) => item.type === 'text').text as string,
+    );
 
 test(
   "a vault's rules, nested instructions and skills reach a CLI that does not load them, set through the settings",
@@ -136,27 +138,20 @@ test(
       skill('digest', 'VAULT-SKILL'),
       null,
     );
-    // Pi: the rules and the nested instructions as words, the skill as `--skill`.
-    assert.equal((await h.execute('pi', 'first')).at(-1)?.outcome, 'completed');
-    const [first] = await piPrompts(h.lines, h.kb);
+    // Codex: the rules and the nested instructions as words; it finds the skill itself.
+    assert.equal((await h.execute('codex', 'first')).at(-1)?.outcome, 'completed');
+    const [first] = await codexTurns(h.lines, h.kb);
     assert.match(
       first,
-      /parts of the Schema of the folder you work in \([^)]+\) that Pi does not load by itself/,
+      /parts of the Schema of the folder you work in \([^)]+\) that Codex does not load by itself/,
     );
     assert.match(first, /<folder-rule file="[^"]+tone\.md">\nVAULT-RULE\n<\/folder-rule>/);
     assert.match(first, /- Knowledge_Base\/projects\/AGENTS\.md/);
-    assert.doesNotMatch(first, /VAULT-INSTRUCTIONS/, 'Pi reads AGENTS.md itself');
-    const launch = (await h.lines(path.join(h.kb, 'fixture-requests.jsonl'))).find(
-      (call) => call.kind === 'pi' && call.type === 'launch',
-    );
-    assert.ok(launch.args.includes('--skill'));
-    assert.equal(
-      launch.args[launch.args.indexOf('--skill') + 1],
-      path.join(h.kb, '.agents', 'skills', 'digest'),
-    );
+    assert.doesNotMatch(first, /VAULT-INSTRUCTIONS/, 'Codex reads AGENTS.md itself');
+    assert.doesNotMatch(first, /VAULT-SKILL/, 'and finds the skill in .agents/skills itself');
     // The same session, unchanged: one line.
-    await h.execute('pi', 'second');
-    const [, second] = await piPrompts(h.lines, h.kb);
+    await h.execute('codex', 'second');
+    const [, second] = await codexTurns(h.lines, h.kb);
     assert.match(
       second,
       /parts of the Schema of .+ given earlier in this session still apply, unchanged/,
@@ -165,14 +160,14 @@ test(
     // A rule changed in the settings: whole again.
     const rule = await h.settings.read(h.space.scopeId, '.claude/rules/tone.md');
     await h.settings.write(h.space.scopeId, '.claude/rules/tone.md', 'VAULT-RULE-2\n', rule.hash);
-    await h.execute('pi', 'third');
-    assert.match((await piPrompts(h.lines, h.kb))[2], /VAULT-RULE-2/);
+    await h.execute('codex', 'third');
+    assert.match((await codexTurns(h.lines, h.kb))[2], /VAULT-RULE-2/);
     // Every rule gone: the session hears that what it was given is gone.
     const changed = await h.settings.read(h.space.scopeId, '.claude/rules/tone.md');
     await h.settings.write(h.space.scopeId, '.claude/rules/tone.md', null, changed.hash);
     await rm(path.join(h.kb, 'Knowledge_Base', 'projects', 'AGENTS.md'));
-    await h.execute('pi', 'fourth');
-    assert.match((await piPrompts(h.lines, h.kb))[3], /given earlier in this session are gone/);
+    await h.execute('codex', 'fourth');
+    assert.match((await codexTurns(h.lines, h.kb))[3], /given earlier in this session are gone/);
   },
 );
 
@@ -193,13 +188,13 @@ test(
       }),
       null,
     );
-    await h.execute('pi', 'one');
-    await h.execute('pi', 'two compact-now');
-    await h.execute('pi', 'three');
-    const [one, two, three] = await piPrompts(h.lines, h.kb);
+    await h.execute('codex', 'one');
+    await h.execute('codex', 'two compact-now');
+    await h.execute('codex', 'three');
+    const [one, two, three] = await codexTurns(h.lines, h.kb);
     assert.match(one, /SHARED-INSTRUCTIONS/);
     assert.match(two, /shared Schema given earlier in this session still applies/);
-    // Pi compacted during the second request: the third hears everything whole.
+    // Codex compacted during the second request: the third hears everything whole.
     assert.match(three, /SHARED-INSTRUCTIONS/);
     assert.match(three, /<hook-context>\nAFTER-COMPACT\n<\/hook-context>/);
     assert.doesNotMatch(two, /AFTER-COMPACT/);
@@ -207,71 +202,62 @@ test(
 );
 
 test(
-  "Pi and OpenCode run the Schema's tool hooks through irori's script: a denial and feedback",
+  "the shared Schema's hooks and the folder's own both run for a CLI, each allowed before it ran",
   posix,
   async (t) => {
-    for (const agent of ['pi', 'opencode'] as const) {
-      const h = await harness(t);
-      await h.you.create();
-      // The shared Schema guards the shell; the vault's own hook says something after it.
-      await h.settings.write(
-        sharedSchemaId,
-        '.claude/settings.json',
-        hooksJson({
-          PreToolUse: [
-            {
-              matcher: 'Bash',
-              hooks: [
-                {
-                  type: 'command',
-                  command: `node -e "let s='';process.stdin.on('data',c=>s+=c).on('end',()=>{const i=JSON.parse(s);if(i.tool_input.command.includes('rm -rf')){process.stderr.write('NO-RM');process.exit(2)}})"`,
-                },
-              ],
-            },
-          ],
-        }),
-        null,
-      );
-      await h.settings.write(
-        h.space.scopeId,
-        '.claude/settings.json',
-        hooksJson({
-          PostToolUse: [
-            {
-              matcher: 'Bash',
-              hooks: [{ type: 'command', command: 'echo LINT-SAYS-HI >&2; exit 2' }],
-            },
-          ],
-        }),
-        null,
-      );
-      const events = await h.execute(agent, 'run schema-hooks');
-      assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events));
-      const [result] = (await h.lines(path.join(h.kb, 'fixture-requests.jsonl'))).filter(
-        (call) => call.type === 'schema-hooks',
-      );
-      if (agent === 'pi') {
-        assert.deepEqual(result.pre[0], {
-          block: true,
-          reason: 'A PreToolUse hook of the Schema blocked this call: NO-RM',
-        });
-        assert.equal(
-          result.post[0].content.at(-1).text,
-          'PostToolUse hook feedback from the Schema:\nLINT-SAYS-HI',
-        );
-      } else {
-        assert.equal(result.pre.block, 'A PreToolUse hook of the Schema blocked this call: NO-RM');
-        assert.equal(
-          result.post,
-          'note.md\n\nPostToolUse hook feedback from the Schema:\nLINT-SAYS-HI',
-        );
-      }
-      // Both Schemas' hooks were allowed before they ran.
-      const labels = h.approvals.flat();
-      assert.equal(labels.length, 2);
-      assert.ok(labels.some((label) => /共通 Schema|shared Schema/.test(label)));
-      assert.ok(labels.some((label) => /このフォルダ|This folder/.test(label)));
-    }
+    const h = await harness(t);
+    await h.you.create();
+    // The shared Schema guards the shell; the vault's own hook says something after an edit.
+    await h.settings.write(
+      sharedSchemaId,
+      '.claude/settings.json',
+      hooksJson({
+        PreToolUse: [
+          {
+            matcher: 'Bash',
+            hooks: [
+              {
+                type: 'command',
+                command: `node -e "let s='';process.stdin.on('data',c=>s+=c).on('end',()=>{const i=JSON.parse(s);if(i.tool_input.command.includes('rm -rf')){process.stderr.write('NO-RM');process.exit(2)}})"`,
+              },
+            ],
+          },
+        ],
+      }),
+      null,
+    );
+    await h.settings.write(
+      h.space.scopeId,
+      '.claude/settings.json',
+      hooksJson({
+        PostToolUse: [
+          {
+            matcher: 'Edit|Write',
+            hooks: [{ type: 'command', command: 'echo LINT-SAYS-HI >&2; exit 2' }],
+          },
+        ],
+      }),
+      null,
+    );
+    const events = await h.execute('codex', 'run schema-hooks');
+    assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events));
+    const log = await codexLog(h.lines, h.kb);
+    assert.deepEqual(JSON.parse(log.find((m) => m.type === 'pre').stdout), {
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: 'A PreToolUse hook of the Schema blocked this call: NO-RM',
+      },
+    });
+    assert.equal(
+      JSON.parse(log.find((m) => m.type === 'post').stdout).hookSpecificOutput.additionalContext,
+      'PostToolUse hook feedback from the Schema:\nLINT-SAYS-HI',
+    );
+    // Both Schemas' hooks were allowed before they ran.
+    const labels = h.approvals.flat();
+    assert.equal(labels.length, 2);
+    assert.ok(labels.some((label) => /共通 Schema|shared Schema/.test(label)));
+    assert.ok(labels.some((label) => /このフォルダ|This folder/.test(label)));
   },
 );
 
@@ -308,9 +294,9 @@ test(
       }),
       null,
     );
-    const events = await h.execute('pi', 'please work');
+    const events = await h.execute('codex', 'please work');
     assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events));
-    const prompts = await piPrompts(h.lines, h.kb);
+    const prompts = await codexTurns(h.lines, h.kb);
     assert.equal(prompts.length, 2);
     assert.match(
       prompts[0],
@@ -321,94 +307,18 @@ test(
       /a Stop hook of the Schema did not let your turn end yet[\s\S]*RUN THE TESTS/,
     );
     // Both turns went to one session.
-    const sessions = (await h.lines(path.join(h.kb, 'fixture-requests.jsonl')))
-      .filter((call) => call.kind === 'pi' && call.type === 'launch')
-      .map((call) => call.args.includes('--session'));
-    assert.deepEqual(sessions, [false, true]);
+    const sessions = (await codexLog(h.lines, h.kb))
+      .filter((call) => call.method?.startsWith('thread/'))
+      .map((call) => [call.method, call.params.threadId]);
+    assert.deepEqual(sessions, [
+      ['thread/start', undefined],
+      ['thread/resume', 'thread-1'],
+    ]);
     // A blocked request goes nowhere.
-    const blocked = await h.execute('pi', 'forbidden words');
+    const blocked = await h.execute('codex', 'forbidden words');
     assert.equal(blocked.at(-1)?.outcome, 'failed');
     assert.match(blocked.find((event) => event.type === 'error')?.text ?? '', /NOT TODAY/);
-    assert.equal((await piPrompts(h.lines, h.kb)).length, 2);
-  },
-);
-
-test(
-  'Hermes Agent: PostToolUse hooks run once a call ran and speak in the next turn; PreToolUse needs the person',
-  posix,
-  async (t) => {
-    const h = await harness(t);
-    await h.settings.write(
-      h.space.scopeId,
-      '.claude/settings.json',
-      hooksJson({
-        PostToolUse: [
-          {
-            matcher: 'Read',
-            hooks: [{ type: 'command', command: 'echo "CHECK THE DATE" >&2; exit 2' }],
-          },
-        ],
-      }),
-      null,
-    );
-    const events = await h.execute('hermes', 'read it');
-    assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events));
-    const hermes = (await h.lines(path.join(h.kb, 'fixture-requests.jsonl'))).filter(
-      (call) => call.kind === 'hermes' && call.prompt !== undefined,
-    );
-    assert.match(hermes[1].prompt, /PostToolUse hook feedback from the Schema:\nCHECK THE DATE/);
-    assert.ok(hermes[1].args.includes('--resume'));
-    // The fixture reads a file on every turn, so the feedback would never end: it
-    // stops after as many turns in a row as Claude Code allows Stop hooks.
-    assert.equal(hermes.length, 9);
-    assert.ok(events.some((event) => /8/.test(event.text) && event.type === 'status'));
-    const sent = hermes.length;
-    // A PreToolUse hook Hermes cannot run: the person is asked, and a refusal sends nothing.
-    const settings = await h.settings.read(h.space.scopeId, '.claude/settings.json');
-    await h.settings.write(
-      h.space.scopeId,
-      '.claude/settings.json',
-      hooksJson({ PreToolUse: [{ hooks: [{ type: 'command', command: 'exit 0' }] }] }),
-      settings.hash,
-    );
-    h.answer(false);
-    const refused = await h.execute('hermes', 'guarded');
-    assert.equal(refused.at(-1)?.outcome, 'cancelled');
-    assert.match(h.asked.at(-1) ?? '', /Hermes Agent[^\n]*PreToolUse/);
-    assert.equal(
-      (await h.lines(path.join(h.kb, 'fixture-requests.jsonl'))).filter(
-        (call) => call.kind === 'hermes' && call.prompt !== undefined,
-      ).length,
-      sent,
-    );
-  },
-);
-
-test(
-  'Hermes Agent hears the vault skills it cannot find, and a changed AGENTS.md its session began without',
-  posix,
-  async (t) => {
-    const h = await harness(t);
-    await h.settings.write(h.space.scopeId, 'AGENTS.md', 'FIRST-INSTRUCTIONS\n', null);
-    await h.settings.write(
-      h.space.scopeId,
-      '.agents/skills/digest/SKILL.md',
-      skill('digest', 'VAULT-SKILL'),
-      null,
-    );
-    await h.execute('hermes', 'one');
-    const agents = await h.settings.read(h.space.scopeId, 'AGENTS.md');
-    await h.settings.write(h.space.scopeId, 'AGENTS.md', 'SECOND-INSTRUCTIONS\n', agents.hash);
-    await h.execute('hermes', 'two');
-    await h.execute('hermes', 'three');
-    const [one, two, three] = (await h.lines(path.join(h.kb, 'fixture-requests.jsonl')))
-      .filter((call) => call.kind === 'hermes' && call.prompt !== undefined)
-      .map((call) => call.prompt as string);
-    assert.match(one, /- digest: VAULT-SKILL/);
-    // A new session read AGENTS.md itself; a session that goes on hears the change once.
-    assert.doesNotMatch(one, /FIRST-INSTRUCTIONS/);
-    assert.match(two, /changed since this session began[\s\S]*SECOND-INSTRUCTIONS/);
-    assert.doesNotMatch(three, /SECOND-INSTRUCTIONS/);
+    assert.equal((await codexTurns(h.lines, h.kb)).length, 2);
   },
 );
 
@@ -424,7 +334,7 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const sorted = (v) => Array.isArray(v) ? '[' + v.map(sorted).join(',') + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + sorted(v[k])).join(',') + '}' : JSON.stringify(v);
-const labels = { PreToolUse: 'pre_tool_use', PostToolUse: 'post_tool_use', PreCompact: 'pre_compact', SubagentStop: 'subagent_stop' };
+const labels = { PreToolUse: 'pre_tool_use', PostToolUse: 'post_tool_use', PreCompact: 'pre_compact', SubagentStart: 'subagent_start', SubagentStop: 'subagent_stop' };
 let config = {};
 const log = (value) => fs.appendFileSync('codex-stand-in.jsonl', JSON.stringify(value) + '\\n');
 const listed = () => {
@@ -485,6 +395,13 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
       log({ type: 'pre', stdout: run('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'rm -rf data' }, tool_use_id: 'c1' }) });
       log({ type: 'post', stdout: run('PostToolUse', { tool_name: 'apply_patch', tool_input: { command: '*** Begin Patch\\n*** Update File: notes/a.md\\n@@\\n-a\\n+b\\n*** End Patch' }, tool_response: 'ok', tool_use_id: 'c2' }) });
     }
+    // A sub-agent Codex starts, as its own SubagentStart and SubagentStop hooks hear it.
+    if (text.includes('task-hooks')) {
+      log({ type: 'sub-start', stdout: run('SubagentStart', { agent_id: 'agent-1', agent_type: 'explore' }) });
+      log({ type: 'sub-stop', stdout: run('SubagentStop', { agent_id: 'agent-1', agent_type: 'explore', last_assistant_message: 'Found note.md' }) });
+    }
+    // A tool runs during the turn, before it ends.
+    if (text.includes('tool-step')) send({ method: 'item/started', params: { item: { type: 'commandExecution', id: 'step-' + Date.now(), command: 'ls' } } });
     send({ method: 'item/agentMessage/delta', params: { delta: 'done' } });
     if (text.includes('needs-approval')) {
       send({ id: 'approval-1', method: 'item/commandExecution/requestApproval', params: { threadId: 'thread-1', turnId: 'turn-1', itemId: 'item-1', command: 'rm -rf data', reason: 'Run rm?' } });
@@ -528,7 +445,6 @@ test(
   posix,
   async (t) => {
     const h = await harness(t);
-    await writeFile(path.join(h.bin, 'codex'), codexStandIn, { mode: 0o700 });
     await h.settings.write(
       h.space.scopeId,
       '.claude/settings.json',
@@ -623,7 +539,6 @@ test(
   posix,
   async (t) => {
     const h = await harness(t);
-    await writeFile(path.join(h.bin, 'codex'), codexStandIn, { mode: 0o700 });
     await h.you.create();
     await h.settings.write(sharedSchemaId, 'AGENTS.md', 'SHARED-INSTRUCTIONS\n', null);
     await h.settings.write(h.space.scopeId, 'AGENTS.md', 'VAULT-INSTRUCTIONS\n', null);
@@ -657,11 +572,10 @@ test(
 );
 
 test(
-  "the shared Schema's skills are each CLI's own: Codex's extra root, OpenCode's skill paths, copies in an Antigravity workspace folder",
+  "the skills a CLI does not find itself are its own: Claude Code's links, Codex's extra root, copies in an Antigravity workspace folder",
   posix,
   async (t) => {
     const h = await harness(t);
-    await writeFile(path.join(h.bin, 'codex'), codexStandIn, { mode: 0o700 });
     await writeFile(
       path.join(h.bin, 'agy'),
       `#!/usr/bin/env node\nimport(${JSON.stringify(fixture)}).then(m=>m.run('agy'));\n`,
@@ -681,7 +595,7 @@ test(
         null,
       );
     // The vault's own skill of a name wins: the CLI finds it itself, even one irori
-    // reports as malformed. OpenCode also reads the vault's `.claude/skills`.
+    // reports as malformed.
     await h.settings.write(
       h.space.scopeId,
       '.agents/skills/digest/SKILL.md',
@@ -693,11 +607,19 @@ test(
       path.join(h.kb, '.agents', 'skills', 'broken', 'SKILL.md'),
       'No front matter.\n',
     );
+    // Skills the vault already had in one CLI's own skill folder (ADR 090): each
+    // goes to the CLIs that do not read that folder, and wins the shared name.
     await mkdir(path.join(h.kb, '.claude', 'skills', 'review'), { recursive: true });
     await writeFile(
       path.join(h.kb, '.claude', 'skills', 'review', 'SKILL.md'),
       skill('review', 'VAULT-REVIEW'),
     );
+    await mkdir(path.join(h.kb, '.codex', 'skills', 'deploy'), { recursive: true });
+    await writeFile(
+      path.join(h.kb, '.codex', 'skills', 'deploy', 'SKILL.md'),
+      skill('deploy', 'VAULT-DEPLOY'),
+    );
+    const kept = (...parts: string[]) => realpath(path.join(h.kb, ...parts));
     const folderOf = async (name: string) =>
       realpath(
         path.dirname((await h.you.shared())!.skills.find((item) => item.name === name)!.path),
@@ -715,9 +637,10 @@ test(
           a.name.localeCompare(b.name),
         ),
         [
-          { name: 'review', folder: await folderOf('review') },
+          { name: 'review', folder: await kept('.claude', 'skills', 'review') },
           { name: 'weekly', folder: await folderOf('weekly') },
         ],
+        'Codex reads .agents/skills and .codex/skills itself',
       );
     const order = log.map((m) => m.method).filter(Boolean);
     assert.deepEqual(
@@ -726,18 +649,6 @@ test(
       ),
       ['skills/extraRoots/set', 'thread/start', 'skills/extraRoots/set', 'thread/resume'],
     );
-    // OpenCode: irori's plugin adds a folder of copies to the person's own skill
-    // paths, at the same place on every run of the conversation.
-    assert.equal((await h.execute('opencode', 'opencode words')).at(-1)?.outcome, 'completed');
-    assert.equal((await h.execute('opencode', 'opencode again')).at(-1)?.outcome, 'completed');
-    const calls = await h.lines(path.join(h.kb, 'fixture-requests.jsonl'));
-    const opencode = calls.filter((call) => call.kind === 'opencode' && call.type === 'skills');
-    assert.equal(opencode.length, 2);
-    assert.equal(opencode[0].paths[0], 'person-skills', "the person's skill paths stay");
-    assert.equal(opencode[0].paths.length, 2);
-    assert.equal(opencode[1].paths[1], opencode[0].paths[1]);
-    assert.deepEqual(opencode[0].found, ['weekly']);
-    assert.deepEqual(opencode[0].links, [], 'copies, not links into the shared Schema');
     // The Antigravity CLI: copies in a workspace folder, never links to the shared Schema.
     assert.equal((await h.execute('antigravity', 'agy words')).at(-1)?.outcome, 'completed');
     const agy = (await h.lines(path.join(h.kb, 'fixture-requests.jsonl'))).find(
@@ -762,16 +673,39 @@ test(
     assert.deepEqual(
       seen((dir) => dir !== h.kb),
       [
-        ['review', false, 'SHARED'],
+        ['deploy', false, 'VAULT'],
+        ['review', false, 'VAULT'],
         ['weekly', false, 'SHARED'],
       ],
     );
-    // The words stay: the shared skills are still listed in the request.
+    // The words stay: the shared skills are still listed in the request, and the
+    // vault's skills kept in another CLI's folder are named with where they are.
     const turn = log.find((m) => m.method === 'turn/start');
-    assert.match(
-      turn.params.input.find((item: { type: string }) => item.type === 'text').text,
-      /- weekly: SHARED-WEEKLY/,
+    const words = turn.params.input.find((item: { type: string }) => item.type === 'text').text;
+    assert.match(words, /- weekly: SHARED-WEEKLY/);
+    assert.match(words, /- review: VAULT-REVIEW \(.*\/KB\/\.claude\/skills\/review\/SKILL\.md\)/);
+    assert.doesNotMatch(words, /VAULT-DEPLOY|VAULT-DIGEST/);
+    // Claude Code: links in a folder it is given, for every skill outside its own
+    // `.claude/skills`; the name it finds there itself is left to it.
+    await writeFile(path.join(h.bin, 'claude'), claudeStandIn('2.1.319'), { mode: 0o700 });
+    assert.equal((await h.execute('claude', 'claude words')).at(-1)?.outcome, 'completed');
+    const [claude] = await h.lines(path.join(h.kb, 'claude-stand-in.jsonl'));
+    assert.deepEqual(
+      claude.skills.sort((a: { name: string }, b: { name: string }) =>
+        a.name.localeCompare(b.name),
+      ),
+      [
+        { name: 'broken', folder: await kept('.agents', 'skills', 'broken') },
+        { name: 'deploy', folder: await kept('.codex', 'skills', 'deploy') },
+        { name: 'digest', folder: await kept('.agents', 'skills', 'digest') },
+        { name: 'weekly', folder: await folderOf('weekly') },
+      ],
     );
+    assert.match(
+      claude.prompt,
+      /- deploy: VAULT-DEPLOY \(.*\/KB\/\.codex\/skills\/deploy\/SKILL\.md\)/,
+    );
+    assert.doesNotMatch(claude.prompt, /VAULT-REVIEW/);
     // Nothing is left behind once the runs end.
     assert.deepEqual(
       await readdir(path.join(h.base, 'device', 'given-skills')).catch(() => []),
@@ -783,11 +717,57 @@ test(
     assert.equal(refused.at(-1)?.outcome, 'completed');
     assert.ok(
       refused.some((event) =>
-        /共通 Schema のスキルを Codex に渡せませんでした|Could not give the shared Schema's skills to Codex/.test(
-          event.text,
-        ),
+        /スキルを Codex に渡せませんでした|Could not give the skills to Codex/.test(event.text),
       ),
     );
+  },
+);
+
+test(
+  'the instruction files and rules a vault already had for one CLI reach the CLIs that do not read them (ADR 090)',
+  posix,
+  async (t) => {
+    const h = await harness(t);
+    await writeFile(
+      path.join(h.bin, 'agy'),
+      `#!/usr/bin/env node\nimport(${JSON.stringify(fixture)}).then(m=>m.run('agy'));\n`,
+      { mode: 0o700 },
+    );
+    await writeFile(path.join(h.bin, 'claude'), claudeStandIn('2.1.319'), { mode: 0o700 });
+    // No AGENTS.md: the vault was set up for Claude Code and the Antigravity CLI.
+    await writeFile(path.join(h.kb, 'CLAUDE.md'), 'CLAUDE-OWN\n');
+    await writeFile(path.join(h.kb, 'GEMINI.md'), 'GEMINI-OWN\n');
+    await mkdir(path.join(h.kb, '.claude', 'rules'), { recursive: true });
+    await writeFile(path.join(h.kb, '.claude', 'rules', 'tone.md'), 'CLAUDE-RULE\n');
+    await mkdir(path.join(h.kb, '.agents', 'rules'), { recursive: true });
+    await writeFile(path.join(h.kb, '.agents', 'rules', 'style.md'), 'AGY-RULE\n');
+    // Codex reads none of the four.
+    assert.equal((await h.execute('codex', 'codex words')).at(-1)?.outcome, 'completed');
+    const [codex] = await codexTurns(h.lines, h.kb);
+    assert.match(
+      codex,
+      /<folder-instructions file="[^"]+CLAUDE\.md" written-for="Claude Code">\nCLAUDE-OWN\n<\/folder-instructions>/,
+    );
+    assert.match(
+      codex,
+      /<folder-instructions file="[^"]+GEMINI\.md" written-for="Antigravity CLI">\nGEMINI-OWN\n<\/folder-instructions>/,
+    );
+    assert.match(codex, /<folder-rule file="[^"]+tone\.md">\nCLAUDE-RULE\n<\/folder-rule>/);
+    assert.match(codex, /<folder-rule file="[^"]+style\.md">\nAGY-RULE\n<\/folder-rule>/);
+    // The Antigravity CLI reads its own GEMINI.md and .agents/rules; it gets Claude Code's.
+    assert.equal((await h.execute('antigravity', 'agy words')).at(-1)?.outcome, 'completed');
+    const agy = (await h.lines(path.join(h.kb, 'fixture-requests.jsonl'))).find(
+      (call) => call.kind === 'agy' && call.type === 'prompt',
+    ).prompt as string;
+    assert.match(agy, /CLAUDE-OWN/);
+    assert.match(agy, /CLAUDE-RULE/);
+    assert.doesNotMatch(agy, /GEMINI-OWN|AGY-RULE/);
+    // Claude Code reads its own CLAUDE.md and .claude/rules; it gets the Antigravity CLI's.
+    assert.equal((await h.execute('claude', 'claude words')).at(-1)?.outcome, 'completed');
+    const [claude] = await h.lines(path.join(h.kb, 'claude-stand-in.jsonl'));
+    assert.match(claude.prompt, /GEMINI-OWN/);
+    assert.match(claude.prompt, /AGY-RULE/);
+    assert.doesNotMatch(claude.prompt, /CLAUDE-OWN|CLAUDE-RULE/);
   },
 );
 
@@ -943,12 +923,18 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
     send({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id, response: {} } });
   }
   if (message.type === 'user') {
-    const text = message.message.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+    const content = message.message.content;
+    const text = typeof content === 'string' ? content : content.filter((b) => b.type === 'text').map((b) => b.text).join('');
     if (fs.existsSync('CLAUDE.md'))
       await call('InstructionsLoaded', { file_path: path.join(process.cwd(), 'CLAUDE.md'), memory_type: 'Project', load_reason: 'session_start' });
     const submitted = await call('UserPromptSubmit', { prompt: text });
     const context = submitted.map((output) => output && output.hookSpecificOutput && output.hookSpecificOutput.additionalContext).filter(Boolean);
-    fs.appendFileSync('claude-stand-in.jsonl', JSON.stringify({ args, prompt: text, context }) + '\\n');
+    const skills = args.flatMap((arg, i) => {
+      if (arg !== '--add-dir') return [];
+      const dir = path.join(args[i + 1], '.claude', 'skills');
+      return fs.existsSync(dir) ? fs.readdirSync(dir).map((name) => ({ name, folder: fs.realpathSync(path.join(dir, name)) })) : [];
+    });
+    fs.appendFileSync('claude-stand-in.jsonl', JSON.stringify({ args, prompt: text, context, skills }) + '\\n');
     const plugins = fs.existsSync('claude-loads-agents') ? [{ name: 'cc-plugin-agents-md', path: 'builtin', source: 'cc-plugin-agents-md@builtin' }] : [];
     send({ type: 'system', subtype: 'init', session_id: 'claude-session', plugins });
     send({ type: 'result', subtype: 'success', result: 'done', is_error: false, session_id: 'claude-session', duration_ms: 1, duration_api_ms: 0, num_turns: 1, total_cost_usd: 0, usage: {}, modelUsage: {}, permission_denials: [] });
@@ -1045,19 +1031,22 @@ test('a request irori stopped leaves the session to go on with', posix, async (t
     }),
     null,
   );
-  await h.execute('pi', 'first words');
-  const blocked = await h.execute('pi', 'forbidden words');
+  await h.execute('codex', 'first words');
+  const blocked = await h.execute('codex', 'forbidden words');
   assert.equal(blocked.at(-1)?.outcome, 'failed');
   assert.doesNotMatch(
     blocked.map((event) => event.text).join('\n'),
     /Could not continue the previous session|前回のセッションを引き継げませんでした/,
   );
-  await h.execute('pi', 'go on');
-  const launches = (await h.lines(path.join(h.kb, 'fixture-requests.jsonl'))).filter(
-    (call) => call.kind === 'pi' && call.type === 'launch',
+  await h.execute('codex', 'go on');
+  const threads = (await codexLog(h.lines, h.kb))
+    .filter((call) => call.method?.startsWith('thread/'))
+    .map((call) => call.method);
+  assert.deepEqual(
+    threads,
+    ['thread/start', 'thread/resume'],
+    'the blocked request started no CLI, and the next one went on in the session',
   );
-  assert.equal(launches.length, 2, 'the blocked request started no CLI');
-  assert.ok(launches[1].args.includes('--session'), 'the next one went on in the session');
 });
 
 test(
@@ -1069,20 +1058,23 @@ test(
       h.space.scopeId,
       '.claude/settings.json',
       hooksJson({
-        PreToolUse: [{ hooks: [{ type: 'command', command: 'exit 0' }] }],
+        PreCompact: [{ hooks: [{ type: 'command', command: 'exit 0' }] }],
         PostCompact: [{ hooks: [{ type: 'command', command: 'exit 0' }] }],
       }),
       null,
     );
+    // The Antigravity CLI reports no compaction: a PreCompact hook, which could be
+    // a guard, cannot run there, and the person decides whether to go on without it.
+    await writeFile(path.join(h.bin, 'agy'), agyStandIn, { mode: 0o700 });
     h.answer(true);
-    assert.equal((await h.execute('hermes', 'one')).at(-1)?.outcome, 'completed');
+    assert.equal((await h.execute('antigravity', 'one')).at(-1)?.outcome, 'completed');
     assert.equal(h.asked.length, 1);
-    const two = await h.execute('hermes', 'two');
+    assert.match(h.asked[0], /Antigravity CLI[^\n]*PreCompact/);
+    const two = await h.execute('antigravity', 'two');
     assert.equal(two.at(-1)?.outcome, 'completed');
     assert.equal(h.asked.length, 1, 'the answer holds while the hooks stay the same');
     assert.ok(two.some((event) => /以前に許可|as allowed before/.test(event.text)));
-    // The Antigravity CLI cannot run PostCompact, which decides nothing: only named.
-    await writeFile(path.join(h.bin, 'agy'), agyStandIn, { mode: 0o700 });
+    // PostCompact decides nothing: it is only named.
     const settings = await h.settings.read(h.space.scopeId, '.claude/settings.json');
     await h.settings.write(
       h.space.scopeId,
@@ -1108,62 +1100,11 @@ test(
       path.join(h.kb, '.claude', 'rules', 'legacy.md'),
       Buffer.from([0x82, 0xa0, 0x82, 0xa2]),
     );
-    await h.execute('pi', 'one');
-    const [first] = await piPrompts(h.lines, h.kb);
+    await h.execute('codex', 'one');
+    const [first] = await codexTurns(h.lines, h.kb);
     // The readable rule still goes whole; the one irori cannot read is named.
     assert.match(first, /<folder-rule file="[^"]+tone\.md">\nVAULT-RULE\n<\/folder-rule>/);
     assert.match(first, /Read this folder's rules first[\s\S]*legacy\.md/);
-  },
-);
-
-test(
-  "OpenCode that did not load irori's plugin stops before a tool call the hooks could not see",
-  posix,
-  async (t) => {
-    const h = await harness(t);
-    await h.settings.write(
-      h.space.scopeId,
-      '.claude/settings.json',
-      hooksJson({
-        PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'exit 0' }] }],
-      }),
-      null,
-    );
-    assert.equal((await h.execute('opencode', 'run tool-step')).at(-1)?.outcome, 'completed');
-    await writeFile(path.join(h.kb, 'opencode-ignores-plugins'), '');
-    const stopped = await h.execute('opencode', 'run tool-step');
-    assert.equal(stopped.at(-1)?.outcome, 'failed');
-    assert.match(
-      stopped.find((event) => event.type === 'error')?.text ?? '',
-      /irori のフックを読み込まなかった|did not load irori's hooks/,
-    );
-  },
-);
-
-test(
-  'Pi: a failed call reaches PostToolUseFailure hooks, whose words go with its result',
-  posix,
-  async (t) => {
-    const h = await harness(t);
-    await h.settings.write(
-      h.space.scopeId,
-      '.claude/settings.json',
-      hooksJson({
-        PostToolUseFailure: [
-          { hooks: [{ type: 'command', command: 'echo "IT FAILED" >&2; exit 2' }] },
-        ],
-      }),
-      null,
-    );
-    assert.equal((await h.execute('pi', 'run schema-hooks')).at(-1)?.outcome, 'completed');
-    const [result] = (await h.lines(path.join(h.kb, 'fixture-requests.jsonl'))).filter(
-      (call) => call.type === 'schema-hooks',
-    );
-    assert.equal(result.post[0], null, 'the call that ran hears nothing');
-    assert.equal(
-      result.post[1].content.at(-1).text,
-      'PostToolUseFailure hook feedback from the Schema:\nIT FAILED',
-    );
   },
 );
 
@@ -1172,7 +1113,6 @@ test(
   posix,
   async (t) => {
     const h = await harness(t);
-    await writeFile(path.join(h.bin, 'codex'), codexStandIn, { mode: 0o700 });
     await h.settings.write(
       h.space.scopeId,
       '.claude/settings.json',
@@ -1211,7 +1151,7 @@ test(
     await h.you.create();
     await h.settings.write(sharedSchemaId, 'AGENTS.md', 'SHARED-INSTRUCTIONS\n', null);
     await h.settings.write(h.space.scopeId, '.claude/rules/tone.md', 'VAULT-RULE\n', null);
-    await h.execute('pi', 'one');
+    await h.execute('codex', 'one');
     // For the next request, irori can read neither Schema.
     const unreadable = async (): Promise<never> => {
       throw Error('disk unavailable');
@@ -1222,7 +1162,7 @@ test(
     h.you.shared = unreadable;
     service.folderSchemaParts = unreadable;
     try {
-      const events = await h.execute('pi', 'two');
+      const events = await h.execute('codex', 'two');
       assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events));
       assert.ok(
         events.some((event) =>
@@ -1233,8 +1173,8 @@ test(
       h.you.shared = shared;
       service.folderSchemaParts = parts;
     }
-    await h.execute('pi', 'three');
-    const [one, two, three] = await piPrompts(h.lines, h.kb);
+    await h.execute('codex', 'three');
+    const [one, two, three] = await codexTurns(h.lines, h.kb);
     assert.match(one, /SHARED-INSTRUCTIONS/);
     assert.match(one, /VAULT-RULE/);
     assert.match(two, /the shared Schema could not be read for this request/);
@@ -1276,11 +1216,9 @@ test(
       }),
       null,
     );
-    const events = await h.execute('opencode', 'please work');
+    const events = await h.execute('codex', 'please work');
     assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events));
-    const sent = (await h.lines(path.join(h.kb, 'fixture-requests.jsonl')))
-      .filter((call) => call.method === 'POST' && /\/message$/.test(call.route ?? ''))
-      .map((call) => call.body.parts[0].text as string);
+    const sent = await codexTurns(h.lines, h.kb);
     // Two continuations, a tool call in the second, then two more: the cap of 2
     // counted again after the tool call.
     assert.equal(sent.length, 5, sent.join('\n---\n'));
@@ -1297,20 +1235,44 @@ test(
   posix,
   async (t) => {
     const h = await harness(t);
+    // Claude Code's `/clear` answers in a new session.
+    await writeFile(
+      path.join(h.bin, 'claude'),
+      claudeStandIn('2.1.319')
+        .replaceAll("session_id: 'claude-session'", 'session_id: session')
+        .replace(
+          'let hooks = {};',
+          "let hooks = {};\nlet session = args.includes('--resume=claude-cleared') ? 'claude-cleared' : 'claude-session';",
+        )
+        // It answers in words: a session counts as having heard irori once its CLI did.
+        .replace(
+          "send({ type: 'result',",
+          "send({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'done' }] }, parent_tool_use_id: null, session_id: session });\n    send({ type: 'result',",
+        )
+        .replace(
+          "if (fs.existsSync('CLAUDE.md'))",
+          "if (text === '/clear') session = 'claude-cleared';\n    if (fs.existsSync('CLAUDE.md'))",
+        ),
+      { mode: 0o700 },
+    );
     await h.you.create();
     await h.settings.write(sharedSchemaId, 'AGENTS.md', 'SHARED-INSTRUCTIONS\n', null);
-    await h.execute('pi', 'one');
-    const moved = await h.execute('pi', '/new');
+    await h.execute('claude', 'one');
+    await h.execute('claude', 'two');
+    const moved = await h.execute('claude', '/clear');
     assert.equal(moved.at(-1)?.outcome, 'completed', JSON.stringify(moved));
-    await h.execute('pi', 'three');
-    const prompts = await piPrompts(h.lines, h.kb);
-    assert.deepEqual(prompts[1], '/new');
+    await h.execute('claude', 'four');
+    const records = await h.lines(path.join(h.kb, 'claude-stand-in.jsonl'));
+    const prompts = records.map((record) => record.prompt as string);
+    assert.match(prompts[0], /SHARED-INSTRUCTIONS/);
+    assert.doesNotMatch(prompts[1], /SHARED-INSTRUCTIONS/, 'the session heard it already');
+    assert.deepEqual(prompts[2], '/clear');
     // The new session never heard the shared Schema: it goes whole.
-    assert.match(prompts[2], /SHARED-INSTRUCTIONS/);
-    const launches = (await h.lines(path.join(h.kb, 'fixture-requests.jsonl'))).filter(
-      (call) => call.kind === 'pi' && call.type === 'launch',
-    );
-    assert.ok(launches[2].args.includes(path.join(h.kb, 'fixture-pi-new.jsonl')));
+    assert.match(prompts[3], /SHARED-INSTRUCTIONS/);
+    const resumed = (record: { args: string[] }) =>
+      record.args.find((arg) => arg.startsWith('--resume='));
+    assert.equal(resumed(records[2]), '--resume=claude-session');
+    assert.equal(resumed(records[3]), '--resume=claude-cleared');
   },
 );
 
@@ -1329,7 +1291,7 @@ test(
       }),
       null,
     );
-    const events = await h.execute('pi', 'one compact-now');
+    const events = await h.execute('codex', 'one compact-now');
     assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events));
     const heard = JSON.parse(await readFile(path.join(h.kb, 'post-compact.json'), 'utf8'));
     assert.equal(heard.hook_event_name, 'PostCompact');
@@ -1338,7 +1300,7 @@ test(
 );
 
 test(
-  'OpenCode: SubagentStart and SubagentStop hooks hear the sub-agent its task tool starts',
+  'Codex: SubagentStart and SubagentStop hooks hear the sub-agent it starts',
   posix,
   async (t) => {
     const h = await harness(t);
@@ -1361,7 +1323,7 @@ test(
       }),
       null,
     );
-    const events = await h.execute('opencode', 'run task-hooks');
+    const events = await h.execute('codex', 'run task-hooks');
     assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events));
     const start = JSON.parse(await readFile(path.join(h.kb, 'subagent-start.json'), 'utf8'));
     assert.equal(start.hook_event_name, 'SubagentStart');
@@ -1370,15 +1332,12 @@ test(
     assert.equal(stop.hook_event_name, 'SubagentStop');
     assert.equal(stop.agent_type, 'explore');
     assert.equal(stop.last_assistant_message, 'Found note.md');
-    const [result] = (await h.lines(path.join(h.kb, 'fixture-requests.jsonl'))).filter(
-      (call) => call.type === 'task-hooks',
-    );
-    assert.deepEqual(result.pre, {});
-    // SubagentStart's context goes with the task's result.
-    assert.equal(
-      result.post,
-      'Found note.md\n\nPostToolUse hook feedback from the Schema:\nMIND THE ARCHIVE',
-    );
+    // SubagentStart's context goes to the sub-agent, through Codex's own hook.
+    const log = await codexLog(h.lines, h.kb);
+    assert.deepEqual(JSON.parse(log.find((m) => m.type === 'sub-start').stdout), {
+      hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext: 'MIND THE ARCHIVE' },
+    });
+    assert.deepEqual(JSON.parse(log.find((m) => m.type === 'sub-stop').stdout), {});
   },
 );
 
@@ -1390,7 +1349,7 @@ test(
     const guard = (command: string) =>
       hooksJson({ PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command }] }] });
     await h.settings.write(h.space.scopeId, '.claude/settings.json', guard('exit 0'), null);
-    const full = await h.execute('opencode', 'one', { access: 'full-access' });
+    const full = await h.execute('codex', 'one', { access: 'full-access' });
     assert.equal(full.at(-1)?.outcome, 'completed', JSON.stringify(full));
     assert.deepEqual(h.approvals, []);
     assert.ok(
@@ -1402,11 +1361,11 @@ test(
       ),
     );
     // What ran in full access is not asked about again in standard access.
-    assert.equal((await h.execute('opencode', 'two')).at(-1)?.outcome, 'completed');
+    assert.equal((await h.execute('codex', 'two')).at(-1)?.outcome, 'completed');
     assert.deepEqual(h.approvals, []);
     const settings = await h.settings.read(h.space.scopeId, '.claude/settings.json');
     await h.settings.write(h.space.scopeId, '.claude/settings.json', guard('true'), settings.hash);
-    assert.equal((await h.execute('opencode', 'three')).at(-1)?.outcome, 'completed');
+    assert.equal((await h.execute('codex', 'three')).at(-1)?.outcome, 'completed');
     assert.equal(h.approvals.length, 1);
   },
 );

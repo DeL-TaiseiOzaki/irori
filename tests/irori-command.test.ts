@@ -1205,7 +1205,7 @@ test('a vault agent’s command reaches its own vault alone, and notes and comme
       return scopeId === own.scopeId ? differing : { declared: false };
     },
   });
-  const context = { vault: own.scopeId, by: 'Pi (vault agent)' };
+  const context = { vault: own.scopeId, by: 'Codex (vault agent)' };
   const cwd = mine;
 
   // Forms that arrange vaults are the irori agent's.
@@ -1220,7 +1220,7 @@ test('a vault agent’s command reaches its own vault alone, and notes and comme
     await assert.rejects(setup.run(argv, cwd, context), /is the irori agent's/, argv[0]);
   // The irori agent's `irori call` comes here only from a request that hands no vault.
   await assert.rejects(
-    setup.run(['call', 'vault-other', 'Tidy the inbox.'], cwd, { by: 'Pi (irori agent)' }),
+    setup.run(['call', 'vault-other', 'Tidy the inbox.'], cwd, { by: 'Codex (irori agent)' }),
     /this request hands none/,
   );
   // Another vault is out of reach, by name or by path.
@@ -1270,7 +1270,7 @@ test('a vault agent’s command reaches its own vault alone, and notes and comme
   const saved = JSON.parse(
     await readFile(path.join(mine, '.irori/comments/Knowledge_Base/a.md.json'), 'utf8'),
   );
-  assert.equal(saved.comments[0].by, 'Pi (vault agent)');
+  assert.equal(saved.comments[0].by, 'Codex (vault agent)');
   assert.equal(saved.comments[0].quote, '# A');
   await assert.rejects(
     setup.run(['resolve', 'Knowledge_Base/a.md', 'nope'], cwd, context),
@@ -1346,7 +1346,7 @@ async function realpathOf(folder: string) {
 }
 
 test(
-  'the irori agent on Pi registers a folder with the irori command into its workspace (protocol fixture)',
+  'the irori agent on the Antigravity CLI registers a folder with the irori command into its workspace (protocol fixture)',
   posixOnly,
   async (t) => {
     const base = await temp(t);
@@ -1355,8 +1355,8 @@ test(
     const bin = path.join(base, 'bin');
     await mkdir(bin);
     await writeFile(
-      path.join(bin, 'pi'),
-      `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('pi'));\n`,
+      path.join(bin, 'agy'),
+      `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('agy'));\n`,
       { mode: 0o700 },
     );
     const previous = process.env.PATH;
@@ -1398,7 +1398,7 @@ test(
     await mkdir(folder);
     const runId = await service.startAccepted({
       scopeId: id,
-      agent: 'pi',
+      agent: 'antigravity',
       prompt: `Register it.\nrun: irori add ${JSON.stringify(folder)} --name Research`,
       workspace: work.id,
     });
@@ -1423,7 +1423,7 @@ test(
     await assert.rejects(
       service.startAccepted({
         scopeId: research.scopeId,
-        agent: 'pi',
+        agent: 'antigravity',
         prompt: 'x',
         workspace: work.id,
       }),
@@ -1435,7 +1435,7 @@ test(
     finished = ended;
     const vaultRun = await service.startAccepted({
       scopeId: research.scopeId,
-      agent: 'pi',
+      agent: 'antigravity',
       prompt: 'Look.\nrun: irori list',
     });
     await second;

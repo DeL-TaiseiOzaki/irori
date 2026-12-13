@@ -3,28 +3,22 @@ import { createHash } from 'node:crypto';
 import { chmod, mkdir, readdir, rm } from 'node:fs/promises';
 import writeFileAtomic from 'write-file-atomic';
 import { commandLaunchers, loopbackServer } from './command-bridge';
-import { addOpenCodePlugin } from './opencode-config';
-import { hookUnreachable, hookUnreachableAfter, hookUnreadable } from '../../prompts';
+import { hookUnreachable, hookUnreadable } from '../../prompts';
 
 /**
  * How the tool events of a CLI reach the Schema's hooks irori runs (ADR 058).
- * Pi and OpenCode let a script of theirs see each tool call before and after it
- * runs; irori gives them one from its data directory, never the folder, that
- * asks irori over a loopback URL only that process knows, and does what irori
- * answers: stop the call with a reason the model reads, change its input, add to
- * its result. A call irori cannot be asked about does not run: a hook may be a
- * guard, and a guard that cannot be asked must not be passed.
+ * Codex and the Antigravity CLI run hooks of their own; irori gives each run
+ * hooks that hand every event to a forwarder from its data directory, never the
+ * folder, which asks irori over a loopback URL only that process knows and
+ * prints what irori answers in the CLI's shape: stop the call with a reason the
+ * model reads, change its input, add to its result. A call irori cannot be asked
+ * about does not run: a hook may be a guard, and a guard that cannot be asked
+ * must not be passed.
  */
 
-/** What a CLI's script asks about one event. */
+/** What a CLI's hook asks about one event. */
 export interface BridgeEvent {
-  event:
-    | 'PreToolUse'
-    | 'PostToolUse'
-    | 'PostToolUseFailure'
-    | 'PreCompact'
-    | 'SubagentStart'
-    | 'SubagentStop';
+  event: 'PreToolUse' | 'PostToolUse' | 'PreCompact' | 'SubagentStart' | 'SubagentStop';
   /** The CLI's own tool name and input. */
   tool?: string;
   input?: unknown;
@@ -50,159 +44,6 @@ export interface BridgeAnswer {
   input?: Record<string, unknown>;
   feedback?: string;
   output?: string;
-}
-
-const ask = `const ask = async (body) => {
-  const response = await fetch(process.env.IRORI_SCHEMA_HOOKS, {
-    method: 'POST',
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(3600000),
-  });
-  if (!response.ok) throw new Error('irori answered ' + response.status);
-  return response.json();
-};
-const unreachable = ${JSON.stringify(hookUnreachable)};
-const unreachableAfter = ${JSON.stringify(hookUnreachableAfter)};
-const replaceInput = (target, input) => {
-  for (const key of Object.keys(target)) delete target[key];
-  Object.assign(target, input);
-};
-`;
-
-export const hookBridgeScripts: Record<'pi' | 'opencode', string> = {
-  opencode: '',
-  pi: `${ask}
-export default function (pi) {
-  pi.on('tool_call', async (event) => {
-    let reply;
-    try {
-      reply = await ask({ event: 'PreToolUse', tool: event.toolName, input: event.input, call: event.toolCallId });
-    } catch {
-      return { block: true, reason: unreachable };
-    }
-    if (reply.block) return { block: true, reason: reply.block };
-    if (reply.input) replaceInput(event.input, reply.input);
-  });
-  pi.on('tool_result', async (event) => {
-    let reply;
-    try {
-      reply = await ask(
-        event.isError
-          ? {
-              event: 'PostToolUseFailure',
-              tool: event.toolName,
-              input: event.input,
-              call: event.toolCallId,
-              output: (event.content || []).map((part) => part.text || '').join('\\n'),
-            }
-          : { event: 'PostToolUse', tool: event.toolName, input: event.input, call: event.toolCallId, output: event.content },
-      );
-    } catch {
-      return { content: [...event.content, { type: 'text', text: unreachableAfter }], structuredContent: event.structuredContent };
-    }
-    if (!reply.feedback && reply.output === undefined) return;
-    const content = reply.output === undefined ? [...event.content] : [{ type: 'text', text: reply.output }];
-    if (reply.feedback) content.push({ type: 'text', text: reply.feedback });
-    return reply.output === undefined ? { content, structuredContent: event.structuredContent } : { content };
-  });
-  pi.on('session_before_compact', async (event) => {
-    try {
-      const reply = await ask({ event: 'PreCompact', trigger: event.reason === 'manual' ? 'manual' : 'auto', instructions: event.customInstructions });
-      if (reply.block) return { cancel: true };
-    } catch {
-      return { cancel: true };
-    }
-  });
-}
-`,
-};
-
-// OpenCode: a thrown error stops a call and is what the model reads as its result;
-// the arguments are changed in place, the result by changing its output.
-hookBridgeScripts.opencode = `${ask}
-export const IroriSchemaHooks = async () => {
-  // irori hears that OpenCode loaded the plugin: a tool call before that stops the run.
-  await ask({ event: 'Loaded' }).catch(() => {});
-  return {
-  'tool.execute.before': async (input, output) => {
-    let reply;
-    try {
-      reply = await ask({ event: 'PreToolUse', tool: input.tool, input: output.args, call: input.callID });
-    } catch {
-      throw new Error(unreachable);
-    }
-    if (reply.block) throw new Error(reply.block);
-    if (reply.input) replaceInput(output.args, reply.input);
-  },
-  'tool.execute.after': async (input, output) => {
-    let reply;
-    try {
-      reply = await ask({
-        event: 'PostToolUse',
-        tool: input.tool,
-        input: input.args,
-        call: input.callID,
-        output: typeof output.output === 'string' ? output.output : output.content,
-      });
-    } catch {
-      reply = { feedback: unreachableAfter };
-    }
-    if (reply.output !== undefined && typeof output.output === 'string') output.output = reply.output;
-    if (!reply.feedback) return;
-    if (typeof output.output === 'string') output.output = output.output + '\\n\\n' + reply.feedback;
-    else if (Array.isArray(output.content)) output.content.push({ type: 'text', text: reply.feedback });
-  },
-  'experimental.session.compacting': async (input, output) => {
-    const reply = await ask({ event: 'PreCompact', trigger: 'auto' }).catch(() => ({}));
-    if (reply.feedback && Array.isArray(output.context)) output.context.push(reply.feedback);
-  },
-  };
-};
-`;
-
-export type HookBridgeAgent = keyof typeof hookBridgeScripts;
-
-/**
- * Serves one run's hook events. `answer` gets each event as the CLI's script
- * sent it; an event it cannot answer is answered with a stop for the call.
- */
-export async function hookBridge(
-  dataDir: string,
-  agent: HookBridgeAgent,
-  answer: (event: BridgeEvent) => Promise<BridgeAnswer>,
-  env: NodeJS.ProcessEnv,
-) {
-  const file = path.join(dataDir, 'agents', `schema-hooks-${agent}.js`);
-  await mkdir(path.dirname(file), { recursive: true });
-  // Replaced whole: another run's CLI may be loading it at this moment.
-  await writeFileAtomic(file, hookBridgeScripts[agent]);
-  const state = { heard: false };
-  const server = await loopbackServer(bridgeBodyLimit, async (body, response, found) => {
-    if (!found) {
-      response.writeHead(404, { 'content-type': 'application/json' });
-      response.end('{}');
-      return;
-    }
-    let reply: BridgeAnswer;
-    try {
-      state.heard = true;
-      const event = JSON.parse(body) as BridgeEvent | { event: 'Loaded' };
-      reply = event.event === 'Loaded' ? {} : await answer(event);
-    } catch (error) {
-      reply = { block: `${hookUnreachable} (${String(error)})` };
-    }
-    if (!response.destroyed) {
-      response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(JSON.stringify(reply));
-    }
-  });
-  env = { ...env, IRORI_SCHEMA_HOOKS: server.url };
-  if (agent === 'opencode') {
-    // OpenCode reads a plugin from an absolute path named in this variable's
-    // JSON, merged after its own files; plugins already named there stay.
-    env = addOpenCodePlugin(env, file);
-  }
-  return { env, args: agent === 'pi' ? ['-e', file] : [], state, close: server.close };
 }
 
 /** The forwarder answers for itself this long after it started, before `forwardTimeout`. */

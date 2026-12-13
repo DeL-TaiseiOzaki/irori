@@ -17,7 +17,7 @@ import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 // its card from 実行中 to 完了 while another conversation is on show, a card opens
 // its conversation, a request puts its card under 要対応, a CLI's own sub-agent
 // shows as a framed card under its conversation, and the settings take the board
-// off the window. `pi` is a protocol fixture; no model runs.
+// off the window. `agy` and `codex` are protocol fixtures; no model runs.
 if (process.platform === 'win32') {
   console.log('Session board UI executable fixtures are POSIX only.');
   process.exit(0);
@@ -35,11 +35,12 @@ await writeFile(path.join(root, 'note.md'), '# Board fixture\n');
 await files.register(root, 'ボード検証', 'personal');
 const bin = path.join(base, 'bin');
 await mkdir(bin);
-await writeFile(
-  path.join(bin, 'pi'),
-  `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('pi'));\n`,
-  { mode: 0o700 },
-);
+for (const cli of ['agy', 'codex'])
+  await writeFile(
+    path.join(bin, cli),
+    `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run(${JSON.stringify(cli)}));\n`,
+    { mode: 0o700 },
+  );
 await chooseJapanese(files.dataDir);
 const env = {
   ...process.env,
@@ -96,7 +97,7 @@ try {
   if (!boardBox || !panelBox || boardBox.x <= panelBox.x)
     throw Error('The session board is not right of the agent column');
   await expect(board(page).locator('.session-empty')).toBeVisible();
-  await panel(page).getByLabel('エージェント', { exact: true }).selectOption('pi');
+  await panel(page).getByLabel('エージェント', { exact: true }).selectOption('antigravity');
 
   // A run shows as a card under 実行中, with what was asked and the step it takes.
   await send(page, '最初の話題\nrun: sleep 4');
@@ -107,7 +108,9 @@ try {
   ).toHaveCount(1);
   await expect(card(page, '最初の話題').getByRole('img', { name: '実行中' })).toHaveCount(1);
   // A card names only the request and its CLI; pointing at it shows the rest beside it.
-  await expect(card(page, '最初の話題').locator('.session-card-foot')).toHaveText('Pi');
+  await expect(card(page, '最初の話題').locator('.session-card-foot')).toHaveText(
+    'Antigravity CLI',
+  );
   await expect(card(page, '最初の話題')).not.toContainText('ボード検証');
   const detail = page.getByRole('tooltip');
   await card(page, '最初の話題').hover();
@@ -139,8 +142,8 @@ try {
   const subs = board(page).getByRole('list', { name: '二つ目 subagent hold のサブセッション' });
   const sub = subs.locator('.session-card.sub-agent');
   await expect(sub).toHaveCount(1);
-  await expect(sub).toContainText('Find the notes');
-  await expect(sub).toContainText('scout');
+  await expect(sub).toContainText('Note Reader');
+  await expect(sub).toContainText('research');
   await expect(sub.getByRole('img', { name: '実行中' })).toHaveCount(1);
   // Its frame is not a parent card's.
   // No function is declared inside: the page would lack the helper tsx names them with.
@@ -184,6 +187,7 @@ try {
 
   // A run that asks the person is under 要対応 with its request.
   await panel(page).getByRole('button', { name: '新しい会話', exact: true }).click();
+  await panel(page).getByLabel('エージェント', { exact: true }).selectOption('codex');
   await send(page, '三つ目 dialog');
   await expect(
     lane(page, '要対応').locator('.session-card').filter({ hasText: '三つ目 dialog' }),

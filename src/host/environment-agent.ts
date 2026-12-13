@@ -32,7 +32,7 @@ const skippedTop = new Set(['routines']);
  */
 const deviceFile = (rel: string) =>
   rel === '.claude/settings.local.json' ||
-  /^\.(claude|opencode)\/agents\/(vault|hibachi)-[^/]+\.md$/.test(rel) ||
+  /^\.claude\/agents\/(vault|hibachi)-[^/]+\.md$/.test(rel) ||
   /^\.codex\/agents\/(vault|hibachi)-[^/]+\.toml$/.test(rel);
 
 export const storedAgentFiles = z.object({
@@ -50,7 +50,7 @@ export type StoredAgentFiles = z.infer<typeof storedAgentFiles>;
 const rank = (rel: string) =>
   rel.startsWith(`${sharedSchemaFolder}/`)
     ? 0
-    : rel === 'AGENTS.md' || /^\.(agents|claude|codex|opencode)\//.test(rel)
+    : rel === 'AGENTS.md' || /^\.(agents|claude|codex)\//.test(rel)
       ? 1
       : 2;
 

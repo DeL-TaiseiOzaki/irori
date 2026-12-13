@@ -45,7 +45,7 @@ async function handing(t: TestContext) {
   const run = async (prompt: string) => {
     const runId = await service.startAccepted({
       scopeId: id,
-      agent: 'pi',
+      agent: 'antigravity',
       prompt,
       brains: [notes.scopeId, vault.scopeId],
     });

@@ -126,17 +126,6 @@ export function folderSchemaRemoved(root: string) {
   return `irori: the parts of the Schema of ${root} given earlier in this session are gone. Follow that folder's Schema as its files are now.`;
 }
 
-/**
- * For a CLI whose session keeps the AGENTS.md it began with (Hermes Agent): the
- * folder's instructions changed since, so the session hears them again, whole
- * while they fit and otherwise as the file to read.
- */
-export function folderInstructionsChanged(file: string, text?: string) {
-  return text === undefined
-    ? `irori: this folder's instructions (${file}) changed since this session began. Read the whole file again and follow it instead of the copy you began with.`
-    : `irori: this folder's instructions (${file}) changed since this session began. Follow this text instead of the copy you began with:\n<folder-instructions>\n${text}\n</folder-instructions>`;
-}
-
 /** The line a request gets when irori could not read the folder's Schema for it. */
 export function folderSchemaUnread(root: string) {
   return `irori: the Schema of ${root} could not be read for this request. Keep following what was given earlier in this session, and read its AGENTS.md and its rules (.claude/rules, .agents/rules) there yourself.`;

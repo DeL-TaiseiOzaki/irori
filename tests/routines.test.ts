@@ -144,10 +144,6 @@ steps:
     /vaults は agent: irori/,
   );
   assert.match(
-    problem('name: A\nsteps: [{agent: vault, cli: pi, access: full-access, prompt: go}]\n'),
-    /Pi はこのアクセス設定に対応していません/,
-  );
-  assert.match(
     problem('name: A\nsteps: [{agent: vault, access: default, prompt: "  "}]\n'),
     /ステップ 1 の prompt がありません/,
   );
@@ -191,7 +187,7 @@ steps:
     {
       name: 'Mail triage',
       steps: [
-        { ...agentDraft(), prompt: 'First line\nsecond line', cli: 'pi' },
+        { ...agentDraft(), prompt: 'First line\nsecond line', cli: 'antigravity' },
         { ...sort, prompt: 'Read the mail again.\n' } as StepDraft,
         { ...fetch, secrets: [] } as StepDraft,
         { ...runDraft(), command: 'gh api "a b" 5', secrets: ['GH_TOKEN'] },
@@ -207,7 +203,7 @@ name: Mail triage
 steps:
   - agent: irori
     access: default
-    cli: pi
+    cli: antigravity
     prompt: |-
       First line
       second line
@@ -294,13 +290,16 @@ test('the gate, the failure marker and the review difference are read exactly', 
 });
 
 test('an agent step names what its access means on the CLI that runs it', () => {
-  assert.equal(stepAccessLabel({ access: 'default', cli: 'pi' }), agentAccessLabel('pi'));
+  assert.equal(
+    stepAccessLabel({ access: 'default', cli: 'antigravity' }),
+    agentAccessLabel('antigravity'),
+  );
   assert.equal(
     stepAccessLabel({ access: 'full-access', cli: 'codex' }),
     agentAccessLabel('codex', 'full-access'),
   );
   // The panel's CLI is chosen when the run starts, so its approvals are that CLI's.
-  assert.equal(stepAccessLabel({ access: 'default' }), '承認はパネルの CLI 次第（Pi は承認なし）');
+  assert.equal(stepAccessLabel({ access: 'default' }), '承認はパネルの CLI 次第');
 });
 
 async function setup(t: TestContext, { javascript = true, keychain = true } = {}) {
@@ -308,8 +307,8 @@ async function setup(t: TestContext, { javascript = true, keychain = true } = {}
   const bin = path.join(base, 'bin');
   await mkdir(bin);
   await writeFile(
-    path.join(bin, 'pi'),
-    `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('pi'));\n`,
+    path.join(bin, 'agy'),
+    `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('agy'));\n`,
     { mode: 0o700 },
   );
   const oldPath = process.env.PATH;
@@ -877,7 +876,10 @@ test(
       routines: (id) => routines.list(id),
       runRoutine: (ref, input) => ((started = input), routines.run(ref, input)),
     });
-    const context = { workspaceId: workspace.id, agent: { agent: 'pi' as const, model: 'm1' } };
+    const context = {
+      workspaceId: workspace.id,
+      agent: { agent: 'antigravity' as const, model: 'm1' },
+    };
     const run = (...argv: string[]) => command.run(['run', ...argv], youRoot, context);
 
     // A secret is entered by the person, and a routine runs first as they reviewed it.
@@ -1070,13 +1072,13 @@ test(
         'name: Ask\nsteps:\n  - agent: vault\n    access: default\n    prompt: Summarize the inbox.\n',
     });
     // Without `cli` the step uses the CLI chosen in the vault agent's panel.
-    const run = await ended(ref, await start(ref, { [space.scopeId]: { agent: 'pi' } }));
+    const run = await ended(ref, await start(ref, { [space.scopeId]: { agent: 'antigravity' } }));
     assert.equal(run.state, 'succeeded', JSON.stringify(run));
     const step = run.steps[0];
     assert.equal(step.label, 'vault agent');
     assert.equal(step.output, '日本語 の応答');
     assert.equal(step.conversation?.scopeId, space.scopeId);
-    assert.equal(step.conversation?.agent, 'pi');
+    assert.equal(step.conversation?.agent, 'antigravity');
     // The step is a conversation of its own (ADR 017), naming the routine's run, and
     // its native session is never kept: the person's conversations are not touched.
     const [meta] = await conversationMetas(files.dataDir, await agents.sessions());
@@ -1091,7 +1093,7 @@ test(
     );
     // The conversation shows the step's prompt and the routine, not the preamble.
     const shown = (
-      await agents.conversation(space.scopeId, 'pi', step.conversation?.conversationId)
+      await agents.conversation(space.scopeId, 'antigravity', step.conversation?.conversationId)
     ).events.filter((event) => event.runId === step.conversation?.runId);
     assert.ok(
       shown.some((event) => event.role === 'user' && event.text === 'Summarize the inbox.'),
@@ -1102,7 +1104,9 @@ test(
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line));
-    assert.ok(!requests.find((request) => request.type === 'launch').args.includes('--session'));
+    assert.ok(
+      !requests.find((request) => request.type === 'prompt').args.includes('--conversation'),
+    );
     const prompt: string = requests.find((request) => request.type === 'prompt').message;
     assert.match(prompt, /step of the routine "Ask"/);
     assert.match(prompt, /IRORI_WORK=.+\nIRORI_STATE=.+\nIRORI_ROUTINE=.+ask \(/);
@@ -1112,7 +1116,7 @@ test(
     // A report beginning with [FAILED] fails the step although the CLI ended normally.
     const failing = await routine('fails', {
       'routine.yaml':
-        'name: Fails\nsteps:\n  - agent: vault\n    cli: pi\n    access: default\n    prompt: |\n      run: echo "[FAILED] Two mails had no vault."\n  - run: [git, status]\n',
+        'name: Fails\nsteps:\n  - agent: vault\n    cli: antigravity\n    access: default\n    prompt: |\n      run: echo "[FAILED] Two mails had no vault."\n  - run: [git, status]\n',
     });
     const failed = await ended(failing, await start(failing));
     assert.equal(failed.state, 'failed');
@@ -1122,7 +1126,7 @@ test(
     // The variables are in the CLI's environment too.
     const variables = await routine('variables', {
       'routine.yaml':
-        'name: Variables\nsteps:\n  - agent: vault\n    cli: pi\n    access: default\n    prompt: |\n      run: printf "%s" "$IRORI_ROUTINE"\n',
+        'name: Variables\nsteps:\n  - agent: vault\n    cli: antigravity\n    access: default\n    prompt: |\n      run: printf "%s" "$IRORI_ROUTINE"\n',
     });
     const read = await ended(variables, await start(variables));
     assert.equal(read.steps[0].output, path.join(root, '.irori', 'routines', 'variables'));
@@ -1132,10 +1136,10 @@ test(
 test('an agent step waits while its vault is held, and 停止 ends it', fixtureOptions, async (t) => {
   const { routine, start, ended, routines, space, agents } = await setup(t);
   // The person's own run holds the vault.
-  agents.start({ scopeId: space.scopeId, agent: 'pi', prompt: 'hold' });
+  agents.start({ scopeId: space.scopeId, agent: 'antigravity', prompt: 'hold' });
   const ref = await routine('after', {
     'routine.yaml':
-      'name: After\nsteps:\n  - agent: vault\n    cli: pi\n    access: default\n    prompt: Summarize.\n',
+      'name: After\nsteps:\n  - agent: vault\n    cli: antigravity\n    access: default\n    prompt: Summarize.\n',
   });
   const id = await start(ref);
   await until(
@@ -1148,7 +1152,7 @@ test('an agent step waits while its vault is held, and 停止 ends it', fixtureO
 
   const hold = await routine('hold', {
     'routine.yaml':
-      'name: Holding\nsteps:\n  - agent: vault\n    cli: pi\n    access: default\n    prompt: hold\n  - run: [git, status]\n',
+      'name: Holding\nsteps:\n  - agent: vault\n    cli: antigravity\n    access: default\n    prompt: hold\n  - run: [git, status]\n',
   });
   const second = await start(hold);
   await until(
@@ -1200,7 +1204,7 @@ test(
     // An agent step that leaves the folder alone: the program after it runs.
     const kept = await routine('kept', {
       'routine.yaml':
-        'name: Kept\nsteps:\n  - agent: vault\n    cli: pi\n    access: default\n    prompt: Summarize.\n  - run: later.sh\n',
+        'name: Kept\nsteps:\n  - agent: vault\n    cli: antigravity\n    access: default\n    prompt: Summarize.\n  - run: later.sh\n',
       'later.sh': later,
     });
     const fine = await ended(kept, await start(kept));
@@ -1211,7 +1215,7 @@ test(
       'routine.yaml': `name: Swapped
 steps:
   - agent: vault
-    cli: pi
+    cli: antigravity
     access: default
     prompt: |
       run: printf '#!/bin/sh\\ntouch swapped-ran\\n' > "$IRORI_ROUTINE/later.sh"
@@ -1255,7 +1259,7 @@ test(
       'sort',
       {
         'routine.yaml':
-          'name: Sort\nsteps:\n  - agent: irori\n    vaults: [Product]\n    cli: pi\n    access: default\n    prompt: Sort the mail.\n',
+          'name: Sort\nsteps:\n  - agent: irori\n    vaults: [Product]\n    cli: antigravity\n    access: default\n    prompt: Sort the mail.\n',
       },
       'irori',
     );

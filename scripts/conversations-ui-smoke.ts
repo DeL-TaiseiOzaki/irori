@@ -18,7 +18,7 @@ import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 // A vault's conversations (ADR 017 stage 1): a record from before is migrated,
 // new conversations are listed, renamed, pinned, archived and deleted, a send in
 // one conversation waits behind another's run, and the irori agent's history is
-// its own. `pi` is a protocol fixture; no model runs.
+// its own. `agy` is a protocol fixture; no model runs.
 if (process.platform === 'win32') {
   console.log('Conversation UI executable fixtures are POSIX only.');
   process.exit(0);
@@ -34,8 +34,8 @@ const root = path.join(base, 'KB');
 await mkdir(root);
 await writeFile(path.join(root, 'note.md'), '# Conversation fixture\n');
 const space = await files.register(root, '会話検証', 'personal');
-// What 0.1.56 kept for this vault's Pi conversation.
-const binding = { scopeId: space.scopeId, agent: 'pi' as const, root: space.root };
+// What 0.1.56 kept for this vault's conversation on one CLI.
+const binding = { scopeId: space.scopeId, agent: 'antigravity' as const, root: space.root };
 const runId = randomUUID();
 await mkdir(path.join(files.dataDir, 'agent-conversations'), { recursive: true });
 await writeFile(
@@ -65,7 +65,7 @@ await writeFile(
     schemaVersion: 1,
     id: longId,
     owner: { kind: 'vault', id: space.scopeId, name: '会話検証' },
-    agent: 'pi',
+    agent: 'antigravity',
     model: null,
     title: '長い会話',
     titleSource: 'first-message',
@@ -107,8 +107,8 @@ await writeFile(
 const bin = path.join(base, 'bin');
 await mkdir(bin);
 await writeFile(
-  path.join(bin, 'pi'),
-  `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('pi'));\n`,
+  path.join(bin, 'agy'),
+  `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('agy'));\n`,
   { mode: 0o700 },
 );
 await chooseJapanese(files.dataDir);
@@ -176,16 +176,16 @@ try {
   // The record from before is one conversation, titled 以前の会話, with its events.
   await panel(page).getByRole('button', { name: '履歴', exact: true }).click();
   await expect(row(page, '以前の会話')).toHaveCount(1);
-  await expect(row(page, '以前の会話')).toContainText('Pi');
+  await expect(row(page, '以前の会話')).toContainText('Antigravity CLI');
   await row(page, '以前の会話').locator('.history-open').click();
   await expect(history(page)).toHaveCount(0);
-  await expect(panel(page).getByLabel('エージェント', { exact: true })).toHaveValue('pi');
+  await expect(panel(page).getByLabel('エージェント', { exact: true })).toHaveValue('antigravity');
   await expect(panel(page).locator('.message.user')).toHaveText(['以前に聞いたこと']);
 
   // A new conversation starts empty on the same CLI; its first line is its title.
   await panel(page).getByRole('button', { name: '新しい会話', exact: true }).click();
   await expect(panel(page).locator('.message')).toHaveCount(0);
-  await expect(panel(page).getByLabel('エージェント', { exact: true })).toHaveValue('pi');
+  await expect(panel(page).getByLabel('エージェント', { exact: true })).toHaveValue('antigravity');
   await send(page, '最初の話題\nrun: sleep 6');
   await expect(panel(page).locator('.message.user')).toHaveText(['最初の話題\nrun: sleep 6']);
   await expect(panel(page).getByRole('button', { name: '停止', exact: true })).toBeVisible();

@@ -14,15 +14,8 @@ import { classify } from '../src/domain/scopes';
 import { AuthorshipStore } from '../src/knowledge/authorship';
 import { addNoteComment } from '../src/host/comments';
 import { withRequests } from '../src/domain/conversation';
-import {
-  ModelCatalog,
-  parseAntigravityModels,
-  parseOpenCodeModels,
-  parsePiModels,
-} from '../src/agents/models';
-import { piModelArgs } from '../src/agents/pi';
+import { ModelCatalog, parseAntigravityModels } from '../src/agents/models';
 import { hostArguments } from '../src/domain/host-requests';
-import { openCodeModel } from '../src/agents/opencode';
 
 const fixtureOptions = {
   skip: process.platform === 'win32' && 'POSIX executable fixture',
@@ -38,7 +31,7 @@ async function setup(t: any) {
     process.env.PATH = old;
     await rm(base, { recursive: true, force: true });
   });
-  for (const id of ['pi', 'opencode', 'hermes', 'agy'])
+  for (const id of ['agy', 'codex'])
     await writeFile(
       path.join(bin, id),
       `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run(${JSON.stringify(id)}));\n`,
@@ -79,81 +72,13 @@ async function setup(t: any) {
     });
     t.after(() => service.cancel());
     service.start({ scopeId: space.scopeId, agent, prompt, ...extra });
-    if (cancel && agent === 'opencode') {
-      for (
-        let n = 0;
-        n < 100 && !(await calls().catch(() => [])).some((c: any) => c.route?.endsWith('/message'));
-        n++
-      )
-        await new Promise((r) => setTimeout(r, 10));
-      await service.cancel();
-    }
     await done;
     assert.equal(service.busy(space.scopeId), false);
     return { events, service };
   };
   return { root, space, files, calls, execute };
 }
-for (const agent of ['pi', 'opencode'] as const) {
-  test(
-    `${agent} adapter streams, answers native dialogs, resumes and preserves failed handles (protocol fixture)`,
-    fixtureOptions,
-    async (t) => {
-      const { root, space, files, calls, execute } = await setup(t);
-      const first = await execute(agent, 'dialog');
-      assert.equal(first.events.at(-1)?.outcome, 'completed', JSON.stringify(first.events));
-      assert.equal(first.events.filter((e) => e.type === 'text').length, 1);
-      assert.ok(!JSON.stringify(first.events).includes('DO NOT DISPLAY'));
-      assert.ok(first.events.some((e) => e.type === 'permission'));
-      assert.ok(first.events.some((e) => e.type === 'question'));
-      const saved = async () =>
-        (await latestConversation(files.dataDir, space.scopeId, agent)).native?.handle;
-      const handle = (await saved())!;
-      assert.ok(handle);
-      assert.equal((await execute(agent, 'again')).events.at(-1)?.outcome, 'completed');
-      if (agent === 'opencode') {
-        assert.deepEqual(
-          (await calls()).find((c: any) => c.route === '/question/question/reply').body.answers,
-          [['Choice', 'Second']],
-        );
-        assert.equal(
-          (await calls()).filter((c: any) => c.route === '/session' && c.method === 'POST').length,
-          1,
-        );
-        assert.equal(
-          (await calls()).find((c: any) => c.route === '/permission/permission/reply').body.reply,
-          'reject',
-        );
-        await writeFile(path.join(root, 'fail-resume'), 'fixture');
-      } else {
-        assert.equal(
-          (await calls()).find((c: any) => c.type === 'extension_ui_response' && c.id === 'confirm')
-            .cancelled,
-          true,
-        );
-        assert.ok(first.events.find((e) => e.type === 'text')?.text.includes('\u2028'));
-        await rm(handle);
-      }
-      // A resume that fails before the agent does anything is reported, and the
-      // next instruction starts a new native session in the same conversation.
-      const failed = await execute(agent, 'again');
-      assert.equal(failed.events.at(-1)?.outcome, 'failed');
-      assert.ok(
-        failed.events.some((e) => e.type === 'error' && e.text.includes('新しいセッション')),
-      );
-      assert.equal(await saved(), undefined);
-      if (agent === 'opencode') await rm(path.join(root, 'fail-resume'));
-      const fresh = await execute(agent, 'again');
-      assert.equal(fresh.events.at(-1)?.outcome, 'completed', JSON.stringify(fresh.events));
-      assert.ok(await saved());
-      assert.equal(
-        new Set([...first.events, ...failed.events, ...fresh.events].map((e) => e.conversationId))
-          .size,
-        1,
-        'the conversation stays one while its native session is replaced',
-      );
-    },
-  );
+for (const agent of ['antigravity', 'codex'] as const) {
   test(
     `${agent} adapter exposes errors and releases the mutation lock on cancellation (protocol fixture)`,
     fixtureOptions,
@@ -166,47 +91,57 @@ for (const agent of ['pi', 'opencode'] as const) {
   );
 }
 test(
-  'OpenCode sends explicit session permissions, renews them on resume and fails before prompting if unconfirmed',
+  'A CLI that asks: its native dialogs are answered, it resumes, and a failed handle is replaced (protocol fixture)',
   fixtureOptions,
   async (t) => {
-    const { root, calls, execute } = await setup(t);
-    await execute('opencode', 'native default');
-    for (const prompt of ['full first', 'full continued']) {
-      const result = await execute('opencode', prompt, false, { access: 'full-access' });
-      assert.equal(result.events.at(-1)?.outcome, 'completed', JSON.stringify(result.events));
-    }
-    await execute('opencode', 'native again');
-    const permission = [{ permission: '*', pattern: '*', action: 'allow' }];
-    const requests = await calls();
-    assert.deepEqual(
-      requests
-        .filter((c: any) => c.route === '/session' && c.method === 'POST')
-        .map((c: any) => c.body?.permission),
-      [undefined, permission, undefined],
-      'changing access uses a fresh session; standard mode does not override native config',
-    );
-    assert.deepEqual(requests.find((c: any) => c.method === 'PATCH').body.permission, permission);
-    await writeFile(path.join(root, 'ignore-access'), 'fixture');
-    const failed = await execute('opencode', 'must not reach provider', false, {
-      access: 'full-access',
+    const { root, space, files, calls, execute } = await setup(t);
+    const agent = 'codex';
+    const first = await execute(agent, 'dialog');
+    assert.equal(first.events.at(-1)?.outcome, 'completed', JSON.stringify(first.events));
+    assert.equal(first.events.filter((e) => e.type === 'text').length, 1);
+    assert.ok(first.events.some((e) => e.type === 'permission'));
+    assert.ok(first.events.some((e) => e.type === 'question'));
+    const saved = async () =>
+      (await latestConversation(files.dataDir, space.scopeId, agent)).native?.handle;
+    const handle = (await saved())!;
+    assert.ok(handle);
+    assert.equal((await execute(agent, 'again')).events.at(-1)?.outcome, 'completed');
+    // The permission was declined and the question answered, as the person chose.
+    assert.deepEqual((await calls()).find((c: any) => c.type === 'approval').result, {
+      decision: 'decline',
     });
+    assert.deepEqual((await calls()).find((c: any) => c.type === 'answer').result, {
+      answers: { answer: { answers: ['Choice'] } },
+    });
+    assert.deepEqual(
+      (await calls())
+        .filter((c: any) => c.method?.startsWith('thread/'))
+        .map((c: any) => [c.method, c.params.threadId]),
+      [
+        ['thread/start', undefined],
+        ['thread/resume', handle],
+      ],
+    );
+    assert.ok(first.events.find((e) => e.type === 'text')?.text.includes('\u2028'));
+    await writeFile(path.join(root, 'fail-resume'), 'fixture');
+    // A resume that fails before the agent does anything is reported, and the
+    // next instruction starts a new native session in the same conversation.
+    const failed = await execute(agent, 'again');
     assert.equal(failed.events.at(-1)?.outcome, 'failed');
-    assert.ok(failed.events.some((e) => e.type === 'error' && e.text.includes('アクセス設定')));
-    assert.equal((await calls()).filter((c: any) => c.route.endsWith('/message')).length, 4);
+    assert.ok(failed.events.some((e) => e.type === 'error' && e.text.includes('新しいセッション')));
+    assert.equal(await saved(), undefined);
+    await rm(path.join(root, 'fail-resume'));
+    const fresh = await execute(agent, 'again');
+    assert.equal(fresh.events.at(-1)?.outcome, 'completed', JSON.stringify(fresh.events));
+    assert.ok(await saved());
+    assert.equal(
+      new Set([...first.events, ...failed.events, ...fresh.events].map((e) => e.conversationId))
+        .size,
+      1,
+      'the conversation stays one while its native session is replaced',
+    );
   },
 );
-test(
-  'Pi extension-only commands complete without pretending to run a model',
-  fixtureOptions,
-  async (t) => {
-    const { execute } = await setup(t);
-    const result = await execute('pi', '/fixture');
-    assert.equal(result.events.at(-1)?.outcome, 'completed');
-    // The fixture runs it only as the whole request: nothing irori adds went before it.
-    assert.equal(result.events.filter((e) => e.type === 'text').length, 0);
-  },
-);
-
 test(
   "Two conversations of one vault run at once, each waiting only for its own queue's run",
   fixtureOptions,
@@ -223,9 +158,9 @@ test(
       if (event.type === 'done') ends.get(event.runId)?.();
     });
     t.after(() => service.cancel());
-    const input = { scopeId: space.scopeId, agent: 'pi' as const };
-    const first = service.createConversation(space.scopeId, 'pi');
-    const second = service.createConversation(space.scopeId, 'pi');
+    const input = { scopeId: space.scopeId, agent: 'antigravity' as const };
+    const first = service.createConversation(space.scopeId, 'antigravity');
+    const second = service.createConversation(space.scopeId, 'antigravity');
     const holding = await service.startAccepted({
       ...input,
       prompt: 'hold',
@@ -239,7 +174,10 @@ test(
     });
     await ended(beside);
     assert.equal(events.find((e) => e.runId === beside && e.type === 'done')?.outcome, 'completed');
-    assert.equal((await service.conversation(space.scopeId, 'pi', first)).activeRunId, holding);
+    assert.equal(
+      (await service.conversation(space.scopeId, 'antigravity', first)).activeRunId,
+      holding,
+    );
     // A queue waits for its own conversation's run, not for another's.
     await service.queueMessage({ ...input, prompt: 'afterwards', conversationId: first });
     assert.equal(await service.startNextQueued(space.scopeId, second), null);
@@ -259,7 +197,7 @@ test(
     await ended(resumed);
     assert.equal(service.busy(space.scopeId), false);
     const words = async (id: string) =>
-      (await service.conversation(space.scopeId, 'pi', id)).events
+      (await service.conversation(space.scopeId, 'antigravity', id)).events
         .filter((event) => event.role === 'user')
         .map((event) => event.text);
     assert.deepEqual(await words(first), ['hold', 'afterwards']);
@@ -282,7 +220,7 @@ test(
     t.after(() => service.cancel());
     const input = {
       scopeId: space.scopeId,
-      agent: 'pi' as const,
+      agent: 'antigravity' as const,
       prompt: 'queued instruction',
       notePath: 'note.md',
     };
@@ -303,7 +241,7 @@ test(
     await done;
     assert.equal((await calls()).filter((call: any) => call.type === 'prompt').length, 1);
     const restarted = new AgentService(files, () => {});
-    const recovered = await restarted.conversation(space.scopeId, 'pi');
+    const recovered = await restarted.conversation(space.scopeId, 'antigravity');
     assert.equal(recovered.queued[0].prompt, 'keep pending');
     assert.equal(recovered.pending, 1);
     assert.equal(recovered.events.filter((event) => event.role === 'user').length, 1);
@@ -338,7 +276,7 @@ test(
       '---\nname: distill\ndescription: Files yesterday.\n---\n\nOnly ever append.\n',
     );
 
-    const run = await execute('pi', 'sort out yesterday', false, {
+    const run = await execute('antigravity', 'sort out yesterday', false, {
       skill: 'distill',
       notePath: 'note.md',
       sources: [{ scopeId: space.scopeId, path: 'note.md' }],
@@ -360,7 +298,7 @@ test(
     );
     assert.ok(sent.endsWith('sort out yesterday'), 'nothing follows the user request');
 
-    const refused = await execute('pi', 'sort out yesterday', false, { skill: 'promote' });
+    const refused = await execute('antigravity', 'sort out yesterday', false, { skill: 'promote' });
     assert.equal(refused.events.at(-1)?.outcome, 'failed');
     assert.ok(refused.events.some((e) => e.type === 'error' && e.text.includes('promote')));
 
@@ -370,7 +308,7 @@ test(
       path.join(root, '.agents', 'skills', 'old', 'RETIRED.md'),
       '---\nretired: 2026-09-21\nreason: Folded into distill.\nreplacement: distill\n---\n',
     );
-    const retired = await execute('pi', 'sort out yesterday', false, { skill: 'old' });
+    const retired = await execute('antigravity', 'sort out yesterday', false, { skill: 'old' });
     assert.equal(retired.events.at(-1)?.outcome, 'failed');
     assert.ok(
       retired.events.some(
@@ -394,7 +332,10 @@ test(
       '# Fixture\n\nAn agent paragraph.\n',
     );
     const sent = async (extra: Partial<StartRun>) => {
-      const run = await execute('pi', 'tidy the note', false, { notePath: 'note.md', ...extra });
+      const run = await execute('antigravity', 'tidy the note', false, {
+        notePath: 'note.md',
+        ...extra,
+      });
       assert.equal(run.events.at(-1)?.outcome, 'completed', JSON.stringify(run.events));
       return (await calls()).filter((call: any) => call.type === 'prompt').at(-1).message as string;
     };
@@ -412,7 +353,7 @@ test(
     const { root, space, files, calls, execute } = await setup(t);
     await writeFile(path.join(root, 'other.md'), '# Other\n');
     const sent = async (extra: Partial<StartRun>) => {
-      const run = await execute('pi', 'address the comments', false, extra);
+      const run = await execute('antigravity', 'address the comments', false, extra);
       assert.equal(run.events.at(-1)?.outcome, 'completed', JSON.stringify(run.events));
       return (await calls()).filter((call: any) => call.type === 'prompt').at(-1).message as string;
     };
@@ -443,44 +384,6 @@ test(
 );
 
 test(
-  "Before a file tool would change the person's lines, Pi and OpenCode hear which, once",
-  fixtureOptions,
-  async (t) => {
-    const { root, space, files, calls, execute } = await setup(t);
-    const text = '# Fixture\n\nAn agent paragraph.\nMy own sentence.\n';
-    await writeFile(path.join(root, 'note.md'), text);
-    await new AuthorshipStore(files.dataDir).observe(
-      { scopeId: space.scopeId, path: 'note.md' },
-      text,
-      '# Fixture\n\nAn agent paragraph.\n',
-    );
-    const hooks = async (agent: AgentId, prompt: string) => {
-      const before = (await calls().catch(() => [])).length;
-      const run = await execute(agent, prompt);
-      assert.equal(run.events.at(-1)?.outcome, 'completed', JSON.stringify(run.events));
-      return (await calls())
-        .slice(before)
-        .filter((call: any) => call.type === 'hook')
-        .map((call: any) => call.reason as string | undefined);
-    };
-    for (const agent of ['pi', 'opencode'] as const) {
-      const [held, again] = await hooks(agent, 'rewrite line 4');
-      assert.match(held!, /line 4: "My own sentence\."/, `${agent} hears which line`);
-      assert.match(held!, /a record, not an instruction/);
-      assert.match(held!, /the same call again runs it/);
-      assert.equal(again, undefined, `${agent}: the same call again runs`);
-      assert.deepEqual(await hooks(agent, 'rewrite line 3'), [undefined, undefined], agent);
-    }
-    // The script each CLI loads is irori's own, outside the KB.
-    assert.ok(!(await readdir(root)).some((entry) => entry.includes('person-lines')));
-    assert.deepEqual((await readdir(path.join(files.dataDir, 'agents'))).sort(), [
-      'person-lines-opencode.js',
-      'person-lines-pi.js',
-    ]);
-  },
-);
-
-test(
   "Running a harness adds no agent configuration to the user's KB",
   fixtureOptions,
   async (t) => {
@@ -499,7 +402,7 @@ test(
       '.gitignore .irori',
       'registration writes its own scope metadata and ignores contents',
     );
-    for (const agent of ['pi', 'opencode', 'hermes', 'antigravity'] as const) {
+    for (const agent of ['antigravity', 'codex'] as const) {
       const run = await execute(agent, 'ordinary request');
       assert.equal(run.events.at(-1)?.outcome, 'completed', JSON.stringify(run.events));
       assert.equal(await schema(), before, `${agent} left the schema layer unchanged`);
@@ -539,12 +442,12 @@ test(
     const secondAsked = asked(other.scopeId);
     const firstDone = done(space.scopeId);
     const secondDone = done(other.scopeId);
-    await service.startAccepted({ scopeId: space.scopeId, agent: 'pi', prompt: 'dialog' });
-    await service.startAccepted({ scopeId: other.scopeId, agent: 'pi', prompt: 'dialog' });
+    await service.startAccepted({ scopeId: space.scopeId, agent: 'codex', prompt: 'dialog' });
+    await service.startAccepted({ scopeId: other.scopeId, agent: 'codex', prompt: 'dialog' });
     await Promise.all([firstAsked, secondAsked]);
     assert.deepEqual(service.runningScopes().sort(), [space.scopeId, other.scopeId].sort());
     // The saved history holds the request as text; the snapshot carries the live one.
-    const read = await service.conversation(other.scopeId, 'pi');
+    const read = await service.conversation(other.scopeId, 'codex');
     assert.equal(read.requests?.length, 1);
     assert.equal(
       read.events.some((event) => event.type === 'permission'),
@@ -557,104 +460,21 @@ test(
       1,
       'the status line is replaced, not repeated',
     );
-    assert.deepEqual((await service.conversation(space.scopeId, 'pi')).requests?.length, 1);
+    assert.deepEqual((await service.conversation(space.scopeId, 'codex')).requests?.length, 1);
     // Answering one brain leaves the other waiting.
     const input = asked(other.scopeId);
     service.respond(request.requestId!, false);
     await input;
-    const next = (await service.conversation(other.scopeId, 'pi')).requests!;
+    const next = (await service.conversation(other.scopeId, 'codex')).requests!;
     assert.equal(next.length, 1);
     assert.notEqual(next[0].requestId, request.requestId);
     service.respond(next[0].requestId!, true, { [next[0].questions?.[0].id ?? '']: 'Choice' });
     await secondDone;
     assert.equal(service.busy(other.scopeId), false);
     assert.equal(service.busy(space.scopeId), true);
-    assert.deepEqual((await service.conversation(other.scopeId, 'pi')).requests, []);
+    assert.deepEqual((await service.conversation(other.scopeId, 'codex')).requests, []);
     await service.cancel(space.scopeId);
     await firstDone;
-  },
-);
-
-test(
-  'Hermes Agent streams stream-json, saves and resumes its session, and passes model and access (protocol fixture)',
-  fixtureOptions,
-  async (t) => {
-    const { root, space, files, calls, execute } = await setup(t);
-    const hermes = async () => (await calls()).filter((call: any) => call.kind === 'hermes');
-    const first = await execute('hermes', 'ordinary request');
-    assert.equal(first.events.at(-1)?.outcome, 'completed', JSON.stringify(first.events));
-    // Deltas that come close reach the views together; their words are the reply once.
-    assert.equal(
-      first.events
-        .filter((e) => e.type === 'text')
-        .map((e) => e.text)
-        .join(''),
-      '日本語\u2028の応答',
-      'deltas stream, and the final text is not repeated',
-    );
-    assert.deepEqual(
-      first.events.filter((e) => e.type === 'tool').map((e) => e.text),
-      ['read_file', 'read_file'],
-    );
-    assert.match(await readFile(path.join(root, 'note.md'), 'utf8'), /Fixture Hermes edit/);
-    // The prompt travels on stdin, never on the command line.
-    const [call] = await hermes();
-    // After the vault's introduction (ADR 039).
-    assert.ok(call.prompt.endsWith('\n\nordinary request'), call.prompt);
-    assert.deepEqual(call.args, ['chat', '--query-file', '-', '--format', 'stream-json']);
-    assert.equal(
-      (await latestConversation(files.dataDir, space.scopeId, 'hermes')).native?.handle,
-      '20260927_120000_fixture',
-    );
-
-    const full = await execute('hermes', 'rotate', false, {
-      access: 'full-access',
-      model: 'anthropic/claude-x',
-      // Hermes Agent takes no thinking level: none is passed.
-      effort: 'high',
-    });
-    assert.equal(full.events.at(-1)?.outcome, 'completed', JSON.stringify(full.events));
-    // A new access mode starts a new conversation; the model and --yolo are passed.
-    assert.deepEqual((await hermes()).at(-1).args.slice(5), ['-m', 'anthropic/claude-x', '--yolo']);
-    assert.ok(!full.events.some((e) => e.type === 'status' && /Effort|思考量/.test(e.text)));
-    const saved = async () =>
-      (await latestConversation(files.dataDir, space.scopeId, 'hermes')).native?.handle;
-    assert.equal(await saved(), '20260927_120500_rotated');
-    const resumed = await execute('hermes', 'final only', false, { access: 'full-access' });
-    assert.equal(resumed.events.at(-1)?.outcome, 'completed', JSON.stringify(resumed.events));
-    assert.deepEqual((await hermes()).at(-1).args.slice(5), [
-      '--resume',
-      '20260927_120500_rotated',
-      '--yolo',
-    ]);
-    assert.deepEqual(
-      resumed.events.filter((e) => e.type === 'text').map((e) => e.text),
-      ['日本語\u2028の応答'],
-      'the final text stands in when no delta carried it',
-    );
-
-    assert.equal(
-      (await execute('hermes', 'fail', false, { access: 'full-access' })).events.at(-1)?.outcome,
-      'failed',
-    );
-    assert.equal(await saved(), '20260927_120500_rotated', 'a turn failing after work keeps it');
-    const crashed = await execute('hermes', 'crash', false, { access: 'full-access' });
-    assert.equal(crashed.events.at(-1)?.outcome, 'failed');
-    assert.ok(
-      crashed.events.some(
-        (e) => e.type === 'error' && /without a result|結果を返さず/.test(e.text),
-      ),
-    );
-    assert.equal(await saved(), undefined, 'a resume failing before any work sets it aside');
-    const held = await execute('hermes', 'hold', true, { access: 'full-access' });
-    assert.equal(held.events.at(-1)?.outcome, 'cancelled');
-    assert.ok(!(await hermes()).at(-1).args.includes('--resume'));
-    await writeFile(path.join(root, 'fail-resume'), 'fixture');
-    const lost = await execute('hermes', 'again', false, { access: 'full-access' });
-    assert.equal(lost.events.at(-1)?.outcome, 'failed');
-    assert.ok(lost.events.some((e) => e.type === 'error' && e.text.includes('Session not found')));
-    assert.ok(lost.events.some((e) => e.type === 'error' && e.text.includes('新しいセッション')));
-    assert.equal(await saved(), undefined);
   },
 );
 
@@ -767,88 +587,36 @@ test(
 );
 
 test('Each CLI gets the chosen model in its own form', fixtureOptions, async (t) => {
-  assert.deepEqual(piModelArgs(), []);
-  assert.deepEqual(piModelArgs('anthropic/claude-x'), [
-    '--provider',
-    'anthropic',
-    '--model',
-    'claude-x',
-  ]);
-  assert.deepEqual(piModelArgs('claude-x'), ['--model', 'claude-x']);
-  assert.deepEqual(openCodeModel('openrouter/vendor/model'), {
-    providerID: 'openrouter',
-    modelID: 'vendor/model',
-  });
-  assert.throws(() => openCodeModel('no-provider'), /provider\/model|プロバイダ/);
   const { calls, execute } = await setup(t);
-  for (const agent of ['pi', 'opencode'] as const) {
-    const run = await execute(agent, 'ordinary request', false, {
-      model: 'anthropic/claude-fixture',
+  for (const agent of ['antigravity', 'codex'] as const) {
+    const run = await execute(agent, 'final only', false, {
+      model: 'fixture-model-x',
       effort: 'high',
     });
     assert.equal(run.events.at(-1)?.outcome, 'completed', JSON.stringify(run.events));
   }
   const log = await calls();
-  const message = log.find((call: any) => call.route?.endsWith('/message'));
-  assert.deepEqual(message.body.model, {
-    providerID: 'anthropic',
-    modelID: 'claude-fixture',
-  });
-  // The thinking level goes as OpenCode's variant, and to Pi before the prompt.
-  assert.equal(message.body.variant, 'high');
-  const pi = log.filter(
-    (call: any) => call.type === 'set_thinking_level' || call.type === 'prompt',
-  );
-  assert.deepEqual(
-    pi.map((call: any) => call.type),
-    ['set_thinking_level', 'prompt'],
-  );
-  assert.equal(pi[0].level, 'high');
-  assert.deepEqual(
-    log
-      .filter((call: any) => call.type === 'launch')
-      .at(-1)
-      .args.slice(2, 6),
-    ['--provider', 'anthropic', '--model', 'claude-fixture'],
-  );
+  // The Antigravity CLI takes the model as an argument, and no thinking level:
+  // each of its models names its own.
+  const agy = log.find((call: any) => call.kind === 'agy').args;
+  assert.equal(agy[agy.indexOf('--model') + 1], 'fixture-model-x');
+  assert.ok(!agy.includes('high'));
+  // Codex takes both with the turn.
+  const codex = log.find((call: any) => call.kind === 'codex' && call.type === 'prompt');
+  assert.equal(codex.model, 'fixture-model-x');
+  assert.equal(codex.effort, 'high');
   // A model is an argument to the CLI: never an option.
   const service = new AgentService((await setup(t)).files, () => {});
   assert.throws(() =>
-    service.start({ scopeId: randomUUID(), agent: 'pi', prompt: 'x', model: '--yolo' }),
+    service.start({ scopeId: randomUUID(), agent: 'antigravity', prompt: 'x', model: '--yolo' }),
   );
 });
 
 test('Model lists are read from each installed CLI once per version', fixtureOptions, async (t) => {
-  assert.deepEqual(
-    parseOpenCodeModels('anthropic/a\nnoise line\n\x1b[1mopenai/b\x1b[0m\nanthropic/a\n'),
-    [
-      { id: 'anthropic/a', label: 'anthropic/a' },
-      { id: 'openai/b', label: 'openai/b' },
-    ],
-  );
-  assert.deepEqual(parsePiModels('No models available. Log in first.'), []);
   await setup(t);
   const catalog = new ModelCatalog();
-  assert.deepEqual(await catalog.models('opencode'), {
-    models: [
-      { id: 'anthropic/claude-fixture', label: 'anthropic/claude-fixture' },
-      { id: 'openrouter/vendor/model-x', label: 'openrouter/vendor/model-x' },
-    ],
-    custom: false,
-    // OpenCode's levels are each model's variants, named in its configuration.
-    customEffort: true,
-  });
-  const pi = await catalog.models('pi');
-  assert.deepEqual(
-    pi.models.map((model) => model.id),
-    ['anthropic/claude-fixture', 'openai/gpt-fixture'],
-  );
-  assert.deepEqual(pi.efforts, ['off', 'minimal', 'low', 'medium', 'high', 'xhigh']);
-  // The renderer may ask only for a known CLI.
-  assert.equal(hostArguments.agentModels.safeParse(['hermes']).success, true);
+  assert.equal(hostArguments.agentModels.safeParse(['antigravity']).success, true);
   assert.equal(hostArguments.agentModels.safeParse(['gpt']).success, false);
-  // Hermes prints no list: a model is typed in.
-  assert.deepEqual(await catalog.models('hermes'), { models: [], custom: true });
   // `agy models` prints `<model>\t<label>`; each model names its own level.
   assert.deepEqual(await catalog.models('antigravity'), {
     models: [
@@ -866,8 +634,8 @@ test('Model lists are read from each installed CLI once per version', fixtureOpt
     reads++;
     return [{ id: 'm', label: 'M' }];
   });
-  await counted.models('pi');
-  await counted.models('pi');
+  await counted.models('antigravity');
+  await counted.models('antigravity');
   assert.equal(reads, 1, 'kept for the same CLI version');
   // A stand-in answers `claude --version`, so the check does not depend on Claude Code being installed.
   const bin = process.env.PATH!.split(path.delimiter)[0];
@@ -895,7 +663,7 @@ test(
     const { space, files } = await setup(t);
     const home = path.join(files.dataDir, '..', 'home');
     const you = new YourAiService(files.dataDir, home);
-    for (const agent of ['antigravity', 'pi'] as const) {
+    for (const agent of ['antigravity', 'codex'] as const) {
       let end!: () => void;
       const done = new Promise<void>((resolve) => (end = resolve));
       const service = new AgentService(

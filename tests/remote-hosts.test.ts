@@ -151,7 +151,7 @@ test(
     const drafts = new DraftService(files);
     drafts.elsewhere = (scopeId) =>
       remote.has(scopeId) ? `ssh:${host.id}:${vault.root}` : undefined;
-    const key = { scopeId: vault.scopeId, kind: 'composer', agent: 'pi' } as const;
+    const key = { scopeId: vault.scopeId, kind: 'composer', agent: 'antigravity' } as const;
     const written = await drafts.write(key, { text: 'ask later' }, null);
     assert.equal((await drafts.read(key))?.revision, written.revision);
     // Off this device's list: the folder there stays as it is.

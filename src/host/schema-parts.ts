@@ -137,12 +137,10 @@ export async function readSchemaParts(folder: SchemaFolder): Promise<SchemaParts
  * CLI (`own`) and the rules, each kind whole while it fits beside what is
  * already sent, otherwise each by its file.
  */
-export function fitParts<Rule extends { file: string; text?: string }, Own extends Rule = never>(
-  instructions: string | undefined,
-  rules: Rule[],
-  limit = schemaInline,
-  own: Own[] = [],
-) {
+export function fitParts<
+  Rule extends { file: string; text?: string },
+  Own extends { file: string; text?: string } = never,
+>(instructions: string | undefined, rules: Rule[], limit = schemaInline, own: Own[] = []) {
   const size = (items: { text?: string }[]) =>
     items.reduce((sum, item) => sum + Buffer.byteLength(item.text ?? '', 'utf8'), 0);
   const long = !!instructions && Buffer.byteLength(instructions, 'utf8') > limit;

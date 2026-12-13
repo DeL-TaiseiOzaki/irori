@@ -17,34 +17,9 @@ const levels = (values: unknown[]) => [
 ];
 /** Claude Code's levels, when the installed CLI cannot be asked. */
 export const claudeEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
-/** Pi's `set_thinking_level` levels: the same for every model, which Pi clamps to its own. */
-export const piEfforts = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'];
 const plain = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, '');
 const timedOut = () =>
   t('CLI からの一覧の取得がタイムアウトしました。', 'Reading the list from the CLI timed out.');
-
-/** `opencode models`: one `provider/model` per line. */
-export function parseOpenCodeModels(output: string): AgentModel[] {
-  const ids = plain(output)
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((id) => /^[^/\s]+\/\S+$/.test(id) && valid(id));
-  return [...new Set(ids)].map((id) => ({ id, label: id }));
-}
-
-/** `pi --list-models`: a table under the header `provider  model  context  max-out …`. */
-export function parsePiModels(output: string): AgentModel[] {
-  const lines = plain(output).split(/\r?\n/);
-  const header = lines.findIndex((line) => /^\s*provider\s+model\s+context\b/.test(line));
-  if (header < 0) return [];
-  const ids = lines
-    .slice(header + 1)
-    .map((line) => line.trim().split(/\s+/))
-    .filter((cells) => cells.length >= 2)
-    .map(([provider, model]) => `${provider}/${model}`)
-    .filter(valid);
-  return [...new Set(ids)].map((id) => ({ id, label: id }));
-}
 
 /**
  * `agy models`: one `<model>\t<label>` per line. Each model already names its
@@ -211,21 +186,15 @@ async function claudeModels(): Promise<AgentModels> {
 }
 
 /** What each CLI lets be chosen besides its models' own levels. */
-function levelsOf(agent: AgentId): Pick<AgentModels, 'efforts' | 'customEffort'> {
+function levelsOf(agent: AgentId): Pick<AgentModels, 'efforts'> {
   if (agent === 'claude') return { efforts: claudeEfforts };
-  if (agent === 'pi') return { efforts: piEfforts };
-  // OpenCode names its levels as variants of each model in its own configuration.
-  if (agent === 'opencode') return { customEffort: true };
-  return {}; // Codex lists them per model; Hermes Agent and the Antigravity CLI take none.
+  return {}; // Codex lists them per model; the Antigravity CLI takes none.
 }
 
 async function list(agent: AgentId): Promise<AgentModel[] | AgentModels> {
   if (agent === 'codex') return codexModels();
   if (agent === 'claude') return claudeModels();
-  if (agent === 'opencode') return parseOpenCodeModels(await listing('opencode', ['models']));
-  if (agent === 'pi') return parsePiModels(await listing('pi', ['--list-models']));
-  if (agent === 'antigravity') return parseAntigravityModels(await listing('agy', ['models']));
-  return []; // Hermes Agent prints no machine-readable list.
+  return parseAntigravityModels(await listing('agy', ['models']));
 }
 
 /** The models each installed CLI offers, read once per CLI version. */
@@ -250,7 +219,7 @@ export class ModelCatalog {
     try {
       const read = await pending;
       if (!Array.isArray(read)) return read;
-      return { models: read, custom: agent === 'hermes' || !read.length, ...levelsOf(agent) };
+      return { models: read, custom: !read.length, ...levelsOf(agent) };
     } catch (error) {
       return {
         models: agent === 'claude' ? claudeAliases : [],

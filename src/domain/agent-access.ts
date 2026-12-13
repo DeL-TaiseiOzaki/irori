@@ -4,10 +4,9 @@ import { t } from './i18n';
 /**
  * The accesses a conversation can run in. The irori agent's are full access
  * alone: what the person asks it is the permission, so it asks nothing (ADR 050
- * decision 2, amended for 0.3.22). Pi has no approvals either way.
+ * decision 2, amended for 0.3.22). Every CLI irori runs offers both.
  */
-export function agentAccessOptions(agent: AgentId, irori = false): AgentAccess[] {
-  if (agent === 'pi') return ['default'];
+export function agentAccessOptions(_agent: AgentId, irori = false): AgentAccess[] {
   return irori ? ['full-access'] : ['default', 'full-access'];
 }
 
@@ -61,10 +60,8 @@ export function agentAccessLabel(agent: AgentId, access: AgentAccess = 'default'
   if (access === 'full-access') return t('フルアクセス', 'Full access');
   if (agent === 'codex' || agent === 'claude')
     return t('標準（必要時に承認）', 'Standard (asks when needed)');
-  // Pi has no approvals; Antigravity is started with `--mode accept-edits`.
-  if (agent === 'pi') return t('承認なし（Pi）', 'No approvals (Pi)');
-  if (agent === 'antigravity') return t('標準（編集は自動で許可）', 'Standard (edits allowed)');
-  return t('CLIの設定', "CLI's settings");
+  // Antigravity is started with `--mode accept-edits`.
+  return t('標準（編集は自動で許可）', 'Standard (edits allowed)');
 }
 
 /**
@@ -85,18 +82,8 @@ export function agentAccessParts(agent: AgentId, access: AgentAccess = 'default'
       name: t('標準', 'Standard'),
       detail: t('必要なときに承認を求めます', 'Asks when it needs to'),
     };
-  if (agent === 'pi')
-    return {
-      name: t('承認なし', 'No approvals'),
-      detail: t('Pi には承認の仕組みがありません', 'Pi has no approvals'),
-    };
-  if (agent === 'antigravity')
-    return {
-      name: t('標準', 'Standard'),
-      detail: t('編集は自動で許可されます', 'Edits are allowed on their own'),
-    };
   return {
-    name: t('CLI の設定', "CLI's settings"),
-    detail: t('CLI 自身の設定に従います', "Follows the CLI's own settings"),
+    name: t('標準', 'Standard'),
+    detail: t('編集は自動で許可されます', 'Edits are allowed on their own'),
   };
 }

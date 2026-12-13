@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { t } from './i18n';
 
-/** The runtime-neutral skill package location, shared with Codex, OpenCode and Pi. */
+/** The runtime-neutral skill package location, shared with Codex and the Antigravity CLI. */
 export const skillsRoot = '.agents/skills';
 export const skillFile = 'SKILL.md';
 /** Replaces SKILL.md when a KB retires a skill on purpose; see docs/SKILLS.md. */
@@ -9,7 +9,7 @@ export const retiredFile = 'RETIRED.md';
 export const maxSkills = 50;
 export const maxSkillBytes = 16 * 1024;
 /** The Agent Skills specification's limit on `description`. No CLI irori runs drops a
- * skill past it: Codex cuts the summary there, as irori does, and Pi only warns. */
+ * skill past it: Codex cuts the summary there, as irori does. */
 export const maxSkillDescription = 1024;
 /** Characters as the specification counts them: code points, not UTF-16 units. */
 export const characters = (text: string) => [...text].length;

@@ -25,7 +25,7 @@ await writeFile(
 );
 // Every file in the KB's schema layer with its hash. A native CLI that creates `.claude/`,
 // writes a settings file or rewrites the instructions during a turn shows up here;
-// tests/harnesses.test.ts holds the same property for Pi and OpenCode without a model.
+// tests/harnesses.test.ts holds the same property for the stand-ins without a model.
 const schemaLayer = async () => {
   const out = new Set<string>();
   const walk = async (rel: string) => {

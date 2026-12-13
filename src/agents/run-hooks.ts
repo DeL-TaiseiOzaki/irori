@@ -18,8 +18,8 @@ export function stopHookCap(env: NodeJS.ProcessEnv = process.env) {
 /**
  * The Schema's hooks over one run of a CLI that does not run them itself
  * (ADR 058): the events irori sees itself (SessionStart, UserPromptSubmit, Stop,
- * SessionEnd, Notification) and those the CLI's plugin, extension or hook
- * passes to irori (PreToolUse, PostToolUse, PreCompact). What the hooks say for
+ * SessionEnd, Notification) and those the CLI's own hook passes to irori
+ * (PreToolUse, PostToolUse, PreCompact). What the hooks say for
  * the person is shown in the run; what they say for the agent goes to it.
  */
 export class RunHooks {
@@ -115,7 +115,7 @@ export class RunHooks {
   async sessionEnd() {
     await this.run('SessionEnd', { reason: 'other' }, { value: 'other' });
   }
-  /** Answers what the CLI's plugin, extension or hook asks about one event. */
+  /** Answers what the CLI's own hook asks about one event. */
   async answer(event: BridgeEvent): Promise<BridgeAnswer> {
     if (event.event === 'PreCompact') {
       const trigger = event.trigger === 'manual' ? 'manual' : 'auto';
@@ -124,16 +124,16 @@ export class RunHooks {
         { trigger, custom_instructions: event.instructions ?? '' },
         { value: trigger },
       );
-      // Pi stops a compaction a hook blocks; Codex and OpenCode compact all the same.
-      if (outcome.blocked && this.agent !== 'pi')
+      // Codex compacts all the same, whatever a hook says.
+      if (outcome.blocked)
         this.io.status(
           t(
             `PreCompact フックは圧縮を止めようとしましたが、この CLI では止められません: ${outcome.blocked}`,
             `A PreCompact hook asked to stop the compaction, which this CLI cannot do: ${outcome.blocked}`,
           ),
         );
-      // Its words are instructions for the summary, which only OpenCode takes.
-      if (outcome.context.length && this.agent !== 'opencode')
+      // Its words are instructions for the summary, which Codex does not take.
+      if (outcome.context.length)
         this.io.status(
           t(
             'PreCompact フックの要約への指示は、この CLI には渡せません。',
@@ -217,29 +217,16 @@ export class RunHooks {
     }
     const earlier = (call && this.later.get(call)) || [];
     if (call) this.later.delete(call);
-    // A call that failed goes to PostToolUseFailure, one that ran to PostToolUse.
-    const outcome =
-      event.event === 'PostToolUseFailure'
-        ? await this.run(
-            'PostToolUseFailure',
-            {
-              tool_name: tool.name,
-              tool_input: tool.input,
-              tool_use_id: call,
-              error: typeof event.output === 'string' ? event.output : JSON.stringify(event.output),
-            },
-            match,
-          )
-        : await this.run(
-            'PostToolUse',
-            {
-              tool_name: tool.name,
-              tool_input: tool.input,
-              tool_response: event.output,
-              tool_use_id: call,
-            },
-            match,
-          );
+    const outcome = await this.run(
+      'PostToolUse',
+      {
+        tool_name: tool.name,
+        tool_input: tool.input,
+        tool_response: event.output,
+        tool_use_id: call,
+      },
+      match,
+    );
     const words = [...earlier, ...outcome.context];
     // A sub-agent the CLI ran as a tool has finished: SubagentStop hooks hear it,
     // and what would keep it going goes back with its result.
@@ -256,12 +243,7 @@ export class RunHooks {
       if (stopped.blocked) words.push(stopped.blocked);
     }
     return {
-      ...(words.length && {
-        feedback: hookToolFeedback(
-          event.event === 'PostToolUseFailure' ? 'PostToolUseFailure' : 'PostToolUse',
-          words,
-        ),
-      }),
+      ...(words.length && { feedback: hookToolFeedback('PostToolUse', words) }),
       ...(outcome.output !== undefined && {
         output:
           typeof outcome.output === 'string' ? outcome.output : JSON.stringify(outcome.output),

@@ -178,7 +178,8 @@ test('a name in several skill folders is one skill, taken from the first that ho
 });
 
 test("a skill in .claude/skills is read as Claude Code reads it, the others by the Agent Skills' rule", () => {
-  const bare = '# Review a change\n\nRead the diff first.\nThen the tests.\n\n## Steps\n\n1. Read.\n';
+  const bare =
+    '# Review a change\n\nRead the diff first.\nThen the tests.\n\n## Steps\n\n1. Read.\n';
   const read = parseSkill('review', bare, '.claude/skills');
   assert.equal(read.name, 'review');
   assert.equal(read.description, 'Review a change', 'its first line, without the heading marks');
@@ -206,10 +207,7 @@ test("a skill in .claude/skills is read as Claude Code reads it, the others by t
       () => parseSkill('review', '---\ndescription: Reviews.\n---\n\nRead.\n', root),
       /name/,
     );
-    assert.throws(
-      () => parseSkill('review', skill('other'), root),
-      /does not match its directory/,
-    );
+    assert.throws(() => parseSkill('review', skill('other'), root), /does not match its directory/);
     assert.equal(parseSkill('review', skill('review'), root).path, `${root}/review/SKILL.md`);
   }
 });
@@ -369,7 +367,12 @@ test('the Schema settings list and edit a setting where a CLI keeps it', async (
   const rule = await settings.read(id, '.agents/rules/review.md');
   await settings.write(id, '.agents/rules/review.md', 'AGENTS-EDITED\n', rule.hash);
   const package_ = await settings.read(id, '.claude/skills/review/SKILL.md');
-  await settings.write(id, '.claude/skills/review/SKILL.md', skill('review', 'EDITED'), package_.hash);
+  await settings.write(
+    id,
+    '.claude/skills/review/SKILL.md',
+    skill('review', 'EDITED'),
+    package_.hash,
+  );
   assert.equal((await requireSkill(v.files, id, 'review')).description, 'EDITED');
   await settings.write(id, '.claude/skills/review/notes.md', 'NOTES\n', null);
   assert.deepEqual((await settings.list(id)).attachments.review, ['notes.md', 'scripts/check.sh']);

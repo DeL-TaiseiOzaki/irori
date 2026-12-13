@@ -24,6 +24,13 @@ test('Only the paths behind the Schema settings are settings', () => {
     ['Knowledge_Base/projects/AGENTS.md', 'instructions'],
     ['.claude/rules/tone.md', 'rule'],
     ['.claude/rules/日本語 の規則.md', 'rule'],
+    // The places a folder already had for one CLI (ADR 090).
+    ['CLAUDE.md', 'instructions'],
+    ['.claude/CLAUDE.md', 'instructions'],
+    ['GEMINI.md', 'instructions'],
+    ['.agents/rules/tone.md', 'rule'],
+    ['.claude/skills/review/SKILL.md', 'skill'],
+    ['.codex/skills/deploy/scripts/run.sh', 'skill'],
     ['.claude/settings.json', 'settings'],
     ['.agents/skills/distill/SKILL.md', 'skill'],
     ['.agents/skills/distill/scripts/run.py', 'skill'],
@@ -32,7 +39,12 @@ test('Only the paths behind the Schema settings are settings', () => {
     assert.equal(settingKind(relative), kind, relative);
   for (const relative of [
     'README.md',
-    'CLAUDE.md',
+    'CLAUDE.local.md',
+    'Knowledge_Base/CLAUDE.md',
+    '.codex/hooks.json',
+    '.agents/hooks.json',
+    '.agents/rules/nested/tone.md',
+    '.gemini/skills/review/SKILL.md',
     '.claude/settings.local.json',
     '.claude/rules/nested/tone.md',
     '.claude/rules/tone.txt',

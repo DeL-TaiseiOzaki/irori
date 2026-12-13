@@ -72,7 +72,7 @@ export function onSearchPath(
 
 /**
  * The children launched here that have not exited. When this process ends they are
- * killed at once, so a crash of irori leaves no CLI or `opencode serve` behind.
+ * killed at once, so a crash of irori leaves no CLI or app server behind.
  * Node runs the handler for `process.exit`, a normal end and the default end
  * after an uncaught exception; a SIGKILL of irori itself runs no handler and
  * cannot be covered.

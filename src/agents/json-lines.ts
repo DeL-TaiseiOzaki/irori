@@ -59,7 +59,7 @@ export function runJsonLineProcess(
   });
 }
 
-// Codex and Pi have different envelopes, but share bounded JSONL and request lifetimes.
+// Bounded JSONL and request lifetimes, as Codex's app server speaks them.
 export class JsonLineConnection {
   private next = 0;
   private dead = false;
