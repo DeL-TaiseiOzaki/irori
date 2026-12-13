@@ -106,7 +106,7 @@ import {
   hookEvents,
   informationalHookEvents,
   schemaReach,
-  sharedSkillReach,
+  givenSkillReach,
   type SchemaReach,
 } from '../domain/schema-reach';
 import { fitParts, readSchemaParts, schemaInline } from '../host/schema-parts';
@@ -121,9 +121,21 @@ import {
   type BridgeEvent,
 } from './hook-bridge';
 import { commentsCount, readNoteComments } from '../host/comments';
-import { findSkill, noSkill, readFolderSkills, skillFolderNames } from '../host/skills';
 import {
-  claudeSkillNames,
+  findSkill,
+  noSkill,
+  readFolderSkills,
+  skillFolderNames,
+  skillPackages,
+} from '../host/skills';
+import {
+  instructionFileOwner,
+  nativeInstructionFiles,
+  nativeRuleRoots,
+  nativeSkillRoots,
+} from '../domain/schema-sources';
+import { skillsRoot } from '../domain/skills';
+import {
   linkClaudeSkills,
   pruneClaudeSkills,
   unlinkClaudeSkills,
@@ -1417,94 +1429,55 @@ export class AgentService {
     };
   }
   /**
-   * Gives Claude Code the skills it does not find itself: those of the folder's
-   * `.agents/skills`, then the shared Schema's, as links in a folder it is given
-   * (ADR 049). A name the folder's `.claude/skills` holds is Claude Code's own.
-   * A failure leaves the skills to the words, as before, and says so.
+   * Gives the CLI, as skills of its own, those it does not find itself (ADR 049,
+   * ADR 066, ADR 090): the folder's skills kept in a skill folder the CLI does
+   * not read, then the shared Schema's. Claude Code gets links in a folder it is
+   * given, Codex links in an extra skill root, and the Antigravity CLI copies in
+   * a workspace folder, as it changes a workspace folder's files without asking.
+   * A name the CLI's own skill folders hold is the CLI's, and a name the folder
+   * has in any skill folder, a retired or unreadable one too, is never taken
+   * from the shared Schema. A failure leaves the skills to the words, and says so.
    */
-  private async linkSkills(
+  private async giveSkills(
     run: Run,
     input: StartRun,
     you: boolean,
-    root: string,
     shared: Awaited<ReturnType<YourAiService['shared']>>,
   ) {
     try {
       const folder = you
         ? await this.you!.schemaFolder(input.workspace)
         : spaceFolder(this.files, input.scopeId);
-      const own = await readFolderSkills(folder);
+      const native = nativeSkillRoots[input.agent];
+      const { packages, taken } = await skillPackages(folder);
       const skills: LinkedSkill[] = [
-        ...own.skills.map((skill) => ({
-          name: skill.name,
-          folder: path.dirname(path.join(folder.root, skill.path)),
-        })),
-        ...(shared?.skills ?? []).map((skill) => ({
-          name: skill.name,
-          folder: path.dirname(skill.path),
-        })),
+        ...packages
+          .filter((skill) => !native.includes(skill.root))
+          .map((skill) => ({ name: skill.name, folder: skill.folder })),
+        ...(shared?.skills ?? [])
+          .filter((skill) => !taken.has(skill.name))
+          .map((skill) => ({ name: skill.name, folder: path.dirname(skill.path) })),
       ];
-      // A retired name stays retired: the shared skill of that name does not stand in.
-      const skip = new Set([
-        ...(await claudeSkillNames(root)),
-        ...own.retired.map((skill) => skill.name),
-      ]);
-      run.claudeSkills = await linkClaudeSkills(this.files.dataDir, run.id, skills, skip);
+      // A folder in the CLI's own skill folders keeps its name, whatever it holds.
+      const skip = new Set(await skillFolderNames(folder, native));
+      const reach = givenSkillReach[input.agent];
+      if (reach === 'links')
+        run.claudeSkills = await linkClaudeSkills(this.files.dataDir, run.id, skills, skip);
+      else
+        run.givenSkills = await giveSkills(
+          this.files.dataDir,
+          run.conversationId!,
+          skills,
+          skip,
+          reach === 'workspace-copy',
+        );
     } catch (error) {
       this.event(
         run,
         'status',
         t(
-          `スキルを Claude Code に渡せませんでした: ${String(error)}`,
-          `Could not give the skills to Claude Code: ${String(error)}`,
-        ),
-      );
-    }
-  }
-  /**
-   * Gives Codex, OpenCode and the Antigravity CLI the shared Schema's skills as
-   * their own (ADR 066). Each finds the folder's `.agents/skills` itself, so a
-   * shared skill goes only where the folder has no skill folder of its name
-   * (a malformed or retired one too), nor, for OpenCode, one in its
-   * `.claude/skills` or `.opencode/skills`. OpenCode and the Antigravity CLI get
-   * copies, as either would change the shared Schema through a link. A failure
-   * leaves the skills to the words, as before, and says so.
-   */
-  private async giveSharedSkills(
-    run: Run,
-    input: StartRun,
-    you: boolean,
-    root: string,
-    shared: Awaited<ReturnType<YourAiService['shared']>>,
-  ) {
-    const reach = sharedSkillReach[input.agent];
-    if (!shared?.skills.length) return;
-    if (reach !== 'extra-root' && reach !== 'config-path' && reach !== 'workspace-copy') return;
-    try {
-      const folder = you
-        ? await this.you!.schemaFolder(input.workspace)
-        : spaceFolder(this.files, input.scopeId);
-      const own = await readFolderSkills(folder);
-      const skip = new Set([
-        ...own.skills.map((skill) => skill.name),
-        ...own.retired.map((skill) => skill.name),
-        ...(await skillFolderNames(folder)),
-        ...(reach === 'config-path' ? await openCodeSkillNames(root) : []),
-      ]);
-      run.givenSkills = await giveSkills(
-        this.files.dataDir,
-        run.conversationId!,
-        shared.skills.map((skill) => ({ name: skill.name, folder: path.dirname(skill.path) })),
-        skip,
-        reach !== 'extra-root',
-      );
-    } catch (error) {
-      this.event(
-        run,
-        'status',
-        t(
-          `共通 Schema のスキルを ${agentNames[input.agent]} に渡せませんでした: ${String(error)}`,
-          `Could not give the shared Schema's skills to ${agentNames[input.agent]}: ${String(error)}`,
+          `スキルを ${agentNames[input.agent]} に渡せませんでした: ${String(error)}`,
+          `Could not give the skills to ${agentNames[input.agent]}: ${String(error)}`,
         ),
       );
     }
@@ -1563,14 +1536,26 @@ export class AgentService {
       : spaceFolder(this.files, input.scopeId);
     const parts = await readSchemaParts(folder);
     const given = !reach.instructions.reads ? parts.instructions : undefined;
-    const fitted = fitParts(given, reach.rules ? [] : parts.rules);
+    // What another CLI keeps in a place of its own, which this one does not read (ADR 090).
+    const fitted = fitParts(
+      given,
+      parts.rules.filter((rule) => !nativeRuleRoots[input.agent].includes(rule.root)),
+      schemaInline,
+      parts.own.filter((file) => !nativeInstructionFiles[input.agent].includes(file.name)),
+    );
     const prompt: FolderSchemaPrompt = {
       root: folder.root,
       cli: agentNames[input.agent],
       nested: [],
-      rules: fitted.rules,
+      rules: fitted.rules.map(({ file, text }) => ({ file, ...(text !== undefined && { text }) })),
       skills: [],
     };
+    if (fitted.own.length)
+      prompt.own = fitted.own.map(({ name, file, text }) => ({
+        file,
+        cli: agentNames[instructionFileOwner[name]],
+        ...(text !== undefined && { text }),
+      }));
     if (given)
       prompt.instructions = fitted.instructions
         ? { file: parts.file, text: fitted.instructions }
@@ -1588,8 +1573,14 @@ export class AgentService {
     // there, not before writing a new one (checked with Claude Code 2.1.316).
     if (folder.knowledge && !you)
       prompt.nested = (await this.nestedInstructions?.(input.scopeId).catch(() => [])) ?? [];
-    // The shared Schema's skills are listed with it; the folder's own win a name both have.
-    if (!reach.skills) prompt.skills = parts.skills;
+    // Skills kept in another CLI's skill folder are named with where they are kept;
+    // irori also gives them to this CLI as its own (`giveSkills`). Those of
+    // `.agents/skills` reach every CLI without words, as before.
+    prompt.skills = parts.skills
+      .filter(
+        (skill) => skill.root !== skillsRoot && !nativeSkillRoots[input.agent].includes(skill.root),
+      )
+      .map(({ name, description, path: file }) => ({ name, description, path: file }));
     const instructions =
       reach.instructions.reads && reach.instructions.stale && parts.instructions
         ? {
@@ -2466,10 +2457,9 @@ export class AgentService {
         );
         return undefined;
       });
-      // The skills of the shared Schema, and for Claude Code the folder's too, as the
-      // CLI's own skills (ADR 049, ADR 066); Pi gets them with its other arguments.
-      if (input.agent === 'claude') await this.linkSkills(run, input, you, space.root, shared);
-      else await this.giveSharedSkills(run, input, you, space.root, shared);
+      // The skills this CLI does not find itself, the folder's and the shared
+      // Schema's, as the CLI's own skills (ADR 049, ADR 066, ADR 090).
+      await this.giveSkills(run, input, you, shared);
       await this.prepareSubAgents(run, input.agent, you, space.root);
       // What this CLI loads itself of its folder's Schema, and what irori gives it (ADR 058).
       const reach = await this.reachFor(input.agent, space.root);
