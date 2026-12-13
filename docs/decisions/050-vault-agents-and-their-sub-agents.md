@@ -5,16 +5,11 @@ amended on 2026-12-02 for 0.3.21 and 0.3.22, and on 2026-12-07 for 0.3.31.
 
 Revises [ADR 014](014-ui-v5.md)'s sub-agent per vault, written by irori since
 the owner's 2026-09-27 answers; [ADR 027](027-shared-schema.md) decision 7; and
-[ADR 033](033-vaults.md) decision 4, which kept `irori call` for Pi and
-Hermes Agent.
-
-_Amended 2026-12-13 (0.3.47,
-[ADR 090](090-the-schema-a-folder-already-has.md)): irori no longer runs
-OpenCode, Pi or Hermes Agent; what is said of them here is history._
+[ADR 033](033-vaults.md) decision 4.
 
 ## Context
 
-On Claude Code, Codex and OpenCode, irori wrote a `vault-<slug>` sub-agent
+On Claude Code and Codex, irori wrote a `vault-<slug>` sub-agent
 definition into the irori agent's folder for each handed vault. The irori
 agent's CLI then ran it as its own sub-agent. A real check on 2026-10-18 (Claude
 Code 2.1.295, Codex 0.160.0) showed what that sub-agent was:
@@ -63,8 +58,7 @@ worker's folder, which loads its own instructions and skills there.
    said the permission step is not needed: they ask the irori agent only for
    what they allow, so the request is the permission.
    - A hand-off runs in full access on every CLI that has it, whatever the
-     irori agent's mode and the access new conversations start in. Pi, which
-     has no approvals, is unchanged. The vault's own configuration that runs
+     irori agent's mode and the access new conversations start in. The vault's own configuration that runs
      without asking (hooks, MCP servers, plugins) is taken without the dialog,
      as in any full-access run, and the vault's log names it.
    - A question of the vault agent (Claude Code's `AskUserQuestion`, a CLI's
@@ -101,7 +95,7 @@ worker's folder, which loads its own instructions and skills there.
      meanwhile. A file Claude Code reads has its notes read in the background
      (a `PostToolUse` hook on Read), and Claude Code reads a file before it edits
      it. The first edit of a file not read before may miss lines that only the
-     repository's notes name. Pi's and OpenCode's hooks use the same check.
+     repository's notes name.
    - As root, a full-access Claude Code run is told `IS_SANDBOX=1` and takes
      `bypassPermissions`, replacing 0.3.21's default mode: in that mode a
      background sub-agent's permission request is refused without asking anyone
@@ -130,20 +124,19 @@ worker's folder, which loads its own instructions and skills there.
      the background agents are done, and Claude Code waits for its background
      tasks without a limit once stdin is closed. A run whose background agent
      never ends goes on until the person stops it.
-3. **A vault may define its own agent** as `vault-agent` in any of the three
-   formats: `.claude/agents/vault-agent.md`, `.codex/agents/vault-agent.toml` or
-   `.opencode/agents/vault-agent.md`. The one in the running CLI's format comes
+3. **A vault may define its own agent** as `vault-agent` in either of the two
+   formats: `.claude/agents/vault-agent.md` or `.codex/agents/vault-agent.toml`.
+   The one in the running CLI's format comes
    first. Its description goes on the vault's line for the irori agent, and its
    instructions go with each hand-off. Its model is used only when its format is
    the running CLI's (owner's answer); otherwise the irori agent's model stands.
 4. **A folder's other definitions are its agent's sub-agents on every CLI.**
-   irori reads `.claude/agents/*.md`, `.codex/agents/*.toml` and
-   `.opencode/agents/*.md`. Each CLI loads its own format, and irori gives it
-   the others without writing into the folder:
+   irori reads `.claude/agents/*.md` and `.codex/agents/*.toml`. Each CLI
+   loads its own format, and irori gives it the other without writing into the
+   folder:
    - Claude Code: the Agent SDK's `agents`.
    - Codex: thread configuration roles, `agents.<name>.description` and
      `agents.<name>.config_file` with a role file in irori's data directory.
-   - OpenCode: `agent` in `OPENCODE_CONFIG_CONTENT`.
 
    The CLI's own format wins a name. A translated definition carries its
    description and instructions. `vault-agent` is never one of the vault
@@ -177,5 +170,5 @@ worker's folder, which loads its own instructions and skills there.
     agent's folder.
   - Codex 0.160.0: the same checks passed, a Claude-format sub-agent used from
     Codex among them; roles given as thread configuration were spawned.
-- Not tried: OpenCode, Pi and Hermes Agent with real models; the full access
+- Not tried: the full access
   mode on Claude Code, which this VM's root user cannot use.

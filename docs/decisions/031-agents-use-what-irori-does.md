@@ -46,7 +46,7 @@ given (`prompts/`) against the HostAPI found that they could not:
    - `irori index [<hibachi>]` writes the graph and folder indexes, as the
      button does.
 
-   The irori agent may name any hibachi. Claude Code, Codex and OpenCode
+   The irori agent may name any hibachi. Claude Code and Codex
    sub-agents share its command.
 4. **`irori set` takes `--color` and `--icon`.** The icon is a glyph name or one
    or two characters. An image icon stays in the settings, which choose the file.

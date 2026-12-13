@@ -35,11 +35,8 @@ steps:
 
 - `routine.yaml` is read strictly: an unknown key, a missing `access` or
   `prompt`, a step with both `run` and `agent`, a path leaving the folder, a
-  vault's routine using `agent: irori` (or the reverse), an access mode the
-  named CLI lacks, or a `cli` irori does not run (since 0.3.47 that includes
-  `opencode`, `pi` and `hermes`,
-  [ADR 090](decisions/090-the-schema-a-folder-already-has.md)) makes the routine
-  invalid. Its row shows the reason in one
+  vault's routine using `agent: irori` (or the reverse), or an access mode
+  the named CLI lacks makes the routine invalid. Its row shows the reason in one
   sentence, and it never runs.
 - Up to 20 steps. The folder holds at most 100 files and 5 MiB, and no links;
   `.DS_Store` is ignored.
@@ -399,7 +396,6 @@ line) and no saved session. Document content cannot start a routine.
 - Changes under a vault's contents folders and in vaults that are not Git
   repositories are not in the change record.
 - Agent steps ran on real Claude Code 2.1.280 and Codex 0.156.1 only
-  ([STATUS-HISTORY](STATUS-HISTORY.md)); Antigravity CLI steps are covered by a
-  protocol fixture.
+  ([STATUS-HISTORY](STATUS-HISTORY.md)).
 - A step's `#!` interpreter is only found when the program starts; a missing
   one fails that step.

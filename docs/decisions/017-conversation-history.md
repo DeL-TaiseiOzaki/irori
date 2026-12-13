@@ -7,10 +7,6 @@ Addresses the "full transcript/history management" that
 [ACCEPTANCE](../ACCEPTANCE.md) leaves open under R04 and R09, and the
 follow-up work [CONVERSATIONS](../CONVERSATIONS.md) lists.
 
-_Amended 2026-12-13 (0.3.47,
-[ADR 090](090-the-schema-a-folder-already-has.md)): irori no longer runs
-OpenCode, Pi or Hermes Agent; what is said of them here is history._
-
 ## Context
 
 Today irori keeps one conversation per hibachi, CLI and exact checkout, and
@@ -200,7 +196,7 @@ the default instead of a constraint.
   to it, with `forkedFrom` set. The original is unchanged.
 - The native side of rewind and clone uses the CLI's own mechanism where the
   adapter supports and verifies it: Claude Code's `resume` with
-  `resumeSessionAt` and `forkSession`, Codex's thread fork, Pi's fork. Elsewhere,
+  `resumeSessionAt` and `forkSession`, and Codex's thread fork. Elsewhere,
   and whenever no handle is usable (D7), irori starts a fresh native session and
   rebuilds the context.
 - **Rebuilding context**: the first instruction of the fresh session is
@@ -230,7 +226,7 @@ the default instead of a constraint.
   `thread/fork` with `lastTurnId`. The original session is left as it was.
   Other devices' handles are dropped by a rewind, since their sessions hold the
   set-aside turns.
-- Pi, OpenCode, Hermes Agent and the Antigravity CLI, a run that left no point,
+- The Antigravity CLI, a run that left no point,
   a point from another device or checkout, and a changed access start a fresh
   session that hears the conversation so far (`prompts/earlier-conversation.ts`,
   30,000 characters, newest kept). The same applies to D7's cases.

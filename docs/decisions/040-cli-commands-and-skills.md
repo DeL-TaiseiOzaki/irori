@@ -4,10 +4,6 @@ Date: 2026-10-13. Status: owner decision; implemented for 0.2.12.
 Builds on [ADR 039](039-what-a-vault-agent-is-told.md) decision 7 (a CLI's own
 command goes alone).
 
-_Amended 2026-12-13 (0.3.47,
-[ADR 090](090-the-schema-a-folder-already-has.md)): irori no longer runs
-OpenCode, Pi or Hermes Agent; what is said of them here is history._
-
 ## Context
 
 The owner asked whether what Claude Code, Codex and the other CLIs already
@@ -36,8 +32,7 @@ the composer offering what the CLI has when `/` is typed.
    person's, the project's and local settings. Codex's are `compact` and
    `review`, which irori runs, then the enabled skills its app server's
    `skills/list` gives for the folder. Nothing generates text. A list is kept
-   a minute per CLI version and folder, so a new skill shows up soon. OpenCode,
-   Pi and Hermes Agent are not asked; their lists are empty.
+   a minute per CLI version and folder, so a new skill shows up soon.
 2. **The composer offers them while the request is `/` and part of a name**
    (`src/app/CommandMenu.tsx`): names that start with what was typed first, a
    skill marked as one. Arrows choose, Enter or Tab puts `/name ` in the box,

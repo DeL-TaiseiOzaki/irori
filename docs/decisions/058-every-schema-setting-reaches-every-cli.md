@@ -4,8 +4,7 @@ Date: 2026-11-07. Status: owner request; implemented for 0.2.61.
 
 Revises [ADR 027](027-shared-schema.md) decisions 4 and 5,
 [ADR 039](039-what-a-vault-agent-is-told.md) decisions 2 and 6,
-[ADR 048](048-shared-schema-settings-and-irori-agent-files.md) decisions 2 and 3,
-and, for Pi and Hermes Agent, [ADR 049](049-skills-for-claude-code.md).
+and [ADR 048](048-shared-schema-settings-and-irori-agent-files.md) decisions 2 and 3.
 
 ## Context
 
@@ -27,12 +26,8 @@ they did not:
      inside a UTF-8 character.
    - Claude Code reads AGENTS.md only where no CLAUDE.md is in the folder or
      above it.
-   - Codex, Pi and the Antigravity CLI never load the AGENTS.md of a knowledge
+   - Codex and the Antigravity CLI never load the AGENTS.md of a knowledge
      folder, which the settings can write.
-   - Pi and Hermes Agent find a project's `.agents/skills` only in a trusted
-     project; Hermes also needs a Git checkout and the user's configuration.
-   - Hermes keeps the system prompt a session began with, so a changed AGENTS.md
-     is not seen on `--resume`, and a `.hermes.md` hides AGENTS.md.
    - A compaction could take the shared Schema or the introduction out of a
      session while irori went on sending the one line.
 
@@ -46,10 +41,8 @@ The owner answered that all of it must be fixed, and that 1 to 3 are fatal.
    to the CLI; otherwise irori gives it. [`src/domain/schema-reach.ts`](../../src/domain/schema-reach.ts)
    is the table, and [HARNESSES](../HARNESSES.md#schema-reach-adr-058) gives its
    sources.
-   *Revised by [ADR 090](090-the-schema-a-folder-already-has.md) (0.3.47): the
-   CLIs irori runs are Claude Code, Codex and the Antigravity CLI, so what
-   decisions 1 to 5 say of OpenCode, Pi and Hermes Agent is history; and a
-   folder's Schema is also what one of the three keeps in a place of its own
+   *Revised by [ADR 090](090-the-schema-a-folder-already-has.md) (0.3.47): a
+   folder's Schema is also what a CLI keeps in a place of its own
    ([`src/domain/schema-sources.ts`](../../src/domain/schema-sources.ts)).*
 2. **A folder's rules reach every CLI.** Claude Code reads `.claude/rules`
    itself. Every other CLI hears them in the request
@@ -86,43 +79,33 @@ The owner answered that all of it must be fixed, and that 1 to 3 are fatal.
    - **Codex.** It keeps up to 1 MiB of AGENTS.md (`project_doc_max_bytes`). An
      AGENTS.md missing from the thread's `instructionSources` goes as words.
    - **A file read instead.** Where the CLI would read another file in its
-     place, irori gives AGENTS.md: `AGENTS.override.md` for Codex, Pi and
-     Hermes, and `.hermes.md` or `HERMES.md` for Hermes.
+     place, irori gives AGENTS.md: `AGENTS.override.md` for Codex.
    - **Partial reads.** Where a CLI keeps only part of AGENTS.md (the
-     Antigravity CLI 24,000 bytes, Hermes at least 20,000 characters), the agent
-     is told to read the whole file.
-   - **Stale copies (Hermes).** A Hermes session that goes on after AGENTS.md
-     changed hears it again (digest `instructions`).
+     Antigravity CLI 24,000 bytes), the agent is told to read the whole file.
    - **Knowledge folders.** Their AGENTS.md files are named, to be read before
-     working there. Claude Code and Hermes are left out of this; they load those
-     files themselves.
+     working there. Claude Code is left out of this; it loads those files
+     itself.
      *Revised in 0.2.86: they are named to every CLI. Claude Code loads such a
-     file only on a Read in its folder, not before writing a new file there, and
-     Hermes only in a tool result there. The vault's introduction also says that
+     file only on a Read in its folder, not before writing a new file there.
+     The vault's introduction also says that
      a knowledge folder's AGENTS.md is Schema, not material: Claude Code took it
      for material under the introduction's earlier wording.*
 4. **Skills:**
    *Revised by [ADR 090](090-the-schema-a-folder-already-has.md) (0.3.47): the
    skills a folder keeps in `.claude/skills` or `.codex/skills` are given to
    the CLIs that do not read that folder, as the shared Schema's are (ADR 066).*
-   - **Pi.** It is given each skill folder with `--skill`: the folder's own,
-     then the shared Schema's whose names the folder lacks. Pi loads `--skill`
-     whatever the project's trust.
-   - **Hermes.** It hears the folder's skills listed, as the shared ones are.
    - **Claude Code.** Its links stay (ADR 049).
    - *Extended by [ADR 066](066-shared-skills-are-every-clis-own.md) (0.2.84):
-     Codex, OpenCode and the Antigravity CLI, which find the folder's skills
-     themselves, are given the shared Schema's skills as their own: an extra
-     skill root, a skill path from irori's plugin, and copies in a workspace
-     folder.*
+     Codex and the Antigravity CLI, which find the folder's skills themselves,
+     are given the shared Schema's skills as their own: an extra skill root,
+     and copies in a workspace folder.*
 5. **Hooks run on every CLI, with Claude Code's meaning.** Claude Code still
    runs a folder's own hooks and gets the shared ones as flag settings (ADR 048).
    For every other CLI, irori runs both itself
    ([src/agents/schema-hooks.ts](../../src/agents/schema-hooks.ts)).
-   *Revised by [ADR 090](090-the-schema-a-folder-already-has.md) (0.3.47): the
-   other CLIs are Codex and the Antigravity CLI. A CLI's own hook file
-   (`.codex/hooks.json`, `.agents/hooks.json`) is named in the settings and run
-   by that CLI alone.*
+   *Revised by [ADR 090](090-the-schema-a-folder-already-has.md) (0.3.47): a
+   CLI's own hook file (`.codex/hooks.json`, `.agents/hooks.json`) is named in
+   the settings and run by that CLI alone.*
    - **Claude Code's semantics:**
      - The same standard input, matchers, exit codes and JSON fields, `if`
        (a permission rule such as `Bash(git *)`) on tool events.
@@ -150,19 +133,11 @@ The owner answered that all of it must be fixed, and that 1 to 3 are fatal.
        counted again whenever the agent calls a tool, as in Claude Code.
      - SessionEnd runs when the run ends.
      - Notification runs when the person is asked something.
-     - PermissionRequest answers what Codex or OpenCode asks the person.
+     - PermissionRequest answers what Codex asks the person.
      - PostCompact runs when irori sees the CLI compact.
      - Notification and PostCompact hooks do not hold the CLI up. The run
        waits for them before it ends, unless the person stopped it.
    - **Tool events, per CLI:**
-     - **Pi and OpenCode.** An extension (`-e`) or a plugin
-       (`OPENCODE_CONFIG_CONTENT`) from irori's data directory hands irori each
-       call. PreToolUse can stop a call, with a reason the model reads, or change
-       its input. PostToolUse adds to the result; on Pi a failed call goes to
-       PostToolUseFailure. PreCompact runs too: on Pi it can stop a compaction,
-       on OpenCode its words go to the summary. OpenCode's plugin says it loaded;
-       a tool call before that stops the run. SubagentStart and SubagentStop run
-       around OpenCode's `task`.
      - **Codex.** It gets hooks of its own in the thread's configuration, each
        handing its event to irori.
        - Each hook is trusted by its own hash in `hooks.state`, computed as
@@ -192,10 +167,6 @@ The owner answered that all of it must be fixed, and that 1 to 3 are fatal.
          PreInvocation is heard before the first model call, and gives the
          feedback as a `systemMessage`, the form the CLI documents in place of
          the deprecated `ephemeralMessage`._
-     - **Hermes Agent.** It reports a call to irori only once the call has run.
-       - Its PostToolUse (or PostToolUseFailure) hooks run then, and what they
-         say goes with the next request, at most 8 requests in a row.
-       - PreToolUse and PreCompact cannot run there.
    - **Events a CLI cannot run.** Hooks of an event that decides nothing in
      Claude Code (SessionStart, PostCompact, SubagentStart …) are only named. For
      the others, which may be guards, the person is asked before the run whether
@@ -214,11 +185,9 @@ The owner answered that all of it must be fixed, and that 1 to 3 are fatal.
      or asked. A session the CLI starts anew or forks has heard nothing.
    - **Compactions.** A compaction during a run forgets everything heard, and
      the next request gives everything whole again. Compactions are seen as:
-     Claude Code's `compact_boundary`, Codex's `contextCompaction` item,
-     OpenCode's `session.compacted`, Pi's `compaction_end`, and a new Hermes
-     session id.
-   - **CLIs that do not report compactions.** Hermes, which compresses in place,
-     and the Antigravity CLI hear irori's words whole on every request.
+     Claude Code's `compact_boundary` and Codex's `contextCompaction` item.
+   - **CLIs that do not report compactions.** The Antigravity CLI hears irori's
+     words whole on every request.
    - **Removed parts.** A session that heard something now gone hears that it
      is gone. A part irori could not read this time is not gone: the session
      keeps what it heard and hears that it was not read. One file irori cannot
@@ -235,14 +204,14 @@ The owner answered that all of it must be fixed, and that 1 to 3 are fatal.
 - One edit in the settings reaches the next request of every CLI. A CLI that
   cannot run a hook event says so before it runs.
 - Costs:
-  - Hermes and Antigravity requests carry irori's words whole every time.
+  - Antigravity requests carry irori's words whole every time.
   - Hooks run in irori's process tree.
   - A Stop continuation starts a one-shot CLI again.
   - A Codex run may start the app server twice, when Codex fingerprints irori's
     hooks otherwise than irori computed.
 - Not verified with real CLIs. The protocol fixtures follow each CLI's source:
-  Codex rust-v0.167.0 and 0.160.0, OpenCode v1.18.30 and v1.19.5, Pi 0.87.1, and
-  Hermes Agent `73688014`. For the Antigravity CLI they follow its documentation.
+  Codex rust-v0.167.0 and 0.160.0. For the Antigravity CLI they follow its
+  documentation.
   Codex's own test vectors check the trust hash.
 - Inferred, not documented: that the Antigravity CLI reads `.agents/hooks.json`
   from a folder added with `--add-dir`. If it does not, a run with tool hooks
@@ -258,4 +227,3 @@ The owner answered that all of it must be fixed, and that 1 to 3 are fatal.
   it; if it does not, AGENTS.md is given once more with each request.
 - A Stop hook that always blocks keeps going while the agent keeps calling
   tools, as in Claude Code; hooks should read `stop_hook_active`.
-- OpenCode's 2.x line, with its new plugin API, is not covered.

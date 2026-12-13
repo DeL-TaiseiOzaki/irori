@@ -48,7 +48,7 @@ rules and hooks as one CLI's.
    per device (they name this device's vault folders, and irori writes them again
    where absent), `.claude/settings.local.json`, and links. Within GitHub's 1 MB
    limit the shared Schema goes first, then the Schema (`AGENTS.md`, `.agents/`,
-   `.claude/`, `.codex/`, `.opencode/`), then the rest; what does not fit is
+   `.claude/`, `.codex/`), then the rest; what does not fit is
    named in the account section.
 5. **Saving where the irori agent is not set up keeps the saved files.** Without
    an `AGENTS.md` on this device nothing is packed and `irori-agent.json` stays

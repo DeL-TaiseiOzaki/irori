@@ -24,11 +24,6 @@ file.
   ([ADR 034](decisions/034-irori-mode-threads.md)). **新しい会話** starts an empty one on the same CLI; nothing
   is written until its first instruction. **履歴** lists the owner's own
   conversations: a vault's list never holds the irori agent's, and the reverse.
-- A conversation with OpenCode, Pi or Hermes Agent, which irori ran until
-  0.3.46 ([ADR 090](decisions/090-the-schema-a-folder-already-has.md)), stays in
-  履歴 under that CLI's name and can be read. Nothing more can be sent in it:
-  irori says that it no longer runs that CLI and to start a new conversation
-  with Claude Code, Codex or the Antigravity CLI.
 - The irori agent keeps a history per workspace (0.1.94). Its 履歴, the
   conversation a panel opens on, its queue and a new conversation are those of
   the workspace open; opening another workspace shows that one's. A conversation

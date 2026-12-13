@@ -8,10 +8,6 @@ sub-agents) and [ADR 059](059-the-window-shows-the-work.md) (window items).
 Adds a meaning to the Identity role of
 [ADR 053](053-priority-and-colour-roles.md).
 
-_Amended 2026-12-13 (0.3.47,
-[ADR 090](090-the-schema-a-folder-already-has.md)): irori no longer runs
-OpenCode, Pi or Hermes Agent; what is said of them here is history._
-
 ## Context
 
 On 2026-11-20 the owner asked for a kanban view of sessions, modelled closely on
@@ -62,11 +58,9 @@ rule. Its board is a separate drawer or window; the owner asked for a column.
    colour.** A hand-off (a vault's conversation the irori agent started with
    `irori call`) is a card of its own with a solid frame; it opens its own
    conversation. A CLI's own sub-agent — Claude Code's `Task` or `Agent`,
-   Codex's `spawnAgent`, OpenCode's `task`, Pi's sub-agent extension and Hermes
-   Agent's `delegate_task` — is a card with a dashed frame, named by its
+   and Codex's `spawnAgent` — is a card with a dashed frame, named by its
    description and kind; it opens its parent's conversation. Each CLI says when
-   one ended in its own way: Claude Code's, OpenCode's, Pi's and Hermes Agent's
-   call returns with it; Codex 0.166 reports `subAgentActivity` items for the
+   one ended in its own way: Claude Code's call returns with it; Codex 0.166 reports `subAgentActivity` items for the
    sub-agent's thread, `started` and then `completed` or `interrupted` (an
    earlier protocol's `spawnAgent` returns at once, and a later call's
    `agentsStates` ends the thread); Antigravity's `invoke_subagent` returns once
@@ -95,11 +89,10 @@ rule. Its board is a separate drawer or window; the owner asked for a column.
   state, recognises each CLI's sub-agent tool and lays out the lanes;
   `tests/session-board.test.ts` covers it. `src/app/useSessionBoard.ts` gathers
   the rows and events; `src/app/SessionBoard.tsx` draws the column.
-- `scripts/session-board-ui-smoke.ts` runs two Pi fixture conversations side by
+- `scripts/session-board-ui-smoke.ts` runs two fixture conversations side by
   side: the cards' lanes as runs start, end and ask, a sub-agent's dashed card,
-  a card opening its conversation, and the window item. The Pi fixture starts a
-  sub-agent through the extension's tool when a request says `subagent`, and the
-  Antigravity fixture launches one as 1.5.12 does.
+  a card opening its conversation, and the window item. The Antigravity fixture
+  launches a sub-agent as 1.5.12 does.
 - On 2026-11-20 real Claude Code 2.1.316 (`Agent`), Codex 0.166.0
   (`subAgentActivity`) and Antigravity CLI 1.5.12 (`invoke_subagent`) runs each
   started a sub-agent in the app: its dashed card showed while it worked, and in

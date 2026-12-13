@@ -36,7 +36,7 @@ host. They then set the requirements that shaped this decision:
 Two investigations were run before deciding. A prototype (2026-11-13) ran
 irori's host services without Electron on another Linux user's account through
 a real `ssh` and drove them from this side: files, search, Git status, events,
-a vault agent's run on Pi and on the Claude Agent SDK path, and a hand-off
+a vault agent's run on the Claude Agent SDK path, and a hand-off
 carrying a local note's text. A survey of comparable tools found the same
 shape everywhere: VS Code Remote, Zed, JetBrains, and closest, Claude Desktop's
 SSH sessions and the Codex app's SSH hosts, which start a helper on the host

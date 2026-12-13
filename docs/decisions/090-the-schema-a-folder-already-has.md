@@ -1,10 +1,9 @@
-# 090 — irori reads the Schema a folder already has, for three CLIs
+# 090 — irori reads the Schema a folder already has
 
 Date: 2026-12-13. Status: owner request; implemented for 0.3.47.
 Revises [ADR 049](049-skills-for-claude-code.md) decision 2,
 [ADR 058](058-every-schema-setting-reaches-every-cli.md) decisions 1 to 5 and
-[ADR 066](066-shared-skills-are-every-clis-own.md) decisions 1 and 2. Ends
-irori's support of OpenCode, Pi and Hermes Agent.
+[ADR 066](066-shared-skills-are-every-clis-own.md) decisions 1 and 2.
 
 ## Context
 
@@ -12,8 +11,7 @@ A folder registered as a Vault, a Container or a Corpus often has a Schema
 already, written for the one CLI its people used. The owner reported on
 2026-12-13 that such a Schema did not reach the CLI agents: skills in
 `.claude/skills` were not read, and a folder prepared for Codex fared no better.
-The owner asked that this be fixed completely, and said irori may run Claude
-Code, Codex and the Antigravity CLI alone and drop every other CLI.
+The owner asked that this be fixed completely.
 
 A check of 0.3.46 on the same day, in a disposable vault with
 `.claude/skills/review`, `.codex/skills/deploy`, `.agents/skills/plan` and a
@@ -56,17 +54,7 @@ Where each CLI looks, as read for this decision:
 
 ## Decisions
 
-1. **irori runs three CLIs: Claude Code, Codex and the Antigravity CLI.**
-   OpenCode, Pi and Hermes Agent are no longer offered, run or tested, and
-   their adapters, plugins, extensions and reach rules are removed.
-   - A conversation, a draft or a note's authorship record that names one of
-     them still loads and shows the CLI's name.
-   - A request to one of them is refused, saying that irori no longer runs it.
-   - A setting that chose one falls back to the default CLI, and a routine step
-     whose `cli` names one is reported like any other step irori cannot run.
-   - `opencode.json` at a vault's root stays a Schema file, as other tools'
-     configuration is.
-2. **A folder's Schema is every place one of the three CLIs keeps it**
+1. **A folder's Schema is every place a CLI keeps it**
    (`src/domain/schema-sources.ts`):
 
    | Part | Where irori writes it | Also read where a CLI keeps it |
@@ -74,10 +62,10 @@ Where each CLI looks, as read for this decision:
    | Instructions | `AGENTS.md` | `CLAUDE.md`, `.claude/CLAUDE.md` (Claude Code), `GEMINI.md` (Antigravity CLI) |
    | Skills | `.agents/skills/<name>` | `.claude/skills/<name>` (Claude Code), `.codex/skills/<name>` (Codex) |
    | Rules | `.claude/rules/*.md` | `.agents/rules/*.md` (Antigravity CLI) |
-   | Hooks | `.claude/settings.json` | Named only: `.codex/hooks.json`, `.agents/hooks.json` (decision 7) |
+   | Hooks | `.claude/settings.json` | Named only: `.codex/hooks.json`, `.agents/hooks.json` (decision 6) |
 
    `GEMINI.md` and `AGENTS.override.md` at a vault's root are Schema files.
-3. **Skills.**
+2. **Skills.**
    - **One list.** The composer, the Schema settings, a run that names a skill
      and the reach view read all three skill folders. A name in several is one
      skill, taken from the first of `.agents/skills`, `.claude/skills`,
@@ -107,15 +95,15 @@ Where each CLI looks, as read for this decision:
      `.agents/skills` are not listed, as before.
    - **The folder's own skill still wins over the shared Schema's**
      ([ADR 027](027-shared-schema.md) decision 8), whichever folder holds it.
-4. **Instructions.** `CLAUDE.md`, `.claude/CLAUDE.md` and `GEMINI.md` are the
+3. **Instructions.** `CLAUDE.md`, `.claude/CLAUDE.md` and `GEMINI.md` are the
    folder's instructions. A CLI that does not read one hears it in the folder's
    Schema words, named with the CLI it was written for, whole while it fits and
    otherwise as the file to read. A line that is only `@path` is said to name
    another file. A file that only leads to `AGENTS.md` (a link to it, a copy of
    it, or nothing but `@AGENTS.md`) is not given again.
-5. **Rules.** The rules of `.agents/rules` reach Claude Code and Codex as
+4. **Rules.** The rules of `.agents/rules` reach Claude Code and Codex as
    words, as the rules of `.claude/rules` reach Codex and the Antigravity CLI.
-6. **The settings edit a setting where it is kept and add one where irori
+5. **The settings edit a setting where it is kept and add one where irori
    writes it.** The Schema settings list `CLAUDE.md` and `GEMINI.md` under
    Instructions, the rules of both folders, and every skill; a skill kept in a
    CLI's own folder carries that folder's name (`.claude`, `.codex`). Editing,
@@ -123,7 +111,7 @@ Where each CLI looks, as read for this decision:
    new skill, rule or instruction file goes to `.agents/skills`, `.claude/rules`
    or `AGENTS.md`. Nothing is moved or copied inside a vault: irori does not
    tidy a Schema into one place.
-7. **A CLI's own hook file is named, not run for the others.**
+6. **A CLI's own hook file is named, not run for the others.**
    `.codex/hooks.json` and `.agents/hooks.json` are listed under Hooks with the
    CLI that runs them, and open as files. Each is written against its own CLI's
    events, tool names and input, so run on another CLI a guard could match
@@ -146,7 +134,7 @@ Where each CLI looks, as read for this decision:
   the copy, gone when the run ends; the words say where the skill is kept.
 - Still not covered:
   - Hooks of `.codex/hooks.json`, `.codex/config.toml` and `.agents/hooks.json`
-    reach their own CLI alone (decision 7).
+    reach their own CLI alone (decision 6).
   - `.claude/commands`, `.agents/workflows` and MCP servers (`.mcp.json`,
     `.codex/config.toml`) reach their own CLI alone, and irori does not list
     them.

@@ -8,7 +8,7 @@ Revises [ADR 025](025-irori-agent-setup.md) decision 7 and
 
 irori writes every skill to `.agents/skills/<name>/SKILL.md`: a vault's skills
 from the Schema settings, the irori agent's standard skills, and the shared
-Schema's. Codex, OpenCode and Pi read that folder. Claude Code reads a folder's
+Schema's. Codex reads that folder. Claude Code reads a folder's
 skills only from `.claude/skills` ([SKILLS](../SKILLS.md#reach)), and this was
 known from 2026-09-21. ADR 025 and ADR 039 left Claude Code to find the skills
 through `AGENTS.md`, which irori does not write skill entries into.
@@ -42,8 +42,7 @@ links out of the vault.
    folder's `.codex/skills` are linked too, every folder holding a `SKILL.md`
    is linked whether or not irori could list it, and a name in several skill
    folders is taken from the first of `.agents/skills`, `.claude/skills`,
-   `.codex/skills`. OpenCode, Pi and Hermes Agent, named in this ADR, are no
-   longer run.*
+   `.codex/skills`.*
 3. **Nothing is written into a vault or the irori agent's folder.** The links
    are removed when the run ends. Links left by a run that did not end (a crash)
    are removed when irori starts again.
@@ -58,12 +57,9 @@ links out of the vault.
 - Inside irori, a skill made in the settings is a Claude Code skill: listed
   with its description and run with the Skill tool or `/name`.
 - Outside irori, Claude Code still does not see `.agents/skills`.
-- *Extended by [ADR 058](058-every-schema-setting-reaches-every-cli.md) (0.2.61):
-  Pi is given each skill folder with `--skill`, which it loads whatever the
-  project's trust, and Hermes Agent hears the folder's skills listed.*
-- *Extended by [ADR 066](066-shared-skills-are-every-clis-own.md) (0.2.84): Codex,
-  OpenCode and the Antigravity CLI are given the shared Schema's skills as their
-  own skills too.*
+- *Extended by [ADR 066](066-shared-skills-are-every-clis-own.md) (0.2.84): Codex
+  and the Antigravity CLI are given the shared Schema's skills as their own
+  skills too.*
 - The additional directory gives Claude Code access to the linked folders,
   among them the shared Schema's skills. A vault agent in the standard mode
   therefore reads a shared skill's files without asking.

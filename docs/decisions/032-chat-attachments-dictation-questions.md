@@ -3,10 +3,6 @@
 Date: 2026-10-11. Status: owner request; implemented for 0.1.96. Extends
 [ADR 017](017-conversation-history.md) and [ADR 020](020-parallel-conversations.md).
 
-_Amended 2026-12-13 (0.3.47,
-[ADR 090](090-the-schema-a-folder-already-has.md)): irori no longer runs
-OpenCode, Pi or Hermes Agent; what is said of them here is history._
-
 ## Context
 
 The owner asked for the irori agent's and the hibachi agents' chat to match
@@ -32,8 +28,7 @@ elicitation form from Codex was refused.
    - Each file is at most 25 MB, and an instruction takes at most 10.
 2. **Every CLI is told each file's absolute path** (`prompts/attachments.ts`).
    Images also go as pictures where the CLI takes them: Claude Code as image
-   blocks (up to 5 MB), Codex as `localImage`, OpenCode as file parts and Pi as
-   RPC images. Hermes Agent gets the paths only. Claude Code is given each
+   blocks (up to 5 MB) and Codex as `localImage`. Claude Code is given each
    file's folder as an additional directory so reading it needs no approval.
 3. **Files can be picked, dropped on the composer or pasted.** A message of
    files alone is sent as 「添付したファイルを見てください。」. The log shows
@@ -48,8 +43,7 @@ elicitation form from Codex was refused.
    `description` and `preview`, `other` (an answer of one's own), `secret`,
    `multiline` and `optional`.
    - Claude Code's AskUserQuestion always allows "Other"; Codex's
-     `requestUserInput` follows `isOther` and `isSecret`; OpenCode follows
-     `custom`; Pi's select takes only its options.
+     `requestUserInput` follows `isOther` and `isSecret`.
    - Options are radio or checkbox cards with their descriptions. One question
      with one choice is answered by picking it, as in Claude Code.
 6. **MCP elicitation reaches the person** from Claude Code (`onElicitation`)

@@ -6,11 +6,6 @@ Date: 2026-09-30. Status: owner direction accepted; stage 1 implemented in
 The owner chose the name **routines** (ルーティン) on 2026-09-30 over "tasks",
 which a second brain's reader takes for to-do items.
 
-_Amended 2026-12-13 (0.3.47,
-[ADR 090](090-the-schema-a-folder-already-has.md)): irori no longer runs
-OpenCode, Pi or Hermes Agent; what is said here of irori running them is
-history. What was read from Hermes Agent and Pi as prior art stands._
-
 ## Context
 
 The owner set irori's direction on 2026-09-29: an IDE for a second brain that
@@ -196,7 +191,7 @@ agent can write routines. So:
   create or change routines, and that it must report what it changed.
 - A report beginning with `[FAILED]` and a reason fails the step although the
   CLI ended normally. Success is otherwise read from the adapter's end-of-turn
-  result, not the process exit code: Pi's JSON mode exits 0 after a failed turn.
+  result, not the process exit code.
 
 ### D8 — Run records
 

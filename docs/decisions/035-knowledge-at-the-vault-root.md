@@ -34,7 +34,7 @@ and knowledge would then be separate repositories, and commits, links and
    `${root}/`. The renderer's request and a pulled declaration accept `.` for
    the knowledge folder and refuse it for contents.
 2. **Classification does not change.** Schema is still `AGENTS.md`,
-   `CLAUDE.md`, the top `README.md`, `opencode.json(c)`, top-level dot entries
+   `CLAUDE.md`, the top `README.md`, top-level dot entries
    and `schema/`; contents is the contents folders; everything else is
    knowledge. With the root as knowledge folder, the bundle is exactly the
    knowledge layer.

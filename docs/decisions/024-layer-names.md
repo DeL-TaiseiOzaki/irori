@@ -41,7 +41,7 @@ shown and the folder on disk, set separately, for each hibachi.
    that entry. An entry declared inside another folder keeps its parent folder.
 5. **A folder name is one ordinary name.** At most 64 characters; no `/ \ : * ? " < > |`
    or control characters; no leading dot, no trailing dot, no leading or trailing space; not
-   `schema`, `AGENTS.md`, `CLAUDE.md`, `opencode.json(c)` or `node_modules`; not
+   `schema`, `AGENTS.md`, `CLAUDE.md` or `node_modules`; not
    another layer's folder or inside one; not another registered hibachi.
 6. **Renaming moves the folder when it exists.** The new name must then be free
    (a change of case on a case-insensitive volume is allowed). When the folder

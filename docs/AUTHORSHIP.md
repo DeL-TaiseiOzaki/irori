@@ -75,11 +75,6 @@ An agent is told only when it matters:
     inside the checkout is applied without an approval request, and an
     approval decision carries no reason. `turn/steer` could tell the model after
     the patch has been applied, which is not this notice.
-  - _Antigravity CLI_: nothing at edit time; irori gives it no such hook.
-  - Pi and OpenCode heard the notice through a script of irori's that held the
-    call once. Both left with 0.3.47
-    ([ADR 090](decisions/090-the-schema-a-folder-already-has.md)), and the
-    script with them.
 - **Any agent, when the person asks.** With a note open that has such lines, the
   composer offers 人の行を伝える, off by default. Ticked, the request names the
   person's line ranges in the bytes the agent is told to read.
@@ -165,6 +160,6 @@ branch's notes. Any `h_` key counts, so a collaborator's lines and this person's
 are not told apart. Reading shared records is bounded to 50 file-history commits;
 an external rename that Git's similarity detection cannot identify does not
 recover the old path's marks. Application moves carry their existing marks
-directly and do not depend on that detection. Codex and the Antigravity CLI
-are not told at edit time; they get the person's lines only through the tickbox.
-How each model uses the notice was not exercised with a real model turn here.
+directly and do not depend on that detection. Codex is not told at edit time;
+it gets the person's lines only through the tickbox. How each model uses the
+notice was not exercised with a real CLI or model turn here.

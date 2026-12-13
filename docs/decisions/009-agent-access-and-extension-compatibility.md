@@ -16,7 +16,7 @@ permissions explicitly:
 - **Native agent execution.** Expose the provider's actual supported modes.
   Preserve native approvals by default and require an explicit choice for full
   access. Do not call Codex's workspace-write/on-request setting a request for
-  every write, or invent a standard approval control for Pi. Questions remain
+  every write. Questions remain
   interactive in full access. Carry the selected mode with queued instructions;
   changing mode must not reuse an elevated native session under a lower label.
 - **Drive writes.** The person must be able to choose the write policy for a
@@ -47,16 +47,15 @@ agents and the irori agent's hand-offs. It is the explicit choice this ADR asks
 for, made once for the device instead of per conversation, and the sheet says
 in the attention colour what full access lets agents do. It applies only where
 a conversation has no access of its own: existing conversations keep theirs,
-each conversation can still be switched, a CLI that offers only its own settings
-(Pi) keeps them, and a routine's step keeps the access its `routine.yaml` names.
+each conversation can still be switched, and a routine's step keeps the access its `routine.yaml` names.
 The choice stays on the device (`device-settings.json`) and is not part of the
 environment saved to GitHub, so restoring on another device does not start its
 agents in full access.
 
 **Full access takes the configuration that runs without asking** (2026-11-11,
 0.2.64, an owner report). Since 0.2.54 a run whose folder holds configuration
-that acts without asking (Claude Code's project settings and `.mcp.json`,
-OpenCode's config and plugins, Pi's extensions, a connected folder's `.claude`,
+that acts without asking (Claude Code's project settings and `.mcp.json`, a
+connected folder's `.claude`,
 the Schemas' hooks) waited for a main-process dialog, in full access too. The
 owner reported it as an unexplained permission window at the start of a session
 in full access: full access was allowed, so this was allowed. A run in full

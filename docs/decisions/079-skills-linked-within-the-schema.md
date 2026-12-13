@@ -9,7 +9,7 @@ and for the Schema settings' skill files
 
 The owner registered a repository as a Container whose `.agents/skills` is a
 symbolic link to `../.claude/skills`: one copy of the skills, read by Claude
-Code from `.claude/skills` and by Codex, OpenCode and Pi from `.agents/skills`.
+Code from `.claude/skills` and by Codex from `.agents/skills`.
 Under the composer irori listed every package as
 `読み込めないスキル: .agents/skills/<name>（A skill package must not be an alias）`.
 The owner said keeping skills this way is ordinary and irori should read them.

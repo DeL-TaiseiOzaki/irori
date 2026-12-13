@@ -14,13 +14,6 @@ retirement marker in place of its `.removed` tombstone, and role × project
 scopes in place of its `manifest/roles.yaml` and `manifest/projects.yaml`.
 Each is described in its own section below.
 
-Revised 2026-12-13 (0.3.47,
-[ADR 090](decisions/090-the-schema-a-folder-already-has.md)): irori runs Claude
-Code, Codex and the Antigravity CLI only, and reads the skills a folder already
-keeps in `.claude/skills` and `.codex/skills` beside `.agents/skills`. OpenCode,
-Pi and Hermes Agent were retired; where a dated passage below names them, it is
-a record of that date.
-
 ## Where skills live
 
 `.agents/skills/<name>/SKILL.md`, in the KB's schema layer, is where irori
@@ -165,7 +158,7 @@ same meaning for every other CLI ([ADR 058](decisions/058-every-schema-setting-r
 `.codex/hooks.json` and `.agents/hooks.json` are run by their own CLI alone:
 each is written against that CLI's events, tool names and input, so irori names
 the file and does not run it for another CLI
-([ADR 090](decisions/090-the-schema-a-folder-already-has.md) decision 7). Under
+([ADR 090](decisions/090-the-schema-a-folder-already-has.md) decision 6). Under
 Rules and Hooks, the settings say how each reaches every CLI. The list is
 not every setting that runs code: `env` and `apiKeyHelper` in
 `.claude/settings.json`, `.mcp.json`, `.codex/config.toml` and a connected
@@ -298,11 +291,9 @@ A longer explanation may follow; irori does not read it.
 `<skill folder>/<name>/RETIRED.md` replaces the package's `SKILL.md`, which is
 deleted. `retired` is a date, `reason` is at most 400 characters, and
 `replacement` is an optional skill name. The file must not declare `name` or
-`description`, so that no tool takes the marker for a skill. The rule was made
-for Pi, which irori ran until 0.3.47 and which discovers a nested Markdown file
-under `.agents/skills` as a skill once its front matter carries a non-empty
-`description`; Codex and Claude Code read only `SKILL.md`. A marker that
-carries either key is reported as a problem, as is a package that keeps both files; neither is offered or retired.
+`description`, so that no tool takes the marker for a skill; Codex and Claude
+Code read only `SKILL.md`. A marker that carries either key is reported as a
+problem, as is a package that keeps both files; neither is offered or retired.
 
 irori honours the marker in three places: the composer names the retired skill
 with its date, reason and replacement; a run — selected or queued — that names
@@ -331,9 +322,6 @@ source states it.
 | Codex CLI 0.155.1 (the KB's folders read again at rust-v0.177.4) | `$CWD/.agents/skills` and every directory up to the repository root (`REPO`), and the project's `.codex/skills`. Inside irori, irori links `.claude/skills` into an extra skill root (ADR 090) | `~/.agents/skills` (`USER`); `$CODEX_HOME/skills`, `~/.codex/skills` by default, deprecated but still read | Not merged; both appear in the skill selector |
 | Claude Code 2.1.278 | `.claude/skills` only. Inside irori, irori links `.agents/skills` and `.codex/skills` into a folder it adds (ADR 049, checked with 2.1.295; ADR 090) | `~/.claude/skills` (personal) | Personal over project; with a linked skill this was not tried |
 | Antigravity CLI 1.4.2 changelog | `.agents/skills`, with the manifests of every `.agents/` from the working directory up to the project root. Inside irori, irori copies `.claude/skills` and `.codex/skills` into a workspace folder it adds (ADR 090) | `~/.gemini/config/skills` | Not stated |
-
-The rows of OpenCode, Pi and Hermes Agent left with 0.3.47; they and their
-sources are in this file's history.
 
 Sources, read on 2026-09-21 unless a bullet says otherwise:
 
@@ -453,7 +441,7 @@ in the Schema settings. It likewise creates `.claude/rules/` or
 `.claude/settings.json` only for a rule or hook the person adds there. It
 writes in `.claude/skills/`, `.codex/skills/` or `.agents/rules/` only to change
 a setting the person edits where the folder already keeps it, and never creates
-`.codex/` or another tool's folder in a KB. It does not pre-create a
+`.codex/` in a KB. It does not pre-create a
 directory a user has not asked for. `tests/harnesses.test.ts` holds this as a
 property: the KB's schema-layer entries are identical before and after a turn.
 A retirement marker is likewise read and never written; the reader's role and
@@ -463,9 +451,8 @@ A KB that another tool also writes to is left alone rather than tidied: `.claude
 and `.claudian/`, which claudian creates in a vault when its plugin loads, are
 classified as schema and simply displayed there.
 
-That check runs through protocol fixtures, without a model (until 0.3.46 it
-also drove the Pi and OpenCode adapters through real child processes). Claude
-Code needs an authorized model turn, so
+That check runs through a protocol fixture, without a model. Claude Code needs
+an authorized model turn, so
 `scripts/real-agents.ts` (`npm run test:agents`) holds the same property there:
 it records every file in the KB's schema layer with its hash before the turn,
 and fails if the turn adds, removes or rewrites one. irori answers each
