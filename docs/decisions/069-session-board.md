@@ -8,6 +8,10 @@ sub-agents) and [ADR 059](059-the-window-shows-the-work.md) (window items).
 Adds a meaning to the Identity role of
 [ADR 053](053-priority-and-colour-roles.md).
 
+_Amended 2026-12-13 (0.3.47,
+[ADR 090](090-the-schema-a-folder-already-has.md)): irori no longer runs
+OpenCode, Pi or Hermes Agent; what is said of them here is history._
+
 ## Context
 
 On 2026-11-20 the owner asked for a kanban view of sessions, modelled closely on

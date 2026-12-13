@@ -14,13 +14,20 @@ retirement marker in place of its `.removed` tombstone, and role × project
 scopes in place of its `manifest/roles.yaml` and `manifest/projects.yaml`.
 Each is described in its own section below.
 
+Revised 2026-12-13 (0.3.47,
+[ADR 090](decisions/090-the-schema-a-folder-already-has.md)): irori runs Claude
+Code, Codex and the Antigravity CLI only, and reads the skills a folder already
+keeps in `.claude/skills` and `.codex/skills` beside `.agents/skills`. OpenCode,
+Pi and Hermes Agent were retired; where a dated passage below names them, it is
+a record of that date.
+
 ## Where skills live
 
-`.agents/skills/<name>/SKILL.md`, in the KB's schema layer. The directory is the
-provider-neutral location Codex reads as repository-scope skills and that Pi
-searches natively beside `~/.agents/skills/`, following the Agent Skills
-convention, so a KB that declares skills there works in irori and outside it
-without a second copy.
+`.agents/skills/<name>/SKILL.md`, in the KB's schema layer, is where irori
+writes a new skill. The directory is the provider-neutral location Codex reads
+as repository-scope skills and the Antigravity CLI reads as workspace skills,
+following the Agent Skills convention, so a KB that declares skills there works
+in irori and outside it without a second copy.
 
 Corrected 2026-09-21: this paragraph previously said claudian used the same
 directory as its vault store. It does not — it reads `.claude/skills` and
@@ -28,10 +35,43 @@ directory as its vault store. It does not — it reads `.claude/skills` and
 `SlashCommandStorage.ts` at version 2.3.1), and `.agents` appears nowhere in its
 source. The directory is still the right one, on the evidence above, but a KB's
 skills are not visible to claudian without a second copy there. irori does not write into it, generate per-runtime stubs, or change a
-native CLI's own skill configuration.
+native CLI's own skill configuration. (Since 0.3.47 irori reads `.claude/skills`
+and changes a skill kept there when the person edits it in the Schema settings;
+it still makes no skill there.)
 
-Since 0.2.33, irori gives Claude Code these skills itself
-([ADR 049](decisions/049-skills-for-claude-code.md)). Each Claude Code run that
+Since 0.3.47 a skill is also read where a CLI keeps its own
+([ADR 090](decisions/090-the-schema-a-folder-already-has.md),
+`skillRoots` in `src/domain/schema-sources.ts`): a folder registered as a Vault,
+a Container or a Corpus often has skills written for one CLI before irori saw
+it.
+
+| Skill folder | Read by itself by | Reading rule |
+| --- | --- | --- |
+| `.agents/skills/<name>` | Codex, Antigravity CLI | Agent Skills: `name` matches the folder, `description` required |
+| `.claude/skills/<name>` | Claude Code | Claude Code's: the folder names the skill whatever `name` the front matter gives, front matter is not required, and without a `description` the first line that says something describes it |
+| `.codex/skills/<name>` | Codex | Agent Skills |
+
+- **One list.** The composer, the Schema settings, a run that names a skill and
+  the reach view read all three folders. A name in several is one skill, taken
+  from the first of `.agents/skills`, `.claude/skills`, `.codex/skills` that
+  holds a package of it, a retired or unreadable one too. A folder without a
+  `SKILL.md` or a `RETIRED.md` takes no name.
+- **Every CLI gets every skill as its own.** A package in a folder the CLI does
+  not read is given the way that CLI takes skills, with the shared Schema's
+  skills (below, and [HARNESSES](HARNESSES.md#schema-sources-adr-090)): links
+  for Claude Code, links in an extra skill root for Codex, copies in an added
+  workspace folder for the Antigravity CLI. A name the CLI's own folder has is
+  left to the CLI.
+- **The words name them too.** A skill given from `.claude/skills` or
+  `.codex/skills` is also listed in the folder's Schema words with where it is
+  kept (`prompts/folder-schema.ts`), so a CLI that refused it still hears of it
+  and an agent that changes it changes the original, not a copy.
+- **Nothing is moved.** irori does not tidy a Schema into one place: a skill is
+  edited, renamed and deleted in the folder it is in.
+
+Since 0.2.33, irori gives Claude Code the skills of `.agents/skills` itself
+([ADR 049](decisions/049-skills-for-claude-code.md)), and since 0.3.47 those of
+`.codex/skills` too. Each Claude Code run that
 irori starts gets a folder of links in irori's data directory,
 `.claude/skills/<name>` pointing at each skill folder. irori passes that folder
 to Claude Code as an additional directory and removes it when the run ends.
@@ -49,14 +89,17 @@ description: Files yesterday's journal entries into the library.
 Only ever append.
 ```
 
-`name` must match the directory, which is lowercase letters, digits and hyphens.
-`description` is at most 1024 characters, the Agent Skills limit, and appears
+In `.agents/skills` and `.codex/skills`, `name` must match the directory, which
+is lowercase letters, digits and hyphens, and `description` is required. In
+`.claude/skills` the directory is the name and both keys may be absent, as
+above. `description` is at most 1024 characters, the Agent Skills limit, and appears
 beside the name in the picker. A longer one does not stop the skill from
 loading: irori cuts it to 1024 characters, as Codex does in its own list, and
 marks the skill 要確認 in Schema settings with the length it found. Quoted and
 folded YAML scalars are accepted; additional metadata may be structured and,
 apart from the `roles` and `projects` keys below, is not interpreted by irori.
-The whole file is at most 16 KiB in UTF-8, and at most 50 packages are listed.
+The whole file is at most 16 KiB in UTF-8, and at most 50 packages are listed
+across the three folders.
 
 ## What the user sees
 
@@ -96,10 +139,10 @@ item opens a form on the stage (`src/app/SchemaSettings.tsx`):
 
 | Group | Files behind it | Form |
 | --- | --- | --- |
-| 指示 / Instructions | `AGENTS.md` at the brain's root, and `AGENTS.md` in any knowledge folder (labelled by the folder) | Markdown body; a new one picks the root or a knowledge folder without one |
-| スキル / Skills | `.agents/skills/<name>/SKILL.md` and the package's other files | Name (the `skillName` rule; renaming renames the folder), description, instructions, and attached files: add by name and text or import a text file from disk, edit, delete |
-| ルール / Rules | `.claude/rules/*.md` | File name and Markdown body |
-| フック / Hooks | the `hooks` key of `.claude/settings.json` | Event (Claude Code's `PreToolUse` … `PreCompact`), optional matcher, command |
+| 指示 / Instructions | `AGENTS.md` at the brain's root, and `AGENTS.md` in any knowledge folder (labelled by the folder); since 0.3.47 also a `CLAUDE.md`, `.claude/CLAUDE.md` or `GEMINI.md` the folder has | Markdown body; a new one picks the root or a knowledge folder without one, and is an `AGENTS.md` |
+| スキル / Skills | `<skill folder>/<name>/SKILL.md` and the package's other files, in `.agents/skills`, `.claude/skills` or `.codex/skills`; one kept in a CLI's own folder carries that folder's name (`.claude`, `.codex`) | Name (the `skillName` rule; renaming renames the folder, within the skill folder it is in), description, instructions, and attached files: add by name and text or import a text file from disk, edit, delete. A new skill goes to `.agents/skills` |
+| ルール / Rules | `.claude/rules/*.md` and, since 0.3.47, `.agents/rules/*.md` | File name and Markdown body. A new rule goes to `.claude/rules` |
+| フック / Hooks | the `hooks` key of `.claude/settings.json`; since 0.3.47 `.codex/hooks.json` and `.agents/hooks.json` are named with the CLI that runs them | Event (Claude Code's `PreToolUse` … `PreCompact`), optional matcher, command. A CLI's own hook file opens as a file |
 
 Storage is unchanged: each setting stays an ordinary file in the KB, versioned
 by Git as before. The folder icon in the Schema heading (ファイルとして表示 / Show
@@ -118,16 +161,21 @@ JSON; a malformed `hooks` value is reported, not overwritten. Hooks of another
 `type` than `command` are listed but edited as a file. Hooks are written in
 Claude Code's shape. Claude Code runs them itself, and irori runs them with the
 same meaning for every other CLI ([ADR 058](decisions/058-every-schema-setting-reaches-every-cli.md),
-[HARNESSES](HARNESSES.md#schema-reach-adr-058)). Under Rules and Hooks, the
-settings say how each reaches every CLI. The list is
+[HARNESSES](HARNESSES.md#schema-reach-adr-058)). The hooks of
+`.codex/hooks.json` and `.agents/hooks.json` are run by their own CLI alone:
+each is written against that CLI's events, tool names and input, so irori names
+the file and does not run it for another CLI
+([ADR 090](decisions/090-the-schema-a-folder-already-has.md) decision 7). Under
+Rules and Hooks, the settings say how each reaches every CLI. The list is
 not every setting that runs code: `env` and `apiKeyHelper` in
-`.claude/settings.json`, `.mcp.json`, OpenCode and Pi plugins and a connected
+`.claude/settings.json`, `.mcp.json`, `.codex/config.toml` and a connected
 folder's `.claude` run too. The Hooks group says so, and when a vault's ones change
 irori lists them for the person to confirm before an agent runs.
 
 All reads and writes go through four `HostAPI` methods: `schemaSettings`,
 `readSchemaFile`, `writeSchemaFile` and `moveSkill` (`src/host/schema-settings.ts`).
-They accept only the paths `settingKind` names — the ones above, and within a
+They accept only the paths `settingKind` names — the ones above, a CLI's own
+hook file excepted, and within a
 skill package plain names at most four levels deep, never hidden and never
 `RETIRED.md` — in the layer each belongs to, inside the brain. No folder on the
 way or the file itself may be an alias, except a folder linked to a folder of
@@ -176,18 +224,17 @@ own skill wins a name both have, and a run naming a skill its Schema lacks
 takes the shared one.
 
 No CLI reads the shared Schema's folder, so irori also gives each one the
-shared skills as skills of its own (`sharedSkillReach` in
+shared skills as skills of its own (`givenSkillReach` in
 `src/domain/schema-reach.ts`): Claude Code links in an added folder
-([ADR 049](decisions/049-skills-for-claude-code.md)), Pi `--skill` folders
-([ADR 058](decisions/058-every-schema-setting-reaches-every-cli.md)), and since
-0.2.84 ([ADR 066](decisions/066-shared-skills-are-every-clis-own.md)) Codex a
-folder of links as an extra skill root (`skills/extraRoots/set`), OpenCode a
-folder of copies its skill paths gain through irori's plugin, and the
-Antigravity CLI copies in an added workspace folder. These are
+([ADR 049](decisions/049-skills-for-claude-code.md)), and since 0.2.84
+([ADR 066](decisions/066-shared-skills-are-every-clis-own.md)) Codex a folder
+of links as an extra skill root (`skills/extraRoots/set`) and the Antigravity
+CLI copies in an added workspace folder. For those two the folder is
 `given-skills/<conversation>/.agents/skills` in irori's data directory, removed
-when the run ends. A name that is a folder in the vault's own `.agents/skills`
-is not given. Hermes Agent hears them listed only. A vault on an SSH host gets
-no shared Schema yet.
+when the run ends. Since 0.3.47 the same folders carry the vault's own skills
+kept where the CLI does not read them. A shared skill whose name the vault's
+own skills have, in any of the three skill folders, is not given. A vault on an
+SSH host gets no shared Schema yet.
 
 ## Roles and projects
 
@@ -195,11 +242,9 @@ A skill can say who it is for. The Agent Skills specification reserves
 `metadata` for "additional properties not defined by the Agent Skills spec" as
 a map from string keys to string values
 ([specification, `metadata` field](https://agentskills.io/specification)),
-and every harness ignores keys it does not know there: Codex reads only
+and a harness ignores keys it does not know there: Codex reads only
 `metadata.short-description` (`codex-rs/skills/src/parser.rs` at
-`rust-v0.155.1`), OpenCode's loader checks `name` alone
-(`packages/opencode/src/skill/index.ts` at `v1.18.30`), and Pi's documentation
-lists `metadata` as "arbitrary key-value mapping". irori reads two keys:
+`rust-v0.155.1`). irori reads two keys:
 
 ```markdown
 ---
@@ -250,15 +295,14 @@ replacement: journal
 A longer explanation may follow; irori does not read it.
 ```
 
-`.agents/skills/<name>/RETIRED.md` replaces the package's `SKILL.md`, which is
+`<skill folder>/<name>/RETIRED.md` replaces the package's `SKILL.md`, which is
 deleted. `retired` is a date, `reason` is at most 400 characters, and
 `replacement` is an optional skill name. The file must not declare `name` or
-`description`: Pi discovers a nested Markdown file under `.agents/skills` as a
-skill once its front matter carries a non-empty `description`
-(`packages/coding-agent/src/core/skills.ts` at 0.86.1, and CHANGELOG 0.84.3),
-while Codex, OpenCode and Claude Code read only `SKILL.md`, and Claude Code does
-not read `.agents` at all. A marker that carries either key is reported as a
-problem, as is a package that keeps both files; neither is offered or retired.
+`description`, so that no tool takes the marker for a skill. The rule was made
+for Pi, which irori ran until 0.3.47 and which discovers a nested Markdown file
+under `.agents/skills` as a skill once its front matter carries a non-empty
+`description`; Codex and Claude Code read only `SKILL.md`. A marker that
+carries either key is reported as a problem, as is a package that keeps both files; neither is offered or retired.
 
 irori honours the marker in three places: the composer names the retired skill
 with its date, reason and replacement; a run — selected or queued — that names
@@ -282,22 +326,24 @@ irori launches every harness with the KB root as its working directory. The
 table is what each CLI does from there, with the version whose documentation or
 source states it.
 
-| Harness | Reads the KB's `.agents/skills` | User-scope directories it reads | Same name in both |
+| Harness | The KB's skill folders it reads by itself | User-scope directories it reads | Same name in both |
 | --- | --- | --- | --- |
-| Codex CLI 0.155.1 | Yes: `$CWD/.agents/skills` and every directory up to the repository root (`REPO`) | `~/.agents/skills` (`USER`); `$CODEX_HOME/skills`, `~/.codex/skills` by default, deprecated but still read | Not merged; both appear in the skill selector |
-| Claude Code 2.1.278 | No: project skills are `.claude/skills` only. Inside irori, irori links them into a folder it adds (ADR 049, checked with 2.1.295) | `~/.claude/skills` (personal) | Personal over project; with a linked skill this was not tried |
-| OpenCode 1.18.30 | Yes: `.agents/skills` from the working directory up to the git worktree | `~/.agents/skills`, `~/.claude/skills`, `~/.config/opencode/skills` | Warns "duplicate skill name" and keeps one; which one is not documented |
-| Pi 0.86.1 documentation (0.85.1 is what irori exercised) | Yes, once the project is trusted: `.agents/skills` in the working directory and its ancestors up to the git root. Inside irori, irori names each skill folder with `--skill`, which Pi loads whatever the trust (ADR 058, checked in 0.87.1's source) | `~/.agents/skills`, `~/.pi/agent/skills` | First found wins, and global is loaded before project, so the personal copy wins |
-| Antigravity CLI 1.4.2 changelog (not exercised by irori) | Yes: `.agents/skills`, with the manifests of every `.agents/` from the working directory up to the project root | `~/.gemini/config/skills` | Not stated |
-| Hermes Agent v2026.9.24 documentation (not exercised by irori) | Yes, inside a git checkout once the project is trusted (`hermes skills trust`): `.hermes/skills` and `.agents/skills` at the project root. Inside irori, irori names each skill in the request (ADR 058) | `~/.hermes/skills`; `~/.agents/skills` only when listed in `skills.external_dirs` | Project over local over external, so the KB copy wins |
+| Codex CLI 0.155.1 (the KB's folders read again at rust-v0.177.4) | `$CWD/.agents/skills` and every directory up to the repository root (`REPO`), and the project's `.codex/skills`. Inside irori, irori links `.claude/skills` into an extra skill root (ADR 090) | `~/.agents/skills` (`USER`); `$CODEX_HOME/skills`, `~/.codex/skills` by default, deprecated but still read | Not merged; both appear in the skill selector |
+| Claude Code 2.1.278 | `.claude/skills` only. Inside irori, irori links `.agents/skills` and `.codex/skills` into a folder it adds (ADR 049, checked with 2.1.295; ADR 090) | `~/.claude/skills` (personal) | Personal over project; with a linked skill this was not tried |
+| Antigravity CLI 1.4.2 changelog | `.agents/skills`, with the manifests of every `.agents/` from the working directory up to the project root. Inside irori, irori copies `.claude/skills` and `.codex/skills` into a workspace folder it adds (ADR 090) | `~/.gemini/config/skills` | Not stated |
 
-Sources, read on 2026-09-21:
+The rows of OpenCode, Pi and Hermes Agent left with 0.3.47; they and their
+sources are in this file's history.
+
+Sources, read on 2026-09-21 unless a bullet says otherwise:
 
 - Codex: [Where Codex loads local skills](https://developers.openai.com/codex/skills)
   ("If two skills share the same `name`, Codex doesn't merge them; both can
   appear in skill selectors"), and `codex-rs/ext/skills/src/host_roots.rs` at
   tag `rust-v0.155.1` for the root list, including the deprecated
-  `$CODEX_HOME/skills` root and `/etc/codex/skills` at admin scope.
+  `$CODEX_HOME/skills` root and `/etc/codex/skills` at admin scope; the same
+  file at `rust-v0.177.4`, read on 2026-12-13, for the project's
+  `.codex/skills` (the `skills` folder of every project configuration layer).
 - Claude Code: [Choose where skills load](https://code.claude.com/docs/en/skills.md)
   and "Resolve skills that share a name" on the same page: "With `deploy` in
   both `~/.claude/skills/` and the project's `.claude/skills/`, `/deploy` runs
@@ -305,21 +351,6 @@ Sources, read on 2026-09-21:
   Code through the Agent SDK with `settingSources: ['user', 'project', 'local']`
   (`src/agents/service.ts`), so personal and project skills load as in a
   terminal session.
-- OpenCode: `packages/web/src/content/docs/skills.mdx` at tag `v1.18.30`
-  ("Place files", "Understand discovery", and "Ensure skill names are unique
-  across all locations"), and `packages/opencode/src/skill/index.ts` at the
-  same tag: `discoverSkills` scans `~/.claude` and `~/.agents`, then the
-  project directories, then the config directories; `add` warns on a duplicate
-  name and overwrites the entry, and the files load with unbounded
-  concurrency, so the survivor is whichever parsed last.
-- Pi: `packages/coding-agent/docs/skills.md` at package version 0.86.1
-  ("Locations" and "Name collisions (same name from different locations) warn
-  and keep the first skill found"), CHANGELOG 0.54.0 (added `.agents/skills`
-  discovery) and 0.63.1 (root `.md` files in `.agents/skills` ignored), and
-  `src/core/skills.ts`, where `loadSkills` keeps the first skill under a name.
-- Hermes Agent: `website/docs/user-guide/features/skills.md` on `main`, read
-  on 2026-09-27 ("External Skill Directories", "Project-Local Skills" and
-  "Precedence": `project → local (~/.hermes/skills/) → external_dirs`).
 - Antigravity CLI: the changelog `agy changelog` prints in 1.4.2, read on
   2026-10-19 (1.2.x: a `.agents/` directory's manifests load "from every
   `.agents/` directory between the working directory and the project root",
@@ -335,10 +366,12 @@ The host reads the home directory — only there, only these directories, only
 `<dir>/<name>/SKILL.md` for the names the KB declares or retired — and returns
 home-relative names such as `~/.claude/skills`. No absolute path leaves the
 host, and nothing is written. The renderer combines that with the table above,
-which lives in `src/domain/skill-reach.ts`. Enterprise and admin scopes
+which lives in `src/domain/skill-reach.ts`. Since 0.3.47 a skill kept in
+`.claude/skills` or `.codex/skills` inside the KB is in the view too, with the
+folder it is kept in, so that each CLI's cell follows `nativeSkillRoots`: the
+CLI reads it there, or irori gives it. Enterprise and admin scopes
 (`/etc/codex/skills`, Claude Code's managed settings directory) are not
-checked; neither is a `.claude/skills` or `.codex/skills` directory inside the
-KB itself.
+checked.
 
 ## Boundaries
 
@@ -351,11 +384,12 @@ KB is refused. The chosen name crosses the
 instructions are stated to the agent as the KB's own contract; text captured
 from `contents/` is not, and remains data.
 
-irori supplies the same skill to whichever of Codex, Claude Code, OpenCode and Pi
-is selected, because the instructions travel in the request rather than through
-each CLI's discovery. Codex, OpenCode and Pi additionally find these packages
-natively; irori does not deduplicate that, and a user who selects the skill
-explicitly gets it once in the prompt.
+irori supplies the same skill to whichever of Claude Code, Codex and the
+Antigravity CLI is selected, because the instructions travel in the request
+rather than through each CLI's discovery. Each CLI additionally finds the
+package as a skill of its own, natively or from irori; irori does not
+deduplicate that, and a user who selects the skill explicitly gets it once in
+the prompt.
 
 ## Verification
 
@@ -378,7 +412,15 @@ found there is flagged and that no machine path leaves the host.
 `tests/settings.test.ts` holds the per-KB audience record and its request
 bounds.
 
-`tests/harnesses.test.ts` runs the Pi protocol fixture and asserts the
+`tests/schema-sources.test.ts` (0.3.47) covers the three skill folders in a
+disposable vault: one list across them, the order a name in several is taken
+in, links, retired and unreadable packages, the Claude Code reading rule against
+the Agent Skills rule, the instruction files and rules of each CLI and the
+words made from them, an instruction file that only leads to `AGENTS.md`, and
+the settings listing, editing and moving each where it is kept while a CLI's
+own hook file is refused.
+
+`tests/harnesses.test.ts` runs a protocol fixture and asserts the
 instructions, selected-note context and retained source references reach the
 harness ahead of the user's request, that an undeclared skill fails the run,
 and that a retired one fails with the KB's reason.
@@ -408,8 +450,10 @@ the file toggle.
 
 irori reads `.agents/skills/` and creates it only when the person adds a skill
 in the Schema settings. It likewise creates `.claude/rules/` or
-`.claude/settings.json` only for a rule or hook the person adds there, and never
-creates `.codex/`, `.opencode/` or `.pi/` in a KB. It does not pre-create a
+`.claude/settings.json` only for a rule or hook the person adds there. It
+writes in `.claude/skills/`, `.codex/skills/` or `.agents/rules/` only to change
+a setting the person edits where the folder already keeps it, and never creates
+`.codex/` or another tool's folder in a KB. It does not pre-create a
 directory a user has not asked for. `tests/harnesses.test.ts` holds this as a
 property: the KB's schema-layer entries are identical before and after a turn.
 A retirement marker is likewise read and never written; the reader's role and
@@ -419,8 +463,9 @@ A KB that another tool also writes to is left alone rather than tidied: `.claude
 and `.claudian/`, which claudian creates in a vault when its plugin loads, are
 classified as schema and simply displayed there.
 
-That check covers the Pi and OpenCode adapters through real child processes,
-without a model. Claude Code needs an authorized model turn, so
+That check runs through protocol fixtures, without a model (until 0.3.46 it
+also drove the Pi and OpenCode adapters through real child processes). Claude
+Code needs an authorized model turn, so
 `scripts/real-agents.ts` (`npm run test:agents`) holds the same property there:
 it records every file in the KB's schema layer with its hash before the turn,
 and fails if the turn adds, removes or rewrites one. irori answers each
@@ -448,11 +493,15 @@ skill is not offered to the agent as something it may invoke on its own. Whether
 repository-scope resolution is used instead, is open.
 
 The reach table is a statement about documented versions, not a probe of the
-installed CLI: a newer Codex, Claude Code, OpenCode or Pi that changes its
+installed CLI: a newer Codex, Claude Code or Antigravity CLI that changes its
 locations or its collision rule changes the answer without irori noticing, and
 the table names the version it describes for that reason. The check reads the
-user's home directory only; enterprise and admin scopes, `.claude/skills` and
-`.codex/skills` inside the KB, `CODEX_HOME` set away from `~/.codex`, and Pi's
-trust state are not examined. A retirement marker is checked for shape, not for
+user's home directory only; enterprise and admin scopes and `CODEX_HOME` set
+away from `~/.codex` are not examined. A name kept differently in two CLIs'
+folders is each CLI's own there: Claude Code runs its `.claude/skills/<name>`
+while irori lists the `.agents/skills/<name>` of that name. Other parts of a
+CLI's own Schema (`.claude/commands`, `.agents/workflows`, MCP servers) are not
+read ([ADR 090](decisions/090-the-schema-a-folder-already-has.md)), and the
+three skill folders were not tried on real CLIs for 0.3.47. A retirement marker is checked for shape, not for
 its `replacement` existing. Roles and projects are one choice per KB and per
 device; a reader with two roles chooses one at a time.

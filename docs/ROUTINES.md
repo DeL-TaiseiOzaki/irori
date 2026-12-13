@@ -35,8 +35,11 @@ steps:
 
 - `routine.yaml` is read strictly: an unknown key, a missing `access` or
   `prompt`, a step with both `run` and `agent`, a path leaving the folder, a
-  vault's routine using `agent: irori` (or the reverse), or an access mode
-  the named CLI lacks makes the routine invalid. Its row shows the reason in one
+  vault's routine using `agent: irori` (or the reverse), an access mode the
+  named CLI lacks, or a `cli` irori does not run (since 0.3.47 that includes
+  `opencode`, `pi` and `hermes`,
+  [ADR 090](decisions/090-the-schema-a-folder-already-has.md)) makes the routine
+  invalid. Its row shows the reason in one
   sentence, and it never runs.
 - Up to 20 steps. The folder holds at most 100 files and 5 MiB, and no links;
   `.DS_Store` is ignored.
@@ -62,7 +65,7 @@ The routines page's header has **irori agent に頼む**, **シークレット**
     those the chosen CLI offers), the CLI (the panel's by default) and, with a
     CLI, a model. The access is named as on that CLI, as in the agent panel;
     with the panel's CLI, `default` reads
-    **承認はパネルの CLI 次第（Pi は承認なし）**, since the CLI is the one chosen
+    **承認はパネルの CLI 次第**, since the CLI is the one chosen
     when the run starts. A step's row names it the same way.
   - A program step is a **コマンド** on `PATH` written as a terminal takes it
     (`gh api "a b"`: spaces separate, quotes keep them) or a **ファイル** of
@@ -195,9 +198,8 @@ again every five seconds and whenever a vault's files change.
   vault's routine, or the irori agent with the named vaults handed to it
   (held for the run, as in irori mode). Without `cli`, the CLI is the one
   chosen in that agent's panel when the run starts, so one `access: default`
-  step can run on Claude Code or Codex, which ask when needed, on OpenCode or
-  Hermes Agent, whose own settings decide, on Antigravity CLI, which allows
-  edits without asking, or on Pi, which asks for nothing. Each step is a
+  step can run on Claude Code or Codex, which ask when needed, or on the
+  Antigravity CLI, which allows edits without asking. Each step is a
   conversation of its own for that agent ([CONVERSATIONS](CONVERSATIONS.md)), titled
   **ルーティン: <name>（ステップ n）** and naming the routine's run and the step,
   and its permission requests and questions show in the step as well as in the
@@ -320,7 +322,7 @@ line) and no saved session. Document content cannot start a routine.
 
 ## Verification
 
-- `tests/routines.test.ts` (disposable folders; Pi's protocol fixture for agent
+- `tests/routines.test.ts` (disposable folders; a protocol fixture for agent
   steps): strict `routine.yaml` reading and its reasons; the gate, the
   `[FAILED]` marker and the line difference; an agent step's access named for
   its CLI or the panel's; review before the first run, the difference after a
@@ -397,7 +399,7 @@ line) and no saved session. Document content cannot start a routine.
 - Changes under a vault's contents folders and in vaults that are not Git
   repositories are not in the change record.
 - Agent steps ran on real Claude Code 2.1.280 and Codex 0.156.1 only
-  ([STATUS-HISTORY](STATUS-HISTORY.md)); Pi, OpenCode and Hermes Agent steps are covered by
-  protocol fixtures.
+  ([STATUS-HISTORY](STATUS-HISTORY.md)); Antigravity CLI steps are covered by a
+  protocol fixture.
 - A step's `#!` interpreter is only found when the program starts; a missing
   one fails that step.

@@ -2,6 +2,8 @@
 
 Retired 2026-10-02: irori no longer ships the rclone binary or a Google OAuth client, so packaging, the package smoke and CI no longer download, bundle, sign or check them, and `npm run setup:cloud` is removed. The dated sections below record what was measured and decided at the time and still describe rclone and distributor OAuth as they stood then.
 
+Retired 2026-12-13 (0.3.47, [ADR 090](decisions/090-the-schema-a-folder-already-has.md)): irori no longer runs OpenCode, so the built host no longer requires the OpenCode SDK or eventsource-parser. Packaging keeps what the built host requires, so neither is packaged, and the package smoke no longer imports the OpenCode client. The dated sections below still count and name them as they stood then.
+
 Packages the application never loads, 2026-09-22: packaging keeps under
 `node_modules` only what the host bundle requires and what those packages
 depend on, and the build writes the notices for what Vite bundled. The Linux
@@ -186,7 +188,7 @@ Linux needs the system `zip` command and a display; headless tests use `xvfb-run
 
 The allowlist includes `dist` (with the generated `third-party-notices.txt`), `dist-host`, assets, the `node_modules` the host loads, package metadata, irori's MIT license and third-party notices. Source maps, source/test directories, `.local`, KBs, device data, credentials, logs and website output are excluded. Upstream package notices and Electron/Chromium licenses remain. The Claude SDK's optional native binary packages and the renderer's bundled packages are removed while packaging, as the dated sections above describe.
 
-`test:package` copies the complete Forge output into a temporary Japanese/space-containing path outside the checkout, clears Node module overrides, and launches its own Electron binary with a separate cwd/device directory. It verifies ASAR contents, absence of build tooling, actual SDK imports (including the ESM OpenCode client), startup, typed host note registration/save and normal shutdown. It does not launch a model, authenticate a cloud account, or execute an installer. Playwright supplies only test control; developer Node/npm is not used by the application's host.
+`test:package` copies the complete Forge output into a temporary Japanese/space-containing path outside the checkout, clears Node module overrides, and launches its own Electron binary with a separate cwd/device directory. It verifies ASAR contents, absence of build tooling, actual SDK imports, startup, typed host note registration/save and normal shutdown. It does not launch a model, authenticate a cloud account, or execute an installer. Playwright supplies only test control; developer Node/npm is not used by the application's host.
 
 The ontology follow-up also verifies page reload, saved CSV parsing and the lazy graph renderer inside the relocated application. Root-only Linux container tests use `--no-sandbox --disable-dev-shm-usage`: this VM has a 64 MiB shared-memory mount, and reload exhausted it; the identical package succeeds with Chromium's temporary-file fallback. Normal hosted/native-user tests retain their regular sandbox/shared-memory path. This test setting is not shipped as an application default. Separately, host shutdown now skips renderer draft execution when that renderer has already crashed; the UI regression forcefully crashes a disposable renderer and verifies host close, retaining already persisted work.
 

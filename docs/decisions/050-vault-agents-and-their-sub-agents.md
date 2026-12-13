@@ -8,6 +8,10 @@ the owner's 2026-09-27 answers; [ADR 027](027-shared-schema.md) decision 7; and
 [ADR 033](033-vaults.md) decision 4, which kept `irori call` for Pi and
 Hermes Agent.
 
+_Amended 2026-12-13 (0.3.47,
+[ADR 090](090-the-schema-a-folder-already-has.md)): irori no longer runs
+OpenCode, Pi or Hermes Agent; what is said of them here is history._
+
 ## Context
 
 On Claude Code, Codex and OpenCode, irori wrote a `vault-<slug>` sub-agent

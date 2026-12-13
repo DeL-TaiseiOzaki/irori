@@ -5,6 +5,10 @@ Adds to the queue of [ADR 020](020-parallel-conversations.md) D2 and
 [ADR 034](034-irori-mode-threads.md) D3; one run per conversation, the queue
 itself and its pause after a stop or a failure stay as they are.
 
+_Amended 2026-12-13 (0.3.47,
+[ADR 090](090-the-schema-a-folder-already-has.md)): irori no longer runs
+OpenCode, Pi or Hermes Agent; what is said of them here is history._
+
 ## Context
 
 The owner asked that an instruction typed while an agent works, for a vault

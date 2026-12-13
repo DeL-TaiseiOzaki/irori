@@ -7,6 +7,10 @@ Addresses the "full transcript/history management" that
 [ACCEPTANCE](../ACCEPTANCE.md) leaves open under R04 and R09, and the
 follow-up work [CONVERSATIONS](../CONVERSATIONS.md) lists.
 
+_Amended 2026-12-13 (0.3.47,
+[ADR 090](090-the-schema-a-folder-already-has.md)): irori no longer runs
+OpenCode, Pi or Hermes Agent; what is said of them here is history._
+
 ## Context
 
 Today irori keeps one conversation per hibachi, CLI and exact checkout, and

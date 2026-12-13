@@ -4,6 +4,10 @@ Date: 2026-10-13. Status: owner decision; implemented for 0.2.12.
 Builds on [ADR 039](039-what-a-vault-agent-is-told.md) decision 7 (a CLI's own
 command goes alone).
 
+_Amended 2026-12-13 (0.3.47,
+[ADR 090](090-the-schema-a-folder-already-has.md)): irori no longer runs
+OpenCode, Pi or Hermes Agent; what is said of them here is history._
+
 ## Context
 
 The owner asked whether what Claude Code, Codex and the other CLIs already

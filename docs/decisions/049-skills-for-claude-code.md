@@ -38,6 +38,12 @@ links out of the vault.
    Schema's (ADR 027 D8). A name in the folder's `.claude/skills` is left to
    Claude Code, and a name the folder retired is not taken from the shared
    Schema either.
+   *Revised by [ADR 090](090-the-schema-a-folder-already-has.md) (0.3.47): the run
+   folder's `.codex/skills` are linked too, every folder holding a `SKILL.md`
+   is linked whether or not irori could list it, and a name in several skill
+   folders is taken from the first of `.agents/skills`, `.claude/skills`,
+   `.codex/skills`. OpenCode, Pi and Hermes Agent, named in this ADR, are no
+   longer run.*
 3. **Nothing is written into a vault or the irori agent's folder.** The links
    are removed when the run ends. Links left by a run that did not end (a crash)
    are removed when irori starts again.

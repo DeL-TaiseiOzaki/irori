@@ -147,10 +147,13 @@ Where each CLI looks, as read for this decision:
 - Still not covered:
   - Hooks of `.codex/hooks.json`, `.codex/config.toml` and `.agents/hooks.json`
     reach their own CLI alone (decision 7).
-  - `.claude/commands`, `.agents/workflows`, sub-agents a folder defines
-    (`.claude/agents`, `.codex/agents`) and MCP servers (`.mcp.json`,
+  - `.claude/commands`, `.agents/workflows` and MCP servers (`.mcp.json`,
     `.codex/config.toml`) reach their own CLI alone, and irori does not list
     them.
+  - Sub-agents a folder defines (`.claude/agents`, `.codex/agents`) pass
+    between Claude Code and Codex as
+    [ADR 050](050-vault-agents-and-their-sub-agents.md) says; the Antigravity
+    CLI gets none, and the Schema settings do not list them.
   - `CLAUDE.local.md`, the instruction and rule files of folders above the
     vault, and each person's own folders (`~/.claude`, `~/.codex`,
     `~/.gemini`) are left to each CLI, as before.

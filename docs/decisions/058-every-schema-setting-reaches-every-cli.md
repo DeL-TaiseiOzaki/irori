@@ -46,13 +46,25 @@ The owner answered that all of it must be fixed, and that 1 to 3 are fatal.
    to the CLI; otherwise irori gives it. [`src/domain/schema-reach.ts`](../../src/domain/schema-reach.ts)
    is the table, and [HARNESSES](../HARNESSES.md#schema-reach-adr-058) gives its
    sources.
+   *Revised by [ADR 090](090-the-schema-a-folder-already-has.md) (0.3.47): the
+   CLIs irori runs are Claude Code, Codex and the Antigravity CLI, so what
+   decisions 1 to 5 say of OpenCode, Pi and Hermes Agent is history; and a
+   folder's Schema is also what one of the three keeps in a place of its own
+   ([`src/domain/schema-sources.ts`](../../src/domain/schema-sources.ts)).*
 2. **A folder's rules reach every CLI.** Claude Code reads `.claude/rules`
    itself. Every other CLI hears them in the request
    ([prompts/folder-schema.ts](../../prompts/folder-schema.ts)). They go whole
    while they fit in 32 KiB, otherwise by their files, with the shared rules'
    wording on `paths` front matter. They are said once per session, like the
    shared Schema (digest `schema`), and a session hears when they are gone.
+   *Revised by [ADR 090](090-the-schema-a-folder-already-has.md) (0.3.47): the
+   rules of `.agents/rules`, which the Antigravity CLI reads, reach Claude Code
+   and Codex the same way.*
 3. **Instructions:**
+   *Revised by [ADR 090](090-the-schema-a-folder-already-has.md) (0.3.47):
+   `CLAUDE.md`, `.claude/CLAUDE.md` and `GEMINI.md` are the folder's
+   instructions too, and a CLI that does not read one hears it in the folder's
+   Schema words.*
    - **Claude Code.** From 2.1.277 on, where a CLAUDE.md is in the folder or
      above it, Claude Code is told to read AGENTS.md beside it:
      `pluginConfigs["cc-plugin-agents-md@builtin"].options.instructionFiles =
@@ -90,6 +102,9 @@ The owner answered that all of it must be fixed, and that 1 to 3 are fatal.
      a knowledge folder's AGENTS.md is Schema, not material: Claude Code took it
      for material under the introduction's earlier wording.*
 4. **Skills:**
+   *Revised by [ADR 090](090-the-schema-a-folder-already-has.md) (0.3.47): the
+   skills a folder keeps in `.claude/skills` or `.codex/skills` are given to
+   the CLIs that do not read that folder, as the shared Schema's are (ADR 066).*
    - **Pi.** It is given each skill folder with `--skill`: the folder's own,
      then the shared Schema's whose names the folder lacks. Pi loads `--skill`
      whatever the project's trust.
@@ -104,6 +119,10 @@ The owner answered that all of it must be fixed, and that 1 to 3 are fatal.
    runs a folder's own hooks and gets the shared ones as flag settings (ADR 048).
    For every other CLI, irori runs both itself
    ([src/agents/schema-hooks.ts](../../src/agents/schema-hooks.ts)).
+   *Revised by [ADR 090](090-the-schema-a-folder-already-has.md) (0.3.47): the
+   other CLIs are Codex and the Antigravity CLI. A CLI's own hook file
+   (`.codex/hooks.json`, `.agents/hooks.json`) is named in the settings and run
+   by that CLI alone.*
    - **Claude Code's semantics:**
      - The same standard input, matchers, exit codes and JSON fields, `if`
        (a permission rule such as `Bash(git *)`) on tool events.

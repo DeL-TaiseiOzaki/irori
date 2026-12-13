@@ -8,7 +8,7 @@ contract is [AGENTS.md](../AGENTS.md).
 
 End users should install from the [download site](https://del-taiseiozaki.github.io/irori/) instead.
 
-Requires Node.js **24.15+ (24.x) or 26+**, npm and a desktop session. Pi requires 0.85+; native control probes used OpenCode 1.18.30 and Pi 0.85.1. See [harness compatibility](HARNESSES.md).
+Requires Node.js **24.15+ (24.x) or 26+**, npm and a desktop session. Working with an agent needs an installed and signed-in Claude Code, Codex or Antigravity CLI. See [harness compatibility](HARNESSES.md).
 
 ```sh
 git clone https://github.com/DeL-TaiseiOzaki/irori.git

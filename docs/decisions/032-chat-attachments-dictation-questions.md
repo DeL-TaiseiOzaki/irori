@@ -3,6 +3,10 @@
 Date: 2026-10-11. Status: owner request; implemented for 0.1.96. Extends
 [ADR 017](017-conversation-history.md) and [ADR 020](020-parallel-conversations.md).
 
+_Amended 2026-12-13 (0.3.47,
+[ADR 090](090-the-schema-a-folder-already-has.md)): irori no longer runs
+OpenCode, Pi or Hermes Agent; what is said of them here is history._
+
 ## Context
 
 The owner asked for the irori agent's and the hibachi agents' chat to match

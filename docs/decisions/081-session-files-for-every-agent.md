@@ -7,6 +7,10 @@ D9 (agents are not given the conversations folder). Uses
 [ADR 075](075-the-irori-command-has-what-the-window-has.md) (the `irori`
 command).
 
+_Amended 2026-12-13 (0.3.47,
+[ADR 090](090-the-schema-a-folder-already-has.md)): irori no longer runs
+OpenCode, Pi or Hermes Agent; what is said of them here is history._
+
 ## Context
 
 The owner asked on 2026-12-05 for every conversation held through irori on a

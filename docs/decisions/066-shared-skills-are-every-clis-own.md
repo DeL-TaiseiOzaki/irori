@@ -82,11 +82,19 @@ both the folder's and the shared skills listed.
      Through a link either would change the shared Schema. A link inside a skill
      is copied as what it leads to; one that leads nowhere is left out.
    - Hermes Agent: listed, as before.
+   - *Revised by [ADR 090](090-the-schema-a-folder-already-has.md) (0.3.47): Pi,
+     OpenCode and Hermes Agent are no longer run, the table is
+     `givenSkillReach`, and the same folders carry the skills the run's folder
+     keeps where the CLI does not read them (`.claude/skills`, `.codex/skills`,
+     and `.agents/skills` for Claude Code).*
 2. **The folder's own skill wins.** A shared skill is not given where the
    folder's `.agents/skills` has a folder of its name, a malformed, retired or
    unlisted one too, as the CLI may still load it. For OpenCode, nor where its
    `.claude/skills` or `.opencode/skills` has that name, as OpenCode reads those
    too and keeps one skill of a name.
+   *Revised by [ADR 090](090-the-schema-a-folder-already-has.md) (0.3.47): the
+   folder's own skill wins whichever of `.agents/skills`, `.claude/skills` and
+   `.codex/skills` holds it.*
 3. **One place per conversation.** The folder is named by the conversation, not
    the run, so a skill's place is the same on every run of it: OpenCode writes
    each skill's place into its system prompt (`Skill.fmt`). It is made afresh
