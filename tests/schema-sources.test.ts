@@ -114,6 +114,26 @@ test("skills a CLI keeps in its own folder are the vault's skills", async (t) =>
   ]);
 });
 
+test('large skills in every folder list only their metadata and load in full when chosen', async (t) => {
+  const v = await vault(t);
+  const steps = '手順を確認する。\n'.repeat(1_200) + 'Final step.';
+  for (const root of skillRoots) {
+    const name = root.split('/')[0].slice(1);
+    const header =
+      root === '.claude/skills' ? '' : `---\nname: ${name}\ndescription: Review.\n---\n`;
+    await v.write(`${root}/${name}/SKILL.md`, header + steps);
+  }
+
+  const { scopeId } = await v.register();
+  const { skills, problems } = await readSkills(v.files, scopeId);
+  assert.deepEqual(problems, []);
+  assert.equal(skills.length, skillRoots.length);
+  for (const item of skills) {
+    assert.ok(!('instructions' in item));
+    assert.equal((await requireSkill(v.files, scopeId, item.name)).instructions, steps);
+  }
+});
+
 test('a name in several skill folders is one skill, taken from the first that holds it', async (t) => {
   if (process.platform === 'win32') return t.skip('directory links need privileges on Windows');
   const v = await vault(t);

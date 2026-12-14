@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
   characters,
-  maxSkillBytes,
   maxSkillDescription,
   maxSkills,
   retirementNotice,
@@ -83,19 +82,19 @@ test('A skill package declares a name matching its directory, a description and 
     /^Error: description: [^[{]*$/,
     'a failure reads as the key and its reason, not as Zod JSON',
   );
-  assert.throws(
-    () => parseSkill('capture', body('capture', 'd', 'x'.repeat(maxSkillBytes))),
-    /at most/,
-  );
-  assert.throws(
-    () => parseSkill('capture', body('capture', 'd', 'あ'.repeat(Math.ceil(maxSkillBytes / 3)))),
-    /bytes/,
-    'the package limit is measured as UTF-8 bytes, not JavaScript characters',
-  );
   assert.equal(
     parseSkill('capture', '---\n# a comment\nname: capture\ndescription: d\n---\nB').name,
     'capture',
   );
+});
+
+test('A selected skill keeps the full instructions beyond 16 KiB in the request', () => {
+  for (const text of ['x'.repeat(24_000), 'あ'.repeat(9_000)]) {
+    const instructions = `${text}\nFinal step.`;
+    const skill = parseSkill('capture', body('capture', 'Capture notes.', instructions));
+    assert.equal(skill.instructions, instructions);
+    assert.ok(promptWithSkill(skill, 'Start.').includes(instructions));
+  }
 });
 
 test('A skill may name the roles and projects it is for, and a reader who chose one sees it', () => {

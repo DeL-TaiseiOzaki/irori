@@ -30,7 +30,7 @@ import {
 } from '../domain/conversation';
 import { agentAccessLabel, agentAccessOptions, conversationAccess } from '../domain/agent-access';
 import { conversationRun } from '../domain/agent-effort';
-import { retirementNotice, type AgentSkill, type SkillProblem } from '../domain/skills';
+import { retirementNotice, type SkillProblem, type SkillSummary } from '../domain/skills';
 import { t } from '../domain/i18n';
 import { baseName } from '../domain/paths';
 import { useDraft } from './useDraft';
@@ -198,7 +198,7 @@ export function AgentColumn({
   accessChoice?: AgentAccess;
   /** The access a new conversation starts in, from the settings. */
   preferredAccess: AgentAccess;
-  skills: AgentSkill[];
+  skills: SkillSummary[];
   skillsRetired: Parameters<typeof retirementNotice>[0][];
   skillProblems: SkillProblem[];
   instructionFile?: string;

@@ -33,9 +33,11 @@ const skill = async (name: string, text: string, at = path.join(root, '.agents',
   await mkdir(path.join(at, name), { recursive: true });
   await writeFile(path.join(at, name, 'SKILL.md'), text);
 };
+// The final instruction falls beyond the former 16 KiB limit.
+const steps = '前日の記録を確認する。\n'.repeat(800) + 'Only ever append.';
 await skill(
   'distill',
-  '---\nname: distill\ndescription: Files yesterday into the library.\n---\n\nOnly ever append.\n',
+  `---\nname: distill\ndescription: Files yesterday into the library.\n---\n\n${steps}\n`,
 );
 await skill(
   'promote',
@@ -178,7 +180,7 @@ try {
     .split('\n')
     .map((line) => JSON.parse(line))
     .find((entry) => entry.type === 'prompt').message as string;
-  expect(sent).toContain('Only ever append.');
+  expect(sent).toContain(steps);
   expect(sent).not.toContain('Copy, never move.');
   expect(sent.indexOf('Only ever append.')).toBeLessThan(sent.indexOf('sort out yesterday'));
 

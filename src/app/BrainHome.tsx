@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { hasLayer, kindName, kindWord, knowledgeFolder, layerLabel } from '../domain/layers';
 import type { CloudConnection, Entry, Layer, Space } from '../domain/types';
 import type { GitStatus } from '../domain/git';
-import type { AgentSkill } from '../domain/skills';
+import type { SkillSummary } from '../domain/skills';
 import { agentNames } from '../domain/types';
 import { categoryIcon, categoryName } from '../domain/brains';
 import { classify } from '../domain/scopes';
@@ -127,7 +127,7 @@ export function BrainHome({
   roots?: Listing;
   git?: GitStatus;
   connections: CloudConnection[];
-  skills: AgentSkill[];
+  skills: SkillSummary[];
   /** The Schema card shows only with the vault agent (ADR 021). */
   schemaLayer: boolean;
   daily: boolean;

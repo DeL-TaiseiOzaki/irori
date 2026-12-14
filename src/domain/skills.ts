@@ -7,7 +7,6 @@ export const skillFile = 'SKILL.md';
 /** Replaces SKILL.md when a KB retires a skill on purpose; see docs/SKILLS.md. */
 export const retiredFile = 'RETIRED.md';
 export const maxSkills = 50;
-export const maxSkillBytes = 16 * 1024;
 /** The Agent Skills specification's limit on `description`. No CLI irori runs drops a
  * skill past it: Codex cuts the summary there, as irori does. */
 export const maxSkillDescription = 1024;
@@ -32,10 +31,10 @@ export const skillAudience = z.object({
 });
 export type SkillAudience = z.infer<typeof skillAudience>;
 
-export type AgentSkill = {
+/** The picker needs only metadata. The host reads the chosen skill again at run time. */
+export type SkillSummary = {
   name: string;
   description: string;
-  instructions: string;
   path: string;
   /** Roles and projects the skill is for; empty means everyone. */
   roles: string[];
@@ -45,6 +44,7 @@ export type AgentSkill = {
   /** What irori had to change to offer the skill, such as a description cut to the limit. */
   notice?: string;
 };
+export type AgentSkill = SkillSummary & { instructions: string };
 export type RetiredSkill = {
   name: string;
   retired: string;
@@ -54,13 +54,13 @@ export type RetiredSkill = {
 };
 export type SkillProblem = { directory: string; message: string };
 export type SkillListing = {
-  skills: AgentSkill[];
+  skills: SkillSummary[];
   retired: RetiredSkill[];
   problems: SkillProblem[];
 };
 
 /** A skill scoped to roles or projects shows only to a reader who chose one of them. */
-export function skillVisible(skill: AgentSkill, audience: SkillAudience) {
+export function skillVisible(skill: SkillSummary, audience: SkillAudience) {
   const fits = (declared: string[], chosen?: string) =>
     !declared.length || !chosen || declared.includes(chosen);
   return fits(skill.roles, audience.role) && fits(skill.projects, audience.project);

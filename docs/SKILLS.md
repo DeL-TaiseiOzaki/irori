@@ -91,8 +91,11 @@ loading: irori cuts it to 1024 characters, as Codex does in its own list, and
 marks the skill 要確認 in Schema settings with the length it found. Quoted and
 folded YAML scalars are accepted; additional metadata may be structured and,
 apart from the `roles` and `projects` keys below, is not interpreted by irori.
-The whole file is at most 16 KiB in UTF-8, and at most 50 packages are listed
-across the three folders.
+
+Skill files use the same UTF-8 reader as other text files (currently up to
+2 MiB per file). irori lists at most 50 packages across the three folders.
+Only the metadata goes to the picker. When a run starts, the host reads the
+chosen skill again and includes its full instructions in the request.
 
 ## What the user sees
 
@@ -383,8 +386,9 @@ the prompt.
 
 `tests/skills.test.ts` covers front-matter parsing including BOM, CRLF, quoted and
 folded values, comments, structured optional metadata, a repeated key, a name
-that disagrees with its directory, UTF-8 byte limits and an empty body; roles
-and projects in both string and list form, an invalid name, and the visibility
+that disagrees with its directory and an empty body. It checks that long ASCII
+and Japanese instructions reach the prompt in full. It also covers roles and
+projects in both string and list form, an invalid name, and the visibility
 rule for each combination of declaration and choice; the retirement marker's
 required fields, a marker that declares `description` or `name`, and the
 notice sentence; the composed prompt ordering; the run input accepting a skill
@@ -400,11 +404,12 @@ found there is flagged and that no machine path leaves the host.
 `tests/settings.test.ts` holds the per-KB audience record and its request
 bounds.
 
-`tests/schema-sources.test.ts` (0.3.47) covers the three skill folders in a
-disposable vault: one list across them, the order a name in several is taken
-in, links, retired and unreadable packages, the Claude Code reading rule against
-the Agent Skills rule, the instruction files and rules of each CLI and the
-words made from them, an instruction file that only leads to `AGENTS.md`, and
+`tests/schema-sources.test.ts` covers the three skill folders in a disposable
+vault. It checks the combined list, metadata and full instructions for large
+skills, precedence for duplicate names, links, retired and unreadable packages,
+the reading rules for Claude Code and Agent Skills, the instruction files and
+rules of each CLI and the words made from them, an instruction file that only
+leads to `AGENTS.md`, and
 the settings listing, editing and moving each where it is kept while a CLI's
 own hook file is refused.
 
@@ -416,8 +421,8 @@ and that a retired one fails with the KB's reason.
 under a disposable home directory: option order, the unreadable package notice,
 the retired notice, the role selector narrowing the list and writing only the
 device record, the reach view naming `~/.claude/skills` and the retired name
-without the machine path, delivery to the fixture, the recorded status, and
-that a second space without skills shows no picker.
+without the machine path, delivery of a large skill to the fixture in full,
+the recorded status, and that a second space without skills shows no picker.
 
 `tests/schema-settings.test.ts` covers which paths are settings, the skill form
 keeping other front matter and agreeing with the host's YAML reader, hook
