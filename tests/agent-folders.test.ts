@@ -42,12 +42,14 @@ test("each workspace may choose the irori agent's folder; the default stays ~/ir
   assert.equal(you.rootOf(id, home), fallback);
   // The screens follow the workspace on show.
   assert.equal(you.rootOf(id), fallback);
-  you.show(work);
-  assert.equal(you.rootOf(id), chosen);
-  assert.equal((await you.status()).root, chosen);
-  assert.equal((await you.status()).chosen, true);
-  // Each folder is set up by itself; the shared Schema stays in the default one.
-  await you.create();
+  await you.inWorkspace(work, async () => {
+    assert.equal(you.rootOf(id), chosen);
+    assert.equal((await you.status()).root, chosen);
+    assert.equal((await you.status()).chosen, true);
+    // Each folder is set up by itself; the shared Schema stays in the default one.
+    await you.create();
+  });
+  assert.equal(you.rootOf(id), fallback);
   assert.equal((await you.status(work)).state, 'ready');
   assert.equal((await you.status(home)).state, 'missing');
   await assert.rejects(you.sharedFolder(), /既定のフォルダ/);
@@ -71,6 +73,39 @@ test("each workspace may choose the irori agent's folder; the default stays ~/ir
   await assert.rejects(you.choose(work, path.join(base, 'missing'), roots), /見つかりません/);
   // The default itself is the default.
   assert.deepEqual(await you.choose(work, fallback, roots), { path: fallback, chosen: false });
+});
+
+test('overlapping window requests keep their own workspace through queued folder operations', async (t) => {
+  const { base, files, you } = await device(t);
+  const { id, root } = await you.load();
+  const roots = files.list().map((space) => space.root);
+  const a = path.join(base, 'agent A');
+  const b = path.join(base, 'agent B');
+  await Promise.all([mkdir(a), mkdir(b)]);
+  await Promise.all([you.choose(work, a, roots), you.choose(home, b, roots)]);
+  const restarted = new YourAiService(files.dataDir, base);
+  await restarted.load();
+  assert.equal(restarted.rootOf(id, work), a);
+  assert.equal(restarted.rootOf(id, home), b);
+
+  const first = you.inWorkspace(work, async () => {
+    await you.create();
+    assert.equal(you.rootOf(id), a);
+    assert.equal(you.rootOf(id, home), b);
+    assert.equal((await you.schemaFolder()).root, a);
+    await assert.rejects(you.sharedFolder(), /既定のフォルダ/);
+  });
+  const second = you.inWorkspace(home, async () => {
+    await writeFile(path.join(b, 'AGENTS.md'), 'Second window');
+    await first;
+    assert.equal((await you.status()).root, b);
+    assert.equal((await you.read('AGENTS.md')).text, 'Second window');
+    assert.equal((await you.schemaFolder(work)).root, a);
+    assert.equal((await you.addStandardSkills()).root, b);
+  });
+  await Promise.all([first, second]);
+  assert.equal(you.rootOf(id), root);
+  assert.equal((await you.status()).state, 'missing');
 });
 
 test("a path in a reply is found where its writer works, then in the workspace's other folders", async (t) => {

@@ -365,9 +365,14 @@
 .routine-secret-form h2 {
   overflow-wrap: anywhere;
 }
+.routine-access,
 .review-secrets {
   margin: 0;
   font-size: 12.5px;
+}
+.routine-access {
+  line-height: 1.55;
+  color: var(--tx-2);
 }
 
 /* The editor: the routine's steps as a form, or its routine.yaml. */

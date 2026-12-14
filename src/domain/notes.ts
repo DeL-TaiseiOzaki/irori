@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { t } from './i18n';
 import { defaultKnowledgeFolder, inFolder, knowledgeFolder } from './layers';
+import { classify } from './scopes';
+import type { Space } from './types';
 
 /** Where a KB asks irori to put notes: `.irori/notes.json`, tracked with the KB. */
 export const notesDeclarationFile = '.irori/notes.json';
@@ -23,23 +25,78 @@ export const kbPath = z
 
 const tokenPattern = /\{\{(yyyy|MM|dd|date|datetime)\}\}/g;
 const notePath = kbPath.refine((value) => /\.md$/i.test(value), 'A Markdown note is required');
+const dailyPath = notePath.refine(
+  (value) =>
+    /\{\{(yyyy|MM|dd|date)\}\}/.test(value) &&
+    !/\{\{|\}\}/.test(value.replace(/\{\{(yyyy|MM|dd|date)\}\}/g, '')),
+  'Use {{date}}, {{yyyy}}, {{MM}} or {{dd}} in the daily path',
+);
 
 export const notesDeclaration = z.object({
   schemaVersion: z.literal(1),
   /** Directory offered by the new-note dialog instead of `Notes` in the knowledge folder. */
-  newNoteDirectory: kbPath.optional(),
+  newNoteDirectory: z.union([z.literal('.'), kbPath]).optional(),
   /** Today's note: a path with date tokens, filled from an optional template note. */
   daily: z
     .object({
-      path: notePath.refine(
-        (value) => /\{\{(yyyy|MM|dd|date)\}\}/.test(value),
-        'The daily path needs a date token such as {{date}} or {{yyyy}}/{{MM}}/{{dd}}',
-      ),
+      path: dailyPath,
       template: notePath.optional(),
     })
     .optional(),
 });
 export type NotesDeclaration = z.infer<typeof notesDeclaration>;
+
+/** Keep editable strings even when a path is wrong. Each destination works independently. */
+export interface NoteSettings {
+  hash: string;
+  fields: NotesDeclaration;
+}
+
+/** An explicit dot names the vault root, as for the Knowledge folder. */
+export function noteFolder(space: Pick<Space, 'knowledge'>, directory?: string) {
+  return directory === '.' ? '' : (directory ?? defaultNoteDirectoryOf(space));
+}
+
+/** Checked in the form as well as on the host. A template may live in Schema. */
+export function noteProblems(space: Space, { newNoteDirectory, daily }: NotesDeclaration) {
+  const problems: { directory?: string; daily?: string; template?: string } = {};
+  const knowledge = (value: string) =>
+    classify(space, value) === 'Knowledge_Base' &&
+    !/[\u0000-\u001f\\:*?"<>|]/.test(value) &&
+    value.split('/').every((part) => !part.startsWith('.') && !/[. ]$/.test(part));
+  const destination = t(
+    'ナレッジ層の中の場所を vault からの相対パスで指定してください。',
+    'Use a path from the vault root to a location in Knowledge.',
+  );
+  if (
+    newNoteDirectory !== undefined &&
+    (!notesDeclaration.shape.newNoteDirectory.safeParse(newNoteDirectory).success ||
+      !knowledge(noteFolder(space, newNoteDirectory)))
+  )
+    problems.directory = 'newNoteDirectory — ' + destination;
+  if (daily) {
+    if (!dailyPath.safeParse(daily.path).success)
+      problems.daily = t(
+        'daily.path — {{date}} または {{yyyy}}・{{MM}}・{{dd}} を使って .md ファイルを指定してください。',
+        'daily.path — Specify a .md file using {{date}} or {{yyyy}}, {{MM}} and {{dd}}.',
+      );
+    else if (
+      !knowledge(daily.path) ||
+      !knowledge(dailyNotePath({ schemaVersion: 1, daily }, new Date()))
+    )
+      problems.daily = 'daily.path — ' + destination;
+    if (
+      daily.template !== undefined &&
+      (!notePath.safeParse(daily.template).success ||
+        classify(space, daily.template) === 'contents')
+    )
+      problems.template = t(
+        'daily.template — contents は使えません。Knowledge か Schema の .md ファイルを指定してください。',
+        'daily.template — Choose a .md file in Knowledge or Schema, outside contents.',
+      );
+  }
+  return problems;
+}
 
 const two = (value: number) => String(value).padStart(2, '0');
 

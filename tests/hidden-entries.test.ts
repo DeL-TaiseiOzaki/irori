@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isHiddenEntry, shownEntries } from '../src/domain/hidden-entries';
+import { isHiddenEntry, shownEntries, treeSection } from '../src/domain/hidden-entries';
 
 const entry = (path: string, extra: { connection?: boolean } = {}) => ({
   path,
@@ -37,4 +37,19 @@ test('with hidden files off, dot-named entries leave the list in order, register
     shownEntries(entries, false).map((item) => item.path),
     ['contents/.drive', 'notes', 'AGENTS.md'],
   );
+});
+
+test('a project dotfile is listed once with the own tree until Schema shows its files', () => {
+  const vault = { contents: [] };
+  const container = { contents: [], layers: ['contents' as const] };
+  for (const file of ['.env', '.env.local', '.gitignore', '.vscode/settings.json']) {
+    for (const view of ['off', 'settings'] as const) {
+      assert.equal(treeSection(vault, 'schema', file, view), 'Knowledge_Base');
+      assert.equal(treeSection(container, 'schema', file, view), 'contents');
+    }
+    assert.equal(treeSection(vault, 'schema', file, 'files'), 'schema');
+  }
+  assert.equal(treeSection(vault, 'schema', 'AGENTS.md', 'settings'), 'schema');
+  assert.equal(treeSection(vault, 'schema', '.irori/scope.json', 'off'), 'schema');
+  assert.equal(treeSection(vault, 'contents', 'drive/.env', 'off'), 'contents');
 });

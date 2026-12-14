@@ -10,16 +10,19 @@ Open **Settings** in the app to see its parts listed at the left, in framed grou
 | Group | Part | What it sets |
 | --- | --- | --- |
 | Display | Language and theme | The interface language and the theme |
-| Display | Notes | Markdown font, text size, line spacing, side margins |
+| Display | Notes | Markdown font, text size, line spacing, side margins, code assistance, folding properties |
+| Display | File lists | Show hidden files |
 | Display | What the window shows | The items on the window, such as access, model and branch |
-| Agents | Shared | The access of a new conversation, the shared Schema, and the CLIs on this device |
+| Display | Layout | Reset panel sizes and workspace layout |
+| Agents | Shared | Access for new vault agent conversations, the shared Schema and the CLIs on this device |
 | Agents | irori agent | Its working folder, its Schema, its screen |
-| Agents | vault agent | Turning vault agents on or off, and each vault's Schema |
+| Agents | vault agent | Vault agent availability, model and thinking level for new conversations, and each vault's Schema |
 | Automation | Routines | The JavaScript and Python runtimes |
+| Automation | Terminal | The default local shell |
 | Where vaults live | SSH hosts | The SSH hosts that hold vaults ([vaults on SSH hosts](ssh-hosts.md)) |
 | Account and updates | Account, Updates | Signing in to GitHub, the Git author, the environment saved on GitHub, and app updates |
 
-A choice applies at once. The start screen's **Settings** leave out **Updates** (the start screen has **Check for updates** at its foot), and parts that need a workspace say "Set in a workspace".
+Type a label in English or Japanese into **Filter settings**. For example, **.env** opens **File lists**, **Version** opens **What the window shows**, and **Restore environment** opens **Account**. The start screen also offers **Updates**. Display preferences apply to other windows on this device as soon as they are saved.
 
 ## Language, theme, and notes
 
@@ -27,7 +30,13 @@ Under **Language and theme**, select **日本語** or **English**. This changes 
 
 Under **Notes**, choose the Markdown font (system, sans-serif, rounded, serif, textbook, or monospace), the text size (14 to 20 px), the line spacing, and the side margins. The sample at the top shows each choice at once. Display changes do not alter the Markdown files.
 
-This documentation site also has an **English / 日本語** switch at the top right. It opens the corresponding section in the same article. The site's theme button is independent of the app's settings.
+**Code assistance** applies to source editors and Markdown code blocks. **Fold properties** applies to all pages. Changes made on a page also appear in settings. **Note folder and daily notes** opens the [current vault's note settings](daily-notes.md).
+
+**File lists → Show hidden files** includes files and folders beginning with a dot, such as `.env` and `.github`, in the tree and on the vault home. It starts on. Turning it off leaves the files on disk.
+
+**Layout → Reset sizes** restores panel widths, section heights and terminal height across all windows. **Reset layout** brings the current workspace back to one lane showing the focused vault's tree and page. Your files and the **What the window shows** switches stay as they were.
+
+Use **English / 日本語** at the top right of this site to open the corresponding section in the same article. The site's theme is independent of the app's settings.
 
 ## What the window shows
 
@@ -35,8 +44,8 @@ irori's window shows what a note and a conversation need. A conversation's model
 
 | Where | Item | At first | While it is off |
 | --- | --- | --- | --- |
-| Instruction box menu | Access | On | A new conversation starts in the access chosen under **Shared**. A conversation in full access shows it even when this is off |
-| Instruction box menu | Model and thinking level | On | Runs with the last choice, or the CLI's default where none was made |
+| Instruction box menu | Access | On | New vault agent conversations use the choice under **Shared**. Full access always stays visible |
+| Instruction box menu | Model and thinking level | On | Uses the conversation's choices or the defaults for new conversations |
 | Instruction box | Skill | On | No skill goes with a request |
 | Instruction box | Share the person's lines | Off | The lines a person wrote are not told |
 | Column header | Add a column | Off | The button for adding another conversation column is hidden |
@@ -50,17 +59,25 @@ Each lane header always offers **Files**, **Page**, **Agents** and **Terminal**.
 
 ## Agents
 
-The Agents group has three parts: **Shared** for both agents, **irori agent** for the agent of the whole workspace, and **vault agent** for the agent inside each vault.
+Use **Shared** to check CLI availability, access and the shared Schema. The **irori agent** works across a workspace. Each vault has its own **vault agent**.
 
-Under **Shared**, **Access of a new conversation** chooses whether new conversations of the irori agent and the vault agents start in **Standard** or **Full access**. It is Standard by default. With Full access, agents in new conversations run commands and change files without asking. Existing conversations keep their access, and each conversation can be switched. Routine steps follow each step's own setting. The choice is this computer's only and is not part of the environment saved to GitHub. The same part opens the **Shared Schema**, whose instructions, skills, rules and hooks reach every agent (it needs the irori agent set up; see [Schema settings](schema.md)). **CLIs on this device** lists each CLI with its version, or as not found.
+Under **Shared → Access for new vault agent conversations**, choose **Standard** (the default) or **Full access**. The change applies to new vault agent conversations on this device. Existing conversations keep their access.
 
-Under **irori agent**, choose the folder the irori agent works in for this workspace, and open its Schema and its screen. If the irori agent is not set up yet, **Set up** is there too.
+**The irori agent always has full access**, including in routines. With full access the agent can run commands and change files without asking, with all the permissions of your user account. Vault agent routine steps use the access selected for each step.
+
+Open **Shared Schema** for the instructions, skills, rules and hooks available to all agents ([Schema settings](schema.md)). **CLIs on this device** shows each CLI's version or reports that it could not be found.
+
+Set a working folder for each workspace under **irori agent**. Files, Schema and new irori agent terminals use the workspace shown in the requesting window. A running shell stays in its current directory.
+
+Choose **vault agent → Model and thinking level for new conversations** to open the current vault's settings. Select **Last choice** or **Fixed** per CLI. These choices stay on the device. See [AI agents](agents.md).
 
 Turn on the vault agent with the switch under **vault agent**. It is off by default. Off hides the vault agents' columns and Schema, but hand-offs from the irori agent and routines still run a CLI inside the vault, with the vault's agent configuration. While it is on, each vault's Schema opens from there.
 
 ## Updates and routines
 
-**Updates** names the version you use; **Check for updates** looks for a new one. When one is available, choose **Update and restart**.
+With **Updates → Check for updates automatically** on, installed copies check after startup and about once an hour. **Check for updates** is still available when automatic checks are off. Choose **Update and restart** to install an update.
+
+Select a detected shell under **Terminal → Default local shell**. It applies to new local terminals. **Automatic** and unavailable choices use the first available shell. SSH connections use the host's login shell.
 
 To use JavaScript or Python in [routines](routines.md), turn on **JavaScript** or **Python** under **Routines**. Turning Python on downloads uv, and "Downloading and preparing uv…" shows until it is done. Choose the AI CLI at the top of the [AI panel](agents.md), and the model, thinking level and access in the menu under the instruction box.
 
@@ -85,7 +102,7 @@ Signing in from irori fills in whichever of the two is not set yet from the acco
 | Saved | Not saved |
 | --- | --- |
 | Vaults with a GitHub remote (as their repository names), workspaces | Vaults without a GitHub remote, folder paths |
-| Display settings, the vault agent switch, the irori agent's CLI and models, the routine runtimes, **What the window shows** | The access of a new conversation, SSH hosts |
+| Display settings (including code assistance, folding properties, hidden files and **What the window shows**), vault agent switch, irori agent CLI and models, routine runtimes | Access for new conversations, vault model and thinking defaults, layouts, local shell, automatic update checks, SSH hosts |
 | The irori agent's routines and files, its Schema and the shared Schema among them | Notes, conversations |
 | Routine secrets, only with a passphrase | Credential files such as `.env` |
 

@@ -59,8 +59,8 @@ A review of 0.2.59's sheet also found:
    row with **開く** and a chevron. A row that needs a workspace or the irori
    agent says so where its button would be.
 4. **What each agent part holds.**
-   - **共通**: the access of new conversations (each option with what it does)
-     and the shared Schema.
+   - **共通** sets the access for new vault agent conversations and opens
+     the shared Schema. The irori agent always has full access (ADR 050).
    - **irori agent**: what it is; its working folder for this workspace
      ([ADR 044](044-where-agents-work.md)); setting it up when it is not; its
      Schema; its own screen.
@@ -80,13 +80,24 @@ A review of 0.2.59's sheet also found:
 7. **Account and updates.** The account's error sits in a frame with its details
    folded under a chevron and is read again when the language changes. Updates
    name the version in use.
-8. **The start screen** lists the same groups without 更新, which its footer
-   offers; rows that need a workspace say they are set in one.
+8. **The start screen** also offers 更新 from 0.3.51, so a person can change
+   automatic checks before opening a workspace. Rows that need a workspace
+   or a vault say so.
+9. **Finding a choice.** Search matches a control's visible label in either
+   language. The note display and vault agent pages can open the corresponding
+   section of the active vault's settings. Code assistance and the default
+   fold of properties are device choices shared with the editor.
+10. **Layout and terminal.** A person can reset device panel sizes or restore
+    the current workspace to the focused lane with the tree and page open.
+    Local terminals use a detected shell or the automatic choice. A preference
+    change leaves running terminals and SSH login shells alone.
 
 ## Consequences
 
-- `Settings` keeps the display choices, the runtimes and the part on show;
-  `SettingsSheet` draws the framed side list. A workspace passes
+- The host commits device changes in order and sends the saved record to
+  every window. A window overlays its pending changes until the write returns.
+  Restoring an environment updates the same record. `Settings` keeps the
+  part on show and `SettingsSheet` draws the framed side list. A workspace passes
   `SettingsWorkspace` (its id, the irori agent, its vaults and callbacks), and
   `SchemaDialog` takes `initialOwner`.
 - The UI smokes choose a part (`navigation 設定の項目`) before its choices; the

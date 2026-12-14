@@ -192,7 +192,7 @@ export function AgentColumn({
   modelChoice?: string;
   /** And how much the CLI thinks in it, '' for its own default. */
   effortChoice?: string;
-  /** The model and level a new conversation with this CLI starts with: the last chosen for it. */
+  /** The model and level a new conversation starts with, fixed or last chosen for this CLI. */
   startWith: { model?: string; effort?: string };
   /** The access the person chose for the conversation on show, if they did. */
   accessChoice?: AgentAccess;
@@ -218,8 +218,8 @@ export function AgentColumn({
   seed?: { text: string; placed: () => void };
   /** Opens the irori agent's screen from its mark. */
   onShowSchema?: () => void;
-  onModel: (model: string) => void;
-  onEffort: (effort: string) => void;
+  onModel: (model: string, effort: string) => void;
+  onEffort: (effort: string, model?: string) => void;
   /** A conversation not begun is on show: it keeps the model and level it starts with. */
   onUnbegun: (id: string) => void;
   onAccess: (access: AgentAccess) => void;
@@ -376,7 +376,14 @@ export function AgentColumn({
   const followConversation = useRef(true);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const attachments = useAttachments(report);
-  const commandMenu = useCommandMenu({ scopeId, agent, prompt, setPrompt, field: textarea });
+  const commandMenu = useCommandMenu({
+    scopeId,
+    agentFolder: irori ? you?.root : undefined,
+    agent,
+    prompt,
+    setPrompt,
+    field: textarea,
+  });
   // Something to send: words, or files alone.
   const sendable = !!prompt.trim() || (attachments.refs.length > 0 && !attachments.pending);
 

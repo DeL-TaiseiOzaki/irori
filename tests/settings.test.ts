@@ -28,11 +28,14 @@ const defaults = {
   lineSpacing: 'standard',
   editorAssistance: true,
   propertiesFolded: false,
+  terminalShell: '',
+  automaticUpdateChecks: true,
   hiddenFiles: true,
   vaultAgent: false,
   agentAccess: 'default',
   layouts: {},
   skillAudiences: {},
+  vaultModels: {},
   lanes: {},
   yourAi: { agent: 'claude', models: {} },
   routineRuntimes: [],
@@ -128,6 +131,27 @@ test('hidden files are listed until the person turns them off, which survives a 
   const save = hostArguments.saveDeviceSettings;
   assert.equal(save.safeParse([{ hiddenFiles: false }]).success, true);
   assert.equal(save.safeParse([{ hiddenFiles: 'off' }]).success, false);
+});
+
+test('the local shell and automatic checks keep the old defaults and survive a restart', async () => {
+  const { dir, settings } = await service();
+  await writeFile(path.join(dir, 'device-settings.json'), JSON.stringify({ theme: 'dark' }));
+  const before = await settings.read();
+  assert.equal(before.terminalShell, '');
+  assert.equal(before.automaticUpdateChecks, true);
+  const saved = { terminalShell: '/opt/extra shells/zsh', automaticUpdateChecks: false };
+  const save = hostArguments.saveDeviceSettings;
+  assert.deepEqual(save.parse([saved]), [saved]);
+  assert.equal(save.safeParse([{ terminalShell: 'x'.repeat(4097) }]).success, false);
+  assert.equal(save.safeParse([{ terminalShell: 'sh\0arg' }]).success, false);
+  assert.equal(save.safeParse([{ automaticUpdateChecks: 'false' }]).success, false);
+  await settings.save(saved);
+  await settings.save({ hiddenFiles: false });
+  const after = await new SettingsService(dir).read();
+  assert.equal(after.terminalShell, saved.terminalShell);
+  assert.equal(after.automaticUpdateChecks, false);
+  await settings.save({ terminalShell: '' });
+  assert.equal((await settings.read()).terminalShell, '');
 });
 
 test('folded properties stay folded across a restart', async () => {
@@ -353,4 +377,27 @@ test('the hearth theme is a choice of its own, and its window frame is dark', as
   assert.equal(nativeThemeSource('hearth'), 'dark');
   assert.equal(nativeThemeSource('system'), 'system');
   assert.equal(nativeThemeSource('light'), 'light');
+});
+
+test('restore replaces a saved set of window choices, preserves an absent one and leaves device-only layouts alone', async () => {
+  const { settings } = await service();
+  const lanes = { lab: { lanes: ['a', 'b'], focus: 'a' } };
+  await settings.save({
+    windowItems: { version: true },
+    layouts: { dock: 'size' },
+    lanes,
+    automaticUpdateChecks: false,
+  });
+  assert.deepEqual((await settings.save({ theme: 'dark' }, 'restore')).windowItems, {
+    version: true,
+  });
+  const restored = await settings.save({ windowItems: {} }, 'restore');
+  assert.deepEqual(restored.windowItems, {});
+  assert.equal(windowItemsShown(restored.windowItems).version, false);
+  assert.deepEqual(restored.layouts, { dock: 'size' });
+  const reset = await settings.save({}, 'resetPanels');
+  assert.deepEqual(reset.layouts, {});
+  assert.deepEqual(reset.lanes, lanes);
+  assert.equal(reset.automaticUpdateChecks, false);
+  assert.equal(reset.theme, 'dark');
 });

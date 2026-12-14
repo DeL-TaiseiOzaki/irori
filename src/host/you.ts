@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -20,6 +21,7 @@ import { ifPresent, isMissing, readLocalJson, writeLocalJson } from './local-jso
 import type { SchemaFolder } from './schema-folder';
 import { findSkill } from './skills';
 import { fitParts, readSchemaParts } from './schema-parts';
+import { SerialQueue } from './serial-queue';
 
 const record = z
   .object({ schemaVersion: z.literal(1), id: z.uuid(), root: z.string().min(1) })
@@ -53,8 +55,8 @@ const standardSkill = (name: string) => `.agents/skills/${name}`;
 export class YourAiService {
   private value?: z.infer<typeof record>;
   private chosen: Record<string, string> = {};
-  /** The workspace open in the window: the screens and the terminal use its folder. */
-  private shown?: string;
+  private choices = new SerialQueue();
+  private requestWorkspace = new AsyncLocalStorage<string | undefined>();
   constructor(
     private dataDir: string,
     private home = os.homedir(),
@@ -89,16 +91,20 @@ export class YourAiService {
   defaultFolderNow() {
     return this.value?.root ?? path.join(this.home, 'irori', 'you');
   }
-  /** Which workspace the window shows, for the folder the screens and the terminal use. */
-  show(workspaceId: string | null) {
-    this.shown = workspaceId ?? undefined;
+  /**
+   * A window's request keeps its workspace across awaits and queued operations,
+   * even if another window opens a tab or this window switches tabs meanwhile.
+   * Outside a request the default folder applies. Runs can name their own workspace.
+   */
+  inWorkspace<T>(workspaceId: string | undefined, request: () => T): T {
+    return this.requestWorkspace.run(workspaceId, request);
   }
   /**
    * The irori agent's folder for a workspace, the one on show without one. A
    * chosen folder that is not there, such as one on a drive not mounted yet,
    * gives way to the default meanwhile, as a vault's work folder does.
    */
-  folderOf(workspaceId = this.shown): IroriAgentFolder {
+  folderOf(workspaceId = this.requestWorkspace.getStore()): IroriAgentFolder {
     const fallback = this.defaultFolderNow();
     const chosen = workspaceId ? this.chosen[workspaceId] : undefined;
     if (!chosen) return { path: fallback, chosen: false };
@@ -133,7 +139,11 @@ export class YourAiService {
    * every vault, irori's data and any other irori agent folder (a folder inside
    * another would read that one's instructions too). Nothing is made or moved.
    */
-  async choose(workspaceId: string, chosen: string | null, vaultRoots: string[]) {
+  choose(workspaceId: string, chosen: string | null, vaultRoots: string[]) {
+    // Two windows can change different workspaces in the same choices file.
+    return this.choices.run(() => this.saveChoice(workspaceId, chosen, vaultRoots));
+  }
+  private async saveChoice(workspaceId: string, chosen: string | null, vaultRoots: string[]) {
     const fallback = await this.defaultFolder();
     const records = { ...this.chosen };
     const missing = () => Error(t('フォルダが見つかりません。', 'The folder was not found.'));

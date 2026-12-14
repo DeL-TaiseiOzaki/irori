@@ -11,6 +11,8 @@ To create an empty file, choose **New file** from the **+** menu in the tree or 
 
 **Ctrl+N** (**⌘N** on Mac) opens the file dialog beside the file you are editing. From home, it starts in the Knowledge folder, or at the vault root if the vault has no Knowledge layer. Enter a folder relative to the vault in **Destination folder**. Leave it empty for the vault root. Dotfiles such as `.env` at the root belong to Schema. If a name is taken, choose another name.
 
+Open root files such as `.env` or `.gitignore` in the regular tree even with vault agents off. When you switch Schema to its file tree, they appear there. If they are missing, check **Settings → File lists → Show hidden files**.
+
 When the vault declares page types in `.property/property.json`, **Create note** also asks for the **Type**. The new note starts with that type, its title and the properties the type requires, left empty and marked as required; where the vault records the last change, it names you. Choose **No type** for a plain note. See [properties](properties.md).
 
 ## Write in the editor

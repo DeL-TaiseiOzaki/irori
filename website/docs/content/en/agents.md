@@ -7,7 +7,9 @@ description: Ask local CLIs to read and revise notes, and see what agents reach 
 
 irori runs Claude Code, Codex, or the Antigravity CLI (`agy`) using the CLI and authentication on your computer. Install and authenticate the CLI first.
 
-Choose a CLI at the top of the AI panel. Choose the model and thinking level in the menu opened from the button under the instruction box, which names the model in use; without a choice the CLI's default model runs. Model options come from the installed CLI. Each CLI's version is under **CLIs on this device** in **Shared** of the settings.
+Choose a CLI at the top of the AI panel. The button under the instruction box shows the model in use. Open it to choose a model and effort for that conversation. Model options come from the installed CLI. Each CLI's version is under **CLIs on this device** in **Shared** of the settings.
+
+In **Vault settings → New vault agent conversations**, set a starting model and effort for each CLI on this device. **Last choice** follows the last selection in this vault, starting with the CLI default. To start each new conversation the same way, choose **Fixed**, select a model and an effort where supported, then **Save**. Existing conversations and the irori agent keep their own choices.
 
 ## Ask a vault agent
 
@@ -19,7 +21,9 @@ Try “Extract the decisions from these meeting notes” or “Read the material
 
 ## Check access
 
-A new conversation starts in **Standard**, which follows the CLI's settings: Claude Code and Codex ask when needed, and the Antigravity CLI allows edits on its own. Switch to **Full access** where the CLI supports it. Switch per conversation under **Access** in the same menu as the model. A conversation in full access says so on the button. Access belongs to each conversation: one you switch keeps that access for its later instructions, after a restart too, while other conversations keep theirs. The access a new conversation starts in is chosen under **Access of a new conversation** in **Shared** of the [settings](settings.md) (Standard by default). Available modes differ by CLI.
+The **irori agent** and work it hands off to a vault agent always use **Full access**. They run commands and change files without asking for approval.
+
+For conversations you start directly with a **vault agent**, choose **Access for new vault agent conversations** under **Shared** in [settings](settings.md). The default is **Standard**. Claude Code and Codex ask when needed and the Antigravity CLI allows edits automatically. To change the current conversation, choose **Access** in the same menu as the model. The button indicates full access when it is on. Your choice applies only to that conversation and stays in effect after a restart.
 
 In full access an agent reaches anything your user account can read or write. Through the `irori` command a vault agent reaches its own vault only, but that limit does not apply to the CLI's own tools. A read-only connection is read-only only to irori and to file edits by Claude Code and Codex in standard access; full access, shell commands, the terminal and other CLIs can still write there. A conversation in full access also uses configuration that runs without asking, such as hooks, MCP servers, plugins and project settings, without a question, and its log names what it used. A conversation in standard access asks about such configuration the first time and again after it changes.
 

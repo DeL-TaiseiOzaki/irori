@@ -6,10 +6,12 @@ import { agentNames } from '../domain/types';
 import type { YourAi } from '../domain/you';
 import { t } from '../domain/i18n';
 import {
+  iroriStepNotice,
   routineKey,
   stepAccessLabel,
   stepLabel,
   type Routine,
+  type RoutineAgentInfo,
   type RoutineReviewFile,
   type RoutineRun,
   type RoutineRunState,
@@ -58,9 +60,8 @@ const stepWords: Record<RoutineStepRun['state'], () => string> = {
   unknown: () => t('不明', 'Unknown'),
 };
 
-/** An agent step's vaults, CLI and what its access means there, from `routine.yaml`. */
-function agentMeta(step: RoutineStep) {
-  if (step.kind !== 'agent') return '';
+/** The vaults, CLI and effective access of an agent step. */
+function agentMeta(step: RoutineAgentInfo) {
   const vaults =
     step.vaults === 'all' ? t('すべての vault', 'all vaults') : step.vaults?.join(', ');
   return [vaults, step.cli && agentNames[step.cli], stepAccessLabel(step)]
@@ -97,7 +98,11 @@ function Step({
 }) {
   const kind = record?.kind ?? definition?.kind ?? 'run';
   const label = record?.label ?? (definition ? stepLabel(definition) : '');
-  const meta = definition?.kind === kind ? agentMeta(definition) : '';
+  // A later edit to the file must not change the permissions shown for past runs.
+  const info = record ? record.agentInfo : definition?.kind === 'agent' ? definition : undefined;
+  const meta = info
+    ? agentMeta(info)
+    : record?.conversation && agentNames[record.conversation.agent];
   const state = record?.state;
   return (
     <li className={`routine-step ${state ?? ''}`}>
@@ -287,6 +292,17 @@ function ReviewDialog({
       <div className="modal routine-review">
         <h2>{routine.name}</h2>
         <p className="routine-path mono">{routine.path}</p>
+        {data?.agents.some((agent) => agent.agent === 'irori') ? (
+          <p className="routine-access">{iroriStepNotice()}</p>
+        ) : (
+          data?.agents.map((agent) => (
+            <p className="routine-access" key={agent.step}>
+              {t(`ステップ ${agent.step}`, `Step ${agent.step}`)} · vault agent ·{' '}
+              {agent.cli && `${agentNames[agent.cli]} · `}
+              {stepAccessLabel(agent)}
+            </p>
+          ))
+        )}
         {!!data?.secrets.length && (
           <p className="review-secrets">
             {t('受け取るシークレット', 'Secrets it receives')}:{' '}
@@ -372,6 +388,13 @@ function RoutineCard({
           <Icon name={open ? 'chevronDown' : 'chevron'} size={12} />
           <strong>{routine.name}</strong>
         </button>
+        {!open &&
+          routine.owner === 'irori' &&
+          routine.steps.some((step) => step.kind === 'agent') && (
+            <span className="routine-state" title={iroriStepNotice()}>
+              {t('フルアクセス', 'Full access')}
+            </span>
+          )}
         {routine.problem ? (
           <span className="routine-state invalid">{t('無効', 'Invalid')}</span>
         ) : routine.review !== 'reviewed' ? (

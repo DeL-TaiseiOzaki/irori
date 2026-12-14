@@ -148,10 +148,22 @@ try {
     .locator('.brain-panel')
     .getByRole('button', { name: 'example.js', exact: true })
     .click();
+  const fromSettings = async (enabled: boolean) => {
+    await page.keyboard.press('ControlOrMeta+,');
+    await page
+      .getByRole('navigation', { name: '設定の項目' })
+      .getByRole('button', { name: 'ノートの表示' })
+      .click();
+    await page.getByRole('switch', { name: 'コード支援' }).setChecked(enabled);
+    await page.keyboard.press('Escape');
+    await assistance(page, enabled);
+  };
   const source = page.locator('.document-editor.source .cm-editor');
   const content = source.locator('.cm-content');
   await expect(content).toContainText('function greeting');
   await assistance(page, true);
+  await fromSettings(false);
+  await fromSettings(true);
   await source.evaluate((element) => {
     element.dataset.fixtureIdentity = 'source-original';
   });

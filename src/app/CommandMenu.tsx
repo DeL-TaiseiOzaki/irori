@@ -9,8 +9,7 @@ const host = window.irori;
 // The host keeps each folder's list a minute; this keeps the window from asking on every key.
 const lists = new Map<string, { at: number; list: Promise<AgentCommand[]> }>();
 const keep = 60_000;
-function readCommands(scopeId: string, agent: AgentId) {
-  const key = `${scopeId}\n${agent}`;
+function readCommands(scopeId: string, agent: AgentId, key: string) {
   const kept = lists.get(key);
   if (kept && Date.now() - kept.at < keep) return kept.list;
   const list = host.agentCommands(scopeId, agent);
@@ -29,12 +28,15 @@ const typing = (prompt: string) => /^\/([\w:-]*)$/.exec(prompt)?.[1];
  */
 export function useCommandMenu({
   scopeId,
+  agentFolder,
   agent,
   prompt,
   setPrompt,
   field,
 }: {
   scopeId: string | undefined;
+  /** The irori agent keeps its id while its workspace folder can change. */
+  agentFolder?: string;
   agent: AgentId;
   prompt: string;
   setPrompt: (text: string) => void;
@@ -49,14 +51,14 @@ export function useCommandMenu({
   }>();
   const [active, setActive] = useState(0);
   const [dismissed, setDismissed] = useState<string>();
-  const key = `${scopeId}\n${agent}`;
+  const key = `${scopeId}\n${agent}\n${agentFolder ?? ''}`;
   const wanted = query !== undefined && dismissed !== prompt;
   // Each time the list opens it is read again; the host answers from its minute's copy.
   useEffect(() => {
     if (!wanted || !scopeId) return;
     let current = true;
     setState((previous) => (previous?.key === key && previous.commands ? previous : { key }));
-    readCommands(scopeId, agent).then(
+    readCommands(scopeId, agent, key).then(
       (commands) => current && setState({ key, commands }),
       (error) => current && setState({ key, error: errorText(error) }),
     );

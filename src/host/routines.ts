@@ -4,13 +4,14 @@ import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { z } from 'zod';
 import { t } from '../domain/i18n';
-import { agentIds } from '../domain/types';
+import { agentAccessModes, agentIds } from '../domain/types';
 import type { AgentId, DeviceSettings, Space, WorkspaceProfile } from '../domain/types';
 import type { GitStatus, GitTarget } from '../domain/git';
 import { requireAgentAccess } from '../domain/agent-access';
 import { within } from '../domain/scopes';
 import {
   lineDiff,
+  routineAccess,
   routineKey,
   routineRef,
   routineRunStates,
@@ -82,7 +83,9 @@ export function routineTemplate(name: string, owner: Routine['owner']) {
     ...(owner === 'irori'
       ? [t('    # vaults: all  # 渡す vault', '    # vaults: all  # vaults to hand over')]
       : []),
-    '    access: default # or full-access',
+    owner === 'irori'
+      ? `    access: ${routineAccess(owner, 'default')}`
+      : '    access: default # or full-access',
     '    prompt: |',
     '',
   ].join('\n');
@@ -195,6 +198,14 @@ const runRecord = z.object({
         output: z.string(),
         truncated: z.boolean().optional(),
         detail: z.string().optional(),
+        agentInfo: z
+          .object({
+            agent: z.enum(['irori', 'vault']),
+            cli: z.enum(agentIds).optional(),
+            access: z.enum(agentAccessModes),
+            vaults: z.union([z.literal('all'), z.array(z.string())]).optional(),
+          })
+          .optional(),
         conversation: z
           .object({
             scopeId: z.string(),
@@ -700,6 +711,11 @@ export class RoutineService {
       digest: found.digest,
       confirmedBefore: !!reviewed,
       files,
+      agents: found.steps.flatMap((step, index) =>
+        step.kind === 'agent'
+          ? [{ step: index + 1, agent: step.agent, cli: step.cli, access: step.access }]
+          : [],
+      ),
       secrets: secretsOf(found.steps),
       problem: found.problem,
     };
@@ -747,6 +763,14 @@ export class RoutineService {
         steps: found.steps.map((step) => ({
           kind: step.kind,
           label: stepLabel(step),
+          ...(step.kind === 'agent' && {
+            agentInfo: {
+              agent: step.agent,
+              cli: step.cli,
+              access: step.access,
+              vaults: step.vaults,
+            },
+          }),
           state: 'pending',
           output: '',
         })),
@@ -1097,6 +1121,7 @@ export class RoutineService {
           }
         : undefined);
     const agent = step.cli ?? panel?.agent ?? 'claude';
+    if (record.agentInfo) record.agentInfo.cli = agent;
     const model = step.model ?? (panel?.agent === agent ? panel.model : undefined);
     // The panel's level goes with the panel's model; a step naming its own takes the CLI's default.
     const effort = !step.model && panel?.agent === agent ? panel.effort : undefined;

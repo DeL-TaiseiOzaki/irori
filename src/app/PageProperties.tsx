@@ -15,6 +15,7 @@ import {
 } from '../domain/properties';
 import { relationTarget, relationsFrom } from '../domain/ontology';
 import { linkTo } from '../domain/note-links';
+import { useChoice } from './useChoice';
 import { choosePropertiesFolded, currentPropertiesFolded } from './device-settings';
 import { Icon } from './Icon';
 import { useResource } from './useResource';
@@ -115,7 +116,9 @@ export function PageProperties({
 }) {
   const [raw, setRaw] = useState(false);
   // Folded under the title on every page, until the reader opens them again.
-  const [folded, setFolded] = useState(currentPropertiesFolded);
+  const [folded, setFolded] = useChoice(currentPropertiesFolded, choosePropertiesFolded, (error) =>
+    setProblem(errorText(error)),
+  );
   const [problem, setProblem] = useState('');
   const [adding, setAdding] = useState('');
   const [customName, setCustomName] = useState<string | undefined>();
@@ -248,7 +251,6 @@ export function PageProperties({
         aria-expanded={!shut}
         onClick={() => {
           setFolded(!folded);
-          void choosePropertiesFolded(!folded).catch(() => {});
         }}
       >
         <Icon name={shut ? 'chevron' : 'chevronDown'} size={12} />

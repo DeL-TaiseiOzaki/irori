@@ -18,7 +18,6 @@ import {
   Group as PaneGroup,
   Panel as Pane,
   Separator as PaneSeparator,
-  useDefaultLayout,
   usePanelRef,
 } from 'react-resizable-panels';
 import type { CloudConnection, Document, Entry, Layer, Space } from '../domain/types';
@@ -31,12 +30,12 @@ import { entryNameError } from '../domain/connections';
 import { errorText } from './ErrorMessage';
 import { parentPath } from '../domain/paths';
 import { readDropped } from './dropped';
-import { shownEntries } from '../domain/hidden-entries';
+import { shownEntries, treeSection, type SchemaView } from '../domain/hidden-entries';
 import { useHiddenFiles } from './useHiddenFiles';
 import { Icon, type IconName } from './Icon';
 import { IconButton, Segmented } from './controls';
 import { VaultRepositories } from './VaultRepositories';
-import { layoutStorage } from './device-settings';
+import { usePanelLayout } from './usePanelLayout';
 import { useResource } from './useResource';
 import { useLanguage } from './useLanguage';
 import { RemoteVaultPlace, RemoteVaultState } from './RemoteHosts';
@@ -169,6 +168,7 @@ const DropTarget = createContext<{ over?: string; setOver(path?: string): void }
 export function Tree({
   space,
   layer,
+  schemaView = 'off',
   directory = '',
   depth = 0,
   roots,
@@ -182,6 +182,7 @@ export function Tree({
 }: {
   space: Space;
   layer: Layer;
+  schemaView?: SchemaView;
   directory?: string;
   depth?: number;
   roots?: Listing;
@@ -230,7 +231,8 @@ export function Tree({
   const entries = shownEntries(
     data?.entries.filter(
       (entry) =>
-        entry.layer === layer && !(layer === 'contents' && space.contents.includes(entry.path)),
+        (directory ? entry.layer : treeSection(space, entry.layer, entry.path, schemaView)) ===
+          layer && !(layer === 'contents' && space.contents.includes(entry.path)),
     ) ?? [],
     hiddenFiles,
     space,
@@ -253,38 +255,38 @@ export function Tree({
     requestAnimationFrame(() =>
       selectedRow.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }),
     );
-  }, [target, data, layer, hiddenFiles]);
+  }, [target, data, layer, hiddenFiles, schemaView]);
   const indent = { paddingLeft: 10 + depth * 14 };
   const editable = (entry: Entry) =>
     !!explorer &&
     !entry.blocked &&
-    layer !== 'schema' &&
-    (layer === 'Knowledge_Base' || !!entry.writable);
+    entry.layer !== 'schema' &&
+    (entry.layer === 'Knowledge_Base' || !!entry.writable);
   const actions = explorer?.actions ?? entryActions;
   // A connected folder's name belongs to its connection; the knowledge folder's to the settings.
   const movable = (entry: Entry) =>
     editable(entry) &&
     actions.includes('move') &&
     !entry.connection &&
-    !(layer === 'Knowledge_Base' && entry.path === knowledgeFolder(space));
+    !(entry.layer === 'Knowledge_Base' && entry.path === knowledgeFolder(space));
   // Schema's files are renamed in place and deleted, except irori's own and Git's.
   const schemaItem = (entry: Entry) =>
-    layer === 'schema' && !entry.blocked && !/^\.(irori|git)(\/|$)/.test(entry.path);
+    entry.layer === 'schema' && !entry.blocked && !/^\.(irori|git)(\/|$)/.test(entry.path);
   const renamable = (entry: Entry) =>
     !!explorer?.rename &&
     actions.includes('rename') &&
-    (layer === 'schema' ? schemaItem(entry) : movable(entry));
+    (entry.layer === 'schema' ? schemaItem(entry) : movable(entry));
   const deletable = (entry: Entry) =>
     !!explorer &&
     actions.includes('delete') &&
-    (layer === 'schema' ? schemaItem(entry) : movable(entry));
+    (entry.layer === 'schema' ? schemaItem(entry) : movable(entry));
   const changeable = (entry: Entry) => movable(entry) || renamable(entry) || deletable(entry);
   // Anything shown may be copied out, except the knowledge folder as a whole.
   const copyable = (entry: Entry) =>
     !!explorer?.clip &&
     !entry.blocked &&
-    layer !== 'schema' &&
-    !(layer === 'Knowledge_Base' && entry.path === knowledgeFolder(space));
+    entry.layer !== 'schema' &&
+    !(entry.layer === 'Knowledge_Base' && entry.path === knowledgeFolder(space));
   // A paste on a folder goes into it; on a file, beside it.
   const pasteTarget = (entry: Entry) =>
     entry.directory ? (editable(entry) ? entry.path : undefined) : writable ? directory : undefined;
@@ -369,9 +371,13 @@ export function Tree({
         ? setRenaming(entry.path)
         : explorer.act(entry, action),
   };
+  const rowExplorer = (entry?: Entry) =>
+    entry?.layer === 'schema' && here
+      ? { ...here, actions: actions.filter((action) => action !== 'move') }
+      : here;
   const levelMenu = menu && (
     <ExplorerItems
-      explorer={here}
+      explorer={rowExplorer(menu.entry)}
       scopeId={space.scopeId}
       onOpen={
         menu.entry && !menu.entry.directory && !menu.entry.blocked
@@ -390,7 +396,7 @@ export function Tree({
       cut={!!menu.entry && movable(menu.entry)}
       path={menu.entry?.path ?? directory}
       reveal={!space.host}
-      download={!!space.host && !!menu.entry && layer !== 'schema'}
+      download={!!space.host && !!menu.entry && menu.entry.layer !== 'schema'}
     />
   );
   const level = (
@@ -492,7 +498,7 @@ export function Tree({
                   {marks}
                   <RenameField
                     entry={entry}
-                    layer={layer}
+                    layer={entry.layer}
                     rename={explorer!.rename!}
                     onDone={() => setRenaming(undefined)}
                   />
@@ -566,13 +572,13 @@ export function Tree({
                   {marks}
                   {/* Notes read as titles; Schema files keep their names, as agents know them. */}
                   <span className="filename">
-                    {layer === 'schema' ? entry.name : entry.name.replace(/\.md$/, '')}
+                    {entry.layer === 'schema' ? entry.name : entry.name.replace(/\.md$/, '')}
                   </span>
                   {entry.blocked ? (
                     <span className="badge" title={entry.blocked}>
                       {entry.stray
                         ? t('未登録', 'Unregistered')
-                        : layer === 'contents'
+                        : entry.layer === 'contents'
                           ? t('未接続', 'Not connected')
                           : t('利用不可', 'Unavailable')}
                     </span>
@@ -583,7 +589,7 @@ export function Tree({
               )}
               <EntryMenu entry={entry}>
                 <ExplorerItems
-                  explorer={here}
+                  explorer={rowExplorer(entry)}
                   scopeId={space.scopeId}
                   onOpen={
                     !entry.directory && !entry.blocked ? () => onOpen(space, entry) : undefined
@@ -594,13 +600,13 @@ export function Tree({
                   cut={movable(entry)}
                   path={entry.path}
                   reveal={!space.host}
-                  download={!!space.host && layer !== 'schema'}
+                  download={!!space.host && entry.layer !== 'schema'}
                 />
               </EntryMenu>
               {entry.directory && isOpen && !entry.blocked && (
                 <Tree
                   space={space}
-                  layer={layer}
+                  layer={entry.layer}
                   directory={entry.path}
                   depth={depth + 1}
                   revision={revision}
@@ -719,6 +725,7 @@ const headingHeight = 30;
  */
 function ContentsTrees({
   space,
+  schemaView,
   roots,
   revision,
   selected,
@@ -727,6 +734,7 @@ function ContentsTrees({
   onOpen,
 }: {
   space: Space;
+  schemaView?: SchemaView;
   roots?: Listing;
   revision: number;
   selected?: Selected;
@@ -786,6 +794,7 @@ function ContentsTrees({
       <Tree
         space={space}
         layer="contents"
+        schemaView={schemaView}
         roots={roots}
         revision={revision}
         selected={selected}
@@ -835,7 +844,14 @@ export function VaultSections({
               <Icon name={layerIcons[layer]} size={15} strokeWidth={1.9} className="layer-icon" />
               <span>{layerLabel(space, layer)}</span>
             </span>
-            {explorer && <LayerCreate space={space} layer={layer} explorer={explorer} />}
+            {explorer && (
+              <LayerCreate
+                space={space}
+                layer={layer}
+                explorer={explorer}
+                onNewNote={layer === 'Knowledge_Base' ? explorer.newNote : undefined}
+              />
+            )}
           </div>
           <div className="section-body">
             {layer === 'Knowledge_Base' ? (
@@ -938,6 +954,8 @@ export const BrainPanel = memo(function BrainPanel({
   onSettings,
   explorer,
   schema,
+  schemaView,
+  onSchemaFiles,
   onSplit,
   children,
 }: {
@@ -981,6 +999,8 @@ export const BrainPanel = memo(function BrainPanel({
    * Absent while the vault agent is off, and the section with it.
    */
   schema?: ReactNode;
+  schemaView: SchemaView;
+  onSchemaFiles: (files: boolean) => void;
   /** Opens another vault beside this one (ADR 038); absent when there is none to open. */
   onSplit?: () => void;
   /** The Changes view, owned by the caller. */
@@ -991,7 +1011,7 @@ export const BrainPanel = memo(function BrainPanel({
   // answering for them (ADR 083-087).
   const notes = hasLayer(space, 'Knowledge_Base');
   const [folded, setFolded] = useState<Layer[]>([]);
-  const [schemaFiles, setSchemaFiles] = useState(false);
+  const schemaFiles = schemaView === 'files';
   const refs = {
     schema: usePanelRef(),
     Knowledge_Base: usePanelRef(),
@@ -1003,16 +1023,15 @@ export const BrainPanel = memo(function BrainPanel({
   const target = selected?.scopeId === space.scopeId ? selected.path : undefined;
   useEffect(() => {
     if (!target) return;
-    const layer = classify(space, target);
+    const layer = treeSection(space, classify(space, target), target, schemaView);
     if (shown.some((section) => section.layer === layer) && folded.includes(layer))
       refs[layer].current?.expand();
-  }, [target]);
-  const layout = useDefaultLayout({
-    id: 'irori-brain-sections',
+  }, [target, schemaView]);
+  const layout = usePanelLayout(
+    'irori-brain-sections',
     panelIds,
-    onlySaveAfterUserInteractions: true,
-    storage: layoutStorage,
-  });
+    Object.fromEntries(shown.map(({ layer, defaultSize }) => [layer, defaultSize])),
+  );
   const category = categoryName(space.category);
   const actions: Record<Layer, ReactNode> = {
     schema: (
@@ -1022,7 +1041,7 @@ export const BrainPanel = memo(function BrainPanel({
           aria-pressed={schemaFiles}
           aria-label={t('ファイルとして表示', 'Show as files')}
           title={t('ファイルとして表示', 'Show as files')}
-          onClick={() => setSchemaFiles((value) => !value)}
+          onClick={() => onSchemaFiles(!schemaFiles)}
         >
           <Icon name={schemaFiles ? 'sliders' : 'folder'} size={14} />
         </button>
@@ -1081,6 +1100,7 @@ export const BrainPanel = memo(function BrainPanel({
           key={`${layer}:${knowledgeFolder(space)}`}
           space={space}
           layer={layer}
+          schemaView={schemaView}
           roots={roots}
           revision={revision}
           selected={selected}
@@ -1098,6 +1118,7 @@ export const BrainPanel = memo(function BrainPanel({
       );
     return (
       <ContentsTrees
+        schemaView={schemaView}
         space={space}
         roots={roots}
         revision={revision}
@@ -1224,8 +1245,7 @@ export const BrainPanel = memo(function BrainPanel({
             key={panelIds.join()}
             className="brain-sections"
             orientation="vertical"
-            defaultLayout={layout.defaultLayout}
-            onLayoutChanged={layout.onLayoutChanged}
+            {...layout}
           >
             {shown.map(({ layer, defaultSize }, index) => {
               const open = !folded.includes(layer);

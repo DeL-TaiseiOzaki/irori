@@ -132,7 +132,71 @@ try {
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);
   };
+  for (const [part, target] of [
+    ['ノートの表示', 'ノート'],
+    ['vault agent', 'vault agent の新しい会話'],
+  ]) {
+    await settings.click();
+    await nav.getByRole('button', { name: part, exact: true }).click();
+    await sheet.getByRole('button', { name: '画面のKB の設定を開く' }).click();
+    const section = page.getByRole('region', { name: target, exact: true });
+    await expect(section).toBeFocused();
+    await expect(page.getByRole('heading', { name: 'vault の設定', exact: true })).toBeInViewport();
+    await expect(page.getByRole('button', { name: '保存', exact: true })).toBeInViewport();
+    await expect(section.getByRole('heading', { name: target, exact: true })).toBeInViewport();
+    await page.keyboard.press('Escape');
+    await expect(section).toHaveCount(0);
+  }
   await openItems();
+  const query = sheet.getByRole('searchbox', { name: '設定を検索' });
+  const find = async (section: string, labels: string[]) => {
+    for (const label of labels) {
+      await query.fill(label);
+      await expect(nav.getByRole('button', { name: section, exact: true })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+    }
+  };
+  await find('ノートの表示', [
+    '文字の大きさ',
+    '左右の余白',
+    'コード支援',
+    'Fold properties',
+    'Side margins',
+    '日次ノート',
+    '日次ノートの保存パターン',
+    'Default folder for new notes',
+  ]);
+  await find('ファイル一覧', ['隠しファイルを表示', 'Show hidden files', '.env', '.gitignore']);
+  await find('ターミナル', ['既定のローカルシェル', 'Default local shell']);
+  await find('レイアウト', ['パネル幅', 'Reset layout']);
+  await find('アカウント', ['Git の作成者', '環境を復元', 'Restore environment']);
+  await find('共通', [
+    '新しい会話のアクセス',
+    'Antigravity',
+    'Access for new vault agent conversations',
+  ]);
+  await find('更新', ['更新を確認', 'Check for updates automatically']);
+  await find('画面に出すもの', [
+    'アクセス',
+    'モデルと思考量',
+    'スキル',
+    '人の行を伝える',
+    '列を追加',
+    'セッションボード',
+    'ブランチ',
+    'バージョン',
+    'Access',
+    'Model and thinking level',
+    'Skill',
+    "Share the person's lines",
+    'Add a column',
+    'Session board',
+    'Branch',
+    'Version',
+  ]);
+  await query.fill('');
   await expect(entry).toContainText('4 / 8');
   for (const group of ['入力欄', '会話ヘッダー', '会話の横', 'ステータスバー'])
     await expect(sheet.getByRole('heading', { name: group, exact: true })).toBeVisible();

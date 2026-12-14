@@ -169,6 +169,12 @@ export function BrainHome({
     space,
   ).sort((a, b) => Number(a.directory) - Number(b.directory) || a.name.localeCompare(b.name));
   const schema = { shown: schemaEntries.slice(0, 6), more: Math.max(0, schemaEntries.length - 6) };
+  // When Schema has no card, keep its loose files (such as .env) reachable
+  // from home too. Folders are browsed in the tree.
+  const rootFiles = firstEntries(
+    schemaEntries.filter((entry) => !entry.directory),
+    6,
+  );
   const knowledge = firstEntries(
     shownEntries(
       (knowledgeRoot
@@ -387,6 +393,18 @@ export function BrainHome({
             ))}
             {!runs.length && <small className="home-more">—</small>}
           </Card>
+          {!schemaLayer && rootFiles.shown.length > 0 && (
+            <Card icon="folder" title={t('vault のルート', 'Vault root')}>
+              {rootFiles.shown.map((entry) => (
+                <EntryRow key={entry.path} entry={entry} onOpen={onOpen} />
+              ))}
+              {rootFiles.more > 0 && (
+                <small className="home-more">
+                  {t('ほか ' + rootFiles.more + ' 件', rootFiles.more + ' more')}
+                </small>
+              )}
+            </Card>
+          )}
           {schemaLayer && (
             <Card
               layer="schema"

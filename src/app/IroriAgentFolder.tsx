@@ -4,10 +4,25 @@ import { Button } from './controls';
 import { ErrorMessage } from './ErrorMessage';
 import { useAction } from './useAction';
 import { useResource } from './useResource';
-import { useState } from 'react';
+import { hostEvents } from './host-events';
+import { useEffect, useState } from 'react';
 import './irori-agent-folder.css';
 
 const host = window.irori;
+
+/** The folder and the setup state can also change in another window of this workspace. */
+export function useAgentFolderRevision(workspaceId: string | null) {
+  const [revision, setRevision] = useState(0);
+  useEffect(
+    () =>
+      hostEvents.onEvent((event) => {
+        if (event.type === 'iroriAgentFolder' && event.workspaceId === workspaceId)
+          setRevision((value) => value + 1);
+      }),
+    [workspaceId],
+  );
+  return [revision, setRevision] as const;
+}
 
 /**
  * Where the irori agent works for this workspace (ADR 044): `~/irori/you`
@@ -24,7 +39,7 @@ export function IroriAgentFolderSection({
   showPath?: boolean;
   onChanged: () => void;
 }) {
-  const [revision, setRevision] = useState(0);
+  const [revision, setRevision] = useAgentFolderRevision(workspaceId);
   const folder = useResource(() => host.iroriAgentFolder(workspaceId), [workspaceId], {
     refresh: revision,
   });

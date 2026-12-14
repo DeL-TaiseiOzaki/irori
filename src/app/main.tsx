@@ -1,4 +1,5 @@
 import { Kbd } from '@astryxdesign/core/Kbd';
+import type { SchemaView } from '../domain/hidden-entries';
 import { classify, isPropertyPage } from '../domain/scopes';
 import {
   agentWord,
@@ -9,7 +10,7 @@ import {
   movedPath,
   noLayer,
 } from '../domain/layers';
-import { defaultNoteDirectoryOf } from '../domain/notes';
+import { noteFolder, noteProblems, notesDeclarationFile } from '../domain/notes';
 import { useDraft, flushDrafts } from './useDraft';
 import { stripIndexAt, WorkspaceTabs } from './WorkspaceTabs';
 import { TitleBar } from './TitleBar';
@@ -61,7 +62,12 @@ import type { PathTarget } from '../domain/path-links';
 import type { PathOpener } from './path-links';
 import type { NoteAuthorship, SourceRef } from '../domain/knowledge';
 import { type Conversation, type ConversationSummary, isDamaged } from '../domain/conversation';
-import { conversationRun } from '../domain/agent-effort';
+import {
+  conversationRun,
+  vaultModelFor,
+  vaultModelKey,
+  type VaultModels,
+} from '../domain/agent-effort';
 import { conversationAccess } from '../domain/agent-access';
 import { Dialog } from './Dialog';
 import {
@@ -91,6 +97,8 @@ import {
   chooseAgentAccess,
   chooseEditorAssistance,
   chooseVaultAgent,
+  chooseVaultModels,
+  useDeviceSettings,
   chooseWindowItems,
   chooseYourAi,
   currentAgentAccess,
@@ -100,12 +108,14 @@ import {
   currentWindowItems,
   currentYourAi,
   keepLanes,
-  layoutStorage,
+  resetKeptLanes,
   loadDeviceSettings,
+  watchDeviceSettings,
   watchSystemTheme,
 } from './device-settings';
 import { useLanguage } from './useLanguage';
 import { useChoice } from './useChoice';
+import { usePanelLayout, usePanelReset } from './usePanelLayout';
 import { baseName, parentPath } from '../domain/paths';
 import { t } from '../domain/i18n';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
@@ -115,8 +125,6 @@ import {
   type LayoutChangedMeta,
   Panel as Pane,
   Separator as PaneSeparator,
-  useDefaultLayout,
-  useGroupRef,
   usePanelRef,
 } from 'react-resizable-panels';
 import {
@@ -218,7 +226,7 @@ import { anyRevision, bumpRevision, noRevisions, scopeRevision } from '../domain
 import { BrainPanel, type BrainMode } from './BrainPanel';
 import { SchemaEditor, SchemaList, type SchemaTarget } from './SchemaSettings';
 import { BrainHome } from './BrainHome';
-import { BrainSettings } from './BrainSettings';
+import { BrainSettings, type VaultSettingsPart } from './BrainSettings';
 import { Crumbs, fileCrumbs, NoteInfo, NoteMenu } from './NoteBar';
 import { NoteComments, type CommentRequest } from './NoteComments';
 import { Backlinks } from './Backlinks';
@@ -230,6 +238,7 @@ import { sharedSchemaId } from '../domain/you';
 import { Overview, type OverviewView } from './Overview';
 import { VaultFiles, type OverviewFile } from './VaultFiles';
 import { YourAiScreen } from './YourAiScreen';
+import { useAgentFolderRevision } from './IroriAgentFolder';
 import { StatusBar } from './StatusBar';
 import { TerminalDrawer, TerminalToggle } from './TerminalDrawer';
 import { LaneHeader } from './LaneHeader';
@@ -384,8 +393,6 @@ interface DockActions {
   setTabs: Dispatch<SetStateAction<Record<string, Tab[]>>>;
   setSources: Dispatch<SetStateAction<Record<string, SourceRef[]>>>;
   setColumns: Dispatch<SetStateAction<DockColumn[]>>;
-  setModelStart: Dispatch<SetStateAction<Record<string, string>>>;
-  setEffortStart: Dispatch<SetStateAction<Record<string, string>>>;
   setModelChoice: Dispatch<SetStateAction<Record<string, string>>>;
   setEffortChoice: Dispatch<SetStateAction<Record<string, string>>>;
   setAccessChoice: Dispatch<SetStateAction<Record<string, AgentAccess>>>;
@@ -411,8 +418,7 @@ const DockColumnView = memo(function DockColumnView({
   yourChoice,
   accessChoice,
   preferredAccess,
-  modelStart,
-  effortStart,
+  vaultModels,
   modelChoice,
   effortChoice,
   skills,
@@ -444,8 +450,7 @@ const DockColumnView = memo(function DockColumnView({
   /** The access a new conversation starts in, from the settings. */
   preferredAccess: AgentAccess;
   /** What a new conversation of each vault's CLI starts with, by `scopeId:agent`. */
-  modelStart: Record<string, string>;
-  effortStart: Record<string, string>;
+  vaultModels: VaultModels;
   /** The model and level the person chose for each conversation, by its id. */
   modelChoice: Record<string, string>;
   effortChoice: Record<string, string>;
@@ -476,11 +481,9 @@ const DockColumnView = memo(function DockColumnView({
     target?.agent ?? (irori ? yourChoice.agent : agentOf(agentChoice, active?.scopeId));
   // The conversation on show keeps its own access (ADR 009); the column holds none.
   const accessChosen = target ? accessChoice[target.id] : undefined;
-  // What a new conversation with the column's CLI starts with: the last chosen for
-  // that CLI in the vault, or for the irori agent on this device.
-  const startKey = `${active?.scopeId}:${columnAgent}`;
-  const startModel = irori ? yourChoice.models[columnAgent] : active && modelStart[startKey];
-  const startEffort = irori ? yourChoice.efforts?.[columnAgent] : active && effortStart[startKey];
+  const vaultChoice = active && vaultModelFor(vaultModels, active.scopeId, columnAgent);
+  const startModel = irori ? yourChoice.models[columnAgent] : vaultChoice?.model;
+  const startEffort = irori ? yourChoice.efforts?.[columnAgent] : vaultChoice?.effort;
   const start = useMemo(
     () => ({ model: startModel || undefined, effort: startEffort || undefined }),
     [startModel, startEffort],
@@ -488,6 +491,14 @@ const DockColumnView = memo(function DockColumnView({
   const rememberAgent = (next: AgentId) => {
     if (irori) act.chooseYour({ ...yourChoice, agent: next });
     else if (active) act.remember(active.scopeId, next);
+  };
+  const rememberModel = (model: string, effort: string) => {
+    if (!active) return;
+    void chooseVaultModels({
+      [vaultModelKey(active.scopeId, columnAgent)]: {
+        recent: { model: model || undefined, effort: effort || undefined },
+      },
+    }).catch(act.report);
   };
   const dockColumn = useMemo(() => ({ ...column, owner }), [column, owner]);
   return (
@@ -519,33 +530,25 @@ const DockColumnView = memo(function DockColumnView({
       canSplit={canSplit}
       seed={seed}
       onShowSchema={isYourColumn(column.id) ? act.showYou : undefined}
-      // The choice is the conversation's own; the next new conversation with this
-      // CLI starts with it too, and no other conversation changes (ADR 059 D2).
-      onModel={(next) => {
+      // The conversation owns its selection. A new one follows the most recent
+      // pair unless the vault has a fixed choice for this CLI (ADR 059 D2).
+      onModel={(next, effort) => {
         if (target) act.setModelChoice((all) => ({ ...all, [target.id]: next }));
         if (irori) {
           const models = { ...yourChoice.models };
           if (next) models[columnAgent] = next;
           else delete models[columnAgent];
           act.chooseYour({ ...yourChoice, models });
-        } else if (active)
-          act.setModelStart((all) => ({
-            ...all,
-            [`${active.scopeId}:${columnAgent}`]: next,
-          }));
+        } else rememberModel(next, effort);
       }}
-      onEffort={(next) => {
+      onEffort={(next, model) => {
         if (target) act.setEffortChoice((all) => ({ ...all, [target.id]: next }));
         if (irori) {
           const efforts = { ...yourChoice.efforts };
           if (next) efforts[columnAgent] = next;
           else delete efforts[columnAgent];
           act.chooseYour({ ...yourChoice, efforts });
-        } else if (active)
-          act.setEffortStart((all) => ({
-            ...all,
-            [`${active.scopeId}:${columnAgent}`]: next,
-          }));
+        } else if (model !== undefined) rememberModel(model, next);
       }}
       onUnbegun={(id) => {
         act.setModelChoice((all) => (id in all ? all : { ...all, [id]: start.model ?? '' }));
@@ -691,7 +694,7 @@ function App() {
   // The brain panel shows its files or, in place of them, its changes.
   const [brainMode, setBrainMode] = useState<BrainMode>('files');
   const gitOpen = brainMode === 'changes';
-  const [brainSettings, setBrainSettings] = useState(false);
+  const [brainSettings, setBrainSettings] = useState<boolean | VaultSettingsPart>(false);
   const [noteAction, setNoteAction] = useState<NoteAction>();
   const [gitReview, setGitReview] = useState(false);
   const [gitBusy, setGitBusy] = useState(false);
@@ -825,17 +828,15 @@ function App() {
   );
   const agentFor = (scopeId?: string) => agentOf(agentChoice, scopeId);
   // Each vault's own agent and its Schema layer are optional (ADR 021).
-  const [vaultAgent, chooseVault, setVaultAgent] = useChoice(
-    currentVaultAgent,
-    chooseVaultAgent,
-    (error) => report(error),
+  const [vaultAgent, chooseVault] = useChoice(currentVaultAgent, chooseVaultAgent, (error) =>
+    report(error),
   );
-  // The access every agent's new conversation starts in (ADR 009): standard unless
+  const [schemaFiles, setSchemaFiles] = useState(false);
+  const schemaView: SchemaView = !vaultAgent ? 'off' : schemaFiles ? 'files' : 'settings';
+  // The access a new vault agent conversation starts in (ADR 009): standard unless
   // the person chose full access in the settings. A conversation keeps its own.
-  const [agentAccess, chooseAccess, setAgentAccess] = useChoice(
-    currentAgentAccess,
-    chooseAgentAccess,
-    (error) => report(error),
+  const [agentAccess, chooseAccess] = useChoice(currentAgentAccess, chooseAgentAccess, (error) =>
+    report(error),
   );
   // The agent dock's columns (ADR 021), kept per vault while irori runs, as the vault's
   // conversations and tabs in them are: another vault, Container or Corpus shows its
@@ -924,14 +925,12 @@ function App() {
   // access, and one not chosen for runs with what its last run used (ADR 059 D2).
   const [modelChoice, setModelChoice] = useState<Record<string, string>>({});
   const [effortChoice, setEffortChoice] = useState<Record<string, string>>({});
-  // What a new conversation of each brain's CLI starts with, and what a routine's
-  // step takes from the panel: the model and level last chosen for that CLI there.
-  const [modelStart, setModelStart] = useState<Record<string, string>>({});
+  // Routine steps and sends from outside the composer use the same defaults.
+  const { vaultModels } = useDeviceSettings();
   const modelFor = (scopeId: string, agentId: AgentId) =>
-    modelStart[`${scopeId}:${agentId}`] || undefined;
-  const [effortStart, setEffortStart] = useState<Record<string, string>>({});
+    vaultModelFor(vaultModels, scopeId, agentId).model;
   const effortFor = (scopeId: string, agentId: AgentId) =>
-    effortStart[`${scopeId}:${agentId}`] || undefined;
+    vaultModelFor(vaultModels, scopeId, agentId).effort;
   /** The model and level a send to a conversation runs with (none: a new one). */
   const runOf = (
     id: string | undefined,
@@ -947,11 +946,7 @@ function App() {
     };
   };
   // Your AI's CLI and models are kept on the device.
-  const [yourChoice, setYourChoice] = useState(currentYourAi);
-  function chooseYour(next: typeof yourChoice) {
-    setYourChoice(next);
-    void chooseYourAi(next).catch(report);
-  }
+  const [yourChoice, chooseYour] = useChoice(currentYourAi, chooseYourAi, (error) => report(error));
   // The access the person chose for a conversation, by its id: every send to it
   // keeps that access, wherever it is sent from. A conversation not chosen for
   // runs with what its last run used, a new one in the standard access.
@@ -1001,11 +996,22 @@ function App() {
         : (skillRead.data?.problems ?? noProblems),
     [skillRead.error, skillRead.data],
   );
+  const remoteHosts = useRemoteHosts().hosts;
+  // The vault panel owns connection errors. Only a reachable host can
+  // distinguish a broken note declaration from an offline vault.
+  const notesOnline =
+    !active?.host ||
+    remoteHosts?.some((item) => item.id === active.host?.id && item.state === 'connected');
   const notesRead = useResource(() => host.notesDeclaration(active!.scopeId), [active?.scopeId], {
-    enabled: !!active,
+    enabled: !!active && hasLayer(active, 'Knowledge_Base') && !!notesOnline,
     refresh: revision,
   });
-  const notesDeclared = notesRead.data ?? null;
+  const notesDeclared = notesRead.error ? undefined : notesRead.data?.fields;
+  const noteIssues = active && notesDeclared ? noteProblems(active, notesDeclared) : undefined;
+  const noteIssue =
+    notesRead.error || noteIssues?.directory || noteIssues?.daily || noteIssues?.template;
+  const noteWarning = noteIssue && `${notesDeclarationFile} — ${noteIssue}`;
+  const dailyAvailable = !!notesDeclared?.daily && !noteIssues?.daily && !noteIssues?.template;
   // The open page's declared properties and the person's actor id (ADR 015), read
   // again whenever a note is loaded so an edited declaration takes effect.
   const propertiesRead = useResource(() => host.pageProperties(doc!.scopeId), [doc?.scopeId], {
@@ -1085,8 +1091,10 @@ function App() {
     links: number;
     incomplete: boolean;
   }>();
-  const defaultNoteDirectory =
-    notesDeclared?.newNoteDirectory ?? defaultNoteDirectoryOf(active ?? {});
+  const defaultNoteDirectory = noteFolder(
+    active ?? {},
+    noteIssues?.directory ? undefined : notesDeclared?.newNoteDirectory,
+  );
   // The first dock column shows this draft; the app only writes and flushes it.
   const composer = useDraft(
     active ? { scopeId: active.scopeId, kind: 'composer', agent } : null,
@@ -1133,12 +1141,13 @@ function App() {
   const draining = useRef(new Set<string>());
   const [add, setAdd] = useState(false),
     [noteName, setNoteName] = useState(''),
-    [noteDirectory, setNoteDirectory] = useState('Knowledge_Base/Notes'),
+    [noteDirectory, setNoteDirectory] = useState<string>(),
     [noteScopeId, setNoteScopeId] = useState<string>(),
     // The type a new page starts from; undefined until chosen, '' for a note without one.
     [noteType, setNoteType] = useState<string>(),
     [newNote, setNewNote] = useState(false);
   const newNoteScope = noteScopeId ?? active?.scopeId;
+  const waitingForNotes = !cloudNoteTarget && noteDirectory === undefined && notesRead.loading;
   // The types the vault declares, offered when a note is created there (ADR 015 D6).
   const newNoteDeclared = useResource(() => host.pageProperties(newNoteScope!), [newNoteScope], {
     enabled: !!newNoteScope && newNote,
@@ -1228,8 +1237,18 @@ function App() {
   }
   // Your AI: its folder on this device, and whether it is working. While it
   // works, the brains handed to it are held, as a brain's own run holds it.
-  const [youRevision, setYouRevision] = useState(0);
-  const youRead = useResource(() => host.yourAi(), [], { refresh: youRevision });
+  // Do not show a previous tab's files or offer setup before the host switches
+  // this window to its workspace (ADR 044). The start screen has none.
+  const shownWorkspace = startup ? null : (workspace?.id ?? null);
+  const [youRevision, setYouRevision] = useAgentFolderRevision(shownWorkspace);
+  const youRead = useResource(
+    async () => {
+      await host.showWorkspace(shownWorkspace);
+      return host.yourAi();
+    },
+    [shownWorkspace],
+    { refresh: youRevision },
+  );
   const you = youRead.data;
   // A file of the irori agent's folder a reply named, shown on its screen.
   const [youPointed, setYouPointed] = useState<{ path: string; n: number }>();
@@ -1457,13 +1476,9 @@ function App() {
     report(noLayer(space, layer));
     return true;
   };
-  // The irori agent's folder is the workspace's (ADR 044): the host reads the one
-  // on show for its screens, its Schema settings and its terminal.
   useEffect(() => {
-    void host
-      .showWorkspace(workspace?.id ?? null)
-      .then(() => setYouRevision((value) => value + 1), report);
-  }, [workspace?.id, report]);
+    if (youRead.error) report(youRead.error);
+  }, [youRead.error, report]);
   /** Counts a change in one vault, or in every one of them when none is named. */
   const bump = useCallback(
     (scopeId?: string) => setRevisions((all) => bumpRevision(all, scopeId)),
@@ -1471,7 +1486,6 @@ function App() {
   );
   // The SSH hosts (ADR 061), as their `hosts` events change them. A vault on a host
   // reads again once its host connects, so what it could not read before shows then.
-  const remoteHosts = useRemoteHosts().hosts;
   const connectedHosts = useRef(new Set<string>());
   useEffect(() => {
     const now = new Set(
@@ -1635,9 +1649,6 @@ function App() {
     const profiles = await host.workspaces();
     setWorkspace((open) => (open && profiles.find((item) => item.id === open.id)) ?? open);
     renewTabs(profiles);
-    setVaultAgent(currentVaultAgent());
-    setAgentAccess(currentAgentAccess());
-    setYourChoice(currentYourAi());
     // A restore may have cloned the irori agent's folder or written its files.
     setYouRevision((value) => value + 1);
   }
@@ -1873,7 +1884,7 @@ function App() {
         view === 'note' &&
         doc?.scopeId === active.scopeId &&
         !doc.readOnly &&
-        classify(active, doc.path) !== 'schema';
+        (!parentPath(doc.path) || classify(active, doc.path) !== 'schema');
       const directory = beside
         ? parentPath(doc.path)
         : hasLayer(active, 'Knowledge_Base')
@@ -2536,42 +2547,30 @@ function App() {
     () => [filesPaneId, 'stage', ...(panel ? ['assistant'] : [])],
     [filesPaneId, panel],
   );
-  const islandLayout = useDefaultLayout({
-    id: 'irori-islands',
-    panelIds: islandPanes,
-    onlySaveAfterUserInteractions: true,
-    storage: layoutStorage,
-  });
+  const islandLayout = usePanelLayout(
+    'irori-islands',
+    islandPanes,
+    {
+      [filesPaneId]: autoFoldFiles ? 0 : 280,
+      assistant: autoFoldFiles ? dockMin : 352 + (boardShown ? boardWidth : 0),
+    },
+    islandElement,
+  );
   // The dock's columns keep their widths per set of columns.
   // The session board stands first in the dock and in irori mode, when shown (ADR 069).
   const dockPanes = useMemo(
     () => [...columns.map((column) => column.id), ...(boardShown ? ['sessions'] : [])],
     [columns, boardShown],
   );
-  const dockLayout = useDefaultLayout({
-    id: 'irori-dock',
-    panelIds: dockPanes,
-    onlySaveAfterUserInteractions: true,
-    storage: layoutStorage,
-  });
+  const dockLayout = usePanelLayout('irori-dock', dockPanes, { sessions: boardWidth });
   // The stage's columns too (ADR 052).
   const stagePanes = useMemo(() => stageSet.columns.map((column) => column.id), [stageSet.columns]);
-  const stageLayout = useDefaultLayout({
-    id: 'irori-stage-columns',
-    panelIds: stagePanes,
-    onlySaveAfterUserInteractions: true,
-    storage: layoutStorage,
-  });
+  const stageLayout = usePanelLayout('irori-stage-columns', stagePanes);
   const yourPanes = useMemo(
     () => [...yourColumns.map((column) => column.id), ...(boardShown ? ['sessions'] : [])],
     [yourColumns, boardShown],
   );
-  const yourLayout = useDefaultLayout({
-    id: 'irori-your-columns',
-    panelIds: yourPanes,
-    onlySaveAfterUserInteractions: true,
-    storage: layoutStorage,
-  });
+  const yourLayout = usePanelLayout('irori-your-columns', yourPanes, { sessions: boardWidth });
   // The stage folds away beside the dock, so only the agents show (ADR 021).
   const stagePanel = usePanelRef();
   const dockPanel = usePanelRef();
@@ -2579,7 +2578,11 @@ function App() {
   const brainPanel = usePanelRef();
   const [brainHidden, setBrainHidden] = useState(false);
   // A fold from the rail or the keyboard is remembered as a dragged one is.
-  const islandGroup = useGroupRef();
+  const islandGroup = islandLayout.groupRef;
+  usePanelReset(() => {
+    normalLayouts.current.clear();
+    restoreNormalLayout.current = false;
+  });
   // A run, a send, queued work or a connection holds what changes the brain on show.
   // Your AI's run holds the brains handed to it as a brain's own run holds it.
   const heldHere = !!active && heldByYou(active.scopeId);
@@ -2704,21 +2707,24 @@ function App() {
    * pane's own collapse would be refused. Waits for the dock's pane to register.
    */
   function applyLaneParts(parts: LaneParts) {
+    // A visible tree, or closing the dock, replaces the compact pane. Wait
+    // for the new pane identifier before restoring the lane's layout.
+    const pane = parts.files || !parts.agents ? 'brain' : filesPaneId;
+    if (parts.files && autoFoldFiles && parts.agents) setFilesLayout('reopened');
     let tries = 30;
     requestAnimationFrame(function apply() {
       const group = islandGroup.current;
       const width = islandElement.current?.clientWidth ?? 0;
       const layout = group?.getLayout();
-      const ready = layout && filesPaneId in layout && parts.agents === 'assistant' in layout;
+      const ready = layout && pane in layout && parts.agents === 'assistant' in layout;
       if (!group || !width || !layout || !ready) {
         if (--tries > 0) requestAnimationFrame(apply);
         return;
       }
-      if (parts.files && autoFoldFiles) setFilesLayout('reopened');
       const percent = (px: number) => (px / width) * 100;
       const total = Object.values(layout).reduce((sum, size) => sum + size, 0);
-      const tree = parts.files ? layout[filesPaneId] || percent(280) : 0;
-      const next: Layout = { [filesPaneId]: tree };
+      const tree = parts.files ? layout[pane] || percent(280) : 0;
+      const next: Layout = { [pane]: tree };
       if ('assistant' in layout) {
         const dock = parts.page
           ? Math.min(layout.assistant, total - tree - percent(200))
@@ -2960,6 +2966,7 @@ function App() {
     refreshBrain: () => bump(active?.scopeId),
     showHome: () => showPage('home'),
     openDaily,
+    newNoteIn,
     newNoteHere: () => {
       if (active) newNoteIn(active);
     },
@@ -2976,6 +2983,23 @@ function App() {
     },
     openMaterials,
     openBrainSettings: () => setBrainSettings(true),
+    resetLanes: async () => {
+      if (!workspace || !active) return;
+      // Keep the focused document and all running sessions. Only the
+      // arrangement for this workspace changes.
+      await resetKeptLanes(workspace.id, active.scopeId);
+      setLaneIds(undefined);
+      setLaneParts((all) =>
+        Object.fromEntries(Object.entries(all).filter(([id]) => !workspaceScopeIds.includes(id))),
+      );
+      restoreNormalLayout.current = false;
+      setFilesLayout('normal');
+      closeDock();
+      setYourAgents(true);
+      yourMainPanel.current?.expand();
+      setYourMainHidden(false);
+      applyLaneParts(firstParts);
+    },
     createIn: (space: Space, directory: string, kind: CreateKind) => {
       if (kind !== 'note') setNewEntry({ scopeId: space.scopeId, directory, kind });
       else if (classify(space, directory) === 'contents') {
@@ -3180,8 +3204,6 @@ function App() {
     setTabs,
     setSources,
     setColumns,
-    setModelStart,
-    setEffortStart,
     setModelChoice,
     setEffortChoice,
     setAccessChoice,
@@ -3237,6 +3259,7 @@ function App() {
     if (kept) return kept;
     const made: Explorer = {
       create: (directory, kind) => act.createIn(space, directory, kind),
+      newNote: () => act.newNoteIn(space),
       bringIn: (directory, items) => act.bringIn(space, directory, items),
       act: (entry, action) => act.entryAction(space, entry, action),
       rename: (entry, name) => act.renameEntry(space, entry, name),
@@ -3473,12 +3496,7 @@ function App() {
     />
   );
   const yourDock = (
-    <PaneGroup
-      className="agent-dock your-dock"
-      orientation="horizontal"
-      defaultLayout={yourLayout.defaultLayout}
-      onLayoutChanged={yourLayout.onLayoutChanged}
-    >
+    <PaneGroup className="agent-dock your-dock" orientation="horizontal" {...yourLayout}>
       {yourColumns.map((column, index) => [
         index > 0 && (
           <PaneSeparator
@@ -3503,8 +3521,7 @@ function App() {
             yourChoice={yourChoice}
             accessChoice={accessChoice}
             preferredAccess={agentAccess}
-            modelStart={modelStart}
-            effortStart={effortStart}
+            vaultModels={vaultModels}
             modelChoice={modelChoice}
             effortChoice={effortChoice}
             skills={noSkills}
@@ -3550,6 +3567,12 @@ function App() {
             id: workspace.id,
             you,
             vaults: workspaceSpaces,
+            currentVault: active && {
+              name: active.name,
+              notes: hasLayer(active, 'Knowledge_Base'),
+              open: setBrainSettings,
+            },
+            onResetLanes: active ? act.resetLanes : undefined,
             onSchema: (owner) => setSchemaOpen({ owner }),
             onIroriAgent: act.showYou,
             onCreateIroriAgent: act.createYou,
@@ -3561,7 +3584,7 @@ function App() {
         onError={act.report}
       />
     ),
-    [vaultAgent, agentAccess, act, language, workspace?.id, you, workspaceSpaces],
+    [vaultAgent, agentAccess, act, language, workspace?.id, you, workspaceSpaces, active],
   );
   const schemaSelected =
     view === 'schema' && schemaTarget?.scopeId === active?.scopeId ? schemaTarget : undefined;
@@ -3786,9 +3809,8 @@ function App() {
     if (lacksLayer(space, 'Knowledge_Base')) return;
     void selectSpace(space).then((selected) => {
       if (selected) {
-        setNoteDirectory(
-          doc?.scopeId === space.scopeId ? parentPath(doc.path) : defaultNoteDirectory,
-        );
+        // Only an explicit folder menu overrides the vault's default destination.
+        setNoteDirectory(undefined);
         setNewNote(true);
       }
     });
@@ -3936,12 +3958,7 @@ function App() {
         </>
       );
     return (
-      <PaneGroup
-        className="stage-columns"
-        orientation="horizontal"
-        defaultLayout={stageLayout.defaultLayout}
-        onLayoutChanged={stageLayout.onLayoutChanged}
-      >
+      <PaneGroup className="stage-columns" orientation="horizontal" {...stageLayout}>
         {stageSet.columns.map((column, index) => {
           const mine = column.id === stageSet.focus;
           return [
@@ -4079,8 +4096,7 @@ function App() {
                 yourChoice={yourChoice}
                 accessChoice={accessChoice}
                 preferredAccess={agentAccess}
-                modelStart={modelStart}
-                effortStart={effortStart}
+                vaultModels={vaultModels}
                 modelChoice={modelChoice}
                 effortChoice={effortChoice}
                 skills={noSkills}
@@ -4218,6 +4234,7 @@ function App() {
           )}
         {level === 'you' && workspace && you?.state === 'ready' && (
           <YourAiScreen
+            key={you.root}
             you={you}
             workspaceId={workspace.id}
             pointed={youPointed}
@@ -4302,7 +4319,7 @@ function App() {
                     revision={revision}
                     locked={connecting || gitBusy}
                     held={brainHeld}
-                    daily={!!notesDeclared?.daily}
+                    daily={dailyAvailable}
                     dirty={dirty}
                     connections={connections}
                     onOpen={act.openEntry}
@@ -4317,6 +4334,8 @@ function App() {
                     onSettings={act.openBrainSettings}
                     explorer={explorer}
                     schema={schemaList}
+                    schemaView={schemaView}
+                    onSchemaFiles={setSchemaFiles}
                     onSplit={
                       lanes.length < Math.min(laneLimit, workspaceSpaces.length)
                         ? act.openSide
@@ -4362,7 +4381,7 @@ function App() {
                       {onNote && doc && docLayer ? (
                         <Crumbs
                           space={docSpace}
-                          {...fileCrumbs(docSpace, docLayer, doc.path)}
+                          {...fileCrumbs(docSpace, docLayer, doc.path, schemaView)}
                           onBrain={
                             docSpace && docSpace.scopeId === active?.scopeId
                               ? () => setView('home')
@@ -4629,6 +4648,14 @@ function App() {
                         {status}
                       </p>
                     )}
+                    {noteWarning && (!doc || view === 'home') && (
+                      <div className="error" role="alert">
+                        {noteWarning}
+                        <button type="button" onClick={() => setBrainSettings('notes')}>
+                          {t('ノート設定を確認', 'Review note settings')}
+                        </button>
+                      </div>
+                    )}
                     {error && errorOnStage && (
                       <div className="error" role="alert">
                         {error}
@@ -4893,7 +4920,7 @@ function App() {
                               connections={connections}
                               skills={skills}
                               schemaLayer={vaultAgent}
-                              daily={!!notesDeclared?.daily}
+                              daily={dailyAvailable}
                               locked={connecting || gitBusy}
                               revision={revision}
                               onOpen={(entry) => void open(active, entry)}
@@ -4948,12 +4975,7 @@ function App() {
                     defaultSize={autoFoldFiles ? dockMin : 352 + (boardShown ? boardWidth : 0)}
                     minSize={dockMin}
                   >
-                    <PaneGroup
-                      className="agent-dock"
-                      orientation="horizontal"
-                      defaultLayout={dockLayout.defaultLayout}
-                      onLayoutChanged={dockLayout.onLayoutChanged}
-                    >
+                    <PaneGroup className="agent-dock" orientation="horizontal" {...dockLayout}>
                       {columns.map((column, index) => {
                         const owner = ownerOf(column);
                         return [
@@ -4984,8 +5006,7 @@ function App() {
                               yourChoice={yourChoice}
                               accessChoice={accessChoice}
                               preferredAccess={agentAccess}
-                              modelStart={modelStart}
-                              effortStart={effortStart}
+                              vaultModels={vaultModels}
                               modelChoice={modelChoice}
                               effortChoice={effortChoice}
                               skills={composerSkills}
@@ -5164,6 +5185,7 @@ function App() {
       {brainSettings && active && (
         <BrainSettings
           key={active.scopeId}
+          initialPart={brainSettings === true ? undefined : brainSettings}
           space={active}
           spaces={workspaceSpaces}
           onClose={() => setBrainSettings(false)}
@@ -5370,7 +5392,7 @@ function App() {
             className="modal"
             onSubmit={(e) => {
               e.preventDefault();
-              if ((newNoteScope || cloudNoteTarget) && !creatingNote) {
+              if ((newNoteScope || cloudNoteTarget) && !creatingNote && !waitingForNotes) {
                 setCreatingNote(true);
                 void (async () => {
                   if (!(await save()))
@@ -5384,7 +5406,7 @@ function App() {
                     : host.createNote(
                         newNoteScope!,
                         noteName,
-                        noteDirectory,
+                        noteDirectory ?? defaultNoteDirectory,
                         chosenNoteType || undefined,
                       );
                 })()
@@ -5402,6 +5424,12 @@ function App() {
             }}
           >
             <h2>{t('ノートを作成', 'Create note')}</h2>
+            {!cloudNoteTarget && newNoteScope === active?.scopeId && noteWarning && (
+              <p role="alert">
+                {noteWarning}{' '}
+                {t('保存先を確認してください。', 'Check the destination before creating the note.')}
+              </p>
+            )}
             <input
               aria-label={t('ノート名', 'Note name')}
               value={noteName}
@@ -5418,10 +5446,15 @@ function App() {
                 {t('保存先フォルダー', 'Destination folder')}
                 <input
                   aria-label={t('保存先フォルダー', 'Destination folder')}
-                  value={noteDirectory}
+                  value={waitingForNotes ? '' : (noteDirectory ?? defaultNoteDirectory)}
                   onChange={(event) => setNoteDirectory(event.target.value)}
                   maxLength={4096}
-                  placeholder={defaultNoteDirectory}
+                  disabled={waitingForNotes}
+                  placeholder={
+                    waitingForNotes
+                      ? t('読み込み中…', 'Loading…')
+                      : t('vault のルート', 'Vault root')
+                  }
                 />
               </label>
             )}
@@ -5450,7 +5483,7 @@ function App() {
                 type="submit"
                 variant="primary"
                 label={t('作成', 'Create')}
-                disabled={creatingNote}
+                disabled={creatingNote || waitingForNotes}
               />
             </div>
           </form>
@@ -5539,6 +5572,7 @@ function AppCrash({ error, resetErrorBoundary }: FallbackProps) {
 // The device record carries the appearance and pane sizes, so it is read before
 // the first render rather than applied over one.
 watchSystemTheme();
+watchDeviceSettings();
 void loadDeviceSettings().finally(() => {
   applyTheme();
   applyMarkdownFont();

@@ -6,13 +6,15 @@ import { t } from './i18n';
  * alone: what the person asks it is the permission, so it asks nothing (ADR 050
  * decision 2, amended for 0.3.22). Every CLI irori runs offers both.
  */
+export const iroriAgentAccess = 'full-access';
+
 export function agentAccessOptions(_agent: AgentId, irori = false): AgentAccess[] {
-  return irori ? ['full-access'] : ['default', 'full-access'];
+  return irori ? [iroriAgentAccess] : ['default', 'full-access'];
 }
 
 /**
  * The access a new conversation starts in: the one the person chose in the
- * settings for every agent, standard unless they chose full access (ADR 009). A
+ * settings for vault agents, standard unless they chose full access (ADR 009). A
  * vault's notes and connected folders can carry text written by someone else,
  * so full access is never irori's own default. A CLI that offers only its own
  * settings keeps them.

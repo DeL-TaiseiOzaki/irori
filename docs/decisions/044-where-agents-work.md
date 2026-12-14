@@ -40,8 +40,11 @@ for a vault's work folder.
    sub-agent definitions irori writes, the skills it finds, the Schema settings
    and screen of the irori agent, its `/` commands and its terminal. Each
    folder is set up by itself; a newly chosen empty folder offers the setup.
-   The host is told which workspace the window shows (`showWorkspace`) for the
-   screens and the terminal; a run carries its own workspace.
+   Each window tells the host which workspace it shows (`showWorkspace`).
+   A request keeps that workspace through queued file operations and terminal
+   launches, even if another window shows a different workspace or the start
+   screen. A run carries its own workspace. Changing a folder choice updates
+   other windows showing that workspace. Running shells stay where they started.
 3. **What stays in the default folder.** The shared Schema (`.irori/shared`),
    the irori agent's routines and the folder the saved environment reads. They
    are the person's across workspaces. The shared Schema needs the default

@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react';
+import { hostEvents } from './host-events';
 import type { DeviceSettings } from '../domain/types';
 import { defaultDeviceSettings, mergeDeviceSettings } from '../domain/settings';
 import { setLanguage } from '../domain/i18n';
@@ -23,6 +25,33 @@ let current: DeviceSettings = defaultDeviceSettings();
 // rather than from when the write is done, and an earlier write's answer cannot take back
 // a later choice.
 let stored = current;
+const listeners = new Set<() => void>();
+export function onDeviceSettingsChange(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function useDeviceSettings() {
+  return useSyncExternalStore(onDeviceSettingsChange, () => current);
+}
+
+// Events carry the committed record in host write order. A slower IPC reply
+// or startup read must not replace a newer notification.
+let received = 0;
+export function watchDeviceSettings() {
+  return hostEvents.onEvent((event) => {
+    if (event.type !== 'deviceSettings') return;
+    received++;
+    if (event.panelsReset) {
+      clearTimeout(write);
+      unsentLayouts = {};
+    }
+    stored = event.settings;
+    refresh();
+  });
+}
 const unsaved = new Set<Partial<DeviceSettings>>();
 let unsentLayouts: Record<string, string> = {};
 function shown() {
@@ -55,30 +84,41 @@ function applyHiddenFiles(settings: DeviceSettings = current) {
  * Writes a choice to the device record. It is read at once, undone if the record
  * refuses it, and kept as the record keeps it; one the window shows is applied each time.
  */
-async function save(patch: Partial<DeviceSettings>, apply?: (shown: DeviceSettings) => void) {
+async function save(patch: Partial<DeviceSettings>) {
   unsaved.add(patch);
-  current = shown();
-  apply?.(current);
+  refresh();
+  const before = received;
   try {
-    stored = await host.saveDeviceSettings(patch);
+    const saved = await host.saveDeviceSettings(patch);
+    if (before === received) stored = saved;
   } finally {
     unsaved.delete(patch);
-    current = shown();
-    apply?.(current);
+    refresh();
   }
   return current;
 }
 
-export async function loadDeviceSettings() {
-  try {
-    stored = await host.deviceSettings();
-    current = shown();
-  } catch {
-    // Defaults are a working application; a broken read must not block startup.
-  }
+function refresh() {
+  const previous = current;
+  current = shown();
+  if (previous.theme !== current.theme) applyTheme();
+  if (previous.language !== current.language) applyLanguage();
+  if (previous.markdownFont !== current.markdownFont) applyMarkdownFont();
+  if (previous.pageMargins !== current.pageMargins) applyPageMargins();
+  if (previous.textSize !== current.textSize || previous.lineSpacing !== current.lineSpacing)
+    applyText();
   applyWindowItems();
   applyHiddenFiles();
-  return current;
+  for (const listener of listeners) listener();
+}
+
+export async function loadDeviceSettings() {
+  try {
+    return await reloadDeviceSettings();
+  } catch {
+    // Defaults are a working application; a broken read must not block startup.
+    return current;
+  }
 }
 
 /** Each optional control of the window, shown or not: the person's choice or its default. */
@@ -95,7 +135,7 @@ export function onWindowItemsChange(listener: () => void) {
 
 /** Puts items on the window or takes them off; the others keep their choice. */
 export function chooseWindowItems(choices: WindowItemChoices) {
-  return save({ windowItems: { ...current.windowItems, ...choices } }, applyWindowItems);
+  return save({ windowItems: choices });
 }
 
 export function currentTheme() {
@@ -113,7 +153,7 @@ export function applyLanguage(language: DeviceSettings['language'] = current.lan
 }
 
 export function chooseLanguage(language: DeviceSettings['language']) {
-  return save({ language }, (shown) => applyLanguage(shown.language));
+  return save({ language });
 }
 
 export function currentMarkdownFont() {
@@ -141,7 +181,7 @@ export function onHiddenFilesChange(listener: () => void) {
 }
 
 export function chooseHiddenFiles(hiddenFiles: boolean) {
-  return save({ hiddenFiles }, applyHiddenFiles);
+  return save({ hiddenFiles });
 }
 
 export function currentPropertiesFolded() {
@@ -150,6 +190,19 @@ export function currentPropertiesFolded() {
 
 export function choosePropertiesFolded(propertiesFolded: boolean) {
   return save({ propertiesFolded });
+}
+
+/** A terminal reads the preference once when opening. Running shells stay as they are. */
+export function currentTerminalShell() {
+  return current.terminalShell;
+}
+
+export function chooseTerminalShell(terminalShell: string) {
+  return save({ terminalShell });
+}
+
+export function chooseAutomaticUpdateChecks(automaticUpdateChecks: boolean) {
+  return save({ automaticUpdateChecks });
 }
 
 /** Whether each vault's own agent and its Schema layer are offered (ADR 021). */
@@ -161,7 +214,7 @@ export function chooseVaultAgent(vaultAgent: boolean) {
   return save({ vaultAgent });
 }
 
-/** The access every agent's new conversation starts in (ADR 009). */
+/** The access a new vault agent conversation starts in (ADR 009). */
 export function currentAgentAccess() {
   return current.agentAccess;
 }
@@ -234,23 +287,23 @@ export function watchSystemTheme() {
 // The host keeps it for the next launch, repaints the window's controls (ADR 054)
 // and tells the operating system, which owns the native menus and dialogs.
 export function chooseTheme(theme: DeviceSettings['theme']) {
-  return save({ theme }, (shown) => applyTheme(shown.theme));
+  return save({ theme });
 }
 
 export function chooseMarkdownFont(markdownFont: DeviceSettings['markdownFont']) {
-  return save({ markdownFont }, (shown) => applyMarkdownFont(shown.markdownFont));
+  return save({ markdownFont });
 }
 
 export function choosePageMargins(pageMargins: DeviceSettings['pageMargins']) {
-  return save({ pageMargins }, (shown) => applyPageMargins(shown.pageMargins));
+  return save({ pageMargins });
 }
 
 export function chooseTextSize(textSize: DeviceSettings['textSize']) {
-  return save({ textSize }, (shown) => applyText(shown.textSize, shown.lineSpacing));
+  return save({ textSize });
 }
 
 export function chooseLineSpacing(lineSpacing: DeviceSettings['lineSpacing']) {
-  return save({ lineSpacing }, (shown) => applyText(shown.textSize, shown.lineSpacing));
+  return save({ lineSpacing });
 }
 
 /** The reader's role and project for one KB; a KB without a choice is not narrowed. */
@@ -265,6 +318,10 @@ export function chooseSkillAudience(scopeId: string, audience: SkillAudience) {
 /** A workspace's lanes as this device last showed them (ADR 089). */
 export function currentKeptLanes(workspaceId: string): KeptLanes | undefined {
   return current.lanes[workspaceId];
+}
+
+export function resetKeptLanes(workspaceId: string, focus: string) {
+  return save({ lanes: { [workspaceId]: { lanes: [focus], focus } } });
 }
 
 /** Keeps a workspace's lanes for the next time it opens; the same lanes write nothing. */
@@ -291,6 +348,11 @@ export function chooseYourAi(yourAi: DeviceSettings['yourAi']) {
   return save({ yourAi });
 }
 
+/** Only the rows edited in the vault sheet or the current conversation. */
+export function chooseVaultModels(vaultModels: DeviceSettings['vaultModels']) {
+  return save({ vaultModels });
+}
+
 let write: ReturnType<typeof setTimeout> | undefined;
 
 /** Pane sizes as the resizable group writes them, kept on the device. */
@@ -311,14 +373,11 @@ export const layoutStorage = {
 
 /** Reads the device record again and applies it, after the host changed it (ADR 026). */
 export async function reloadDeviceSettings() {
-  stored = await host.deviceSettings();
-  current = shown();
-  applyTheme();
-  applyMarkdownFont();
-  applyPageMargins();
-  applyText();
-  applyLanguage();
-  applyWindowItems();
-  applyHiddenFiles();
+  const before = received;
+  const record = await host.deviceSettings();
+  if (before === received) {
+    stored = record;
+    refresh();
+  }
   return current;
 }

@@ -30,7 +30,6 @@ const highWater = 100000,
 
 export class TerminalService {
   private running = new Map<string, Running>();
-  private shells?: TerminalShell[];
   private queue = new SerialQueue();
   constructor(
     private files: FileService,
@@ -47,8 +46,9 @@ export class TerminalService {
   isOpen(id: string) {
     return this.running.has(id);
   }
-  async available() {
-    return (this.shells ??= await detectShells());
+  available() {
+    // A shell may be installed or removed while irori is running.
+    return detectShells();
   }
   async open(scopeId: string, shellId: string, cols: number, rows: number) {
     return this.queue.run(async () => {

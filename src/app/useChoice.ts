@@ -1,22 +1,15 @@
-import { useState } from 'react';
+import { useSyncExternalStore } from 'react';
+import { onDeviceSettingsChange } from './device-settings';
 
-/**
- * One device-wide choice, applied at once and undone if the device record refuses it.
- * The setter takes a value the record already holds, such as one read again.
- */
+/** Read the optimistic device record, including restores and changes in other windows. */
 export function useChoice<T>(
   read: () => T,
   save: (value: T) => Promise<unknown>,
   onError: (e: unknown) => void,
 ) {
-  const [value, setValue] = useState<T>(read);
+  const value = useSyncExternalStore(onDeviceSettingsChange, read);
   function choose(next: T) {
-    setValue(next);
-    void save(next).catch((error) => {
-      // The record has already removed the refused write and kept later choices.
-      setValue(read());
-      onError(error);
-    });
+    void save(next).catch(onError);
   }
-  return [value, choose, setValue] as const;
+  return [value, choose] as const;
 }

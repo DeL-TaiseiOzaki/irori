@@ -153,6 +153,18 @@ try {
   await chooseMargins('標準');
   await expect.poll(async () => (await pageEdges()).width).toBeCloseTo(standard.width, 0);
 
+  const folded = page.getByRole('switch', { name: 'プロパティを折りたたむ' });
+  const disclosure = properties.locator('.properties-fold');
+  await page.keyboard.press('ControlOrMeta+,');
+  await folded.check();
+  await page.keyboard.press('Escape');
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+  await disclosure.click();
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('ControlOrMeta+,');
+  await expect(folded).not.toBeChecked();
+  await page.keyboard.press('Escape');
+
   // A select and a tag change one line each; the save names the person.
   await properties.getByLabel('状態', { exact: true }).selectOption('draft');
   const tagInput = properties.locator('.properties-chips input');

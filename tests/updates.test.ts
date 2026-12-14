@@ -593,6 +593,37 @@ test('automatic checks start after a delay, repeat, report through state and can
   assert.equal(checks, before);
 });
 
+test('the device switch stops scheduled checks, keeps manual checks and resumes only once', async (t) => {
+  const { service, requests } = fixture([release()]);
+  const hour = 60 * 60_000;
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  service.setAutomaticChecks(false);
+  t.mock.timers.tick(hour);
+  assert.equal(requests.length, 0);
+  assert.equal((await service.check()).status, 'available');
+  assert.equal(requests.length, 1);
+  service.setAutomaticChecks(true);
+  t.mock.timers.tick(5000);
+  service.setAutomaticChecks(false);
+  t.mock.timers.tick(hour);
+  assert.equal(requests.length, 1, 'opting out cancels the startup timer and the interval');
+
+  service.setAutomaticChecks(true);
+  t.mock.timers.tick(5000);
+  service.setAutomaticChecks(true); // An unrelated preference was saved.
+  t.mock.timers.tick(5000);
+  assert.equal(requests.length, 2, 'the first timer was not delayed');
+  await service.check(); // Join the pending request.
+  t.mock.timers.tick(5000);
+  assert.equal(requests.length, 2, 'there is no second timer');
+  t.mock.timers.tick(hour - 15_000);
+  assert.equal(requests.length, 3);
+  await service.check();
+  service.setAutomaticChecks(false);
+  t.mock.timers.tick(hour);
+  assert.equal(requests.length, 3);
+});
+
 test('cleanup removes an unfinished download and what the installer left behind', async () => {
   const { service, directory, calls } = await installation({});
   await mkdir(path.join(directory, '0.1.4'), { recursive: true });

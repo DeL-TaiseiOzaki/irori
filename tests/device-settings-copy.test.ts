@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { DeviceSettings } from '../src/domain/types';
+import type { DeviceSettings, HostEvent } from '../src/domain/types';
 import { defaultDeviceSettings, mergeDeviceSettings } from '../src/domain/settings';
 
 // The window's copy of the device record (src/app/device-settings.ts) against a stand-in
@@ -12,9 +12,14 @@ type Write = {
 };
 let record: DeviceSettings = defaultDeviceSettings();
 const writes: Write[] = [];
+let receive: (event: HostEvent) => void;
 (globalThis as unknown as { window: unknown }).window = {
   irori: {
     deviceSettings: async () => record,
+    onEvent(callback: typeof receive) {
+      receive = callback;
+      return () => {};
+    },
     saveDeviceSettings: (patch: Partial<DeviceSettings>) =>
       new Promise<DeviceSettings>((resolve, reject) => {
         writes.push({
@@ -102,3 +107,35 @@ test('the host merges a patch as the window shows it', () => {
   assert.deepEqual(merged.windowItems, { model: true, access: false });
   assert.equal(merged.theme, base.theme);
 });
+
+test(
+  'a stale acknowledgement cannot overwrite another window and each write carries just the changed switch',
+  limit,
+  async () => {
+    const unwatch = settings.watchDeviceSettings();
+    let notified = false;
+    const stop = settings.onDeviceSettingsChange(() => {
+      notified = settings.currentWindowItems().version && settings.currentWindowItems().branch;
+    });
+    try {
+      const broadcast = (item: DeviceSettings['windowItems']) =>
+        receive({ type: 'deviceSettings', settings: { ...record, windowItems: item } });
+      broadcast({ version: false, branch: false });
+      const saving = settings.chooseWindowItems({ branch: true });
+      const write = writeOf('windowItems');
+      assert.deepEqual(write.patch, { windowItems: { branch: true } });
+      broadcast({ version: true, branch: false });
+      assert.equal(notified, true);
+      assert.equal(settings.currentWindowItems().version, true);
+      assert.equal(settings.currentWindowItems().branch, true);
+      broadcast({ version: true, branch: true });
+      write.finish();
+      await saving;
+      assert.equal(settings.currentWindowItems().version, true);
+      assert.equal(settings.currentWindowItems().branch, true);
+    } finally {
+      stop();
+      unwatch();
+    }
+  },
+);

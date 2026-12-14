@@ -14,11 +14,12 @@ import { sessionKey } from '../src/agents/sessions';
 import { jsonLine, storedLine } from '../src/agents/conversations';
 import { SettingsService } from '../src/host/settings';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+import { runSettings } from '../tests/fixtures/run-settings';
 
 // A vault's conversations (ADR 017 stage 1): a record from before is migrated,
 // new conversations are listed, renamed, pinned, archived and deleted, a send in
 // one conversation waits behind another's run, and the irori agent's history is
-// its own. `agy` is a protocol fixture; no model runs.
+// its own. `agy` and `codex` are protocol fixtures. No model runs.
 if (process.platform === 'win32') {
   console.log('Conversation UI executable fixtures are POSIX only.');
   process.exit(0);
@@ -106,11 +107,12 @@ await writeFile(
 );
 const bin = path.join(base, 'bin');
 await mkdir(bin);
-await writeFile(
-  path.join(bin, 'agy'),
-  `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('agy'));\n`,
-  { mode: 0o700 },
-);
+for (const cli of ['agy', 'codex'])
+  await writeFile(
+    path.join(bin, cli),
+    `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('${cli}'));\n`,
+    { mode: 0o700 },
+  );
 await chooseJapanese(files.dataDir);
 const env = {
   ...process.env,
@@ -284,6 +286,31 @@ try {
     ),
   ).toBe(true);
 
+  // Fix a different starting choice for each CLI on this device.
+  const defaults = async () => {
+    await page.getByRole('button', { name: 'vault のメニュー', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'vault の設定', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'vault の設定' });
+    const section = sheet.getByRole('region', { name: 'vault agent の新しい会話' });
+    return {
+      codex: section.getByRole('group', { name: 'Codex', exact: true }),
+      agy: section.getByRole('group', { name: 'Antigravity CLI', exact: true }),
+      save: async () => {
+        await sheet.getByRole('button', { name: '保存', exact: true }).click();
+        await expect(sheet).toHaveCount(0);
+      },
+    };
+  };
+  const fixed = await defaults();
+  await fixed.codex.getByLabel('Codex の初期設定').selectOption('fixed');
+  await fixed.codex.getByLabel('モデル').selectOption('gpt-other');
+  await fixed.codex.getByLabel('思考量').selectOption('high');
+  await fixed.agy.getByLabel('Antigravity CLI の初期設定').selectOption('fixed');
+  await fixed.agy.getByLabel('モデル').selectOption('gemini-3.8-flash-high');
+  await expect(fixed.agy.getByLabel('思考量')).toHaveCount(0);
+  await fixed.save();
+  await runSettings(panel(page)).model('');
+
   // Restarted, the conversations and their names are kept.
   await quit(app);
   app = await launch();
@@ -299,6 +326,30 @@ try {
     '以前の会話',
   ]);
   await expect(history(page).locator('details summary')).toHaveText('アーカイブ 1');
+
+  // Existing runs keep their own choice. New conversations use the saved
+  // default, even after the person picks another model in one conversation.
+  await row(page, '長い会話').locator('.history-open').click();
+  await expect(history(page)).toHaveCount(0);
+  const run = runSettings(panel(page));
+  await run.model('');
+  const fresh = () => panel(page).getByRole('button', { name: '新しい会話', exact: true }).click();
+  await fresh();
+  await run.model('Gemini 3.8 Flash (High)');
+  await panel(page).getByLabel('エージェント', { exact: true }).selectOption('codex');
+  await run.model('gpt-other');
+  await run.effort('high');
+  await run.choose('gpt-fixture');
+  await run.choose('low');
+  await fresh();
+  await run.model('gpt-other');
+  await run.effort('high');
+  const follow = await defaults();
+  await follow.codex.getByLabel('Codex の初期設定').selectOption('recent');
+  await follow.save();
+  await fresh();
+  await run.model('gpt-fixture');
+  await run.effort('low');
 
   // The irori agent's history is its own: none of the vault's conversations.
   const rail = page.getByRole('navigation', { name: 'vault' });

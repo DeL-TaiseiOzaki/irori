@@ -32,12 +32,12 @@ If macOS blocks the first launch, choose **System Settings → Privacy & Securit
 
 irori uses [Git](https://git-scm.com/downloads) for history and sync with GitHub. Without it you can still create and open vaults and edit notes; install Git later and choose **Start Git** in the vault's **Changes** to begin a history. Getting a vault from GitHub, publishing one and saving your environment need Git. To publish vaults to GitHub or save your environment there, also install the [GitHub CLI](https://cli.github.com/) `gh`. Sign in with **Sign in to GitHub** under irori's **Settings → Account**, or with `gh auth login` in a terminal. AI agents support Claude Code, Codex, and the Antigravity CLI. Install and authenticate your chosen CLI first. You do not need an irori account or an irori-specific API key.
 
-The app notifies you when a new build is available. Choose **Update and restart** to install it.
+The installed app checks for updates shortly after startup and about once an hour. To check only when you choose, turn off **Settings → Updates → Check for updates automatically** on this device. **Check for updates** still works from the start screen and **Settings → Updates**. Choose **Update and restart** to install a new version.
 
 ## First launch
 
 A new installation starts in English. To switch to Japanese, choose **日本語** at the foot of the start screen; **Settings → Language and theme** changes it later.
 
-If you [saved your environment on GitHub](settings.md#section-6) from another computer, sign in with `gh`, then choose **Restore from GitHub** on the start screen. It brings back your vaults, workspaces and settings together.
+If you [saved your environment on GitHub](settings.md#section-7) from another computer, sign in with `gh`, then choose **Restore from GitHub** on the start screen. It brings back your vaults, workspaces and settings together.
 
 Continue with the [quickstart](quickstart.md).

@@ -46,7 +46,7 @@ import {
   isForwardedSettings,
   isForwardedRead,
 } from '../remote/protocol';
-import { SettingsService } from './settings';
+import { SettingsService, type SettingsWrite } from './settings';
 import { SearchService } from './search';
 import { knowledgeEdits } from './knowledge-edits';
 import { renameLayerFolder } from './layer-folders';
@@ -91,12 +91,13 @@ import { GitHubSignInService } from './github-sign-in';
 import { gitScope, type GitStatus } from '../domain/git';
 import { isAppDocument } from './trust';
 import { BundleService } from './bundle';
-import { noteDirectory, openDailyNote } from './notes';
+import { noteDirectory, openDailyNote, saveNoteSettings } from './notes';
 import { createTypedNote } from './properties';
 import { addNoteComment, removeNoteComment, resolveNoteComment } from './comments';
 import { readFolderSkills, readSkills } from './skills';
 import { SchemaSettingsService } from './schema-settings';
 import { RoutineService } from './routines';
+import { iroriStepNotice } from '../domain/routines';
 import { PythonRuntime } from './python-runtime';
 import { reversibleStorage, SecretStore } from './keystore';
 import { AgentSetup } from './agent-setup';
@@ -167,12 +168,16 @@ app
       console.warn('Records could not be renamed to vault', String(error)),
     );
     const settings = new SettingsService(app.getPath('userData'));
+    // Development builds and the package smoke only check when asked.
+    const allowUpdateChecks = app.isPackaged && process.env.IRORI_AUTOMATIC_UPDATE_CHECKS !== '0';
     // The chosen theme reaches Chromium before the window exists, so the first
     // paint is already the reader's, without the renderer having to repaint.
     let languageChanged = () => {};
-    const saveSettings = async (patch: Partial<DeviceSettings>) => {
-      const next = await settings.save(patch);
+    const saveSettings = async (patch: Partial<DeviceSettings>, operation?: SettingsWrite) => {
+      const next = await settings.save(patch, operation);
+      emit({ type: 'deviceSettings', settings: next, panelsReset: operation === 'resetPanels' });
       nativeTheme.themeSource = nativeThemeSource(next.theme);
+      updates.setAutomaticChecks(allowUpdateChecks && next.automaticUpdateChecks);
       if (next.theme !== theme) {
         theme = next.theme;
         for (const window of windows) paintFrame(window);
@@ -624,15 +629,25 @@ app
     // The irori agent's `irori` command: vaults it registers join the request's workspace.
     const setup = new AgentSetup({
       // An agent's command that widens what agents reach waits for the person.
-      confirm: async (command, by) =>
+      confirm: async (command, by, kind) =>
         (
           await dialog.showMessageBox(front(), {
             type: 'question',
             message: t(`${by} が次の操作をしようとしています`, `${by} wants to do the following`),
-            detail: `${command}\n\n${t(
-              'フォルダの接続・作業フォルダの変更・vault の登録や削除・ルーティンの実行は、エージェントが触れられる範囲を広げたり、秘密情報を使ったりします。',
-              'Connecting a folder, changing the work folder, adding or removing a vault and running a routine widen what agents reach or use secrets.',
-            )}`,
+            detail: [
+              command,
+              kind === 'run'
+                ? t(
+                    'ルーティンは保存されたシークレットを使うことがあります。vault agent の権限はステップごとに決まります。',
+                    'A routine may use stored secrets. Each vault agent step specifies its own access.',
+                  ) +
+                  ' ' +
+                  iroriStepNotice()
+                : t(
+                    'フォルダの接続・作業フォルダの変更・vault の登録や削除は、エージェントが触れられる範囲を広げたり、秘密情報を使ったりします。',
+                    'Connecting a folder, changing the work folder and adding or removing a vault can expand what agents can access or use secrets.',
+                  ),
+            ].join('\n\n'),
             buttons: [t('許可しない', "Don't allow"), t('許可', 'Allow')],
             defaultId: 0,
             cancelId: 0,
@@ -714,7 +729,8 @@ app
       announce: ({ workspace, scopeId }) =>
         emit(scopeId ? { type: 'files', scopeId } : { type: 'vaults', workspace }),
     });
-    agents.setup = (argv, cwd, context) => setup.run(argv, cwd, context);
+    agents.setup = (argv, cwd, context) =>
+      you.inWorkspace(context.workspaceId, () => setup.run(argv, cwd, context));
     // A vault's folders with instructions of their own, for CLIs that do not load them (ADR 058).
     agents.nestedInstructions = (scopeId) => schemaSettings.nestedInstructions(scopeId);
     // Configuration that runs without asking (hooks, MCP servers, plugins, project
@@ -742,7 +758,7 @@ app
       workspaces,
       github,
       git,
-      settings: { read: () => settings.read(), save: (patch) => saveSettings(patch) },
+      settings: { read: () => settings.read(), save: saveSettings },
       secrets,
       agentRoot: async () => (await you.load()).root,
       register: registerWatched,
@@ -981,6 +997,9 @@ app
       },
       deviceSettings: () => settings.read(),
       saveDeviceSettings: (patch) => saveSettings(patch),
+      resetPanelSizes: async () => {
+        await saveSettings({}, 'resetPanels');
+      },
       terminalShells: () => terminals.available(),
       gitStage: (...args) => changed(gitScope(args[0]), () => git.stage(...args)),
       gitStageMany: (...args) => changed(gitScope(args[0]), () => git.stageMany(...args)),
@@ -1308,6 +1327,8 @@ app
             : files.createNote(id, name, folder);
         }),
       dailyNote: (id) => changeFiles(() => openDailyNote(files, id)),
+      saveNoteSettings: (id, fields, expected) =>
+        changeSchema(id, () => saveNoteSettings(files, id, fields, expected)),
       openExternal: async (...args) => {
         const filename = await files.resolve(...args);
         await openFile(filename);
@@ -1334,20 +1355,10 @@ app
         agents.sendNow(scopeId, conversationId, queuedId, canStartAgent, workspaceId),
       rewindConversation: (...args) => agents.rewind(...args),
       forkConversation: (...args) => agents.fork(...args),
-      showWorkspace: async (workspaceId) => {
-        await you.load();
-        you.show(workspaceId);
-      },
       iroriAgentFolder: async (workspaceId) => {
         await you.load();
         return you.folderOf(workspaceId);
       },
-      setIroriAgentFolder: (workspaceId, folder) =>
-        you.choose(
-          workspaceId,
-          folder,
-          files.list().map((space) => space.root),
-        ),
       openIroriAgentFolder: async (workspaceId) => {
         await you.load();
         const folder = you.folderOf(workspaceId).path;
@@ -1358,8 +1369,6 @@ app
       agentPathRoots: (workspaceId) => agentPaths.roots(workspaceId),
       locateAgentPath: (query) => agentPaths.locate(query),
       yourAi: () => you.status(),
-      createYourAi: () => you.create(),
-      addYourAiSkills: () => you.addStandardSkills(),
       yourAiEntries: (rel) => you.entries(rel),
       yourAiRead: (rel) => you.read(rel),
       yourAiBrains: async (scopeIds) => {
@@ -1413,6 +1422,10 @@ app
       dictate: () => startDictation(),
     } satisfies Omit<HostHandlers, WindowMethod>;
     type WindowMethod =
+      | 'showWorkspace'
+      | 'setIroriAgentFolder'
+      | 'createYourAi'
+      | 'addYourAiSkills'
       | 'openTerminal'
       | 'writeTerminal'
       | 'resizeTerminal'
@@ -1704,9 +1717,20 @@ app
         ]),
       ) as HostHandlers;
     }
-    /** The operations as one window calls them: what it opens is its own (ADR 051). */
-    const windowHandlers = new WeakMap<BrowserWindow, HostHandlers>();
-    function handlersOf(window: BrowserWindow) {
+    /** Each window has its own active workspace and terminals (ADR 044, 051). */
+    type WindowDispatch = (method: unknown, args: unknown[]) => unknown;
+    const dispatchers = new WeakMap<BrowserWindow, WindowDispatch>();
+    function dispatchFor(window: BrowserWindow) {
+      const existing = dispatchers.get(window);
+      if (existing) return existing;
+      let workspace: string | undefined;
+      const changeFolder = async <T>(workspaceId: string | undefined, change: Promise<T>) => {
+        const result = await change;
+        if (workspaceId)
+          for (const other of windows)
+            if (other !== window) emit({ type: 'iroriAgentFolder', workspaceId }, other);
+        return result;
+      };
       const ownTerminal = (terminal: string) => {
         if (terminalOwners.get(terminal) !== window)
           throw Error(
@@ -1715,9 +1739,22 @@ app
         return terminal;
       };
       const id = window.webContents.id;
-      let own = windowHandlers.get(window);
-      own ??= onHosts({
+      const own = onHosts({
         ...handlers,
+        showWorkspace: (id) => {
+          workspace = id ?? undefined;
+        },
+        setIroriAgentFolder: (id, folder) =>
+          changeFolder(
+            id,
+            you.choose(
+              id,
+              folder,
+              files.list().map((space) => space.root),
+            ),
+          ),
+        createYourAi: () => changeFolder(workspace, you.create()),
+        addYourAiSkills: () => changeFolder(workspace, you.addStandardSkills()),
         openTerminal: async (...args) => {
           const session = await terminals.open(...args);
           terminalOwners.set(session.id, window);
@@ -1767,8 +1804,10 @@ app
         },
         pasteText: () => window.webContents.paste(),
       } satisfies HostHandlers);
-      windowHandlers.set(window, own);
-      return own;
+      const dispatch: WindowDispatch = (method, args) =>
+        you.inWorkspace(workspace, () => dispatchHost(own, method, args));
+      dispatchers.set(window, dispatch);
+      return dispatch;
     }
     ipcMain.handle('irori', async (event, method: unknown, ...args: unknown[]) => {
       try {
@@ -1780,7 +1819,7 @@ app
           !(await isAppDocument(event.senderFrame.url, entry))
         )
           throw Error('Untrusted renderer');
-        return { ok: true, value: await dispatchHost(handlersOf(window), method, args) };
+        return { ok: true, value: await dispatchFor(window)(method, args) };
       } catch (error) {
         return { ok: false, error: String(error) };
       }
@@ -2191,10 +2230,8 @@ app
         if (linked) emit({ type: 'files', scopeId: space.scopeId });
       }
     })();
+    updates.setAutomaticChecks(allowUpdateChecks && device.automaticUpdateChecks);
     await createWindow().loaded;
-    // An installed irori looks for a newer published version by itself; a development run and
-    // the package smoke (IRORI_AUTOMATIC_UPDATE_CHECKS=0) only check when asked.
-    if (app.isPackaged && process.env.IRORI_AUTOMATIC_UPDATE_CHECKS !== '0') updates.watch();
   })
   .catch((error) => {
     console.error(error);

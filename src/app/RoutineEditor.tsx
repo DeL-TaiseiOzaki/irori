@@ -5,6 +5,7 @@ import { t } from '../domain/i18n';
 import { agentIds, agentNames, type AgentId } from '../domain/types';
 import { agentAccessOptions } from '../domain/agent-access';
 import {
+  iroriStepNotice,
   routineKey,
   stepAccessLabel,
   type Routine,
@@ -265,21 +266,23 @@ function AgentFields({
             </select>
           </label>
         )}
-        <label>
-          {t('アクセス', 'Access')}
-          <select
-            value={step.access}
-            onChange={(event) =>
-              onChange({ ...step, access: event.target.value as AgentDraft['access'] })
-            }
-          >
-            {accesses.map((access) => (
-              <option key={access} value={access}>
-                {stepAccessLabel({ access, cli: step.cli })}
-              </option>
-            ))}
-          </select>
-        </label>
+        {owner === 'vault' && (
+          <label>
+            {t('アクセス', 'Access')}
+            <select
+              value={step.access}
+              onChange={(event) =>
+                onChange({ ...step, access: event.target.value as AgentDraft['access'] })
+              }
+            >
+              {accesses.map((access) => (
+                <option key={access} value={access}>
+                  {stepAccessLabel({ agent: owner, access, cli: step.cli })}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label>
           CLI
           <select
@@ -312,6 +315,7 @@ function AgentFields({
           </label>
         )}
       </div>
+      {owner === 'irori' && <p className="routine-access">{iroriStepNotice()}</p>}
       {handed === 'some' && (
         <div className="routine-draft-vaults" role="group" aria-label={t('渡す vault', 'Vaults')}>
           {choices.map((name) => (
@@ -648,6 +652,15 @@ export function RoutineEditor({
             </div>
           </>
         )}
+        {view === 'yaml' &&
+          kind === 'irori' &&
+          'steps' in parsed &&
+          parsed.steps.some((step) => step.kind === 'agent') && (
+            <p className="routine-access">
+              {iroriStepNotice()}{' '}
+              {t('access: default と書いても同じです。', 'This also applies to access: default.')}
+            </p>
+          )}
         {view === 'yaml' && (
           <textarea
             className="mono routine-editor-text"

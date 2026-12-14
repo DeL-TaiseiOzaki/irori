@@ -30,6 +30,10 @@ You can also ask the irori agent to run a routine, such as “run Daily mail”.
 
 `run` executes a program and `agent` gives instructions to AI. Up to 20 steps run in order and stop at the first failure. Agent steps require `access` and `prompt`. A vault routine uses `agent: vault`; an irori agent routine uses `agent: irori`.
 
+An `agent: irori` step always runs with **Full access**. It runs commands and changes files without asking for approval. The form writes `access: full-access` for new steps. Existing steps with `access: default` also run with full access. The review shows the access the agent will use.
+
+For `agent: vault`, choose `access: default` (Standard) or `access: full-access` for each step. In Standard, Claude Code and Codex ask when needed and the Antigravity CLI allows edits automatically.
+
 Turn on **JavaScript** under **Routines** in the settings to run JavaScript files. Use, for example, `- run: collect.js` or `- run: [gh, api, notifications]`. For Python files, turn on **Python** in the same place: irori downloads uv and runs them with `uv run --script`. A routine that needs either shows **Add JavaScript** or **Add Python** on its row. Add a program step's secrets in the editor and enter their values there, from the routine's row, or under **Secrets** at the top of the page. Values are sealed with this user account's operating-system keychain and given only to the program steps that name them. irori does not hand them to agents, but cannot stop a program running as the same user, an agent with a shell in full access included, from reading them.
 
 A secret's value in a step's output shows as `***` in the run record. A step that refreshes a token writes `NAME=value` lines to the file `IRORI_SECRETS_OUT` names, and later runs use the new values. Only the secrets the step names are written back; any other line fails the step.
@@ -48,4 +52,4 @@ The pencil, **Edit**, on a routine's row opens its editor. **Open the folder** t
 
 **Delete** in the editor, pressed again as **Delete it**, moves the routine's folder to the system trash. Its review, run history and `IRORI_STATE` on this device go with it, so a routine made later in the same folder starts unreviewed. A running routine is not deleted.
 
-A vault's routines travel with the vault's repository. The irori agent's routines are part of the [environment saved on GitHub](settings.md#section-6). Routine secrets are saved there too only with a passphrase of 12 characters or more, which seals them. A restored routine is reviewed before its first run on the new device.
+A vault's routines travel with the vault's repository. The irori agent's routines are part of the [environment saved on GitHub](settings.md#section-7). Routine secrets are saved there too only with a passphrase of 12 characters or more, which seals them. A restored routine is reviewed before its first run on the new device.
