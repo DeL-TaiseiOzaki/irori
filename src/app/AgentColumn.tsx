@@ -224,7 +224,7 @@ export function AgentColumn({
   onUnbegun: (id: string) => void;
   onAccess: (access: AgentAccess) => void;
   /** Another CLI is another conversation; `replace` lets an empty one on show give way. */
-  onAgent: (agent: AgentId, replace: boolean) => void;
+  onAgent: (agent: AgentId, replace: boolean) => Promise<void>;
   /** No conversation is on show yet: the host's pick (or a new one) becomes it. */
   onPick: (tab: Tab) => void;
   onShow: (tab: Tab, replace: boolean) => void;
@@ -297,6 +297,8 @@ export function AgentColumn({
     else draft.setText(value);
   }
   const [sending, setSending] = useState(false);
+  const [pendingAgent, setPendingAgent] = useState<AgentId>();
+  const changingAgent = pendingAgent !== undefined;
   // Why setting up the irori agent failed, beside its button: irori mode shows no page banner.
   const [setupError, setSetupError] = useState('');
   useEffect(() => setSetupError(''), [you?.root]);
@@ -571,6 +573,7 @@ export function AgentColumn({
   async function start() {
     if (
       !scopeId ||
+      changingAgent ||
       !conversationReady ||
       !composer.ready ||
       composer.error ||
@@ -853,14 +856,19 @@ export function AgentColumn({
         <label className="agent-picker">
           <select
             aria-label={t('エージェント', 'Agent')}
-            value={agent}
-            disabled={sending || gitBusy || !conversationReady}
-            onChange={(e) => {
+            value={pendingAgent ?? agent}
+            disabled={sending || changingAgent || gitBusy || !conversationReady}
+            onChange={async (e) => {
               const next = e.target.value as AgentId;
               if (next === agent) return;
-              void composer.flush().then((saved) => {
-                if (saved) onAgent(next, shownBlank);
-              });
+              setPendingAgent(next);
+              try {
+                if (await composer.flush()) await onAgent(next, shownBlank);
+              } catch (error) {
+                report(error);
+              } finally {
+                setPendingAgent(undefined);
+              }
             }}
           >
             {agentIds.map((id) => (
@@ -1311,7 +1319,7 @@ export function AgentColumn({
             }
             value={prompt}
             rows={3}
-            disabled={!ready || !composer.ready || sending}
+            disabled={!ready || !composer.ready || sending || changingAgent}
             maxLength={promptLimit}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={(event) => {
@@ -1402,6 +1410,7 @@ export function AgentColumn({
                 }
                 disabled={
                   !ready ||
+                  changingAgent ||
                   !conversationReady ||
                   !composer.ready ||
                   !!composer.error ||

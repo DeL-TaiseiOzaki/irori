@@ -189,8 +189,60 @@ try {
 
   // A run that asks the person is under 要対応 with its request.
   await panel(page).getByRole('button', { name: '新しい会話', exact: true }).click();
-  await panel(page).getByLabel('エージェント', { exact: true }).selectOption('codex');
-  await send(page, '三つ目 dialog');
+  // A CLI change waits for its new conversation. Typing into the old CLI's draft
+  // during that read would disappear when the new, empty draft takes its place.
+  await app.evaluate(({ ipcMain }) => {
+    type Handler = (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown;
+    const original = (
+      ipcMain as unknown as { _invokeHandlers: Map<string, Handler> }
+    )._invokeHandlers.get('irori')!;
+    const fixture = { original, release: undefined as (() => void) | undefined };
+    (globalThis as unknown as { providerSwitchFixture: typeof fixture }).providerSwitchFixture =
+      fixture;
+    ipcMain.removeHandler('irori');
+    ipcMain.handle('irori', (event, method, ...args) => {
+      if (method !== 'createConversation' || args[1] !== 'codex')
+        return original(event, method, ...args);
+      return new Promise((resolve, reject) => {
+        fixture.release = () =>
+          Promise.resolve(original(event, method, ...args)).then(resolve, reject);
+      });
+    });
+  });
+  const provider = panel(page).getByLabel('エージェント', { exact: true });
+  const prompt = panel(page).getByLabel('エージェントへの指示');
+  await provider.selectOption('codex');
+  await expect
+    .poll(() =>
+      app.evaluate(
+        () =>
+          !!(globalThis as unknown as { providerSwitchFixture: { release?: () => void } })
+            .providerSwitchFixture.release,
+      ),
+    )
+    .toBe(true);
+  await expect(provider).toBeDisabled();
+  await expect(provider).toHaveValue('codex');
+  await expect(prompt).toBeDisabled();
+  await expect(panel(page).getByRole('button', { name: '送信', exact: true })).toBeDisabled();
+  await app.evaluate(({ ipcMain }) => {
+    const fixture = (
+      globalThis as unknown as {
+        providerSwitchFixture: {
+          original: (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown;
+          release: () => void;
+        };
+      }
+    ).providerSwitchFixture;
+    ipcMain.removeHandler('irori');
+    ipcMain.handle('irori', fixture.original);
+    fixture.release();
+  });
+  await expect(provider).toHaveValue('codex');
+  await expect(prompt).toBeEnabled();
+  await prompt.fill('三つ目 dialog');
+  await expect(prompt).toHaveValue('三つ目 dialog');
+  await panel(page).getByRole('button', { name: '送信', exact: true }).click();
   await expect(
     lane(page, '要対応').locator('.session-card').filter({ hasText: '三つ目 dialog' }),
   ).toHaveCount(1);

@@ -559,11 +559,11 @@ const DockColumnView = memo(function DockColumnView({
       onAccess={(value) => {
         if (target) act.setAccessChoice((all) => ({ ...all, [target.id]: value }));
       }}
-      onAgent={(next, replace) => {
+      onAgent={async (next, replace) => {
         if (!scopeId) return;
         rememberAgent(next);
         // Another CLI is another conversation (ADR 017 D2).
-        void act.newConversation(scopeId, key, next, replace).catch(act.report);
+        await act.newConversation(scopeId, key, next, replace);
       }}
       onPick={(tab) => {
         if (!key) return;
