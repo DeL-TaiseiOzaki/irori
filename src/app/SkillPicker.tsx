@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { skillVisible, type AgentSkill, type SkillAudience } from '../domain/skills';
+import { skillVisible, type SkillAudience, type SkillSummary } from '../domain/skills';
 import { chooseSkillAudience, currentSkillAudience } from './device-settings';
 import { t } from '../domain/i18n';
 
@@ -17,7 +17,7 @@ export function SkillPicker({
   disabled,
 }: {
   scopeId: string;
-  skills: AgentSkill[];
+  skills: SkillSummary[];
   value: string;
   onChange: (name: string) => void;
   disabled: boolean;

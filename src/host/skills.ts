@@ -9,7 +9,6 @@ import { schemaPathOf, spaceFolder, type SchemaFolder } from './schema-folder';
 import {
   audienceName,
   characters,
-  maxSkillBytes,
   maxSkillDescription,
   maxSkills,
   retiredFile,
@@ -62,8 +61,6 @@ function valid<T>(schema: z.ZodType<T>, value: unknown, what?: string): T {
 }
 
 function split(text: string, what: string, optional = false) {
-  if (new TextEncoder().encode(text).byteLength > maxSkillBytes)
-    throw Error(`A ${what} is at most ${maxSkillBytes} bytes`);
   const match = matchFrontMatter(text);
   if (!match && optional) return { metadata: {}, body: text.replace(/^\uFEFF/, '').trim() };
   if (!match) throw Error(`A ${what} must begin with --- front matter`);
@@ -234,7 +231,7 @@ export async function skillFolderNames(
  * package of it, a malformed or retired one too.
  */
 export async function readFolderSkills(folder: SchemaFolder): Promise<SkillListing> {
-  const skills: AgentSkill[] = [];
+  const skills: SkillListing['skills'] = [];
   const retired: RetiredSkill[] = [];
   const problems: SkillProblem[] = [];
   const taken = new Set<string>();
@@ -247,7 +244,10 @@ export async function readFolderSkills(folder: SchemaFolder): Promise<SkillListi
         if (!found) continue;
         taken.add(name);
         if (++packages > maxSkills) break roots;
-        if (found.skill) skills.push(found.skill);
+        if (found.skill) {
+          const { instructions: _, ...summary } = found.skill;
+          skills.push(summary);
+        }
         if (found.retired) retired.push(found.retired);
       } catch (error) {
         taken.add(name);

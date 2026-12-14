@@ -1,6 +1,6 @@
 # yaml
 
-> **Last Updated**: 2026-09-17
+> **Last Updated**: 2026-12-14
 > **Version Checked**: 2.9.1
 
 ## Overview
@@ -20,19 +20,17 @@ locations in parse errors and has no runtime dependencies. irori uses the simple
 parse(source, { schema: 'failsafe', logLevel: 'error', stringKeys: true });
 ```
 
-Zod then validates the required `name` and `description`; extra metadata remains
-available to the YAML parser but is not interpreted by irori.
+Zod then validates the fields for the [skill folder](../SKILLS.md#where-skills-live),
+including any roles and projects declared in `metadata`.
 
 ## Constraints & Notes
 
 - `yaml` is a direct, exactly pinned runtime dependency. Vite and Electron Forge
   mentioning it as an optional peer did not make it available to the app.
-- The 16 KiB UTF-8 limit is checked before parsing. YAML parsing does not replace
-  irori's scope, alias or package-count checks.
-- Parsing is synchronous and appropriate for these bounded files. Syntax and
+- The host reads skill files with the ordinary text file reader. Its scope,
+  alias and package-count checks still apply.
+- Only the front matter goes through the synchronous YAML parser. Syntax and
   duplicate-key errors are surfaced as unreadable skill problems.
-- Only `name` and `description` affect irori today. Optional skill resources and
-  provider-specific UI metadata remain separate files in the skill package.
 
 ## References
 

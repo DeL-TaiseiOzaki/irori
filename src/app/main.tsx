@@ -159,7 +159,7 @@ import type {
   CloudRoot,
 } from '../domain/types';
 import { agentIds } from '../domain/types';
-import type { AgentSkill, SkillProblem, retirementNotice } from '../domain/skills';
+import type { SkillProblem, SkillSummary, retirementNotice } from '../domain/skills';
 import type { YourAi } from '../domain/you';
 import { opensInIrori, textFilePattern, viewerKind } from '../domain/viewers';
 import { broughtChunkBytes } from '../domain/connections';
@@ -361,7 +361,7 @@ const fileEntry = (path: string, layer: Entry['layer'], note = /\.md$/i.test(pat
 });
 const noEntries: Entry[] = [];
 const noConnections: CloudConnection[] = [];
-const noSkills: AgentSkill[] = [];
+const noSkills: SkillSummary[] = [];
 const noRetired: Parameters<typeof retirementNotice>[0][] = [];
 const noProblems: SkillProblem[] = [];
 const noSources: SourceRef[] = [];
@@ -454,7 +454,7 @@ const DockColumnView = memo(function DockColumnView({
   /** The model and level the person chose for each conversation, by its id. */
   modelChoice: Record<string, string>;
   effortChoice: Record<string, string>;
-  skills: AgentSkill[];
+  skills: SkillSummary[];
   skillsRetired: Parameters<typeof retirementNotice>[0][];
   skillProblems: SkillProblem[];
   roots?: Listing;
