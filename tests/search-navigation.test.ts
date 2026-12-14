@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Schema } from '@milkdown/kit/prose/model';
 import { EditorState } from '@codemirror/state';
-import { richMatch, sourceMatch, type SourceNode } from '../src/editor/search-navigation';
+import {
+  nearest,
+  positionsOf,
+  richMatch,
+  sourceMatch,
+  type SourceNode,
+} from '../src/editor/search-navigation';
 
 const schema = new Schema({
   nodes: {
@@ -128,4 +134,38 @@ test('CRLF source navigation uses CodeMirror offsets without rewriting file enco
   const match = sourceMatch(state.doc.toString(), { query: 'needle', line: 3, preview: 'needle' })!;
   assert.equal(state.doc.sliceString(match.from, match.to), 'needle');
   assert.equal(state.sliceDoc(), source);
+});
+
+test('CR source navigation preserves line endings and selects the search result', () => {
+  const source = 'first\r\rneedle\r';
+  const state = EditorState.create({
+    doc: source,
+    extensions: [EditorState.lineSeparator.of('\r')],
+  });
+  const match = sourceMatch(state.doc.toString(), { query: 'needle', line: 3, preview: 'needle' })!;
+  assert.equal(state.doc.sliceString(match.from, match.to), 'needle');
+  assert.equal(state.sliceDoc(), source);
+});
+
+test('quote navigation preserves input order for ties, duplicates and same-line matches', () => {
+  const source = 'zero\none\none\nthree\nfour\n';
+  assert.equal(nearest(source, []), undefined);
+  assert.equal(nearest(source, [9], 20), 9);
+  assert.equal(nearest(source, [19, 0, 13, 5, 9]), 19);
+  assert.equal(nearest(source, [19, 0, 13, 5, 9], 3), 9);
+  assert.equal(nearest(source, [19, 0, 13, 5], 3), 13);
+  assert.equal(nearest(source, [5, 13], 3), 5);
+  assert.equal(nearest(source, [7, 5, 7], 2), 7);
+  // The newline itself belongs to its preceding line; the next offset starts a new one.
+  assert.equal(nearest(source, [4, 5], 1), 4);
+  assert.equal(nearest(source, [4, 5], 2), 5);
+  assert.equal(nearest(source, [0, source.length], 6), source.length);
+});
+
+test('a repeated quote in a long document resolves to the requested occurrence', () => {
+  const source = 'Repeated quote\n'.repeat(8000);
+  const positions = positionsOf(source, 'Repeated quote');
+  assert.equal(nearest(source, positions, 4000), 3999 * 15);
+  // Callers may pass candidates in either order.
+  assert.equal(nearest(source, positions.reverse(), 4000), 3999 * 15);
 });

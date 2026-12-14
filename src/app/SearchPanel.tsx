@@ -152,6 +152,7 @@ export function SearchPanel({
     0,
   );
   const allIncomplete = allResults.some((entry) => entry.result?.incomplete);
+  const failed = allBrains && allResults.some((entry) => entry.error);
   const allSkipped = allResults.reduce((sum, entry) => sum + (entry.result?.skippedFiles ?? 0), 0);
   const totalHits = allBrains ? allTotalHits : (result?.hits.length ?? 0);
   const totalScanned = allBrains ? allTotalScanned : (result?.scannedFiles ?? 0);
@@ -304,7 +305,7 @@ export function SearchPanel({
             {changed && (
               <p className="search-notice">{t('ファイルが更新されました。', 'Files changed.')}</p>
             )}
-            {totalHits === 0 && (
+            {totalHits === 0 && !failed && (
               <p className="palette-empty">
                 {incomplete
                   ? t('検索した範囲に一致なし', 'No matches in the scanned range')
@@ -370,16 +371,17 @@ export function SearchPanel({
   );
 }
 
-/** The matched text in a line, marked wherever it occurs (ASCII letters in either case). */
+/** Mark the same literal, Unicode case-insensitive matches as the host search. */
 function Marked({ text, query }: { text: string; query: string }) {
-  const needle = query.toLowerCase();
-  const lower = text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
   const parts: { text: string; match: boolean }[] = [];
   let from = 0;
-  for (let at = needle ? lower.indexOf(needle) : -1; at >= 0; at = lower.indexOf(needle, from)) {
-    if (at > from) parts.push({ text: text.slice(from, at), match: false });
-    parts.push({ text: text.slice(at, at + needle.length), match: true });
-    from = at + needle.length;
+  if (query) {
+    const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
+    for (const match of text.matchAll(pattern)) {
+      if (match.index > from) parts.push({ text: text.slice(from, match.index), match: false });
+      parts.push({ text: match[0], match: true });
+      from = match.index + match[0].length;
+    }
   }
   parts.push({ text: text.slice(from), match: false });
   return (

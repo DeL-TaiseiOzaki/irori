@@ -84,10 +84,6 @@ export function FileViewer({
   const failure = (message: string) => (
     <div className="viewer-failure" role="alert">
       <p>{message}</p>
-      <button onClick={onExternal}>
-        <Icon name="arrow" size={14} />
-        {t('外部アプリで開く', 'Open in an external app')}
-      </button>
     </div>
   );
   return (

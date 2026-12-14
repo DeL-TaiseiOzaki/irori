@@ -8,6 +8,7 @@ import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
 import { FileService } from '../src/host/files';
 import { SettingsService } from '../src/host/settings';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
@@ -86,6 +87,7 @@ try {
   const page = await app.firstWindow();
   page.on('pageerror', (error) => errors.push(String(error)));
   page.setDefaultTimeout(20000);
+  await delayedState(app);
   await page.getByRole('checkbox', { name: /ボード検証/ }).check();
   await page.getByRole('button', { name: '選択したスペースを開く' }).click();
   await page.getByRole('button', { name: 'vault agent', exact: true }).click();
@@ -283,3 +285,129 @@ try {
 }
 await quit(app);
 console.log('Session board UI smoke passed.');
+
+/** Drive the real hooks with delayed host answers, isolated from the application window. */
+async function delayedState(app: ElectronApplication) {
+  const bundle = await build({
+    stdin: {
+      contents: `import { createRoot } from 'react-dom/client';
+import { useState } from 'react';
+const fixture = window.stateFixture = {
+  reads: [], writes: [], listeners: new Set(), record: undefined,
+  emit() {
+    for (const listener of fixture.listeners) listener({ type: 'agent', event: {
+      scopeId: 'scope', conversationId: 'conversation', type: 'done', text: '' } });
+  },
+  answerRead(index, title) {
+    fixture.reads[index]([{ id: 'conversation', agent: 'codex', model: null,
+      title, createdAt: '', updatedAt: '', linkedNote: null, pinned: false,
+      archived: false, running: false, queued: 0 }]);
+  },
+  answerWrite(index, fail) {
+    const write = fixture.writes[index];
+    if (fail) write.reject(Error('Write refused'));
+    else { fixture.record = { ...fixture.record, ...write.patch }; write.resolve(fixture.record); }
+  },
+};
+window.irori = {
+  onEvent: listener => { fixture.listeners.add(listener); return () => fixture.listeners.delete(listener); },
+  agentConversations: () => new Promise(resolve => fixture.reads.push(resolve)),
+  deviceSettings: async () => fixture.record,
+  saveDeviceSettings: patch => new Promise((resolve, reject) => fixture.writes.push({ patch, resolve, reject })),
+};
+const { defaultDeviceSettings } = await import('./src/domain/settings');
+fixture.record = { ...defaultDeviceSettings(), theme: 'hearth' };
+const settings = await import('./src/app/device-settings');
+await settings.loadDeviceSettings();
+const { useChoice } = await import('./src/app/useChoice');
+const { useSessionBoard } = await import('./src/app/useSessionBoard');
+function Fixture() {
+  const [workspaceId, workspace] = useState('first');
+  const [theme, choose] = useChoice(settings.currentTheme, settings.chooseTheme, () => {});
+  const board = useSessionBoard({ enabled: true, workspaceId,
+    owners: [{ scopeId: 'scope', irori: true }], open: new Set(['conversation']), visible: [] });
+  return <><button onClick={() => workspace('second')}>Workspace</button>
+    <button onClick={() => choose('dark')}>Dark</button>
+    <button onClick={() => choose('light')}>Light</button>
+    <output id="theme">{theme}</output>
+    <output id="cards">{Object.values(board.lanes).flat().map(card => card.title).join('|')}</output></>;
+}
+createRoot(document.getElementById('app')).render(<Fixture />);`,
+      resolveDir: process.cwd(),
+      loader: 'tsx',
+    },
+    bundle: true,
+    write: false,
+    format: 'esm',
+    jsx: 'automatic',
+  });
+  const opened = app.waitForEvent('window');
+  await app.evaluate(({ BrowserWindow }) => {
+    const window = new BrowserWindow({
+      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+    });
+    void window.loadURL('about:blank');
+  });
+  const page = await opened;
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  type StateFixture = {
+    reads: unknown[];
+    emit(): void;
+    answerRead(index: number, title: string): void;
+    answerWrite(index: number, fail: boolean): void;
+  };
+  const state = () =>
+    page.evaluateHandle(() => (window as unknown as { stateFixture: StateFixture }).stateFixture);
+  try {
+    await page.setContent('<div id="app"></div>');
+    await page.addScriptTag({ content: bundle.outputFiles[0].text, type: 'module' });
+    const fixture = await state();
+    const reads = () => fixture.evaluate((value) => value.reads.length);
+    const settle = () =>
+      page.evaluate(async () => {
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+      });
+    await expect.poll(reads).toBe(1);
+    await fixture.evaluate((value) => value.emit());
+    await expect.poll(reads).toBe(2);
+    await fixture.evaluate((value) => value.answerRead(1, 'Current'));
+    await expect(page.locator('#cards')).toHaveText('Current');
+    await fixture.evaluate((value) => value.answerRead(0, 'Stale'));
+    await settle();
+    await expect(page.locator('#cards')).toHaveText('Current');
+
+    await fixture.evaluate((value) => value.emit());
+    await expect.poll(reads).toBe(3);
+    await page.getByRole('button', { name: 'Workspace', exact: true }).click();
+    await expect.poll(reads).toBe(4);
+    await fixture.evaluate((value) => value.answerRead(3, 'Second workspace'));
+    await expect(page.locator('#cards')).toHaveText('Second workspace');
+    await fixture.evaluate((value) => value.answerRead(2, 'First workspace'));
+    await settle();
+    await expect(page.locator('#cards')).toHaveText('Second workspace');
+
+    await page.getByRole('button', { name: 'Dark', exact: true }).click();
+    await page.getByRole('button', { name: 'Light', exact: true }).click();
+    await expect(page.locator('#theme')).toHaveText('light');
+    await fixture.evaluate((value) => value.answerWrite(0, true));
+    await settle();
+    await expect(page.locator('#theme')).toHaveText('light');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await fixture.evaluate((value) => value.answerWrite(1, true));
+    await expect(page.locator('#theme')).toHaveText('hearth');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'hearth');
+
+    await page.getByRole('button', { name: 'Dark', exact: true }).click();
+    await page.getByRole('button', { name: 'Light', exact: true }).click();
+    await fixture.evaluate((value) => value.answerWrite(3, false));
+    await fixture.evaluate((value) => value.answerWrite(2, true));
+    await settle();
+    await expect(page.locator('#theme')).toHaveText('light');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}

@@ -463,7 +463,15 @@ export function Editor({
           extensions: [
             EditorState.readOnly.of(readOnly),
             EditorView.editable.of(!readOnly),
-            EditorState.lineSeparator.of(initial.current.includes('\r\n') ? '\r\n' : '\n'),
+            EditorState.lineSeparator.of(
+              initial.current.includes('\r\n')
+                ? '\r\n'
+                : initial.current.includes('\n')
+                  ? '\n'
+                  : initial.current.includes('\r')
+                    ? '\r'
+                    : '\n',
+            ),
             sourceTheme,
             gutter({
               class: 'cm-authorship',
