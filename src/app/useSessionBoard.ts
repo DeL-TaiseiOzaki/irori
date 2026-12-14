@@ -57,21 +57,23 @@ export function useSessionBoard({
   ownersRef.current = owners;
 
   // Each owner's rows, read again a moment after one of its runs begins or ends.
-  const reading = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const context = useMemo(() => ({}), [enabled, ownerKey, workspaceId]);
+  const contextRef = useRef(context);
+  contextRef.current = context;
+  const reading = useRef(new Map<string, { timer: ReturnType<typeof setTimeout> }>());
   const read = useCallback(
     (scopeId: string, delay = 0) => {
       const owner = ownersRef.current.find((item) => item.scopeId === scopeId);
-      if (!owner) return;
-      clearTimeout(reading.current.get(scopeId));
-      reading.current.set(
-        scopeId,
-        setTimeout(() => {
-          reading.current.delete(scopeId);
+      if (!enabled || !owner) return;
+      clearTimeout(reading.current.get(scopeId)?.timer);
+      const request = {
+        timer: setTimeout(() => {
           host
             .agentConversations(scopeId, owner.irori ? workspaceId : undefined)
             .then((list) => {
-              // The owner may have left the workspace while it was read.
-              if (!ownersRef.current.some((item) => item.scopeId === scopeId)) return;
+              // A newer read or workspace must not be overwritten by an older snapshot.
+              if (contextRef.current !== context || reading.current.get(scopeId) !== request)
+                return;
               setRows((all) => ({
                 ...all,
                 [scopeId]: list.flatMap((row) => (isDamaged(row) ? [] : [{ ...row, scopeId }])),
@@ -82,9 +84,10 @@ export function useSessionBoard({
               // what it showed, and the owner's own column reports the failure.
             });
         }, delay),
-      );
+      };
+      reading.current.set(scopeId, request);
     },
-    [workspaceId],
+    [enabled, context, workspaceId],
   );
   useEffect(() => {
     if (!enabled) return;
@@ -101,9 +104,10 @@ export function useSessionBoard({
   }, [enabled, ownerKey, read]);
   useEffect(
     () => () => {
-      for (const timer of reading.current.values()) clearTimeout(timer);
+      for (const request of reading.current.values()) clearTimeout(request.timer);
+      reading.current.clear();
     },
-    [],
+    [context],
   );
 
   // The runs' events, folded into each conversation's state once per frame.

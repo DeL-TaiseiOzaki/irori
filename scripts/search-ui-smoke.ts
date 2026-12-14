@@ -25,11 +25,13 @@ await writeFile(
   '# A quiet note\n\nORBITAL insight lives in the body.\nLiteral a.*b example.\n',
 );
 await writeFile(path.join(root, 'editing.md'), '# Editing\n');
+await writeFile(path.join(root, 'unicode.md'), 'ÉCLAIR and éclair\naſb asb\nİstanbul\n');
 await writeFile(
   path.join(root, 'navigation.md'),
   '# Navigation\n\nWaypoint first\n\nWaypoint second\n\n**ambig**uous [other](ambiguous)\n',
 );
 await writeFile(path.join(root, 'line-endings.txt'), 'First\r\n\r\nCRLFMatch\r\n');
+await writeFile(path.join(root, 'cr-line-endings.txt'), 'First\r\rCRMatch\r');
 await writeFile(path.join(root, 'orbital-filename.md'), '# Filename only\n');
 for (const name of [
   'AGENTS.md',
@@ -124,6 +126,14 @@ try {
   );
 
   await launcher.click();
+  await query.fill('CRMatch');
+  await submit.click();
+  await results.getByRole('button').click();
+  await expect(page.getByText('3 行目の一致箇所を選択しました。', { exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('CRMatch');
+  expect(await readFile(path.join(root, 'cr-line-endings.txt'), 'utf8')).toBe('First\r\rCRMatch\r');
+
+  await launcher.click();
   await query.fill('orbital');
   await scope('参照KB').check();
   await submit.click();
@@ -143,6 +153,19 @@ try {
   await submit.click();
   await expect(results.locator('li')).toHaveCount(1);
   await expect(results).toContainText('Literal a.*b example.');
+  await expect(results.locator('mark')).toHaveText(['a.*b']);
+  // Highlight precisely what the host matched, without folding away original text
+  // or shifting offsets when a Unicode lower-case form has another length.
+  for (const [input, matches] of [
+    ['éclair', ['ÉCLAIR', 'éclair']],
+    ['asb', ['aſb', 'asb']],
+    ['İ', ['İ']],
+  ] as const) {
+    await query.fill(input);
+    await submit.click();
+    await expect(results.locator('li')).toHaveCount(1);
+    await expect(results.locator('mark')).toHaveText([...matches]);
+  }
 
   // Cross-brain search: one query against every brain, grouped by brain with a
   // BrainTile, name and hit count per group.
@@ -216,9 +239,9 @@ try {
         (globalThis as unknown as { searchUiFixture: { pending: unknown[] } }).searchUiFixture
           .pending.length,
     );
-  const release = async (index: number, preview: string, error = false) => {
+  const release = async (index: number, preview: string, error = false, empty = false) => {
     await app.evaluate(
-      (_electron, { index, preview, error }) => {
+      (_electron, { index, preview, error, empty }) => {
         const fixture = (
           globalThis as unknown as {
             searchUiFixture: {
@@ -230,14 +253,14 @@ try {
         const value: KnowledgeSearch = {
           scopeId: pending.scopeId,
           query: pending.query,
-          hits: [{ path: 'notes/body.md', line: 3, preview }],
+          hits: empty ? [] : [{ path: 'notes/body.md', line: 3, preview }],
           scannedFiles: 1,
           skippedFiles: 0,
           incomplete: false,
         };
         pending.resolve(error ? { ok: false, error: preview } : { ok: true, value });
       },
-      { index, preview, error },
+      { index, preview, error, empty },
     );
     // Flush a following round trip before inspecting the renderer's next frame.
     await page.evaluate(() => window.irori.spaces());
@@ -291,6 +314,22 @@ try {
   await release(0, 'Recovered search result');
   await expect(results).toContainText('Recovered search result');
   await expect(panel.getByRole('alert')).toHaveCount(0);
+  // Failed vaults are unknown, not proof that the query has no matches.
+  await scope('すべての vault').check();
+  await query.fill('partial failure');
+  await submit.click();
+  await expect.poll(pendingCount).toBe(2);
+  await release(0, '', false, true);
+  await release(0, 'One vault unavailable', true);
+  await expect(results.getByRole('alert')).toHaveText('One vault unavailable');
+  await expect(results.locator('.palette-empty')).toHaveCount(0);
+  await query.fill('all failed');
+  await submit.click();
+  await expect.poll(pendingCount).toBe(2);
+  await release(0, 'First vault unavailable', true);
+  await release(0, 'Second vault unavailable', true);
+  await expect(results.getByRole('alert')).toHaveCount(2);
+  await expect(results.locator('.palette-empty')).toHaveCount(0);
   await panel.getByRole('button', { name: '閉じる', exact: true }).click();
   await app.evaluate(({ ipcMain }) => {
     const fixture = (

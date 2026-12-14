@@ -61,7 +61,8 @@ jobs:
       - run: npm run format:check
       - run: npm run build
       - run: npm test
-      - run: npm run build:website
+      # build above already type-checks the application, tests and website together.
+      - run: npm run build:website:app
       - run: xvfb-run -a npm run test:website
       - if: github.event_name == 'pull_request'
         run: xvfb-run -a npx tsx scripts/ui-screens.ts hearth-ja dark-en light-ja

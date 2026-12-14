@@ -199,6 +199,20 @@ try {
   );
   await expect(bar).toContainText('1 × 1');
 
+  // An unreadable image uses the existing failure surface and one external-open
+  // action; replacing its bytes recovers without closing or reopening the tab.
+  await writeFile(
+    path.join(root, 'materials', 'picture.png'),
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  );
+  await expect(viewer.getByRole('alert')).toContainText('この画像の形式は表示できません');
+  await expect(viewer.getByRole('button', { name: '外部アプリで開く' })).toHaveCount(1);
+  await bar.getByRole('button', { name: '外部アプリで開く' }).click();
+  await copyFile(path.join(fixtures, 'picture.png'), path.join(root, 'materials', 'picture.png'));
+  await expect(bar).toContainText('120 × 80');
+  await expect(viewer.locator('.image-view img')).toBeVisible();
+  await expect(viewer.getByRole('alert')).toHaveCount(0);
+
   // A video, recorded here by Chromium so no binary fixture is needed, plays in place.
   const recorded = await page.evaluate(async () => {
     const canvas = Object.assign(document.createElement('canvas'), { width: 160, height: 90 });

@@ -11,10 +11,10 @@ export function useChoice<T>(
 ) {
   const [value, setValue] = useState<T>(read);
   function choose(next: T) {
-    const previous = value;
     setValue(next);
     void save(next).catch((error) => {
-      setValue(previous);
+      // The record has already removed the refused write and kept later choices.
+      setValue(read());
       onError(error);
     });
   }

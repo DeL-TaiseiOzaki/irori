@@ -123,10 +123,28 @@ export function sourceLineOf(source: string, quote: string, index: number) {
 /** Which of `positions` is on the line nearest to `line`, or the first without one. */
 export function nearest(source: string, positions: number[], line?: number) {
   if (!positions.length) return undefined;
-  if (!line) return positions[0];
-  return positions.reduce((best, at) =>
-    Math.abs(lineAt(source, at) - line) < Math.abs(lineAt(source, best) - line) ? at : best,
-  );
+  if (positions.length === 1 || !line) return positions[0];
+  // Index newlines once: repeated quotes must not rescan the source for every match.
+  const breaks: number[] = [];
+  for (let at = source.indexOf('\n'); at !== -1; at = source.indexOf('\n', at + 1)) breaks.push(at);
+  let best = positions[0];
+  let distance = Infinity;
+  for (const at of positions) {
+    let from = 0;
+    let to = breaks.length;
+    while (from < to) {
+      const middle = (from + to) >>> 1;
+      if (breaks[middle] < at) from = middle + 1;
+      else to = middle;
+    }
+    const next = Math.abs(from + 1 - line);
+    if (next < distance) {
+      best = at;
+      distance = next;
+      if (!distance) break;
+    }
+  }
+  return best;
 }
 
 /**
