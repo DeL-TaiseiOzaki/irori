@@ -261,7 +261,8 @@ try {
   expect(await onDisk('broken.md')).toBe('---\ntitle: [unclosed\n---\n# 壊れた frontmatter\n');
 
   // A new page starts from a type (ADR 015 D6): its frontmatter is there before the first word.
-  await page.getByRole('button', { name: / にノートを作成$/ }).click();
+  await page.getByRole('button', { name: / に新規作成$/ }).click();
+  await page.getByRole('menuitem', { name: '新しいノート', exact: true }).click();
   const create = page.getByRole('dialog', { name: 'ノートを作成', exact: true });
   await create.getByLabel('ノート名').fill('案件 B');
   const folder = await create.getByLabel('保存先フォルダー').inputValue();

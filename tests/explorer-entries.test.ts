@@ -66,7 +66,7 @@ test('Knowledge takes new folders and files of any kind, never over an existing 
     /同じ名前/,
   );
   await assert.rejects(
-    files.createEntry(id, 'Knowledge_Base', { kind: 'file', name: '.hidden' }),
+    files.createEntry(id, 'Knowledge_Base', { kind: 'folder', name: '.hidden' }),
     /「\.」/,
   );
   await assert.rejects(
@@ -84,6 +84,44 @@ test('Knowledge takes new folders and files of any kind, never over an existing 
     /ナレッジ/,
   );
   await assert.rejects(files.createEntry(id, '.agents', { kind: 'file', name: 'x.txt' }));
+});
+
+test('New files keep their names and start empty, including dotfiles and files without extensions', async (t) => {
+  const { files, id, read, exists } = await fixture(t);
+  for (const name of [
+    'main.py',
+    'data.v2.json',
+    'Makefile',
+    '日本語.custom',
+    '.env',
+    'empty.md',
+    'raw.bin',
+  ]) {
+    const entry = await files.createEntry(id, 'Knowledge_Base', { kind: 'file', name });
+    assert.equal(entry.path, `Knowledge_Base/${name}`);
+    assert.equal(entry.layer, 'Knowledge_Base');
+    assert.equal(entry.note, name === 'empty.md');
+    assert.equal(await read(entry.path), '');
+    assert.equal(await exists(`${entry.path}.md`), false);
+  }
+  const env = await files.createEntry(id, '', { kind: 'file', name: '.env' });
+  assert.equal(env.layer, 'schema');
+  assert.equal(env.path, '.env');
+  await files.save({ ...(await files.read(id, env.path)), text: 'COLOR=green' });
+  await assert.rejects(files.createEntry(id, '', { kind: 'file', name: '.ENV' }));
+  assert.equal(await read('.env'), 'COLOR=green');
+  // Creating an empty file never grants an import, a write under a
+  // protected folder, or a name outside the vault.
+  for (const name of ['.GIT', '.irori', '..', '../outside', 'nul.txt']) {
+    await assert.rejects(files.createEntry(id, '', { kind: 'file', name }));
+  }
+  for (const directory of ['.git', '.irori', '../outside', 'Knowledge_Base/..']) {
+    await assert.rejects(files.createEntry(id, directory, { kind: 'file', name: 'unsafe.js' }));
+  }
+  await assert.rejects(
+    files.createEntry(id, '', { kind: 'file', name: '.config', bytes: new Uint8Array([42]) }),
+  );
+  assert.equal(await exists('.config'), false);
 });
 
 test('A file brought in keeps its bytes and takes a free name beside one it would replace', async (t) => {

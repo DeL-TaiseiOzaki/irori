@@ -146,7 +146,7 @@ try {
   await page.getByRole('button', { name: '登録して開く' }).click();
   await page.getByRole('button', { name: '選択したスペースを開く' }).click();
   // The workspace opens on the first brain's home.
-  await expect(page.getByRole('button', { name: 'ノートを作成', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '新規作成', exact: true })).toBeVisible();
   await page.screenshot({ path: 'test-results/obsidian-workspace-hearth.png', fullPage: true });
   await choose('ダーク');
   await page.screenshot({

@@ -67,6 +67,46 @@ try {
   const disk = (relative: string) =>
     readdir(path.join(root, relative)).then((names) => names.sort());
 
+  // The home and layer heading offer files directly, including in an empty
+  // folder. A new file takes no Markdown extension or note template.
+  const newFile = page.getByRole('dialog', { name: '新しいファイル', exact: true });
+  const fileName = newFile.getByRole('textbox', { name: 'ファイル名', exact: true });
+  const destination = newFile.getByLabel('保存先フォルダー', { exact: true });
+  const createFile = async (name: string, folder: string) => {
+    await fileName.fill(name);
+    await fileName.press('Enter');
+    await expect(newFile).toHaveCount(0);
+    await expect
+      .poll(() => readFile(path.join(root, folder, name), 'utf8').catch(() => undefined))
+      .toBe('');
+  };
+  await page.getByRole('button', { name: '新規作成', exact: true }).click();
+  await menuItem('新しいファイル').click();
+  await expect(destination).toHaveValue('Knowledge_Base');
+  await destination.fill('');
+  await createFile('main.py', '');
+  const code = page.locator('.document-editor.source .cm-content');
+  await expect(code).toBeVisible();
+  await code.click();
+  await page.keyboard.insertText('print(42)');
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect.poll(() => readFile(path.join(root, 'main.py'), 'utf8')).toBe('print(42)');
+  await page.keyboard.press('ControlOrMeta+n');
+  await expect(destination).toHaveValue('');
+  await fileName.fill('main.py');
+  await fileName.press('Enter');
+  await expect(newFile.getByRole('alert')).toBeVisible();
+  expect(await readFile(path.join(root, 'main.py'), 'utf8')).toBe('print(42)');
+  await createFile('Makefile', '');
+  await expect(row(knowledge, 'Makefile')).toHaveAttribute('aria-current', 'page');
+  await knowledge.getByRole('button', { name: 'Knowledge に新規作成' }).click();
+  await menuItem('新しいファイル').click();
+  await expect(destination).toHaveValue('Knowledge_Base');
+  await destination.fill('');
+  await createFile('.env', '');
+  await expect(page.locator('.crumbs')).toContainText('.env');
+  expect(await disk('')).not.toContain('main.py.md');
+
   // A right click on a folder makes a folder in it, then a file of any kind in that one.
   await expect(row(knowledge, 'notes')).toBeVisible();
   await row(knowledge, 'notes').click({ button: 'right' });
@@ -344,6 +384,7 @@ try {
     JSON.stringify(
       {
         checks: [
+          'new files from home, the heading and the shortcut keep their names, open for editing and never replace a file',
           'a right click on a knowledge folder makes a folder and a file of any kind in it',
           'renaming a knowledge folder from its row menu edits its name in place and rewrites the links into it',
           'F2 renames a file in place with its extension outside the selection, and a note by its title',

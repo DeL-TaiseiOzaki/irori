@@ -18,7 +18,14 @@ import {
 import { classify, inContentsFolder, owner, within } from '../domain/scopes';
 import type { Category, Document, Entry, NewEntry, Space, SpaceChange } from '../domain/types';
 import { entryNameError } from '../domain/connections';
-import { copyEntryInto, freeName, renameEntry, writeNewEntry } from './entries';
+import {
+  copyEntryInto,
+  freeName,
+  isNewEmptyFile,
+  isNewRootSchemaFile,
+  renameEntry,
+  writeNewEntry,
+} from './entries';
 import { carriedImage, movedWith } from '../domain/vault-move';
 import { internalLinks, rewriteLinks } from '../domain/note-links';
 import { brainLook, categoryText, iconImagePath } from '../domain/brains';
@@ -1240,14 +1247,15 @@ export class FileService {
       );
     return space;
   }
-  /** A name for a new or renamed entry; a hidden name would be Schema's, not knowledge's. */
-  private entryName(name: string) {
+  /** A dotfile below the root stays in Knowledge. Hidden folders and imports
+   * still follow the explorer's restrictions. */
+  private entryName(name: string, file = false) {
     const problem =
       entryNameError(name) ??
-      (name.startsWith('.')
+      (name.startsWith('.') && (!file || /^\.(git|irori)$/i.test(name))
         ? t(
-            'ナレッジでは「.」で始まる名前は使えません。',
-            'Names in knowledge cannot start with ".".',
+            'この操作では「.」で始まる名前は使えません。',
+            'Names starting with "." are not allowed for this operation.',
           )
         : undefined);
     if (problem) throw Error(problem);
@@ -1274,12 +1282,12 @@ export class FileService {
         ),
       );
   }
-  /** Adds a file or folder to a folder of knowledge; an existing entry is never replaced. */
+  /** Adds an entry to Knowledge or an empty Schema file at the root, never over an existing name. */
   async createEntry(id: string, directory: string, entry: NewEntry): Promise<Entry> {
     return this.queue.run(async () => {
-      this.entryName(entry.name);
-      if (directory) this.knowledgeEntry(id, `${directory}/${entry.name}`);
-      else this.knowledgeEntry(id, entry.name);
+      this.entryName(entry.name, isNewEmptyFile(entry));
+      const schema = isNewRootSchemaFile(directory, entry);
+      if (!schema) this.knowledgeEntry(id, directory ? `${directory}/${entry.name}` : entry.name);
       const { name, upload } = await writeNewEntry(
         await this.knowledgeFolderOf(id, directory),
         entry,
@@ -1288,7 +1296,7 @@ export class FileService {
         path: directory ? `${directory}/${name}` : name,
         name,
         directory: entry.kind === 'folder',
-        layer: 'Knowledge_Base',
+        layer: schema ? 'schema' : 'Knowledge_Base',
         note: entry.kind === 'file' && /\.md$/i.test(name),
         ...(upload && { upload }),
       };
@@ -1307,13 +1315,13 @@ export class FileService {
       const space = this.knowledgeEntry(id, from);
       this.knowledgeEntry(id, to);
       const name = path.posix.basename(to);
-      this.entryName(name);
       const parentOf = (rel: string) => {
         const directory = path.posix.dirname(rel);
         return this.knowledgeFolderOf(id, directory === '.' ? '' : directory);
       };
       const actual = path.join(await parentOf(from), path.posix.basename(from));
       const info = await fs.lstat(actual);
+      this.entryName(name, info.isFile());
       if (info.isSymbolicLink())
         throw Error(
           t(

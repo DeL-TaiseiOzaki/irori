@@ -17,7 +17,7 @@ import { SchemaSettingsService } from '../host/schema-settings';
 import { inspectRepository } from '../host/workspaces';
 import { readSkills } from '../host/skills';
 import { vaultReads } from '../host/vault-reads';
-import { appendUpload, discardUpload } from '../host/entries';
+import { appendUpload, discardUpload, isNewRootSchemaFile } from '../host/entries';
 import { copiedPiece, copiedTree } from '../host/copy-across';
 import { knowledgeEdits } from '../host/knowledge-edits';
 import { noteDirectory, openDailyNote } from '../host/notes';
@@ -320,7 +320,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     createEntry: (scopeId, directory, entry) =>
       changeFiles(() =>
         changed(scopeId, () =>
-          layerOf(scopeId, directory) === 'contents'
+          layerOf(scopeId, directory) === 'contents' && !isNewRootSchemaFile(directory, entry)
             ? cloud.createEntry(scopeId, directory, entry)
             : files.createEntry(scopeId, directory, entry),
         ),

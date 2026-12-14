@@ -5,7 +5,11 @@ description: Create and write Markdown notes, add images, keep working with auto
 
 ## Open or create a note
 
-Select a Markdown file in a vault's **Knowledge** section. To add a note, use **+** in the Knowledge header or **New note** in a folder's menu, then choose its name and destination folder. Notes are saved as `.md` files.
+Select a Markdown file in a vault's **Knowledge** section. Choose **+ → New note** or **New note** from a folder's menu, then choose its name and destination folder. Notes use the `.md` extension.
+
+To create an empty file, choose **New file** from the **+** menu in the tree or **New** on the vault home. Enter the exact name, such as `main.py`, `Makefile` or `.env`. A text file opens in the editor.
+
+**Ctrl+N** (**⌘N** on Mac) opens the file dialog beside the file you are editing. From home, it starts in the Knowledge folder, or at the vault root if the vault has no Knowledge layer. Enter a folder relative to the vault in **Destination folder**. Leave it empty for the vault root. Dotfiles such as `.env` at the root belong to Schema. If a name is taken, choose another name.
 
 When the vault declares page types in `.property/property.json`, **Create note** also asks for the **Type**. The new note starts with that type, its title and the properties the type requires, left empty and marked as required; where the vault records the last change, it names you. Choose **No type** for a plain note. See [properties](properties.md).
 

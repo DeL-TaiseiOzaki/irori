@@ -14,6 +14,7 @@ import { parentPath } from '../domain/paths';
 import { inContentsFolder } from '../domain/scopes';
 import { useAction } from './useAction';
 import { Button } from './controls';
+import { shortcut } from './shortcuts';
 import type { Brought } from './dropped';
 
 const host = window.irori;
@@ -61,6 +62,71 @@ const createIcons: Record<CreateKind, IconName> = {
   file: 'filePlus',
   folder: 'folderPlus',
 };
+const creationKinds = ['file', 'note', 'folder'] as const;
+
+/** One creation menu on a layer's heading and on the vault's home. Notes may
+ * have their own declared destination. Plain files keep their exact name. */
+export function CreateMenu({
+  explorer,
+  directory,
+  label,
+  home,
+  onNewNote,
+}: {
+  explorer?: Explorer;
+  directory: string;
+  label: string;
+  home?: 'primary' | 'secondary';
+  onNewNote?: () => void;
+}) {
+  return (
+    <DropdownMenu
+      placement="below"
+      alignment="end"
+      renderTrigger={(trigger) =>
+        home ? (
+          <Button
+            {...trigger}
+            className={home === 'primary' ? 'home-button' : undefined}
+            variant={home}
+            size="md"
+            label={label}
+            icon={<Icon name="plus" size={15} />}
+            endIcon={<Icon name="chevronDown" size={13} />}
+            disabled={!explorer}
+          />
+        ) : (
+          <button
+            {...trigger}
+            type="button"
+            className="section-action"
+            aria-label={label}
+            title={label}
+            disabled={!explorer}
+          >
+            <Icon name="plus" size={14} />
+          </button>
+        )
+      }
+    >
+      {creationKinds.map((kind) => (
+        <DropdownMenuItem
+          key={kind}
+          icon={<Icon name={createIcons[kind]} size={14} />}
+          label={createLabel(kind)}
+          endContent={
+            kind === 'file' && home ? <span aria-hidden>{shortcut('N')}</span> : undefined
+          }
+          onClick={() => {
+            if (kind === 'note' && onNewNote) onNewNote();
+            else explorer?.create(directory, kind);
+          }}
+        />
+      ))}
+    </DropdownMenu>
+  );
+}
+
 /** The system file manager by its name on this platform. */
 export function fileManagerName() {
   const platform = navigator.platform || navigator.userAgent;
@@ -176,7 +242,7 @@ export function ExplorerItems({
     onOpen && [item('open', 'file', t('開く', 'Open'), onOpen)],
     explorer &&
       folder !== undefined && [
-        ...(['note', 'file', 'folder'] as const).map((kind) =>
+        ...creationKinds.map((kind) =>
           item(kind, createIcons[kind], createLabel(kind), () => explorer.create(folder, kind)),
         ),
         item('bring', 'upload', t('ファイルを追加…', 'Add files…'), () => explorer.bringIn(folder)),
@@ -271,6 +337,7 @@ export function NewEntryDialog({
   const [name, setName] = useState('');
   const { busy, error, run } = useAction();
   const title = createLabel(kind);
+  const [destination, setDestination] = useState(directory);
   const problem = name ? entryNameError(name) : undefined;
   return (
     <Dialog label={title} busy={busy} onClose={onClose}>
@@ -280,7 +347,7 @@ export function NewEntryDialog({
           event.preventDefault();
           if (busy || problem) return;
           void run(async () => {
-            onDone(await host.createEntry(scopeId, directory, { kind, name }));
+            onDone(await host.createEntry(scopeId, destination, { kind, name }));
             onClose();
           });
         }}
@@ -299,9 +366,22 @@ export function NewEntryDialog({
           autoFocus
           required
         />
-        <p className="mount-preview">
-          {t('保存先', 'Destination')}: {directory ? `${directory}/` : './'}
-        </p>
+        {kind === 'file' ? (
+          <label>
+            {t('保存先フォルダー', 'Destination folder')}
+            <input
+              value={destination}
+              onChange={(event) => setDestination(event.target.value)}
+              placeholder={t('vault のルート', 'Vault root')}
+              maxLength={4096}
+              disabled={busy}
+            />
+          </label>
+        ) : (
+          <p className="mount-preview">
+            {t('保存先', 'Destination')}: {directory ? `${directory}/` : './'}
+          </p>
+        )}
         {problem && <small role="alert">{problem}</small>}
         {error && <p role="alert">{error}</p>}
         <div className="actions">

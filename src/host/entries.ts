@@ -4,7 +4,18 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { entryNameError, nameKey } from '../domain/connections';
 import { t } from '../domain/i18n';
+import { isSchemaPath } from '../domain/layers';
 import type { NewEntry } from '../domain/types';
+
+export function isNewEmptyFile(entry: NewEntry) {
+  return entry.kind === 'file' && entry.bytes === undefined && entry.size === undefined;
+}
+
+/** A name typed at the root (e.g. .env) can belong to Schema even when the
+ * vault's own files are in Contents. Never route imports or folders this way. */
+export function isNewRootSchemaFile(directory: string, entry: NewEntry) {
+  return directory === '' && isNewEmptyFile(entry) && isSchemaPath(entry.name);
+}
 
 /**
  * What the explorer's own file and folder changes share between the vault's

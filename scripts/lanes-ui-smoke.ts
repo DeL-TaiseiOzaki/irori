@@ -237,6 +237,22 @@ try {
   await expect(keptParts).toBeVisible();
   expect(await shownParts(keptParts)).toEqual(before);
 
+  // The unfocused lane owns the file created from its heading. A new text
+  // file opens there even when the other vault had the editor a moment ago.
+  const tree = keptParts.getByRole('button', { name: 'ツリー', exact: true });
+  if ((await tree.getAttribute('aria-pressed')) === 'false') await tree.click();
+  await again.locator('.other-lane').getByRole('button', { name: 'Knowledge に新規作成' }).click();
+  await again.getByRole('menuitem', { name: '新しいファイル', exact: true }).click();
+  const name = again.getByRole('textbox', { name: 'ファイル名', exact: true });
+  await name.fill('analysis.py');
+  await name.press('Enter');
+  await expect(again.locator('.focused-lane .lane-name')).toHaveText('Research');
+  await expect(again.locator('.focused-lane .crumbs')).toContainText('analysis.py');
+  expect(await readFile(path.join(root, 'Knowledge_Base', 'analysis.py'), 'utf8')).toBe('');
+  await expect(
+    readFile(path.join(paperRoot, 'Knowledge_Base', 'analysis.py')),
+  ).rejects.toMatchObject({ code: 'ENOENT' });
+
   expect(errors).toEqual([]);
   console.log(
     'Lanes UI passed: the lane header shows the vault, and its files, page and agents are shown and hidden from it in every combination that leaves the page or the agents; a second lane shows its own files and agents and moves the focus there, keeping what it showed; each lane has its own terminal at its foot, kept running as the focus moves; the lanes come back after a restart.',

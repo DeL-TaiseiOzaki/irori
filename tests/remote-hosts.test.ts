@@ -271,6 +271,13 @@ test('a vault on a host changes its Contents from the window', posixOnly, async 
     name: 'drafts',
   });
   assert.equal(folder.path, 'drafts');
+  const dotfile = await call<Entry>('createEntry', vault.scopeId, '', {
+    kind: 'file',
+    name: '.env.example',
+  });
+  assert.equal(dotfile.layer, 'schema');
+  assert.equal(await readFile(path.join(far.code, '.env.example'), 'utf8'), '');
+  await assert.rejects(call('createEntry', vault.scopeId, '', { kind: 'file', name: '.git' }));
   await call('createEntry', vault.scopeId, 'drafts', { kind: 'file', name: 'empty.txt' });
   assert.equal(await readFile(path.join(far.code, 'drafts', 'empty.txt'), 'utf8'), '');
   const note = await call<Document>('createCloudNote', vault.scopeId, linked, 'Findings');

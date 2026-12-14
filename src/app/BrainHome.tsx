@@ -8,6 +8,7 @@ import { agentNames } from '../domain/types';
 import { categoryIcon, categoryName } from '../domain/brains';
 import { classify } from '../domain/scopes';
 import { t } from '../domain/i18n';
+import { CreateMenu, type Explorer } from './EntryActions';
 import { BrainTile } from './BrainTile';
 import { Icon, type IconName } from './Icon';
 import { Button, IconButton } from './controls';
@@ -114,6 +115,7 @@ export function BrainHome({
   onOpen,
   onDaily,
   onNewNote,
+  explorer,
   onRefresh,
   onGraph,
   onConnect,
@@ -135,6 +137,7 @@ export function BrainHome({
   onOpen: (entry: Entry) => void;
   onDaily: () => void;
   onNewNote: () => void;
+  explorer?: Explorer;
   onRefresh: () => void;
   onGraph: () => void;
   onConnect: () => void;
@@ -182,8 +185,8 @@ export function BrainHome({
   const changes = git?.available ? git.changes : [];
   const category = categoryName(space.category);
   // One solid button on the home: committing while there are changes, else
-  // today's note where daily notes are on, else a new note.
-  const primary = changes.length ? 'commit' : daily ? 'daily' : 'note';
+  // today's note where daily notes are on, else the creation menu.
+  const primary = changes.length ? 'commit' : daily ? 'daily' : 'create';
   return (
     <div className="brain-home">
       <header className="home-header">
@@ -249,17 +252,13 @@ export function BrainHome({
               onClick={onDaily}
             />
           )}
-          {notes && (
-            <Button
-              className={primary === 'note' ? 'home-button' : undefined}
-              variant={primary === 'note' ? 'primary' : 'secondary'}
-              size="md"
-              label={t('ノートを作成', 'Create note')}
-              icon={<Icon name="plus" size={15} />}
-              disabled={locked}
-              onClick={onNewNote}
-            />
-          )}
+          <CreateMenu
+            home={primary === 'create' ? 'primary' : 'secondary'}
+            label={t('新規作成', 'New')}
+            explorer={locked ? undefined : explorer}
+            directory={notes ? knowledgeFolder(space) : ''}
+            onNewNote={notes ? onNewNote : undefined}
+          />
         </div>
       </header>
       <div className="home-body">
