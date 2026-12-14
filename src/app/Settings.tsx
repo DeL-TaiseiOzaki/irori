@@ -132,10 +132,9 @@ const windowItemLabels: Record<WindowItem, () => string> = {
   model: () => t('モデルと思考量', 'Model and thinking level'),
   skill: () => t('スキル', 'Skill'),
   personLines: () => t('人の行を伝える', "Share the person's lines"),
-  columns: () => t('列の操作', 'Columns'),
+  columns: () => t('列を追加', 'Add a column'),
   sessions: () => t('セッションボード', 'Session board'),
   branch: () => t('ブランチ', 'Branch'),
-  terminal: () => t('ターミナル', 'Terminal'),
   version: () => t('バージョン', 'Version'),
 };
 
@@ -512,7 +511,6 @@ function WindowDiagram({
         data-active={active('status')}
       >
         <span className="window-diagram-pill" data-on={items.branch} />
-        <span className="window-diagram-pill" data-on={items.terminal} />
         <span className="window-diagram-pill" data-on={items.version} />
       </div>
     </figure>
@@ -1153,7 +1151,7 @@ const partKeywords: Record<PartId, string> = {
   files:
     'hidden dotfiles dot env gitignore explorer tree 隠しファイル ドットファイル エクスプローラー ツリー',
   window:
-    'toolbar terminal status column session board branch skill model access 表示 ターミナル 画面 ツールバー セッション ブランチ スキル モデル',
+    'toolbar status column session board branch skill model access 表示 画面 ツールバー 列を追加 セッション ブランチ スキル モデル',
   agents: 'cli claude codex gemini access permission shared schema 権限 フルアクセス 確認 共通',
   'irori-agent': 'workspace folder schema setup ワークスペース 全体 作業フォルダ',
   'vault-agent': 'schema skills instructions vault スキル 指示',

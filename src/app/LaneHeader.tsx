@@ -5,6 +5,7 @@ import type { Space } from '../domain/types';
 import { BrainTile } from './BrainTile';
 import { Button, IconButton } from './controls';
 import { Icon } from './Icon';
+import { TerminalToggle } from './TerminalDrawer';
 import type { LaneParts } from '../domain/lanes';
 
 /**
@@ -15,7 +16,7 @@ import type { LaneParts } from '../domain/lanes';
 export function LaneHeader({
   space,
   parts,
-  disabled,
+  agentName,
   onFiles,
   onPage,
   onAgents,
@@ -25,13 +26,13 @@ export function LaneHeader({
 }: {
   space: Space;
   parts: LaneParts;
-  disabled?: Partial<LaneParts>;
+  agentName: string;
   onFiles: () => void;
   onPage: () => void;
   onAgents: () => void;
   /** Whether the lane's terminal is open at its foot. */
-  terminal?: boolean;
-  onTerminal?: () => void;
+  terminal: boolean;
+  onTerminal: () => void;
   /** Closes the lane, while it has others beside it. */
   onClose?: () => void;
 }) {
@@ -66,20 +67,14 @@ export function LaneHeader({
             icon={<Icon name={part.icon} size={13} />}
             variant={part.on ? 'secondary' : 'ghost'}
             aria-pressed={part.on}
-            disabled={disabled?.[part.key]}
+            title={part.key === 'agents' ? agentName : part.label}
             onClick={part.act}
-          />
+          >
+            <span className="lane-part-label">{part.label}</span>
+          </Button>
         ))}
       </div>
-      {onTerminal && (
-        <IconButton
-          label={t(`${space.name} のターミナル`, `Terminal of ${space.name}`)}
-          title={t('ターミナル', 'Terminal')}
-          icon={<Icon name="terminal" size={14} />}
-          aria-pressed={!!terminal}
-          onClick={onTerminal}
-        />
-      )}
+      <TerminalToggle name={space.name} open={terminal} onToggle={onTerminal} />
       {onClose && (
         <IconButton
           label={t(`${space.name} のレーンを閉じる`, `Close the lane of ${space.name}`)}

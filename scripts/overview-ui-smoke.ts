@@ -69,8 +69,8 @@ try {
   const rail = page.getByRole('navigation', { name: 'vault' });
 
   // Product's AI asks for permission and has a second instruction queued behind it.
-  await page.getByRole('button', { name: 'vault agent', exact: true }).click();
-  await page.getByLabel('エージェント', { exact: true }).selectOption('codex');
+  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
+  await page.getByRole('combobox', { name: 'エージェント', exact: true }).selectOption('codex');
   await page.getByLabel('エージェントへの指示').fill('dialog');
   await page.getByRole('button', { name: '送信', exact: true }).click();
   await expect(page.locator('.request')).toContainText('Fixture confirmation');
@@ -81,13 +81,14 @@ try {
   // Another brain can be chosen while Product's AI waits, and run its own AI.
   await rail.getByRole('button', { name: /^Research・AI/ }).click();
   await expect(page.locator('.brain-names strong')).toHaveText('Research');
-  await page.getByLabel('エージェント', { exact: true }).selectOption('codex');
+  await page.getByRole('combobox', { name: 'エージェント', exact: true }).selectOption('codex');
   await page.getByLabel('エージェントへの指示').fill('hold');
   await page.getByRole('button', { name: '送信', exact: true }).click();
   await expect(rail.getByRole('button', { name: 'Research・AI 実行中' })).toBeVisible();
   await expect(rail.getByRole('button', { name: 'Product・AI 許可待ち' })).toBeVisible();
   await expect(page.locator('.status-bar')).toContainText('実行中 2');
   await expect(page.locator('.status-bar')).toContainText('許可待ち 1');
+  await expect(page.locator('.status-vault')).toHaveAttribute('title', 'Research');
   // Home stays reachable while an AI runs in any brain: it opens another workspace as a
   // tab, and the AIs of the one left go on.
   const tabs = page.getByRole('navigation', { name: 'ワークスペース' });
@@ -118,7 +119,9 @@ try {
   // Back in Product, the request is still answerable after the switch.
   await rail.getByRole('button', { name: /^Product・AI/ }).click();
   await expect(page.locator('.request').getByRole('button', { name: '拒否' })).toBeVisible();
-  await expect(page.getByLabel('エージェント', { exact: true })).toHaveValue('codex');
+  await expect(page.getByRole('combobox', { name: 'エージェント', exact: true })).toHaveValue(
+    'codex',
+  );
   // Research stays the brain on show, so Product's queue has to go on in the background.
   await rail.getByRole('button', { name: /^Research・AI/ }).click();
   await expect(page.locator('.brain-names strong')).toHaveText('Research');
@@ -126,6 +129,9 @@ try {
   // The Overview: a map of both brains and their AIs.
   await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
   const map = page.getByRole('region', { name: 'vault マッピング' });
+  await expect(page.locator('.status-vault')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'vault を追加', exact: true })).toHaveCount(1);
+  await expect(rail.getByRole('button', { name: /^vault を検索/ })).toBeVisible();
   await expect(map.getByRole('button', { name: 'Product を開く' })).toContainText('許可待ち');
   await expect(map.getByRole('button', { name: 'Research を開く' })).toContainText('実行中');
   // The map does not group vaults by category.
@@ -157,7 +163,7 @@ try {
   await expect(page.getByRole('button', { name: /^vault を検索/ })).toBeVisible();
   await page.screenshot({ path: 'test-results/irori-overview-narrow.png' });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 940));
-  // Search from the Overview covers every brain.
+  // The rail search covers every vault from irori mode.
   await page.getByRole('button', { name: /^vault を検索/ }).click();
   await expect(page.getByRole('radio', { name: 'すべての vault', exact: true })).toBeChecked();
   await page.getByRole('button', { name: '閉じる', exact: true }).click();
@@ -317,6 +323,22 @@ try {
   await expect(page.locator('.overview')).toHaveCount(0);
   await expect(page.locator('.brain-names strong')).toHaveText('Product');
   await expect(page.locator('.stage .ProseMirror')).toContainText('lantern');
+
+  // The board follows visible conversations, including the one in an adjacent lane.
+  const focused = page.locator('.focused-lane .lane-header');
+  const tree = focused.getByRole('button', { name: 'ツリー', exact: true });
+  if ((await tree.getAttribute('aria-pressed')) === 'false') await tree.click();
+  await page.getByRole('button', { name: '横に vault を開く' }).click();
+  const firstAgents = focused.getByRole('button', { name: 'エージェント', exact: true });
+  if ((await firstAgents.getAttribute('aria-pressed')) === 'false') await firstAgents.click();
+  const adjacent = page.locator('.other-lane .lane-header');
+  const secondAgents = adjacent.getByRole('button', { name: 'エージェント', exact: true });
+  const current = page.locator('.session-card.current');
+  await expect(current).toHaveCount(1);
+  await secondAgents.click();
+  await expect(current).toHaveCount(2);
+  await secondAgents.click();
+  await expect(current).toHaveCount(1);
   expect(errors).toEqual([]);
   console.log(
     'Overview UI passed: two brains running at once, switching during a run, a request answered after a switch and from the Overview, a background queue, stop/resume, sending and queueing from the Overview, map and columns, all-brains search read in the irori mode files view, its trees and editing in the vault. Protocol fixture only.',

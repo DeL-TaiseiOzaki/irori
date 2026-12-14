@@ -1,6 +1,5 @@
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Spinner } from '@astryxdesign/core/Spinner';
-import { Kbd } from '@astryxdesign/core/Kbd';
 import {
   useEffect,
   useId,
@@ -724,14 +723,11 @@ export function Overview({
   spaces,
   view,
   revisions,
-  addDisabled,
   agentFor,
   accessChoice,
   preferredAccess,
   vaultAgent,
   onView,
-  onSearch,
-  onAdd,
   onConnect,
   onSend,
   you,
@@ -743,6 +739,8 @@ export function Overview({
   onMainHidden,
   onToggleMain,
   onToggleAgents,
+  island,
+  onIslandChange,
   yourBoard,
   yourWatched,
   files,
@@ -758,7 +756,6 @@ export function Overview({
   view: OverviewView;
   /** The host's file changes, counted per vault. */
   revisions: ScopeRevisions;
-  addDisabled: boolean;
   agentFor: (scopeId: string) => AgentId;
   /** The access the person chose for each conversation, by its id. */
   accessChoice: Record<string, AgentAccess>;
@@ -767,8 +764,6 @@ export function Overview({
   /** Each vault's own agent is offered (ADR 021); otherwise the irori agent alone. */
   vaultAgent: boolean;
   onView: (view: OverviewView) => void;
-  onSearch: () => void;
-  onAdd: () => void;
   onConnect: (space: Space) => void;
   onSend: (scopeId: string, prompt: string) => Promise<void>;
   /** Your AI, once its record is read; `state` says whether its folder is set up. */
@@ -786,6 +781,8 @@ export function Overview({
   onMainHidden: (hidden: boolean) => void;
   onToggleMain: () => void;
   onToggleAgents: () => void;
+  island: 'you' | 'brains';
+  onIslandChange: (island: 'you' | 'brains') => void;
   /** The session board after the irori agent's columns, when shown (ADR 069). */
   yourBoard?: { width: number; minimum: number };
   /** The irori agent's conversations the map follows: those on show and those running. */
@@ -800,10 +797,11 @@ export function Overview({
   routineChoices: () => RunRoutine['agents'];
 } & Actions) {
   const [ais, setAis] = useState<Record<string, BrainAi>>({});
-  // Beside the map: your AI, or each brain's own AI.
-  const [islandChoice, setIsland] = useState<'you' | 'brains'>('you');
   const [routineSheet, setRoutineSheet] = useState<'create' | 'secrets'>();
-  const island = vaultAgent ? islandChoice : 'you';
+  function showIroriAgent() {
+    onIslandChange('you');
+    if (!parts.agents) onToggleAgents();
+  }
   // The irori agent's conversations as the map follows them.
   const [yourAis, setYourAis] = useState<Record<string, BrainAi>>({});
   const followed = yourWatched.flatMap((id) => yourAis[id] ?? []);
@@ -958,7 +956,7 @@ export function Overview({
                     label={t('irori agent に頼む', 'Ask the irori agent')}
                     icon={<Icon name="agent" size={14} />}
                     onClick={() => {
-                      setIsland('you');
+                      showIroriAgent();
                       onAskYou(t('ルーティンを作って：', 'Write a routine: '));
                     }}
                   >
@@ -974,7 +972,6 @@ export function Overview({
                     <span className="overview-label">{t('シークレット', 'Secrets')}</span>
                   </Button>
                   <Button
-                    className="overview-add"
                     label={t('新しいルーティン', 'New routine')}
                     icon={<Icon name="plus" size={14} />}
                     disabled={!routineOwners(you, spaces).length}
@@ -1014,32 +1011,6 @@ export function Overview({
                   />
                 </div>
               )}
-              {!routines && (
-                <>
-                  <button
-                    className="overview-search"
-                    disabled={!spaces.length}
-                    onClick={onSearch}
-                    aria-label={t(
-                      `vault を検索（${shortcut('K')}）`,
-                      `Search vaults (${shortcut('K')})`,
-                    )}
-                  >
-                    <Icon name="search" size={15} />
-                    <span className="overview-label">{t('vault を検索', 'Search vaults')}</span>
-                    <Kbd className="overview-search-keys" keys="mod+k" />
-                  </button>
-                  <Button
-                    className="overview-add"
-                    label={t('vault を追加', 'Add a vault')}
-                    icon={<Icon name="plus" size={14} />}
-                    disabled={addDisabled}
-                    onClick={onAdd}
-                  >
-                    <span className="overview-label">{t('vault を追加', 'Add a vault')}</span>
-                  </Button>
-                </>
-              )}
             </header>
             {routines ? (
               <RoutinesView
@@ -1059,7 +1030,7 @@ export function Overview({
                     );
                   const space = spaces.find((item) => item.scopeId === conversation.scopeId);
                   if (space) actions.onEnter(space, { ai: true });
-                  else setIsland('you');
+                  else showIroriAgent();
                 }}
                 onError={actions.onError}
               />
@@ -1124,7 +1095,7 @@ export function Overview({
                           : t('irori mode の AI', 'AIs in irori mode')
                       }
                       value={island}
-                      onValueChange={setIsland}
+                      onValueChange={onIslandChange}
                       options={[
                         { value: 'you', label: t('irori agent', 'irori agent') },
                         { value: 'brains', label: t('vault agent', 'vault agents') },
@@ -1145,7 +1116,7 @@ export function Overview({
                           : t('irori mode の AI', 'AIs in irori mode')
                       }
                       value={island}
-                      onValueChange={setIsland}
+                      onValueChange={onIslandChange}
                       options={[
                         { value: 'you', label: t('irori agent', 'irori agent') },
                         { value: 'brains', label: t('vault agent', 'vault agents') },

@@ -10,7 +10,7 @@ import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 import { runSettings } from '../tests/fixtures/run-settings';
 
 // A new device's window shows the work and, in one menu under the instruction box, how the
-// conversation runs (ADR 059). The columns, the branch, the terminal and the version join it
+// conversation runs (ADR 059). Column addition, the branch and the version join it
 // from the settings, each on its own; the menu's parts leave it the same way. No instruction
 // is sent, so no CLI runs.
 const base = await mkdtemp(path.join(tmpdir(), 'irori window items 日本語 '));
@@ -33,6 +33,7 @@ const git = (...args: string[]) =>
 git('init', '-q', '-b', 'trunk');
 git('add', '-A');
 git('commit', '-q', '-m', 'Start');
+await writeFile(path.join(kb, 'Knowledge_Base', 'note.md'), '# Note\n\nA change to review.\n');
 await files.register(kb, '画面のKB', 'personal');
 // The vault agent's column shows the access a conversation can change; the irori
 // agent's is always full access (ADR 050 decision 2, amended for 0.3.22).
@@ -60,18 +61,28 @@ try {
   await page.getByRole('checkbox', { name: /画面のKB/ }).check();
   await page.getByRole('button', { name: '選択したスペースを開く' }).click();
 
-  // The window as a new device shows it: the vault and the AI along its foot, nothing else.
+  // An idle window has no agent or terminal shortcut at its foot.
   const bar = page.locator('.status-bar');
-  const terminalButton = bar.locator('button', { hasText: 'ターミナル' });
+  const terminalButton = page.getByRole('button', { name: '画面のKB のターミナル', exact: true });
   await expect(bar).toContainText('画面のKB');
-  await expect(bar).toContainText('AI');
+  await expect(bar.getByRole('button')).toHaveCount(0);
   await expect(bar).not.toContainText('trunk');
   await expect(bar.locator('.status-version')).toHaveCount(0);
-  await expect(terminalButton).toHaveCount(0);
-  // The vault's home has no terminal button either.
-  await expect(page.getByRole('button', { name: 'ターミナル', exact: true })).toHaveCount(0);
+  await expect(terminalButton).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('button', { name: /ターミナル/ })).toHaveCount(1);
 
-  await page.getByRole('button', { name: 'vault agent', exact: true }).click();
+  // The review button on the vault home reveals Changes even with Files folded.
+  const tree = page.getByRole('button', { name: 'ツリー', exact: true });
+  const review = page.getByRole('button', { name: '確認してコミット', exact: true });
+  await expect(review).toBeVisible();
+  await tree.click();
+  await expect(tree).toHaveAttribute('aria-pressed', 'false');
+  await review.click();
+  await expect(tree).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('region', { name: 'ソース管理' })).toBeVisible();
+  await page.getByRole('radio', { name: 'ファイル', exact: true }).click();
+
+  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   const column = page.locator('.agent-panel');
   const run = runSettings(column);
   const show = async (owner: string) => {
@@ -122,28 +133,28 @@ try {
     await expect(sheet).toHaveCount(0);
   };
   await openItems();
-  await expect(entry).toContainText('4 / 9');
+  await expect(entry).toContainText('4 / 8');
   for (const group of ['入力欄', '会話ヘッダー', '会話の横', 'ステータスバー'])
     await expect(sheet.getByRole('heading', { name: group, exact: true })).toBeVisible();
   const item = (name: string) => sheet.getByRole('switch', { name, exact: true });
   for (const name of ['アクセス', 'モデルと思考量', 'スキル', 'セッションボード'])
     await expect(item(name)).toBeChecked();
-  for (const name of ['人の行を伝える', '列の操作', 'ブランチ', 'ターミナル', 'バージョン'])
+  for (const name of ['人の行を伝える', '列を追加', 'ブランチ', 'バージョン'])
     await expect(item(name)).not.toBeChecked();
   await expect(sheet.getByRole('button', { name: '既定に戻す', exact: true })).toBeDisabled();
-  await item('ターミナル').check();
-  await expect(entry).toContainText('5 / 9');
-  // The window is behind the sheet, so its button is counted rather than seen.
-  await expect(terminalButton).toHaveCount(1);
-  await expect.poll(record).toEqual({ terminal: true });
-  await item('ターミナル').uncheck();
-  await expect(terminalButton).toHaveCount(0);
-  await expect.poll(record).toEqual({ terminal: false });
+  await expect(item('ターミナル')).toHaveCount(0);
+  await item('ブランチ').check();
+  await expect(entry).toContainText('5 / 8');
+  await expect(bar).toContainText('trunk');
+  await expect.poll(record).toEqual({ branch: true });
+  await item('ブランチ').uncheck();
+  await expect(bar).not.toContainText('trunk');
+  await expect.poll(record).toEqual({ branch: false });
   await page.screenshot({ path: 'test-results/irori-window-items.png' });
 
   // Everything at once, for a person who wants the whole window back.
   await sheet.getByRole('button', { name: 'すべて出す', exact: true }).click();
-  await expect(entry).toContainText('9 / 9');
+  await expect(entry).toContainText('8 / 8');
   await expect(sheet.getByRole('button', { name: 'すべて出す', exact: true })).toBeDisabled();
   await close();
   await expect(run.button).toBeVisible();
@@ -151,15 +162,18 @@ try {
   await expect(bar).toContainText('trunk');
   await expect(bar.locator('.status-version')).toHaveText(/^\d+\.\d+\.\d+/);
   await expect(terminalButton).toBeVisible();
+  await expect(page.getByRole('button', { name: /ターミナル/ })).toHaveCount(1);
+  await expect.poll(async () => Object.keys(await record())).toHaveLength(8);
   await page.screenshot({ path: 'test-results/irori-window-all.png' });
 
   // And back to what a new device shows.
   await openItems();
   await sheet.getByRole('button', { name: '既定に戻す', exact: true }).click();
-  await expect(entry).toContainText('4 / 9');
+  await expect(entry).toContainText('4 / 8');
   await expect(item('スキル')).toBeChecked();
   await close();
-  for (const hidden of [addColumn, terminalButton]) await expect(hidden).toHaveCount(0);
+  await expect(addColumn).toHaveCount(0);
+  await expect(terminalButton).toBeVisible();
   await expect(run.button).toBeVisible();
   await expect(bar).not.toContainText('trunk');
   await expect(bar.locator('.status-version')).toHaveCount(0);
@@ -167,7 +181,7 @@ try {
   // Each part of the menu leaves the window on its own; with neither, the button goes too.
   await openItems();
   await item('モデルと思考量').uncheck();
-  await expect(entry).toContainText('3 / 9');
+  await expect(entry).toContainText('3 / 8');
   await close();
   await expect(run.button).not.toHaveAccessibleName(/モデル/);
   await run.access('default');
@@ -198,18 +212,19 @@ try {
   await close();
   await expect(run.button).toHaveCount(0);
 
-  // The terminal still opens with its shortcut; while open, its button is there to close it.
+  // Opening with the shortcut updates the lane header without adding a second toggle.
   await page.keyboard.press('Control+Backquote');
   const panel = page.getByRole('region', { name: '画面のKB のターミナル' });
   await expect(panel.locator('.terminal-state')).toHaveText('実行中');
   await expect(terminalButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(bar.getByRole('button')).toHaveCount(0);
   await terminalButton.click();
   await expect(panel).toHaveCount(0);
-  await expect(terminalButton).toHaveCount(0);
+  await expect(terminalButton).toHaveAttribute('aria-pressed', 'false');
 
   expect(errors).toEqual([]);
   console.log(
-    "Window items UI passed: default window with the conversation's menu, each item from the settings, all at once and back, full access and an open terminal kept in view, the irori agent in full access alone. No model inference.",
+    "Window items UI passed: default window with the conversation's menu, each item from the settings, all at once and back, full access kept in view, a single lane terminal toggle, the irori agent in full access alone. No model inference.",
   );
 } finally {
   await app.close();

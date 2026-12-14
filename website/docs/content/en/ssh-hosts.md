@@ -141,7 +141,7 @@ If the connection is cut while an agent works, the run goes on. Its report waits
 
 ## Terminal
 
-The terminal of such a vault (``Ctrl+` ``, or **Terminal** where it is shown) runs `ssh -t` to the host and opens your login shell there in the vault's folder. It is a login of its own: if `ssh` asks for a password or a code, type it in the terminal.
+The terminal of such a vault (``Ctrl+` ``, or **Terminal** in the lane header) runs `ssh -t` to the host and opens your login shell there in the vault's folder. It is a login of its own: if `ssh` asks for a password or a code, type it in the terminal.
 
 ## Things to know
 

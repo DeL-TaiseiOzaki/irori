@@ -145,7 +145,7 @@ export function AgentColumn({
   sources,
   ownerChoice,
   vaultAgentName,
-  stage,
+  onShowMain,
   closesDock = false,
   canSplit = true,
   seed,
@@ -208,14 +208,14 @@ export function AgentColumn({
   ownerChoice: boolean;
   /** What the agent of the vault on show is called by its kind, such as `container agent`. */
   vaultAgentName: string;
-  /** The first column hides and shows the stage beside the dock. */
-  stage?: { hidden: boolean; onToggle: () => void };
+  /** Only irori mode loses its header when its main pane is hidden. */
+  onShowMain?: () => void;
   /** Closing the column hides the agents (a vault's dock, or irori mode's): it is the only one. */
   closesDock?: boolean;
   /** Another column fits beside this one. */
   canSplit?: boolean;
-  /** Words for the composer, for the person to finish; each new `key` places them. */
-  seed?: { text: string; key: number };
+  /** Words to place once, even if the person later reopens the column. */
+  seed?: { text: string; placed: () => void };
   /** Opens the irori agent's screen from its mark. */
   onShowSchema?: () => void;
   onModel: (model: string) => void;
@@ -399,6 +399,7 @@ export function AgentColumn({
   // Placed words replace an empty box or follow what is there, with the caret after them.
   useEffect(() => {
     if (!seed) return;
+    seed.placed();
     const text = composer.snapshot().text;
     setPrompt(text.trim() ? `${text.trimEnd()}\n${seed.text}` : seed.text);
     requestAnimationFrame(() => {
@@ -407,7 +408,7 @@ export function AgentColumn({
       field.focus();
       field.setSelectionRange(field.value.length, field.value.length);
     });
-  }, [seed?.key]);
+  }, [seed]);
   // Back on show, the column takes in what arrived while the islands were hidden.
   useEffect(() => {
     if (!shared.hidden) flushPending.current();
@@ -788,14 +789,6 @@ export function AgentColumn({
       </span>
     )
   );
-  // In irori mode the part beside the columns is its main part: the map, the files or the routines.
-  const stageLabel = irori
-    ? stage?.hidden
-      ? t('メインを表示', 'Show the main part')
-      : t('メインを隠す', 'Hide the main part')
-    : stage?.hidden
-      ? t('本文を表示', 'Show the page')
-      : t('本文を隠す', 'Hide the page');
   const schemaTitle =
     !irori && space
       ? `${ownerName} (${space.name} · ${instructionFile ?? '—'} · ${skills.length})`
@@ -915,13 +908,11 @@ export function AgentColumn({
             onClick={onSplit}
           />
         )}
-        {/* A hidden page keeps its button, so it can always be shown again. */}
-        {stage && (shown.columns || stage.hidden) && (
+        {onShowMain && (
           <IconButton
-            aria-pressed={stage.hidden}
-            label={stageLabel}
-            icon={<Icon name={stage.hidden ? 'stageShow' : 'stageHide'} size={16} />}
-            onClick={stage.onToggle}
+            label={t('メインを表示', 'Show the main part')}
+            icon={<Icon name="stageShow" size={16} />}
+            onClick={onShowMain}
           />
         )}
         <IconButton

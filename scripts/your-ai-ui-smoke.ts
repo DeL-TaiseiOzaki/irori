@@ -223,7 +223,10 @@ try {
   await page.screenshot({ path: 'test-results/irori-your-ai.png' });
   await rail.getByRole('button', { name: /^Research・AI/ }).click();
   await expect(page.locator('.brain-names strong')).toHaveText('Research');
-  await page.getByTestId('stage').getByRole('button', { name: 'vault agent', exact: true }).click();
+  await page
+    .locator('.focused-lane .lane-header')
+    .getByRole('button', { name: 'エージェント', exact: true })
+    .click();
   // The person's own conversation in a handed vault is not held (ADR 020).
   await expect(page.getByRole('textbox', { name: 'エージェントへの指示' })).toBeEnabled();
   await rail.getByRole('button', { name: 'irori mode', exact: true }).click();

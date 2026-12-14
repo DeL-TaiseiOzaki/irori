@@ -68,14 +68,26 @@ try {
   await expect(brain.getByRole('region', { name: 'Knowledge', exact: true })).toBeVisible();
   await expect(brain.getByRole('region', { name: 'Schema', exact: true })).toHaveCount(0);
   await expect(page.locator('.home-card.schema')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'vault agent', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'irori agent', exact: true }).click();
+  const agents = page.getByRole('button', { name: 'エージェント', exact: true });
+  const showPage = page.getByRole('button', { name: 'ページ', exact: true });
+  await expect(agents).toHaveAttribute('title', 'irori agent');
+  await expect(page.locator('.stage-bar').getByRole('button', { name: 'irori agent' })).toHaveCount(
+    0,
+  );
+  await agents.click();
   const columns = page.locator('.agent-panel');
   await expect(columns).toHaveCount(1);
   await expect(columns.first()).toHaveAttribute('aria-label', 'irori agent');
   await expect(page.getByRole('button', { name: 'irori agent を用意する' })).toBeVisible();
   await expect(page.getByRole('button', { name: /^表示するエージェント/ })).toHaveCount(0);
   await expect(page.locator('.schema-line')).toHaveCount(0);
+
+  // Choosing the irori agent inside a vault must not give this column controls for irori mode.
+  await expect(columns.getByRole('button', { name: /メインを/ })).toHaveCount(0);
+  await showPage.click();
+  await expect(showPage).toHaveAttribute('aria-pressed', 'false');
+  await showPage.click();
+  await expect(showPage).toHaveAttribute('aria-pressed', 'true');
 
   // On: the Schema layer returns and the first column shows the vault's agent.
   await setVaultAgent(page, true);
@@ -151,13 +163,14 @@ try {
   await expect(columns.nth(1)).toHaveAttribute('aria-label', 'irori agent 2');
   await expect(columns.first()).toHaveAttribute('aria-label', 'Research agent');
 
-  // The page folds away so only the agents show, and a file brings it back.
-  await columns.first().getByRole('button', { name: '本文を隠す' }).click();
+  // The lane header alone controls its page, even with every optional column action on.
+  await expect(columns.getByRole('button', { name: /本文を(隠す|表示)/ })).toHaveCount(0);
+  await showPage.click();
   await expect.poll(() => width(page, '.stage-pane')).toBeLessThan(2);
   await expect(columns).toHaveCount(2);
-  await columns.first().getByRole('button', { name: '本文を表示' }).click();
+  await showPage.click();
   await expect.poll(() => width(page, '.stage-pane')).toBeGreaterThan(300);
-  await columns.first().getByRole('button', { name: '本文を隠す' }).click();
+  await showPage.click();
   await expect.poll(() => width(page, '.stage-pane')).toBeLessThan(2);
   await brain.getByRole('button', { name: 'welcome', exact: true }).click();
   await expect(page.locator('.document-editor')).toContainText('Plain notes.');
@@ -209,7 +222,8 @@ try {
   await expect(columns.first()).toHaveAttribute('aria-label', 'irori agent');
   await columns.first().getByRole('button', { name: 'irori agent を閉じる' }).click();
   await expect(columns).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'irori agent', exact: true })).toBeVisible();
+  await expect(agents).toHaveAttribute('aria-pressed', 'false');
+  await expect(agents).toHaveAttribute('title', 'irori agent');
   // The switch shows at once and is saved after (useChoice): wait for the device's file.
   await expect
     .poll(
@@ -281,7 +295,10 @@ try {
   await expect(
     page.locator('.brain-panel').getByRole('region', { name: 'Schema', exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole('button', { name: 'vault agent', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'エージェント', exact: true })).toHaveAttribute(
+    'title',
+    'vault agent',
+  );
 } finally {
   await app.close();
 }

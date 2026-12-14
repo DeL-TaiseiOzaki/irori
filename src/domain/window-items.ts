@@ -14,7 +14,6 @@ export const windowItems = [
   'columns',
   'sessions',
   'branch',
-  'terminal',
   'version',
 ] as const;
 export type WindowItem = (typeof windowItems)[number];
@@ -52,7 +51,6 @@ export const windowItemDefaults: WindowItems = {
   columns: false,
   sessions: true,
   branch: false,
-  terminal: false,
   version: false,
 };
 
@@ -61,7 +59,7 @@ export const windowItemAreas = [
   { id: 'composer', items: ['access', 'model', 'skill', 'personLines'] },
   { id: 'conversation', items: ['columns'] },
   { id: 'beside', items: ['sessions'] },
-  { id: 'status', items: ['branch', 'terminal', 'version'] },
+  { id: 'status', items: ['branch', 'version'] },
 ] as const satisfies readonly { id: string; items: readonly WindowItem[] }[];
 export type WindowItemArea = (typeof windowItemAreas)[number]['id'];
 

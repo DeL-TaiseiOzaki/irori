@@ -121,7 +121,7 @@ try {
   await expect(dialog).toHaveCount(0);
 
   // The shared skill joins the vault's own in its composer.
-  await page.getByRole('button', { name: 'vault agent', exact: true }).click();
+  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   const picker = page.getByLabel('スキル', { exact: true });
   await expect(picker.locator('option')).toHaveText([
     'スキルなし',

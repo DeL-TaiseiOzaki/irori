@@ -11,7 +11,7 @@ Open **Settings** in the app to see its parts listed at the left, in framed grou
 | --- | --- | --- |
 | Display | Language and theme | The interface language and the theme |
 | Display | Notes | Markdown font, text size, line spacing, side margins |
-| Display | What the window shows | The items on the window, such as the access, the model and the terminal |
+| Display | What the window shows | The items on the window, such as access, model and branch |
 | Agents | Shared | The access of a new conversation, the shared Schema, and the CLIs on this device |
 | Agents | irori agent | Its working folder, its Schema, its screen |
 | Agents | vault agent | Turning vault agents on or off, and each vault's Schema |
@@ -31,7 +31,7 @@ This documentation site also has an **English / 日本語** switch at the top ri
 
 ## What the window shows
 
-irori's window shows what a note and a conversation need. A conversation's model, thinking level and access are chosen in one menu, opened from a button under the instruction box. Developer tools join the window only when turned on under **What the window shows**; an item turned on appears at once.
+irori's window shows what a note and a conversation need. A conversation's model, thinking level and access are chosen in one menu, opened from a button under the instruction box. Changes to **What the window shows** take effect immediately.
 
 | Where | Item | At first | While it is off |
 | --- | --- | --- | --- |
@@ -39,12 +39,12 @@ irori's window shows what a note and a conversation need. A conversation's model
 | Instruction box menu | Model and thinking level | On | Runs with the last choice, or the CLI's default where none was made |
 | Instruction box | Skill | On | No skill goes with a request |
 | Instruction box | Share the person's lines | Off | The lines a person wrote are not told |
-| Top of a conversation | Columns | Off | The buttons that add a column and hide the page are not shown. While the page is hidden, the button that shows it stays |
+| Column header | Add a column | Off | The button for adding another conversation column is hidden |
+| Side pane | Session board | On | The list of sessions is hidden |
 | Status bar | Branch | Off | — |
-| Status bar | Terminal | Off | Ctrl+` opens and closes it. Its button shows while it is open |
 | Status bar | Version | Off | **Updates** names it |
 
-The terminal opens for what is on show. In a vault it is a shell that starts in the vault's folder. In irori mode, on the routines page and on the irori agent's screen, it is a drawer at the foot of the window that starts in the irori agent's folder; it keeps running while a vault is on show and is there again when you come back. For a vault on an SSH host it is `ssh` to that host, in the vault's folder there ([vaults on SSH hosts](ssh-hosts.md)).
+Each lane header always offers **Files**, **Page**, **Agents** and **Terminal**. The terminal opens in that vault's folder. ``Ctrl+` `` toggles the focused lane's terminal. Once the irori agent is set up, the title bar in irori mode, Routines and the irori agent screen opens a separate terminal in the agent's folder. It keeps running while you visit a vault. For a vault on an SSH host it is `ssh` to that host, in the vault's folder there ([vaults on SSH hosts](ssh-hosts.md)).
 
 **Show all** puts every item on the window, and **Back to default** returns to the list above. The choice is part of the environment saved to GitHub.
 

@@ -69,7 +69,7 @@ try {
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /ハーネス検証/ }).check();
   await page.getByRole('button', { name: '選択したスペースを開く' }).click();
-  await page.getByRole('button', { name: 'vault agent', exact: true }).click();
+  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   // A CLI's version is in the settings, not on the conversation (ADR 059).
   await expect(page.getByRole('button', { name: '会話と接続', exact: true })).toHaveCount(0);
   const settings = page.getByRole('button', { name: /^設定（/ });
@@ -89,7 +89,7 @@ try {
   // The window is replaced when irori restarts below, so the menu is looked up each time.
   const run = () => runSettings(page);
   for (const agent of ['codex', 'antigravity'] as const) {
-    await page.getByLabel('エージェント', { exact: true }).selectOption(agent);
+    await page.getByRole('combobox', { name: 'エージェント', exact: true }).selectOption(agent);
     // This pass is about native approvals, so each CLI runs in its standard access.
     await run().access('default');
     if (agent === 'antigravity') {
@@ -298,8 +298,10 @@ try {
         page = await app.firstWindow();
         page.on('pageerror', (error) => errors.push(String(error)));
         await page.locator('.workspace-card').filter({ hasText: 'マイワークスペース' }).click();
-        await page.getByRole('button', { name: 'vault agent', exact: true }).click();
-        await page.getByLabel('エージェント', { exact: true }).selectOption('codex');
+        await page.getByRole('button', { name: 'エージェント', exact: true }).click();
+        await page
+          .getByRole('combobox', { name: 'エージェント', exact: true })
+          .selectOption('codex');
         await expect(page.getByLabel('送信待ち', { exact: true })).toContainText(
           'after cancellation',
         );
@@ -334,8 +336,8 @@ try {
       await expect(page.locator('.request')).toBeVisible();
       await page.reload();
       await page.locator('.workspace-card').filter({ hasText: 'マイワークスペース' }).click();
-      await page.getByRole('button', { name: 'vault agent', exact: true }).click();
-      await page.getByLabel('エージェント', { exact: true }).selectOption('codex');
+      await page.getByRole('button', { name: 'エージェント', exact: true }).click();
+      await page.getByRole('combobox', { name: 'エージェント', exact: true }).selectOption('codex');
       await expect(page.locator('.message.done')).toHaveCount(5);
       await expect(page.locator('.request')).toHaveCount(0);
       await expect(page.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
@@ -364,11 +366,11 @@ try {
   // offers to hand them to the agent, off until the person asks.
   await page.getByRole('button', { name: 'note', exact: true }).click();
   await expect.poll(() => authorship(page)).toContain('人が書いた行 2');
-  await page.getByRole('button', { name: 'vault agent', exact: true }).click();
+  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   await expect(page.getByLabel('人の行を伝える', { exact: true })).not.toBeChecked();
   // An assistant reply is Markdown: it reaches the conversation as structure, not
   // as the characters the model wrote.
-  await page.getByLabel('エージェント', { exact: true }).selectOption('codex');
+  await page.getByRole('combobox', { name: 'エージェント', exact: true }).selectOption('codex');
   await page.getByLabel('エージェントへの指示').fill('markdown fixture');
   await page.getByRole('button', { name: '送信', exact: true }).click();
   await expect(page.locator('.message-markdown li').first()).toContainText('note.md を開く');
@@ -453,7 +455,9 @@ try {
   expect((await readFile(prompt.images[0].path)).toString('base64')).toBe(onePixel);
   expect(prompt.message).toContain('notes.txt');
   await page.screenshot({ path: 'test-results/irori-attachments-sent.png' });
-  await page.getByLabel('エージェント', { exact: true }).selectOption('antigravity');
+  await page
+    .getByRole('combobox', { name: 'エージェント', exact: true })
+    .selectOption('antigravity');
   // A brain's vault agent starts in standard access; full access is the person's choice.
   await run().access('default');
   await run().choose('フルアクセス');
@@ -481,8 +485,10 @@ try {
     .toBe('full-access');
   // Another CLI is another conversation (ADR 017 D2): back on the Antigravity CLI, the log is empty,
   // and the new conversation starts in the standard access, not the last one's.
-  await page.getByLabel('エージェント', { exact: true }).selectOption('codex');
-  await page.getByLabel('エージェント', { exact: true }).selectOption('antigravity');
+  await page.getByRole('combobox', { name: 'エージェント', exact: true }).selectOption('codex');
+  await page
+    .getByRole('combobox', { name: 'エージェント', exact: true })
+    .selectOption('antigravity');
   await run().access('default');
   await expect(page.locator('.message.done')).toHaveCount(0);
   doneCount = 0;
@@ -502,7 +508,7 @@ try {
     )
     .toBe('default');
   // Typing `/` offers the CLI's commands and skills; a choice fills the box (ADR 040).
-  await page.getByLabel('エージェント', { exact: true }).selectOption('codex');
+  await page.getByRole('combobox', { name: 'エージェント', exact: true }).selectOption('codex');
   const instruction = page.getByLabel('エージェントへの指示');
   await instruction.fill('/');
   const commands = page.getByRole('listbox', { name: 'コマンド' });
@@ -532,7 +538,7 @@ try {
       .split('\n')
       .map((line) => JSON.parse(line));
   const levels = () => run().menu.getByRole('group', { name: '思考量', exact: true });
-  await page.getByLabel('エージェント', { exact: true }).selectOption('codex');
+  await page.getByRole('combobox', { name: 'エージェント', exact: true }).selectOption('codex');
   await run().model('');
   await run().open();
   await expect(run().choice('gpt-fixture')).toHaveCount(1);
@@ -591,7 +597,9 @@ try {
   await run().model('gpt-fixture');
   await run().effort('');
   // The Antigravity CLI lists its models, each naming its own level, so no level is offered.
-  await page.getByLabel('エージェント', { exact: true }).selectOption('antigravity');
+  await page
+    .getByRole('combobox', { name: 'エージェント', exact: true })
+    .selectOption('antigravity');
   await run().access('default');
   await run().choose('フルアクセス');
   await run().open();
@@ -626,7 +634,9 @@ try {
     .getByRole('button')
     .first()
     .click();
-  await expect(page.getByLabel('エージェント', { exact: true })).toHaveValue('codex');
+  await expect(page.getByRole('combobox', { name: 'エージェント', exact: true })).toHaveValue(
+    'codex',
+  );
   await expect(page.locator('.message.user').first()).toHaveText('dialog');
   expect(errors).toEqual([]);
   await writeFile(

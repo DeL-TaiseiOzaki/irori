@@ -10,9 +10,8 @@ import { useLanguage } from './useLanguage';
 import { useWindowItems } from './useWindowItems';
 
 /**
- * The brain on show and the AI across brains, along the window's foot. Its branch, the
- * terminal and the version are there when the settings show them (ADR 059); an open
- * terminal keeps its button, so what is open can always be closed from here.
+ * The current vault and workspace messages, plus agent activity across vaults.
+ * The branch and version are optional (ADR 059).
  * Memoised: it re-renders for its own data, not for every keystroke in the editor.
  */
 export const StatusBar = memo(function StatusBar({
@@ -21,10 +20,7 @@ export const StatusBar = memo(function StatusBar({
   running,
   waiting,
   status,
-  terminalOpen,
-  terminalDisabled,
   onAi,
-  onTerminal,
 }: {
   space?: Space;
   git?: GitStatus;
@@ -32,10 +28,7 @@ export const StatusBar = memo(function StatusBar({
   waiting: number;
   /** The latest message about the workspace, such as a save or a move. */
   status: string;
-  terminalOpen: boolean;
-  terminalDisabled: boolean;
   onAi: () => void;
-  onTerminal: () => void;
 }) {
   useLanguage();
   const shown = useWindowItems();
@@ -58,31 +51,21 @@ export const StatusBar = memo(function StatusBar({
       <span className="status-message" role="status">
         {status}
       </span>
-      <button className="status-item ai-summary" onClick={onAi}>
-        <Icon name="agent" size={13} />
-        {running > 0 && (
-          <span className="ai-count">
-            <i className="blink" />
-            {t(`実行中 ${running}`, `${running} running`)}
-          </span>
-        )}
-        {waiting > 0 && (
-          <span className="ai-count waiting">
-            <i />
-            {t(`許可待ち ${waiting}`, `${waiting} needs approval`)}
-          </span>
-        )}
-        {!running && !waiting && <span>AI</span>}
-      </button>
-      {(shown.terminal || terminalOpen) && (
-        <button
-          className="status-item"
-          aria-pressed={terminalOpen}
-          disabled={terminalDisabled}
-          onClick={onTerminal}
-        >
-          <Icon name="terminal" size={12} />
-          {t('ターミナル', 'Terminal')}
+      {(running > 0 || waiting > 0) && (
+        <button className="status-item ai-summary" onClick={onAi}>
+          <Icon name="agent" size={13} />
+          {running > 0 && (
+            <span className="ai-count">
+              <i className="blink" />
+              {t(`実行中 ${running}`, `${running} running`)}
+            </span>
+          )}
+          {waiting > 0 && (
+            <span className="ai-count waiting">
+              <i />
+              {t(`許可待ち ${waiting}`, `${waiting} needs approval`)}
+            </span>
+          )}
         </button>
       )}
       {shown.version && <span className="status-version">{appVersion}</span>}

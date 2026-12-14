@@ -178,7 +178,7 @@ try {
     .poll(async () => (await agentPanel.boundingBox())!.width)
     .toBeGreaterThan(narrow + 120);
   // Rail search from routines covers the workspace, as irori mode's does.
-  await rail.getByRole('button', { name: /^検索/ }).click();
+  await rail.getByRole('button', { name: /^vault を検索/ }).click();
   await expect(page.getByRole('radio', { name: 'すべての vault', exact: true })).toBeChecked();
   await page.getByRole('button', { name: '閉じる', exact: true }).click();
   await page.screenshot({ path: 'test-results/routines-navigation.png' });
@@ -272,12 +272,27 @@ try {
     );
   await editor.getByRole('button', { name: '保存', exact: true }).click();
   await expect(editor).toHaveCount(0);
-  // Or the irori agent is asked, with the words placed for the person to finish.
+  // An explicit request reveals a folded panel and fills the prompt just once.
+  const parts = page.getByRole('group', { name: 'irori mode に出すもの' });
+  const agents = parts.getByRole('button', { name: 'エージェント', exact: true });
+  await agents.click();
+  await expect(agentPanel).toHaveCount(0);
   await page.getByRole('button', { name: 'irori agent に頼む', exact: true }).click();
   const instruction = page.getByRole('textbox', { name: 'irori agent への指示' });
   await expect(instruction).toHaveValue('ルーティンを作って：');
   await expect(instruction).toBeFocused();
   await instruction.fill('');
+  await agents.click();
+  await expect(agentPanel).toHaveCount(0);
+  await agents.click();
+  await expect(instruction).toHaveValue('');
+  // Choosing a destination in the rail reveals it even after folding the main pane.
+  await parts.getByRole('button', { name: 'メイン', exact: true }).click();
+  const mainPane = page.locator('.overview-main-inner');
+  await expect(mainPane).toHaveAttribute('inert', '');
+  await routinesButton.click();
+  await expect(mainPane).not.toHaveAttribute('inert', '');
+  await expect(view).toBeVisible();
 
   // JavaScript is added from the row that needs it; nothing is downloaded.
   const collect = card('Collect');

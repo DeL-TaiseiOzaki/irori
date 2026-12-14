@@ -370,11 +370,11 @@ try {
     )
     .toBe(true);
   await expect(page.locator('.literal-block').filter({ hasText: '<br' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'vault agent', exact: true }).click();
+  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   const realResults: unknown[] = [];
   if (process.env.IRORI_UI_REAL_AGENTS === '1') {
     for (const agent of ['codex', 'claude']) {
-      await page.getByLabel('エージェント', { exact: true }).selectOption(agent);
+      await page.getByRole('combobox', { name: 'エージェント', exact: true }).selectOption(agent);
       const marker = `UI_${agent.toUpperCase()}_VERIFIED`;
       await page
         .getByLabel('エージェントへの指示')
@@ -515,7 +515,7 @@ if (process.env.IRORI_UI_REAL_AGENTS !== '1') {
             .evaluate((element) => element.getBoundingClientRect().width),
         )
         .toBeGreaterThan(chosenWidth - 12);
-      await window.getByRole('button', { name: 'vault agent', exact: true }).click();
+      await window.getByRole('button', { name: 'エージェント', exact: true }).click();
       await window.getByRole('button', { name: '履歴', exact: true }).click();
       const history = window.getByRole('region', { name: '履歴' });
       const earlier = history.locator('.history-row').filter({ hasText: '以前の会話' });

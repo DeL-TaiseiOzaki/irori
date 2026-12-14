@@ -83,12 +83,12 @@ try {
   await expect.poll(() => page.evaluate(() => document.documentElement.lang)).toBe('ja');
 
   await page.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
-  await expect(page.getByRole('button', { name: 'vault agent', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'エージェント', exact: true })).toBeVisible();
 
   // The switch is immediate: no restart, and the open workspace stays open.
   await chooseLanguage(page, 'English', /^設定（/);
   await expect.poll(() => page.evaluate(() => document.documentElement.lang)).toBe('en');
-  await expect(page.getByRole('button', { name: 'vault agent', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Agents', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'welcome', exact: true }).click();
   await expect(page.locator('.document-editor')).toContainText('Plain notes.');
   await japaneseLeft(page, 'the workspace with a note open');
@@ -119,10 +119,10 @@ try {
   await expect(page.getByRole('dialog')).toHaveCount(0);
   visited.push('note creation dialog');
 
-  await page.getByRole('button', { name: 'vault agent', exact: true }).click();
+  await page.getByRole('button', { name: 'Agents', exact: true }).click();
   await expect(page.locator('.agent-panel')).toBeVisible();
   await japaneseLeft(page, 'the vault agent');
-  await page.getByRole('button', { name: 'Close vault agent' }).first().click();
+  await page.getByRole('button', { name: 'Close vault agent' }).click();
   visited.push('vault agent');
 
   const modes = page.getByRole('radiogroup', { name: 'vault view' });
@@ -188,7 +188,7 @@ try {
   visited.push('startup screen after restart');
   await page.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
   await chooseLanguage(page, '日本語', /^Settings \(/);
-  await expect(page.getByRole('button', { name: 'vault agent', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'エージェント', exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.lang)).toBe('ja');
 } finally {
   await app.close();

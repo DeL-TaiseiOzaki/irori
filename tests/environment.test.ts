@@ -110,7 +110,7 @@ async function deviceA(f: Awaited<ReturnType<typeof fixture>>) {
     theme: 'dark',
     language: 'en',
     layouts: { device: 'only' },
-    windowItems: { terminal: true },
+    windowItems: { branch: true },
     hiddenFiles: false,
   });
   git(f.a.dir, 'clone', '--quiet', f.you.url, f.a.agentRoot);
@@ -167,7 +167,7 @@ test('a device saves its GitHub vaults, workspaces and preferences to a private 
   assert.ok(!JSON.stringify(saved).includes(plain.scopeId));
   assert.equal(saved.preferences.theme, 'dark');
   // What the person put on the window follows them (ADR 059).
-  assert.deepEqual(saved.preferences.windowItems, { terminal: true });
+  assert.deepEqual(saved.preferences.windowItems, { branch: true });
   assert.equal(saved.preferences.hiddenFiles, false);
   assert.equal(saved.preferences.language, 'en');
   assert.equal('layouts' in saved.preferences, false);
@@ -235,7 +235,7 @@ test('another device restores the vaults, workspaces, preferences and irori agen
   );
   const settings = await f.b.settings.read();
   assert.equal(settings.theme, 'dark');
-  assert.deepEqual(settings.windowItems, { terminal: true });
+  assert.deepEqual(settings.windowItems, { branch: true });
   assert.equal(settings.language, 'en');
   assert.deepEqual(settings.layouts, {});
 

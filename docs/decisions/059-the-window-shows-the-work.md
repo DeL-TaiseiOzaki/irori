@@ -2,6 +2,7 @@
 
 Date: 2026-11-10. Status: owner request; implemented for 0.2.63. Decision 2
 amended on 2026-12-11 for 0.3.44 (the model and level are each conversation's).
+Decisions 2 and 5 amended for 0.3.49 after [vault lanes](089-vault-lanes.md).
 Builds on [ADR 053](053-priority-and-colour-roles.md) (one subject per screen)
 and [ADR 057](057-settings-by-part.md) (the settings, one part at a time).
 
@@ -41,10 +42,9 @@ control panel.
    | モデルと思考量 (`model`) | the conversation's menu, under the instruction box | on |
    | スキル (`skill`) | instruction box | on |
    | 人の行を伝える (`personLines`) | instruction box | off |
-   | 列の操作 (`columns`): add a column, hide the page | top of a conversation | off |
+   | 列を追加 (`columns`) | top of a conversation | off |
    | セッションボード (`sessions`), from 0.2.88 ([ADR 069](069-session-board.md)) | right of the agents' columns (left through 0.2.91) | on |
    | ブランチ (`branch`) | status bar | off |
-   | ターミナル (`terminal`) | status bar and a vault's home | off |
    | バージョン (`version`) | status bar | off |
 
    The skill stays on: it says which skill one request uses, as an attachment
@@ -82,7 +82,7 @@ control panel.
    where they appear. Each is a switch whose description says what turning it on
    puts on the window and what holds while it is off. **すべて出す** puts every
    item on at once, and **既定に戻す** returns to decision 2. The side entry
-   says how many are shown (表示中 3 / 8). A choice shows on the window at once.
+   says how many are shown (表示中 4 / 8). A choice shows on the window at once.
 4. **Taking a control off the window does not change what it was set to.** A
    conversation keeps its access, and a model chosen earlier stays chosen. The
    two choices made per request are the exception: a skill and the person's
@@ -90,8 +90,10 @@ control panel.
    they were.
 5. **What is in use stays in view.** A conversation in full access says so on
    the button itself, in the attention colour (ADR 053), also while `access` is
-   off; the terminal's button shows while a terminal is open, and the button that shows the page stays while the page is
-   hidden. Ctrl+` still opens and closes the terminal.
+   off. From 0.3.49, a lane header always controls its page, agents and
+   terminal. This retires the old `terminal` window item and leaves `columns`
+   in charge of adding a column. In irori mode the first column offers a way
+   back when the main pane and its header are hidden.
 6. **Two things moved instead.** The CLI's version left the conversation's menu,
    which is gone, for **エージェント → 共通 → この端末の CLI**: every CLI with its
    version, or as not found. The skill reach check left the instruction box; a

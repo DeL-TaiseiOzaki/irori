@@ -33,8 +33,11 @@
   user-select: none;
   -webkit-app-region: drag;
 }
-.titlebar button:not(:where(.astryx-button)) {
+.titlebar button {
   -webkit-app-region: no-drag;
+}
+.titlebar > .astryx-button {
+  margin-right: 8px;
 }
 /* Astryx draws a tab's menu inside the bar, where it would take the bar's drag region:
    the system would treat a click on any of its items as the start of moving the window,
@@ -417,6 +420,7 @@
   pointer-events: none;
 }
 .lane-header {
+  container-type: inline-size;
   flex: none;
   display: flex;
   align-items: center;
@@ -438,6 +442,12 @@
   display: flex;
   gap: 4px;
   margin-left: auto;
+}
+/* Keep all four controls and the close button reachable in a narrow split. */
+@container (max-width: 480px) {
+  .lane-part-label {
+    display: none;
+  }
 }
 .islands {
   flex: 1;
@@ -887,8 +897,7 @@
   box-shadow: none;
   font-weight: 400;
 }
-.status-bar button:not(:where(.astryx-button)).status-item:hover:not(:disabled),
-.status-bar button:not(:where(.astryx-button)).status-item[aria-pressed='true'] {
+.status-bar button:not(:where(.astryx-button)).status-item:hover {
   background: var(--color-overlay-hover);
   color: var(--tx);
 }

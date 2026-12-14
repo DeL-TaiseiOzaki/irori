@@ -151,9 +151,7 @@ for (const run of runs) {
     await step('note', async () => {
       await page.getByRole('button', { name: 'notes', exact: true }).click();
       await page.getByRole('button', { name: 'decision-001', exact: true }).click();
-      await page
-        .getByRole('button', { name: L('vault agent', 'vault agent'), exact: true })
-        .click();
+      await page.getByRole('button', { name: L('エージェント', 'Agents'), exact: true }).click();
       await shot(page, 'Main', run);
     });
     await step('search', async () => {

@@ -1,6 +1,29 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { IconButton } from './controls';
+import { Icon } from './Icon';
 import { layoutStorage } from './device-settings';
 import { t } from '../domain/i18n';
+
+export function TerminalToggle({
+  name,
+  open,
+  onToggle,
+}: {
+  name: string;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <IconButton
+      label={t(`${name} のターミナル`, `Terminal of ${name}`)}
+      title={t('ターミナル（Ctrl+`）', 'Terminal (Ctrl+`)')}
+      icon={<Icon name="terminal" size={14} />}
+      variant={open ? 'secondary' : 'ghost'}
+      aria-pressed={open}
+      onClick={onToggle}
+    />
+  );
+}
 
 const key = 'irori-terminal-drawer';
 const minHeight = 120;
