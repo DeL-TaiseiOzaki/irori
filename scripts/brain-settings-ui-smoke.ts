@@ -47,6 +47,9 @@ try {
   await page.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
   const rail = page.getByRole('navigation', { name: 'vault' });
   const sheet = page.getByRole('dialog', { name: 'vault の設定' });
+  await expect(page.locator('.brain-panel').getByRole('button', { name: / の設定$/ })).toHaveCount(
+    0,
+  );
   const open = async () => {
     await page.getByRole('button', { name: 'vault のメニュー', exact: true }).click();
     await page.getByRole('menuitem', { name: 'vault の設定', exact: true }).click();

@@ -90,7 +90,7 @@ try {
   await delayedState(app);
   await page.getByRole('checkbox', { name: /ボード検証/ }).check();
   await page.getByRole('button', { name: '選択したスペースを開く' }).click();
-  await page.getByRole('button', { name: 'vault agent', exact: true }).click();
+  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
 
   // The board stands left of the column, and says so while nothing is doing anything.
   await expect(board(page)).toBeVisible();

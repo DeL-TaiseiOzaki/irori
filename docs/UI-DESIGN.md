@@ -135,8 +135,9 @@ disagree, this section stands.
   it to the settings, and make it an item if a person may want it at hand. What
   is in use (full access, an open terminal, a hidden page) keeps its control in
   view.
-- **Folding the layers** (0.3.12). The vault panel, the page and the agents each
-  fold away without a new control on the window. The vault panel is
+- **Folding the layers** (0.3.12, updated in 0.3.49). Each lane header groups
+  Files, Page, Agents and Terminal. Narrow lanes keep their buttons as icons
+  with accessible names and hints. The vault panel is
   `collapsible` to 0 px: dragged past its minimum, folded by choosing the vault
   on show again in the rail (the control that stays in view), or by
   Ctrl/⌘+Shift+E; a double-click on its edge brings back its default width. A
@@ -188,9 +189,10 @@ Everything below this section is the history of the earlier layout.
   workspace on the device. Islands sit on the
   backdrop with 8 px gaps and a 14 px radius: the brain panel (280 px), the
   paper stage and the brain's AI panel (352 px), all resizable and remembered on
-  the device. A 28 px status bar carries the workspace, the current brain, its
-  branch, Drive uploads, the AI summary across brains, the terminal toggle and
-  the version.
+  the device. Search and Add a vault live on the rail, including in irori mode.
+  A 28 px status bar shows workspace messages, activity while runs or approvals
+  are pending, and optionally the app version. The current vault and optional
+  branch appear only in the vault view.
 - **Overview.** The rail's map button shows every brain of the workspace
   instead of one brain's islands, which stay mounted underneath. **マッピング**
   (called **地図** before 0.2.83) lays

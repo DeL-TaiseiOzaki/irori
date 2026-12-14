@@ -15,7 +15,6 @@ import { SkillReach } from './SkillReach';
 import { RemoteVaultPlace } from './RemoteHosts';
 import { VaultRepositories } from './VaultRepositories';
 import { useResource } from './useResource';
-import { useWindowItems } from './useWindowItems';
 import { useHiddenFiles } from './useHiddenFiles';
 import { shownEntries } from '../domain/hidden-entries';
 import { countLabel, shortWhen } from './display';
@@ -111,12 +110,10 @@ export function BrainHome({
   schemaLayer,
   daily,
   locked,
-  held,
   revision,
   onOpen,
   onDaily,
   onNewNote,
-  onTerminal,
   onRefresh,
   onGraph,
   onConnect,
@@ -134,13 +131,10 @@ export function BrainHome({
   daily: boolean;
   /** Actions that change the brain wait (Git or a connection is in progress). */
   locked: boolean;
-  /** A run works in the brain: notes and connections may be added, nothing else changes. */
-  held: boolean;
   revision: number;
   onOpen: (entry: Entry) => void;
   onDaily: () => void;
   onNewNote: () => void;
-  onTerminal: () => void;
   onRefresh: () => void;
   onGraph: () => void;
   onConnect: () => void;
@@ -149,7 +143,6 @@ export function BrainHome({
   onSettings: () => void;
 }) {
   const [reach, setReach] = useState(false);
-  const shown = useWindowItems();
   // A vault on an SSH host changes its files, settings and Git as any vault does, its
   // host answering for them (ADR 083-087).
   // The layers the vault has (ADR 070): one left out has no card and no action here.
@@ -204,7 +197,7 @@ export function BrainHome({
               className="home-edit"
               label={t(`${kindWord(space)} の設定`, `${kindWord(space)} settings`)}
               icon={<Icon name="penLine" size={15} />}
-              disabled={locked || held}
+              disabled={locked}
               onClick={onSettings}
             />
           </h1>
@@ -267,16 +260,6 @@ export function BrainHome({
               onClick={onNewNote}
             />
           )}
-          {/* On an SSH host the terminal is the host's, through ssh (ADR 061). */}
-          {shown.terminal && (
-            <Button
-              variant="ghost"
-              size="md"
-              label={t('ターミナル', 'Terminal')}
-              icon={<Icon name="terminal" size={15} />}
-              onClick={onTerminal}
-            />
-          )}
         </div>
       </header>
       <div className="home-body">
@@ -291,6 +274,7 @@ export function BrainHome({
                 <Button
                   variant="primary"
                   label={t('確認してコミット', 'Review and commit')}
+                  disabled={locked}
                   onClick={onChanges}
                 />
               }
@@ -302,7 +286,12 @@ export function BrainHome({
                     ? change.index
                     : change.worktree;
                 return (
-                  <button key={change.path} className="home-row" onClick={onChanges}>
+                  <button
+                    key={change.path}
+                    className="home-row"
+                    disabled={locked}
+                    onClick={onChanges}
+                  >
                     <Icon
                       name={layerIcons[classify(space, change.path)]}
                       size={15}
@@ -335,7 +324,7 @@ export function BrainHome({
                     variant="ghost"
                     label={t('オントロジー', 'Ontology')}
                     icon={<Icon name="graph" size={14} />}
-                    disabled={locked || held}
+                    disabled={locked}
                     onClick={onGraph}
                   />
                 </>

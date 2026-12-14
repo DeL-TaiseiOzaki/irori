@@ -1,6 +1,5 @@
 import { ContextMenu } from '@astryxdesign/core/ContextMenu';
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
-import { Kbd } from '@astryxdesign/core/Kbd';
 import { countLabel } from './display';
 import {
   createContext,
@@ -913,7 +912,6 @@ export const BrainPanel = memo(function BrainPanel({
   onTrash,
   onMaterials,
   onSettings,
-  onSearch,
   explorer,
   schema,
   onSplit,
@@ -952,7 +950,6 @@ export const BrainPanel = memo(function BrainPanel({
   onMaterials: () => void;
   /** Opens the sheet for the brain's name, category, icon and colour. */
   onSettings: () => void;
-  onSearch: () => void;
   /** Creating, renaming, moving and deleting files and folders; absent while the vault waits. */
   explorer?: Explorer;
   /**
@@ -1137,12 +1134,6 @@ export const BrainPanel = memo(function BrainPanel({
               onClick={onSplit}
             />
           )}
-          <IconButton
-            label={t(`${space.name} の設定`, `${space.name} settings`)}
-            icon={<Icon name="sliders" size={15} />}
-            disabled={locked || held}
-            onClick={onSettings}
-          />
           <DropdownMenu
             placement="below"
             alignment="end"
@@ -1173,7 +1164,7 @@ export const BrainPanel = memo(function BrainPanel({
               <DropdownMenuItem
                 icon={<Icon name="graph" size={14} />}
                 label={t('オントロジー', 'Ontology')}
-                isDisabled={locked}
+                isDisabled={locked || dirty}
                 onClick={onGraph}
               />
             )}
@@ -1181,7 +1172,7 @@ export const BrainPanel = memo(function BrainPanel({
               <DropdownMenuItem
                 icon={<Icon name="cloudConnect" size={14} />}
                 label={t('クラウド接続', 'Cloud connection')}
-                isDisabled={locked}
+                isDisabled={locked || dirty}
                 onClick={onConnect}
               />
             )}
@@ -1195,11 +1186,6 @@ export const BrainPanel = memo(function BrainPanel({
             )}
           </DropdownMenu>
         </div>
-        <button className="brain-search" onClick={onSearch}>
-          <Icon name="search" size={15} />
-          <span>{t('検索', 'Search')}</span>
-          <Kbd keys="mod+k" />
-        </button>
         <Segmented
           className="brain-modes"
           layout="fill"

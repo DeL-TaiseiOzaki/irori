@@ -259,7 +259,7 @@ async function take(language: Language) {
     await page.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
     await page.getByRole('button', { name: 'wiki', exact: true }).click();
     await page.getByRole('button', { name: 'onboarding-decision', exact: true }).click();
-    await page.getByRole('button', { name: 'vault agent', exact: true }).click();
+    await page.getByRole('button', { name: L('エージェント', 'Agents'), exact: true }).click();
     await page.locator('.composer textarea').first().waitFor();
     // The note's properties fold to their heading, so the hero shows the writing.
     await page.getByRole('button', { name: L('プロパティ', 'Properties'), exact: true }).click();

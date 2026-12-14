@@ -84,8 +84,10 @@ is the lane it is in.
   at the lane's foot holds that element. When the lane moves or the focus
   changes, the element moves with it and its shell keeps running. A terminal
   whose vault has no lane waits out of sight, still running, and shows again
-  with the vault. **ターミナル** in the status bar and Ctrl+` act on the focused
-  lane; each lane header has its own button.
+  with the vault. Each lane header has its own button. ``Ctrl+` `` acts on
+  the focused lane. Since 0.3.49 the status bar and Home omit the duplicate
+  buttons. Screens without lanes use the title bar for the irori agent's
+  terminal.
 
 - **Kept lanes.** The device record (`device-settings.json`) holds `lanes`, by
   workspace ID: `KeptLanes` with the lanes, the focused vault and the other

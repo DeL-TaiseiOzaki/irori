@@ -25,6 +25,7 @@ export function OtherLane({
   explorer,
   page,
   agents,
+  agentName,
   onParts,
   terminal,
   onTerminal,
@@ -42,6 +43,7 @@ export function OtherLane({
   page: ReactNode;
   /** Its agent columns. */
   agents: ReactNode;
+  agentName: string;
   onParts: (parts: LaneParts) => void;
   /** Whether its terminal is open, at the lane's foot. */
   terminal: boolean;
@@ -75,6 +77,7 @@ export function OtherLane({
       <LaneHeader
         space={space}
         parts={parts}
+        agentName={agentName}
         onFiles={() => toggle('files')}
         onPage={() => toggle('page')}
         onAgents={() => toggle('agents')}

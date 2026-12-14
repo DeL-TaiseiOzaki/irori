@@ -426,6 +426,7 @@ try {
   await expect(column(1)).toBeVisible();
   await expect(column(1).getByRole('log')).toContainText('reply to moves first');
   // The main part hides beside the agents; the first column brings it back.
+  await expect(column(1).getByRole('button', { name: 'メインを隠す' })).toHaveCount(0);
   await main.click();
   await expect(mainInner).toHaveAttribute('inert', '');
   await expect
@@ -450,7 +451,10 @@ try {
   // send lets both go, in order.
   await rail.getByRole('button', { name: /^Alpha/ }).click();
   const vault = page.getByRole('complementary', { name: 'Alpha agent', exact: true });
-  await page.locator('.ai-toggle').click();
+  await page
+    .locator('.focused-lane .lane-header')
+    .getByRole('button', { name: 'エージェント', exact: true })
+    .click();
   await expect(vault).toBeVisible();
   await vault.getByLabel('エージェント', { exact: true }).selectOption('codex');
   await send(vault, 'エージェントへの指示', 'vault thread hold:vault');

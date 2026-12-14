@@ -472,7 +472,7 @@ try {
   await page.keyboard.press('Escape');
 
   // Its own agent runs on the host, in a conversation kept there (ADR 061, amended 0.2.79).
-  await page.getByRole('button', { name: 'vault agent', exact: true }).click();
+  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   const column = page.getByRole('complementary', { name: 'Remote notes agent' });
   await expect(column.getByRole('note')).toContainText('Lab server');
   await expect(column.getByRole('note')).toHaveAttribute('title', /Lab server/);
@@ -626,7 +626,8 @@ try {
     '# Remote notes\n\nUse the GPU.\nKeep the seed.\n',
   );
   // Its settings change there, and the window follows.
-  await panel.getByRole('button', { name: 'Remote notes の設定', exact: true }).click();
+  await panel.getByRole('button', { name: 'vault のメニュー', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'vault の設定', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'vault の設定' });
   await sheet.getByRole('textbox', { name: '名前' }).fill('Remote lab');
   await sheet.getByRole('textbox', { name: 'Knowledge の表示名' }).fill('Lab notes');
@@ -710,7 +711,8 @@ try {
   ).toBeVisible();
 
   // Taken off the list from its settings; the folder on the host stays.
-  await panel.getByRole('button', { name: 'Remote lab の設定', exact: true }).click();
+  await panel.getByRole('button', { name: 'vault のメニュー', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'vault の設定', exact: true }).click();
   await sheet.getByRole('button', { name: '一覧から外す' }).click();
   const leave = page.getByRole('dialog', { name: 'Remote lab を一覧から外す' });
   await expect(leave).toContainText('そのまま残ります');

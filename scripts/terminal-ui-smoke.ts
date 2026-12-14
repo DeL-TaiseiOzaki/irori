@@ -4,7 +4,6 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
-import { showEveryWindowItem } from '../tests/fixtures/window-items';
 
 const base = await mkdtemp(path.join(tmpdir(), 'irori terminal UI 日本語 '));
 const files = new FileService(path.join(base, 'device'));
@@ -18,7 +17,6 @@ const you = path.join(home, 'irori', 'you');
 await mkdir(you, { recursive: true });
 await writeFile(path.join(you, 'AGENTS.md'), '# irori agent\n');
 await chooseJapanese(files.dataDir);
-await showEveryWindowItem(files.dataDir);
 const env = { ...process.env, HOME: home, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
 const app = await electron.launch({
@@ -29,10 +27,9 @@ try {
   const page = await app.firstWindow();
   await page.getByRole('checkbox', { name: /端末のKB/ }).check();
   await page.getByRole('button', { name: '選択したスペースを開く' }).click();
-  await page
-    .locator('.status-bar')
-    .getByRole('button', { name: 'ターミナル', exact: true })
-    .click();
+  const vaultToggle = page.getByRole('button', { name: '端末のKB のターミナル', exact: true });
+  await expect(vaultToggle).toHaveAttribute('aria-pressed', 'false');
+  await vaultToggle.click();
   const panel = page.getByRole('region', { name: '端末のKB のターミナル' });
   await expect(panel.locator('.terminal-state')).toHaveText('実行中');
   await panel.locator('.xterm-helper-textarea').focus();
@@ -122,9 +119,10 @@ try {
   await goHome.getByRole('button', { name: 'キャンセル', exact: true }).click();
   await expect(goHome).toHaveCount(0);
   await expect(panel.locator('.terminal-state')).toHaveText('実行中');
-  await expect(
-    page.locator('.status-bar').getByRole('button', { name: 'ターミナル', exact: true }),
-  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(vaultToggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.status-bar').getByRole('button', { name: /ターミナル/ })).toHaveCount(
+    0,
+  );
   await mkdir('test-results', { recursive: true });
   await page.screenshot({ path: 'test-results/irori-terminal.png' });
   await panel.getByRole('button', { name: 'プロセスを終了', exact: true }).click();
@@ -147,8 +145,8 @@ try {
   const rail = page.getByRole('navigation', { name: 'vault' });
   await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
   const toggle = page
-    .locator('.status-bar')
-    .getByRole('button', { name: 'ターミナル', exact: true });
+    .locator('.titlebar')
+    .getByRole('button', { name: 'irori agent のターミナル', exact: true });
   await expect(toggle).toBeEnabled();
   await toggle.click();
   const irori = page.getByRole('region', { name: 'irori agent のターミナル' });
@@ -171,12 +169,14 @@ try {
   await page.screenshot({ path: 'test-results/irori-mode-terminal.png' });
   await rail.getByRole('button', { name: /^端末のKB/ }).click();
   await expect(irori).toBeHidden();
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(toggle).toHaveCount(0);
+  await expect(vaultToggle).toHaveAttribute('aria-pressed', 'false');
   await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
   await expect(irori).toBeVisible();
   await expect(irori.locator('.terminal-state')).toHaveText('実行中');
   await page.keyboard.press('Control+Backquote');
   await expect(irori).toHaveCount(0);
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   // From irori mode with its terminal open, home closes it once agreed.
   await toggle.click();
   await expect(irori.locator('.terminal-state')).toHaveText('実行中');

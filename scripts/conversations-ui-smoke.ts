@@ -171,7 +171,7 @@ try {
   page.setDefaultTimeout(20000);
   await page.getByRole('checkbox', { name: /会話検証/ }).check();
   await page.getByRole('button', { name: '選択したスペースを開く' }).click();
-  await page.getByRole('button', { name: 'vault agent', exact: true }).click();
+  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
 
   // The record from before is one conversation, titled 以前の会話, with its events.
   await panel(page).getByRole('button', { name: '履歴', exact: true }).click();
@@ -291,7 +291,7 @@ try {
   page.on('pageerror', (error) => errors.push(String(error)));
   page.setDefaultTimeout(20000);
   await page.locator('.workspace-card').filter({ hasText: 'マイワークスペース' }).click();
-  await page.getByRole('button', { name: 'vault agent', exact: true }).click();
+  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   await panel(page).getByRole('button', { name: '履歴', exact: true }).click();
   await expect(history(page).locator('.history-title')).toHaveText([
     '長い会話',

@@ -213,7 +213,7 @@ import { SchemaEditor, SchemaList, type SchemaTarget } from './SchemaSettings';
 import { BrainTile } from './BrainTile';
 import { BrainHome } from './BrainHome';
 import { BrainSettings } from './BrainSettings';
-import { AiToggle, Crumbs, fileCrumbs, NoteInfo, NoteMenu } from './NoteBar';
+import { Crumbs, fileCrumbs, NoteInfo, NoteMenu } from './NoteBar';
 import { NoteComments, type CommentRequest } from './NoteComments';
 import { Backlinks } from './Backlinks';
 import { NoteChanges } from './NoteChanges';
@@ -225,7 +225,7 @@ import { Overview, type OverviewView } from './Overview';
 import { VaultFiles, type OverviewFile } from './VaultFiles';
 import { YourAiScreen } from './YourAiScreen';
 import { StatusBar } from './StatusBar';
-import { TerminalDrawer } from './TerminalDrawer';
+import { TerminalDrawer, TerminalToggle } from './TerminalDrawer';
 import { LaneHeader } from './LaneHeader';
 import { LaneTerminal } from './LaneTerminal';
 import { OtherLane } from './OtherLane';
@@ -355,7 +355,6 @@ const noGroups: VaultGroup[] = [];
 /** What a dock column asks of the window; each identity stays the same across renders. */
 interface DockActions {
   report: (error: unknown) => void;
-  toggleStage: () => void;
   /** irori mode's own: its main part beside the irori agent's columns. */
   toggleYourMain: () => void;
   chooseYour: (choice: ReturnType<typeof currentYourAi>) => void;
@@ -396,7 +395,7 @@ interface DockActions {
 const DockColumnView = memo(function DockColumnView({
   column,
   owner,
-  first,
+  onShowMain,
   shared,
   active,
   you,
@@ -416,7 +415,6 @@ const DockColumnView = memo(function DockColumnView({
   roots,
   sources,
   vaultAgent,
-  stageHidden,
   workspaceScopeIds,
   workspaceId,
   yourKey,
@@ -427,8 +425,7 @@ const DockColumnView = memo(function DockColumnView({
 }: {
   column: DockColumn;
   owner: ColumnOwner;
-  /** The first column hides and shows the stage beside the dock. */
-  first: boolean;
+  onShowMain?: () => void;
   shared: DockShared;
   active?: Space;
   you?: YourAi;
@@ -452,7 +449,6 @@ const DockColumnView = memo(function DockColumnView({
   roots?: Listing;
   sources: SourceRef[];
   vaultAgent: boolean;
-  stageHidden: boolean;
   workspaceScopeIds: string[];
   workspaceId?: string;
   /** The irori agent's key in this workspace: its id and the workspace's. */
@@ -461,8 +457,8 @@ const DockColumnView = memo(function DockColumnView({
   canSplit?: boolean;
   /** The dock's only column: closing it closes the dock. */
   alone?: boolean;
-  /** Words for the composer, placed again with each new `key`. */
-  seed?: { text: string; key: number };
+  /** A one-time request to place words in the composer. */
+  seed?: { text: string; placed: () => void };
   act: DockActions;
 }) {
   const irori = owner === 'irori';
@@ -487,13 +483,6 @@ const DockColumnView = memo(function DockColumnView({
     if (irori) act.chooseYour({ ...yourChoice, agent: next });
     else if (active) act.remember(active.scopeId, next);
   };
-  const stage = useMemo(
-    () =>
-      first
-        ? { hidden: stageHidden, onToggle: irori ? act.toggleYourMain : act.toggleStage }
-        : undefined,
-    [first, stageHidden, act, irori],
-  );
   const dockColumn = useMemo(() => ({ ...column, owner }), [column, owner]);
   return (
     <AgentColumn
@@ -519,7 +508,7 @@ const DockColumnView = memo(function DockColumnView({
       sources={sources}
       ownerChoice={vaultAgent && !isYourColumn(column.id)}
       vaultAgentName={agentWord(active)}
-      stage={stage}
+      onShowMain={onShowMain}
       closesDock={alone}
       canSplit={canSplit}
       seed={seed}
@@ -1318,6 +1307,8 @@ function App() {
   // beside it; either can be hidden, never both, as a vault's page and agents can
   // (ADR 089 D2). The main part folds to nothing and comes back as wide as it was.
   const [yourAgents, setYourAgents] = useState(true);
+  const [islandChoice, setIsland] = useState<'you' | 'brains'>('you');
+  const island = vaultAgent ? islandChoice : 'you';
   const [yourMainHidden, setYourMainHidden] = useState(false);
   const yourMainPanel = usePanelRef();
   // Where the agents sit beside the main part: the map, the files and the routines.
@@ -1350,7 +1341,7 @@ function App() {
     else pane.collapse();
   }
   // Words for irori mode's first column, from the routines page's request.
-  const [yourSeed, setYourSeed] = useState<{ text: string; key: number }>();
+  const [yourSeed, setYourSeed] = useState<{ text: string; placed: () => void }>();
   // The brains handed to your AI's run in progress; unknown after a reload, when
   // the workspace's brains count as handed.
   const [handed, setHanded] = useState<string[]>();
@@ -1575,13 +1566,16 @@ function App() {
     setBuffer('');
     setExternal(undefined);
   }
+  /** An explicit destination in the tree also opens a folded page. */
+  function showPage(next: typeof view) {
+    setView(next);
+    stagePanel.current?.expand();
+  }
   /** Loads a document the person chose to open, and shows it on the stage. */
   function show(next: Document, navigation?: Navigation, column?: string) {
     load(next, navigation, column);
-    setView('note');
     goToLevel('brain');
-    // A file chosen while only the agents show brings the page back.
-    stagePanel.current?.expand();
+    showPage('note');
   }
   async function refreshSpaces() {
     const list = await host.spaces();
@@ -1837,6 +1831,12 @@ function App() {
       if (active) toggleTerminalIn(active.scopeId);
     } else if (iroriTerminal || you?.state === 'ready') setIroriTerminal((value) => !value);
   }
+  const searchDisabled = !workspaceSpaces.length || connecting;
+  function openSearch() {
+    if (searchDisabled) return;
+    setSearchAll(iroriShown);
+    setSearchOpen(true);
+  }
   // The shortcuts read the latest render's state; the listener itself is added once.
   const onKey = useRef<(e: KeyboardEvent) => void>(() => {});
   onKey.current = (e: KeyboardEvent) => {
@@ -1853,10 +1853,7 @@ function App() {
     }
     if ((e.metaKey || e.ctrlKey) && e.key === 'k' && !startup && !searchOpen) {
       e.preventDefault();
-      if (workspaceSpaces.length && !connecting) {
-        setSearchAll(level === 'overview' || level === 'routines');
-        setSearchOpen(true);
-      }
+      openSearch();
     }
     // Ctrl/⌘+Shift+B takes the session board off the window or brings it back.
     if (
@@ -1881,7 +1878,7 @@ function App() {
       !startup &&
       level === 'brain'
     ) {
-      const fold = { KeyE: toggleBrain, KeyA: toggleDock, KeyP: toggleStageFromKeys }[e.code];
+      const fold = { KeyE: toggleBrain, KeyA: toggleDock, KeyP: togglePage }[e.code];
       if (fold) {
         e.preventDefault();
         fold();
@@ -2717,8 +2714,8 @@ function App() {
     hideStageOnOpen.current = false;
     requestAnimationFrame(toggleStage);
   }, [panel]);
-  /** The keyboard's way to hide the page or bring it back. */
-  function toggleStageFromKeys() {
+  /** The lane header and keyboard both keep at least one of page and agents open. */
+  function togglePage() {
     if (panel) return toggleStage();
     void save().then((saved) => {
       if (!saved) return;
@@ -2726,7 +2723,6 @@ function App() {
       openDock();
     });
   }
-  /** Adds a column beside `after`, showing the same agent, and widens the dock for it. */
   /**
    * Adds a column beside `after`, showing the same agent: in the vault on show,
    * widening the dock for it, or in a lane beside it (ADR 089).
@@ -2796,7 +2792,12 @@ function App() {
   const othersActive = runningScopes.some((id) => id !== active?.scopeId);
   function showOverview() {
     if (!workspaceSpaces.length) return;
-    goToLevel('overview');
+    showMain('overview');
+  }
+  // Navigation to a map, file or routine should reveal it even if the main pane was folded.
+  function showMain(next: 'overview' | 'routines') {
+    yourMainPanel.current?.expand();
+    goToLevel(next);
   }
   /**
    * Shows a file in irori mode's files view (ADR 068), so the irori agent's columns
@@ -2806,7 +2807,7 @@ function App() {
     fileTargets.current += 1;
     setOverviewFile({ scopeId, path, target: at && { ...at, n: fileTargets.current } });
     setOverviewView('files');
-    goToLevel('overview');
+    showMain('overview');
   }
   /** A row chosen in the files view's trees: read here, or opened in its application. */
   function openInIrori(space: Space, entry: Entry) {
@@ -2863,21 +2864,14 @@ function App() {
     reorderTab: (tab: WorkspaceTab, index: number) =>
       setWorkspaceTabs((all) => reorderTab(all, tab.key, index)),
     showOverview,
-    showRoutines: () => goToLevel('routines'),
+    showRoutines: () => showMain('routines'),
     // The vault on show, chosen again in the rail, folds its panel away or brings it back.
     selectFromRail: (space: Space) => {
       if (level === 'brain' && space.scopeId === active?.scopeId) toggleBrain();
       else void enterBrain(space);
     },
     openAdd: () => setAdd(true),
-    searchFromRail: () => {
-      setSearchAll(level === 'overview' || level === 'routines');
-      setSearchOpen(true);
-    },
-    searchHere: () => {
-      setSearchAll(false);
-      setSearchOpen(true);
-    },
+    openSearch,
     saveGroups: (groups: VaultGroup[]) => {
       if (!workspace) return;
       const before = workspace;
@@ -2896,7 +2890,10 @@ function App() {
         setGitReview(false);
       } else
         void save().then((saved) => {
-          if (saved) setBrainMode('changes');
+          if (!saved) return;
+          if (autoFoldFiles) setFilesLayout('reopened');
+          else brainPanel.current?.expand();
+          setBrainMode('changes');
         });
     },
     openEntry: (space: Space, entry: Entry) => void open(space, entry),
@@ -2926,13 +2923,13 @@ function App() {
         file.target && { line: file.target.line, search: file.target.search },
       ),
     refreshBrain: () => bump(active?.scopeId),
-    showHome: () => setView('home'),
+    showHome: () => showPage('home'),
     openDaily,
     newNoteHere: () => {
       if (active) newNoteIn(active);
     },
     showGraph: () => {
-      if (!active || !lacksLayer(active, 'Knowledge_Base')) setView('graph');
+      if (!active || !lacksLayer(active, 'Knowledge_Base')) showPage('graph');
     },
     connectHere: () => {
       if (active && !lacksLayer(active, 'contents')) showConnections(active);
@@ -3097,7 +3094,7 @@ function App() {
       void save().then((saved) => {
         if (!saved) return;
         setSchemaTarget({ ...target, scopeId });
-        setView('schema');
+        showPage('schema');
       });
     },
     openSchemaFile: (entry: Entry) => {
@@ -3125,8 +3122,6 @@ function App() {
         openDock();
       }
     },
-    toggleTerminal,
-    toggleStage,
     toggleYourMain,
     hideBoard: () => showBoard(false),
     chooseVault,
@@ -3332,17 +3327,39 @@ function App() {
       const id = key && shown[key]?.id;
       if (id && !ids.includes(id)) ids.push(id);
     };
-    if ((level === 'overview' || level === 'routines') && yourKey)
+    if (level === 'brain') {
+      for (const scopeId of lanes) {
+        if (!(scopeId === active?.scopeId ? panel : laneParts[scopeId]?.agents)) continue;
+        for (const column of columnSets[scopeId] ?? firstColumns) {
+          const owner = ownerOf(column) === 'irori' ? yourKey : scopeId;
+          if (owner) add(slot(column.id, owner));
+        }
+      }
+    } else if (
+      (level === 'overview' || level === 'routines') &&
+      yourBeside &&
+      yourAgents &&
+      island === 'you' &&
+      yourKey
+    ) {
       for (const column of yourColumns) add(slot(column.id, yourKey));
-    if (level === 'brain' && panel)
-      for (const column of columns)
-        add(
-          ownerOf(column) === 'irori'
-            ? yourKey && slot(column.id, yourKey)
-            : active && slot(column.id, active.scopeId),
-        );
+    }
     return ids;
-  }, [level, panel, yourKey, yourColumns, columns, shown, active?.scopeId, vaultAgent]);
+  }, [
+    level,
+    panel,
+    lanes,
+    laneParts,
+    columnSets,
+    active?.scopeId,
+    vaultAgent,
+    yourBeside,
+    yourAgents,
+    island,
+    yourKey,
+    yourColumns,
+    shown,
+  ]);
   const board = useSessionBoard({
     enabled: boardShown && !startup,
     owners: boardOwners,
@@ -3439,8 +3456,9 @@ function App() {
           <DockColumnView
             column={column}
             owner="irori"
-            // The first holds the button that brings the main part back, as in a vault.
-            first={index === 0 && yourBeside}
+            onShowMain={
+              index === 0 && yourBeside && yourMainHidden ? act.toggleYourMain : undefined
+            }
             shared={yourShared}
             active={active}
             you={you}
@@ -3459,7 +3477,6 @@ function App() {
             skillProblems={noProblems}
             sources={noSources}
             vaultAgent={vaultAgent}
-            stageHidden={yourMainHidden}
             workspaceScopeIds={workspaceScopeIds}
             workspaceId={workspace?.id}
             yourKey={yourKey}
@@ -3749,7 +3766,7 @@ function App() {
   }
   function openMaterials() {
     void save().then((saved) => {
-      if (saved) setView('records');
+      if (saved) showPage('records');
     });
   }
   const tabStrip = (
@@ -3992,6 +4009,10 @@ function App() {
       </p>
     );
   }
+  function laneAgentName(space: Space) {
+    const first = (columnSets[space.scopeId] ?? firstColumns)[0];
+    return ownerOf(first) === 'irori' ? 'irori agent' : agentWord(space);
+  }
   /** A lane's agent columns: its vault's own, taking instructions where they are. */
   function laneDock(space: Space) {
     const laneColumns = columnSets[space.scopeId] ?? firstColumns;
@@ -4013,9 +4034,9 @@ function App() {
                 key={`${column.id}:${owner}`}
                 column={column}
                 owner={owner}
-                first={false}
                 shared={dockShared}
                 active={space}
+                alone={laneColumns.length === 1}
                 you={you}
                 shown={shown}
                 tabs={tabs}
@@ -4032,7 +4053,6 @@ function App() {
                 skillProblems={noProblems}
                 sources={sources[sourcesAt(column.id, space.scopeId)] ?? noSources}
                 vaultAgent={vaultAgent}
-                stageHidden={false}
                 workspaceScopeIds={workspaceScopeIds}
                 workspaceId={workspace?.id}
                 yourKey={yourKey}
@@ -4054,7 +4074,12 @@ function App() {
       <a className="skip-to-editor" href="#editor-main">
         {t('編集領域へ移動', 'Skip to editor')}
       </a>
-      <TitleBar onError={report}>{tabStrip}</TitleBar>
+      <TitleBar onError={report}>
+        {tabStrip}
+        {iroriShown && (iroriTerminal || you?.state === 'ready') && (
+          <TerminalToggle name="irori agent" open={iroriTerminal} onToggle={toggleTerminal} />
+        )}
+      </TitleBar>
       <div className="app-body">
         <Rail
           spaces={workspaceSpaces}
@@ -4066,14 +4091,14 @@ function App() {
           locked={switchLocked || gitBusy}
           homeDisabled={connecting || gitBusy}
           addDisabled={dirty || connecting}
-          searchDisabled={!workspaceSpaces.length || connecting}
+          searchDisabled={searchDisabled}
           onHome={act.leaveWorkspace}
           onOverview={act.showOverview}
           onRoutines={act.showRoutines}
           onSelect={act.selectFromRail}
           onDragVault={level === 'brain' ? setDraggedVault : undefined}
           onAdd={act.openAdd}
-          onSearch={act.searchFromRail}
+          onSearch={act.openSearch}
           groups={workspace?.groups ?? noGroups}
           onGroups={act.saveGroups}
           settings={settings}
@@ -4093,17 +4118,11 @@ function App() {
               spaces={workspaceSpaces}
               view={overviewView}
               revisions={revisions}
-              addDisabled={dirty || connecting}
               agentFor={agentFor}
               accessChoice={accessChoice}
               preferredAccess={agentAccess}
               vaultAgent={vaultAgent}
               onView={setOverviewView}
-              onSearch={() => {
-                setSearchAll(true);
-                setSearchOpen(true);
-              }}
-              onAdd={() => setAdd(true)}
               onConnect={(space) => showConnections(space)}
               onSend={sendToBrain}
               onResume={resumeQueue}
@@ -4117,6 +4136,8 @@ function App() {
               onMainHidden={setYourMainHidden}
               onToggleMain={toggleYourMain}
               onToggleAgents={toggleYourAgents}
+              island={island}
+              onIslandChange={setIsland}
               yourBoard={boardShown ? { width: boardWidth, minimum: boardMinimum } : undefined}
               yourWatched={yourWatched}
               files={
@@ -4130,7 +4151,7 @@ function App() {
                   onError={report}
                 />
               }
-              onAskYou={(text) => setYourSeed((seed) => ({ text, key: (seed?.key ?? 0) + 1 }))}
+              onAskYou={(text) => setYourSeed({ text, placed: () => setYourSeed(undefined) })}
               onShowConversation={(scopeId, id, next) =>
                 void showOwnerConversation(scopeId, id, next).catch(report)
               }
@@ -4204,8 +4225,9 @@ function App() {
               <LaneHeader
                 space={active}
                 parts={{ files: !brainHidden, page: !stageHidden, agents: panel }}
+                agentName={laneAgentName(active)}
                 onFiles={toggleBrain}
-                onPage={toggleStageFromKeys}
+                onPage={togglePage}
                 onAgents={toggleDock}
                 terminal={terminalIds.includes(active.scopeId)}
                 onTerminal={() => toggleTerminalIn(active.scopeId)}
@@ -4258,7 +4280,6 @@ function App() {
                     onTrash={act.openTrash}
                     onMaterials={act.openMaterials}
                     onSettings={act.openBrainSettings}
-                    onSearch={act.searchHere}
                     explorer={explorer}
                     schema={schemaList}
                     onSplit={
@@ -4566,12 +4587,6 @@ function App() {
                             onClick={() => void splitStage()}
                           />
                         )}
-                        {onNote && <span className="stage-divider" aria-hidden="true" />}
-                        <AiToggle
-                          open={panel}
-                          name={ownerOf(columns[0]) === 'irori' ? 'irori agent' : agentWord(active)}
-                          onToggle={toggleDock}
-                        />
                       </div>
                     </header>
                     {!doc && status && (
@@ -4845,22 +4860,16 @@ function App() {
                               schemaLayer={vaultAgent}
                               daily={!!notesDeclared?.daily}
                               locked={connecting || gitBusy}
-                              held={brainHeld}
                               revision={revision}
                               onOpen={(entry) => void open(active, entry)}
                               onDaily={openDaily}
                               onNewNote={() => newNoteIn(active)}
-                              onTerminal={() => toggleTerminalIn(active.scopeId, true)}
                               onRefresh={act.refreshBrain}
-                              onGraph={() => setView('graph')}
-                              onConnect={() => showConnections(active)}
-                              onChanges={() => {
-                                void save().then((saved) => {
-                                  if (saved) setBrainMode('changes');
-                                });
-                              }}
-                              onMaterials={openMaterials}
-                              onSettings={() => setBrainSettings(true)}
+                              onGraph={act.showGraph}
+                              onConnect={act.connectHere}
+                              onChanges={() => act.changeBrainMode('changes')}
+                              onMaterials={act.openMaterials}
+                              onSettings={act.openBrainSettings}
                             />
                           ) : (
                             !doc && (
@@ -4954,7 +4963,6 @@ function App() {
                               key={`${column.id}:${owner}`}
                               column={column}
                               owner={owner}
-                              first={index === 0}
                               alone={columns.length === 1}
                               shared={dockShared}
                               active={active}
@@ -4975,7 +4983,6 @@ function App() {
                               roots={roots}
                               sources={sources[sourcesAt(column.id, active?.scopeId)] ?? noSources}
                               vaultAgent={vaultAgent}
-                              stageHidden={stageHidden}
                               workspaceScopeIds={workspaceScopeIds}
                               workspaceId={workspace?.id}
                               yourKey={yourKey}
@@ -5013,6 +5020,7 @@ function App() {
                   explorer={explorerFor(space)}
                   page={lanePage(space)}
                   agents={laneDock(space)}
+                  agentName={laneAgentName(space)}
                   onParts={(parts) => act.setLaneParts(id, parts)}
                   onFocus={() => act.focusLane(space)}
                   onOpen={(_, entry) => act.focusLane(space, entry)}
@@ -5085,15 +5093,12 @@ function App() {
         )}
       </div>
       <StatusBar
-        space={active}
-        git={gitRead.data}
+        space={iroriShown ? undefined : active}
+        git={iroriShown ? undefined : gitRead.data}
         running={runningScopes.length}
         waiting={openRequestCount}
         status={status}
-        terminalOpen={iroriShown ? iroriTerminal : !!active && terminalIds.includes(active.scopeId)}
-        terminalDisabled={iroriShown ? !iroriTerminal && you?.state !== 'ready' : !active}
         onAi={act.showAi}
-        onTerminal={act.toggleTerminal}
       />
       {leavingDialog}
       {vaultMove && (

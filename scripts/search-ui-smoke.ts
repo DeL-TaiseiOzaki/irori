@@ -67,6 +67,7 @@ try {
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.insertText('\nAutosaveSearchToken\n');
   const launcher = page.getByRole('button', { name: /^検索（/ });
+  await expect(page.getByRole('button', { name: /^検索(?:（|$)/ })).toHaveCount(1);
   await launcher.click();
   const panel = page.getByRole('dialog', { name: 'KB内を検索', exact: true });
   const query = panel.getByLabel('本文を検索', { exact: true });

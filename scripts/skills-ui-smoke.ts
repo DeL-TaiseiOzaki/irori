@@ -108,11 +108,13 @@ try {
   await reach.getByRole('button', { name: '閉じる' }).click();
   await expect(reach).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'vault agent', exact: true }).click();
+  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   await expect(page.locator('.agent-panel').getByRole('button', { name: '到達確認' })).toHaveCount(
     0,
   );
-  await page.getByLabel('エージェント', { exact: true }).selectOption('antigravity');
+  await page
+    .getByRole('combobox', { name: 'エージェント', exact: true })
+    .selectOption('antigravity');
 
   const picker = page.getByLabel('スキル', { exact: true });
   await expect(picker).toBeVisible();

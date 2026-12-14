@@ -11,7 +11,6 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { vocabulary } from '../tests/fixtures/ontology';
 import { SettingsService } from '../src/host/settings';
-import { everyWindowItem } from '../src/domain/window-items';
 import { sshServer } from '../tests/fixtures/ssh-server';
 
 const project = process.cwd();
@@ -213,12 +212,10 @@ try {
   // The packaged run exercises the vault agent, which is off until turned on (ADR 021).
   await mkdir(env.IRORI_DATA_DIR, { recursive: true });
   // The checks below read the interface in Japanese; a new device starts in English (ADR 011).
-  // They also use the terminal's button, which a new device's window leaves out (ADR 059),
-  // and start from the start screen, which a new device's first-run guide replaces (ADR 080).
+  // Start from the start screen, which a new device's first-run guide replaces (ADR 080).
   await new SettingsService(env.IRORI_DATA_DIR).save({
     vaultAgent: true,
     language: 'ja',
-    windowItems: everyWindowItem(true),
     setupDone: true,
   });
   delete env.ELECTRON_RUN_AS_NODE;
@@ -422,10 +419,7 @@ try {
     page.getByRole('region', { name: 'オントロジー', exact: true }).locator('.react-flow__node'),
   ).toHaveCount(7);
   await page.keyboard.press('Escape');
-  await page
-    .locator('.status-bar')
-    .getByRole('button', { name: 'ターミナル', exact: true })
-    .click();
+  await page.getByRole('button', { name: '配布検証 のターミナル', exact: true }).click();
   const terminal = page.getByRole('region', { name: '配布検証 のターミナル' });
   await expect(terminal.locator('.terminal-state')).toHaveText('実行中', { timeout: 15000 });
   await terminal.locator('.xterm-helper-textarea').focus();
@@ -583,7 +577,7 @@ try {
     restoredRecovery.note.text,
   );
   await restored.locator('.workspace-card').first().click();
-  await restored.getByRole('button', { name: 'vault agent', exact: true }).click();
+  await restored.getByRole('button', { name: 'エージェント', exact: true }).click();
   await expect(restored.getByLabel('送信待ち', { exact: true })).toContainText(
     'Packaged pending instruction 日本語',
   );

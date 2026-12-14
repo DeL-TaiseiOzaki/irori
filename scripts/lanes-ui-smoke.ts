@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { WorkspaceService } from '../src/host/workspaces';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
-import { showEveryWindowItem } from '../tests/fixtures/window-items';
 
 // ADR 089: a vault lane's header shows or hides its files, page and agents on the spot.
 const base = await mkdtemp(path.join(tmpdir(), 'irori lanes UI '));
@@ -21,7 +20,6 @@ await writeFile(path.join(paperRoot, 'Knowledge_Base', 'draft.md'), '# Draft\n\n
 const paper = await files.register(paperRoot, 'Paper', 'personal');
 await new WorkspaceService(files).save('Lab', [space.scopeId, paper.scopeId]);
 await chooseJapanese(files.dataDir);
-await showEveryWindowItem(files.dataDir);
 const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
 const errors: string[] = [];
@@ -60,6 +58,12 @@ try {
   await pageButton.click();
   await expect(pageButton).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(() => width(page, '.stage-pane')).toBeLessThan(1);
+  // Choosing the vault's home in the tree brings its page back, as opening a file does.
+  await page.locator('.brain-home-link').click();
+  await expect(pageButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.brain-home')).toBeVisible();
+  await pageButton.click();
+  await expect(pageButton).toHaveAttribute('aria-pressed', 'false');
   await filesButton.click();
   await expect(filesButton).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(() => width(page, '.brain-pane')).toBeLessThan(1);
@@ -141,9 +145,10 @@ try {
     expect(Math.abs(drawn.x + drawn.width - area.right)).toBeLessThanOrEqual(1);
     expect(Math.abs(drawn.y + drawn.height - area.bottom)).toBeLessThanOrEqual(1);
   }
-  await expect(
-    page.locator('.status-bar').getByRole('button', { name: 'ターミナル', exact: true }),
-  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: /のターミナル$/, pressed: true })).toHaveCount(2);
+  await expect(page.locator('.status-bar').getByRole('button', { name: /ターミナル/ })).toHaveCount(
+    0,
+  );
   // The focus moving keeps each shell: what was typed stays on its screen.
   await researchTerminal.locator('.xterm-helper-textarea').focus();
   await page.keyboard.insertText('echo lane-shell-kept');
@@ -167,7 +172,7 @@ try {
   await expect(paperTerminal).toBeHidden();
   await page.getByRole('button', { name: 'Research のターミナル', exact: true }).click();
   await expect(researchTerminal).toHaveCount(0);
-  // Paper shown again brings its shell back with it; the status bar closes it.
+  // Paper shown again brings its shell back with it; the focused lane shortcut closes it.
   await page
     .getByRole('navigation', { name: 'vault' })
     .getByRole('button', { name: /^Paper/ })
@@ -175,10 +180,7 @@ try {
   await expect(page.locator('.focused-lane .lane-name')).toHaveText('Paper');
   await expect(paperTerminal).toBeVisible();
   await expect(paperTerminal.locator('.terminal-state')).toHaveText('実行中');
-  await page
-    .locator('.status-bar')
-    .getByRole('button', { name: 'ターミナル', exact: true })
-    .click();
+  await page.keyboard.press('Control+Backquote');
   await expect(paperTerminal).toHaveCount(0);
 
   // The workspace comes back after a restart with its lanes, its focus and what the

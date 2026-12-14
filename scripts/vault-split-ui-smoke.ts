@@ -86,8 +86,26 @@ try {
   await expect.poll(() => laneNames(page)).toEqual(['Home', 'Data', 'Paper']);
   // Three lanes are the most: the vault panel offers no more.
   await expect(main(page).getByRole('button', { name: '横に vault を開く' })).toHaveCount(0);
+  // At minimum window width the three headers still fit, with the same accessible names.
+  const fullSize = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  await page.setViewportSize({ width: 980, height: fullSize.height });
+  const headers = page.locator('.lane-header');
+  for (const name of ['ツリー', 'ページ', 'エージェント'])
+    await expect(headers.getByRole('button', { name, exact: true })).toHaveCount(3);
+  await expect(headers.getByRole('button', { name: /のターミナル$/ })).toHaveCount(3);
+  expect(
+    await headers.evaluateAll((list) => list.every((el) => el.scrollWidth <= el.clientWidth)),
+  ).toBe(true);
   await page.getByRole('button', { name: 'Data のレーンを閉じる' }).click();
+  await page.setViewportSize(fullSize);
   await expect.poll(() => laneNames(page)).toEqual(['Home', 'Paper']);
+
+  // At that width the focused tree can fold to make room for the page.
+  const filesToggle = page
+    .locator('.focused-lane .lane-header')
+    .getByRole('button', { name: 'ツリー' });
+  if ((await filesToggle.getAttribute('aria-pressed')) === 'false') await filesToggle.click();
+  await expect(filesToggle).toHaveAttribute('aria-pressed', 'true');
 
   // A note no other note links to moves at once.
   await row(main(page), 'quiet').dragTo(row(side(page), 'Knowledge_Base'));
@@ -121,10 +139,12 @@ try {
   await expect(main(page).locator('.brain-names strong')).toHaveText('Paper');
   await expect(page.locator('.other-lane .lane-name')).toHaveText('Home');
   await expect.poll(() => laneNames(page)).toEqual(['Home', 'Paper']);
-  await expect(page.locator('.ProseMirror h1')).toHaveText('Moving');
-  await expect(page.locator('.ProseMirror img')).toHaveJSProperty('complete', true);
+  await expect(page.locator('.focused-lane .ProseMirror h1')).toHaveText('Moving');
+  await expect(page.locator('.focused-lane .ProseMirror img')).toHaveJSProperty('complete', true);
   expect(
-    await page.locator('.ProseMirror img').evaluate((img: HTMLImageElement) => img.naturalWidth),
+    await page
+      .locator('.focused-lane .ProseMirror img')
+      .evaluate((img: HTMLImageElement) => img.naturalWidth),
   ).toBe(1);
   await page.screenshot({ path: 'test-results/irori-vault-split.png' });
 
@@ -132,7 +152,7 @@ try {
   // place it left (#267).
   await row(side(page), 'quiet').click();
   await expect(main(page).locator('.brain-names strong')).toHaveText('Home');
-  await expect(page.locator('.ProseMirror h1')).toHaveText('Quiet');
+  await expect(page.locator('.focused-lane .ProseMirror h1')).toHaveText('Quiet');
   // The note's new place resolves slowly, as on a busy desktop, so a check of its
   // old place would finish first.
   await app.evaluate(
@@ -149,7 +169,7 @@ try {
   await row(main(page), 'quiet').dragTo(row(side(page), 'Knowledge_Base'));
   await expect(row(side(page), 'quiet')).toBeVisible();
   expect(await exists(knowledge('Paper', 'quiet.md'))).toBe(true);
-  await expect(page.locator('.ProseMirror h1')).toHaveText('Quiet');
+  await expect(page.locator('.focused-lane .ProseMirror h1')).toHaveText('Quiet');
   await page.waitForTimeout(1000);
   await expect(page.getByRole('alert')).toHaveCount(0);
 

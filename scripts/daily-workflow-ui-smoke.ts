@@ -111,7 +111,7 @@ async function launch() {
     .getByRole('button', { name: '作業', exact: true })
     .click();
   await expect(page.locator('.ProseMirror')).toContainText('Daily fixture note');
-  await page.getByRole('button', { name: 'vault agent', exact: true }).click();
+  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   await expect(page.getByLabel('エージェントへの指示', { exact: true })).toBeEnabled();
   return page;
 }
@@ -142,8 +142,10 @@ async function chooseScope(page: Page, space: Space) {
   await expect(page.locator('.composer-context')).toContainText(space.name);
 }
 async function chooseAgent(page: Page, agent: AgentId) {
-  await page.getByLabel('エージェント', { exact: true }).selectOption(agent);
-  await expect(page.getByLabel('エージェント', { exact: true })).toHaveValue(agent);
+  await page.getByRole('combobox', { name: 'エージェント', exact: true }).selectOption(agent);
+  await expect(page.getByRole('combobox', { name: 'エージェント', exact: true })).toHaveValue(
+    agent,
+  );
 }
 async function exists(filename: string) {
   return access(filename).then(
@@ -201,8 +203,10 @@ try {
     );
     await expect(composer).toHaveValue(failedText);
     await expect(send).toBeDisabled();
-    await page.getByLabel('エージェント', { exact: true }).selectOption('claude');
-    await expect(page.getByLabel('エージェント', { exact: true })).toHaveValue('codex');
+    await page.getByRole('combobox', { name: 'エージェント', exact: true }).selectOption('claude');
+    await expect(page.getByRole('combobox', { name: 'エージェント', exact: true })).toHaveValue(
+      'codex',
+    );
     await brainButton(page, spaces[1]).click();
     await expect(page.locator('.composer-context')).toContainText(spaces[0].name);
     await expect(composer).toHaveValue(failedText);
@@ -348,7 +352,7 @@ try {
   expect(
     await page.evaluate((scopeId) => window.irori.trashedNotes(scopeId), spaces[0].scopeId),
   ).toEqual([]);
-  await page.getByRole('button', { name: 'vault agent', exact: true }).click();
+  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   await mkdir('test-results', { recursive: true });
   await page.screenshot({ path: 'test-results/irori-daily-workflow.png' });
 

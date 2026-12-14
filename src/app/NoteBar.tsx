@@ -112,32 +112,3 @@ export function NoteMenu({ children }: { children: ReactNode }) {
     </DropdownMenu>
   );
 }
-
-/** Opens and closes the vault agent beside the note: a control like the others in the bar. */
-/** Opens and closes the agent dock, named after the agent its first column shows. */
-export function AiToggle({
-  open,
-  name,
-  onToggle,
-}: {
-  open: boolean;
-  name: string;
-  onToggle: () => void;
-}) {
-  return open ? (
-    <button
-      className="ai-toggle open"
-      aria-pressed="true"
-      aria-label={t(`${name} を閉じる`, `Close ${name}`)}
-      onClick={onToggle}
-    >
-      <Icon name="agent" size={14} />
-      {name}
-    </button>
-  ) : (
-    <button className="ai-toggle" onClick={onToggle}>
-      <Icon name="agent" size={14} />
-      {name}
-    </button>
-  );
-}

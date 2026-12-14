@@ -176,7 +176,7 @@ try {
   expect(await readFile(path.join(spaces[2].root, 'memo.md'), 'utf8')).toBe('# Research notes\n');
   await expect(page.locator('.document-editor')).toContainText('Research notes');
   // The vault agent belongs to the brain on show and names its Schema.
-  await page.getByRole('button', { name: 'vault agent', exact: true }).click();
+  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   await expect(page.getByLabel('相談の対象', { exact: true })).toContainText('Research');
   // Preview reads the live editor buffer without saving or attaching it. A
   // separate source can then be inspected without replacing this open note.

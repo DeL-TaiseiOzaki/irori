@@ -80,6 +80,9 @@ export const Rail = memo(function Rail({
   settings: ReactNode;
 }) {
   useLanguage();
+  const searchLabel = activeId
+    ? t(`検索（${shortcut('K')}）`, `Search (${shortcut('K')})`)
+    : t(`vault を検索（${shortcut('K')}）`, `Search vaults (${shortcut('K')})`);
   const byId = new Map(spaces.map((space) => [space.scopeId, space]));
   const [naming, setNaming] = useState<{ scopeId?: string; groupId?: string; name: string }>();
   // A vault in the rail; its menu gathers it into a named group or takes it out.
@@ -300,8 +303,8 @@ export const Rail = memo(function Rail({
       <span className="rail-spacer" />
       <button
         className="rail-button"
-        aria-label={t(`検索（${shortcut('K')}）`, `Search (${shortcut('K')})`)}
-        title={t(`検索（${shortcut('K')}）`, `Search (${shortcut('K')})`)}
+        aria-label={searchLabel}
+        title={searchLabel}
         disabled={searchDisabled}
         onClick={onSearch}
       >

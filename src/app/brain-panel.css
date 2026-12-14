@@ -52,30 +52,6 @@
   font-size: 11px;
   color: var(--tx-3);
 }
-.brain-panel .brain-search {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  height: 30px;
-  padding: 0 6px 0 9px;
-  border-radius: var(--radius-element);
-  background: var(--field);
-  border: 1px solid var(--hair);
-  box-shadow: none;
-  color: var(--tx-3);
-  font-size: 12.5px;
-  font-weight: 400;
-}
-.brain-panel .brain-search:hover {
-  background: var(--field);
-  border-color: var(--hair-3);
-  color: var(--tx-2);
-}
-.brain-search > span {
-  flex: 1;
-  text-align: left;
-}
-
 /* The three layers, each folding to its heading and sized by the reader. */
 .brain-sections {
   flex: 1;

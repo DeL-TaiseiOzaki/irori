@@ -7,7 +7,7 @@ description: Open folders for your knowledge and combine them into a working env
 
 A **vault** is one knowledge base. You can open an existing Markdown folder or Git repository in its current location.
 
-There are four ways to add one.
+In an open workspace, choose **Add a vault** (+) on the left rail. Use the magnifying glass on the same rail or press `Ctrl+K` (`⌘K` on Mac) to search the current vault. From irori mode or Routines, search covers all the vaults in the workspace.
 
 | Method             | Action                                                                       |
 | ------------------ | ---------------------------------------------------------------------------- |
@@ -30,7 +30,7 @@ For example, open personal notes, team meeting records, and organization materia
 
 ## Adjust names and appearance
 
-In **vault settings**, change its name, category, icon, and color. Pick personal, team or organization as the category, or type a name of your own, such as `Lab`. Categories other vaults of the workspace use are offered too. The category is kept in `.irori/scope.json`, so everyone who opens the knowledge base sees it. Changing appearance does not move files.
+Open **vault settings** from the **…** menu above the file tree to change its name, category, icon, and color. Pick personal, team or organization as the category, or type a name of your own, such as `Lab`. Categories other vaults of the workspace use are offered too. The category is kept in `.irori/scope.json`, so everyone who opens the knowledge base sees it. Changing appearance does not move files.
 
 In the left rail, right-click a vault and choose **New group** or **Move to "…"** to gather vaults into groups. Click a group to close or open it, and right-click it to **Rename** or **Ungroup** it. A closed group still shows a vault whose agent is working or waiting for approval. Groups are kept for each workspace on this computer.
 
@@ -50,8 +50,10 @@ Right-click a tab for **Duplicate tab**, **Move tab to new window**, **Close tab
 
 Let go on the title bar of another irori window, where its tabs are, and the tab joins that window's tabs. While it is over them, its name shows where it will go. A window's only tab can be dragged too: moved onto another window's tabs, its window closes; let go anywhere else, nothing happens.
 
-## Two vaults side by side
+## Vaults side by side in lanes
 
-**Open a vault beside** at the top of the vault panel opens another vault of the workspace next to it. Its name switches to a different vault, and **Close the vault beside** (×) closes it.
+Open up to three vaults from the same workspace side by side. Choose **Open a vault beside** at the top of the vault panel to add a lane on the right, or drag a vault from the rail onto the left or right half of a lane.
 
-Drag a note, file or folder from one Knowledge onto a folder of the other to move it. When links between it and the notes that stay would break, irori says how many and asks first. Images pasted into a note go with it, as do its comments. Opening a file in the vault beside brings that vault to the main panel, and the two trade places.
+Use **Files**, **Page**, **Agents** and **Terminal** in each lane header to choose what that lane shows. In narrow lanes, hover over an icon for its name. The × in the header closes that lane. Its shell keeps running and appears again when you return to the vault.
+
+Drag a note, file or folder from one Knowledge onto a folder of the other to move it. When links between it and the notes that stay would break, irori says how many and asks first. Images pasted into a note go with it, as do its comments. Opening a file in another lane moves editing focus there and keeps the lanes in place.
