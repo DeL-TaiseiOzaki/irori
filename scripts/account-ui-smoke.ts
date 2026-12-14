@@ -49,7 +49,13 @@ const filesA = new FileService(path.join(base, 'device-a'));
 await filesA.init();
 const research = await filesA.register(checkout, 'Research', 'personal');
 await new WorkspaceService(filesA).save('Lab', [research.scopeId]);
-await new SettingsService(filesA.dataDir).save({ theme: 'dark', language: 'ja' });
+await new SettingsService(filesA.dataDir).save({
+  theme: 'dark',
+  language: 'ja',
+  textSize: 'large',
+  editorAssistance: false,
+  propertiesFolded: true,
+});
 // Both devices have an irori agent folder that is not a repository; A's has a routine.
 const routineYaml =
   'name: 受信箱\nsteps:\n  - agent: irori\n    access: default\n    prompt: 受信箱をまとめて\n';
@@ -98,9 +104,9 @@ try {
   const parts = page.getByRole('navigation', { name: '設定の項目' });
   const part = (name: string) => parts.getByRole('button', { name, exact: true });
   const account = page.getByRole('region', { name: 'アカウント' });
-  // The start screen's settings leave out updates, which its footer offers, and
-  // say that the Schema is set in a workspace.
-  await expect(part('更新')).toHaveCount(0);
+  // Automatic checks and the terminal can be configured before opening a workspace.
+  await expect(part('更新')).toBeVisible();
+  await expect(part('ターミナル')).toBeVisible();
   await part('共通').click();
   await expect(page.locator('.settings-sheet')).toContainText('要ワークスペース');
   await expect(page.getByRole('button', { name: '共通 Schema を開く' })).toHaveCount(0);
@@ -192,7 +198,12 @@ try {
   // Device B starts empty and restores from the start screen, read in Japanese like device A.
   // Its first-run guide is put aside, as "Set up later" does (ADR 080).
   await chooseJapanese(path.join(base, 'device-b'));
-  await new SettingsService(path.join(base, 'device-b')).save({ setupDone: true });
+  await new SettingsService(path.join(base, 'device-b')).save({
+    setupDone: true,
+    theme: 'light',
+    editorAssistance: true,
+    windowItems: { version: true },
+  });
   app = await launch(path.join(base, 'device-b'), homeB);
   page = await app.firstWindow();
   page.on('pageerror', (error) => errors.push(String(error)));
@@ -226,6 +237,25 @@ try {
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await sheet.getByRole('button', { name: '閉じる' }).click();
   await expect(sheet).toHaveCount(0);
+  // These choices were mounted before restore. Their visible values,
+  // effective CSS and the workspace that opens next must agree.
+  await expect(page.locator('html')).toHaveAttribute('data-text-size', 'large');
+  await page.getByRole('button', { name: /^設定/ }).click();
+  const restored = page.locator('.settings-sheet');
+  await restored.getByRole('button', { name: '言語とテーマ', exact: true }).click();
+  await expect(restored.getByRole('radio', { name: 'ダーク', exact: true })).toBeChecked();
+  await restored.getByRole('button', { name: 'ノートの表示', exact: true }).click();
+  await expect(
+    restored
+      .getByRole('group', { name: '文字の大きさ' })
+      .getByRole('radio', { name: '大', exact: true }),
+  ).toBeChecked();
+  await expect(restored.getByRole('switch', { name: 'コード支援' })).not.toBeChecked();
+  await expect(restored.getByRole('switch', { name: 'プロパティを折りたたむ' })).toBeChecked();
+  await restored.getByRole('button', { name: '画面に出すもの' }).click();
+  await expect(restored.getByRole('switch', { name: 'バージョン' })).not.toBeChecked();
+  expect((await page.evaluate(() => window.irori.deviceSettings())).windowItems).toEqual({});
+  await page.keyboard.press('Escape');
   const card = page.locator('.workspace-card').filter({ hasText: 'Lab' });
   await expect(card).toContainText('Research');
   const cloned = await readFile(path.join(homeB, 'irori', 'kb', 'knowledge', 'note.md'), 'utf8');
@@ -245,6 +275,12 @@ try {
     throw Error('The secret was not sealed on device B');
   await card.click();
   await expect(page.getByRole('navigation', { name: 'vault' })).toContainText('Research');
+  await page.getByRole('button', { name: /^設定/ }).click();
+  await page
+    .locator('.settings-sheet')
+    .getByRole('button', { name: 'ノートの表示', exact: true })
+    .click();
+  await expect(page.getByRole('switch', { name: 'コード支援' })).not.toBeChecked();
   if (errors.length) throw Error(errors.join('\n'));
   console.log('Account UI smoke passed');
 } finally {

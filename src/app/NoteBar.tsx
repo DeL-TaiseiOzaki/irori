@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
 import { Popover } from '@astryxdesign/core/Popover';
+import { treeSection, type SchemaView } from '../domain/hidden-entries';
 import type { Layer, Space } from '../domain/types';
 import { t } from '../domain/i18n';
 import { BrainTile } from './BrainTile';
@@ -17,7 +18,15 @@ const layerIcons: Record<Layer, IconName> = {
 export type Crumb = { icon?: IconName; label: string; className?: string };
 
 /** A file's place as crumbs: its layer, then its folders; the layer's own root is not repeated. */
-export function fileCrumbs(space: Space | undefined, layer: Layer, path: string) {
+export function fileCrumbs(
+  space: Space | undefined,
+  layer: Layer,
+  path: string,
+  view?: SchemaView,
+) {
+  // Follow the visible tree in the location bar. File info still reports
+  // the layer that governs operations on the file.
+  const section = space && view ? treeSection(space, layer, path, view) : layer;
   const parts = path.split('/');
   const file = parts.pop()!.replace(/\.md$/i, '');
   const folders =
@@ -27,7 +36,7 @@ export function fileCrumbs(space: Space | undefined, layer: Layer, path: string)
         ? parts.slice(1)
         : parts;
   const items: Crumb[] = [
-    { icon: layerIcons[layer], label: layerLabel(space, layer), className: `layer ${layer}` },
+    { icon: layerIcons[section], label: layerLabel(space, section), className: `layer ${section}` },
     ...folders.map((folder) => ({ label: folder, className: 'folder' })),
   ];
   return { items, here: file };

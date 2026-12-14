@@ -195,6 +195,7 @@ test('a device saves its GitHub vaults, workspaces and preferences to a private 
 
 test('another device restores the vaults, workspaces, preferences and irori agent', async (t) => {
   const f = await fixture(t);
+  await f.b.settings.save({ windowItems: { version: true }, propertiesFolded: true });
   const { research, lab } = await deviceA(f);
   await f.a.environment.save();
 
@@ -236,6 +237,7 @@ test('another device restores the vaults, workspaces, preferences and irori agen
   const settings = await f.b.settings.read();
   assert.equal(settings.theme, 'dark');
   assert.deepEqual(settings.windowItems, { branch: true });
+  assert.equal(settings.propertiesFolded, false);
   assert.equal(settings.language, 'en');
   assert.deepEqual(settings.layouts, {});
 

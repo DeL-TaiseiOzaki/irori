@@ -350,11 +350,15 @@ with \`irori run\` once they have reviewed it there; nothing runs on a schedule.
        secrets: [GH_TOKEN] # given to this step only, as environment variables
      - agent: irori
        vaults: all # or a list of vault names
-       access: default # or full-access; required
+       access: full-access
        prompt: |
          Read the mail in $IRORI_WORK/inbox and put each one into
          contents/mail of the vault it concerns. List any you cannot place.
    \`\`\`
+
+   Every agent step requires \`access\`. The irori agent always runs with
+   \`full-access\` without asking for approval. For a vault agent use \`default\`
+   unless the person explicitly chose \`full-access\` for the step.
 
    Each step has \`run\` or \`agent\`, never both; an agent step may also name
    \`cli\` and \`model\`. Up to 20 steps; the folder holds at most 100 files,

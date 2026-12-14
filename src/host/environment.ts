@@ -72,6 +72,7 @@ const stored = z.object({
       textSize: z.enum(textSizes),
       lineSpacing: z.enum(lineSpacings),
       editorAssistance: z.boolean(),
+      propertiesFolded: z.boolean(),
       hiddenFiles: z.boolean(),
       vaultAgent: z.boolean(),
       yourAi: yourAiChoice,
@@ -94,7 +95,7 @@ export interface EnvironmentHost {
   git: Pick<GitService, 'clone'>;
   settings: {
     read(): Promise<DeviceSettings>;
-    save(patch: Partial<DeviceSettings>): Promise<unknown>;
+    save(patch: Partial<DeviceSettings>, operation: 'restore'): Promise<unknown>;
   };
   /** This device's routine secrets, sealed with its OS-held key. */
   secrets: Pick<SecretStore, 'list' | 'values' | 'update'>;
@@ -419,7 +420,7 @@ export class EnvironmentService {
       return { ...profile, scopeIds, groups };
     });
     result.workspaces = await this.host.workspaces.adopt(mapped);
-    await this.host.settings.save(saved.preferences);
+    await this.host.settings.save(saved.preferences, 'restore');
     return result;
   }
   /**

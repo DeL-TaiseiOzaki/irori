@@ -1,4 +1,25 @@
-import type { Entry, Space } from './types';
+import type { Entry, Layer, Space } from './types';
+import { ownLayer } from './scopes';
+
+export type SchemaView = 'off' | 'settings' | 'files';
+
+/**
+ * A vault's top-level dotfiles belong to Schema, but a file like .env
+ * must also be reachable while the Schema tree isn't on screen. Show a
+ * single row with the vault's own files until the file tree takes over.
+ * Only presentation changes. Entry.layer still governs every file operation.
+ */
+export function treeSection(
+  space: Parameters<typeof ownLayer>[0],
+  layer: Layer,
+  path: string,
+  view: SchemaView,
+): Layer {
+  if (layer !== 'schema' || view === 'files') return layer;
+  const root = path.split('/', 1)[0];
+  if (root === '.irori' || root === '.git') return layer;
+  return view === 'off' || root.startsWith('.') ? ownLayer(space) : layer;
+}
 
 /** A file or folder hidden by convention: its name begins with a dot, as `.env`'s does. */
 export function isHiddenEntry(entry: Pick<Entry, 'name'>) {

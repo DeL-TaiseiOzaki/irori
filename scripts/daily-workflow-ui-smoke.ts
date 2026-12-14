@@ -27,7 +27,7 @@ for (const [name, category] of [
   await writeFile(path.join(root, '作業.md'), `# ${name}\n\nDaily fixture note.\n`);
 }
 const root = spaces[0].root;
-// The personal KB declares where today's note goes and the template it starts from.
+// One mistyped date token must not silently change the ordinary note destination.
 await mkdir(path.join(root, '.irori/templates'), { recursive: true });
 await writeFile(path.join(root, '.irori/templates/daily.md'), '# Daily {{date}}\n\n## Log\n');
 await writeFile(
@@ -36,8 +36,7 @@ await writeFile(
     schemaVersion: 1,
     newNoteDirectory: 'Knowledge_Base/journal',
     daily: {
-      path: 'Knowledge_Base/journal/{{yyyy}}/{{date}}.md',
-      template: '.irori/templates/daily.md',
+      path: 'Knowledge_Base/journal/{{typo}}.md',
     },
   }),
 );
@@ -268,11 +267,43 @@ try {
     .getByRole('button', { name: 'vault agent を閉じる', exact: true })
     .click();
 
-  await page.getByRole('button', { name: / に新規作成$/ }).click();
-  await page.getByRole('menuitem', { name: '新しいノート', exact: true }).click();
+  const startNote = async () => {
+    await page.getByRole('button', { name: / に新規作成$/ }).click();
+    await page.getByRole('menuitem', { name: '新しいノート', exact: true }).click();
+  };
   const create = page.getByRole('dialog', { name: 'ノートを作成', exact: true });
+  const folder = create.getByLabel('保存先フォルダー', { exact: true });
+  await startNote();
+  await expect(create.getByRole('alert')).toContainText('.irori/notes.json');
+  await expect(create.getByRole('alert')).toContainText('daily.path');
+  await expect(folder).toHaveValue('Knowledge_Base/journal');
+  await create.getByRole('button', { name: 'キャンセル' }).click();
+
+  const sheet = page.getByRole('dialog', { name: 'vault の設定', exact: true });
+  await page.getByRole('button', { name: 'vault のメニュー', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'vault の設定', exact: true }).click();
+  const notes = sheet.getByRole('region', { name: 'ノート', exact: true });
+  const enabled = notes.getByRole('checkbox', { name: '日次ノートを使う' });
+  const pattern = notes.getByLabel('日次ノートの保存パターン');
+  const saveSettings = sheet.getByRole('button', { name: '保存', exact: true });
+  await expect(pattern).toHaveValue('Knowledge_Base/journal/{{typo}}.md');
+  await enabled.uncheck();
+  await expect(pattern).toHaveCount(0);
+  await enabled.check();
+  await notes.getByLabel('新規ノートの既定フォルダ').fill('Knowledge_Base/inbox');
+  await expect(saveSettings).toBeDisabled();
+  await pattern.fill('Knowledge_Base/journal/{{yyyy}}/{{date}}.md');
+  await notes.getByLabel('テンプレート（任意）').fill('.irori/templates/daily.md');
+  const preview = dateTokens(new Date());
+  await expect(notes).toContainText(`Knowledge_Base/journal/${preview.yyyy}/${preview.date}.md`);
+  await saveSettings.click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '今日のノート', exact: true })).toBeVisible();
+  await startNote();
+  await expect(create.getByRole('alert')).toHaveCount(0);
+  await expect(folder).toHaveValue('Knowledge_Base/inbox');
   await create.getByLabel('ノート名', { exact: true }).fill('整理前');
-  await create.getByLabel('保存先フォルダー', { exact: true }).fill(customDirectory);
+  await folder.fill(customDirectory);
   await create.getByRole('button', { name: '作成', exact: true }).click();
   await expect(create).toHaveCount(0);
   const originalPath = path.join(root, customDirectory, '整理前.md');

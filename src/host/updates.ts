@@ -209,6 +209,7 @@ export class UpdateService {
   private progress: UpdateInstall = { phase: 'idle' };
   private installing?: { controller: AbortController; done: Promise<boolean> };
   private switched = false;
+  private stopWatching?: () => void;
   constructor(
     private readonly options: {
       currentVersion: string;
@@ -242,6 +243,15 @@ export class UpdateService {
         this.pending = undefined;
       });
     return this.pending;
+  }
+
+  /** Saving an unrelated preference must not restart the timers or schedule a second check. */
+  setAutomaticChecks(enabled: boolean) {
+    if (enabled) this.stopWatching ??= this.watch();
+    else {
+      this.stopWatching?.();
+      this.stopWatching = undefined;
+    }
   }
 
   /** Checks shortly after startup and then periodically; results arrive through `onState`. */

@@ -207,6 +207,12 @@ try {
   await create.getByRole('textbox', { name: '名前' }).fill('Daily mail');
   const first = create.getByRole('listitem', { name: 'ステップ 1' });
   await expect(first).toContainText('irori agent');
+  const fullAccess = '常にフルアクセスで、承認を求めず';
+  await expect(first).toContainText(fullAccess);
+  await expect(first.getByRole('combobox', { name: 'アクセス' })).toHaveCount(0);
+  await first.getByRole('combobox', { name: 'CLI', exact: true }).selectOption('codex');
+  await expect(first).toContainText(fullAccess);
+  await first.getByRole('combobox', { name: 'CLI', exact: true }).selectOption('');
   await expect(create).toContainText('ステップ 1 の prompt がありません。');
   await expect(create.getByRole('button', { name: '作成', exact: true })).toBeEnabled();
   await create
@@ -224,9 +230,16 @@ try {
   const views = create.getByRole('radiogroup', { name: '編集の表示' });
   await views.getByRole('radio', { name: 'YAML', exact: true }).click();
   await expect(create.getByRole('textbox', { name: 'routine.yaml' })).toHaveValue(
-    'name: Daily mail\nsteps:\n  - run: [git, --version]\n  - agent: irori\n    access: default\n    prompt: Sort the mail.\n',
+    'name: Daily mail\nsteps:\n  - run: [git, --version]\n  - agent: irori\n    access: full-access\n    prompt: Sort the mail.\n',
   );
   await views.getByRole('radio', { name: 'フォーム', exact: true }).click();
+  // The irori agent's fixed access is not inherited by a vault.
+  const location = create.getByRole('combobox', { name: '置き場所' });
+  await location.selectOption(product.scopeId);
+  await expect(second.getByRole('combobox', { name: 'アクセス' })).toHaveValue('default');
+  await expect(second).not.toContainText(fullAccess);
+  await location.selectOption((await you.load()).id);
+  await expect(second).toContainText(fullAccess);
   await create.getByRole('button', { name: '作成', exact: true }).click();
   await expect(create).toHaveCount(0);
   const daily = card('Daily mail');
@@ -248,17 +261,18 @@ try {
   await editor.getByRole('button', { name: '保存', exact: true }).click();
   await expect(editor.getByRole('alert')).toHaveText('ステップ 1 の access がありません。');
   await expect(editor.getByRole('button', { name: '閉じる', exact: true })).toBeVisible();
-  // The form shows the missing access as standard and keeps the comment.
+  // The form supplies the irori agent's actual access and keeps the comment.
   await editor
     .getByRole('radiogroup', { name: '編集の表示' })
     .getByRole('radio', { name: 'フォーム', exact: true })
     .click();
-  await expect(editor.getByRole('combobox', { name: 'アクセス' })).toHaveValue('default');
+  await expect(editor.getByRole('combobox', { name: 'アクセス' })).toHaveCount(0);
+  await expect(editor).toContainText(fullAccess);
   await editor.getByRole('button', { name: '保存', exact: true }).click();
   await expect(editor).toHaveCount(0);
   await expect(daily).not.toContainText('無効');
   expect(await readFile(dailyYaml, 'utf8')).toBe(
-    'name: Daily mail\nsteps:\n  - agent: irori # sorts\n    prompt: Sort the mail.\n    access: default\n',
+    'name: Daily mail\nsteps:\n  - agent: irori # sorts\n    prompt: Sort the mail.\n    access: full-access\n',
   );
   // Text the form cannot hold opens as text, with the reason.
   await writeFile(dailyYaml, 'name: Daily mail\nwhen: daily\nsteps:\n  - run: [git, --version]\n');
@@ -268,10 +282,26 @@ try {
   await editor
     .getByRole('textbox', { name: 'routine.yaml' })
     .fill(
-      'name: Daily mail\nsteps:\n  - agent: irori\n    access: default\n    prompt: Sort the mail.\n',
+      'name: Daily mail\nsteps:\n  - agent: irori\n    access: default\n    cli: codex\n    prompt: Sort the mail.\n',
     );
+  await expect(editor).toContainText(fullAccess);
+  await expect(editor).toContainText('access: default と書いても同じです。');
   await editor.getByRole('button', { name: '保存', exact: true }).click();
   await expect(editor).toHaveCount(0);
+  // A legacy declaration remains readable. Its actual permissions are visible
+  // both beside the step and above the original YAML in the review.
+  await expect(daily.locator('.routine-step')).toContainText('Codex · フルアクセス');
+  await daily.getByRole('button', { name: '実行' }).click();
+  const review = page.getByRole('dialog', { name: 'ルーティンの確認' });
+  await expect(review).toContainText(fullAccess);
+  await expect(review.getByRole('region', { name: 'routine.yaml' })).toContainText(
+    'access: default',
+  );
+  await review.getByRole('button', { name: 'キャンセル' }).click();
+  await expect(review).toHaveCount(0);
+  await daily.getByRole('button', { name: 'Daily mail', exact: true }).click();
+  await expect(daily.locator('.routine-head')).toContainText('フルアクセス');
+  await expect(card('Git version').locator('.routine-head')).not.toContainText('フルアクセス');
   // An explicit request reveals a folded panel and fills the prompt just once.
   const parts = page.getByRole('group', { name: 'irori mode に出すもの' });
   const agents = parts.getByRole('button', { name: 'エージェント', exact: true });
@@ -342,7 +372,7 @@ try {
 
   // The first 実行 shows every file and runs only after the confirmation.
   await collect.getByRole('button', { name: '実行' }).click();
-  const review = page.getByRole('dialog', { name: 'ルーティンの確認' });
+  await expect(review).not.toContainText(fullAccess);
   await expect(review.getByRole('region', { name: 'routine.yaml' })).toContainText('run: fetch.js');
   await expect(review.getByRole('region', { name: 'fetch.js' })).toContainText(
     "console.log('fetched 2')",
@@ -480,6 +510,8 @@ try {
   // An agent step's request is answered in the step, and its conversation opens.
   const ask = card('Ask');
   await ask.getByRole('button', { name: '実行' }).click();
+  await expect(review).toContainText('vault agent · Codex · 標準（必要時に承認）');
+  await expect(review).not.toContainText(fullAccess);
   await review.getByRole('button', { name: '確認して実行' }).click();
   const request = ask.getByRole('group', { name: '許可の要求' });
   await expect(request).toContainText('Fixture confirmation');

@@ -253,6 +253,46 @@ try {
     readFile(path.join(paperRoot, 'Knowledge_Base', 'analysis.py')),
   ).rejects.toMatchObject({ code: 'ENOENT' });
 
+  const currentParts = again
+    .locator('.focused-lane')
+    .getByRole('group', { name: 'Research に出すもの' });
+  await again.keyboard.press('ControlOrMeta+,');
+  await again
+    .getByRole('navigation', { name: '設定の項目' })
+    .getByRole('button', { name: 'レイアウト', exact: true })
+    .click();
+  await again.getByRole('button', { name: '配置を初期化' }).click();
+  await expect(again.locator('.settings-sheet')).toContainText(
+    'このワークスペースの配置を初期化しました',
+  );
+  await again.keyboard.press('Escape');
+  await expect(again.locator('.other-lane')).toHaveCount(0);
+  await expect.poll(() => shownParts(currentParts)).toEqual(['true', 'true', 'false']);
+  await expect
+    .poll(
+      async () =>
+        Object.values((await again.evaluate(() => window.irori.deviceSettings())).lanes)[0],
+    )
+    .toEqual({ lanes: [space.scopeId], focus: space.scopeId });
+  // A persisted fold is also a size. Resetting panel sizes must take
+  // effect in the mounted editor without losing the focused document.
+  await currentParts.getByRole('button', { name: 'ツリー', exact: true }).click();
+  await expect.poll(() => width(again, '.focused-lane .brain-pane')).toBeLessThan(1);
+  await expect
+    .poll(
+      async () =>
+        Object.keys((await again.evaluate(() => window.irori.deviceSettings())).layouts).length,
+    )
+    .toBeGreaterThan(0);
+  await again.keyboard.press('ControlOrMeta+,');
+  await again.getByRole('button', { name: 'サイズを初期化' }).click();
+  await expect(again.locator('.settings-sheet')).toContainText('パネルのサイズを初期化しました');
+  await again.keyboard.press('Escape');
+  await expect.poll(() => width(again, '.focused-lane .brain-pane')).toBeGreaterThan(270);
+  await expect
+    .poll(async () => (await again.evaluate(() => window.irori.deviceSettings())).layouts)
+    .toEqual({});
+  await expect(again.locator('.focused-lane .crumbs')).toContainText('analysis.py');
   expect(errors).toEqual([]);
   console.log(
     'Lanes UI passed: the lane header shows the vault, and its files, page and agents are shown and hidden from it in every combination that leaves the page or the agents; a second lane shows its own files and agents and moves the focus there, keeping what it showed; each lane has its own terminal at its foot, kept running as the focus moves; the lanes come back after a restart.',

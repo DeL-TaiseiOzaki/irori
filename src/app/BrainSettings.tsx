@@ -1,5 +1,5 @@
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   brainAppearance,
   brainColorName,
@@ -34,8 +34,12 @@ import {
 import { t } from '../domain/i18n';
 import { baseName } from '../domain/paths';
 import { BrainTile, glyphs } from './BrainTile';
+import type { VaultModels } from '../domain/agent-effort';
+import { chooseVaultModels } from './device-settings';
+import { VaultAgentDefaults } from './VaultAgentDefaults';
 import { Dialog } from './Dialog';
 import { LayerChoice } from './LayerChoice';
+import { useVaultNotes } from './VaultNotes';
 import { Icon } from './Icon';
 import { ErrorMessage, errorText } from './ErrorMessage';
 import { useAction } from './useAction';
@@ -232,6 +236,8 @@ function RemoveLocal({
   );
 }
 
+export type VaultSettingsPart = 'notes' | 'models';
+
 const layerIcons = { Knowledge_Base: 'book', contents: 'cloud' } as const;
 
 /**
@@ -241,6 +247,7 @@ const layerIcons = { Knowledge_Base: 'book', contents: 'cloud' } as const;
  */
 export function BrainSettings({
   space,
+  initialPart,
   spaces,
   onSaved,
   onClose,
@@ -249,6 +256,7 @@ export function BrainSettings({
   running = false,
 }: {
   space: Space;
+  initialPart?: VaultSettingsPart;
   /** The workspace's brains, for the rail preview. */
   spaces: Space[];
   /** `renamed` holds the layer folders the save renamed, in order. */
@@ -264,8 +272,23 @@ export function BrainSettings({
    */
   running?: boolean;
 }) {
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!initialPart) return;
+    // Let the dialog take focus before moving to the requested section.
+    const frame = requestAnimationFrame(() => {
+      const list = body.current;
+      const section = list?.querySelector<HTMLElement>('[data-part="' + initialPart + '"]');
+      if (!list || !section) return;
+      section.focus({ preventScroll: true });
+      // Scroll only the body. Moving the outer dialog hides its header.
+      list.scrollTop += section.getBoundingClientRect().top - list.getBoundingClientRect().top - 20;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [initialPart]);
   const current = brainAppearance(space);
   const [name, setName] = useState(space.name);
+  const [vaultModels, setVaultModels] = useState<VaultModels>({});
   const [category, setCategory] = useState(space.category ? categoryName(space.category) : '');
   const [kind, setKind] = useState<IconKind>(current.mark.kind);
   const [glyph, setGlyph] = useState<BrainGlyph>(
@@ -291,6 +314,7 @@ export function BrainSettings({
   // The layers the vault has (ADR 070); one left out keeps its name and folder as they are.
   const [chosen, setChosen] = useState<NamedLayer[]>(() => vaultLayers(space));
   const has = (layer: NamedLayer) => chosen.includes(layer);
+  const notes = useVaultNotes(space, has('Knowledge_Base'));
   // The vault's root as the knowledge folder (ADR 035).
   const [knowledgeAtRoot, setKnowledgeAtRoot] = useState(!knowledgeFolder(space));
   // The vault's own files in Contents beside a named Knowledge folder (ADR 071).
@@ -361,8 +385,11 @@ export function BrainSettings({
   // What the declaration keeps: the choice, where there is one to make.
   const wantsOwn = ownChoice && ownChosen;
   async function save() {
-    if (saving || textProblem || imageMissing || folderProblem || !name.trim()) return;
+    if (saving || textProblem || imageMissing || folderProblem || notes.invalid || !name.trim())
+      return;
     await run(async () => {
+      // A layer rename carries these paths with it (ADR 024).
+      await notes.save();
       const saved =
         kind === 'image' && picked
           ? { kind: 'image' as const, path: await host.saveSpaceIcon(space.scopeId, picked.bytes) }
@@ -394,6 +421,7 @@ export function BrainSettings({
       // Chosen after the folders, once the knowledge folder has its name.
       if (wantsOwn && next.rootLayer !== 'contents')
         next = await host.updateSpace(space.scopeId, { rootLayer: 'contents' });
+      if (Object.keys(vaultModels).length) await chooseVaultModels(vaultModels);
       onSaved(next, renamed);
     });
   }
@@ -432,7 +460,7 @@ export function BrainSettings({
             onClick={onClose}
           />
         </header>
-        <div className="brain-sheet-body">
+        <div className="brain-sheet-body" ref={body}>
           <section className="brain-sheet-identity">
             <div className="brain-sheet-hero">
               <BrainTile space={draft} image={image} size={112} ring="stage" />
@@ -586,7 +614,9 @@ export function BrainSettings({
               ))}
             </div>
           </section>
+          {notes.section}
           <WorkFolderSection space={space} />
+          <VaultAgentDefaults space={space} draft={vaultModels} onChange={setVaultModels} />
           <section className="brain-sheet-icons">
             <div className="brain-sheet-row">
               <h3>{t('アイコン', 'Icon')}</h3>
@@ -715,7 +745,14 @@ export function BrainSettings({
             size="md"
             label={saving ? t('保存中…', 'Saving…') : t('保存', 'Save')}
             icon={<Icon name="check" size={14} />}
-            disabled={saving || !!textProblem || imageMissing || folderProblem || !name.trim()}
+            disabled={
+              saving ||
+              !!textProblem ||
+              imageMissing ||
+              folderProblem ||
+              notes.invalid ||
+              !name.trim()
+            }
           />
         </footer>
       </form>

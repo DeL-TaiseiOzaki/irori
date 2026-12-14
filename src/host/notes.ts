@@ -1,29 +1,21 @@
+import { z } from 'zod';
 import { reachedAsWritten, type FileService } from './files';
-import { ifPresent, parseJsonText } from './local-json';
+import { ifPresent, issueSummary, parseJsonText } from './local-json';
 import type { Document } from '../domain/types';
 import { classify } from '../domain/scopes';
 import {
   dailyNotePath,
   dateTokens,
-  defaultNoteDirectoryOf,
+  noteFolder,
   expandTokens,
+  noteProblems,
   notesDeclaration,
   notesDeclarationFile,
+  type NoteSettings,
   type NotesDeclaration,
 } from '../domain/notes';
 import { t } from '../domain/i18n';
-import { movedPath, type LayerMove } from '../domain/layers';
-
-async function insideKnowledge(files: FileService, scopeId: string, relative: string) {
-  const space = files.get(scopeId);
-  if (classify(space, relative) !== 'Knowledge_Base')
-    throw Error(
-      t(
-        'ノートの場所はこの KB のナレッジ層の中で宣言してください。',
-        "Declare note locations inside this KB's Knowledge layer.",
-      ),
-    );
-}
+import { hasLayer, movedPath, noLayer, type LayerMove } from '../domain/layers';
 
 async function ownFile(files: FileService, scopeId: string, relative: string) {
   const space = files.get(scopeId);
@@ -44,22 +36,102 @@ async function ownFile(files: FileService, scopeId: string, relative: string) {
     );
 }
 
-/**
- * Reads `.irori/notes.json`, the KB's own declaration of where notes go. A KB
- * without one keeps irori's defaults; a declaration that points outside the
- * knowledge layer is an error, not a fallback.
- */
+// A mistyped path remains editable in settings. Unknown fields survive a save.
+const editableNotes = z.looseObject({
+  schemaVersion: z.literal(1),
+  newNoteDirectory: z.string().optional(),
+  daily: z
+    .looseObject({ path: z.string().default(''), template: z.string().optional() })
+    .optional(),
+});
+
+function readFields(text: string) {
+  let value: unknown;
+  try {
+    value = parseJsonText(text);
+  } catch {
+    throw Error(t('JSON の構文を修正してください。', 'Correct the JSON syntax.'));
+  }
+  const parsed = editableNotes.safeParse(value);
+  if (!parsed.success) throw Error(issueSummary(parsed.error.issues));
+  return parsed.data;
+}
+
+export async function readNoteSettings(
+  files: FileService,
+  scopeId: string,
+): Promise<NoteSettings | null> {
+  const doc = await ifPresent(files.read(scopeId, notesDeclarationFile));
+  if (!doc) return null;
+  const { schemaVersion, newNoteDirectory, daily } = readFields(doc.text);
+  return {
+    hash: doc.hash,
+    fields: {
+      schemaVersion,
+      newNoteDirectory,
+      daily: daily && { path: daily.path, template: daily.template },
+    },
+  };
+}
+
+/** Check the location about to be used, independently of the other note action. */
 export async function readNotesDeclaration(
   files: FileService,
   scopeId: string,
+  action?: 'daily' | 'ordinary',
 ): Promise<NotesDeclaration | null> {
+  const settings = await readNoteSettings(files, scopeId);
+  if (!settings) return null;
+  const { fields } = settings;
+  const issues = noteProblems(files.get(scopeId), fields);
+  if (action !== 'daily' && issues.directory) throw Error(issues.directory);
+  if (action !== 'ordinary' && (issues.daily || issues.template))
+    throw Error(issues.daily || issues.template);
+  return fields;
+}
+
+/** Edit only the known keys, using the version the settings sheet was opened with. */
+export async function saveNoteSettings(
+  files: FileService,
+  scopeId: string,
+  input: NotesDeclaration,
+  expected: string | null,
+) {
+  const space = files.get(scopeId);
+  if (!hasLayer(space, 'Knowledge_Base')) throw noLayer(space, 'Knowledge_Base');
+  const fields = notesDeclaration.parse(input);
+  const problem = Object.values(noteProblems(space, fields))[0];
+  if (problem) throw Error(problem);
+  const template = fields.daily?.template;
+  if (template) {
+    try {
+      await ownFile(files, scopeId, template);
+      await files.read(scopeId, template);
+    } catch {
+      throw Error(
+        t(
+          `テンプレート「${template}」を読み込めません。vault 内にある通常の .md ファイルを指定してください。`,
+          `Cannot read the template “${template}”. Choose an existing .md file in the vault without aliases.`,
+        ),
+      );
+    }
+  }
   const doc = await ifPresent(files.read(scopeId, notesDeclarationFile));
-  if (!doc) return null;
-  const declaration = notesDeclaration.parse(parseJsonText(doc.text));
-  if (declaration.newNoteDirectory)
-    await insideKnowledge(files, scopeId, declaration.newNoteDirectory);
-  if (declaration.daily) await insideKnowledge(files, scopeId, declaration.daily.path);
-  return declaration;
+  if ((doc?.hash ?? null) !== expected)
+    throw Error(
+      t(
+        'ノート設定が変更されました。設定を開き直してください。',
+        'Note settings changed. Reopen settings.',
+      ),
+    );
+  const raw: z.infer<typeof editableNotes> = doc ? readFields(doc.text) : { schemaVersion: 1 };
+  raw.newNoteDirectory = fields.newNoteDirectory;
+  raw.daily = fields.daily && {
+    ...raw.daily,
+    path: fields.daily.path,
+    template: fields.daily.template,
+  };
+  await files.writeNotesFile(scopeId, JSON.stringify(raw, null, 2) + '\n', expected);
 }
 
 /**
@@ -99,9 +171,9 @@ export async function renameInNotesDeclaration(
 
 /** The directory the new-note dialog offers for this KB. */
 export async function noteDirectory(files: FileService, scopeId: string): Promise<string> {
-  return (
-    (await readNotesDeclaration(files, scopeId))?.newNoteDirectory ??
-    defaultNoteDirectoryOf(files.get(scopeId))
+  return noteFolder(
+    files.get(scopeId),
+    (await readNotesDeclaration(files, scopeId, 'ordinary'))?.newNoteDirectory,
   );
 }
 
@@ -115,7 +187,7 @@ export async function openDailyNote(
   scopeId: string,
   at = new Date(),
 ): Promise<Document> {
-  const declaration = await readNotesDeclaration(files, scopeId);
+  const declaration = await readNotesDeclaration(files, scopeId, 'daily');
   if (!declaration?.daily)
     throw Error(
       t(

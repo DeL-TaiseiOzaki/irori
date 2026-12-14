@@ -29,6 +29,7 @@ export const environmentPreferences = [
   'textSize',
   'lineSpacing',
   'editorAssistance',
+  'propertiesFolded',
   'hiddenFiles',
   'vaultAgent',
   'yourAi',

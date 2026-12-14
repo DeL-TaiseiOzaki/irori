@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { DiffLine } from './line-diff';
 export { lineDiff, type DiffLine } from './line-diff';
 import type { AgentAccess, AgentId } from './types';
-import { agentAccessLabel } from './agent-access';
+import { agentAccessLabel, iroriAgentAccess } from './agent-access';
 import { t } from './i18n';
 
 /**
@@ -114,6 +114,7 @@ export type RoutineStep =
       agent: 'irori' | 'vault';
       /** The vaults handed to the irori agent: their names, or all of the workspace's. */
       vaults?: 'all' | string[];
+      /** The access the step actually runs with, including legacy irori steps. */
       access: AgentAccess;
       cli?: AgentId;
       model?: string;
@@ -140,6 +141,11 @@ export const routineStepStates = [
 ] as const;
 export type RoutineStepState = (typeof routineStepStates)[number];
 
+export type RoutineAgentInfo = Pick<
+  Extract<RoutineStep, { kind: 'agent' }>,
+  'agent' | 'cli' | 'access' | 'vaults'
+>;
+
 export interface RoutineStepRun {
   kind: 'run' | 'agent';
   label: string;
@@ -153,6 +159,8 @@ export interface RoutineStepRun {
   truncated?: boolean;
   /** Why the step failed or waits, in one sentence. */
   detail?: string;
+  /** Access and CLI for this run. Older records predate this field. */
+  agentInfo?: RoutineAgentInfo;
   /** An agent step's run and the conversation of its own it is kept in (ADR 017). */
   conversation?: { scopeId: string; agent: AgentId; runId: string; conversationId?: string };
 }
@@ -221,6 +229,8 @@ export interface RoutineReview {
   /** Confirmed before on this device, in some version. */
   confirmedBefore: boolean;
   files: RoutineReviewFile[];
+  /** Permissions of the steps covered by this review's digest. */
+  agents: (RoutineAgentInfo & { step: number })[];
   /** The secrets its `run` steps receive. */
   secrets: string[];
   problem?: string;
@@ -239,6 +249,20 @@ export function routineKey(ref: RoutineRef) {
   return `${ref.owner}/${ref.folder}`;
 }
 
+/**
+ * Older irori agent steps say `access: default` even though the agent has
+ * always used full access since ADR 050. Keep those files readable.
+ */
+export function routineAccess(owner: Routine['owner'], access: AgentAccess): AgentAccess {
+  return owner === 'irori' ? iroriAgentAccess : access;
+}
+
+export const iroriStepNotice = () =>
+  t(
+    'irori agent のステップは常にフルアクセスで、承認を求めずにコマンドを実行し、ファイルを変更します。',
+    'The irori agent always has full access. It runs commands and changes files without asking for approval.',
+  );
+
 /** What a step is, in a few words. */
 export function stepLabel(step: RoutineStep) {
   if (step.kind === 'run') return Array.isArray(step.run) ? step.run.join(' ') : step.run;
@@ -249,9 +273,10 @@ export function stepLabel(step: RoutineStep) {
  * An agent step's access as it runs. Without `cli` the CLI chosen in the panel
  * when the run starts takes the step, so the approvals are that CLI's own.
  */
-export function stepAccessLabel(step: { access: AgentAccess; cli?: AgentId }) {
-  if (step.cli) return agentAccessLabel(step.cli, step.access);
-  return step.access === 'full-access'
+export function stepAccessLabel(step: RoutineAgentInfo) {
+  const access = routineAccess(step.agent, step.access);
+  if (step.cli) return agentAccessLabel(step.cli, access);
+  return access === 'full-access'
     ? t('フルアクセス', 'Full access')
     : t('承認はパネルの CLI 次第', "Approvals depend on the panel's CLI");
 }

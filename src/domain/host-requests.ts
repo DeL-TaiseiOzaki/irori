@@ -7,6 +7,7 @@ import { agentEffort, agentModel, startInput } from './conversation';
 import { searchQuery } from './search';
 import { draftKey, draftValue, draftRevision } from './drafts';
 import { noteRef } from './note-operations';
+import { notesDeclaration } from './notes';
 import { externalUrl } from './links';
 import { linkHref } from './note-links';
 import { skillName } from './skills';
@@ -92,6 +93,7 @@ export const hostArguments = {
   openUrl: z.tuple([externalUrl]),
   deviceSettings: z.tuple([]),
   saveDeviceSettings: z.tuple([deviceSettingsPatchSchema]),
+  resetPanelSizes: z.tuple([]),
   moveNote: z.tuple([noteRef, path, z.boolean()]),
   trashNote: z.tuple([noteRef]),
   trashedNotes: z.tuple([id]),
@@ -350,6 +352,7 @@ export const hostArguments = {
     z.string().min(1).max(200).optional(),
   ]),
   notesDeclaration: z.tuple([id]),
+  saveNoteSettings: z.tuple([id, notesDeclaration, version.nullable()]),
   pageProperties: z.tuple([id]),
   dailyNote: z.tuple([id]),
   openExternal: z.tuple([id, path]),

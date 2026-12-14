@@ -7,11 +7,16 @@ limits.
 
 ## What the person sees
 
-The startup screen and the workspace sidebar show **更新を確認** under the
-version. An installed irori also checks by itself 10 seconds after it starts and
-then hourly. When a newer version is published, the same place shows
-「0.1.x を利用できます」 with the installed and published versions, whether or
-not anyone pressed the button.
+Use **更新を確認** on the start screen or under **設定 → 更新** at any time.
+By default an installed irori also checks 10 seconds after it starts and
+then hourly when no installation is in progress or ready. The notice shows
+the installed version and a newer release when one is available.
+
+From 0.3.51 **設定 → 更新 → 更新を自動で確認** controls scheduled checks on
+this device. Turning it off cancels both timers. A check already underway
+can finish. Turning it on starts the schedule again, including the initial
+delay. Development builds and runs with `IRORI_AUTOMATIC_UPDATE_CHECKS=0`
+skip the schedule regardless of the saved choice.
 
 **更新して再起動** then does everything:
 
@@ -80,9 +85,9 @@ for the restart. It never supplies a URL or a path.
 - `tests/updates.test.ts` covers which release and file are offered, the
   per-platform package, missing files, the redirect and HTTPS rules, a wrong
   checksum, size or length, a server that keeps sending, cancelling, a stalled
-  download, failed preparation, the automatic schedule and cleanup. Mutating the
-  checksum comparison, the HTTPS rule, the streaming size bound or the removal of
-  downloads makes a test fail.
+  download, failed preparation, the automatic schedule, disabling and resuming
+  checks and cleanup. Mutating the checksum comparison, the HTTPS rule, the
+  streaming size bound or the removal of downloads makes a test fail.
 - `tests/update-installers.test.ts` drives both installers with recorded
   commands on real directories: the Squirrel feed and arguments, an `Update.exe`
   that fails or applies nothing, the Mac staging order, refusal of another app, a
@@ -92,6 +97,8 @@ for the restart. It never supplies a URL or a path.
   offer without a click, progress and cancel, preparation, a declined and a
   refused restart, failure with its retry and installer, the browser-only case
   and every manual check result.
+- `scripts/terminal-ui-smoke.ts` turns off automatic checks in the start
+  screen's settings and verifies the saved choice and the manual check button.
 - `scripts/package-smoke.ts` confirms the packaged preload exposes the update
   state. `scripts/update-package-smoke.ts` runs after it in the Windows and Mac
   package jobs, with the build CI just made. On Windows it installs the Setup.exe

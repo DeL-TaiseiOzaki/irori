@@ -40,9 +40,12 @@ export function SchemaDialog({
     !!id &&
     ((ready && (id === sharedSchemaId || id === you.id)) ||
       spaces.some((item) => item.scopeId === id));
-  const [owner, setOwner] = useState(() =>
+  const [selected, setOwner] = useState(() =>
     offered(initialOwner) ? initialOwner : ready ? sharedSchemaId : spaces[0]?.scopeId,
   );
+  const owner = offered(selected) ? selected : undefined;
+  // An agent folder change can replace a file without changing its path or agent id.
+  const folderKey = you && owner === you.id ? you.root : owner;
   const [target, setTarget] = useState<SchemaTarget>();
   const space = spaces.find((item) => item.scopeId === owner);
   const common = owner === sharedSchemaId;
@@ -93,7 +96,7 @@ export function SchemaDialog({
         {owner ? (
           <div className="schema-dialog-list">
             <SchemaList
-              key={owner}
+              key={folderKey}
               scopeId={owner}
               revision={revision}
               selected={target}
@@ -114,7 +117,7 @@ export function SchemaDialog({
         <div className="schema-dialog-stage">
           {owner && target && (
             <SchemaEditor
-              key={owner}
+              key={folderKey}
               scopeId={owner}
               space={space}
               common={common}

@@ -13,7 +13,6 @@ import {
   Group as PaneGroup,
   Panel as Pane,
   Separator as PaneSeparator,
-  useDefaultLayout,
   usePanelRef,
 } from 'react-resizable-panels';
 import type { overviewViews } from '../domain/workspace-tabs';
@@ -31,7 +30,7 @@ import { anyRevision, scopeRevision, type ScopeRevisions } from '../domain/revis
 import { firstEntries } from './BrainHome';
 import { BrainTile } from './BrainTile';
 import { RemoteVaultPlace } from './RemoteHosts';
-import { layoutStorage } from './device-settings';
+import { usePanelLayout } from './usePanelLayout';
 import { Icon } from './Icon';
 import { Button, IconButton, Segmented } from './controls';
 import { aiStateWords, sendOnEnter, type AiState } from './display';
@@ -858,12 +857,7 @@ export function Overview({
     : t('メインを表示', 'Show the main part');
   const hint = (words: string, key: string) =>
     t(`${words}（${shortcut(`Shift+${key}`)}）`, `${words} (${shortcut(`Shift+${key}`)})`);
-  const layout = useDefaultLayout({
-    id: 'irori-overview',
-    panelIds: panes,
-    onlySaveAfterUserInteractions: true,
-    storage: layoutStorage,
-  });
+  const layout = usePanelLayout('irori-overview', panes, { 'overview-ai': 360 + boardWidth });
   return (
     <div
       className={`overview chrome ${routines ? 'routines' : view} ${scene ? `level-${scene.kind}` : ''}`}
@@ -899,12 +893,7 @@ export function Overview({
             onChange={(_, ai) => setYourAis((all) => ({ ...all, [id]: ai }))}
           />
         ))}
-      <PaneGroup
-        className="overview-panes"
-        orientation="horizontal"
-        defaultLayout={layout.defaultLayout}
-        onLayoutChanged={layout.onLayoutChanged}
-      >
+      <PaneGroup className="overview-panes" orientation="horizontal" {...layout}>
         <Pane
           id="overview-main"
           className="overview-main"

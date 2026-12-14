@@ -199,7 +199,11 @@ export interface AgentSetupHost {
    * Asks the person before a command that widens what agents reach or starts
    * work (`confirmed`); without it, as in tests, the command runs.
    */
-  confirm?: (command: string, by: string) => Promise<boolean>;
+  confirm?: (
+    command: string,
+    by: string,
+    kind: ReturnType<typeof parseIroriCommand>['kind'],
+  ) => Promise<boolean>;
   home?: string;
 }
 
@@ -318,7 +322,7 @@ export class AgentSetup {
     if (
       confirmedWhen(command) &&
       this.host.confirm &&
-      !(await this.host.confirm(shownCommand, context.by ?? 'agent'))
+      !(await this.host.confirm(shownCommand, context.by ?? 'agent', command.kind))
     )
       throw Error(
         `The person did not allow "irori ${command.kind}". Do not try it again unless they ask.`,

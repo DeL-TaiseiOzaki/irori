@@ -20,7 +20,7 @@ import { vaultReads } from '../host/vault-reads';
 import { appendUpload, discardUpload, isNewRootSchemaFile } from '../host/entries';
 import { copiedPiece, copiedTree } from '../host/copy-across';
 import { knowledgeEdits } from '../host/knowledge-edits';
-import { noteDirectory, openDailyNote } from '../host/notes';
+import { noteDirectory, openDailyNote, saveNoteSettings } from '../host/notes';
 import { createTypedNote } from '../host/properties';
 import { addNoteComment, removeNoteComment } from '../host/comments';
 import { renameLayerFolder } from '../host/layer-folders';
@@ -432,6 +432,8 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     );
   // The Schema's settings and the vault's own, as the main process changes them (ADR 086).
   const settings = {
+    saveNoteSettings: (id, fields, expected) =>
+      changeSchema(id, () => saveNoteSettings(files, id, fields, expected)),
     writeSchemaFile: (id, rel, text, expected) =>
       changeSchema(id, () => schemaSettings.write(id, rel, text, expected)),
     moveSkill: (id, name, to) => changeSchema(id, () => schemaSettings.moveSkill(id, name, to)),

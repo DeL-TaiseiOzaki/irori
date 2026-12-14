@@ -407,6 +407,10 @@ export type HostEvent =
   | { type: 'vaults'; workspace?: WorkspaceProfile }
   /** Another window opened or closed a workspace tab, or closed (ADR 051). */
   | { type: 'windows' }
+  /** Another window chose or set up this workspace's irori agent folder. */
+  | { type: 'iroriAgentFolder'; workspaceId: string }
+  /** The serialized device record after a successful write, for every window. */
+  | { type: 'deviceSettings'; settings: DeviceSettings; panelsReset?: boolean }
   /**
    * A tab dragged out of another window is over this window's tabs, `x` across the
    * window; without `x`, it left them (ADR 064).
@@ -471,6 +475,10 @@ export interface DeviceSettings {
   editorAssistance: boolean;
   /** Keep a page's properties folded under its title. */
   propertiesFolded: boolean;
+  /** A detected shell id on this device. Empty follows automatic detection. */
+  terminalShell: string;
+  /** Allow the installed app to check for new releases in the background. */
+  automaticUpdateChecks: boolean;
   /**
    * List files and folders whose names begin with a dot, such as `.env`, in the file
    * trees; off, they are left out of sight. Nothing on disk changes either way.
@@ -479,7 +487,7 @@ export interface DeviceSettings {
   /** Offer each vault's own agent and its Schema layer; off, irori is an editor with the irori agent. */
   vaultAgent: boolean;
   /**
-   * The access every agent's new conversation starts in, on this device: standard
+   * The access a new vault agent conversation starts in, on this device: standard
    * unless the person chose full access (ADR 009). A conversation keeps its own.
    */
   agentAccess: AgentAccess;
@@ -489,6 +497,8 @@ export interface DeviceSettings {
     models: Partial<Record<AgentId, string>>;
     efforts?: Partial<Record<AgentId, string>>;
   };
+  /** The fixed or most recent starting model and effort per vault and CLI, on this device. */
+  vaultModels: import('./agent-effort').VaultModels;
   /** Pane layouts per group, kept here because file-URL storage is not durable. */
   layouts: Record<string, string>;
   /** The reader's role and project per KB, which narrows that KB's skill picker. */
@@ -906,8 +916,13 @@ export interface HostAPI {
   draft(doc: Document): Promise<void>;
   /** A new note; with `type`, a page of that declared type with its frontmatter (ADR 015 D6). */
   createNote(scopeId: string, name: string, directory?: string, type?: string): Promise<Document>;
-  /** Where this KB asks new notes and today's note to go (`.irori/notes.json`), or null. */
-  notesDeclaration(scopeId: string): Promise<import('./notes').NotesDeclaration | null>;
+  /** Editable note destinations and the version of `.irori/notes.json`, or null when absent. */
+  notesDeclaration(scopeId: string): Promise<import('./notes').NoteSettings | null>;
+  saveNoteSettings(
+    scopeId: string,
+    settings: import('./notes').NotesDeclaration,
+    expected: string | null,
+  ): Promise<void>;
   /** The KB's declared page properties (`.property/property.json`) and the person's actor id. */
   pageProperties(scopeId: string): Promise<import('./properties').PageProperties>;
   /** Opens today's note at the declared path, creating it from the template on first use. */
@@ -916,6 +931,8 @@ export interface HostAPI {
   /** Opens an http or https address from agent output in the user's browser. */
   openUrl(url: string): Promise<void>;
   deviceSettings(): Promise<DeviceSettings>;
+  /** Forget stored split sizes for all windows on this device. */
+  resetPanelSizes(): Promise<void>;
   saveDeviceSettings(patch: Partial<DeviceSettings>): Promise<DeviceSettings>;
   agents(): Promise<AgentInfo[]>;
   /** The models the installed CLI offers, read from the CLI and kept per version. Never generates text. */

@@ -71,10 +71,13 @@ control panel.
      else with those its last run used, which the host keeps beside its access
      (`model`, null for the CLI's default, and `effort` in its metadata). A
      choice made in one conversation never changes another.
-   - A new conversation starts with the model and level last chosen for its CLI
-     in that vault (for the irori agent, on this device), and keeps them from
-     the moment it is shown. These are also the panel's model and level that a
-     routine's agent step without a model of its own takes (ADR 016).
+   - A new conversation keeps its starting model and level from the moment it
+     is shown. From 0.3.51 the device remembers the most recent pair for each
+     vault and CLI. Vault settings can fix a different starting pair, including
+     the CLI defaults. A choice in a conversation updates only the most recent
+     pair, so going back to **Last choice** uses that pair again. These are also
+     the panel's model and level for a routine step that follows the panel
+     (ADR 016). The irori agent retains its separate device choice.
    - A conversation that ran before 0.3.44 shows the model it last named and
      the CLI's default level, as its metadata held no level.
 
@@ -139,6 +142,5 @@ control panel.
   (`tests/fixtures/window-items.ts`). `window-items-ui-smoke` covers the window
   of a new device, each item from the settings, and what stays in view.
 - The smokes drive the menu through `tests/fixtures/run-settings.ts`.
-- Not decided here: a note's own actions (links, comments, details), the vault
-  panel's sections, and a default model chosen in the settings. Each can
-  become an item, or a setting, the same way.
+- A note's own actions (links, comments, details) and the vault panel's sections
+  can become an item or a setting the same way.

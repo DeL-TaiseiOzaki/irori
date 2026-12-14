@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { IconButton } from './controls';
 import { Icon } from './Icon';
+import { usePanelReset } from './usePanelLayout';
 import { layoutStorage } from './device-settings';
 import { t } from '../domain/i18n';
 
@@ -39,6 +40,7 @@ export function TerminalDrawer({ hidden, children }: { hidden: boolean; children
   const drawer = useRef<HTMLDivElement>(null);
   const drag = useRef<{ y: number; height: number } | undefined>(undefined);
   const [height, setHeight] = useState(() => Number(layoutStorage.getItem(key)) || 240);
+  usePanelReset(() => setHeight(240));
   const [dragging, setDragging] = useState(false);
   function resize(next: number) {
     const place = drawer.current?.closest('.lane-slot, .lane, .app-body');

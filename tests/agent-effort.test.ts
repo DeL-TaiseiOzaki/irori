@@ -6,7 +6,14 @@ import path from 'node:path';
 import { AgentService } from '../src/agents/service';
 import { ModelCatalog } from '../src/agents/models';
 import { FileService } from '../src/host/files';
-import { conversationRun, effortChoices, keptEffort } from '../src/domain/agent-effort';
+import { SettingsService } from '../src/host/settings';
+import {
+  conversationRun,
+  effortChoices,
+  keptEffort,
+  vaultModelFor,
+  vaultModelKey,
+} from '../src/domain/agent-effort';
 import { hostArguments } from '../src/domain/host-requests';
 import type { AgentEvent, AgentId, StartRun } from '../src/domain/types';
 
@@ -14,6 +21,45 @@ const fixture = {
   skip: process.platform === 'win32' && 'POSIX executable fixture',
   timeout: 20000,
 };
+
+test('Vault defaults survive a restart, stay per CLI and yield to a recorded conversation', async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'irori vault model settings '));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const settings = new SettingsService(directory);
+  const first = crypto.randomUUID();
+  const other = crypto.randomUUID();
+  const key = vaultModelKey(first, 'codex');
+  const fixed = { model: 'gpt-fixed', effort: 'high' };
+  const recent = { model: 'gpt-recent', effort: 'low' };
+  const claude = { model: 'sonnet', effort: 'medium' };
+  await settings.save({
+    vaultModels: {
+      [key]: { fixed },
+      [vaultModelKey(first, 'claude')]: { fixed: claude },
+    },
+  });
+  // A composer in a different window updates only its last choice.
+  await settings.save({ vaultModels: { [key]: { recent } } });
+  const { vaultModels, yourAi } = await new SettingsService(directory).read();
+  assert.deepEqual(vaultModelFor(vaultModels, first, 'codex'), fixed);
+  assert.deepEqual(vaultModelFor(vaultModels, first, 'claude'), claude);
+  assert.deepEqual(vaultModelFor(vaultModels, first, 'antigravity'), {});
+  assert.deepEqual(vaultModelFor(vaultModels, other, 'codex'), {});
+  assert.deepEqual(yourAi.models, {});
+  assert.equal(conversationRun(undefined, { begun: true, value: 'before' }, fixed.model), 'before');
+  // A fixed CLI default is distinct from following the last choice.
+  const own = await settings.save({ vaultModels: { [key]: { fixed: {} } } });
+  assert.deepEqual(vaultModelFor(own.vaultModels, first, 'codex'), {});
+  const follow = await settings.save({ vaultModels: { [key]: { fixed: null } } });
+  assert.deepEqual(vaultModelFor(follow.vaultModels, first, 'codex'), recent);
+  assert.deepEqual(vaultModelFor(follow.vaultModels, first, 'claude'), claude);
+  const valid = (rows: unknown) =>
+    hostArguments.saveDeviceSettings.safeParse([{ vaultModels: rows }]).success;
+  assert.equal(valid({ [key]: { fixed, recent } }), true);
+  assert.equal(valid({ [`${first}:unknown`]: { fixed } }), false);
+  assert.equal(valid({ [key]: { fixed: { model: '--option' } } }), false);
+  assert.equal(valid({ [key]: { recent: { effort: 'bad level' } } }), false);
+});
 
 test('A model offers its own thinking levels, else its default model’s, else the CLI’s', () => {
   const list = {

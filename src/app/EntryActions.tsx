@@ -14,6 +14,7 @@ import { parentPath } from '../domain/paths';
 import { inContentsFolder } from '../domain/scopes';
 import { useAction } from './useAction';
 import { Button } from './controls';
+import { useHiddenFiles } from './useHiddenFiles';
 import { shortcut } from './shortcuts';
 import type { Brought } from './dropped';
 
@@ -163,6 +164,8 @@ export function linkNotice(update: LinkUpdate) {
 /** What the explorer does, handed down to its rows by the application. */
 export interface Explorer {
   create(directory: string, kind: CreateKind): void;
+  /** The layer heading starts a note at the vault's declared destination. */
+  newNote?(): void;
   /**
    * Copies files and folders from elsewhere into `directory`, as they are read;
    * without them, the person picks files.
@@ -338,6 +341,7 @@ export function NewEntryDialog({
   const { busy, error, run } = useAction();
   const title = createLabel(kind);
   const [destination, setDestination] = useState(directory);
+  const hiddenFiles = useHiddenFiles();
   const problem = name ? entryNameError(name) : undefined;
   return (
     <Dialog label={title} busy={busy} onClose={onClose}>
@@ -380,6 +384,14 @@ export function NewEntryDialog({
         ) : (
           <p className="mount-preview">
             {t('保存先', 'Destination')}: {directory ? `${directory}/` : './'}
+          </p>
+        )}
+        {kind === 'file' && !hiddenFiles && name.startsWith('.') && !problem && (
+          <p className="mount-preview">
+            {t(
+              '作成後にツリーで見るには、設定の「ファイル一覧」で「隠しファイルを表示」をオンにしてください。',
+              'To see this file in the tree after creation, turn on Show hidden files in Settings → File lists.',
+            )}
           </p>
         )}
         {problem && <small role="alert">{problem}</small>}

@@ -11,7 +11,7 @@ import { agentAccessLabel, agentAccessOptions, agentAccessParts } from '../domai
 import { agentModel } from '../domain/conversation';
 import { effortChoices, keptEffort } from '../domain/agent-effort';
 import { t } from '../domain/i18n';
-import { errorText } from './ErrorMessage';
+import { useResource } from './useResource';
 import { Icon, type IconName } from './Icon';
 
 const host = window.irori;
@@ -31,20 +31,9 @@ function readModels(agent: AgentId) {
 }
 
 /** The list `agent`'s CLI offers, read again when the CLI changes; undefined while it is read. */
-function useModels(agent: AgentId, wanted: boolean) {
-  const [list, setList] = useState<AgentModels>();
-  useEffect(() => {
-    if (!wanted) return;
-    let live = true;
-    setList(undefined);
-    void readModels(agent)
-      .then((next) => live && setList(next))
-      .catch((error) => live && setList({ models: [], custom: true, error: errorText(error) }));
-    return () => {
-      live = false;
-    };
-  }, [agent, wanted]);
-  return wanted ? list : undefined;
+export function useModels(agent: AgentId, wanted: boolean): AgentModels | undefined {
+  const { data, error } = useResource(() => readModels(agent), [agent], { enabled: wanted });
+  return error ? { models: [], custom: true, error } : data;
 }
 
 /** A name typed in where the CLI lists none; Escape keeps the earlier choice. */
@@ -136,8 +125,10 @@ export function RunSettings({
   accessDisabled?: boolean;
   /** Why not, under the choices. */
   accessNote?: string;
-  onModel: (model: string) => void;
-  onEffort: (effort: string) => void;
+  onModel: (model: string, effort: string) => void;
+  /** A model accompanies an explicit choice. Dropping an obsolete level
+   * from an older conversation must not overwrite the most recent choice. */
+  onEffort: (effort: string, model?: string) => void;
   onAccess: (access: AgentAccess) => void;
 }) {
   const list = useModels(agent, show.model);
@@ -151,7 +142,10 @@ export function RunSettings({
   const own = models.find((entry) => entry.default);
   const choices = list && effortChoices(list, model);
   // A level the newly chosen model does not take goes back to the default.
-  const kept = choices ? keptEffort(choices, effort) : effort;
+  const levelFor = (next: string) =>
+    list && !list.error ? keptEffort(effortChoices(list, next), effort) : effort;
+  const selectModel = (next: string) => onModel(next, levelFor(next));
+  const kept = levelFor(model);
   useEffect(() => {
     if (kept !== effort) onEffort(kept);
   }, [kept, effort, onEffort]);
@@ -167,7 +161,7 @@ export function RunSettings({
         valid={(name) => agentModel.safeParse(name).success}
         disabled={disabled}
         onCommit={(name) => {
-          onModel(name);
+          selectModel(name);
           setTyping(undefined);
         }}
         onCancel={() => setTyping(undefined)}
@@ -254,7 +248,7 @@ export function RunSettings({
               label={t('モデルの選択', 'Model choice')}
               value={model}
               hasCloseOnSelect={false}
-              onChange={onModel}
+              onChange={selectModel}
             >
               <DropdownMenuRadioItem
                 value=""
@@ -299,7 +293,7 @@ export function RunSettings({
               label={t('思考量の選択', 'Effort choice')}
               value={kept}
               hasCloseOnSelect={false}
-              onChange={onEffort}
+              onChange={(next) => onEffort(next, model)}
             >
               <DropdownMenuRadioItem
                 value=""

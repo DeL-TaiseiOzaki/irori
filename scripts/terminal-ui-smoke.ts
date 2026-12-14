@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
+import { SettingsService } from '../src/host/settings';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 
 const base = await mkdtemp(path.join(tmpdir(), 'irori terminal UI 日本語 '));
@@ -17,6 +18,8 @@ const you = path.join(home, 'irori', 'you');
 await mkdir(you, { recursive: true });
 await writeFile(path.join(you, 'AGENTS.md'), '# irori agent\n');
 await chooseJapanese(files.dataDir);
+const settings = new SettingsService(files.dataDir);
+await settings.save({ terminalShell: 'shell-no-longer-installed' });
 const env = { ...process.env, HOME: home, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
 const app = await electron.launch({
@@ -25,6 +28,25 @@ const app = await electron.launch({
 });
 try {
   const page = await app.firstWindow();
+  const settingsPart = (name: string) =>
+    page.getByRole('navigation', { name: '設定の項目' }).getByRole('button', { name, exact: true });
+  const sheet = page.locator('.settings-sheet');
+  await page.getByRole('button', { name: /^設定/ }).click();
+  await settingsPart('更新').click();
+  const automatic = sheet.getByRole('switch', { name: '更新を自動で確認' });
+  await expect(automatic).toBeChecked();
+  await automatic.click();
+  await expect(automatic).not.toBeChecked();
+  await expect.poll(async () => (await settings.read()).automaticUpdateChecks).toBe(false);
+  await expect(sheet.getByRole('button', { name: '更新を確認', exact: true })).toBeEnabled();
+  await settingsPart('ターミナル').click();
+  const preference = sheet.getByRole('combobox', { name: '既定のローカルシェル' });
+  await expect(preference).toBeEnabled();
+  await expect(sheet).toContainText('選んだシェルが見つからないため');
+  const detected = await page.evaluate(() => window.irori.terminalShells());
+  const alternative = detected[1] ?? detected[0];
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
   await page.getByRole('checkbox', { name: /端末のKB/ }).check();
   await page.getByRole('button', { name: '選択したスペースを開く' }).click();
   const vaultToggle = page.getByRole('button', { name: '端末のKB のターミナル', exact: true });
@@ -32,6 +54,8 @@ try {
   await vaultToggle.click();
   const panel = page.getByRole('region', { name: '端末のKB のターミナル' });
   await expect(panel.locator('.terminal-state')).toHaveText('実行中');
+  const selected = panel.getByLabel('ターミナルのシェル');
+  await expect(selected).toHaveValue(detected[0].id);
   await panel.locator('.xterm-helper-textarea').focus();
   await page.keyboard.insertText(
     process.platform === 'win32'
@@ -125,6 +149,18 @@ try {
   );
   await mkdir('test-results', { recursive: true });
   await page.screenshot({ path: 'test-results/irori-terminal.png' });
+  // A preference affects new terminals, leaving the shell already running alone.
+  const chooseShell = async (id: string) => {
+    await page.getByRole('button', { name: /^設定/ }).click();
+    await settingsPart('ターミナル').click();
+    await preference.selectOption({ value: id });
+    await expect.poll(async () => (await settings.read()).terminalShell).toBe(id);
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+  };
+  await chooseShell(alternative.id);
+  await expect(selected).toHaveValue(detected[0].id);
+  await expect(panel.locator('.terminal-state')).toHaveText('実行中');
   await panel.getByRole('button', { name: 'プロセスを終了', exact: true }).click();
   await expect(panel.locator('.terminal-state')).toHaveText('終了');
   await expect(panel.getByLabel('ターミナルのシェル')).toBeEnabled();
@@ -136,6 +172,9 @@ try {
   // Ctrl+` opens the drawer and closes it again, from inside the terminal too.
   await page.keyboard.press('Control+Backquote');
   await expect(panel.locator('.terminal-state')).toHaveText('実行中');
+  await expect(selected).toHaveValue(alternative.id);
+  await chooseShell('');
+  await expect(selected).toHaveValue(alternative.id);
   await panel.locator('.xterm-helper-textarea').focus();
   await page.keyboard.press('Control+Backquote');
   await expect(panel).toHaveCount(0);
@@ -152,6 +191,7 @@ try {
   const irori = page.getByRole('region', { name: 'irori agent のターミナル' });
   await expect(irori).toBeVisible();
   await expect(irori.locator('.terminal-state')).toHaveText('実行中');
+  await expect(irori.getByLabel('ターミナルのシェル')).toHaveValue(detected[0].id);
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await expect(panel).toHaveCount(0);
   await irori.locator('.xterm-helper-textarea').focus();

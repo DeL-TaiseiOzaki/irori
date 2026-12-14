@@ -54,6 +54,7 @@ import {
   type RunRoutine,
 } from '../src/domain/routines';
 import type { AgentEvent } from '../src/domain/types';
+import { agentIds } from '../src/domain/types';
 import type { GitTarget } from '../src/domain/git';
 
 const fixtureOptions = {
@@ -202,7 +203,7 @@ steps:
 name: Mail triage
 steps:
   - agent: irori
-    access: default
+    access: full-access
     cli: antigravity
     prompt: |-
       First line
@@ -238,7 +239,7 @@ steps:
     assert.ok('problem' in result, unfit);
     assert.match(result.problem, reason);
   }
-  // An unfinished routine still opens: a missing access shows as standard.
+  // An unfinished routine still opens. Its vault choice stays at standard.
   const template = draftFromYaml('name: X\nsteps:\n  # hint\n  - agent: irori\n    prompt: |\n');
   assert.ok('draft' in template);
   assert.deepEqual(template.draft.steps[0], {
@@ -291,15 +292,40 @@ test('the gate, the failure marker and the review difference are read exactly', 
 
 test('an agent step names what its access means on the CLI that runs it', () => {
   assert.equal(
-    stepAccessLabel({ access: 'default', cli: 'antigravity' }),
+    stepAccessLabel({ agent: 'vault', access: 'default', cli: 'antigravity' }),
     agentAccessLabel('antigravity'),
   );
   assert.equal(
-    stepAccessLabel({ access: 'full-access', cli: 'codex' }),
+    stepAccessLabel({ agent: 'vault', access: 'full-access', cli: 'codex' }),
     agentAccessLabel('codex', 'full-access'),
   );
   // The panel's CLI is chosen when the run starts, so its approvals are that CLI's.
-  assert.equal(stepAccessLabel({ access: 'default' }), '承認はパネルの CLI 次第');
+  assert.equal(stepAccessLabel({ agent: 'vault', access: 'default' }), '承認はパネルの CLI 次第');
+});
+
+test('legacy irori steps have full access on every CLI while vault steps keep their choice', () => {
+  for (const cli of [...agentIds, undefined]) {
+    for (const agent of ['irori', 'vault'] as const) {
+      for (const access of ['default', 'full-access'] as const) {
+        const step = { agent, access, cli, prompt: 'Read the note.' };
+        const parsed = parseRoutine(JSON.stringify({ name: 'Read', steps: [step] }), agent);
+        assert.ok('steps' in parsed);
+        const effective = agent === 'irori' ? 'full-access' : access;
+        assert.equal(parsed.steps[0].kind === 'agent' && parsed.steps[0].access, effective);
+        if (effective === 'full-access') assert.equal(stepAccessLabel(step), 'フルアクセス');
+        else if (cli) assert.equal(stepAccessLabel(step), agentAccessLabel(cli, 'default'));
+      }
+    }
+  }
+  // Switching the new routine to a vault after opening YAML must not opt in to full access.
+  const text = yamlFromDraft(
+    { name: 'Read', steps: [{ ...agentDraft(), prompt: 'Read.' }] },
+    'irori',
+  );
+  assert.match(text, /access: full-access/);
+  const opened = draftFromYaml(text);
+  assert.ok('draft' in opened);
+  assert.match(yamlFromDraft(opened.draft, 'vault', text), /access: default/);
 });
 
 async function setup(t: TestContext, { javascript = true, keychain = true } = {}) {
@@ -772,6 +798,7 @@ test('a new routine is a template the person edits until it can run', fixtureOpt
   const template = await readFile(yaml, 'utf8');
   assert.match(template, /^name: "Daily mail"\n/);
   assert.match(template, /^ {2}- agent: irori$/m);
+  assert.match(template, /^ {4}access: full-access$/m);
   // The prompt is the person's to write; until then the routine cannot run.
   const made = await listed(ref);
   assert.equal(made.problem, 'ステップ 1 の prompt がありません。');
@@ -867,6 +894,7 @@ test(
       'routine.yaml': 'name: Post\nsteps: [{run: [echo, theirs]}]\n',
     });
     let started: RunRoutine | undefined;
+    const checks: string[] = [];
     const command = new AgentSetup({
       files,
       git: {} as never,
@@ -875,6 +903,10 @@ test(
       defaultParent: async () => root,
       routines: (id) => routines.list(id),
       runRoutine: (ref, input) => ((started = input), routines.run(ref, input)),
+      confirm: async (_command, _by, kind) => {
+        checks.push(kind);
+        return true;
+      },
     });
     const context = {
       workspaceId: workspace.id,
@@ -892,6 +924,7 @@ test(
     await ended(ref, await start(ref));
 
     const report = await run('Post');
+    assert.equal(checks.at(-1), 'run');
     assert.match(report, /^Started the routine "Post"\./);
     assert.doesNotMatch(report, /xoxb-kept-in-irori/);
     assert.deepEqual(started, { workspaceId: workspace.id, agents: { [youId]: context.agent } });
@@ -1066,7 +1099,7 @@ test(
   'an agent step is an ordinary run in a fresh session, with the preamble, the variables and its report',
   fixtureOptions,
   async (t) => {
-    const { routine, start, ended, root, space, agents, files } = await setup(t);
+    const { routine, start, ended, root, space, agents, files, host } = await setup(t);
     const ref = await routine('ask', {
       'routine.yaml':
         'name: Ask\nsteps:\n  - agent: vault\n    access: default\n    prompt: Summarize the inbox.\n',
@@ -1079,6 +1112,17 @@ test(
     assert.equal(step.output, '日本語 の応答');
     assert.equal(step.conversation?.scopeId, space.scopeId);
     assert.equal(step.conversation?.agent, 'antigravity');
+    // A later edit of the definition cannot change a completed run's access.
+    await writeFile(
+      path.join(root, '.irori', 'routines', 'ask', 'routine.yaml'),
+      'name: Ask\nsteps: [{agent: vault, cli: codex, access: full-access, prompt: Go}]\n',
+    );
+    const previous = (await new RoutineService(host).runs(ref))[0];
+    assert.deepEqual(previous.steps[0].agentInfo, {
+      agent: 'vault',
+      cli: 'antigravity',
+      access: 'default',
+    });
     // The step is a conversation of its own (ADR 017), naming the routine's run, and
     // its native session is never kept: the person's conversations are not touched.
     const [meta] = await conversationMetas(files.dataDir, await agents.sessions());
@@ -1104,6 +1148,7 @@ test(
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line));
+    assert.ok(requests.find((request) => request.type === 'prompt').args.includes('accept-edits'));
     assert.ok(
       !requests.find((request) => request.type === 'prompt').args.includes('--conversation'),
     );
@@ -1242,7 +1287,7 @@ test(
   'an irori agent routine hands the named vaults of the workspace to the irori agent',
   fixtureOptions,
   async (t) => {
-    const { routine, listed, start, ended, youId, youRoot } = await setup(t);
+    const { routine, listed, start, ended, youId, youRoot, routines } = await setup(t);
     const elsewhere = await routine(
       'elsewhere',
       {
@@ -1266,14 +1311,25 @@ test(
     const found = await listed(ref);
     assert.equal(found.owner, 'irori');
     assert.equal(found.path, path.join(youRoot, 'routines', 'sort'));
+    assert.equal(found.steps[0].kind === 'agent' && found.steps[0].access, 'full-access');
+    assert.deepEqual((await routines.review(ref)).agents, [
+      { step: 1, agent: 'irori', cli: 'antigravity', access: 'full-access' },
+    ]);
+    assert.match((await routines.source(ref)).text, /access: default/);
     const run = await ended(ref, await start(ref));
     assert.equal(run.state, 'succeeded', JSON.stringify(run));
     assert.equal(run.steps[0].label, 'irori agent');
     assert.equal(run.steps[0].conversation?.scopeId, youId);
+    assert.equal(run.steps[0].agentInfo?.access, 'full-access');
     const requests = (await readFile(path.join(youRoot, 'fixture-requests.jsonl'), 'utf8'))
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line));
+    assert.ok(
+      requests
+        .find((request) => request.type === 'prompt')
+        .args.includes('--dangerously-skip-permissions'),
+    );
     const prompt: string = requests.find((request) => request.type === 'prompt').message;
     // The vaults handed to it come first, then the routine's words, then the step.
     assert.match(

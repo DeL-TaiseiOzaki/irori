@@ -2,6 +2,7 @@
 
 Date: 2026-09-23. Status: owner request accepted and implemented for 0.1.29;
 installed-device trials on Windows 11 and macOS 26 are pending.
+Version 0.3.51 adds a device preference for automatic checks.
 
 ## Decision
 
@@ -15,6 +16,10 @@ left adopting an auto-updater as a product decision; this is that decision.
   endpoint by itself 10 seconds after it starts and then hourly, as well as when
   the person presses **更新を確認**. An automatic check shows something only when
   a newer version exists. A development run never checks by itself.
+  From 0.3.51 **Settings → Updates → Check for updates automatically** is on
+  by default. Turning it off cancels the scheduled checks on this device.
+  A request already underway can finish. Manual checks and installations
+  stay available.
 - **One button.** **更新して再起動** downloads the release's package, verifies it,
   stages it and restarts into it. Nothing is downloaded before that press:
   previews are published several times a day and each package is about 200 MB.
@@ -76,8 +81,7 @@ has to confirm it. A refusal is reported with the System Settings route and the
 installer as the alternative, and the installed bundle stays in place.
 
 Versions up to 0.1.28 cannot update themselves: 0.1.29 has to be installed once
-from the download website. Background downloads, a switch to turn automatic
-checks off, delta packages, rollback to an earlier version and Linux packages
-are not part of this decision.
+from the download website. Background downloads, delta packages, rollback to
+an earlier version and Linux packages are not part of this decision.
 
 The mechanics and their evidence are in [UPDATES](../UPDATES.md).

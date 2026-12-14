@@ -41,6 +41,13 @@ Explorer or Finder does. Until 0.2.1:
    own files. This exception never accepts an upload, folder, path separator
    or the names `.git` and `.irori`. A folder that holds another vault or
    a contents folder is neither moved nor deleted.
+
+   From 0.3.51 a root dotfile such as `.env` and folders such as `.vscode`
+   appear with the vault's own files when hidden files are shown. Switching
+   Schema to files moves their rows there. With the vault agent off, the
+   ordinary tree also shows loose instruction files. The location bar follows
+   the tree. File operations and indexing still use the underlying layer.
+   The tree leaves `.git` out and keeps `.irori` in Schema.
 3. **Never replace.** A new file or folder refuses a name its folder holds in
    any case or normalization. A file brought in instead takes the first free
    `name 2.ext`, as Finder keeps both; so does a brought-in folder. Up to 2,000

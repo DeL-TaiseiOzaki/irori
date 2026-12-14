@@ -4,7 +4,6 @@ import {
   Group as PaneGroup,
   Panel as Pane,
   Separator as PaneSeparator,
-  useDefaultLayout,
 } from 'react-resizable-panels';
 import type { Entry, Space } from '../domain/types';
 import { classify } from '../domain/scopes';
@@ -17,7 +16,7 @@ import { Crumbs, fileCrumbs } from './NoteBar';
 import { Icon } from './Icon';
 import { RemoteVaultPlace } from './RemoteHosts';
 import type { PreviewTarget } from './StagePreview';
-import { layoutStorage } from './device-settings';
+import { usePanelLayout } from './usePanelLayout';
 import { useResource } from './useResource';
 import { useLanguage } from './useLanguage';
 import { Button, IconButton } from './controls';
@@ -75,12 +74,11 @@ export function VaultFiles({
     refresh: revision,
     interval: space?.host ? undefined : 5000,
   });
-  const layout = useDefaultLayout({
-    id: 'irori-overview-files',
-    panelIds: ['overview-files-tree', 'overview-files-page'],
-    onlySaveAfterUserInteractions: true,
-    storage: layoutStorage,
-  });
+  const layout = usePanelLayout(
+    'irori-overview-files',
+    ['overview-files-tree', 'overview-files-page'],
+    { 'overview-files-tree': 260 },
+  );
   if (!space) return null;
   const others = spaces.filter((item) => item.scopeId !== space.scopeId);
   const identity = (
@@ -97,12 +95,7 @@ export function VaultFiles({
     </>
   );
   return (
-    <PaneGroup
-      className="vault-files"
-      orientation="horizontal"
-      defaultLayout={layout.defaultLayout}
-      onLayoutChanged={layout.onLayoutChanged}
-    >
+    <PaneGroup className="vault-files" orientation="horizontal" {...layout}>
       <Pane
         id="overview-files-tree"
         className="vault-files-tree-pane"
@@ -175,7 +168,7 @@ export function VaultFiles({
               <header className="stage-bar">
                 <Crumbs
                   space={fileSpace}
-                  {...fileCrumbs(fileSpace, classify(fileSpace, file.path), file.path)}
+                  {...fileCrumbs(fileSpace, classify(fileSpace, file.path), file.path, 'off')}
                 />
                 <div className="stage-actions">
                   <Button

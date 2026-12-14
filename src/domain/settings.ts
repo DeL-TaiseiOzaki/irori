@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   agentAccessModes,
+  agentIds,
   lineSpacings,
   markdownFonts,
   pageMargins,
@@ -8,7 +9,8 @@ import {
   themes,
   type DeviceSettings,
 } from './types';
-import { yourAiChoice } from './conversation';
+import { agentEffort, agentModel, yourAiChoice } from './conversation';
+import { mergeVaultModels } from './agent-effort';
 import { skillAudience } from './skills';
 import { languages } from './i18n';
 import { routineRuntimeList } from './routines';
@@ -16,6 +18,12 @@ import { windowItemChoices } from './window-items';
 import { laneLimit } from './lanes';
 
 const scope = z.string().max(64);
+const modelChoice = z
+  .object({ model: agentModel.optional(), effort: agentEffort.optional() })
+  .strict();
+const vaultModel = z
+  .object({ recent: modelChoice.optional(), fixed: modelChoice.nullable().optional() })
+  .strict();
 const laneParts = z.object({ files: z.boolean(), page: z.boolean(), agents: z.boolean() }).strict();
 
 const deviceSettingsFields = {
@@ -27,6 +35,11 @@ const deviceSettingsFields = {
   lineSpacing: z.enum(lineSpacings),
   editorAssistance: z.boolean(),
   propertiesFolded: z.boolean(),
+  terminalShell: z
+    .string()
+    .max(4096)
+    .refine((id) => !id.includes('\0')),
+  automaticUpdateChecks: z.boolean(),
   hiddenFiles: z.boolean(),
   vaultAgent: z.boolean(),
   agentAccess: z.enum(agentAccessModes),
@@ -55,6 +68,9 @@ const deviceSettingsFields = {
     )
     .refine((value) => Object.keys(value).length <= 500),
   yourAi: yourAiChoice,
+  vaultModels: z
+    .record(z.templateLiteral([z.uuid(), ':', z.enum(agentIds)]), vaultModel)
+    .refine((value) => Object.keys(value).length <= 500 * agentIds.length),
   routineRuntimes: routineRuntimeList,
   windowItems: windowItemChoices,
   setupDone: z.boolean(),
@@ -70,12 +86,15 @@ export const deviceSettingsSchema = z.object({
   lineSpacing: deviceSettingsFields.lineSpacing.default('standard'),
   editorAssistance: deviceSettingsFields.editorAssistance.default(true),
   propertiesFolded: deviceSettingsFields.propertiesFolded.default(false),
+  terminalShell: deviceSettingsFields.terminalShell.default(''),
+  automaticUpdateChecks: deviceSettingsFields.automaticUpdateChecks.default(true),
   hiddenFiles: deviceSettingsFields.hiddenFiles.default(true),
   vaultAgent: deviceSettingsFields.vaultAgent.default(false),
   agentAccess: deviceSettingsFields.agentAccess.default('default'),
   layouts: deviceSettingsFields.layouts.default({}),
   skillAudiences: deviceSettingsFields.skillAudiences.default({}),
   lanes: deviceSettingsFields.lanes.default({}),
+  vaultModels: deviceSettingsFields.vaultModels.default({}),
   // A CLI choice this version cannot read is the default one; the other settings stand.
   yourAi: deviceSettingsFields.yourAi
     .catch({ agent: 'claude', models: {} })
@@ -111,6 +130,7 @@ export function mergeDeviceSettings(
     layouts: { ...current.layouts, ...(patch.layouts ?? {}) },
     skillAudiences: { ...current.skillAudiences, ...(patch.skillAudiences ?? {}) },
     lanes: { ...current.lanes, ...(patch.lanes ?? {}) },
+    vaultModels: mergeVaultModels(current.vaultModels, patch.vaultModels),
     windowItems: { ...current.windowItems, ...(patch.windowItems ?? {}) },
   };
 }

@@ -138,6 +138,14 @@ try {
     'page',
   );
   expect(await readFile(path.join(root, 'test.config'), 'utf8')).toBe('');
+  await page.keyboard.press('ControlOrMeta+n');
+  await fileDialog.getByLabel('ファイル名').fill('.env.local');
+  await fileDialog.getByRole('button', { name: '作成', exact: true }).click();
+  await expect(contents.getByRole('button', { name: '.env.local', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  expect(await readFile(path.join(root, '.env.local'), 'utf8')).toBe('');
   // A file of the connected folder opens from there, and one of the vault's own.
   await contents.getByRole('button', { name: 'papers', exact: true }).click();
   await contents.getByRole('button', { name: 'paper', exact: true }).click();

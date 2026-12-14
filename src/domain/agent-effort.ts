@@ -1,4 +1,36 @@
-import type { AgentModels } from './types';
+import type { AgentId, AgentModels } from './types';
+
+export interface ModelChoice {
+  model?: string;
+  effort?: string;
+}
+
+/** A fixed choice wins even when it is the CLI default ({}). A null patch
+ * returns to following the last choice in the composer (ADR 059). */
+export type VaultModels = Record<string, { fixed?: ModelChoice | null; recent?: ModelChoice }>;
+
+export function vaultModelKey(scopeId: string, agent: AgentId) {
+  return `${scopeId}:${agent}`;
+}
+
+export function vaultModelFor(choices: VaultModels, scopeId: string, agent: AgentId): ModelChoice {
+  const choice = choices[vaultModelKey(scopeId, agent)];
+  return choice?.fixed ?? choice?.recent ?? {};
+}
+
+/** A composer updates only the recent choice. It cannot undo a preference
+ * saved in another window, nor can a settings edit forget the latest choice. */
+export function mergeVaultModels(current: VaultModels, patch?: VaultModels) {
+  if (!patch) return current;
+  const next = { ...current };
+  for (const [key, change] of Object.entries(patch)) {
+    const entry = { ...next[key], ...change };
+    if (entry.fixed === null) delete entry.fixed;
+    if (entry.recent || entry.fixed) next[key] = entry;
+    else delete next[key];
+  }
+  return next;
+}
 
 /** What the thinking-level picker offers for one model of a CLI's list. */
 export interface EffortChoices {

@@ -4,7 +4,7 @@ import { t } from './i18n';
 import { agentAccessModes, agentIds, type AgentAccess, type AgentId } from './types';
 import { agentModel, promptLimit } from './conversation';
 import { requireAgentAccess } from './agent-access';
-import { secretName, type Routine, type RoutineStep } from './routines';
+import { routineAccess, secretName, type Routine, type RoutineStep } from './routines';
 
 /**
  * `routine.yaml` (ADR 016 D2): the strict reading the host runs by, shared with
@@ -148,7 +148,7 @@ export function parseRoutine(
     }
     const step = agentStep.safeParse(fields, { reportInput: true });
     if (!step.success) return { name, problem: issueText(step.error.issues, n) };
-    const { agent, vaults, access, cli } = step.data;
+    const { agent, vaults, cli } = step.data;
     if (agent !== (owner === 'irori' ? 'irori' : 'vault'))
       return {
         name,
@@ -171,13 +171,14 @@ export function parseRoutine(
           `Step ${n}: vaults belongs to agent: irori.`,
         ),
       };
+    const access = routineAccess(owner, step.data.access);
     if (cli)
       try {
         requireAgentAccess(cli, access);
       } catch (error) {
         return { name, problem: t(`ステップ ${n}: `, `Step ${n}: `) + (error as Error).message };
       }
-    steps.push({ kind: 'agent', ...step.data });
+    steps.push({ kind: 'agent', ...step.data, access });
   }
   return { name, steps };
 }
@@ -195,6 +196,7 @@ export type RunDraft = {
 export type AgentDraft = {
   kind: 'agent';
   vaults?: 'all' | string[];
+  /** The choice when editing a vault step. An irori step has no access selector. */
   access: AgentAccess;
   cli?: AgentId;
   model?: string;
@@ -294,7 +296,10 @@ function stepDrafts(steps: unknown[]): StepDraft[] | undefined {
     drafts.push({
       kind: 'agent',
       vaults: named as AgentDraft['vaults'],
-      access: (access as AgentAccess | undefined) ?? 'default',
+      // Changing a new routine's location to a vault must never opt it into
+      // the irori agent's fixed full access, including after a YAML round trip.
+      access:
+        fields.agent === 'irori' ? 'default' : ((access as AgentAccess | undefined) ?? 'default'),
       cli: cli as AgentId | undefined,
       model: (model as string | undefined) || undefined,
       prompt: (prompt as string | null | undefined) ?? '',
@@ -379,9 +384,13 @@ export function yamlFromDraft(draft: RoutineDraft, owner: Routine['owner'], prev
       put(document, map, 'secrets', step.secrets.length ? step.secrets : undefined, true);
       return map;
     }
+    // Preserve the text and comments of an existing legacy declaration. A new
+    // irori step names full access, even if created as a vault step.
+    const legacy =
+      owner === 'irori' && map.get('agent') === 'irori' && map.get('access') === 'default';
     put(document, map, 'agent', owner);
     put(document, map, 'vaults', owner === 'irori' ? step.vaults : undefined, true);
-    put(document, map, 'access', step.access);
+    if (!legacy) put(document, map, 'access', routineAccess(owner, step.access));
     put(document, map, 'cli', step.cli);
     put(document, map, 'model', step.model || undefined);
     put(document, map, 'prompt', step.prompt);

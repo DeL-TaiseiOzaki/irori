@@ -425,11 +425,12 @@ test(
       [],
     );
     // Today's note, where the vault says it goes.
-    await mkdir(path.join(far.code, '.irori'), { recursive: true });
-    await writeFile(
-      path.join(far.code, '.irori', 'notes.json'),
-      JSON.stringify({ schemaVersion: 1, daily: { path: 'notes/daily/{{date}}.md' } }),
-    );
+    const settings = { schemaVersion: 1, daily: { path: 'notes/daily/{{date}}.md' } };
+    await call('saveNoteSettings', vault.scopeId, settings, null);
+    assert.deepEqual(JSON.parse(await at('.irori/notes.json')), settings);
+    const declared = await call<{ hash: string }>('notesDeclaration', vault.scopeId);
+    assert.match(declared.hash, /^[a-f0-9]{64}$/);
+    await assert.rejects(call('saveNoteSettings', vault.scopeId, settings, null));
     const today = await call<Document>('dailyNote', vault.scopeId);
     assert.match(today.path, /^notes\/daily\/\d{4}-\d{2}-\d{2}\.md$/);
     await at(today.path);

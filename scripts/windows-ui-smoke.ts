@@ -1,9 +1,11 @@
 import { _electron as electron, expect } from '@playwright/test';
-import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
+import { SettingsService } from '../src/host/settings';
 import { FileService } from '../src/host/files';
 import { WorkspaceService } from '../src/host/workspaces';
+import { YourAiService } from '../src/host/you';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 
 // Several windows over one irori (ADR 051): each has its own tabs, what one has
@@ -14,6 +16,8 @@ import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 const base = await mkdtemp(path.join(tmpdir(), 'irori windows UI 日本語 '));
 const files = new FileService(path.join(base, 'device'));
 await files.init();
+const settings = new SettingsService(files.dataDir);
+await settings.save({ windowItems: { version: false, branch: false } });
 const kb = path.join(base, 'KB one');
 const other = path.join(base, 'KB two');
 await mkdir(kb);
@@ -21,11 +25,21 @@ await mkdir(other);
 const first = await files.register(kb, '一つ目のKB', 'personal');
 const second = await files.register(other, '二つ目のKB', 'personal');
 const workspaces = new WorkspaceService(files);
-await workspaces.save('最初の作業', [first.scopeId]);
-await workspaces.save('次の作業', [second.scopeId]);
+const firstProfile = await workspaces.save('最初の作業', [first.scopeId]);
+const secondProfile = await workspaces.save('次の作業', [second.scopeId]);
 await chooseJapanese(files.dataDir);
 const home = path.join(base, 'home');
 await mkdir(home);
+const you = new YourAiService(files.dataDir, home);
+const fallback = (await you.load()).root;
+const agentFolder = async (workspace: string, name: string) => {
+  const folder = path.join(base, name);
+  await mkdir(folder);
+  await writeFile(path.join(folder, 'AGENTS.md'), name);
+  return (await you.choose(workspace, folder, [kb, other])).path;
+};
+const agentA = await agentFolder(firstProfile.id, 'agent A');
+const agentB = await agentFolder(secondProfile.id, 'agent B');
 const env = { ...process.env, HOME: home, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
 const app = await electron.launch({
@@ -42,6 +56,9 @@ try {
   await terminalButton.click();
   const panel = page.getByRole('region', { name: '一つ目のKB のターミナル' });
   await expect(panel.locator('.terminal-state')).toHaveText('実行中');
+  const shown = (where: typeof page) =>
+    where.evaluate(async () => (await window.irori.yourAi()).root);
+  await expect.poll(() => shown(page)).toBe(agentA);
 
   // File > New Window opens a second window at the start screen.
   const [next] = await Promise.all([
@@ -51,11 +68,88 @@ try {
   next.on('pageerror', (error) => errors.push(String(error)));
   await expect(next.getByRole('heading', { name: 'ワークスペースを選択' })).toBeVisible();
   expect(await windowCount()).toBe(2);
+  // A new window at the start screen uses the default folder without resetting the first.
+  expect(await shown(next)).toBe(fallback);
+  expect(await shown(page)).toBe(agentA);
   // The workspace open in the first window cannot be removed from the second.
   await expect(next.getByRole('button', { name: '最初の作業 の登録を削除' })).toBeDisabled();
   await expect(next.getByRole('button', { name: '次の作業 の登録を削除' })).toBeEnabled();
+  // Both windows opened with explicit false values. A different choice in
+  // the second must keep the first window's change, even with both sheets open.
+  const setting = (where: typeof page, label: string) =>
+    where.locator('.settings-sheet').getByRole('switch', { name: label, exact: true });
+  for (const where of [page, next]) {
+    await where.getByRole('button', { name: /^設定/ }).click();
+    await where
+      .getByRole('navigation', { name: '設定の項目' })
+      .getByRole('button', { name: '画面に出すもの' })
+      .click();
+    await expect(setting(where, 'バージョン')).not.toBeChecked();
+  }
+  await setting(page, 'バージョン').check();
+  await expect(setting(next, 'バージョン')).toBeChecked();
+  await setting(next, 'ブランチ').check();
+  await expect(setting(page, 'ブランチ')).toBeChecked();
+  await expect
+    .poll(async () => (await settings.read()).windowItems)
+    .toEqual({ branch: true, version: true });
+  for (const where of [next, page]) await where.keyboard.press('Escape');
+
+  // A changed folder for the same workspace reaches an already open settings page.
+  await next.locator('.workspace-card').filter({ hasText: '最初の作業' }).click();
+  await expect.poll(() => shown(next)).toBe(agentA);
+  await next.getByRole('button', { name: /^設定/ }).click();
+  await next
+    .getByRole('navigation', { name: '設定の項目' })
+    .getByRole('button', { name: 'irori agent', exact: true })
+    .click();
+  const folder = next.locator('.settings-sheet .agent-folder-path');
+  const setup = next
+    .locator('.settings-sheet')
+    .getByRole('button', { name: '用意する', exact: true });
+  await expect(folder).toHaveText(agentA);
+  const choose = (target: string | null) =>
+    page.evaluate(({ id, target }) => window.irori.setIroriAgentFolder(id, target), {
+      id: firstProfile.id,
+      target,
+    });
+  await choose(null);
+  await expect(folder).toHaveText(fallback);
+  await expect(setup).toBeVisible();
+  await choose(agentA);
+  await expect(folder).toHaveText(agentA);
+  await expect(setup).toHaveCount(0);
+  await next.keyboard.press('Escape');
+  await next.getByRole('button', { name: 'ワークスペースを選択', exact: true }).click();
+  await expect.poll(() => shown(next)).toBe(fallback);
+  expect(await shown(page)).toBe(agentA);
   await next.locator('.workspace-card').filter({ hasText: '次の作業' }).click();
   await expect(next.getByRole('navigation', { name: 'ワークスペース' })).toContainText('次の作業');
+  await expect.poll(() => shown(next)).toBe(agentB);
+  // The same irori agent id resolves against the requesting window. Both
+  // terminals start through the host's serial queue while window B is in front.
+  const inspect = (where: typeof page) =>
+    where.evaluate(async () => {
+      const api = window.irori;
+      const { id } = await api.yourAi();
+      const file = await api.yourAiRead('AGENTS.md');
+      const schema = await api.readSchemaFile(id, 'AGENTS.md');
+      const session = await api.openTerminal(id, (await api.terminalShells())[0].id, 80, 24);
+      await api.closeTerminal(session.id);
+      return { file: file.text, schema: schema.text, cwd: session.cwd };
+    });
+  expect(await Promise.all([inspect(page), inspect(next)])).toEqual([
+    { file: 'agent A', schema: 'agent A', cwd: agentA },
+    { file: 'agent B', schema: 'agent B', cwd: agentB },
+  ]);
+  await page.evaluate(async () => {
+    const api = window.irori;
+    const { id } = await api.yourAi();
+    const { hash } = await api.readSchemaFile(id, 'AGENTS.md');
+    await api.writeSchemaFile(id, 'AGENTS.md', 'updated A', hash);
+  });
+  expect(await readFile(path.join(agentA, 'AGENTS.md'), 'utf8')).toBe('updated A');
+  expect(await readFile(path.join(agentB, 'AGENTS.md'), 'utf8')).toBe('agent B');
   // Each window keeps its own tabs.
   await expect(page.getByRole('navigation', { name: 'ワークスペース' })).not.toContainText(
     '次の作業',
@@ -117,6 +211,8 @@ try {
   await expect(tabOf(strip, '最初の作業')).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('.workspace-tab-drag')).toHaveCount(0);
   expect(await windowCount()).toBe(2);
+  await expect.poll(() => shown(page)).toBe(agentA);
+  await expect.poll(() => shown(moved)).toBe(agentB);
   await moved.screenshot({ path: 'test-results/irori-windows-moved.png' });
   // A window's only tab moves only onto another window's tabs (ADR 064): let go
   // anywhere else, it stays and nothing opens.

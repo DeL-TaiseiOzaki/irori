@@ -10,7 +10,7 @@ import type { WorkFolders } from './work-folders';
 import { readViewerBytes } from './files';
 import { readNoteComments } from './comments';
 import { resolveLink } from './links';
-import { readNotesDeclaration } from './notes';
+import { readNoteSettings } from './notes';
 import { readPageProperties } from './properties';
 import { referringLinks } from './relink';
 import { readSkillReach } from './skills';
@@ -68,7 +68,7 @@ export function vaultReads({
     ontologyPages: (id) => bundle.pages(id),
     skillReach: (id) => readSkillReach(files, id),
     workFolder: (scopeId) => work.folder(scopeId),
-    notesDeclaration: (id) => readNotesDeclaration(files, id),
+    notesDeclaration: (id) => readNoteSettings(files, id),
     pageProperties: (id) => readPageProperties(files, git, id),
     noteAuthorship: (id, p, text) => authorship.view({ scopeId: id, path: p }, text),
     noteComments: (id, p) => readNoteComments(files, id, p),

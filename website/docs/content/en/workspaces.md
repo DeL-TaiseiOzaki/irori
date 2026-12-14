@@ -56,4 +56,6 @@ Open up to three vaults from the same workspace side by side. Choose **Open a va
 
 Use **Files**, **Page**, **Agents** and **Terminal** in each lane header to choose what that lane shows. In narrow lanes, hover over an icon for its name. The × in the header closes that lane. Its shell keeps running and appears again when you return to the vault.
 
+Under **Settings → Terminal → Default local shell**, choose which shell to use the next time you open a local terminal. **Automatic** uses the first shell detected on this device. If your choice becomes unavailable, irori uses the same fallback. Running terminals keep their shell, and SSH terminals use the host's login shell.
+
 Drag a note, file or folder from one Knowledge onto a folder of the other to move it. When links between it and the notes that stay would break, irori says how many and asks first. Images pasted into a note go with it, as do its comments. Opening a file in another lane moves editing focus there and keeps the lanes in place.

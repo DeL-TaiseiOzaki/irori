@@ -10,6 +10,7 @@ import { Icon } from './Icon';
 import { t } from '../domain/i18n';
 import { errorText } from './ErrorMessage';
 import { hostEvents } from './host-events';
+import { currentTerminalShell } from './device-settings';
 import { terminalClipboardKey } from '../domain/terminal-keys';
 
 const host = window.irori;
@@ -147,7 +148,9 @@ export default function TerminalPanel({
         : await host.terminalShells();
       if (disposed) return;
       setShells(options);
-      const shell = options.find((item) => item.id === selected) ?? options[0];
+      // A stored id may name a shell since removed. Only use a current option.
+      const preferred = selected || currentTerminalShell();
+      const shell = options.find((item) => item.id === preferred) ?? options[0];
       if (!shell)
         throw Error(t('使用できるシェルが見つかりません。', 'No usable shell was found.'));
       setSelected(shell.id);

@@ -37,7 +37,7 @@ import {
   type NoteRef,
   type TrashedNote,
 } from '../domain/note-operations';
-import { defaultNoteDirectory } from '../domain/notes';
+import { defaultNoteDirectory, notesDeclarationFile } from '../domain/notes';
 import {
   defaultKnowledgeFolder,
   knowledgeFolder,
@@ -1703,41 +1703,79 @@ export class FileService {
       const directory = path.posix.dirname(rel);
       const parent = await this.noteDirectory(id, directory === '.' ? '' : directory, true);
       const filename = path.join(parent, path.posix.basename(rel));
-      const existing = await fs.lstat(filename).catch((error) => {
-        if (!isMissing(error)) throw error;
-      });
-      if (existing && (!existing.isFile() || existing.isSymbolicLink()))
+      return this.writeCheckedFile(id, rel, filename, text, expected);
+    });
+  }
+  /** A vault's own declaration, alongside scope.json. Never replace a draft or follow a link. */
+  async writeNotesFile(id: string, text: string, expected: string | null) {
+    return this.queue.run(async () => {
+      editableText(text);
+      const space = this.get(id);
+      if (!hasLayer(space, 'Knowledge_Base')) throw noLayer(space, 'Knowledge_Base');
+      const folder = await this.resolve(id, '.irori');
+      const filename = path.join(folder, 'notes.json');
+      if (
+        !reachedAsWritten(space.root, folder, '.irori') ||
+        owner(this.spaces, filename)?.scopeId !== id
+      )
+        throw Error('The declaration must be inside this vault’s .irori folder.');
+      const draft = await fs
+        .lstat(draftFile(this.dataDir, id, notesDeclarationFile))
+        .catch((error) => {
+          if (!isMissing(error)) throw error;
+        });
+      if (draft)
         throw Error(
-          t('生成先が通常のファイルではありません。', 'The output is not an ordinary file.'),
-        );
-      const changed = () =>
-        Error(
           t(
-            'CONFLICT: 生成先のファイルが変更されています。',
-            'CONFLICT: The output file has changed.',
+            '.irori/notes.json の下書きを先に保存してください。',
+            'Save the .irori/notes.json draft first.',
           ),
         );
-      // A previous version may have generated an oversized file. Hash it without
-      // loading its bytes into memory, retaining the ordinary replacement guard.
-      const unchanged = async () => {
-        if ((await stableHash(filename, changed)).hash !== expected) throw changed();
-      };
-      if (expected === null) {
-        if (existing)
-          throw Error(
-            t(
-              'CONFLICT: 生成先にファイルが作られています。',
-              'CONFLICT: A file was created at the output location.',
-            ),
-          );
-        await writeExclusive(filename, text);
-      } else {
-        if (!existing) throw changed();
-        await unchanged();
-        await replaceChecked(filename, text, existing.mode, unchanged);
-      }
-      return this.read(id, rel);
+      await this.writeCheckedFile(id, notesDeclarationFile, filename, text, expected);
     });
+  }
+  /** The caller has checked the parent directory and holds the file mutation queue. */
+  private async writeCheckedFile(
+    id: string,
+    rel: string,
+    filename: string,
+    text: string,
+    expected: string | null,
+  ) {
+    const existing = await fs.lstat(filename).catch((error) => {
+      if (!isMissing(error)) throw error;
+    });
+    if (existing && (!existing.isFile() || existing.isSymbolicLink()))
+      throw Error(
+        t('生成先が通常のファイルではありません。', 'The output is not an ordinary file.'),
+      );
+    const changed = () =>
+      Error(
+        t(
+          'CONFLICT: 生成先のファイルが変更されています。',
+          'CONFLICT: The output file has changed.',
+        ),
+      );
+    // A previous version may have generated an oversized file. Hash it without
+    // loading its bytes into memory, retaining the ordinary replacement guard.
+    const unchanged = async () => {
+      if ((await stableHash(filename, changed)).hash !== expected) throw changed();
+    };
+    if (expected === null) {
+      if (existing)
+        throw Error(
+          t(
+            'CONFLICT: 生成先にファイルが作られています。',
+            'CONFLICT: A file was created at the output location.',
+          ),
+        );
+      await writeExclusive(filename, text);
+    } else {
+      if (!existing) throw changed();
+      await unchanged();
+      await replaceChecked(filename, text, existing.mode, unchanged);
+    }
+    return this.read(id, rel);
   }
   /** Moves the note's bytes as they are; `rewriting` says its links will be rewritten after. */
   async moveNote(ref: NoteRef, destinationPath: string, rewriting = false): Promise<Document> {
