@@ -26,7 +26,7 @@ import { categoryIcon, categoryName } from '../domain/brains';
 import { classify, ownLayer } from '../domain/scopes';
 import { t } from '../domain/i18n';
 import { BrainTile } from './BrainTile';
-import { EntryMenu, ExplorerItems, entryActions, type Explorer } from './EntryActions';
+import { CreateMenu, EntryMenu, ExplorerItems, entryActions, type Explorer } from './EntryActions';
 import { entryNameError } from '../domain/connections';
 import { errorText } from './ErrorMessage';
 import { parentPath } from '../domain/paths';
@@ -627,6 +627,29 @@ export function Tree({
 function addingOnly(explorer?: Explorer): Explorer | undefined {
   return explorer && { ...explorer, actions: [], moveFrom: undefined };
 }
+function LayerCreate({
+  space,
+  layer,
+  explorer,
+  onNewNote,
+}: {
+  space: Space;
+  layer: 'Knowledge_Base' | 'contents';
+  explorer?: Explorer;
+  onNewNote?: () => void;
+}) {
+  if (layer === 'contents' && ownLayer(space) !== 'contents') return null;
+  const title = layerLabel(space, layer);
+  return (
+    <CreateMenu
+      explorer={explorer}
+      directory={layer === 'Knowledge_Base' ? knowledgeFolder(space) : ''}
+      label={t(`${title} に新規作成`, `Create in ${title}`)}
+      onNewNote={onNewNote}
+    />
+  );
+}
+
 function SectionAction({
   icon,
   label,
@@ -812,6 +835,7 @@ export function VaultSections({
               <Icon name={layerIcons[layer]} size={15} strokeWidth={1.9} className="layer-icon" />
               <span>{layerLabel(space, layer)}</span>
             </span>
+            {explorer && <LayerCreate space={space} layer={layer} explorer={explorer} />}
           </div>
           <div className="section-body">
             {layer === 'Knowledge_Base' ? (
@@ -1019,17 +1043,11 @@ export const BrainPanel = memo(function BrainPanel({
             onClick={onDaily}
           />
         )}
-        <SectionAction
-          icon="plus"
-          label={t(`${space.name} にノートを作成`, `Create a note in ${space.name}`)}
-          disabled={locked}
-          onClick={onNewNote}
-        />
-        <SectionAction
-          icon="folderPlus"
-          label={t('新しいフォルダ', 'New folder')}
-          disabled={locked || !explorer}
-          onClick={() => explorer?.create(knowledgeFolder(space), 'folder')}
+        <LayerCreate
+          space={space}
+          layer="Knowledge_Base"
+          explorer={locked ? undefined : explorer}
+          onNewNote={onNewNote}
         />
         <SectionAction
           icon="graph"
@@ -1044,22 +1062,7 @@ export const BrainPanel = memo(function BrainPanel({
       <>
         {/* The vault's own files in Contents (ADR 071) take new entries at its root,
             as Knowledge's do at its folder, on an SSH host too (ADR 084). */}
-        {ownLayer(space) === 'contents' && (
-          <>
-            <SectionAction
-              icon="plus"
-              label={t('新しいノート', 'New note')}
-              disabled={locked || !explorer}
-              onClick={() => explorer?.create('', 'note')}
-            />
-            <SectionAction
-              icon="folderPlus"
-              label={t('新しいフォルダ', 'New folder')}
-              disabled={locked || !explorer}
-              onClick={() => explorer?.create('', 'folder')}
-            />
-          </>
-        )}
+        <LayerCreate space={space} layer="contents" explorer={locked ? undefined : explorer} />
         <SectionAction
           icon="cloudConnect"
           label={t(`${space.name} のクラウド接続`, `Cloud connection for ${space.name}`)}

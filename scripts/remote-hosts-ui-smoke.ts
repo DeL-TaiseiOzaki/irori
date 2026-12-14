@@ -312,7 +312,7 @@ try {
   const welcome = knowledge.getByRole('button', { name: 'welcome', exact: true });
   await expect(welcome).toBeVisible();
   // Its knowledge is edited from the window as a vault's here is (ADR 085).
-  await expect(panel.getByRole('button', { name: 'Remote notes にノートを作成' })).toBeVisible();
+  await expect(knowledge.getByRole('button', { name: 'Knowledge に新規作成' })).toBeVisible();
   await welcome.click({ button: 'right' });
   for (const name of ['開く', '名前を変更', '移動', '削除', 'コピー', '切り取り'])
     await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible();
@@ -443,7 +443,8 @@ try {
     .poll(() => readFile(welcomeFile, 'utf8'), { timeout: 15_000 })
     .toContain('This note lives on the SSH host. Edited here.');
   // A new note is written there, deleted to the deleted notes there, and restored.
-  await panel.getByRole('button', { name: 'Remote notes にノートを作成' }).click();
+  await knowledge.getByRole('button', { name: 'Knowledge に新規作成' }).click();
+  await page.getByRole('menuitem', { name: '新しいノート', exact: true }).click();
   const create = page.getByRole('dialog', { name: 'ノートを作成', exact: true });
   await create.getByLabel('ノート名', { exact: true }).fill('ideas');
   await create.getByLabel('保存先フォルダー', { exact: true }).fill('Knowledge_Base');

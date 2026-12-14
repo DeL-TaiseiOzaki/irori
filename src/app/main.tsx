@@ -1,6 +1,14 @@
 import { Kbd } from '@astryxdesign/core/Kbd';
 import { classify, isPropertyPage } from '../domain/scopes';
-import { agentWord, hasLayer, kindWord, layerFolder, movedPath, noLayer } from '../domain/layers';
+import {
+  agentWord,
+  hasLayer,
+  kindWord,
+  knowledgeFolder,
+  layerFolder,
+  movedPath,
+  noLayer,
+} from '../domain/layers';
 import { defaultNoteDirectoryOf } from '../domain/notes';
 import { useDraft, flushDrafts } from './useDraft';
 import { stripIndexAt, WorkspaceTabs } from './WorkspaceTabs';
@@ -101,7 +109,6 @@ import { useChoice } from './useChoice';
 import { baseName, parentPath } from '../domain/paths';
 import { t } from '../domain/i18n';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
-import { ArrowFillButton } from './obsidian/ArrowFillButton';
 import {
   Group as PaneGroup,
   type Layout,
@@ -210,7 +217,6 @@ import { useStableFunctions } from './useStableFunctions';
 import { anyRevision, bumpRevision, noRevisions, scopeRevision } from '../domain/revisions';
 import { BrainPanel, type BrainMode } from './BrainPanel';
 import { SchemaEditor, SchemaList, type SchemaTarget } from './SchemaSettings';
-import { BrainTile } from './BrainTile';
 import { BrainHome } from './BrainHome';
 import { BrainSettings } from './BrainSettings';
 import { Crumbs, fileCrumbs, NoteInfo, NoteMenu } from './NoteBar';
@@ -1847,6 +1853,35 @@ function App() {
       return;
     }
     if ((e.target as HTMLElement).closest('.terminal-panel')) return;
+    // New file beside the document, or in the vault's own files from home.
+    if (
+      (e.metaKey || e.ctrlKey) &&
+      e.code === 'KeyN' &&
+      !e.shiftKey &&
+      !e.altKey &&
+      !e.defaultPrevented &&
+      !e.isComposing &&
+      !startup &&
+      level === 'brain' &&
+      active &&
+      !gitBusy &&
+      !connecting &&
+      !document.querySelector('dialog[open]')
+    ) {
+      e.preventDefault();
+      const beside =
+        view === 'note' &&
+        doc?.scopeId === active.scopeId &&
+        !doc.readOnly &&
+        classify(active, doc.path) !== 'schema';
+      const directory = beside
+        ? parentPath(doc.path)
+        : hasLayer(active, 'Knowledge_Base')
+          ? knowledgeFolder(active)
+          : '';
+      act.createIn(active, directory, 'file');
+      return;
+    }
     if ((e.metaKey || e.ctrlKey) && e.key === 's') {
       e.preventDefault();
       void save();
@@ -4864,6 +4899,7 @@ function App() {
                               onOpen={(entry) => void open(active, entry)}
                               onDaily={openDaily}
                               onNewNote={() => newNoteIn(active)}
+                              explorer={explorer}
                               onRefresh={act.refreshBrain}
                               onGraph={act.showGraph}
                               onConnect={act.connectHere}
@@ -4874,39 +4910,14 @@ function App() {
                           ) : (
                             !doc && (
                               <div className="welcome">
-                                {active ? (
-                                  <BrainTile space={active} size={64} />
-                                ) : (
-                                  <img
-                                    className="welcome-mark"
-                                    src={appIcon}
-                                    alt=""
-                                    width="64"
-                                    height="64"
-                                  />
-                                )}
+                                <img
+                                  className="welcome-mark"
+                                  src={appIcon}
+                                  alt=""
+                                  width="64"
+                                  height="64"
+                                />
                                 <div className="welcome-actions">
-                                  <ArrowFillButton
-                                    disabled={
-                                      !active || connecting || !hasLayer(active, 'Knowledge_Base')
-                                    }
-                                    onClick={() => {
-                                      setNoteDirectory(defaultNoteDirectory);
-                                      setNewNote(true);
-                                    }}
-                                  >
-                                    {t('新しいノートを作成', 'Create a new note')}
-                                  </ArrowFillButton>
-                                  {notesDeclared?.daily && (
-                                    <Button
-                                      variant="secondary"
-                                      size="md"
-                                      label={t('今日のノート', "Today's note")}
-                                      icon={<Icon name="calendar" size={15} />}
-                                      disabled={!active || connecting}
-                                      onClick={openDaily}
-                                    />
-                                  )}
                                   <Button
                                     variant="secondary"
                                     size="md"
@@ -5378,6 +5389,8 @@ function App() {
                       );
                 })()
                   .then((d) => {
+                    const target = workspaceSpaces.find((space) => space.scopeId === d.scopeId);
+                    if (target) setActive(target);
                     show(d);
                     closeNewNote();
                     setNoteName('');
@@ -5465,13 +5478,12 @@ function App() {
           onDone={(entry) => {
             bump(newEntry.scopeId);
             setStatus(t(`${entry.name} を作成`, `Created ${entry.name}`));
-            // A new text file opens for writing; another kind waits for its application.
-            if (
-              !entry.directory &&
-              opensInIrori(entry.path) &&
-              active?.scopeId === newEntry.scopeId
-            )
-              void open(active, entry);
+            // Open the empty text file in its own vault, including a lane beside
+            // this one. A zero-byte image or document cannot be previewed yet.
+            if (!entry.directory && opensInIrori(entry.path) && !viewerKind(entry.path)) {
+              const target = workspaceSpaces.find((space) => space.scopeId === newEntry.scopeId);
+              if (target) void open(target, entry);
+            }
           }}
           onClose={() => setNewEntry(undefined)}
         />

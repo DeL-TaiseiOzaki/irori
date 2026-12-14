@@ -268,7 +268,8 @@ try {
     .getByRole('button', { name: 'vault agent を閉じる', exact: true })
     .click();
 
-  await page.getByRole('button', { name: / にノートを作成$/ }).click();
+  await page.getByRole('button', { name: / に新規作成$/ }).click();
+  await page.getByRole('menuitem', { name: '新しいノート', exact: true }).click();
   const create = page.getByRole('dialog', { name: 'ノートを作成', exact: true });
   await create.getByLabel('ノート名', { exact: true }).fill('整理前');
   await create.getByLabel('保存先フォルダー', { exact: true }).fill(customDirectory);

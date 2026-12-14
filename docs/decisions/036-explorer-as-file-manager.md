@@ -25,11 +25,21 @@ Explorer or Finder does. Until 0.2.1:
    files and folders dropped from the file manager are copied in, a folder with
    everything inside it except hidden entries (0.2.5). A closed folder held
    under a drag opens.
+
+   From 0.3.50 the **+** on a writable layer heading and **New** on the vault
+   home offer **New file**, **New note** and **New folder**. The note action
+   keeps the declared destination and properties for Knowledge. **New file**
+   uses the exact name, even without an extension, and creates an empty file.
+   Ctrl/Cmd+N opens that dialog beside the current editable file, or in the
+   default layer folder from home. The destination can be changed before creation.
 2. **What may change.** In Knowledge, every file and folder except the
    knowledge folder itself, whose name belongs to the vault settings (ADR 024).
    In Contents, what an editable connected folder holds; the connected folder's
-   own name stays with the connection dialog. Hidden names are refused in
-   Knowledge, since they are Schema there. A folder that holds another vault or
+   own name stays with the connection dialog. A dotfile typed inside a
+   Knowledge folder stays in Knowledge. At the vault root a new empty file
+   such as `.env` belongs to Schema, including when Contents holds the vault's
+   own files. This exception never accepts an upload, folder, path separator
+   or the names `.git` and `.irori`. A folder that holds another vault or
    a contents folder is neither moved nor deleted.
 3. **Never replace.** A new file or folder refuses a name its folder holds in
    any case or normalization. A file brought in instead takes the first free

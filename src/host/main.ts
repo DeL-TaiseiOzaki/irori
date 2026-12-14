@@ -50,7 +50,7 @@ import { SettingsService } from './settings';
 import { SearchService } from './search';
 import { knowledgeEdits } from './knowledge-edits';
 import { renameLayerFolder } from './layer-folders';
-import { appendUpload, discardUpload, writeNewEntry } from './entries';
+import { appendUpload, discardUpload, isNewRootSchemaFile, writeNewEntry } from './entries';
 import { broughtChunkBytes, entryNameError } from '../domain/connections';
 import {
   copiedPiece,
@@ -1098,7 +1098,8 @@ app
       createEntry: (scopeId, directory, entry) =>
         changeFiles(() =>
           changed(scopeId, () =>
-            classify(files.get(scopeId), directory) === 'contents'
+            classify(files.get(scopeId), directory) === 'contents' &&
+            !isNewRootSchemaFile(directory, entry)
               ? cloud.createEntry(scopeId, directory, entry)
               : files.createEntry(scopeId, directory, entry),
           ),

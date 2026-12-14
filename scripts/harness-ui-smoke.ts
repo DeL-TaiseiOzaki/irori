@@ -151,8 +151,12 @@ try {
       // the prompt before testing cancellation/restart of a dispatched turn.
       await expect.poll(async () => (await requests()).length).toBe(3);
       // A run holds what would move under the agent, but notes, files and connections may be added.
-      await expect(page.getByRole('button', { name: 'ハーネス検証 にノートを作成' })).toBeEnabled();
-      await expect(page.getByRole('button', { name: '新しいフォルダ', exact: true })).toBeEnabled();
+      const addEntry = page.getByRole('button', { name: 'Knowledge に新規作成' });
+      await expect(addEntry).toBeEnabled();
+      await addEntry.click();
+      for (const name of ['新しいファイル', '新しいノート', '新しいフォルダ'])
+        await expect(page.getByRole('menuitem', { name, exact: true })).toBeEnabled();
+      await page.keyboard.press('Escape');
       await expect(page.getByRole('button', { name: 'note', exact: true })).toHaveAttribute(
         'draggable',
         'false',

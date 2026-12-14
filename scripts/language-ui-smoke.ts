@@ -112,7 +112,9 @@ try {
   await expect(search).toHaveCount(0);
   visited.push('search dialog');
 
-  await page.getByRole('button', { name: 'Create a note in Research', exact: true }).click();
+  await page.getByRole('button', { name: 'Create in Knowledge', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'New file', exact: true })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'New note', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await japaneseLeft(page, 'the note creation dialog');
   await page.keyboard.press('Escape');
