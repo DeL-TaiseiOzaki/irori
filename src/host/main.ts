@@ -1921,7 +1921,18 @@ app
         });
         if (answer.response !== 1) return false;
       }
-      await externalAccess?.close();
+      try {
+        await externalAccess?.close();
+      } catch {
+        await dialog.showMessageBox(front(), {
+          type: 'error',
+          message: t(
+            '外部ツールの仕事を保存できませんでした。保存先を確認して、もう一度お試しください。',
+            'Could not save external jobs. Check their local storage and try again.',
+          ),
+        });
+        return false;
+      }
       await routines.stopAll();
       await agents.cancel();
       try {

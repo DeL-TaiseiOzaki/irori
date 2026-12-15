@@ -664,6 +664,7 @@ test('an event persistence failure is surfaced to clients and close rather than 
     (job) => !!job.runId,
   );
   const filename = path.join(f.data, 'external-access/jobs', `${job.id}.json`);
+  assert.equal((await request(owner.descriptor, `/v1/jobs/${job.id}`)).status, 200);
   await rm(filename);
   await mkdir(filename);
   f.service.onAgentEvent({
@@ -677,5 +678,17 @@ test('an event persistence failure is surfaced to clients and close rather than 
     (reply) => reply.status === 503,
   );
   assert.equal(failed.body.error.code, 'STORAGE_ERROR');
-  await assert.rejects(f.service.close(), /ordinary file|could not be saved/);
+  const failure = { message: 'External job state could not be saved before closing.' };
+  await assert.rejects(f.service.close(), failure);
+  // The failed close stays failed; a later shutdown must not claim the bytes were saved.
+  await assert.rejects(f.service.close(), failure);
+  assert.ok(f.cancelled.includes(job.runId!));
+  // Once the storage is repaired, retry writes the interrupted record and its partial result.
+  await rm(filename, { recursive: true });
+  await f.service.close();
+  const saved = JSON.parse(await readFile(filename, 'utf8')) as ExternalJob;
+  assert.equal(saved.state, 'interrupted');
+  assert.equal(saved.result, 'Must not silently succeed.');
+  await f.service.init();
+  assert.equal(f.service.jobs()[0].state, 'interrupted');
 });

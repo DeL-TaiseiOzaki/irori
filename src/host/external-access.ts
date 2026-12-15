@@ -145,6 +145,7 @@ export class ExternalAccessService {
   private server?: http.Server;
   private address?: string;
   private closing = false;
+  private closeTask?: Promise<void>;
   private ready = false;
   private generation = 0;
   private persistenceFailure?: unknown;
@@ -173,6 +174,11 @@ export class ExternalAccessService {
       );
     if (!this.ready || this.closing)
       problem('OFFLINE', 503, 'irori external access is not available.');
+  }
+  private checkConnection(connection: ConnectionRecord) {
+    this.checkReady();
+    if (this.records.get(connection.id) !== connection || connection.revokedAt)
+      problem('UNAUTHORIZED', 401, 'The external connection was revoked or irori restarted.');
   }
   private summary(record: ConnectionRecord): ExternalConnection {
     const { token: _token, ...value } = record;
@@ -235,7 +241,9 @@ export class ExternalAccessService {
 
   async init(): Promise<void> {
     if (this.ready || this.server) throw Error('External access is already initialized.');
+    await this.closeTask?.catch(() => {});
     await this.queue.idle();
+    this.closeTask = undefined;
     this.generation++;
     this.closing = false;
     this.persistenceFailure = undefined;
@@ -355,7 +363,9 @@ export class ExternalAccessService {
       .map(copy);
   }
   private async info(record: ConnectionRecord): Promise<ExternalInfo> {
+    this.checkConnection(record);
     const catalog = await this.host.catalog();
+    this.checkConnection(record);
     const workspace = catalog.workspaces.find((item) => item.id === record.workspaceId);
     if (!workspace) problem('FORBIDDEN', 403, 'The selected workspace is no longer available.');
     const ids = new Set(record.scopeIds.filter((id) => workspace.scopeIds.includes(id)));
@@ -376,6 +386,7 @@ export class ExternalAccessService {
 
   async createConnection(value: ExternalConnectionInput): Promise<ExternalConnection> {
     this.checkReady();
+    const generation = this.generation;
     const parsed = externalConnectionInput.safeParse(value);
     if (!parsed.success)
       problem('INVALID_REQUEST', 400, 'The external connection could not be read.');
@@ -392,6 +403,8 @@ export class ExternalAccessService {
       problem('FORBIDDEN', 403, 'Choose local vaults of the selected workspace.');
     return this.queue.run(async () => {
       this.checkReady();
+      if (generation !== this.generation)
+        problem('OFFLINE', 503, 'irori restarted before the connection could be created.');
       if (this.records.size >= connectionLimit)
         problem('CAPACITY', 409, 'External connection storage is full.');
       if (
@@ -568,9 +581,9 @@ export class ExternalAccessService {
     if (!job || job.connectionId !== connection.id)
       problem('NOT_FOUND', 404, 'No such external job.');
     const snapshot = cancelling
-      ? await this.cancelJob(job)
+      ? await this.cancelJob(job, connection)
       : await this.queue.run(async () => {
-          this.checkReady();
+          this.checkConnection(connection);
           const snapshot = copy(job);
           await this.persistJob(snapshot);
           return snapshot;
@@ -585,9 +598,7 @@ export class ExternalAccessService {
     if (!connection.allowJobs)
       problem('FORBIDDEN', 403, 'This connection cannot start native-agent jobs.');
     const previous = await this.queue.run(async () => {
-      this.checkReady();
-      if (connection.revokedAt)
-        problem('UNAUTHORIZED', 401, 'The external connection was revoked.');
+      this.checkConnection(connection);
       const existing = [...this.jobRecords.values()].find(
         (job) => job.connectionId === connection.id && job.requestKey === input.requestKey,
       );
@@ -601,9 +612,7 @@ export class ExternalAccessService {
     if (!info.vaults.some((vault) => vault.scopeId === input.scopeId))
       problem('FORBIDDEN', 403, 'That vault is not granted to this connection.');
     const accepted = await this.queue.run(async () => {
-      this.checkReady();
-      if (connection.revokedAt)
-        problem('UNAUTHORIZED', 401, 'The external connection was revoked.');
+      this.checkConnection(connection);
       const existing = [...this.jobRecords.values()].find(
         (job) => job.connectionId === connection.id && job.requestKey === input.requestKey,
       );
@@ -730,9 +739,9 @@ export class ExternalAccessService {
       this.scheduleSave(job);
     });
   }
-  private async cancelJob(job: ExternalJob): Promise<ExternalJob> {
+  private async cancelJob(job: ExternalJob, connection: ConnectionRecord): Promise<ExternalJob> {
     const snapshot = await this.queue.run(async () => {
-      this.checkReady();
+      this.checkConnection(connection);
       if (!terminal.has(job.state)) {
         job.state = job.runId || job.conversationId ? 'cancel_requested' : 'cancelled';
         delete job.attention;
@@ -787,31 +796,49 @@ export class ExternalAccessService {
   }
 
   async close(): Promise<void> {
-    if (this.closing) return;
+    this.closeTask ??= this.closeOnce().catch((error) => {
+      this.closeTask = undefined;
+      throw error;
+    });
+    return this.closeTask;
+  }
+
+  private async closeOnce(): Promise<void> {
     this.generation++;
     this.closing = true;
     this.ready = false;
     const server = this.server;
     this.server = undefined;
+    for (const job of this.jobRecords.values())
+      if (!terminal.has(job.state) && job.runId) this.cancelInBackground(job.runId);
     if (server) {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
-    await this.queue.run(async () => {
-      for (const job of this.jobRecords.values()) {
-        if (terminal.has(job.state)) continue;
-        job.state = 'interrupted';
-        job.error = 'irori stopped before this job completed.';
-        delete job.attention;
-        this.changed(job);
-        await this.persistJob(job);
-        if (job.runId) this.cancelInBackground(job.runId);
-      }
-      for (const record of this.records.values())
-        if (!record.revokedAt && (await this.descriptorOwned(record)))
-          await writeLocalJson(this.descriptorPath(record.name), this.descriptor(record, false));
-    });
+    try {
+      await this.queue.run(async () => {
+        const retry = this.persistenceFailure !== undefined;
+        for (const job of this.jobRecords.values()) {
+          const unfinished = !terminal.has(job.state);
+          if (unfinished) {
+            job.state = 'interrupted';
+            job.error = 'irori stopped before this job completed.';
+            delete job.attention;
+            this.changed(job);
+          }
+          if (unfinished || retry) await this.persistJob(job);
+        }
+        for (const record of this.records.values())
+          if (!record.revokedAt && (await this.descriptorOwned(record)))
+            await writeLocalJson(this.descriptorPath(record.name), this.descriptor(record, false));
+        this.persistenceFailure = undefined;
+      });
+    } catch (error) {
+      this.persistenceFailure = error;
+    }
     if (this.persistenceFailure)
-      throw Error('External job state could not be saved before closing.');
+      throw Error('External job state could not be saved before closing.', {
+        cause: this.persistenceFailure,
+      });
   }
 }
