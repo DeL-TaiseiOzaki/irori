@@ -11,13 +11,18 @@ native agent while no internal irori agent request is running.
    the local vaults the tool can address.
 3. To allow work, enable **Allow requests for agent work** and choose its CLI
    and access mode. Without this, the connection reads metadata only.
-4. Use the matching `irori-cli` 0.2 development build on this computer:
+4. Install [irori-cli 0.2.0 preview](https://github.com/DeL-TaiseiOzaki/irori-cli/releases/tag/v0.2.0)
+   on this computer:
 
    ```sh
    irori-cli --connection default info --json
    irori-cli --connection default jobs start 'My vault' 'Update the plan.' --request-key plan-2026-12-16 --json
    irori-cli --connection default jobs wait <job-id> --json
    ```
+
+The CLI release also contains a Claude Desktop MCPB and a local ChatGPT plugin
+ZIP. Their [setup guide](https://github.com/DeL-TaiseiOzaki/irori-cli/blob/v0.2.0/docs/DESKTOP-PACKAGES.md)
+describes Node selection, connection settings and the remaining device checks.
 
 The connection file location is shown in settings. With a custom app data
 profile, use the CLI's `--connection-file <absolute path>` option. The file is
