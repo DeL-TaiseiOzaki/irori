@@ -27,6 +27,7 @@ import { newComment } from './comments';
 import { attachmentByteLimit } from './attachments';
 import { broughtChunkBytes } from './connections';
 import { passphraseLength } from './environment';
+import { externalConnectionInput } from './external-access';
 import { overviewViews, tabLevels } from './workspace-tabs';
 
 const id = z.uuid(),
@@ -82,6 +83,10 @@ const cols = z.number().int().min(2).max(500),
 
 // This registry is also the preload allowlist. Every HostAPI request must have a validator.
 export const hostArguments = {
+  externalConnections: z.tuple([]),
+  createExternalConnection: z.tuple([externalConnectionInput]),
+  revokeExternalConnection: z.tuple([id]),
+  externalJobs: z.tuple([]),
   draftRead: z.tuple([draftKey]),
   draftWrite: z.tuple([draftKey, draftValue, draftRevision]),
   checkForUpdates: z.tuple([]),

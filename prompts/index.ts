@@ -21,3 +21,4 @@ export * from './irori-agent-skills';
 export * from './shared-schema';
 export * from './folder-schema';
 export * from './schema-hooks';
+export * from './external-job';

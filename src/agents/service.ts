@@ -814,8 +814,8 @@ export class AgentService {
       next.item.id,
     );
   }
-  async startAccepted(input: StartRun, queuedId?: string) {
-    const id = this.start(input, queuedId);
+  async startAccepted(input: StartRun, queuedId?: string, title?: string) {
+    const id = this.start(input, queuedId, undefined, undefined, title);
     await this.runs.get(id)!.accepted;
     return id;
   }

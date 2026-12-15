@@ -8,6 +8,7 @@ import { UpdateNotice, updateWaiting, useUpdateState } from './UpdateNotice';
 import { AccountSection, RestoreEnvironment } from './AccountSync';
 import { IroriAgentFolderSection } from './IroriAgentFolder';
 import { RemoteHostsSettings, useRemoteHosts } from './RemoteHosts';
+import { ExternalConnectionsSettings } from './ExternalConnections';
 import { appVersion } from './branding';
 import { ErrorMessage } from './ErrorMessage';
 import { shortcut } from './shortcuts';
@@ -210,6 +211,12 @@ const parts = [
   { id: 'agents', group: 'agents', icon: 'users', label: () => t('共通', 'Shared') },
   { id: 'irori-agent', group: 'agents', icon: 'agent', label: () => 'irori agent' },
   { id: 'vault-agent', group: 'agents', icon: 'layers', label: () => 'vault agent' },
+  {
+    id: 'external-tools',
+    group: 'agents',
+    icon: 'link',
+    label: () => t('外部ツール', 'External tools'),
+  },
   {
     id: 'routines',
     group: 'automation',
@@ -792,6 +799,8 @@ export function Settings({
         };
       case 'irori-agent':
         return { text: '' };
+      case 'external-tools':
+        return { text: t('CLI・MCP の接続と仕事', 'CLI and MCP connections and jobs') };
       case 'vault-agent':
         return { text: vaultAgent ? t('オン', 'On') : t('オフ', 'Off') };
       case 'routines':
@@ -1244,6 +1253,7 @@ export function Settings({
         onVaultRemoved={workspace?.onVaultRemoved}
       />
     ),
+    'external-tools': () => <ExternalConnectionsSettings workspaceId={workspace?.id} />,
     account: () => (
       <Group>
         <div className="settings-item">
@@ -1369,6 +1379,20 @@ const searchLabels = (): Record<PartId, readonly string[]> => ({
   routines: ['JavaScript', 'Python'],
   terminal: terminalShellLabel,
   'ssh-hosts': ['SSH ホスト', 'SSH hosts', 'ホストを追加', 'Add host'],
+  'external-tools': [
+    '外部ツール',
+    'External tools',
+    '接続を作成',
+    'Create connection',
+    '接続を失効',
+    'Revoke connection',
+    '最近の仕事',
+    'Recent jobs',
+    '接続 ID',
+    'Connection ID',
+    '仕事のアクセス',
+    'Job access',
+  ],
   account: [
     'Git の作成者',
     'Git author',
@@ -1404,6 +1428,8 @@ const partKeywords: Record<PartId, string> = {
   routines: 'routines node uv automation run ルーティン 自動化 定期実行 スクリプト 実行環境',
   terminal: 'terminal shell ターミナル シェル bash zsh powershell cmd',
   'ssh-hosts': 'remote server ssh host リモート サーバー 接続',
+  'external-tools':
+    'external tools cli mcp incur connection jobs desktop plugin Claude ChatGPT Dots Duet 外部ツール 接続 仕事 許可 失効',
   account:
     'account アカウント github sync backup restore ' +
     environmentRepository +
