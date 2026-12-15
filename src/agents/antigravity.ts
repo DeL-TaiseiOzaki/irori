@@ -14,6 +14,16 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
     : undefined;
 
 /**
+ * A saved conversation can still use an earlier --add-dir for run_command.
+ * Bind the session to the folders irori will recreate on each turn. With no
+ * extra folders the checkout alone still identifies the workspace (ADR 017).
+ */
+export function antigravityWorkspace(cwd: string, hookFolder?: string, skillFolder?: string) {
+  const folders = [hookFolder, skillFolder].filter((dir): dir is string => !!dir);
+  return { hookFolder, folders, key: [cwd, ...folders].join('\0') };
+}
+
+/**
  * The arguments of one Antigravity CLI (`agy`) turn. `--input-format
  * stream-json` reads the prompt from stdin, so it has no command-line length
  * limit and is never shell-interpreted. `--add-dir` makes the checkout the
