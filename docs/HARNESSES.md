@@ -49,6 +49,15 @@ seen to fail sign-in at once in this mode, and nothing more. irori gives it no
 person-lines hook and no sub-agents; the irori agent hands work over with
 `irori call`.
 
+From 0.3.53, irori gives the Antigravity CLI the same hook folder path on each
+run of a conversation, including on SSH hosts. The CLI can retain workspace
+paths across `--conversation` and fail to start `run_command` if a folder has
+disappeared. irori writes a fresh hook file for each run and removes the folder
+before the next run can start. The native session's workspace digest covers the
+checkout and the hook and copied skill folders passed with `--add-dir`. If those
+folders change, irori continues with the conversation history in a new CLI
+session (ADR 017). Attachments already live for the life of the conversation.
+
 Model selection, 2026-09-27: every CLI's composer offers its models in the conversation's menu (one button
 under the instruction box since 0.2.63,
 [ADR 059](decisions/059-the-window-shows-the-work.md); a pill of its own

@@ -24,7 +24,7 @@ import { rm } from 'node:fs/promises';
 import writeFileAtomic from 'write-file-atomic';
 import { agentIds, agentNames } from '../domain/types';
 import { defaultAgentAccess, requireAgentAccess } from '../domain/agent-access';
-import { runAntigravity } from './antigravity';
+import { antigravityWorkspace, runAntigravity } from './antigravity';
 import { codexServer, initializeCodex, refuseCodex } from './codex';
 import { ModelCatalog } from './models';
 import { CommandCatalog, codexSkills, commandWords } from './commands';
@@ -111,7 +111,7 @@ import {
   codexHookConfig,
   forwardedHookBridge,
   pruneAntigravityHookFolders,
-  type BridgeEvent,
+  writeAntigravityHooks,
 } from './hook-bridge';
 import { commentsCount, readNoteComments } from '../host/comments';
 import {
@@ -250,12 +250,13 @@ const atLeast = (version: number[], than: number[]) => {
     if ((version[i] ?? 0) !== than[i]) return (version[i] ?? 0) > than[i];
   return true;
 };
+const forwardedEvents = (hooks?: RunHooks) =>
+  (hooks?.runner.events() ?? []).filter((event) =>
+    ['PreToolUse', 'PostToolUse', 'PreCompact', 'SubagentStart', 'SubagentStop'].includes(event),
+  );
 /** What a CLI is started with besides the request, made once per run (ADR 058). */
 type CliSetup = {
   env?: NodeJS.ProcessEnv;
-  /** Folders added to the CLI's workspace: the Antigravity CLI's folder of hooks. */
-  folders: string[];
-  closers: (() => void)[];
   /** Codex and the Antigravity CLI: their own hooks hand irori events through this. */
   forwarded?: Awaited<ReturnType<typeof forwardedHookBridge>>;
   /** Codex: the events its hooks hand irori. */
@@ -304,8 +305,10 @@ type Run = {
   progressed?: boolean;
   /** The vaults this run's hand-offs reached. */
   reached: Set<string>;
-  /** The digest of the checkout the run works in, kept with its native session. */
+  /** The digest of the workspace the run works in, kept with its native session. */
   root?: string;
+  /** The workspace folders needed to resume the Antigravity CLI. */
+  antigravity?: ReturnType<typeof antigravityWorkspace>;
   /**
    * What the run's native session had heard before this run, when it goes on
    * from one: the digests of the shared Schema, the introduction (ADR 039) and
@@ -511,6 +514,7 @@ export class AgentService {
   // Runs by id: one per conversation, and an owner's conversations run side by
   // side in its checkout, as Claudian's tabs do in one vault (ADR 020).
   private runs = new Map<string, Run>();
+  private readonly foldersPruned: Promise<unknown>;
   // Conversations an instruction is being sent to now, so one goes at a time.
   private sendingNow = new Set<string>();
   private device: DeviceIdentity;
@@ -581,11 +585,12 @@ export class AgentService {
     this.attachments = new AttachmentStore(files.dataDir);
     void this.attachments.prune().catch(() => {});
     void pruneClaudeSkills(files.dataDir, (id) => this.runs.has(id)).catch(() => {});
-    void pruneGivenSkills(files.dataDir, (id) =>
-      [...this.runs.values()].some((run) => run.conversationId === id),
-    ).catch(() => {});
-    // Folders of hooks a run that did not end left for the Antigravity CLI (ADR 058).
-    void pruneAntigravityHookFolders(files.dataDir, (id) => this.runs.has(id)).catch(() => {});
+    // Startup cleanup must finish before a resumed conversation reuses either path.
+    const live = (id: string) => !!this.conversationRun(id);
+    this.foldersPruned = Promise.allSettled([
+      pruneGivenSkills(files.dataDir, live),
+      pruneAntigravityHookFolders(files.dataDir, live),
+    ]);
     void pruneCodexRoles(files.dataDir, (id) => this.runs.has(id)).catch(() => {});
     // An unwritable history is a whole-device fault, so every run stops.
     this.conversations = new ConversationStore(
@@ -1738,50 +1743,26 @@ export class AgentService {
       });
     return true;
   }
-  /**
-   * What the run's CLI is started with besides the request, made once per run
-   * (ADR 058, 066): the Schema's hooks through the CLI's own hooks, and the
-   * folder of the shared Schema's skills the Antigravity CLI reads.
-   */
-  private async cliSetup(run: Run, input: StartRun, root: string): Promise<CliSetup> {
-    const setup: CliSetup = { folders: [], closers: [] };
-    const agent = input.agent;
+  /** Open the hook bridge once per run, after configuration approval (ADR 058). */
+  private async cliSetup(run: Run, agent: Exclude<AgentId, 'claude'>): Promise<CliSetup> {
+    const setup: CliSetup = { env: run.env ?? agentEnv() };
+    // Keep the bridge for cleanup even if writing the hooks fails.
+    run.setup = setup;
     const hooks = run.hooks;
-    const tools = hooks?.runner
-      .events()
-      .some((event) =>
-        ['PreToolUse', 'PostToolUse', 'PreCompact', 'SubagentStart', 'SubagentStop'].includes(
-          event,
-        ),
-      );
-    const answer = (event: BridgeEvent) => hooks!.answer(event);
-    if (hooks && tools && (agent === 'codex' || agent === 'antigravity')) {
-      const bridge = await forwardedHookBridge(this.files.dataDir, agent, answer);
-      setup.closers.push(bridge.close);
-      setup.forwarded = bridge;
-      if (agent === 'antigravity') {
-        const folder = await antigravityHookFolder(
-          this.files.dataDir,
-          run.id,
-          bridge.launcher,
-          bridge.url,
-        );
-        setup.folders.push(folder);
-        setup.closers.push(() => void rm(folder, { recursive: true, force: true }).catch(() => {}));
-      } else
-        setup.codexHooks = hooks.runner
-          .events()
-          .filter((event) =>
-            ['PreToolUse', 'PostToolUse', 'PreCompact', 'SubagentStart', 'SubagentStop'].includes(
-              event,
-            ),
-          );
+    if (!hooks) return setup;
+    const connect = () =>
+      forwardedHookBridge(this.files.dataDir, agent, (event) => hooks.answer(event));
+    if (agent === 'codex') {
+      const events = forwardedEvents(hooks);
+      if (events.length) {
+        setup.forwarded = await connect();
+        setup.codexHooks = events;
+      }
+    } else if (run.antigravity?.hookFolder) {
+      setup.forwarded = await connect();
+      const { launcher, url } = setup.forwarded;
+      await writeAntigravityHooks(run.antigravity.hookFolder, launcher, url);
     }
-    // The shared Schema's skills (ADR 066): a workspace folder whose
-    // `.agents/skills` the Antigravity CLI reads. Codex takes them from its app
-    // server (`skills/extraRoots/set`).
-    if (run.givenSkills && agent === 'antigravity') setup.folders.push(run.givenSkills.root);
-    setup.env = run.env ?? agentEnv();
     return setup;
   }
   /**
@@ -1806,7 +1787,7 @@ export class AgentService {
     run.rpc = undefined;
     if (input.agent === 'claude')
       return this.claude(run, root, prompt, session, input.model, effort, branch);
-    const setup = (run.setup ??= await this.cliSetup(run, input, root));
+    const setup = run.setup ?? (await this.cliSetup(run, input.agent));
     if (input.agent === 'codex')
       try {
         return await this.codex(run, root, prompt, session, input.model, effort, branch, setup);
@@ -1835,7 +1816,7 @@ export class AgentService {
       model: input.model,
       attached: run.attached,
       env: runEnv(run, setup.env ?? run.env),
-      folders: setup.folders,
+      folders: run.antigravity?.folders,
       signal: run.abort.signal,
       child: (child) => {
         run.child = child;
@@ -2194,11 +2175,46 @@ export class AgentService {
         );
       }
       promptParts.push(input.prompt);
+      // The shared Schema leads every request: whole unless this session already
+      // heard it as it is now, then as one line (ADR 027).
+      // A Schema irori cannot read now is not a Schema that is gone: what the
+      // session heard of it stands, and the agent hears that it was not read.
+      let sharedUnread = false;
+      const shared = await this.you?.shared().catch((error) => {
+        sharedUnread = true;
+        this.event(
+          run,
+          'status',
+          t(
+            `共通 Schema を読めませんでした: ${String(error)}`,
+            `Could not read the shared Schema: ${String(error)}`,
+          ),
+        );
+        return undefined;
+      });
+      // The skills this CLI does not find itself, the folder's and the shared
+      // Schema's, as the CLI's own skills (ADR 049, ADR 066, ADR 090).
+      await this.foldersPruned;
+      await this.giveSkills(run, input, you, shared);
+      // The Schema's hooks: Claude Code runs them itself; irori runs them for every
+      // other CLI, with Claude Code's meaning (ADR 058).
+      const hooks =
+        input.agent === 'claude' ? undefined : await this.schemaHooks(run, input, space.root);
+      // Decide which folders will exist before choosing a saved session. The
+      // CLI can remember every workspace folder it was given with --add-dir.
+      if (input.agent === 'antigravity')
+        run.antigravity = antigravityWorkspace(
+          space.root,
+          forwardedEvents(hooks?.run).length
+            ? antigravityHookFolder(this.files.dataDir, placed.id)
+            : undefined,
+          run.givenSkills?.root,
+        );
       // A native session continues only on the device, checkout and access mode it
       // was made with (ADR 017 D7). Native sessions can retain approvals, so a
       // policy change starts a fresh one in the same conversation (ADR 009). A
       // routine's step always starts afresh and is never kept.
-      run.root = rootDigest(space.root);
+      run.root = rootDigest(run.antigravity?.key ?? space.root);
       let saved: string | undefined;
       let branch: string | undefined;
       if (!run.step) {
@@ -2221,25 +2237,30 @@ export class AgentService {
               intro: entry.intro,
               schema: entry.schema,
             };
-        } else if (entry || elsewhere)
-          this.event(
-            run,
-            'status',
-            !entry
-              ? t(
-                  'この端末では新しいセッションで続けます。',
-                  'This device continues in a new session.',
-                )
-              : entry.root !== run.root
-                ? t(
-                    '別のフォルダのため、新しいセッションで続けます。',
-                    'This is another folder, so this continues in a new session.',
-                  )
-                : t(
-                    'アクセス設定が変わったため、新しいセッションで続けます。',
-                    'The access setting changed, so this continues in a new session.',
-                  ),
-          );
+        } else if (entry || elsewhere) {
+          let reason: string;
+          if (!entry)
+            reason = t(
+              'この端末では新しいセッションで続けます。',
+              'This device continues in a new session.',
+            );
+          else if (entry.root === run.root)
+            reason = t(
+              'アクセス設定が変わったため、新しいセッションで続けます。',
+              'The access setting changed, so this continues in a new session.',
+            );
+          else if (run.antigravity)
+            reason = t(
+              '作業フォルダの構成が変わったため、新しいセッションで続けます。',
+              'The workspace folders changed, so this continues in a new session.',
+            );
+          else
+            reason = t(
+              '別のフォルダのため、新しいセッションで続けます。',
+              'This is another folder, so this continues in a new session.',
+            );
+          this.event(run, 'status', reason);
+        }
       }
       resuming = !!saved;
       run.source ??= 'startup';
@@ -2271,26 +2292,6 @@ export class AgentService {
       }
       let prompt = command ? input.prompt : promptParts.join('\n\n');
       if (selectedSkill) prompt = promptWithSkill(selectedSkill, prompt);
-      // The shared Schema leads every request: whole unless this session already
-      // heard it as it is now, then as one line (ADR 027).
-      // A Schema irori cannot read now is not a Schema that is gone: what the
-      // session heard of it stands, and the agent hears that it was not read.
-      let sharedUnread = false;
-      const shared = await this.you?.shared().catch((error) => {
-        sharedUnread = true;
-        this.event(
-          run,
-          'status',
-          t(
-            `共通 Schema を読めませんでした: ${String(error)}`,
-            `Could not read the shared Schema: ${String(error)}`,
-          ),
-        );
-        return undefined;
-      });
-      // The skills this CLI does not find itself, the folder's and the shared
-      // Schema's, as the CLI's own skills (ADR 049, ADR 066, ADR 090).
-      await this.giveSkills(run, input, you, shared);
       await this.prepareSubAgents(run, input.agent, you, space.root);
       // What this CLI loads itself of its folder's Schema, and what irori gives it (ADR 058).
       const reach = await this.reachFor(input.agent, space.root);
@@ -2326,10 +2327,6 @@ export class AgentService {
         if (lead.length) prompt = [...lead, prompt].join('\n\n');
       }
       run.agentsGiven = !!folder?.gave;
-      // The Schema's hooks: Claude Code runs them itself; irori runs them for every
-      // other CLI, with Claude Code's meaning (ADR 058).
-      const hooks =
-        input.agent === 'claude' ? undefined : await this.schemaHooks(run, input, space.root);
       // The composer already shows the CLI, folder, access, model and level, so
       // a turn repeats none of them; only a change of session is worth a line.
       // The Antigravity CLI's models name their level; one sent anyway is not passed on.
@@ -2439,7 +2436,10 @@ export class AgentService {
         await run.hooks.sessionEnd().catch(() => {});
         await run.hooks.runner.stop();
       }
-      for (const close of run.setup?.closers ?? []) close();
+      run.setup?.forwarded?.close();
+      // Do not let a late removal take the next run's hooks with it.
+      if (run.antigravity?.hookFolder)
+        await rm(run.antigravity.hookFolder, { recursive: true, force: true }).catch(() => {});
       // What the session heard, once the CLI is done with it.
       await this.rememberHeard(run).catch(() => {});
       if (run.claudeSkills) await unlinkClaudeSkills(this.files.dataDir, run.id).catch(() => {});

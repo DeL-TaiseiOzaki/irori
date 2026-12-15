@@ -342,9 +342,13 @@ export async function forwardedHookBridge(
   return { state, launcher, url: server.url, close: server.close };
 }
 
+/** Keep the path across runs of one conversation, never the bridge it points to. */
+export const antigravityHookFolder = (dataDir: string, conversationId: string) =>
+  path.join(dataDir, 'agy-hooks', conversationId);
+
 /**
- * The Antigravity CLI reads hooks from a workspace folder's `.agents/hooks.json`
- * and takes none for one run; irori makes the run a folder of its own in its data
+ * The Antigravity CLI reads hooks from a workspace folder's `.agents/hooks.json`.
+ * irori writes the current run's hooks in the conversation's folder in its data
  * directory, given with `--add-dir` (the CLI reads `.agents/` in every workspace
  * folder, https://antigravity.google/docs/customization-discovery), whose hooks
  * hand each event to the forwarder. The file maps a name to its events
@@ -354,13 +358,8 @@ export async function forwardedHookBridge(
  * PreInvocation that tells irori, before the first model call, that its hooks
  * were loaded.
  */
-export async function antigravityHookFolder(
-  dataDir: string,
-  runId: string,
-  launcher: string,
-  url: string,
-) {
-  const folder = path.join(dataDir, 'agy-hooks', runId);
+export async function writeAntigravityHooks(folder: string, launcher: string, url: string) {
+  await rm(folder, { recursive: true, force: true });
   await mkdir(path.join(folder, '.agents'), { recursive: true, mode: 0o700 });
   const handler = (event: string, timeout: number) => ({
     type: 'command',
@@ -384,13 +383,12 @@ export async function antigravityHookFolder(
     ),
     { mode: 0o600 },
   );
-  return folder;
 }
 
-/** Removes the folders of hooks runs left that did not end (a crash); `live` says which runs go on. */
+/** Remove folders left by a crash, keeping those of live conversations. */
 export async function pruneAntigravityHookFolders(
   dataDir: string,
-  live: (runId: string) => boolean,
+  live: (conversationId: string) => boolean,
 ) {
   const root = path.join(dataDir, 'agy-hooks');
   for (const name of await readdir(root).catch(() => [] as string[]))

@@ -807,6 +807,22 @@ process.stdin.on('data', (c) => (input += c)).on('end', () => {
   send({ event: 'init', conversation_id: 'conv-1' });
   run('SessionStart', {});
   log({ type: 'invocation', stdout: run('PreInvocation', { invocationNum: 0 }) });
+  // A resumed CLI can still use a workspace folder from the first turn of
+  // this conversation when starting run_command. Reproduce that on disk.
+  if (fs.existsSync('agy-workspace.json')) {
+    const folders = args.filter((_, i) => args[i - 1] === '--add-dir');
+    const previous = args.includes('--conversation')
+      ? JSON.parse(fs.readFileSync('agy-workspace.json', 'utf8')) : [];
+    const missing = previous.find(dir => !fs.existsSync(dir));
+    if (missing) {
+      send({ event: 'result', result: { status: 'ERROR', error: 'Command failed to run: ' + missing + ': no such directory' } });
+      process.exit(1);
+    }
+    fs.writeFileSync('agy-workspace.json', JSON.stringify(folders));
+    const check = run('PreToolUse', { toolCall: { name: 'run_command', args: { CommandLine: 'pwd' } }, stepIdx: 1 });
+    if (!check || JSON.parse(check).decision === 'allow')
+      log({ cwd: spawnSync('pwd', [], { encoding: 'utf8' }).stdout.trim(), check });
+  }
   if (prompt.includes('schema-hooks')) {
     send({ event: 'step_update', step_update: { conversation_id: 'conv-1', step_index: 1, step_type: 'tool', state: 'ACTIVE', tool_info: { name: 'run_command' } } });
     log({ type: 'pre', stdout: run('PreToolUse', { toolCall: { name: 'run_command', args: { CommandLine: 'rm -rf data' } }, stepIdx: 1 }) });
@@ -819,6 +835,82 @@ process.stdin.on('data', (c) => (input += c)).on('end', () => {
   }, 50);
 });
 `;
+
+test('Antigravity can run a command after resuming with Schema hooks', posix, async (t) => {
+  const h = await harness(t);
+  await writeFile(path.join(h.bin, 'agy'), agyStandIn, { mode: 0o700 });
+  const workspace = path.join(h.kb, 'agy-workspace.json');
+  await writeFile(workspace, '[]');
+  const settings = path.join(h.kb, '.claude', 'settings.json');
+  await mkdir(path.dirname(settings), { recursive: true });
+  const enable = () =>
+    writeFile(
+      settings,
+      hooksJson({
+        PreToolUse: [
+          { matcher: 'Bash', hooks: [{ type: 'command', command: 'echo checked >> checks' }] },
+        ],
+      }),
+    );
+  const request = async (words: string) => {
+    const events = await h.execute('antigravity', words, { access: 'full-access' });
+    assert.equal(events.at(-1)?.outcome, 'completed', events.map((e) => e.text).join('\n'));
+    const call = (await h.lines(path.join(h.kb, 'agy-stand-in.jsonl')))
+      .filter((m) => m.args)
+      .at(-1);
+    return { ...call, conversation: events.at(-1)!.conversationId! };
+  };
+
+  await enable();
+  const first = await request('first command');
+  const folders = JSON.parse(await readFile(workspace, 'utf8'));
+  assert.deepEqual(folders, [h.kb, path.join(h.files.dataDir, 'agy-hooks', first.conversation)]);
+  assert.equal(first.args.includes('--conversation'), false);
+  assert.equal(existsSync(folders[1]), false, 'the bridge is removed between runs');
+  const second = await request('second command');
+  assert.ok(second.args.includes('--conversation'));
+  assert.deepEqual(JSON.parse(await readFile(workspace, 'utf8')), folders);
+  assert.equal(existsSync(folders[1]), false);
+  assert.deepEqual(await readFile(path.join(h.kb, 'checks'), 'utf8'), 'checked\nchecked\n');
+
+  await rm(settings);
+  const third = await request('third command');
+  assert.ok(!third.args.includes('--conversation'), 'no resume with a removed workspace folder');
+  assert.match(third.prompt, /second command/);
+  assert.deepEqual(JSON.parse(await readFile(workspace, 'utf8')), [h.kb]);
+
+  // An old native binding recorded only the checkout, even with hooks.
+  await enable();
+  await writeFile(
+    workspace,
+    JSON.stringify([h.kb, path.join(h.files.dataDir, 'agy-hooks', 'old-run')]),
+  );
+  const upgraded = await request('after upgrade');
+  assert.ok(!upgraded.args.includes('--conversation'));
+  assert.equal(upgraded.conversation, first.conversation);
+  assert.match(upgraded.prompt, /third command/);
+  assert.deepEqual(JSON.parse(await readFile(workspace, 'utf8')), folders);
+
+  // Copied skills are another temporary --add-dir, with the same lifetime.
+  const dir = path.join(h.kb, '.claude', 'skills', 'tally');
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, 'SKILL.md'), skill('tally', 'Count items.'));
+  assert.ok(!(await request('with a skill')).args.includes('--conversation'));
+  assert.deepEqual(JSON.parse(await readFile(workspace, 'utf8')), [
+    ...folders,
+    path.join(h.files.dataDir, 'given-skills', first.conversation),
+  ]);
+  await rm(dir, { recursive: true });
+  assert.ok(!(await request('without the skill')).args.includes('--conversation'));
+  assert.deepEqual(JSON.parse(await readFile(workspace, 'utf8')), folders);
+
+  const runs = await h.lines(path.join(h.kb, 'agy-stand-in.jsonl'));
+  assert.deepEqual(
+    runs.filter((m) => m.cwd).map((m) => m.cwd),
+    Array(6).fill(h.kb),
+  );
+  assert.equal(runs.filter((m) => m.args).length, 6, 'each instruction runs once');
+});
 
 test(
   "the Antigravity CLI runs the Schema hooks through irori's folder of hooks, and stops before a call they could not see",
