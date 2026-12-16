@@ -50,7 +50,9 @@ export class DraftService {
         // The first column's drafts keep the identity they had before columns existed.
         ...(key.kind === 'composer' && key.column ? [key.column] : []),
         // The vault's own commit message keeps the identity it had before submodules.
-        ...(key.kind === 'git-commit' && key.repository ? [key.repository] : []),
+        ...((key.kind === 'git-commit' || key.kind === 'git-review') && key.repository
+          ? [key.repository]
+          : []),
       ]),
     );
     const directory = path.join(this.files.dataDir, 'drafts');

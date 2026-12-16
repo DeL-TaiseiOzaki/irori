@@ -27,6 +27,7 @@ import { PublishDialog } from './GitHubPublish';
 import { AddSubmoduleDialog, RepositoryPicker, UnfetchedSubmodule } from './GitSubmodules';
 import { authorComplete, HostGitAuthor, HostGitNote } from './HostGitAuthor';
 import { SwitchBranchDialog } from './SwitchBranch';
+import { Patch, ReviewPatch, ReviewNotesButton } from './GitReview';
 import './git-panel.css';
 const host = window.irori;
 // A function so each entry is read in the language of the current render.
@@ -38,121 +39,6 @@ const stateNames = (): Record<string, string> => ({
   '?': t('新規', 'New'),
   U: t('競合', 'Conflict'),
 });
-
-type PatchRow = {
-  kind: 'hunk' | 'add' | 'del' | 'context' | 'note';
-  old?: number;
-  new?: number;
-  text: string;
-};
-type PatchFile = { path: string; rows: PatchRow[]; added: number; removed: number };
-
-/** A path as Git writes it in a patch: quoted with octal bytes when not plain ASCII. */
-function gitPath(written: string) {
-  if (written === '/dev/null') return '';
-  let value = written;
-  if (value.startsWith('"') && value.endsWith('"')) {
-    const bytes: number[] = [];
-    const inner = value.slice(1, -1);
-    for (let i = 0; i < inner.length; i++) {
-      if (inner[i] !== '\\') {
-        bytes.push(...new TextEncoder().encode(inner[i]));
-        continue;
-      }
-      const octal = /^[0-7]{3}/.exec(inner.slice(i + 1));
-      if (octal) {
-        bytes.push(parseInt(octal[0], 8));
-        i += 3;
-      } else {
-        const next = inner[++i];
-        bytes.push(
-          ({ n: 10, t: 9, '"': 34, '\\': 92 } as Record<string, number>)[next] ??
-            next.charCodeAt(0),
-        );
-      }
-    }
-    value = new TextDecoder().decode(new Uint8Array(bytes));
-  }
-  return value.replace(/^[ab]\//, '');
-}
-
-/** Splits a patch into its files, numbering each line on the old and the new side. */
-function parsePatch(text: string) {
-  const header: string[] = [];
-  const files: PatchFile[] = [];
-  let file: PatchFile | undefined;
-  let before = 0;
-  let after = 0;
-  for (const line of text.split('\n')) {
-    if (line.startsWith('diff --git ')) {
-      file = { path: '', rows: [], added: 0, removed: 0 };
-      files.push(file);
-      continue;
-    }
-    // Before any file, `git show` writes the commit it describes.
-    if (!file) {
-      header.push(line);
-      continue;
-    }
-    // The new side names the file; a deleted file is named by its old side.
-    if (line.startsWith('--- ') || line.startsWith('+++ ')) {
-      const named = gitPath(line.slice(4));
-      if (named && (line.startsWith('+++ ') || !file.path)) file.path = named;
-      continue;
-    }
-    if (/^(index |new file|deleted file|similarity|rename |old mode|new mode)/.test(line)) continue;
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
-    if (hunk) {
-      before = Number(hunk[1]);
-      after = Number(hunk[2]);
-      file.rows.push({ kind: 'hunk', text: line });
-    } else if (line.startsWith('+')) {
-      file.rows.push({ kind: 'add', new: after++, text: line.slice(1) });
-      file.added++;
-    } else if (line.startsWith('-')) {
-      file.rows.push({ kind: 'del', old: before++, text: line.slice(1) });
-      file.removed++;
-    } else if (line.startsWith(' ')) {
-      file.rows.push({ kind: 'context', old: before++, new: after++, text: line.slice(1) });
-    } else if (line) file.rows.push({ kind: 'note', text: line });
-  }
-  return { header: header.join('\n').trim(), files };
-}
-
-/** A diff as cards: one per file, with line numbers on both sides and washed changes. */
-function Patch({ text, path }: { text: string; path?: string }) {
-  const { header, files } = parsePatch(text);
-  return (
-    <div className="git-patch" tabIndex={0} aria-label={t('差分', 'Diff')}>
-      {header && <pre className="git-commit-header">{header}</pre>}
-      {!files.length && !header && (
-        <p className="git-empty">{t('差分はありません。', 'There is no difference.')}</p>
-      )}
-      {files.map((file, index) => (
-        <section className="diff-card" key={index}>
-          <header>
-            <Icon name="file" size={14} />
-            <span className="diff-path">{file.path || path}</span>
-            <span className="diff-count added">+{file.added}</span>
-            <span className="diff-count removed">−{file.removed}</span>
-          </header>
-          <div className="diff-rows">
-            {file.rows.map((row, i) => (
-              <div key={i} className={`diff-row ${row.kind}`}>
-                <span className="diff-number">{row.old ?? ''}</span>
-                <span className="diff-number">{row.new ?? ''}</span>
-                <span className="diff-mark">
-                  {row.kind === 'add' ? '+' : row.kind === 'del' ? '−' : ''}
-                </span>
-                <span className="diff-text">{row.text}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-      ))}
-    </div>
-  );
-}
 
 /** The layer's icon for a changed path, so a Schema change reads as one at a glance. */
 function layerIcon(space: Space, path: string) {
@@ -182,8 +68,10 @@ export function GitPanel({
   revision,
   beforeAction,
   held = false,
+  onDraftReview,
 }: {
   space: Space;
+  onDraftReview: (text: string) => Promise<boolean>;
   onChanged: () => void;
   detailTarget: HTMLElement | null;
   onReviewChange: (reviewing: boolean) => void;
@@ -281,6 +169,7 @@ export function GitPanel({
           externalRevision={revision}
           beforeAction={beforeAction}
           held={held}
+          onDraftReview={onDraftReview}
         />
       )}
       {adding && (
@@ -317,8 +206,10 @@ function RepositoryPanel({
   externalRevision,
   beforeAction,
   held,
+  onDraftReview,
 }: {
   space: Space;
+  onDraftReview: (text: string) => Promise<boolean>;
   /** A submodule's folder, or empty for the vault's own repository. */
   repository: string;
   onBusy: (busy: boolean) => void;
@@ -360,6 +251,7 @@ function RepositoryPanel({
     [commitPatch, setCommitPatch] = useState('');
   const [revision, setRevision] = useState(0);
   const [loadingReview, setLoadingReview] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
   const alive = useRef(true),
     active = useRef(false),
     reads = useRef(0),
@@ -403,7 +295,7 @@ function RepositoryPanel({
   // versions, so a click is never lost to a brief re-read. Only a conflict that is
   // not the selected file's (still loading, or another file's) cannot be resolved.
   const conflictShown = !!conflict && conflict.path === selection?.path;
-  const reviewing = tab === 'history' ? !!commit : !!selection;
+  const reviewing = tab === 'history' ? !!commit : !!selection || notesOpen;
   useEffect(() => {
     onReviewChange(reviewing);
   }, [reviewing, onReviewChange]);
@@ -733,6 +625,16 @@ function RepositoryPanel({
               )}
         </small>
       </div>
+      <ReviewNotesButton
+        space={space}
+        repository={repository}
+        disabled={busy || conflictDirty || draftBlocked}
+        onOpen={() => {
+          setTab('changes');
+          setSelection(undefined);
+          setNotesOpen(true);
+        }}
+      />
       <div className="git-toolbar">
         <IconButton
           variant="secondary"
@@ -1101,7 +1003,13 @@ function RepositoryPanel({
                     ? [{ icon: 'history' as const, label: t('履歴', 'History') }]
                     : []),
                 ]}
-                here={tab === 'history' ? commit?.subject : selection && baseName(selection.path)}
+                here={
+                  tab === 'history'
+                    ? commit?.subject
+                    : selection
+                      ? baseName(selection.path)
+                      : t('レビューの指摘', 'Review notes')
+                }
               />
               <div className="stage-actions git-review-navigation">
                 {tab === 'changes' && selection && (
@@ -1148,6 +1056,7 @@ function RepositoryPanel({
                     commitReads.current++;
                     setSelection(undefined);
                     setCommit(undefined);
+                    setNotesOpen(false);
                   }}
                 />
               </div>
@@ -1167,10 +1076,21 @@ function RepositoryPanel({
                   </div>
                 )
               ) : !selection ? (
-                <div className="git-empty">
-                  <Icon name="branch" size={32} />
-                  <h2>{t('共有する変更を選ぶ', 'Choose a change to share')}</h2>
-                </div>
+                notesOpen ? (
+                  <ReviewPatch
+                    space={space}
+                    repository={repository}
+                    staged={false}
+                    added={false}
+                    disabled={busy}
+                    onDraft={onDraftReview}
+                  />
+                ) : (
+                  <div className="git-empty">
+                    <Icon name="branch" size={32} />
+                    <h2>{t('共有する変更を選ぶ', 'Choose a change to share')}</h2>
+                  </div>
+                )
               ) : conflict ? (
                 <>
                   {storedResolution.ready &&
@@ -1299,7 +1219,15 @@ function RepositoryPanel({
                   )}
                 </>
               ) : diff ? (
-                <Patch text={diff.patch} path={selection.path} />
+                <ReviewPatch
+                  space={space}
+                  repository={repository}
+                  diff={diff}
+                  staged={selection.staged}
+                  added={chosen?.index === '?'}
+                  disabled={busy || loadingReview}
+                  onDraft={onDraftReview}
+                />
               ) : (
                 <p className="git-empty">{t('差分を読み込み中…', 'Loading the diff…')}</p>
               )}

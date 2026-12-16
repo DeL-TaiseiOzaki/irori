@@ -15,6 +15,7 @@ export const uiSmokeGroups = [
     'scripts/skills-ui-smoke.ts',
     'scripts/layers-ui-smoke.ts',
     'scripts/git-ui-smoke.ts',
+    'scripts/review-ui-smoke.ts',
     'scripts/submodules-ui-smoke.ts',
     'scripts/knowledge-ui-smoke.ts',
     'scripts/ontology-ui-smoke.ts',

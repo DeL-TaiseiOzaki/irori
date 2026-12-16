@@ -177,18 +177,30 @@ export function useSessionBoard({
       }
   }, [enabled, rows, live, workspaceId]);
 
-  // What is on show in a column is seen as it happens.
+  // A column counts as seen only while its window is visible and focused. Returning
+  // to the window reads its visible conversations, leaving other completed runs as news.
   const visibleKey = visible.join(',');
   useEffect(() => {
-    setSeen((all) => {
-      let next = all;
-      for (const id of visible) {
-        const changed = live[id]?.changedAt;
-        if (changed !== undefined && !(all[id] >= changed)) next = { ...next, [id]: Date.now() };
-      }
-      return next;
-    });
-  }, [visibleKey, live]);
+    if (!enabled) return;
+    const readVisible = () => {
+      if (document.visibilityState !== 'visible' || !document.hasFocus()) return;
+      setSeen((all) => {
+        let next = all;
+        for (const id of visible) {
+          const changed = live[id]?.changedAt;
+          if (changed !== undefined && !(all[id] >= changed)) next = { ...next, [id]: Date.now() };
+        }
+        return next;
+      });
+    };
+    readVisible();
+    window.addEventListener('focus', readVisible);
+    document.addEventListener('visibilitychange', readVisible);
+    return () => {
+      window.removeEventListener('focus', readVisible);
+      document.removeEventListener('visibilitychange', readVisible);
+    };
+  }, [enabled, visibleKey, live]);
   const acknowledge = useCallback(
     (id: string) => setSeen((all) => ({ ...all, [id]: Date.now() })),
     [],

@@ -13,6 +13,10 @@ wrapping, hook scripts). The words inside those formats come from here.
 Every prompt is English. Each file's header says when it is sent and through
 which channel.
 
+| Situation                                                                                    | File                                                                                 | Channel                                                          |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| A person adds saved Git review notes or unresolved Markdown comments to a conversation draft | [review-feedback.ts](review-feedback.ts) `diffReviewFeedback` / `noteReviewFeedback` | Composer text; sent only through the person's normal send action |
+
 ## The request
 
 An externally submitted vault job uses [external-job.ts](external-job.ts)

@@ -42,6 +42,7 @@ export function NoteComments({
   selection,
   onReveal,
   request,
+  onDraft,
 }: {
   scopeId: string;
   path: string;
@@ -52,6 +53,8 @@ export function NoteComments({
   /** Selects a comment's passage in the editor; false when the text no longer has it. */
   onReveal: (comment: NoteComment) => boolean;
   request?: CommentRequest;
+  /** Adds saved comments to the owning vault's composer without sending. */
+  onDraft: (comments: NoteComment[]) => Promise<boolean>;
 }) {
   const [open, setOpen] = useState(false);
   // Where the popover opens: beside the passage when the toolbar asked, else under the button.
@@ -69,6 +72,8 @@ export function NoteComments({
   const [quote, setQuote] = useState<EditorSelection>();
   const [body, setBody] = useState('');
   const { busy, error, setError, run } = useAction();
+  const [drafting, setDrafting] = useState(false);
+  const delivering = useRef(false);
   const [missing, setMissing] = useState<string>();
   const count = comments?.length ?? 0;
   const label = count ? t(`コメント ${count} 件`, `${count} comments`) : t('コメント', 'Comments');
@@ -119,6 +124,33 @@ export function NoteComments({
       setError('');
     } else setAnchor(undefined);
     setOpen(next);
+  }
+
+  async function draftComments() {
+    if (!comments?.length || busy || delivering.current) return;
+    delivering.current = true;
+    setDrafting(true);
+    try {
+      const saved = await onDraft(comments);
+      if (saved) setOpen(false);
+      else
+        setError(
+          t(
+            '入力欄に追加できませんでした。コメントは保持されています。',
+            'Could not add to the composer. Your comments are kept.',
+          ),
+        );
+    } catch {
+      setError(
+        t(
+          '入力欄に追加できませんでした。コメントは保持されています。',
+          'Could not add to the composer. Your comments are kept.',
+        ),
+      );
+    } finally {
+      delivering.current = false;
+      setDrafting(false);
+    }
   }
 
   return (
@@ -231,6 +263,14 @@ export function NoteComments({
               </p>
             )}
             {!!comments?.length && (
+              <Button
+                label={t('コメントを入力欄へ', 'Add comments to composer')}
+                icon={<Icon name="comment" size={14} />}
+                disabled={busy || drafting}
+                onClick={() => void draftComments()}
+              />
+            )}
+            {!!comments?.length && (
               <ul className="comment-list" aria-label={t('コメントの一覧', 'List of comments')}>
                 {comments.map((comment) => (
                   <li key={comment.id}>
@@ -261,7 +301,7 @@ export function NoteComments({
                       </small>
                       <IconButton
                         type="button"
-                        disabled={busy}
+                        disabled={busy || drafting}
                         label={t('解決', 'Resolve')}
                         icon={<Icon name="check" size={14} />}
                         onClick={() =>

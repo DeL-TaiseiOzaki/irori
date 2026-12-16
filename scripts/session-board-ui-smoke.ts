@@ -12,6 +12,7 @@ import { build } from 'esbuild';
 import { FileService } from '../src/host/files';
 import { SettingsService } from '../src/host/settings';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+import { nativeAttentionDesktop } from '../tests/fixtures/native-attention-desktop';
 
 // The session board (ADR 069): every conversation of the workspace that is doing
 // something shows as a card in its lane, right of the agents' columns. A run moves
@@ -87,7 +88,7 @@ try {
   const page = await app.firstWindow();
   page.on('pageerror', (error) => errors.push(String(error)));
   page.setDefaultTimeout(20000);
-  await delayedState(app);
+  await delayedState();
   await page.getByRole('checkbox', { name: /ボード検証/ }).check();
   await page.getByRole('button', { name: '選択したスペースを開く' }).click();
   await page.getByRole('button', { name: 'エージェント', exact: true }).click();
@@ -339,7 +340,7 @@ await quit(app);
 console.log('Session board UI smoke passed.');
 
 /** Drive the real hooks with delayed host answers, isolated from the application window. */
-async function delayedState(app: ElectronApplication) {
+async function delayedState() {
   const bundle = await build({
     stdin: {
       contents: `import { createRoot } from 'react-dom/client';
@@ -375,14 +376,20 @@ const { useChoice } = await import('./src/app/useChoice');
 const { useSessionBoard } = await import('./src/app/useSessionBoard');
 function Fixture() {
   const [workspaceId, workspace] = useState('first');
+  const [visible, show] = useState(false);
   const [theme, choose] = useChoice(settings.currentTheme, settings.chooseTheme, () => {});
   const board = useSessionBoard({ enabled: true, workspaceId,
-    owners: [{ scopeId: 'scope', irori: true }], open: new Set(['conversation']), visible: [] });
+    owners: [{ scopeId: 'scope', irori: true }], open: new Set(['conversation']),
+    visible: visible ? ['conversation'] : [] });
   return <><button onClick={() => workspace('second')}>Workspace</button>
     <button onClick={() => choose('dark')}>Dark</button>
     <button onClick={() => choose('light')}>Light</button>
+    <button onClick={() => show(value => !value)}>Show conversation</button>
+    <button onClick={() => board.acknowledge('conversation')}>Acknowledge</button>
     <output id="theme">{theme}</output>
-    <output id="cards">{Object.values(board.lanes).flat().map(card => card.title).join('|')}</output></>;
+    <output id="cards">{Object.values(board.lanes).flat().map(card => card.title).join('|')}</output>
+    <output id="done">{board.lanes.done.map(card => card.id).join('|')}</output>
+    <output id="open">{board.lanes.open.map(card => card.id).join('|')}</output></>;
 }
 createRoot(document.getElementById('app')).render(<Fixture />);`,
       resolveDir: process.cwd(),
@@ -393,14 +400,8 @@ createRoot(document.getElementById('app')).render(<Fixture />);`,
     format: 'esm',
     jsx: 'automatic',
   });
-  const opened = app.waitForEvent('window');
-  await app.evaluate(({ BrowserWindow }) => {
-    const window = new BrowserWindow({
-      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
-    });
-    void window.loadURL('about:blank');
-  });
-  const page = await opened;
+  const desktop = await nativeAttentionDesktop(base, env);
+  const page = desktop.page;
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   type StateFixture = {
@@ -458,8 +459,56 @@ createRoot(document.getElementById('app')).render(<Fixture />);`,
     await settle();
     await expect(page.locator('#theme')).toHaveText('light');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+    // This desktop opts out of Playwright's focus/visibility emulation, so
+    // a displayed column in a background window stays unread until it is viewed.
+    const focus = async () => {
+      await desktop.window('focus');
+      await expect
+        .poll(() =>
+          page.evaluate(() => document.visibilityState === 'visible' && document.hasFocus()),
+        )
+        .toBe(true);
+    };
+    await focus();
+    await page.getByRole('button', { name: 'Show conversation', exact: true }).click();
+    await expect(page.locator('#open')).toHaveText('conversation');
+    await desktop.window('background');
+    await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(false);
+    await expect.poll(() => page.evaluate(() => document.visibilityState)).toBe('visible');
+    await fixture.evaluate((value) => value.emit());
+    await expect(page.locator('#done')).toHaveText('conversation');
+    await expect.poll(reads).toBe(5);
+    await fixture.evaluate((value) => value.answerRead(4, 'Second workspace'));
+    await expect(page.locator('#done')).toHaveText('conversation');
+    await focus();
+    await expect(page.locator('#open')).toHaveText('conversation');
+    await expect(page.locator('#done')).toBeEmpty();
+
+    // Hiding the native window has the same rule; showing it reads only the
+    // conversation whose column is visible, never another open conversation.
+    await desktop.window('hide');
+    await expect.poll(() => page.evaluate(() => document.visibilityState)).toBe('hidden');
+    await fixture.evaluate((value) => value.emit());
+    await expect(page.locator('#done')).toHaveText('conversation');
+    await expect.poll(reads).toBe(6);
+    await fixture.evaluate((value) => value.answerRead(5, 'Second workspace'));
+    await expect(page.locator('#done')).toHaveText('conversation');
+    await focus();
+    await expect(page.locator('#open')).toHaveText('conversation');
+    await page.getByRole('button', { name: 'Show conversation', exact: true }).click();
+    await desktop.window('background');
+    await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(false);
+    await fixture.evaluate((value) => value.emit());
+    await expect(page.locator('#done')).toHaveText('conversation');
+    await focus();
+    await expect(page.locator('#done')).toHaveText('conversation');
+    // Explicitly opening a card continues to acknowledge it independently.
+    await page.getByRole('button', { name: 'Acknowledge', exact: true }).click();
+    await expect(page.locator('#open')).toHaveText('conversation');
+    await expect(page.locator('#done')).toBeEmpty();
     expect(errors).toEqual([]);
   } finally {
-    await page.close();
+    await desktop.close();
   }
 }

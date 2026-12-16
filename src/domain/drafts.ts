@@ -28,10 +28,18 @@ export const draftKey = z.discriminatedUnion('kind', [
       path: z.string().min(1).max(4096).refine(relativePath),
     })
     .strict(),
+  z
+    .object({
+      scopeId: z.uuid(),
+      kind: z.literal('git-review'),
+      repository: z.string().min(1).max(1024).refine(relativePath).optional(),
+    })
+    .strict(),
 ]);
 export type DraftKey =
   | { scopeId: string; kind: 'composer'; agent: AgentId; column?: number }
   | { scopeId: string; kind: 'git-commit'; repository?: string }
+  | { scopeId: string; kind: 'git-review'; repository?: string }
   | { scopeId: string; kind: 'git-resolution'; path: string };
 export const draftValue = z
   .object({

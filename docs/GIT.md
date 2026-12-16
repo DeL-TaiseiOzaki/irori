@@ -1,5 +1,8 @@
 # Per-space Git collaboration
 
+For line feedback on working and staged diffs, and batching it into an agent's
+draft, see [Review feedback](REVIEW.md) (0.3.55).
+
 Version 0.1.4 provides a nonmodal **ソース管理** sidebar, file-row and bulk
 stage/unstage, a top commit composer and center-pane diffs. Opening Git flushes
 the note automatically; editing and autosave continue beside the pane. The note

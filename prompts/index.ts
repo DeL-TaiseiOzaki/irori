@@ -22,3 +22,4 @@ export * from './shared-schema';
 export * from './folder-schema';
 export * from './schema-hooks';
 export * from './external-job';
+export { diffReviewFeedback, noteReviewFeedback } from './review-feedback';
