@@ -23,6 +23,7 @@ export const pages = [
   { slug: 'irori-mode', group: 'agents' },
   { slug: 'schema', group: 'agents' },
   { slug: 'routines', group: 'agents' },
+  { slug: 'external-tools', group: 'agents' },
   { slug: 'files', group: 'connections' },
   { slug: 'sync-folders', group: 'connections' },
   { slug: 'drive', group: 'connections' },
