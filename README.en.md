@@ -84,7 +84,7 @@ On first launch a **setup guide** takes you as far as one vault ready to use, al
 - **Ctrl/⌘+F** (or **Find in file** under "…") finds words in the file on show: a note (inside its code blocks too), code, a CSV table, a PDF, Word, PowerPoint and a spreadsheet (every sheet). Case and full-width letters do not matter. Enter (or F3) goes to the next one, Shift+Enter to the previous one and Esc closes the bar; in a note, closing it selects the words found.
 
 **AI agents**
-- **External tools**: create a private connection in **Settings → External tools** for irori-cli or a local MCP client. Choose local vaults and whether it can request native-agent work; inspect results or revoke the connection there. [Setup and scope](docs/EXTERNAL-TOOLS.md).
+- **External tools**: create a private connection in **Settings → Agents → External tools** for [irori-cli](https://github.com/DeL-TaiseiOzaki/irori-cli) or a local MCP client. Choose local vaults and whether it can request native-agent work; inspect results or revoke the connection there ([setup and scope](docs/EXTERNAL-TOOLS.md)).
 - The AI pane beside the page holds any number of conversations side by side and widens freely. Hide the page to show only the agents.
 - **vault agent** (a vault's AI, optional): Claude Code, Codex and the Antigravity CLI start inside a vault, with that vault's Schema loaded. A Schema the folder already had is loaded too: skills in `.claude/skills`, `.codex/skills` and `.agents/skills`, instructions in `CLAUDE.md`, `GEMINI.md` and `AGENTS.md`, and rules in `.claude/rules` and `.agents/rules` reach all three CLIs whichever one they were written for, and the settings edit each where it is kept. Several vault agents can run at once. Pick a model from the list the installed CLI gives, and a thinking level that model takes. The model and level are chosen per conversation: changing them in one leaves the others as they are, and a new conversation starts with those last chosen for its CLI in that vault.
 - **irori agent** (formerly "your AI"): in irori mode, ask for work that spans vaults, on any of these CLIs. It splits the request by vault and hands each part to that vault's agent with `irori call`, on every CLI; the vault agent runs inside its vault with that vault's Schema. It reports back. It always runs in full access and asks for no permission, and its own Schema is edited with the same settings. What keeps the irori agent's writes to its own folder and the work folders is a hook on Claude Code's file-editing tools only; shell commands and other CLIs are not limited by it.
@@ -147,6 +147,7 @@ npm start
 
 ## Related projects
 
+- [irori-cli](https://github.com/DeL-TaiseiOzaki/irori-cli): the standalone CLI, stdio MCP server and local packages for calling irori from external tools on the same computer.
 - [irori-templete](https://github.com/DeL-TaiseiOzaki/irori-templete): the recommended template for a vault (knowledge base) used in irori.
 
 ## License

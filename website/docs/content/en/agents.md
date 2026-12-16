@@ -35,7 +35,7 @@ Permission requests and questions appear in the panel. Review and answer them th
 
 Instructions sent while an agent is running enter its queue. See [conversations](conversations.md) for ordering and resuming.
 
-Keep reusable instructions as [Schema skills](schema.md). Give work across vaults to the [irori agent](irori-mode.md).
+Keep reusable instructions as [Schema skills](schema.md). Give work across vaults to the [irori agent](irori-mode.md). To hand work to a vault agent from an external CLI or local MCP tool on this computer, see [External tools (irori-cli)](external-tools.md).
 
 ## Write an instruction
 

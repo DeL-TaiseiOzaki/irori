@@ -35,7 +35,7 @@ vault agent は任意の機能です。**設定 → エージェント → vault
 
 実行中の依頼に続けて送った指示は送信待ちに入ります。順番や再開の扱いは[会話と履歴](conversations.md)で説明しています。
 
-定型の指示は[Schema のスキル](schema.md)として用意できます。vault をまたぐ仕事は[irori agent](irori-mode.md)に渡してください。
+定型の指示は[Schema のスキル](schema.md)として用意できます。vault をまたぐ仕事は[irori agent](irori-mode.md)に渡してください。同じコンピューターの外部 CLI やローカル MCP ツールから vault agent に仕事を渡したい場合は、[外部ツール（irori-cli）](external-tools.md)を参照してください。
 
 ## 指示を書く
 

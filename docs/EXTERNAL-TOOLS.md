@@ -6,10 +6,10 @@ native agent while no internal irori agent request is running.
 
 ## Connect a local tool
 
-1. Open **Settings → External tools → Create connection**.
+1. Open **Settings → Agents → External tools → Create connection**.
 2. Enter a label and connection ID. Select a workspace and explicitly check
    the local vaults the tool can address.
-3. To allow work, enable **Allow requests for agent work** and choose its CLI
+3. To allow work, enable **Allow requests to vault agents** and choose its CLI
    and access mode. Without this, the connection reads metadata only.
 4. Install [irori-cli 0.2.0 preview](https://github.com/DeL-TaiseiOzaki/irori-cli/releases/tag/v0.2.0)
    on this computer:

@@ -17,6 +17,7 @@ Open **Settings** in the app to see its parts listed at the left, in framed grou
 | Agents | Shared | Access for new vault agent conversations, the shared Schema and the CLIs on this device |
 | Agents | irori agent | Its working folder, its Schema, its screen |
 | Agents | vault agent | Vault agent availability, model and thinking level for new conversations, and each vault's Schema |
+| Agents | External tools | Connections for local CLI and MCP tools, and recent external jobs ([External tools (irori-cli)](external-tools.md)) |
 | Automation | Routines | The JavaScript and Python runtimes |
 | Automation | Terminal | The default local shell |
 | Where vaults live | SSH hosts | The SSH hosts that hold vaults ([vaults on SSH hosts](ssh-hosts.md)) |
@@ -73,6 +74,8 @@ Choose **vault agent → Model and thinking level for new conversations** to ope
 
 Turn on the vault agent with the switch under **vault agent**. It is off by default. Off hides the vault agents' columns and Schema, but hand-offs from the irori agent and routines still run a CLI inside the vault, with the vault's agent configuration. While it is on, each vault's Schema opens from there.
 
+Under **External tools**, create or revoke connections for `irori-cli` and local MCP clients on this computer, and review recent jobs ([External tools (irori-cli)](external-tools.md)).
+
 ## Updates and routines
 
 With **Updates → Check for updates automatically** on, installed copies check after startup and about once an hour. **Check for updates** is still available when automatic checks are off. Choose **Update and restart** to install an update.
@@ -102,7 +105,7 @@ Signing in from irori fills in whichever of the two is not set yet from the acco
 | Saved | Not saved |
 | --- | --- |
 | Vaults with a GitHub remote (as their repository names), workspaces | Vaults without a GitHub remote, folder paths |
-| Display settings (including code assistance, folding properties, hidden files and **What the window shows**), vault agent switch, irori agent CLI and models, routine runtimes | Access for new conversations, vault model and thinking defaults, layouts, local shell, automatic update checks, SSH hosts |
+| Display settings (including code assistance, folding properties, hidden files and **What the window shows**), vault agent switch, irori agent CLI and models, routine runtimes | Access for new conversations, vault model and thinking defaults, layouts, local shell, automatic update checks, SSH hosts, external tool connections |
 | The irori agent's routines and files, its Schema and the shared Schema among them | Notes, conversations |
 | Routine secrets, only with a passphrase | Credential files such as `.env` |
 
