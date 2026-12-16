@@ -1,5 +1,17 @@
 import { z } from 'zod';
-import { agentAccessModes, agentIds, type AgentAccess, type AgentId } from './types';
+import {
+  agentAccessModes,
+  agentIds,
+  type AgentAccess,
+  type AgentId,
+  type Entry,
+  type Layer,
+} from './types';
+import type { NamedLayer } from './layers';
+import type { KnowledgeSearch } from './search';
+import { searchQuery } from './search';
+
+export const externalFileAccessModes = ['none', 'read', 'read-write'] as const;
 
 export const externalConnectionInput = z
   .object({
@@ -14,6 +26,7 @@ export const externalConnectionInput = z
     agent: z.enum(agentIds),
     access: z.enum(agentAccessModes),
     allowJobs: z.boolean(),
+    fileAccess: z.enum(externalFileAccessModes).optional(),
   })
   .strict();
 export type ExternalConnectionInput = z.infer<typeof externalConnectionInput>;
@@ -38,9 +51,85 @@ export interface ExternalInfo {
     agent: AgentId;
     access: AgentAccess;
     allowJobs: boolean;
+    fileAccess: (typeof externalFileAccessModes)[number];
   };
   workspace: { id: string; name: string };
   vaults: ExternalVault[];
+  capabilities?: string[];
+}
+
+export interface ExternalVaultDetails extends ExternalVault {
+  layers: NamedLayer[];
+  knowledgeRoot?: string;
+  contentRoots: string[];
+}
+
+export const externalFileTextLimit = 128 * 1024;
+export const externalFilePath = z
+  .string()
+  .max(2048)
+  .refine(
+    (value) =>
+      !/[\u0000-\u001f\u007f\\:*?"<>|]/.test(value) &&
+      (value === '' ||
+        value
+          .split('/')
+          .every(
+            (part) =>
+              part && !part.startsWith('.') && part !== 'node_modules' && !/[. ]$/.test(part),
+          )),
+  );
+const fileTarget = { scopeId: z.uuid(), path: externalFilePath.refine((value) => value !== '') };
+export const externalFileListInput = z
+  .object({
+    scopeId: z.uuid(),
+    path: externalFilePath.default(''),
+    limit: z.number().int().min(1).max(200).default(100),
+    offset: z.number().int().min(0).max(4000).default(0),
+  })
+  .strict();
+export const externalFileReadInput = z.object(fileTarget).strict();
+export const externalFileSearchInput = z
+  .object({
+    scopeId: z.uuid(),
+    query: searchQuery,
+    limit: z.number().int().min(1).max(200).default(50),
+  })
+  .strict();
+export const externalFileWriteInput = z
+  .object({
+    ...fileTarget,
+    text: z
+      .string()
+      .max(externalFileTextLimit)
+      .refine((value) => !value.includes('\0')),
+    expectedHash: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .nullable(),
+  })
+  .strict();
+export type ExternalFileListInput = z.infer<typeof externalFileListInput>;
+export type ExternalFileReadInput = z.infer<typeof externalFileReadInput>;
+export type ExternalFileSearchInput = z.infer<typeof externalFileSearchInput>;
+export type ExternalFileWriteInput = z.infer<typeof externalFileWriteInput>;
+export interface ExternalFileListing {
+  scopeId: string;
+  path: string;
+  entries: Entry[];
+  nextOffset?: number;
+}
+export interface ExternalDocument {
+  scopeId: string;
+  path: string;
+  text: string;
+  hash: string;
+  layer: Layer;
+  readOnly: boolean;
+  hasDraft: boolean;
+}
+export interface ExternalFileSearch extends KnowledgeSearch {
+  layer: 'Knowledge_Base';
 }
 
 export const externalJobStates = [

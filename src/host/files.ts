@@ -1219,6 +1219,49 @@ export class FileService {
       return this.read(id, rel);
     });
   }
+  /** A guarded external write never borrows or replaces the editor's draft. */
+  async writeExternalNote(
+    id: string,
+    rel: string,
+    text: string,
+    expectedHash: string | null,
+    authorize: () => Promise<void>,
+  ): Promise<Document> {
+    return this.queue.run(async () => {
+      editableText(text);
+      const filename = this.noteLocation(id, rel);
+      if (expectedHash === null) {
+        // A deleted file can still have the person's unsaved text on this device.
+        try {
+          await fs.stat(this.draftPath({ scopeId: id, path: rel }));
+          throw Error('DRAFT_CONFLICT: There is an unsaved draft.');
+        } catch (error) {
+          if (!isMissing(error)) throw error;
+        }
+        await authorize();
+        const directory = path.posix.dirname(rel);
+        await this.noteDirectory(id, directory === '.' ? '' : directory, true);
+        await authorize();
+        await this.noteDirectory(id, directory === '.' ? '' : directory);
+        await fs.writeFile(filename, text, { flag: 'wx' });
+      } else {
+        const ref = { scopeId: id, path: rel, hash: expectedHash };
+        const { doc, stat } = await this.existingNote(ref);
+        if (doc.text !== text) {
+          await authorize();
+          await writeLocalFile(path.join(this.dataDir, `backup-${expectedHash}.txt`), doc.text);
+          await replaceChecked(filename, text, stat.mode, async () => {
+            // Recheck the path, version, draft and grant after asynchronous preparation.
+            await authorize();
+            await this.existingNote(ref);
+          });
+          // An unchanged draft is just a cached copy of the old saved file.
+          if (doc.draft) await fs.rm(this.draftPath(doc), { force: true });
+        } else await authorize();
+      }
+      return this.read(id, rel);
+    });
+  }
   /**
    * A file or folder of this vault's knowledge that the explorer changes: inside
    * knowledge and this vault, and not the knowledge folder itself, whose name

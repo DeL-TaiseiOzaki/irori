@@ -6,8 +6,8 @@ import { FileService } from '../src/host/files';
 import { SettingsService } from '../src/host/settings';
 import { WorkspaceService } from '../src/host/workspaces';
 
-// Create and revoke a real desktop grant through the settings. The disposable
-// connection can read metadata only; the refused job never reaches a provider.
+// Create scoped grants through the real settings, then use the desktop's file
+// API against disposable vaults. No job is allowed to reach a provider.
 const workRoot = path.resolve(process.env.IRORI_TEST_WORK_ROOT ?? '.local/test-work');
 await mkdir(workRoot, { recursive: true });
 const base = await mkdtemp(path.join(workRoot, 'external-access-ui-'));
@@ -20,6 +20,8 @@ for (const name of ['Selected vault', 'Private vault']) {
   const root = path.join(base, name);
   await mkdir(path.join(root, 'Knowledge_Base'), { recursive: true });
   await writeFile(path.join(root, 'AGENTS.md'), '# Disposable UI fixture\n');
+  await writeFile(path.join(root, 'Knowledge_Base/plan.md'), '# Plan\n\nA saved decision.\n');
+  await writeFile(path.join(root, 'Knowledge_Base/.hidden.md'), '# Hidden fixture\n');
   vaults.push(await files.register(root, name, 'personal'));
 }
 const workspace = await new WorkspaceService(files).save(
@@ -42,6 +44,15 @@ const app = await electron.launch({
   env,
 });
 const errors: string[] = [];
+const post = (descriptor: ExternalDesktopConnectionFile, operation: string, input: unknown) =>
+  fetch(`${descriptor.address}/v1/${operation}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${descriptor.token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(input),
+  });
 try {
   const page = await app.firstWindow();
   page.on('pageerror', (error) => errors.push(String(error)));
@@ -72,6 +83,9 @@ try {
   ).not.toBeChecked();
   const allowJobs = form.getByRole('checkbox', { name: 'agent への仕事の依頼を許可', exact: true });
   await expect(allowJobs).not.toBeChecked();
+  await expect(
+    form.getByRole('combobox', { name: 'ファイルへのアクセス', exact: true }),
+  ).toHaveValue('none');
   await expect(form.getByRole('combobox', { name: '仕事を実行する CLI' })).toBeDisabled();
   await expect(form.getByRole('button', { name: '接続を作成', exact: true })).toBeDisabled();
   await form.getByRole('checkbox', { name: 'Selected vault', exact: true }).check();
@@ -100,14 +114,19 @@ try {
   const reply = (await infoResponse.json()) as { version: number; info: ExternalInfo };
   expect(reply.info.vaults).toEqual([{ scopeId: vaults[0].scopeId, name: 'Selected vault' }]);
   expect(reply.info.connection.allowJobs).toBe(false);
-  const refused = await fetch(`${descriptor.address}/v1/jobs`, {
-    method: 'POST',
-    headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      scopeId: vaults[0].scopeId,
-      task: 'Must not run.',
-      requestKey: 'ui-denied-job',
-    }),
+  expect(reply.info.connection.fileAccess).toBe('none');
+  expect(
+    (
+      await post(descriptor, 'files/read', {
+        scopeId: vaults[0].scopeId,
+        path: 'Knowledge_Base/plan.md',
+      })
+    ).status,
+  ).toBe(403);
+  const refused = await post(descriptor, 'jobs', {
+    scopeId: vaults[0].scopeId,
+    task: 'Must not run.',
+    requestKey: 'ui-denied-job',
   });
   expect(refused.status).toBe(403);
   await page.screenshot({ path: path.join(artifacts, 'external-tools-connected.png') });
@@ -122,6 +141,172 @@ try {
     ),
   ).toBe(false);
   expect((await fetch(`${descriptor.address}/v1/info`, { headers })).status).toBe(401);
+
+  // File access is a separate explicit grant; enabling it leaves jobs disabled.
+  await settings.getByRole('button', { name: '接続を作成', exact: true }).click();
+  await form.getByRole('textbox', { name: '接続の名前', exact: true }).fill('Storage UI fixture');
+  await form.getByRole('textbox', { name: '接続 ID', exact: true }).fill('storage');
+  await form
+    .getByRole('combobox', { name: 'ワークスペース', exact: true })
+    .selectOption(workspace.id);
+  await form.getByRole('checkbox', { name: 'Selected vault', exact: true }).check();
+  const fileAccess = form.getByRole('combobox', { name: 'ファイルへのアクセス', exact: true });
+  await expect(fileAccess).toHaveValue('none');
+  await fileAccess.selectOption('read');
+  await fileAccess.selectOption('read-write');
+  await expect(allowJobs).not.toBeChecked();
+  await expect(form.getByRole('combobox', { name: '仕事を実行する CLI' })).toBeDisabled();
+  await page.screenshot({ path: path.join(artifacts, 'external-tools-file-access.png') });
+  await form.getByRole('button', { name: '接続を作成', exact: true }).click();
+  await expect(form).toHaveCount(0);
+  const storage = settings.locator('[data-connection-id="storage"]');
+  await expect(storage).toContainText('ファイルの閲覧・Knowledge ノートの編集');
+  await expect(storage).not.toContainText('vault 情報の取得のみ');
+  const storagePath = path.join(connectionsDir, 'storage.json');
+  const storageDescriptor = JSON.parse(
+    await readFile(storagePath, 'utf8'),
+  ) as ExternalDesktopConnectionFile;
+  expect((await page.locator('body').innerText()).includes(storageDescriptor.token)).toBe(false);
+  const storageHeaders = { Authorization: `Bearer ${storageDescriptor.token}` };
+  const catalogResponse = await fetch(`${storageDescriptor.address}/v1/vaults`, {
+    headers: storageHeaders,
+  });
+  expect(catalogResponse.status).toBe(200);
+  const catalog = (await catalogResponse.json()) as {
+    vaults: { scopeId: string; name: string; layers: string[]; knowledgeRoot?: string }[];
+  };
+  expect(catalog.vaults).toHaveLength(1);
+  expect(catalog.vaults[0].scopeId).toBe(vaults[0].scopeId);
+  expect(catalog.vaults[0].layers).toContain('Knowledge_Base');
+  expect(catalog.vaults[0].knowledgeRoot).toBe('Knowledge_Base');
+  const listed = await post(storageDescriptor, 'files/list', {
+    scopeId: vaults[0].scopeId,
+    path: 'Knowledge_Base',
+  });
+  expect(listed.status).toBe(200);
+  const listing = (await listed.json()) as { entries: { path: string }[] };
+  expect(listing.entries.map((entry) => entry.path)).toContain('Knowledge_Base/plan.md');
+  expect(listing.entries.map((entry) => entry.path)).not.toContain('Knowledge_Base/.hidden.md');
+  const savedResponse = await post(storageDescriptor, 'files/read', {
+    scopeId: vaults[0].scopeId,
+    path: 'Knowledge_Base/plan.md',
+  });
+  expect(savedResponse.status).toBe(200);
+  const saved = (await savedResponse.json()) as {
+    document: { text: string; hash: string; hasDraft: boolean };
+  };
+  expect(saved.document.text).toBe('# Plan\n\nA saved decision.\n');
+  expect(saved.document.hasDraft).toBe(false);
+  const found = await post(storageDescriptor, 'files/search', {
+    scopeId: vaults[0].scopeId,
+    query: 'saved decision',
+  });
+  expect(found.status).toBe(200);
+  const searchResult = (await found.json()) as {
+    search: { layer: string; hits: { path: string }[] };
+  };
+  expect(searchResult.search.layer).toBe('Knowledge_Base');
+  expect(searchResult.search.hits.map((hit) => hit.path)).toContain('Knowledge_Base/plan.md');
+  expect(
+    (
+      await post(storageDescriptor, 'files/read', {
+        scopeId: vaults[1].scopeId,
+        path: 'Knowledge_Base/plan.md',
+      })
+    ).status,
+  ).toBe(403);
+
+  const created = await post(storageDescriptor, 'files/write', {
+    scopeId: vaults[0].scopeId,
+    path: 'Knowledge_Base/inbox.md',
+    text: '# Inbox\n\nA personal-agent conclusion.\n',
+    expectedHash: null,
+  });
+  expect(created.status).toBe(200);
+  const createdReply = (await created.json()) as { document: { hash: string } };
+  const revisedText = '# Inbox\n\nA confirmed personal-agent conclusion.\n';
+  const revised = await post(storageDescriptor, 'files/write', {
+    scopeId: vaults[0].scopeId,
+    path: 'Knowledge_Base/inbox.md',
+    text: revisedText,
+    expectedHash: createdReply.document.hash,
+  });
+  expect(revised.status).toBe(200);
+  expect(await readFile(path.join(vaults[0].root, 'Knowledge_Base/inbox.md'), 'utf8')).toBe(
+    revisedText,
+  );
+  const stale = await post(storageDescriptor, 'files/write', {
+    scopeId: vaults[0].scopeId,
+    path: 'Knowledge_Base/inbox.md',
+    text: '# Stale replacement\n',
+    expectedHash: createdReply.document.hash,
+  });
+  expect(stale.status).toBe(409);
+  const duplicateCreate = await post(storageDescriptor, 'files/write', {
+    scopeId: vaults[0].scopeId,
+    path: 'Knowledge_Base/inbox.md',
+    text: '# Duplicate create\n',
+    expectedHash: null,
+  });
+  expect(duplicateCreate.status).toBe(409);
+  expect(await readFile(path.join(vaults[0].root, 'Knowledge_Base/inbox.md'), 'utf8')).toBe(
+    revisedText,
+  );
+
+  // Seed the normal editor draft through its HostAPI, without sending it to the
+  // file connection. An external edit must preserve it and expose only its presence.
+  const draftText = '# Unsaved editor words that stay private\n';
+  await page.evaluate(
+    async ({ scopeId, text }) => {
+      const document = await window.irori.read(scopeId, 'Knowledge_Base/plan.md');
+      await window.irori.draft({ ...document, text });
+    },
+    { scopeId: vaults[0].scopeId, text: draftText },
+  );
+  const withDraft = await post(storageDescriptor, 'files/read', {
+    scopeId: vaults[0].scopeId,
+    path: 'Knowledge_Base/plan.md',
+  });
+  expect(withDraft.status).toBe(200);
+  const withDraftReply = (await withDraft.json()) as {
+    document: { text: string; hasDraft: boolean };
+  };
+  expect(withDraftReply.document.text).toBe(saved.document.text);
+  expect(withDraftReply.document.hasDraft).toBe(true);
+  expect(JSON.stringify(withDraftReply)).not.toContain(draftText.trim());
+  const draftConflict = await post(storageDescriptor, 'files/write', {
+    scopeId: vaults[0].scopeId,
+    path: 'Knowledge_Base/plan.md',
+    text: '# External replacement\n',
+    expectedHash: saved.document.hash,
+  });
+  expect(draftConflict.status).toBe(409);
+  const kept = await page.evaluate(
+    (scopeId) => window.irori.read(scopeId, 'Knowledge_Base/plan.md'),
+    vaults[0].scopeId,
+  );
+  expect(kept.text).toBe(saved.document.text);
+  expect(kept.draft?.text).toBe(draftText);
+  expect(
+    (
+      await post(storageDescriptor, 'jobs', {
+        scopeId: vaults[0].scopeId,
+        task: 'File access must not permit native execution.',
+        requestKey: 'storage-denied-job',
+      })
+    ).status,
+  ).toBe(403);
+  await page.screenshot({ path: path.join(artifacts, 'external-tools-storage-connected.png') });
+  await storage.getByRole('button', { name: '接続を失効', exact: true }).click();
+  await expect(storage).toContainText('失効済み');
+  expect(
+    (
+      await post(storageDescriptor, 'files/read', {
+        scopeId: vaults[0].scopeId,
+        path: 'Knowledge_Base/inbox.md',
+      })
+    ).status,
+  ).toBe(401);
   expect(errors).toEqual([]);
   await writeFile(
     path.join(artifacts, 'result.json'),
@@ -129,8 +314,13 @@ try {
       {
         checks: [
           'MCP search discovers the external tools settings',
-          'vault scope and native jobs require explicit choices',
+          'vault scope, file access and native jobs require explicit choices',
           'UI creates a real metadata-only connection with one selected vault',
+          'UI creates a separate file connection without native job permission',
+          'catalog, visible file listing, saved-text read and Knowledge search stay scoped',
+          'Knowledge note create and hash-checked update use the running desktop',
+          'stale updates and duplicate creation leave the saved note unchanged',
+          'external access never returns or overwrites an unsaved editor draft',
           'credentials stay out of the renderer and descriptor is private',
           'native job request is refused without launching a provider',
           'UI revocation removes the descriptor and rejects the old credential',

@@ -103,6 +103,7 @@ import { reversibleStorage, SecretStore } from './keystore';
 import { AgentSetup } from './agent-setup';
 import { ExternalAccessService } from './external-access';
 import { externalAgentHost } from './external-agent-jobs';
+import { externalVaultFiles } from './external-vault-files';
 import { removeSpace } from './remove-space';
 import { spaceFolder } from './schema-folder';
 import { TerminalService } from '../terminal/service';
@@ -755,13 +756,20 @@ app
     // not an internal agent's transient command bridge or full-access identity.
     externalAccess = new ExternalAccessService(
       files.dataDir,
-      externalAgentHost({
-        agents,
-        workspaces: () => workspaces.list(),
-        vaults: () => files.list(),
-        canStart: canStartAgent,
-        inWorkspace: (id, request) => you.inWorkspace(id, request),
-      }),
+      {
+        ...externalAgentHost({
+          agents,
+          workspaces: () => workspaces.list(),
+          vaults: () => files.list(),
+          canStart: canStartAgent,
+          inWorkspace: (id, request) => you.inWorkspace(id, request),
+        }),
+        files: externalVaultFiles({
+          files,
+          search,
+          change: (scopeId, operation) => addToVault(scopeId, setupWait, operation),
+        }),
+      },
       {
         // Disposable/custom data profiles must not write a real user's CLI state.
         connectionsDir:
