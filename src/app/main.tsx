@@ -73,6 +73,7 @@ import { Dialog } from './Dialog';
 import {
   AgentColumn,
   type ColumnOwner,
+  type ComposerSeed,
   type DockColumn,
   type DockShared,
   type Tab,
@@ -229,6 +230,7 @@ import { BrainHome } from './BrainHome';
 import { BrainSettings, type VaultSettingsPart } from './BrainSettings';
 import { Crumbs, fileCrumbs, NoteInfo, NoteMenu } from './NoteBar';
 import { NoteComments, type CommentRequest } from './NoteComments';
+import { noteReviewFeedback } from '../../prompts';
 import { Backlinks } from './Backlinks';
 import { NoteChanges } from './NoteChanges';
 import { Rail, type BrainAiState } from './Rail';
@@ -469,7 +471,7 @@ const DockColumnView = memo(function DockColumnView({
   /** The dock's only column: closing it closes the dock. */
   alone?: boolean;
   /** A one-time request to place words in the composer. */
-  seed?: { text: string; placed: () => void };
+  seed?: ComposerSeed;
   act: DockActions;
 }) {
   const irori = owner === 'irori';
@@ -1366,7 +1368,21 @@ function App() {
     else pane.collapse();
   }
   // Words for irori mode's first column, from the routines page's request.
-  const [yourSeed, setYourSeed] = useState<{ text: string; placed: () => void }>();
+  const [yourSeed, setYourSeed] = useState<ComposerSeed>();
+  const [reviewSeed, setReviewSeed] = useState<
+    ComposerSeed & { scopeId: string; owner: ColumnOwner }
+  >();
+  const pendingReview = useRef<typeof reviewSeed>(undefined);
+  useEffect(() => {
+    if (
+      pendingReview.current &&
+      (pendingReview.current.scopeId !== active?.scopeId ||
+        pendingReview.current.owner !==
+          ownerOf(columns.find((column) => column.id === 'main') ?? firstColumns[0]))
+    )
+      pendingReview.current.placed(false);
+  }, [active?.scopeId, columns, vaultAgent]);
+  useEffect(() => () => pendingReview.current?.placed(false), []);
   // The brains handed to your AI's run in progress; unknown after a reload, when
   // the workspace's brains count as handed.
   const [handed, setHanded] = useState<string[]>();
@@ -2616,6 +2632,28 @@ function App() {
         scopeId,
       );
   }
+  /** Adds feedback to this vault's first column and waits for the draft acknowledgement. */
+  function draftReview(scopeId: string, text: string): Promise<boolean> {
+    if (active?.scopeId !== scopeId || pendingReview.current || connecting || gitBusy)
+      return Promise.resolve(false);
+    const owner = ownerOf(columns.find((column) => column.id === 'main') ?? firstColumns[0]);
+    return new Promise((resolve) => {
+      const seed = {
+        scopeId,
+        owner,
+        text,
+        placed: (saved: boolean) => {
+          if (pendingReview.current !== seed) return;
+          pendingReview.current = undefined;
+          setReviewSeed(undefined);
+          resolve(saved);
+        },
+      };
+      pendingReview.current = seed;
+      setReviewSeed(seed);
+      openDock(owner);
+    });
+  }
   // The board coming or going while the dock is open widens or narrows it by as much.
   const boardBefore = useRef(boardShown);
   useEffect(() => {
@@ -2880,6 +2918,7 @@ function App() {
   // identities that never change; each still does what the latest render's would.
   const act = useStableFunctions({
     report,
+    draftReview,
     openSession,
     closeSession,
     joinVault: (space: Space) => void joinVault(space).catch(report),
@@ -3615,6 +3654,7 @@ function App() {
           beforeAction={act.gitBeforeAction}
           onChanged={act.gitChanged}
           held={running || heldHere}
+          onDraftReview={(text) => act.draftReview(active.scopeId, text)}
         />
       ),
     [active, gitDetailTarget, revision, act, language, running, heldHere],
@@ -4473,6 +4513,12 @@ function App() {
                               revision={docRevision}
                               selection={() => editor.current?.selection()}
                               request={commentRequest}
+                              onDraft={(comments) =>
+                                act.draftReview(
+                                  doc.scopeId,
+                                  noteReviewFeedback(docSpace, doc.path, comments),
+                                )
+                              }
                               onReveal={(comment) =>
                                 !!comment.quote &&
                                 view === 'note' &&
@@ -5018,6 +5064,14 @@ function App() {
                               workspaceScopeIds={workspaceScopeIds}
                               workspaceId={workspace?.id}
                               yourKey={yourKey}
+                              seed={
+                                column.id === 'main' &&
+                                reviewSeed &&
+                                reviewSeed.scopeId === active?.scopeId &&
+                                reviewSeed.owner === owner
+                                  ? reviewSeed
+                                  : undefined
+                              }
                               act={act}
                             />
                           </Pane>,

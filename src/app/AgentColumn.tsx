@@ -75,6 +75,12 @@ export interface DockColumn {
 /** A conversation open in a column's tabs, with its CLI. */
 export type Tab = { id: string; agent: AgentId };
 
+/** Words added to a composer, acknowledged after its draft has been saved. */
+export interface ComposerSeed {
+  text: string;
+  placed: (saved: boolean) => void;
+}
+
 /** What every column of the dock reads from the window around it. */
 export interface DockShared {
   infos: AgentInfo[];
@@ -215,7 +221,7 @@ export function AgentColumn({
   /** Another column fits beside this one. */
   canSplit?: boolean;
   /** Words to place once, even if the person later reopens the column. */
-  seed?: { text: string; placed: () => void };
+  seed?: ComposerSeed;
   /** Opens the irori agent's screen from its mark. */
   onShowSchema?: () => void;
   onModel: (model: string, effort: string) => void;
@@ -403,19 +409,31 @@ export function AgentColumn({
   useEffect(() => {
     if (target) return shared.display(target.id);
   }, [target?.id]);
-  // Placed words replace an empty box or follow what is there, with the caret after them.
+  // Wait for the saved draft before appending. A slow load must not replace
+  // existing words, and a re-render must not append the same request twice.
+  const placingSeed = useRef<ComposerSeed>(undefined);
   useEffect(() => {
-    if (!seed) return;
-    seed.placed();
+    if (!seed || placingSeed.current === seed) return;
+    if (composer.error) {
+      placingSeed.current = seed;
+      seed.placed(false);
+      return;
+    }
+    if (!composer.ready || sending || changingAgent) return;
+    placingSeed.current = seed;
     const text = composer.snapshot().text;
-    setPrompt(text.trim() ? `${text.trimEnd()}\n${seed.text}` : seed.text);
-    requestAnimationFrame(() => {
-      const field = textarea.current;
-      if (!field) return;
-      field.focus();
-      field.setSelectionRange(field.value.length, field.value.length);
+    setPrompt(text ? `${text}\n\n${seed.text}` : seed.text);
+    void composer.flush().then((saved) => {
+      seed.placed(saved);
+      if (saved)
+        requestAnimationFrame(() => {
+          const field = textarea.current;
+          if (!field) return;
+          field.focus();
+          field.setSelectionRange(field.value.length, field.value.length);
+        });
     });
-  }, [seed]);
+  }, [seed, composer.ready, composer.error, sending, changingAgent]);
   // Back on show, the column takes in what arrived while the islands were hidden.
   useEffect(() => {
     if (!shared.hidden) flushPending.current();

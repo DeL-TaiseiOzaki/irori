@@ -156,6 +156,42 @@ test('Device draft reads and writes refuse aliased records and preserve their pr
   assert.equal(JSON.parse(await readFile(saved, 'utf8')).text, 'Keep the durable original');
 });
 
+test('Git review drafts survive restart and isolate repositories, other draft kinds and vaults', async (t) => {
+  const { base, files, space, service, key: composer } = await fixture(t);
+  const own: DraftKey = { kind: 'git-review', scopeId: space.scopeId };
+  const child: DraftKey = { ...own, repository: 'projects/library with spaces' };
+  const commit: DraftKey = { kind: 'git-commit', scopeId: space.scopeId };
+  await service.write(own, { text: '[{"body":"Review the vault"}]' }, null);
+  await service.write(child, { text: '[{"body":"Review the library"}]' }, null);
+  await service.write(commit, { text: 'Unfinished commit message' }, null);
+  await service.write(composer, { text: 'Existing agent instructions' }, null);
+
+  const restartedFiles = new FileService(files.dataDir);
+  await restartedFiles.init();
+  const restarted = new DraftService(restartedFiles);
+  assert.equal((await restarted.read(own))?.text, '[{"body":"Review the vault"}]');
+  assert.equal((await restarted.read(child))?.text, '[{"body":"Review the library"}]');
+  assert.equal((await restarted.read(commit))?.text, 'Unfinished commit message');
+  assert.equal((await restarted.read(composer))?.text, 'Existing agent instructions');
+  assert.equal(await restarted.read({ ...child, repository: 'projects/another' }), null);
+  assert.equal(
+    await restarted.read({
+      kind: 'git-commit',
+      scopeId: space.scopeId,
+      repository: child.repository,
+    }),
+    null,
+  );
+
+  await mkdir(path.join(base, 'other-vault'));
+  const other = await restartedFiles.register(path.join(base, 'other-vault'), 'Other', 'team');
+  assert.equal(await restarted.read({ ...own, scopeId: other.scopeId }), null);
+  for (const repository of ['../outside', '/absolute', 'C:/windows', 'a\\b', 'a//b', 'a/./b', '']) {
+    assert.equal(draftKey.safeParse({ ...own, repository }).success, false);
+    await assert.rejects(restarted.read({ ...own, repository }));
+  }
+});
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => {
