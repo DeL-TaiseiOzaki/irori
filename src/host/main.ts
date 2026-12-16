@@ -101,6 +101,8 @@ import { iroriStepNotice } from '../domain/routines';
 import { PythonRuntime } from './python-runtime';
 import { reversibleStorage, SecretStore } from './keystore';
 import { AgentSetup } from './agent-setup';
+import { ExternalAccessService } from './external-access';
+import { externalAgentHost } from './external-agent-jobs';
 import { removeSpace } from './remove-space';
 import { spaceFolder } from './schema-folder';
 import { TerminalService } from '../terminal/service';
@@ -382,9 +384,14 @@ app
           ? you.schemaFolder()
           : spaceFolder(files, scopeId);
     const schemaSettings = new SchemaSettingsService(files, search, schemaFolder);
+    let externalAccess: ExternalAccessService | undefined;
+    let externalAccessFailure: unknown;
     const agents = new AgentService(
       files,
-      (event) => emit({ type: 'agent', event }),
+      (event) => {
+        externalAccess?.onAgentEvent(event);
+        emit({ type: 'agent', event });
+      },
       knowledge,
       authorship,
       you,
@@ -744,6 +751,44 @@ app
       const address = webAddress(url);
       if (address) await shell.openExternal(address.href);
     };
+    // External tools use desktop-owned grants and dedicated vault conversations,
+    // not an internal agent's transient command bridge or full-access identity.
+    externalAccess = new ExternalAccessService(
+      files.dataDir,
+      externalAgentHost({
+        agents,
+        workspaces: () => workspaces.list(),
+        vaults: () => files.list(),
+        canStart: canStartAgent,
+        inWorkspace: (id, request) => you.inWorkspace(id, request),
+      }),
+      {
+        // Disposable/custom data profiles must not write a real user's CLI state.
+        connectionsDir:
+          process.env.IRORI_CLI_CONFIG_DIR ??
+          (process.env.IRORI_DATA_DIR ? path.join(files.dataDir, 'external-clients') : undefined),
+      },
+    );
+    async function startExternalAccess() {
+      try {
+        await externalAccess!.init();
+        externalAccessFailure = undefined;
+      } catch (error) {
+        externalAccessFailure = error;
+        console.warn('External connections could not be started');
+      }
+    }
+    await startExternalAccess();
+    function external() {
+      if (externalAccessFailure)
+        throw Error(
+          t(
+            '外部ツールの接続を開始できませんでした。接続データと保存先を確認して再起動してください。',
+            'External connections could not start. Check their local storage and restart irori.',
+          ),
+        );
+      return externalAccess!;
+    }
     // Signing gh in from the window, and the device's Git author (ADR 062).
     const author = new GitAuthorStore(files.dataDir);
     const githubSignIn = new GitHubSignInService({
@@ -1343,6 +1388,10 @@ app
       agentConversations: (scopeId, workspaceId) => agents.conversationList(scopeId, workspaceId),
       agentConversation: (...args) => agents.conversation(...args),
       createConversation: (...args) => agents.createConversation(...args),
+      externalConnections: async () => external().connections(),
+      createExternalConnection: (input) => external().createConnection(input),
+      revokeExternalConnection: (id) => external().revokeConnection(id),
+      externalJobs: async () => external().jobs(),
       renameConversation: (...args) => agents.renameConversation(...args),
       pinConversation: (...args) => agents.pinConversation(...args),
       archiveConversation: (...args) => agents.archiveConversation(...args),
@@ -1872,12 +1921,25 @@ app
         });
         if (answer.response !== 1) return false;
       }
+      try {
+        await externalAccess?.close();
+      } catch {
+        await dialog.showMessageBox(front(), {
+          type: 'error',
+          message: t(
+            '外部ツールの仕事を保存できませんでした。保存先を確認して、もう一度お試しください。',
+            'Could not save external jobs. Check their local storage and try again.',
+          ),
+        });
+        return false;
+      }
       await routines.stopAll();
       await agents.cancel();
       try {
         await drafts.idle();
         await agents.flush();
       } catch {
+        await startExternalAccess();
         await dialog.showMessageBox(front(), {
           type: 'error',
           message: t(
@@ -1887,7 +1949,12 @@ app
         });
         return false;
       }
-      await restart?.();
+      try {
+        await restart?.();
+      } catch (error) {
+        await startExternalAccess();
+        throw error;
+      }
       await terminals.closeAll();
       // A vault host goes on by itself while an agent works there; only the connections end.
       remote.close();

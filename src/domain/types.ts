@@ -964,6 +964,14 @@ export interface HostAPI {
   ): Promise<import('./conversation').Conversation>;
   /** An id for a new conversation; nothing is written before its first instruction. */
   createConversation(scopeId: string, agent: AgentId, workspaceId?: string): Promise<string>;
+  /** Desktop-owned grants and jobs for local external tools; credentials are never returned here. */
+  externalConnections(): Promise<import('./external-access').ExternalConnection[]>;
+  createExternalConnection(
+    input: import('./external-access').ExternalConnectionInput,
+  ): Promise<import('./external-access').ExternalConnection>;
+  revokeExternalConnection(id: string): Promise<void>;
+  /** The twenty newest jobs for the settings view; results stay bounded across IPC. */
+  externalJobs(): Promise<import('./external-access').ExternalJob[]>;
   renameConversation(
     conversationId: string,
     title: string,

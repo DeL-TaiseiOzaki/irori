@@ -132,7 +132,9 @@ signing, where one real Team ID covers every component, and that change needs
 its own device verification. Forge defaults `continueOnError` to true, which
 would produce a silently unsigned package again, so packaging sets it to false.
 
-The Mac package job runs on `macos-26`, matching the acceptance device. It
+The Mac package job uses the standard `macos-latest` arm64 runner and checks
+`sw_vers` and `uname -m` before building: macOS 26 and arm64 are required,
+matching the acceptance device. A future alias migration fails that check. It
 previously ran on `macos-15`, which launched a package that aborts at startup on
 macOS 26 — a passing package job on an older runner is not evidence about the
 platform the download is published for.

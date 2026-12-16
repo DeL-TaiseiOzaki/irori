@@ -15,6 +15,11 @@ which channel.
 
 ## The request
 
+An externally submitted vault job uses [external-job.ts](external-job.ts)
+`externalJobPrompt` for its request text and `externalJobTitle` for visible
+conversation attribution. The person's approved connection label and job ID
+precede the task; the normal vault Schema and native permission policy still apply.
+
 irori builds one request text per instruction. Its parts come in this
 order; a part is left out when it does not apply.
 
