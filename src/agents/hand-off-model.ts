@@ -2,7 +2,7 @@ import { agentModel } from '../domain/conversation';
 import { effortChoices, keptEffort, type ModelChoice } from '../domain/agent-effort';
 import type { AgentModels } from '../domain/types';
 
-/** The options `irori call` takes, before the vault or right after it (ADR 092). */
+/** The options `irori call` takes, before the vault or right after it (ADR 093). */
 const option = /^--(model|effort)(?:=(.*))?$/s;
 
 /** `irori call [--model <model>] [--effort <level>] <vault> "<task>"`, its words after `call`. */
@@ -35,7 +35,7 @@ export interface HandOffRun extends ModelChoice {
 const listed = (list: AgentModels) => list.models.map((entry) => entry.id).join(', ');
 
 /**
- * The model and level a hand-off runs on (ADR 092): the irori agent's, `inherited`,
+ * The model and level a hand-off runs on (ADR 093): the irori agent's, `inherited`,
  * with what its `irori call` chose in their place. A chosen model must be one the
  * CLI lists, or a well-formed name when it lists none; a chosen level must be one
  * the model takes. A level kept from the irori agent that the chosen model does

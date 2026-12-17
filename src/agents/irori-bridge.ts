@@ -18,7 +18,7 @@ export type IroriAnswer = (
 // irori over a loopback URL that only this run's environment carries, and
 // prints irori's answer.
 // \`irori call <vault>\` may take its task on standard input, after the options
-// \`--model <model>\` and \`--effort <level>\` too (ADR 092).
+// \`--model <model>\` and \`--effort <level>\` too (ADR 093).
 const client = `${clientBase('irori')}
 const address = process.env.IRORI_COMMAND;
 const argv = process.argv.slice(2);

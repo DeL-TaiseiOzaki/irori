@@ -188,5 +188,6 @@ irori must be running on the connected computer. A phone or cloud Personal
 agent needs the vendor's supported connected-computer task on this machine,
 or a later authenticated remote transport. This feature adds no public
 listener, relay or offline delivery, and does not establish Duet/Dots device
-acceptance. See the CLI's
+acceptance. A person's own phone uses [remote control](REMOTE-CONTROL.md)
+instead, a separate opt-in listener with paired devices. See the CLI's
 [integration guide](https://github.com/DeL-TaiseiOzaki/irori-cli/blob/main/docs/INTEGRATIONS.md).

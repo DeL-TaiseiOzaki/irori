@@ -26,7 +26,7 @@ export interface HandedTask {
   agent: AgentId;
   model?: string;
   effort?: string;
-  /** `irori call` chose `model` for this task: it stands over the vault's own definition's (ADR 092). */
+  /** `irori call` chose `model` for this task: it stands over the vault's own definition's (ADR 093). */
   chosen?: boolean;
   access: AgentAccess;
   task: string;

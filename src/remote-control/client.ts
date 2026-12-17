@@ -1,0 +1,1171 @@
+import { readPairingFragment } from '../domain/remote-envelope';
+import { appendConversationEvents, mergeHeldEvents } from '../domain/event-merge';
+import { eventTarget } from '../domain/event-target';
+import type {
+  RemoteActivity,
+  RemoteConversation,
+  RemoteEvent,
+  RemoteHello,
+} from '../domain/remote-control';
+import type { ConversationSummary } from '../domain/conversation';
+import type { AgentAnswers, AgentEvent, AgentId, Question } from '../domain/types';
+import { pairDevice, RemoteCallError, RemoteClient, type RemoteCredential } from './protocol';
+
+/*
+ * The page a paired phone opens (ADR 092). It follows the desktop's vault agents
+ * and steers them: what waits for an answer, what runs, each vault's
+ * conversations, one conversation live with its requests and an instruction box.
+ * Everything an agent wrote is shown as text, never as markup.
+ */
+
+const storageKey = 'irori.remote.v1';
+const root = document.getElementById('app')!;
+let language: 'ja' | 'en' = navigator.language.toLowerCase().startsWith('ja') ? 'ja' : 'en';
+const L = (ja: string, en: string) => (language === 'ja' ? ja : en);
+
+// ---------------------------------------------------------------------------
+// DOM
+
+type Child = Node | string | false | null | undefined;
+type Props = Record<string, string | boolean | number | EventListener | undefined>;
+function h<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  props: Props = {},
+  ...children: (Child | Child[])[]
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(props)) {
+    if (value === undefined || value === false) continue;
+    if (typeof value === 'function') node.addEventListener(name.slice(2), value);
+    else if (name === 'class') node.className = String(value);
+    else if (value === true) node.setAttribute(name, '');
+    else node.setAttribute(name, String(value));
+  }
+  for (const child of children.flat())
+    if (child !== false && child !== null && child !== undefined)
+      node.append(typeof child === 'string' ? document.createTextNode(child) : child);
+  return node;
+}
+
+function when(iso: string) {
+  const minutes = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  if (minutes < 1) return L('たった今', 'just now');
+  if (minutes < 60) return L(`${minutes} 分前`, `${minutes} min ago`);
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return L(`${hours} 時間前`, `${hours} h ago`);
+  return new Date(iso).toLocaleDateString(language);
+}
+
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+function toast(message: string, kind: 'error' | 'info' = 'error') {
+  document.querySelector('.toast')?.remove();
+  const node = h(
+    'div',
+    { class: `toast ${kind}`, role: kind === 'error' ? 'alert' : 'status' },
+    message,
+  );
+  document.body.append(node);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => node.remove(), 5000);
+}
+const messageOf = (error: unknown) =>
+  error instanceof RemoteCallError || error instanceof Error ? error.message : String(error);
+
+// ---------------------------------------------------------------------------
+// State
+
+interface View {
+  scopeId: string;
+  conversationId: string;
+  loading: boolean;
+  held: AgentEvent[];
+  data?: RemoteConversation;
+  events: AgentEvent[];
+  requests: Map<string, AgentEvent>;
+  running: boolean;
+  log?: HTMLElement;
+  rendered: { key: string; text: string; node: HTMLElement | null }[];
+  /** Each tool call's step, by run and call, for the reports that join it later. */
+  calls: Map<string, HTMLElement>;
+  requestBox?: HTMLElement;
+  stop?: HTMLButtonElement;
+}
+
+const state = {
+  credential: undefined as RemoteCredential | undefined,
+  client: undefined as RemoteClient | undefined,
+  hello: undefined as RemoteHello | undefined,
+  activity: { runs: [], requests: [] } as RemoteActivity,
+  connected: false,
+  closed: undefined as 'off' | undefined,
+  rows: new Map<string, ConversationSummary[]>(),
+  view: undefined as View | undefined,
+  abort: undefined as AbortController | undefined,
+  wake: undefined as (() => void) | undefined,
+  lastFrame: 0,
+};
+
+function loadCredential(): RemoteCredential | undefined {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey) ?? 'null') as RemoteCredential | null;
+    return saved?.deviceId && saved.key ? saved : undefined;
+  } catch {
+    return undefined;
+  }
+}
+function saveCredential(credential: RemoteCredential | undefined) {
+  try {
+    if (credential) localStorage.setItem(storageKey, JSON.stringify(credential));
+    else localStorage.removeItem(storageKey);
+  } catch {
+    // Private browsing may refuse storage: the pairing lasts until the page closes.
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Routes: #/ (home), #/v/<vault>, #/c/<vault>/<conversation>, #/n/<vault> (new)
+
+type Route =
+  | { name: 'home' }
+  | { name: 'vault'; scopeId: string }
+  | { name: 'conversation'; scopeId: string; conversationId: string }
+  | { name: 'new'; scopeId: string };
+const uuid = '[0-9a-f-]{36}';
+function route(): Route {
+  const hash = location.hash;
+  let found = new RegExp(`^#/c/(${uuid})/(${uuid})$`).exec(hash);
+  if (found) return { name: 'conversation', scopeId: found[1], conversationId: found[2] };
+  found = new RegExp(`^#/v/(${uuid})$`).exec(hash);
+  if (found) return { name: 'vault', scopeId: found[1] };
+  found = new RegExp(`^#/n/(${uuid})$`).exec(hash);
+  if (found) return { name: 'new', scopeId: found[1] };
+  return { name: 'home' };
+}
+const go = (hash: string) => {
+  if (location.hash === hash) void show();
+  else location.hash = hash;
+};
+const vaultName = (scopeId: string) =>
+  state.hello?.vaults.find((vault) => vault.scopeId === scopeId)?.name ?? L('vault', 'Vault');
+const conversationTitle = (scopeId: string, conversationId?: string) =>
+  state.rows.get(scopeId)?.find((row) => row.id === conversationId)?.title;
+
+// ---------------------------------------------------------------------------
+// Frame
+
+function frame(
+  title: string,
+  options: { back?: string; action?: HTMLElement; footer?: HTMLElement } = {},
+  ...body: Child[]
+) {
+  const status = state.connected
+    ? { class: 'online', label: L('接続中', 'Connected') }
+    : state.closed === 'off'
+      ? { class: 'offline', label: L('オフ', 'Off') }
+      : { class: 'waiting', label: L('再接続中', 'Reconnecting') };
+  const parts: Child[] = [
+    h(
+      'header',
+      { class: 'bar' },
+      options.back
+        ? h(
+            'a',
+            { class: 'back', href: options.back, 'aria-label': L('戻る', 'Back') },
+            h('span', { 'aria-hidden': 'true' }, '‹'),
+          )
+        : h('span', { class: 'brand', 'aria-hidden': 'true' }),
+      h('h1', {}, title),
+      options.action ?? null,
+      h(
+        'span',
+        { class: `link ${status.class}`, role: 'status', title: status.label },
+        h('span', { class: 'dot', 'aria-hidden': 'true' }),
+        h('span', { class: 'link-label' }, status.label),
+      ),
+    ),
+    !state.connected && state.closed === 'off'
+      ? h(
+          'p',
+          { class: 'banner' },
+          L(
+            'デスクトップでリモート操作がオフになりました。オンになると再接続します。',
+            'Remote control was turned off on the desktop. This page reconnects when it is on again.',
+          ),
+        )
+      : null,
+    h('main', {}, ...body),
+    options.footer,
+  ];
+  root.replaceChildren(...parts.filter((part): part is Node => part instanceof Node));
+}
+
+function section(title: string, ...children: Child[]) {
+  return h('section', { class: 'group', 'aria-label': title }, h('h2', {}, title), ...children);
+}
+
+// ---------------------------------------------------------------------------
+// Pairing
+
+function guessName() {
+  const agent = navigator.userAgent;
+  if (/iPad/.test(agent)) return 'iPad';
+  if (/iPhone/.test(agent)) return 'iPhone';
+  if (/Android/.test(agent)) return 'Android';
+  if (/Macintosh/.test(agent)) return 'Mac';
+  if (/Windows/.test(agent)) return 'Windows';
+  return L('このデバイス', 'This device');
+}
+
+function showPairing(pairing?: { pairingId: string; secret: Uint8Array }, notice?: string) {
+  if (!pairing) {
+    root.replaceChildren(
+      h(
+        'main',
+        { class: 'pair' },
+        h('span', { class: 'brand large', 'aria-hidden': 'true' }),
+        h('h1', {}, L('irori リモート操作', 'irori remote control')),
+        notice ? h('p', { class: 'banner' }, notice) : null,
+        h(
+          'p',
+          {},
+          L(
+            'パソコンの irori で 設定 → リモート操作 → デバイスをペアリング を開き、表示された QR コードをこのデバイスのカメラで読み取ってください。',
+            'On your computer, open irori’s Settings → Remote control → Pair a device, then scan the QR code it shows with this device’s camera.',
+          ),
+        ),
+      ),
+    );
+    return;
+  }
+  const name = h('input', {
+    id: 'device-name',
+    type: 'text',
+    value: guessName(),
+    maxlength: 60,
+    autocomplete: 'off',
+    required: true,
+  });
+  const button = h('button', { class: 'primary', type: 'submit' }, L('ペアリング', 'Pair'));
+  const form = h(
+    'form',
+    {
+      class: 'pair-form',
+      'aria-label': L('ペアリング', 'Pairing'),
+      onsubmit: (event: Event) => {
+        event.preventDefault();
+        button.disabled = true;
+        void pairDevice(location.origin, pairing, name.value.trim() || guessName())
+          .then((credential) => {
+            saveCredential(credential);
+            history.replaceState(null, '', '#/');
+            start(credential);
+          })
+          .catch((error) => {
+            button.disabled = false;
+            toast(messageOf(error));
+          });
+      },
+    },
+    h('label', { for: 'device-name' }, L('このデバイスの名前', 'This device’s name')),
+    name,
+    button,
+  );
+  root.replaceChildren(
+    h(
+      'main',
+      { class: 'pair' },
+      h('span', { class: 'brand large', 'aria-hidden': 'true' }),
+      h('h1', {}, L('irori とペアリング', 'Pair with irori')),
+      h(
+        'p',
+        {},
+        L(
+          `${location.host} の irori を、このデバイスから操作できるようにします。名前はパソコンの設定に表示されます。`,
+          `This device will be able to control irori at ${location.host}. The name is shown in irori’s settings.`,
+        ),
+      ),
+      form,
+    ),
+  );
+  name.focus();
+}
+
+function unpaired(notice: string) {
+  state.abort?.abort();
+  state.client = undefined;
+  state.credential = undefined;
+  saveCredential(undefined);
+  showPairing(undefined, notice);
+}
+
+// ---------------------------------------------------------------------------
+// Events from the desktop
+
+function follow() {
+  void (async () => {
+    let delay = 1000;
+    while (state.client) {
+      const client = state.client;
+      const abort = new AbortController();
+      state.abort = abort;
+      try {
+        await client.events(onRemoteEvent, abort.signal);
+        delay = 1000;
+      } catch (error) {
+        if (error instanceof RemoteCallError && error.code === 'UNAUTHORIZED')
+          return unpaired(
+            L(
+              'このデバイスのペアリングは解除されました。もう一度ペアリングしてください。',
+              'This device is no longer paired. Pair it again.',
+            ),
+          );
+      }
+      if (state.client !== client) return;
+      if (state.connected) {
+        state.connected = false;
+        void show();
+      }
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, delay);
+        state.wake = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      });
+      state.wake = undefined;
+      delay = Math.min(delay * 2, 15000);
+    }
+  })();
+}
+
+function onRemoteEvent(event: RemoteEvent) {
+  state.lastFrame = Date.now();
+  switch (event.type) {
+    case 'ready': {
+      state.connected = true;
+      state.closed = undefined;
+      state.activity = event.activity;
+      void refresh();
+      return;
+    }
+    case 'closed':
+      if (event.reason === 'revoked')
+        return unpaired(
+          L(
+            'このデバイスのペアリングはパソコンで解除されました。',
+            'This device was removed in irori’s settings.',
+          ),
+        );
+      state.closed = 'off';
+      state.connected = false;
+      void show();
+      return;
+    case 'agent':
+      return onAgent(event.event);
+    case 'ping':
+      return;
+  }
+}
+
+let homeTimer: ReturnType<typeof setTimeout> | undefined;
+let listTimer: ReturnType<typeof setTimeout> | undefined;
+function onAgent(event: AgentEvent) {
+  const activity = state.activity;
+  if (event.resolved) {
+    activity.requests = activity.requests.filter((item) => item.requestId !== event.resolved);
+  } else if (event.type === 'done') {
+    activity.runs = activity.runs.filter((run) => run.runId !== event.runId);
+    activity.requests = activity.requests.filter((item) => item.runId !== event.runId);
+  } else if (event.scopeId && !event.delegate) {
+    if (!activity.runs.some((run) => run.runId === event.runId))
+      activity.runs.push({
+        runId: event.runId,
+        scopeId: event.scopeId,
+        conversationId: event.conversationId,
+        agent: event.agent,
+      });
+    if ((event.type === 'permission' || event.type === 'question') && event.requestId)
+      activity.requests.push({
+        requestId: event.requestId,
+        runId: event.runId,
+        scopeId: event.scopeId,
+        conversationId: event.conversationId,
+        type: event.type,
+        text: event.text.slice(0, 500),
+      });
+  }
+  const view = state.view;
+  if (view && event.conversationId === view.conversationId) {
+    if (view.loading) view.held.push(event);
+    else apply(view, [event]);
+  }
+  const current = route();
+  if (current.name === 'home') {
+    clearTimeout(homeTimer);
+    homeTimer = setTimeout(() => void showHome(), 150);
+  }
+  if (
+    current.name === 'vault' &&
+    current.scopeId === event.scopeId &&
+    (event.type === 'done' || event.role === 'user')
+  ) {
+    clearTimeout(listTimer);
+    listTimer = setTimeout(() => void showVault(current.scopeId), 300);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Screens
+
+async function refresh() {
+  if (!state.client) return;
+  try {
+    const hello = await state.client.call('hello', {});
+    state.hello = hello;
+    state.activity = hello.activity;
+    language = hello.desktop.language;
+    document.documentElement.lang = language;
+  } catch (error) {
+    if (error instanceof RemoteCallError && error.code === 'UNAUTHORIZED')
+      return unpaired(L('このデバイスはペアリングされていません。', 'This device is not paired.'));
+    toast(messageOf(error));
+  }
+  await show();
+}
+
+async function show() {
+  const current = route();
+  if (current.name !== 'conversation') state.view = undefined;
+  if (current.name === 'vault') return showVault(current.scopeId);
+  if (current.name === 'new') return showNew(current.scopeId);
+  if (current.name === 'conversation')
+    return showConversation(current.scopeId, current.conversationId);
+  return showHome();
+}
+
+function showHome() {
+  const hello = state.hello;
+  const { requests, runs } = state.activity;
+  const open = (scopeId: string, conversationId?: string) =>
+    conversationId ? `#/c/${scopeId}/${conversationId}` : `#/v/${scopeId}`;
+  frame(
+    hello?.desktop.name ?? state.credential?.desktop ?? 'irori',
+    {},
+    requests.length
+      ? section(
+          L('回答を待っています', 'Waiting for you'),
+          h(
+            'ul',
+            { class: 'cards' },
+            requests.map((request) =>
+              h(
+                'li',
+                {},
+                h(
+                  'a',
+                  { class: 'card attention', href: open(request.scopeId, request.conversationId) },
+                  h(
+                    'span',
+                    { class: 'eyebrow' },
+                    `${vaultName(request.scopeId)} · ${
+                      request.type === 'question' ? L('質問', 'Question') : L('許可', 'Permission')
+                    }`,
+                  ),
+                  h('span', { class: 'card-text' }, request.text || L('確認', 'Request')),
+                ),
+              ),
+            ),
+          ),
+        )
+      : null,
+    runs.length
+      ? section(
+          L('実行中', 'Running'),
+          h(
+            'ul',
+            { class: 'rows' },
+            runs.map((run) =>
+              h(
+                'li',
+                {},
+                h(
+                  'a',
+                  { class: 'row', href: open(run.scopeId, run.conversationId) },
+                  h('span', { class: 'spinner', 'aria-hidden': 'true' }),
+                  h(
+                    'span',
+                    { class: 'row-main' },
+                    h(
+                      'span',
+                      { class: 'row-title' },
+                      conversationTitle(run.scopeId, run.conversationId) ??
+                        L('会話', 'Conversation'),
+                    ),
+                    h('span', { class: 'row-meta' }, vaultName(run.scopeId)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        )
+      : null,
+    section(
+      'vault',
+      hello
+        ? hello.vaults.length
+          ? h(
+              'ul',
+              { class: 'rows' },
+              hello.vaults.map((vault) => {
+                const active = runs.filter((run) => run.scopeId === vault.scopeId).length;
+                return h(
+                  'li',
+                  {},
+                  h(
+                    'a',
+                    { class: 'row', href: `#/v/${vault.scopeId}` },
+                    h('span', { class: 'tile', 'aria-hidden': 'true' }, vault.name.slice(0, 1)),
+                    h(
+                      'span',
+                      { class: 'row-main' },
+                      h('span', { class: 'row-title' }, vault.name),
+                      h('span', { class: 'row-meta' }, vault.workspaces.join(' · ')),
+                    ),
+                    active
+                      ? h('span', { class: 'badge' }, L(`${active} 件実行中`, `${active} running`))
+                      : null,
+                    h('span', { class: 'chevron', 'aria-hidden': 'true' }, '›'),
+                  ),
+                );
+              }),
+            )
+          : h(
+              'p',
+              { class: 'empty' },
+              L('このパソコンの vault はありません。', 'No vaults on this computer.'),
+            )
+        : h('p', { class: 'empty' }, L('読み込んでいます…', 'Loading…')),
+    ),
+  );
+  loadRunTitles();
+}
+
+const titleLoads = new Set<string>();
+/** The rows of a vault whose running conversation the home screen cannot name yet. */
+function loadRunTitles() {
+  for (const run of state.activity.runs) {
+    if (!run.conversationId || state.rows.has(run.scopeId) || titleLoads.has(run.scopeId)) continue;
+    titleLoads.add(run.scopeId);
+    loadRows(run.scopeId)
+      .then(() => route().name === 'home' && showHome())
+      .catch(() => {})
+      .finally(() => titleLoads.delete(run.scopeId));
+  }
+}
+
+async function loadRows(scopeId: string) {
+  const { rows } = await state.client!.call('conversations', { scopeId });
+  state.rows.set(scopeId, rows);
+  return rows;
+}
+
+async function showVault(scopeId: string) {
+  const newButton = h('a', { class: 'action', href: `#/n/${scopeId}` }, L('新しい会話', 'New'));
+  const cached = state.rows.get(scopeId);
+  const render = (rows?: ConversationSummary[]) => {
+    if (route().name !== 'vault') return;
+    const shown = rows?.filter((row) => !row.archived);
+    frame(
+      vaultName(scopeId),
+      { back: '#/', action: newButton },
+      !shown
+        ? h('p', { class: 'empty' }, L('読み込んでいます…', 'Loading…'))
+        : shown.length
+          ? h(
+              'ul',
+              { class: 'rows' },
+              shown.map((row) =>
+                h(
+                  'li',
+                  {},
+                  h(
+                    'a',
+                    { class: 'row', href: `#/c/${scopeId}/${row.id}` },
+                    row.running
+                      ? h('span', { class: 'spinner', 'aria-hidden': 'true' })
+                      : h('span', { class: 'idle', 'aria-hidden': 'true' }),
+                    h(
+                      'span',
+                      { class: 'row-main' },
+                      h('span', { class: 'row-title' }, row.pinned ? `📌 ${row.title}` : row.title),
+                      h(
+                        'span',
+                        { class: 'row-meta' },
+                        [
+                          agentLabel(row.agent),
+                          when(row.updatedAt),
+                          row.queued ? L(`待機 ${row.queued}`, `${row.queued} queued`) : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · '),
+                      ),
+                    ),
+                    h('span', { class: 'chevron', 'aria-hidden': 'true' }, '›'),
+                  ),
+                ),
+              ),
+            )
+          : h('p', { class: 'empty' }, L('会話はまだありません。', 'No conversations yet.')),
+    );
+  };
+  render(cached);
+  try {
+    render(await loadRows(scopeId));
+  } catch (error) {
+    toast(messageOf(error));
+  }
+}
+
+const agentLabel = (id: AgentId) =>
+  state.hello?.agents.find((agent) => agent.id === id)?.name ?? id;
+
+function composerFor(
+  placeholder: string,
+  send: (text: string) => Promise<void>,
+  extra?: HTMLElement,
+) {
+  const field = h('textarea', {
+    rows: 1,
+    placeholder,
+    'aria-label': L('エージェントへの指示', 'Instruction to the agent'),
+    enterkeyhint: 'send',
+  });
+  const button = h(
+    'button',
+    { class: 'send', type: 'submit', 'aria-label': L('送信', 'Send') },
+    h('span', { 'aria-hidden': 'true' }, '↑'),
+  );
+  const grow = () => {
+    field.style.height = 'auto';
+    field.style.height = `${Math.min(field.scrollHeight, 180)}px`;
+  };
+  field.addEventListener('input', grow);
+  const form = h(
+    'form',
+    {
+      class: 'composer',
+      onsubmit: (event: Event) => {
+        event.preventDefault();
+        const text = field.value;
+        if (!text.trim() || button.disabled) return;
+        button.disabled = true;
+        void send(text)
+          .then(() => {
+            field.value = '';
+            grow();
+          })
+          .catch((error) => toast(messageOf(error)))
+          .finally(() => {
+            button.disabled = false;
+          });
+      },
+    },
+    extra ?? null,
+    h('div', { class: 'composer-box' }, field, button),
+  );
+  return { form, field };
+}
+
+function showNew(scopeId: string) {
+  const agents = state.hello?.agents.filter((agent) => agent.available) ?? [];
+  const recent = state.rows.get(scopeId)?.[0]?.agent;
+  const picker = h(
+    'select',
+    { 'aria-label': 'CLI', class: 'agent-picker' },
+    agents.map((agent) =>
+      h('option', { value: agent.id, selected: agent.id === recent }, agent.name),
+    ),
+  );
+  const { form, field } = composerFor(
+    L('最初の指示を書く…', 'Write the first instruction…'),
+    async (prompt) => {
+      const result = await state.client!.call('send', {
+        scopeId,
+        agent: picker.value as AgentId,
+        prompt,
+      });
+      state.rows.delete(scopeId);
+      location.replace(`#/c/${scopeId}/${result.conversationId}`);
+    },
+    h('div', { class: 'composer-options' }, h('span', {}, 'CLI'), picker),
+  );
+  frame(
+    L('新しい会話', 'New conversation'),
+    { back: `#/v/${scopeId}`, footer: form },
+    agents.length
+      ? h(
+          'p',
+          { class: 'hint' },
+          L(
+            `${vaultName(scopeId)} の vault agent と新しい会話を始めます。標準のアクセスで実行され、許可の確認はこの画面に届きます。`,
+            `Starts a new conversation with ${vaultName(scopeId)}’s vault agent. It runs in the standard access, and its permission requests come here.`,
+          ),
+        )
+      : h(
+          'p',
+          { class: 'empty' },
+          L('このパソコンで使える CLI がありません。', 'No CLI is available on this computer.'),
+        ),
+  );
+  field.focus();
+}
+
+// ---------------------------------------------------------------------------
+// A conversation
+
+const keyOf = (event: AgentEvent, index: number) => event.id ?? `${event.runId}:${index}`;
+
+/** Text with fenced code blocks kept apart; everything stays text. */
+function richText(text: string) {
+  const parts = text.split(/^```[^\n]*\n?/m);
+  return parts.map((part, index) =>
+    index % 2
+      ? h('pre', { class: 'code' }, h('code', {}, part.replace(/\n$/, '')))
+      : h('p', {}, part),
+  );
+}
+
+/**
+ * A tool call as one step, like the window's: what it did and what to, with its
+ * details. A result reported apart joins its call's step; other later reports of
+ * the call (a CLI's progress) show nothing of their own.
+ */
+function toolNode(view: View, event: AgentEvent): HTMLElement | null {
+  const call = event.call && `${event.runId}:${event.call}`;
+  const step = call ? view.calls.get(call) : undefined;
+  if (step?.isConnected) {
+    if (event.result && event.details) {
+      step.querySelector('.tool-result')?.remove();
+      step.append(
+        h(
+          'div',
+          { class: 'tool-result' },
+          h('small', {}, L('結果', 'Result')),
+          h('pre', {}, event.details),
+        ),
+      );
+    }
+    return null;
+  }
+  const target = eventTarget(event.details);
+  const title = () => [
+    h('span', { class: 'tool-verb' }, event.text || L('ツール', 'Tool')),
+    target ? h('span', { class: 'tool-target' }, target) : null,
+  ];
+  const node = event.details
+    ? h('details', { class: 'tool' }, h('summary', {}, ...title()), h('pre', {}, event.details))
+    : h('div', { class: 'tool' }, ...title());
+  if (call && !event.result) view.calls.set(call, node);
+  return node;
+}
+
+function eventNode(view: View, event: AgentEvent): HTMLElement | null {
+  if (event.role === 'user') return h('div', { class: 'msg user' }, event.text);
+  switch (event.type) {
+    case 'text':
+      return h('div', { class: 'msg agent' }, ...richText(event.text));
+    case 'tool':
+      return toolNode(view, event);
+    case 'permission':
+    case 'question':
+      return h(
+        'div',
+        { class: 'status' },
+        `${event.type === 'question' ? '?' : '🔒'} ${event.text}`,
+      );
+    case 'error':
+      return h('div', { class: 'error-line', role: 'alert' }, event.text);
+    case 'done':
+      return h(
+        'div',
+        { class: `done ${event.outcome ?? ''}` },
+        event.outcome === 'completed'
+          ? L('完了', 'Completed')
+          : event.outcome === 'cancelled'
+            ? L('停止しました', 'Stopped')
+            : L('失敗しました', 'Failed'),
+      );
+    default:
+      return event.text.trim() ? h('div', { class: 'status' }, event.text) : null;
+  }
+}
+
+function apply(view: View, events: AgentEvent[]) {
+  for (const event of events) {
+    if (event.resolved) view.requests.delete(event.resolved);
+    else if ((event.type === 'permission' || event.type === 'question') && event.requestId)
+      view.requests.set(event.requestId, event);
+    if (event.type === 'done') {
+      view.running = false;
+      for (const [id, request] of view.requests)
+        if (request.runId === event.runId) view.requests.delete(id);
+    } else if (!event.resolved) view.running = true;
+  }
+  view.events = appendConversationEvents(
+    view.events,
+    events.filter((event) => !event.resolved),
+  ).slice(-400);
+  schedule(view);
+}
+
+let frameRequested = false;
+function schedule(view: View) {
+  if (frameRequested) return;
+  frameRequested = true;
+  requestAnimationFrame(() => {
+    frameRequested = false;
+    if (state.view === view) paint(view);
+  });
+}
+
+/** Updates the transcript in place: unchanged events keep their nodes, a growing reply its own. */
+function paint(view: View) {
+  const log = view.log;
+  if (!log) return;
+  const scroller = document.scrollingElement ?? document.documentElement;
+  const atEnd = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120;
+  const events = view.events;
+  let old = view.rendered;
+  // The window slid: the oldest events left the front.
+  const first = events[0] && keyOf(events[0], 0);
+  const shifted = old.findIndex((item) => item.key === first);
+  if (shifted > 0) {
+    for (const stale of old.slice(0, shifted)) stale.node?.remove();
+    old = old.slice(shifted);
+  }
+  let at = 0;
+  while (
+    at < old.length &&
+    at < events.length &&
+    old[at].key === keyOf(events[at], at) &&
+    old[at].text === events[at].text
+  )
+    at++;
+  for (const stale of old.slice(at)) stale.node?.remove();
+  const next = old.slice(0, at);
+  for (let index = at; index < events.length; index++) {
+    const node = eventNode(view, events[index]);
+    if (node) log.append(node);
+    next.push({ key: keyOf(events[index], index), text: events[index].text, node });
+  }
+  view.rendered = next;
+  paintRequests(view);
+  if (view.stop) view.stop.hidden = !view.running;
+  if (atEnd) scroller.scrollTop = scroller.scrollHeight;
+}
+
+function answersOf(questions: Question[], form: HTMLFormElement): AgentAnswers {
+  const data = new FormData(form);
+  return Object.fromEntries(
+    questions.map((q, index) => {
+      const chosen = data.getAll(`q${index}`).map(String);
+      const own = String(data.get(`own${index}`) ?? '').trim();
+      const other = chosen.includes('\u0000other');
+      const picked = chosen.filter((value) => value !== '\u0000other');
+      const words = !q.options?.length || other ? own : '';
+      if (q.multiple) {
+        const lines = q.options?.length ? (words ? [words] : []) : words.split('\n');
+        return [q.id, [...picked, ...lines].filter((value) => value.trim())];
+      }
+      return [q.id, words || picked[0] || ''];
+    }),
+  );
+}
+
+const ownHint = (q: { options?: unknown[] }) =>
+  q.options?.length ? L('その他の回答', 'Other answer') : L('回答', 'Answer');
+
+function requestCard(view: View, event: AgentEvent) {
+  const questions = event.questions;
+  const respond = async (allow: boolean, answers?: AgentAnswers) => {
+    for (const button of card.querySelectorAll('button')) button.disabled = true;
+    try {
+      await state.client!.call('respond', {
+        requestId: event.requestId!,
+        allow,
+        ...(answers && { answers }),
+      });
+      view.requests.delete(event.requestId!);
+      paintRequests(view);
+    } catch (error) {
+      toast(messageOf(error));
+      for (const button of card.querySelectorAll('button')) button.disabled = false;
+    }
+  };
+  const fields = (questions ?? []).map((q, index) =>
+    h(
+      'fieldset',
+      { class: 'question-field' },
+      h('legend', {}, q.header ? `${q.header} · ${q.title}` : q.title),
+      ...(q.options ?? []).map((option) =>
+        h(
+          'label',
+          { class: 'choice' },
+          h('input', {
+            type: q.multiple ? 'checkbox' : 'radio',
+            name: `q${index}`,
+            value: option.label,
+          }),
+          h(
+            'span',
+            {},
+            h('strong', {}, option.label),
+            option.description ? h('small', {}, option.description) : null,
+          ),
+        ),
+      ),
+      q.other && q.options?.length
+        ? h(
+            'label',
+            { class: 'choice' },
+            h('input', {
+              type: q.multiple ? 'checkbox' : 'radio',
+              name: `q${index}`,
+              value: '\u0000other',
+            }),
+            h('span', {}, h('strong', {}, L('その他', 'Other'))),
+          )
+        : null,
+      !q.options?.length || q.other
+        ? q.multiline
+          ? h('textarea', {
+              name: `own${index}`,
+              rows: 3,
+              'aria-label': q.title,
+              placeholder: ownHint(q),
+            })
+          : h('input', {
+              name: `own${index}`,
+              type: q.secret ? 'password' : 'text',
+              autocomplete: 'off',
+              'aria-label': q.title,
+              placeholder: ownHint(q),
+            })
+        : null,
+    ),
+  );
+  const card: HTMLFormElement = h(
+    'form',
+    {
+      class: `request ${questions ? 'question' : 'permission'}`,
+      'aria-label': questions
+        ? L('エージェントからの質問', 'Question from the agent')
+        : L('許可の要求', 'Permission request'),
+      onsubmit: (submitted: Event) => {
+        submitted.preventDefault();
+        void respond(true, questions ? answersOf(questions, card) : undefined);
+      },
+    },
+    h('strong', { class: 'request-title' }, event.text),
+    ...fields,
+    event.details
+      ? h(
+          'details',
+          { class: 'request-details' },
+          h('summary', {}, L('操作の詳細', 'Operation details')),
+          h('pre', {}, event.details),
+        )
+      : null,
+    h(
+      'div',
+      { class: 'request-actions' },
+      h(
+        'button',
+        { type: 'button', onclick: () => void respond(false) },
+        questions ? L('回答しない', 'Decline') : L('拒否', 'Deny'),
+      ),
+      h(
+        'button',
+        { type: 'submit', class: 'primary' },
+        questions ? L('回答する', 'Answer') : L('今回のみ許可', 'Allow this time'),
+      ),
+    ),
+  );
+  return card;
+}
+
+function paintRequests(view: View) {
+  const box = view.requestBox;
+  if (!box) return;
+  const shown = new Set([...box.children].map((node) => (node as HTMLElement).dataset.request));
+  const waiting = [...view.requests.values()];
+  for (const node of [...box.children] as HTMLElement[])
+    if (!view.requests.has(node.dataset.request!)) node.remove();
+  for (const event of waiting) {
+    if (shown.has(event.requestId)) continue;
+    const card = requestCard(view, event);
+    card.dataset.request = event.requestId;
+    box.append(card);
+  }
+  box.hidden = !waiting.length;
+}
+
+async function showConversation(scopeId: string, conversationId: string) {
+  const previous = state.view;
+  const view: View =
+    previous?.conversationId === conversationId
+      ? previous
+      : {
+          scopeId,
+          conversationId,
+          loading: true,
+          held: [],
+          events: [],
+          requests: new Map(),
+          running: false,
+          rendered: [],
+          calls: new Map(),
+        };
+  state.view = view;
+  view.loading = true;
+  view.held = [];
+  const stop = h(
+    'button',
+    {
+      class: 'stop',
+      type: 'button',
+      hidden: true,
+      onclick: () =>
+        void state
+          .client!.call('cancel', { scopeId, conversationId })
+          .catch((error) => toast(messageOf(error))),
+    },
+    L('停止', 'Stop'),
+  );
+  const { form } = composerFor(L('指示を書く…', 'Write an instruction…'), async (prompt) => {
+    const result = await state.client!.call('send', { scopeId, conversationId, prompt });
+    if (result.queued) {
+      toast(
+        L('実行中のため、終わったあとに送ります。', 'Queued: it is sent when the run ends.'),
+        'info',
+      );
+      void loadConversation(view);
+    }
+  });
+  view.log = h('div', { class: 'log', role: 'log', 'aria-label': L('会話', 'Conversation') });
+  view.requestBox = h('div', { class: 'requests', hidden: true });
+  view.stop = stop;
+  view.rendered = [];
+  view.calls.clear();
+  frame(
+    conversationTitle(scopeId, conversationId) ?? L('会話', 'Conversation'),
+    {
+      back: `#/v/${scopeId}`,
+      action: stop,
+      footer: h('div', { class: 'dock' }, view.requestBox, form),
+    },
+    view.log,
+  );
+  if (view.events.length) paint(view);
+  await loadConversation(view);
+}
+
+async function loadConversation(view: View) {
+  view.loading = true;
+  view.held = [];
+  try {
+    const data = await state.client!.call('conversation', {
+      scopeId: view.scopeId,
+      conversationId: view.conversationId,
+    });
+    if (state.view !== view) return;
+    view.data = data;
+    const held = view.held;
+    view.loading = false;
+    view.held = [];
+    view.requests = new Map(data.requests.map((event) => [event.requestId!, event]));
+    view.running = !!data.activeRunId;
+    view.events = mergeHeldEvents(
+      data.events,
+      appendConversationEvents(
+        [],
+        held.filter((event) => !event.resolved),
+      ),
+    );
+    // Requests and ends that arrived meanwhile still count.
+    for (const event of held) {
+      if (event.resolved) view.requests.delete(event.resolved);
+      else if ((event.type === 'permission' || event.type === 'question') && event.requestId)
+        view.requests.set(event.requestId, event);
+      if (event.type === 'done') view.running = false;
+      else if (!event.resolved) view.running = true;
+    }
+    const title = data.summary?.title;
+    if (title) document.querySelector('header h1')!.textContent = title;
+    if (data.earlier && view.log && !view.log.querySelector('.earlier'))
+      view.log.before(
+        h(
+          'p',
+          { class: 'earlier' },
+          L(
+            `それより前の ${data.earlier} 件はパソコンで見られます。`,
+            `${data.earlier} earlier events are on the computer.`,
+          ),
+        ),
+      );
+    view.rendered.forEach((item) => item.node?.remove());
+    view.rendered = [];
+    view.calls.clear();
+    paint(view);
+    const scroller = document.scrollingElement ?? document.documentElement;
+    scroller.scrollTop = scroller.scrollHeight;
+  } catch (error) {
+    view.loading = false;
+    toast(messageOf(error));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Start
+
+function start(credential: RemoteCredential) {
+  state.credential = credential;
+  state.client = new RemoteClient(location.origin, credential);
+  void show();
+  follow();
+}
+
+/** A pairing code in the address: it leaves the address bar and the history at once. */
+function takePairing() {
+  const pairing = readPairingFragment(location.hash);
+  if (pairing) history.replaceState(null, '', location.pathname);
+  return pairing;
+}
+
+window.addEventListener('hashchange', () => {
+  // A code scanned into a page that is already open pairs it afresh.
+  const pairing = takePairing();
+  if (!pairing) return void show();
+  state.abort?.abort();
+  state.client = undefined;
+  showPairing(pairing);
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !state.client) return;
+  // A phone suspends a page in the background: reconnect at once when it returns.
+  if (!state.connected) state.wake?.();
+  else void refresh();
+});
+// A stream that has said nothing for longer than its pings is gone; start another.
+setInterval(() => {
+  if (state.connected && Date.now() - state.lastFrame > 50_000) state.abort?.abort();
+}, 10_000);
+
+const pairing = takePairing();
+if (pairing) {
+  showPairing(pairing);
+} else {
+  const credential = loadCredential();
+  if (credential) start(credential);
+  else showPairing();
+}

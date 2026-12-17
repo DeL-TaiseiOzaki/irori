@@ -2090,7 +2090,7 @@ export class AgentService {
           ),
         );
         run.delegation = { you: space.root, brains };
-        // The CLI's models, for the irori agent to choose a hand-off's (ADR 092), as last
+        // The CLI's models, for the irori agent to choose a hand-off's (ADR 093), as last
         // read: a list not read yet is read meanwhile, for a call that names a model and
         // the next request, and this request does not wait for it.
         const models = this.catalog.known(input.agent);
@@ -2543,7 +2543,7 @@ export class AgentService {
   /**
    * `irori call [--model <model>] [--effort <level>] <vault> <task>`: one hand-off
    * from the irori agent's run, answered with its report. The irori agent may
-   * choose the vault agent's model and level for the task (ADR 092).
+   * choose the vault agent's model and level for the task (ADR 093).
    */
   private call(holder: Run, input: StartRun, words: string[], signal: AbortSignal) {
     const { name, task, chosen } = handOffCall(words);
@@ -2671,7 +2671,7 @@ export class AgentService {
    * Starts a vault agent's run on a task handed to it (ADR 050) and follows it to
    * its end. The vault's own definition of its agent goes with the task, and its
    * model is used when it is in the CLI's terms, unless `irori call` chose one for
-   * the task (ADR 092). `from` is the irori agent's run
+   * the task (ADR 093). `from` is the irori agent's run
    * when it is one of this device's, else its conversation on the device that
    * handed the task (ADR 061).
    */

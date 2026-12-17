@@ -26,6 +26,7 @@ The **vault agent** is optional; turn it on in **Settings → Agents → vault a
 | Continue work with AI             | [Conversations](conversations.md) and [Schema settings](schema.md)    |
 | Run a defined procedure           | [Routines](routines.md)                                               |
 | Use irori from external tools or a CLI | [External tools (irori-cli)](external-tools.md)                  |
+| Control irori from a phone             | [Remote control (phone)](remote-control.md)                      |
 | Read and share materials          | [File viewers](files.md), [synced folders](sync-folders.md), and [Git](git.md) |
 | Use a vault on another machine    | [Vaults on SSH hosts](ssh-hosts.md)                                   |
 | Adjust the app or solve a problem | [Settings](settings.md) and [troubleshooting](troubleshooting.md)     |

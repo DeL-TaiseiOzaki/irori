@@ -1,6 +1,6 @@
-# 092 — The irori agent chooses a hand-off's model and effort
+# 093 — The irori agent chooses a hand-off's model and effort
 
-Date: 2026-12-17. Status: owner request; implemented for 0.3.59.
+Date: 2026-12-17. Status: owner request; implemented for 0.3.60.
 Revises [ADR 050](050-vault-agents-and-their-sub-agents.md) decision 3: what a
 hand-off runs on when the vault's own definition names a model.
 
@@ -39,7 +39,7 @@ agent (ADR 078) for each task.
    would have run on.
 4. **A chosen model stands over the vault's own definition's**, since it was
    chosen for that task. A hand-off to a vault on an SSH host carries `chosen`
-   for its host to apply; a host before 0.3.59 drops it, and there the vault's
+   for its host to apply; a host before 0.3.60 drops it, and there the vault's
    own definition's model stands as before.
 5. **The irori agent's request says how to choose and what it can choose**
    (`brainsCommandPreamble`, `prompts/irori-agent.ts`): a lighter model or a

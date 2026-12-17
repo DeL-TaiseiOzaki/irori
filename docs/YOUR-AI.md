@@ -147,7 +147,7 @@ vault's rules, hooks or `CLAUDE.md`. irori no longer writes these files.
 - The host starts a run in that vault (`AgentService.handOff`) on the irori
   agent's CLI, in full access where that CLI has it (the person's request is
   the permission; ADR 050 decision 2, amended for 0.3.21). It runs with the
-  model and level the call chose (ADR 092: `handOffRun` checks them against the
+  model and level the call chose (ADR 093: `handOffRun` checks them against the
   CLI's list before anything starts; the request lists them and says how to
   choose), else with the model of the vault's own definition when it is in
   that CLI's format and the irori agent's model otherwise, and the irori

@@ -224,7 +224,7 @@ export const handedTask = z.object({
   agent: z.enum(agentIds),
   model: agentModel.optional(),
   effort: agentEffort.optional(),
-  // A host before 0.3.59 leaves it out, and the vault's own definition's model stands.
+  // A host before 0.3.60 leaves it out, and the vault's own definition's model stands.
   chosen: z.boolean().optional(),
   access: z.enum(agentAccessModes),
   task: z.string().min(1).max(32000),

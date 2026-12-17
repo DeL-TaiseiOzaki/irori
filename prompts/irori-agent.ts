@@ -110,7 +110,7 @@ const modelList = ({ cli, models }: HandOffModels) =>
         .join(', ')}.`;
 /**
  * That `irori call` may choose the vault agent's model and level for the task
- * (ADR 092), what it runs on without them, and the CLI's models.
+ * (ADR 093), what it runs on without them, and the CLI's models.
  */
 const modelNote = (choices?: HandOffModels) => {
   if (!choices) return [];
@@ -133,7 +133,7 @@ const modelNote = (choices?: HandOffModels) => {
  * The vaults handed to the irori agent, each on a line naming its vault agent,
  * and how to hand one work: `irori call`, on the `irori` command irori puts on
  * its PATH for the run, on every CLI (ADR 050), with the model and level it may
- * choose for the task (ADR 092). The vault agent runs inside its vault and
+ * choose for the task (ADR 093). The vault agent runs inside its vault and
  * follows that vault's Schema. `comments` counts each vault's comments, in the
  * same order.
  */
