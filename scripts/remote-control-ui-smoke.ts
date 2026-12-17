@@ -1,4 +1,4 @@
-import { _electron as electron, chromium, devices, expect } from '@playwright/test';
+import { _electron as electron, expect } from '@playwright/test';
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
@@ -11,7 +11,7 @@ import { pairDevice } from '../src/remote-control/protocol';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 
 // Remote control (ADR 092) end to end: the settings turn it on at this computer's
-// loopback address and show a pairing code; a phone-sized browser pairs with it,
+// loopback address and show a pairing code; a phone-sized window pairs with it,
 // starts a vault agent conversation, answers the agent's permission request and
 // question, and sees the reply; removing the device ends its session, and turning
 // remote control off stops the listener. `codex` is a protocol fixture. No model runs.
@@ -63,7 +63,31 @@ const app = await electron.launch({
   ],
   env,
 });
-const browser = await chromium.launch();
+// The phone is a second Electron process with its own profile: a phone-sized
+// sandboxed window with a phone's user agent and Japanese as its language. Like the
+// website smoke, it needs no browser download beyond Electron.
+const phoneAgent =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+const phoneHarness = path.join(base, 'phone.cjs');
+await writeFile(
+  phoneHarness,
+  `const { app, BrowserWindow } = require('electron');
+app.setPath('userData', ${JSON.stringify(path.join(base, 'phone-profile'))});
+app.whenReady().then(() => {
+  const window = new BrowserWindow({ width: 390, height: 844, useContentSize: true, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false }});
+  window.webContents.setUserAgent(${JSON.stringify(phoneAgent)});
+  window.loadURL('about:blank');
+});
+app.on('window-all-closed', () => app.quit());`,
+);
+const phone = await electron.launch({
+  args: [
+    ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+    '--lang=ja-JP',
+    phoneHarness,
+  ],
+  env,
+});
 const errors: string[] = [];
 try {
   const page = await app.firstWindow();
@@ -121,8 +145,7 @@ try {
   expect(link.startsWith(`${url}/#p=`)).toBe(true);
 
   // The phone pairs, and the computer lists it as connected.
-  const phone = await browser.newContext({ ...devices['iPhone 13'], locale: 'ja-JP' });
-  const mobile = await phone.newPage();
+  const mobile = await phone.firstWindow();
   mobile.on('pageerror', (error) => errors.push(`phone: ${error}`));
   mobile.setDefaultTimeout(20000);
   await mobile.goto(link);
@@ -205,10 +228,9 @@ try {
       () => 'refused',
     ),
   ).toBe('refused');
-  await phone.close();
   if (errors.length) throw Error(errors.join('\n'));
   console.log('Remote control UI smoke passed.');
 } finally {
-  await browser.close();
+  await phone.close();
   await app.close();
 }
