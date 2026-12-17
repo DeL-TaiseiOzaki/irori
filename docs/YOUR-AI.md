@@ -131,8 +131,9 @@ vault's rules, hooks or `CLAUDE.md`. irori no longer writes these files.
   loopback bridge, launcher and URL in `IRORI_COMMAND`. Until ADR 033 this was a
   separate `hibachi` command; a separate `vault` command would have shadowed
   HashiCorp Vault's CLI on the run's `PATH`.
-- Usage: `irori call <vault agent or vault name> "<task>"`, or the task on
-  standard input (the client reads it when only the name is given). A name is
+- Usage: `irori call [--model <model>] [--effort <level>] <vault agent or vault name> "<task>"`,
+  or the task on standard input (the client reads it when only the name is
+  given, after any options). A name is
   a handed vault's vault agent name (`vault-<slug>`) or the vault's name when
   only one handed vault has it (`vaultOf`). The client waits without a
   deadline, prints the vault agent's report and exits 0; on failure it prints
@@ -145,9 +146,12 @@ vault's rules, hooks or `CLAUDE.md`. irori no longer writes these files.
   `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` set to a day.
 - The host starts a run in that vault (`AgentService.handOff`) on the irori
   agent's CLI, in full access where that CLI has it (the person's request is
-  the permission; ADR 050 decision 2, amended for 0.3.21), with the model of
-  the vault's own definition when it is in that CLI's format and the irori
-  agent's model otherwise. The task follows a line asking for a short report
+  the permission; ADR 050 decision 2, amended for 0.3.21). It runs with the
+  model and level the call chose (ADR 092: `handOffRun` checks them against the
+  CLI's list before anything starts; the request lists them and says how to
+  choose), else with the model of the vault's own definition when it is in
+  that CLI's format and the irori agent's model otherwise, and the irori
+  agent's level. The task follows a line asking for a short report
   and the vault's own definition, when it has one. Its questions (and the
   permission requests of a CLI without full access) also show with the irori
   agent, labelled with the vault, and an answer in either place reaches it. The vault is held by the irori agent's run; that

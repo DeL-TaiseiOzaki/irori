@@ -2,7 +2,7 @@
 // (tests/fixtures/remote-hosts.ts stands this machine in for the host).
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -10,6 +10,7 @@ import { YourAiService } from '../src/host/you';
 import { RemoteHosts } from '../src/host/remote-hosts';
 import { AgentService } from '../src/agents/service';
 import type { AgentEvent } from '../src/domain/types';
+import { handedTask } from '../src/remote/protocol';
 import { posixOnly, farHost, hub, until } from './fixtures/remote-hosts';
 
 async function handing(t: TestContext) {
@@ -90,6 +91,24 @@ test(
     // The hand-off is one conversation of the vault, kept on the host.
     const kept = await readdir(path.join(far.home, '.irori-host/data/sessions'));
     assert.equal(kept.length, 1);
+  },
+);
+
+test(
+  'a model the irori agent chose for a hand-off reaches the agent of a vault on a host (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const { far, run, log } = await handing(t);
+    const { done, mine } = await run(
+      'run: irori call --model claude-sonnet-5-5 vault-code "Tidy the notes."',
+    );
+    await done;
+    assert.equal(mine().at(-1)?.outcome, 'completed', JSON.stringify(mine()));
+    const { args } = (await log(far.code)).find((call) => call.type === 'prompt');
+    assert.equal(args[args.indexOf('--model') + 1], 'claude-sonnet-5-5');
+    // That it was chosen goes too, so it stands over the vault's own definition's there.
+    const task = { scopeId: randomUUID(), agent: 'codex', access: 'full-access', task: 'x' };
+    assert.equal(handedTask.parse({ ...task, model: 'gpt-x', chosen: true }).chosen, true);
   },
 );
 

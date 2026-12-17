@@ -191,11 +191,13 @@ irori skills [--update]
   --update writes this irori's version over them; ask the person first if they
   may have edited one.
 
-irori call <vault agent or vault name> "<task>"
+irori call [--model <model>] [--effort <level>] <vault agent or vault name> "<task>"
   Hands a task to the agent of a vault handed to this request, on any CLI:
   it runs inside the vault with the vault's own Schema. Waits until it
   finishes and prints its report. The task may come on standard input
-  instead.
+  instead. --model and --effort choose the model and thinking effort it
+  works with for this task, from those your request lists; without them it
+  works with yours.
 
 irori ls <vault> [<folder>]
 irori read <vault> <file>

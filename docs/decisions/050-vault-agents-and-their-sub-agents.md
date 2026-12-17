@@ -3,6 +3,10 @@
 Date: 2026-10-18. Status: owner decision; implemented for 0.2.34. Decision 2
 amended on 2026-12-02 for 0.3.21 and 0.3.22, and on 2026-12-07 for 0.3.31.
 
+Decision 3 revised by [ADR 092](092-the-irori-agent-chooses-a-hand-offs-model.md)
+(0.3.59): `irori call` may choose the model and effort of a hand-off, and a
+chosen model stands over the vault's own definition's.
+
 Revises [ADR 014](014-ui-v5.md)'s sub-agent per vault, written by irori since
 the owner's 2026-09-27 answers; [ADR 027](027-shared-schema.md) decision 7; and
 [ADR 033](033-vaults.md) decision 4.

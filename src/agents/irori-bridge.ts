@@ -17,10 +17,18 @@ export type IroriAnswer = (
 // through an `irori` command on their run's PATH, on every CLI (ADR 025, 031). The client passes its arguments and working folder to
 // irori over a loopback URL that only this run's environment carries, and
 // prints irori's answer.
-// \`irori call <vault>\` may take its task on standard input.
+// \`irori call <vault>\` may take its task on standard input, after the options
+// \`--model <model>\` and \`--effort <level>\` too (ADR 092).
 const client = `${clientBase('irori')}
 const address = process.env.IRORI_COMMAND;
 const argv = process.argv.slice(2);
+const words = (list) => {
+  let count = 0;
+  for (let index = 0; index < list.length; index++)
+    if (/^--(model|effort)$/.test(list[index])) index++;
+    else if (!/^--(model|effort)=/.test(list[index])) count++;
+  return count;
+};
 const read = () =>
   new Promise((resolve, reject) => {
     let text = '';
@@ -31,7 +39,7 @@ const read = () =>
   });
 (async () => {
   if (!address) return fail('only an agent run that irori started can use this command.');
-  if (argv[0] === 'call' && argv.length === 2 && !process.stdin.isTTY) argv.push(await read());
+  if (argv[0] === 'call' && words(argv.slice(1)) === 1 && !process.stdin.isTTY) argv.push(await read());
   post(address, JSON.stringify({ argv, cwd: process.cwd() }), 'the command did not complete.');
 })().catch((error) => fail(String(error && error.message ? error.message : error)));
 `;
