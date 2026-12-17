@@ -1,6 +1,6 @@
 # ADR 092 — Remote control from a paired phone
 
-Date: 2026-12-17. Status: implemented for 0.3.57; proposed for merge.
+Date: 2026-12-17. Status: implemented for 0.3.58; proposed for merge.
 Builds on [ADR 005](005-host-and-references.md),
 [ADR 009](009-agent-access-and-extension-compatibility.md),
 [ADR 020](020-parallel-conversations.md) and

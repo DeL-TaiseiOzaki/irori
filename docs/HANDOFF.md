@@ -26,7 +26,7 @@ requests are on GitHub and are not listed here.
   "Not in this step"): **Publish to GitHub…** there, with the host's `gh` account
   shown; kept copies of materials; choosing the work folder there; a GitHub
   repository or Drive connected on a host.
-- **Remote control and mobile support** (0.3.57, [ADR 092](decisions/092-remote-control.md)):
+- **Remote control and mobile support** (0.3.58, [ADR 092](decisions/092-remote-control.md)):
   remote control is developed alongside mobile support, and a mobile client
   builds on its [protocol](REMOTE-CONTROL.md#protocol). Not in the first
   version: SSH-host vaults and the irori agent from the phone, notifications,
@@ -51,7 +51,7 @@ requests are on GitHub and are not listed here.
   `.agents/rules` reaching Claude Code, Codex and the Antigravity CLI were
   checked with the protocol stand-ins only. That the Antigravity CLI reads
   `GEMINI.md` and `.agents/rules` by itself is unconfirmed.
-- **Remote control on real phones** (0.3.57): pairing and operation were
+- **Remote control on real phones** (0.3.58): pairing and operation were
   checked with Playwright's emulated iPhone against loopback only, not with
   iOS Safari or Android Chrome over a home network or Tailscale.
 - **Older gates.** Google consent and real Drive mounts, Japanese IME on an

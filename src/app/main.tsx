@@ -985,8 +985,15 @@ function App() {
   const endedRuns = useRef(new Set<string>());
   const [skillRevision, setSkillRevision] = useState(0);
   const [authorship, setAuthorship] = useState<NoteAuthorship>();
+  const remoteHosts = useRemoteHosts().hosts;
+  // The vault panel owns connection errors. Only a reachable host can tell a
+  // broken skill package or note declaration from an offline vault, and the
+  // vault's reads start again once its host connects.
+  const vaultOnline =
+    !active?.host ||
+    !!remoteHosts?.some((item) => item.id === active.host?.id && item.state === 'connected');
   const skillRead = useResource(() => host.skills(active!.scopeId), [active?.scopeId], {
-    enabled: !!active,
+    enabled: !!active && vaultOnline,
     refresh: skillRevision,
   });
   const skills = skillRead.data?.skills ?? noSkills;
@@ -998,14 +1005,8 @@ function App() {
         : (skillRead.data?.problems ?? noProblems),
     [skillRead.error, skillRead.data],
   );
-  const remoteHosts = useRemoteHosts().hosts;
-  // The vault panel owns connection errors. Only a reachable host can
-  // distinguish a broken note declaration from an offline vault.
-  const notesOnline =
-    !active?.host ||
-    remoteHosts?.some((item) => item.id === active.host?.id && item.state === 'connected');
   const notesRead = useResource(() => host.notesDeclaration(active!.scopeId), [active?.scopeId], {
-    enabled: !!active && hasLayer(active, 'Knowledge_Base') && !!notesOnline,
+    enabled: !!active && hasLayer(active, 'Knowledge_Base') && vaultOnline,
     refresh: revision,
   });
   const notesDeclared = notesRead.error ? undefined : notesRead.data?.fields;

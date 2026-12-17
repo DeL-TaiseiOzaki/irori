@@ -554,7 +554,14 @@ try {
 
 // Opened again while its host cannot be reached, the workspace shows the vault with
 // no banner: its panel says so and connects once the host answers. Then the vault
-// leaves the list.
+// leaves the list. The vault declares a skill, which its column lists once the host
+// answers; an unreachable host is no skill that failed to load.
+const gpuCheck = path.join(notes, '.agents', 'skills', 'gpu-check');
+await mkdir(gpuCheck, { recursive: true });
+await writeFile(
+  path.join(gpuCheck, 'SKILL.md'),
+  '---\nname: gpu-check\ndescription: Checks the GPU before a run.\n---\n\nRun nvidia-smi.\n',
+);
 await writeFile(down, '');
 app = await launch();
 try {
@@ -566,6 +573,13 @@ try {
   const offline = panel.locator('.remote-vault-state');
   await expect(offline).toContainText('接続していません', { timeout: 30_000 });
   await expect(offline).toContainText('Connection refused');
+  // The vault panel owns the connection's failure: the column does not repeat it as
+  // the vault's skills failing to load.
+  const column = page.getByRole('complementary', { name: 'Remote notes agent' });
+  if (!(await column.isVisible()))
+    await page.getByRole('button', { name: 'エージェント', exact: true }).click();
+  await expect(column).toContainText('Connection refused');
+  await expect(column.getByText('読み込めないスキル')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/remote-hosts-offline.png' });
   await expect(banner(page)).toHaveCount(0);
   await rm(down);
@@ -577,6 +591,9 @@ try {
   ).toBeVisible({ timeout: 60_000 });
   await expect(offline).toHaveCount(0);
   await expect(banner(page)).toHaveCount(0);
+  // Once the host answers, the vault's skills are read from it, with no reload.
+  await expect(page.locator('.home-skills')).toContainText('gpu-check');
+  await expect(column.getByText('読み込めないスキル')).toHaveCount(0);
 
   // Where vaults are added, an SSH host is a source beside a folder, a clone and a new one.
   await rail(page).getByRole('button', { name: 'vault を追加' }).click();
