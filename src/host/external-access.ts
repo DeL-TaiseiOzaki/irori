@@ -11,6 +11,10 @@ import {
   externalConnectionInput,
   externalJobInput,
   externalJobStates,
+  externalFileListInput,
+  externalFileReadInput,
+  externalFileSearchInput,
+  externalFileWriteInput,
   type ExternalConnection,
   type ExternalConnectionInput,
   type ExternalDesktopConnectionFile,
@@ -21,8 +25,10 @@ import {
 } from '../domain/external-access';
 import { isMissing, writeExclusive, writeLocalJson } from './local-json';
 import { SerialQueue } from './serial-queue';
+import type { ExternalVaultFileHost } from './external-vault-files';
 
 export interface ExternalAccessHost {
+  files?: ExternalVaultFileHost;
   catalog(): Promise<{
     workspaces: { id: string; name: string; scopeIds: string[] }[];
     vaults: ExternalVault[];
@@ -49,6 +55,7 @@ export class ExternalAccessError extends Error {
 const terminal = new Set(['succeeded', 'failed', 'cancelled', 'interrupted']);
 const textLimit = 65536;
 const requestLimit = 192 * 1024;
+const fileRequestLimit = 1024 * 1024;
 const jobLimit = 2000;
 const connectionLimit = 100;
 const activeJobLimit = 8;
@@ -378,9 +385,21 @@ export class ExternalAccessService {
         agent: record.agent,
         access: record.access,
         allowJobs: record.allowJobs,
+        fileAccess: record.fileAccess ?? 'none',
       },
       workspace: { id: workspace.id, name: workspace.name },
       vaults: copy(vaults),
+      ...(this.host.files
+        ? {
+            capabilities: [
+              'vaults.list',
+              'files.list',
+              'files.read',
+              'files.search',
+              'files.write',
+            ],
+          }
+        : {}),
     };
   }
 
@@ -503,7 +522,7 @@ export class ExternalAccessService {
       error: { code: failure.code, message: failure.message },
     });
   }
-  private async body(request: http.IncomingMessage): Promise<unknown> {
+  private async body(request: http.IncomingMessage, limit = requestLimit): Promise<unknown> {
     if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] ?? ''))
       problem('INVALID_REQUEST', 415, 'Send a JSON request.');
     return new Promise((resolve, reject) => {
@@ -513,7 +532,7 @@ export class ExternalAccessService {
       request.on('data', (bytes: Buffer) => {
         if (settled) return;
         size += bytes.length;
-        if (size > requestLimit) {
+        if (size > limit) {
           settled = true;
           chunks.length = 0;
           reject(
@@ -558,6 +577,84 @@ export class ExternalAccessService {
       if (request.method !== 'GET')
         problem('METHOD_NOT_ALLOWED', 405, 'Use GET for connection information.');
       this.reply(response, 200, { version: 1, info: await this.info(connection) });
+      return;
+    }
+    if (url === '/v1/vaults') {
+      if (request.method !== 'GET') problem('METHOD_NOT_ALLOWED', 405, 'Use GET to list vaults.');
+      const files = this.host.files;
+      if (!files)
+        problem('UNSUPPORTED_OPERATION', 404, 'This desktop does not provide vault file access.');
+      const info = await this.info(connection);
+      const granted = new Set(info.vaults.map((vault) => vault.scopeId));
+      this.checkConnection(connection);
+      this.reply(response, 200, {
+        version: 1,
+        vaults: files.vaults().filter((vault) => granted.has(vault.scopeId)),
+      });
+      return;
+    }
+    const fileOperation = /^\/v1\/files\/(list|read|search|write)$/.exec(url)?.[1];
+    if (fileOperation) {
+      if (request.method !== 'POST')
+        problem('METHOD_NOT_ALLOWED', 405, 'Use POST with a structured file request.');
+      const files = this.host.files;
+      if (!files)
+        problem('UNSUPPORTED_OPERATION', 404, 'This desktop does not provide vault file access.');
+      const schema = {
+        list: externalFileListInput,
+        read: externalFileReadInput,
+        search: externalFileSearchInput,
+        write: externalFileWriteInput,
+      };
+      const input = await this.body(request, fileRequestLimit);
+      const authorize = async (scopeId: string) => {
+        const mode = connection.fileAccess ?? 'none';
+        if (mode === 'none' || (fileOperation === 'write' && mode !== 'read-write'))
+          problem('FORBIDDEN', 403, 'This connection does not permit that file operation.');
+        const info = await this.info(connection);
+        if (!info.vaults.some((vault) => vault.scopeId === scopeId))
+          problem('FORBIDDEN', 403, 'That vault is not granted to this connection.');
+        this.checkConnection(connection);
+      };
+      const operation = fileOperation as keyof typeof schema;
+      const parsed = schema[operation].safeParse(input);
+      if (!parsed.success)
+        problem('INVALID_REQUEST', 400, 'The vault file request could not be read.');
+      await authorize(parsed.data.scopeId);
+      const writable = connection.fileAccess === 'read-write';
+      if (operation === 'list') {
+        const listing = await files.list(externalFileListInput.parse(input));
+        this.checkConnection(connection);
+        this.reply(response, 200, {
+          version: 1,
+          ...listing,
+          entries: listing.entries.map((entry) => ({
+            ...entry,
+            writable: writable && !!entry.writable,
+          })),
+        });
+      } else if (operation === 'search') {
+        const search = await files.search(externalFileSearchInput.parse(input));
+        this.checkConnection(connection);
+        this.reply(response, 200, { version: 1, search });
+      } else {
+        const document =
+          operation === 'read'
+            ? await files.read(externalFileReadInput.parse(input))
+            : await this.queue.run(async () => {
+                // Revocation and shutdown drain admitted writes before they
+                // acknowledge completion, including an in-flight atomic replace.
+                await authorize(parsed.data.scopeId);
+                return files.write(externalFileWriteInput.parse(input), () =>
+                  authorize(parsed.data.scopeId),
+                );
+              });
+        this.checkConnection(connection);
+        this.reply(response, 200, {
+          version: 1,
+          document: { ...document, readOnly: document.readOnly || !writable },
+        });
+      }
       return;
     }
     if (url === '/v1/jobs') {

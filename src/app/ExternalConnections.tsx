@@ -21,6 +21,12 @@ import { useResource } from './useResource';
 
 const host = window.irori;
 
+const fileAccessLabels: Record<'none' | 'read' | 'read-write', readonly [string, string]> = {
+  none: ['vault 情報の取得のみ', 'Vault information only'],
+  read: ['ファイルの閲覧', 'Read saved files'],
+  'read-write': ['ファイルの閲覧・Knowledge ノートの編集', 'Read files and edit Knowledge notes'],
+};
+
 const jobLabels: Record<ExternalJobState, readonly [string, string]> = {
   accepted: ['受け付け済み', 'Accepted'],
   starting: ['開始しています', 'Starting'],
@@ -73,6 +79,7 @@ function ConnectionForm({
   const [selected, setSelected] = useState<string[]>([]);
   const [agent, setAgent] = useState<AgentId>('codex');
   const [access, setAccess] = useState<AgentAccess>('default');
+  const [fileAccess, setFileAccess] = useState<keyof typeof fileAccessLabels>('none');
   const [allowJobs, setAllowJobs] = useState(false);
   const { busy, error, setError, run } = useAction();
   const current = workspaces.find((item) => item.id === workspace);
@@ -110,6 +117,7 @@ function ConnectionForm({
         scopeIds: chosen,
         agent,
         access,
+        fileAccess,
         allowJobs,
       });
       onSaved();
@@ -129,7 +137,7 @@ function ConnectionForm({
       <label className="settings-item settings-row-text">
         <span className="settings-row-label">{t('接続の名前', 'Connection name')}</span>
         <p className="settings-description">
-          {t('仕事の依頼元として irori に表示します。', 'Shown in irori as the source of a job.')}
+          {t('接続するツールの名前を付けてください。', 'Name the tool using this connection.')}
         </p>
         <input
           aria-label={t('接続の名前', 'Connection name')}
@@ -183,8 +191,8 @@ function ConnectionForm({
           <legend>{t('接続先の vault', 'Allowed vaults')}</legend>
           <p className="settings-description">
             {t(
-              '選んだ vault の情報を取得し、許可した場合はその vault の agent に仕事を依頼できます。',
-              'The tool can inspect the selected vaults and, when enabled below, request work from their agents.',
+              'この接続で閲覧・編集したり、agent に仕事を依頼したりする vault を選びます。許可する操作は下で選べます。',
+              'Choose the vaults this tool can use. Select its file and agent access below.',
             )}
           </p>
           {!workspace ? (
@@ -221,12 +229,33 @@ function ConnectionForm({
           )}
         </fieldset>
       </div>
+      <label className="settings-item settings-row-text">
+        <span className="settings-row-label">{t('ファイルへのアクセス', 'File access')}</span>
+        <select
+          aria-label={t('ファイルへのアクセス', 'File access')}
+          value={fileAccess}
+          disabled={busy}
+          onChange={(event) => setFileAccess(event.target.value as keyof typeof fileAccessLabels)}
+        >
+          {Object.entries(fileAccessLabels).map(([mode, labels]) => (
+            <option key={mode} value={mode}>
+              {t(...labels)}
+            </option>
+          ))}
+        </select>
+        <p className="settings-description">
+          {t(
+            '閲覧を許可すると、選んだ vault の保存済みファイルを読み取れます。隠しファイルは含みません。検索は Knowledge、作成・更新は Knowledge 内の Markdown ノートが対象です。',
+            'Reading gives access to saved files in the selected vaults, excluding hidden files. Search covers Knowledge; creating and updating covers Markdown notes in Knowledge.',
+          )}
+        </p>
+      </label>
       <div className="settings-item">
         <CheckboxInput
           label={t('agent への仕事の依頼を許可', 'Allow requests to vault agents')}
           description={t(
-            'オフの間は、選んだ vault の情報の取得だけを許可します。',
-            'When off, the connection can only inspect the selected vaults.',
+            'ファイルへのアクセスとは別に、irori 内の agent に仕事を依頼できるようにします。',
+            'Allow tasks to be sent to agents in irori, independently of file access.',
           )}
           value={allowJobs}
           isDisabled={busy}
@@ -332,10 +361,16 @@ function ConnectionRow({
               .join(t('、', ', '))}
           </p>
           <p className="settings-description">
-            {connection.allowJobs
-              ? `${agentNames[connection.agent]} · ${connection.access === 'full-access' ? t('フルアクセス', 'Full access') : t('標準', 'Standard')}`
-              : t('vault 情報の取得のみ', 'Vault information only')}
+            {t(...fileAccessLabels[connection.fileAccess ?? 'none'])}
           </p>
+          {connection.allowJobs && (
+            <p className="settings-description">
+              {agentNames[connection.agent]} ·{' '}
+              {connection.access === 'full-access'
+                ? t('フルアクセス', 'Full access')
+                : t('標準', 'Standard')}
+            </p>
+          )}
         </div>
         {!connection.revokedAt && (
           <Button
@@ -434,8 +469,8 @@ export function ExternalConnectionsSettings({ workspaceId }: { workspaceId?: str
     <>
       <p className="settings-description">
         {t(
-          '同じ端末の CLI や MCP ツールから irori に接続します。接続ごとにワークスペースと vault、仕事の実行を選べます。',
-          'Connect local CLI and MCP tools to irori. Choose the workspace, vaults and job access for each connection.',
+          '同じ端末の CLI や MCP ツールから、irori が管理する vault を使えます。接続ごとにワークスペースと vault、ファイルの閲覧・編集、agent への依頼を選べます。',
+          'Use the vaults managed by irori from local CLI and MCP tools. Choose the workspace, vaults, file access and agent access for each connection.',
         )}
       </p>
       <Group title={t('接続', 'Connections')}>

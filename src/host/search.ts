@@ -61,6 +61,11 @@ export class SearchService {
     );
   }
 
+  /** Independent callers must not supersede the window's query or one another. */
+  searchDetached(scopeId: string, input: string): Promise<KnowledgeSearch> {
+    return new SearchService(this.files, this.limits).search(scopeId, input);
+  }
+
   /** Lines of the other Markdown notes in this KB whose links resolve to `target`. */
   async backlinks(scopeId: string, target: string): Promise<KnowledgeSearch> {
     return this.request(scopeId, 'backlinks', target, async (generation) => {
