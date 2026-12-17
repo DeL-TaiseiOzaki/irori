@@ -60,6 +60,7 @@ export const uiSmokeGroups = [
     'scripts/window-items-ui-smoke.ts',
     'scripts/hidden-files-ui-smoke.ts',
     'scripts/remote-hosts-ui-smoke.ts',
+    'scripts/remote-control-ui-smoke.ts',
   ],
 ];
 

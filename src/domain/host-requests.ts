@@ -28,6 +28,7 @@ import { attachmentByteLimit } from './attachments';
 import { broughtChunkBytes } from './connections';
 import { passphraseLength } from './environment';
 import { externalConnectionInput } from './external-access';
+import { remoteControlInput } from './remote-control';
 import { overviewViews, tabLevels } from './workspace-tabs';
 
 const id = z.uuid(),
@@ -87,6 +88,11 @@ export const hostArguments = {
   createExternalConnection: z.tuple([externalConnectionInput]),
   revokeExternalConnection: z.tuple([id]),
   externalJobs: z.tuple([]),
+  remoteControl: z.tuple([]),
+  setRemoteControl: z.tuple([remoteControlInput]),
+  pairRemoteDevice: z.tuple([]),
+  cancelRemotePairing: z.tuple([]),
+  revokeRemoteDevice: z.tuple([id]),
   draftRead: z.tuple([draftKey]),
   draftWrite: z.tuple([draftKey, draftValue, draftRevision]),
   checkForUpdates: z.tuple([]),

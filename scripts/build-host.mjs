@@ -19,6 +19,44 @@ await build({
   external: ['electron'],
   define: { HOST_METHODS: JSON.stringify(Object.keys(hostArguments)) },
 });
+// The page a paired phone opens for remote control (ADR 092): one script and one
+// stylesheet with everything they use, served by the desktop as they are. The
+// script bundles @noble/ciphers and @noble/hashes, whose licences go beside it.
+{
+  const { copyFile, mkdir, readFile, writeFile } = await import('node:fs/promises');
+  const out = 'dist-host/remote-control';
+  await mkdir(out, { recursive: true });
+  await build({
+    entryPoints: ['src/remote-control/client.ts'],
+    outfile: `${out}/app.js`,
+    bundle: true,
+    platform: 'browser',
+    format: 'iife',
+    target: ['es2022', 'safari15', 'chrome100'],
+    minify: true,
+    legalComments: 'none',
+  });
+  await build({
+    entryPoints: ['src/remote-control/app.css'],
+    outfile: `${out}/app.css`,
+    bundle: true,
+    minify: true,
+    external: ['icon.png'],
+  });
+  for (const name of ['index.html', 'manifest.webmanifest'])
+    await copyFile(`src/remote-control/${name}`, `${out}/${name}`);
+  await copyFile('assets/irori-icon-256.png', `${out}/icon.png`);
+  const notices = [];
+  for (const name of ['@noble/ciphers', '@noble/hashes']) {
+    const { version, license } = JSON.parse(
+      await readFile(`node_modules/${name}/package.json`, 'utf8'),
+    );
+    const text = await readFile(`node_modules/${name}/LICENSE`, 'utf8');
+    notices.push(`${name} ${version} (${license})\n\n${text.trim()}\n`);
+  }
+  await writeFile(`${out}/licenses.txt`, notices.join('\n---\n\n'));
+}
+
 // The vault host that runs on an SSH host (ADR 061) is one file, since nothing is
 // installed beside it there: every package it uses is inside it. The Agent SDK is
 // an ES module that asks where it is, and in one CommonJS file `import.meta` is

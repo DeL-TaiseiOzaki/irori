@@ -419,7 +419,9 @@ export type HostEvent =
   /** A tab dragged out of another window was let go on this window's tabs (ADR 064). */
   | { type: 'tabArrives' }
   /** An SSH host was added, changed or removed, or its connection or its vaults changed (ADR 061). */
-  | { type: 'hosts' };
+  | { type: 'hosts' }
+  /** Remote control started or stopped, or a device paired, connected or left (ADR 092). */
+  | { type: 'remoteControl' };
 export interface StartRun {
   scopeId: string;
   agent: AgentId;
@@ -972,6 +974,17 @@ export interface HostAPI {
   revokeExternalConnection(id: string): Promise<void>;
   /** The twenty newest jobs for the settings view; results stay bounded across IPC. */
   externalJobs(): Promise<import('./external-access').ExternalJob[]>;
+  /** Remote control from the person's phone (ADR 092): whether it listens, where, and the paired devices. */
+  remoteControl(): Promise<import('./remote-control').RemoteControlStatus>;
+  /** Turns remote control on or off, or moves it to another of this device's addresses or ports. */
+  setRemoteControl(
+    input: import('./remote-control').RemoteControlInput,
+  ): Promise<import('./remote-control').RemoteControlStatus>;
+  /** A one-time pairing code, shown as a QR code; device keys never cross to the window. */
+  pairRemoteDevice(): Promise<import('./remote-control').RemotePairing>;
+  cancelRemotePairing(): Promise<void>;
+  /** Forgets a paired device: it can no longer reach this desktop. */
+  revokeRemoteDevice(id: string): Promise<void>;
   renameConversation(
     conversationId: string,
     title: string,
