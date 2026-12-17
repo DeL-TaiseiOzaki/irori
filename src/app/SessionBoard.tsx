@@ -1,5 +1,12 @@
 import { Badge } from '@astryxdesign/core/Badge';
-import { memo, useEffect, useState, type SyntheticEvent } from 'react';
+import {
+  memo,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ComponentProps,
+  type SyntheticEvent,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { agentNames, type Space } from '../domain/types';
 import { t } from '../domain/i18n';
@@ -15,6 +22,7 @@ import { BrainTile } from './BrainTile';
 import { IconButton } from './controls';
 import { Icon } from './Icon';
 import { countLabel, sinceWords } from './display';
+import type { BoardStore } from './useSessionBoard';
 import './session-board.css';
 
 const laneNames: Record<SessionLane, () => string> = {
@@ -280,3 +288,12 @@ export const SessionBoard = memo(function SessionBoard({
     </aside>
   );
 });
+
+/** The board drawn from its store (`boardStore`): it alone draws again as runs go on. */
+export function LiveSessionBoard({
+  store,
+  ...props
+}: Omit<ComponentProps<typeof SessionBoard>, 'lanes'> & { store: BoardStore }) {
+  const { lanes } = useSyncExternalStore(store.subscribe, store.get);
+  return <SessionBoard lanes={lanes} {...props} />;
+}

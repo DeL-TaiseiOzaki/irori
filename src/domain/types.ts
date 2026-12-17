@@ -188,6 +188,12 @@ export interface AgentEvent {
   outcome?: RunOutcome;
   /** Set on your AI's events that belong to a brain's sub-agent. */
   delegate?: Delegate;
+  /**
+   * On a run's `done`: the run worked on a task the irori agent handed its vault
+   * (ADR 050). Its end changed that vault alone as far as the window knows; the
+   * irori agent's own end, which follows, may have reached every vault.
+   */
+  handed?: boolean;
   /** Files the person attached to this message. */
   attachments?: import('./attachments').AttachmentRef[];
   /** The tool call a `tool` event starts or reports on, as the CLI names it. */

@@ -228,6 +228,10 @@ test(
       (event) => event.scopeId === product.scopeId && event.type === 'done',
     );
     assert.equal(vaultRun?.outcome, 'completed');
+    // The window reads only Product again at the hand-off's end, every vault at the irori agent's.
+    assert.equal(vaultRun?.handed, true);
+    assert.equal(mine.at(-1)?.type, 'done');
+    assert.equal(mine.at(-1)?.handed, undefined);
     // The command printed that run's words, and the irori agent answered with them.
     const command = (await log(root)).find((call) => call.type === 'command');
     assert.equal(command.code, 0);

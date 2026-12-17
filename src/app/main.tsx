@@ -85,8 +85,8 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
 } from '@astryxdesign/core/DropdownMenu';
-import { SessionBoard } from './SessionBoard';
-import { useSessionBoard, type BoardOwner } from './useSessionBoard';
+import { LiveSessionBoard } from './SessionBoard';
+import { boardStore, SessionBoardFeed, type BoardOwner } from './useSessionBoard';
 import type { SessionCard } from '../domain/session-board';
 import { useWindowItems } from './useWindowItems';
 import {
@@ -223,7 +223,13 @@ import { Icon } from './Icon';
 import { Button, IconButton } from './controls';
 import { useResource } from './useResource';
 import { useStableFunctions } from './useStableFunctions';
-import { anyRevision, bumpRevision, noRevisions, scopeRevision } from '../domain/revisions';
+import {
+  anyRevision,
+  bumpRevision,
+  noRevisions,
+  runEndScope,
+  scopeRevision,
+} from '../domain/revisions';
 import { BrainPanel, type BrainMode } from './BrainPanel';
 import { SchemaEditor, SchemaList, type SchemaTarget } from './SchemaSettings';
 import { BrainHome } from './BrainHome';
@@ -1763,10 +1769,10 @@ function App() {
         }
         if (incoming.type !== 'done') return;
         setSkillRevision((value) => value + 1);
-        // A run may have changed any vault: the irori agent's hand-offs reach others, and
-        // two vaults may connect the same folder, whose files no watcher reports. Run ends
-        // are rare, so every view reads again; file events stay with their own vault.
-        bump();
+        // A run may have changed any vault, so its end reads every view again; a hand-off's
+        // end reads its own vault's, as the irori agent's end follows (`runEndScope`).
+        // File events stay with their own vault.
+        bump(runEndScope(incoming));
         void reconcile();
         // A run's end sends the next queued instruction of its own conversation; a
         // conversation on show in a column sends its own.
@@ -3457,13 +3463,21 @@ function App() {
     yourColumns,
     shown,
   ]);
-  const board = useSessionBoard({
-    enabled: boardShown && !startup,
-    owners: boardOwners,
-    workspaceId: workspace?.id,
-    open: openConversations,
-    visible: onScreen,
-  });
+  // The board follows runs in a store of its own, so the window does not draw again
+  // with each of their steps; only the board does (`SessionBoardFeed`). The feed is the
+  // first child of both the start page and the window, so what the board was told
+  // (seen, closed) lasts through a visit to the start page.
+  const [board] = useState(boardStore);
+  const boardFeed = (
+    <SessionBoardFeed
+      store={board}
+      enabled={boardShown && !startup}
+      owners={boardOwners}
+      workspaceId={workspace?.id}
+      open={openConversations}
+      visible={onScreen}
+    />
+  );
   /** Shows a card's conversation in a column, going where its owner's columns are. */
   function openSession(card: SessionCard) {
     board.acknowledge(card.id);
@@ -3516,8 +3530,8 @@ function App() {
       minSize={boardMinimum}
       maxSize={360}
     >
-      <SessionBoard
-        lanes={board.lanes}
+      <LiveSessionBoard
+        store={board}
         spaces={workspaceSpaces}
         youId={you?.id}
         current={onScreen}
@@ -3954,6 +3968,7 @@ function App() {
   if (startup)
     return (
       <div className="app app-start">
+        {boardFeed}
         <TitleBar onError={report}>{(workspaceTabs.length > 0 || tabOver) && tabStrip}</TitleBar>
         <Startup
           spaces={spaces}
@@ -4162,6 +4177,7 @@ function App() {
     <div
       className={`app ${panel ? 'panel-open' : ''} ${gitOpen ? 'source-control-open' : ''} ${terminalsOpen || iroriTerminal ? 'terminal-open' : ''}`}
     >
+      {boardFeed}
       <a className="skip-to-editor" href="#editor-main">
         {t('編集領域へ移動', 'Skip to editor')}
       </a>
