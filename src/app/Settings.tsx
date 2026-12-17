@@ -9,6 +9,7 @@ import { AccountSection, RestoreEnvironment } from './AccountSync';
 import { IroriAgentFolderSection } from './IroriAgentFolder';
 import { RemoteHostsSettings, useRemoteHosts } from './RemoteHosts';
 import { ExternalConnectionsSettings } from './ExternalConnections';
+import { RemoteControlSettings, remoteControlSummary, useRemoteControl } from './RemoteControl';
 import { appVersion } from './branding';
 import { ErrorMessage } from './ErrorMessage';
 import { shortcut } from './shortcuts';
@@ -216,6 +217,12 @@ const parts = [
     group: 'agents',
     icon: 'link',
     label: () => t('外部ツール', 'External tools'),
+  },
+  {
+    id: 'remote-control',
+    group: 'agents',
+    icon: 'phone',
+    label: () => t('リモート操作', 'Remote control'),
   },
   {
     id: 'routines',
@@ -728,6 +735,7 @@ export function Settings({
   const javascript = useRuntime('javascript', onError);
   const python = useRuntime('python', onError);
   const remote = useRemoteHosts().hosts ?? [];
+  const remoteControl = useRemoteControl().status;
   const label = t(
     `設定（テーマ：${themeLabels[theme]()}、Markdown：${fontLabels[font]()}、言語：${languageLabels[language]}）`,
     `Settings (theme: ${themeLabels[theme]()}, Markdown: ${fontLabels[font]()}, language: ${languageLabels[language]})`,
@@ -801,6 +809,8 @@ export function Settings({
         return { text: '' };
       case 'external-tools':
         return { text: t('CLI・MCP の接続と仕事', 'CLI and MCP connections and jobs') };
+      case 'remote-control':
+        return remoteControlSummary(remoteControl);
       case 'vault-agent':
         return { text: vaultAgent ? t('オン', 'On') : t('オフ', 'Off') };
       case 'routines':
@@ -1254,6 +1264,7 @@ export function Settings({
       />
     ),
     'external-tools': () => <ExternalConnectionsSettings workspaceId={workspace?.id} />,
+    'remote-control': () => <RemoteControlSettings />,
     account: () => (
       <Group>
         <div className="settings-item">
@@ -1393,6 +1404,16 @@ const searchLabels = (): Record<PartId, readonly string[]> => ({
     '仕事のアクセス',
     'Job access',
   ],
+  'remote-control': [
+    'リモート操作',
+    'Remote control',
+    'リモート操作を使う',
+    'Use remote control',
+    'デバイスをペアリング',
+    'Pair a device',
+    '待ち受けるアドレス',
+    'Address to listen on',
+  ],
   account: [
     'Git の作成者',
     'Git author',
@@ -1430,6 +1451,8 @@ const partKeywords: Record<PartId, string> = {
   'ssh-hosts': 'remote server ssh host リモート サーバー 接続',
   'external-tools':
     'external tools cli mcp incur connection jobs desktop plugin Claude ChatGPT Dots Duet 外部ツール 接続 仕事 許可 失効',
+  'remote-control':
+    'remote control phone mobile smartphone tablet iphone android pair qr tailscale lan リモート 遠隔 スマホ スマートフォン タブレット モバイル ペアリング QR 外出先',
   account:
     'account アカウント github sync backup restore ' +
     environmentRepository +
