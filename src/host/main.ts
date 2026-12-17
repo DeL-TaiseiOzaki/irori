@@ -25,7 +25,7 @@ import {
   realpath,
   rm,
 } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import chokidar, { type FSWatcher } from 'chokidar';
 import { dispatchHost, type HostHandlers } from '../domain/host-requests';
 import { webAddress } from '../domain/links';
@@ -104,6 +104,8 @@ import { AgentSetup } from './agent-setup';
 import { ExternalAccessService } from './external-access';
 import { externalAgentHost } from './external-agent-jobs';
 import { externalVaultFiles } from './external-vault-files';
+import { RemoteControlService } from './remote-control';
+import { vaultModelFor } from '../domain/agent-effort';
 import { removeSpace } from './remove-space';
 import { spaceFolder } from './schema-folder';
 import { TerminalService } from '../terminal/service';
@@ -387,10 +389,12 @@ app
     const schemaSettings = new SchemaSettingsService(files, search, schemaFolder);
     let externalAccess: ExternalAccessService | undefined;
     let externalAccessFailure: unknown;
+    let remoteControl: RemoteControlService | undefined;
     const agents = new AgentService(
       files,
       (event) => {
         externalAccess?.onAgentEvent(event);
+        remoteControl?.onAgentEvent(event);
         emit({ type: 'agent', event });
       },
       knowledge,
@@ -797,6 +801,53 @@ app
         );
       return externalAccess!;
     }
+    // Remote control from the person's phone (ADR 092): off until turned on in the
+    // settings. It reaches this device's vaults through the same AgentService and
+    // start guard as the window, never files, Schema, settings or access choices.
+    const localVault = (scopeId: string) =>
+      files.list().some((space) => space.scopeId === scopeId && !space.host);
+    remoteControl = new RemoteControlService(
+      files.dataDir,
+      {
+        desktop: () => ({ name: hostname(), version: appVersion, language: currentLanguage() }),
+        agents: () => agents.available(),
+        vaults: async () => {
+          const profiles = await workspaces.list();
+          return files
+            .list()
+            .filter((space) => !space.host)
+            .map((space) => ({
+              scopeId: space.scopeId,
+              name: space.name,
+              workspaces: profiles
+                .filter((profile) => profile.scopeIds.includes(space.scopeId))
+                .map((profile) => profile.name),
+            }));
+        },
+        isLocalVault: localVault,
+        conversations: (scopeId) => agents.conversationList(scopeId),
+        conversation: (scopeId, agent, id) => agents.conversation(scopeId, agent, id),
+        createConversation: (scopeId, agent) => agents.createConversation(scopeId, agent),
+        modelFor: async (scopeId, agent) =>
+          vaultModelFor((await settings.read()).vaultModels, scopeId, agent),
+        start: (input) => {
+          canStartAgent();
+          return agents.startAccepted(input);
+        },
+        queue: (input) => agents.queueMessage(input),
+        startNextQueued: (scopeId, conversationId) =>
+          agents.startNextQueued(scopeId, conversationId, canStartAgent),
+        respond: (requestId, allow, answers) => agents.respond(requestId, allow, answers),
+        cancel: (scopeId, conversationId) => agents.cancel(scopeId, conversationId),
+      },
+      {
+        assets: path.join(__dirname, 'remote-control'),
+        onChange: () => emit({ type: 'remoteControl' }),
+      },
+    );
+    await remoteControl
+      .init()
+      .catch((error) => console.warn('Remote control could not be started', String(error)));
     // Signing gh in from the window, and the device's Git author (ADR 062).
     const author = new GitAuthorStore(files.dataDir);
     const githubSignIn = new GitHubSignInService({
@@ -1400,6 +1451,11 @@ app
       createExternalConnection: (input) => external().createConnection(input),
       revokeExternalConnection: (id) => external().revokeConnection(id),
       externalJobs: async () => external().jobs(),
+      remoteControl: async () => remoteControl!.status(),
+      setRemoteControl: (input) => remoteControl!.configure(input),
+      pairRemoteDevice: async () => remoteControl!.pair(),
+      cancelRemotePairing: async () => remoteControl!.cancelPairing(),
+      revokeRemoteDevice: (id) => remoteControl!.revoke(id),
       renameConversation: (...args) => agents.renameConversation(...args),
       pinConversation: (...args) => agents.pinConversation(...args),
       archiveConversation: (...args) => agents.archiveConversation(...args),
@@ -1964,6 +2020,7 @@ app
         throw error;
       }
       await terminals.closeAll();
+      await remoteControl?.close().catch(() => {});
       // A vault host goes on by itself while an agent works there; only the connections end.
       remote.close();
       await askpass.close();

@@ -18,6 +18,7 @@ description: 表示、エージェント、ルーティン、SSH ホスト、ア
 | エージェント | irori agent | 作業フォルダ・Schema・irori agent の画面 |
 | エージェント | vault agent | vault agent のオン・オフ、新しい会話のモデルと思考量、各 vault の Schema |
 | エージェント | 外部ツール | ローカルの CLI や MCP ツールからの接続と仕事の確認（[外部ツール（irori-cli）](external-tools.md)） |
+| エージェント | リモート操作 | スマートフォンからの操作、待ち受けるアドレス、ペアリングしたデバイス（[リモート操作（スマートフォン）](remote-control.md)） |
 | 自動化 | ルーティン | JavaScript・Python の実行環境 |
 | 自動化 | ターミナル | 既定のローカルシェル |
 | vault の場所 | SSH ホスト | vault を置く SSH ホスト（[SSH ホストの vault](ssh-hosts.md)） |

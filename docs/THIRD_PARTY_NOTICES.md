@@ -21,6 +21,8 @@ Two kinds of package ship. The packages the host process loads at run time trave
 | React Flow (`@xyflow/react` / `@xyflow/system`) and Dagre | MIT, bundled; graph projection is loaded on demand |
 | Papa Parse, Zod | MIT, package LICENSE files — the host loads both — and bundled, so also named in the notices |
 | Chokidar, cross-spawn, tree-kill | MIT, package LICENSE files |
+| `@noble/ciphers` and `@noble/hashes` 2.5.0 | MIT, package LICENSE files — the host loads both. They are also bundled into the remote-control page a paired phone opens (`dist-host/remote-control/app.js`), served with `licenses.txt` holding their licence texts (`scripts/build-host.mjs`) |
+| uqr 0.1.3 | MIT, bundled; draws the remote-control pairing QR code |
 | write-file-atomic | ISC, node_modules/write-file-atomic/LICENSE.md; signal-exit retains its ISC license |
 | yaml | ISC, node_modules/yaml/LICENSE; used for standards-compatible skill front matter and has no runtime dependencies |
 | smol-toml | BSD-3-Clause, node_modules/smol-toml/LICENSE; reads Codex's sub-agent definitions (`.codex/agents/*.toml`) and has no runtime dependencies |
