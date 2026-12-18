@@ -109,6 +109,8 @@ try {
 
   // A right click on a folder makes a folder in it, then a file of any kind in that one.
   await expect(row(knowledge, 'notes')).toBeVisible();
+  // No row's menu holds its items before it is opened, so a long folder stays light.
+  await expect(panel.locator('.tree [role="menuitem"]')).toHaveCount(0);
   await row(knowledge, 'notes').click({ button: 'right' });
   await menuItem('新しいフォルダ').click();
   await page.getByRole('textbox', { name: 'フォルダ名' }).fill('図表');

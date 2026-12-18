@@ -294,20 +294,27 @@ export function ExplorerItems({
   ]);
 }
 
-/** The row menu of a file or folder: the same items as its right click. */
+/**
+ * The row menu of a file or folder: the same items as its right click. Its items are
+ * made when it first opens, not for every row of a long folder while they stay hidden.
+ */
 export function EntryMenu({ entry, children }: { entry: Entry; children: ReactNode }) {
   const label = t(`${entry.name} の操作`, `Actions for ${entry.name}`);
+  const [opened, setOpened] = useState(false);
   return (
     <DropdownMenu
       placement="below"
       alignment="end"
+      onOpenChange={(open) => {
+        if (open) setOpened(true);
+      }}
       renderTrigger={(trigger) => (
         <button type="button" {...trigger} className="tree-action" aria-label={label} title={label}>
           <Icon name="more" size={12} />
         </button>
       )}
     >
-      {children}
+      {opened && children}
     </DropdownMenu>
   );
 }
