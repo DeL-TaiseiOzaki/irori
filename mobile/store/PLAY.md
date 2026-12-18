@@ -6,7 +6,7 @@ account, the upload key and every submission belong to the owner.
 
 | Step | Who | Where |
 | --- | --- | --- |
-| 1. Choose the account type and the application ID | Owner | [Decisions](#1-decisions-before-the-first-upload) |
+| 1. Create the developer account; choose the application ID | Owner | [Account and ID](#1-the-developer-account-and-the-application-id) |
 | 2. Create the upload key and store it as repository secrets | Owner | [The upload key](#2-the-upload-key) |
 | 3. Build a signed app bundle | Owner dispatches; CI builds | [Build a bundle](#3-build-a-bundle) |
 | 4. Create the app, release it to internal testing | Owner | [Play Console](#4-create-the-app-and-test-it-internally) |
@@ -17,16 +17,39 @@ account, the upload key and every submission belong to the owner.
 Requirements quoted here were checked on 2026-12-18. Google changes them; the
 Play Console's own wording wins where it differs.
 
-## 1. Decisions before the first upload
+## 1. The developer account and the application ID
 
-**Developer account.** A Play Console account costs a one-time USD 25 and
-requires identity verification.
+**Account type.**
 
 - *Personal*: a personal account created after 2023-11-13 must run a **closed
   test with at least 12 testers opted in for 14 days in a row** before it can
-  apply for production. Internal testing does not count toward it.
-- *Organization*: needs a D-U-N-S number for the organization; the testing
-  requirement does not apply.
+  apply for production. Internal testing does not count toward it. A new
+  personal account must also prove access to a real Android phone (step 6
+  below) before any app can be made available.
+- *Organization*: needs a D-U-N-S number and the organization's registration
+  documents; neither the testing requirement nor the phone check applies.
+
+**Creating it.** Signing up is open to people of 18 and over.
+
+1. Open <https://play.google.com/console/signup>, signed in with the Google
+   account that should own the developer account.
+2. Choose the account type.
+3. Enter the developer name, the contact email address and phone number
+   (each confirmed with a code), and the address. The developer name and the
+   contact email address are shown on the store.
+4. Accept the terms and pay the one-time USD 25 by card (prepaid cards are
+   refused).
+5. Verify your identity with an official ID document. The fee is not refunded
+   if the information is judged invalid.
+6. *Personal accounts*: on the Play Console Home page, open **Verify that you
+   have access to an Android mobile device**. Scan its QR code to install the
+   Play Console app on a non-rooted phone running Android 10 or later, sign in
+   as the account owner, select the account and tap **Verify**. The phone
+   number is not collected.
+
+Identity verification also covers Android developer verification: Play
+registers the package name of an app created in Play Console since March
+2026 to the account automatically ([below](#also-required-by-google-play)).
 
 **Application ID.** `app.json` sets `io.github.deltaiseiozaki.irori`, the same
 ID as the desktop app's bundle ID. Once a bundle is uploaded, the ID can never
@@ -87,7 +110,9 @@ generated project's debug key, which Play rejects.
 ## 4. Create the app and test it internally
 
 1. Play Console → **Create app**: name `irori リモート`, default language
-   Japanese (`ja-JP`), **App**, **Free**. Accept the declarations.
+   Japanese (`ja-JP`), **App**, **Free**. Accept the declarations. Then check
+   on the **Android developer verification** page that the package name shows
+   as registered; register it there by hand only if it does not.
 2. **Testing → Internal testing → Create new release.** Keep **Google-generated
    key** for Play App Signing. Upload `app-release.aab`, and under the release
    attach `mapping.txt` as the deobfuscation file if asked.
@@ -207,5 +232,12 @@ the workflow with the Play Developer API and a service account can come after.
 - **16 KB pages**: updates must support 16 KB memory pages from 2027-02-01.
   Every native library of the 0.1.0 build is aligned to 16 KB
   (`zipalign -c -P 16`, and `readelf` shows `0x4000` for each `LOAD` segment).
-- **Android developer verification**: Play Console accounts that completed
-  Play's identity verification are already verified; Play registers their apps.
+- **Android developer verification**: every Android app must be registered
+  to a verified developer. A Play Console account that completed identity
+  verification is verified, and Play registers the package name of an app
+  created in Play Console since March 2026 by itself. The **Android developer
+  verification** page in Play Console shows each package name's status; one
+  that was not registered automatically is registered there by hand. Play
+  set 2026-09-30 as the date by which existing apps had to be registered.
+  Apps distributed outside Google Play use the separate Android Developer
+  Console instead; this app does not.
