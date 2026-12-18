@@ -38,14 +38,16 @@ const changeNames = (): Record<string, string> => ({
 });
 
 /**
- * Whether a home lists the knowledge folder's entries in place of the root's: while the
- * folder is all the knowledge the root has. Notes a folder already had beside it keep
- * their place on the home, with the folder among them, as the tree shows them.
+ * Whether a home lists the knowledge folder's entries in place of the root's: while no
+ * note or folder sits beside it. Notes a folder already had beside it keep their place
+ * on the home, with the folder among them, as the tree shows them (#883); a file of
+ * another kind there, such as a log a tool wrote, does not hide the folder's notes.
  */
 export function knowledgeInFolder(space: Space, rootKnowledge: Entry[]) {
+  const folder = knowledgeFolder(space);
   return (
-    rootKnowledge.length > 0 &&
-    rootKnowledge.every((entry) => entry.path === knowledgeFolder(space) && entry.directory)
+    rootKnowledge.some((entry) => entry.path === folder && entry.directory) &&
+    !rootKnowledge.some((entry) => entry.path !== folder && (entry.directory || entry.note))
   );
 }
 
