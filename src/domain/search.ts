@@ -23,6 +23,13 @@ export interface SearchHit {
   more?: number;
 }
 
+/** A file a search left unread, and why (#979). */
+export interface SkippedFile {
+  path: string;
+  /** Over the text limit, or not readable as UTF-8 text. */
+  reason: 'large' | 'unreadable';
+}
+
 export interface KnowledgeSearch {
   scopeId: string;
   query: string;
@@ -30,6 +37,8 @@ export interface KnowledgeSearch {
   scannedFiles: number;
   skippedFiles: number;
   incomplete: boolean;
+  /** The first of the files the search left unread, with the reason. */
+  skipped?: SkippedFile[];
 }
 
 /**

@@ -4,7 +4,13 @@ import path from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { linksTo, samePath } from '../domain/note-links';
 import { classify } from '../domain/scopes';
-import { foldedText, searchQuery, textFinder, type KnowledgeSearch } from '../domain/search';
+import {
+  foldedText,
+  searchQuery,
+  textFinder,
+  type KnowledgeSearch,
+  type SkippedFile,
+} from '../domain/search';
 import type { Entry, Space } from '../domain/types';
 import { FileService, hash, textFilePattern, utf8Text } from './files';
 import { textFileByteLimit } from '../domain/viewers';
@@ -24,6 +30,8 @@ export const searchLimits = {
   fileHits: 5,
   milliseconds: 5000,
 };
+/** The skipped files named in one result. */
+const skippedListed = 100;
 
 /** A match on one line: where it starts, what it reads, and a link's label. */
 interface LineMatch {
@@ -159,6 +167,12 @@ export class SearchService {
       skippedFiles: 0,
       incomplete: false,
     };
+    const skip = (file: string, reason: SkippedFile['reason']) => {
+      result.skippedFiles++;
+      result.incomplete = true;
+      if ((result.skipped ??= []).length < skippedListed)
+        result.skipped.push({ path: file, reason });
+    };
     const current = () => {
       if (generation !== this.generations.get(scope))
         throw Error(t('新しい検索に切り替わりました。', 'A newer search replaced this one.'));
@@ -223,8 +237,7 @@ export class SearchService {
           }
           const stat = stats[slot];
           if (!stat) {
-            result.skippedFiles++;
-            result.incomplete = true;
+            skip(entry.path, 'unreadable');
             continue;
           }
           // A link or special file replaced after listing is not a text search target.
@@ -242,10 +255,9 @@ export class SearchService {
             row.mtime === stat.mtimeMs &&
             (!row.unreadable || stat.size > this.limits.fileBytes)
           ) {
-            if (row.unreadable) {
-              result.skippedFiles++;
-              result.incomplete = true;
-            } else {
+            if (row.unreadable)
+              skip(entry.path, stat.size > this.limits.fileBytes ? 'large' : 'unreadable');
+            else {
               result.scannedFiles++;
               seen.push(row);
             }
@@ -263,10 +275,9 @@ export class SearchService {
           const id = index.put(entry.path, stat.size, stat.mtimeMs, text, row?.id);
           retain(id);
           if (!current()) break scan;
-          if (text === null) {
-            result.skippedFiles++;
-            result.incomplete = true;
-          } else {
+          if (text === null)
+            skip(entry.path, stat.size > this.limits.fileBytes ? 'large' : 'unreadable');
+          else {
             result.scannedFiles++;
             seen.push({ id, path: entry.path, size: stat.size, mtime: stat.mtimeMs });
           }
@@ -314,8 +325,7 @@ export class SearchService {
         try {
           match = matcher(file, text);
         } catch {
-          result.incomplete = true;
-          result.skippedFiles++;
+          skip(file, 'unreadable');
           continue;
         }
         // A file shows its first lines; the rest are counted on its last one shown (#973).

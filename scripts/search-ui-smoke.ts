@@ -209,6 +209,9 @@ try {
   await submit.click();
   await expect(results).toContainText('検索した範囲に一致なし');
   await expect(results).toContainText('1 件スキップ');
+  // The skipped file is named with the reason (#979).
+  await results.getByText('1 件スキップ').click();
+  await expect(results).toContainText('oversized.txt — 大きすぎます（2 MiB 超）');
   await query.fill('orbital');
   await submit.click();
   await expect(results).toContainText('notes/body.md');

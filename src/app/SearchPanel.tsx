@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { KnowledgeSearch, SearchHit } from '../domain/search';
+import type { KnowledgeSearch, SearchHit, SkippedFile } from '../domain/search';
 import type { Space } from '../domain/types';
 import { Item } from '@astryxdesign/core/Item';
 import { Dialog } from './Dialog';
@@ -155,6 +155,16 @@ export function SearchPanel({
   const allIncomplete = allResults.some((entry) => entry.result?.incomplete);
   const failed = allBrains && allResults.some((entry) => entry.error);
   const allSkipped = allResults.reduce((sum, entry) => sum + (entry.result?.skippedFiles ?? 0), 0);
+  // The files left unread, by name and why (#979); a vault's name leads them when there are several.
+  const skipped: (SkippedFile & { key: string; vault?: string })[] = allBrains
+    ? allResults.flatMap((entry) =>
+        (entry.result?.skipped ?? []).map((file) => ({
+          ...file,
+          key: `${entry.space.scopeId}:${file.path}`,
+          vault: entry.space.name,
+        })),
+      )
+    : (result?.skipped ?? []).map((file) => ({ ...file, key: file.path }));
   const totalHits = allBrains ? allTotalHits : (result?.hits.length ?? 0);
   const totalScanned = allBrains ? allTotalScanned : (result?.scannedFiles ?? 0);
   const incomplete = allBrains ? allIncomplete : !!result?.incomplete;
@@ -297,11 +307,39 @@ export function SearchPanel({
             aria-label={t('本文の検索結果', 'Body text search results')}
           >
             {(incomplete || skippedFiles > 0) && (
-              <p className="search-notice">
+              <div className="search-notice">
                 {incomplete && t('一部確認できていません。', 'Some notes could not be checked.')}
                 {skippedFiles > 0 &&
-                  ' ' + t(`${skippedFiles} 件スキップ`, `${skippedFiles} skipped`)}
-              </p>
+                  (skipped.length ? (
+                    <details>
+                      <summary>
+                        {t(`${skippedFiles} 件スキップ`, `${skippedFiles} skipped`)}
+                      </summary>
+                      <ul>
+                        {skipped.map((file) => (
+                          <li key={file.key}>
+                            {file.vault && `${file.vault}: `}
+                            {file.path}
+                            {' — '}
+                            {file.reason === 'large'
+                              ? t('大きすぎます（2 MiB 超）', 'Too large (over 2 MiB)')
+                              : t('テキストとして読めません', 'Cannot be read as text')}
+                          </li>
+                        ))}
+                        {skippedFiles > skipped.length && (
+                          <li>
+                            {t(
+                              `ほか ${skippedFiles - skipped.length} 件`,
+                              `${skippedFiles - skipped.length} more`,
+                            )}
+                          </li>
+                        )}
+                      </ul>
+                    </details>
+                  ) : (
+                    ' ' + t(`${skippedFiles} 件スキップ`, `${skippedFiles} skipped`)
+                  ))}
+              </div>
             )}
             {changed && (
               <p className="search-notice">{t('ファイルが更新されました。', 'Files changed.')}</p>

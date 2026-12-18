@@ -179,6 +179,7 @@ export function externalVaultFiles(options: {
           ...result,
           layer: 'Knowledge_Base',
           hits: visible.slice(0, input.limit),
+          skipped: result.skipped?.filter((file) => externalFilePath.safeParse(file.path).success),
           incomplete:
             result.incomplete ||
             visible.length !== result.hits.length ||

@@ -107,6 +107,16 @@ test('Invalid and oversized text is reported as skipped while readable results s
   assert.equal(result.scannedFiles, 1);
   assert.equal(result.skippedFiles, 3);
   assert.equal(result.incomplete, true);
+  // Each skipped file is named with the reason, read again or from the index (#979).
+  for (const again of [result, await search.search(space.scopeId, 'needle')])
+    assert.deepEqual(
+      [...(again.skipped ?? [])].sort((a, b) => a.path.localeCompare(b.path)),
+      [
+        { path: 'bad.md', reason: 'unreadable' },
+        { path: 'binary.txt', reason: 'unreadable' },
+        { path: 'large.md', reason: 'large' },
+      ],
+    );
 });
 
 test('Search reports partial results when result, file, entry, byte or time budgets stop it', async (t) => {
