@@ -87,6 +87,18 @@ try {
   // An open group's vault is chosen like any other.
   await vault(page, 'Paper').click();
   await expect(vault(page, 'Paper')).toHaveAttribute('aria-current', 'true');
+  // Its label follows the pointer, not the focus the click left on its button; the
+  // keyboard's focus shows the label of the vault it reaches.
+  const label = (name: string) =>
+    rail(page)
+      .locator('.rail-slot', { has: vault(page, name) })
+      .locator('.rail-label');
+  await page.mouse.move(700, 400);
+  await expect(label('Paper')).toHaveCSS('opacity', '0');
+  await page.keyboard.press('Tab');
+  await expect(vault(page, 'Data')).toBeFocused();
+  await expect(label('Data')).toHaveCSS('opacity', '1');
+  await expect(label('Paper')).toHaveCSS('opacity', '0');
   await page.screenshot({ path: 'test-results/rail-groups-open.png' });
 
   await group(page, '研究').click({ button: 'right' });

@@ -758,8 +758,10 @@
 .rail-label-state {
   flex: none;
 }
-.rail-slot:hover .rail-label,
-.rail-slot:focus-within .rail-label {
+/* The label follows the pointer and the keyboard's focus on its button, not a
+   click's focus, which stays on the button after the pointer has left. */
+.rail-slot > button:hover ~ .rail-label,
+.rail-slot > button:focus-visible ~ .rail-label {
   opacity: 1;
   transform: none;
 }
