@@ -624,7 +624,12 @@ function VaultStep({
         onClick={() =>
           void host
             .chooseFolder()
-            .then((value) => value && setParent(value))
+            .then((value) => {
+              if (value) {
+                setParent(value);
+                setError('');
+              }
+            })
             .catch((e) => setError(errorText(e)))
         }
       />
@@ -711,6 +716,7 @@ function VaultStep({
                     if (value) {
                       setFolder(value);
                       setName(undefined);
+                      setError('');
                     }
                   })
                   .catch((e) => setError(errorText(e)))
