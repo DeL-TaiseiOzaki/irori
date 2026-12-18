@@ -207,6 +207,16 @@ try {
   await expect(row(knowledge, 'topics')).toBeVisible();
   expect(await disk('Knowledge_Base')).toEqual(['table.csv', 'topics']);
   expect(await disk('Knowledge_Base/topics')).toEqual(['memo.txt', '図表', '話題.md']);
+  // On a Mac, where F2 is a brightness key, Return renames too, as in Finder.
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, 'platform', { value: 'MacIntel', configurable: true }),
+  );
+  await row(knowledge, 'table.csv').focus();
+  await page.keyboard.press('Enter');
+  await expect(nameField('table.csv')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(row(knowledge, 'table.csv')).toBeVisible();
+  await page.evaluate(() => delete (navigator as unknown as { platform?: string }).platform);
 
   // Schema's files and folders are renamed in place too; `.irori` keeps its name.
   const schema = panel.getByRole('region', { name: 'Schema', exact: true });
@@ -433,6 +443,7 @@ try {
           'a right click on a knowledge folder makes a folder and a file of any kind in it',
           'renaming a knowledge folder from its row menu edits its name in place and rewrites the links into it',
           'F2 renames a file in place with its extension outside the selection, and a note by its title',
+          'on a Mac, Return renames a row in place as F2 does',
           'Escape keeps the name; an invalid or taken name is refused beside the field',
           "Schema's files and folders rename in place and delete to the trash; .irori offers neither",
           'dragging a file onto a folder moves it there',

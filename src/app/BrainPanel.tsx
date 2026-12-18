@@ -575,8 +575,13 @@ export function Tree({
                     here.paste(folder, event.clipboardData);
                   }}
                   onKeyDown={(event) => {
+                    // F2 renames, as in Explorer; on a Mac, where F2 is a brightness key,
+                    // Return does too, as in Finder, and Space opens the row.
+                    const plain =
+                      !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
                     const action =
-                      event.key === 'F2'
+                      event.key === 'F2' ||
+                      (event.key === 'Enter' && plain && /Mac/i.test(navigator.platform))
                         ? 'rename'
                         : event.key === 'Delete' || (event.key === 'Backspace' && event.metaKey)
                           ? 'delete'
