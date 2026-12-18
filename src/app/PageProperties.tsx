@@ -35,6 +35,8 @@ const knownLabels: Record<string, [string, string]> = {
   relations: ['関係', 'Relations'],
 };
 const heading = new Set(['title', 'description']);
+/** Keys that hold a list of words wherever they appear, declared or not. */
+const listKeys = new Set(['tags']);
 
 function label(key: string) {
   const known = knownLabels[key];
@@ -44,8 +46,15 @@ function label(key: string) {
 type Kind = PropertyDefinition['kind'] | 'yaml';
 
 /** The kind a key is shown as: declared, or read from its value. */
-function kindOf(definition: PropertyDefinition | undefined, value: YamlValue | undefined): Kind {
+function kindOf(
+  definition: PropertyDefinition | undefined,
+  value: YamlValue | undefined,
+  key?: string,
+): Kind {
   if (definition) return definition.kind;
+  // A key known to hold a list starts as one, so each word is entered on its own.
+  if (key && listKeys.has(key) && (isEmptyValue(value) || typeof value === 'string'))
+    return 'multi-select';
   if (typeof value === 'string')
     return /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/.test(value)
       ? 'datetime'
@@ -137,7 +146,7 @@ export function PageProperties({
             next = setProperty(
               next,
               [key],
-              emptyOf(kindOf(declaration.properties[key], undefined)),
+              emptyOf(kindOf(declaration.properties[key], undefined, key)),
             );
       }
       setProblem('');
@@ -166,7 +175,7 @@ export function PageProperties({
                   [key],
                   key === 'title'
                     ? title
-                    : emptyOf(kindOf(declaration?.properties[key], undefined)),
+                    : emptyOf(kindOf(declaration?.properties[key], undefined, key)),
                 );
               }
               onChange(tidyYaml(next));
@@ -274,7 +283,7 @@ export function PageProperties({
               {rowKeys.map((key) => {
                 const definition = definitions[key];
                 const value = values[key];
-                const kind = kindOf(definition, value);
+                const kind = kindOf(definition, value, key);
                 const missing =
                   required.has(key) && isEmptyValue(value) && definition?.auto !== 'last-change';
                 return (
@@ -337,7 +346,7 @@ export function PageProperties({
                   setAdding('');
                   if (key === '\u0000other') {
                     setCustomName('');
-                  } else if (key) set([key], emptyOf(kindOf(definitions[key], undefined)));
+                  } else if (key) set([key], emptyOf(kindOf(definitions[key], undefined, key)));
                 }}
               >
                 <option value="">{t('＋ プロパティを追加', '+ Add a property')}</option>
@@ -362,7 +371,8 @@ export function PageProperties({
                     if (event.key === 'Enter') {
                       event.preventDefault();
                       const name = customName.trim();
-                      if (name && !(name in values)) set([name], '');
+                      if (name && !(name in values))
+                        set([name], emptyOf(kindOf(definitions[name], undefined, name)));
                       setCustomName(undefined);
                     } else if (event.key === 'Escape') {
                       event.preventDefault();
@@ -374,7 +384,8 @@ export function PageProperties({
                   type="button"
                   onClick={() => {
                     const name = customName.trim();
-                    if (name && !(name in values)) set([name], '');
+                    if (name && !(name in values))
+                      set([name], emptyOf(kindOf(definitions[name], undefined, name)));
                     setCustomName(undefined);
                   }}
                 >

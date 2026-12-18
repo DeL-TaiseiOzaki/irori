@@ -78,9 +78,20 @@ await writeFile(
 );
 await writeFile(path.join(root, 'broken.md'), '---\ntitle: [unclosed\n---\n# 壊れた frontmatter\n');
 
+// A second knowledge base with no declaration: its rows follow the values, except a
+// key irori knows to hold a list.
+const plainRoot = path.join(base, 'Plain');
+await mkdir(plainRoot, { recursive: true });
+const longKey = 'customer_contract_renewal_notice_deadline_internal';
+await writeFile(
+  path.join(plainRoot, 'plain.md'),
+  `---\ntitle: Plain\n${longKey}: soon\n---\n\n# 宣言のないページ\n`,
+);
+
 const files = new FileService(path.join(base, 'device'));
 await files.init();
 await files.register(root, 'プロパティのKB', 'personal');
+await files.register(plainRoot, '宣言のないKB', 'personal');
 await chooseJapanese(files.dataDir);
 const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
@@ -94,6 +105,7 @@ try {
   const page = await app.firstWindow();
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /プロパティのKB/ }).check();
+  await page.getByRole('checkbox', { name: /宣言のないKB/ }).check();
   await page.getByLabel('ワークスペース名').fill('Properties workspace');
   await page.getByRole('button', { name: '選択したスペースを開く', exact: true }).click();
 
@@ -291,9 +303,31 @@ try {
     /^---\ntype: project\ntitle: 案件 B\ndescription: ""\ngenerated: \{ by: human:properties\.person, at: [^}]+ \}\n---\n\n$/,
   );
 
+  // Without a declaration, `tags` added by name starts as a list: each word is its own tag.
+  await page
+    .getByRole('navigation', { name: 'vault' })
+    .getByRole('button', { name: /^宣言のないKB/ })
+    .click();
+  await page.getByRole('button', { name: 'plain', exact: true }).click();
+  await expect(editor).toContainText('宣言のないページ');
+  await expect(properties.getByLabel('タイトル')).toHaveValue('Plain');
+  if ((await fold.getAttribute('aria-expanded')) === 'false') await fold.click();
+  await properties.getByLabel('プロパティを追加').selectOption({ label: 'その他の名前…' });
+  await properties.getByLabel('プロパティ名').fill('tags');
+  await properties.getByLabel('プロパティ名').press('Enter');
+  const plainTags = properties.locator('.properties-chips input');
+  await plainTags.fill('idea');
+  await plainTags.press('Enter');
+  await plainTags.fill('draft');
+  await plainTags.press('Enter');
+  await expect(properties.locator('.properties-chip')).toHaveText(['idea×', 'draft×']);
+  await expect
+    .poll(() => readFile(path.join(plainRoot, 'plain.md'), 'utf8'), { timeout: 10000 })
+    .toBe(`---\ntitle: Plain\n${longKey}: soon\ntags: [idea, draft]\n---\n\n# 宣言のないページ\n`);
+
   if (errors.length) throw Error(`Renderer errors: ${errors.join('\n')}`);
   console.log(
-    'Properties UI smoke passed: declared properties shown above the body, a select and a tag written in place with the person named as the last change, the raw YAML view, folding kept across pages, a plain index, a relation picked from the declared names and pages, a page given frontmatter, a new page started from a type, and broken frontmatter left untouched.',
+    'Properties UI smoke passed: declared properties shown above the body, a select and a tag written in place with the person named as the last change, the raw YAML view, folding kept across pages, a plain index, a relation picked from the declared names and pages, a page given frontmatter, a new page started from a type, broken frontmatter left untouched, and tags entered one by one without a declaration.',
   );
 } finally {
   await app.close();
