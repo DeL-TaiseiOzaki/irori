@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Schema, type Node } from '@milkdown/kit/prose/model';
 import { EditorState, TextSelection } from '@milkdown/kit/prose/state';
 import { copiedSlice, linkPasted } from '../src/editor/clipboard';
+import { linkTyped, typedLink } from '../src/editor/link-typing';
 
 /** The shape of the note editor's schema that copying and linking depend on. */
 const schema = new Schema({
@@ -76,4 +77,36 @@ test('Pasting an address over selected words links them', () => {
     ],
   ] as const)
     assert.equal(linkPasted(state(node, from, to), text, link), null, `${text} ${from}-${to}`);
+});
+
+test('Typing the Markdown link syntax makes a link', () => {
+  const link = schema.marks.link;
+  const typed = (before: string) => typedLink.exec(`${before})`);
+  assert.deepEqual(typed('see [the first note](First%20note.md')?.slice(1), [
+    'the first note',
+    'First%20note.md',
+  ]);
+  for (const before of [
+    '![an image](figure.png',
+    '\\[escaped](x.md',
+    '[^note](x.md',
+    '[a piece \ufffc](x.md',
+    '[spaced](a b.md',
+    '[](x.md',
+  ])
+    assert.equal(typed(before), null, before);
+  const text = 'see [the first note](First%20note.md';
+  const note = doc(p(text));
+  const state = EditorState.create({
+    doc: note,
+    selection: TextSelection.create(note, text.length + 1),
+  });
+  const match = typed(text)!;
+  const start = 1 + match.index!;
+  const tr = linkTyped(state, match, start, text.length + 1, link)!;
+  const after = tr.doc.firstChild!;
+  assert.equal(after.textContent, 'see the first note');
+  assert.equal(after.child(1).marks[0].attrs.href, 'First%20note.md');
+  // The next letter typed is no longer part of the link.
+  assert.deepEqual(tr.storedMarks, []);
 });

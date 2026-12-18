@@ -207,9 +207,18 @@ try {
   await editor.getByRole('link', { name: '下の階層へ' }).click({ modifiers: ['ControlOrMeta'] });
   await expect(editor).toContainText('深いページ');
 
-  // A copy that ends at the start of the next block carries only what was selected.
+  // A link typed as the docs write it is a link, not escaped text.
   const typing = path.join(root, 'typing.md');
   await page.getByRole('button', { name: 'typing', exact: true }).click();
+  await editor.getByText('END', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' [the first note](First%20note.md)');
+  await expect(editor.getByRole('link', { name: 'the first note' })).toBeVisible();
+  await expect
+    .poll(() => readFile(typing, 'utf8'), { timeout: 10000 })
+    .toContain('\nEND [the first note](First%20note.md)\n');
+
+  // A copy that ends at the start of the next block carries only what was selected.
   await editor.getByText('First paragraph plain text here.').click();
   await page.keyboard.press('Home');
   await page.keyboard.press('Shift+ArrowDown');
@@ -231,7 +240,7 @@ try {
 
   if (errors.length) throw Error(`Renderer errors: ${errors.join('\n')}`);
   console.log(
-    'Link UI smoke passed: relative links followed down, up and to a missing page with the explorer following, and back to the link from a list that keeps itself current; links rewritten by a rename and a move; a copy that stops at the next block and an address pasted over words.',
+    'Link UI smoke passed: relative links followed down, up and to a missing page with the explorer following, and back to the link from a list that keeps itself current; links rewritten by a rename and a move; a link typed as Markdown, a copy that stops at the next block, and an address pasted over words.',
   );
 } finally {
   await app.close();
