@@ -2379,3 +2379,11 @@ app
     app.exit(1);
   });
 app.on('window-all-closed', () => app.quit());
+// macOS reopens irori from its Dock icon or the app switcher with no window shown, as when its
+// window is minimized: the window comes back, as the system's own apps do.
+app.on('activate', (_event, visible) => {
+  if (visible) return;
+  const window = [...windows].at(-1);
+  if (window?.isMinimized()) window.restore();
+  window?.show();
+});
