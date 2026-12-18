@@ -391,6 +391,19 @@ try {
   await expect(connect).toBeVisible();
   expect((await connect.boundingBox())!.width).toBeLessThanOrEqual(columnWidth);
   await page.screenshot({ path: 'test-results/irori-overview-long-columns.png' });
+  await page.getByRole('radio', { name: 'ファイル', exact: true }).click();
+  const picker = page.locator('.vault-files-tree .brain-home-link');
+  if ((await picker.getAttribute('aria-label'))?.includes(longName)) {
+    await picker.click();
+    await page.getByRole('menuitem', { name: 'Product' }).click();
+  }
+  await picker.click();
+  const menu = page.locator('.vault-picker');
+  await expect(menu.getByRole('menuitem', { name: longName })).toBeVisible();
+  const menuWidth = (await menu.boundingBox())!.width;
+  expect(menuWidth).toBeLessThanOrEqual(Math.max(320, (await picker.boundingBox())!.width) + 1);
+  await page.screenshot({ path: 'test-results/irori-overview-long-picker.png' });
+  await page.keyboard.press('Escape');
   expect(errors).toEqual([]);
   console.log(
     'Overview UI passed: two brains running at once, switching during a run, a request answered after a switch and from the Overview, a background queue, stop/resume, sending and queueing from the Overview, map and columns, all-brains search read in the irori mode files view, its trees and editing in the vault. Protocol fixture only.',

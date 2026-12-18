@@ -111,6 +111,7 @@ export function VaultFiles({
             <div className="brain-identity">
               {others.length ? (
                 <DropdownMenu
+                  className="vault-picker"
                   placement="below"
                   alignment="start"
                   renderTrigger={(trigger) => (

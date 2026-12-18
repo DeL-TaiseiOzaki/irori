@@ -772,6 +772,12 @@ button.column-row:hover {
 .vault-files-tree {
   flex: 1;
 }
+/* The vault picker is as wide as its trigger, or a rail label at most for a long
+   name, which gives way to an ellipsis instead of covering the agents' pane. */
+.vault-files-tree .vault-picker {
+  min-inline-size: 100%;
+  max-inline-size: 320px;
+}
 .vault-files-page {
   flex: 1;
   min-height: 0;
