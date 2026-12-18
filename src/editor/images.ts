@@ -74,6 +74,12 @@ export function embedView(resolve: () => ((url: string) => Promise<string>) | un
     dom.dataset.iroriInline = value;
     dom.title = value;
     const [, , target = '', , alias = ''] = new RegExp(`^${wikiLink.source}$`).exec(value) ?? [];
+    // A `<br>` written inside a line breaks it there, as the page shows it.
+    if (kind === 'break') {
+      dom.className = pieceClass.break;
+      dom.append(document.createElement('br'));
+      return { dom };
+    }
     if (kind !== 'embed' || !imageFile.test(target)) {
       dom.className = pieceClass[kind];
       dom.textContent = label;

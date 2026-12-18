@@ -63,6 +63,8 @@ export const pieceTyping = $prose(
         handleDoubleClickOn: (view, _pos, node, nodePos, _event, direct) => {
           if (!direct || node.type.name !== 'irori_inline') return false;
           const value = String(node.attrs.value);
+          // A `<br>` is no text to edit; it stays the break it shows.
+          if (readPiece(value).kind === 'break') return false;
           const tr = view.state.tr.replaceWith(
             nodePos,
             nodePos + node.nodeSize,

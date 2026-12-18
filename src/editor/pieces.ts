@@ -22,9 +22,13 @@ const writtenPieces = new RegExp(
 /** What only literal text carries through unchanged. */
 const literalSyntax = /\[\[|^>\s*\[!|^\s*<|^\s*:::|\$\$|\{[%{]|\[\^[^\]]{1,256}\]/m;
 
-export type PieceKind = 'footnote' | 'wiki' | 'embed' | 'callout';
+export type PieceKind = 'footnote' | 'wiki' | 'embed' | 'callout' | 'break';
+/** The pieces a note writes itself; the others are read as written (as-written.ts). */
+const notePieces = new Set<PieceKind>(['footnote', 'wiki', 'embed', 'callout']);
 /** What a piece shows: its kind, and the label a reader sees. */
 export function readPiece(value: string): { kind: PieceKind; label: string } {
+  // A `<br>` inside a line, written back as written (as-written.ts).
+  if (/^<br\s*\/?>$/i.test(value)) return { kind: 'break', label: '' };
   const callout = /^\[!([\w-]+)\]/.exec(value);
   if (callout) return { kind: 'callout', label: callout[1] };
   const footnote = new RegExp(`^${footnoteMark.source}$`).exec(value);
@@ -91,8 +95,11 @@ function toPieces(node: Mdast, written: string[]): boolean {
   const shown: Array<{ piece?: Mdast; value: string }> = [];
   const collect = (parent: Mdast) => {
     for (const child of parent.children ?? []) {
-      if (child.type === 'iroriInline') shown.push({ piece: child, value: child.value! });
-      else if (child.type === 'inlineCode' || child.type === 'code' || child.type === 'html')
+      // Pieces read as written (a `<br>`) are not the pieces the note's text writes.
+      if (child.type === 'iroriInline') {
+        if (notePieces.has(readPiece(child.value!).kind))
+          shown.push({ piece: child, value: child.value! });
+      } else if (child.type === 'inlineCode' || child.type === 'code' || child.type === 'html')
         for (const [value] of (child.value ?? '').matchAll(writtenPieces)) shown.push({ value });
       else collect(child);
     }

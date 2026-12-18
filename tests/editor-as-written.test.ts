@@ -1,0 +1,245 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { unified } from 'unified';
+import remarkParse from 'remark-parse';
+import remarkStringify from 'remark-stringify';
+import remarkGfm from 'remark-gfm';
+import { readAsWritten, type WrittenNode } from '../src/editor/as-written';
+import { preserveTree, readPiece, writingStyle, type Mdast } from '../src/editor/pieces';
+import { noteStyle, writeBreak, writeRoot, writeText } from '../src/editor/writing';
+
+// The rich editor's reading and writing of Markdown below its document: what
+// readAsWritten keeps of how a note is written, and what the writer configured as
+// the editor configures it (fidelity.ts) writes back. Each block here is written
+// again, as an edit inside it writes it.
+
+const parser = unified().use(remarkParse).use(remarkGfm, { singleTilde: false });
+
+function read(source: string) {
+  const tree = parser.runSync(parser.parse(source)) as unknown as WrittenNode;
+  readAsWritten(tree, source);
+  preserveTree(tree as { children: unknown[] }, source);
+  return tree;
+}
+
+function pieces(tree: WrittenNode) {
+  const found: string[] = [];
+  const walk = (node: WrittenNode) => {
+    if (node.type === 'iroriInline') found.push(node.value!);
+    node.children?.forEach(walk);
+  };
+  walk(tree);
+  return found;
+}
+
+/** The note written again, every block as an edit inside it writes it. */
+function rewrite(source: string) {
+  const tree = read(source);
+  const asHtml = (node: Mdast): Mdast =>
+    node.type === 'iroriInline' || node.type === 'iroriLiteral'
+      ? { type: 'html', value: node.value }
+      : { ...node, children: node.children?.map(asHtml) };
+  const { breaks, definitions, ...style } = noteStyle(source);
+  const written = unified()
+    .use(remarkStringify, {
+      ...writingStyle(source),
+      ...style,
+      handlers: { root: writeRoot, text: writeText(definitions), break: writeBreak(breaks) },
+    } as never)
+    .use(remarkGfm, { singleTilde: false })
+    .stringify({ type: 'root', children: (tree.children as Mdast[]).map(asHtml) } as never);
+  return String(written);
+}
+
+test('A note is written back as written when every block is written again', () => {
+  const source = [
+    'Notes on the plan',
+    '=================',
+    '',
+    // #948: no escapes where Markdown reads no syntax.
+    '#hashtag and #1 rank, ==highlight==, C# and F#, a<b and x <y.',
+    '',
+    // #897, #894: underscores inside words, one tilde between numbers.
+    'snake_case, my_var_name and ファイル_名 stay; 会議は1~2日、10:00~12:00。',
+    '',
+    '[ ] not a task, [draft] and a [link](https://example.com).',
+    '',
+    // #953, #880: two-space breaks and a `<br>` inside a line.
+    'line one  ',
+    'line two<br>three',
+    '',
+    // #950: closed and setext headings.
+    '## Closed heading ##',
+    '',
+    'Sub heading',
+    '-----------',
+    '',
+    // #952: `1)`, `1. 1. 1.`, `*` bullets and `[X]`.
+    '1) first',
+    '2) second',
+    '',
+    '1. one',
+    '1. one again',
+    '1. one more',
+    '',
+    '* star bullet',
+    '* another',
+    '',
+    '- [X] done',
+    '- [ ] todo',
+    '',
+    // #951, #901: `~~~`, a longer fence with attributes, indented code.
+    '~~~python',
+    'print("x")',
+    '~~~',
+    '',
+    '`````md title="nested.md"',
+    '```',
+    'inner',
+    '```',
+    '`````',
+    '',
+    '    indented code',
+    '',
+    // #955: nested emphasis in the order written.
+    '***bold italic*** and ~~*struck*~~ text.',
+    '',
+  ].join('\n');
+  assert.equal(rewrite(source), source);
+});
+
+test('Text that would read as syntax is still escaped', () => {
+  // Typed as text in the editor, each of these would otherwise become Markdown.
+  const text = (value: string) => {
+    const tree = {
+      type: 'root',
+      children: [{ type: 'paragraph', children: [{ type: 'text', value }] }],
+    };
+    return String(
+      unified()
+        .use(remarkStringify, { handlers: { text: writeText(false) } } as never)
+        .use(remarkGfm, { singleTilde: false })
+        .stringify(tree as never),
+    ).trimEnd();
+  };
+  assert.equal(text('# not a heading'), '\\# not a heading');
+  assert.equal(text('_emphasis_'), '\\_emphasis\\_');
+  assert.equal(text('~~struck~~'), '\\~~struck\\~\\~');
+  assert.equal(text('a <b> tag'), 'a \\<b> tag');
+  assert.equal(text('[a](b) link'), '\\[a]\\(b) link');
+  assert.equal(text('[label]: definition'), '\\[label]: definition');
+  assert.equal(text('* item'), '\\* item');
+  assert.equal(text('leading  and trailing  '), 'leading  and trailing');
+  // In a note with definitions, `[label]` can be a link: brackets stay escaped.
+  const tree = {
+    type: 'root',
+    children: [{ type: 'paragraph', children: [{ type: 'text', value: '[docs] here' }] }],
+  };
+  const withDefinitions = unified()
+    .use(remarkStringify, { handlers: { text: writeText(true) } } as never)
+    .stringify(tree as never);
+  assert.equal(String(withDefinitions).trimEnd(), '\\[docs] here');
+});
+
+test('References, definitions and `<br>` are read as written', () => {
+  const source = [
+    'A [link][docs], [docs], ![logo][img] and [missing][none].',
+    '',
+    'one<br>two',
+    '',
+    '<br>',
+    '',
+    'Visit https://example.com, www.example.com and <https://example.org>.',
+    '',
+    '[docs]: https://example.com/docs "Docs"',
+    '[img]: logo.png',
+  ].join('\n');
+  const tree = read(source);
+  assert.deepEqual(
+    tree.children!.map((node) => node.type),
+    // A `<br>` alone is the editor's empty line (preserveTree).
+    ['paragraph', 'paragraph', 'paragraph', 'paragraph', 'iroriLiteral'],
+  );
+  // The definitions stay as one literal block, as written.
+  assert.equal(tree.children![4].value, '[docs]: https://example.com/docs "Docs"\n[img]: logo.png');
+  const [, link, , shortcut, , image, missing] = tree.children![0].children!;
+  assert.equal(link.type, 'link');
+  assert.deepEqual(link.data?.iroriReference, {
+    identifier: 'docs',
+    label: 'docs',
+    referenceType: 'full',
+    url: 'https://example.com/docs',
+    title: 'Docs',
+  });
+  assert.equal(
+    (shortcut.data?.iroriReference as { referenceType: string }).referenceType,
+    'shortcut',
+  );
+  assert.equal(image.type, 'image');
+  assert.equal(image.url, 'logo.png');
+  // A reference without a definition is text, as Markdown reads it.
+  assert.deepEqual([missing.type, missing.value], ['text', ' and [missing][none].']);
+  assert.deepEqual(pieces(tree.children![1]), ['<br>']);
+  const links = tree.children![3].children!.filter((node) => node.type === 'link');
+  assert.deepEqual(
+    links.map((node) => !!node.data?.iroriBare),
+    [true, true, false],
+  );
+  assert.equal(readPiece('<br>').kind, 'break');
+});
+
+test('A heading, list, task and code block note how they were written', () => {
+  const tree = read(
+    [
+      'Title',
+      '=====',
+      '',
+      '## Closed ##',
+      '',
+      '1) a',
+      '1) b',
+      '',
+      '+ [X] done',
+      '',
+      '~~~~js meta',
+      'x',
+      '~~~~',
+      '',
+      '**_x_** and _**y**_',
+    ].join('\n'),
+  );
+  const [setext, closed, ordered, bullets, code, emphasis] = tree.children!;
+  assert.deepEqual(setext.data?.iroriWritten, { setext: true });
+  assert.deepEqual(closed.data?.iroriWritten, { setext: false, closeAtx: true });
+  assert.deepEqual(ordered.data?.iroriWritten, {
+    bulletOrdered: ')',
+    incrementListMarker: false,
+  });
+  assert.deepEqual(bullets.data?.iroriWritten, { bullet: '+' });
+  assert.deepEqual(bullets.children![0].data?.iroriWritten, { checked: 'X' });
+  assert.deepEqual(code.data?.iroriWritten, { fences: true, fence: '~', fenceLength: 4 });
+  const [strong, , outer] = emphasis.children!;
+  assert.equal(strong.children![0].data?.iroriWithin, 'strong');
+  assert.equal(outer.children![0].data?.iroriWithin, 'emphasis');
+});
+
+test("A note's own style is the one new blocks are written in", () => {
+  assert.deepEqual(noteStyle('# One\n\n## Two\n\nText\n'), {
+    setext: false,
+    closeAtx: false,
+    fence: '`',
+    fences: true,
+    bulletOrdered: '.',
+    incrementListMarker: true,
+    breaks: 'backslash',
+    definitions: false,
+  });
+  const style = noteStyle(
+    'One\n===\n\nTwo\n---\n\n~~~\nx\n~~~\n\n1) a\n1) b\n\nfirst  \nsecond\n\n[x]: y\n',
+  );
+  assert.deepEqual(
+    [style.setext, style.fence, style.bulletOrdered, style.incrementListMarker, style.breaks],
+    [true, '~', ')', false, 'spaces'],
+  );
+  assert.equal(style.definitions, true);
+});
