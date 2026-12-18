@@ -1485,6 +1485,8 @@ function App() {
   const current = useRef({ doc, buffer, external });
   current.current = { doc, buffer, external };
   const saving = useRef<Promise<boolean> | undefined>(undefined);
+  // The save state shows a save in progress, which `saving` alone does not render.
+  const [saveRunning, setSaveRunning] = useState(false);
   const organizing = useRef(false);
   const reconciliation = useRef(0);
   // Counts the person's choices of what the stage shows: a read that finishes after a
@@ -1852,8 +1854,12 @@ function App() {
       }
     })();
     saving.current = operation;
+    // A save that takes a moment says so; a quick one does not flicker the state.
+    const slow = setTimeout(() => setSaveRunning(true), 300);
     const success = await operation;
     saving.current = undefined;
+    clearTimeout(slow);
+    setSaveRunning(false);
     if (!success) void reconcile();
     return success;
   }
@@ -4484,6 +4490,11 @@ function App() {
                             <span className="save-state" role="status">
                               <Icon name="lock" size={13} />
                               {t('読み取り専用', 'Read-only')}
+                            </span>
+                          ) : saveRunning ? (
+                            <span className="save-state" role="status">
+                              <Icon name="loader" size={13} />
+                              {t('保存中…', 'Saving…')}
                             </span>
                           ) : dirty ? (
                             <button

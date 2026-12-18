@@ -117,6 +117,23 @@ try {
   await expect
     .poll(() => readFile(path.join(root, 'third.md'), 'utf8'))
     .toBe('# Third note typed\n');
+  // A save that takes a while shows that it is under way, not an unsaved note (#946).
+  await app.evaluate(({ ipcMain }) => {
+    type Handler = (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown;
+    const original = (
+      ipcMain as unknown as { _invokeHandlers: Map<string, Handler> }
+    )._invokeHandlers.get('irori')!;
+    ipcMain.removeHandler('irori');
+    ipcMain.handle('irori', async (event, method, ...args) => {
+      if (method === 'save') await new Promise((done) => setTimeout(done, 1500));
+      return original(event, method, ...args);
+    });
+  });
+  await page.keyboard.insertText(' slowly');
+  const saveState = page.locator('.stage-actions .save-state');
+  await expect(saveState).toHaveText('保存中…');
+  await expect(saveState).toHaveText('保存済み');
+  expect(await readFile(path.join(root, 'third.md'), 'utf8')).toBe('# Third note typed slowly\n');
   expect(errors).toEqual([]);
   // Closing the window at once after typing saves the note's last words to its file,
   // well within the second autosave waits (#890).
@@ -126,10 +143,10 @@ try {
   await exited;
   closed = true;
   expect(await readFile(path.join(root, 'third.md'), 'utf8')).toBe(
-    '# Third note typed and closed\n',
+    '# Third note typed slowly and closed\n',
   );
   console.log(
-    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, and the last edit saved when the window closes.',
+    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, a slow save shown as saving, and the last edit saved when the window closes.',
   );
 } finally {
   if (!closed) await app.close();
