@@ -19,6 +19,8 @@ export interface SearchHit {
    * made it match: decomposed, full-width or half-width forms (#974).
    */
   match?: string;
+  /** On the last hit shown for a note: how many more of its lines match (#973). */
+  more?: number;
 }
 
 export interface KnowledgeSearch {

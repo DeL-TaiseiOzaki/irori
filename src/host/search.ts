@@ -19,7 +19,9 @@ export const searchLimits = {
   entries: 100000,
   bytes: 32 * 1024 * 1024,
   fileBytes: textFileByteLimit,
-  hits: 200,
+  hits: 1000,
+  /** Lines shown for one file, so a long note cannot take every result (#973). */
+  fileHits: 5,
   milliseconds: 5000,
 };
 
@@ -316,10 +318,18 @@ export class SearchService {
           result.skippedFiles++;
           continue;
         }
+        // A file shows its first lines; the rest are counted on its last one shown (#973).
+        let shown = 0;
+        let more = 0;
         for (let line = 0; line < lines.length; line++) {
           if (!current()) break matching;
           const found = match(lines[line]);
           if (!found) continue;
+          if (shown >= this.limits.fileHits) {
+            more++;
+            continue;
+          }
+          shown++;
           const start = Math.max(0, found.index - 60);
           const end = Math.min(lines[line].length, found.index + found[0].length + 120);
           const label = found.groups?.label;
@@ -335,6 +345,7 @@ export class SearchService {
             break matching;
           }
         }
+        if (more) result.hits[result.hits.length - 1].more = more;
       }
       if (backlinkKey && !result.incomplete) {
         this.backlinksCache.delete(backlinkKey);

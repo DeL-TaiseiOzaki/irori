@@ -257,6 +257,28 @@ test('Long matching lines keep the literal match in the preview, and IPC rejects
   await assert.rejects(new SearchService(files).search('unknown-scope', 'needle'), /Unknown space/);
 });
 
+test('One long note shows its first lines and how many more, leaving room for the others (#973)', async (t) => {
+  const { files, space, write } = await fixture(t);
+  await write('long.md', 'needle\n'.repeat(500));
+  for (let i = 0; i < 30; i++) await write(`notes/n${i}.md`, 'one needle');
+  const result = await new SearchService(files, { ...searchLimits, hits: 40 }).search(
+    space.scopeId,
+    'needle',
+  );
+  const long = result.hits.filter((hit) => hit.path === 'long.md');
+  assert.equal(long.length, searchLimits.fileHits);
+  assert.equal(long.at(-1)!.more, 500 - searchLimits.fileHits);
+  assert.ok(long.slice(0, -1).every((hit) => hit.more === undefined));
+  assert.equal(new Set(result.hits.map((hit) => hit.path)).size, 31);
+  assert.equal(result.incomplete, false);
+  // Backlinks are shown the same way.
+  await write('target.md', '# Target');
+  await write('linking.md', '[t](target.md)\n'.repeat(20));
+  const backlinks = await new SearchService(files).backlinks(space.scopeId, 'target.md');
+  assert.equal(backlinks.hits.length, searchLimits.fileHits);
+  assert.equal(backlinks.hits.at(-1)!.more, 20 - searchLimits.fileHits);
+});
+
 test('Search folds Unicode: decomposed, full-width and half-width text reads as typed (#974)', async (t) => {
   const { files, space, write } = await fixture(t);
   await write('nfd.md', '# 会議\nがいぎ の記録\nLe café et l’été\n'.normalize('NFD'));

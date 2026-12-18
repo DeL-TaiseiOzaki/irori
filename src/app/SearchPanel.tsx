@@ -429,7 +429,12 @@ function Hits({
                 <strong>{hit.path.slice(slash)}</strong>
               </span>
             }
-            endContent={<small>{t(`${hit.line} 行目`, `Line ${hit.line}`)}</small>}
+            endContent={
+              <small>
+                {t(`${hit.line} 行目`, `Line ${hit.line}`)}
+                {!!hit.more && t(`・ほか ${hit.more} 行`, ` · ${hit.more} more lines`)}
+              </small>
+            }
             description={
               <span className="search-result-preview">
                 <Marked text={hit.preview} query={hit.match ?? query} />
