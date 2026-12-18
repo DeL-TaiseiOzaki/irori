@@ -11,6 +11,7 @@ import type {
 import type { ConversationSummary } from '../domain/conversation';
 import type { AgentAnswers, AgentEvent, AgentId, Question } from '../domain/types';
 import { pairDevice, RemoteCallError, RemoteClient, type RemoteCredential } from './protocol';
+import { replyParts } from './rich-text';
 
 /*
  * The page a paired phone opens (ADR 092). It follows the desktop's vault agents
@@ -728,11 +729,8 @@ const keyOf = (event: AgentEvent, index: number) => event.id ?? `${event.runId}:
 
 /** Text with fenced code blocks kept apart; everything stays text. */
 function richText(text: string) {
-  const parts = text.split(/^```[^\n]*\n?/m);
-  return parts.map((part, index) =>
-    index % 2
-      ? h('pre', { class: 'code' }, h('code', {}, part.replace(/\n$/, '')))
-      : h('p', {}, part),
+  return replyParts(text).map((part) =>
+    part.code ? h('pre', { class: 'code' }, h('code', {}, part.text)) : h('p', {}, part.text),
   );
 }
 
