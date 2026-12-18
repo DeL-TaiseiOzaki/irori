@@ -23,11 +23,12 @@ import { agentAccessLabel, conversationAccess } from '../domain/agent-access';
 import { categoryIcon, categoryName } from '../domain/brains';
 import { board, mapLayout, noteLabel, referenceLinks, type MapHostArea } from '../domain/overview';
 import { t } from '../domain/i18n';
+import { clipEnd } from '../domain/clip-text';
 import { promptLimit } from '../domain/conversation';
 import { AgentRequest } from './AgentLog';
 import { eventTarget } from '../domain/agent-log';
 import { anyRevision, scopeRevision, type ScopeRevisions } from '../domain/revisions';
-import { firstEntries } from './BrainHome';
+import { firstEntries, knowledgeInFolder } from './BrainHome';
 import { BrainTile } from './BrainTile';
 import { RemoteVaultPlace } from './RemoteHosts';
 import { usePanelLayout } from './usePanelLayout';
@@ -35,6 +36,8 @@ import { Icon } from './Icon';
 import { Button, IconButton, Segmented } from './controls';
 import { aiStateWords, sendOnEnter, type AiState } from './display';
 import { useAction } from './useAction';
+import { useDraft } from './useDraft';
+import { composerDraft } from '../domain/drafts';
 import { shortcut } from './shortcuts';
 import { useResource } from './useResource';
 import { useHiddenFiles } from './useHiddenFiles';
@@ -159,7 +162,7 @@ function AiCard({
       ) : ai.running ? (
         <>
           <p className="ai-card-line shimmer">
-            {step ? step.text.slice(-160) : t('準備しています…', 'Getting ready…')}
+            {step ? clipEnd(step.text, 160) : t('準備しています…', 'Getting ready…')}
             {step && eventTarget(step.details) && (
               <span className="mono">{eventTarget(step.details)}</span>
             )}
@@ -380,7 +383,7 @@ function OverviewMap({
               {/* The brain floats inside a still button, so a pointer can hold on to it. */}
               <span className="map-node-body" style={{ animationDelay: `${-index * 1.3}s` }}>
                 <BrainTile space={brain} size={64} />
-                <strong>{brain.name}</strong>
+                <strong title={brain.name}>{brain.name}</strong>
                 <StateWords ai={ai} />
               </span>
             </button>
@@ -413,9 +416,15 @@ function BrainColumn({
   const roots = useResource(() => host.entries(space.scopeId, ''), [space.scopeId], {
     refresh: revision,
   });
+  const hiddenFiles = useHiddenFiles();
+  const rootKnowledge = shownEntries(
+    roots.data?.filter((entry) => entry.layer === 'Knowledge_Base') ?? [],
+    hiddenFiles,
+    space,
+  );
+  // As on the vault's home: notes the folder already had beside the knowledge folder stay.
   const knowledgeRoot =
-    hasLayer(space, 'Knowledge_Base') &&
-    roots.data?.some((entry) => entry.path === knowledgeFolder(space) && entry.directory);
+    hasLayer(space, 'Knowledge_Base') && knowledgeInFolder(space, rootKnowledge);
   const knowledgeRead = useResource(
     () => host.entries(space.scopeId, knowledgeFolder(space)),
     [space.scopeId, knowledgeFolder(space)],
@@ -428,20 +437,13 @@ function BrainColumn({
   const connections = useResource(() => host.cloudConnections(space.scopeId), [space.scopeId], {
     refresh: revision,
   });
-  const hiddenFiles = useHiddenFiles();
   const schema = shownEntries(
     (roots.data ?? []).filter((entry) => entry.layer === 'schema' && !entry.directory),
     hiddenFiles,
     space,
   );
   const knowledge = firstEntries(
-    shownEntries(
-      (knowledgeRoot
-        ? knowledgeRead.data
-        : roots.data?.filter((entry) => entry.layer === 'Knowledge_Base')) ?? [],
-      hiddenFiles,
-      space,
-    ),
+    knowledgeRoot ? shownEntries(knowledgeRead.data ?? [], hiddenFiles, space) : rootKnowledge,
     6,
   );
   const open = (entry: Entry) => actions.onEnter(space, { entry });
@@ -456,7 +458,7 @@ function BrainColumn({
         >
           <BrainTile space={space} size={30} />
           <span>
-            <strong>{space.name}</strong>
+            <strong title={space.name}>{space.name}</strong>
             {space.host ? (
               <small>
                 <RemoteVaultPlace space={space} />
@@ -612,8 +614,12 @@ function OverviewColumns({
   );
 }
 
+// The vault each workspace's composer sends to, for as long as the window is open (#893).
+const composerTargets = new Map<string, string>();
+
 /** Sends one instruction to the chosen brain's vault agent, or queues it behind the run in progress. */
 function OverviewComposer({
+  workspaceId,
   spaces,
   ais,
   agentFor,
@@ -621,6 +627,7 @@ function OverviewComposer({
   preferredAccess,
   onSend,
 }: {
+  workspaceId: string;
   spaces: Space[];
   ais: Record<string, BrainAi>;
   agentFor: (scopeId: string) => AgentId;
@@ -628,19 +635,32 @@ function OverviewComposer({
   preferredAccess: AgentAccess;
   onSend: (scopeId: string, prompt: string) => Promise<void>;
 }) {
-  const [target, setTarget] = useState(spaces[0]?.scopeId);
-  const [text, setText] = useState('');
+  const [target, setTarget] = useState(() => composerTargets.get(workspaceId));
   const { busy: sending, error, run } = useAction();
   const space = spaces.find((item) => item.scopeId === target) ?? spaces[0];
+  // The words wait as the draft of the vault agent's conversation they go to, the one
+  // its first column shows, so a switch of view, vault or mode keeps them (#893).
+  const draft = useDraft(
+    space ? composerDraft(space.scopeId, agentFor(space.scopeId)) : null,
+    space?.root,
+  );
+  const text = draft.text;
   if (!space) return null;
   const ai = ais[space.scopeId] ?? idle;
   // A send waits behind the run or the queue of the conversation it goes to.
   const behind = ai.running || ai.queued.length > 0;
+  function choose(scopeId: string) {
+    composerTargets.set(workspaceId, scopeId);
+    setTarget(scopeId);
+  }
   async function send() {
-    if (!text.trim() || sending) return;
+    if (!text.trim() || sending || !draft.ready || draft.error) return;
     await run(async () => {
+      if (!(await draft.flush())) return;
+      const acknowledged = draft.snapshot().record?.revision;
       await onSend(space.scopeId, text);
-      setText('');
+      if (!(await draft.clear(acknowledged)))
+        throw Error(t('指示は送信済みです。', 'The instruction was sent.'));
     });
   }
   return (
@@ -662,7 +682,7 @@ function OverviewComposer({
               type="radio"
               name="overview-target"
               checked={item.scopeId === space.scopeId}
-              onChange={() => setTarget(item.scopeId)}
+              onChange={() => choose(item.scopeId)}
             />
             <BrainTile space={item} size={16} />
             {item.name}
@@ -675,13 +695,21 @@ function OverviewComposer({
         rows={3}
         value={text}
         maxLength={promptLimit}
-        disabled={sending}
-        onChange={(event) => setText(event.target.value)}
+        disabled={sending || !draft.ready}
+        onChange={(event) => draft.setText(event.target.value)}
         onKeyDown={sendOnEnter(() => void send())}
       />
       {error && (
         <p className="overview-error" role="alert">
           {error}
+        </p>
+      )}
+      {draft.error && (
+        <p className="overview-error" role="alert">
+          {draft.error}
+          <button type="button" onClick={() => void draft.retry()}>
+            {t('再試行', 'Retry')}
+          </button>
         </p>
       )}
       <footer>
@@ -702,7 +730,7 @@ function OverviewComposer({
         <IconButton
           type="submit"
           variant="primary"
-          disabled={!text.trim() || sending}
+          disabled={!text.trim() || sending || !draft.ready || !!draft.error}
           label={behind ? t('送信待ちに追加', 'Add to queue') : t('送信', 'Send')}
           icon={<Icon name={behind ? 'clock' : 'up'} size={15} strokeWidth={2.2} />}
         />
@@ -1154,6 +1182,7 @@ export function Overview({
                       ))}
                     </div>
                     <OverviewComposer
+                      workspaceId={workspace.id}
                       // A vault on an SSH host takes work through the irori agent (ADR 061).
                       spaces={localSpaces}
                       ais={ais}

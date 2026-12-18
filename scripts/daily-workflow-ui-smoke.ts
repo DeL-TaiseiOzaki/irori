@@ -206,9 +206,16 @@ try {
     await expect(page.getByRole('combobox', { name: 'エージェント', exact: true })).toHaveValue(
       'codex',
     );
+    // A draft that cannot be saved does not hold the window: another vault opens, and
+    // coming back finds the draft in its column with its text and its error (#878).
     await brainButton(page, spaces[1]).click();
+    await expect(page.locator('.composer-context')).toContainText(spaces[1].name);
+    await brainButton(page, spaces[0]).click();
     await expect(page.locator('.composer-context')).toContainText(spaces[0].name);
     await expect(composer).toHaveValue(failedText);
+    await expect(page.locator('.composer [role="alert"]')).toContainText(
+      '下書きを保存できませんでした',
+    );
   } finally {
     // Restore the exact disposable record before exercising the user's retry action.
     await rm(recordPath, { recursive: true });
@@ -225,6 +232,8 @@ try {
   await expect(composer).toHaveValue('');
   await composer.fill(personalClaude);
   await chooseScope(page, spaces[1]);
+  // The team vault kept Codex from the visit above; it takes Claude for this draft.
+  await chooseAgent(page, 'claude');
   await expect(composer).toHaveValue('');
   await composer.fill(teamClaude);
   await chooseAgent(page, 'codex');
@@ -310,6 +319,17 @@ try {
   await expect.poll(() => exists(originalPath)).toBe(true);
   const editor = page.locator('.ProseMirror');
   await expect(editor).toContainText('整理前');
+  // The new note has the focus, not the button that opened the dialog (#889).
+  await expect(editor).toBeFocused();
+  await page.waitForTimeout(300);
+  await expect(editor).toBeFocused();
+  // On a slower machine the closed dialog may give the focus back to the button that
+  // opened it only after the editor took it; the new note takes it back.
+  await page
+    .locator('button.section-action')
+    .first()
+    .evaluate((button) => button.focus());
+  await expect(editor).toBeFocused();
   await editor.click();
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.press('Enter');

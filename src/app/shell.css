@@ -402,7 +402,8 @@
   flex: 1;
   min-height: 0;
 }
-/* Where a vault dragged from the rail would open: half of the lane under the pointer. */
+/* Where a vault dragged from the rail would open: half of the lane under the pointer,
+   plain on any page, with its words on a label as the rail's are. */
 .lane-drop {
   position: absolute;
   top: 0;
@@ -412,12 +413,22 @@
   align-items: center;
   justify-content: center;
   padding: 16px;
-  border: 2px dashed var(--focus);
-  background: color-mix(in srgb, var(--focus) 18%, transparent);
-  color: var(--ink);
+  border: 2px solid var(--focus);
+  background: color-mix(in srgb, var(--focus) 30%, transparent);
+  pointer-events: none;
+}
+.lane-drop-label {
+  max-width: 100%;
+  padding: 6px 12px;
+  border-radius: var(--radius-element);
+  background: var(--solid);
+  color: var(--on-solid);
+  box-shadow: var(--label-shadow);
   font-size: 13px;
   font-weight: 600;
-  pointer-events: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .lane-header {
   container-type: inline-size;
@@ -578,6 +589,28 @@
   padding: 10px 0;
   border-right: 1px solid var(--hair);
 }
+/* The vaults scroll between the rail's own buttons when they do not fit, so adding a
+   vault, search and the settings stay in reach (#913). The scroll bar would take
+   the tiles' width; the wheel, the keyboard's focus and the vault on show scroll it. */
+.rail-vaults {
+  flex: 0 1 auto;
+  min-height: 0;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  /* Room for a focus ring at either end, taken back outside. */
+  margin: -2px 0;
+  padding: 2px 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.rail > :not(.rail-vaults, .rail-spacer),
+.rail-vaults > * {
+  flex: none;
+}
 .rail button:not(:where(.astryx-button)) {
   background: none;
   box-shadow: none;
@@ -616,13 +649,20 @@
 }
 .rail-slot {
   position: relative;
-  width: 52px;
+  width: 100%;
   height: 46px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
-.rail-home + .rail-slot {
+/* The rail's own buttons: a slot the size of the button, with the same label. */
+.rail-slot.rail-tool {
+  height: 36px;
+}
+.rail-slot.rail-tool {
+  --rail-label-top: 4px;
+}
+.rail-home-slot + .rail-slot {
   height: 44px;
   margin-top: 4px;
 }
@@ -722,10 +762,17 @@
   border-radius: 50%;
   animation: irori-halo 2.2s ease-out infinite;
 }
+/* Each slot anchors its label, which is drawn over the panes beside the rail, so a
+   scrolled list of vaults does not clip it. */
+.rail-slot {
+  anchor-name: --rail-slot;
+  anchor-scope: --rail-slot;
+}
 .rail-label {
-  position: absolute;
-  left: 48px;
-  top: 6px;
+  position: fixed;
+  position-anchor: --rail-slot;
+  left: calc(anchor(left) + 48px);
+  top: calc(anchor(top) + var(--rail-label-top, 6px));
   height: 28px;
   padding: 0 10px;
   border-radius: var(--radius-element);
@@ -758,8 +805,10 @@
 .rail-label-state {
   flex: none;
 }
-.rail-slot:hover .rail-label,
-.rail-slot:focus-within .rail-label {
+/* The label follows the pointer and the keyboard's focus on its button, not a
+   click's focus, which stays on the button after the pointer has left. */
+.rail-slot > button:hover ~ .rail-label,
+.rail-slot > button:focus-visible ~ .rail-label {
   opacity: 1;
   transform: none;
 }
@@ -818,6 +867,7 @@
 }
 .rail-group-open {
   position: relative;
+  align-self: stretch;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -837,12 +887,14 @@
 .rail-group-open > * > .rail-group-slot {
   height: 32px;
 }
-.rail-group-open > .rail-group-slot .rail-label,
-.rail-group-open > * > .rail-group-slot .rail-label {
-  top: 2px;
+.rail-group-open > .rail-group-slot,
+.rail-group-open > * > .rail-group-slot {
+  --rail-label-top: 2px;
+}
+.rail-add-slot {
+  margin-top: 4px;
 }
 .rail .rail-add {
-  margin-top: 4px;
   width: 36px;
   height: 36px;
   border-radius: var(--radius-element);

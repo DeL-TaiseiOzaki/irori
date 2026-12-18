@@ -20,6 +20,15 @@ for (const name of ['Home', 'Paper', 'Data']) {
   ids.push((await files.register(root, name, 'personal')).scopeId);
 }
 await new WorkspaceService(files).save('Lab', ids);
+// A workspace with more vaults than the window is tall.
+const many: string[] = [];
+for (let index = 1; index <= 30; index++) {
+  const name = `V${String(index).padStart(2, '0')}`;
+  const root = path.join(base, 'many', name);
+  await mkdir(path.join(root, 'Knowledge_Base'), { recursive: true });
+  many.push((await files.register(root, name, 'personal')).scopeId);
+}
+await new WorkspaceService(files).save('Many', many);
 await chooseJapanese(files.dataDir);
 const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
@@ -36,6 +45,11 @@ const rail = (page: Page) => page.getByRole('navigation', { name: 'vault' });
 const vault = (page: Page, name: string) =>
   rail(page).getByRole('button', { name: new RegExp(`^${name}・AI`) });
 const group = (page: Page, name: string) => rail(page).getByRole('button', { name, exact: true });
+// The rail's slot that holds a button, and the label it shows beside the rail.
+const slotOf = (page: Page, name: string | RegExp) =>
+  rail(page).locator('.rail-slot', {
+    has: page.getByRole('button', typeof name === 'string' ? { name, exact: true } : { name }),
+  });
 const saved = async () =>
   JSON.parse(await readFile(path.join(files.dataDir, 'workspaces.json'), 'utf8'))[0].groups;
 async function open(page: Page) {
@@ -49,6 +63,13 @@ let app = await launch();
 try {
   const page = await app.firstWindow();
   await open(page);
+
+  // One kind of hint along the rail: each button's own label on hover, no system tooltip.
+  await expect(rail(page).locator('button[title]')).toHaveCount(0);
+  for (const name of [/^ワークスペースを選択$/, /^vault を追加$/, /検索（/, /^設定/]) {
+    await rail(page).getByRole('button', { name }).hover();
+    await expect(slotOf(page, name).locator('.rail-label')).toHaveCSS('opacity', '1');
+  }
 
   await vault(page, 'Paper').click({ button: 'right' });
   await page.getByRole('menuitem', { name: '新しいグループ', exact: true }).click();
@@ -87,6 +108,15 @@ try {
   // An open group's vault is chosen like any other.
   await vault(page, 'Paper').click();
   await expect(vault(page, 'Paper')).toHaveAttribute('aria-current', 'true');
+  // Its label follows the pointer, not the focus the click left on its button; the
+  // keyboard's focus shows the label of the vault it reaches.
+  const label = (name: string) => slotOf(page, new RegExp(`^${name}・AI`)).locator('.rail-label');
+  await page.mouse.move(700, 400);
+  await expect(label('Paper')).toHaveCSS('opacity', '0');
+  await page.keyboard.press('Tab');
+  await expect(vault(page, 'Data')).toBeFocused();
+  await expect(label('Data')).toHaveCSS('opacity', '1');
+  await expect(label('Paper')).toHaveCSS('opacity', '0');
   await page.screenshot({ path: 'test-results/rail-groups-open.png' });
 
   await group(page, '研究').click({ button: 'right' });
@@ -107,8 +137,35 @@ try {
   await expect(group(page, '論文')).toHaveCount(0);
   for (const name of ['Home', 'Paper', 'Data']) await expect(vault(page, name)).toBeVisible();
   await expect.poll(saved).toBeUndefined();
+
+  // More vaults than the rail has room for: they scroll between the rail's own buttons,
+  // which stay in the window, and a vault's label shows beside it, unclipped.
+  await rail(page).getByRole('button', { name: 'ワークスペースを選択', exact: true }).click();
+  await page.locator('.workspace-card').filter({ hasText: 'Many' }).click();
+  await expect(vault(page, 'V01')).toBeVisible();
+  const list = rail(page).locator('.rail-vaults');
+  expect(await list.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+  const height = await page.evaluate(() => window.innerHeight);
+  for (const name of [/^vault を追加$/, /検索（/, /^設定/]) {
+    const box = (await rail(page).getByRole('button', { name }).boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(height);
+  }
+  const last = vault(page, 'V30');
+  await last.scrollIntoViewIfNeeded();
+  await last.hover();
+  const lastSlot = slotOf(page, /^V30・AI/);
+  await expect(lastSlot.locator('.rail-label')).toHaveCSS('opacity', '1');
+  const slotBox = (await lastSlot.boundingBox())!;
+  const labelBox = (await lastSlot.locator('.rail-label').boundingBox())!;
+  expect(Math.abs(labelBox.y - (slotBox.y + 6))).toBeLessThan(2);
+  expect(labelBox.x).toBeGreaterThan(slotBox.x + 40);
+  await last.click();
+  await expect(last).toHaveAttribute('aria-current', 'true');
+  await page.screenshot({ path: 'test-results/rail-groups-many.png' });
 } finally {
   await app.close();
 }
 expect(errors).toEqual([]);
-console.log('Rail groups UI passed: grouped, closed, kept across restart, renamed and ungrouped.');
+console.log(
+  'Rail groups UI passed: one kind of label, hidden after a click, grouped, closed, kept across restart, renamed and ungrouped, and a long list of vaults scrolls between the rail buttons.',
+);

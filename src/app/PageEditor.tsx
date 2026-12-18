@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { Editor, type EditorHandle } from '../editor/Editor';
 import {
+  blankLinesAfterHead,
   frontmatterHead,
   splitPage,
   stampLastChange,
@@ -53,7 +54,12 @@ export function PageEditor({
 }) {
   const inner = useRef<EditorHandle>(null);
   // Split once: only the first text is used, and a long page is not split on every keystroke.
-  const [initialPage] = useState(() => splitPage(text));
+  const [initialPage] = useState(() => {
+    const whole = splitPage(text);
+    // The blank lines after the frontmatter stay with it, as the person left them.
+    const gap = blankLinesAfterHead(whole);
+    return { ...whole, head: whole.head + gap, body: whole.body.slice(gap.length), gap };
+  });
   const initial = useRef(initialPage);
   // A BOM before a page without frontmatter stays with the body; no head is added there.
   const split = page && mode === 'rich' && !(initial.current.bom && !initial.current.head);
@@ -71,7 +77,8 @@ export function PageEditor({
     return split ? head.current + body : body;
   };
   function setHeadYaml(next: string) {
-    head.current = frontmatterHead(next, initial.current.newline, initial.current.bom);
+    head.current =
+      frontmatterHead(next, initial.current.newline, initial.current.bom) + initial.current.gap;
     setYaml(next);
     change.current(whole());
   }
@@ -96,7 +103,7 @@ export function PageEditor({
         const after = stampLastChange(before, current.declaration, current.actor, new Date());
         if (after === before) return before;
         const next = splitPage(after);
-        head.current = next.head;
+        head.current = next.head + blankLinesAfterHead(next);
         setYaml(next.yaml);
         change.current(after);
         return after;

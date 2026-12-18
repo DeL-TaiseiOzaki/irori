@@ -89,7 +89,7 @@ test('Ownership precedes classification; nested declared scope and contents alia
   const alias = path.join(base, 'alias');
   await symlink(path.join(parent.root, 'contents'), alias, 'dir');
   await assert.rejects(files.register(alias, 'Alias', 'team'), /contents/);
-  await assert.rejects(files.resolve(parent.scopeId, '../selected folder'), /Path|Invalid/);
+  await assert.rejects(files.resolve(parent.scopeId, '../selected folder'), /Path|Invalid|パス/);
 });
 test('Registering an ancestor cannot retroactively place a registered space under contents', async (t) => {
   const { base, files } = await fixture(t);

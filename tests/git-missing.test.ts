@@ -5,7 +5,7 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { GitService } from '../src/git/service';
-import { GitMissingError, GitProcess } from '../src/git/process';
+import { GitMissingError, GitProcess, noDeveloperTools } from '../src/git/process';
 import { inspectRepository } from '../src/host/workspaces';
 
 /** A Git executable that is on no search path: what a computer without Git has. */
@@ -68,5 +68,43 @@ test('without Git an existing folder, even a checkout, can be registered as a fo
   await assert.rejects(
     f.service.clone({ url: 'https://github.com/octo/kb.git', parent: f.base, name: 'Clone' }),
     GitMissingError,
+  );
+});
+
+test("macOS's git without the Command Line Tools reads as Git not installed", () => {
+  const invalidPath = [
+    'xcrun: error: invalid active developer path (/Library/Developer/CommandLineTools), missing xcrun at: /Library/Developer/CommandLineTools/usr/bin/xcrun',
+  ].join('\n');
+  const requested = [
+    'xcode-select: note: No developer tools were found, requesting install.',
+    'If developer tools are located at a non-default location on disk, use `sudo xcode-select --switch path/to/Xcode.app` to specify the Xcode that you wish to use for command line developer tools, and cancel the installation dialog.',
+    'See `man xcode-select` for more details.',
+  ].join('\n');
+  const removedXcode =
+    'xcrun: error: active developer path ("/Applications/Xcode.app/Contents/Developer") does not exist';
+  for (const diagnostic of [invalidPath, requested, removedXcode]) {
+    assert.equal(noDeveloperTools(['--version'], diagnostic, 'darwin'), true);
+    assert.equal(noDeveloperTools(['rev-parse', '--show-toplevel'], diagnostic, 'darwin'), true);
+    assert.equal(
+      noDeveloperTools(['-c', 'credential.helper=', 'ls-remote', 'origin'], diagnostic, 'darwin'),
+      true,
+    );
+    // Elsewhere, and from a command whose hooks may run such a tool, it is Git's own failure.
+    assert.equal(noDeveloperTools(['--version'], diagnostic, 'linux'), false);
+    assert.equal(noDeveloperTools(['commit', '--file=-'], diagnostic, 'darwin'), false);
+    assert.equal(noDeveloperTools(['-c', 'x=y', 'push', 'origin'], diagnostic, 'darwin'), false);
+  }
+  assert.equal(
+    noDeveloperTools(
+      ['status'],
+      'fatal: not a git repository (or any of the parent directories): .git',
+      'darwin',
+    ),
+    false,
+  );
+  assert.equal(noDeveloperTools(['status'], `warning: something\n${invalidPath}`, 'darwin'), false);
+  assert.match(
+    new GitMissingError(true).message,
+    /Command Line Developer Tools|コマンドライン・デベロッパ・ツール/,
   );
 });

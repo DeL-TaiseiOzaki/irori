@@ -4,6 +4,7 @@ import { Popover } from '@astryxdesign/core/Popover';
 import type { NoteComment } from '../domain/comments';
 import type { EditorSelection } from '../editor/Editor';
 import { displayLocale, t } from '../domain/i18n';
+import { clipStart } from '../domain/clip-text';
 import { Icon } from './Icon';
 import { Button, IconButton } from './controls';
 import { useResource } from './useResource';
@@ -11,8 +12,14 @@ import { useAction } from './useAction';
 
 const host = window.irori;
 
+/**
+ * A comment being written, by file, for this window's session: it is kept when the note
+ * changes and comes back, as it is when the popover closes in place.
+ */
+const unsent = new Map<string, string>();
+
 const clip = (text: string, limit: number) =>
-  text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
+  text.length > limit ? `${clipStart(text, limit - 1)}…` : text;
 
 function when(at: string) {
   const date = new Date(at);
@@ -70,7 +77,13 @@ export function NoteComments({
   useEffect(() => setWritten(undefined), [read.data]);
   const comments = written ?? read.data;
   const [quote, setQuote] = useState<EditorSelection>();
-  const [body, setBody] = useState('');
+  const draftKey = `${scopeId}\0${path}`;
+  const [body, setBodyState] = useState(() => unsent.get(draftKey) ?? '');
+  const setBody = (text: string) => {
+    if (text) unsent.set(draftKey, text);
+    else unsent.delete(draftKey);
+    setBodyState(text);
+  };
   const { busy, error, setError, run } = useAction();
   const [drafting, setDrafting] = useState(false);
   const delivering = useRef(false);

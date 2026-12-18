@@ -1,5 +1,5 @@
 import { _electron as electron, expect } from '@playwright/test';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -32,6 +32,12 @@ const product = await files.register(roots[0], 'Product', 'team');
 const research = await files.register(roots[1], 'Research', 'personal');
 await new WorkspaceService(files).save('Lab', [product.scopeId, research.scopeId]);
 await new WorkspaceService(files).save('Side', [research.scopeId]);
+// A vault named with 120 letters and no space, beside the two, for irori mode's layout.
+const longName = 'Northregionquarterlyplanning'.repeat(5).slice(0, 120);
+const longRoot = path.join(base, 'Long');
+await mkdir(path.join(longRoot, 'Knowledge_Base'), { recursive: true });
+const long = await files.register(longRoot, longName, 'team');
+await new WorkspaceService(files).save('Long', [product.scopeId, long.scopeId, research.scopeId]);
 const bin = path.join(base, 'bin');
 await mkdir(bin);
 await writeFile(
@@ -185,6 +191,12 @@ try {
   // Sending from the Overview queues behind Research's run.
   await ais.getByRole('radio', { name: 'Research', exact: true }).check();
   await ais.getByLabel('Research agent への指示').fill('queued from overview');
+  // The words and the vault chosen stay through a switch to the irori agent and back (#893).
+  await page.getByRole('radio', { name: 'irori agent', exact: true }).click();
+  await expect(ais).toHaveCount(0);
+  await page.getByRole('radio', { name: 'vault agent', exact: true }).click();
+  await expect(ais.getByRole('radio', { name: 'Research', exact: true })).toBeChecked();
+  await expect(ais.getByLabel('Research agent への指示')).toHaveValue('queued from overview');
   await ais.getByRole('button', { name: '送信待ちに追加', exact: true }).click();
   await expect.poll(async () => (await conversation(research.scopeId)).queued.length).toBe(1);
 
@@ -303,6 +315,17 @@ try {
     '# Research\n\nlantern\n\nA line an agent added.\n',
   );
   await expect(reading.locator('.ProseMirror')).toContainText('A line an agent added.');
+  // A row's menu says why showing its file failed, here as in a vault: a link that leads
+  // out of the vault cannot be shown.
+  await writeFile(path.join(base, 'outside.md'), '# Outside\n');
+  await symlink(path.join(base, 'outside.md'), path.join(roots[1], 'Knowledge_Base', 'link.md'));
+  const link = researchFiles.locator('[data-entry="Knowledge_Base/link.md"]');
+  await expect(link).toBeVisible();
+  await link.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'ファイルマネージャー で表示', exact: true }).click();
+  const failed = page.locator('.window-error');
+  await expect(failed).toContainText('Path alias crosses a space boundary');
+  await failed.getByRole('button', { name: '閉じる', exact: true }).click();
   // Another vault's trees, and a file chosen in them.
   await page.getByRole('button', { name: '表示中の vault: Research' }).click();
   await page.getByRole('menuitem', { name: 'Product' }).click();
@@ -339,6 +362,54 @@ try {
   await expect(current).toHaveCount(2);
   await secondAgents.click();
   await expect(current).toHaveCount(1);
+
+  // A long vault name gives way to an ellipsis in irori mode: on the map (#918), at the
+  // head of its column (#972), and in the files view's vault picker (#980).
+  await rail.getByRole('button', { name: 'ワークスペースを選択' }).click();
+  await page.locator('.workspace-card').filter({ hasText: 'Long' }).click();
+  await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
+  const cut = (box: Element) => box.scrollWidth > box.clientWidth;
+  await page.getByRole('radio', { name: 'マッピング', exact: true }).click();
+  const nodes = map.locator('.map-node');
+  await expect(nodes).toHaveCount(3);
+  const longNode = map.getByRole('button', { name: `${longName} を開く` });
+  await expect(longNode.locator('strong')).toHaveAttribute('title', longName);
+  expect(await longNode.locator('strong').evaluate(cut)).toBe(true);
+  // No name on the map runs into another's.
+  const names = await nodes.locator('strong').evaluateAll((items) =>
+    items.map((item) => {
+      const box = item.getBoundingClientRect();
+      return [box.left, box.right];
+    }),
+  );
+  for (const [index, [, right]] of names.slice(0, -1).entries())
+    expect(right).toBeLessThanOrEqual(names[index + 1][0]);
+  await page.screenshot({ path: 'test-results/irori-overview-long-map.png' });
+  await page.getByRole('radio', { name: '並列', exact: true }).click();
+  const longColumn = columns.getByRole('region', { name: longName, exact: true });
+  const columnWidth = (await longColumn.boundingBox())!.width;
+  expect(await longColumn.locator('.column-brain strong').evaluate(cut)).toBe(true);
+  for (const part of ['.column-head', '.column-cell'])
+    for (const box of await longColumn.locator(part).all())
+      expect((await box.boundingBox())!.width).toBeLessThanOrEqual(columnWidth + 1);
+  await expect(longColumn.locator('.ai-card')).toContainText('待機');
+  const connect = longColumn.getByRole('button', { name: 'フォルダを接続' });
+  await expect(connect).toBeVisible();
+  expect((await connect.boundingBox())!.width).toBeLessThanOrEqual(columnWidth);
+  await page.screenshot({ path: 'test-results/irori-overview-long-columns.png' });
+  await page.getByRole('radio', { name: 'ファイル', exact: true }).click();
+  const picker = page.locator('.vault-files-tree .brain-home-link');
+  if ((await picker.getAttribute('aria-label'))?.includes(longName)) {
+    await picker.click();
+    await page.getByRole('menuitem', { name: 'Product' }).click();
+  }
+  await picker.click();
+  const menu = page.locator('.vault-picker');
+  await expect(menu.getByRole('menuitem', { name: longName })).toBeVisible();
+  const menuWidth = (await menu.boundingBox())!.width;
+  expect(menuWidth).toBeLessThanOrEqual(Math.max(320, (await picker.boundingBox())!.width) + 1);
+  await page.screenshot({ path: 'test-results/irori-overview-long-picker.png' });
+  await page.keyboard.press('Escape');
   expect(errors).toEqual([]);
   console.log(
     'Overview UI passed: two brains running at once, switching during a run, a request answered after a switch and from the Overview, a background queue, stop/resume, sending and queueing from the Overview, map and columns, all-brains search read in the irori mode files view, its trees and editing in the vault. Protocol fixture only.',
@@ -349,7 +420,7 @@ try {
   await first
     ?.evaluate(
       (ids) => Promise.all(ids.map((id) => window.irori.cancel(id))),
-      [product.scopeId, research.scopeId],
+      [product.scopeId, research.scopeId, long.scopeId],
     )
     .catch(() => {});
   await app.close();

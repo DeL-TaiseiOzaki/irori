@@ -48,7 +48,7 @@ With two or more workspaces open, drag a tab below the tabs, or out of the windo
 
 Right-click a tab for **Duplicate tab**, **Move tab to new window**, **Close tab**, **Close other tabs** and **Close tabs to the right**. **Duplicate tab** opens the same workspace in another tab: each tab keeps its own vault and view, while the workspace's agents and conversations are shared, so closing one of its tabs stops nothing another tab still has open.
 
-Let go on the title bar of another irori window, where its tabs are, and the tab joins that window's tabs. While it is over them, its name shows where it will go. A window's only tab can be dragged too: moved onto another window's tabs, its window closes; let go anywhere else, nothing happens.
+Let go on the title bar of another irori window, where its tabs are, and the tab joins that window's tabs. While it is over them, its name shows where it will go. A window's only tab can be dragged too: moved onto another window's tabs, its window closes; let go anywhere else, nothing happens. Press Escape while dragging to put the tab back; letting go then does nothing.
 
 ## Vaults side by side in lanes
 

@@ -101,8 +101,14 @@
 .git-author button {
   flex-shrink: 0;
 }
-.git-notice.git-author-missing {
+.git-notice.git-author-missing,
+.git-notice.git-detached {
   margin: 0 12px 8px;
+}
+.git-lock .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 .git-toolbar {
   /* Its menu opens over the commit form below it. */
@@ -636,4 +642,8 @@
 .git-repository-bar .git-publish {
   align-self: flex-start;
   margin-top: 4px;
+}
+/* Why the file is excluded is its hint. */
+.git-file small.git-excluded {
+  cursor: help;
 }

@@ -138,6 +138,10 @@ export class AttachmentStore {
     if (info.size > attachmentByteLimit) return null;
     return new Uint8Array(await fs.readFile(file));
   }
+  /** Whether the file is still kept on this device. */
+  async here(id: string) {
+    return !!(await this.file(id).catch(() => undefined));
+  }
   /** The file to open for the person. */
   async opened(id: string) {
     const file = await this.file(id);

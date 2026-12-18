@@ -52,11 +52,18 @@ export function FileViewer({
   const [zoom, setZoom] = useState(1);
   const [width, setWidth] = useState(0);
   const body = useRef<HTMLDivElement>(null);
+  const shown = useRef('');
   useEffect(() => {
     let live = true;
-    setBytes(undefined);
+    // A new version of the file on show stays behind the old one until it is read, so its
+    // view keeps its page, sheet, scroll and playback; another file starts afresh.
+    const file = `${doc.scopeId}\0${doc.path}`;
+    if (shown.current !== file) {
+      shown.current = file;
+      setBytes(undefined);
+      setInfo('');
+    }
     setError('');
-    setInfo('');
     load(doc.scopeId, doc.path).then(
       (loaded) => live && setBytes(loaded),
       (reason) => live && setError(errorText(reason)),

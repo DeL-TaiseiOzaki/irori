@@ -16,7 +16,7 @@ import { ownContents, ownLayer, owner, within } from '../domain/scopes';
 import { isMissing, readLocalJson, writeLocalFile, writeLocalJson } from '../host/local-json';
 import { draftFile, editableText, hash, readDocument } from '../host/files';
 import { copyEntryInto, renameEntry, writeNewEntry } from '../host/entries';
-import { noteFilename } from '../domain/note-operations';
+import { newNoteFilename } from '../domain/note-operations';
 import type { CloudStorage } from './storage';
 import type {
   AddLocalFolder,
@@ -120,6 +120,15 @@ export function folderLabel(target: string) {
   const account = /^(GoogleDrive|OneDrive|Dropbox|Box)-.*@/i.exec(name);
   return account ? `${account[1]}-…` : name.replace(/[^\s@/\\]+@[^\s@/\\]+/g, '…');
 }
+
+/**
+ * The link that shows a local folder in contents (ADR 019 D2): a directory symbolic
+ * link, or on Windows a junction, which needs no privilege but reaches only a folder
+ * on a drive of this computer. A network folder (`\\server\share\…`) takes a
+ * directory symbolic link there too, which Windows makes with Developer Mode on.
+ */
+export const localLinkKind = (target: string, platform = process.platform) =>
+  platform === 'win32' && /^[A-Za-z]:[\\/]/.test(target) ? 'junction' : 'dir';
 
 /**
  * Keeps a contents folder of links out of the vault's Git history on this device,
@@ -998,7 +1007,16 @@ export class CloudService {
       // A link irori left when it last stopped without disconnecting is used again.
       if (!(existing?.isSymbolicLink() && (await this.pointsTo(entry, target)))) {
         await this.makeWay(record);
-        await fs.symlink(target, entry, process.platform === 'win32' ? 'junction' : 'dir');
+        const kind = localLinkKind(target);
+        await fs.symlink(target, entry, kind).catch((error: NodeJS.ErrnoException) => {
+          if (process.platform !== 'win32' || kind !== 'dir' || error.code !== 'EPERM') throw error;
+          throw Error(
+            t(
+              'Windows でネットワーク上のフォルダを接続するには、設定の「開発者向け」で開発者モードをオンにしてください。',
+              'To connect a network folder on Windows, turn on Developer Mode in Settings, under For developers.',
+            ),
+          );
+        });
         made = entry;
         await excludeFromGit((await this.files.get(scopeId)).root, record.contentsRoot);
       }
@@ -1525,7 +1543,7 @@ export class CloudService {
   /** Adds an empty Markdown note to an editable connected folder; an existing file is never replaced. */
   createNote(scopeId: string, directory: string, name: string) {
     return this.mutate(async () => {
-      const filename = noteFilename(name);
+      const filename = newNoteFilename(name);
       const folder = await this.target(scopeId, directory, filename);
       if (!(await fs.stat(folder)).isDirectory()) throw Error('Choose a folder for the new note');
       await fs.writeFile(path.join(folder, filename), `# ${filename.slice(0, -3)}\n\n`, {

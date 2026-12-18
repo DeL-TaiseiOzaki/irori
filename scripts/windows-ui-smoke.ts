@@ -71,6 +71,23 @@ try {
   // A new window at the start screen uses the default folder without resetting the first.
   expect(await shown(next)).toBe(fallback);
   expect(await shown(page)).toBe(agentA);
+  // A draft saved in one window is announced to the other, whose composer reads it
+  // again instead of refusing its next write (#877).
+  await next.evaluate(() => {
+    const heard: string[] = [];
+    Object.assign(window, { draftsHeard: heard });
+    window.irori.onEvent((event) => {
+      if (event.type === 'draft') heard.push(event.revision);
+    });
+  });
+  const draft = await page.evaluate(
+    (scopeId) =>
+      window.irori.draftWrite({ scopeId, kind: 'git-commit' }, { text: 'first window' }, null),
+    firstProfile.scopeIds[0],
+  );
+  await expect
+    .poll(() => next.evaluate(() => (window as unknown as { draftsHeard: string[] }).draftsHeard))
+    .toContain(draft.revision);
   // The workspace open in the first window cannot be removed from the second.
   await expect(next.getByRole('button', { name: '最初の作業 の登録を削除' })).toBeDisabled();
   await expect(next.getByRole('button', { name: '次の作業 の登録を削除' })).toBeEnabled();
@@ -154,6 +171,18 @@ try {
   await expect(page.getByRole('navigation', { name: 'ワークスペース' })).not.toContainText(
     '次の作業',
   );
+  // A workspace saved in one window renames its tab in the other as well (#891).
+  const rename = (name: string) =>
+    page.evaluate(
+      ({ name, profile }) => window.irori.saveWorkspace(name, profile.scopeIds, profile.id),
+      { name, profile: firstProfile },
+    );
+  const nextTabs = next.getByRole('navigation', { name: 'ワークスペース' });
+  await rename('最初の作業（改）');
+  await expect(nextTabs).toContainText('最初の作業（改）');
+  await rename('最初の作業');
+  await expect(nextTabs).not.toContainText('最初の作業（改）');
+  await expect(nextTabs).toContainText('最初の作業');
 
   // The terminal's output goes to its own window only; typing there still works.
   await panel.locator('.xterm-helper-textarea').focus();
@@ -279,6 +308,32 @@ try {
   await expect(strip.locator('.workspace-tab-slot')).toHaveCount(0);
   await page.mouse.up();
   expect(await strip.locator('.workspace-tab').allInnerTexts()).toEqual(['次の作業', '最初の作業']);
+  // Escape puts a dragged tab back (#987): letting go past the other tab, or below the
+  // strip, then moves nothing and opens no window.
+  for (const to of ['along', 'out'] as const) {
+    const from = (await tabOf(strip, '次の作業').boundingBox())!;
+    const past = (await tabOf(strip, '最初の作業').boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(
+      to === 'along' ? past.x + past.width - 4 : from.x + from.width / 2,
+      to === 'along' ? from.y + from.height / 2 : from.y + 220,
+      { steps: 8 },
+    );
+    await expect(page.locator('.workspace-tab-drag')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.workspace-tab-drag')).toHaveCount(0);
+    await expect(strip.locator('.workspace-tab-slot')).toHaveCount(0);
+    await page.mouse.move(past.x + past.width - 2, from.y + from.height / 2 + 2, { steps: 2 });
+    await expect(page.locator('.workspace-tab-drag')).toHaveCount(0);
+    await page.mouse.up();
+    expect(await strip.locator('.workspace-tab').allInnerTexts()).toEqual([
+      '次の作業',
+      '最初の作業',
+    ]);
+    await expect(tabOf(strip, '次の作業')).toHaveAttribute('aria-current', 'page');
+    expect(await windowCount()).toBe(1);
+  }
 
   // A window at its start screen takes a tab let go on its title bar, and the window it
   // came from keeps its other tab.

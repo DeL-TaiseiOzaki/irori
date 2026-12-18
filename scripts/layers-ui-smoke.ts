@@ -210,7 +210,10 @@ try {
   expect(await readFile(path.join(spaces[2].root, 'Knowledge_Base/notes/preview.md'), 'utf8')).toBe(
     '# Reference preview title\n\nReference picker search fixture.\n<img src="https://example.invalid/reference.png">\n',
   );
-  await expect(page.locator('.agent-panel [title*="Research"][title*="AGENTS.md"]')).toHaveCount(1);
+  // The column names its vault, and its mark the instruction file its agent reads (#989).
+  await expect(
+    page.locator('.agent-panel[aria-label*="Research"] [title*="AGENTS.md"]'),
+  ).toHaveCount(1);
   // An empty conversation offers no canned requests (ADR 053): the composer is
   // the one place to write one, and writing does not start a run.
   await expect(page.locator('.agent-empty, .prompt-suggestions')).toHaveCount(0);

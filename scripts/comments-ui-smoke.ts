@@ -18,6 +18,7 @@ const text =
   '---\ntitle: Topic\n---\n# Topic\n\nA claim that needs a source.\n\nSame words.\n\nSame words.\n\n' +
   'Cited here.[^src] Then more.\n\n[^src]: A source.\n';
 await writeFile(path.join(root, 'topic.md'), text);
+await writeFile(path.join(root, 'other.md'), '# Other\n');
 
 const files = new FileService(path.join(base, 'device'));
 await files.init();
@@ -190,9 +191,25 @@ try {
   );
   if (!gone) throw Error('The comments file stayed after the last comment was resolved');
 
+  // A comment being written comes back after another note was opened in between.
+  await page.keyboard.press('Escape');
+  await expect(popover.getByLabel('新しいコメント')).toBeHidden();
+  await page.getByRole('button', { name: 'コメント', exact: true }).click();
+  await popover.getByLabel('新しいコメント').fill('書きかけのコメント');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'other', exact: true }).click();
+  await expect(editor).toContainText('Other');
+  await page.getByRole('button', { name: 'コメント', exact: true }).click();
+  await expect(popover.getByLabel('新しいコメント')).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'topic', exact: true }).click();
+  await expect(editor).toContainText('A claim that needs a source.');
+  await page.getByRole('button', { name: 'コメント', exact: true }).click();
+  await expect(popover.getByLabel('新しいコメント')).toHaveValue('書きかけのコメント');
+
   if (errors.length) throw Error(`Renderer errors: ${errors.join('\n')}`);
   console.log(
-    'Comments UI smoke passed: a selection quoted with its file line under frontmatter, the second of two identical paragraphs told apart, a whole-note comment, quotes selecting their passage, a comment from the selection toolbar beside the passage, a passage across a footnote mark quoted as written, an on-disk change shown, and resolving down to no file.',
+    'Comments UI smoke passed: a selection quoted with its file line under frontmatter, the second of two identical paragraphs told apart, a whole-note comment, quotes selecting their passage, a comment from the selection toolbar beside the passage, a passage across a footnote mark quoted as written, an on-disk change shown, resolving down to no file, and an unsent comment kept across a note switch.',
   );
 } finally {
   await app.close();

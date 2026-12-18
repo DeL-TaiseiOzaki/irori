@@ -3,7 +3,13 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import writeFileAtomic from 'write-file-atomic';
 import type { FileService } from './files';
-import { isMissing, issueSummary, parseJsonText } from './local-json';
+import {
+  hasConflictMarkers,
+  isMissing,
+  issueSummary,
+  jsonProblem,
+  parseJsonText,
+} from './local-json';
 import type { GitService } from '../git/service';
 import { SerialQueue } from './serial-queue';
 import { movedPath, type LayerMove } from '../domain/layers';
@@ -23,10 +29,17 @@ import { t } from '../domain/i18n';
 // from losing each other's comment.
 const queue = new SerialQueue();
 
-const unreadable = (detail: string) =>
+/** Why a comments file cannot be read, naming it inside its vault, and what to do about it. */
+const unreadable = (shown: string, detail: string, conflict = false) =>
   Error(
-    t(`コメントのファイルを読めません: ${detail}`, `The comments file cannot be read: ${detail}`),
+    t(
+      `コメントのファイル（${shown}）を読めません: ${detail}。${conflict ? '「変更」で競合を解決すると、コメントをまた使えます。' : 'ファイルを直すか取り除くと、コメントをまた使えます。'}`,
+      `The comments file (${shown}) cannot be read: ${detail}. ${conflict ? 'Resolve the conflict in Changes to use comments again.' : 'Fix or remove the file to use comments again.'}`,
+    ),
   );
+/** A comments file's place inside its vault, as the person finds it there. */
+const shownIn = (root: string, filename: string) =>
+  path.relative(root, filename).split(path.sep).join('/');
 
 /**
  * The comments file of a Markdown file in a vault, under its `.irori/comments/`.
@@ -70,23 +83,29 @@ async function location(
   return path.join(directory, `${parts.at(-1)}.json`);
 }
 
-/** The file's raw object and its comments; a missing file has none. */
-async function readFile(filename: string): Promise<{ raw: NoteComments; exists: boolean }> {
+/** The file's raw object and its comments; a missing file has none. `root` is its vault's. */
+async function readFile(
+  filename: string,
+  root: string,
+): Promise<{ raw: NoteComments; exists: boolean }> {
+  const shown = shownIn(root, filename);
   const stat = await fs.lstat(filename).catch((error) => {
     if (!isMissing(error)) throw error;
   });
   if (!stat) return { raw: { comments: [] }, exists: false };
-  if (!stat.isFile() || stat.isSymbolicLink()) throw unreadable('not an ordinary file');
-  if (stat.size > commentsFileLimit) throw unreadable('larger than 1 MiB');
+  if (!stat.isFile() || stat.isSymbolicLink())
+    throw unreadable(shown, t('通常のファイルではありません', 'It is not an ordinary file'));
+  if (stat.size > commentsFileLimit)
+    throw unreadable(shown, t('1 MiB を超えています', 'It is larger than 1 MiB'));
   const text = await fs.readFile(filename, 'utf8');
   let value: unknown;
   try {
     value = parseJsonText(text);
   } catch (error) {
-    throw unreadable((error as Error).message);
+    throw unreadable(shown, jsonProblem(text, error), hasConflictMarkers(text));
   }
   const parsed = noteComments.safeParse(value);
-  if (!parsed.success) throw unreadable(issueSummary(parsed.error.issues));
+  if (!parsed.success) throw unreadable(shown, issueSummary(parsed.error.issues));
   return { raw: parsed.data, exists: true };
 }
 
@@ -96,7 +115,8 @@ export async function readNoteComments(
   scopeId: string,
   notePath: string,
 ): Promise<NoteComment[]> {
-  return (await readFile(await location(files, scopeId, notePath))).raw.comments;
+  const filename = await location(files, scopeId, notePath);
+  return (await readFile(filename, files.get(scopeId).root)).raw.comments;
 }
 
 /** Adds the person's comment to the file's and returns them all. */
@@ -114,7 +134,7 @@ export async function addNoteComment(
     signer?.trim().slice(0, 200) || actorFromEmail(await git.userEmail(scopeId).catch(() => ''));
   return queue.run(async () => {
     const filename = await location(files, scopeId, notePath, { create: true });
-    const { raw } = await readFile(filename);
+    const { raw } = await readFile(filename, files.get(scopeId).root);
     const { note: _note, comments, ...rest } = raw;
     const comment: NoteComment = {
       id: randomBytes(6).toString('hex'),
@@ -146,7 +166,7 @@ export async function removeNoteComment(
 ): Promise<NoteComment[]> {
   return queue.run(async () => {
     const filename = await location(files, scopeId, notePath);
-    const { raw, exists } = await readFile(filename);
+    const { raw, exists } = await readFile(filename, files.get(scopeId).root);
     if (!exists) return [];
     const { note: _note, comments, ...rest } = raw;
     const next = comments.filter((comment) => comment.id !== id);
@@ -234,7 +254,7 @@ export async function moveNoteComments(
 ) {
   return queue.run(async () => {
     const source = await location(files, scopeId, from, { present: false });
-    const { raw, exists } = await readFile(source);
+    const { raw, exists } = await readFile(source, files.get(scopeId).root);
     if (!exists) return;
     const destination = await location(files, toScopeId, to, { create: true });
     const { note: _note, comments, ...rest } = raw;
@@ -246,6 +266,50 @@ export async function moveNoteComments(
     }
     await fs.rm(source);
     await pruneFolders(files.get(scopeId).root, path.dirname(source));
+  });
+}
+
+/** Where a deleted note's comments wait for it, beside where they were. */
+const keptFor = (filename: string, trashId: string) =>
+  filename.replace(/\.json$/, `.deleted-${trashId}.json`);
+
+/**
+ * Sets a deleted note's comments aside under the deleted note's id. They stay in
+ * `.irori/comments/` and return with the note if it is restored (ADR 018), but a
+ * new note made at its path starts without them.
+ */
+export async function keepDeletedComments(
+  files: FileService,
+  scopeId: string,
+  notePath: string,
+  trashId: string,
+) {
+  return queue.run(async () => {
+    const filename = await location(files, scopeId, notePath, { present: false });
+    const stat = await fs.lstat(filename).catch(() => undefined);
+    if (!stat?.isFile()) return;
+    await fs.rename(filename, keptFor(filename, trashId));
+  });
+}
+
+/**
+ * Brings a restored note's comments back to its path. False when they could not
+ * come back because the path took comments of its own meanwhile.
+ */
+export async function restoreDeletedComments(
+  files: FileService,
+  scopeId: string,
+  notePath: string,
+  trashId: string,
+) {
+  return queue.run(async () => {
+    const filename = await location(files, scopeId, notePath, { present: false });
+    const kept = keptFor(filename, trashId);
+    const stat = await fs.lstat(kept).catch(() => undefined);
+    if (!stat?.isFile()) return true;
+    if (await fs.lstat(filename).then(Boolean, () => false)) return false;
+    await fs.rename(kept, filename);
+    return true;
   });
 }
 
@@ -267,7 +331,7 @@ export async function commentsCount(files: FileService, scopeId: string, limit =
       if (entry.isDirectory()) await walk(filename);
       else if (entry.isFile() && /\.md\.json$/i.test(entry.name)) {
         seen++;
-        const count = await readFile(filename).then(
+        const count = await readFile(filename, files.get(scopeId).root).then(
           ({ raw }) => raw.comments.length,
           () => 0,
         );

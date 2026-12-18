@@ -370,6 +370,12 @@ button.save-state > i {
 .stage-column-handle:focus-visible {
   box-shadow: 0 0 0 1px var(--focus);
 }
+/* Forced colours drop the shadow: the focused handle keeps an outline in the system's colour. */
+@media (forced-colors: active) {
+  .stage-column-handle:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
 .stage-tabs {
   flex: none;
   display: flex;
@@ -436,7 +442,7 @@ button.save-state > i {
   flex: 1;
   min-width: 0;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 6px;
   height: 34px;
   padding: 0 2px 0 10px;
@@ -468,6 +474,7 @@ button.save-state > i {
   white-space: nowrap;
 }
 .stage-tab > .stage-tab-close {
+  position: relative;
   flex: none;
   display: grid;
   place-items: center;
@@ -481,6 +488,12 @@ button.save-state > i {
   transition:
     opacity 140ms var(--ease),
     background-color 140ms var(--ease);
+}
+/* The × stays small; what takes the click reaches 24 px (#994). */
+.stage-tab > .stage-tab-close::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
 }
 .stage-tab:hover > .stage-tab-close,
 .stage-tab.current > .stage-tab-close,
@@ -964,6 +977,11 @@ button.comment-quote:hover {
   color: var(--ink-2);
   font: 600 0.68em/1 var(--font-ui);
   vertical-align: super;
+}
+/* Inline math shows its source, as display math does: it is saved as written. */
+.document-editor .math-inline {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
 }
 .document-editor .footnote-definition {
   color: var(--ink-2, var(--ink));

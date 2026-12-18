@@ -182,8 +182,12 @@ export interface Explorer {
   /** Moves an entry of another vault's knowledge into `directory`: a drop across vaults. */
   moveFrom?(scopeId: string, entry: Entry, directory: string): void;
   reveal(path: string): void;
+  /** Puts an entry's path on the system's clipboard, in full or from the vault, saying so. */
+  copyPath?(path: string, absolute: boolean): void;
   /** Copies an entry into a folder of this computer the person picks. */
   download?(path: string): void;
+  /** Shows why an action failed, in the window's error line. */
+  report?(reason: unknown): void;
   /** Puts an entry on irori's clipboard, to be copied on paste or moved when `cut`. */
   clip?(entry: Entry, cut: boolean): void;
   /**
@@ -213,6 +217,7 @@ export function ExplorerItems({
   reveal = true,
   download = false,
   onOpen,
+  onError,
 }: {
   explorer?: Explorer;
   scopeId: string;
@@ -230,7 +235,10 @@ export function ExplorerItems({
   download?: boolean;
   /** Opens the row's file. */
   onOpen?: () => void;
+  /** Shows why copying a path, showing it or downloading it failed; the explorer's otherwise. */
+  onError?: (reason: unknown) => void;
 }) {
+  const failed = onError ?? explorer?.report ?? (() => {});
   const item = (key: string, icon: IconName, label: ReactNode, run: () => void) => (
     <DropdownMenuItem
       key={key}
@@ -241,7 +249,9 @@ export function ExplorerItems({
     />
   );
   const copy = (absolute: boolean) =>
-    void host.copyEntryPath(scopeId, path, absolute).catch(() => {});
+    explorer?.copyPath
+      ? explorer.copyPath(path, absolute)
+      : void host.copyEntryPath(scopeId, path, absolute).catch(failed);
   const groups = [
     onOpen && [item('open', 'file', t('開く', 'Open'), onOpen)],
     explorer &&
@@ -278,14 +288,14 @@ export function ExplorerItems({
     ],
     reveal && [
       item('reveal', 'folderOpen', revealLabel(), () =>
-        explorer ? explorer.reveal(path) : void host.revealEntry(scopeId, path).catch(() => {}),
+        explorer ? explorer.reveal(path) : void host.revealEntry(scopeId, path).catch(failed),
       ),
     ],
     download && [
       item('download', 'download', t('ダウンロード…', 'Download…'), () =>
         explorer?.download
           ? explorer.download(path)
-          : void host.downloadEntry(scopeId, path).catch(() => {}),
+          : void host.downloadEntry(scopeId, path).catch(failed),
       ),
     ],
   ].filter((group): group is ReactElement[] => !!group && group.length > 0);

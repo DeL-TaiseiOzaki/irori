@@ -11,13 +11,13 @@ description: Google Drive・Dropbox・Box・iCloud・OneDrive のアプリが同
 
 使うサービスのアプリを入れて、ログインします。
 
-| サービス     | アプリ                                                                            | 主な場所                                                                |
-| ------------ | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Google Drive | [パソコン版 Google ドライブ](https://www.google.com/drive/download/)              | Mac: `~/Library/CloudStorage/GoogleDrive-…`、Windows: `G:\マイドライブ` |
-| Dropbox      | [Dropbox](https://www.dropbox.com/install)                                        | `~/Dropbox`                                                             |
-| Box          | [Box Drive](https://www.box.com/resources/downloads)                              | `~/Box`                                                                 |
-| iCloud Drive | Mac 標準・[Windows 用 iCloud](https://support.apple.com/ja-jp/103232)             | Finder の iCloud Drive                                                  |
-| OneDrive     | Windows 標準・[Mac 版](https://www.microsoft.com/microsoft-365/onedrive/download) | `~/OneDrive`                                                            |
+| サービス     | アプリ                                                                            | 主な場所                                                                 |
+| ------------ | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Google Drive | [パソコン版 Google ドライブ](https://www.google.com/drive/download/)              | Mac: `~/Library/CloudStorage/GoogleDrive-…`、Windows: `G:\マイドライブ`  |
+| Dropbox      | [Dropbox](https://www.dropbox.com/install)                                        | Mac: `~/Library/CloudStorage/Dropbox`、Windows: `C:\Users\…\Dropbox`     |
+| Box          | [Box Drive](https://www.box.com/resources/downloads)                              | Mac: `~/Library/CloudStorage/Box-Box`、Windows: `C:\Users\…\Box`         |
+| iCloud Drive | Mac 標準・[Windows 用 iCloud](https://support.apple.com/ja-jp/103232)             | Finder の iCloud Drive                                                   |
+| OneDrive     | Windows 標準・[Mac 版](https://www.microsoft.com/microsoft-365/onedrive/download) | Mac: `~/Library/CloudStorage/OneDrive-…`、Windows: `C:\Users\…\OneDrive` |
 
 使うフォルダは、ファイルをこのコンピューターにも保存しておく設定にします（Google ドライブの **ミラーリング**、各サービスのオフライン設定など）。クラウドにだけあるファイルは、ダウンロードされるまで読めないことがあります。
 
@@ -35,6 +35,7 @@ description: Google Drive・Dropbox・Box・iCloud・OneDrive のアプリが同
 
 - 一つのフォルダを複数の同期サービスで同時に同期しないでください。競合やデータの破損の原因になります。
 - vault 自体や、vault を含むフォルダは接続できません。
+- Windows でネットワーク上のフォルダ（`\\server\share\…` やネットワークドライブ）を接続するときは、シンボリックリンクを使います。設定の「開発者向け」で開発者モードをオンにしてください。
 - irori で削除したファイルは、システムのごみ箱に移ります。ごみ箱がない場所（Windows のパソコン版 Google ドライブのドライブ、ネットワーク上のフォルダなど）では、確認のうえ完全に削除します。同期アプリは、その削除をクラウドと共有相手にも反映します。クラウド側の履歴やごみ箱は各サービスの機能です。
 - 編集を許可した接続には、エージェントも書き込めます。書き込んだ内容は同期アプリがクラウドに同期します。読み取り専用の接続でも、フルアクセスのエージェント・シェルコマンド・ターミナル・ほかの CLI からは書き込めます。
 - エージェントが読んだファイルは、使う CLI の AI プロバイダーに送られます。[AI エージェント](agents.md)を確認してください。

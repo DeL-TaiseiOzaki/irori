@@ -10,6 +10,11 @@ export interface TabLabel {
   folder?: string;
 }
 
+/** A label on one line: the name after just enough of its folder, as `a/README.md` or `/README.md`. */
+export function labelText({ name, folder }: TabLabel) {
+  return !folder ? name : folder === '/' ? `/${name}` : `${folder}/${name}`;
+}
+
 /**
  * Labels for open files, as an editor's tabs show them: the file's name, and
  * for names open more than once, just enough of each folder to tell them apart.

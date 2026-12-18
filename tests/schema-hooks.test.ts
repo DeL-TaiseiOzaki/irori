@@ -366,6 +366,35 @@ test("a hook's command runs in bash as Claude Code runs it, Git Bash or PowerShe
   ]);
 });
 
+test('Git Bash is looked for where Claude Code looks, ending beside the git on the search path', async () => {
+  const { gitBashPlaces } = await import('../src/agents/process');
+  const env = { ProgramFiles: 'C:\\Program Files', 'ProgramFiles(x86)': 'C:\\Program Files (x86)' };
+  assert.deepEqual(
+    gitBashPlaces(env, 'C:\\Users\\me\\AppData\\Local\\Programs\\Git\\cmd\\git.exe'),
+    [
+      'C:\\Program Files\\Git\\bin\\bash.exe',
+      'C:\\Program Files (x86)\\Git\\bin\\bash.exe',
+      'C:\\Users\\me\\AppData\\Local\\Programs\\Git\\bin\\bash.exe',
+    ],
+  );
+  // The named bash comes first; a name that is no bash or sh is passed over, as Claude Code does.
+  assert.deepEqual(
+    gitBashPlaces(
+      { ...env, CLAUDE_CODE_GIT_BASH_PATH: 'D:\\Tools\\Git\\bin\\bash.exe' },
+      undefined,
+    ),
+    [
+      'D:\\Tools\\Git\\bin\\bash.exe',
+      'C:\\Program Files\\Git\\bin\\bash.exe',
+      'C:\\Program Files (x86)\\Git\\bin\\bash.exe',
+    ],
+  );
+  assert.deepEqual(
+    gitBashPlaces({ ...env, CLAUDE_CODE_GIT_BASH_PATH: 'D:\\Tools\\cmd.exe' }, undefined),
+    ['C:\\Program Files\\Git\\bin\\bash.exe', 'C:\\Program Files (x86)\\Git\\bin\\bash.exe'],
+  );
+});
+
 test('a hook `if` takes a call as a Claude Code permission rule does', async () => {
   const { ruleTakes } = await import('../src/agents/schema-hooks');
   const root = '/kb';

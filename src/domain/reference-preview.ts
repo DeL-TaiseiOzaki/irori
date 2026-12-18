@@ -1,12 +1,13 @@
 import type { Document } from './types';
 import { splitPage } from './properties';
+import { clipStart } from './clip-text';
 
 /** A bounded, plain-text projection: never render Markdown, HTML or remote assets. */
 export function referencePreview(doc: Pick<Document, 'path' | 'text' | 'viewer'>) {
   const title = doc.path.split('/').at(-1) ?? doc.path;
   if (doc.viewer) return { title, excerpt: '', unavailable: true, truncated: false };
   const limit = 12_000;
-  const source = doc.text.slice(0, limit);
+  const source = clipStart(doc.text, limit);
   const page = splitPage(source);
   // Share the editor's exact frontmatter boundaries. Do not mistake ---suffix
   // for a closing delimiter or show a partially scanned property block.
@@ -37,7 +38,7 @@ export function referencePreview(doc: Pick<Document, 'path' | 'text' | 'viewer'>
     .trim();
   return {
     title: headingText || title,
-    excerpt: excerpt.slice(0, 640),
+    excerpt: clipStart(excerpt, 640),
     unavailable: false,
     truncated: doc.text.length > limit || excerpt.length > 640,
   };

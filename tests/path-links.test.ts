@@ -49,8 +49,8 @@ test('web addresses and other schemes are not paths', () => {
     'https://example.com/a.md',
     'mailto:me@example.com',
     'javascript:alert(1)',
-    'file://server/share/a.md',
     '//example.com/a.md',
+    '//server',
     '~/notes/a.md',
     'wiki/',
     '#heading',
@@ -110,6 +110,35 @@ test('a relative path is read from the writing vault, an absolute one from any v
     scopeId: 'win',
     path: 'wiki/e.md',
   });
+});
+
+test('a vault on a network share or a mapped drive takes the paths its agent writes (#929)', () => {
+  // Node gives a mapped network drive's folder as the share it maps.
+  const shared = [
+    { scopeId: 'nas', root: '\\\\nas\\share\\Vault' },
+    { scopeId: 'local', root: 'C:\\Users\\me\\Vault' },
+  ];
+  for (const written of [
+    '\\\\nas\\share\\Vault\\notes\\a.md',
+    '//nas/share/Vault/notes/a.md',
+    'file://nas/share/Vault/notes/a.md',
+    '\\\\NAS\\Share\\vault\\notes\\a.md',
+  ]) {
+    const found = writtenPath(written, 'href');
+    assert.deepEqual(found, { path: found!.path }, written);
+    assert.deepEqual(locatePath(found!, shared), { scopeId: 'nas', path: 'notes/a.md' }, written);
+  }
+  assert.deepEqual(writtenPath('\\\\nas\\share\\Vault\\a.md:4', 'code'), {
+    path: '//nas/share/Vault/a.md',
+    line: 4,
+  });
+  // Relative paths are read from the share's folder, and `..` stays inside it.
+  assert.deepEqual(locatePath({ path: 'notes/../b.md' }, shared, 'nas'), {
+    scopeId: 'nas',
+    path: 'b.md',
+  });
+  assert.equal(locatePath({ path: '//nas/share/Other/a.md' }, shared), undefined);
+  assert.equal(locatePath({ path: '//nas/share/Vault' }, shared), undefined);
 });
 
 test('a folder named decomposed, as macOS may give it, takes a path written composed', () => {

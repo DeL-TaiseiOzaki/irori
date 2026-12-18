@@ -1,6 +1,7 @@
 import type { AgentEvent, AgentId, RunOutcome } from './types';
 import type { ConversationSummary } from './conversation';
 import { eventTarget } from './agent-log';
+import { clipStart } from './clip-text';
 
 /**
  * The session board (ADR 069): every conversation of the workspace that runs,
@@ -81,7 +82,7 @@ function firstLine(value: unknown, limit = 120) {
     .split('\n')
     .map((part) => part.trim())
     .find(Boolean);
-  return line ? line.slice(0, limit) : undefined;
+  return line ? clipStart(line, limit) : undefined;
 }
 function inputOf(details?: string): Record<string, unknown> {
   if (!details) return {};
@@ -210,7 +211,7 @@ export function foldSubAgents(agents: SubAgent[], event: AgentEvent): SubAgent[]
 const replyLimit = 600;
 const textLimit = 4000;
 const clip = (text: string, limit: number) =>
-  text.length > limit ? `${text.slice(0, limit)}…` : text;
+  text.length > limit ? `${clipStart(text, limit)}…` : text;
 
 /** One conversation's state after one more of its events. */
 export function foldSession(

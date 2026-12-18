@@ -524,7 +524,7 @@ export const AgentLog = memo(function AgentLog({
           case 'user':
             return (
               <div className="message user" key={item.key}>
-                <MessageAttachments attachments={item.event.attachments} />
+                <MessageAttachments attachments={item.event.attachments} onError={onError} />
                 <span>{item.event.text}</span>
                 {actions?.edit && starts.has(item.event.id!) && (
                   <button

@@ -13,6 +13,7 @@ import { RemoteControlSettings, remoteControlSummary, useRemoteControl } from '.
 import { appVersion } from './branding';
 import { ErrorMessage } from './ErrorMessage';
 import { shortcut } from './shortcuts';
+import { hostEvents } from './host-events';
 import { useAction } from './useAction';
 import { useChoice } from './useChoice';
 import { TerminalShellSetting, terminalShellLabel } from './TerminalShellSetting';
@@ -766,7 +767,14 @@ export function Settings({
       else show();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    // The macOS app menu's Settings… opens them too; ⌘, the page took does not reach it.
+    const stop = hostEvents.onEvent((event) => {
+      if (event.type === 'openSettings' && !open && !document.querySelector('dialog[open]')) show();
+    });
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      stop();
+    };
   }, [open, shownParts]);
   const choosePart = (id: PartId) => {
     lastPart = id;
@@ -1303,7 +1311,8 @@ export function Settings({
         className={start ? 'start-settings' : 'rail-button settings-trigger'}
         aria-label={label}
         aria-haspopup="dialog"
-        title={`${label} · ${shortcut(',')}`}
+        // In the rail, the slot's label is the hint, as for the rail's other buttons.
+        title={start ? `${label} · ${shortcut(',')}` : undefined}
         onClick={show}
       >
         <Icon name="sliders" size={start ? 14 : 18} />

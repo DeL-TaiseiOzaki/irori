@@ -1,5 +1,6 @@
 import { $node, $remark } from '@milkdown/kit/utils';
 import { preserveTree, readPiece } from './pieces';
+import { keepLineEndings, mixedLineEndings } from '../domain/line-diff';
 
 /** Unsupported blocks stay visible and editable as literal text in the document. */
 export const literalBlock = $node('irori_literal', () => ({
@@ -31,6 +32,9 @@ export const pieceClass = {
   wiki: 'wiki-link',
   embed: 'wiki-link wiki-embed',
   callout: 'callout-marker',
+  break: 'html-break',
+  math: 'math-inline',
+  character: 'written-character',
 };
 /** A footnote mark, wiki link or callout marker: one piece, written back as its text. */
 export const inlinePiece = $node('irori_inline', () => ({
@@ -71,8 +75,16 @@ export const preserveBlocks = $remark(
 export function documentEncoding(text: string) {
   const bom = text.startsWith('\uFEFF') ? '\uFEFF' : '';
   const newline = text.includes('\r\n') ? '\r\n' : '\n';
+  // A file that mixes CRLF and LF keeps each untouched line's own ending.
+  const original = mixedLineEndings(text) ? text.slice(bom.length) : undefined;
   return {
     body: text.slice(bom.length).replace(/\r\n/g, '\n'),
-    restore: (value: string) => bom + value.replace(/\r\n/g, '\n').replace(/\n/g, newline),
+    restore: (value: string) => {
+      const lines = value.replace(/\r\n/g, '\n');
+      return (
+        bom +
+        (original === undefined ? lines.replace(/\n/g, newline) : keepLineEndings(original, lines))
+      );
+    },
   };
 }

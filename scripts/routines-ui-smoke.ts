@@ -419,6 +419,14 @@ try {
       'true',
     );
   }
+  // A run's time and result are apart, on screen and in its name.
+  const chip = collect.locator('.routine-history button').first();
+  await expect(chip).toHaveAccessibleName(/\d 成功$/);
+  const [time, result] = await Promise.all([
+    chip.locator('time').boundingBox(),
+    chip.locator('.routine-state').boundingBox(),
+  ]);
+  expect(result!.x - (time!.x + time!.width)).toBeGreaterThanOrEqual(4);
 
   // The gate ends a run quietly before its later steps.
   const quiet = card('Quiet');

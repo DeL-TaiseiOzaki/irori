@@ -5,7 +5,7 @@ import treeKill from 'tree-kill';
 import type { IPty } from 'node-pty';
 import type { FileService } from '../host/files';
 import type { TerminalEvent, TerminalSession, TerminalShell } from '../domain/types';
-import { agentEnv } from '../agents/process';
+import { agentEnv, cannotStartIn } from '../agents/process';
 import { detectShells } from './shells';
 import { findExecutable } from '../host/executables';
 import { SerialQueue } from '../host/serial-queue';
@@ -92,6 +92,8 @@ export class TerminalService {
               );
             })
           : await this.files.resolve(scopeId, '', true);
+        const refused = cannotStartIn(shell.id, cwd);
+        if (refused) throw Error(refused);
         start = {
           file: shell.id,
           args: process.platform === 'win32' ? [] : ['-l'],

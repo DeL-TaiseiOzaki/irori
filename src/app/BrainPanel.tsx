@@ -12,6 +12,7 @@ import {
   type CSSProperties,
   type DragEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { hasLayer, kindWord, knowledgeFolder, layerLabel, vaultLayers } from '../domain/layers';
 import {
@@ -159,11 +160,27 @@ function RenameField({
   );
 }
 
+/**
+ * How far a row at `depth` is indented: a full step for the first levels and a narrow
+ * one below them, and never more than half the row (`min` in CSS), so a row deep in
+ * nested folders keeps room for its name.
+ */
+function indentAt(depth: number) {
+  return 10 + Math.min(depth, 8) * 14 + Math.max(0, depth - 8) * 4;
+}
+
 /** The drag of an entry inside irori; a drag's data cannot be read before its drop. */
 const entryDrag = 'application/x-irori-entry';
 let dragged: { scopeId: string; entry: Entry } | undefined;
-/** The folder a drag is over, shared by every level of one tree. */
-const DropTarget = createContext<{ over?: string; setOver(path?: string): void } | null>(null);
+/**
+ * The folder a drag is over, and the closed folder about to open under it, shared by
+ * every level of one tree: moving on to a row of another level cancels that opening.
+ */
+const DropTarget = createContext<{
+  over?: string;
+  setOver(path?: string): void;
+  opening: RefObject<{ path: string; timer: number } | undefined>;
+} | null>(null);
 
 export function Tree({
   space,
@@ -179,6 +196,7 @@ export function Tree({
   writable = false,
   quiet = false,
   onOpen,
+  onError,
 }: {
   space: Space;
   layer: Layer;
@@ -196,6 +214,8 @@ export function Tree({
   /** Leaves an empty level without its mark, where other rows of the section are shown. */
   quiet?: boolean;
   onOpen: (space: Space, entry: Entry) => void;
+  /** Shows why copying a path, showing or downloading failed, without an explorer too. */
+  onError?: (reason: unknown) => void;
 }) {
   const listing = useResource(
     () => host.entries(space.scopeId, directory),
@@ -216,7 +236,8 @@ export function Tree({
   const selectedRow = useRef<HTMLButtonElement>(null);
   const shared = useContext(DropTarget);
   const [over, setOver] = useState<string>();
-  const drop = shared ?? { over, setOver };
+  const opening = useRef<{ path: string; timer: number }>(undefined);
+  const drop = shared ?? { over, setOver, opening };
   // The row or background the context menu was opened on; undefined keeps it shut.
   const [menu, setMenu] = useState<{ entry?: Entry }>();
   const tree = useRef<HTMLDivElement>(null);
@@ -256,7 +277,9 @@ export function Tree({
       selectedRow.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }),
     );
   }, [target, data, layer, hiddenFiles, schemaView]);
-  const indent = { paddingLeft: 10 + depth * 14 };
+  const indent = { paddingLeft: `min(${indentAt(depth)}px, 50%)` };
+  // A folder past the listing limit names how many entries it left out (#916).
+  const more = data?.entries.reduce((sum, entry) => sum + (entry.more ?? 0), 0) ?? 0;
   const editable = (entry: Entry) =>
     !!explorer &&
     !entry.blocked &&
@@ -304,18 +327,19 @@ export function Tree({
             layer === 'Knowledge_Base';
     return types.includes('Files');
   };
-  // A closed folder held under a drag opens, so a drop can reach the folders inside.
-  const opening = useRef<{ path: string; timer: number }>(undefined);
+  // A closed folder held under a drag opens, so a drop can reach the folders inside;
+  // only while the drag stays on it, as the tree's one timer is cleared once it leaves.
   const openLater = (path?: string) => {
-    if (opening.current?.path === path) return;
-    if (opening.current) clearTimeout(opening.current.timer);
-    opening.current =
+    const pending = drop.opening;
+    if (pending.current?.path === path) return;
+    if (pending.current) clearTimeout(pending.current.timer);
+    pending.current =
       path === undefined
         ? undefined
         : {
             path,
             timer: window.setTimeout(() => {
-              opening.current = undefined;
+              pending.current = undefined;
               expand(path);
             }, 700),
           };
@@ -397,6 +421,7 @@ export function Tree({
       path={menu.entry?.path ?? directory}
       reveal={!space.host}
       download={!!space.host && !!menu.entry && menu.entry.layer !== 'schema'}
+      onError={onError}
     />
   );
   const level = (
@@ -427,7 +452,14 @@ export function Tree({
         ref={tree}
         className={`tree ${drop.over === directory && writable ? 'drop-target' : ''}`}
         role={depth ? 'group' : undefined}
-        style={depth ? ({ '--guide-x': `${15 + (depth - 1) * 14}px` } as CSSProperties) : undefined}
+        style={
+          depth
+            ? ({
+                // Under the chevron of the folder above.
+                '--guide-x': `min(${indentAt(depth - 1) + 5}px, calc(50% + 5px))`,
+              } as CSSProperties)
+            : undefined
+        }
         onDragOver={(event) => {
           if (writable) dragOver(event, directory);
         }}
@@ -436,8 +468,10 @@ export function Tree({
         }}
         onDragLeave={(event) => {
           // Only the outermost level clears it, when the drag leaves the tree.
-          if (!shared && !event.currentTarget.contains(event.relatedTarget as Node | null))
+          if (!shared && !event.currentTarget.contains(event.relatedTarget as Node | null)) {
             drop.setOver(undefined);
+            openLater(undefined);
+          }
         }}
       >
         {!data && (
@@ -520,6 +554,7 @@ export function Tree({
                   onDragEnd={() => {
                     dragged = undefined;
                     drop.setOver(undefined);
+                    openLater(undefined);
                   }}
                   onDragOver={(event) => {
                     if (takesDrop) dragOver(event, entry.path);
@@ -546,8 +581,13 @@ export function Tree({
                     here.paste(folder, event.clipboardData);
                   }}
                   onKeyDown={(event) => {
+                    // F2 renames, as in Explorer; on a Mac, where F2 is a brightness key,
+                    // Return does too, as in Finder, and Space opens the row.
+                    const plain =
+                      !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
                     const action =
-                      event.key === 'F2'
+                      event.key === 'F2' ||
+                      (event.key === 'Enter' && plain && /Mac/i.test(navigator.platform))
                         ? 'rename'
                         : event.key === 'Delete' || (event.key === 'Backspace' && event.metaKey)
                           ? 'delete'
@@ -601,6 +641,7 @@ export function Tree({
                   path={entry.path}
                   reveal={!space.host}
                   download={!!space.host && entry.layer !== 'schema'}
+                  onError={onError}
                 />
               </EntryMenu>
               {entry.directory && isOpen && !entry.blocked && (
@@ -615,11 +656,17 @@ export function Tree({
                   explorer={explorer}
                   writable={editable(entry)}
                   onOpen={onOpen}
+                  onError={onError}
                 />
               )}
             </div>
           );
         })}
+        {!!more && (
+          <small className="tree-empty" style={indent}>
+            {t(`ほか ${more} 件は一覧に表示していません。`, `${more} more are not listed.`)}
+          </small>
+        )}
       </div>
     </ContextMenu>
   );
@@ -732,6 +779,7 @@ function ContentsTrees({
   connections,
   explorer,
   onOpen,
+  onError,
 }: {
   space: Space;
   schemaView?: SchemaView;
@@ -741,6 +789,7 @@ function ContentsTrees({
   connections: CloudConnection[];
   explorer?: Explorer;
   onOpen: (space: Space, entry: Entry) => void;
+  onError?: (reason: unknown) => void;
 }) {
   const ownFiles = ownLayer(space) === 'contents';
   const folders = (roots?.entries ?? []).filter(
@@ -771,6 +820,7 @@ function ContentsTrees({
           selected={selected}
           connections={connections}
           onOpen={onOpen}
+          onError={onError}
           explorer={explorer}
           {...(ownFiles && {
             roots: {
@@ -800,6 +850,7 @@ function ContentsTrees({
         selected={selected}
         connections={connections}
         onOpen={onOpen}
+        onError={onError}
         quiet={anyConnected}
         {...(explorer && { explorer, writable: true })}
       />
@@ -819,6 +870,7 @@ export function VaultSections({
   connections,
   explorer,
   onOpen,
+  onError,
 }: {
   space: Space;
   roots?: Listing;
@@ -827,6 +879,7 @@ export function VaultSections({
   connections: CloudConnection[];
   explorer?: Explorer;
   onOpen: (space: Space, entry: Entry) => void;
+  onError?: (reason: unknown) => void;
 }) {
   // Only the layers the vault has (ADR 070).
   const layers = vaultLayers(space);
@@ -863,6 +916,7 @@ export function VaultSections({
                 revision={revision}
                 selected={selected}
                 onOpen={onOpen}
+                onError={onError}
                 {...(explorer && { explorer, writable: true })}
               />
             ) : (
@@ -874,6 +928,7 @@ export function VaultSections({
                 connections={connections}
                 explorer={explorer}
                 onOpen={onOpen}
+                onError={onError}
               />
             )}
           </div>
@@ -922,6 +977,8 @@ export const LaneFiles = memo(function LaneFiles({
         connections={connections}
         explorer={shown}
         onOpen={onOpen}
+        // Copying a path or showing a file goes on while the vault waits.
+        onError={explorer?.report}
       />
     </section>
   );
@@ -1105,6 +1162,8 @@ export const BrainPanel = memo(function BrainPanel({
           revision={revision}
           selected={selected}
           onOpen={onOpen}
+          // Copying a path or showing a file goes on while the vault waits.
+          onError={explorer?.report}
           {...(!locked &&
             (layer === 'Knowledge_Base'
               ? { explorer: held ? addingOnly(explorer) : explorer, writable: true }
@@ -1126,6 +1185,7 @@ export const BrainPanel = memo(function BrainPanel({
         connections={connections}
         explorer={locked ? undefined : held ? addingOnly(explorer) : explorer}
         onOpen={onOpen}
+        onError={explorer?.report}
       />
     );
   }

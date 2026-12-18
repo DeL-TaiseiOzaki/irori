@@ -4,7 +4,7 @@ import {
   type ElectronApplication,
   type Page,
 } from '@playwright/test';
-import { mkdtemp, mkdir, writeFile, readFile, rm, chmod } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm, chmod, symlink, utimes } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -456,6 +456,61 @@ try {
   await expect(panel.getByRole('status')).toContainText('送信しました');
   expect(git(remote, 'show', 'main:memo.md')).toContain('UI saved 日本語');
   expect(git(remote, 'rev-parse', 'refs/notes/ai')).toBe(git(root, 'rev-parse', 'refs/notes/ai'));
+
+  // A file irori leaves alone says why, and what to do instead (#981).
+  await symlink('memo.md', path.join(root, 'link.md'));
+  await panel.getByRole('button', { name: '更新', exact: true }).click();
+  const excluded = panel.locator('.git-file').filter({ hasText: 'link.md' });
+  await expect(excluded).toContainText('対象外');
+  await expect(excluded.locator('.git-excluded')).toHaveAttribute(
+    'title',
+    /リンクを経由する.*ターミナルなどの Git/,
+  );
+  await expect(
+    panel.getByRole('button', { name: 'link.md をステージする', exact: true }),
+  ).toBeDisabled();
+  await rm(path.join(root, 'link.md'));
+  await panel.getByRole('button', { name: '更新', exact: true }).click();
+  await expect(panel.locator('.git-file').filter({ hasText: 'link.md' })).toHaveCount(0);
+  // Off a branch, the commit form says why nothing can be committed (#969).
+  git(root, 'checkout', '-q', '--detach');
+  await writeFile(path.join(root, 'detached.md'), '# Detached\n');
+  await panel.getByRole('button', { name: '更新', exact: true }).click();
+  await expect(panel.locator('.git-detached')).toContainText('detached HEAD');
+  await rm(path.join(root, 'detached.md'));
+  git(root, 'checkout', '-q', 'main');
+  await panel.getByRole('button', { name: '更新', exact: true }).click();
+  await expect(panel.locator('.git-detached')).toHaveCount(0);
+  await expect(panel.locator('.git-branch')).toContainText('main');
+  // A lock file an interrupted Git left says so, and goes after a confirmation (#910).
+  const lockFile = path.join(root, '.git', 'index.lock');
+  const longAgo = new Date(Date.now() - 10 * 60_000);
+  await writeFile(lockFile, '');
+  await utimes(lockFile, longAgo, longAgo);
+  await panel.getByRole('button', { name: '更新', exact: true }).click();
+  const lockNotice = panel.getByRole('region', { name: 'Git のロックファイル' });
+  await expect(lockNotice).toContainText('中断された Git 操作');
+  await lockNotice.getByRole('button', { name: 'ロックファイルを削除…', exact: true }).click();
+  await expect(lockNotice).toContainText('リポジトリが壊れる');
+  await lockNotice.getByRole('button', { name: 'ロックファイルを削除', exact: true }).click();
+  await expect(lockNotice).toHaveCount(0);
+  await expect(readFile(lockFile)).rejects.toMatchObject({ code: 'ENOENT' });
+  // Without a commit author, Changes asks for one in place, saved as this computer's (#884).
+  git(root, 'config', '--unset', 'user.name');
+  git(base, 'config', '--file', globalConfig, '--unset', 'user.name');
+  await panel.getByRole('button', { name: '更新', exact: true }).click();
+  const authorNote = panel.locator('.git-author-missing');
+  await expect(authorNote).toContainText('commit の作成者');
+  await authorNote.getByRole('button', { name: '作成者を設定…', exact: true }).click();
+  const authorForm = page.getByRole('form', { name: 'commit の作成者' });
+  await expect(authorForm.getByRole('textbox', { name: 'メールアドレス' })).toHaveValue(
+    'fixture@example.invalid',
+  );
+  await authorForm.getByRole('textbox', { name: '名前' }).fill('UI fixture');
+  await authorForm.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(authorForm).toHaveCount(0);
+  await expect(authorNote).toHaveCount(0);
+  expect(git(base, 'config', '--file', globalConfig, 'user.name')).toBe('UI fixture');
 
   // The branch's name switches the vault to another branch, here one only its remote has,
   // made from the peer's older main, and back.

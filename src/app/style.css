@@ -152,6 +152,18 @@ body {
     border-color: var(--act-ink);
     box-shadow: inset 0 0 0 2px var(--act-wash);
   }
+  /* Forced colours (a Windows contrast theme) drop that ring and repaint the border in the
+     system's colour: an outline in its highlight colour marks the field written in. */
+  @media (forced-colors: active) {
+    :where(
+      input:not([type='checkbox'], [type='radio'], [type='file'], [type='range'], [type='color']),
+      select,
+      textarea
+    ):focus {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+  }
   :where(input, select, textarea):disabled {
     opacity: 0.5;
   }
@@ -163,6 +175,17 @@ body {
   }
   ::placeholder {
     color: var(--ink-3);
+  }
+  /* The interface is not text to copy, as in other desktop apps: select all or a drag
+     leaves the chrome, the stage's bar and tabs, and every button's caption unmarked.
+     What people copy stays selectable: the paper stage, conversations and queued
+     instructions, code, paths and messages, and every field. */
+  :where(.chrome, .stage-bar, .stage-tabs, .skip-to-editor, button, [role='tab'], label) {
+    user-select: none;
+  }
+  :where(.chrome)
+    :where(.on-stage, .conversation, .message-queue, pre, code, .mono, [role='alert'], .error) {
+    user-select: text;
   }
   /* The graphite chrome: the rail, the brain panel, the AI panel, the status bar
      and the menus that open from them. */
@@ -359,6 +382,10 @@ body {
 .modal .actions {
   margin-top: 16px;
   flex-wrap: wrap;
+}
+/* A message naming a long path wraps inside the dialog instead of widening it. */
+.modal [role='alert'] {
+  overflow-wrap: anywhere;
 }
 .csv-preview {
   padding: 16px 28px;

@@ -1,5 +1,5 @@
 import { _electron as electron, expect, type Page, type Locator } from '@playwright/test';
-import { mkdtemp, mkdir, readFile, writeFile, rename, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, writeFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
@@ -29,10 +29,6 @@ delete env.ELECTRON_RUN_AS_NODE;
 const errors: string[] = [];
 let app: Awaited<ReturnType<typeof electron.launch>> | undefined;
 type Observation = { saves: number; drafts: number; forbidden: number; rejectSave: boolean };
-// The device reads in Japanese until the last launch, whose damaged record falls back to
-// every default, English included (ADR 011).
-let english = false;
-const L = (ja: string, en: string) => (english ? en : ja);
 
 async function launch() {
   app = await electron.launch({
@@ -47,7 +43,7 @@ async function launch() {
   // Wrap the handler only after the first load, or the reload below aborts it.
   await expect(
     page.getByRole('heading', {
-      name: L('ワークスペースを選択', 'Choose a workspace'),
+      name: 'ワークスペースを選択',
       exact: true,
     }),
   ).toBeVisible();
@@ -99,10 +95,9 @@ async function close() {
   app = undefined;
 }
 // Code assistance is a checkbox in the note's menu, which stays open after it.
-const toggle = (page: Page) =>
-  page.getByRole('menuitemcheckbox', { name: L('コード支援', 'Code assistance') });
+const toggle = (page: Page) => page.getByRole('menuitemcheckbox', { name: 'コード支援' });
 async function inMenu(page: Page, act: () => Promise<void>) {
-  await page.getByRole('button', { name: L('その他', 'More'), exact: true }).click();
+  await page.getByRole('button', { name: 'その他', exact: true }).click();
   await act();
   await page.keyboard.press('Escape');
   await expect(toggle(page)).toHaveCount(0);
@@ -212,7 +207,10 @@ try {
   await expect(page.getByText('保存済み', { exact: true })).toBeVisible();
   await expect.poll(() => readFile(path.join(root, 'example.js'), 'utf8')).toContain(added);
   await expect(source).toHaveAttribute('data-fixture-identity', 'source-original');
-  await page.locator('.error').getByRole('button', { name: '閉じる', exact: true }).click();
+  // The save that went through clears the error of the one held before it (#968).
+  await expect(
+    page.locator('.error[role="alert"]', { hasText: 'Fixture note save held' }),
+  ).toHaveCount(0);
 
   // The same display preference reaches another filename and newly created
   // fenced-code editors inside a Markdown document.
@@ -285,10 +283,17 @@ try {
 
   // An invalid typed preference follows the same default as an older device
   // record. This is a real host reload, not a renderer-local replacement value.
+  // The other preferences, Japanese included, stand, and the record as it was is
+  // kept beside it.
   const stored = JSON.parse(await readFile(settingsFile, 'utf8'));
-  await writeFile(settingsFile, JSON.stringify({ ...stored, editorAssistance: 'invalid' }));
-  english = true;
+  const damaged = JSON.stringify({ ...stored, editorAssistance: 'invalid' });
+  await writeFile(settingsFile, damaged);
   page = await launch();
+  const aside = (await readdir(files.dataDir)).filter((name) =>
+    /^device-settings\.damaged-.+\.json$/.test(name),
+  );
+  expect(aside).toHaveLength(1);
+  expect(await readFile(path.join(files.dataDir, aside[0]), 'utf8')).toBe(damaged);
   await page
     .locator('.brain-panel')
     .getByRole('button', { name: 'config.json', exact: true })

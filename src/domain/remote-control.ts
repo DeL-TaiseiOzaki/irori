@@ -74,6 +74,8 @@ export interface RemoteControlStatus {
   devices: RemoteDevice[];
   /** A pairing code on show: when it stops working. */
   pairing?: { expiresAt: string };
+  /** What irori could not read of the saved settings as it started, and where they were kept. */
+  notice?: string;
 }
 
 /** A pairing code to show as a QR code; its secret is in the link's fragment. */

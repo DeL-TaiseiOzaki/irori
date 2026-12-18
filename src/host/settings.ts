@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { SerialQueue } from './serial-queue';
-import { readLocalJson, writeLocalJson } from './local-json';
+import { readRecord, writeLocalJson, type RecordRead } from './local-json';
 import type { DeviceSettings } from '../domain/types';
 import {
   defaultDeviceSettings,
@@ -9,6 +9,18 @@ import {
 } from '../domain/settings';
 
 export type SettingsWrite = 'merge' | 'restore' | 'resetPanels';
+
+/** The saved preferences; one this version cannot read takes its default, the others stand. */
+function readSettings(value: unknown): RecordRead<DeviceSettings> {
+  const whole = deviceSettingsSchema.safeParse(value);
+  if (whole.success) return { value: whole.data };
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const unread = new Set(whole.error.issues.map((issue) => String(issue.path[0])));
+  const parsed = deviceSettingsSchema.safeParse(
+    Object.fromEntries(Object.entries(value).filter(([key]) => !unread.has(key))),
+  );
+  return parsed.success ? { value: parsed.data, dropped: [...unread] } : undefined;
+}
 
 /**
  * Device preferences that must survive a restart. The renderer is loaded from a
@@ -22,10 +34,10 @@ export class SettingsService {
     this.file = path.join(dataDir, 'device-settings.json');
   }
   async read(): Promise<DeviceSettings> {
-    const stored = await readLocalJson(this.file, {});
-    const parsed = deviceSettingsSchema.safeParse(stored);
-    // A damaged file becomes the defaults; preferences are not worth an error.
-    return parsed.success ? parsed.data : defaultDeviceSettings();
+    // A damaged file is set aside and what cannot be read becomes the defaults;
+    // preferences are not worth refusing to start over. The person is told where
+    // the old file was kept.
+    return readRecord(this.file, defaultDeviceSettings(), readSettings);
   }
   async save(
     patch: Partial<DeviceSettings>,

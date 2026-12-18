@@ -168,8 +168,8 @@ export const isForwardedSettings = (method: string): method is ForwardedSettings
  * The operations of the HostAPI that write a vault's Git repository, which a vault host
  * answers for the vaults on its SSH host as the main process does on the person's
  * device (ADR 087): staging, commits, Fetch, Pull, merging and Push, switching
- * branches, resolving a conflict, starting Git, fetching and adding submodules, and
- * the Git author there.
+ * branches, resolving a conflict, starting Git, removing a lock an interrupted Git
+ * left, fetching and adding submodules, and the Git author there.
  * Git runs on the host, with the host's configuration, credentials and SSH keys.
  */
 export const forwardedGit = [
@@ -180,6 +180,7 @@ export const forwardedGit = [
   'gitSwitchBranch',
   'gitResolve',
   'gitInit',
+  'gitRemoveLock',
   'gitSubmoduleInit',
   'gitSubmoduleAdd',
   'saveHostGitAuthor',

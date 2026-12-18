@@ -11,7 +11,9 @@ import {
   noLayer,
 } from '../domain/layers';
 import { noteFolder, noteProblems, notesDeclarationFile } from '../domain/notes';
-import { useDraft, flushDrafts } from './useDraft';
+import { useDraft, flushDrafts, swapDrafts } from './useDraft';
+import { composerDraft } from '../domain/drafts';
+import { swapAttachments } from './Attachments';
 import { stripIndexAt, WorkspaceTabs } from './WorkspaceTabs';
 import { TitleBar } from './TitleBar';
 import {
@@ -160,6 +162,7 @@ import type {
   CloudRoot,
 } from '../domain/types';
 import { agentIds } from '../domain/types';
+import { windowTitle } from '../domain/window-frame';
 import type { SkillProblem, SkillSummary, retirementNotice } from '../domain/skills';
 import type { YourAi } from '../domain/you';
 import { opensInIrori, textFilePattern, viewerKind } from '../domain/viewers';
@@ -267,6 +270,10 @@ import {
 import { errorText } from './ErrorMessage';
 import { hostEvents } from './host-events';
 const host = window.irori;
+/** The host marks a file changed meanwhile with `CONFLICT:` for code to tell; a person reads the rest. */
+const shownError = (error: unknown) => errorText(error).replace(/^CONFLICT: /, '');
+/** How long closing the window waits for the note's save before going on with its draft kept. */
+const closingSaveLimit = 10_000;
 /**
  * A backlink points at a link on the line, a search hit at matching text and a
  * path in an agent's reply at a whole line; the notice says which.
@@ -667,6 +674,8 @@ function App() {
   }>();
   const [workspace, setWorkspace] = useState<WorkspaceProfile>(),
     [startup, setStartup] = useState(true);
+  // Changes of the vault groups made here, counted: only the latest one's answer is taken.
+  const groupChanges = useRef(0);
   // The workspaces open as tabs, by each tab's key, and where each was left: its level,
   // vault and note. A workspace may be open in several tabs (ADR 067); `shownTab` is the
   // key of the one on show, or of the last one on show while the start screen is.
@@ -688,6 +697,10 @@ function App() {
   useEffect(() => {
     if (workspace) setWorkspaceTabs((all) => replaceTab(all, workspace));
   }, [workspace]);
+  // The page's title is the window's, so the system's lists of windows tell them apart.
+  useEffect(() => {
+    document.title = windowTitle(startup ? undefined : workspace?.name);
+  }, [startup, workspace?.name]);
   // irori's other windows and their tabs (ADR 051): what they have open stays open.
   const [otherTabs, setOtherTabs] = useState<OpenTab[]>([]);
   useEffect(() => {
@@ -1489,10 +1502,29 @@ function App() {
   const current = useRef({ doc, buffer, external });
   current.current = { doc, buffer, external };
   const saving = useRef<Promise<boolean> | undefined>(undefined);
+  // The save state shows a save in progress, which `saving` alone does not render.
+  const [saveRunning, setSaveRunning] = useState(false);
   const organizing = useRef(false);
   const reconciliation = useRef(0);
+  // Counts the person's choices of what the stage shows: a read that finishes after a
+  // newer choice is dropped rather than shown over it.
+  const opening = useRef(0);
   const dirty = !!doc && buffer !== doc.text;
-  const report = useCallback((e: unknown) => setError(errorText(e)), []);
+  const report = useCallback((e: unknown) => setError(shownError(e)), []);
+  // The error a save or a read of the open note, or an open that failed, showed goes with
+  // the note: the same operation succeeding, or another note on show, takes it away.
+  // Other errors stay until closed.
+  const noteError = useRef<{ text: string; from: 'save' | 'read' | 'open' }>(undefined);
+  function reportNote(e: unknown, from: 'save' | 'read' | 'open') {
+    noteError.current = { text: shownError(e), from };
+    report(e);
+  }
+  function clearNoteError(from?: 'save' | 'read') {
+    const shown = noteError.current;
+    if (!shown || (from && shown.from !== from)) return;
+    noteError.current = undefined;
+    setError((now) => (now === shown.text ? '' : now));
+  }
   /** Says so and is true when the vault left the layer out (ADR 070): what needs it does not start. */
   const lacksLayer = (space: Space, layer: import('../domain/types').Layer) => {
     if (hasLayer(space, layer)) return false;
@@ -1578,6 +1610,7 @@ function App() {
   /** Refreshing the open file on a disk change keeps its original review baseline. */
   function displayDocument(next: Document, navigation?: Navigation, column?: string) {
     reconciliation.current++;
+    clearNoteError();
     current.current = { doc: next, buffer: next.text, external: undefined };
     setSearchTarget(navigation);
     setSearchNotice('');
@@ -1602,6 +1635,8 @@ function App() {
   /** Leaves the editor empty: the focused column shows the vault's home. */
   function unload() {
     reconciliation.current++;
+    opening.current++;
+    clearNoteError();
     openingText.current = '';
     setChangesOpen(false);
     current.current = { doc: undefined, buffer: '', external: undefined };
@@ -1616,6 +1651,7 @@ function App() {
   }
   /** Loads a document the person chose to open, and shows it on the stage. */
   function show(next: Document, navigation?: Navigation, column?: string) {
+    opening.current++;
     load(next, navigation, column);
     goToLevel('brain');
     showPage('note');
@@ -1629,13 +1665,13 @@ function App() {
   /** A vault just registered joins the workspace on show, and comes on show. */
   async function joinVault(space: Space) {
     await refreshSpaces();
-    if (workspace && !workspace.scopeIds.includes(space.scopeId))
+    // The workspace as saved: another window may have renamed it or changed its vaults (#891).
+    const latest =
+      workspace &&
+      ((await host.workspaces()).find((profile) => profile.id === workspace.id) ?? workspace);
+    if (latest && !latest.scopeIds.includes(space.scopeId))
       setWorkspace(
-        await host.saveWorkspace(
-          workspace.name,
-          [...workspace.scopeIds, space.scopeId],
-          workspace.id,
-        ),
+        await host.saveWorkspace(latest.name, [...latest.scopeIds, space.scopeId], latest.id),
       );
     // An unsaved note keeps the stage; the new vault waits in the rail.
     if (!(await save())) return;
@@ -1692,6 +1728,7 @@ function App() {
         current.current.doc?.scopeId !== now.doc.scopeId
       )
         return;
+      clearNoteError('read');
       if (disk.hash !== now.doc.hash) {
         const latest = editor.current?.getText() ?? current.current.buffer;
         if (latest !== now.doc.text) {
@@ -1707,7 +1744,7 @@ function App() {
         current.current.doc?.scopeId === now.doc.scopeId &&
         current.current.doc?.path === now.doc.path
       ) {
-        report(e);
+        reportNote(e, 'read');
         return false;
       }
     }
@@ -1792,12 +1829,23 @@ function App() {
     const timer = setTimeout(() => void host.draft({ ...doc, text: buffer }).catch(report), 250);
     return () => clearTimeout(timer);
   }, [doc, buffer, dirty]);
+  // The latest render's save, for the window's close below.
+  const saveNow = useRef(save);
+  saveNow.current = save;
   useEffect(() => {
     window.iroriFlushDraft = async () => {
       await flushDrafts();
       const c = current.current;
+      // The editor's text is read through `getText()`, which hands over what was just typed.
       const latest = editor.current?.getText() ?? c.buffer;
       if (c.doc && latest !== c.doc.text) await host.draft({ ...c.doc, text: latest });
+      // Closing the window or quitting saves the note, as opening another one does; the
+      // draft above keeps the text on this device when the save cannot be made (a
+      // conflict, a folder that refuses it) or does not finish in time.
+      await Promise.race([
+        saveNow.current(),
+        new Promise((done) => setTimeout(done, closingSaveLimit)),
+      ]);
     };
     return () => {
       delete window.iroriFlushDraft;
@@ -1807,6 +1855,52 @@ function App() {
     setNewNote(false);
     setNoteScopeId(undefined);
     setCloudNoteTarget(undefined);
+  }
+  /**
+   * A note just created takes what is typed next, at its end. Its editor is drawn after
+   * the dialog closes, and may be drawn again when irori reads the new file back, while
+   * the closed dialog gives the focus back to the button that opened it: until the person
+   * types or points somewhere, or for a few seconds, the editor of that note takes the
+   * focus back whenever it is left on the page or on a button (#889).
+   */
+  function focusCreated(created: Document) {
+    const until = performance.now() + 4000;
+    const note = JSON.stringify([created.scopeId, created.path]);
+    let acted = false;
+    const act = () => {
+      acted = true;
+    };
+    window.addEventListener('pointerdown', act, true);
+    window.addEventListener('keydown', act, true);
+    const step = () => {
+      const now = current.current.doc;
+      if (
+        acted ||
+        now?.scopeId !== created.scopeId ||
+        now.path !== created.path ||
+        performance.now() > until
+      ) {
+        window.removeEventListener('pointerdown', act, true);
+        window.removeEventListener('keydown', act, true);
+        return;
+      }
+      // Only the editor drawn for this note: the one it replaces may still be on show.
+      const field = [
+        ...document.querySelectorAll<HTMLElement>(
+          '#editor-main .document-scroll :is(.ProseMirror, .cm-content)[contenteditable="true"]',
+        ),
+      ].find((element) => element.closest<HTMLElement>('.document-scroll')?.dataset.note === note);
+      // The focus is taken back from the page itself or a button, not from a field.
+      const away = document.activeElement;
+      if (field && (!away || away === document.body || away instanceof HTMLButtonElement)) {
+        field.focus({ preventScroll: true });
+        const selection = getSelection();
+        selection?.selectAllChildren(field);
+        selection?.collapseToEnd();
+      }
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   }
   async function save(): Promise<boolean> {
     if (saving.current) {
@@ -1832,16 +1926,22 @@ function App() {
           setDoc(saved);
           setBuffer(latest);
           setStatus('');
+          clearNoteError('save');
         }
         return true;
       } catch (e) {
-        report(e);
+        // A change on disk shows as the conflict bar, which the reread below brings.
+        if (!/^CONFLICT:/.test(errorText(e))) reportNote(e, 'save');
         return false;
       }
     })();
     saving.current = operation;
+    // A save that takes a moment says so; a quick one does not flicker the state.
+    const slow = setTimeout(() => setSaveRunning(true), 300);
     const success = await operation;
     saving.current = undefined;
+    clearTimeout(slow);
+    setSaveRunning(false);
     if (!success) void reconcile();
     return success;
   }
@@ -1977,7 +2077,10 @@ function App() {
   }, []);
   async function selectSpace(space: Space) {
     if (gitBusy) return false;
-    if (!(await composer.flush())) return false;
+    // A composer draft that cannot be saved keeps its text and says so in its column;
+    // it does not hold the window (#878).
+    // A note still being read for the vault left behind does not come on show after this.
+    opening.current++;
     if (!(await save())) return false;
     // Another brain's vault agent keeps running and its queue keeps going; only a send
     // in flight or a connection being prepared holds the brain on show.
@@ -1994,14 +2097,29 @@ function App() {
   }
   /**
    * Opens the file on show in a vault's focused stage column again, while nothing
-   * else came on show meanwhile. A file no longer there leaves its tabs.
+   * else came on show meanwhile. A file no longer there leaves its tabs; one that
+   * cannot be read now — its folder not connected yet, its host offline — keeps
+   * them and says why, unless `quiet`. False when the file could not be read so.
    */
-  async function reopenStage(space: Space, set = stages[space.scopeId]) {
+  async function reopenStage(space: Space, set = stages[space.scopeId], quiet = false) {
     const path = set && focused(set).on;
-    if (!path) return;
-    const note = await host.read(space.scopeId, path).catch(() => undefined);
-    if (!note) followStage(space.scopeId, (item) => (item === path ? undefined : item));
-    else if (!current.current.doc && activeNow.current === space.scopeId) load(note);
+    if (!path) return true;
+    let failure: unknown;
+    const note = await host.read(space.scopeId, path).catch((error) => {
+      failure = error;
+      return undefined;
+    });
+    const shown = !current.current.doc && activeNow.current === space.scopeId;
+    if (note) {
+      if (shown) load(note);
+      return true;
+    }
+    if (/\bENOENT\b/.test(errorText(failure))) {
+      followStage(space.scopeId, (item) => (item === path ? undefined : item));
+      return true;
+    }
+    if (shown && !quiet) reportNote(failure, 'open');
+    return false;
   }
   /** Follows renamed, moved or deleted files in a vault's stage; returns the stage it becomes. */
   function followStage(scopeId: string, rename: (path: string) => string | undefined) {
@@ -2031,7 +2149,7 @@ function App() {
       setView('note');
       return;
     }
-    if (!(await composer.flush()) || !(await save())) return;
+    if (!(await save())) return;
     if (!target) {
       unload();
       changeStage((set) => focusStage(set, columnId));
@@ -2103,8 +2221,12 @@ function App() {
     column?: string,
   ) {
     if (gitBusy) return false;
+    // Only the person's last choice comes on show: a slow read that finishes after
+    // another note, vault or workspace was chosen is dropped. True then, as the
+    // newer choice leaves the caller nothing to fall back to.
+    const generation = ++opening.current;
+    const superseded = () => generation !== opening.current;
     try {
-      if (!(await composer.flush())) return false;
       if (entry.blocked) {
         setStatus(entry.blocked);
         return false;
@@ -2123,6 +2245,10 @@ function App() {
             return undefined;
           })
         : undefined;
+      if (superseded()) return true;
+      // What was typed into the note on show while this one was read is saved before it goes.
+      if (next && !(await save())) return false;
+      if (superseded()) return true;
       if (next) {
         setActive(space);
         show(next, typeof navigation === 'function' ? navigation(next) : navigation, column);
@@ -2130,7 +2256,8 @@ function App() {
       else await host.openExternal(space.scopeId, entry.path);
       return true;
     } catch (e) {
-      report(e);
+      if (superseded()) return true;
+      reportNote(e, 'open');
       return false;
     }
   }
@@ -2306,7 +2433,7 @@ function App() {
     setConnecting(true);
     try {
       // The vault's stage comes back as it was left, if its note is still there.
-      if (shown) await reopenStage(shown);
+      const reopened = !shown || (await reopenStage(shown, undefined, true));
       // The workspace's connections are linked if they are not yet. Those of vaults an
       // edit took out of it stay: a connection belongs to its vault (ADR 073).
       // A vault on an SSH host links its connections there as its host starts (ADR 083).
@@ -2321,6 +2448,8 @@ function App() {
             });
           }
         }
+      // A document of a connected folder comes on show once the folder is linked.
+      if (shown && !reopened) await reopenStage(shown);
     } catch (error) {
       report(error);
     } finally {
@@ -2345,7 +2474,7 @@ function App() {
     const from = spaces.find((space) => space.scopeId === fromScopeId);
     if (!from || gitBusy || fromScopeId === to.scopeId) return;
     try {
-      if (!(await composer.flush()) || !(await save())) return;
+      if (!(await save())) return;
       const { links, incomplete } = await host.vaultMoveLinks(fromScopeId, entry.path);
       const move = { from, entry, to, directory, links, incomplete };
       if (links || incomplete) setVaultMove(move);
@@ -2866,6 +2995,16 @@ function App() {
     setColumnStatus(({ [next.id]: moved, main: _, ...rest }) =>
       moved ? { ...rest, main: moved } : rest,
     );
+    // Its unsent words and files come too (#892). The closed column's stay on the device
+    // under the number it frees, as a later column's do when it closes (ADR 021 D2).
+    const root = spaces.find((item) => item.scopeId === scopeId)?.root ?? '';
+    for (const agentId of scopeId ? agentIds : []) {
+      const [first, beside] = [1, columnNumber(next.id)].map((number) =>
+        composerDraft(scopeId, agentId, number),
+      );
+      void swapDrafts(first, beside, root).catch(report);
+      swapAttachments(JSON.stringify(first), JSON.stringify(beside));
+    }
     setColumns(
       (all) =>
         all
@@ -2963,11 +3102,17 @@ function App() {
       if (!workspace) return;
       const before = workspace;
       setWorkspace({ ...workspace, groups });
+      // The answer stands only while its workspace is on show and no later change was made (#1004).
+      const change = ++groupChanges.current;
+      const latest = (next: WorkspaceProfile) =>
+        setWorkspace((open) =>
+          open?.id === next.id && change === groupChanges.current ? next : open,
+        );
       void host
         .saveWorkspaceGroups(workspace.id, groups)
-        .then(setWorkspace)
+        .then(latest)
         .catch((error) => {
-          setWorkspace(before);
+          latest(before);
           report(error);
         });
     },
@@ -3141,6 +3286,18 @@ function App() {
       void host.revealEntry(space.scopeId, path).catch(report),
     download: (space: Space, path: string) =>
       void host.downloadEntry(space.scopeId, path).catch(report),
+    copyPath: (space: Space, path: string, absolute: boolean) =>
+      void host
+        .copyEntryPath(space.scopeId, path, absolute)
+        .then(
+          () =>
+            setStatus(
+              absolute
+                ? t('パスをコピーしました', 'Copied the path')
+                : t('相対パスをコピーしました', 'Copied the relative path'),
+            ),
+          report,
+        ),
     // The entry's full path goes on the system's clipboard too, as a file manager's copy does.
     clip: (space: Space, entry: Entry, cut: boolean) => {
       const held = { scopeId: space.scopeId, entry, cut };
@@ -3288,6 +3445,8 @@ function App() {
         moveFrom: (scopeId, entry, directory) => act.moveFrom(active, scopeId, entry, directory),
         reveal: (path) => act.reveal(active, path),
         download: (path) => act.download(active, path),
+        copyPath: (path, absolute) => act.copyPath(active, path, absolute),
+        report: act.report,
         clip: (entry, cut) => act.clip(active, entry, cut),
         paste: (directory, from) => act.paste(active, directory, from),
         clipped: clipped && {
@@ -3313,6 +3472,8 @@ function App() {
       moveFrom: (scopeId, entry, directory) => act.moveFrom(space, scopeId, entry, directory),
       reveal: (path) => act.reveal(space, path),
       download: (path) => act.download(space, path),
+      copyPath: (path, absolute) => act.copyPath(space, path, absolute),
+      report: act.report,
       clip: (entry, cut) => act.clip(space, entry, cut),
       paste: (directory, from) => act.paste(space, directory, from),
       clipped: clipped && {
@@ -3775,8 +3936,8 @@ function App() {
   async function joinAway(tab: WorkspaceTab, at: { x: number; y: number }) {
     if (!startup && tab.key === shownTab) {
       try {
-        if (!(await composer.flush()) || !(await save()))
-          return report(t('ノートが未保存です。', 'The note is unsaved.'));
+        if (!(await save())) return report(t('ノートが未保存です。', 'The note is unsaved.'));
+        // This window closes: its drafts are saved first, and one that cannot be says so.
         await flushDrafts();
       } catch (error) {
         return report(error);
@@ -3818,14 +3979,24 @@ function App() {
         step.kind === 'close' ? step.tabs : step.kind === 'move' ? [step.tab] : undefined;
       const shown = !startup && (!leaving || leaving.some((tab) => tab.key === shownTab));
       if (shown) {
-        if (!(await composer.flush()) || !(await save())) {
+        if (!(await save())) {
           setLeaving(undefined);
           report(t('ノートが未保存です。', 'The note is unsaved.'));
           return;
         }
+        // A tab that stays in this window keeps a draft that cannot be saved, with its
+        // error where it is written; only a tab leaving the window waits for its drafts (#878).
+        try {
+          await flushDrafts();
+        } catch (error) {
+          if (leaving) {
+            setLeaving(undefined);
+            report(error);
+            return;
+          }
+        }
         setTerminalIds([]);
         setIroriTerminal(false);
-        await flushDrafts();
       }
       setLeaving(undefined);
       if (step.kind === 'switch') return void (await openWorkspace(step.tab, step.tab.key));
@@ -4471,6 +4642,11 @@ function App() {
                               <Icon name="lock" size={13} />
                               {t('読み取り専用', 'Read-only')}
                             </span>
+                          ) : saveRunning ? (
+                            <span className="save-state" role="status">
+                              <Icon name="loader" size={13} />
+                              {t('保存中…', 'Saving…')}
+                            </span>
                           ) : dirty ? (
                             <button
                               className="save-state pending"
@@ -4874,7 +5050,11 @@ function App() {
                                 view !== 'note' || level !== 'brain' || stageHidden || gitReview
                               }
                             >
-                              <div className="document-scroll" hidden={view !== 'note'}>
+                              <div
+                                className="document-scroll"
+                                hidden={view !== 'note'}
+                                data-note={JSON.stringify([doc.scopeId, doc.path])}
+                              >
                                 {searchNotice && (
                                   <p className="hint" role="status">
                                     {searchNotice}
@@ -4889,7 +5069,7 @@ function App() {
                                 >
                                   {doc.viewer ? (
                                     <FileViewer
-                                      key={editorKey}
+                                      key={`${doc.scopeId}:${doc.path}`}
                                       doc={{ ...doc, viewer: doc.viewer }}
                                       load={(scopeId, path) => host.viewerBytes(scopeId, path)}
                                       onExternal={() =>
@@ -4898,7 +5078,11 @@ function App() {
                                       onLink={(url) => void host.openUrl(url).catch(report)}
                                     />
                                   ) : mode === 'table' ? (
-                                    <CsvPreview key={editorKey} text={buffer} />
+                                    <CsvPreview
+                                      key={editorKey}
+                                      text={buffer}
+                                      onEdit={doc.readOnly ? undefined : () => switchView('source')}
+                                    />
                                   ) : (
                                     <PageEditor
                                       ref={editor}
@@ -5143,10 +5327,12 @@ function App() {
               style={{ left: laneDrop.left, width: laneDrop.width }}
               aria-hidden="true"
             >
-              {t(
-                `${spaces.find((item) => item.scopeId === draggedVault)?.name ?? ''} を${laneDrop.side === 'left' ? '左' : '右'}に並べる`,
-                `Open ${spaces.find((item) => item.scopeId === draggedVault)?.name ?? ''} on the ${laneDrop.side}`,
-              )}
+              <span className="lane-drop-label">
+                {t(
+                  `${spaces.find((item) => item.scopeId === draggedVault)?.name ?? ''} を${laneDrop.side === 'left' ? '左' : '右'}に並べる`,
+                  `Open ${spaces.find((item) => item.scopeId === draggedVault)?.name ?? ''} on the ${laneDrop.side}`,
+                )}
+              </span>
             </div>
           )}
         </div>
@@ -5428,20 +5614,17 @@ function App() {
               throw Error(
                 t('この KB はワークスペースにありません。', "This KB isn't in the workspace."),
               );
+            // A file found by its name (line 0) opens at its top.
+            const navigation = hit.line
+              ? { query, line: hit.line, preview: hit.preview }
+              : undefined;
             // A search from irori mode reads the hit beside the columns (ADR 068).
             if (levelNow.current === 'overview' || levelNow.current === 'routines') {
-              readInIrori(scopeId, hit.path, {
-                line: hit.line,
-                search: { query, line: hit.line, preview: hit.preview },
-              });
+              readInIrori(scopeId, hit.path, navigation && { line: hit.line, search: navigation });
               setSearchOpen(false);
               return;
             }
-            const opened = await open(target, fileEntry(hit.path, 'Knowledge_Base'), {
-              query,
-              line: hit.line,
-              preview: hit.preview,
-            });
+            const opened = await open(target, fileEntry(hit.path, 'Knowledge_Base'), navigation);
             if (!opened) throw Error(t('ファイルを開けませんでした。', 'Could not open the file.'));
             setSearchOpen(false);
           }}
@@ -5488,6 +5671,7 @@ function App() {
                     closeNewNote();
                     setNoteName('');
                     bump(d.scopeId);
+                    focusCreated(d);
                   })
                   .catch(report)
                   .finally(() => setCreatingNote(false));

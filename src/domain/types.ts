@@ -100,6 +100,11 @@ export interface Entry {
   upload?: string;
   /** In a contents folder but named by no connection; the connection dialog registers or removes it. */
   stray?: boolean;
+  /**
+   * On the last entry of a folder listed only in part: how many more entries the
+   * folder holds that the listing leaves out (#916).
+   */
+  more?: number;
 }
 /**
  * A file or folder the explorer adds. A file with `bytes`, or a folder with
@@ -266,6 +271,15 @@ export interface VaultGroup {
   scopeIds: string[];
   open: boolean;
 }
+/**
+ * A vault this device lists whose folder could not be opened as it started or
+ * when last tried: its id, the folder irori looked in, and why.
+ */
+export interface UnavailableVault {
+  scopeId: string;
+  root: string;
+  problem: 'folder' | 'declaration' | 'unreadable' | 'identity' | 'access' | 'overlap' | 'other';
+}
 export interface WorkspaceProfile {
   id: string;
   name: string;
@@ -415,6 +429,8 @@ export type HostEvent =
   | { type: 'windows' }
   /** Another window chose or set up this workspace's irori agent folder. */
   | { type: 'iroriAgentFolder'; workspaceId: string }
+  /** A device draft was saved (#877): a window holding it reads it again. */
+  | { type: 'draft'; key: import('./drafts').DraftKey; revision: string }
   /** The serialized device record after a successful write, for every window. */
   | { type: 'deviceSettings'; settings: DeviceSettings; panelsReset?: boolean }
   /**
@@ -427,7 +443,9 @@ export type HostEvent =
   /** An SSH host was added, changed or removed, or its connection or its vaults changed (ADR 061). */
   | { type: 'hosts' }
   /** Remote control started or stopped, or a device paired, connected or left (ADR 092). */
-  | { type: 'remoteControl' };
+  | { type: 'remoteControl' }
+  /** Settings… was chosen in the macOS app menu while this window was in front. */
+  | { type: 'openSettings' };
 export interface StartRun {
   scopeId: string;
   agent: AgentId;
@@ -557,7 +575,12 @@ export interface HostAPI {
   trashNote(
     ref: import('./note-operations').NoteRef,
   ): Promise<import('./note-operations').TrashedNote>;
-  trashedNotes(scopeId: string): Promise<import('./note-operations').TrashedNote[]>;
+  /** The vault's deleted notes, then the records on this device that cannot be read. */
+  trashedNotes(
+    scopeId: string,
+  ): Promise<
+    (import('./note-operations').TrashedNote | import('./note-operations').DamagedTrashRecord)[]
+  >;
   restoreNote(scopeId: string, trashId: string): Promise<Document & { notice?: string }>;
   search(scopeId: string, query: string): Promise<import('./search').KnowledgeSearch>;
   /** The lines of other notes in this KB whose links resolve to `path`. */
@@ -635,6 +658,11 @@ export interface HostAPI {
   gitSwitchBranch(target: GitTarget, branch: string, version: string): Promise<GitStatus>;
   /** Makes a vault that is an ordinary folder a Git repository on `main`. */
   gitInit(scopeId: string): Promise<GitStatus>;
+  /**
+   * Removes the index's lock file an interrupted Git left, the one seen at `since`
+   * (`GitStatus.lock`), once the person has checked that no Git program is running.
+   */
+  gitRemoveLock(target: GitTarget, since: string): Promise<GitStatus>;
   /** The account the GitHub CLI is signed in to and its organizations. */
   githubAccount(): Promise<import('./git').GitHubAccount>;
   /** Whether the GitHub CLI is installed and signed in (ADR 062). */
@@ -792,6 +820,10 @@ export interface HostAPI {
    */
   downloadEntry(scopeId: string, path: string): Promise<string | null>;
   spaces(): Promise<Space[]>;
+  /** The vaults this device lists whose folders could not be opened, with why. */
+  unavailableVaults(): Promise<UnavailableVault[]>;
+  /** Tries an unavailable vault's folder again, as when irori starts; refuses with why. */
+  retryVault(scopeId: string): Promise<Space>;
   chooseFolder(): Promise<string | null>;
   /** The folder the vault's agents work in. */
   workFolder(scopeId: string): Promise<WorkFolder>;
@@ -1138,6 +1170,8 @@ export interface HostAPI {
   discardAttachment(id: string): Promise<void>;
   /** The bytes of an attached image, for its thumbnail; null when this device lacks it. */
   attachmentImage(id: string): Promise<Uint8Array | null>;
+  /** Whether this device still keeps an attached file. */
+  attachmentHere(id: string): Promise<boolean>;
   /** Opens an attached file in the application the system chooses. */
   openAttachment(id: string): Promise<void>;
   /**

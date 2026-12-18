@@ -17,8 +17,11 @@ import { utf8Text } from './files';
 const fileBudget = 900 * 1024;
 const filesPerRoutine = 100;
 const depthLimit = 8;
-/** Files the system writes into folders it shows. */
-export const systemFiles = new Set(['.DS_Store']);
+/**
+ * Files the system writes by itself into folders it shows: Finder's `.DS_Store`,
+ * Explorer's thumbnail cache and folder settings. Only these known names are left out.
+ */
+export const systemFiles = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
 
 export const relativeFile = z
   .string()

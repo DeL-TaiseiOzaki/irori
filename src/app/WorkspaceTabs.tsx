@@ -1,4 +1,4 @@
-import { Fragment, memo, useRef, useState, type PointerEvent } from 'react';
+import { Fragment, memo, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ContextMenu } from '@astryxdesign/core/ContextMenu';
 import { DropdownMenuDivider, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
@@ -96,7 +96,8 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
   useLanguage();
   // The tab held down, where, and the strip's foot; `dragged` once it moved far enough.
   // `places` are the other tabs as they stood when the drag began, and `from` the place
-  // among them the tab already has (ADR 065).
+  // among them the tab already has (ADR 065). `cancelled` once Escape put the tab back;
+  // the drag then ends with the pointer, doing nothing.
   const held = useRef<{
     key: string;
     x: number;
@@ -104,6 +105,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
     foot: number;
     dragged: boolean;
     places?: Places;
+    cancelled?: boolean;
   }>(undefined);
   // A drag ends with a click on the tab it started on, in the same task; it shows nothing.
   const swallow = useRef(false);
@@ -116,6 +118,22 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
     /** Where across the strip the tab would go, when that is another place. */
     slot?: number;
   }>();
+  // Escape puts a dragged tab back, as in a browser; the drag stops following the pointer.
+  const dragging = !!drag;
+  useEffect(() => {
+    if (!dragging) return;
+    const cancel = (event: KeyboardEvent) => {
+      const start = held.current;
+      if (event.key !== 'Escape' || !start?.dragged) return;
+      event.preventDefault();
+      event.stopPropagation();
+      start.cancelled = true;
+      setDrag(undefined);
+      stopPointing();
+    };
+    window.addEventListener('keydown', cancel, true);
+    return () => window.removeEventListener('keydown', cancel, true);
+  }, [dragging]);
   // Out of the strip, the host learns where the tab is once a frame, so the window whose
   // tabs are under it shows where it would join them. `told` once it was told any.
   const pointing = useRef<{ frame?: number; next?: { name: string; at: Point }; told: boolean }>({
@@ -158,7 +176,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
   }
   function follow(event: PointerEvent, tab: WorkspaceTab) {
     const start = held.current;
-    if (start?.key !== tab.key) return;
+    if (start?.key !== tab.key || start.cancelled) return;
     if (!start.dragged && Math.hypot(event.clientX - start.x, event.clientY - start.y) < dragFrom)
       return;
     start.dragged = true;
@@ -201,7 +219,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
     if (start?.key !== tab.key || !start.dragged) return;
     swallow.current = true;
     setTimeout(() => (swallow.current = false));
-    if (cancelled) return;
+    if (cancelled || start.cancelled) return;
     if (out(event, start.foot)) return onMoveOut(tab, onScreen(event));
     const index = start.places && placeAt(start.places, event.clientX);
     if (index !== undefined && index !== start.places?.from) onReorder(tab, index);

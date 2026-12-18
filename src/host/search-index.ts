@@ -2,15 +2,18 @@ import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
+import { foldedText } from '../domain/search';
 
-// Older writers do not maintain link_candidates. A distinct version makes
-// either writer rebuild the cache after switching versions instead of reusing it.
-const version = 2;
+// Older writers do not maintain link_candidates or the folded text. A distinct
+// version makes either writer rebuild the cache after switching versions
+// instead of reusing it.
+const version = 3;
 // Trigrams narrow a query of three or more characters to candidate files; the
 // line matcher decides the hits, so positions (detail=full) would be paid for
-// and never read. Nothing ranks, so column sizes are not kept either.
+// and never read. Nothing ranks, so column sizes are not kept either. `folded`
+// holds the text as the search folds it (#974), only where that differs.
 const schema = `CREATE VIRTUAL TABLE notes USING fts5(
-  path UNINDEXED, size UNINDEXED, mtime UNINDEXED, text,
+  path UNINDEXED, size UNINDEXED, mtime UNINDEXED, text, folded,
   tokenize='trigram', detail=none, columnsize=0)`;
 
 export interface IndexedFile {
@@ -194,8 +197,9 @@ export class SearchIndex {
       this.rows.set(file, { id, path: file, size, mtime, unreadable: text === null });
     } else this.retired.add(id);
     this.paths.set(id, file);
-    this.pending.added.push([id, file, size, mtime, text]);
-    this.pending.bytes += text?.length ?? 0;
+    const folded = text === null ? null : foldedText(text);
+    this.pending.added.push([id, file, size, mtime, text, folded === text ? null : folded]);
+    this.pending.bytes += (text?.length ?? 0) + (folded === text ? 0 : (folded?.length ?? 0));
     if (this.pending.added.length >= 64 || this.pending.bytes >= 1024 * 1024) this.flush();
     return id;
   }
@@ -222,11 +226,11 @@ export class SearchIndex {
         dropCandidate.run(id);
       }
       const insert = this.db.prepare(
-        'INSERT INTO notes(rowid, path, size, mtime, text) VALUES (?, ?, ?, ?, ?)',
+        'INSERT INTO notes(rowid, path, size, mtime, text, folded) VALUES (?, ?, ?, ?, ?, ?)',
       );
       const candidate = this.db.prepare('INSERT OR IGNORE INTO link_candidates(id) VALUES (?)');
       for (const row of added) {
-        insert.run(...(row as [number, string, number, number, string]));
+        insert.run(...(row as [number, string, number, number, string, string | null]));
         const text = row[4] as string | null;
         if (text?.includes('](') || text?.includes(']:')) candidate.run(row[0] as number);
       }
@@ -237,7 +241,10 @@ export class SearchIndex {
     }
   }
 
-  /** Row ids of the files whose text can hold the query; a superset, never a miss. */
+  /**
+   * Row ids of the files whose text can hold the query, folded as the search
+   * folds it; a superset, never a miss.
+   */
   matching(query: string) {
     this.check();
     const rows = this.db.prepare('SELECT rowid AS id FROM notes WHERE notes MATCH ?').all(query);

@@ -167,6 +167,7 @@ import {
 import { AttachmentStore } from './attachments';
 import { attachmentImageType, inlineImageByteLimit } from '../domain/attachments';
 import { elicitationContent, elicitationQuestions } from '../domain/questions';
+import { clipStart } from '../domain/clip-text';
 type Reply = { allow: boolean; answers?: AgentAnswers };
 /** A file the person attached, as a run hands it to its CLI. */
 export interface Attached {
@@ -207,23 +208,24 @@ class CodexHooksAgain extends Error {
     super('Codex reported its own trust for the hooks');
   }
 }
+/** The managed settings file an administrator gives Claude Code, where Claude Code reads it. */
+export const claudeManagedSettings = (platform = process.platform) =>
+  platform === 'darwin'
+    ? '/Library/Application Support/ClaudeCode/managed-settings.json'
+    : platform === 'win32'
+      ? 'C:\\Program Files\\ClaudeCode\\managed-settings.json'
+      : '/etc/claude-code/managed-settings.json';
 /**
  * Whether a settings file Claude Code reads for a run in `root` turns all hooks
  * off (`disableAllHooks`): the user's, the folder's, its local one and the
  * managed one.
  */
 async function claudeHooksDisabled(root: string) {
-  const managed =
-    process.platform === 'darwin'
-      ? '/Library/Application Support/ClaudeCode/managed-settings.json'
-      : process.platform === 'win32'
-        ? 'C:\\ProgramData\\ClaudeCode\\managed-settings.json'
-        : '/etc/claude-code/managed-settings.json';
   for (const file of [
     path.join(os.homedir(), '.claude', 'settings.json'),
     path.join(root, '.claude', 'settings.json'),
     path.join(root, '.claude', 'settings.local.json'),
-    managed,
+    claudeManagedSettings(),
   ]) {
     const settings = await fs
       .readFile(file, 'utf8')
@@ -2684,7 +2686,7 @@ export class AgentService {
       access: defaultAgentAccess(input.agent, 'full-access'),
       task,
     };
-    const label = task.trim().split('\n')[0].slice(0, 120);
+    const label = clipStart(task.trim().split('\n')[0], 120);
     let started: HandOff;
     if (brain.host) {
       // The vault's agent runs on its host (ADR 061); the log names the task before the host answers.

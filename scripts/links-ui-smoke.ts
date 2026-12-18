@@ -23,6 +23,10 @@ await writeFile(
   '# 深いページ\n\n[上の階層へ](../arrival.md)\n',
 );
 await writeFile(path.join(root, 'arrival.md'), '# 到着点\n');
+await writeFile(
+  path.join(root, 'typing.md'),
+  '# 書き方\n\nEND\n\nFirst paragraph plain text here.\n\n- item one\n\nLINK\n',
+);
 // Enough notes that the explorer scrolls, the folders above them all.
 for (let n = 1; n <= 40; n++)
   await writeFile(path.join(root, `memo-${String(n).padStart(2, '0')}.md`), `# Memo ${n}\n`);
@@ -203,9 +207,40 @@ try {
   await editor.getByRole('link', { name: '下の階層へ' }).click({ modifiers: ['ControlOrMeta'] });
   await expect(editor).toContainText('深いページ');
 
+  // A link typed as the docs write it is a link, not escaped text.
+  const typing = path.join(root, 'typing.md');
+  await page.getByRole('button', { name: 'typing', exact: true }).click();
+  await editor.getByText('END', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' [the first note](First%20note.md)');
+  await expect(editor.getByRole('link', { name: 'the first note' })).toBeVisible();
+  await expect
+    .poll(() => readFile(typing, 'utf8'), { timeout: 10000 })
+    .toContain('\nEND [the first note](First%20note.md)\n');
+
+  // A copy that ends at the start of the next block carries only what was selected.
+  await editor.getByText('First paragraph plain text here.').click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+ArrowDown');
+  await page.keyboard.press('ControlOrMeta+c');
+  await expect
+    .poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
+    .toBe('First paragraph plain text here.');
+
+  // An address pasted over selected words links them instead of replacing them.
+  await app.evaluate(({ clipboard }) => clipboard.writeText('https://example.com/page'));
+  await editor.getByText('LINK', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Shift+Home');
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(editor.getByRole('link', { name: 'LINK' })).toBeVisible();
+  await expect
+    .poll(() => readFile(typing, 'utf8'), { timeout: 10000 })
+    .toContain('\n[LINK](https://example.com/page)\n');
+
   if (errors.length) throw Error(`Renderer errors: ${errors.join('\n')}`);
   console.log(
-    'Link UI smoke passed: relative links followed down, up and to a missing page with the explorer following, and back to the link from a list that keeps itself current; links rewritten by a rename and a move.',
+    'Link UI smoke passed: relative links followed down, up and to a missing page with the explorer following, and back to the link from a list that keeps itself current; links rewritten by a rename and a move; a link typed as Markdown, a copy that stops at the next block, and an address pasted over words.',
   );
 } finally {
   await app.close();

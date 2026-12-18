@@ -54,3 +54,44 @@ test('Note images persist beside the note, deduplicate, reopen, and reject unsaf
     assert.deepEqual(await readdir(outside), []);
   }
 });
+
+test('A note shows SVG, BMP and AVIF images it embeds, and still accepts only PNG, JPEG, GIF and WebP', async (t) => {
+  const base = await mkdtemp(path.join(tmpdir(), 'irori-images-'));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const files = new FileService(path.join(base, 'device'));
+  await files.init();
+  const root = path.join(base, 'KB');
+  await mkdir(root);
+  const space = await files.register(root, 'Images', 'personal');
+  const note = await files.createNote(space.scopeId, '図');
+  const folder = path.join(root, path.posix.dirname(note.path));
+  const svg = Buffer.from(
+    '<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>\n',
+  );
+  const bmp = Buffer.concat([Buffer.from('BM'), Buffer.alloc(56)]);
+  const avif = Buffer.concat([
+    Buffer.from([0, 0, 0, 28]),
+    Buffer.from('ftypavif'),
+    Buffer.alloc(4),
+    Buffer.from('avifmif1miaf'),
+  ]);
+  const shown = async (name: string, bytes: Buffer) => {
+    await writeFile(path.join(folder, name), bytes);
+    return new ImageService(files).read(space.scopeId, note.path, encodeURIComponent(name));
+  };
+  assert.equal(
+    await shown('figure.svg', svg),
+    `data:image/svg+xml;base64,${svg.toString('base64')}`,
+  );
+  assert.equal(await shown('figure.bmp', bmp), `data:image/bmp;base64,${bmp.toString('base64')}`);
+  assert.equal(
+    await shown('figure.avif', avif),
+    `data:image/avif;base64,${avif.toString('base64')}`,
+  );
+  // SVG is known by its name and its element: other text, or SVG under another name, is not shown.
+  await assert.rejects(shown('figure.png', svg), /SVG/);
+  await assert.rejects(shown('text.svg', Buffer.from('not an image')), /SVG/);
+  // Uploads stay PNG, JPEG, GIF and WebP.
+  for (const bytes of [svg, bmp, avif])
+    await assert.rejects(new ImageService(files).save(space.scopeId, note.path, bytes));
+});

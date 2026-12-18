@@ -17,12 +17,29 @@ import {
 } from '../src/domain/remote-envelope';
 import { remoteAddressKind, type RemoteEvent } from '../src/domain/remote-control';
 import { pairDevice, RemoteCallError, RemoteClient } from '../src/remote-control/protocol';
+import { replyParts } from '../src/remote-control/rich-text';
 import type { Conversation } from '../src/domain/conversation';
 import type { AgentEvent } from '../src/domain/types';
 import { setLanguage } from '../src/domain/i18n';
 import { fixture } from './fixtures/remote-control-desktop';
 
 setLanguage('en');
+
+test("the phone shows a reply's code blocks without blank lines around them", () => {
+  assert.deepEqual(replyParts('text\n\n```sh\nls -la\n```\n\nmore text'), [
+    { code: false, text: 'text' },
+    { code: true, text: 'ls -la' },
+    { code: false, text: 'more text' },
+  ]);
+  // A reply that starts or ends with a fence has no empty paragraph.
+  assert.deepEqual(replyParts('```\na\n```\n'), [{ code: true, text: 'a' }]);
+  assert.deepEqual(replyParts('\n```js\nx\n\n```\n\n\n```\ny\n```'), [
+    { code: true, text: 'x\n' },
+    { code: true, text: 'y' },
+  ]);
+  // Lines inside a paragraph, and its indentation, are kept.
+  assert.deepEqual(replyParts('  one\n\ntwo\n'), [{ code: false, text: '  one\n\ntwo' }]);
+});
 
 test('seals bind their key and their label, and base64url round-trips every length', () => {
   const key = randomBytes(32);

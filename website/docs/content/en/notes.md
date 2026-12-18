@@ -21,7 +21,8 @@ The visual editor writes headings, lists and task lists, quotes, tables, code bl
 
 - A `mermaid` code block shows its diagram. **Edit** shows the code, and **Diagram only** hides it again.
 - Footnotes (`[^name]`), wiki links (`[[page|label]]`), and callouts (`> [!note] Title`) show as a reader sees them. Typing `]]` or `]` turns what you typed into a wiki link or footnote mark. Double-click one to edit its text; Backspace removes it whole.
-- The file keeps these marks exactly as written. Math, HTML, and other Markdown the editor cannot write back show their source when you click them.
+- The file keeps these marks exactly as written, as it does images inside a line, `<br>`, reference links, inline math (`$…$`, shown as written), escapes and character references. Display math, HTML, and other Markdown the editor cannot write back show their source when you click them.
+- An edit rewrites only the block you edited. The other blocks and the end of the file stay as written.
 
 Returning to a note in the same window restores your selection and scroll position. The visual editor and source view remember their positions separately. Opening a search result takes you to the match.
 
@@ -32,6 +33,8 @@ Choose **More → Changes since opening** at the top of the note to compare its 
 Changes save automatically. An image pasted or dropped into a note is saved in `_assets/` in the note's folder and linked from its text with a relative path. An Obsidian-style embed `![[shot.png]]` shows an image beside the note or in its `_assets/`, and `![[shot.png|300]]` sets its width. Click an image to see it whole; Esc or another click closes it. Keep notes and images together when moving them to another computer.
 
 If another tool or an agent changes the same file and saving conflicts, review the incoming content and your draft. Preserve any text you need before discarding an unsaved draft.
+
+A file protected against writing outside irori opens read-only. To edit it, allow writing to the file first.
 
 ## Organize files and folders
 
@@ -47,7 +50,9 @@ The Knowledge and Contents lists work like Finder or Explorer. Right-click a fil
 
 Read-only rows show only the items that apply to them.
 
-Select a row and press F2 to rename it in place. A note's name shows without `.md`, and in a file's name only the part before the extension is selected. Enter renames; Esc keeps the name. The Delete key (⌘+Delete on a Mac) deletes the row after asking.
+A folder with more than 4,000 items lists the first 4,000 and says how many more it holds. Special files such as named pipes, and files whose names contain `\`, are marked **Unavailable** and do not open.
+
+Select a row and press F2 to rename it in place; on a Mac, press Return, as in Finder (F2 there changes the screen brightness unless you hold fn), and Space opens the row. A note's name shows without `.md`, and in a file's name only the part before the extension is selected. Enter renames; Esc keeps the name. The Delete key (⌘+Delete on a Mac) deletes the row after asking.
 
 Drag a row onto a folder to move it. Drop files or folders from Finder or Explorer to copy them in. Ctrl/⌘+C, X, and V on a row copy, cut, and paste, also between Knowledge and Contents or into a [vault opened beside](workspaces.md). Files copied in Finder or Explorer paste in as well. A name already taken keeps both (`table 2.csv`); nothing is replaced.
 

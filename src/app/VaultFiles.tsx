@@ -111,6 +111,7 @@ export function VaultFiles({
             <div className="brain-identity">
               {others.length ? (
                 <DropdownMenu
+                  className="vault-picker"
                   placement="below"
                   alignment="start"
                   renderTrigger={(trigger) => (
@@ -154,6 +155,7 @@ export function VaultFiles({
             selected={file}
             connections={connections.data ?? noConnections}
             onOpen={onOpen}
+            onError={onError}
           />
         </section>
       </Pane>

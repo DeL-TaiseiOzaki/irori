@@ -37,6 +37,20 @@ const changeNames = (): Record<string, string> => ({
   U: t('競合', 'Conflict'),
 });
 
+/**
+ * Whether a home lists the knowledge folder's entries in place of the root's: while no
+ * note or folder sits beside it. Notes a folder already had beside it keep their place
+ * on the home, with the folder among them, as the tree shows them (#883); a file of
+ * another kind there, such as a log a tool wrote, does not hide the folder's notes.
+ */
+export function knowledgeInFolder(space: Space, rootKnowledge: Entry[]) {
+  const folder = knowledgeFolder(space);
+  return (
+    rootKnowledge.some((entry) => entry.path === folder && entry.directory) &&
+    !rootKnowledge.some((entry) => entry.path !== folder && (entry.directory || entry.note))
+  );
+}
+
 /** Folders before files, each by name, as a short list with the rest counted. */
 export function firstEntries(entries: Entry[], limit: number) {
   const sorted = [...entries].sort(
@@ -150,9 +164,13 @@ export function BrainHome({
   // host answering for them (ADR 083-087).
   // The layers the vault has (ADR 070): one left out has no card and no action here.
   const notes = hasLayer(space, 'Knowledge_Base');
-  const knowledgeRoot =
-    notes &&
-    roots?.entries.some((entry) => entry.path === knowledgeFolder(space) && entry.directory);
+  const hiddenFiles = useHiddenFiles();
+  const rootKnowledge = shownEntries(
+    roots?.entries.filter((entry) => entry.layer === 'Knowledge_Base') ?? [],
+    hiddenFiles,
+    space,
+  );
+  const knowledgeRoot = notes && knowledgeInFolder(space, rootKnowledge);
   const knowledgeRead = useResource(
     () => host.entries(space.scopeId, knowledgeFolder(space)),
     [space.scopeId, knowledgeFolder(space)],
@@ -161,7 +179,6 @@ export function BrainHome({
   const history = useResource(() => host.knowledgeHistory(space.scopeId), [space.scopeId], {
     refresh: revision,
   });
-  const hiddenFiles = useHiddenFiles();
   // The instruction files first; the skills have their own row below.
   const schemaEntries = shownEntries(
     (roots?.entries ?? []).filter((entry) => entry.layer === 'schema' && entry.path !== '.agents'),
@@ -176,19 +193,15 @@ export function BrainHome({
     6,
   );
   const knowledge = firstEntries(
-    shownEntries(
-      (knowledgeRoot
-        ? knowledgeRead.data
-        : roots?.entries.filter((entry) => entry.layer === 'Knowledge_Base')) ?? [],
-      hiddenFiles,
-      space,
-    ),
+    knowledgeRoot ? shownEntries(knowledgeRead.data ?? [], hiddenFiles, space) : rootKnowledge,
     8,
   );
   const runs = [...(history.data?.runs ?? [])]
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 3);
   const changes = git?.available ? git.changes : [];
+  // Past the status's list, the rest are counted (#915).
+  const changeCount = changes.length + (git?.available ? (git.omitted ?? 0) : 0);
   const category = categoryName(space.category);
   // One solid button on the home: committing while there are changes, else
   // today's note where daily notes are on, else the creation menu.
@@ -273,7 +286,7 @@ export function BrainHome({
             <Card
               icon="branch"
               title={t('変更', 'Changes')}
-              count={changes.length}
+              count={changeCount}
               className="home-changes"
               action={
                 <Button
@@ -311,9 +324,9 @@ export function BrainHome({
                   </button>
                 );
               })}
-              {changes.length > 6 && (
+              {changeCount > 6 && (
                 <small className="home-more">
-                  {t(`ほか ${changes.length - 6} 件`, `${changes.length - 6} more`)}
+                  {t(`ほか ${changeCount - 6} 件`, `${changeCount - 6} more`)}
                 </small>
               )}
             </Card>

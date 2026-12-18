@@ -55,6 +55,87 @@ const note = [
   '',
 ].join('\n');
 await writeFile(path.join(root, 'problem.md'), note);
+// A note the editor writes in another form.
+const numbered = '1) one\n2) two\n\nTitle\n=====\n\nEND\n';
+await writeFile(path.join(root, 'numbered.md'), numbered);
+// A long note, whose Markdown is slow to write.
+const long = Array.from({ length: 2000 }, (_, n) => `Paragraph ${n + 1} of a long log.\n`).join(
+  '\n',
+);
+await writeFile(path.join(root, 'long.md'), long);
+// A note written as people write Markdown elsewhere: images inside lines, `<br>`,
+// reference links, inline math, escapes and entities, headings, lists and fences
+// in their own styles, and no final line break. An edit changes only what it edits.
+const written = [
+  'Written as written',
+  '==================',
+  '',
+  '[![build](logo.png)](https://example.com/ci) and a ![logo](logo.png) inline, ![ref image][logo] too.',
+  '',
+  '- ![icon](logo.png) item with icon',
+  '- item two',
+  '',
+  '| Name | Icon |',
+  '| ---- | ---- |',
+  '| one  | ![cell](logo.png) |',
+  '| two  | line<br>break |',
+  '',
+  '> ![quoted](logo.png)',
+  '',
+  'line one<br>line two',
+  '',
+  '会議は1~2日、10:00~12:00 と 13:00~15:00 に。',
+  '',
+  'Set $S = \\{1, 2\\}$ and $a*b*c$; price \\$5 and \\$10.',
+  '',
+  'See [the docs][docs] and [docs]. snake_case, snake\\_case, #hashtag, ==mark==, F#, a<b.',
+  '',
+  'Entities &copy; &amp; &nbsp;space.',
+  '',
+  'Plain paragraph to edit.',
+  '',
+  '## Closed ##',
+  '',
+  '    indented code',
+  '',
+  '~~~python',
+  'print("x")',
+  '~~~',
+  '',
+  '`````md title="nested.md"',
+  '```',
+  'inner',
+  '```',
+  '`````',
+  '',
+  '1) first',
+  '2) second',
+  '',
+  '1. one',
+  '1. one again',
+  '',
+  '- [X] done',
+  '- [ ] todo',
+  '',
+  'first line  ',
+  'second line',
+  '',
+  'Visit https://example.com and www.example.com today.',
+  '',
+  '**_mixed_** and ~~*x*~~',
+  '',
+  '[docs]: https://example.com/docs "Docs"',
+  '[logo]: logo.png',
+  '[unused]: https://example.com/unused',
+].join('\n');
+await writeFile(path.join(root, 'written.md'), written);
+await writeFile(
+  path.join(root, 'logo.png'),
+  Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  ),
+);
 await chooseJapanese(files.dataDir);
 const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
@@ -223,6 +304,111 @@ try {
         .trimEnd(),
     );
 
+  // Undoing every change puts the file back as it was opened, not in the editor's form.
+  const numberedFile = path.join(root, 'numbered.md');
+  await page.getByRole('button', { name: 'numbered', exact: true }).click();
+  await editor.getByText('END', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('Z');
+  await expect.poll(() => readFile(numberedFile, 'utf8'), { timeout: 10000 }).toContain('ENDZ');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => readFile(numberedFile, 'utf8'), { timeout: 10000 }).toBe(numbered);
+  await expect(page.locator('.save-state[role="status"]')).toHaveText('保存済み');
+
+  // A long note's Markdown is written once typing pauses, and on demand before it is left.
+  const longFile = path.join(root, 'long.md');
+  await page.getByRole('button', { name: 'long', exact: true }).click();
+  await editor.getByText('Paragraph 1 of a long log.', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' typed');
+  await page.getByRole('button', { name: 'problem', exact: true }).click();
+  await expect(editor).not.toContainText('Paragraph 1 of a long log.');
+  await expect
+    .poll(() => readFile(longFile, 'utf8'), { timeout: 10000 })
+    .toContain('Paragraph 1 of a long log. typed\n\nParagraph 2 of a long log.\n');
+  await page.getByRole('button', { name: 'long', exact: true }).click();
+  await editor.getByText('Paragraph 2 of a long log.', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' paused');
+  await expect(page.locator('.save-state.pending')).toBeVisible();
+  await expect
+    .poll(() => readFile(longFile, 'utf8'), { timeout: 10000 })
+    .toContain('Paragraph 2 of a long log. paused\n');
+
+  // A note written elsewhere shows what it holds, and an edit changes only what it edits.
+  await page.getByRole('button', { name: 'written', exact: true }).click();
+  await expect(editor).toContainText('Written as written');
+  // Images inside a line, a list item, a table cell and a quote are all there (#879).
+  for (const alt of ['build', 'logo', 'ref image', 'icon', 'cell'])
+    await expect(editor.locator(`img[alt="${alt}"]`)).toHaveCount(1);
+  await expect(editor.locator('blockquote .milkdown-image-block img')).toHaveCount(1);
+  // A `<br>` breaks its line, in a paragraph and in a table cell (#880).
+  await expect(editor.locator('.html-break')).toHaveCount(2);
+  await expect(editor.locator('p', { hasText: 'line one' }).locator('br')).toHaveCount(1);
+  // One tilde strikes nothing through (#894).
+  await expect(editor.locator('p', { hasText: '会議は' }).locator('del')).toHaveCount(0);
+  // Inline math shows its source; escapes and entities their characters (#895, #949).
+  await expect(editor.locator('.math-inline').first()).toHaveText('$S = \\{1, 2\\}$');
+  await expect(editor.locator('p', { hasText: 'price' })).toContainText('price $5 and $10.');
+  await expect(editor.locator('p', { hasText: 'Entities' })).toContainText('Entities © & ');
+  // A table without alignment shows none, so a copy of it has none either (#963).
+  expect(
+    await editor
+      .locator('.milkdown-table-block td, .milkdown-table-block th')
+      .evaluateAll((cells) => cells.map((cell) => (cell as HTMLElement).style.textAlign)),
+  ).toEqual(['', '', '', '', '', '']);
+  const typeAtEnd = async (text: string, typed: string) => {
+    await editor.getByText(text, { exact: false }).first().click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(typed);
+  };
+  await typeAtEnd('Plain paragraph to edit.', ' Edited.');
+  await typeAtEnd('Closed', ' heading');
+  await typeAtEnd('first', ' item');
+  await typeAtEnd('print("x")', ' # x');
+  await typeAtEnd('price', ' Fine.');
+  await typeAtEnd('Entities', ' More.');
+  await typeAtEnd('done', ' today');
+  await typeAtEnd('mixed', ' y');
+  const edited = written
+    .replace('Plain paragraph to edit.', 'Plain paragraph to edit. Edited.')
+    .replace('## Closed ##', '## Closed heading ##')
+    .replace('1) first', '1) first item')
+    .replace('print("x")', 'print("x") # x')
+    .replace('and \\$10.', 'and \\$10. Fine.')
+    .replace('&nbsp;space.', '&nbsp;space. More.')
+    .replace('- [X] done', '- [X] done today')
+    .replace('~~*x*~~', '~~*x y*~~');
+  await page.keyboard.press('ControlOrMeta+s');
+  // Every other block keeps its text, and the note still ends without a line break
+  // (#896, #897, #901, #947, #948, #950–#955, #960).
+  await expect.poll(() => readFile(path.join(root, 'written.md'), 'utf8')).toBe(edited);
+  // Pasted HTML: an image keeps only its alt text, a table has no alignment (#963).
+  await typeAtEnd('Plain paragraph', '');
+  await page.keyboard.press('Enter');
+  await editor.evaluate((root) => {
+    const transfer = new DataTransfer();
+    transfer.setData(
+      'text/html',
+      '<p>see <img src="logo.png" alt="pic"> here</p><table><tr><th>h1</th><th>h2</th></tr><tr><td>c</td><td>e</td></tr></table>',
+    );
+    transfer.setData('text/plain', 'see here');
+    root.dispatchEvent(
+      new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer }),
+    );
+  });
+  await expect(editor.locator('img[alt="pic"]')).toHaveCount(1);
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect
+    .poll(() => readFile(path.join(root, 'written.md'), 'utf8'))
+    .toBe(
+      edited.replace(
+        'Edited.\n',
+        'Edited.\n\nsee ![pic](logo.png) here\n\n| h1 | h2 |\n| -- | -- |\n| c  | e  |\n',
+      ),
+    );
+  await page.screenshot({ path: 'test-results/markdown-ui-smoke-written.png' });
+
   expect(errors).toEqual([]);
   await writeFile(
     'test-results/markdown-ui-smoke.json',
@@ -238,6 +424,11 @@ try {
           'typing in a list item and a table cell shows no source; typed links and marks become pieces',
           'a double click opens a piece as its text, Backspace removes it whole; only the formula shows its source',
           'the file keeps the text, with the edits',
+          'undoing every change puts the file back byte for byte',
+          "a long note's edits are saved when typing pauses and before another note opens",
+          'images inside lines, <br>, inline math, escapes and entities show as the page shows them',
+          'an edit in a note written elsewhere changes only what it edits, to the end of the file',
+          'pasted HTML keeps an image without a title and a table without alignment',
         ],
         errors,
       },
@@ -245,7 +436,9 @@ try {
       2,
     ),
   );
-  console.log('Markdown UI checks passed: pieces, footnotes, wiki links, callouts and Mermaid.');
+  console.log(
+    'Markdown UI checks passed: pieces, footnotes, wiki links, callouts, Mermaid and notes kept as written.',
+  );
 } finally {
   await app.close();
   await rm(base, { recursive: true, force: true });

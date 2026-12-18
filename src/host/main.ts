@@ -29,6 +29,7 @@ import { hostname, tmpdir } from 'node:os';
 import chokidar, { type FSWatcher } from 'chokidar';
 import { dispatchHost, type HostHandlers } from '../domain/host-requests';
 import { webAddress } from '../domain/links';
+import { attachTextMenu } from './context-menu';
 import { FileService, watcherIgnored, watchRegistrationChanges } from './files';
 import { resolveWithin, safeRelativeParts } from './path-guard';
 import { vaultReads } from './vault-reads';
@@ -62,7 +63,9 @@ import {
 import { classify, ownContents } from '../domain/scopes';
 import type { NamedLayer } from '../domain/layers';
 import { DraftService } from './drafts';
-import { writeExclusive } from './local-json';
+import { onDamagedRecord, reportDamaged, writeExclusive, type DamagedRecord } from './local-json';
+import { damagedRecordText } from './damaged-records';
+import { friendlyFsError } from './fs-errors';
 import { UpdateService } from './updates';
 import { platformInstaller } from './update-installers';
 import { version as appVersion } from '../../package.json';
@@ -80,10 +83,11 @@ import { CloudService } from '../cloud/service';
 import { RepositoryGit } from '../cloud/repositories';
 import { WorkFolders } from './work-folders';
 import { AgentPaths } from './agent-paths';
-import { WorkspaceService, inspectRepository } from './workspaces';
+import { WorkspaceService, homeShortened, inspectRepository } from './workspaces';
 import { GitService } from '../git/service';
 import { GitHubCli } from '../git/github';
 import { gitInstalled } from '../git/process';
+import { refreshSearchPath } from '../agents/process';
 import { GitAuthorStore } from '../git/author';
 import { approveGitConfig, GitConfigApprovals } from '../git/config-approval';
 import { EnvironmentService } from './environment';
@@ -164,14 +168,28 @@ app
   .whenReady()
   .then(async () => {
     if (!ownsDeviceData) return;
+    // A device record found damaged is set aside, or kept where it is, and irori goes
+    // on without it; the person is told which file once a window is there to show it.
+    const damaged: DamagedRecord[] = [];
+    let tellDamaged = () => {};
+    onDamagedRecord((record) => {
+      damaged.push(record);
+      tellDamaged();
+    });
     const files = new FileService(app.getPath('userData'));
     await files.init();
     // Your AI's folder is the device's, not a KB's: its record is read before any run.
     const you = new YourAiService(files.dataDir);
+    const agentRecord = await you.load().catch((error) => {
+      console.warn('The irori agent record could not be read', String(error.cause ?? error));
+      reportDamaged({ file: path.join(files.dataDir, 'your-ai.json') });
+      return undefined;
+    });
     // Records written while vaults were called hibachis take the new name first (ADR 033).
-    await migrateToVault(files.dataDir, (await you.load()).root).catch((error) =>
-      console.warn('Records could not be renamed to vault', String(error)),
-    );
+    if (agentRecord)
+      await migrateToVault(files.dataDir, agentRecord.root).catch((error) =>
+        console.warn('Records could not be renamed to vault', String(error)),
+      );
     const settings = new SettingsService(app.getPath('userData'));
     // Development builds and the package smoke only check when asked.
     const allowUpdateChecks = app.isPackaged && process.env.IRORI_AUTOMATIC_UPDATE_CHECKS !== '0';
@@ -200,6 +218,7 @@ app
     /** Asks before Git runs the programs a repository's own configuration names; `where` says which repository. */
     async function approveGitPrograms(where: string, found: string[]) {
       const answer = await dialog.showMessageBox(front(), {
+        noLink: true,
         type: 'warning',
         message: t(
           'この Git リポジトリの設定はプログラムを実行します',
@@ -221,6 +240,7 @@ app
       where?: string,
     ) {
       const answer = await dialog.showMessageBox(front(), {
+        noLink: true,
         type: 'warning',
         message: t(
           'エージェントの設定に、確認なしで動く部分があります',
@@ -248,6 +268,8 @@ app
       for (const window of to ? [to] : windows)
         if (!window.isDestroyed()) window.webContents.send('irori:event', event);
     };
+    // Two windows on one draft show what either saved, not a refusal (#877).
+    drafts.onWrite = (key, revision) => emit({ type: 'draft', key, revision });
     const tabs = new WindowTabs();
     // Tabs dragged out of a window (ADR 063, 064), by the window that takes each: one opened
     // for it once it has loaded, one it was let go on at once, `x` across it. `done` tells
@@ -368,16 +390,19 @@ app
     // (ADR 081), once and before any run; a failure leaves the old records to try again
     // next start.
     const identity = new DeviceIdentity(files.dataDir);
-    const sessions = sessionsFolder((await you.load()).root);
-    await migrateConversations(files.dataDir, {
-      deviceId: () => identity.id(),
-      youId: (await you.load()).id,
-      spaceName: (scopeId) => files.list().find((space) => space.scopeId === scopeId)?.name,
-      folder: sessions,
-    }).catch((error) => console.warn('Saved conversations could not be migrated', String(error)));
-    await moveConversationFolders(files.dataDir, sessions).catch((error) =>
-      console.warn('Saved conversations could not be moved', String(error)),
-    );
+    const sessions = sessionsFolder(agentRecord?.root ?? you.defaultFolderNow());
+    // Without the irori agent's record its conversations cannot be told apart: they wait.
+    if (agentRecord) {
+      await migrateConversations(files.dataDir, {
+        deviceId: () => identity.id(),
+        youId: agentRecord.id,
+        spaceName: (scopeId) => files.list().find((space) => space.scopeId === scopeId)?.name,
+        folder: sessions,
+      }).catch((error) => console.warn('Saved conversations could not be migrated', String(error)));
+      await moveConversationFolders(files.dataDir, sessions).catch((error) =>
+        console.warn('Saved conversations could not be moved', String(error)),
+      );
+    }
     // The Schema settings take a vault's id, the irori agent's, whose folder is its
     // Schema, or the shared Schema's, kept inside that folder (ADR 027).
     const schemaFolder = async (scopeId: string) =>
@@ -441,6 +466,7 @@ app
       host?: string,
     ) {
       const answer = await dialog.showMessageBox(front(), {
+        noLink: true,
         type: 'warning',
         message: t(`「${name}」をゴミ箱に移せません`, `"${name}" cannot be moved to the trash`),
         detail: [
@@ -601,7 +627,8 @@ app
       closing: () => closing,
       error: (error) => console.warn('Watchers could not be refreshed', String(error)),
     });
-    const defaultParent = async () => path.dirname((await you.load()).root);
+    const defaultParent = async () =>
+      path.dirname((await you.load().catch(() => undefined))?.root ?? you.defaultFolderNow());
     const registerWatched = (
       root: string,
       name: string,
@@ -644,6 +671,7 @@ app
       confirm: async (command, by, kind) =>
         (
           await dialog.showMessageBox(front(), {
+            noLink: true,
             type: 'question',
             message: t(`${by} が次の操作をしようとしています`, `${by} wants to do the following`),
             detail: [
@@ -727,7 +755,7 @@ app
       trashNote: (scopeId, notePath) =>
         agentChange(scopeId, async () => {
           const doc = await files.read(scopeId, notePath);
-          await files.trashNote({ scopeId, path: notePath, hash: doc.hash });
+          await trashNote({ scopeId, path: notePath, hash: doc.hash });
         }),
       addComment: (scopeId, file, comment, by) =>
         agentChange(scopeId, () => addNoteComment(files, git, scopeId, file, comment, by)),
@@ -908,6 +936,8 @@ app
     // what names a file moves with it.
     const {
       moveNoteCarrying,
+      trashNote,
+      restoreNote,
       moveKnowledgeEntry,
       vaultMoveLinks,
       copyEntry,
@@ -1018,6 +1048,7 @@ app
       // A program, script or shortcut would run, not open: irori shows where it is instead.
       if (await launchesProgram(filename)) {
         const shown = await dialog.showMessageBox(front(), {
+          noLink: true,
           type: 'warning',
           message: t(
             'このファイルはプログラムとして実行されるおそれがあるため、irori からは開きません',
@@ -1032,6 +1063,7 @@ app
         return;
       }
       const choice = await dialog.showMessageBox(front(), {
+        noLink: true,
         type: 'question',
         message: t('外部アプリで開きますか？', 'Open in an external app?'),
         detail: shownPath(filename),
@@ -1062,7 +1094,7 @@ app
       },
       moveNote: (ref, destination, links) =>
         changeVault(ref.scopeId, organizing(), () => moveNoteCarrying(ref, destination, links)),
-      trashNote: (ref) => changeVault(ref.scopeId, organizing(), () => files.trashNote(ref)),
+      trashNote: (ref) => changeVault(ref.scopeId, organizing(), () => trashNote(ref)),
       // A restored note only comes back where nothing stands now.
       restoreNote: (id, trashId) =>
         addToVault(
@@ -1071,7 +1103,7 @@ app
             '接続の準備が終わってから復元してください。',
             'Wait for connection setup to finish before restoring.',
           ),
-          () => files.restoreNote(id, trashId),
+          () => restoreNote(id, trashId),
         ),
       restoreSource: async (source) => {
         const bytes = await knowledge.bytes(source);
@@ -1136,6 +1168,7 @@ app
           }
         }),
       gitInit: (id) => changed(id, () => git.init(id)),
+      gitRemoveLock: (...args) => changed(gitScope(args[0]), () => git.removeLock(...args)),
       githubAccount: () => git.githubAccount(),
       githubStatus: () => githubSignIn.status(),
       githubRepositories: () => github.repositories(),
@@ -1295,6 +1328,15 @@ app
         changeCloud(args[0], () => cloud.switchRepositoryBranch(...args)),
       bindLocalFolder: (...args) => addCloud(args[0], () => cloud.bindLocal(...args)),
       spaces: () => [...files.list(), ...remote.list()],
+      unavailableVaults: () =>
+        files.unavailable().map((item) => ({ ...item, root: homeShortened(item.root) })),
+      retryVault: (scopeId) =>
+        changeFiles(async () => {
+          const space = await files.retry(scopeId);
+          watch(space);
+          void cloud.connectAll(space.scopeId).catch(() => false);
+          return space;
+        }),
       remoteHosts: () => remote.hosts(),
       answerRemoteHost: (hostId, questionId, answer) => remote.answer(hostId, questionId, answer),
       sshConfigHosts: () => readSshConfigHosts(),
@@ -1315,15 +1357,16 @@ app
       },
       chooseFolder: async () => {
         const choice = await dialog.showOpenDialog(front(), {
-          properties: ['openDirectory'],
+          properties: ['openDirectory', 'createDirectory'],
           title: t('KBフォルダを選択', 'Choose a KB folder'),
         });
         return choice.canceled ? null : choice.filePaths[0];
       },
-      setupCheck: async () => ({
-        git: await gitInstalled(files.dataDir),
-        parent: await defaultParent(),
-      }),
+      setupCheck: async () => {
+        // Git installed while irori runs is found on Windows too (Check again).
+        await refreshSearchPath(true);
+        return { git: await gitInstalled(files.dataDir), parent: await defaultParent() };
+      },
       prepareSetupFolder: async () => {
         const parent = await defaultParent();
         await mkdir(parent, { recursive: true });
@@ -1530,6 +1573,7 @@ app
       stageAttachment: (name, bytes) => agents.attachments.stage(name, bytes),
       discardAttachment: (id) => agents.attachments.discard(id),
       attachmentImage: (id) => agents.attachments.image(id),
+      attachmentHere: (id) => agents.attachments.here(id),
       openAttachment: async (id) => openFile(await agents.attachments.opened(id)),
       // The field to type into has the focus already; the system's dictation types there.
       dictate: () => startDictation(),
@@ -1852,6 +1896,11 @@ app
         return terminal;
       };
       const id = window.webContents.id;
+      const elsewhere = (workspace: Awaited<ReturnType<WorkspaceService['save']>>) => {
+        for (const other of windows)
+          if (other !== window) emit({ type: 'vaults', workspace }, other);
+        return workspace;
+      };
       const own = onHosts({
         ...handlers,
         showWorkspace: (id) => {
@@ -1885,6 +1934,10 @@ app
           for (const other of windows) if (other !== window) emit({ type: 'windows' }, other);
         },
         otherWindows: () => tabs.elsewhere(id),
+        // Another window's tab of the workspace takes its new name, vaults and groups (#891).
+        saveWorkspace: async (...args) => elsewhere(await handlers.saveWorkspace(...args)),
+        saveWorkspaceGroups: async (...args) =>
+          elsewhere(await handlers.saveWorkspaceGroups(...args)),
         // One window asks what `ssh` asks; the others show the host as waiting.
         remoteHosts: () => {
           const hosts = remote.hosts();
@@ -1934,7 +1987,8 @@ app
           throw Error('Untrusted renderer');
         return { ok: true, value: await dispatchFor(window)(method, args) };
       } catch (error) {
-        return { ok: false, error: String(error) };
+        // A file-system refusal names the file inside its vault, not Node's absolute path.
+        return { ok: false, error: String(friendlyFsError(error, files.list())) };
       }
     });
     // One shutdown at a time, whether the last window is closing or an update restarts irori.
@@ -1950,6 +2004,7 @@ app
     async function shutDown(restart?: () => Promise<void>) {
       if (git.busy) {
         await dialog.showMessageBox(front(), {
+          noLink: true,
           message: restart
             ? t(
                 'Git 操作の完了後に再起動してください。',
@@ -1966,6 +2021,7 @@ app
       for (const window of windows) if (!(await flushDraft(window))) return false;
       if (agents.anyBusy || terminals.busy || routines.busy) {
         const answer = await dialog.showMessageBox(front(), {
+          noLink: true,
           message: restart
             ? t(
                 '実行中のエージェント・ルーティン・ターミナルを停止して再起動しますか？',
@@ -2102,6 +2158,7 @@ app
       const share = await windowShare(window);
       if (share.running.length || share.conversations.length || share.terminals.length) {
         const answer = await dialog.showMessageBox(window, {
+          noLink: true,
           message: t(
             'このウィンドウだけで開いているエージェント・ターミナルを停止して閉じますか？',
             'Stop the agents and terminals open only in this window and close it?',
@@ -2206,6 +2263,8 @@ app
       window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
       // A drive or sync app often gets ready while irori is in the background.
       window.on('focus', () => void cloud.retry(undefined, true));
+      // So does a program installed meanwhile: Windows keeps irori's Path as it started.
+      window.on('focus', () => void refreshSearchPath());
       window.on('focus', () =>
         fronts.splice(0, fronts.length, window, ...fronts.filter((other) => other !== window)),
       );
@@ -2226,6 +2285,7 @@ app
       window.webContents.on('render-process-gone', stopRendererSessions);
       window.webContents.on('did-start-loading', stopRendererSessions);
       window.webContents.on('will-navigate', (event) => event.preventDefault());
+      attachTextMenu(window.webContents);
       window.webContents.session.setPermissionRequestHandler((_wc, _permission, callback) =>
         callback(false),
       );
@@ -2331,9 +2391,27 @@ app
         click: () => void createWindow().loaded.catch((error) => console.error(error)),
       };
       const mac = process.platform === 'darwin';
+      // macOS keeps Settings… in the app menu, under About, with ⌘, beside it.
+      const appMenu = [
+        { role: 'about' as const },
+        { type: 'separator' as const },
+        {
+          label: t('設定…', 'Settings…'),
+          accelerator: 'Command+,',
+          click: () => emit({ type: 'openSettings' }, front()),
+        },
+        { type: 'separator' as const },
+        { role: 'services' as const },
+        { type: 'separator' as const },
+        { role: 'hide' as const },
+        { role: 'hideOthers' as const },
+        { role: 'unhide' as const },
+        { type: 'separator' as const },
+        { role: 'quit' as const },
+      ];
       Menu.setApplicationMenu(
         Menu.buildFromTemplate([
-          ...(mac ? [{ role: 'appMenu' as const }] : []),
+          ...(mac ? [{ label: app.name, submenu: appMenu }] : []),
           {
             label: t('ファイル', 'File'),
             submenu: [
@@ -2364,9 +2442,50 @@ app
     })();
     updates.setAutomaticChecks(allowUpdateChecks && device.automaticUpdateChecks);
     await createWindow().loaded;
+    let telling = false;
+    tellDamaged = () => {
+      if (telling || !damaged.length) return;
+      telling = true;
+      void (async () => {
+        while (damaged.length) {
+          const records = damaged.splice(0);
+          const answer = await dialog.showMessageBox(front(), {
+            type: 'warning',
+            message: t(
+              'irori の記録ファイルを読み込めませんでした',
+              'irori could not read some of its records',
+            ),
+            detail: records.map((record) => damagedRecordText(record, files.dataDir)).join('\n\n'),
+            buttons: [t('OK', 'OK'), t('フォルダを表示', 'Show in folder')],
+            defaultId: 0,
+            cancelId: 0,
+            noLink: true,
+          });
+          if (answer.response === 1) shell.showItemInFolder(records[0].backup ?? records[0].file);
+        }
+      })()
+        .catch((error) => console.warn('Damaged records could not be shown', String(error)))
+        .finally(() => {
+          telling = false;
+        });
+    };
+    tellDamaged();
   })
   .catch((error) => {
     console.error(error);
+    // Never a start that ends without a word: what stopped it is shown before irori quits.
+    dialog.showErrorBox(
+      t('irori を起動できませんでした', 'irori could not start'),
+      error instanceof Error ? error.message : String(error),
+    );
     app.exit(1);
   });
 app.on('window-all-closed', () => app.quit());
+// macOS reopens irori from its Dock icon or the app switcher with no window shown, as when its
+// window is minimized: the window comes back, as the system's own apps do.
+app.on('activate', (_event, visible) => {
+  if (visible) return;
+  const window = [...windows].at(-1);
+  if (window?.isMinimized()) window.restore();
+  window?.show();
+});

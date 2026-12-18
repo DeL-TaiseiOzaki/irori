@@ -381,7 +381,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     dailyNote: (id) => changeFiles(() => openDailyNote(files, id)),
     moveNote: (ref, destination, links) =>
       changeVault(ref.scopeId, organizing(), () => edits.moveNoteCarrying(ref, destination, links)),
-    trashNote: (ref) => changeVault(ref.scopeId, organizing(), () => files.trashNote(ref)),
+    trashNote: (ref) => changeVault(ref.scopeId, organizing(), () => edits.trashNote(ref)),
     // A restored note only comes back where nothing stands now.
     restoreNote: (id, trashId) =>
       addToVault(
@@ -390,7 +390,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
           '接続の準備が終わってから復元してください。',
           'Wait for connection setup to finish before restoring.',
         ),
-        () => files.restoreNote(id, trashId),
+        () => edits.restoreNote(id, trashId),
       ),
     addNoteComment: (id, rel, comment) =>
       changeFiles(() => addNoteComment(files, git, id, rel, comment)),
@@ -474,6 +474,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     gitSwitchBranch: (...args) => changed(gitScope(args[0]), () => git.switchBranch(...args)),
     gitResolve: (...args) => changed(gitScope(args[0]), () => git.resolve(...args)),
     gitInit: (id) => changed(id, () => git.init(id)),
+    gitRemoveLock: (...args) => changed(gitScope(args[0]), () => git.removeLock(...args)),
     gitSubmoduleInit: (...args) => changed(args[0], () => git.initSubmodules(...args)),
     gitSubmoduleAdd: (...args) => changed(args[0], () => git.addSubmodule(...args)),
     saveHostGitAuthor: async (scopeId, identity) => {
