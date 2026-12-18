@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { FileService } from '../src/host/files';
+import { FileService, entryLimit } from '../src/host/files';
 import { SearchService } from '../src/host/search';
 
 async function fixture(t: TestContext) {
@@ -69,3 +69,26 @@ test(
     await assert.rejects(files.moveEntry(id, 'plain.md', 'pl\\ain.md'), /扱えるパスではありません/);
   },
 );
+
+test('A folder past the listing limit lists its first entries and says how many more (#916)', async (t) => {
+  const { files, id, root } = await fixture(t);
+  const big = path.join(root, 'big');
+  await mkdir(path.join(big, 'a folder'), { recursive: true });
+  const names = Array.from(
+    { length: entryLimit + 2 },
+    (_, i) => `note ${String(i).padStart(5, '0')}.md`,
+  );
+  for (let start = 0; start < names.length; start += 500)
+    await Promise.all(
+      names.slice(start, start + 500).map((name) => writeFile(path.join(big, name), 'needle')),
+    );
+  const listed = await files.entries(id, 'big');
+  assert.equal(listed.length, entryLimit);
+  // The explorer's order: folders first, then names.
+  assert.equal(listed[0].name, 'a folder');
+  assert.equal(listed[1].name, 'note 00000.md');
+  assert.equal(listed.at(-1)!.more, 3);
+  assert.equal(listed.filter((entry) => entry.more).length, 1);
+  // A search walking it knows it did not see every file.
+  assert.equal((await new SearchService(files).search(id, 'needle')).incomplete, true);
+});

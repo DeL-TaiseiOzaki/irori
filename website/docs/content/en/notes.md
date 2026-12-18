@@ -47,7 +47,7 @@ The Knowledge and Contents lists work like Finder or Explorer. Right-click a fil
 
 Read-only rows show only the items that apply to them.
 
-Special files such as named pipes, and files whose names contain `\`, are marked **Unavailable** and do not open.
+A folder with more than 4,000 items lists the first 4,000 and says how many more it holds. Special files such as named pipes, and files whose names contain `\`, are marked **Unavailable** and do not open.
 
 Select a row and press F2 to rename it in place. A note's name shows without `.md`, and in a file's name only the part before the extension is selected. Enter renames; Esc keeps the name. The Delete key (⌘+Delete on a Mac) deletes the row after asking.
 

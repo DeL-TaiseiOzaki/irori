@@ -84,6 +84,8 @@ function pathInside(rel: string) {
 }
 /** A name the explorer lists but `relative` refuses: `\` is a separator on Windows (#914). */
 const unsupportedName = (name: string) => name.includes('\\');
+/** The most entries one folder lists; past it the explorer says how many more there are (#916). */
+export const entryLimit = 4000;
 const declaration = z.object({
   schemaVersion: z.literal(1),
   scopeId: z.uuid(),
@@ -1038,10 +1040,21 @@ export class FileService {
     const cloudEntries = await this.cloud?.rootEntries(id, rel);
     if (cloudEntries) return cloudEntries;
     const dir = await this.resolve(id, rel, true);
-    const files = (await fs.readdir(dir, { withFileTypes: true })).filter(
+    let files = (await fs.readdir(dir, { withFileTypes: true })).filter(
       (f) => !['.git', 'node_modules'].includes(f.name),
     );
-    if (files.length > 4000) throw Error('This directory exceeds the initial 4,000-entry limit');
+    // A folder past the limit lists its first entries in the explorer's order, and
+    // says how many more it holds, rather than nothing at all (#916).
+    const more = Math.max(0, files.length - entryLimit);
+    if (more) {
+      const collator = new Intl.Collator();
+      files = files
+        .sort(
+          (a, b) =>
+            Number(b.isDirectory()) - Number(a.isDirectory()) || collator.compare(a.name, b.name),
+        )
+        .slice(0, entryLimit);
+    }
     const out: Entry[] = [];
     for (const f of files) {
       const p = rel ? `${rel}/${f.name}` : f.name;
@@ -1091,9 +1104,9 @@ export class FileService {
             note: false,
             blocked: this.cloud ? undefined : t('未接続', 'Not connected'),
           });
-    return out.sort(
-      (a, b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name),
-    );
+    out.sort((a, b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name));
+    if (more && out.length) out[out.length - 1].more = more;
+    return out;
   }
   async read(id: string, rel: string): Promise<Document> {
     if (classify(this.get(id), rel) === 'contents' && this.cloud?.document)

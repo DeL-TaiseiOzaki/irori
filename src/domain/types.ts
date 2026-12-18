@@ -100,6 +100,11 @@ export interface Entry {
   upload?: string;
   /** In a contents folder but named by no connection; the connection dialog registers or removes it. */
   stray?: boolean;
+  /**
+   * On the last entry of a folder listed only in part: how many more entries the
+   * folder holds that the listing leaves out (#916).
+   */
+  more?: number;
 }
 /**
  * A file or folder the explorer adds. A file with `bytes`, or a folder with

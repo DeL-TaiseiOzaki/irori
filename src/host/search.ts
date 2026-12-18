@@ -192,6 +192,8 @@ export class SearchService {
             more = false;
             break;
           }
+          // A folder listed in part leaves the rest unsearched (#916).
+          if (entry.more) result.incomplete = true;
           if (entry.blocked || !searchable(space, entry.path)) continue;
           if (entry.directory) directories.push(entry.path);
           else if (include.test(entry.path)) pending.push(entry);
@@ -375,6 +377,8 @@ export class SearchService {
       const pending: Entry[] = [];
       for (const entry of entries) {
         if (++visited > this.limits.entries) return { incomplete: true };
+        // A folder listed in part was not checked whole (#916).
+        if (entry.more) incomplete = true;
         if (entry.blocked || !searchable(space, entry.path)) continue;
         if (entry.directory) {
           if (descend(entry.path)) directories.push(entry.path);
