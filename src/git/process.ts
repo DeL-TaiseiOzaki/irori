@@ -116,14 +116,61 @@ export class GitError extends Error {
  * own features wait for it.
  */
 export class GitMissingError extends Error {
-  constructor() {
+  /** `developerTools`: macOS's own `git` answered that its Command Line Tools are not installed. */
+  constructor(developerTools = false) {
     super(
-      t(
-        'Git が見つかりません。Git をインストールすると、履歴・同期が使えるようになります。',
-        'Git was not found. Install Git to use history and sync.',
-      ),
+      developerTools
+        ? t(
+            'Git が見つかりません。macOS の「コマンドライン・デベロッパ・ツール」をインストールすると、履歴・同期が使えるようになります。macOS が表示するインストールの確認から入れられます。',
+            'Git was not found. Install the macOS Command Line Developer Tools to use history and sync; the installation prompt macOS shows installs them.',
+          )
+        : t(
+            'Git が見つかりません。Git をインストールすると、履歴・同期が使えるようになります。',
+            'Git was not found. Install Git to use history and sync.',
+          ),
     );
   }
+}
+
+/** Git commands that may run a repository's hooks, whose output is the hooks' rather than Git's. */
+const hookCommands = new Set([
+  'am',
+  'checkout',
+  'cherry-pick',
+  'clone',
+  'commit',
+  'fetch',
+  'gc',
+  'merge',
+  'pull',
+  'push',
+  'rebase',
+  'revert',
+  'submodule',
+  'switch',
+]);
+
+/**
+ * Whether a failed Git command was macOS's `/usr/bin/git` without the Command Line
+ * Tools: a stand-in that starts, asks macOS to install the tools and fails with
+ * xcrun's or xcode-select's words instead of running Git. Such a Mac has no Git.
+ * A command that may run hooks is not read this way, since a hook's own tool can
+ * answer the same.
+ */
+export function noDeveloperTools(args: string[], diagnostic: string, platform = process.platform) {
+  if (platform !== 'darwin') return false;
+  const command = args.find((arg, i) => !arg.startsWith('-') && args[i - 1] !== '-c');
+  if (command && hookCommands.has(command)) return false;
+  const first =
+    diagnostic
+      .split(/\r\n|\r|\n/)
+      .map((line) => line.trim())
+      .find(Boolean) ?? '';
+  return (
+    /^xcrun: error: (?:invalid active developer path|active developer path .* does not exist|unable to find utility "git")/i.test(
+      first,
+    ) || /^xcode-select: (?:note|error): no developer tools were found/i.test(first)
+  );
 }
 
 /** The GitHub CLI executable on the PATH irori gives child processes, if installed. */
@@ -303,7 +350,10 @@ export class GitProcess {
         void (async () => {
           await stopping;
           if (failure) throw failure;
-          if (!(options.codes ?? [0]).includes(code ?? -1)) throw new GitError(code, diagnostic);
+          if (!(options.codes ?? [0]).includes(code ?? -1)) {
+            if (noDeveloperTools(args, diagnostic)) throw new GitMissingError(true);
+            throw new GitError(code, diagnostic);
+          }
           return Buffer.concat(chunks).toString('utf8');
         })()
           .finally(() => this.children.delete(child))

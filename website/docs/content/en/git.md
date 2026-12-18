@@ -13,6 +13,8 @@ A commit records local history; it has not been sent to a remote yet. Partial st
 
 Without Git installed you can still create and open vaults and edit notes. **Changes** says Git is not installed, and history, sync and getting a vault from GitHub are unavailable. Once you install Git, **Start Git** appears there and begins that vault's history.
 
+On a Mac, Git comes with the Command Line Developer Tools. Until they are installed, **Changes** says Git is not installed, and macOS may offer to install them; installing them from that prompt is enough.
+
 ## Sync with a remote
 
 **Fetch**, in the **More Git actions** menu, receives remote history. **Pull** brings it in when the working tree is clean and the branch can fast-forward.

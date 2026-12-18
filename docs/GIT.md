@@ -148,7 +148,11 @@ another repository or with a `.git` entry Git cannot read is not offered it.
 
 Since 0.3.13 Git is optional for notes. When the `git` executable cannot be
 started because it is not on the PATH irori gives child processes (`ENOENT`),
-`GitProcess` raises `GitMissingError` instead of a generic start failure, and:
+`GitProcess` raises `GitMissingError` instead of a generic start failure. On
+macOS, `/usr/bin/git` without the Command Line Tools is a stand-in that starts,
+asks macOS to install them and fails with xcrun's or xcode-select's message;
+such a failure of a command that cannot run hooks raises
+`GitMissingError` too, naming the Command Line Developer Tools. Then:
 
 - `inspectRepository` reports every folder, including one with a `.git`
   entry, as an ordinary `folder` that can be registered, with a detail saying
