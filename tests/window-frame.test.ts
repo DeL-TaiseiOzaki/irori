@@ -100,3 +100,28 @@ test('a tab let go on the title bar of the window seen there joins it', () => {
   assert.equal(stripUnder({ x: 10, y: titleBarHeight }, [first], 'second'), 'first');
   assert.equal(stripUnder({ x: 980, y: 10 }, [first], 'second'), undefined);
 });
+
+test("the host's dialogs look like the system's own on every platform", async () => {
+  const host = await readFile(new URL('../src/host/main.ts', import.meta.url), 'utf8');
+  /** Each dialog's options, from the call to the brace that closes them. */
+  const calls = (name: string) =>
+    host
+      .split(`dialog.${name}(`)
+      .slice(1)
+      .map((rest) => {
+        let depth = 0;
+        for (let at = rest.indexOf('{'); at < rest.length; at++) {
+          if (rest[at] === '{') depth++;
+          if (rest[at] === '}' && --depth === 0) return rest.slice(0, at + 1);
+        }
+        return rest;
+      });
+  // Windows draws buttons not named OK, Cancel and the like as command links without `noLink`.
+  const asked = calls('showMessageBox').filter((options) => options.includes('buttons:'));
+  assert.ok(asked.length > 0);
+  for (const options of asked) assert.match(options, /noLink: true/);
+  // A macOS folder picker offers New Folder only when it is asked to.
+  const pickers = calls('showOpenDialog').filter((options) => options.includes('openDirectory'));
+  assert.ok(pickers.length > 0);
+  for (const options of pickers) assert.match(options, /'createDirectory'/);
+});

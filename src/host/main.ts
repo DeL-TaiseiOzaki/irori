@@ -200,6 +200,7 @@ app
     /** Asks before Git runs the programs a repository's own configuration names; `where` says which repository. */
     async function approveGitPrograms(where: string, found: string[]) {
       const answer = await dialog.showMessageBox(front(), {
+        noLink: true,
         type: 'warning',
         message: t(
           'この Git リポジトリの設定はプログラムを実行します',
@@ -221,6 +222,7 @@ app
       where?: string,
     ) {
       const answer = await dialog.showMessageBox(front(), {
+        noLink: true,
         type: 'warning',
         message: t(
           'エージェントの設定に、確認なしで動く部分があります',
@@ -441,6 +443,7 @@ app
       host?: string,
     ) {
       const answer = await dialog.showMessageBox(front(), {
+        noLink: true,
         type: 'warning',
         message: t(`「${name}」をゴミ箱に移せません`, `"${name}" cannot be moved to the trash`),
         detail: [
@@ -644,6 +647,7 @@ app
       confirm: async (command, by, kind) =>
         (
           await dialog.showMessageBox(front(), {
+            noLink: true,
             type: 'question',
             message: t(`${by} が次の操作をしようとしています`, `${by} wants to do the following`),
             detail: [
@@ -1018,6 +1022,7 @@ app
       // A program, script or shortcut would run, not open: irori shows where it is instead.
       if (await launchesProgram(filename)) {
         const shown = await dialog.showMessageBox(front(), {
+          noLink: true,
           type: 'warning',
           message: t(
             'このファイルはプログラムとして実行されるおそれがあるため、irori からは開きません',
@@ -1032,6 +1037,7 @@ app
         return;
       }
       const choice = await dialog.showMessageBox(front(), {
+        noLink: true,
         type: 'question',
         message: t('外部アプリで開きますか？', 'Open in an external app?'),
         detail: shownPath(filename),
@@ -1315,7 +1321,7 @@ app
       },
       chooseFolder: async () => {
         const choice = await dialog.showOpenDialog(front(), {
-          properties: ['openDirectory'],
+          properties: ['openDirectory', 'createDirectory'],
           title: t('KBフォルダを選択', 'Choose a KB folder'),
         });
         return choice.canceled ? null : choice.filePaths[0];
@@ -1950,6 +1956,7 @@ app
     async function shutDown(restart?: () => Promise<void>) {
       if (git.busy) {
         await dialog.showMessageBox(front(), {
+          noLink: true,
           message: restart
             ? t(
                 'Git 操作の完了後に再起動してください。',
@@ -1966,6 +1973,7 @@ app
       for (const window of windows) if (!(await flushDraft(window))) return false;
       if (agents.anyBusy || terminals.busy || routines.busy) {
         const answer = await dialog.showMessageBox(front(), {
+          noLink: true,
           message: restart
             ? t(
                 '実行中のエージェント・ルーティン・ターミナルを停止して再起動しますか？',
@@ -2102,6 +2110,7 @@ app
       const share = await windowShare(window);
       if (share.running.length || share.conversations.length || share.terminals.length) {
         const answer = await dialog.showMessageBox(window, {
+          noLink: true,
           message: t(
             'このウィンドウだけで開いているエージェント・ターミナルを停止して閉じますか？',
             'Stop the agents and terminals open only in this window and close it?',
