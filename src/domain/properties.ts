@@ -119,6 +119,14 @@ export function splitPage(text: string): SplitPage {
 }
 
 /**
+ * The blank lines between a page's frontmatter and its text. The rich view edits
+ * the text alone and would drop them from its start, so they stay with the head.
+ */
+export function blankLinesAfterHead(page: SplitPage): string {
+  return page.head ? /^(?:[ \t]*\r?\n)*/.exec(page.body)![0] : '';
+}
+
+/**
  * The head for `yaml`, in the page's own line endings and BOM. The YAML is kept
  * as given, so a trailing blank line typed into the raw view survives the round
  * trip through `splitPage`.

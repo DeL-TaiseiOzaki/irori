@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
-import { splitPage } from '../src/domain/properties';
+import { blankLinesAfterHead, splitPage } from '../src/domain/properties';
 import { preserveTree, writingStyle, type Mdast } from '../src/editor/pieces';
 
 /** The editor's top-level blocks for a note outside Knowledge, frontmatter included. */
@@ -37,4 +37,19 @@ test('A note that opens with a divider followed by a blank line has no frontmatt
     assert.equal(split.head + split.body, text);
   }
   assert.deepEqual(blocks('---\ntitle: x\n---\n\nbody\n'), ['iroriLiteral', 'paragraph']);
+});
+
+test('The blank lines between the frontmatter and the text stay with the head', () => {
+  for (const [text, gap] of [
+    ['---\ntitle: x\n---\n\nbody\n\nEND\n', '\n'],
+    ['---\r\ntitle: x\r\n---\r\n\r\nbody\r\n', '\r\n'],
+    ['\uFEFF---\ntitle: x\n---\n \n\nbody\n', ' \n\n'],
+    ['---\ntitle: x\n---\nbody\n', ''],
+    // Without frontmatter there is no head to keep them.
+    ['\nbody\n', ''],
+  ]) {
+    const page = splitPage(text);
+    assert.equal(blankLinesAfterHead(page), gap, JSON.stringify(text));
+    assert.ok(page.body.startsWith(gap));
+  }
 });
