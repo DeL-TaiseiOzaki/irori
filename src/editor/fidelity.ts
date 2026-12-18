@@ -1,5 +1,13 @@
 import type { Ctx, MilkdownPlugin } from '@milkdown/kit/ctx';
-import { InitReady, remarkPluginsCtx, remarkStringifyOptionsCtx } from '@milkdown/kit/core';
+import {
+  InitReady,
+  SerializerReady,
+  remarkCtx,
+  remarkPluginsCtx,
+  remarkStringifyOptionsCtx,
+  schemaCtx,
+  serializerCtx,
+} from '@milkdown/kit/core';
 import {
   bulletListSchema,
   codeBlockSchema,
@@ -18,8 +26,10 @@ import {
   tableCellSchema,
   tableHeaderSchema,
 } from '@milkdown/kit/preset/gfm';
-import type { DOMOutputSpec, NodeSpec } from '@milkdown/kit/prose/model';
+import type { DOMOutputSpec, Node, NodeSpec } from '@milkdown/kit/prose/model';
+import { Plugin, PluginKey } from '@milkdown/kit/prose/state';
 import type { MarkSchema, NodeSchema, RemarkPlugin } from '@milkdown/kit/transformer';
+import { $prose } from '@milkdown/kit/utils';
 import {
   readAsWritten,
   type WrittenNode,
@@ -27,14 +37,16 @@ import {
   type WrittenStyle,
 } from './as-written';
 import { writingStyle } from './pieces';
-import { noteStyle, writeBreak, writeRoot, writeText } from './writing';
+import { Unchanged, openedBlocks } from './unchanged';
+import { keepEnding, noteStyle, writeBreak, writeRoot, writeText } from './writing';
 
 /*
  * The rich editor's reading and writing of Markdown, configured so that what an
  * edit saves is the note as written with the edit in it (ADR 003's round trip):
  * an image inside a line, a reference link and its definition, inline math, an
  * escape, a code fence's attributes, a table without alignment and a URL written
- * bare all stay as they are, and headings, lists and code blocks keep their markers.
+ * bare all stay as they are, headings, lists and code blocks keep their markers,
+ * and blocks the edit did not touch keep their text.
  */
 
 /** A named character reference as the editor's Markdown parser reads it, once per name. */
@@ -354,6 +366,50 @@ const tableHeaderAlignment = tableHeaderSchema.extendSchema(
   (previous) => (ctx) => withoutAlignment(previous(ctx)),
 );
 
+/**
+ * The serializer, wrapped so that top-level blocks still as the note opened them
+ * are written as the text they were read from (`unchanged.ts`), and the end of
+ * the note stays as it was. `source` is the note's text as the editor opened it.
+ */
+function keepUnchanged(source: string): MilkdownPlugin[] {
+  let opened: Node | undefined;
+  const capture = $prose(
+    () =>
+      new Plugin({
+        key: new PluginKey('irori-opened'),
+        state: {
+          init: (_config, state) => {
+            opened ??= state.doc;
+            return null;
+          },
+          apply: (_transaction, value) => value,
+        },
+      }),
+  );
+  const writer: MilkdownPlugin = (ctx) => async () => {
+    await ctx.wait(SerializerReady);
+    const serialize = ctx.get(serializerCtx);
+    const together = (nodes: Node[]) =>
+      serialize(ctx.get(schemaCtx).topNodeType.create(null, nodes));
+    let unchanged: Unchanged | null | undefined;
+    ctx.set(serializerCtx, (doc) => {
+      if (opened && unchanged === undefined) {
+        let blocks: ReturnType<typeof openedBlocks>;
+        try {
+          const remark = ctx.get(remarkCtx);
+          const tree = remark.runSync(remark.parse(source), source);
+          blocks = openedBlocks(tree as never, opened, source);
+        } catch {
+          blocks = undefined;
+        }
+        unchanged = blocks ? new Unchanged(opened, source, blocks, together) : null;
+      }
+      return keepEnding(unchanged ? unchanged.write(doc) : serialize(doc), source);
+    });
+  };
+  return [capture, writer];
+}
+
 /** How the note writes, for the serializer; `text` is the note as opened. */
 export function configureWriting(ctx: Ctx, text: string) {
   const { breaks, definitions, ...style } = noteStyle(text);
@@ -372,8 +428,8 @@ export function configureWriting(ctx: Ctx, text: string) {
   ctx.set(remarkGFMPlugin.options.key, { singleTilde: false });
 }
 
-/** The plugins that read and write a note as written. */
-export function asWritten(): MilkdownPlugin[] {
+/** The plugins that read and write a note as written; `text` is the note as opened. */
+export function asWritten(text: string): MilkdownPlugin[] {
   return [
     readFirst,
     inlineImage,
@@ -388,5 +444,6 @@ export function asWritten(): MilkdownPlugin[] {
     strikethroughNesting,
     tableCellAlignment,
     tableHeaderAlignment,
+    keepUnchanged(text),
   ].flat();
 }

@@ -768,7 +768,7 @@ export function Editor({
       .use(literalBlock)
       .use(inlinePiece)
       .use(imageAlt)
-      .use(asWritten())
+      .use(asWritten(encoding.body))
       .use(imageOnEmptyLine)
       .use(embedView(() => resolveImageRef.current))
       .use(literalView)

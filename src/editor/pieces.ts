@@ -136,18 +136,29 @@ export function preserveTree(tree: { children: unknown[] }, source: string) {
   tree.children = (tree.children as Mdast[]).flatMap((node) => {
     const start = node.position?.start.offset ?? 0;
     const end = node.position?.end.offset ?? start;
+    // Each block made here keeps its place in the text, so an unchanged one is
+    // written back as that text (unchanged.ts).
     if (frontmatter && start < frontmatter.length)
-      return start === 0 ? [{ type: 'iroriLiteral', value: frontmatter.trimEnd() }] : [];
+      return start === 0
+        ? [
+            {
+              type: 'iroriLiteral',
+              value: frontmatter.trimEnd(),
+              position: { start: { offset: 0 }, end: { offset: frontmatter.trimEnd().length } },
+            },
+          ]
+        : [];
     const raw = source.slice(start, end);
     // Crepe serializes empty paragraphs as HTML breaks; display document spacing.
-    if (/^<br\s*\/?>(?:\s*)$/i.test(raw.trim())) return [{ type: 'paragraph', children: [] }];
+    if (/^<br\s*\/?>(?:\s*)$/i.test(raw.trim()))
+      return [{ type: 'paragraph', children: [], position: node.position }];
     if (node.type === 'code' || !literalSyntax.test(raw)) return [node];
     // A definition, `[^name]: text`, is the editor's footnote block; its name is no piece.
     const body = node.type === 'footnoteDefinition' ? raw.replace(/^\[\^[^\]\s]+\]:/, '') : raw;
     const written = [...body.matchAll(writtenPieces)].map((match) => match[0]);
     if (!literalSyntax.test(body.replace(writtenPieces, '')) && toPieces(node, written))
       return [node];
-    return [{ type: 'iroriLiteral', value: raw }];
+    return [{ type: 'iroriLiteral', value: raw, position: node.position }];
   });
 }
 

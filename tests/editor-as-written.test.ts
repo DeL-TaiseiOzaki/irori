@@ -4,6 +4,7 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkStringify from 'remark-stringify';
 import remarkGfm from 'remark-gfm';
+import { Schema, type Node } from '@milkdown/kit/prose/model';
 import { readAsWritten, type WrittenNode } from '../src/editor/as-written';
 import {
   preserveTree,
@@ -12,12 +13,14 @@ import {
   writingStyle,
   type Mdast,
 } from '../src/editor/pieces';
-import { noteStyle, writeBreak, writeRoot, writeText } from '../src/editor/writing';
+import { Unchanged, openedBlocks } from '../src/editor/unchanged';
+import { keepEnding, noteStyle, writeBreak, writeRoot, writeText } from '../src/editor/writing';
 
 // The rich editor's reading and writing of Markdown below its document: what
 // readAsWritten keeps of how a note is written, and what the writer configured as
 // the editor configures it (fidelity.ts) writes back. Each block here is written
-// again, as an edit inside it writes it.
+// again, as an edit inside it writes it; blocks an edit does not touch keep their
+// text (Unchanged, below).
 
 const parser = unified().use(remarkParse).use(remarkGfm, { singleTilde: false });
 const decode = (reference: string) =>
@@ -57,7 +60,7 @@ function rewrite(source: string) {
     } as never)
     .use(remarkGfm, { singleTilde: false })
     .stringify({ type: 'root', children: (tree.children as Mdast[]).map(asHtml) } as never);
-  return String(written);
+  return keepEnding(String(written), source);
 }
 
 test('A note is written back as written when every block is written again', () => {
@@ -265,4 +268,81 @@ test("A note's own style is the one new blocks are written in", () => {
     [true, '~', ')', false, 'spaces'],
   );
   assert.equal(style.definitions, true);
+});
+
+test('The end of a note stays as it was opened (#960)', () => {
+  assert.equal(keepEnding('Text\n', 'Text'), 'Text');
+  assert.equal(keepEnding('Text\n', 'Text\n\n'), 'Text\n\n');
+  assert.equal(keepEnding('Edited\n', 'Text\n'), 'Edited\n');
+  assert.equal(keepEnding('New\n', ''), 'New\n');
+  assert.equal(keepEnding('', 'Text'), '');
+});
+
+// A document of top-level blocks, written as a block per paragraph.
+const schema = new Schema({
+  nodes: {
+    doc: { content: 'block+' },
+    paragraph: { group: 'block', content: 'text*' },
+    heading: { group: 'block', content: 'text*' },
+    bullet_list: { group: 'block', content: 'text*' },
+    text: {},
+  },
+});
+const block = (type: string, text: string) => schema.node(type, null, [schema.text(text)]);
+const serialize = (nodes: Node[]) =>
+  `${nodes
+    .map((node) =>
+      node.type.name === 'heading'
+        ? `# ${node.textContent}`
+        : node.type.name === 'bullet_list'
+          ? `- ${node.textContent}`
+          : node.textContent,
+    )
+    .join('\n\n')}\n`;
+
+test('Blocks an edit did not touch keep their text; edited ones are written again', () => {
+  const source = 'Title\n=====\n\nFirst  para\n\n* item\n\n\n\nLast &amp; one';
+  const tree = parser.parse(source) as unknown as { children: WrittenNode[] };
+  const opened = schema.node('doc', null, [
+    block('heading', 'Title'),
+    block('paragraph', 'First para'),
+    block('bullet_list', 'item'),
+    block('paragraph', 'Last & one'),
+  ]);
+  const blocks = openedBlocks(tree as never, opened, source)!;
+  assert.deepEqual(blocks, [
+    { start: 0, end: 11 },
+    { start: 13, end: 24 },
+    { start: 26, end: 32 },
+    { start: 36, end: 50 },
+  ]);
+  const unchanged = new Unchanged(opened, source, blocks, serialize);
+  assert.equal(keepEnding(unchanged.write(opened), source), source);
+  // Typing in one paragraph writes that paragraph alone.
+  const edited = schema.node('doc', null, [
+    opened.child(0),
+    block('paragraph', 'First para edited'),
+    opened.child(2),
+    opened.child(3),
+  ]);
+  assert.equal(
+    keepEnding(unchanged.write(edited), source),
+    'Title\n=====\n\nFirst para edited\n\n* item\n\n\n\nLast &amp; one',
+  );
+  // A block moved keeps its text; a new list after a list is written with it.
+  const moved = schema.node('doc', null, [
+    opened.child(3),
+    opened.child(0),
+    opened.child(2),
+    block('bullet_list', 'new'),
+  ]);
+  assert.equal(
+    keepEnding(unchanged.write(moved), source),
+    'Last &amp; one\n\nTitle\n=====\n\n- item\n\n- new',
+  );
+  // A tree that does not line up with the document is not used.
+  assert.equal(
+    openedBlocks({ children: tree.children.slice(1) } as never, opened, source),
+    undefined,
+  );
 });

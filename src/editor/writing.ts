@@ -330,3 +330,14 @@ export function noteStyle(text: string) {
     definitions: /^ {0,3}\[[^\]\n]+\]:/m.test(own),
   };
 }
+
+/**
+ * The end of a note as it was opened: an edit elsewhere neither adds a final line
+ * break nor a blank line before the end. A new or empty note ends with one break.
+ */
+export function keepEnding(written: string, opened: string) {
+  const body = written.replace(/\n+$/, '');
+  if (!body) return body;
+  const ending = opened.trim() ? /\n*$/.exec(opened)![0] : '\n';
+  return body + ending;
+}
