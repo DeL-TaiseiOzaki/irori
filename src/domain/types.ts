@@ -1134,6 +1134,8 @@ export interface HostAPI {
   discardAttachment(id: string): Promise<void>;
   /** The bytes of an attached image, for its thumbnail; null when this device lacks it. */
   attachmentImage(id: string): Promise<Uint8Array | null>;
+  /** Whether this device still keeps an attached file. */
+  attachmentHere(id: string): Promise<boolean>;
   /** Opens an attached file in the application the system chooses. */
   openAttachment(id: string): Promise<void>;
   /**

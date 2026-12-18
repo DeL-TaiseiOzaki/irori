@@ -1532,6 +1532,7 @@ app
       stageAttachment: (name, bytes) => agents.attachments.stage(name, bytes),
       discardAttachment: (id) => agents.attachments.discard(id),
       attachmentImage: (id) => agents.attachments.image(id),
+      attachmentHere: (id) => agents.attachments.here(id),
       openAttachment: async (id) => openFile(await agents.attachments.opened(id)),
       // The field to type into has the focus already; the system's dictation types there.
       dictate: () => startDictation(),

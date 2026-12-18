@@ -443,6 +443,7 @@ export const hostArguments = {
   ]),
   discardAttachment: z.tuple([id]),
   attachmentImage: z.tuple([id]),
+  attachmentHere: z.tuple([id]),
   openAttachment: z.tuple([id]),
   dictate: z.tuple([]),
   windowTabs: z.tuple([

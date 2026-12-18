@@ -314,15 +314,36 @@ function useAttachmentImage(ref: AttachmentRef) {
   return src;
 }
 
-const SentAttachment = memo(function SentAttachment({ attachment }: { attachment: AttachmentRef }) {
+const SentAttachment = memo(function SentAttachment({
+  attachment,
+  onError,
+}: {
+  attachment: AttachmentRef;
+  onError: (error: unknown) => void;
+}) {
   const src = useAttachmentImage(attachment);
+  // Any other file no longer on this device says so too, as a missing image does (#1000).
+  const [here, setHere] = useState<boolean>();
+  const image = !!attachmentImageType(attachment.name);
+  useEffect(() => {
+    if (image) return;
+    let live = true;
+    void host.attachmentHere(attachment.id).then(
+      (value) => live && setHere(value),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [attachment.id, image]);
+  const missing = image ? src === null : here === false;
   return (
     <li className={`attachment ${src ? 'image' : ''}`}>
       <button
         type="button"
         title={attachment.name}
         aria-label={t(`${attachment.name} を開く`, `Open ${attachment.name}`)}
-        onClick={() => void host.openAttachment(attachment.id).catch(() => {})}
+        onClick={() => void host.openAttachment(attachment.id).catch(onError)}
       >
         {src ? (
           <img src={src} alt={attachment.name} className="attachment-image" />
@@ -331,7 +352,7 @@ const SentAttachment = memo(function SentAttachment({ attachment }: { attachment
             <Icon name="file" size={14} />
             <span className="attachment-name">{attachment.name}</span>
             <small>
-              {src === null && attachmentImageType(attachment.name)
+              {missing
                 ? t('この端末にありません', 'Not on this device')
                 : attachmentSize(attachment.size)}
             </small>
@@ -342,13 +363,19 @@ const SentAttachment = memo(function SentAttachment({ attachment }: { attachment
   );
 });
 
-/** The files a sent message carried, with it in the log. */
-export function MessageAttachments({ attachments }: { attachments?: AttachmentRef[] }) {
+/** The files a sent message carried, with it in the log; a file that does not open says why. */
+export function MessageAttachments({
+  attachments,
+  onError,
+}: {
+  attachments?: AttachmentRef[];
+  onError: (error: unknown) => void;
+}) {
   if (!attachments?.length) return null;
   return (
     <ul className="attachment-list" aria-label={t('添付ファイル', 'Attached files')}>
       {attachments.map((attachment) => (
-        <SentAttachment key={attachment.id} attachment={attachment} />
+        <SentAttachment key={attachment.id} attachment={attachment} onError={onError} />
       ))}
     </ul>
   );

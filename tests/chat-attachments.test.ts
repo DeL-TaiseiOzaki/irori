@@ -40,6 +40,7 @@ test('Attached files are kept by id under a safe name and live as long as their 
   assert.deepEqual(await store.image(image.id), new Uint8Array(png));
   const text = await store.stage('notes.txt', Buffer.from('hello'));
   assert.equal(await store.image(text.id), null, 'only images come back as pictures');
+  assert.equal(await store.here(text.id), true, 'a kept file of any kind is on this device');
   await assert.rejects(
     store.path({ id: text.id, name: 'other.txt' }),
     /not on this device|この端末/,
@@ -52,6 +53,12 @@ test('Attached files are kept by id under a safe name and live as long as their 
   await store.discard(image.id);
   await store.discard(text.id);
   assert.deepEqual(await readdir(store.root), [image.id]);
+  assert.equal(
+    await store.here(text.id),
+    false,
+    'a file gone from this device is said to be missing (#1000)',
+  );
+  assert.equal(await store.here('../x'), false);
 
   // Unsent files are pruned after a day; sent ones only with their conversation.
   const stale = await store.stage('old.txt', Buffer.from('old'));
