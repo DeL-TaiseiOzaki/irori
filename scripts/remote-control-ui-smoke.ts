@@ -175,7 +175,7 @@ try {
 
   // A new conversation from the phone: the agent asks, the phone answers.
   await vaultRow.click();
-  // The page's controls are a thumb's size, 44 px at least (Apple HIG).
+  // The page's controls are a thumb's size, 44 px at least (Apple HIG), and show a press.
   const thumbSized = async (locator: ReturnType<typeof mobile.locator>) => {
     const box = (await locator.boundingBox())!;
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
@@ -185,6 +185,12 @@ try {
   await newConversation.click();
   const send = mobile.getByRole('button', { name: '送信', exact: true });
   await thumbSized(send);
+  // Pressed and let go elsewhere, so nothing is sent.
+  await send.hover();
+  await mobile.mouse.down();
+  expect(await send.evaluate((element) => getComputedStyle(element).boxShadow)).toContain('inset');
+  await mobile.mouse.move(195, 300);
+  await mobile.mouse.up();
   await mobile.getByRole('combobox', { name: 'CLI' }).selectOption('codex');
   await mobile.getByLabel('エージェントへの指示').fill('dialog from the phone');
   await mobile.getByRole('button', { name: '送信', exact: true }).click();

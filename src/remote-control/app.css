@@ -97,6 +97,15 @@ button.primary,
 button:disabled {
   opacity: 0.5;
 }
+/* The page turns the system's tap highlight off, so a press shows here instead: a veil of
+   the text colour over whatever the control is, in either theme. */
+button:not(:disabled):active,
+.action:active,
+.back:active,
+summary:active,
+.card:active {
+  box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--tx) 10%, transparent);
+}
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
@@ -150,6 +159,7 @@ select {
   width: 44px;
   height: 44px;
   margin-left: calc(-1 * var(--spacing-2));
+  border-radius: var(--radius-element);
   font-size: 30px;
   line-height: 1;
 }
