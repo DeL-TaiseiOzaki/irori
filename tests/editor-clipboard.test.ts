@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Schema, type Node } from '@milkdown/kit/prose/model';
-import { copiedSlice } from '../src/editor/clipboard';
+import { EditorState, TextSelection } from '@milkdown/kit/prose/state';
+import { copiedSlice, linkPasted } from '../src/editor/clipboard';
 
 /** The shape of the note editor's schema that copying and linking depend on. */
 const schema = new Schema({
@@ -47,4 +48,32 @@ test('A copy that ends at the start of the next block carries only what is selec
   assert.equal(copiedSlice(list.slice(0, list.content.size)).content.childCount, 2);
   // Nothing but the edge between two blocks is nothing.
   assert.equal(copiedSlice(headed.slice(13, 15)).size, 0);
+});
+
+test('Pasting an address over selected words links them', () => {
+  const link = schema.marks.link;
+  const state = (node: Node, from: number, to: number) =>
+    EditorState.create({ doc: node, selection: TextSelection.create(node, from, to) });
+  const note = doc(p('see END here'));
+  const linked = linkPasted(state(note, 5, 8), ' https://example.com/page\n', link)!;
+  const words = linked.doc.firstChild!.child(1);
+  assert.equal(words.text, 'END');
+  assert.equal(words.marks[0].attrs.href, 'https://example.com/page');
+  assert.equal(linked.doc.textContent, 'see END here');
+  assert.ok(linkPasted(state(note, 5, 8), 'mailto:someone@example.com', link));
+  // Anything else pastes as before: no selection, other text, more than one block, or code.
+  for (const [node, from, to, text] of [
+    [note, 5, 5, 'https://example.com'],
+    [note, 5, 8, 'not a link'],
+    [note, 5, 8, 'https://example.com two'],
+    [doc(p('one'), p('two')), 2, 7, 'https://example.com'],
+    [doc(code_block.create(null, schema.text('code'))), 1, 3, 'https://example.com'],
+    [
+      doc(paragraph.create(null, schema.text('code', [schema.marks.inlineCode.create()]))),
+      1,
+      3,
+      'https://example.com',
+    ],
+  ] as const)
+    assert.equal(linkPasted(state(node, from, to), text, link), null, `${text} ${from}-${to}`);
 });

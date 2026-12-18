@@ -218,9 +218,20 @@ try {
     .poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
     .toBe('First paragraph plain text here.');
 
+  // An address pasted over selected words links them instead of replacing them.
+  await app.evaluate(({ clipboard }) => clipboard.writeText('https://example.com/page'));
+  await editor.getByText('LINK', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Shift+Home');
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(editor.getByRole('link', { name: 'LINK' })).toBeVisible();
+  await expect
+    .poll(() => readFile(typing, 'utf8'), { timeout: 10000 })
+    .toContain('\n[LINK](https://example.com/page)\n');
+
   if (errors.length) throw Error(`Renderer errors: ${errors.join('\n')}`);
   console.log(
-    'Link UI smoke passed: relative links followed down, up and to a missing page with the explorer following, and back to the link from a list that keeps itself current; links rewritten by a rename and a move; a copy that stops at the next block.',
+    'Link UI smoke passed: relative links followed down, up and to a missing page with the explorer following, and back to the link from a list that keeps itself current; links rewritten by a rename and a move; a copy that stops at the next block and an address pasted over words.',
   );
 } finally {
   await app.close();

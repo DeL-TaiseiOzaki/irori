@@ -1,10 +1,12 @@
 import { editorViewOptionsCtx } from '@milkdown/kit/core';
 import type { Ctx } from '@milkdown/kit/ctx';
-import { Fragment, Slice } from '@milkdown/kit/prose/model';
+import { linkSchema } from '@milkdown/kit/preset/commonmark';
+import { Fragment, Slice, type MarkType } from '@milkdown/kit/prose/model';
+import type { EditorState, Transaction } from '@milkdown/kit/prose/state';
 
 /*
- * What irori changes in Milkdown's clipboard: a view prop, which ProseMirror asks
- * before any plugin, so it does not depend on the order plugins load in.
+ * What irori changes in Milkdown's clipboard. Both are view props, which ProseMirror
+ * asks before any plugin, so neither depends on the order plugins load in.
  */
 
 /**
@@ -36,10 +38,41 @@ export function copiedSlice(slice: Slice): Slice {
   return content.size ? new Slice(content, openStart, openEnd) : Slice.empty;
 }
 
-/** Installs it on the editor's view. */
+/** A single web or mail address, as copied from a browser or a message. */
+const pastedUrl = /^(?:https?:\/\/|mailto:)[^\s<>"]+$/i;
+
+/**
+ * Pasting an address over text selected in one paragraph links the text to it, as
+ * Obsidian, Notion and GitHub do, instead of replacing the words with the address.
+ * Null when the paste is anything else.
+ */
+export function linkPasted(state: EditorState, text: string, link: MarkType): Transaction | null {
+  const href = text.trim();
+  const { empty, from, to, $from, $to } = state.selection;
+  if (empty || !pastedUrl.test(href) || !$from.sameParent($to)) return null;
+  const parent = $from.parent;
+  if (!parent.inlineContent || parent.type.spec.code || !parent.type.allowsMarkType(link))
+    return null;
+  let code = false;
+  state.doc.nodesBetween(from, to, (node) => {
+    code ||= node.marks.some((mark) => mark.type.spec.code);
+  });
+  if (code) return null;
+  return state.tr.removeMark(from, to, link).addMark(from, to, link.create({ href }));
+}
+
+/** Installs both on the editor's view. */
 export function clipboardOptions(ctx: Ctx) {
   ctx.update(editorViewOptionsCtx, (previous) => ({
     ...previous,
     transformCopied: (slice) => copiedSlice(slice),
+    handlePaste: (view, event) => {
+      const data = event.clipboardData;
+      if (!data || data.files.length) return false;
+      const tr = linkPasted(view.state, data.getData('text/plain'), linkSchema.type(ctx));
+      if (!tr) return false;
+      view.dispatch(tr.scrollIntoView());
+      return true;
+    },
   }));
 }
