@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import type { ChildProcess } from 'node:child_process';
 import { Tail } from './tail';
 import type { AgentId } from '../domain/types';
+import { t } from '../domain/i18n';
 export function agentEnv(source = process.env, platform = process.platform): NodeJS.ProcessEnv {
   // Preserve native provider authentication/configuration. Never inspect tokens.
   const env = { ...source };
@@ -42,6 +43,66 @@ function searchPath(env: NodeJS.ProcessEnv, platform: NodeJS.Platform) {
 }
 
 /**
+ * A Windows `Path` with the folders of `fresh` it lacks added after its own, so a
+ * program installed since irori started is found and nothing found before moves.
+ * Folders compare as Windows compares them: in any case, with or without a final `\`.
+ */
+export function withNewFolders(current: string, fresh: string) {
+  const key = (dir: string) => dir.replace(/[\\/]+$/, '').toLowerCase();
+  const seen = new Set(current.split(';').map(key));
+  const added = fresh
+    .split(/[;\r\n]+/)
+    .map((dir) => dir.trim())
+    .filter((dir) => {
+      if (!path.win32.isAbsolute(dir) || seen.has(key(dir))) return false;
+      seen.add(key(dir));
+      return true;
+    });
+  return [current, ...added].filter(Boolean).join(';');
+}
+/** When the search path was last read again, and the reading under way. */
+let pathRead = { at: 0, reading: undefined as Promise<void> | undefined };
+/**
+ * On Windows, adds to irori's own `Path` the folders the system's and the person's
+ * `Path` have gained since irori started: an installer adds its folder there, but a
+ * running program keeps the environment it started with. Read at most every 30
+ * seconds unless `now`; elsewhere, and when the reading fails, nothing changes.
+ */
+export function refreshSearchPath(now = false): Promise<void> {
+  if (process.platform !== 'win32') return Promise.resolve();
+  if (pathRead.reading) return pathRead.reading;
+  if (!now && Date.now() - pathRead.at < 30_000) return Promise.resolve();
+  const powershell = path.join(
+    process.env.SystemRoot ?? 'C:\\Windows',
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe',
+  );
+  // .NET expands the registry's %VARIABLES% and writes UTF-8, whatever the console's code page.
+  const script =
+    '[Console]::OutputEncoding = [Text.Encoding]::UTF8; ' +
+    "[Environment]::GetEnvironmentVariable('Path', 'Machine'); " +
+    "[Environment]::GetEnvironmentVariable('Path', 'User')";
+  pathRead.reading = promisify(execFile)(
+    powershell,
+    ['-NoProfile', '-NonInteractive', '-Command', script],
+    { cwd: homedir(), encoding: 'utf8', timeout: 10_000, windowsHide: true },
+  )
+    .then(({ stdout }) => {
+      const key = pathKey(process.env);
+      process.env[key] = withNewFolders(process.env[key] ?? '', stdout.replace(/^\uFEFF/, ''));
+    })
+    .catch(() => {
+      // The Path irori started with stays.
+    })
+    .finally(() => {
+      pathRead = { at: Date.now(), reading: undefined };
+    });
+  return pathRead.reading;
+}
+
+/**
  * Where a bare command name is found on `env`'s search path, never in the working
  * folder: Windows looks there first, so a vault holding `git.exe` would run it.
  */
@@ -68,6 +129,31 @@ export function onSearchPath(
       }
     }
   return undefined;
+}
+
+/**
+ * Where Git Bash is looked for on Windows, in the order Claude Code looks:
+ * `CLAUDE_CODE_GIT_BASH_PATH` when it names a bash or sh, Git in either
+ * Program Files folder, then the Git whose `git` is on the search path
+ * (`<Git>\cmd\git.exe` beside `<Git>\bin\bash.exe`).
+ */
+export function gitBashPlaces(
+  env: NodeJS.ProcessEnv,
+  git = onSearchPath('git', env, 'win32'),
+): string[] {
+  const named = env.CLAUDE_CODE_GIT_BASH_PATH;
+  const shell = named && path.win32.basename(named).toLowerCase();
+  return [
+    ...(named && ['bash.exe', 'sh.exe', 'bash', 'sh'].includes(shell || '') ? [named] : []),
+    path.win32.join(env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe'),
+    path.win32.join(
+      env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)',
+      'Git',
+      'bin',
+      'bash.exe',
+    ),
+    ...(git ? [path.win32.join(git, '..', '..', 'bin', 'bash.exe')] : []),
+  ];
 }
 
 /**
@@ -105,12 +191,37 @@ function killNow(pid: number | undefined) {
 /** The executable each CLI is installed as. */
 export const agentCommand = (agent: AgentId) => (agent === 'antigravity' ? 'agy' : agent);
 
+/**
+ * Why `file` cannot start in `cwd`, or undefined when it can. Windows runs a `.cmd`
+ * or `.bat` script, or anything else but a program, through cmd.exe, and cmd.exe
+ * cannot work in a network folder (`\\server\share\…`): it goes on in the Windows
+ * folder instead, where a CLI or a terminal would not be in the vault.
+ */
+export function cannotStartIn(file: string, cwd: string, platform = process.platform) {
+  if (platform !== 'win32' || !/^[\\/]{2}/.test(cwd)) return undefined;
+  const name = path.win32.basename(file);
+  if (name.toLowerCase() === 'cmd.exe')
+    return t(
+      'Windows のコマンドプロンプトはネットワーク上のフォルダで作業できません。PowerShell か Git Bash を選んでください。',
+      "Windows' Command Prompt cannot work in a network folder. Choose PowerShell or Git Bash.",
+    );
+  if (/\.(?:com|exe)$/i.test(name)) return undefined;
+  return t(
+    `Windows のコマンドプロンプトはネットワーク上のフォルダで作業できないため、${name} はここでは起動しません。.exe として入る版を使うか、このコンピューターのドライブにあるフォルダで使ってください。`,
+    `Windows' Command Prompt cannot work in a network folder, so irori does not start ${name} here. Use a version installed as an .exe, or a folder on a drive of this computer.`,
+  );
+}
+
 export function launch(command: string, args: string[], cwd: string, env = agentEnv()) {
   // Resolved here from the search path alone: `cwd` is often a vault. A command not
   // on it is given a place that cannot exist, so Windows reports it missing (as an
   // `error` event, like any spawn) instead of finding one in `cwd`.
+  const found = onSearchPath(command, env);
+  // Never in the Windows folder in place of a vault on a network share.
+  const refused = found && cannotStartIn(found, cwd);
+  if (refused) throw Error(refused);
   const resolved =
-    onSearchPath(command, env) ??
+    found ??
     (process.platform === 'win32' ? path.join(tmpdir(), 'irori-not-on-path', command) : command);
   const child = spawn(resolved, args, {
     cwd,

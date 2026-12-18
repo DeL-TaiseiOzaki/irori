@@ -84,6 +84,7 @@ import { WorkspaceService, inspectRepository } from './workspaces';
 import { GitService } from '../git/service';
 import { GitHubCli } from '../git/github';
 import { gitInstalled } from '../git/process';
+import { refreshSearchPath } from '../agents/process';
 import { GitAuthorStore } from '../git/author';
 import { approveGitConfig, GitConfigApprovals } from '../git/config-approval';
 import { EnvironmentService } from './environment';
@@ -200,6 +201,7 @@ app
     /** Asks before Git runs the programs a repository's own configuration names; `where` says which repository. */
     async function approveGitPrograms(where: string, found: string[]) {
       const answer = await dialog.showMessageBox(front(), {
+        noLink: true,
         type: 'warning',
         message: t(
           'この Git リポジトリの設定はプログラムを実行します',
@@ -221,6 +223,7 @@ app
       where?: string,
     ) {
       const answer = await dialog.showMessageBox(front(), {
+        noLink: true,
         type: 'warning',
         message: t(
           'エージェントの設定に、確認なしで動く部分があります',
@@ -441,6 +444,7 @@ app
       host?: string,
     ) {
       const answer = await dialog.showMessageBox(front(), {
+        noLink: true,
         type: 'warning',
         message: t(`「${name}」をゴミ箱に移せません`, `"${name}" cannot be moved to the trash`),
         detail: [
@@ -644,6 +648,7 @@ app
       confirm: async (command, by, kind) =>
         (
           await dialog.showMessageBox(front(), {
+            noLink: true,
             type: 'question',
             message: t(`${by} が次の操作をしようとしています`, `${by} wants to do the following`),
             detail: [
@@ -1018,6 +1023,7 @@ app
       // A program, script or shortcut would run, not open: irori shows where it is instead.
       if (await launchesProgram(filename)) {
         const shown = await dialog.showMessageBox(front(), {
+          noLink: true,
           type: 'warning',
           message: t(
             'このファイルはプログラムとして実行されるおそれがあるため、irori からは開きません',
@@ -1032,6 +1038,7 @@ app
         return;
       }
       const choice = await dialog.showMessageBox(front(), {
+        noLink: true,
         type: 'question',
         message: t('外部アプリで開きますか？', 'Open in an external app?'),
         detail: shownPath(filename),
@@ -1315,15 +1322,16 @@ app
       },
       chooseFolder: async () => {
         const choice = await dialog.showOpenDialog(front(), {
-          properties: ['openDirectory'],
+          properties: ['openDirectory', 'createDirectory'],
           title: t('KBフォルダを選択', 'Choose a KB folder'),
         });
         return choice.canceled ? null : choice.filePaths[0];
       },
-      setupCheck: async () => ({
-        git: await gitInstalled(files.dataDir),
-        parent: await defaultParent(),
-      }),
+      setupCheck: async () => {
+        // Git installed while irori runs is found on Windows too (Check again).
+        await refreshSearchPath(true);
+        return { git: await gitInstalled(files.dataDir), parent: await defaultParent() };
+      },
       prepareSetupFolder: async () => {
         const parent = await defaultParent();
         await mkdir(parent, { recursive: true });
@@ -1950,6 +1958,7 @@ app
     async function shutDown(restart?: () => Promise<void>) {
       if (git.busy) {
         await dialog.showMessageBox(front(), {
+          noLink: true,
           message: restart
             ? t(
                 'Git 操作の完了後に再起動してください。',
@@ -1966,6 +1975,7 @@ app
       for (const window of windows) if (!(await flushDraft(window))) return false;
       if (agents.anyBusy || terminals.busy || routines.busy) {
         const answer = await dialog.showMessageBox(front(), {
+          noLink: true,
           message: restart
             ? t(
                 '実行中のエージェント・ルーティン・ターミナルを停止して再起動しますか？',
@@ -2102,6 +2112,7 @@ app
       const share = await windowShare(window);
       if (share.running.length || share.conversations.length || share.terminals.length) {
         const answer = await dialog.showMessageBox(window, {
+          noLink: true,
           message: t(
             'このウィンドウだけで開いているエージェント・ターミナルを停止して閉じますか？',
             'Stop the agents and terminals open only in this window and close it?',
@@ -2206,6 +2217,8 @@ app
       window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
       // A drive or sync app often gets ready while irori is in the background.
       window.on('focus', () => void cloud.retry(undefined, true));
+      // So does a program installed meanwhile: Windows keeps irori's Path as it started.
+      window.on('focus', () => void refreshSearchPath());
       window.on('focus', () =>
         fronts.splice(0, fronts.length, window, ...fronts.filter((other) => other !== window)),
       );
@@ -2331,9 +2344,27 @@ app
         click: () => void createWindow().loaded.catch((error) => console.error(error)),
       };
       const mac = process.platform === 'darwin';
+      // macOS keeps Settings… in the app menu, under About, with ⌘, beside it.
+      const appMenu = [
+        { role: 'about' as const },
+        { type: 'separator' as const },
+        {
+          label: t('設定…', 'Settings…'),
+          accelerator: 'Command+,',
+          click: () => emit({ type: 'openSettings' }, front()),
+        },
+        { type: 'separator' as const },
+        { role: 'services' as const },
+        { type: 'separator' as const },
+        { role: 'hide' as const },
+        { role: 'hideOthers' as const },
+        { role: 'unhide' as const },
+        { type: 'separator' as const },
+        { role: 'quit' as const },
+      ];
       Menu.setApplicationMenu(
         Menu.buildFromTemplate([
-          ...(mac ? [{ role: 'appMenu' as const }] : []),
+          ...(mac ? [{ label: app.name, submenu: appMenu }] : []),
           {
             label: t('ファイル', 'File'),
             submenu: [
@@ -2370,3 +2401,11 @@ app
     app.exit(1);
   });
 app.on('window-all-closed', () => app.quit());
+// macOS reopens irori from its Dock icon or the app switcher with no window shown, as when its
+// window is minimized: the window comes back, as the system's own apps do.
+app.on('activate', (_event, visible) => {
+  if (visible) return;
+  const window = [...windows].at(-1);
+  if (window?.isMinimized()) window.restore();
+  window?.show();
+});

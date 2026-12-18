@@ -7,6 +7,12 @@ import type { Theme } from './types';
  */
 export const titleBarHeight = 36;
 
+/**
+ * A window's title, which the system's lists of windows show (the Window menu, Mission
+ * Control, Alt+Tab, the taskbar): the workspace on show before irori's name.
+ */
+export const windowTitle = (workspace?: string) => (workspace ? `${workspace} — irori` : 'irori');
+
 type Point = { x: number; y: number };
 type Rectangle = Point & { width: number; height: number };
 /** Where in a window a tab dragged out of another is held: on its first tab, in the title bar. */

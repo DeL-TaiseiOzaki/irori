@@ -300,7 +300,8 @@ decisions above left open:
 - **The review** keeps, beside the digest, the text of the files as confirmed
   (up to 1 MiB in all), so a change is shown line by line; a binary or large
   file is shown as changed without its text. A routine folder holds at most
-  100 files and 5 MiB, with no links; `.DS_Store` is ignored.
+  100 files and 5 MiB, with no links; the files Finder and Explorer write by
+  themselves (`.DS_Store`, `Thumbs.db`, `desktop.ini`) are ignored.
 - **Agent steps.** Their native session is never saved, so the person's own
   conversation with that agent continues where it was. The three variables are
   in the step's preamble and in the CLI's environment; on Claude Code the three

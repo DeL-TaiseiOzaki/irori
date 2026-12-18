@@ -12,7 +12,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import path from 'node:path';
-import { CloudService, folderLabel, type WaitTiming } from '../src/cloud/service';
+import { CloudService, folderLabel, localLinkKind, type WaitTiming } from '../src/cloud/service';
 import { fixture } from './fixtures/cloud';
 
 /** A vault with a folder outside it, standing for one a sync app keeps on this device. */
@@ -23,6 +23,13 @@ async function local(t: any) {
   await writeFile(path.join(folder, 'note.md'), '# Synced\n');
   return { ...value, folder };
 }
+
+test('a network folder on Windows is linked with a symbolic link, as a junction cannot reach it', () => {
+  assert.equal(localLinkKind('C:\\Users\\me\\Dropbox\\Research', 'win32'), 'junction');
+  assert.equal(localLinkKind('\\\\nas\\share\\Team', 'win32'), 'dir');
+  assert.equal(localLinkKind('/Volumes/share/Team', 'darwin'), 'dir');
+  assert.equal(localLinkKind('/home/me/Sync', 'linux'), 'dir');
+});
 
 test('A local folder appears in contents through a link and is edited in place', async (t) => {
   const { files, space, cloud, folder } = await local(t);

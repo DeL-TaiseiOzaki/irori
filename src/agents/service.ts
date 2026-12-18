@@ -207,23 +207,24 @@ class CodexHooksAgain extends Error {
     super('Codex reported its own trust for the hooks');
   }
 }
+/** The managed settings file an administrator gives Claude Code, where Claude Code reads it. */
+export const claudeManagedSettings = (platform = process.platform) =>
+  platform === 'darwin'
+    ? '/Library/Application Support/ClaudeCode/managed-settings.json'
+    : platform === 'win32'
+      ? 'C:\\Program Files\\ClaudeCode\\managed-settings.json'
+      : '/etc/claude-code/managed-settings.json';
 /**
  * Whether a settings file Claude Code reads for a run in `root` turns all hooks
  * off (`disableAllHooks`): the user's, the folder's, its local one and the
  * managed one.
  */
 async function claudeHooksDisabled(root: string) {
-  const managed =
-    process.platform === 'darwin'
-      ? '/Library/Application Support/ClaudeCode/managed-settings.json'
-      : process.platform === 'win32'
-        ? 'C:\\ProgramData\\ClaudeCode\\managed-settings.json'
-        : '/etc/claude-code/managed-settings.json';
   for (const file of [
     path.join(os.homedir(), '.claude', 'settings.json'),
     path.join(root, '.claude', 'settings.json'),
     path.join(root, '.claude', 'settings.local.json'),
-    managed,
+    claudeManagedSettings(),
   ]) {
     const settings = await fs
       .readFile(file, 'utf8')

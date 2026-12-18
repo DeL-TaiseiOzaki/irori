@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import { claudeSettingsFile, readHooks } from '../domain/schema-settings';
 import type { AgentId } from '../domain/types';
-import { killTree, launch } from './process';
+import { gitBashPlaces, killTree, launch } from './process';
 
 /**
  * The hooks of a Schema (`.claude/settings.json`'s `hooks`, in Claude Code's
@@ -335,10 +335,7 @@ export function hookShell(
       .find(isFile);
     return [bash ?? '/bin/sh', ['-c', command]];
   }
-  const bash = [
-    env.CLAUDE_CODE_GIT_BASH_PATH,
-    path.win32.join(env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe'),
-  ].find(isFile);
+  const bash = gitBashPlaces(env).find(isFile);
   return bash ? [bash, ['-c', command]] : powershell();
 }
 
