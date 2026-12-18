@@ -71,6 +71,31 @@ export function onSearchPath(
 }
 
 /**
+ * Where Git Bash is looked for on Windows, in the order Claude Code looks:
+ * `CLAUDE_CODE_GIT_BASH_PATH` when it names a bash or sh, Git in either
+ * Program Files folder, then the Git whose `git` is on the search path
+ * (`<Git>\cmd\git.exe` beside `<Git>\bin\bash.exe`).
+ */
+export function gitBashPlaces(
+  env: NodeJS.ProcessEnv,
+  git = onSearchPath('git', env, 'win32'),
+): string[] {
+  const named = env.CLAUDE_CODE_GIT_BASH_PATH;
+  const shell = named && path.win32.basename(named).toLowerCase();
+  return [
+    ...(named && ['bash.exe', 'sh.exe', 'bash', 'sh'].includes(shell || '') ? [named] : []),
+    path.win32.join(env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe'),
+    path.win32.join(
+      env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)',
+      'Git',
+      'bin',
+      'bash.exe',
+    ),
+    ...(git ? [path.win32.join(git, '..', '..', 'bin', 'bash.exe')] : []),
+  ];
+}
+
+/**
  * The children launched here that have not exited. When this process ends they are
  * killed at once, so a crash of irori leaves no CLI or app server behind.
  * Node runs the handler for `process.exit`, a normal end and the default end

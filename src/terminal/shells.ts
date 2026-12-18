@@ -2,7 +2,7 @@ import { detectDefaultShell } from 'default-shell';
 import { access, readFile, realpath } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
-import { agentEnv } from '../agents/process';
+import { agentEnv, gitBashPlaces } from '../agents/process';
 import { findExecutable } from '../host/executables';
 import type { TerminalShell } from '../domain/types';
 
@@ -30,10 +30,8 @@ export async function detectShells(): Promise<TerminalShell[]> {
         ],
         [defaultShell, 'Command Prompt'],
         ['cmd.exe', 'Command Prompt'],
-        [
-          path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe'),
-          'Git Bash',
-        ],
+        // Wherever Claude Code finds Git Bash, so a hook and the terminal mean the same bash.
+        ...gitBashPlaces(agentEnv()).map((file): [string, string] => [file, 'Git Bash']),
       ]
     : [
         defaultShell,
