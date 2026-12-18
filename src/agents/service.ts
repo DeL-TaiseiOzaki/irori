@@ -2522,7 +2522,11 @@ export class AgentService {
       this.runs.delete(run.id);
       for (const [scopeId, holders] of this.delegated)
         if (holders.delete(run.id) && !holders.size) this.delegated.delete(scopeId);
-      this.publish(run, 'done', done.text, { outcome: done.outcome, id: done.id });
+      this.publish(run, 'done', done.text, {
+        outcome: done.outcome,
+        id: done.id,
+        ...(handed(run) && { handed: true }),
+      });
       run.close();
     }
   }
