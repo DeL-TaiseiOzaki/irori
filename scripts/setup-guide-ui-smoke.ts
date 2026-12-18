@@ -198,10 +198,15 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
     await expect(author.getByLabel('メールアドレス')).toHaveValue(
       '42+octo@users.noreply.github.com',
     );
-    await expect(page.getByRole('button', { name: '次へ' })).toBeDisabled();
+    const next = page.getByRole('button', { name: '次へ' });
+    await expect(next).toBeDisabled();
+    await expect(next).toHaveAccessibleDescription('コミットの作成者を保存すると、次へ進めます。');
     await shot(page, 'tools');
-    await author.getByRole('button', { name: '保存' }).click();
+    // Saved from the keyboard, the focus goes on to Next.
+    await author.getByLabel('メールアドレス').press('Enter');
     await expect(author).toHaveAttribute('data-state', 'ok');
+    await expect(next).toBeFocused();
+    await expect(page.getByText('コミットの作成者を保存すると、次へ進めます。')).toHaveCount(0);
     await expect(author).toContainText('Octo Cat <42+octo@users.noreply.github.com>');
     expect(
       execFileSync('git', ['config', '--global', 'user.name'], {

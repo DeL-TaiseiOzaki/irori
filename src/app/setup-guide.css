@@ -355,7 +355,9 @@
 }
 .setup-next {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: var(--spacing-3);
 }
 .setup-footer {
   justify-content: space-between;

@@ -366,6 +366,9 @@ function ToolsStep({
   const [name, setName] = useState(''),
     [email, setEmail] = useState('');
   const { busy, error, run } = useAction();
+  const next = useRef<HTMLButtonElement>(null);
+  // Once the author is saved, the keyboard goes on to Next instead of the page.
+  const [saved, setSaved] = useState(false);
   useEffect(() => {
     if (!git) return;
     let live = true;
@@ -385,6 +388,13 @@ function ToolsStep({
   }, [git, read]);
   const authorSet = !!author?.name && !!author.email;
   const authorReady = validGitName(name) && validGitEmail(email.trim());
+  const nextReady = !!git && authorSet && github !== 'checking';
+  useEffect(() => {
+    if (saved && nextReady) {
+      next.current?.focus();
+      setSaved(false);
+    }
+  }, [saved, nextReady]);
   return (
     <section className="setup-step" aria-labelledby="setup-tools">
       <h2 id="setup-tools" tabIndex={-1}>
@@ -459,6 +469,7 @@ function ToolsStep({
                   event.preventDefault();
                   void run(async () => {
                     setAuthor(await host.saveGitAuthor({ name: name.trim(), email: email.trim() }));
+                    setSaved(true);
                   });
                 }}
               >
@@ -485,9 +496,16 @@ function ToolsStep({
         )}
       </div>
       <div className="setup-next">
+        {git && author && !authorSet && (
+          <p className="setup-quiet" id="setup-next-reason">
+            {t('コミットの作成者を保存すると、次へ進めます。', 'Save the commit author to go on.')}
+          </p>
+        )}
         <ArrowFillButton
+          ref={next}
           type="button"
-          disabled={!git || !authorSet || github === 'checking'}
+          disabled={!nextReady}
+          aria-describedby={git && author && !authorSet ? 'setup-next-reason' : undefined}
           onClick={onNext}
         >
           {t('次へ', 'Next')}
