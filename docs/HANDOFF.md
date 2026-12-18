@@ -32,8 +32,10 @@ requests are on GitHub and are not listed here.
   version: SSH-host vaults and the irori agent from the phone, notifications,
   and a relay for use without a shared network. The native client is an Expo
   app in `mobile/` ([ADR 095](decisions/095-an-android-app-that-connects-directly.md)),
-  Android first over Tailscale; iOS, a release signing key, store listings and
-  the final application id wait for the owner.
+  Android first over Tailscale. Google Play release is prepared in
+  [`mobile/store/PLAY.md`](../mobile/store/PLAY.md): a signed bundle workflow,
+  the listing and the privacy policy. The Play Console account, the upload key,
+  the final application id and iOS wait for the owner.
 
 ## Not yet verified
 

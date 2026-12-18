@@ -1,0 +1,22 @@
+A remote for irori. Follow and steer the vault agents of irori running on your computer from your phone. irori on the computer does the work; this app is the window you watch it through and give it instructions from.
+
+What it does
+• Lists the permission requests and questions waiting for an answer, the conversations under way, and your vaults
+• Shows a conversation as it arrives
+• Answers permission requests and questions, and stops a run
+• Sends the next instruction, and starts new conversations
+
+What you need
+• irori on your computer (https://irori-ai.com/). irori is in preview.
+• The computer and the phone on one Tailscale network, or on the same Wi-Fi.
+• In irori, open Settings → Agents → Remote control to show the pairing QR code, and scan it with the app. You can also pair without the camera by pasting the link.
+
+Privacy
+• The app talks directly to the computers you pair. There is no server of the developer's, and what it exchanges is encrypted with the key agreed at pairing.
+• No account, no ads, no usage analytics by the developer.
+• Privacy policy: https://irori-ai.com/docs/en/privacy/
+
+Limits for now
+• There are no notifications. The app follows the computer while it is open.
+• It does not work while the computer sleeps or irori is closed.
+• Files, Git, the terminal and settings stay on the computer.
