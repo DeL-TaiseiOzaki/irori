@@ -18,6 +18,42 @@ export async function ifPresent<T>(read: Promise<T>) {
 }
 /** A declaration file's JSON, a leading BOM allowed. */
 export const parseJsonText = (text: string): unknown => JSON.parse(text.replace(/^\uFEFF/, ''));
+/** The index of the first line a Git conflict left in a text, or -1. */
+const conflictLine = (text: string) =>
+  text.split(/\r?\n/).findIndex((line) => /^(?:<{7}|>{7})(?:\s|$)/.test(line));
+/** Whether a pull left Git's conflict markers in a text. */
+export const hasConflictMarkers = (text: string) => conflictLine(text) >= 0;
+/**
+ * Why a JSON file does not parse, in a few words for the person: Git conflict
+ * markers left by a pull, an empty or cut-off file, or where the JSON goes wrong.
+ */
+export function jsonProblem(text: string, error: unknown) {
+  const conflict = conflictLine(text);
+  if (conflict >= 0)
+    return t(
+      `Git の競合が残っています（${conflict + 1} 行目）`,
+      `Git conflict markers are left in it (line ${conflict + 1})`,
+    );
+  if (!text.trim()) return t('ファイルが空です', 'The file is empty');
+  const message = error instanceof Error ? error.message : '';
+  if (/end of JSON input|Unterminated/i.test(message))
+    return t('ファイルが途中で切れています', 'The file is cut off');
+  const at = /line (\d+) column (\d+)/.exec(message);
+  const position = /position (\d+)/.exec(message);
+  let line = at ? Number(at[1]) : undefined;
+  let column = at ? Number(at[2]) : undefined;
+  if (!at && position) {
+    const before = text.slice(0, Number(position[1]));
+    line = before.split('\n').length;
+    column = before.length - before.lastIndexOf('\n');
+  }
+  return line
+    ? t(
+        `${line} 行目 ${column} 文字目が JSON として正しくありません`,
+        `It is not valid JSON at line ${line}, column ${column}`,
+      )
+    : t('JSON として正しくありません', 'It is not valid JSON');
+}
 /** The first problems a schema found in a declaration, for the message naming its file. */
 export function issueSummary(issues: readonly { path: PropertyKey[]; message: string }[]) {
   return issues

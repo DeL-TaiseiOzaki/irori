@@ -129,6 +129,18 @@ test('What irori does not know in a comments file is kept, and a broken one is n
   assert.equal(await readFile(file, 'utf8'), '{ "comments": [ oops');
   // An unreadable file is not counted for an agent, and nothing fails.
   assert.deepEqual(await commentsCount(files, scopeId), { comments: 0, files: 0 });
+  // A pull that left a conflict is told as one, naming the file inside the vault.
+  await writeFile(file, '<<<<<<< HEAD\n{ "comments": [] }\n=======\n{}\n>>>>>>> main\n');
+  await assert.rejects(readNoteComments(files, scopeId, 'wiki/topic.md'), (error: Error) => {
+    assert.match(error.message, /[(（]\.irori\/comments\/wiki\/topic\.md\.json[)）]/);
+    assert.match(
+      error.message,
+      /Git (の競合が残っています（1 行目）|conflict markers are left in it \(line 1\))/,
+    );
+    assert.match(error.message, /「変更」で競合を解決|Resolve the conflict in Changes/);
+    assert.doesNotMatch(error.message, /Unexpected token|is not valid JSON/);
+    return true;
+  });
 });
 
 test('Comments stay inside the vault and only Markdown files take them', async (t) => {

@@ -8,7 +8,10 @@ import writeFileAtomic from 'write-file-atomic';
 import type { FSWatcher } from 'chokidar';
 import {
   isMissing,
+  issueSummary,
+  jsonProblem,
   ordinaryFolders,
+  parseJsonText,
   replaceChecked,
   stableHash,
   writeExclusive,
@@ -99,6 +102,21 @@ const noNamedLayer = () =>
     'vault には Knowledge か Contents のどちらかの層が要ります。',
     'A vault needs the Knowledge layer, the Contents layer or both.',
   );
+/** A vault's `.irori/scope.json` that holds something other than its declaration. */
+class UnreadableDeclaration extends Error {}
+/** A vault's `.irori/scope.json` as JSON, or an error naming the file and what is wrong. */
+function declarationJson(text: string): unknown {
+  try {
+    return parseJsonText(text);
+  } catch (error) {
+    throw new UnreadableDeclaration(
+      t(
+        `vault の宣言ファイル（.irori/scope.json）を読めません: ${jsonProblem(text, error)}。ファイルを直してから、もう一度お試しください。`,
+        `The vault's declaration file (.irori/scope.json) cannot be read: ${jsonProblem(text, error)}. Fix the file, then try again.`,
+      ),
+    );
+  }
+}
 export const hash = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
 /** Where the unsaved text of one document is kept on this device. */
 export const draftFile = (dataDir: string, scopeId: string, rel: string) =>
@@ -375,7 +393,16 @@ export class FileService {
     root = await fs.realpath(root);
     const meta = path.join(root, '.irori', 'scope.json');
     if (!within(root, await fs.realpath(meta))) throw Error('Metadata must stay inside the KB');
-    return { ...declaration.parse(JSON.parse(await fs.readFile(meta, 'utf8'))), root };
+    const value = declarationJson(await fs.readFile(meta, 'utf8'));
+    const parsed = declaration.safeParse(value);
+    if (!parsed.success)
+      throw new UnreadableDeclaration(
+        t(
+          `vault の宣言ファイル（.irori/scope.json）を読めません: ${issueSummary(parsed.error.issues)}`,
+          `The vault's declaration file (.irori/scope.json) cannot be read: ${issueSummary(parsed.error.issues)}`,
+        ),
+      );
+    return { ...parsed.data, root };
   }
   private async contentsPaths(s: Space) {
     const paths: string[] = [];
@@ -511,7 +538,7 @@ export class FileService {
     return this.queue.run(async () => {
       const s = this.get(id);
       const meta = await this.metadata(s.root);
-      const raw = JSON.parse(await fs.readFile(meta, 'utf8')) as Record<string, unknown>;
+      const raw = declarationJson(await fs.readFile(meta, 'utf8')) as Record<string, unknown>;
       if (raw.scopeId !== s.scopeId) throw Error('Scope identity changed');
       if (change.name !== undefined) raw.name = change.name.trim();
       for (const key of ['category', 'appearance'] as const) {
@@ -919,7 +946,7 @@ export class FileService {
       if (owner(this.spaces, real)?.scopeId !== id)
         throw Error(t('そのフォルダは別の vault です。', "That folder is another vault's."));
       const meta = await this.metadata(s.root);
-      const raw = JSON.parse(await fs.readFile(meta, 'utf8')) as Record<string, unknown>;
+      const raw = declarationJson(await fs.readFile(meta, 'utf8')) as Record<string, unknown>;
       if (raw.scopeId !== s.scopeId) throw Error('Scope identity changed');
       raw.contents = [...s.contents, next];
       const space: Space = { ...declaration.parse(raw), root: s.root };
