@@ -17,7 +17,9 @@ import { FileService } from '../src/host/files';
 import { DraftService } from '../src/host/drafts';
 import {
   DraftController,
+  composerDraft,
   draftKey,
+  sameDraft,
   type DraftBackend,
   type DraftKey,
   type DraftRecord,
@@ -53,7 +55,7 @@ test('Device drafts survive host restart, preserve empty text, and retain acknow
   assert.equal((await new DraftService(restartedFiles).read(key))?.text, null);
   await assert.rejects(
     service.write(key, { text: 'Delayed stale text' }, first.revision),
-    /下書きが更新/,
+    /下書きが変更/,
   );
   assert.equal((await service.read(key))?.revision, cleared.revision);
   assert.deepEqual((await readdir(space.root)).sort(), ['.gitignore', '.irori']);
@@ -317,4 +319,82 @@ test('An acknowledged clear that cannot reach disk reports failure until the tom
   failClear = false;
   assert.equal(await controller.retry(), true);
   assert.equal((await service.read(key))?.text, null);
+});
+
+test('Two windows on one draft show what either saved; a write both raced for says plainly what retry replaces (#877)', async (t) => {
+  const { service, key } = await fixture(t);
+  // Through the bridge a host failure arrives as an Error whose message is `String(error)`.
+  const bridged: DraftBackend = {
+    draftRead: (target) => service.read(target),
+    draftWrite: (...args) =>
+      service.write(...args).catch((error) => {
+        throw Error(String(error));
+      }),
+  };
+  const [a, b] = [new DraftController(key, bridged), new DraftController(key, bridged)];
+  const heard: Promise<void>[] = [];
+  service.onWrite = (written, revision) => {
+    for (const window of [a, b])
+      if (sameDraft(window.key, written)) heard.push(window.changed(revision));
+  };
+  const settled = async () => {
+    while (heard.length) await heard.shift();
+  };
+  await Promise.all([a.load(), b.load()]);
+  a.setText('From A');
+  assert.equal(await a.flush(), true);
+  await settled();
+  assert.equal(b.snapshot().text, 'From A');
+  b.setText('From A, then B');
+  assert.equal(await b.flush(), true);
+  await settled();
+  assert.equal(a.snapshot().text, 'From A, then B');
+  assert.equal(a.snapshot().error, '');
+  // Both type before either hears of the other: the later write is refused, and says why.
+  a.setText('A again');
+  b.setText('B again');
+  assert.equal(await a.flush(), true);
+  assert.equal(await b.flush(), false);
+  await settled();
+  assert.equal(b.snapshot().text, 'B again');
+  assert.match(b.snapshot().error, /別のウィンドウか操作で下書きが変更されました/);
+  assert.doesNotMatch(b.snapshot().error, /Error:/);
+  // Retry keeps the text shown in B, as it says, and A shows it too.
+  assert.equal(await b.retry(), true);
+  await settled();
+  assert.equal((await service.read(key))?.text, 'B again');
+  assert.equal(a.snapshot().text, 'B again');
+  // A send acknowledged in one window empties the other's composer as well.
+  assert.equal(await a.clear(a.snapshot().record!.revision), true);
+  await settled();
+  assert.equal(b.snapshot().text, '');
+});
+
+test('Draft keys compare by their fields, and a first column keeps the key it had before columns', () => {
+  const scopeId = randomUUID();
+  assert.deepEqual(composerDraft(scopeId, 'claude'), {
+    scopeId,
+    kind: 'composer',
+    agent: 'claude',
+  });
+  assert.deepEqual(composerDraft(scopeId, 'claude', 1), composerDraft(scopeId, 'claude'));
+  assert.equal(
+    sameDraft(composerDraft(scopeId, 'codex', 2), {
+      column: 2,
+      agent: 'codex',
+      kind: 'composer',
+      scopeId,
+    }),
+    true,
+  );
+  assert.equal(
+    sameDraft(composerDraft(scopeId, 'codex', 2), composerDraft(scopeId, 'codex')),
+    false,
+  );
+  assert.equal(sameDraft(composerDraft(scopeId, 'codex'), composerDraft(scopeId, 'claude')), false);
+  assert.equal(
+    sameDraft({ scopeId, kind: 'git-commit' }, { scopeId, kind: 'git-commit', repository: 'sub' }),
+    false,
+  );
+  assert.equal(sameDraft({ scopeId, kind: 'git-commit' }, { scopeId, kind: 'git-review' }), false);
 });

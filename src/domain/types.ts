@@ -409,6 +409,8 @@ export type HostEvent =
   | { type: 'windows' }
   /** Another window chose or set up this workspace's irori agent folder. */
   | { type: 'iroriAgentFolder'; workspaceId: string }
+  /** A device draft was saved (#877): a window holding it reads it again. */
+  | { type: 'draft'; key: import('./drafts').DraftKey; revision: string }
   /** The serialized device record after a successful write, for every window. */
   | { type: 'deviceSettings'; settings: DeviceSettings; panelsReset?: boolean }
   /**

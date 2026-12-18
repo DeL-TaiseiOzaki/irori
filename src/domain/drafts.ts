@@ -41,6 +41,29 @@ export type DraftKey =
   | { scopeId: string; kind: 'git-commit'; repository?: string }
   | { scopeId: string; kind: 'git-review'; repository?: string }
   | { scopeId: string; kind: 'git-resolution'; path: string };
+/** A vault agent column's composer draft: the first column's keeps the key it had before columns. */
+export const composerDraft = (scopeId: string, agent: AgentId, column = 1): DraftKey => ({
+  scopeId,
+  kind: 'composer',
+  agent,
+  ...(column > 1 ? { column } : {}),
+});
+/** Whether two keys name one draft, whatever order their fields were written in. */
+export function sameDraft(a: DraftKey, b: DraftKey) {
+  const fields = (key: DraftKey) => [
+    key.scopeId,
+    key.kind,
+    key.kind === 'composer' ? key.agent : '',
+    key.kind === 'composer' ? (key.column ?? 1) : '',
+    key.kind === 'git-commit' || key.kind === 'git-review' ? (key.repository ?? '') : '',
+    key.kind === 'git-resolution' ? key.path : '',
+  ];
+  const [left, right] = [fields(a), fields(b)];
+  return left.every((value, index) => value === right[index]);
+}
+/** A failure's words: the host bridge carries `String(error)`, which already begins "Error: ". */
+const reason = (error: unknown) =>
+  (error instanceof Error ? error.message : String(error)).replace(/^(?:Error: )+/, '');
 export const draftValue = z
   .object({
     text: z
@@ -117,8 +140,8 @@ export class DraftController {
         this.update({
           pending: false,
           error: t(
-            `下書きを読み込めませんでした: ${String(error)}`,
-            `Could not load the draft: ${String(error)}`,
+            `下書きを読み込めませんでした: ${reason(error)}`,
+            `Could not load the draft: ${reason(error)}`,
           ),
         });
       }
@@ -153,8 +176,8 @@ export class DraftController {
             this.update({
               pending: false,
               error: t(
-                `下書きを保存できませんでした: ${String(error)}`,
-                `Could not save the draft: ${String(error)}`,
+                `下書きを保存できませんでした: ${reason(error)}`,
+                `Could not save the draft: ${reason(error)}`,
               ),
             });
           }
@@ -175,6 +198,26 @@ export class DraftController {
     this.edits++;
     this.update({ text: '', pending: true });
     return this.flush();
+  };
+  /**
+   * Another window, or another controller of this one, saved this draft as `revision`
+   * (#877). With nothing unsaved here, it shows what was saved, so that the next write
+   * goes on from it. Typing here not yet saved stays: its write is refused and says so.
+   */
+  changed = async (revision: string) => {
+    if (!this.state.ready || this.state.record?.revision === revision) return;
+    if (this.writing || this.reading || this.edits !== this.persisted) return;
+    const edits = this.edits;
+    let record: DraftRecord | null;
+    try {
+      record = await this.backend.draftRead(this.key);
+    } catch {
+      return; // The next write finds out.
+    }
+    if (this.writing || this.edits !== edits || !this.state.ready) return;
+    if ((record?.revision ?? null) === (this.state.record?.revision ?? null)) return;
+    this.desired = record ? { text: record.text, baseVersion: record.baseVersion } : { text: '' };
+    this.update({ record, text: this.desired.text ?? '', pending: false, error: '' });
   };
   /** Explicit retry may recover a failed disk write or rebase a local draft after a CAS refusal. */
   retry = async (): Promise<boolean> => {

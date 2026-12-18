@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
-import { DraftController, type DraftKey, type DraftState } from '../domain/drafts';
+import { DraftController, sameDraft, type DraftKey, type DraftState } from '../domain/drafts';
 import { t } from '../domain/i18n';
+import { hostEvents } from './host-events';
 
 const empty: DraftState = { text: '', record: null, ready: false, pending: false, error: '' };
 const noopSubscribe = () => () => {};
@@ -12,6 +13,30 @@ const controllers = new Map<string, DraftController>();
 function forget(controller: DraftController) {
   activeDrafts.delete(controller);
   for (const [key, cached] of controllers) if (cached === controller) controllers.delete(key);
+}
+
+// A draft saved by another window, or by another controller here, is read again by each
+// controller of it that has nothing unsaved (#877).
+let listening = false;
+function listen() {
+  if (listening) return;
+  listening = true;
+  hostEvents.onEvent((event) => {
+    if (event.type !== 'draft') return;
+    for (const controller of new Set(controllers.values()))
+      if (sameDraft(controller.key, event.key)) void controller.changed(event.revision);
+  });
+}
+const cacheKeyOf = (key: DraftKey, identity: string) => `${identity}\0${JSON.stringify(key)}`;
+function controllerOf(key: DraftKey, identity: string) {
+  listen();
+  const cacheKey = cacheKeyOf(key, identity);
+  let current = controllers.get(cacheKey);
+  if (!current) {
+    current = new DraftController(key, window.irori);
+    controllers.set(cacheKey, current);
+  }
+  return current;
 }
 
 export async function flushDrafts(): Promise<void> {
@@ -32,17 +57,8 @@ export async function flushDrafts(): Promise<void> {
  * registered for `flushDrafts` without rendering again on each change of its text.
  */
 export function useDraft(key: DraftKey | null, identity = '', { watch = true } = {}) {
-  const encoded = JSON.stringify(key);
-  const cacheKey = `${identity}\0${encoded}`;
-  const controller = useMemo(() => {
-    if (!key) return null;
-    let current = controllers.get(cacheKey);
-    if (!current) {
-      current = new DraftController(key, window.irori);
-      controllers.set(cacheKey, current);
-    }
-    return current;
-  }, [cacheKey]);
+  const cacheKey = key ? cacheKeyOf(key, identity) : '';
+  const controller = useMemo(() => (key ? controllerOf(key, identity) : null), [cacheKey]);
   const state = useSyncExternalStore(
     (watch && controller?.subscribe) || noopSubscribe,
     (watch && controller?.snapshot) || unwatched,

@@ -248,6 +248,8 @@ app
       for (const window of to ? [to] : windows)
         if (!window.isDestroyed()) window.webContents.send('irori:event', event);
     };
+    // Two windows on one draft show what either saved, not a refusal (#877).
+    drafts.onWrite = (key, revision) => emit({ type: 'draft', key, revision });
     const tabs = new WindowTabs();
     // Tabs dragged out of a window (ADR 063, 064), by the window that takes each: one opened
     // for it once it has loaded, one it was let go on at once, `x` across it. `done` tells
