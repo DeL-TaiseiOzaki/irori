@@ -49,7 +49,7 @@ import { RunSettings } from './RunSettings';
 import { SkillPicker } from './SkillPicker';
 import { errorText } from './ErrorMessage';
 import { hostEvents } from './host-events';
-import { RemoteAgentNote } from './RemoteHosts';
+import { RemoteAgentNote, useHostOf } from './RemoteHosts';
 import { aiStateWords, sendOnEnter } from './display';
 import { useCommandMenu } from './CommandMenu';
 import {
@@ -341,6 +341,17 @@ export function AgentColumn({
   // with the draft it replaced in the composer.
   const [editing, setEditing] = useState<{ eventId: string; draft: string }>();
   const [retry, setRetry] = useState(0);
+  // A conversation that could not be read while its vault's host was away is read
+  // again once the host connects, as if 再試行 had been pressed. Only that moment
+  // retries: a failure while connected waits for the person.
+  const remoteHost = useHostOf(remote ? space : undefined);
+  const hostConnected = !remote || remoteHost?.state === 'connected';
+  const hostWasConnected = useRef(hostConnected);
+  useEffect(() => {
+    const cameBack = hostConnected && !hostWasConnected.current;
+    hostWasConnected.current = hostConnected;
+    if (cameBack && conversationError) setRetry((value) => value + 1);
+  }, [hostConnected, conversationError]);
   // The events on show, as the effect below alone changes them, and those that
   // arrived since they were last shown. The log takes a batch per frame.
   const view = useRef<AgentEvent[]>([]);
