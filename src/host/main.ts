@@ -2459,6 +2459,7 @@ app
             buttons: [t('OK', 'OK'), t('フォルダを表示', 'Show in folder')],
             defaultId: 0,
             cancelId: 0,
+            noLink: true,
           });
           if (answer.response === 1) shell.showItemInFolder(records[0].backup ?? records[0].file);
         }
