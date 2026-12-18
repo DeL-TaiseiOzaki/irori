@@ -82,7 +82,7 @@ import { CloudService } from '../cloud/service';
 import { RepositoryGit } from '../cloud/repositories';
 import { WorkFolders } from './work-folders';
 import { AgentPaths } from './agent-paths';
-import { WorkspaceService, inspectRepository } from './workspaces';
+import { WorkspaceService, homeShortened, inspectRepository } from './workspaces';
 import { GitService } from '../git/service';
 import { GitHubCli } from '../git/github';
 import { gitInstalled } from '../git/process';
@@ -1317,6 +1317,15 @@ app
         changeCloud(args[0], () => cloud.switchRepositoryBranch(...args)),
       bindLocalFolder: (...args) => addCloud(args[0], () => cloud.bindLocal(...args)),
       spaces: () => [...files.list(), ...remote.list()],
+      unavailableVaults: () =>
+        files.unavailable().map((item) => ({ ...item, root: homeShortened(item.root) })),
+      retryVault: (scopeId) =>
+        changeFiles(async () => {
+          const space = await files.retry(scopeId);
+          watch(space);
+          void cloud.connectAll(space.scopeId).catch(() => false);
+          return space;
+        }),
       remoteHosts: () => remote.hosts(),
       answerRemoteHost: (hostId, questionId, answer) => remote.answer(hostId, questionId, answer),
       sshConfigHosts: () => readSshConfigHosts(),

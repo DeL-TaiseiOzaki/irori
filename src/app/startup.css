@@ -292,6 +292,15 @@
   border: 1px dashed var(--hair-3);
   padding-block: 6px;
 }
+/* Why the vault could not be opened, in words rather than an id. */
+.start-chip.unavailable small {
+  font-family: inherit;
+  font-size: 11px;
+}
+/* What can be done for a vault whose folder could not be opened stays in sight. */
+.start .start-chip-action {
+  flex: none;
+}
 .start-check {
   position: relative;
   display: flex;

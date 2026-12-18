@@ -22,7 +22,15 @@ import {
   writeLocalJson,
 } from './local-json';
 import { classify, inContentsFolder, owner, within } from '../domain/scopes';
-import type { Category, Document, Entry, NewEntry, Space, SpaceChange } from '../domain/types';
+import type {
+  Category,
+  Document,
+  Entry,
+  NewEntry,
+  Space,
+  SpaceChange,
+  UnavailableVault,
+} from '../domain/types';
 import { entryNameError } from '../domain/connections';
 import {
   copyEntryInto,
@@ -63,6 +71,7 @@ import {
 } from '../domain/layers';
 import { frontmatterBlock } from '../domain/bundle';
 import { t } from '../domain/i18n';
+import { unavailableText } from '../domain/unavailable-vaults';
 import {
   binaryFilePattern,
   textFileByteLimit,
@@ -111,6 +120,12 @@ const draftRecord = z.object({ text: z.string(), baseHash: z.string() });
 const spaceBinding = z.object({ root: z.string(), scopeId: z.uuid() });
 /** A vault's `.irori/scope.json` that holds something other than its declaration. */
 class UnreadableDeclaration extends Error {}
+/** A vault's folder that now declares another vault. */
+class IdentityChanged extends Error {
+  constructor() {
+    super('Scope identity changed');
+  }
+}
 /** A vault's `.irori/scope.json` as JSON, or an error naming the file and what is wrong. */
 function declarationJson(text: string): unknown {
   try {
@@ -123,6 +138,18 @@ function declarationJson(text: string): unknown {
       ),
     );
   }
+}
+/** Why a listed vault's folder could not be opened. */
+function unavailableProblem(error: unknown): UnavailableVault['problem'] {
+  const { code, path: where } = error as NodeJS.ErrnoException;
+  if (code === 'ENOENT' || code === 'ENOTDIR')
+    return where && path.basename(where) === 'scope.json' ? 'declaration' : 'folder';
+  if (code === 'EACCES' || code === 'EPERM') return 'access';
+  if (error instanceof UnreadableDeclaration) return 'unreadable';
+  if (error instanceof IdentityChanged) return 'identity';
+  if (error instanceof Error && /already registered|inside contents/.test(error.message))
+    return 'overlap';
+  return 'other';
 }
 export const hash = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
 /** Where the unsaved text of one document is kept on this device. */
@@ -354,6 +381,8 @@ export class FileService {
   };
   private spaces: Space[] = [];
   private bindings: { root: string; scopeId: string }[] = [];
+  /** Listed vaults whose folders could not be opened, and why. */
+  private missing: UnavailableVault[] = [];
   private queue = new SerialQueue();
   private registrationListeners = new Set<() => void>();
   constructor(readonly dataDir: string) {}
@@ -376,17 +405,55 @@ export class FileService {
     const contents = new Map<Space, Promise<string[]>>();
     for (const b of bindings) {
       try {
-        const s = await this.inspect(b.root);
-        if (s.scopeId !== b.scopeId) throw Error('Scope identity changed');
-        await this.validateRoot(s, contents);
-        this.spaces.push(s);
+        this.spaces.push(await this.open(b, contents));
       } catch (error) {
         console.warn('Space unavailable:', b.root, String(error));
+        this.missing.push({ ...b, problem: unavailableProblem(error) });
       }
     }
   }
+  /** A listed vault's folder, checked as irori starts. */
+  private async open(
+    b: { root: string; scopeId: string },
+    contents?: Map<Space, Promise<string[]>>,
+  ) {
+    const s = await this.inspect(b.root);
+    if (s.scopeId !== b.scopeId) throw new IdentityChanged();
+    await this.validateRoot(s, contents);
+    return s;
+  }
   list() {
     return [...this.spaces];
+  }
+  /** The vaults this device lists whose folders could not be opened, with why. */
+  unavailable(): UnavailableVault[] {
+    return this.missing.map((item) => ({ ...item }));
+  }
+  /** Opens an unavailable vault's folder again, once it is back where it was. */
+  retry(scopeId: string): Promise<Space> {
+    return this.queue.run(async () => {
+      const found = this.spaces.find((space) => space.scopeId === scopeId);
+      if (found) return found;
+      const binding = this.bindings.find((item) => item.scopeId === scopeId);
+      if (!binding)
+        throw Error(
+          t('この vault はこの端末に登録されていません。', 'This vault is not on this device.'),
+        );
+      let s: Space;
+      try {
+        s = await this.open(binding);
+      } catch (error) {
+        const problem = unavailableProblem(error);
+        this.missing = this.missing.map((item) =>
+          item.scopeId === scopeId ? { ...item, problem } : item,
+        );
+        throw Error(unavailableText(problem, binding.root));
+      }
+      this.spaces.push(s);
+      this.missing = this.missing.filter((item) => item.scopeId !== scopeId);
+      this.registrationsChanged();
+      return s;
+    });
   }
   get(id: string) {
     const s = this.spaces.find((s) => s.scopeId === id);
@@ -509,6 +576,8 @@ export class FileService {
           );
       }
       this.spaces.push(s);
+      // A vault whose folder moved comes back once its new place is chosen.
+      this.missing = this.missing.filter((item) => item.scopeId !== s.scopeId);
       this.bindings = [
         ...this.bindings.filter((b) => b.scopeId !== s.scopeId),
         { root: s.root, scopeId: s.scopeId },

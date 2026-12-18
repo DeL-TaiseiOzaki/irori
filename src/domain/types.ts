@@ -260,6 +260,15 @@ export interface VaultGroup {
   scopeIds: string[];
   open: boolean;
 }
+/**
+ * A vault this device lists whose folder could not be opened as it started or
+ * when last tried: its id, the folder irori looked in, and why.
+ */
+export interface UnavailableVault {
+  scopeId: string;
+  root: string;
+  problem: 'folder' | 'declaration' | 'unreadable' | 'identity' | 'access' | 'overlap' | 'other';
+}
 export interface WorkspaceProfile {
   id: string;
   name: string;
@@ -786,6 +795,10 @@ export interface HostAPI {
    */
   downloadEntry(scopeId: string, path: string): Promise<string | null>;
   spaces(): Promise<Space[]>;
+  /** The vaults this device lists whose folders could not be opened, with why. */
+  unavailableVaults(): Promise<UnavailableVault[]>;
+  /** Tries an unavailable vault's folder again, as when irori starts; refuses with why. */
+  retryVault(scopeId: string): Promise<Space>;
   chooseFolder(): Promise<string | null>;
   /** The folder the vault's agents work in. */
   workFolder(scopeId: string): Promise<WorkFolder>;
