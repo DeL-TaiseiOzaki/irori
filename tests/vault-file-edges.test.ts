@@ -1,7 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -91,4 +91,27 @@ test('A folder past the listing limit lists its first entries and says how many 
   assert.equal(listed.filter((entry) => entry.more).length, 1);
   // A search walking it knows it did not see every file.
   assert.equal((await new SearchService(files).search(id, 'needle')).incomplete, true);
+});
+
+test('A note protected against writing opens read-only and is never replaced (#911)', async (t) => {
+  const { files, id, root } = await fixture(t);
+  const note = await files.createNote(id, 'Protected');
+  const filename = path.join(root, note.path);
+  await chmod(filename, 0o444);
+  const doc = await files.read(id, note.path);
+  assert.equal(doc.readOnly, true);
+  await assert.rejects(
+    files.writeExternalNote(id, note.path, '# Changed\n', doc.hash, async () => {}),
+    /読み取り専用/,
+  );
+  await assert.rejects(files.save({ ...doc, text: '# Changed\n' }), /読み取り専用/);
+  assert.equal(await readFile(filename, 'utf8'), note.text);
+  // The text typed stays as the draft.
+  assert.equal((await files.read(id, note.path)).draft?.text, '# Changed\n');
+  // Once writing is allowed again, the note is editable and saves.
+  await chmod(filename, 0o644);
+  const writable = await files.read(id, note.path);
+  assert.equal(writable.readOnly, undefined);
+  await files.save({ ...writable, text: '# Changed\n' });
+  assert.equal(await readFile(filename, 'utf8'), '# Changed\n');
 });

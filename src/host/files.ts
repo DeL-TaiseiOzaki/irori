@@ -169,6 +169,30 @@ export async function readTextDocument(
   return { scopeId, path: rel, text, hash: hash(bytes) };
 }
 const notAFile = () => Error(t('ファイルではありません。', 'This is not a file.'));
+/**
+ * A file the person protected outside irori: no one may write it, as `chmod a-w`
+ * or Windows' read-only attribute leaves it, or this process may not (#911).
+ * Replacing it through a new file would go around that protection.
+ */
+async function writeProtected(filename: string) {
+  if (((await fs.stat(filename)).mode & 0o222) === 0) return true;
+  return fs.access(filename, fs.constants.W_OK).then(
+    () => false,
+    () => true,
+  );
+}
+const readOnlyNote = (draft = true) =>
+  Error(
+    draft
+      ? t(
+          'このファイルは読み取り専用のため保存できません。下書きは保持されています。',
+          'This file is read-only, so it cannot be saved. Your draft is kept.',
+        )
+      : t(
+          'このノートは読み取り専用のため変更できません。',
+          'This note is read-only, so it cannot be changed.',
+        ),
+  );
 const tooLarge = () =>
   Error(
     t(
@@ -1115,6 +1139,8 @@ export class FileService {
     const doc = await readDocument(filename, id, rel);
     if (classify(this.get(id), rel) === 'contents') return { ...doc, readOnly: true };
     if (doc.viewer) return doc;
+    // A file protected outside irori opens read-only, as contents do (#911).
+    if (await writeProtected(filename)) doc.readOnly = true;
     try {
       doc.draft = z
         .object({ text: z.string(), baseHash: z.string() })
@@ -1161,6 +1187,7 @@ export class FileService {
           ),
         );
       if (hash(doc.text) !== doc.hash) {
+        if (await writeProtected(filename)) throw readOnlyNote();
         // Retain the previous observed version against a racing external writer.
         await writeLocalFile(
           path.join(this.dataDir, `backup-${hash(before)}.txt`),
@@ -1287,6 +1314,7 @@ export class FileService {
         const ref = { scopeId: id, path: rel, hash: expectedHash };
         const { doc, stat } = await this.existingNote(ref);
         if (doc.text !== text) {
+          if (doc.readOnly) throw readOnlyNote(false);
           await authorize();
           await writeLocalFile(path.join(this.dataDir, `backup-${expectedHash}.txt`), doc.text);
           await replaceChecked(filename, text, stat.mode, async () => {

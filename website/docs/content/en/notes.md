@@ -33,6 +33,8 @@ Changes save automatically. An image pasted or dropped into a note is saved in `
 
 If another tool or an agent changes the same file and saving conflicts, review the incoming content and your draft. Preserve any text you need before discarding an unsaved draft.
 
+A file protected against writing outside irori opens read-only. To edit it, allow writing to the file first.
+
 ## Organize files and folders
 
 The Knowledge and Contents lists work like Finder or Explorer. Right-click a file or folder, or use its **⋯** button:
