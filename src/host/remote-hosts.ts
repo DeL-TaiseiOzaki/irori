@@ -48,7 +48,7 @@ import {
 import type { CopiedTree, CopySource } from './copy-across';
 import type { AttachmentRef } from '../domain/attachments';
 import type { Conversation, ConversationRow } from '../domain/conversation';
-import { readLocalJson, writeLocalJson } from './local-json';
+import { entryName, readableEntries, readRecord, writeLocalJson } from './local-json';
 import { SerialQueue } from './serial-queue';
 import type { NamedLayer } from '../domain/layers';
 import {
@@ -168,9 +168,11 @@ export class RemoteHosts implements RemoteVaults {
     return path.join(this.options.dataDir, 'remote-hosts.json');
   }
   async init() {
-    const parsed = z.array(hostRecord).safeParse(await readLocalJson(this.file, []));
-    if (parsed.success) this.records = parsed.data;
-    else console.warn('SSH hosts could not be read', parsed.error.message);
+    // A host this version cannot read is left out and the file set aside with it, so the
+    // next save writes the hosts that were read without losing the one that was not.
+    this.records = await readRecord(this.file, [], (value) =>
+      readableEntries(value, hostRecord, entryName),
+    );
   }
   private save() {
     return writeLocalJson(this.file, this.records);

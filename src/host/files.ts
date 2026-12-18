@@ -7,11 +7,14 @@ import { SerialQueue } from './serial-queue';
 import writeFileAtomic from 'write-file-atomic';
 import type { FSWatcher } from 'chokidar';
 import {
+  entryName,
   isMissing,
   issueSummary,
   jsonProblem,
   ordinaryFolders,
   parseJsonText,
+  readableEntries,
+  readRecord,
   replaceChecked,
   stableHash,
   writeExclusive,
@@ -102,6 +105,10 @@ const noNamedLayer = () =>
     'vault には Knowledge か Contents のどちらかの層が要ります。',
     'A vault needs the Knowledge layer, the Contents layer or both.',
   );
+/** The unsaved text of a document kept on this device, with the hash it was edited from. */
+const draftRecord = z.object({ text: z.string(), baseHash: z.string() });
+/** One vault this device lists: its folder and its id. */
+const spaceBinding = z.object({ root: z.string(), scopeId: z.uuid() });
 /** A vault's `.irori/scope.json` that holds something other than its declaration. */
 class UnreadableDeclaration extends Error {}
 /** A vault's `.irori/scope.json` as JSON, or an error naming the file and what is wrong. */
@@ -360,25 +367,22 @@ export class FileService {
   }
   async init() {
     await fs.mkdir(this.dataDir, { recursive: true, mode: 0o700 });
-    try {
-      const bindings = z
-        .array(z.object({ root: z.string(), scopeId: z.uuid() }))
-        .parse(JSON.parse(await fs.readFile(path.join(this.dataDir, 'spaces.json'), 'utf8')));
-      this.bindings = bindings;
-      // Each space's contents are resolved once for the whole startup, not once per pair.
-      const contents = new Map<Space, Promise<string[]>>();
-      for (const b of bindings) {
-        try {
-          const s = await this.inspect(b.root);
-          if (s.scopeId !== b.scopeId) throw Error('Scope identity changed');
-          await this.validateRoot(s, contents);
-          this.spaces.push(s);
-        } catch (error) {
-          console.warn('Space unavailable:', b.root, String(error));
-        }
+    // A damaged list is set aside: irori starts with the vaults it could read.
+    const bindings = await readRecord(path.join(this.dataDir, 'spaces.json'), [], (value) =>
+      readableEntries(value, spaceBinding, (raw, index) => entryName(raw, index, 'root')),
+    );
+    this.bindings = bindings;
+    // Each space's contents are resolved once for the whole startup, not once per pair.
+    const contents = new Map<Space, Promise<string[]>>();
+    for (const b of bindings) {
+      try {
+        const s = await this.inspect(b.root);
+        if (s.scopeId !== b.scopeId) throw Error('Scope identity changed');
+        await this.validateRoot(s, contents);
+        this.spaces.push(s);
+      } catch (error) {
+        console.warn('Space unavailable:', b.root, String(error));
       }
-    } catch (error) {
-      if (!isMissing(error)) throw error;
     }
   }
   list() {
@@ -1103,13 +1107,27 @@ export class FileService {
     const doc = await readDocument(filename, id, rel);
     if (classify(this.get(id), rel) === 'contents') return { ...doc, readOnly: true };
     if (doc.viewer) return doc;
-    try {
-      doc.draft = z
-        .object({ text: z.string(), baseHash: z.string() })
-        .parse(JSON.parse(await fs.readFile(this.draftPath(doc), 'utf8')));
-    } catch (e) {
-      if (!isMissing(e)) throw e;
-    }
+    // A draft that cannot be read is set aside and the note opens as saved on disk.
+    const draft = await readRecord(
+      this.draftPath(doc),
+      undefined,
+      (value) => {
+        const parsed = draftRecord.safeParse(value);
+        return parsed.success ? { value: parsed.data } : undefined;
+      },
+      {
+        // The text of a note of up to 2 MiB, with JSON's escapes.
+        limit: 16 * 1024 * 1024,
+        about: () => ({
+          what: t(`${rel} の下書き`, `the unsaved draft of ${rel}`),
+          next: t(
+            '下書きを読み込めなかったため、ノートはディスクに保存された内容で開きます。',
+            'The draft could not be read, so the note opens as it is saved on disk.',
+          ),
+        }),
+      },
+    );
+    if (draft) doc.draft = draft;
     return doc;
   }
   private draftPath(doc: Pick<Document, 'scopeId' | 'path'>) {

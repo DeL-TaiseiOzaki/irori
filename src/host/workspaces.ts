@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { SerialQueue } from './serial-queue';
 import { GitMissingError, GitProcess } from '../git/process';
-import { isMissing, readLocalJson, writeLocalJson } from './local-json';
+import { entryName, isMissing, readableEntries, readRecord, writeLocalJson } from './local-json';
 import type { FileService } from './files';
 import type { VaultGroup, WorkspaceProfile, RepositoryInfo } from '../domain/types';
 import { normalizeGroups } from '../domain/vault-groups';
@@ -30,9 +30,11 @@ export class WorkspaceService {
   elsewhere: (scopeId: string) => boolean = () => false;
   constructor(private files: FileService) {}
   async list(): Promise<WorkspaceProfile[]> {
-    return z
-      .array(workspaceProfile)
-      .parse(await readLocalJson(path.join(this.files.dataDir, 'workspaces.json'), []));
+    // A workspace this version cannot read is left out and the file set aside with it;
+    // the others stay on the start screen.
+    return readRecord(path.join(this.files.dataDir, 'workspaces.json'), [], (value) =>
+      readableEntries(value, workspaceProfile, entryName),
+    );
   }
   save(name: string, scopeIds: string[], id?: string) {
     return this.queue.run(async () => this.write(await this.list(), name, scopeIds, id));
