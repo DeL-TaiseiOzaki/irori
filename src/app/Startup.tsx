@@ -578,6 +578,7 @@ export function Startup({
               {profiles.map((profile) => {
                 const members = spaces.filter((space) => profile.scopeIds.includes(space.scopeId));
                 const missing = profile.scopeIds.length - members.length;
+                const names = members.map((space) => space.name).join(t('・', ' · '));
                 return (
                   <div
                     key={profile.id}
@@ -597,10 +598,8 @@ export function Startup({
                       <span className="start-workspace-text">
                         <strong title={profile.name}>{profile.name}</strong>
                         <small>
-                          <span className="start-members">
-                            {members.length
-                              ? members.map((space) => space.name).join(t('・', ' · '))
-                              : t('vault なし', 'No vaults')}
+                          <span className="start-members" title={names || undefined}>
+                            {members.length ? names : t('vault なし', 'No vaults')}
                           </span>
                           {missing > 0 && (
                             <span className="start-missing">
