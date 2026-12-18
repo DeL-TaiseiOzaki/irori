@@ -152,6 +152,18 @@ body {
     border-color: var(--act-ink);
     box-shadow: inset 0 0 0 2px var(--act-wash);
   }
+  /* Forced colours (a Windows contrast theme) drop that ring and repaint the border in the
+     system's colour: an outline in its highlight colour marks the field written in. */
+  @media (forced-colors: active) {
+    :where(
+      input:not([type='checkbox'], [type='radio'], [type='file'], [type='range'], [type='color']),
+      select,
+      textarea
+    ):focus {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+  }
   :where(input, select, textarea):disabled {
     opacity: 0.5;
   }

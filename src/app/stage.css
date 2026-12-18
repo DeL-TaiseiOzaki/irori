@@ -370,6 +370,12 @@ button.save-state > i {
 .stage-column-handle:focus-visible {
   box-shadow: 0 0 0 1px var(--focus);
 }
+/* Forced colours drop the shadow: the focused handle keeps an outline in the system's colour. */
+@media (forced-colors: active) {
+  .stage-column-handle:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
 .stage-tabs {
   flex: none;
   display: flex;
