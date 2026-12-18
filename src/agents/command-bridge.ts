@@ -51,10 +51,21 @@ export async function loopbackServer(
   };
 }
 
+/** A command that failed with a report all the same: the client prints both. */
+export class ReportedError extends Error {
+  constructor(
+    message: string,
+    readonly report: string,
+  ) {
+    super(message);
+  }
+}
+
 /**
  * The start of a command's client: `fail` reports on standard error under the
  * command's name, and `post` sends a body to irori, then prints irori's report or
- * fails with its error, or with `unfinished` when it gives none.
+ * fails with its error, or with `unfinished` when it gives none. A failure may
+ * carry a report too, printed before the error (`ReportedError`).
  */
 export const clientBase = (name: string) => `'use strict';
 const http = require('node:http');
@@ -80,8 +91,9 @@ const post = (address, body, unfinished) => {
         } catch {
           return fail('irori answered ' + response.statusCode + '.');
         }
+        const print = (report) => process.stdout.write(report.endsWith('\\n') ? report : report + '\\n');
+        if (reply && typeof reply.report === 'string') print(reply.report);
         if (!reply || !reply.ok) return fail((reply && reply.error) || unfinished);
-        process.stdout.write(reply.report.endsWith('\\n') ? reply.report : reply.report + '\\n');
       });
       response.on('error', (error) => fail('the connection to irori ended (' + error.message + ').'));
     },
@@ -147,11 +159,15 @@ export async function commandBridge(
     // The answer may take as long as the work does.
     response.writeHead(200, { 'content-type': 'application/json' });
     response.flushHeaders();
-    let reply: { ok: true; report: string } | { ok: false; error: string };
+    let reply: { ok: true; report: string } | { ok: false; error: string; report?: string };
     try {
       reply = { ok: true, report: await answer(JSON.parse(body), gone.signal) };
     } catch (error) {
-      reply = { ok: false, error: error instanceof Error ? error.message : String(error) };
+      reply = {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+        ...(error instanceof ReportedError && { report: error.report }),
+      };
     }
     if (!response.destroyed) response.end(JSON.stringify(reply));
   });
