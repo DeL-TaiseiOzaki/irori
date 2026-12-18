@@ -433,6 +433,24 @@ try {
   expect(await left('level10')).toBeGreaterThan(await left('level09'));
   await page.screenshot({ path: 'test-results/explorer-deep.png' });
 
+  // Select all outside a field or the note marks none of the interface: not the skip
+  // link, the rail's labels, the tree's rows or the stage's tabs. The note still selects.
+  await row(knowledge, 'bottom').click();
+  const note = page.locator('.stage .ProseMirror');
+  await expect(note).toContainText('Bottom');
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('ControlOrMeta+A');
+  const selected = await page.evaluate(() => getSelection()!.toString());
+  for (const chrome of ['編集領域へ移動', 'ワークスペースを選択', 'table.csv', 'level20'])
+    expect(selected).not.toContain(chrome);
+  expect(
+    await note.evaluate((element) => {
+      getSelection()!.selectAllChildren(element);
+      return getSelection()!.toString();
+    }),
+  ).toContain('Bottom');
+  await page.evaluate(() => getSelection()!.removeAllRanges());
+
   expect(errors).toEqual([]);
   await writeFile(
     'test-results/explorer-ui-smoke.json',
@@ -461,6 +479,7 @@ try {
           'no row holds its menu items before the menu opens',
           'a closed folder left by a drag before it opens stays closed',
           'a note twenty folders deep still shows its name',
+          'select all marks none of the interface, and the note still selects',
         ],
         errors,
       },
