@@ -39,6 +39,30 @@ function controllerOf(key: DraftKey, identity: string) {
   return current;
 }
 
+/**
+ * Exchanges the texts of two drafts, as a column takes the place of the first when it
+ * closes (#892): each column's words go where it now is. A draft not read, or one that
+ * cannot be, leaves both as they are.
+ */
+export async function swapDrafts(a: DraftKey, b: DraftKey, identity = '') {
+  const pair = [controllerOf(a, identity), controllerOf(b, identity)];
+  for (const controller of pair) activeDrafts.add(controller);
+  await Promise.all(pair.map((controller) => controller.load()));
+  const [first, second] = pair.map((controller) => controller.snapshot());
+  if (first.ready && second.ready && first.text !== second.text) {
+    pair[0].setText(second.text);
+    pair[1].setText(first.text);
+  }
+  await Promise.all(
+    pair.map(async (controller) => {
+      const saved = await controller.flush();
+      // One no column shows goes once saved, or when nothing of it could be read.
+      if (!mountedDrafts.has(controller) && (saved || !controller.snapshot().ready))
+        forget(controller);
+    }),
+  );
+}
+
 export async function flushDrafts(): Promise<void> {
   const results = await Promise.all(
     [...activeDrafts].map(async (controller) => {

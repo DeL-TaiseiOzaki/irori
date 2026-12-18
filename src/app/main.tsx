@@ -11,7 +11,9 @@ import {
   noLayer,
 } from '../domain/layers';
 import { noteFolder, noteProblems, notesDeclarationFile } from '../domain/notes';
-import { useDraft, flushDrafts } from './useDraft';
+import { useDraft, flushDrafts, swapDrafts } from './useDraft';
+import { composerDraft } from '../domain/drafts';
+import { swapAttachments } from './Attachments';
 import { stripIndexAt, WorkspaceTabs } from './WorkspaceTabs';
 import { TitleBar } from './TitleBar';
 import {
@@ -2862,6 +2864,16 @@ function App() {
     setColumnStatus(({ [next.id]: moved, main: _, ...rest }) =>
       moved ? { ...rest, main: moved } : rest,
     );
+    // Its unsent words and files come too (#892). The closed column's stay on the device
+    // under the number it frees, as a later column's do when it closes (ADR 021 D2).
+    const root = spaces.find((item) => item.scopeId === scopeId)?.root ?? '';
+    for (const agentId of scopeId ? agentIds : []) {
+      const [first, beside] = [1, columnNumber(next.id)].map((number) =>
+        composerDraft(scopeId, agentId, number),
+      );
+      void swapDrafts(first, beside, root).catch(report);
+      swapAttachments(JSON.stringify(first), JSON.stringify(beside));
+    }
     setColumns(
       (all) =>
         all

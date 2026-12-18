@@ -70,6 +70,12 @@ function watchKept(listener: () => void) {
     keptListeners.delete(listener);
   };
 }
+/** Two composers exchange their files, as their drafts do when a column takes another's place. */
+export function swapAttachments(a: string, b: string) {
+  const [first, second] = [kept.get(a) ?? noFiles, kept.get(b) ?? noFiles];
+  keep(a, second);
+  keep(b, first);
+}
 
 /**
  * The files attached to the next instruction. Each is kept by irori as soon as it
