@@ -1,6 +1,6 @@
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { countLabel } from './display';
+import { countLabel, shortWhen } from './display';
 import { createPortal } from 'react-dom';
 import { kindWord, knowledgeFolder } from '../domain/layers';
 import { useEffect, useRef, useState } from 'react';
@@ -25,7 +25,7 @@ import { displayLocale, t } from '../domain/i18n';
 import { ErrorMessage, errorText } from './ErrorMessage';
 import { PublishDialog } from './GitHubPublish';
 import { AddSubmoduleDialog, RepositoryPicker, UnfetchedSubmodule } from './GitSubmodules';
-import { authorComplete, HostGitAuthor, HostGitNote } from './HostGitAuthor';
+import { authorComplete, HostGitAuthor, HostGitNote, LocalGitAuthor } from './HostGitAuthor';
 import { SwitchBranchDialog } from './SwitchBranch';
 import { Patch, ReviewPatch, ReviewNotesButton } from './GitReview';
 import './git-panel.css';
@@ -244,7 +244,8 @@ function RepositoryPanel({
     [resolution, setResolution] = useState('');
   const [confirmation, setConfirmation] = useState<GitSyncAction>();
   const [publishing, setPublishing] = useState(false),
-    [switching, setSwitching] = useState(false);
+    [switching, setSwitching] = useState(false),
+    [removingLock, setRemovingLock] = useState(false);
   const [history, setHistory] = useState<GitCommit[]>([]),
     [more, setMore] = useState(false),
     [commit, setCommit] = useState<GitCommit>(),
@@ -340,12 +341,13 @@ function RepositoryPanel({
       cancelled = true;
     };
   }, [space.scopeId, externalRevision, conflictDirty]);
-  // Who a commit on an SSH host carries is Git's configuration there (ADR 087). It is read
-  // again with each status, so an author set in the host's terminal shows after a refresh.
+  // Who a commit carries is Git's configuration: on an SSH host, there (ADR 087), else this
+  // device's (#884). It is read again with each status, so an author set in a terminal
+  // shows after a refresh.
   const [hostAuthor, setHostAuthor] = useState<{ identity?: GitIdentity; error?: string }>({});
   const gitReady = !!status?.available;
   useEffect(() => {
-    if (!onHost || !gitReady) return;
+    if (!gitReady) return;
     let live = true;
     void host.gitIdentity(target).then(
       (identity) => live && setHostAuthor({ identity }),
@@ -466,6 +468,8 @@ function RepositoryPanel({
         else setLoadingReview(false);
       });
   }, [selection, revision, tab, reviewRepeat]);
+  // A confirmation is for the lock it was asked about.
+  useEffect(() => setRemovingLock(false), [status?.lock]);
   async function loadHistory(append = false) {
     const page = await host.gitHistory(target, append ? history.length : 0);
     if (alive.current) {
@@ -730,6 +734,23 @@ function RepositoryPanel({
           onSaved={(identity) => setHostAuthor({ identity })}
         />
       )}
+      {!onHost && (
+        <LocalGitAuthor
+          identity={hostAuthor.identity}
+          disabled={busy}
+          read={() => host.gitIdentity(target)}
+          onSaved={(identity) => setHostAuthor({ identity })}
+        />
+      )}
+      {/* A commit needs a branch, which irori neither creates nor keeps changes across (#969). */}
+      {!status.branch && status.changes.length > 0 && (
+        <p className="git-notice git-warning git-detached" role="note">
+          {t(
+            'ブランチ上にない（detached HEAD）ため、commit できません。ターミナルなどの Git でブランチを作るか切り替えてから commit してください（git switch -c <名前> なら、変更を保ったままブランチを作れます）。',
+            'HEAD is detached (not on a branch), so nothing can be committed. Create or switch to a branch with Git in a terminal, then commit; git switch -c <name> makes one and keeps your changes.',
+          )}
+        </p>
+      )}
       <form
         className="git-commit-form"
         onSubmit={(e) => {
@@ -797,7 +818,7 @@ function RepositoryPanel({
         options={[
           {
             value: 'changes',
-            label: `${t('変更', 'Changes')} ${countLabel(status.changes.length)}`,
+            label: `${t('変更', 'Changes')} ${countLabel(status.changes.length + (status.omitted ?? 0))}`,
             disabled: busy || conflictDirty || draftBlocked,
           },
           {
@@ -822,6 +843,63 @@ function RepositoryPanel({
                 `Merging history (${conflicts.length} unresolved).`,
               )
             : t('rebase・cherry-pick 等が進行中です。', 'A rebase or cherry-pick is in progress.')}
+        </p>
+      )}
+      {/* Git changes nothing while its index is locked: wait, or remove a lock left over (#910). */}
+      {status.lock && (
+        <div
+          className="git-notice git-warning git-lock"
+          role="region"
+          aria-label={t('Git のロックファイル', "Git's lock file")}
+        >
+          <p>
+            {t(
+              `Git のロックファイル（index.lock）があります（${shortWhen(status.lock)} に更新）。これがある間は、ステージ・commit・Pull などができません。ターミナル、エディタの Git 連携、Git のアプリ、同期ツールなどで Git が動いていれば、終わるまで待ってください。どれも動いていなければ、中断された Git 操作が残したもので、削除できます。`,
+              `Git's lock file (index.lock) is here (last changed ${shortWhen(status.lock)}). While it is, nothing can be staged, committed or pulled. If Git is running in a terminal, an editor's Git integration, a Git app or a sync tool, wait for it to finish. If none is running, an interrupted Git operation left it, and it can be removed.`,
+            )}
+          </p>
+          {removingLock ? (
+            <>
+              <p>
+                {t(
+                  'Git を使うプログラムがすべて終わっていることを確かめてから削除してください。動いている Git のロックファイルを削除すると、リポジトリが壊れることがあります。',
+                  'Make sure every program that uses Git has finished before removing it. Removing the lock file of a Git that is running can damage the repository.',
+                )}
+              </p>
+              <div className="actions">
+                <button type="button" disabled={busy} onClick={() => setRemovingLock(false)}>
+                  {t('戻る', 'Back')}
+                </button>
+                <Button
+                  variant="primary"
+                  label={t('ロックファイルを削除', 'Remove the lock file')}
+                  disabled={busy}
+                  onClick={() =>
+                    void perform(
+                      async () => {
+                        const next = await host.gitRemoveLock(target, status.lock!);
+                        setRemovingLock(false);
+                        return next;
+                      },
+                      t('ロックファイルを削除しました。', 'Removed the lock file.'),
+                    )
+                  }
+                />
+              </div>
+            </>
+          ) : (
+            <button type="button" disabled={busy} onClick={() => setRemovingLock(true)}>
+              {t('ロックファイルを削除…', 'Remove the lock file…')}
+            </button>
+          )}
+        </div>
+      )}
+      {!!status.omitted && tab === 'changes' && (
+        <p className="git-notice git-warning" role="note">
+          {t(
+            `変更が多いため、${status.changes.length.toLocaleString(displayLocale())} 件だけを表示しています（ほか ${status.omitted.toLocaleString(displayLocale())} 件）。表示された分を追加して commit すると、残りが表示されます。commit しないファイルやフォルダは .gitignore に加えてください。`,
+            `There are too many changes to list: ${status.changes.length.toLocaleString(displayLocale())} are shown and ${status.omitted.toLocaleString(displayLocale())} more are not. Stage and commit those shown, and the rest appear. Add files and folders you do not commit to .gitignore.`,
+          )}
         </p>
       )}
       <div
@@ -880,6 +958,20 @@ function RepositoryPanel({
                     ? entry.path.slice(0, entry.path.lastIndexOf('/') + 1)
                     : '';
                   const state = entry.conflict ? 'U' : group.staged ? entry.index : entry.worktree;
+                  // Why irori leaves the file alone, and what the person can do instead.
+                  const excluded =
+                    entry.blocked &&
+                    `${entry.blocked} ${
+                      group.staged
+                        ? t(
+                            'ステージされたままでは commit できません。ステージから外してください。',
+                            'It cannot be committed while staged. Unstage it.',
+                          )
+                        : t(
+                            'irori からはステージできません。名前を変えるか、.gitignore に加えるか、ターミナルなどの Git で扱ってください。',
+                            'irori cannot stage it. Rename it, add it to .gitignore, or use Git in a terminal.',
+                          )
+                    }`;
                   return (
                     <div className="git-file-row" key={entry.path}>
                       <button
@@ -892,7 +984,7 @@ function RepositoryPanel({
                           setError('');
                           setSelection({ path: entry.path, staged: group.staged });
                         }}
-                        title={entry.path}
+                        title={excluded ? `${entry.path}\n${excluded}` : entry.path}
                       >
                         <Icon
                           name={layerIcon(space, prefix + entry.path)}
@@ -910,7 +1002,12 @@ function RepositoryPanel({
                             ? t('競合', 'Conflict')
                             : (stateNames()[state] ?? t('変更', 'Modified'))}
                         </span>
-                        {entry.blocked && <small>{t('対象外', 'Excluded')}</small>}
+                        {excluded && (
+                          <small className="git-excluded" title={excluded}>
+                            {t('対象外', 'Excluded')}
+                            <span className="git-sr-only">{`: ${excluded}`}</span>
+                          </small>
+                        )}
                       </button>
                       <button
                         className="git-stage-file"
@@ -969,7 +1066,9 @@ function RepositoryPanel({
               >
                 <strong>{item.subject}</strong>
                 <small>
-                  {item.author} ・ {new Date(item.date).toLocaleDateString(displayLocale())}
+                  {item.author}
+                  {t(' ・ ', ' · ')}
+                  {new Date(item.date).toLocaleDateString(displayLocale())}
                 </small>
                 <code>{item.oid.slice(0, 8)}</code>
               </button>
@@ -1246,8 +1345,8 @@ function RepositoryPanel({
                 ? t('別の Git 操作が進行中です。', 'Another Git operation is in progress.')
                 : status.changes.length
                   ? t(
-                      'commit していない変更があります。commit するか取り消してから切り替えます。',
-                      'There are uncommitted changes. Commit or discard them before switching.',
+                      'commit していない変更があります。変更を commit してから切り替えます。',
+                      'There are uncommitted changes. Commit them before switching.',
                     )
                   : !status.head
                     ? t(

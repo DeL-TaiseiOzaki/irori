@@ -161,6 +161,31 @@ test('Git output shown to a person has credentials and the home directory remove
   assert.equal(detail.split('\n').length, 4);
 });
 
+test('a Windows home is removed from Git output whatever slash or letter case Git writes', () => {
+  const detail = gitDetail(
+    [
+      "fatal: detected dubious ownership in repository at 'C:/Users/Person/Documents/vault'",
+      "error: c:/users/person/Documents/vault/.git/index: unable to open; '/c/Users/Person/vault'",
+      'hint: C:\\Users\\Person\\vault and C:\\Users\\Other\\vault',
+    ].join('\n'),
+    'C:\\Users\\Person',
+  );
+  assert.doesNotMatch(detail, /Person|person/);
+  assert.equal(
+    detail,
+    [
+      "fatal: detected dubious ownership in repository at '~/Documents/vault'",
+      "error: ~/Documents/vault/.git/index: unable to open; '~/vault'",
+      'hint: ~\\vault and C:\\Users\\Other\\vault',
+    ].join('\n'),
+  );
+  // A POSIX home stays exact: another case is another folder there.
+  assert.equal(
+    gitDetail('at /Home/person/KB and /home/person/KB', '/home/person'),
+    'at /Home/person/KB and ~/KB',
+  );
+});
+
 test('the GitHub CLI is found only as an executable file on the PATH', async (t) => {
   const dir = await base(t);
   const empty = path.join(dir, 'empty'),

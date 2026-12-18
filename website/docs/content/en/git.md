@@ -9,9 +9,17 @@ Open **Changes** in a vault and select a file to review its diff. Stage the chan
 
 A commit records local history; it has not been sent to a remote yet. Partial staging performed in another tool is preserved.
 
+A commit carries the author set in Git on this computer. While none is set, **Changes** says so: **Set the author…** saves a name and email there, as **Settings → Account → Git author** does. A new vault made without an author is created all the same, and its first commit waits in **Changes** until one is set.
+
+When there are more than 4,000 changes, **Changes** lists 4,000 of them, staged files first, and says how many more there are. Stage and commit those listed, and the rest appear. Add files you do not mean to commit to `.gitignore`.
+
+While Git's lock file (`index.lock`) is in the repository, nothing can be staged, committed or pulled, and **Changes** says so. If Git is running elsewhere, in a terminal, an editor or a sync tool, wait for it to finish. If none is, an interrupted Git left the file behind: choose **Remove the lock file…** and confirm. irori does not remove a lock that changed moments ago or while an agent runs in the vault.
+
 ## Without Git
 
 Without Git installed you can still create and open vaults and edit notes. **Changes** says Git is not installed, and history, sync and getting a vault from GitHub are unavailable. Once you install Git, **Start Git** appears there and begins that vault's history.
+
+On a Mac, Git comes with the Command Line Developer Tools. Until they are installed, **Changes** says Git is not installed, and macOS may offer to install them; installing them from that prompt is enough.
 
 ## Sync with a remote
 
@@ -27,7 +35,7 @@ While an agent runs, you can still stage, commit, push, and fetch. **Pull**, **M
 
 Choose the branch name in the repository row of **Changes** to open **Switch branch**. Pick a branch and choose **Switch**. The list holds this computer's branches and, under **Only on the remote**, branches only the remote has. A remote-only branch is fetched, and a local branch of the same name is made to track it. When the remote cannot be reached, the list shows the branches last fetched.
 
-A switch waits until nothing is uncommitted and no other Git operation is underway: commit or discard changes first. It is also refused when the branch has no definition of this vault (`.irori/scope.json`) or has another vault's. Because switching changes the vault's files, it waits, like **Pull**, until runs in that vault end. Switching the vault moves its submodules to the commits that branch records, as a pull does.
+A switch waits until nothing is uncommitted and no other Git operation is underway: commit your changes first. It is also refused when the branch has no definition of this vault (`.irori/scope.json`) or has another vault's. Because switching changes the vault's files, it waits, like **Pull**, until runs in that vault end. Switching the vault moves its submodules to the commits that branch records, as a pull does.
 
 ## Review history and conflicts
 

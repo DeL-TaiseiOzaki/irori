@@ -36,7 +36,7 @@ import {
   gitScope,
   isBranchName,
 } from '../domain/git';
-import { GitError, GitMissingError, GitProcess } from './process';
+import { authorMissing, GitError, GitMissingError, GitProcess } from './process';
 import { GitHubCli } from './github';
 import { t } from '../domain/i18n';
 import {
@@ -70,6 +70,10 @@ const literal = (name: string) => `:(top,literal)${name}`;
 const oidPattern = /^[a-f0-9]{40,64}$/;
 const conflictCodes = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']);
 const diffOptions = ['--no-ext-diff', '--no-textconv', '--no-renames', '--no-color'];
+/** How many changes a status lists; staging takes as many paths at once. */
+const listedChanges = 4000;
+/** A lock file changed more recently than this may be a running Git's, and is not removed. */
+const lockQuiet = 30_000;
 const stale = () =>
   Error(
     t(
@@ -615,6 +619,15 @@ export class GitService {
       throw error;
     }
   }
+  /** The index's lock file, while there is one. */
+  private async indexLock(directory: string) {
+    try {
+      return await fs.lstat(path.join(directory, 'index.lock'));
+    } catch (error) {
+      if (isMissing(error)) return undefined;
+      throw error;
+    }
+  }
   private async operation(directory: string): Promise<GitStatus['operation']> {
     for (const name of [
       'rebase-merge',
@@ -743,12 +756,13 @@ export class GitService {
   }
   private async snapshot(s: Repo): Promise<GitStatus> {
     const directory = await this.gitDirectory(s);
-    const [head, branch, index, op, mergeHead] = await Promise.all([
+    const [head, branch, index, op, mergeHead, lock] = await Promise.all([
       this.optional(s, ['rev-parse', '--verify', 'HEAD']),
       this.optional(s, ['symbolic-ref', '--short', 'HEAD']),
       this.gitFile(directory, 'index'),
       this.operation(directory),
       this.gitFile(directory, 'MERGE_HEAD'),
+      this.indexLock(directory),
     ]);
     const [raw, stagedRaw, remote] = await Promise.all([
       this.git(s, [
@@ -786,9 +800,14 @@ export class GitService {
           worktree: ' ',
           conflict: staged[i] === 'U',
         });
-    if (changes.length > 4000)
-      throw Error(t('変更が 4,000 件を超えています。', 'There are more than 4,000 changes.'));
-    for (const change of changes) {
+    // Past the limit, conflicts and staged files come first, so a merge and a commit can
+    // still be reviewed, and the rest are counted rather than listed (#915).
+    const rank = (c: GitChange) => (c.conflict ? 0 : [' ', '?'].includes(c.index) ? 2 : 1);
+    const listed =
+      changes.length > listedChanges
+        ? [...changes].sort((a, b) => rank(a) - rank(b)).slice(0, listedChanges)
+        : changes;
+    for (const change of listed) {
       try {
         await this.safePath(s, change.path, submodules);
       } catch (error) {
@@ -822,7 +841,8 @@ export class GitService {
       ahead,
       behind,
       operation: op,
-      changes,
+      changes: listed,
+      ...(changes.length > listed.length && { omitted: changes.length - listed.length }),
       version: hash(
         JSON.stringify([
           head,
@@ -837,6 +857,7 @@ export class GitService {
         ]),
       ),
       fetchedAt: this.fetched.get(s.root),
+      ...(lock && { lock: lock.mtime.toISOString() }),
     };
   }
   private async checked(s: Repo, version: string) {
@@ -943,7 +964,8 @@ export class GitService {
   async stageMany(id: GitTarget, paths: string[], stage: boolean, version: string) {
     return this.mutate(id, async (s) => {
       const state = await this.checked(s, version);
-      if (!paths.length || paths.length > 4000 || state.operation === 'other') throw stale();
+      if (!paths.length || paths.length > listedChanges || state.operation === 'other')
+        throw stale();
       const selected = [...new Set(paths)];
       const submodules = await this.submodulePaths(s);
       for (const p of selected) {
@@ -984,6 +1006,7 @@ export class GitService {
       if (!staged.length && state.operation !== 'merge')
         throw Error(t('commit 対象を選択してください。', 'Select what to commit.'));
       for (const c of staged) if (c.blocked) throw Error(`${c.path}: ${c.blocked}`);
+      if (state.omitted) await this.checkStaged(s);
       await this.git(s, ['commit', '--file=-'], { input: message.trim() + '\n' });
       // The commit stands whatever happens to its note.
       const notice = await this.attest(s, await this.ref(s, 'HEAD')).catch(() =>
@@ -995,6 +1018,19 @@ export class GitService {
       const status = await this.snapshot(s);
       return notice ? { ...status, notice } : status;
     });
+  }
+  /** Every staged path passes a listed change's checks, when the status could not list them all. */
+  private async checkStaged(s: Repo) {
+    const names = (await this.git(s, ['diff', '--cached', '--name-only', '-z', ...diffOptions]))
+      .split('\0')
+      .filter(Boolean);
+    const submodules = await this.submodulePaths(s);
+    for (const p of names)
+      try {
+        await this.safePath(s, p, submodules);
+      } catch (error) {
+        throw Error(`${p}: ${(error as Error).message}`);
+      }
   }
   async history(id: GitTarget, offset = 0): Promise<GitHistory> {
     if (!Number.isInteger(offset) || offset < 0 || offset > 10000)
@@ -1179,8 +1215,8 @@ export class GitService {
       if (state.changes.length)
         throw Error(
           t(
-            'commit していない変更があるため、ブランチを切り替えられません。commit するか取り消してから切り替えてください。',
-            'There are uncommitted changes, so the branch was not switched. Commit or discard them first.',
+            'commit していない変更があるため、ブランチを切り替えられません。変更を commit してから切り替えてください。',
+            'There are uncommitted changes, so the branch was not switched. Commit them first.',
           ),
         );
       if (!state.head)
@@ -1962,6 +1998,12 @@ export class GitService {
           'Git が見つからないため、Git を使わないフォルダとして作成しました。Git をインストールすると、ソース管理から履歴を始められます。',
           'Git was not found, so the vault was created as a folder without Git. Install Git to start its history from Source Control.',
         );
+      // Where the author is set, and what is left to do then (#884).
+      if (error instanceof GitError && authorMissing(error.diagnostic))
+        return t(
+          'vault は作成しましたが、commit の作成者（名前とメールアドレス）が未設定のため、最初の commit はできませんでした。vault の 変更 で「作成者を設定…」から設定し、表示された変更を commit してください（このコンピューターにある vault なら、設定 → アカウント → Git の作成者 でも設定できます）。',
+          "The vault was created, but its first commit could not be made: no commit author (name and email) is set. In the vault's Changes, choose Set the author…, then commit the changes listed (for a vault on this computer, Settings → Account → Git author sets it too).",
+        );
       const [advice, ...detail] = (error as Error).message.split('\n\n');
       return [
         `${t(
@@ -1971,6 +2013,33 @@ export class GitService {
         ...detail,
       ].join('\n\n');
     }
+  }
+  /**
+   * Removes the index's lock file that an interrupted Git left behind, once the
+   * person has checked that no Git program is running (#910). Only the lock they
+   * saw, unchanged for a while, and never while irori's own Git or this vault's
+   * agents may be using the repository; a lock that is already gone is fine.
+   */
+  async removeLock(id: GitTarget, since: string): Promise<GitStatus> {
+    return this.mutateFiles(true, id, async (s) => {
+      const directory = await this.gitDirectory(s);
+      const lock = await this.indexLock(directory);
+      if (lock) {
+        if (!lock.isFile() || lock.mtime.toISOString() !== since) throw stale();
+        const age = Date.now() - lock.mtimeMs;
+        if (age >= 0 && age < lockQuiet)
+          throw Error(
+            t(
+              'ロックファイルは少し前に変わったばかりで、Git が使っている可能性があります。しばらく待ってから、もう一度確認してください。',
+              'The lock file changed only moments ago, so Git may be using it. Wait a little, then check again.',
+            ),
+          );
+        await fs.unlink(path.join(directory, 'index.lock')).catch((error) => {
+          if (!isMissing(error)) throw error;
+        });
+      }
+      return this.snapshot(s);
+    });
   }
   /** Makes a registered vault that is an ordinary folder a Git repository on `main`. */
   async init(id: string): Promise<GitStatus> {

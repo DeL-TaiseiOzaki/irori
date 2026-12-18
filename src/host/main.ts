@@ -1143,6 +1143,7 @@ app
           }
         }),
       gitInit: (id) => changed(id, () => git.init(id)),
+      gitRemoveLock: (...args) => changed(gitScope(args[0]), () => git.removeLock(...args)),
       githubAccount: () => git.githubAccount(),
       githubStatus: () => githubSignIn.status(),
       githubRepositories: () => github.repositories(),

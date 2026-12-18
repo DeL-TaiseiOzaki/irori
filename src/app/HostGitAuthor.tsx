@@ -80,9 +80,18 @@ export function HostGitAuthor({
         </div>
       )}
       {editing && (
-        <HostAuthorDialog
-          space={space}
+        <AuthorDialog
+          label={t(`${name} の commit の作成者`, `Commit author on ${name}`)}
+          where={t(
+            `${name} の Git の設定（git config --global）に保存します。このホストのほかの vault の commit も、この作成者になります。`,
+            `Saved in Git's configuration on ${name} (git config --global). Other vaults' commits on this host carry it too.`,
+          )}
+          offeredText={t(
+            'このコンピューターの作成者を入れました。確認してください。',
+            "This computer's author is filled in. Check it.",
+          )}
           current={identity}
+          save={(identity) => host.saveHostGitAuthor(space.scopeId, identity)}
           onCancel={() => setEditing(false)}
           onSaved={(next) => {
             setEditing(false);
@@ -94,24 +103,91 @@ export function HostGitAuthor({
   );
 }
 
-function HostAuthorDialog({
-  space,
+/**
+ * Above the commits of a vault on this computer, while Git's configuration names no
+ * commit author: the author is set here, in this device's Git configuration, as in
+ * Settings → Account (#884). Git may still commit with one it makes up, so nothing waits.
+ */
+export function LocalGitAuthor({
+  identity,
+  disabled,
+  read,
+  onSaved,
+}: {
+  /** The author this repository's commits carry, once read. */
+  identity?: GitIdentity;
+  disabled: boolean;
+  /** The author as the repository sees it again, once saved. */
+  read: () => Promise<GitIdentity>;
+  onSaved: (identity: GitIdentity) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  if (!identity || authorComplete(identity)) return null;
+  return (
+    <>
+      <div className="git-notice git-warning git-author-missing" role="note">
+        <p>
+          {t(
+            'このコンピューターの Git に commit の作成者（名前とメールアドレス）が設定されていません。commit の前に設定してください。',
+            "This computer's Git has no commit author (name and email). Set one before committing.",
+          )}
+        </p>
+        <button type="button" disabled={disabled} onClick={() => setEditing(true)}>
+          {t('作成者を設定…', 'Set the author…')}
+        </button>
+      </div>
+      {editing && (
+        <AuthorDialog
+          label={t('commit の作成者', 'Commit author')}
+          where={t(
+            'このコンピューターの Git の設定（git config --global）に保存します。ほかの vault の commit も、この作成者になります。設定 → アカウント → Git の作成者 でも変更できます。',
+            "Saved in this computer's Git configuration (git config --global). Other vaults' commits carry it too. Settings → Account → Git author changes it as well.",
+          )}
+          offeredText={t(
+            'GitHub アカウントの名前とメールアドレスを入れました。確認してください。',
+            "Your GitHub account's name and email are filled in. Check them.",
+          )}
+          current={identity}
+          save={async (identity) => {
+            await host.saveGitAuthor(identity);
+            return read();
+          }}
+          onCancel={() => setEditing(false)}
+          onSaved={(next) => {
+            setEditing(false);
+            onSaved(next);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function AuthorDialog({
+  label,
+  where,
+  offeredText,
   current,
+  save,
   onCancel,
   onSaved,
 }: {
-  space: Space;
+  label: string;
+  /** Where the author is saved, and what else carries it. */
+  where: string;
+  /** Said when this device's author, or its GitHub account's, filled in the fields. */
+  offeredText: string;
   current: GitIdentity;
+  save: (identity: GitIdentity) => Promise<GitIdentity>;
   onCancel: () => void;
   onSaved: (identity: GitIdentity) => void;
 }) {
-  const hostName = space.host?.name ?? '';
   const [name, setName] = useState(current.name),
     [email, setEmail] = useState(current.email),
     [offered, setOffered] = useState(false),
     [failed, setFailed] = useState('');
   const { busy, error, run } = useAction();
-  // What the host leaves unset is offered as this device's author, to be checked first.
+  // What is unset is offered as this device's author, or its GitHub account's, to be checked first.
   useEffect(() => {
     if (authorComplete(current)) return;
     let live = true;
@@ -133,7 +209,6 @@ function HostAuthorDialog({
     };
   }, []);
   const valid = validGitName(name.trim()) && validGitEmail(email.trim());
-  const label = t(`${hostName} の commit の作成者`, `Commit author on ${hostName}`);
   return (
     <Dialog label={label} busy={busy} onClose={onCancel}>
       <form
@@ -142,31 +217,12 @@ function HostAuthorDialog({
         onSubmit={(e) => {
           e.preventDefault();
           if (!valid || busy) return;
-          void run(async () =>
-            onSaved(
-              await host.saveHostGitAuthor(space.scopeId, {
-                name: name.trim(),
-                email: email.trim(),
-              }),
-            ),
-          );
+          void run(async () => onSaved(await save({ name: name.trim(), email: email.trim() })));
         }}
       >
         <h2>{label}</h2>
-        <p>
-          {t(
-            `${hostName} の Git の設定（git config --global）に保存します。このホストのほかの vault の commit も、この作成者になります。`,
-            `Saved in Git's configuration on ${hostName} (git config --global). Other vaults' commits on this host carry it too.`,
-          )}
-        </p>
-        {offered && (
-          <p role="status">
-            {t(
-              'このコンピューターの作成者を入れました。確認してください。',
-              "This computer's author is filled in. Check it.",
-            )}
-          </p>
-        )}
+        <p>{where}</p>
+        {offered && <p role="status">{offeredText}</p>}
         <fieldset disabled={busy}>
           <label>
             {t('名前', 'Name')}

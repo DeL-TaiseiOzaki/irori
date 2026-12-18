@@ -15,8 +15,31 @@ const githubRefusal = (diagnostic: string) =>
   (authentication.test(diagnostic) ||
     /repository not found|repository '[^']*' not found/i.test(diagnostic));
 
+/** Git refused a commit because no author name or email is configured. */
+export const authorMissing = (diagnostic: string) =>
+  /unable to auto-detect email|author identity unknown|empty ident name/i.test(diagnostic);
+
 /** What the GitHub CLI fallback did before this error, which decides the advice. */
 export type GitHubFallback = 'unavailable' | 'tried';
+
+/**
+ * The home directory as it appears in Git's output. A Windows home such as
+ * `C:\Users\Name` is matched with either slash, in any letter case and as Git's
+ * own shell writes it (`/c/Users/Name`), since Git for Windows prints paths with
+ * forward slashes; any other home only as it is.
+ */
+function homePattern(home: string) {
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const drive = /^([A-Za-z]):[\\/]/.exec(home);
+  if (!drive && !/^\\\\[^\\]/.test(home)) return new RegExp(escape(home), 'g');
+  const parts = home
+    .slice(drive ? 2 : 0)
+    .split(/[\\/]+/)
+    .filter(Boolean)
+    .map(escape);
+  const start = drive ? `(?:${drive[1]}:|/${drive[1]})[\\\\/]+` : '[\\\\/]{2}';
+  return new RegExp(start + parts.join('[\\\\/]+'), 'gi');
+}
 
 /**
  * The last lines of Git's own diagnostic, with credentials and the home directory
@@ -27,10 +50,11 @@ export function gitDetail(diagnostic: string, home = homedir()) {
     .split(/\r\n|\r|\n/)
     .map((line) => line.trim())
     .filter((line) => line && !/^Cloning into /.test(line));
+  const homeAt = home ? homePattern(home) : undefined;
   return lines
     .slice(-4)
     .map((line) =>
-      (home ? line.split(home).join('~') : line)
+      (homeAt ? line.replace(homeAt, '~') : line)
         .replace(/([a-z][\w+.-]*:\/\/)[^/\s@]*@/gi, '$1***@')
         .replace(/\b(?:gh[oprsu]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,})/g, '***')
         .replace(/\b(authorization|password|token|secret)(\s*[:=]\s*)\S+/gi, '$1$2***')
@@ -64,13 +88,16 @@ export class GitError extends Error {
                 'Git の認証・アクセス権に問題があります。',
                 'There is a problem with Git authentication or access.',
               )
-            : /unable to auto-detect email|author identity unknown/i.test(diagnostic)
+            : authorMissing(diagnostic)
               ? t(
-                  'commit の作成者名とメールアドレスが未設定です。',
-                  'The commit author name and email are not set.',
+                  'commit の作成者名とメールアドレスが未設定です。変更 の「作成者を設定…」で設定してください（このコンピューターにある vault なら、設定 → アカウント → Git の作成者 でも設定できます）。',
+                  'The commit author name and email are not set. Set them with Set the author… in Changes (for a vault on this computer, Settings → Account → Git author sets them too).',
                 )
               : /index.lock|another git process/i.test(diagnostic)
-                ? t('別の Git 操作が実行中です。', 'Another Git operation is running.')
+                ? t(
+                    'Git のロックファイル（index.lock）があるため、実行できませんでした。別の Git 操作が終わるのを待ってください。どの Git も動いていなければ、中断された Git 操作が残したものです。',
+                    "Git's lock file (index.lock) is in the way. Wait for the other Git operation to finish; if no Git program is running, an interrupted one left it behind.",
+                  )
                 : /could not resolve|unable to access|connection|repository not found|could not read from remote/i.test(
                       diagnostic,
                     )
@@ -96,14 +123,61 @@ export class GitError extends Error {
  * own features wait for it.
  */
 export class GitMissingError extends Error {
-  constructor() {
+  /** `developerTools`: macOS's own `git` answered that its Command Line Tools are not installed. */
+  constructor(developerTools = false) {
     super(
-      t(
-        'Git が見つかりません。Git をインストールすると、履歴・同期が使えるようになります。',
-        'Git was not found. Install Git to use history and sync.',
-      ),
+      developerTools
+        ? t(
+            'Git が見つかりません。macOS の「コマンドライン・デベロッパ・ツール」をインストールすると、履歴・同期が使えるようになります。macOS が表示するインストールの確認から入れられます。',
+            'Git was not found. Install the macOS Command Line Developer Tools to use history and sync; the installation prompt macOS shows installs them.',
+          )
+        : t(
+            'Git が見つかりません。Git をインストールすると、履歴・同期が使えるようになります。',
+            'Git was not found. Install Git to use history and sync.',
+          ),
     );
   }
+}
+
+/** Git commands that may run a repository's hooks, whose output is the hooks' rather than Git's. */
+const hookCommands = new Set([
+  'am',
+  'checkout',
+  'cherry-pick',
+  'clone',
+  'commit',
+  'fetch',
+  'gc',
+  'merge',
+  'pull',
+  'push',
+  'rebase',
+  'revert',
+  'submodule',
+  'switch',
+]);
+
+/**
+ * Whether a failed Git command was macOS's `/usr/bin/git` without the Command Line
+ * Tools: a stand-in that starts, asks macOS to install the tools and fails with
+ * xcrun's or xcode-select's words instead of running Git. Such a Mac has no Git.
+ * A command that may run hooks is not read this way, since a hook's own tool can
+ * answer the same.
+ */
+export function noDeveloperTools(args: string[], diagnostic: string, platform = process.platform) {
+  if (platform !== 'darwin') return false;
+  const command = args.find((arg, i) => !arg.startsWith('-') && args[i - 1] !== '-c');
+  if (command && hookCommands.has(command)) return false;
+  const first =
+    diagnostic
+      .split(/\r\n|\r|\n/)
+      .map((line) => line.trim())
+      .find(Boolean) ?? '';
+  return (
+    /^xcrun: error: (?:invalid active developer path|active developer path .* does not exist|unable to find utility "git")/i.test(
+      first,
+    ) || /^xcode-select: (?:note|error): no developer tools were found/i.test(first)
+  );
 }
 
 /** The GitHub CLI executable on the PATH irori gives child processes, if installed. */
@@ -283,7 +357,10 @@ export class GitProcess {
         void (async () => {
           await stopping;
           if (failure) throw failure;
-          if (!(options.codes ?? [0]).includes(code ?? -1)) throw new GitError(code, diagnostic);
+          if (!(options.codes ?? [0]).includes(code ?? -1)) {
+            if (noDeveloperTools(args, diagnostic)) throw new GitMissingError(true);
+            throw new GitError(code, diagnostic);
+          }
           return Buffer.concat(chunks).toString('utf8');
         })()
           .finally(() => this.children.delete(child))

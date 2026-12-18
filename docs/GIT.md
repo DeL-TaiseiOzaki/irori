@@ -136,7 +136,14 @@ materials — makes the folder, runs `git init` and points `HEAD` at `main`
 whatever `init.defaultBranch` says. Registration then writes `.irori/scope.json`
 and the `.gitignore` excluding `/contents/`, and `firstCommit` commits exactly
 those two paths with the person's own Git identity, hooks and signing. A commit
-that fails leaves the vault registered and returns the reason as a notice. A
+that fails leaves the vault registered and returns the reason as a notice. When
+no author is configured, that notice says to set one with **作成者を設定…** in
+the vault's Changes and commit what is listed. For a vault on this computer the
+Changes view reads `gitIdentity` with each status and, while a part is unset,
+shows that note with **作成者を設定…**, which saves this device's author
+(`saveGitAuthor`, as Settings → Account does); unlike a vault on an SSH host the
+commit does not wait for it, since Git may make one up from the user and host
+names. A
 folder whose registration fails is removed only while it holds nothing beyond
 `.git`, `.irori` and `.gitignore`.
 
@@ -148,7 +155,11 @@ another repository or with a `.git` entry Git cannot read is not offered it.
 
 Since 0.3.13 Git is optional for notes. When the `git` executable cannot be
 started because it is not on the PATH irori gives child processes (`ENOENT`),
-`GitProcess` raises `GitMissingError` instead of a generic start failure, and:
+`GitProcess` raises `GitMissingError` instead of a generic start failure. On
+macOS, `/usr/bin/git` without the Command Line Tools is a stand-in that starts,
+asks macOS to install them and fails with xcrun's or xcode-select's message;
+such a failure of a command that cannot run hooks raises
+`GitMissingError` too, naming the Command Line Developer Tools. Then:
 
 - `inspectRepository` reports every folder, including one with a `.git`
   entry, as an ordinary `folder` that can be registered, with a detail saying
@@ -201,10 +212,11 @@ vault: it would use the host's GitHub CLI account.
 - Git mutations queue per working tree. The host prevents overlap with agent execution, file saves/registration and cloud attachment changes. Shutdown waits for Git operations to finish. Process output and runtime are bounded (4 MiB; 30 seconds locally, 90 seconds for transport); termination settles before releasing the mutation lock.
 - Review tokens detect observed HEAD/index/remote changes and changed selected file bytes before staging or resolving. An outdated commit or push review is rejected. Unsaved conflict text blocks navigation and remains in the sheet after a stale-resolution rejection so the user can review the new versions and retry.
 - Contents and nested registered scopes are excluded from working-tree scans and history diffs. A separate index inspection surfaces already staged foreign paths and blocks their commit; users can unstage them. Symlink/directory/submodule staging is refused. Incoming edits to contents or nested ownership are refused before merge. An incoming `.irori/scope.json` is taken when it keeps the `scopeId`, passes the checks a local layer rename applies and was not also changed on this side; it is then read again so renamed layers, names and the look apply without a restart. A removed declaration, another identity or one that fails those checks is refused before merge ([ADR 028](decisions/028-generated-indexes.md)).
+- A status reports the index's lock file (`lock`, when it last changed) while one is there. `removeLock` deletes it only on request, after a confirmation that no Git program is running, only the lock the person saw, not one changed in the last 30 seconds, and not while irori's own Git or one of the vault's agents may be running (the files queue, like a pull). irori never removes a lock by itself.
 - No hard reset, worktree restore, implicit stash, forced push or automatic conflict choice is used. Index-only removal is explicit, including removing an initial staged file whose working bytes have changed. Existing hooks may reject an operation; their raw output and credential-bearing transport diagnostics are not returned to the renderer.
 - The authorship note is written after `git commit` returns, through `git fast-import` with the current `refs/notes/ai` tip as its parent, which git refuses to move unless the new tip contains that one; a note another process attached in between is kept and the commit result says the note was not written. An existing note on the commit is merged, never replaced; one irori cannot read is left alone.
 
-These checks coordinate this application instance, not arbitrary external Git clients or hostile concurrent filesystem writers. There remains a narrow check-to-operation race; native Git's own index/ref locks and conflict checks still apply. Hooks and native configuration belong to the user's repository trust model. Rebase/cherry-pick continuation, merge abort, branch creation, renaming and deletion, switching with uncommitted changes, remote editing, automatic fetch, and binary/large-file conflict editing are outside this slice. Uncommitted resolution typing survives refresh/rejection in the live sheet but is not a persistent crash-recovery draft. Text review/resolution is bounded at 2 MiB; Git output and change lists also have limits.
+These checks coordinate this application instance, not arbitrary external Git clients or hostile concurrent filesystem writers. There remains a narrow check-to-operation race; native Git's own index/ref locks and conflict checks still apply. Hooks and native configuration belong to the user's repository trust model. Rebase/cherry-pick continuation, merge abort, branch creation, renaming and deletion, switching with uncommitted changes, remote editing, automatic fetch, and binary/large-file conflict editing are outside this slice. Uncommitted resolution typing survives refresh/rejection in the live sheet but is not a persistent crash-recovery draft. Text review/resolution is bounded at 2 MiB; Git output and change lists also have limits. A status lists at most 4,000 changes, conflicts and staged files first, and counts the rest (`omitted`); a commit then checks every staged path, listed or not, before Git runs.
 
 ## Verification
 

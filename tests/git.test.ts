@@ -11,6 +11,7 @@ import {
   symlink,
   readdir,
   chmod,
+  utimes,
 } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
@@ -655,4 +656,137 @@ test('Bulk staging uses exact path lists, preserves unselected partial staging, 
   assert.equal(unstaged.changes.find((c) => c.path === 'other.md')?.index, 'M');
   assert.deepEqual(await readFile(path.join(root, 'image.png')), Buffer.from([0, 1, 2]));
   await assert.rejects(service.stageMany(id, ['contents/private.md'], true, unstaged.version));
+});
+
+test('past 4,000 changes the status lists staged files first, counts the rest and still commits', async (t) => {
+  const { service, space, root } = await fixture(t);
+  const id = space.scopeId;
+  await mkdir(path.join(root, 'bulk'));
+  for (let i = 0; i < 4005; i++)
+    await writeFile(path.join(root, 'bulk', `${String(i).padStart(4, '0')}.md`), `${i}\n`);
+  await writeFile(path.join(root, 'other.md'), 'staged elsewhere\n');
+  git(root, 'add', 'other.md');
+  const first = await service.status(id);
+  assert.equal(first.available, true);
+  assert.equal(first.changes.length, 4000);
+  assert.equal(first.omitted, 6);
+  // What is staged leads the list, though Git's order puts it after the bulk folder.
+  assert.equal(first.changes[0].path, 'other.md');
+  const shown = first.changes.filter((c) => c.index === '?').map((c) => c.path);
+  const staged = await service.stageMany(id, shown, true, first.version);
+  assert.equal(staged.changes.length, 4000);
+  assert.equal(staged.omitted, 6);
+  assert.ok(staged.changes.every((c) => ![' ', '?'].includes(c.index)));
+  const committed = await service.commit(id, 'First part of a large import', staged.version);
+  assert.equal(committed.omitted, undefined);
+  assert.deepEqual(
+    committed.changes.map((c) => c.path),
+    ['3999', '4000', '4001', '4002', '4003', '4004'].map((n) => `bulk/${n}.md`),
+  );
+  assert.equal(git(root, 'show', 'HEAD:other.md'), 'staged elsewhere');
+
+  // A staged file the list leaves out is still checked before a commit.
+  for (let i = 0; i < 4000; i++)
+    await writeFile(path.join(root, 'bulk', `more ${String(i).padStart(4, '0')}.md`), `${i}\n`);
+  await symlink('other.md', path.join(root, 'zz link.md'));
+  git(root, 'add', '-A');
+  const large = await service.status(id);
+  assert.equal(large.omitted, 7);
+  assert.ok(!large.changes.some((c) => c.path === 'zz link.md'));
+  await assert.rejects(
+    service.commit(id, 'Includes a link', large.version),
+    /zz link\.md: .*(リンク|link)/,
+  );
+  assert.equal(git(root, 'log', '-1', '--format=%s'), 'First part of a large import');
+});
+
+test('a lock file an interrupted Git left is shown and removed only as seen, once quiet and not during a run', async (t) => {
+  const { files, space, root } = await fixture(t);
+  const id = space.scopeId;
+  let running = false;
+  const service = new GitService(files, (scopeId, tree) => !(running && tree && scopeId === id));
+  t.after(() => service.close());
+  const lock = path.join(root, '.git', 'index.lock');
+  await writeFile(path.join(root, 'other.md'), 'Changed while locked\n');
+  await writeFile(lock, '');
+  const long = new Date(Date.now() - 10 * 60_000);
+  await utimes(lock, long, long);
+  let state = await service.status(id);
+  assert.equal(state.lock, long.toISOString());
+  // Git's own refusal names the lock and what to do.
+  const diff = await service.diff(id, 'other.md', false);
+  await assert.rejects(service.stage(id, 'other.md', true, diff.version), /index\.lock/);
+
+  // Only the lock the person saw, never while an agent may be running Git in the vault.
+  await assert.rejects(service.removeLock(id, new Date().toISOString()), /確認後に|changed after/);
+  running = true;
+  await assert.rejects(service.removeLock(id, state.lock!), /エージェント|agent/);
+  running = false;
+  // A lock changed moments ago may be a running Git's.
+  await writeFile(lock, '');
+  state = await service.status(id);
+  await assert.rejects(service.removeLock(id, state.lock!), /少し前|moments ago/);
+  await readFile(lock);
+
+  await utimes(lock, long, long);
+  state = await service.removeLock(id, (await service.status(id)).lock!);
+  assert.equal(state.lock, undefined);
+  await assert.rejects(readFile(lock), { code: 'ENOENT' });
+  await stage(service, id, 'other.md');
+  assert.equal(git(root, 'diff', '--cached', '--name-only'), 'other.md');
+  // Gone already is fine.
+  assert.equal((await service.removeLock(id, long.toISOString())).lock, undefined);
+});
+
+test('without a commit author a new vault says where to set one, and commits once it is set', async (t) => {
+  const base = await mkdtemp(path.join(tmpdir(), 'irori git author 日本語 '));
+  const global = path.join(base, 'gitconfig');
+  // No author, and none made up from the user and host names.
+  await writeFile(global, '[user]\n\tuseConfigOnly = true\n[commit]\n\tgpgsign = false\n');
+  const saved = Object.fromEntries(
+    ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'EMAIL'].map((key) => [key, process.env[key]]),
+  );
+  Object.assign(process.env, { GIT_CONFIG_GLOBAL: global, GIT_CONFIG_NOSYSTEM: '1' });
+  delete process.env.EMAIL;
+  const files = new FileService(path.join(base, 'device'));
+  await files.init();
+  const service = new GitService(files);
+  t.after(async () => {
+    await service.close();
+    for (const [key, value] of Object.entries(saved))
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    await rm(base, { recursive: true, force: true });
+  });
+  const root = await service.create({ parent: base, folder: 'New KB' });
+  const space = await files.register(root, 'New KB', 'personal');
+  const notice = await service.firstCommit(space.scopeId);
+  assert.match(notice!, /作成者（名前とメールアドレス）が未設定|no commit author/);
+  assert.match(notice!, /作成者を設定…|Set the author…/);
+  assert.match(notice!, /設定 → アカウント → Git の作成者|Settings → Account → Git author/);
+  assert.deepEqual(await service.identity(space.scopeId), { name: '', email: '' });
+  // A commit from the panel says the same.
+  let state = await service.status(space.scopeId);
+  state = await service.stageMany(
+    space.scopeId,
+    state.changes.map((c) => c.path),
+    true,
+    state.version,
+  );
+  await assert.rejects(
+    service.commit(space.scopeId, 'First', state.version),
+    /作成者を設定…|Set the author…/,
+  );
+  git(base, 'config', '--file', global, 'user.name', 'New author');
+  git(base, 'config', '--file', global, 'user.email', 'author@example.invalid');
+  assert.deepEqual(await service.identity(space.scopeId), {
+    name: 'New author',
+    email: 'author@example.invalid',
+  });
+  state = await service.commit(
+    space.scopeId,
+    'First',
+    (await service.status(space.scopeId)).version,
+  );
+  assert.equal(state.changes.length, 0);
 });
