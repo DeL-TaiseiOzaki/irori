@@ -18,7 +18,13 @@ import {
 import { classify, inContentsFolder, owner, within } from '../domain/scopes';
 import type { Category, Document, Entry, NewEntry, Space, SpaceChange } from '../domain/types';
 import { entryNameError } from '../domain/connections';
-import { folderRefused, namedError, noteNotDeleted, noteNotMoved } from './file-errors';
+import {
+  folderRefused,
+  namedError,
+  noteNotDeleted,
+  noteNotMoved,
+  vaultFolderMissing,
+} from './file-errors';
 import {
   copyEntryInto,
   freeName,
@@ -1053,7 +1059,12 @@ export class FileService {
     // A contents folder holds connections, which the cloud service verifies; the
     // vault's own files in Contents (ADR 071) are reached as any file of the vault.
     if (inContentsFolder(s, rel) && this.cloud) return this.cloud.resolve(id, rel);
-    const actual = await fs.realpath(requested);
+    const actual = await fs.realpath(requested).catch(async (error) => {
+      // A vault folder renamed or unmounted while irori runs says so once, in words (#966).
+      if (isMissing(error) && (await fs.stat(s.root).then(() => false, isMissing)))
+        throw vaultFolderMissing(s.root);
+      throw error;
+    });
     if (!within(s.root, actual) || owner(this.spaces, actual)?.scopeId !== id)
       throw Error('Path alias crosses a space boundary');
     if (inContentsFolder(s, rel) || inContentsFolder(s, path.relative(s.root, actual)))

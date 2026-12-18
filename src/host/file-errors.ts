@@ -38,3 +38,13 @@ export const nameTooLong = () =>
 /** `error`, or the words above when it is a name the file system found too long. */
 export const namedError = (error: unknown) =>
   code(error) === 'ENAMETOOLONG' ? nameTooLong() : error;
+
+/** The folder of a vault that is gone from where it was registered: renamed, moved or unmounted. */
+export const vaultFolderMissing = (root: string) =>
+  Object.assign(
+    Error(
+      t(`vault のフォルダが見つかりません: ${root}`, `The vault's folder cannot be found: ${root}`),
+    ),
+    // Callers that take a missing file as absent still do.
+    { code: 'ENOENT' },
+  );

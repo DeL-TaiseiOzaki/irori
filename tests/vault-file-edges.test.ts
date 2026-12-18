@@ -1,7 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -91,6 +91,31 @@ test('A folder past the listing limit lists its first entries and says how many 
   assert.equal(listed.filter((entry) => entry.more).length, 1);
   // A search walking it knows it did not see every file.
   assert.equal((await new SearchService(files).search(id, 'needle')).incomplete, true);
+});
+
+test('A vault folder gone while irori runs is named in words, and found again when back (#966)', async (t) => {
+  const { files, id, root } = await fixture(t);
+  const note = await files.createNote(id, 'Kept');
+  // A file missing from a vault that is there keeps its own error.
+  await assert.rejects(files.read(id, 'Knowledge_Base/missing.md'), (error: Error) => {
+    assert.equal((error as NodeJS.ErrnoException).code, 'ENOENT');
+    assert.doesNotMatch(error.message, /vault のフォルダ/);
+    return true;
+  });
+  await rename(root, `${root} moved`);
+  for (const attempt of [
+    () => files.read(id, note.path),
+    () => files.entries(id, ''),
+    () => files.entries(id, 'Knowledge_Base'),
+  ])
+    await assert.rejects(attempt, (error: Error) => {
+      assert.equal(error.message, `vault のフォルダが見つかりません: ${root}`);
+      // Callers that take a missing file as absent still do.
+      assert.equal((error as NodeJS.ErrnoException).code, 'ENOENT');
+      return true;
+    });
+  await rename(`${root} moved`, root);
+  assert.equal((await files.read(id, note.path)).text, note.text);
 });
 
 test('A note protected against writing opens read-only and is never replaced (#911)', async (t) => {
