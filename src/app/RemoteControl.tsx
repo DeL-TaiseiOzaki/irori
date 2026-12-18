@@ -223,6 +223,8 @@ export function RemoteControlSettings() {
       configure({ enabled: status.enabled, port: portValue });
   };
   const chosen = status.address ?? status.addresses[0]?.address ?? '';
+  // Off with no address to listen on, there is nothing to turn on.
+  const switchDisabled = change.busy || (!status.enabled && !status.addresses.length);
 
   return (
     <>
@@ -235,10 +237,12 @@ export function RemoteControlSettings() {
       <Group>
         <div className="settings-item settings-row">
           <div className="settings-row-text">
+            {/* The row's title turns the switch as a label would, and only when the switch can. */}
             <span
-              className="settings-row-label"
+              className="settings-row-label remote-switch-label"
               id={`${switchId}-label`}
-              onClick={() => !change.busy && configure({ enabled: !status.enabled })}
+              data-disabled={switchDisabled || undefined}
+              onClick={() => !switchDisabled && configure({ enabled: !status.enabled })}
             >
               {t('リモート操作を使う', 'Use remote control')}
             </span>
@@ -261,7 +265,7 @@ export function RemoteControlSettings() {
             aria-labelledby={`${switchId}-label`}
             aria-describedby={`${switchId}-state`}
             value={status.enabled}
-            isDisabled={change.busy || (!status.enabled && !status.addresses.length)}
+            isDisabled={switchDisabled}
             onChange={(on) => configure({ enabled: on })}
           />
         </div>

@@ -78,9 +78,14 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+/* A long key ends in an ellipsis; its whole name is in the title. */
+.properties-key {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .properties-row dd {
   margin: 0;
@@ -96,6 +101,7 @@
   background: var(--warn-wash);
 }
 .properties-required {
+  flex: none;
   font-size: 11px;
   color: var(--warn-ink);
   background: var(--warn-wash);
@@ -156,11 +162,22 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  max-width: 100%;
   padding: 1px 4px 1px 8px;
   border-radius: var(--radius-inner);
   background: var(--stage-3);
   color: var(--ink);
   font-size: 12.5px;
+}
+/* A long tag stays inside the row and ends in an ellipsis; the chip's title has it whole. */
+.properties-chip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.properties-chip button {
+  flex: none;
 }
 .properties-chip button:not(:where(.astryx-button)),
 .properties-remove {

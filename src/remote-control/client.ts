@@ -1,6 +1,7 @@
 import { readPairingFragment } from '../domain/remote-envelope';
 import { appendConversationEvents, mergeHeldEvents } from '../domain/event-merge';
 import { eventTarget } from '../domain/event-target';
+import { clipStart } from '../domain/clip-text';
 import type {
   RemoteActivity,
   RemoteConversation,
@@ -10,6 +11,7 @@ import type {
 import type { ConversationSummary } from '../domain/conversation';
 import type { AgentAnswers, AgentEvent, AgentId, Question } from '../domain/types';
 import { pairDevice, RemoteCallError, RemoteClient, type RemoteCredential } from './protocol';
+import { replyParts } from './rich-text';
 
 /*
  * The page a paired phone opens (ADR 092). It follows the desktop's vault agents
@@ -174,7 +176,14 @@ function frame(
             h('span', { 'aria-hidden': 'true' }, '‹'),
           )
         : h('span', { class: 'brand', 'aria-hidden': 'true' }),
-      h('h1', {}, title),
+      // A title cut at two lines is shown whole with a tap; touch has no tooltip.
+      h(
+        'h1',
+        {
+          onclick: (event: Event) => (event.currentTarget as HTMLElement).classList.toggle('whole'),
+        },
+        title,
+      ),
       options.action ?? null,
       h(
         'span',
@@ -391,7 +400,7 @@ function onAgent(event: AgentEvent) {
         scopeId: event.scopeId,
         conversationId: event.conversationId,
         type: event.type,
-        text: event.text.slice(0, 500),
+        text: clipStart(event.text, 500),
       });
   }
   const view = state.view;
@@ -727,11 +736,8 @@ const keyOf = (event: AgentEvent, index: number) => event.id ?? `${event.runId}:
 
 /** Text with fenced code blocks kept apart; everything stays text. */
 function richText(text: string) {
-  const parts = text.split(/^```[^\n]*\n?/m);
-  return parts.map((part, index) =>
-    index % 2
-      ? h('pre', { class: 'code' }, h('code', {}, part.replace(/\n$/, '')))
-      : h('p', {}, part),
+  return replyParts(text).map((part) =>
+    part.code ? h('pre', { class: 'code' }, h('code', {}, part.text)) : h('p', {}, part.text),
   );
 }
 

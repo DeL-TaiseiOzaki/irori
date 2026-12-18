@@ -229,6 +229,10 @@ try {
     .click();
   const removal = page.getByRole('dialog', { name: 'Research を削除' });
   await expect(removal.getByRole('checkbox', { name: 'フォルダもゴミ箱に移す' })).not.toBeChecked();
+  // It says what leaves and what stays: the folder, and irori's records of the vault.
+  await expect(removal).toContainText('すべてのワークスペースから外します');
+  await expect(removal).toContainText('そのまま残り');
+  await expect(removal).toContainText('irori のデータフォルダに残ります');
   await page.waitForTimeout(300);
   await page.screenshot({ path: 'test-results/irori-remove-vault.png' });
   await removal.getByRole('button', { name: '削除', exact: true }).click();

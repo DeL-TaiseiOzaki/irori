@@ -109,6 +109,9 @@ try {
   await search.fill('');
   const onOff = settings.getByRole('switch', { name: 'リモート操作を使う' });
   await expect(onOff).not.toBeChecked();
+  // The row's title turns the switch as a label would, and looks like it.
+  const onOffLabel = settings.locator('.remote-switch-label');
+  expect(await onOffLabel.evaluate((element) => getComputedStyle(element).cursor)).toBe('pointer');
   await expect(
     settings.getByRole('heading', { name: 'ペアリングしたデバイスはありません' }),
   ).toBeVisible();
@@ -156,6 +159,12 @@ try {
   await mobile.getByRole('button', { name: 'ペアリング', exact: true }).click();
   const vaultRow = mobile.locator('a.row').filter({ hasText: 'リモート検証' });
   await expect(vaultRow).toBeVisible();
+  // A long name or title wraps to two lines in a list, as a phone's lists do.
+  expect(
+    await vaultRow
+      .locator('.row-title')
+      .evaluate((element) => getComputedStyle(element).webkitLineClamp),
+  ).toBe('2');
   await expect(pairing).toHaveCount(0);
   const device = settings.locator('[data-device="検証用 iPhone"]');
   await expect(device).toContainText('接続中');
@@ -172,7 +181,22 @@ try {
 
   // A new conversation from the phone: the agent asks, the phone answers.
   await vaultRow.click();
-  await mobile.getByRole('link', { name: '新しい会話', exact: true }).click();
+  // The page's controls are a thumb's size, 44 px at least (Apple HIG), and show a press.
+  const thumbSized = async (locator: ReturnType<typeof mobile.locator>) => {
+    const box = (await locator.boundingBox())!;
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+  };
+  const newConversation = mobile.getByRole('link', { name: '新しい会話', exact: true });
+  expect((await newConversation.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await newConversation.click();
+  const send = mobile.getByRole('button', { name: '送信', exact: true });
+  await thumbSized(send);
+  // Pressed and let go elsewhere, so nothing is sent.
+  await send.hover();
+  await mobile.mouse.down();
+  expect(await send.evaluate((element) => getComputedStyle(element).boxShadow)).toContain('inset');
+  await mobile.mouse.move(195, 300);
+  await mobile.mouse.up();
   await mobile.getByRole('combobox', { name: 'CLI' }).selectOption('codex');
   await mobile.getByLabel('エージェントへの指示').fill('dialog from the phone');
   await mobile.getByRole('button', { name: '送信', exact: true }).click();
@@ -180,10 +204,23 @@ try {
   const permission = mobile.getByRole('form', { name: '許可の要求' });
   await expect(permission).toContainText('Fixture confirmation');
   await expect(mobile.getByRole('button', { name: '停止', exact: true })).toBeVisible();
+  await thumbSized(mobile.getByRole('button', { name: '停止', exact: true }));
+  await thumbSized(send);
+  // A long title wraps to two lines at the top, where a tap shows it whole.
+  const heading = mobile.locator('.bar h1');
+  expect(await heading.evaluate((element) => getComputedStyle(element).webkitLineClamp)).toBe('2');
+  await heading.click();
+  expect(await heading.evaluate((element) => getComputedStyle(element).webkitLineClamp)).toBe(
+    'none',
+  );
   await permission.getByRole('button', { name: '今回のみ許可', exact: true }).click();
   const question = mobile.getByRole('form', { name: 'エージェントからの質問' });
   await expect(question).toContainText('Fixture answer');
   await question.getByRole('textbox').fill('スマホからの回答');
+  // A tool step is a thumb's height to tap, like the rows.
+  const toolStep = mobile.locator('.tool summary').first();
+  await expect(toolStep).toBeVisible();
+  expect((await toolStep.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await mobile.screenshot({ path: path.join(artifacts, 'remote-control-phone.png') });
   await question.getByRole('button', { name: '回答する', exact: true }).click();
   await expect(question).toHaveCount(0);
@@ -219,7 +256,7 @@ try {
   await device.getByRole('button', { name: '解除', exact: true }).click();
   await expect(device).toHaveCount(0);
   await expect(mobile.getByRole('heading', { name: 'irori リモート操作' })).toBeVisible();
-  await onOff.click();
+  await onOffLabel.click();
   await expect(onOff).not.toBeChecked();
   await expect(section).toContainText('オフ');
   expect(

@@ -215,6 +215,7 @@ function RoutineDetail({
             <button
               key={run.id}
               aria-pressed={run.id === current?.id}
+              aria-label={`${when(run.startedAt)} ${runWords[run.state]()}`}
               onClick={() => setPicked(run.id)}
             >
               <time dateTime={run.startedAt}>{when(run.startedAt)}</time>

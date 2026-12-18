@@ -87,6 +87,31 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
     const folder = path.join(home, 'irori', 'マイノート');
     await expect(page.locator('.setup-location code')).toHaveText(folder);
     await shot(page, 'vault-plain');
+    // A folder inside a repository is refused; choosing another folder clears the reason.
+    // The system folder dialog cannot be driven, so the main process answers it.
+    const choose = (chosen: string) =>
+      app.evaluate(({ dialog }, chosen) => {
+        dialog.showOpenDialog = (async () => ({
+          canceled: false,
+          filePaths: [chosen],
+        })) as unknown as typeof dialog.showOpenDialog;
+      }, chosen);
+    const repository = path.join(base, 'plain', 'repository');
+    const loose = path.join(base, 'plain', 'loose');
+    await mkdir(path.join(repository, 'inner'), { recursive: true });
+    await mkdir(loose);
+    execFileSync('git', ['init', '-q', repository]);
+    await sources.getByRole('radio', { name: '手元のフォルダを開く' }).click();
+    await choose(path.join(repository, 'inner'));
+    await page.getByRole('button', { name: 'フォルダを選ぶ' }).click();
+    await page.getByRole('button', { name: '登録して始める' }).click();
+    await expect(page.getByRole('alert')).toContainText('リポジトリ内のサブフォルダです。');
+    await choose(loose);
+    await page.getByRole('button', { name: 'フォルダを選ぶ' }).click();
+    await expect(page.getByLabel('vault の名前')).toHaveValue('loose');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await sources.getByRole('radio', { name: '新しく作る' }).click();
+    await expect(page.locator('.setup-location code')).toHaveText(folder);
     await page.getByRole('button', { name: '作成して始める' }).click();
     // The workspace of the new vault opens.
     await expect(
@@ -173,10 +198,15 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
     await expect(author.getByLabel('メールアドレス')).toHaveValue(
       '42+octo@users.noreply.github.com',
     );
-    await expect(page.getByRole('button', { name: '次へ' })).toBeDisabled();
+    const next = page.getByRole('button', { name: '次へ' });
+    await expect(next).toBeDisabled();
+    await expect(next).toHaveAccessibleDescription('コミットの作成者を保存すると、次へ進めます。');
     await shot(page, 'tools');
-    await author.getByRole('button', { name: '保存' }).click();
+    // Saved from the keyboard, the focus goes on to Next.
+    await author.getByLabel('メールアドレス').press('Enter');
     await expect(author).toHaveAttribute('data-state', 'ok');
+    await expect(next).toBeFocused();
+    await expect(page.getByText('コミットの作成者を保存すると、次へ進めます。')).toHaveCount(0);
     await expect(author).toContainText('Octo Cat <42+octo@users.noreply.github.com>');
     expect(
       execFileSync('git', ['config', '--global', 'user.name'], {

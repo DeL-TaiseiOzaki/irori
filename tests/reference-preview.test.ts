@@ -24,6 +24,14 @@ test('large references have bounded excerpts and do not scan beyond the preview 
   assert.equal(preview.truncated, true);
 });
 
+test("a reference's preview does not end in half an emoji", () => {
+  const text = `${'a'.repeat(639)}🎉 and more`;
+  const preview = referencePreview({ path: 'note.md', text });
+  assert.equal(preview.excerpt, 'a'.repeat(639));
+  assert.equal(preview.truncated, true);
+  assert.ok(!/[\uD800-\uDFFF]/.test(preview.excerpt));
+});
+
 test('binary references retain their filename and can be chosen without a text preview', () => {
   assert.deepEqual(referencePreview({ path: 'contents/report.pdf', text: '', viewer: 'pdf' }), {
     title: 'report.pdf',

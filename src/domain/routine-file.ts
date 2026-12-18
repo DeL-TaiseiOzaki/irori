@@ -4,7 +4,7 @@ import { t } from './i18n';
 import { agentAccessModes, agentIds, type AgentAccess, type AgentId } from './types';
 import { agentModel, promptLimit } from './conversation';
 import { requireAgentAccess } from './agent-access';
-import { routineAccess, secretName, type Routine, type RoutineStep } from './routines';
+import { joinCommand, routineAccess, secretName, type Routine, type RoutineStep } from './routines';
 
 /**
  * `routine.yaml` (ADR 016 D2): the strict reading the host runs by, shared with
@@ -244,12 +244,8 @@ export function splitCommand(text: string) {
   return argv;
 }
 
-/** argv as a command line that `splitCommand` reads back. */
-export function joinCommand(argv: string[]) {
-  return argv
-    .map((arg) => (arg && !/[\s'"\\]/.test(arg) ? arg : `"${arg.replace(/["\\]/g, '\\$&')}"`))
-    .join(' ');
-}
+// argv as a command line that `splitCommand` reads back; it lives beside `stepLabel`.
+export { joinCommand };
 
 const runKeys = new Set(['run', 'secrets']);
 const agentKeys = new Set(['agent', 'vaults', 'access', 'cli', 'model', 'prompt']);

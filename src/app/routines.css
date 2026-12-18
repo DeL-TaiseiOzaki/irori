@@ -253,6 +253,8 @@
   gap: 6px;
 }
 .routine-history button:not(:where(.astryx-button)) {
+  display: inline-flex;
+  align-items: center;
   height: 26px;
   gap: 6px;
   padding: 0 9px;

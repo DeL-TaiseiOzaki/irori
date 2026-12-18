@@ -97,6 +97,15 @@ button.primary,
 button:disabled {
   opacity: 0.5;
 }
+/* The page turns the system's tap highlight off, so a press shows here instead: a veil of
+   the text colour over whatever the control is, in either theme. */
+button:not(:disabled):active,
+.action:active,
+.back:active,
+summary:active,
+.card:active {
+  box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--tx) 10%, transparent);
+}
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
@@ -135,20 +144,30 @@ select {
 }
 .bar h1 {
   flex: 1;
+  min-width: 0;
   margin: 0;
   font-size: 17px;
+  line-height: 1.3;
   font-weight: 600;
+  /* Two lines, as a phone's list does; a tap shows a longer title whole. */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+}
+.bar h1.whole {
+  -webkit-line-clamp: unset;
 }
 .back {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: none;
   width: 44px;
   height: 44px;
   margin-left: calc(-1 * var(--spacing-2));
+  border-radius: var(--radius-element);
   font-size: 30px;
   line-height: 1;
 }
@@ -166,7 +185,7 @@ select {
 }
 .bar .action,
 .bar .stop {
-  min-height: 36px;
+  flex: none;
   padding: 0 var(--spacing-3);
   font-size: 14px;
 }
@@ -261,9 +280,11 @@ main {
   flex-direction: column;
 }
 .row-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
   font-weight: 500;
 }
 .row-meta {
@@ -434,6 +455,9 @@ pre {
   color: var(--tx-2);
 }
 .tool summary {
+  /* A thumb's height to tap, like the rows; the text stays one line. */
+  min-height: 44px;
+  padding: var(--spacing-3) 0;
   cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -509,6 +533,8 @@ pre {
   overflow-wrap: anywhere;
 }
 .request-details summary {
+  min-height: 44px;
+  padding: var(--spacing-3) 0;
   font-size: 13px;
   color: var(--tx-2);
   cursor: pointer;
@@ -604,9 +630,9 @@ main ~ .composer {
   outline: none;
 }
 .send {
-  width: 40px;
-  min-height: 40px;
-  height: 40px;
+  width: 44px;
+  min-height: 44px;
+  height: 44px;
   padding: 0;
   border-radius: 50%;
   background: var(--solid);

@@ -4,6 +4,7 @@ import { Popover } from '@astryxdesign/core/Popover';
 import type { NoteComment } from '../domain/comments';
 import type { EditorSelection } from '../editor/Editor';
 import { displayLocale, t } from '../domain/i18n';
+import { clipStart } from '../domain/clip-text';
 import { Icon } from './Icon';
 import { Button, IconButton } from './controls';
 import { useResource } from './useResource';
@@ -12,7 +13,7 @@ import { useAction } from './useAction';
 const host = window.irori;
 
 const clip = (text: string, limit: number) =>
-  text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
+  text.length > limit ? `${clipStart(text, limit - 1)}…` : text;
 
 function when(at: string) {
   const date = new Date(at);
