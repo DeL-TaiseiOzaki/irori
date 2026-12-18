@@ -1,5 +1,13 @@
 /* Remote control in the settings (ADR 092): the pairing code and the devices. */
 
+/* The switch's title turns it, as a label would. */
+.remote-switch-label {
+  cursor: pointer;
+}
+.remote-switch-label[data-disabled] {
+  cursor: default;
+}
+
 /* The QR code keeps a white quiet zone in either theme, so any camera reads it. */
 .remote-pairing {
   display: flex;

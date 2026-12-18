@@ -109,6 +109,9 @@ try {
   await search.fill('');
   const onOff = settings.getByRole('switch', { name: 'リモート操作を使う' });
   await expect(onOff).not.toBeChecked();
+  // The row's title turns the switch as a label would, and looks like it.
+  const onOffLabel = settings.locator('.remote-switch-label');
+  expect(await onOffLabel.evaluate((element) => getComputedStyle(element).cursor)).toBe('pointer');
   await expect(
     settings.getByRole('heading', { name: 'ペアリングしたデバイスはありません' }),
   ).toBeVisible();
@@ -219,7 +222,7 @@ try {
   await device.getByRole('button', { name: '解除', exact: true }).click();
   await expect(device).toHaveCount(0);
   await expect(mobile.getByRole('heading', { name: 'irori リモート操作' })).toBeVisible();
-  await onOff.click();
+  await onOffLabel.click();
   await expect(onOff).not.toBeChecked();
   await expect(section).toContainText('オフ');
   expect(
