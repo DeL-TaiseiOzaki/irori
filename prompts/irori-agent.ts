@@ -124,7 +124,7 @@ const modelNote = (choices?: HandOffModels) => {
     ...(efforts ? [own.effort ? `effort ${own.effort}` : 'the default effort'] : []),
   ].join(', ');
   return [
-    `Each call can choose the model${efforts ? ' and thinking effort' : ''} the vault agent works with for that task: irori call --model <model>${efforts ? ' --effort <level>' : ''} <vault> "<task>". Choose for what the task needs: a lighter model${efforts ? ' or a lower effort' : ''} to find, read or make a small change; a stronger model${efforts ? ' or a higher effort' : ''} to analyse, write or make a large change. Without them it works with yours (${yours}), unless its vault's own definition names a model.`,
+    `Each call can choose the model${efforts ? ' and thinking effort' : ''} the vault agent works with for its task: irori call --model <model>${efforts ? ' --effort <level>' : ''} <vault> "<task>". In a call to several vaults, options before the first vault are for every task, and options right after a vault for its task alone: irori call <vault> --model <model> "<task>" <vault> "<task>". Choose for what the task needs: a lighter model${efforts ? ' or a lower effort' : ''} to find, read or make a small change; a stronger model${efforts ? ' or a higher effort' : ''} to analyse, write or make a large change. Without them it works with yours (${yours}), unless its vault's own definition names a model.`,
     modelList(choices),
   ];
 };
@@ -133,9 +133,9 @@ const modelNote = (choices?: HandOffModels) => {
  * The vaults handed to the irori agent, each on a line naming its vault agent,
  * and how to hand one work: `irori call`, on the `irori` command irori puts on
  * its PATH for the run, on every CLI (ADR 050), with the model and level it may
- * choose for the task (ADR 093). The vault agent runs inside its vault and
- * follows that vault's Schema. `comments` counts each vault's comments, in the
- * same order.
+ * choose for the task (ADR 093), to several vaults at once in one call (ADR 094).
+ * The vault agent runs inside its vault and follows that vault's Schema.
+ * `comments` counts each vault's comments, in the same order.
  */
 export function brainsCommandPreamble(
   brains: Handed[],
@@ -149,8 +149,8 @@ export function brainsCommandPreamble(
         `- ${brain.name}${brain.category ? ` (${brain.category})` : ''}: ${place(brain)}, vault agent "${brain.agent}"${described(brain)}${layerList(brain)}${linkedList(brain)}${workItem(brain)}${commentCount(comments[index])}`,
     ),
     "Hand work in a vault to that vault's agent with `irori call` in your shell: irori call <vault agent or vault name> \"<task>\" (or the task on standard input). Not your CLI's own sub-agents: only the vault agent works with that vault's Schema. Do not change a vault's files yourself.",
-    'It runs the vault agent inside that vault, waits until it finishes, however long that takes, and prints its report. A non-zero exit status means the hand-off did not complete; the reason is on standard error.',
-    'Hand one task at a time to a vault, and wait for its report before handing it another. Different vaults can work at once: run the calls for independent tasks in parallel.',
+    'It runs the vault agent inside that vault, waits until it finishes, however long that takes, and prints its report. A non-zero exit status means a hand-off did not complete; the reason is on standard error.',
+    'Hand one task at a time to a vault, and wait for its report before handing it another. Different vaults can work at once: hand independent tasks to them in one call, each vault followed by its task in quotes, irori call <vault> "<task>" <vault> "<task>". It waits for them all and prints each report under its vault\'s name. Calls in separate commands may run one after another.',
     ...modelNote(models),
     ...remoteNote(brains),
     ...linkedNote(brains),

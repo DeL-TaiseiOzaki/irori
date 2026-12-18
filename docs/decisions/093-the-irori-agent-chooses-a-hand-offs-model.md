@@ -4,6 +4,10 @@ Date: 2026-12-17. Status: owner request; implemented for 0.3.60.
 Revises [ADR 050](050-vault-agents-and-their-sub-agents.md) decision 3: what a
 hand-off runs on when the vault's own definition names a model.
 
+Decision 1 revised by [ADR 094](094-one-call-hands-tasks-to-several-vaults.md)
+(0.3.61): a task is one argument, after which the next word names another
+vault, and options before the first vault are for every task.
+
 ## Context
 
 A hand-off through `irori call` ran its vault agent on the irori agent's model
