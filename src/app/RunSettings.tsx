@@ -6,6 +6,7 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
 } from '@astryxdesign/core/DropdownMenu';
+import { Spinner } from '@astryxdesign/core/Spinner';
 import type { AgentAccess, AgentId, AgentModels } from '../domain/types';
 import { agentAccessLabel, agentAccessOptions, agentAccessParts } from '../domain/agent-access';
 import { agentModel } from '../domain/conversation';
@@ -234,18 +235,7 @@ export function RunSettings({
             <Icon name="chevronDown" size={12} className="composer-settings-caret" />
           </button>
         )}
-        footer={
-          (show.model && !list) || (show.access && accessNote) ? (
-            <>
-              {show.model && !list && (
-                <p className="menu-note" role="status">
-                  {t('モデルを確認中…', 'Reading the models…')}
-                </p>
-              )}
-              {show.access && accessNote && <p className="menu-note">{accessNote}</p>}
-            </>
-          ) : undefined
-        }
+        footer={show.access && accessNote ? <p className="menu-note">{accessNote}</p> : undefined}
       >
         {show.model && (
           <DropdownMenuGroup title={t('モデル', 'Model')}>
@@ -280,6 +270,14 @@ export function RunSettings({
                 />
               )}
             </DropdownMenuRadioGroup>
+            {/* Among the models, where the rest of them will be (#939). */}
+            {!list && (
+              <DropdownMenuItem
+                icon={<Spinner size="sm" aria-hidden />}
+                label={t('モデルを確認中…', 'Reading the models…')}
+                isDisabled
+              />
+            )}
             {list?.custom && (
               <DropdownMenuItem
                 label={t('その他…', 'Other…')}
