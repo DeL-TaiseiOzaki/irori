@@ -2340,9 +2340,27 @@ app
         click: () => void createWindow().loaded.catch((error) => console.error(error)),
       };
       const mac = process.platform === 'darwin';
+      // macOS keeps Settings… in the app menu, under About, with ⌘, beside it.
+      const appMenu = [
+        { role: 'about' as const },
+        { type: 'separator' as const },
+        {
+          label: t('設定…', 'Settings…'),
+          accelerator: 'Command+,',
+          click: () => emit({ type: 'openSettings' }, front()),
+        },
+        { type: 'separator' as const },
+        { role: 'services' as const },
+        { type: 'separator' as const },
+        { role: 'hide' as const },
+        { role: 'hideOthers' as const },
+        { role: 'unhide' as const },
+        { type: 'separator' as const },
+        { role: 'quit' as const },
+      ];
       Menu.setApplicationMenu(
         Menu.buildFromTemplate([
-          ...(mac ? [{ role: 'appMenu' as const }] : []),
+          ...(mac ? [{ label: app.name, submenu: appMenu }] : []),
           {
             label: t('ファイル', 'File'),
             submenu: [

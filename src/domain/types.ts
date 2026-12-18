@@ -421,7 +421,9 @@ export type HostEvent =
   /** An SSH host was added, changed or removed, or its connection or its vaults changed (ADR 061). */
   | { type: 'hosts' }
   /** Remote control started or stopped, or a device paired, connected or left (ADR 092). */
-  | { type: 'remoteControl' };
+  | { type: 'remoteControl' }
+  /** Settings… was chosen in the macOS app menu while this window was in front. */
+  | { type: 'openSettings' };
 export interface StartRun {
   scopeId: string;
   agent: AgentId;
