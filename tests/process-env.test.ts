@@ -46,3 +46,19 @@ test('a bare command is found on the search path alone, never in the working fol
   );
   assert.equal(agentEnv({ Path: 'C:\\Git\\cmd;.;;C:\\bin' }, 'win32').Path, 'C:\\Git\\cmd;C:\\bin');
 });
+
+test('a CLI or shell cmd.exe would run is not started in a network folder on Windows', async () => {
+  const { cannotStartIn } = await import('../src/agents/process');
+  const share = '\\\\nas\\share\\Vault';
+  // cmd.exe goes on in the Windows folder instead: an npm-installed CLI is a .cmd script.
+  assert.match(
+    cannotStartIn('C:\\Users\\me\\AppData\\Roaming\\npm\\claude.cmd', share, 'win32') ?? '',
+    /claude\.cmd/,
+  );
+  assert.match(cannotStartIn('C:\\Windows\\System32\\cmd.exe', share, 'win32') ?? '', /PowerShell/);
+  assert.ok(cannotStartIn('C:\\tools\\run.bat', '//nas/share/Vault', 'win32'));
+  // A program starts there itself; a drive of this computer suits cmd.exe too.
+  assert.equal(cannotStartIn('C:\\Users\\me\\.local\\bin\\claude.exe', share, 'win32'), undefined);
+  assert.equal(cannotStartIn('C:\\npm\\claude.cmd', 'D:\\Vault', 'win32'), undefined);
+  assert.equal(cannotStartIn('/usr/local/bin/claude', '//nas/share/Vault', 'darwin'), undefined);
+});

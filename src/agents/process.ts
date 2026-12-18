@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import type { ChildProcess } from 'node:child_process';
 import { Tail } from './tail';
 import type { AgentId } from '../domain/types';
+import { t } from '../domain/i18n';
 export function agentEnv(source = process.env, platform = process.platform): NodeJS.ProcessEnv {
   // Preserve native provider authentication/configuration. Never inspect tokens.
   const env = { ...source };
@@ -130,12 +131,37 @@ function killNow(pid: number | undefined) {
 /** The executable each CLI is installed as. */
 export const agentCommand = (agent: AgentId) => (agent === 'antigravity' ? 'agy' : agent);
 
+/**
+ * Why `file` cannot start in `cwd`, or undefined when it can. Windows runs a `.cmd`
+ * or `.bat` script, or anything else but a program, through cmd.exe, and cmd.exe
+ * cannot work in a network folder (`\\server\share\…`): it goes on in the Windows
+ * folder instead, where a CLI or a terminal would not be in the vault.
+ */
+export function cannotStartIn(file: string, cwd: string, platform = process.platform) {
+  if (platform !== 'win32' || !/^[\\/]{2}/.test(cwd)) return undefined;
+  const name = path.win32.basename(file);
+  if (name.toLowerCase() === 'cmd.exe')
+    return t(
+      'Windows のコマンドプロンプトはネットワーク上のフォルダで作業できません。PowerShell か Git Bash を選んでください。',
+      "Windows' Command Prompt cannot work in a network folder. Choose PowerShell or Git Bash.",
+    );
+  if (/\.(?:com|exe)$/i.test(name)) return undefined;
+  return t(
+    `Windows のコマンドプロンプトはネットワーク上のフォルダで作業できないため、${name} はここでは起動しません。.exe として入る版を使うか、このコンピューターのドライブにあるフォルダで使ってください。`,
+    `Windows' Command Prompt cannot work in a network folder, so irori does not start ${name} here. Use a version installed as an .exe, or a folder on a drive of this computer.`,
+  );
+}
+
 export function launch(command: string, args: string[], cwd: string, env = agentEnv()) {
   // Resolved here from the search path alone: `cwd` is often a vault. A command not
   // on it is given a place that cannot exist, so Windows reports it missing (as an
   // `error` event, like any spawn) instead of finding one in `cwd`.
+  const found = onSearchPath(command, env);
+  // Never in the Windows folder in place of a vault on a network share.
+  const refused = found && cannotStartIn(found, cwd);
+  if (refused) throw Error(refused);
   const resolved =
-    onSearchPath(command, env) ??
+    found ??
     (process.platform === 'win32' ? path.join(tmpdir(), 'irori-not-on-path', command) : command);
   const child = spawn(resolved, args, {
     cwd,
