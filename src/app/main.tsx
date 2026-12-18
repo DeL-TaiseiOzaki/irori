@@ -3282,6 +3282,7 @@ function App() {
         moveFrom: (scopeId, entry, directory) => act.moveFrom(active, scopeId, entry, directory),
         reveal: (path) => act.reveal(active, path),
         download: (path) => act.download(active, path),
+        report: act.report,
         clip: (entry, cut) => act.clip(active, entry, cut),
         paste: (directory, from) => act.paste(active, directory, from),
         clipped: clipped && {
@@ -3307,6 +3308,7 @@ function App() {
       moveFrom: (scopeId, entry, directory) => act.moveFrom(space, scopeId, entry, directory),
       reveal: (path) => act.reveal(space, path),
       download: (path) => act.download(space, path),
+      report: act.report,
       clip: (entry, cut) => act.clip(space, entry, cut),
       paste: (directory, from) => act.paste(space, directory, from),
       clipped: clipped && {

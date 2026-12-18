@@ -154,6 +154,7 @@ export function VaultFiles({
             selected={file}
             connections={connections.data ?? noConnections}
             onOpen={onOpen}
+            onError={onError}
           />
         </section>
       </Pane>

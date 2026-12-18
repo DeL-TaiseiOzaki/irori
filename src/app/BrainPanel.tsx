@@ -196,6 +196,7 @@ export function Tree({
   writable = false,
   quiet = false,
   onOpen,
+  onError,
 }: {
   space: Space;
   layer: Layer;
@@ -213,6 +214,8 @@ export function Tree({
   /** Leaves an empty level without its mark, where other rows of the section are shown. */
   quiet?: boolean;
   onOpen: (space: Space, entry: Entry) => void;
+  /** Shows why copying a path, showing or downloading failed, without an explorer too. */
+  onError?: (reason: unknown) => void;
 }) {
   const listing = useResource(
     () => host.entries(space.scopeId, directory),
@@ -416,6 +419,7 @@ export function Tree({
       path={menu.entry?.path ?? directory}
       reveal={!space.host}
       download={!!space.host && !!menu.entry && menu.entry.layer !== 'schema'}
+      onError={onError}
     />
   );
   const level = (
@@ -635,6 +639,7 @@ export function Tree({
                   path={entry.path}
                   reveal={!space.host}
                   download={!!space.host && entry.layer !== 'schema'}
+                  onError={onError}
                 />
               </EntryMenu>
               {entry.directory && isOpen && !entry.blocked && (
@@ -649,6 +654,7 @@ export function Tree({
                   explorer={explorer}
                   writable={editable(entry)}
                   onOpen={onOpen}
+                  onError={onError}
                 />
               )}
             </div>
@@ -766,6 +772,7 @@ function ContentsTrees({
   connections,
   explorer,
   onOpen,
+  onError,
 }: {
   space: Space;
   schemaView?: SchemaView;
@@ -775,6 +782,7 @@ function ContentsTrees({
   connections: CloudConnection[];
   explorer?: Explorer;
   onOpen: (space: Space, entry: Entry) => void;
+  onError?: (reason: unknown) => void;
 }) {
   const ownFiles = ownLayer(space) === 'contents';
   const folders = (roots?.entries ?? []).filter(
@@ -805,6 +813,7 @@ function ContentsTrees({
           selected={selected}
           connections={connections}
           onOpen={onOpen}
+          onError={onError}
           explorer={explorer}
           {...(ownFiles && {
             roots: {
@@ -834,6 +843,7 @@ function ContentsTrees({
         selected={selected}
         connections={connections}
         onOpen={onOpen}
+        onError={onError}
         quiet={anyConnected}
         {...(explorer && { explorer, writable: true })}
       />
@@ -853,6 +863,7 @@ export function VaultSections({
   connections,
   explorer,
   onOpen,
+  onError,
 }: {
   space: Space;
   roots?: Listing;
@@ -861,6 +872,7 @@ export function VaultSections({
   connections: CloudConnection[];
   explorer?: Explorer;
   onOpen: (space: Space, entry: Entry) => void;
+  onError?: (reason: unknown) => void;
 }) {
   // Only the layers the vault has (ADR 070).
   const layers = vaultLayers(space);
@@ -897,6 +909,7 @@ export function VaultSections({
                 revision={revision}
                 selected={selected}
                 onOpen={onOpen}
+                onError={onError}
                 {...(explorer && { explorer, writable: true })}
               />
             ) : (
@@ -908,6 +921,7 @@ export function VaultSections({
                 connections={connections}
                 explorer={explorer}
                 onOpen={onOpen}
+                onError={onError}
               />
             )}
           </div>
@@ -956,6 +970,8 @@ export const LaneFiles = memo(function LaneFiles({
         connections={connections}
         explorer={shown}
         onOpen={onOpen}
+        // Copying a path or showing a file goes on while the vault waits.
+        onError={explorer?.report}
       />
     </section>
   );
@@ -1139,6 +1155,8 @@ export const BrainPanel = memo(function BrainPanel({
           revision={revision}
           selected={selected}
           onOpen={onOpen}
+          // Copying a path or showing a file goes on while the vault waits.
+          onError={explorer?.report}
           {...(!locked &&
             (layer === 'Knowledge_Base'
               ? { explorer: held ? addingOnly(explorer) : explorer, writable: true }
@@ -1160,6 +1178,7 @@ export const BrainPanel = memo(function BrainPanel({
         connections={connections}
         explorer={locked ? undefined : held ? addingOnly(explorer) : explorer}
         onOpen={onOpen}
+        onError={explorer?.report}
       />
     );
   }

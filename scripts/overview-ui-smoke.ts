@@ -1,5 +1,5 @@
 import { _electron as electron, expect } from '@playwright/test';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -303,6 +303,17 @@ try {
     '# Research\n\nlantern\n\nA line an agent added.\n',
   );
   await expect(reading.locator('.ProseMirror')).toContainText('A line an agent added.');
+  // A row's menu says why showing its file failed, here as in a vault: a link that leads
+  // out of the vault cannot be shown.
+  await writeFile(path.join(base, 'outside.md'), '# Outside\n');
+  await symlink(path.join(base, 'outside.md'), path.join(roots[1], 'Knowledge_Base', 'link.md'));
+  const link = researchFiles.locator('[data-entry="Knowledge_Base/link.md"]');
+  await expect(link).toBeVisible();
+  await link.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'ファイルマネージャー で表示', exact: true }).click();
+  const failed = page.locator('.window-error');
+  await expect(failed).toContainText('Path alias crosses a space boundary');
+  await failed.getByRole('button', { name: '閉じる', exact: true }).click();
   // Another vault's trees, and a file chosen in them.
   await page.getByRole('button', { name: '表示中の vault: Research' }).click();
   await page.getByRole('menuitem', { name: 'Product' }).click();
