@@ -480,7 +480,10 @@ test(
       'routine.yaml': 'name: Collect\nsteps:\n  - run: fetch.js\n  - run: place.js\n',
       'fetch.js': fetchJs,
       'place.js': placeJs,
+      // What Finder and Explorer write by themselves is not the routine's.
       '.DS_Store': 'finder',
+      'Thumbs.db': 'explorer thumbnails',
+      'desktop.ini': '[.ShellClassInfo]',
     });
     const first = await listed(ref);
     assert.equal(first.name, 'Collect');

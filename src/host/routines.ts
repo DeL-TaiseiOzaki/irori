@@ -36,6 +36,7 @@ import { readWriteBack, Redactor, unavailableText, type SecretStore } from './ke
 // Imported as sha256: several locals here are named `hash`.
 import { hash as sha256, utf8Text, type FileService } from './files';
 import { routineWithVaultKeys } from './vault-rename';
+import { systemFiles } from './environment-routines';
 import type { YourAiService } from './you';
 import { stepPreamble } from '../../prompts';
 import { parseRoutine } from '../domain/routine-file';
@@ -54,8 +55,6 @@ const outputLimit = 16 * 1024;
 const writeBackLimit = 64 * 1024;
 const keptRuns = 20;
 const javascript = ['.js', '.mjs', '.cjs'];
-/** Files the system writes into folders it shows, never run by a routine. */
-const systemFiles = new Set(['.DS_Store']);
 
 /** A folder name for a new routine: its name without what a file system refuses. */
 export function routineFolderName(name: string) {
