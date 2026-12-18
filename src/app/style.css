@@ -360,6 +360,10 @@ body {
   margin-top: 16px;
   flex-wrap: wrap;
 }
+/* A message naming a long path wraps inside the dialog instead of widening it. */
+.modal [role='alert'] {
+  overflow-wrap: anywhere;
+}
 .csv-preview {
   padding: 16px 28px;
 }

@@ -63,6 +63,7 @@ import { classify, ownContents } from '../domain/scopes';
 import type { NamedLayer } from '../domain/layers';
 import { DraftService } from './drafts';
 import { writeExclusive } from './local-json';
+import { friendlyFsError } from './fs-errors';
 import { UpdateService } from './updates';
 import { platformInstaller } from './update-installers';
 import { version as appVersion } from '../../package.json';
@@ -1934,7 +1935,8 @@ app
           throw Error('Untrusted renderer');
         return { ok: true, value: await dispatchFor(window)(method, args) };
       } catch (error) {
-        return { ok: false, error: String(error) };
+        // A file-system refusal names the file inside its vault, not Node's absolute path.
+        return { ok: false, error: String(friendlyFsError(error, files.list())) };
       }
     });
     // One shutdown at a time, whether the last window is closing or an update restarts irori.
