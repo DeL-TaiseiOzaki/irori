@@ -436,7 +436,7 @@ button.save-state > i {
   flex: 1;
   min-width: 0;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 6px;
   height: 34px;
   padding: 0 2px 0 10px;
