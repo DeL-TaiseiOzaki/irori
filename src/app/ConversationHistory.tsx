@@ -4,6 +4,7 @@ import { agentNames } from '../domain/types';
 import { isDamaged, type ConversationRow, type ConversationSummary } from '../domain/conversation';
 import { t } from '../domain/i18n';
 import { baseName } from '../domain/paths';
+import { labelText, tabLabels } from '../domain/tab-labels';
 import { shortWhen as when } from './display';
 import { Icon } from './Icon';
 import { Button, IconButton } from './controls';
@@ -80,6 +81,11 @@ export function ConversationHistory({
   const archived = visible.filter(
     (row): row is ConversationSummary => !isDamaged(row) && row.archived,
   );
+  // Two notes with one name show as much of their folders as tells them apart (#1003).
+  const notes = tabLabels(
+    rows.flatMap((row) => (!isDamaged(row) && row.linkedNote ? [row.linkedNote] : [])),
+  );
+  const noteName = (path: string) => labelText(notes.get(path) ?? { name: baseName(path) });
   const groups = new Map<string, ConversationRow[]>();
   if (byNote)
     for (const row of others) {
@@ -137,7 +143,7 @@ export function ConversationHistory({
               {[
                 agentNames[row.agent],
                 when(row.updatedAt),
-                row.linkedNote && baseName(row.linkedNote),
+                row.linkedNote && noteName(row.linkedNote),
                 row.origin === 'routine' && t('ルーティン', 'Routine'),
                 row.origin === 'hand-off' && t('irori agent から', 'From the irori agent'),
                 row.running && t('実行中', 'Running'),
@@ -231,7 +237,7 @@ export function ConversationHistory({
       {byNote ? (
         [...groups].map(([key, group]) => (
           <div key={key || 'none'}>
-            <h3>{key ? baseName(key) : t('ノートなし', 'No note')}</h3>
+            <h3 title={key || undefined}>{key ? noteName(key) : t('ノートなし', 'No note')}</h3>
             <ul>{group.map(item)}</ul>
           </div>
         ))
