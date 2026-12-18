@@ -137,6 +137,50 @@ function compareLines(a: string[], b: string[], sparse = false): Row[] {
   ];
 }
 
+/** Whether a text ends its lines both with CRLF and with a lone LF. */
+export function mixedLineEndings(text: string): boolean {
+  return text.includes('\r\n') && /(?<!\r)\n/.test(text);
+}
+
+/**
+ * `next`, whose lines end with `\n`, written with the line endings of `original`:
+ * a line kept from it keeps its own ending, a line that replaces one takes the
+ * ending of the line it replaces, and a new line the ending most lines use.
+ */
+export function keepLineEndings(original: string, next: string): string {
+  const lines: string[] = [];
+  const endings: string[] = [];
+  const count = new Map<string, number>();
+  let at = 0;
+  for (const match of original.matchAll(/\r\n|\r|\n/g)) {
+    lines.push(original.slice(at, match.index));
+    endings.push(match[0]);
+    count.set(match[0], (count.get(match[0]) ?? 0) + 1);
+    at = match.index + match[0].length;
+  }
+  lines.push(original.slice(at));
+  endings.push('');
+  let usual = '\n';
+  for (const [ending, times] of count) if (times > (count.get(usual) ?? 0)) usual = ending;
+  const target = next.split('\n');
+  let out = '';
+  let a = 0;
+  let b = 0;
+  let replaced: string[] = [];
+  const write = (ending: string | undefined) => {
+    out += target[b];
+    if (++b < target.length) out += ending || usual;
+  };
+  for (const row of compareLines(lines, target, true)) {
+    if (row.kind === ' ') {
+      replaced = [];
+      write(endings[a++]);
+    } else if (row.kind === '-') replaced.push(endings[a++]);
+    else write(replaced.shift());
+  }
+  return out;
+}
+
 /** Contiguous ranges of changed rows with a little unchanged context at each edge. */
 function contextRanges(rows: Row[], context: number) {
   const ranges: { from: number; to: number; firstChange: number }[] = [];

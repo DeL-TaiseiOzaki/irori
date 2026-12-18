@@ -54,6 +54,7 @@ import { reveal, useFinder, type Finder } from '../app/FindBar';
 import { findAll } from '../domain/find';
 import { findMarks, setFind } from './find';
 import { positionOffset, readingPositions } from './positions';
+import { keepLineEndings, mixedLineEndings } from '../domain/line-diff';
 // Crepe's own entry point and its combined stylesheet are flattened bundles that
 // import KaTeX and its fonts unconditionally, so `features: { Latex: false }` —
 // a runtime flag read after bundling — never removed them. Composing the builder
@@ -456,6 +457,10 @@ export function Editor({
         scroller?.removeEventListener(event, cancelRestore, true);
     };
     if (mode === 'source') {
+      // A file that mixes CRLF and LF shows each of its line breaks as one, and
+      // every line keeps its own ending when it is written back.
+      const mixed = mixedLineEndings(initial.current);
+      const written = (value: string) => (mixed ? keepLineEndings(initial.current, value) : value);
       const view = new EditorView({
         parent: root.current,
         state: EditorState.create({
@@ -463,15 +468,17 @@ export function Editor({
           extensions: [
             EditorState.readOnly.of(readOnly),
             EditorView.editable.of(!readOnly),
-            EditorState.lineSeparator.of(
-              initial.current.includes('\r\n')
-                ? '\r\n'
-                : initial.current.includes('\n')
-                  ? '\n'
-                  : initial.current.includes('\r')
-                    ? '\r'
-                    : '\n',
-            ),
+            mixed
+              ? []
+              : EditorState.lineSeparator.of(
+                  initial.current.includes('\r\n')
+                    ? '\r\n'
+                    : initial.current.includes('\n')
+                      ? '\n'
+                      : initial.current.includes('\r')
+                        ? '\r'
+                        : '\n',
+                ),
             sourceTheme,
             gutter({
               class: 'cm-authorship',
@@ -489,7 +496,7 @@ export function Editor({
             findMarks,
             EditorView.updateListener.of((update) => {
               if (!update.docChanged) return;
-              change.current(update.state.sliceDoc());
+              change.current(written(update.state.sliceDoc()));
               if (update.state.field(findMarks).query) foundChanged.current();
             }),
           ],
@@ -504,7 +511,7 @@ export function Editor({
           },
         });
       restoreScroll(view.scrollDOM);
-      snapshot.current = () => view.state.sliceDoc();
+      snapshot.current = () => written(view.state.sliceDoc());
       selecting.current = () => {
         const { from, to } = view.state.selection.main;
         if (from === to) return undefined;
