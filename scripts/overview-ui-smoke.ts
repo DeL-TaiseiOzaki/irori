@@ -185,6 +185,12 @@ try {
   // Sending from the Overview queues behind Research's run.
   await ais.getByRole('radio', { name: 'Research', exact: true }).check();
   await ais.getByLabel('Research agent への指示').fill('queued from overview');
+  // The words and the vault chosen stay through a switch to the irori agent and back (#893).
+  await page.getByRole('radio', { name: 'irori agent', exact: true }).click();
+  await expect(ais).toHaveCount(0);
+  await page.getByRole('radio', { name: 'vault agent', exact: true }).click();
+  await expect(ais.getByRole('radio', { name: 'Research', exact: true })).toBeChecked();
+  await expect(ais.getByLabel('Research agent への指示')).toHaveValue('queued from overview');
   await ais.getByRole('button', { name: '送信待ちに追加', exact: true }).click();
   await expect.poll(async () => (await conversation(research.scopeId)).queued.length).toBe(1);
 
