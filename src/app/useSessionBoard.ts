@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AgentEvent } from '../domain/types';
 import { isDamaged } from '../domain/conversation';
 import {
   foldSession,
   liveFromConversation,
   sessionBoard,
+  sessionLanes,
+  type SessionCard,
+  type SessionLane,
   type SessionLive,
   type SessionRow,
 } from '../domain/session-board';
@@ -235,5 +238,62 @@ export function useSessionBoard({
       }),
     [rows, live, open, seen, closed, ownerKey],
   );
-  return { lanes, acknowledge, close, reopen };
+  return useMemo(
+    () => ({ lanes, acknowledge, close, reopen }),
+    [lanes, acknowledge, close, reopen],
+  );
+}
+
+/** What the board shows, and what its cards ask of it. */
+export type Board = ReturnType<typeof useSessionBoard>;
+type BoardInput = Parameters<typeof useSessionBoard>[0];
+
+const noLanes = Object.fromEntries(sessionLanes.map((lane) => [lane, []])) as unknown as Record<
+  SessionLane,
+  SessionCard[]
+>;
+
+/**
+ * The board, kept apart from the window's own state: the board follows every
+ * run's events about once a frame, and only what shows the board should draw again
+ * then, not the whole window. `SessionBoardFeed` fills it; the board reads it.
+ */
+export function boardStore() {
+  let board: Board = {
+    lanes: noLanes,
+    acknowledge: () => {},
+    close: () => {},
+    reopen: () => {},
+  };
+  const listeners = new Set<() => void>();
+  return {
+    get: () => board,
+    set(next: Board) {
+      if (next === board) return;
+      board = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    acknowledge: (id: string) => board.acknowledge(id),
+    close: (id: string) => board.close(id),
+    reopen: (id: string) => board.reopen(id),
+  };
+}
+export type BoardStore = ReturnType<typeof boardStore>;
+
+/**
+ * Follows the board's conversations into `store` (`useSessionBoard`). It draws
+ * nothing, and stays in one place in the window whatever is on show, so what
+ * the board was told (seen, closed) lasts while it moves between the dock and
+ * irori mode or is hidden.
+ */
+export function SessionBoardFeed({ store, ...input }: BoardInput & { store: BoardStore }) {
+  const board = useSessionBoard(input);
+  useLayoutEffect(() => store.set(board), [store, board]);
+  return null;
 }
