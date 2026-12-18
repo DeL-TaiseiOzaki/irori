@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { read, utils, type WorkBook } from 'xlsx';
 import { findAll } from '../../domain/find';
+import { pageMerges } from '../../domain/sheet-merges';
 import { t } from '../../domain/i18n';
 import { FindMarks, reveal, useFinder, type Finder } from '../FindBar';
 import type { ViewProps } from './common';
@@ -172,24 +173,14 @@ export default function SheetView({ bytes, zoom, onInfo }: ViewProps) {
   const shown = table.rows.slice(start, start + pageRows);
   const columns = Math.min(table.columns, columnLimit);
   const firstRow = table.firstRow ?? 0;
-  // Cells a merge covers are skipped; its top-left cell spans them.
-  const spans = new Map<string, { rows: number; cols: number }>();
-  const covered = new Set<string>();
-  for (const merge of table.merges) {
-    const row = merge.s.r - firstRow;
-    const col = merge.s.c - table.first;
-    spans.set(`${row}:${col}`, {
-      rows: merge.e.r - merge.s.r + 1,
-      cols: merge.e.c - merge.s.c + 1,
-    });
-    // Only the cells on this page: a merge may name a whole sheet.
-    const top = Math.max(merge.s.r, firstRow + start);
-    const bottom = Math.min(merge.e.r, firstRow + start + pageRows - 1);
-    const right = Math.min(merge.e.c, table.first + columns - 1);
-    for (let r = top; r <= bottom; r++)
-      for (let c = merge.s.c; c <= right; c++)
-        if (r !== merge.s.r || c !== merge.s.c) covered.add(`${r - firstRow}:${c - table.first}`);
-  }
+  // Cells a merge covers are skipped; its first cell on the page spans them.
+  const { spans, covered } = pageMerges(table.merges, {
+    firstRow,
+    firstColumn: table.first,
+    start,
+    rows: pageRows,
+    columns,
+  });
   // As in Excel, the grid fills the viewer and the sheet tabs stay along its lower edge.
   return (
     <section ref={view} className="sheet-view" aria-label={t('スプレッドシート', 'Spreadsheet')}>
@@ -242,10 +233,13 @@ export default function SheetView({ bytes, zoom, onInfo }: ViewProps) {
                   {Array.from({ length: columns }, (_, c) => {
                     if (covered.has(`${r}:${c}`)) return null;
                     const span = spans.get(`${r}:${c}`);
+                    const value = span?.from
+                      ? table.rows[span.from.row]?.[span.from.column]
+                      : row[c];
                     return (
                       <td key={c} rowSpan={span?.rows} colSpan={span?.cols}>
                         <FindMarks
-                          text={String(row[c] ?? '')}
+                          text={String(value ?? '')}
                           query={marks.query}
                           current={
                             marks.current?.sheet === sheet &&
