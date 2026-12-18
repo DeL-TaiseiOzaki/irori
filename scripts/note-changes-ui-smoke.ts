@@ -16,6 +16,7 @@ const original = '---\ntitle: Review\n---\n' + paragraphs.join('\n\n') + '\n';
 const filename = path.join(root, 'review.md');
 await writeFile(filename, original);
 await writeFile(path.join(root, 'other.md'), '# Other note\n');
+await writeFile(path.join(root, 'third.md'), '# Third note\n');
 await chooseJapanese(files.dataDir);
 const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
@@ -26,6 +27,7 @@ const app = await electron.launch({
   ],
   env,
 });
+let closed = false;
 try {
   const page = await app.firstWindow();
   const errors: string[] = [];
@@ -86,11 +88,110 @@ try {
   await open('review');
   await showReview();
   await expect(review).toContainText('変更はありません。');
+  // A note still being read when another is chosen does not come on show over it
+  // later, and what is typed into the newer one meanwhile reaches its file (#876).
+  await open('other');
+  await expect(rich).toContainText('Other note');
+  await app.evaluate(({ ipcMain }) => {
+    type Handler = (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown;
+    const original = (
+      ipcMain as unknown as { _invokeHandlers: Map<string, Handler> }
+    )._invokeHandlers.get('irori')!;
+    ipcMain.removeHandler('irori');
+    ipcMain.handle('irori', async (event, method, ...args) => {
+      if (method === 'read' && args[1] === 'review.md')
+        await new Promise((done) => setTimeout(done, 1500));
+      return original(event, method, ...args);
+    });
+  });
+  const slowFrom = Date.now();
+  await open('review');
+  await open('third');
+  await expect(rich).toContainText('Third note');
+  await rich.getByText('Third note', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' typed');
+  await page.waitForTimeout(Math.max(0, slowFrom + 2500 - Date.now()));
+  await expect(rich).toContainText('Third note typed');
+  await expect(rich).not.toContainText('Paragraph 1.');
+  await expect
+    .poll(() => readFile(path.join(root, 'third.md'), 'utf8'))
+    .toBe('# Third note typed\n');
+  // A save that takes a while shows that it is under way, not an unsaved note (#946).
+  await app.evaluate(({ ipcMain }) => {
+    type Handler = (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown;
+    const original = (
+      ipcMain as unknown as { _invokeHandlers: Map<string, Handler> }
+    )._invokeHandlers.get('irori')!;
+    ipcMain.removeHandler('irori');
+    ipcMain.handle('irori', async (event, method, ...args) => {
+      if (method === 'save') await new Promise((done) => setTimeout(done, 1500));
+      return original(event, method, ...args);
+    });
+  });
+  await page.keyboard.insertText(' slowly');
+  const saveState = page.locator('.stage-actions .save-state');
+  await expect(saveState).toHaveText('保存中…');
+  await expect(saveState).toHaveText('保存済み');
+  expect(await readFile(path.join(root, 'third.md'), 'utf8')).toBe('# Third note typed slowly\n');
+  // A save's error goes once the note saves, and a change on disk shows only as the
+  // conflict bar, not again as the host's CONFLICT line above it (#968).
+  await app.evaluate(({ ipcMain }) => {
+    type Handler = (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown;
+    const original = (
+      ipcMain as unknown as { _invokeHandlers: Map<string, Handler> }
+    )._invokeHandlers.get('irori')!;
+    let refuse = true;
+    ipcMain.removeHandler('irori');
+    ipcMain.handle('irori', async (event, method, ...args) => {
+      if (method === 'save' && refuse) {
+        refuse = false;
+        return { ok: false, error: 'Error: EACCES: permission denied' };
+      }
+      return original(event, method, ...args);
+    });
+  });
+  const banner = page.locator('div.error[role="alert"]');
+  await page.keyboard.insertText(' refused');
+  await expect(banner).toContainText('EACCES: permission denied');
+  await expect(saveState).toHaveText('保存');
+  // The reread after the failed save leaves its error on show.
+  await page.waitForTimeout(500);
+  await expect(banner).toContainText('EACCES: permission denied');
+  await page.keyboard.insertText(' then saved');
+  await expect(saveState).toHaveText('保存済み');
+  await expect(banner).toHaveCount(0);
+  expect(await readFile(path.join(root, 'third.md'), 'utf8')).toBe(
+    '# Third note typed slowly refused then saved\n',
+  );
+  await page.keyboard.insertText(' late');
+  await expect(saveState).toHaveText('保存中…');
+  await writeFile(path.join(root, 'third.md'), '# Changed on disk\n');
+  const conflict = page.locator('.conflict[role="alert"]');
+  await expect(conflict).toContainText('外部でノートが変更されました。');
+  await expect(conflict).toContainText('then saved late');
+  await expect(banner).toHaveCount(0);
+  await conflict.getByRole('button', { name: 'ディスク版を表示', exact: true }).click();
+  await expect(conflict).toHaveCount(0);
+  await expect(banner).toHaveCount(0);
+  await expect(rich).toContainText('Changed on disk');
+  await rich.getByText('Changed on disk', { exact: true }).click();
+  await page.keyboard.press('End');
   expect(errors).toEqual([]);
+  // Closing the window at once after typing saves the note's last words to its file,
+  // well within the second autosave waits (#890).
+  await page.keyboard.insertText(' and closed');
+  const exited = app.waitForEvent('close');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  await exited;
+  closed = true;
+  expect(await readFile(path.join(root, 'third.md'), 'utf8')).toBe(
+    '# Changed on disk and closed\n',
+  );
   console.log(
-    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, and a fresh baseline on reopening.',
+    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, a slow save shown as saving, a save error cleared by the next save, a conflict shown once, and the last edit saved when the window closes.',
   );
 } finally {
-  await app.close();
+  if (!closed) await app.close();
   await rm(base, { recursive: true, force: true });
 }

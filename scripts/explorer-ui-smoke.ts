@@ -99,6 +99,13 @@ try {
   expect(await readFile(path.join(root, 'main.py'), 'utf8')).toBe('print(42)');
   await createFile('Makefile', '');
   await expect(row(knowledge, 'Makefile')).toHaveAttribute('aria-current', 'page');
+  // Files at the root beside the knowledge folder stay on the vault's home, with the
+  // folder among them, as the tree shows them (#883).
+  await panel.locator('.brain-home-link').click();
+  const homeKnowledge = page.locator('.home-card.Knowledge_Base');
+  await expect(homeKnowledge).toContainText('main.py');
+  await expect(homeKnowledge).toContainText('Makefile');
+  await expect(homeKnowledge).toContainText('Knowledge_Base');
   await knowledge.getByRole('button', { name: 'Knowledge に新規作成' }).click();
   await menuItem('新しいファイル').click();
   await expect(destination).toHaveValue('Knowledge_Base');
@@ -121,6 +128,16 @@ try {
   await page.getByRole('button', { name: '作成', exact: true }).click();
   await expect(row(knowledge, 'data.csv')).toBeVisible();
   expect(await disk('Knowledge_Base/notes/図表')).toEqual(['data.csv']);
+  // An empty CSV, the start of a new one, offers to be written in its source (#982).
+  await row(knowledge, 'data.csv').click();
+  const emptyCsv = page.getByRole('region', { name: 'CSV の表', exact: true });
+  await expect(emptyCsv).toContainText('空の CSV');
+  await emptyCsv.getByRole('button', { name: 'ソースで書く', exact: true }).click();
+  await code.click();
+  await page.keyboard.insertText('name,count');
+  await expect
+    .poll(() => readFile(path.join(root, 'Knowledge_Base/notes/図表/data.csv'), 'utf8'))
+    .toBe('name,count');
 
   // Renaming a folder from its row menu edits its name in place and rewrites the links into it.
   await knowledge.getByRole('button', { name: 'notes の操作', exact: true }).click();
@@ -254,10 +271,38 @@ try {
   await expect(menuItem('開く')).toHaveCount(0);
   await menuItem('相対パスをコピー').click();
   await expect.poll(clipboardText).toBe('Knowledge_Base/topics');
+  // The copy says it is done, as the other file actions do (#940).
+  const statusLine = page.getByRole('contentinfo').getByRole('status');
+  await expect(statusLine).toHaveText('相対パスをコピーしました');
   await row(knowledge, 'table.csv').click({ button: 'right' });
   await expect(menuItem('開く')).toBeVisible();
   await menuItem('パスをコピー').click();
   await expect.poll(clipboardText).toBe(path.join(root, 'Knowledge_Base', 'table.csv'));
+  await expect(statusLine).toHaveText('パスをコピーしました');
+  // A copy that fails tells its error instead of passing in silence.
+  await app.evaluate(({ ipcMain }) => {
+    type Handler = (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown;
+    const original = (
+      ipcMain as unknown as { _invokeHandlers: Map<string, Handler> }
+    )._invokeHandlers.get('irori')!;
+    let refuse = true;
+    ipcMain.removeHandler('irori');
+    ipcMain.handle('irori', (event, method, ...args) => {
+      if (method === 'copyEntryPath' && refuse) {
+        refuse = false;
+        return { ok: false, error: 'Error: クリップボードに書き込めません。' };
+      }
+      return original(event, method, ...args);
+    });
+  });
+  await row(knowledge, 'topics').click({ button: 'right' });
+  await menuItem('パスをコピー').click();
+  const copyError = page
+    .locator('.error[role="alert"]')
+    .filter({ hasText: 'クリップボードに書き込めません。' });
+  await expect(copyError).toBeVisible();
+  await copyError.getByRole('button', { name: '閉じる', exact: true }).click();
+  await expect(copyError).toHaveCount(0);
 
   // A connected folder takes folders too, and files brought in from elsewhere.
   await expect(row(contents, '共有')).toBeVisible();

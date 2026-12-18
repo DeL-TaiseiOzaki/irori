@@ -15,7 +15,14 @@ interface Hit {
 }
 const before = (a: Hit, b: Hit) => a.row - b.row || a.column - b.column || a.at - b.at;
 
-export function CsvPreview({ text }: { text: string }) {
+export function CsvPreview({
+  text,
+  onEdit,
+}: {
+  text: string;
+  /** Opens the source to write in, offered while the file is empty. */
+  onEdit?: () => void;
+}) {
   const [page, setPage] = useState(0);
   const result = useMemo(() => {
     try {
@@ -87,8 +94,17 @@ export function CsvPreview({ text }: { text: string }) {
   useEffect(() => {
     if (marks.scroll) reveal(section.current?.querySelector('.find-hit.current'));
   }, [marks.scroll]);
-  // A file just made has nothing to show yet; that is not an error.
-  if (!text.trim()) return <p className="muted">{t('空の CSV', 'Empty CSV')}</p>;
+  // A file just made has nothing to show yet; that is not an error, and it is written
+  // as text first.
+  if (!text.trim())
+    return (
+      <section className="csv-preview" aria-label={t('CSV の表', 'CSV table')}>
+        <p className="muted">
+          {t('空の CSV', 'Empty CSV')}{' '}
+          {onEdit && <button onClick={onEdit}>{t('ソースで書く', 'Write in source')}</button>}
+        </p>
+      </section>
+    );
   if (!result.table)
     return (
       <p className="error" role="alert">

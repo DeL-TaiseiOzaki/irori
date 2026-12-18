@@ -1,7 +1,8 @@
 import { _electron as electron, expect } from '@playwright/test';
-import { copyFile, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { read as readWorkbook, write as writeWorkbook } from 'xlsx';
 import { FileService } from '../src/host/files';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 
@@ -55,6 +56,25 @@ try {
   await page.getByRole('button', { name: 'materials', exact: true }).click();
   const viewer = page.locator('.file-viewer');
   const bar = viewer.locator('.viewer-bar');
+  // Counts the viewer's reads of a file's bytes, to know a rewritten file was read again.
+  await app.evaluate(({ ipcMain }) => {
+    type Handler = (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown;
+    const original = (
+      ipcMain as unknown as { _invokeHandlers: Map<string, Handler> }
+    )._invokeHandlers.get('irori')!;
+    const fixture = { bytes: 0 };
+    (globalThis as unknown as { viewerFixture: typeof fixture }).viewerFixture = fixture;
+    ipcMain.removeHandler('irori');
+    ipcMain.handle('irori', (event, method, ...args) => {
+      if (method === 'viewerBytes') fixture.bytes++;
+      return original(event, method, ...args);
+    });
+  });
+  const byteReads = () =>
+    app.evaluate(
+      () => (globalThis as unknown as { viewerFixture: { bytes: number } }).viewerFixture.bytes,
+    );
+  const scroller = page.locator('#editor-main .document-scroll');
 
   // PDF: a Japanese page drawn with a bundled CMap, and a standard-font page.
   await page.getByRole('button', { name: 'sample.pdf', exact: true }).click();
@@ -67,6 +87,15 @@ try {
   await expect(pdfPages.first().locator('.textLayer')).toContainText('資料ビューアーの試験');
   await pdfPages.nth(1).scrollIntoViewIfNeeded();
   await expect(pdfPages.nth(1).locator('.textLayer')).toContainText('Second page in Helvetica');
+  // A PDF rewritten on disk is read again where its reader is, not from its first page (#926).
+  const pdfPlace = await scroller.evaluate((element) => element.scrollTop);
+  expect(pdfPlace).toBeGreaterThan(0);
+  const pdfReads = await byteReads();
+  await copyFile(path.join(fixtures, 'sample.pdf'), path.join(root, 'materials', 'sample.pdf'));
+  await expect.poll(byteReads).toBeGreaterThan(pdfReads);
+  await expect(pdfPages.nth(1).locator('.textLayer')).toContainText('Second page in Helvetica');
+  await page.waitForTimeout(500);
+  expect(await scroller.evaluate((element) => element.scrollTop)).toBe(pdfPlace);
   const fitted = (await pdfPages.first().boundingBox())!.width;
   await viewer.getByRole('button', { name: '拡大', exact: true }).click();
   await expect(viewer.locator('.zoom-level')).toHaveText('110%');
@@ -171,6 +200,15 @@ try {
   await expect(sheet.locator('tbody')).toContainText('二枚目のシート');
   expect(await grid.evaluate((element) => element.scrollTop)).toBe(0);
   await tabsInView();
+  // A workbook rewritten on disk stays on the sheet on show (#926).
+  const workbook = readWorkbook(await readFile(path.join(fixtures, 'sample.xlsx')));
+  workbook.Sheets['メモ']['A1'] = { t: 's', v: '書き換えたメモ' };
+  await writeFile(
+    path.join(root, 'materials', 'sample.xlsx'),
+    writeWorkbook(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer,
+  );
+  await expect(sheet.locator('tbody')).toContainText('書き換えたメモ');
+  await expect(sheet.getByRole('tab', { name: 'メモ' })).toHaveAttribute('aria-selected', 'true');
 
   // A code file opens in the editor, highlighted by its language.
   await page.getByRole('button', { name: 'hello.py', exact: true }).click();
@@ -246,7 +284,7 @@ try {
   expect(alerts).toEqual([]);
   expect(errors).toEqual([]);
   console.log(
-    'Viewers UI passed: Japanese PDF with a bundled CMap and its text layer, zoom, Word pages and links, slides (a template title at its master size, an outlined box left unfilled), a Python file in the editor, sheet values, merges, paging, sheet tabs kept along the lower edge of the grid, an image reloaded after a change, a video played in place, and no script or unsafe link carried into the page. No provider calls.',
+    'Viewers UI passed: Japanese PDF with a bundled CMap and its text layer, zoom, Word pages and links, slides (a template title at its master size, an outlined box left unfilled), a Python file in the editor, sheet values, merges, paging, sheet tabs kept along the lower edge of the grid, a rewritten PDF and workbook kept at the page and sheet on show, an image reloaded after a change, a video played in place, and no script or unsafe link carried into the page. No provider calls.',
   );
 } finally {
   await app.close();

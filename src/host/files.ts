@@ -1130,7 +1130,12 @@ export class FileService {
         const mode = (await fs.stat(filename)).mode;
         await replaceChecked(filename, doc.text, mode, async () => {
           if (hash(await fs.readFile(filename)) !== doc.hash)
-            throw Error('CONFLICT: File changed during save');
+            throw Error(
+              t(
+                'CONFLICT: 保存中にファイルが変更されました。下書きは保持されています。',
+                'CONFLICT: The file changed during the save. Your draft is kept.',
+              ),
+            );
         });
       }
       await fs.rm(this.draftPath(doc), { force: true });

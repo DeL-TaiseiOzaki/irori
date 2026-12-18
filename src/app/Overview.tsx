@@ -28,7 +28,7 @@ import { promptLimit } from '../domain/conversation';
 import { AgentRequest } from './AgentLog';
 import { eventTarget } from '../domain/agent-log';
 import { anyRevision, scopeRevision, type ScopeRevisions } from '../domain/revisions';
-import { firstEntries } from './BrainHome';
+import { firstEntries, knowledgeInFolder } from './BrainHome';
 import { BrainTile } from './BrainTile';
 import { RemoteVaultPlace } from './RemoteHosts';
 import { usePanelLayout } from './usePanelLayout';
@@ -416,9 +416,15 @@ function BrainColumn({
   const roots = useResource(() => host.entries(space.scopeId, ''), [space.scopeId], {
     refresh: revision,
   });
+  const hiddenFiles = useHiddenFiles();
+  const rootKnowledge = shownEntries(
+    roots.data?.filter((entry) => entry.layer === 'Knowledge_Base') ?? [],
+    hiddenFiles,
+    space,
+  );
+  // As on the vault's home: notes the folder already had beside the knowledge folder stay.
   const knowledgeRoot =
-    hasLayer(space, 'Knowledge_Base') &&
-    roots.data?.some((entry) => entry.path === knowledgeFolder(space) && entry.directory);
+    hasLayer(space, 'Knowledge_Base') && knowledgeInFolder(space, rootKnowledge);
   const knowledgeRead = useResource(
     () => host.entries(space.scopeId, knowledgeFolder(space)),
     [space.scopeId, knowledgeFolder(space)],
@@ -431,20 +437,13 @@ function BrainColumn({
   const connections = useResource(() => host.cloudConnections(space.scopeId), [space.scopeId], {
     refresh: revision,
   });
-  const hiddenFiles = useHiddenFiles();
   const schema = shownEntries(
     (roots.data ?? []).filter((entry) => entry.layer === 'schema' && !entry.directory),
     hiddenFiles,
     space,
   );
   const knowledge = firstEntries(
-    shownEntries(
-      (knowledgeRoot
-        ? knowledgeRead.data
-        : roots.data?.filter((entry) => entry.layer === 'Knowledge_Base')) ?? [],
-      hiddenFiles,
-      space,
-    ),
+    knowledgeRoot ? shownEntries(knowledgeRead.data ?? [], hiddenFiles, space) : rootKnowledge,
     6,
   );
   const open = (entry: Entry) => actions.onEnter(space, { entry });

@@ -4,6 +4,7 @@ import {
   GlobalWorkerOptions,
   RenderingCancelledException,
   TextLayer,
+  type PDFDocumentLoadingTask,
   type PDFDocumentProxy,
   type PDFPageProxy,
   type RenderTask,
@@ -211,6 +212,10 @@ export default function PdfView({ bytes, zoom, width, onInfo }: ViewProps) {
   // page only once the page is in view.
   useEffect(() => changed(!!marks), [marks]);
   useEffect(() => () => paintHighlights([]), []);
+  // The version on show stays until the next one has loaded: a file rewritten on disk
+  // keeps its pages, and the reader's place among them, in the meantime.
+  const showing = useRef<PDFDocumentLoadingTask>(undefined);
+  useEffect(() => () => void showing.current?.destroy(), []);
   useEffect(() => {
     let live = true;
     const task = getDocument({
@@ -229,9 +234,14 @@ export default function PdfView({ bytes, zoom, width, onInfo }: ViewProps) {
         const page = await loaded.getPage(1);
         const viewport = page.getViewport({ scale: 1 });
         if (!live) return;
+        const previous = showing.current;
+        showing.current = task;
         setFirst({ width: viewport.width, height: viewport.height });
         setPdf(loaded);
+        setError('');
         onInfo(t(`${loaded.numPages} ページ`, `${loaded.numPages} pages`));
+        // Its pages have drawn from it until now; they draw from the new one next.
+        if (previous) setTimeout(() => void previous.destroy(), 1000);
       },
       (reason: Error) => {
         if (!live) return;
@@ -250,7 +260,7 @@ export default function PdfView({ bytes, zoom, width, onInfo }: ViewProps) {
     );
     return () => {
       live = false;
-      void task.destroy();
+      if (showing.current !== task) void task.destroy();
     };
   }, [bytes]);
   if (error)
@@ -294,8 +304,11 @@ function PdfPage({
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
-  const [page, setPage] = useState<PDFPageProxy>();
-  const size = page ? page.getViewport({ scale: 1 }) : guess;
+  // The page of the version read last; one of an earlier version keeps its size and
+  // drawing until this version's is read.
+  const [read, setRead] = useState<{ pdf: PDFDocumentProxy; page: PDFPageProxy }>();
+  const page = read?.pdf === pdf ? read.page : undefined;
+  const size = read ? read.page.getViewport({ scale: 1 }) : guess;
   useEffect(() => {
     const observer = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), {
       rootMargin: '1200px 0px',
@@ -306,7 +319,10 @@ function PdfPage({
   useEffect(() => {
     if (!near || page) return;
     let live = true;
-    void pdf.getPage(number).then((loaded) => live && setPage(loaded));
+    pdf.getPage(number).then(
+      (loaded) => live && setRead({ pdf, page: loaded }),
+      () => {},
+    );
     return () => {
       live = false;
     };

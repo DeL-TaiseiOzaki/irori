@@ -23,7 +23,7 @@ export default function SlidesView({ bytes, zoom, width, onInfo, onLink }: ViewP
   useEffect(() => () => void finder.clear(false), [finder]);
   useEffect(() => {
     let live = true;
-    setSlides(undefined);
+    // The deck on show stays until a rewritten file's slides are drawn, keeping the place.
     setError('');
     const buffer = bytes.buffer.slice(
       bytes.byteOffset,

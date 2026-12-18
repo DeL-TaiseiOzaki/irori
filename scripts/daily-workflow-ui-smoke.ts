@@ -310,6 +310,10 @@ try {
   await expect.poll(() => exists(originalPath)).toBe(true);
   const editor = page.locator('.ProseMirror');
   await expect(editor).toContainText('整理前');
+  // The new note has the focus, not the button that opened the dialog (#889).
+  await expect(editor).toBeFocused();
+  await page.waitForTimeout(300);
+  await expect(editor).toBeFocused();
   await editor.click();
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.press('Enter');

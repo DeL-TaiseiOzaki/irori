@@ -37,6 +37,18 @@ const changeNames = (): Record<string, string> => ({
   U: t('競合', 'Conflict'),
 });
 
+/**
+ * Whether a home lists the knowledge folder's entries in place of the root's: while the
+ * folder is all the knowledge the root has. Notes a folder already had beside it keep
+ * their place on the home, with the folder among them, as the tree shows them.
+ */
+export function knowledgeInFolder(space: Space, rootKnowledge: Entry[]) {
+  return (
+    rootKnowledge.length > 0 &&
+    rootKnowledge.every((entry) => entry.path === knowledgeFolder(space) && entry.directory)
+  );
+}
+
 /** Folders before files, each by name, as a short list with the rest counted. */
 export function firstEntries(entries: Entry[], limit: number) {
   const sorted = [...entries].sort(
@@ -150,9 +162,13 @@ export function BrainHome({
   // host answering for them (ADR 083-087).
   // The layers the vault has (ADR 070): one left out has no card and no action here.
   const notes = hasLayer(space, 'Knowledge_Base');
-  const knowledgeRoot =
-    notes &&
-    roots?.entries.some((entry) => entry.path === knowledgeFolder(space) && entry.directory);
+  const hiddenFiles = useHiddenFiles();
+  const rootKnowledge = shownEntries(
+    roots?.entries.filter((entry) => entry.layer === 'Knowledge_Base') ?? [],
+    hiddenFiles,
+    space,
+  );
+  const knowledgeRoot = notes && knowledgeInFolder(space, rootKnowledge);
   const knowledgeRead = useResource(
     () => host.entries(space.scopeId, knowledgeFolder(space)),
     [space.scopeId, knowledgeFolder(space)],
@@ -161,7 +177,6 @@ export function BrainHome({
   const history = useResource(() => host.knowledgeHistory(space.scopeId), [space.scopeId], {
     refresh: revision,
   });
-  const hiddenFiles = useHiddenFiles();
   // The instruction files first; the skills have their own row below.
   const schemaEntries = shownEntries(
     (roots?.entries ?? []).filter((entry) => entry.layer === 'schema' && entry.path !== '.agents'),
@@ -176,13 +191,7 @@ export function BrainHome({
     6,
   );
   const knowledge = firstEntries(
-    shownEntries(
-      (knowledgeRoot
-        ? knowledgeRead.data
-        : roots?.entries.filter((entry) => entry.layer === 'Knowledge_Base')) ?? [],
-      hiddenFiles,
-      space,
-    ),
+    knowledgeRoot ? shownEntries(knowledgeRead.data ?? [], hiddenFiles, space) : rootKnowledge,
     8,
   );
   const runs = [...(history.data?.runs ?? [])]
