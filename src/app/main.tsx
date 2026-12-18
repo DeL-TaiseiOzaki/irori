@@ -661,6 +661,8 @@ function App() {
   }>();
   const [workspace, setWorkspace] = useState<WorkspaceProfile>(),
     [startup, setStartup] = useState(true);
+  // Changes of the vault groups made here, counted: only the latest one's answer is taken.
+  const groupChanges = useRef(0);
   // The workspaces open as tabs, by each tab's key, and where each was left: its level,
   // vault and note. A workspace may be open in several tabs (ADR 067); `shownTab` is the
   // key of the one on show, or of the last one on show while the start screen is.
@@ -2957,11 +2959,17 @@ function App() {
       if (!workspace) return;
       const before = workspace;
       setWorkspace({ ...workspace, groups });
+      // The answer stands only while its workspace is on show and no later change was made (#1004).
+      const change = ++groupChanges.current;
+      const latest = (next: WorkspaceProfile) =>
+        setWorkspace((open) =>
+          open?.id === next.id && change === groupChanges.current ? next : open,
+        );
       void host
         .saveWorkspaceGroups(workspace.id, groups)
-        .then(setWorkspace)
+        .then(latest)
         .catch((error) => {
-          setWorkspace(before);
+          latest(before);
           report(error);
         });
     },
