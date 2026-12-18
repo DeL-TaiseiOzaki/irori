@@ -12,6 +12,13 @@ export const trashedNote = noteRef.extend({
   deletedAt: z.iso.datetime(),
 });
 export type TrashedNote = z.infer<typeof trashedNote>;
+/** A record of a deleted note on this device that cannot be read: cut off, emptied or changed. */
+export interface DamagedTrashRecord {
+  id: string;
+  /** The record's file name in the device's deleted notes. */
+  file: string;
+  damaged: true;
+}
 
 export function noteFilename(name: string) {
   const stem = name.replace(/\.md$/i, '');

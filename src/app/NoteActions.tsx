@@ -1,7 +1,7 @@
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { useState } from 'react';
 import type { Document } from '../domain/types';
-import { noteFilename } from '../domain/note-operations';
+import { noteFilename, type TrashedNote } from '../domain/note-operations';
 import { noteLabel } from '../domain/overview';
 import { parentPath } from '../domain/paths';
 import { Dialog } from './Dialog';
@@ -174,7 +174,11 @@ export function TrashNotes({
   const list = useResource(() => host.trashedNotes(scopeId), [scopeId]);
   // Restored notes leave the list without reading it again.
   const [restored, setRestored] = useState<string[]>([]);
-  const notes = (list.data ?? []).filter((note) => !restored.includes(note.id));
+  const notes = (list.data ?? []).filter(
+    (note): note is TrashedNote => !('damaged' in note) && !restored.includes(note.id),
+  );
+  // A record that cannot be read is named, and hides no other (#904).
+  const damaged = (list.data ?? []).filter((note) => 'damaged' in note);
   const { loading } = list;
   const action = useAction();
   const { busy, run } = action;
@@ -191,9 +195,17 @@ export function TrashNotes({
       <div className="modal">
         <h2>{t('削除済みノート', 'Deleted notes')}</h2>
         {error && <p role="alert">{error}</p>}
+        {damaged.length > 0 && (
+          <p role="alert">
+            {t(
+              `読み取れない記録があります: ${damaged.map((record) => record.file).join('、')}`,
+              `Some records cannot be read: ${damaged.map((record) => record.file).join(', ')}`,
+            )}
+          </p>
+        )}
         {loading ? (
           <p role="status">{t('読み込み中…', 'Loading…')}</p>
-        ) : notes.length === 0 ? (
+        ) : list.error ? null : notes.length === 0 ? (
           <p>{t('削除済みのノートはありません。', 'There are no deleted notes.')}</p>
         ) : (
           <ul>

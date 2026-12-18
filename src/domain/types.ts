@@ -556,7 +556,12 @@ export interface HostAPI {
   trashNote(
     ref: import('./note-operations').NoteRef,
   ): Promise<import('./note-operations').TrashedNote>;
-  trashedNotes(scopeId: string): Promise<import('./note-operations').TrashedNote[]>;
+  /** The vault's deleted notes, then the records on this device that cannot be read. */
+  trashedNotes(
+    scopeId: string,
+  ): Promise<
+    (import('./note-operations').TrashedNote | import('./note-operations').DamagedTrashRecord)[]
+  >;
   restoreNote(scopeId: string, trashId: string): Promise<Document & { notice?: string }>;
   search(scopeId: string, query: string): Promise<import('./search').KnowledgeSearch>;
   /** The lines of other notes in this KB whose links resolve to `path`. */

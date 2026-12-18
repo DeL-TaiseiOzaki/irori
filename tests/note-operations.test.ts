@@ -379,3 +379,24 @@ test('A deletion its folder refuses leaves the note out of the deleted notes (#9
   assert.deepEqual(await files.trashedNotes(id), []);
   assert.equal((await files.read(id, note.path)).hash, note.hash);
 });
+
+test('A damaged record of a deleted note hides no other and is named (#904)', async (t) => {
+  const { files, id } = await fixture(t);
+  const first = await files.trashNote(await files.createNote(id, 'First'));
+  const second = await files.trashNote(await files.createNote(id, 'Second'));
+  const damaged = '00000000-0000-4000-8000-000000000000';
+  await writeFile(path.join(files.dataDir, 'note-trash', `${damaged}.json`), '');
+  const listed = await files.trashedNotes(id);
+  assert.deepEqual(
+    listed
+      .filter((note) => !('damaged' in note))
+      .map((note) => note.id)
+      .sort(),
+    [first.id, second.id].sort(),
+  );
+  assert.deepEqual(
+    listed.filter((note) => 'damaged' in note),
+    [{ id: damaged, file: `${damaged}.json`, damaged: true }],
+  );
+  assert.equal((await files.restoreNote(id, first.id)).path, first.path);
+});

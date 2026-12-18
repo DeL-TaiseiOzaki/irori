@@ -35,6 +35,7 @@ import {
   noteFilename,
   noteRef,
   trashedNote,
+  type DamagedTrashRecord,
   type NoteRef,
   type TrashedNote,
 } from '../domain/note-operations';
@@ -2050,16 +2051,27 @@ export class FileService {
       return trashedNote.parse(record);
     });
   }
-  async trashedNotes(scopeId: string): Promise<TrashedNote[]> {
+  /**
+   * The vault's deleted notes, newest first, then the records on this device that
+   * cannot be read, by name: one damaged record hides no other (#904).
+   */
+  async trashedNotes(scopeId: string): Promise<(TrashedNote | DamagedTrashRecord)[]> {
     this.get(scopeId);
     const names = await fs.readdir(path.join(this.dataDir, 'note-trash')).catch((error) => {
       if (!isMissing(error)) throw error;
       return [];
     });
     const result: TrashedNote[] = [];
+    const damaged: DamagedTrashRecord[] = [];
     for (const name of names) {
       if (!/^[a-f0-9-]{36}\.json$/.test(name)) continue;
-      const record = await this.trashRecord(name.slice(0, -5));
+      let record;
+      try {
+        record = await this.trashRecord(name.slice(0, -5));
+      } catch (error) {
+        if (!isMissing(error)) damaged.push({ id: name.slice(0, -5), file: name, damaged: true });
+        continue;
+      }
       if (
         record.scopeId === scopeId &&
         record.checkoutRootHash === hash(this.get(scopeId).root) &&
@@ -2067,7 +2079,7 @@ export class FileService {
       )
         result.push(trashedNote.parse(record));
     }
-    return result.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+    return [...result.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt)), ...damaged];
   }
   async restoreNote(scopeId: string, trashId: string): Promise<Document & { notice?: string }> {
     return this.queue.run(async () => {
