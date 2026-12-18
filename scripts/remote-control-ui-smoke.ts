@@ -175,7 +175,16 @@ try {
 
   // A new conversation from the phone: the agent asks, the phone answers.
   await vaultRow.click();
-  await mobile.getByRole('link', { name: '新しい会話', exact: true }).click();
+  // The page's controls are a thumb's size, 44 px at least (Apple HIG).
+  const thumbSized = async (locator: ReturnType<typeof mobile.locator>) => {
+    const box = (await locator.boundingBox())!;
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+  };
+  const newConversation = mobile.getByRole('link', { name: '新しい会話', exact: true });
+  expect((await newConversation.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await newConversation.click();
+  const send = mobile.getByRole('button', { name: '送信', exact: true });
+  await thumbSized(send);
   await mobile.getByRole('combobox', { name: 'CLI' }).selectOption('codex');
   await mobile.getByLabel('エージェントへの指示').fill('dialog from the phone');
   await mobile.getByRole('button', { name: '送信', exact: true }).click();
@@ -183,10 +192,16 @@ try {
   const permission = mobile.getByRole('form', { name: '許可の要求' });
   await expect(permission).toContainText('Fixture confirmation');
   await expect(mobile.getByRole('button', { name: '停止', exact: true })).toBeVisible();
+  await thumbSized(mobile.getByRole('button', { name: '停止', exact: true }));
+  await thumbSized(send);
   await permission.getByRole('button', { name: '今回のみ許可', exact: true }).click();
   const question = mobile.getByRole('form', { name: 'エージェントからの質問' });
   await expect(question).toContainText('Fixture answer');
   await question.getByRole('textbox').fill('スマホからの回答');
+  // A tool step is a thumb's height to tap, like the rows.
+  const toolStep = mobile.locator('.tool summary').first();
+  await expect(toolStep).toBeVisible();
+  expect((await toolStep.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await mobile.screenshot({ path: path.join(artifacts, 'remote-control-phone.png') });
   await question.getByRole('button', { name: '回答する', exact: true }).click();
   await expect(question).toHaveCount(0);

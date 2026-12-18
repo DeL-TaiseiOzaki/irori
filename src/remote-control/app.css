@@ -146,6 +146,7 @@ select {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: none;
   width: 44px;
   height: 44px;
   margin-left: calc(-1 * var(--spacing-2));
@@ -166,7 +167,7 @@ select {
 }
 .bar .action,
 .bar .stop {
-  min-height: 36px;
+  flex: none;
   padding: 0 var(--spacing-3);
   font-size: 14px;
 }
@@ -434,6 +435,9 @@ pre {
   color: var(--tx-2);
 }
 .tool summary {
+  /* A thumb's height to tap, like the rows; the text stays one line. */
+  min-height: 44px;
+  padding: var(--spacing-3) 0;
   cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -509,6 +513,8 @@ pre {
   overflow-wrap: anywhere;
 }
 .request-details summary {
+  min-height: 44px;
+  padding: var(--spacing-3) 0;
   font-size: 13px;
   color: var(--tx-2);
   cursor: pointer;
@@ -604,9 +610,9 @@ main ~ .composer {
   outline: none;
 }
 .send {
-  width: 40px;
-  min-height: 40px;
-  height: 40px;
+  width: 44px;
+  min-height: 44px;
+  height: 44px;
   padding: 0;
   border-radius: 50%;
   background: var(--solid);
