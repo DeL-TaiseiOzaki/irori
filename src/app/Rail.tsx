@@ -1,4 +1,4 @@
-import { Fragment, memo, useState, type ReactNode } from 'react';
+import { Fragment, memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ContextMenu } from '@astryxdesign/core/ContextMenu';
 import { DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import type { VaultGroup, Space } from '../domain/types';
@@ -85,6 +85,11 @@ export const Rail = memo(function Rail({
     : t(`vault を検索（${shortcut('K')}）`, `Search vaults (${shortcut('K')})`);
   const byId = new Map(spaces.map((space) => [space.scopeId, space]));
   const [naming, setNaming] = useState<{ scopeId?: string; groupId?: string; name: string }>();
+  // The vault on show stays in sight in a list that scrolls, however it was chosen.
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    list.current?.querySelector('.rail-slot.active')?.scrollIntoView({ block: 'nearest' });
+  }, [activeId, overview]);
   // A vault in the rail; its menu gathers it into a named group or takes it out.
   const slot = (space: Space, groupId?: string) => {
     const active = !overview && space.scopeId === activeId;
@@ -165,15 +170,19 @@ export const Rail = memo(function Rail({
   };
   return (
     <nav className="rail chrome" aria-label={t('vault', 'vaults')}>
-      <button
-        className="rail-home"
-        aria-label={t('ワークスペースを選択', 'Choose a workspace')}
-        title={t('ワークスペースを選択', 'Choose a workspace')}
-        disabled={homeDisabled}
-        onClick={onHome}
-      >
-        <img src={appIcon} alt="" width="24" height="24" />
-      </button>
+      <div className="rail-slot rail-tool rail-home-slot">
+        <button
+          className="rail-home"
+          aria-label={t('ワークスペースを選択', 'Choose a workspace')}
+          disabled={homeDisabled}
+          onClick={onHome}
+        >
+          <img src={appIcon} alt="" width="24" height="24" />
+        </button>
+        <span className="rail-label" aria-hidden="true">
+          {t('ワークスペースを選択', 'Choose a workspace')}
+        </span>
+      </div>
       <div className={`rail-slot ${overview ? 'active' : ''}`}>
         {overview && <span className="rail-bar" aria-hidden="true" />}
         <button
@@ -204,113 +213,129 @@ export const Rail = memo(function Rail({
         </span>
       </div>
       <span className="rail-rule" aria-hidden="true" />
-      {railItems(
-        spaces.map((space) => space.scopeId),
-        groups,
-      ).map((item) => {
-        if (item.kind === 'vault') return slot(byId.get(item.scopeId)!);
-        const members = item.group.scopeIds.map((scopeId) => byId.get(scopeId)!);
-        const states = members.map((space) => aiState(space.scopeId));
-        const state: BrainAiState = states.includes('waiting')
-          ? 'waiting'
-          : states.includes('running')
-            ? 'running'
-            : 'idle';
-        const holdsActive =
-          !overview && members.some((space) => space.scopeId === activeId) && !item.group.open;
-        const toggle = (
-          <ContextMenu
-            label={t(`${item.group.name} のメニュー`, `${item.group.name} menu`)}
-            menuContent={
-              <>
-                <DropdownMenuItem
-                  icon={<Icon name="penLine" size={15} />}
-                  label={t('名前を変更', 'Rename')}
-                  onClick={() => setNaming({ groupId: item.group.id, name: item.group.name })}
-                />
-                <DropdownMenuItem
-                  icon={<Icon name="close" size={15} />}
-                  label={t('グループを解除', 'Ungroup')}
-                  onClick={() => onGroups(ungroup(groups, item.group.id))}
-                />
-              </>
-            }
-          >
-            <div
-              className={`rail-slot rail-group-slot ${holdsActive ? 'active' : ''}`}
-              data-ai={state}
+      <div ref={list} className="rail-vaults">
+        {railItems(
+          spaces.map((space) => space.scopeId),
+          groups,
+        ).map((item) => {
+          if (item.kind === 'vault') return slot(byId.get(item.scopeId)!);
+          const members = item.group.scopeIds.map((scopeId) => byId.get(scopeId)!);
+          const states = members.map((space) => aiState(space.scopeId));
+          const state: BrainAiState = states.includes('waiting')
+            ? 'waiting'
+            : states.includes('running')
+              ? 'running'
+              : 'idle';
+          const holdsActive =
+            !overview && members.some((space) => space.scopeId === activeId) && !item.group.open;
+          const toggle = (
+            <ContextMenu
+              label={t(`${item.group.name} のメニュー`, `${item.group.name} menu`)}
+              menuContent={
+                <>
+                  <DropdownMenuItem
+                    icon={<Icon name="penLine" size={15} />}
+                    label={t('名前を変更', 'Rename')}
+                    onClick={() => setNaming({ groupId: item.group.id, name: item.group.name })}
+                  />
+                  <DropdownMenuItem
+                    icon={<Icon name="close" size={15} />}
+                    label={t('グループを解除', 'Ungroup')}
+                    onClick={() => onGroups(ungroup(groups, item.group.id))}
+                  />
+                </>
+              }
             >
-              {holdsActive && <span className="rail-bar" aria-hidden="true" />}
-              <button
-                className={`rail-group ${item.group.open ? 'open' : ''}`}
-                aria-label={item.group.name}
-                aria-expanded={item.group.open}
-                onClick={() => onGroups(toggleGroup(groups, item.group.id))}
+              <div
+                className={`rail-slot rail-group-slot ${holdsActive ? 'active' : ''}`}
+                data-ai={state}
               >
-                {item.group.open ? (
-                  <Icon name="folderOpen" size={18} />
-                ) : (
-                  <>
-                    {state === 'running' && (
-                      <span className="rail-ring" aria-hidden="true">
-                        <span />
+                {holdsActive && <span className="rail-bar" aria-hidden="true" />}
+                <button
+                  className={`rail-group ${item.group.open ? 'open' : ''}`}
+                  aria-label={item.group.name}
+                  aria-expanded={item.group.open}
+                  onClick={() => onGroups(toggleGroup(groups, item.group.id))}
+                >
+                  {item.group.open ? (
+                    <Icon name="folderOpen" size={18} />
+                  ) : (
+                    <>
+                      {state === 'running' && (
+                        <span className="rail-ring" aria-hidden="true">
+                          <span />
+                        </span>
+                      )}
+                      <span className="rail-folder" aria-hidden="true">
+                        {members.slice(0, 4).map((space) => (
+                          <BrainTile key={space.scopeId} space={space} size={13} />
+                        ))}
                       </span>
-                    )}
-                    <span className="rail-folder" aria-hidden="true">
-                      {members.slice(0, 4).map((space) => (
-                        <BrainTile key={space.scopeId} space={space} size={13} />
-                      ))}
+                      {state === 'waiting' && <span className="rail-dot" aria-hidden="true" />}
+                    </>
+                  )}
+                </button>
+                <span className="rail-label" aria-hidden="true">
+                  {item.group.name}
+                  {!item.group.open && state !== 'idle' && (
+                    <span className="rail-label-state">
+                      <i />
+                      {aiStateWords(state)}
                     </span>
-                    {state === 'waiting' && <span className="rail-dot" aria-hidden="true" />}
-                  </>
-                )}
-              </button>
-              <span className="rail-label" aria-hidden="true">
-                {item.group.name}
-                {!item.group.open && state !== 'idle' && (
-                  <span className="rail-label-state">
-                    <i />
-                    {aiStateWords(state)}
-                  </span>
-                )}
-              </span>
+                  )}
+                </span>
+              </div>
+            </ContextMenu>
+          );
+          return item.group.open ? (
+            <div
+              key={item.group.id}
+              className="rail-group-open"
+              role="group"
+              aria-label={item.group.name}
+            >
+              {toggle}
+              {members.map((space) => slot(space, item.group.id))}
             </div>
-          </ContextMenu>
-        );
-        return item.group.open ? (
-          <div
-            key={item.group.id}
-            className="rail-group-open"
-            role="group"
-            aria-label={item.group.name}
-          >
-            {toggle}
-            {members.map((space) => slot(space, item.group.id))}
-          </div>
-        ) : (
-          <Fragment key={item.group.id}>{toggle}</Fragment>
-        );
-      })}
-      <button
-        className="rail-add"
-        aria-label={t('vault を追加', 'Add a vault')}
-        title={t('vault を追加', 'Add a vault')}
-        disabled={addDisabled}
-        onClick={onAdd}
-      >
-        <Icon name="plus" size={17} />
-      </button>
+          ) : (
+            <Fragment key={item.group.id}>{toggle}</Fragment>
+          );
+        })}
+      </div>
+      <div className="rail-slot rail-tool rail-add-slot">
+        <button
+          className="rail-add"
+          aria-label={t('vault を追加', 'Add a vault')}
+          disabled={addDisabled}
+          onClick={onAdd}
+        >
+          <Icon name="plus" size={17} />
+        </button>
+        <span className="rail-label" aria-hidden="true">
+          {t('vault を追加', 'Add a vault')}
+        </span>
+      </div>
       <span className="rail-spacer" />
-      <button
-        className="rail-button"
-        aria-label={searchLabel}
-        title={searchLabel}
-        disabled={searchDisabled}
-        onClick={onSearch}
-      >
-        <Icon name="search" size={18} />
-      </button>
-      {settings}
+      <div className="rail-slot rail-tool">
+        <button
+          className="rail-button"
+          aria-label={searchLabel}
+          disabled={searchDisabled}
+          onClick={onSearch}
+        >
+          <Icon name="search" size={18} />
+        </button>
+        <span className="rail-label" aria-hidden="true">
+          {searchLabel}
+        </span>
+      </div>
+      {/* The settings button keeps the slot's one hint, as the rail's other buttons do. */}
+      <div className="rail-slot rail-tool">
+        {settings}
+        <span className="rail-label" aria-hidden="true">
+          {t(`設定（${shortcut(',')}）`, `Settings (${shortcut(',')})`)}
+        </span>
+      </div>
       {naming && (
         <Dialog
           label={

@@ -7,7 +7,7 @@ description: Maintain AI instructions, skills, rules, hooks and sub-agents as or
 
 A vault's Schema appears only when the vault agent is on in **Settings → Agents → vault agent**.
 
-Select an item in a vault's **Schema** to open its form in the center. Use a group's add action to create an item. The folder icon switches to **Show as files**. There, rename a file or folder with F2 or **Rename** from its menu, and delete it to the system trash with **Delete** or the Delete key. `.irori` and `.git` stay as they are, with everything in them.
+Select an item in a vault's **Schema** to open its form in the center. Use a group's add action to create an item. The folder icon switches to **Show as files**. There, rename a file or folder with F2 (Return on a Mac) or **Rename** from its menu, and delete it to the system trash with **Delete** or the Delete key. `.irori` and `.git` stay as they are, with everything in them.
 
 | Item         | Stored file                                         |
 | ------------ | --------------------------------------------------- |

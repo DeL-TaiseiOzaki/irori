@@ -65,6 +65,14 @@ try {
   await openNote('beta');
   await expect(tabs(page)).toHaveText(['alpha.md', 'beta.md']);
   await expect(tabs(page).nth(1)).toHaveAttribute('aria-selected', 'true');
+  // A tab's name stands on one line with its close button, centred in the tab (#988).
+  const middle = (box: { y: number; height: number } | null) => box!.y + box!.height / 2;
+  const current = page.locator('.stage-tab.current');
+  const name = middle(await current.locator('[role="tab"] > span').boundingBox());
+  expect(
+    Math.abs(name - middle(await current.locator('.stage-tab-close').boundingBox())),
+  ).toBeLessThan(1.5);
+  expect(Math.abs(name - middle(await current.boundingBox()))).toBeLessThan(1.5);
   await tabs(page).first().click();
   await expect(page.locator('.ProseMirror h1')).toHaveText('Alpha');
 

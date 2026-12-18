@@ -200,10 +200,13 @@
   text-overflow: ellipsis;
   transform: translate(-50%, -50%);
 }
+/* A node is no wider than the closest the map sets two vaults apart, so a long
+   name gives way to an ellipsis instead of running over its neighbours. */
 .map-node {
   position: absolute;
   z-index: 2;
   min-width: 120px;
+  max-width: max(120px, 11.5%);
   padding: 0;
   border-radius: var(--radius-container);
   background: none;
@@ -232,6 +235,10 @@
   stroke-width: 2;
 }
 .map-node strong {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 13.5px;
   font-weight: var(--font-weight-semibold);
 }
@@ -491,6 +498,8 @@
   color: var(--cont);
 }
 .brain-column {
+  /* The column's one track is as wide as the column, not as its longest name. */
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   border-left: 1px solid var(--hair);
   background: var(--panel);
@@ -762,6 +771,12 @@ button.column-row:hover {
 }
 .vault-files-tree {
   flex: 1;
+}
+/* The vault picker is as wide as its trigger, or a rail label at most for a long
+   name, which gives way to an ellipsis instead of covering the agents' pane. */
+.vault-files-tree .vault-picker {
+  min-inline-size: 100%;
+  max-inline-size: 320px;
 }
 .vault-files-page {
   flex: 1;

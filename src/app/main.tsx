@@ -3415,6 +3415,7 @@ function App() {
         reveal: (path) => act.reveal(active, path),
         download: (path) => act.download(active, path),
         copyPath: (path, absolute) => act.copyPath(active, path, absolute),
+        report: act.report,
         clip: (entry, cut) => act.clip(active, entry, cut),
         paste: (directory, from) => act.paste(active, directory, from),
         clipped: clipped && {
@@ -3441,6 +3442,7 @@ function App() {
       reveal: (path) => act.reveal(space, path),
       download: (path) => act.download(space, path),
       copyPath: (path, absolute) => act.copyPath(space, path, absolute),
+      report: act.report,
       clip: (entry, cut) => act.clip(space, entry, cut),
       paste: (directory, from) => act.paste(space, directory, from),
       clipped: clipped && {

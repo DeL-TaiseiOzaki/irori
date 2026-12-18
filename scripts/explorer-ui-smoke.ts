@@ -116,6 +116,8 @@ try {
 
   // A right click on a folder makes a folder in it, then a file of any kind in that one.
   await expect(row(knowledge, 'notes')).toBeVisible();
+  // No row's menu holds its items before it is opened, so a long folder stays light.
+  await expect(panel.locator('.tree [role="menuitem"]')).toHaveCount(0);
   await row(knowledge, 'notes').click({ button: 'right' });
   await menuItem('新しいフォルダ').click();
   await page.getByRole('textbox', { name: 'フォルダ名' }).fill('図表');
@@ -222,6 +224,16 @@ try {
   await expect(row(knowledge, 'topics')).toBeVisible();
   expect(await disk('Knowledge_Base')).toEqual(['table.csv', 'topics']);
   expect(await disk('Knowledge_Base/topics')).toEqual(['memo.txt', '図表', '話題.md']);
+  // On a Mac, where F2 is a brightness key, Return renames too, as in Finder.
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, 'platform', { value: 'MacIntel', configurable: true }),
+  );
+  await row(knowledge, 'table.csv').focus();
+  await page.keyboard.press('Enter');
+  await expect(nameField('table.csv')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(row(knowledge, 'table.csv')).toBeVisible();
+  await page.evaluate(() => delete (navigator as unknown as { platform?: string }).platform);
 
   // Schema's files and folders are renamed in place too; `.irori` keeps its name.
   const schema = panel.getByRole('region', { name: 'Schema', exact: true });
@@ -423,6 +435,85 @@ try {
     .poll(() => readFile(path.join(root, 'Knowledge_Base/topics/clip.txt'), 'utf8'))
     .toBe('pasted');
 
+  // A closed folder opens under a drag only while the drag stays on it: moving on to a
+  // row of another level before it opens leaves it closed.
+  await mkdir(path.join(root, 'Knowledge_Base/spring/inner'), { recursive: true });
+  await panel.getByRole('button', { name: 'エクスプローラーを更新', exact: true }).click();
+  await row(knowledge, 'spring').click();
+  await expect(row(knowledge, 'inner')).toHaveAttribute('aria-expanded', 'false');
+  const dragOver = (entry: string) =>
+    at(knowledge, entry).evaluate((target) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['x'], 'x.txt'));
+      target.dispatchEvent(
+        new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: transfer }),
+      );
+    });
+  await dragOver('Knowledge_Base/spring/inner');
+  await dragOver('Knowledge_Base/table.csv');
+  await page.waitForTimeout(1200);
+  await expect(row(knowledge, 'inner')).toHaveAttribute('aria-expanded', 'false');
+
+  // A note twenty folders down still shows its name: the indentation narrows with depth.
+  const chain = Array.from(
+    { length: 20 },
+    (_, index) => `level${String(index + 1).padStart(2, '0')}`,
+  );
+  await mkdir(path.join(root, 'Knowledge_Base', ...chain), { recursive: true });
+  await writeFile(path.join(root, 'Knowledge_Base', ...chain, 'bottom.md'), '# Bottom\n');
+  await panel.getByRole('button', { name: 'エクスプローラーを更新', exact: true }).click();
+  for (const name of chain) await row(knowledge, name).click();
+  await expect(row(knowledge, 'bottom')).toBeVisible();
+  const nameWidth = (name: string) =>
+    row(knowledge, name)
+      .locator('.filename')
+      .evaluate((element) => element.getBoundingClientRect().width);
+  expect(await nameWidth('bottom')).toBeGreaterThan(30);
+  expect(await nameWidth('level20')).toBeGreaterThan(30);
+  // Rows deeper than the full steps still step in.
+  const left = (name: string) =>
+    row(knowledge, name)
+      .locator('.tree-icon')
+      .evaluate((element) => element.getBoundingClientRect().left);
+  expect(await left('level10')).toBeGreaterThan(await left('level09'));
+  await page.screenshot({ path: 'test-results/explorer-deep.png' });
+
+  // Select all outside a field or the note marks none of the interface: not the skip
+  // link, the rail's labels, the tree's rows or the stage's tabs. The note still selects.
+  await row(knowledge, 'bottom').click();
+  const note = page.locator('.stage .ProseMirror');
+  await expect(note).toContainText('Bottom');
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('ControlOrMeta+A');
+  const selected = await page.evaluate(() => getSelection()!.toString());
+  for (const chrome of ['編集領域へ移動', 'ワークスペースを選択', 'table.csv', 'level20'])
+    expect(selected).not.toContain(chrome);
+  expect(
+    await note.evaluate((element) => {
+      getSelection()!.selectAllChildren(element);
+      return getSelection()!.toString();
+    }),
+  ).toContain('Bottom');
+  await page.evaluate(() => getSelection()!.removeAllRanges());
+
+  // A right click in the note shows the platform's text menu; one on a row keeps the
+  // row's own menu and shows no other. The native menu is recorded, not shown.
+  await app.evaluate(({ Menu }) => {
+    const shown: string[][] = [];
+    Object.assign(globalThis, { shownMenus: shown });
+    Menu.prototype.popup = function (this: Electron.Menu) {
+      shown.push(this.items.map((item) => item.label));
+    };
+  });
+  const shownMenus = () =>
+    app.evaluate(() => (globalThis as unknown as { shownMenus: string[][] }).shownMenus);
+  await note.click({ button: 'right' });
+  await expect.poll(shownMenus).toEqual([['切り取り', 'コピー', '貼り付け', '', 'すべて選択']]);
+  await row(knowledge, 'bottom').click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: '名前を変更' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  expect(await shownMenus()).toHaveLength(1);
+
   expect(errors).toEqual([]);
   await writeFile(
     'test-results/explorer-ui-smoke.json',
@@ -433,6 +524,7 @@ try {
           'a right click on a knowledge folder makes a folder and a file of any kind in it',
           'renaming a knowledge folder from its row menu edits its name in place and rewrites the links into it',
           'F2 renames a file in place with its extension outside the selection, and a note by its title',
+          'on a Mac, Return renames a row in place as F2 does',
           'Escape keeps the name; an invalid or taken name is refused beside the field',
           "Schema's files and folders rename in place and delete to the trash; .irori offers neither",
           'dragging a file onto a folder moves it there',
@@ -447,6 +539,11 @@ try {
           'a cut row dims and its paste moves it',
           'a file of a connected folder copies into knowledge',
           'files pasted from the system clipboard come in as a drop does',
+          'no row holds its menu items before the menu opens',
+          'a closed folder left by a drag before it opens stays closed',
+          'a note twenty folders deep still shows its name',
+          'select all marks none of the interface, and the note still selects',
+          "a right click in a note shows the platform's text menu, and a row's keeps its own",
         ],
         errors,
       },
