@@ -176,7 +176,14 @@ function frame(
             h('span', { 'aria-hidden': 'true' }, '‹'),
           )
         : h('span', { class: 'brand', 'aria-hidden': 'true' }),
-      h('h1', {}, title),
+      // A title cut at two lines is shown whole with a tap; touch has no tooltip.
+      h(
+        'h1',
+        {
+          onclick: (event: Event) => (event.currentTarget as HTMLElement).classList.toggle('whole'),
+        },
+        title,
+      ),
       options.action ?? null,
       h(
         'span',

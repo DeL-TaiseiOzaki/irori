@@ -144,12 +144,20 @@ select {
 }
 .bar h1 {
   flex: 1;
+  min-width: 0;
   margin: 0;
   font-size: 17px;
+  line-height: 1.3;
   font-weight: 600;
+  /* Two lines, as a phone's list does; a tap shows a longer title whole. */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+}
+.bar h1.whole {
+  -webkit-line-clamp: unset;
 }
 .back {
   display: inline-flex;
@@ -272,9 +280,11 @@ main {
   flex-direction: column;
 }
 .row-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
   font-weight: 500;
 }
 .row-meta {

@@ -159,6 +159,12 @@ try {
   await mobile.getByRole('button', { name: 'ペアリング', exact: true }).click();
   const vaultRow = mobile.locator('a.row').filter({ hasText: 'リモート検証' });
   await expect(vaultRow).toBeVisible();
+  // A long name or title wraps to two lines in a list, as a phone's lists do.
+  expect(
+    await vaultRow
+      .locator('.row-title')
+      .evaluate((element) => getComputedStyle(element).webkitLineClamp),
+  ).toBe('2');
   await expect(pairing).toHaveCount(0);
   const device = settings.locator('[data-device="検証用 iPhone"]');
   await expect(device).toContainText('接続中');
@@ -200,6 +206,13 @@ try {
   await expect(mobile.getByRole('button', { name: '停止', exact: true })).toBeVisible();
   await thumbSized(mobile.getByRole('button', { name: '停止', exact: true }));
   await thumbSized(send);
+  // A long title wraps to two lines at the top, where a tap shows it whole.
+  const heading = mobile.locator('.bar h1');
+  expect(await heading.evaluate((element) => getComputedStyle(element).webkitLineClamp)).toBe('2');
+  await heading.click();
+  expect(await heading.evaluate((element) => getComputedStyle(element).webkitLineClamp)).toBe(
+    'none',
+  );
   await permission.getByRole('button', { name: '今回のみ許可', exact: true }).click();
   const question = mobile.getByRole('form', { name: 'エージェントからの質問' });
   await expect(question).toContainText('Fixture answer');
