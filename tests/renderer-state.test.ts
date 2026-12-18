@@ -1,7 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sameStructure } from '../src/domain/structural';
-import { anyRevision, bumpRevision, noRevisions, scopeRevision } from '../src/domain/revisions';
+import {
+  anyRevision,
+  bumpRevision,
+  noRevisions,
+  runEndScope,
+  scopeRevision,
+} from '../src/domain/revisions';
 
 test('values that read the same are the same structure', () => {
   assert.ok(sameStructure(1, 1));
@@ -50,4 +56,12 @@ test("a change in one vault reaches that vault's views alone", () => {
   assert.equal(anyRevision(everywhere), 4);
   // The counts given are left as they were.
   assert.deepEqual(noRevisions, { all: 0, scopes: {} });
+});
+
+test("a hand-off's end reaches its own vault; any other run's end, every vault", () => {
+  // The irori agent's end follows its hand-offs' and reads every vault once.
+  assert.equal(runEndScope({ scopeId: 'a', handed: true }), 'a');
+  assert.equal(runEndScope({ scopeId: 'a' }), undefined);
+  assert.equal(runEndScope({ scopeId: 'you' }), undefined);
+  assert.equal(runEndScope({ handed: true }), undefined);
 });

@@ -1,4 +1,5 @@
-import { useState, type ReactElement, type ReactNode } from 'react';
+import { useState, type ReactElement, type ReactNode, type SyntheticEvent } from 'react';
+import { flushSync } from 'react-dom';
 import {
   DropdownMenu,
   DropdownMenuDivider,
@@ -294,20 +295,51 @@ export function ExplorerItems({
   ]);
 }
 
-/** The row menu of a file or folder: the same items as its right click. */
+/**
+ * The row menu of a file or folder: the same items as its right click. A closed
+ * menu still renders its items, and an explorer has a menu on every row, so the
+ * items come only once the row's button is reached: pointed at or focused, or at
+ * the latest as it is pressed, before the menu opens.
+ */
 export function EntryMenu({ entry, children }: { entry: Entry; children: ReactNode }) {
   const label = t(`${entry.name} の操作`, `Actions for ${entry.name}`);
+  const [reached, setReached] = useState(false);
+  const reach = () => {
+    if (!reached) setReached(true);
+  };
+  // What opens the menu runs after its items are in place.
+  const before =
+    <E extends SyntheticEvent>(open: (event: E) => void) =>
+    (event: E) => {
+      if (!reached) flushSync(() => setReached(true));
+      open(event);
+    };
   return (
     <DropdownMenu
       placement="below"
       alignment="end"
       renderTrigger={(trigger) => (
-        <button type="button" {...trigger} className="tree-action" aria-label={label} title={label}>
+        <button
+          type="button"
+          {...trigger}
+          onPointerEnter={reach}
+          onFocus={(event) => {
+            reach();
+            trigger.onFocus(event);
+          }}
+          onPointerDown={before(trigger.onPointerDown)}
+          onKeyDown={before(trigger.onKeyDown)}
+          onClick={before(trigger.onClick)}
+          onContextMenu={before(trigger.onContextMenu)}
+          className="tree-action"
+          aria-label={label}
+          title={label}
+        >
           <Icon name="more" size={12} />
         </button>
       )}
     >
-      {children}
+      {reached ? children : null}
     </DropdownMenu>
   );
 }
