@@ -13,7 +13,8 @@ import { readPiece, wikiLink } from './pieces';
 
 /** What an image embed's alias sets: a width, or a width and a height. */
 const embedSize = /^(\d+)(?:x(\d+))?$/;
-const imageFile = /\.(?:png|jpe?g|gif|webp)$/i;
+/** The formats an embed shows as an image: those irori's image viewer opens. */
+const imageFile = /\.(?:png|jpe?g|gif|webp|svg|bmp|avif)$/i;
 
 /**
  * Milkdown's image block keeps its size in the image's alt text (`![1.00](…)`),

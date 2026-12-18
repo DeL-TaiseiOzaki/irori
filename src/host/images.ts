@@ -20,6 +20,41 @@ export function imageType(bytes: Uint8Array) {
     t('PNG・JPEG・GIF・WebP の画像を選択してください。', 'Choose a PNG, JPEG, GIF or WebP image.'),
   );
 }
+/**
+ * The MIME type a note shows an image's bytes as. Besides the formats a note can
+ * be given, it shows the ones irori's image viewer opens: BMP and AVIF by their
+ * signature, and SVG by its name and its `<svg` element. The renderer draws each
+ * through an `<img>` data URL, where an SVG runs none of its scripts.
+ */
+export function shownImageType(bytes: Uint8Array, name: string) {
+  const b = Buffer.from(bytes);
+  if (b.length > imageLimit)
+    throw Error(t('画像は 20 MiB 以下にしてください。', 'Images must be 20 MiB or smaller.'));
+  if (b.subarray(0, 2).toString('latin1') === 'BM' && b.length >= 26) return 'image/bmp';
+  if (b.subarray(4, 8).toString('latin1') === 'ftyp') {
+    const box = Math.min(b.readUInt32BE(0), b.length, 256);
+    for (let at = 8; at + 4 <= box; at += 4)
+      if (at !== 12 && ['avif', 'avis'].includes(b.subarray(at, at + 4).toString('latin1')))
+        return 'image/avif';
+  }
+  if (/\.svg$/i.test(name)) {
+    const head = b
+      .subarray(0, 64 * 1024)
+      .toString('utf8')
+      .replace(/^\uFEFF/, '');
+    if (/^\s*</.test(head) && /<svg[\s>]/i.test(head)) return 'image/svg+xml';
+  }
+  try {
+    return `image/${imageType(bytes)}`;
+  } catch {
+    throw Error(
+      t(
+        'PNG・JPEG・GIF・WebP・SVG・BMP・AVIF の画像を表示できます。',
+        'Images in PNG, JPEG, GIF, WebP, SVG, BMP or AVIF can be shown.',
+      ),
+    );
+  }
+}
 export function imagePath(note: string, url: string) {
   const decoded = decodeURIComponent(url);
   if (!decoded || /^(?:[a-z][a-z\d+.-]*:|\/)/i.test(decoded) || /[\\\0?#]/.test(decoded))
@@ -120,6 +155,6 @@ export class ImageService {
     if ((await fs.stat(filename)).size > imageLimit)
       throw Error(t('画像は 20 MiB 以下にしてください。', 'Images must be 20 MiB or smaller.'));
     const bytes = await fs.readFile(filename);
-    return `data:image/${imageType(bytes)};base64,${bytes.toString('base64')}`;
+    return `data:${shownImageType(bytes, filename)};base64,${bytes.toString('base64')}`;
   }
 }
