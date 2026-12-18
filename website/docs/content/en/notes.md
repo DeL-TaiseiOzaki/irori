@@ -47,6 +47,8 @@ The Knowledge and Contents lists work like Finder or Explorer. Right-click a fil
 
 Read-only rows show only the items that apply to them.
 
+Special files such as named pipes, and files whose names contain `\`, are marked **Unavailable** and do not open.
+
 Select a row and press F2 to rename it in place. A note's name shows without `.md`, and in a file's name only the part before the extension is selected. Enter renames; Esc keeps the name. The Delete key (⌘+Delete on a Mac) deletes the row after asking.
 
 Drag a row onto a folder to move it. Drop files or folders from Finder or Explorer to copy them in. Ctrl/⌘+C, X, and V on a row copy, cut, and paste, also between Knowledge and Contents or into a [vault opened beside](workspaces.md). Files copied in Finder or Explorer paste in as well. A name already taken keeps both (`table 2.csv`); nothing is replaced.

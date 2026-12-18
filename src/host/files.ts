@@ -75,6 +75,15 @@ const relative = z
       !(process.platform === 'win32' && p.includes(':')) &&
       p.split('/').every((x) => x && x !== '..' && x !== '.'),
   );
+/** Refuses a path `relative` does not take, in words rather than a schema's issues (#914). */
+function pathInside(rel: string) {
+  if (!relative.safeParse(rel).success)
+    throw Error(
+      t(`「${rel}」は irori で扱えるパスではありません。`, `"${rel}" is not a path irori can use.`),
+    );
+}
+/** A name the explorer lists but `relative` refuses: `\` is a separator on Windows (#914). */
+const unsupportedName = (name: string) => name.includes('\\');
 const declaration = z.object({
   schemaVersion: z.literal(1),
   scopeId: z.uuid(),
@@ -148,13 +157,16 @@ export async function readTextDocument(
   // Any file but a known binary format may be text; its bytes decide (ADR 041).
   if (viewerKind(rel) || binaryFilePattern.test(rel))
     throw Error('Use the external application for this file format');
-  if ((await fs.stat(filename)).size > textFileByteLimit)
-    throw Error('The text editor supports files up to 2 MiB');
+  const stat = await fs.stat(filename);
+  // Opening a named pipe waits for a writer and holds a thread of the pool meanwhile (#882).
+  if (!stat.isFile()) throw notAFile();
+  if (stat.size > textFileByteLimit) throw Error('The text editor supports files up to 2 MiB');
   const bytes = await readSettled(filename);
   const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   if (text.includes('\0')) throw Error('Binary files cannot be edited as text');
   return { scopeId, path: rel, text, hash: hash(bytes) };
 }
+const notAFile = () => Error(t('ファイルではありません。', 'This is not a file.'));
 const tooLarge = () =>
   Error(
     t(
@@ -171,7 +183,7 @@ export async function readDocument(filename: string, scopeId: string, rel: strin
   const viewer = viewerKind(rel);
   if (!viewer) return readTextDocument(filename, scopeId, rel);
   const stat = await fs.stat(filename);
-  if (!stat.isFile()) throw Error(t('ファイルではありません。', 'This is not a file.'));
+  if (!stat.isFile()) throw notAFile();
   if (stat.size > viewerByteLimit) throw tooLarge();
   const version = hash(`${stat.size}:${stat.mtimeMs}`);
   return { scopeId, path: rel, text: '', hash: version, viewer } satisfies Document;
@@ -179,7 +191,9 @@ export async function readDocument(filename: string, scopeId: string, rel: strin
 /** The bytes of a file irori shows with a viewer, under the same limit as its document. */
 export async function readViewerBytes(filename: string, rel: string) {
   if (!viewerKind(rel)) throw Error('Use the external application for this file format');
-  if ((await fs.stat(filename)).size > viewerByteLimit) throw tooLarge();
+  const stat = await fs.stat(filename);
+  if (!stat.isFile()) throw notAFile();
+  if (stat.size > viewerByteLimit) throw tooLarge();
   return new Uint8Array(await readSettled(filename));
 }
 const unwatchedNames = new Set([
@@ -1003,7 +1017,7 @@ export class FileService {
   }
   async resolve(id: string, rel: string, allowRoot = false) {
     const s = this.get(id);
-    if (!(allowRoot && rel === '')) relative.parse(rel);
+    if (!(allowRoot && rel === '')) pathInside(rel);
     const requested = path.resolve(s.root, rel);
     if (!within(s.root, requested) || owner(this.spaces, requested)?.scopeId !== id)
       throw Error('Path belongs to another space');
@@ -1033,12 +1047,14 @@ export class FileService {
       const p = rel ? `${rel}/${f.name}` : f.name;
       if (owner(this.spaces, path.join(s.root, p))?.scopeId !== id) continue;
       const layer = classify(s, p);
+      // A named pipe, socket or device is listed, never opened as a note (#882).
+      const special = !f.isFile() && !f.isDirectory() && !f.isSymbolicLink();
       out.push({
         path: p,
         name: f.name,
         directory: f.isDirectory(),
         layer,
-        note: /\.md$/i.test(f.name),
+        note: !special && /\.md$/i.test(f.name),
         blocked:
           layer === 'contents' &&
           !(this.cloud && (s.contents.includes(p) || classify(s, rel) === 'contents'))
@@ -1048,7 +1064,17 @@ export class FileService {
               )
             : f.isSymbolicLink()
               ? t('リンク先はこの版では開けません', 'Link targets cannot be opened in this version')
-              : undefined,
+              : special
+                ? t(
+                    '通常のファイルではないため開けません',
+                    'Not an ordinary file, so it cannot be opened',
+                  )
+                : unsupportedName(f.name)
+                  ? t(
+                      '名前に「\\」を含む項目はこの版では開けません',
+                      'Items whose names contain "\\" cannot be opened in this version',
+                    )
+                  : undefined,
         ...(layer === 'contents' && !f.isSymbolicLink() && this.cloud?.writable?.(id, p)
           ? { writable: true }
           : {}),
@@ -1093,7 +1119,7 @@ export class FileService {
   }
   private async writeDraft(doc: Document) {
     this.get(doc.scopeId);
-    relative.parse(doc.path);
+    pathInside(doc.path);
     await writeLocalJson(this.draftPath(doc), { text: doc.text, baseHash: doc.hash });
   }
   async save(doc: Document): Promise<Document> {
@@ -1139,7 +1165,7 @@ export class FileService {
   }
   private noteLocation(id: string, rel: string, directory = false) {
     const space = this.get(id);
-    if (!(directory && rel === '')) relative.parse(rel);
+    if (!(directory && rel === '')) pathInside(rel);
     if (!hasLayer(space, 'Knowledge_Base')) throw noLayer(space, 'Knowledge_Base');
     if (
       /[\u0000-\u001f\\:*?"<>|]/.test(rel) ||
@@ -1269,7 +1295,7 @@ export class FileService {
    */
   private knowledgeEntry(id: string, rel: string) {
     const space = this.get(id);
-    relative.parse(rel);
+    pathInside(rel);
     if (!hasLayer(space, 'Knowledge_Base')) throw noLayer(space, 'Knowledge_Base');
     if (
       classify(space, rel) !== 'Knowledge_Base' ||
@@ -1419,8 +1445,8 @@ export class FileService {
   ): Promise<{ entry: Entry; files: string[] }> {
     return this.queue.run(async () => {
       const space = this.get(id);
-      relative.parse(from);
-      relative.parse(to);
+      pathInside(from);
+      pathInside(to);
       if (path.posix.dirname(to) !== path.posix.dirname(from))
         throw Error(
           t(
@@ -1490,7 +1516,7 @@ export class FileService {
   async trashSchemaEntry(id: string, rel: string, trash: (filename: string) => Promise<void>) {
     return this.queue.run(async () => {
       const space = this.get(id);
-      relative.parse(rel);
+      pathInside(rel);
       const top = rel.split('/')[0];
       if (top === '.irori' || top === '.git')
         throw Error(t(`${top} の中は削除できません。`, `Nothing in ${top} can be deleted.`));
@@ -1641,7 +1667,7 @@ export class FileService {
    */
   async copySource(id: string, rel: string) {
     const space = this.get(id);
-    relative.parse(rel);
+    pathInside(rel);
     const layer = classify(space, rel);
     if (layer === 'Knowledge_Base') {
       this.knowledgeEntry(id, rel);
@@ -1730,7 +1756,7 @@ export class FileService {
     return this.queue.run(async () => {
       editableText(text);
       const space = this.get(id);
-      relative.parse(rel);
+      pathInside(rel);
       if (
         classify(space, rel) !== 'Knowledge_Base' ||
         owner(this.spaces, path.join(space.root, rel))?.scopeId !== id ||
