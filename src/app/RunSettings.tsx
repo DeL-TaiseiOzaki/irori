@@ -15,25 +15,27 @@ import { useResource } from './useResource';
 import { Icon, type IconName } from './Icon';
 
 const host = window.irori;
-// The host keeps each list per CLI version; this keeps the window from asking again.
-const lists = new Map<AgentId, Promise<AgentModels>>();
-function readModels(agent: AgentId) {
-  let list = lists.get(agent);
-  if (!list) {
-    list = host.agentModels(agent).then((value) => {
-      if (value.error) lists.delete(agent);
-      return value;
-    });
-    lists.set(agent, list);
-    list.catch(() => lists.delete(agent));
-  }
-  return list;
+// The list each CLI last gave this window, shown while the host is asked again. The host
+// keeps each list per CLI version, so asking is cheap and a CLI updated while irori runs
+// gives its new list (#999).
+const known = new Map<AgentId, AgentModels>();
+async function readModels(agent: AgentId) {
+  const value = await host.agentModels(agent);
+  if (!value.error) known.set(agent, value);
+  return value;
 }
 
-/** The list `agent`'s CLI offers, read again when the CLI changes; undefined while it is read. */
-export function useModels(agent: AgentId, wanted: boolean): AgentModels | undefined {
-  const { data, error } = useResource(() => readModels(agent), [agent], { enabled: wanted });
-  return error ? { models: [], custom: true, error } : data;
+/**
+ * The list `agent`'s CLI offers, asked of the host again on each `refresh`: what this
+ * window last read meanwhile, and undefined while nothing has been read.
+ */
+export function useModels(agent: AgentId, wanted: boolean, refresh = 0): AgentModels | undefined {
+  const { data, error } = useResource(() => readModels(agent), [agent], {
+    enabled: wanted,
+    refresh,
+  });
+  if (error) return { models: [], custom: true, error };
+  return data ?? (wanted ? known.get(agent) : undefined);
 }
 
 /** A name typed in where the CLI lists none; Escape keeps the earlier choice. */
@@ -131,7 +133,9 @@ export function RunSettings({
   onEffort: (effort: string, model?: string) => void;
   onAccess: (access: AgentAccess) => void;
 }) {
-  const list = useModels(agent, show.model);
+  // Each opening of the menu asks for the list again.
+  const [opened, setOpened] = useState(0);
+  const list = useModels(agent, show.model, opened);
   const [typing, setTyping] = useState<'model'>();
   useEffect(() => setTyping(undefined), [agent]);
   // "Other…" was chosen: the name is typed once the menu has closed and given the
@@ -194,6 +198,7 @@ export function RunSettings({
         placement="above"
         alignment="end"
         onOpenChange={(open) => {
+          if (open) setOpened((count) => count + 1);
           if (open || !wanted.current) return;
           setTyping(wanted.current);
           wanted.current = undefined;
