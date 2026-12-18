@@ -36,7 +36,7 @@ import {
   gitScope,
   isBranchName,
 } from '../domain/git';
-import { GitError, GitMissingError, GitProcess } from './process';
+import { authorMissing, GitError, GitMissingError, GitProcess } from './process';
 import { GitHubCli } from './github';
 import { t } from '../domain/i18n';
 import {
@@ -1997,6 +1997,12 @@ export class GitService {
         return t(
           'Git が見つからないため、Git を使わないフォルダとして作成しました。Git をインストールすると、ソース管理から履歴を始められます。',
           'Git was not found, so the vault was created as a folder without Git. Install Git to start its history from Source Control.',
+        );
+      // Where the author is set, and what is left to do then (#884).
+      if (error instanceof GitError && authorMissing(error.diagnostic))
+        return t(
+          'vault は作成しましたが、commit の作成者（名前とメールアドレス）が未設定のため、最初の commit はできませんでした。vault の 変更 で「作成者を設定…」から設定し、表示された変更を commit してください（このコンピューターにある vault なら、設定 → アカウント → Git の作成者 でも設定できます）。',
+          "The vault was created, but its first commit could not be made: no commit author (name and email) is set. In the vault's Changes, choose Set the author…, then commit the changes listed (for a vault on this computer, Settings → Account → Git author sets it too).",
         );
       const [advice, ...detail] = (error as Error).message.split('\n\n');
       return [

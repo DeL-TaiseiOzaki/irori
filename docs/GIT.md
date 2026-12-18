@@ -136,7 +136,14 @@ materials — makes the folder, runs `git init` and points `HEAD` at `main`
 whatever `init.defaultBranch` says. Registration then writes `.irori/scope.json`
 and the `.gitignore` excluding `/contents/`, and `firstCommit` commits exactly
 those two paths with the person's own Git identity, hooks and signing. A commit
-that fails leaves the vault registered and returns the reason as a notice. A
+that fails leaves the vault registered and returns the reason as a notice. When
+no author is configured, that notice says to set one with **作成者を設定…** in
+the vault's Changes and commit what is listed. For a vault on this computer the
+Changes view reads `gitIdentity` with each status and, while a part is unset,
+shows that note with **作成者を設定…**, which saves this device's author
+(`saveGitAuthor`, as Settings → Account does); unlike a vault on an SSH host the
+commit does not wait for it, since Git may make one up from the user and host
+names. A
 folder whose registration fails is removed only while it holds nothing beyond
 `.git`, `.irori` and `.gitignore`.
 

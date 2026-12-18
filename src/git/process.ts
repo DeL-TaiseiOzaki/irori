@@ -15,6 +15,10 @@ const githubRefusal = (diagnostic: string) =>
   (authentication.test(diagnostic) ||
     /repository not found|repository '[^']*' not found/i.test(diagnostic));
 
+/** Git refused a commit because no author name or email is configured. */
+export const authorMissing = (diagnostic: string) =>
+  /unable to auto-detect email|author identity unknown|empty ident name/i.test(diagnostic);
+
 /** What the GitHub CLI fallback did before this error, which decides the advice. */
 export type GitHubFallback = 'unavailable' | 'tried';
 
@@ -84,10 +88,10 @@ export class GitError extends Error {
                 'Git の認証・アクセス権に問題があります。',
                 'There is a problem with Git authentication or access.',
               )
-            : /unable to auto-detect email|author identity unknown/i.test(diagnostic)
+            : authorMissing(diagnostic)
               ? t(
-                  'commit の作成者名とメールアドレスが未設定です。',
-                  'The commit author name and email are not set.',
+                  'commit の作成者名とメールアドレスが未設定です。変更 の「作成者を設定…」で設定してください（このコンピューターにある vault なら、設定 → アカウント → Git の作成者 でも設定できます）。',
+                  'The commit author name and email are not set. Set them with Set the author… in Changes (for a vault on this computer, Settings → Account → Git author sets them too).',
                 )
               : /index.lock|another git process/i.test(diagnostic)
                 ? t(

@@ -25,7 +25,7 @@ import { displayLocale, t } from '../domain/i18n';
 import { ErrorMessage, errorText } from './ErrorMessage';
 import { PublishDialog } from './GitHubPublish';
 import { AddSubmoduleDialog, RepositoryPicker, UnfetchedSubmodule } from './GitSubmodules';
-import { authorComplete, HostGitAuthor, HostGitNote } from './HostGitAuthor';
+import { authorComplete, HostGitAuthor, HostGitNote, LocalGitAuthor } from './HostGitAuthor';
 import { SwitchBranchDialog } from './SwitchBranch';
 import { Patch, ReviewPatch, ReviewNotesButton } from './GitReview';
 import './git-panel.css';
@@ -341,12 +341,13 @@ function RepositoryPanel({
       cancelled = true;
     };
   }, [space.scopeId, externalRevision, conflictDirty]);
-  // Who a commit on an SSH host carries is Git's configuration there (ADR 087). It is read
-  // again with each status, so an author set in the host's terminal shows after a refresh.
+  // Who a commit carries is Git's configuration: on an SSH host, there (ADR 087), else this
+  // device's (#884). It is read again with each status, so an author set in a terminal
+  // shows after a refresh.
   const [hostAuthor, setHostAuthor] = useState<{ identity?: GitIdentity; error?: string }>({});
   const gitReady = !!status?.available;
   useEffect(() => {
-    if (!onHost || !gitReady) return;
+    if (!gitReady) return;
     let live = true;
     void host.gitIdentity(target).then(
       (identity) => live && setHostAuthor({ identity }),
@@ -730,6 +731,14 @@ function RepositoryPanel({
           identity={hostAuthor.identity}
           error={hostAuthor.error}
           disabled={busy}
+          onSaved={(identity) => setHostAuthor({ identity })}
+        />
+      )}
+      {!onHost && (
+        <LocalGitAuthor
+          identity={hostAuthor.identity}
+          disabled={busy}
+          read={() => host.gitIdentity(target)}
           onSaved={(identity) => setHostAuthor({ identity })}
         />
       )}

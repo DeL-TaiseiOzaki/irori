@@ -737,3 +737,56 @@ test('a lock file an interrupted Git left is shown and removed only as seen, onc
   // Gone already is fine.
   assert.equal((await service.removeLock(id, long.toISOString())).lock, undefined);
 });
+
+test('without a commit author a new vault says where to set one, and commits once it is set', async (t) => {
+  const base = await mkdtemp(path.join(tmpdir(), 'irori git author 日本語 '));
+  const global = path.join(base, 'gitconfig');
+  // No author, and none made up from the user and host names.
+  await writeFile(global, '[user]\n\tuseConfigOnly = true\n[commit]\n\tgpgsign = false\n');
+  const saved = Object.fromEntries(
+    ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'EMAIL'].map((key) => [key, process.env[key]]),
+  );
+  Object.assign(process.env, { GIT_CONFIG_GLOBAL: global, GIT_CONFIG_NOSYSTEM: '1' });
+  delete process.env.EMAIL;
+  const files = new FileService(path.join(base, 'device'));
+  await files.init();
+  const service = new GitService(files);
+  t.after(async () => {
+    await service.close();
+    for (const [key, value] of Object.entries(saved))
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    await rm(base, { recursive: true, force: true });
+  });
+  const root = await service.create({ parent: base, folder: 'New KB' });
+  const space = await files.register(root, 'New KB', 'personal');
+  const notice = await service.firstCommit(space.scopeId);
+  assert.match(notice!, /作成者（名前とメールアドレス）が未設定|no commit author/);
+  assert.match(notice!, /作成者を設定…|Set the author…/);
+  assert.match(notice!, /設定 → アカウント → Git の作成者|Settings → Account → Git author/);
+  assert.deepEqual(await service.identity(space.scopeId), { name: '', email: '' });
+  // A commit from the panel says the same.
+  let state = await service.status(space.scopeId);
+  state = await service.stageMany(
+    space.scopeId,
+    state.changes.map((c) => c.path),
+    true,
+    state.version,
+  );
+  await assert.rejects(
+    service.commit(space.scopeId, 'First', state.version),
+    /作成者を設定…|Set the author…/,
+  );
+  git(base, 'config', '--file', global, 'user.name', 'New author');
+  git(base, 'config', '--file', global, 'user.email', 'author@example.invalid');
+  assert.deepEqual(await service.identity(space.scopeId), {
+    name: 'New author',
+    email: 'author@example.invalid',
+  });
+  state = await service.commit(
+    space.scopeId,
+    'First',
+    (await service.status(space.scopeId)).version,
+  );
+  assert.equal(state.changes.length, 0);
+});

@@ -9,6 +9,8 @@ Open **Changes** in a vault and select a file to review its diff. Stage the chan
 
 A commit records local history; it has not been sent to a remote yet. Partial staging performed in another tool is preserved.
 
+A commit carries the author set in Git on this computer. While none is set, **Changes** says so: **Set the author…** saves a name and email there, as **Settings → Account → Git author** does. A new vault made without an author is created all the same, and its first commit waits in **Changes** until one is set.
+
 When there are more than 4,000 changes, **Changes** lists 4,000 of them, staged files first, and says how many more there are. Stage and commit those listed, and the rest appear. Add files you do not mean to commit to `.gitignore`.
 
 While Git's lock file (`index.lock`) is in the repository, nothing can be staged, committed or pulled, and **Changes** says so. If Git is running elsewhere, in a terminal, an editor or a sync tool, wait for it to finish. If none is, an interrupted Git left the file behind: choose **Remove the lock file…** and confirm. irori does not remove a lock that changed moments ago or while an agent runs in the vault.

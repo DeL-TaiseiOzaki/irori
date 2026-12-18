@@ -495,6 +495,22 @@ try {
   await lockNotice.getByRole('button', { name: 'ロックファイルを削除', exact: true }).click();
   await expect(lockNotice).toHaveCount(0);
   await expect(readFile(lockFile)).rejects.toMatchObject({ code: 'ENOENT' });
+  // Without a commit author, Changes asks for one in place, saved as this computer's (#884).
+  git(root, 'config', '--unset', 'user.name');
+  git(base, 'config', '--file', globalConfig, '--unset', 'user.name');
+  await panel.getByRole('button', { name: '更新', exact: true }).click();
+  const authorNote = panel.locator('.git-author-missing');
+  await expect(authorNote).toContainText('commit の作成者');
+  await authorNote.getByRole('button', { name: '作成者を設定…', exact: true }).click();
+  const authorForm = page.getByRole('form', { name: 'commit の作成者' });
+  await expect(authorForm.getByRole('textbox', { name: 'メールアドレス' })).toHaveValue(
+    'fixture@example.invalid',
+  );
+  await authorForm.getByRole('textbox', { name: '名前' }).fill('UI fixture');
+  await authorForm.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(authorForm).toHaveCount(0);
+  await expect(authorNote).toHaveCount(0);
+  expect(git(base, 'config', '--file', globalConfig, 'user.name')).toBe('UI fixture');
 
   // The branch's name switches the vault to another branch, here one only its remote has,
   // made from the peer's older main, and back.
