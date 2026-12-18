@@ -594,6 +594,10 @@ try {
   // Once the host answers, the vault's skills are read from it, with no reload.
   await expect(page.locator('.home-skills')).toContainText('gpu-check');
   await expect(column.getByText('読み込めないスキル')).toHaveCount(0);
+  // The column reads its conversation again by itself, with no press of its 再試行.
+  await expect(column.getByLabel('エージェント', { exact: true })).toBeEnabled();
+  await expect(column).not.toContainText('Connection refused');
+  await expect(column.getByRole('button', { name: '再試行', exact: true })).toHaveCount(0);
 
   // Where vaults are added, an SSH host is a source beside a folder, a clone and a new one.
   await rail(page).getByRole('button', { name: 'vault を追加' }).click();
