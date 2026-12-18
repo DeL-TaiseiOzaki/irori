@@ -1854,6 +1854,11 @@ app
         return terminal;
       };
       const id = window.webContents.id;
+      const elsewhere = (workspace: Awaited<ReturnType<WorkspaceService['save']>>) => {
+        for (const other of windows)
+          if (other !== window) emit({ type: 'vaults', workspace }, other);
+        return workspace;
+      };
       const own = onHosts({
         ...handlers,
         showWorkspace: (id) => {
@@ -1887,6 +1892,10 @@ app
           for (const other of windows) if (other !== window) emit({ type: 'windows' }, other);
         },
         otherWindows: () => tabs.elsewhere(id),
+        // Another window's tab of the workspace takes its new name, vaults and groups (#891).
+        saveWorkspace: async (...args) => elsewhere(await handlers.saveWorkspace(...args)),
+        saveWorkspaceGroups: async (...args) =>
+          elsewhere(await handlers.saveWorkspaceGroups(...args)),
         // One window asks what `ssh` asks; the others show the host as waiting.
         remoteHosts: () => {
           const hosts = remote.hosts();

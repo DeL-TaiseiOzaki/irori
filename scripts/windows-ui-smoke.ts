@@ -171,6 +171,18 @@ try {
   await expect(page.getByRole('navigation', { name: 'ワークスペース' })).not.toContainText(
     '次の作業',
   );
+  // A workspace saved in one window renames its tab in the other as well (#891).
+  const rename = (name: string) =>
+    page.evaluate(
+      ({ name, profile }) => window.irori.saveWorkspace(name, profile.scopeIds, profile.id),
+      { name, profile: firstProfile },
+    );
+  const nextTabs = next.getByRole('navigation', { name: 'ワークスペース' });
+  await rename('最初の作業（改）');
+  await expect(nextTabs).toContainText('最初の作業（改）');
+  await rename('最初の作業');
+  await expect(nextTabs).not.toContainText('最初の作業（改）');
+  await expect(nextTabs).toContainText('最初の作業');
 
   // The terminal's output goes to its own window only; typing there still works.
   await panel.locator('.xterm-helper-textarea').focus();

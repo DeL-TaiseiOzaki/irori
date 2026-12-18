@@ -1623,13 +1623,13 @@ function App() {
   /** A vault just registered joins the workspace on show, and comes on show. */
   async function joinVault(space: Space) {
     await refreshSpaces();
-    if (workspace && !workspace.scopeIds.includes(space.scopeId))
+    // The workspace as saved: another window may have renamed it or changed its vaults (#891).
+    const latest =
+      workspace &&
+      ((await host.workspaces()).find((profile) => profile.id === workspace.id) ?? workspace);
+    if (latest && !latest.scopeIds.includes(space.scopeId))
       setWorkspace(
-        await host.saveWorkspace(
-          workspace.name,
-          [...workspace.scopeIds, space.scopeId],
-          workspace.id,
-        ),
+        await host.saveWorkspace(latest.name, [...latest.scopeIds, space.scopeId], latest.id),
       );
     // An unsaved note keeps the stage; the new vault waits in the rail.
     if (!(await save())) return;
