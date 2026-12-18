@@ -303,6 +303,16 @@ try {
     /^---\ntype: project\ntitle: 案件 B\ndescription: ""\ngenerated: \{ by: human:properties\.person, at: [^}]+ \}\n---\n\n$/,
   );
 
+  // An edit of the body leaves the blank line under the frontmatter where it was.
+  await page.getByRole('button', { name: 'alpha', exact: true }).click();
+  await expect(properties.getByLabel('タイトル')).toHaveValue('アルファ計画');
+  await editor.getByText('アルファ', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('!');
+  await expect
+    .poll(() => onDisk('Knowledge_Base/wiki/alpha.md'), { timeout: 10000 })
+    .toMatch(/\n---\n\n# アルファ!\n$/);
+
   // Without a declaration, `tags` added by name starts as a list: each word is its own tag.
   await page
     .getByRole('navigation', { name: 'vault' })
@@ -345,7 +355,7 @@ try {
 
   if (errors.length) throw Error(`Renderer errors: ${errors.join('\n')}`);
   console.log(
-    'Properties UI smoke passed: declared properties shown above the body, a select and a tag written in place with the person named as the last change, the raw YAML view, folding kept across pages, a plain index, a relation picked from the declared names and pages, a page given frontmatter, a new page started from a type, broken frontmatter left untouched, and tags entered one by one without a declaration.',
+    'Properties UI smoke passed: declared properties shown above the body, a select and a tag written in place with the person named as the last change, the raw YAML view, folding kept across pages, a plain index, a relation picked from the declared names and pages, a page given frontmatter, a new page started from a type, a body edit that keeps the blank line under the frontmatter, broken frontmatter left untouched, and tags entered one by one without a declaration.',
   );
 } finally {
   await app.close();

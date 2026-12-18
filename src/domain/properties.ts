@@ -100,7 +100,10 @@ export interface SplitPage {
   bom: string;
 }
 
-const frontmatterPattern = /^(﻿?)---(\r?\n)(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
+// As Pandoc reads it, an opening `---` followed by a blank line is a divider, not
+// frontmatter, unless only blank lines stand before the closing one.
+const frontmatterPattern =
+  /^(﻿?)---(\r?\n)(?:((?![ \t]*\r?\n)[\s\S]*?|\s*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
 
 export function splitPage(text: string): SplitPage {
   const match = frontmatterPattern.exec(text);
@@ -113,6 +116,14 @@ export function splitPage(text: string): SplitPage {
     newline: match[2] as '\n' | '\r\n',
     bom: match[1],
   };
+}
+
+/**
+ * The blank lines between a page's frontmatter and its text. The rich view edits
+ * the text alone and would drop them from its start, so they stay with the head.
+ */
+export function blankLinesAfterHead(page: SplitPage): string {
+  return page.head ? /^(?:[ \t]*\r?\n)*/.exec(page.body)![0] : '';
 }
 
 /**

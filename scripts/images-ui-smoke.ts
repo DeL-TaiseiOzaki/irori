@@ -60,6 +60,14 @@ await writeFile(
   '# Plan\n\n![[shot.png]]\n\n![[kept.png|80]]\n\n![[missing.png]]\n\n![a red block](shot.png)\n\nAfter\n',
 );
 await writeFile(path.join(ideas, 'idea.md'), '# Idea\n\nFirst line\n\nLast line\n');
+await writeFile(
+  path.join(projects, 'figure.svg'),
+  '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="15"><rect width="30" height="15" fill="#36c"/></svg>\n',
+);
+await writeFile(
+  path.join(projects, 'figures.md'),
+  '# Figures\n\n![[figure.svg]]\n\n![diagram](figure.svg)\n\nEnd\n',
+);
 
 const files = new FileService(path.join(base, 'device'));
 await files.init();
@@ -120,6 +128,13 @@ try {
     .toBe(
       '# Plan\n\n![[shot.png]]\n\n![[kept.png|80]]\n\n![[missing.png]]\n\n![a red block](shot.png)\n\nAfter edited\n',
     );
+
+  // An SVG figure shows where a note embeds it, as it does in the image viewer.
+  await page.getByRole('button', { name: 'figures', exact: true }).click();
+  await expect(editor).toContainText('End');
+  await expect.poll(() => shown(editor.locator('.wiki-embed-image img'))).toEqual([30]);
+  await expect.poll(() => shown(editor.locator('.milkdown-image-block img'))).toEqual([30]);
+  await expect(page.locator('.image-errors')).toHaveCount(0);
 
   // An image pasted into a note whose folder has no `_assets/` makes one there and
   // shows where it was pasted.

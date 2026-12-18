@@ -11,6 +11,8 @@ Use relative Markdown links to refer to another note. To link to `research.md` i
 [Research notes](research.md)
 ```
 
+Typing that form in a note makes it a link when you type the closing parenthesis; Backspace straight after turns it back into the text you typed. You can also select words and choose the link button in the toolbar that appears, then paste the target, or paste a web address over selected words to link them to it.
+
 Ctrl+click a link (⌘+click on a Mac) to open the note; a plain click places the cursor in it. A link to a folder, such as `wiki/`, opens that folder's `index.md`.
 
 Renaming or moving a note, folder, image, or CSV file within irori's Knowledge updates the links to it. Review the resulting [diff](git.md) after a move. Wiki links (`[[page]]`) show in the editor, but irori does not open them or update them.

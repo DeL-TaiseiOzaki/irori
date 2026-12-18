@@ -21,6 +21,8 @@ const writtenPieces = new RegExp(
 );
 /** What only literal text carries through unchanged. */
 const literalSyntax = /\[\[|^>\s*\[!|^\s*<|^\s*:::|\$\$|\{[%{]|\[\^[^\]]{1,256}\]/m;
+/** Frontmatter at a note's start; an opening `---` followed by a blank line is a divider. */
+const frontmatterBlock = /^(?:---\n(?![ \t]*\n)[\s\S]*?\n---|\+\+\+\n[\s\S]*?\n\+\+\+)(?:\n|$)/;
 
 export type PieceKind = 'footnote' | 'wiki' | 'embed' | 'callout';
 /** What a piece shows: its kind, and the label a reader sees. */
@@ -113,7 +115,7 @@ function toPieces(node: Mdast, written: string[]): boolean {
  * pieces of an editable block.
  */
 export function preserveTree(tree: { children: unknown[] }, source: string) {
-  const frontmatter = /^(?:---\n[\s\S]*?\n---|\+\+\+\n[\s\S]*?\n\+\+\+)(?:\n|$)/.exec(source)?.[0];
+  const frontmatter = frontmatterBlock.exec(source)?.[0];
   tree.children = (tree.children as Mdast[]).flatMap((node) => {
     const start = node.position?.start.offset ?? 0;
     const end = node.position?.end.offset ?? start;
@@ -138,7 +140,7 @@ export function preserveTree(tree: { children: unknown[] }, source: string) {
  * becoming the serializer's `*` and `***`, which remain the default.
  */
 export function writingStyle(text: string): { bullet: '-' | '*' | '+'; rule: '-' | '*' | '_' } {
-  const body = text.replace(/^(?:---\n[\s\S]*?\n---|\+\+\+\n[\s\S]*?\n\+\+\+)(?:\n|$)/, '');
+  const body = text.replace(frontmatterBlock, '');
   const outside = body.replace(/^ {0,3}(```|~~~)[\s\S]*?^ {0,3}\1/gm, '');
   const rule = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/m.exec(outside)?.[1];
   const bullet = /^[ \t]*([-*+])[ \t]+\S/m.exec(

@@ -34,6 +34,9 @@ import { calloutView, pieceTyping } from './piece-editing';
 import { writingStyle } from './pieces';
 import { mermaidPreview } from './mermaid';
 import { embedView, imageAlt, imageOnEmptyLine } from './images';
+import { clipboardOptions } from './clipboard';
+import { linkTyping } from './link-typing';
+import { markdownWriter } from './markdown-writing';
 import { literalEditing, literalView } from './literal-view';
 
 type MermaidApply = Parameters<typeof mermaidPreview>[1];
@@ -54,6 +57,7 @@ import { reveal, useFinder, type Finder } from '../app/FindBar';
 import { findAll } from '../domain/find';
 import { findMarks, setFind } from './find';
 import { positionOffset, readingPositions } from './positions';
+import { keepLineEndings, mixedLineEndings } from '../domain/line-diff';
 // Crepe's own entry point and its combined stylesheet are flattened bundles that
 // import KaTeX and its fonts unconditionally, so `features: { Latex: false }` —
 // a runtime flag read after bundling — never removed them. Composing the builder
@@ -456,6 +460,10 @@ export function Editor({
         scroller?.removeEventListener(event, cancelRestore, true);
     };
     if (mode === 'source') {
+      // A file that mixes CRLF and LF shows each of its line breaks as one, and
+      // every line keeps its own ending when it is written back.
+      const mixed = mixedLineEndings(initial.current);
+      const written = (value: string) => (mixed ? keepLineEndings(initial.current, value) : value);
       const view = new EditorView({
         parent: root.current,
         state: EditorState.create({
@@ -463,15 +471,17 @@ export function Editor({
           extensions: [
             EditorState.readOnly.of(readOnly),
             EditorView.editable.of(!readOnly),
-            EditorState.lineSeparator.of(
-              initial.current.includes('\r\n')
-                ? '\r\n'
-                : initial.current.includes('\n')
-                  ? '\n'
-                  : initial.current.includes('\r')
-                    ? '\r'
-                    : '\n',
-            ),
+            mixed
+              ? []
+              : EditorState.lineSeparator.of(
+                  initial.current.includes('\r\n')
+                    ? '\r\n'
+                    : initial.current.includes('\n')
+                      ? '\n'
+                      : initial.current.includes('\r')
+                        ? '\r'
+                        : '\n',
+                ),
             sourceTheme,
             gutter({
               class: 'cm-authorship',
@@ -489,7 +499,7 @@ export function Editor({
             findMarks,
             EditorView.updateListener.of((update) => {
               if (!update.docChanged) return;
-              change.current(update.state.sliceDoc());
+              change.current(written(update.state.sliceDoc()));
               if (update.state.field(findMarks).query) foundChanged.current();
             }),
           ],
@@ -504,7 +514,7 @@ export function Editor({
           },
         });
       restoreScroll(view.scrollDOM);
-      snapshot.current = () => view.state.sliceDoc();
+      snapshot.current = () => written(view.state.sliceDoc());
       selecting.current = () => {
         const { from, to } = view.state.selection.main;
         if (from === to) return undefined;
@@ -609,6 +619,12 @@ export function Editor({
     const markEdited = () => {
       userEdited = true;
     };
+    const writer = markdownWriter<import('@milkdown/kit/prose/model').Node>(
+      initial.current,
+      encoding.restore,
+    );
+    const written = (ctx: import('@milkdown/kit/ctx').Ctx) =>
+      writer.text(ctx.get(editorViewCtx).state.doc, ctx.get(serializerCtx));
     const keyboard = (event: KeyboardEvent) => {
       if (
         event.key === 'Backspace' ||
@@ -780,39 +796,60 @@ export function Editor({
       .use(literalView)
       .use(literalEditing)
       .use(pieceTyping)
+      .use(linkTyping)
+      .config(clipboardOptions)
       .use(calloutView)
       .use(preserveBlocks)
       .use(richFind)
       .use(
         // The debounced Markdown listener can skip a quick save/undo back to its
         // previous value, leaving the saved document and React draft out of sync.
-        $prose(
-          (ctx) =>
-            new Plugin({
-              view: () => ({
-                update: (view, previous) => {
-                  if (ready && !dead && userEdited && !view.state.doc.eq(previous.doc))
-                    change.current(encoding.restore(ctx.get(serializerCtx)(view.state.doc)));
-                  if (
-                    ready &&
-                    !dead &&
-                    !view.state.doc.eq(previous.doc) &&
-                    richFindKey.getState(view.state)?.query
-                  )
-                    foundChanged.current();
-                },
-              }),
+        // A note whose Markdown is quick to write passes it on with every change; a
+        // long one once typing pauses (or every two seconds of typing), so a keystroke
+        // costs the same in any note. getText writes it on demand meanwhile.
+        $prose((ctx) => {
+          let pending = 0;
+          let waiting = 0;
+          const publish = () => {
+            clearTimeout(pending);
+            waiting = 0;
+            if (ready && !dead) change.current(written(ctx));
+          };
+          return new Plugin({
+            view: () => ({
+              update: (view, previous) => {
+                if (ready && !dead && userEdited && !view.state.doc.eq(previous.doc)) {
+                  if (!writer.slow) publish();
+                  else {
+                    clearTimeout(pending);
+                    waiting ||= performance.now();
+                    pending = window.setTimeout(
+                      publish,
+                      performance.now() - waiting > 2000 ? 0 : 300,
+                    );
+                  }
+                }
+                if (
+                  ready &&
+                  !dead &&
+                  !view.state.doc.eq(previous.doc) &&
+                  richFindKey.getState(view.state)?.query
+                )
+                  foundChanged.current();
+              },
+              destroy: () => clearTimeout(pending),
             }),
-        ),
+          });
+        }),
       );
-    snapshot.current = () =>
-      ready && userEdited ? encoding.restore(crepe.getMarkdown()) : initial.current;
+    snapshot.current = () => (ready && userEdited ? crepe.editor.action(written) : initial.current);
     void crepe
       .create()
       .then(() => {
         if (dead) void crepe.destroy();
         else {
           ready = true;
+          crepe.editor.action((ctx) => writer.open(ctx.get(editorViewCtx).state.doc));
           crepe.setReadonly(readOnly);
           if (remembered)
             crepe.editor.action((ctx) => {
