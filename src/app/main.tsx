@@ -4982,7 +4982,11 @@ function App() {
                                       onLink={(url) => void host.openUrl(url).catch(report)}
                                     />
                                   ) : mode === 'table' ? (
-                                    <CsvPreview key={editorKey} text={buffer} />
+                                    <CsvPreview
+                                      key={editorKey}
+                                      text={buffer}
+                                      onEdit={doc.readOnly ? undefined : () => switchView('source')}
+                                    />
                                   ) : (
                                     <PageEditor
                                       ref={editor}

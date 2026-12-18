@@ -121,6 +121,16 @@ try {
   await page.getByRole('button', { name: '作成', exact: true }).click();
   await expect(row(knowledge, 'data.csv')).toBeVisible();
   expect(await disk('Knowledge_Base/notes/図表')).toEqual(['data.csv']);
+  // An empty CSV, the start of a new one, offers to be written in its source (#982).
+  await row(knowledge, 'data.csv').click();
+  const emptyCsv = page.getByRole('region', { name: 'CSV の表', exact: true });
+  await expect(emptyCsv).toContainText('空の CSV');
+  await emptyCsv.getByRole('button', { name: 'ソースで書く', exact: true }).click();
+  await code.click();
+  await page.keyboard.insertText('name,count');
+  await expect
+    .poll(() => readFile(path.join(root, 'Knowledge_Base/notes/図表/data.csv'), 'utf8'))
+    .toBe('name,count');
 
   // Renaming a folder from its row menu edits its name in place and rewrites the links into it.
   await knowledge.getByRole('button', { name: 'notes の操作', exact: true }).click();
