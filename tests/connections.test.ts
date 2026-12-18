@@ -7,6 +7,7 @@ import {
   readFile,
   readdir,
   readlink,
+  realpath,
   rm,
   stat,
   symlink,
@@ -18,7 +19,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { mountNameError } from '../src/domain/connections';
 import { within } from '../src/domain/scopes';
-import { WorkspaceService, inspectRepository } from '../src/host/workspaces';
+import { WorkspaceService, homeShortened, inspectRepository } from '../src/host/workspaces';
 import { githubRepository } from '../src/domain/git';
 import { FileService, readViewerBytes } from '../src/host/files';
 import { CloudService } from '../src/cloud/service';
@@ -450,7 +451,11 @@ test('Workspace profiles persist independent scopes and Git inspection preserves
   assert.ok(!JSON.stringify(info).includes('secret'));
   assert.equal(await readFile(path.join(space.root, 'draft.md'), 'utf8'), 'User draft');
   await mkdir(path.join(space.root, 'nested'));
-  assert.equal((await inspectRepository(path.join(space.root, 'nested'))).kind, 'unavailable');
+  const nested = await inspectRepository(path.join(space.root, 'nested'));
+  assert.equal(nested.kind, 'unavailable');
+  // It names the repository the folder is in and what can be opened instead.
+  assert.ok(nested.detail?.includes(homeShortened(await realpath(space.root))));
+  assert.match(nested.detail ?? '', /vault として開く|Open the repository's folder/);
   await Promise.all([service.remove(profile.id), service.save('Another', [space.scopeId])]);
   assert.deepEqual(
     (await new WorkspaceService(files).list()).map((item) => item.name),
@@ -490,4 +495,9 @@ test('An edited workspace keeps its place on the start screen', async (t) => {
     (await service.list()).map((item) => item.name),
     ['Alpha (renamed)', 'Beta', 'Gamma'],
   );
+});
+
+test('a folder in the home folder is shown from ~', () => {
+  assert.equal(homeShortened('/home/a/notes', '/home/a'), '~/notes');
+  assert.equal(homeShortened('/home/ab/notes', '/home/a'), '/home/ab/notes');
 });

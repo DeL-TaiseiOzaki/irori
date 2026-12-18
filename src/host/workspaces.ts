@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -175,6 +176,13 @@ export class WorkspaceService {
   }
 }
 
+/** A folder as the person reads it: their home folder as `~`. */
+export function homeShortened(folder: string, home = os.homedir()) {
+  return folder === home || folder.startsWith(home + path.sep)
+    ? `~${folder.slice(home.length)}`
+    : folder;
+}
+
 export async function inspectRepository(
   root: string,
   runner = new GitProcess(),
@@ -226,12 +234,17 @@ export async function inspectRepository(
       };
     }
     gitRoot = await fs.realpath(gitRoot);
-    if (root !== gitRoot)
+    if (root !== gitRoot) {
+      const repository = homeShortened(gitRoot);
       return {
         root: gitRoot,
         kind: 'unavailable',
-        detail: t('リポジトリ内のサブフォルダです。', 'This is a subfolder of a repository.'),
+        detail: t(
+          `このフォルダは Git リポジトリ ${repository} の中にあるため、このままでは vault にできません。リポジトリのフォルダ（${repository}）を vault として開くか、ノートをリポジトリの外のフォルダへ移してから開いてください。`,
+          `This folder is inside the Git repository ${repository}, so it cannot be a vault as it is. Open the repository's folder (${repository}) as the vault, or move the notes to a folder outside the repository and open that.`,
+        ),
       };
+    }
     const [remote, branch, changes] = await Promise.all([
       git(root, ['config', '--get', 'remote.origin.url']).catch(() => ''),
       git(root, ['symbolic-ref', '--short', 'HEAD']).catch(() => 'detached HEAD'),
