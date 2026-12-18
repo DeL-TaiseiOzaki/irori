@@ -109,7 +109,7 @@ generated project's debug key, which Play rejects.
 
 ## 4. Create the app and test it internally
 
-1. Play Console → **Create app**: name `irori リモート`, default language
+1. Play Console → **Create app**: name `irori`, default language
    Japanese (`ja-JP`), **App**, **Free**. Accept the declarations. Then check
    on the **Android developer verification** page that the package name shows
    as registered; register it there by hand only if it does not.
