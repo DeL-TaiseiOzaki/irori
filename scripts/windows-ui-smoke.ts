@@ -279,6 +279,32 @@ try {
   await expect(strip.locator('.workspace-tab-slot')).toHaveCount(0);
   await page.mouse.up();
   expect(await strip.locator('.workspace-tab').allInnerTexts()).toEqual(['次の作業', '最初の作業']);
+  // Escape puts a dragged tab back (#987): letting go past the other tab, or below the
+  // strip, then moves nothing and opens no window.
+  for (const to of ['along', 'out'] as const) {
+    const from = (await tabOf(strip, '次の作業').boundingBox())!;
+    const past = (await tabOf(strip, '最初の作業').boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(
+      to === 'along' ? past.x + past.width - 4 : from.x + from.width / 2,
+      to === 'along' ? from.y + from.height / 2 : from.y + 220,
+      { steps: 8 },
+    );
+    await expect(page.locator('.workspace-tab-drag')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.workspace-tab-drag')).toHaveCount(0);
+    await expect(strip.locator('.workspace-tab-slot')).toHaveCount(0);
+    await page.mouse.move(past.x + past.width - 2, from.y + from.height / 2 + 2, { steps: 2 });
+    await expect(page.locator('.workspace-tab-drag')).toHaveCount(0);
+    await page.mouse.up();
+    expect(await strip.locator('.workspace-tab').allInnerTexts()).toEqual([
+      '次の作業',
+      '最初の作業',
+    ]);
+    await expect(tabOf(strip, '次の作業')).toHaveAttribute('aria-current', 'page');
+    expect(await windowCount()).toBe(1);
+  }
 
   // A window at its start screen takes a tab let go on its title bar, and the window it
   // came from keeps its other tab.
