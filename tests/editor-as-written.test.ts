@@ -5,7 +5,13 @@ import remarkParse from 'remark-parse';
 import remarkStringify from 'remark-stringify';
 import remarkGfm from 'remark-gfm';
 import { readAsWritten, type WrittenNode } from '../src/editor/as-written';
-import { preserveTree, readPiece, writingStyle, type Mdast } from '../src/editor/pieces';
+import {
+  preserveTree,
+  readPiece,
+  typedPieces,
+  writingStyle,
+  type Mdast,
+} from '../src/editor/pieces';
 import { noteStyle, writeBreak, writeRoot, writeText } from '../src/editor/writing';
 
 // The rich editor's reading and writing of Markdown below its document: what
@@ -14,10 +20,13 @@ import { noteStyle, writeBreak, writeRoot, writeText } from '../src/editor/writi
 // again, as an edit inside it writes it.
 
 const parser = unified().use(remarkParse).use(remarkGfm, { singleTilde: false });
+const decode = (reference: string) =>
+  (parser.parse(reference) as unknown as WrittenNode).children?.[0]?.children?.[0]?.value ??
+  reference;
 
 function read(source: string) {
   const tree = parser.runSync(parser.parse(source)) as unknown as WrittenNode;
-  readAsWritten(tree, source);
+  readAsWritten(tree, source, decode);
   preserveTree(tree as { children: unknown[] }, source);
   return tree;
 }
@@ -61,6 +70,12 @@ test('A note is written back as written when every block is written again', () =
     '',
     // #897, #894: underscores inside words, one tilde between numbers.
     'snake_case, my_var_name and ファイル_名 stay; 会議は1~2日、10:00~12:00。',
+    '',
+    // #895: inline math as written, and escaped dollars keep their backslash.
+    'Set $S = \\{1, 2\\}$, spacing $a\\,b$, $50\\%$ and $a*b*c$; price \\$5 and \\$10.',
+    '',
+    // #949: character references and escapes the author wrote.
+    'Entities &copy; &amp; &nbsp;space, &lt;tag&gt; and \\<not html\\>, snake\\_case.',
     '',
     '[ ] not a task, [draft] and a [link](https://example.com).',
     '',
@@ -141,11 +156,11 @@ test('Text that would read as syntax is still escaped', () => {
   assert.equal(String(withDefinitions).trimEnd(), '\\[docs] here');
 });
 
-test('References, definitions and `<br>` are read as written', () => {
+test('References, definitions, `<br>`, math and escapes are read as written', () => {
   const source = [
     'A [link][docs], [docs], ![logo][img] and [missing][none].',
     '',
-    'one<br>two',
+    'one<br>two and $x_1$ and \\$5 &amp; more',
     '',
     '<br>',
     '',
@@ -179,13 +194,21 @@ test('References, definitions and `<br>` are read as written', () => {
   assert.equal(image.url, 'logo.png');
   // A reference without a definition is text, as Markdown reads it.
   assert.deepEqual([missing.type, missing.value], ['text', ' and [missing][none].']);
-  assert.deepEqual(pieces(tree.children![1]), ['<br>']);
+  assert.deepEqual(pieces(tree.children![1]), ['<br>', '$x_1$', '\\$', '&amp;']);
   const links = tree.children![3].children!.filter((node) => node.type === 'link');
   assert.deepEqual(
     links.map((node) => !!node.data?.iroriBare),
     [true, true, false],
   );
   assert.equal(readPiece('<br>').kind, 'break');
+  assert.deepEqual(readPiece('$x_1$'), { kind: 'math', label: '$x_1$' });
+  assert.deepEqual(readPiece('\\$'), { kind: 'character', label: '$' });
+  assert.deepEqual(readPiece('&#x20;'), { kind: 'character', label: ' ' });
+  // Math typed into a paragraph closes into a piece; a price does not.
+  assert.deepEqual(
+    [...'cost $5 and $10, then $a*b$ and $x$.'.matchAll(typedPieces)].map((match) => match[0]),
+    ['$a*b$', '$x$'],
+  );
 });
 
 test('A heading, list, task and code block note how they were written', () => {

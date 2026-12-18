@@ -32,15 +32,32 @@ import { noteStyle, writeBreak, writeRoot, writeText } from './writing';
 /*
  * The rich editor's reading and writing of Markdown, configured so that what an
  * edit saves is the note as written with the edit in it (ADR 003's round trip):
- * an image inside a line, a reference link and its definition, a code fence's
- * attributes, a table without alignment and a URL written bare all stay as they
- * are, and headings, lists and code blocks keep their markers.
+ * an image inside a line, a reference link and its definition, inline math, an
+ * escape, a code fence's attributes, a table without alignment and a URL written
+ * bare all stay as they are, and headings, lists and code blocks keep their markers.
  */
+
+/** A named character reference as the editor's Markdown parser reads it, once per name. */
+function decoder(processor: { parse: (text: string) => unknown }) {
+  const known = new Map<string, string>();
+  return (reference: string) => {
+    let read = known.get(reference);
+    if (read === undefined) {
+      const tree = processor.parse(reference) as WrittenNode;
+      read = tree.children?.[0]?.children?.[0]?.value ?? reference;
+      known.set(reference, read);
+    }
+    return read;
+  };
+}
 
 /** Runs `readAsWritten` before Milkdown's own Markdown plugins read the tree. */
 const readFirst: MilkdownPlugin = (ctx) => {
   const plugin = {
-    plugin: () => (tree: WrittenNode, file: unknown) => readAsWritten(tree, String(file)),
+    plugin: function (this: { parse: (text: string) => unknown }) {
+      const decode = decoder(this);
+      return (tree: WrittenNode, file: unknown) => readAsWritten(tree, String(file), decode);
+    },
     options: {},
   } as unknown as RemarkPlugin;
   return async () => {

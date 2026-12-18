@@ -1,3 +1,5 @@
+import { inlineMath, writtenCharacter } from './as-written';
+
 /*
  * A footnote mark, a wiki link or a callout's marker is one piece of a paragraph,
  * a list item or a table cell, kept as its exact text. The block around it is
@@ -22,13 +24,17 @@ const writtenPieces = new RegExp(
 /** What only literal text carries through unchanged. */
 const literalSyntax = /\[\[|^>\s*\[!|^\s*<|^\s*:::|\$\$|\{[%{]|\[\^[^\]]{1,256}\]/m;
 
-export type PieceKind = 'footnote' | 'wiki' | 'embed' | 'callout' | 'break';
+export type PieceKind = 'footnote' | 'wiki' | 'embed' | 'callout' | 'break' | 'math' | 'character';
 /** The pieces a note writes itself; the others are read as written (as-written.ts). */
 const notePieces = new Set<PieceKind>(['footnote', 'wiki', 'embed', 'callout']);
 /** What a piece shows: its kind, and the label a reader sees. */
 export function readPiece(value: string): { kind: PieceKind; label: string } {
   // A `<br>` inside a line, written back as written (as-written.ts).
   if (/^<br\s*\/?>$/i.test(value)) return { kind: 'break', label: '' };
+  // Inline math shows its source, as display math does; `\$` and `&nbsp;` their character.
+  if (new RegExp(`^${inlineMath.source}$`).test(value)) return { kind: 'math', label: value };
+  const character = writtenCharacter(value);
+  if (character !== undefined) return { kind: 'character', label: character };
   const callout = /^\[!([\w-]+)\]/.exec(value);
   if (callout) return { kind: 'callout', label: callout[1] };
   const footnote = new RegExp(`^${footnoteMark.source}$`).exec(value);
@@ -40,8 +46,14 @@ export function readPiece(value: string): { kind: PieceKind; label: string } {
   };
 }
 
-/** Pieces typed into a paragraph; a callout marker counts only where a callout opens. */
-export const typedPieces = new RegExp(`${inlinePieces.source}|${calloutMarker.source}`, 'g');
+/**
+ * Pieces typed into a paragraph; a callout marker counts only where a callout opens.
+ * Inline math typed, or opened and left, closes into a piece too, so it is saved as typed.
+ */
+export const typedPieces = new RegExp(
+  `${inlinePieces.source}|${calloutMarker.source}|${inlineMath.source}`,
+  'g',
+);
 
 export type Mdast = {
   type: string;
@@ -95,7 +107,7 @@ function toPieces(node: Mdast, written: string[]): boolean {
   const shown: Array<{ piece?: Mdast; value: string }> = [];
   const collect = (parent: Mdast) => {
     for (const child of parent.children ?? []) {
-      // Pieces read as written (a `<br>`) are not the pieces the note's text writes.
+      // Pieces read as written (a `<br>`, math) are not the pieces the note's text writes.
       if (child.type === 'iroriInline') {
         if (notePieces.has(readPiece(child.value!).kind))
           shown.push({ piece: child, value: child.value! });

@@ -3,9 +3,11 @@
  * so that what it writes back is what the note says, as the note says it. Milkdown
  * folds reference links into inline links and drops their definitions, and removes
  * every `<br>` it finds; here a reference link stays one, its definition stays
- * literal text, and a `<br>` inside a line is a piece written back as it is. A
- * heading, list, task or code block also notes how it was written, so that an
- * edit inside it keeps its markers.
+ * literal text, and a `<br>` inside a line is a piece written back as it is. So
+ * are inline math (`$a_1$`, which Markdown without math reads as text and
+ * emphasis) and a character written as an escape or a reference (`\$`, `&nbsp;`),
+ * which the text no longer shows. A heading, list, task or code block also notes
+ * how it was written, so that an edit inside it keeps its markers.
  */
 
 type Point = { offset?: number };
@@ -107,6 +109,193 @@ function styleOf(node: WrittenNode, source: string): WrittenStyle | undefined {
 /** Marks one of which can stand directly inside another around the same text. */
 const nesting = new Set(['emphasis', 'strong', 'delete']);
 
+/** Decodes a named character reference (`&copy;`), as the Markdown parser reads it. */
+export type DecodeReference = (reference: string) => string;
+
+/** Inline math as Pandoc and Obsidian read it: no space inside either `$`, no digit after. */
+export const inlineMath = /(?<![\\$])\$(?![\s$])(?:\\.|[^$\\\n]){0,1000}?(?<=[^\s\\])\$(?![\d$])/g;
+const escape = /^\\[!-/:-@[-`{-~]/;
+const reference = /^&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|[A-Za-z][A-Za-z0-9]{1,31});/;
+
+function numeric(code: number) {
+  // As CommonMark reads them: a code that is no character reads as U+FFFD.
+  const none =
+    code < 9 ||
+    code === 11 ||
+    (code > 13 && code < 32) ||
+    (code > 126 && code < 160) ||
+    (code > 55_295 && code < 57_344) ||
+    (code & 65_535) === 65_535 ||
+    (code & 65_535) === 65_534 ||
+    code > 1_114_111;
+  return none ? '\uFFFD' : String.fromCodePoint(code);
+}
+
+/** What a character written as an escape or a reference shows; a name shows as written. */
+export function writtenCharacter(written: string) {
+  if (escape.test(written) && written.length === 2) return written[1];
+  const [whole, decimal, hex] = reference.exec(written) ?? [];
+  if (whole !== written) return undefined;
+  if (decimal) return numeric(Number(decimal));
+  if (hex) return numeric(parseInt(hex, 16));
+  return written;
+}
+
+/** What a character reference reads as; a name the parser does not know reads as itself. */
+function referenced(written: string, decode: DecodeReference) {
+  const [, decimal, hex] = reference.exec(written) ?? [];
+  if (decimal) return numeric(Number(decimal));
+  if (hex) return numeric(parseInt(hex, 16));
+  return decode(written);
+}
+
+/**
+ * A stretch of a text node: plain text, a character written otherwise (`piece`,
+ * `size` characters of the value), or source only.
+ */
+type Part = { from: number; to: number; at: number; text?: string; piece?: string; size?: number };
+
+/**
+ * Lines a text node's value up with the source it was read from (`from` and `to`
+ * are offsets in `written`, `at` in the value): escapes and character references
+ * are pieces, and the markers that start a quote's or list's next line are source
+ * only. Undefined when the two do not line up.
+ */
+function align(value: string, written: string, decode: DecodeReference) {
+  const parts: Part[] = [];
+  let i = 0;
+  let j = 0;
+  const add = (part: Part) => {
+    const last = parts.at(-1);
+    if (part.text !== undefined && last?.text !== undefined && last.to === part.from) {
+      last.to = part.to;
+      last.text += part.text;
+    } else parts.push(part);
+  };
+  while (i < written.length || j < value.length) {
+    const rest = written.slice(i, i + 40);
+    const escaped = escape.exec(rest)?.[0];
+    const ref = reference.exec(rest)?.[0];
+    const decoded = ref ? referenced(ref, decode) : undefined;
+    if (escaped && value[j] === escaped[1]) {
+      parts.push({ from: i, to: i + 2, at: j, piece: escaped, size: 1 });
+      i += 2;
+      j += 1;
+    } else if (ref && decoded && decoded !== ref && value.startsWith(decoded, j)) {
+      parts.push({ from: i, to: i + ref.length, at: j, piece: ref, size: decoded.length });
+      i += ref.length;
+      j += decoded.length;
+    } else if (i < written.length && written[i] === value[j]) {
+      add({ from: i, to: i + 1, at: j, text: value[j] });
+      i++;
+      j++;
+      // A quote's `>` and a list item's indent start the next line in the source only.
+      if (value[j - 1] === '\n') {
+        const start = i;
+        while (i < written.length && /[ \t>]/.test(written[i]) && written[i] !== value[j]) i++;
+        if (i > start) parts.push({ from: start, to: i, at: j });
+      }
+    } else if (value[j] === '\n' && /[ \t]/.test(written[i] ?? '')) {
+      // Spaces at a line's end are not part of the text.
+      parts.push({ from: i, to: i + 1, at: j });
+      i++;
+    } else return undefined;
+  }
+  return parts;
+}
+
+/** The value offset where a source offset falls, if it falls in plain text or between parts. */
+function valueAt(parts: Part[], offset: number) {
+  for (const part of parts) {
+    if (offset === part.from) return part.at;
+    if (part.text !== undefined && offset > part.from && offset < part.to)
+      return part.at + offset - part.from;
+  }
+  const last = parts.at(-1);
+  return last && offset === last.to ? last.at + (last.text?.length ?? last.size ?? 0) : undefined;
+}
+
+/** A text node's value as text and character pieces. */
+function characters(parts: Part[], value: string): WrittenNode[] {
+  const out: WrittenNode[] = [];
+  let start = 0;
+  for (const part of parts) {
+    if (part.piece === undefined) continue;
+    if (part.at > start) out.push({ type: 'text', value: value.slice(start, part.at) });
+    out.push({ type: 'iroriInline', value: part.piece });
+    start = part.at + part.size!;
+  }
+  if (start < value.length) out.push({ type: 'text', value: value.slice(start) });
+  return out;
+}
+
+/** What Markdown makes of emphasis characters inside inline math. */
+const formatting = new Set(['text', 'emphasis', 'strong', 'delete']);
+
+/**
+ * A span's text as written: inline math becomes one piece, from a `$` in one text
+ * node to a `$` in the same or a later one (across what Markdown read as emphasis
+ * inside it), and a character written as an escape or a reference becomes one.
+ */
+function writtenText(parent: WrittenNode, source: string, decode: DecodeReference) {
+  const aligned = new Map<WrittenNode, Part[] | undefined>();
+  const partsOf = (node: WrittenNode) => {
+    if (!aligned.has(node)) {
+      const at = span(node);
+      aligned.set(
+        node,
+        node.type === 'text' && at && node.value !== undefined
+          ? align(node.value, source.slice(at.start, at.end), decode)
+          : undefined,
+      );
+    }
+    return aligned.get(node);
+  };
+  const text = (value: string, start: number, end: number): WrittenNode[] =>
+    value
+      ? [{ type: 'text', value, position: { start: { offset: start }, end: { offset: end } } }]
+      : [];
+  let children = parent.children!;
+  const first = span(children[0]);
+  const last = span(children.at(-1)!);
+  if (first && last)
+    for (const match of source.slice(first.start, last.end).matchAll(inlineMath)) {
+      const from = first.start + match.index;
+      const to = from + match[0].length;
+      const a = children.findIndex((child) => {
+        const at = span(child);
+        return at && at.start <= from && from < at.end;
+      });
+      const b = children.findIndex((child) => {
+        const at = span(child);
+        return at && at.start < to && to <= at.end;
+      });
+      if (a < 0 || b < a || !children.slice(a, b + 1).every((child) => formatting.has(child.type)))
+        continue;
+      const [opening, closing] = [children[a], children[b]];
+      const [start, end] = [span(opening)!, span(closing)!];
+      const before = partsOf(opening) && valueAt(partsOf(opening)!, from - start.start);
+      const after = partsOf(closing) && valueAt(partsOf(closing)!, to - end.start);
+      if (opening.type !== 'text' || closing.type !== 'text' || before == null || after == null)
+        continue;
+      children = [
+        ...children.slice(0, a),
+        ...text(opening.value!.slice(0, before), start.start, from),
+        {
+          type: 'iroriInline',
+          value: match[0],
+          position: { start: { offset: from }, end: { offset: to } },
+        },
+        ...text(closing.value!.slice(after), to, end.end),
+        ...children.slice(b + 1),
+      ];
+    }
+  parent.children = children.flatMap((child) => {
+    const parts = partsOf(child);
+    return parts?.some((part) => part.piece) ? characters(parts, child.value!) : [child];
+  });
+}
+
 /**
  * Reads a parsed note as written. Runs on the tree remark-parse makes, before
  * Milkdown's plugins: definitions become literal blocks, references keep their
@@ -114,7 +303,11 @@ const nesting = new Set(['emphasis', 'strong', 'delete']);
  * a heading, list, task or code block carries its `WrittenStyle` in `data`, and
  * emphasis directly inside other emphasis the type it stands in (`iroriWithin`).
  */
-export function readAsWritten(tree: WrittenNode, source: string) {
+export function readAsWritten(
+  tree: WrittenNode,
+  source: string,
+  decode: DecodeReference = (written) => written,
+) {
   const definitions = new Map<string, WrittenNode>();
   const collect = (node: WrittenNode) => {
     if (node.type === 'definition' && node.identifier && !definitions.has(node.identifier))
@@ -190,6 +383,9 @@ export function readAsWritten(tree: WrittenNode, source: string) {
       out.push(node);
     }
     parent.children = out;
+    // A bare URL is written from its text, which stays one text.
+    if (out.some((child) => child.type === 'text') && !parent.data?.iroriBare)
+      writtenText(parent, source, decode);
   };
   visit(tree);
 }
