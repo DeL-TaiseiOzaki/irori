@@ -622,7 +622,14 @@
   align-items: center;
   justify-content: center;
 }
-.rail-home + .rail-slot {
+/* The rail's own buttons: a slot the size of the button, with the same label. */
+.rail-slot.rail-tool {
+  height: 36px;
+}
+.rail-tool > .rail-label {
+  top: 4px;
+}
+.rail-home-slot + .rail-slot {
   height: 44px;
   margin-top: 4px;
 }
@@ -843,8 +850,10 @@
 .rail-group-open > * > .rail-group-slot .rail-label {
   top: 2px;
 }
-.rail .rail-add {
+.rail-add-slot {
   margin-top: 4px;
+}
+.rail .rail-add {
   width: 36px;
   height: 36px;
   border-radius: var(--radius-element);

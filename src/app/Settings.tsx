@@ -1303,7 +1303,8 @@ export function Settings({
         className={start ? 'start-settings' : 'rail-button settings-trigger'}
         aria-label={label}
         aria-haspopup="dialog"
-        title={`${label} · ${shortcut(',')}`}
+        // In the rail, the slot's label is the hint, as for the rail's other buttons.
+        title={start ? `${label} · ${shortcut(',')}` : undefined}
         onClick={show}
       >
         <Icon name="sliders" size={start ? 14 : 18} />

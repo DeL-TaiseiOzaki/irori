@@ -50,6 +50,16 @@ try {
   const page = await app.firstWindow();
   await open(page);
 
+  // One kind of hint along the rail: each button's own label on hover, no system tooltip.
+  await expect(rail(page).locator('button[title]')).toHaveCount(0);
+  for (const name of [/^ワークスペースを選択$/, /^vault を追加$/, /検索（/, /^設定/]) {
+    const button = rail(page).getByRole('button', { name });
+    await button.hover();
+    await expect(
+      rail(page).locator('.rail-slot', { has: button }).locator('.rail-label'),
+    ).toHaveCSS('opacity', '1');
+  }
+
   await vault(page, 'Paper').click({ button: 'right' });
   await page.getByRole('menuitem', { name: '新しいグループ', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '新しいグループ' });

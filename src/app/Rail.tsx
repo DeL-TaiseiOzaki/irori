@@ -165,15 +165,19 @@ export const Rail = memo(function Rail({
   };
   return (
     <nav className="rail chrome" aria-label={t('vault', 'vaults')}>
-      <button
-        className="rail-home"
-        aria-label={t('ワークスペースを選択', 'Choose a workspace')}
-        title={t('ワークスペースを選択', 'Choose a workspace')}
-        disabled={homeDisabled}
-        onClick={onHome}
-      >
-        <img src={appIcon} alt="" width="24" height="24" />
-      </button>
+      <div className="rail-slot rail-tool rail-home-slot">
+        <button
+          className="rail-home"
+          aria-label={t('ワークスペースを選択', 'Choose a workspace')}
+          disabled={homeDisabled}
+          onClick={onHome}
+        >
+          <img src={appIcon} alt="" width="24" height="24" />
+        </button>
+        <span className="rail-label" aria-hidden="true">
+          {t('ワークスペースを選択', 'Choose a workspace')}
+        </span>
+      </div>
       <div className={`rail-slot ${overview ? 'active' : ''}`}>
         {overview && <span className="rail-bar" aria-hidden="true" />}
         <button
@@ -291,26 +295,40 @@ export const Rail = memo(function Rail({
           <Fragment key={item.group.id}>{toggle}</Fragment>
         );
       })}
-      <button
-        className="rail-add"
-        aria-label={t('vault を追加', 'Add a vault')}
-        title={t('vault を追加', 'Add a vault')}
-        disabled={addDisabled}
-        onClick={onAdd}
-      >
-        <Icon name="plus" size={17} />
-      </button>
+      <div className="rail-slot rail-tool rail-add-slot">
+        <button
+          className="rail-add"
+          aria-label={t('vault を追加', 'Add a vault')}
+          disabled={addDisabled}
+          onClick={onAdd}
+        >
+          <Icon name="plus" size={17} />
+        </button>
+        <span className="rail-label" aria-hidden="true">
+          {t('vault を追加', 'Add a vault')}
+        </span>
+      </div>
       <span className="rail-spacer" />
-      <button
-        className="rail-button"
-        aria-label={searchLabel}
-        title={searchLabel}
-        disabled={searchDisabled}
-        onClick={onSearch}
-      >
-        <Icon name="search" size={18} />
-      </button>
-      {settings}
+      <div className="rail-slot rail-tool">
+        <button
+          className="rail-button"
+          aria-label={searchLabel}
+          disabled={searchDisabled}
+          onClick={onSearch}
+        >
+          <Icon name="search" size={18} />
+        </button>
+        <span className="rail-label" aria-hidden="true">
+          {searchLabel}
+        </span>
+      </div>
+      {/* The settings button keeps the slot's one hint, as the rail's other buttons do. */}
+      <div className="rail-slot rail-tool">
+        {settings}
+        <span className="rail-label" aria-hidden="true">
+          {t(`設定（${shortcut(',')}）`, `Settings (${shortcut(',')})`)}
+        </span>
+      </div>
       {naming && (
         <Dialog
           label={
