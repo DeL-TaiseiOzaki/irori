@@ -1284,8 +1284,8 @@ function RepositoryPanel({
                 ? t('別の Git 操作が進行中です。', 'Another Git operation is in progress.')
                 : status.changes.length
                   ? t(
-                      'commit していない変更があります。commit するか取り消してから切り替えます。',
-                      'There are uncommitted changes. Commit or discard them before switching.',
+                      'commit していない変更があります。変更を commit してから切り替えます。',
+                      'There are uncommitted changes. Commit them before switching.',
                     )
                   : !status.head
                     ? t(

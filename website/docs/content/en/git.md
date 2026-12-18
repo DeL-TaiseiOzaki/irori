@@ -31,7 +31,7 @@ While an agent runs, you can still stage, commit, push, and fetch. **Pull**, **M
 
 Choose the branch name in the repository row of **Changes** to open **Switch branch**. Pick a branch and choose **Switch**. The list holds this computer's branches and, under **Only on the remote**, branches only the remote has. A remote-only branch is fetched, and a local branch of the same name is made to track it. When the remote cannot be reached, the list shows the branches last fetched.
 
-A switch waits until nothing is uncommitted and no other Git operation is underway: commit or discard changes first. It is also refused when the branch has no definition of this vault (`.irori/scope.json`) or has another vault's. Because switching changes the vault's files, it waits, like **Pull**, until runs in that vault end. Switching the vault moves its submodules to the commits that branch records, as a pull does.
+A switch waits until nothing is uncommitted and no other Git operation is underway: commit your changes first. It is also refused when the branch has no definition of this vault (`.irori/scope.json`) or has another vault's. Because switching changes the vault's files, it waits, like **Pull**, until runs in that vault end. Switching the vault moves its submodules to the commits that branch records, as a pull does.
 
 ## Review history and conflicts
 

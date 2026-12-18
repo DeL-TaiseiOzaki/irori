@@ -1202,8 +1202,8 @@ export class GitService {
       if (state.changes.length)
         throw Error(
           t(
-            'commit していない変更があるため、ブランチを切り替えられません。commit するか取り消してから切り替えてください。',
-            'There are uncommitted changes, so the branch was not switched. Commit or discard them first.',
+            'commit していない変更があるため、ブランチを切り替えられません。変更を commit してから切り替えてください。',
+            'There are uncommitted changes, so the branch was not switched. Commit them first.',
           ),
         );
       if (!state.head)
