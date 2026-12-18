@@ -880,6 +880,20 @@ function RepositoryPanel({
                     ? entry.path.slice(0, entry.path.lastIndexOf('/') + 1)
                     : '';
                   const state = entry.conflict ? 'U' : group.staged ? entry.index : entry.worktree;
+                  // Why irori leaves the file alone, and what the person can do instead.
+                  const excluded =
+                    entry.blocked &&
+                    `${entry.blocked} ${
+                      group.staged
+                        ? t(
+                            'ステージされたままでは commit できません。ステージから外してください。',
+                            'It cannot be committed while staged. Unstage it.',
+                          )
+                        : t(
+                            'irori からはステージできません。名前を変えるか、.gitignore に加えるか、ターミナルなどの Git で扱ってください。',
+                            'irori cannot stage it. Rename it, add it to .gitignore, or use Git in a terminal.',
+                          )
+                    }`;
                   return (
                     <div className="git-file-row" key={entry.path}>
                       <button
@@ -892,7 +906,7 @@ function RepositoryPanel({
                           setError('');
                           setSelection({ path: entry.path, staged: group.staged });
                         }}
-                        title={entry.path}
+                        title={excluded ? `${entry.path}\n${excluded}` : entry.path}
                       >
                         <Icon
                           name={layerIcon(space, prefix + entry.path)}
@@ -910,7 +924,12 @@ function RepositoryPanel({
                             ? t('競合', 'Conflict')
                             : (stateNames()[state] ?? t('変更', 'Modified'))}
                         </span>
-                        {entry.blocked && <small>{t('対象外', 'Excluded')}</small>}
+                        {excluded && (
+                          <small className="git-excluded" title={excluded}>
+                            {t('対象外', 'Excluded')}
+                            <span className="git-sr-only">{`: ${excluded}`}</span>
+                          </small>
+                        )}
                       </button>
                       <button
                         className="git-stage-file"

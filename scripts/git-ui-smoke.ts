@@ -4,7 +4,7 @@ import {
   type ElectronApplication,
   type Page,
 } from '@playwright/test';
-import { mkdtemp, mkdir, writeFile, readFile, rm, chmod } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm, chmod, symlink } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -456,6 +456,22 @@ try {
   await expect(panel.getByRole('status')).toContainText('送信しました');
   expect(git(remote, 'show', 'main:memo.md')).toContain('UI saved 日本語');
   expect(git(remote, 'rev-parse', 'refs/notes/ai')).toBe(git(root, 'rev-parse', 'refs/notes/ai'));
+
+  // A file irori leaves alone says why, and what to do instead (#981).
+  await symlink('memo.md', path.join(root, 'link.md'));
+  await panel.getByRole('button', { name: '更新', exact: true }).click();
+  const excluded = panel.locator('.git-file').filter({ hasText: 'link.md' });
+  await expect(excluded).toContainText('対象外');
+  await expect(excluded.locator('.git-excluded')).toHaveAttribute(
+    'title',
+    /リンクを経由する.*ターミナルなどの Git/,
+  );
+  await expect(
+    panel.getByRole('button', { name: 'link.md をステージする', exact: true }),
+  ).toBeDisabled();
+  await rm(path.join(root, 'link.md'));
+  await panel.getByRole('button', { name: '更新', exact: true }).click();
+  await expect(panel.locator('.git-file').filter({ hasText: 'link.md' })).toHaveCount(0);
 
   // The branch's name switches the vault to another branch, here one only its remote has,
   // made from the peer's older main, and back.

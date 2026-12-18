@@ -637,3 +637,7 @@
   align-self: flex-start;
   margin-top: 4px;
 }
+/* Why the file is excluded is its hint. */
+.git-file small.git-excluded {
+  cursor: help;
+}
