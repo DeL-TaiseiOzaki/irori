@@ -9,6 +9,8 @@ Open **Changes** in a vault and select a file to review its diff. Stage the chan
 
 A commit records local history; it has not been sent to a remote yet. Partial staging performed in another tool is preserved.
 
+When there are more than 4,000 changes, **Changes** lists 4,000 of them, staged files first, and says how many more there are. Stage and commit those listed, and the rest appear. Add files you do not mean to commit to `.gitignore`.
+
 ## Without Git
 
 Without Git installed you can still create and open vaults and edit notes. **Changes** says Git is not installed, and history, sync and getting a vault from GitHub are unavailable. Once you install Git, **Start Git** appears there and begins that vault's history.

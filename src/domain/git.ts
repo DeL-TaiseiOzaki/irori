@@ -37,7 +37,10 @@ export interface GitStatus {
   ahead?: number;
   behind?: number;
   operation: 'none' | 'merge' | 'other';
+  /** The changes listed: past 4,000, conflicts and staged files first, then the rest in order. */
   changes: GitChange[];
+  /** How many more changes there are than `changes` lists. */
+  omitted?: number;
   version: string;
   fetchedAt?: string;
   /** What a completed operation could not also do, such as carry the authorship notes. */

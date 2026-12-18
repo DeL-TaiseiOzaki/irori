@@ -70,6 +70,8 @@ const literal = (name: string) => `:(top,literal)${name}`;
 const oidPattern = /^[a-f0-9]{40,64}$/;
 const conflictCodes = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']);
 const diffOptions = ['--no-ext-diff', '--no-textconv', '--no-renames', '--no-color'];
+/** How many changes a status lists; staging takes as many paths at once. */
+const listedChanges = 4000;
 const stale = () =>
   Error(
     t(
@@ -786,9 +788,14 @@ export class GitService {
           worktree: ' ',
           conflict: staged[i] === 'U',
         });
-    if (changes.length > 4000)
-      throw Error(t('変更が 4,000 件を超えています。', 'There are more than 4,000 changes.'));
-    for (const change of changes) {
+    // Past the limit, conflicts and staged files come first, so a merge and a commit can
+    // still be reviewed, and the rest are counted rather than listed (#915).
+    const rank = (c: GitChange) => (c.conflict ? 0 : [' ', '?'].includes(c.index) ? 2 : 1);
+    const listed =
+      changes.length > listedChanges
+        ? [...changes].sort((a, b) => rank(a) - rank(b)).slice(0, listedChanges)
+        : changes;
+    for (const change of listed) {
       try {
         await this.safePath(s, change.path, submodules);
       } catch (error) {
@@ -822,7 +829,8 @@ export class GitService {
       ahead,
       behind,
       operation: op,
-      changes,
+      changes: listed,
+      ...(changes.length > listed.length && { omitted: changes.length - listed.length }),
       version: hash(
         JSON.stringify([
           head,
@@ -943,7 +951,8 @@ export class GitService {
   async stageMany(id: GitTarget, paths: string[], stage: boolean, version: string) {
     return this.mutate(id, async (s) => {
       const state = await this.checked(s, version);
-      if (!paths.length || paths.length > 4000 || state.operation === 'other') throw stale();
+      if (!paths.length || paths.length > listedChanges || state.operation === 'other')
+        throw stale();
       const selected = [...new Set(paths)];
       const submodules = await this.submodulePaths(s);
       for (const p of selected) {
@@ -984,6 +993,7 @@ export class GitService {
       if (!staged.length && state.operation !== 'merge')
         throw Error(t('commit 対象を選択してください。', 'Select what to commit.'));
       for (const c of staged) if (c.blocked) throw Error(`${c.path}: ${c.blocked}`);
+      if (state.omitted) await this.checkStaged(s);
       await this.git(s, ['commit', '--file=-'], { input: message.trim() + '\n' });
       // The commit stands whatever happens to its note.
       const notice = await this.attest(s, await this.ref(s, 'HEAD')).catch(() =>
@@ -995,6 +1005,19 @@ export class GitService {
       const status = await this.snapshot(s);
       return notice ? { ...status, notice } : status;
     });
+  }
+  /** Every staged path passes a listed change's checks, when the status could not list them all. */
+  private async checkStaged(s: Repo) {
+    const names = (await this.git(s, ['diff', '--cached', '--name-only', '-z', ...diffOptions]))
+      .split('\0')
+      .filter(Boolean);
+    const submodules = await this.submodulePaths(s);
+    for (const p of names)
+      try {
+        await this.safePath(s, p, submodules);
+      } catch (error) {
+        throw Error(`${p}: ${(error as Error).message}`);
+      }
   }
   async history(id: GitTarget, offset = 0): Promise<GitHistory> {
     if (!Number.isInteger(offset) || offset < 0 || offset > 10000)

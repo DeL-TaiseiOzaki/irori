@@ -189,6 +189,8 @@ export function BrainHome({
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 3);
   const changes = git?.available ? git.changes : [];
+  // Past the status's list, the rest are counted (#915).
+  const changeCount = changes.length + (git?.available ? (git.omitted ?? 0) : 0);
   const category = categoryName(space.category);
   // One solid button on the home: committing while there are changes, else
   // today's note where daily notes are on, else the creation menu.
@@ -273,7 +275,7 @@ export function BrainHome({
             <Card
               icon="branch"
               title={t('変更', 'Changes')}
-              count={changes.length}
+              count={changeCount}
               className="home-changes"
               action={
                 <Button
@@ -311,9 +313,9 @@ export function BrainHome({
                   </button>
                 );
               })}
-              {changes.length > 6 && (
+              {changeCount > 6 && (
                 <small className="home-more">
-                  {t(`ほか ${changes.length - 6} 件`, `${changes.length - 6} more`)}
+                  {t(`ほか ${changeCount - 6} 件`, `${changeCount - 6} more`)}
                 </small>
               )}
             </Card>

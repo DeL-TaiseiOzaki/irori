@@ -797,7 +797,7 @@ function RepositoryPanel({
         options={[
           {
             value: 'changes',
-            label: `${t('変更', 'Changes')} ${countLabel(status.changes.length)}`,
+            label: `${t('変更', 'Changes')} ${countLabel(status.changes.length + (status.omitted ?? 0))}`,
             disabled: busy || conflictDirty || draftBlocked,
           },
           {
@@ -822,6 +822,14 @@ function RepositoryPanel({
                 `Merging history (${conflicts.length} unresolved).`,
               )
             : t('rebase・cherry-pick 等が進行中です。', 'A rebase or cherry-pick is in progress.')}
+        </p>
+      )}
+      {!!status.omitted && tab === 'changes' && (
+        <p className="git-notice git-warning" role="status">
+          {t(
+            `変更が多いため、${status.changes.length.toLocaleString(displayLocale())} 件だけを表示しています（ほか ${status.omitted.toLocaleString(displayLocale())} 件）。表示された分を追加して commit すると、残りが表示されます。commit しないファイルやフォルダは .gitignore に加えてください。`,
+            `There are too many changes to list: ${status.changes.length.toLocaleString(displayLocale())} are shown and ${status.omitted.toLocaleString(displayLocale())} more are not. Stage and commit those shown, and the rest appear. Add files and folders you do not commit to .gitignore.`,
+          )}
         </p>
       )}
       <div

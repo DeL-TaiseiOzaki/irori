@@ -656,3 +656,45 @@ test('Bulk staging uses exact path lists, preserves unselected partial staging, 
   assert.deepEqual(await readFile(path.join(root, 'image.png')), Buffer.from([0, 1, 2]));
   await assert.rejects(service.stageMany(id, ['contents/private.md'], true, unstaged.version));
 });
+
+test('past 4,000 changes the status lists staged files first, counts the rest and still commits', async (t) => {
+  const { service, space, root } = await fixture(t);
+  const id = space.scopeId;
+  await mkdir(path.join(root, 'bulk'));
+  for (let i = 0; i < 4005; i++)
+    await writeFile(path.join(root, 'bulk', `${String(i).padStart(4, '0')}.md`), `${i}\n`);
+  await writeFile(path.join(root, 'other.md'), 'staged elsewhere\n');
+  git(root, 'add', 'other.md');
+  const first = await service.status(id);
+  assert.equal(first.available, true);
+  assert.equal(first.changes.length, 4000);
+  assert.equal(first.omitted, 6);
+  // What is staged leads the list, though Git's order puts it after the bulk folder.
+  assert.equal(first.changes[0].path, 'other.md');
+  const shown = first.changes.filter((c) => c.index === '?').map((c) => c.path);
+  const staged = await service.stageMany(id, shown, true, first.version);
+  assert.equal(staged.changes.length, 4000);
+  assert.equal(staged.omitted, 6);
+  assert.ok(staged.changes.every((c) => ![' ', '?'].includes(c.index)));
+  const committed = await service.commit(id, 'First part of a large import', staged.version);
+  assert.equal(committed.omitted, undefined);
+  assert.deepEqual(
+    committed.changes.map((c) => c.path),
+    ['3999', '4000', '4001', '4002', '4003', '4004'].map((n) => `bulk/${n}.md`),
+  );
+  assert.equal(git(root, 'show', 'HEAD:other.md'), 'staged elsewhere');
+
+  // A staged file the list leaves out is still checked before a commit.
+  for (let i = 0; i < 4000; i++)
+    await writeFile(path.join(root, 'bulk', `more ${String(i).padStart(4, '0')}.md`), `${i}\n`);
+  await symlink('other.md', path.join(root, 'zz link.md'));
+  git(root, 'add', '-A');
+  const large = await service.status(id);
+  assert.equal(large.omitted, 7);
+  assert.ok(!large.changes.some((c) => c.path === 'zz link.md'));
+  await assert.rejects(
+    service.commit(id, 'Includes a link', large.version),
+    /zz link\.md: .*(リンク|link)/,
+  );
+  assert.equal(git(root, 'log', '-1', '--format=%s'), 'First part of a large import');
+});
