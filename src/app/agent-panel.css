@@ -29,7 +29,7 @@
   min-width: 0;
   transition: background-color var(--quick) ease;
 }
-.agent-picker:hover {
+.agent-picker:hover:not(:has(select:disabled)) {
   background: var(--raised);
 }
 .agent-mark {
@@ -56,6 +56,11 @@
 }
 .agent-owner:hover:not(:disabled) {
   background: var(--raised);
+}
+/* A control that cannot be used now does not look as if it could (#990). */
+.agent-owner:disabled,
+.agent-picker select:disabled {
+  cursor: default;
 }
 .agent-panel {
   container-type: inline-size;
