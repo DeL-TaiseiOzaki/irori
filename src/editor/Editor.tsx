@@ -34,6 +34,7 @@ import { calloutView, pieceTyping } from './piece-editing';
 import { writingStyle } from './pieces';
 import { mermaidPreview } from './mermaid';
 import { embedView, imageAlt, imageOnEmptyLine } from './images';
+import { clipboardOptions } from './clipboard';
 import { literalEditing, literalView } from './literal-view';
 
 type MermaidApply = Parameters<typeof mermaidPreview>[1];
@@ -787,6 +788,7 @@ export function Editor({
       .use(literalView)
       .use(literalEditing)
       .use(pieceTyping)
+      .config(clipboardOptions)
       .use(calloutView)
       .use(preserveBlocks)
       .use(richFind)
