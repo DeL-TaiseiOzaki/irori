@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { promises as fs } from 'node:fs';
 import { FileService } from '../src/host/files';
 import { ImageService } from '../src/host/images';
-import { imagesForNoteMove } from '../src/domain/note-operations';
+import { imagesForNoteMove, newNoteFilename } from '../src/domain/note-operations';
 
 async function fixture(t: TestContext) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori-note-operations-'));
@@ -399,4 +399,29 @@ test('A damaged record of a deleted note hides no other and is named (#904)', as
     [{ id: damaged, file: `${damaged}.json`, damaged: true }],
   );
   assert.equal((await files.restoreNote(id, first.id)).path, first.path);
+});
+
+test('A new note name over 200 UTF-8 bytes is refused in words before anything is written (#917)', async (t) => {
+  const { files, id, root } = await fixture(t);
+  // About 90 Japanese characters, as a meeting title pasted from a calendar.
+  const long = '長い会議メモ'.repeat(15);
+  await assert.rejects(files.createNote(id, long), (error: Error) => {
+    assert.match(error.message, /200バイト/);
+    assert.ok(!error.message.includes(root));
+    return true;
+  });
+  const note = await files.createNote(id, 'Short');
+  await assert.rejects(files.moveNote(note, `Knowledge_Base/Notes/${long}.md`), /200バイト/);
+  assert.equal((await files.read(id, note.path)).hash, note.hash);
+  assert.throws(() => newNoteFilename(long), /200バイト/);
+  const fits = '長い会議メモ'.repeat(10);
+  assert.equal(newNoteFilename(fits), `${fits}.md`);
+  assert.equal((await files.createNote(id, fits)).path, `Knowledge_Base/Notes/${fits}.md`);
+  // A note already named past the limit, as another tool can make it, still moves as it is.
+  const named = 'メモ'.repeat(36);
+  const placed = path.join(root, 'Knowledge_Base', 'Notes', `${named}.md`);
+  await writeFile(placed, '# Kept\n');
+  const existing = await files.read(id, `Knowledge_Base/Notes/${named}.md`);
+  const moved = await files.moveNote(existing, `Knowledge_Base/${named}.md`);
+  assert.equal(moved.path, `Knowledge_Base/${named}.md`);
 });

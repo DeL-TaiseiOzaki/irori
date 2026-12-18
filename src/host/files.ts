@@ -18,7 +18,7 @@ import {
 import { classify, inContentsFolder, owner, within } from '../domain/scopes';
 import type { Category, Document, Entry, NewEntry, Space, SpaceChange } from '../domain/types';
 import { entryNameError } from '../domain/connections';
-import { folderRefused, noteNotDeleted, noteNotMoved } from './file-errors';
+import { folderRefused, namedError, noteNotDeleted, noteNotMoved } from './file-errors';
 import {
   copyEntryInto,
   freeName,
@@ -32,6 +32,7 @@ import { internalLinks, rewriteLinks } from '../domain/note-links';
 import { brainLook, categoryText, iconImagePath } from '../domain/brains';
 import {
   imagesForNoteMove,
+  newNoteFilename,
   noteFilename,
   noteRef,
   trashedNote,
@@ -1270,7 +1271,7 @@ export class FileService {
     directory = defaultNoteDirectory,
     text: (title: string) => string = (title) => `# ${title}\n\n`,
   ) {
-    const filename = noteFilename(name);
+    const filename = newNoteFilename(name);
     return this.createNoteAt(
       id,
       directory ? `${directory}/${filename}` : filename,
@@ -1281,9 +1282,15 @@ export class FileService {
   async createNoteAt(id: string, rel: string, text: string) {
     return this.queue.run(async () => {
       const destination = this.noteLocation(id, rel);
+      newNoteFilename(path.posix.basename(rel));
       const directory = path.posix.dirname(rel);
-      await this.noteDirectory(id, directory === '.' ? '' : directory, true);
-      await fs.writeFile(destination, text, { flag: 'wx' });
+      try {
+        await this.noteDirectory(id, directory === '.' ? '' : directory, true);
+        await fs.writeFile(destination, text, { flag: 'wx' });
+      } catch (error) {
+        // A path longer than the file system takes is said in words, without the path (#917).
+        throw namedError(error);
+      }
       return this.read(id, rel);
     });
   }
@@ -1895,6 +1902,9 @@ export class FileService {
       const source = await this.existingNote(ref);
       const destination = this.noteLocation(ref.scopeId, destinationPath);
       if (ref.path === destinationPath) return source.doc;
+      // A new name keeps to the length new names do; a note keeping its name moves as it is.
+      if (path.posix.basename(destinationPath) !== path.posix.basename(ref.path))
+        newNoteFilename(path.posix.basename(destinationPath));
       const from = path.posix.dirname(ref.path);
       const to = path.posix.dirname(destinationPath);
       const assets = from === to ? [] : imagesForNoteMove(source.doc.text, rewriting);
@@ -1926,7 +1936,7 @@ export class FileService {
         await fs.lstat(destination).then(
           () => true,
           (error) => {
-            if (!isMissing(error)) throw error;
+            if (!isMissing(error)) throw namedError(error);
             return false;
           },
         )
@@ -1969,7 +1979,9 @@ export class FileService {
       await this.noteDirectory(ref.scopeId, to === '.' ? '' : to);
       // Flush copied bytes before removing the source. Directory-entry durability
       // still depends on the host filesystem; this is not a power-loss transaction.
-      await writeExclusive(destination, source.doc.text, source.stat.mode);
+      await writeExclusive(destination, source.doc.text, source.stat.mode).catch((error) => {
+        throw namedError(error);
+      });
       try {
         const latest = await this.existingNote(ref);
         if (

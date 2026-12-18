@@ -16,7 +16,7 @@ import { ownContents, ownLayer, owner, within } from '../domain/scopes';
 import { isMissing, readLocalJson, writeLocalFile, writeLocalJson } from '../host/local-json';
 import { draftFile, editableText, hash, readDocument } from '../host/files';
 import { copyEntryInto, renameEntry, writeNewEntry } from '../host/entries';
-import { noteFilename } from '../domain/note-operations';
+import { newNoteFilename } from '../domain/note-operations';
 import type { CloudStorage } from './storage';
 import type {
   AddLocalFolder,
@@ -1525,7 +1525,7 @@ export class CloudService {
   /** Adds an empty Markdown note to an editable connected folder; an existing file is never replaced. */
   createNote(scopeId: string, directory: string, name: string) {
     return this.mutate(async () => {
-      const filename = noteFilename(name);
+      const filename = newNoteFilename(name);
       const folder = await this.target(scopeId, directory, filename);
       if (!(await fs.stat(folder)).isDirectory()) throw Error('Choose a folder for the new note');
       await fs.writeFile(path.join(folder, filename), `# ${filename.slice(0, -3)}\n\n`, {

@@ -25,3 +25,16 @@ export const noteNotDeleted = () =>
       'The note could not be deleted because its folder is read-only.',
     ),
   );
+
+/** A name, or the path it makes, longer than the file system takes. */
+export const nameTooLong = () =>
+  Error(
+    t(
+      '名前が長すぎます。UTF-8で200バイト以内にしてください。',
+      'The name is too long. Keep it within 200 bytes in UTF-8.',
+    ),
+  );
+
+/** `error`, or the words above when it is a name the file system found too long. */
+export const namedError = (error: unknown) =>
+  code(error) === 'ENAMETOOLONG' ? nameTooLong() : error;
