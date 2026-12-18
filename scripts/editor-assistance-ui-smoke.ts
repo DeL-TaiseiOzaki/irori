@@ -207,7 +207,10 @@ try {
   await expect(page.getByText('保存済み', { exact: true })).toBeVisible();
   await expect.poll(() => readFile(path.join(root, 'example.js'), 'utf8')).toContain(added);
   await expect(source).toHaveAttribute('data-fixture-identity', 'source-original');
-  await page.locator('.error').getByRole('button', { name: '閉じる', exact: true }).click();
+  // The save that went through clears the error of the one held before it (#968).
+  await expect(
+    page.locator('.error[role="alert"]', { hasText: 'Fixture note save held' }),
+  ).toHaveCount(0);
 
   // The same display preference reaches another filename and newly created
   // fenced-code editors inside a Markdown document.

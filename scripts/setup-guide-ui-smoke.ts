@@ -105,7 +105,10 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
     await choose(path.join(repository, 'inner'));
     await page.getByRole('button', { name: 'フォルダを選ぶ' }).click();
     await page.getByRole('button', { name: '登録して始める' }).click();
-    await expect(page.getByRole('alert')).toContainText('リポジトリ内のサブフォルダです。');
+    // The refusal names the repository the folder is inside (#887).
+    await expect(page.getByRole('alert')).toContainText(
+      /Git リポジトリ .*plain\/repository の中にあるため、このままでは vault にできません。/,
+    );
     await choose(loose);
     await page.getByRole('button', { name: 'フォルダを選ぶ' }).click();
     await expect(page.getByLabel('vault の名前')).toHaveValue('loose');
