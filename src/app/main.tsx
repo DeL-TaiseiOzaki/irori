@@ -5231,10 +5231,12 @@ function App() {
               style={{ left: laneDrop.left, width: laneDrop.width }}
               aria-hidden="true"
             >
-              {t(
-                `${spaces.find((item) => item.scopeId === draggedVault)?.name ?? ''} を${laneDrop.side === 'left' ? '左' : '右'}に並べる`,
-                `Open ${spaces.find((item) => item.scopeId === draggedVault)?.name ?? ''} on the ${laneDrop.side}`,
-              )}
+              <span className="lane-drop-label">
+                {t(
+                  `${spaces.find((item) => item.scopeId === draggedVault)?.name ?? ''} を${laneDrop.side === 'left' ? '左' : '右'}に並べる`,
+                  `Open ${spaces.find((item) => item.scopeId === draggedVault)?.name ?? ''} on the ${laneDrop.side}`,
+                )}
+              </span>
             </div>
           )}
         </div>

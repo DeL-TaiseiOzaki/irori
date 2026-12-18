@@ -88,6 +88,28 @@ try {
   await expect.poll(() => width(page, '.brain-pane')).toBeGreaterThan(200);
   await expect(filesButton).toHaveAttribute('aria-pressed', 'true');
 
+  // A vault dragged from the rail over the lane shows the half it would open on, its
+  // words on a label of their own over the page (#984).
+  const dragged = await page.evaluateHandle(() => new DataTransfer());
+  const paperTile = page.getByRole('button', { name: /^Paper・AI/ });
+  await paperTile.dispatchEvent('dragstart', { dataTransfer: dragged });
+  const laneBox = (await page.locator('[data-lane]').first().boundingBox())!;
+  await page
+    .locator('[data-lane]')
+    .first()
+    .dispatchEvent('dragover', {
+      dataTransfer: dragged,
+      clientX: laneBox.x + laneBox.width * 0.75,
+      clientY: laneBox.y + laneBox.height / 2,
+    });
+  const dropLabel = page.locator('.lane-drop .lane-drop-label');
+  await expect(dropLabel).toHaveText('Paper を右に並べる');
+  expect(await dropLabel.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe(
+    'rgba(0, 0, 0, 0)',
+  );
+  await paperTile.dispatchEvent('dragend', { dataTransfer: dragged });
+  await expect(page.locator('.lane-drop')).toHaveCount(0);
+
   // A second lane: Paper beside Research, with its own buttons.
   await page
     .locator('.focused-lane .brain-panel')

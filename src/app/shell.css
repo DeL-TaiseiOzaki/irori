@@ -402,7 +402,8 @@
   flex: 1;
   min-height: 0;
 }
-/* Where a vault dragged from the rail would open: half of the lane under the pointer. */
+/* Where a vault dragged from the rail would open: half of the lane under the pointer,
+   plain on any page, with its words on a label as the rail's are. */
 .lane-drop {
   position: absolute;
   top: 0;
@@ -412,12 +413,22 @@
   align-items: center;
   justify-content: center;
   padding: 16px;
-  border: 2px dashed var(--focus);
-  background: color-mix(in srgb, var(--focus) 18%, transparent);
-  color: var(--ink);
+  border: 2px solid var(--focus);
+  background: color-mix(in srgb, var(--focus) 30%, transparent);
+  pointer-events: none;
+}
+.lane-drop-label {
+  max-width: 100%;
+  padding: 6px 12px;
+  border-radius: var(--radius-element);
+  background: var(--solid);
+  color: var(--on-solid);
+  box-shadow: var(--label-shadow);
   font-size: 13px;
   font-weight: 600;
-  pointer-events: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .lane-header {
   container-type: inline-size;
