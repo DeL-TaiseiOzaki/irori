@@ -1841,6 +1841,27 @@ function App() {
     setNoteScopeId(undefined);
     setCloudNoteTarget(undefined);
   }
+  /**
+   * A note just created takes what is typed next, at its end, once its editor is drawn:
+   * after the closed dialog has given the focus back to the button that opened it.
+   */
+  function focusCreated(created: Document) {
+    const until = performance.now() + 5000;
+    const step = () => {
+      const now = current.current.doc;
+      if (now?.scopeId !== created.scopeId || now.path !== created.path) return;
+      if (performance.now() > until) return;
+      const field = document.querySelector<HTMLElement>(
+        '#editor-main .document-scroll :is(.ProseMirror, .cm-content)[contenteditable="true"]',
+      );
+      if (!field) return void requestAnimationFrame(step);
+      field.focus({ preventScroll: true });
+      const selection = getSelection();
+      selection?.selectAllChildren(field);
+      selection?.collapseToEnd();
+    };
+    requestAnimationFrame(step);
+  }
   async function save(): Promise<boolean> {
     if (saving.current) {
       if (!(await saving.current)) return false;
@@ -5551,6 +5572,7 @@ function App() {
                     closeNewNote();
                     setNoteName('');
                     bump(d.scopeId);
+                    focusCreated(d);
                   })
                   .catch(report)
                   .finally(() => setCreatingNote(false));
