@@ -380,6 +380,25 @@ try {
     .poll(() => readFile(path.join(root, 'Knowledge_Base/topics/clip.txt'), 'utf8'))
     .toBe('pasted');
 
+  // A closed folder opens under a drag only while the drag stays on it: moving on to a
+  // row of another level before it opens leaves it closed.
+  await mkdir(path.join(root, 'Knowledge_Base/spring/inner'), { recursive: true });
+  await panel.getByRole('button', { name: 'エクスプローラーを更新', exact: true }).click();
+  await row(knowledge, 'spring').click();
+  await expect(row(knowledge, 'inner')).toHaveAttribute('aria-expanded', 'false');
+  const dragOver = (name: string) =>
+    row(knowledge, name).evaluate((target) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['x'], 'x.txt'));
+      target.dispatchEvent(
+        new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: transfer }),
+      );
+    });
+  await dragOver('inner');
+  await dragOver('table.csv');
+  await page.waitForTimeout(1200);
+  await expect(row(knowledge, 'inner')).toHaveAttribute('aria-expanded', 'false');
+
   expect(errors).toEqual([]);
   await writeFile(
     'test-results/explorer-ui-smoke.json',
@@ -404,6 +423,8 @@ try {
           'a cut row dims and its paste moves it',
           'a file of a connected folder copies into knowledge',
           'files pasted from the system clipboard come in as a drop does',
+          'no row holds its menu items before the menu opens',
+          'a closed folder left by a drag before it opens stays closed',
         ],
         errors,
       },

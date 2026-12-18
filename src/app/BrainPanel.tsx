@@ -12,6 +12,7 @@ import {
   type CSSProperties,
   type DragEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { hasLayer, kindWord, knowledgeFolder, layerLabel, vaultLayers } from '../domain/layers';
 import {
@@ -162,8 +163,15 @@ function RenameField({
 /** The drag of an entry inside irori; a drag's data cannot be read before its drop. */
 const entryDrag = 'application/x-irori-entry';
 let dragged: { scopeId: string; entry: Entry } | undefined;
-/** The folder a drag is over, shared by every level of one tree. */
-const DropTarget = createContext<{ over?: string; setOver(path?: string): void } | null>(null);
+/**
+ * The folder a drag is over, and the closed folder about to open under it, shared by
+ * every level of one tree: moving on to a row of another level cancels that opening.
+ */
+const DropTarget = createContext<{
+  over?: string;
+  setOver(path?: string): void;
+  opening: RefObject<{ path: string; timer: number } | undefined>;
+} | null>(null);
 
 export function Tree({
   space,
@@ -216,7 +224,8 @@ export function Tree({
   const selectedRow = useRef<HTMLButtonElement>(null);
   const shared = useContext(DropTarget);
   const [over, setOver] = useState<string>();
-  const drop = shared ?? { over, setOver };
+  const opening = useRef<{ path: string; timer: number }>(undefined);
+  const drop = shared ?? { over, setOver, opening };
   // The row or background the context menu was opened on; undefined keeps it shut.
   const [menu, setMenu] = useState<{ entry?: Entry }>();
   const tree = useRef<HTMLDivElement>(null);
@@ -304,18 +313,19 @@ export function Tree({
             layer === 'Knowledge_Base';
     return types.includes('Files');
   };
-  // A closed folder held under a drag opens, so a drop can reach the folders inside.
-  const opening = useRef<{ path: string; timer: number }>(undefined);
+  // A closed folder held under a drag opens, so a drop can reach the folders inside;
+  // only while the drag stays on it, as the tree's one timer is cleared once it leaves.
   const openLater = (path?: string) => {
-    if (opening.current?.path === path) return;
-    if (opening.current) clearTimeout(opening.current.timer);
-    opening.current =
+    const pending = drop.opening;
+    if (pending.current?.path === path) return;
+    if (pending.current) clearTimeout(pending.current.timer);
+    pending.current =
       path === undefined
         ? undefined
         : {
             path,
             timer: window.setTimeout(() => {
-              opening.current = undefined;
+              pending.current = undefined;
               expand(path);
             }, 700),
           };
@@ -436,8 +446,10 @@ export function Tree({
         }}
         onDragLeave={(event) => {
           // Only the outermost level clears it, when the drag leaves the tree.
-          if (!shared && !event.currentTarget.contains(event.relatedTarget as Node | null))
+          if (!shared && !event.currentTarget.contains(event.relatedTarget as Node | null)) {
             drop.setOver(undefined);
+            openLater(undefined);
+          }
         }}
       >
         {!data && (
@@ -520,6 +532,7 @@ export function Tree({
                   onDragEnd={() => {
                     dragged = undefined;
                     drop.setOver(undefined);
+                    openLater(undefined);
                   }}
                   onDragOver={(event) => {
                     if (takesDrop) dragOver(event, entry.path);
