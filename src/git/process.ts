@@ -19,6 +19,25 @@ const githubRefusal = (diagnostic: string) =>
 export type GitHubFallback = 'unavailable' | 'tried';
 
 /**
+ * The home directory as it appears in Git's output. A Windows home such as
+ * `C:\Users\Name` is matched with either slash, in any letter case and as Git's
+ * own shell writes it (`/c/Users/Name`), since Git for Windows prints paths with
+ * forward slashes; any other home only as it is.
+ */
+function homePattern(home: string) {
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const drive = /^([A-Za-z]):[\\/]/.exec(home);
+  if (!drive && !/^\\\\[^\\]/.test(home)) return new RegExp(escape(home), 'g');
+  const parts = home
+    .slice(drive ? 2 : 0)
+    .split(/[\\/]+/)
+    .filter(Boolean)
+    .map(escape);
+  const start = drive ? `(?:${drive[1]}:|/${drive[1]})[\\\\/]+` : '[\\\\/]{2}';
+  return new RegExp(start + parts.join('[\\\\/]+'), 'gi');
+}
+
+/**
  * The last lines of Git's own diagnostic, with credentials and the home directory
  * removed, so a person can see why an operation failed without it leaking a secret.
  */
@@ -27,10 +46,11 @@ export function gitDetail(diagnostic: string, home = homedir()) {
     .split(/\r\n|\r|\n/)
     .map((line) => line.trim())
     .filter((line) => line && !/^Cloning into /.test(line));
+  const homeAt = home ? homePattern(home) : undefined;
   return lines
     .slice(-4)
     .map((line) =>
-      (home ? line.split(home).join('~') : line)
+      (homeAt ? line.replace(homeAt, '~') : line)
         .replace(/([a-z][\w+.-]*:\/\/)[^/\s@]*@/gi, '$1***@')
         .replace(/\b(?:gh[oprsu]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,})/g, '***')
         .replace(/\b(authorization|password|token|secret)(\s*[:=]\s*)\S+/gi, '$1$2***')
