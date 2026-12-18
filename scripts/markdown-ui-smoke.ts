@@ -55,6 +55,9 @@ const note = [
   '',
 ].join('\n');
 await writeFile(path.join(root, 'problem.md'), note);
+// A note the editor writes in another form.
+const numbered = '1) one\n2) two\n\nTitle\n=====\n\nEND\n';
+await writeFile(path.join(root, 'numbered.md'), numbered);
 // A long note, whose Markdown is slow to write.
 const long = Array.from({ length: 2000 }, (_, n) => `Paragraph ${n + 1} of a long log.\n`).join(
   '\n',
@@ -228,6 +231,17 @@ try {
         .trimEnd(),
     );
 
+  // Undoing every change puts the file back as it was opened, not in the editor's form.
+  const numberedFile = path.join(root, 'numbered.md');
+  await page.getByRole('button', { name: 'numbered', exact: true }).click();
+  await editor.getByText('END', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('Z');
+  await expect.poll(() => readFile(numberedFile, 'utf8'), { timeout: 10000 }).toContain('ENDZ');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => readFile(numberedFile, 'utf8'), { timeout: 10000 }).toBe(numbered);
+  await expect(page.locator('.save-state[role="status"]')).toHaveText('保存済み');
+
   // A long note's Markdown is written once typing pauses, and on demand before it is left.
   const longFile = path.join(root, 'long.md');
   await page.getByRole('button', { name: 'long', exact: true }).click();
@@ -263,6 +277,7 @@ try {
           'typing in a list item and a table cell shows no source; typed links and marks become pieces',
           'a double click opens a piece as its text, Backspace removes it whole; only the formula shows its source',
           'the file keeps the text, with the edits',
+          'undoing every change puts the file back byte for byte',
           "a long note's edits are saved when typing pauses and before another note opens",
         ],
         errors,

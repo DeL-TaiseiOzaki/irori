@@ -849,6 +849,7 @@ export function Editor({
         if (dead) void crepe.destroy();
         else {
           ready = true;
+          crepe.editor.action((ctx) => writer.open(ctx.get(editorViewCtx).state.doc));
           crepe.setReadonly(readOnly);
           if (remembered)
             crepe.editor.action((ctx) => {
