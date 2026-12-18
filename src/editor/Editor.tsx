@@ -417,15 +417,20 @@ export function Editor({
     let left = remembered?.left ?? 0;
     let frame = 0;
     let cancelled = false;
+    // Until the saved place is applied (or a navigation or input takes over), the
+    // viewport is not the reader's: an empty editor clamps it near the top.
+    let applied = !positionKey;
     const cancelRestore = () => {
       cancelled = true;
       cancelAnimationFrame(frame);
     };
+    const editing = root.current;
     const onScroll = () => {
-      if (scroller) {
-        top = scroller.scrollTop;
-        left = scroller.scrollLeft;
-      }
+      // Once this editor has left the page, its scroller clamps to what remains, and
+      // React may clean the effect up only after that scroll is reported.
+      if (!scroller || !editing.isConnected || !(applied || cancelled)) return;
+      top = scroller.scrollTop;
+      left = scroller.scrollLeft;
     };
     cancelPositionRestore.current = cancelRestore;
     scroller?.addEventListener('scroll', onScroll);
@@ -437,6 +442,7 @@ export function Editor({
       if (!positionKey) return;
       frame = requestAnimationFrame(() => {
         if (dead || cancelled) return;
+        applied = true;
         if (scroller) {
           scroller.scrollTop = remembered?.top ?? 0;
           scroller.scrollLeft = remembered?.left ?? 0;
