@@ -30,8 +30,9 @@ import { ModelCatalog } from './models';
 import { CommandCatalog, codexSkills, commandWords } from './commands';
 import { ConfigApprovals, type ConfigPlace, type FoundConfig } from './config-approval';
 import { handOffTaskLimit, iroriBridge } from './irori-bridge';
+import { ReportedError } from './command-bridge';
 import type { HandOff, HandOffResult, HandedTask, RemoteVaults } from './remote-vaults';
-import { handOffCall, handOffRun } from './hand-off-model';
+import { handOffCalls, handOffRun, type HandOffRun } from './hand-off-model';
 import type { ModelChoice } from '../domain/agent-effort';
 import { isReachCommand, reachVault } from './vault-reach';
 import type { NativeContext } from './adapter';
@@ -161,6 +162,7 @@ import {
   writeDecision,
   writeToolMatcher,
   type Delegation,
+  type HandedVault,
 } from './delegation';
 import { AttachmentStore } from './attachments';
 import { attachmentImageType, inlineImageByteLimit } from '../domain/attachments';
@@ -2539,34 +2541,72 @@ export class AgentService {
     ]);
   }
   /**
-   * One hand-off through `irori call`: a run of the named brain's
-   * vault agent in that brain, on your AI's CLI and model in the vault
-   * agent's default access, shown in that brain's own log. Your AI's log follows
-   * it as a task, and the command gets the run's words as its report.
+   * `irori call`: hand-offs from the irori agent's run, each a run of the named
+   * vault's agent in that vault, shown in the vault's own log and followed in the
+   * irori agent's as a task. One hand-off is answered with its report. Several are
+   * checked together before any starts, run at once, and answered with each
+   * report under its vault's name (ADR 094). The irori agent may choose the vault
+   * agent's model and level for each task (ADR 093).
    */
-  /**
-   * `irori call [--model <model>] [--effort <level>] <vault> <task>`: one hand-off
-   * from the irori agent's run, answered with its report. The irori agent may
-   * choose the vault agent's model and level for the task (ADR 093).
-   */
-  private call(holder: Run, input: StartRun, words: string[], signal: AbortSignal) {
-    const { name, task, chosen } = handOffCall(words);
-    if (!name?.trim()) throw Error('Name a vault and a task: irori call <vault> "<task>".');
-    if (!task.trim()) throw Error('The task is empty.');
-    if (task.length > handOffTaskLimit)
-      throw Error(`A task is at most ${handOffTaskLimit} characters.`);
-    return this.handOff(holder, input, name.trim(), task, signal, chosen);
+  private async call(holder: Run, input: StartRun, words: string[], signal: AbortSignal) {
+    const calls = handOffCalls(words);
+    if (!calls.length || !calls[0].name.trim())
+      throw Error('Name a vault and a task: irori call <vault> "<task>".');
+    const several = calls.length > 1;
+    for (const { name, task } of calls) {
+      if (!task.trim())
+        throw Error(
+          several
+            ? `${JSON.stringify(name)} has no task. Follow each vault with its task, one argument in quotes: irori call <vault> "<task>" <vault> "<task>".`
+            : 'The task is empty.',
+        );
+      if (task.length > handOffTaskLimit)
+        throw Error(`A task is at most ${handOffTaskLimit} characters.`);
+    }
+    const why = (error: unknown) => (error instanceof Error ? error.message : String(error));
+    const brains = calls.map(({ name }) => {
+      try {
+        return vaultOf(holder.delegation!, name.trim());
+      } catch (error) {
+        if (!several) throw error;
+        throw Error(`${why(error)} Each vault is followed by its task, one argument in quotes.`);
+      }
+    });
+    const twice = brains.find((brain, index) => brains.indexOf(brain) !== index);
+    if (twice)
+      throw Error(
+        `The ${twice.name} vault is named twice. Hand one task at a time to a vault, and wait for its report before handing it another.`,
+      );
+    // Every hand-off of the call is checked before any starts.
+    const ready = await Promise.all(
+      calls.map(({ chosen }, index) =>
+        this.handOffTo(input, brains[index], chosen).catch((error) => {
+          throw several ? Error(`For ${brains[index].name}: ${why(error)}`) : error;
+        }),
+      ),
+    );
+    for (const { brain } of ready) this.mayHandOff(holder, brain, signal);
+    if (!several) return this.handOver(holder, input, ready[0], calls[0].task, signal);
+    const ended = await Promise.allSettled(
+      ready.map((to, index) => this.handOver(holder, input, to, calls[index].task, signal)),
+    );
+    const report = ended
+      .map((end, index) =>
+        end.status === 'fulfilled'
+          ? `irori: the report of ${ready[index].brain.name}\n${end.value}`
+          : `irori: no report from ${ready[index].brain.name}\n${why(end.reason)}`,
+      )
+      .join('\n\n');
+    const failed = ready.filter((_, index) => ended[index].status === 'rejected');
+    if (failed.length)
+      throw new ReportedError(
+        `${failed.length} of ${ready.length} hand-offs did not complete: ${failed.map(({ brain }) => brain.name).join(', ')}.`,
+        report,
+      );
+    return report;
   }
-  private async handOff(
-    holder: Run,
-    input: StartRun,
-    name: string,
-    task: string,
-    signal: AbortSignal,
-    chosen: ModelChoice = {},
-  ) {
-    const brain = vaultOf(holder.delegation!, name);
-    // A choice is checked against the CLI's list before anything starts.
+  /** A hand-off's vault and what it runs on, the call's choice checked first (ADR 093). */
+  private async handOffTo(input: StartRun, brain: HandedVault, chosen: ModelChoice) {
     const runOn = handOffRun(
       chosen.model === undefined && chosen.effort === undefined
         ? { models: [], custom: true }
@@ -2575,6 +2615,10 @@ export class AgentService {
       { model: input.model, effort: input.effort },
       chosen,
     );
+    return { brain, runOn };
+  }
+  /** Throws when a hand-off to `brain` cannot start now. */
+  private mayHandOff(holder: Run, brain: HandedVault, signal: AbortSignal) {
     if (holder.cancelled || signal.aborted) throw Error('The irori agent’s run has stopped.');
     if (!this.delegated.get(brain.scopeId)?.has(holder.id))
       throw Error(`The ${brain.name} vault is not handed to this request.`);
@@ -2587,6 +2631,15 @@ export class AgentService {
       throw Error(
         `The ${brain.name} agent is already working on a hand-off. Wait for its report before handing it another.`,
       );
+  }
+  /** Runs one hand-off that `mayHandOff` allowed, and answers with its report. */
+  private async handOver(
+    holder: Run,
+    input: StartRun,
+    { brain, runOn }: { brain: HandedVault; runOn: HandOffRun },
+    task: string,
+    signal: AbortSignal,
+  ) {
     const id = randomUUID();
     const delegate = (state: Delegate['state']) => ({
       delegate: { scopeId: brain.scopeId, task: id, state },

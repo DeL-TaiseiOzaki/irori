@@ -113,6 +113,28 @@ test(
 );
 
 test(
+  'one call hands tasks at once to a vault here and a vault on a host (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const { far, root, run, log } = await handing(t);
+    // Each marks that it began, then waits for the other's mark (ADR 094).
+    const task = (mine: string, other: string) =>
+      `'run: cd "${far.base}"; touch ${mine}-began; i=0; while [ ! -f ${other}-began ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; [ -f ${other}-began ] && echo ${mine}-saw-${other}'`;
+    const { done, mine } = await run(
+      `run: irori call Notes ${task('notes', 'code')} vault-code ${task('code', 'notes')}`,
+    );
+    await done;
+    assert.equal(mine().at(-1)?.outcome, 'completed', JSON.stringify(mine()));
+    const command = (await log(root)).find((call) => call.type === 'command');
+    assert.equal(command.code, 0, command.stderr);
+    assert.equal(
+      command.stdout,
+      'irori: the report of Notes\nnotes-saw-code\n\nirori: the report of Code\ncode-saw-notes\n',
+    );
+  },
+);
+
+test(
   'the irori agent reads a vault on a host on demand and sends it a file (protocol fixture)',
   posixOnly,
   async (t) => {

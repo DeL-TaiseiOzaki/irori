@@ -133,7 +133,16 @@ vault's rules, hooks or `CLAUDE.md`. irori no longer writes these files.
   HashiCorp Vault's CLI on the run's `PATH`.
 - Usage: `irori call [--model <model>] [--effort <level>] <vault agent or vault name> "<task>"`,
   or the task on standard input (the client reads it when only the name is
-  given, after any options). A name is
+  given, after any options). Several vaults, each followed by its task as one
+  argument, go in one call: `irori call <vault> "<task>" <vault> [--model <model>] "<task>"`
+  (ADR 094, `handOffCalls`). Options before the first vault are for every task,
+  options right after a vault for its task alone. irori checks every hand-off
+  before any starts, runs them at once, and prints each report after a line
+  `irori: the report of <vault>`. When one does not complete, the others'
+  reports are printed all the same, its reason under `irori: no report from
+  <vault>`, and the command exits non-zero (`ReportedError`). Claude Code runs
+  separate shell commands one after another unless it judges them read-only,
+  so a call per vault does not run them at once there. A name is
   a handed vault's vault agent name (`vault-<slug>`) or the vault's name when
   only one handed vault has it (`vaultOf`). The client waits without a
   deadline, prints the vault agent's report and exits 0; on failure it prints
@@ -156,7 +165,8 @@ vault's rules, hooks or `CLAUDE.md`. irori no longer writes these files.
   permission requests of a CLI without full access) also show with the irori
   agent, labelled with the vault, and an answer in either place reaches it. The vault is held by the irori agent's run; that
   run, and only it, may start hand-offs there. One hand-off at a time per
-  irori-agent run and vault; a second is refused until the first reports.
+  irori-agent run and vault; a second is refused until the first reports, and
+  a call that names a vault twice is refused.
   Stopping the hand-off stops only it. The run is an ordinary
   run of that vault, in a conversation of the vault's own for this irori
   agent conversation (`handedBy`, [CONVERSATIONS](CONVERSATIONS.md)): the first

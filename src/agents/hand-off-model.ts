@@ -2,28 +2,50 @@ import { agentModel } from '../domain/conversation';
 import { effortChoices, keptEffort, type ModelChoice } from '../domain/agent-effort';
 import type { AgentModels } from '../domain/types';
 
-/** The options `irori call` takes, before the vault or right after it (ADR 093). */
+/** The options `irori call` takes before a vault or right after it (ADR 093, 094). */
 const option = /^--(model|effort)(?:=(.*))?$/s;
 
-/** `irori call [--model <model>] [--effort <level>] <vault> "<task>"`, its words after `call`. */
-export function handOffCall(words: string[]) {
+/** One hand-off of an `irori call`: the vault as named, its task, and the choice made for it. */
+export interface HandOffCall {
+  name: string;
+  task: string;
+  chosen: ModelChoice;
+}
+
+/**
+ * `irori call [options] <vault> [options] "<task>" [<vault> [options] "<task>" ...]`,
+ * its words after `call` (ADR 094). Each vault is followed by its task, one
+ * argument. Options before the first vault are for every task, and options right
+ * after a vault are for its task alone. A lone vault's task may be missing: the
+ * client reads it from standard input.
+ */
+export function handOffCalls(words: string[]): HandOffCall[] {
   const rest = [...words];
-  const chosen: ModelChoice = {};
-  const options = () => {
+  const options = (into: ModelChoice) => {
     for (let match = option.exec(rest[0] ?? ''); match; match = option.exec(rest[0] ?? '')) {
       rest.shift();
       const name = match[1] as keyof ModelChoice;
       const value = (match[2] ?? rest.shift())?.trim();
       if (!value)
         throw Error(`--${name} needs a value: irori call --${name} <${name}> <vault> "<task>".`);
-      if (chosen[name] !== undefined) throw Error(`--${name} is given twice.`);
-      chosen[name] = value;
+      if (into[name] !== undefined) throw Error(`--${name} is given twice.`);
+      into[name] = value;
     }
   };
-  options();
-  const name = rest.shift();
-  options();
-  return { name, task: rest.join(' '), chosen };
+  const shared: ModelChoice = {};
+  options(shared);
+  const calls: HandOffCall[] = [];
+  while (rest.length) {
+    const name = rest.shift()!;
+    if (option.test(name))
+      throw Error(
+        `Options for one task go right after its vault: irori call <vault> ${name.split('=')[0]} <value> "<task>".`,
+      );
+    const own: ModelChoice = {};
+    options(own);
+    calls.push({ name, task: rest.shift() ?? '', chosen: { ...shared, ...own } });
+  }
+  return calls;
 }
 
 /** A hand-off's model and level, and whether its model was chosen for the task. */
