@@ -1273,6 +1273,10 @@ export function AgentColumn({
                     `${doc!.path} を相談の対象から外す`,
                     `Remove ${doc!.path} from the context`,
                   )}
+                  title={t(
+                    `${doc!.path} を相談の対象から外す`,
+                    `Remove ${doc!.path} from the context`,
+                  )}
                   disabled={sending}
                   onClick={() => setNoteOmitted(noteKey)}
                 >
@@ -1307,6 +1311,10 @@ export function AgentColumn({
                     <span className="context-chip-label">{source.path}</span>
                     <button
                       aria-label={t(
+                        `${source.path} を参照から外す`,
+                        `Remove ${source.path} from references`,
+                      )}
+                      title={t(
                         `${source.path} を参照から外す`,
                         `Remove ${source.path} from references`,
                       )}

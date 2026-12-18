@@ -994,6 +994,7 @@
   color: var(--cont);
 }
 .agent-panel .context-chip button:not(:where(.astryx-button)) {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1006,6 +1007,12 @@
   background: none;
   box-shadow: none;
   color: var(--tx-3);
+}
+/* The × stays small; what takes the click reaches 24 px (#994). */
+.agent-panel .context-chip button:not(:where(.astryx-button))::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
 }
 .agent-panel .context-chip button:not(:where(.astryx-button)):hover {
   background: var(--color-overlay-hover);

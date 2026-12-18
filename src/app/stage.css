@@ -468,6 +468,7 @@ button.save-state > i {
   white-space: nowrap;
 }
 .stage-tab > .stage-tab-close {
+  position: relative;
   flex: none;
   display: grid;
   place-items: center;
@@ -481,6 +482,12 @@ button.save-state > i {
   transition:
     opacity 140ms var(--ease),
     background-color 140ms var(--ease);
+}
+/* The × stays small; what takes the click reaches 24 px (#994). */
+.stage-tab > .stage-tab-close::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
 }
 .stage-tab:hover > .stage-tab-close,
 .stage-tab.current > .stage-tab-close,
