@@ -41,7 +41,7 @@ Keep reusable instructions as [Schema skills](schema.md). Give work across vault
 
 The instruction box takes up to 32,000 characters.
 
-Choose **Reference** in the vault agent to inspect the open note or search this vault for another note by its text. Check the candidate’s heading and excerpt, then choose **Add as reference** to include the file in your request.
+Choose **Reference** in the vault agent to inspect the open note or search this vault for another note by its name or text. Check the candidate’s heading and excerpt, then choose **Add as reference** to include the file in your request.
 
 Type `/` in an empty instruction box to list what the CLI offers in this folder. Claude Code lists its commands and skills and runs them as in its terminal. Codex lists its skills with `/compact`, which summarizes the conversation so far, and `/review`, which reviews the uncommitted changes or follows the words after it; `$name` in your words also uses a Codex skill. Choose with the arrow keys and Enter, or keep typing to narrow the list. Other CLIs show no list.
 

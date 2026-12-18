@@ -39,6 +39,8 @@ export interface KnowledgeSearch {
   incomplete: boolean;
   /** The first of the files the search left unread, with the reason. */
   skipped?: SkippedFile[];
+  /** A text search's files whose names hold the query, closest first (#938). */
+  names?: string[];
 }
 
 /**

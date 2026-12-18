@@ -318,3 +318,29 @@ test('Search folds Unicode: decomposed, full-width and half-width text reads as 
   assert.equal(at.folded, true);
   assert.equal(textFinder('zzz')(line), undefined);
 });
+
+test('Files whose names hold the query are found by name, the closest first (#938)', async (t) => {
+  const { files, space, write } = await fixture(t);
+  await write('archive/old-ideas.md', 'nothing');
+  await write('project-ideas-list.md', 'nothing');
+  await write('ideas-2026.md', 'nothing');
+  await write('ideas.md', '# Notes\nnothing');
+  await write('body.md', 'ideas in the body');
+  await write('.hidden-ideas.md', 'nothing');
+  const result = await new SearchService(files).search(space.scopeId, 'IDEAS');
+  assert.deepEqual(result.names, [
+    'ideas.md',
+    'ideas-2026.md',
+    'project-ideas-list.md',
+    'archive/old-ideas.md',
+  ]);
+  assert.deepEqual(
+    result.hits.map((hit) => hit.path),
+    ['body.md'],
+  );
+  // Backlinks look at links only.
+  assert.equal(
+    (await new SearchService(files).backlinks(space.scopeId, 'ideas.md')).names,
+    undefined,
+  );
+});

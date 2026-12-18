@@ -30,8 +30,28 @@ export const searchLimits = {
   fileHits: 5,
   milliseconds: 5000,
 };
-/** The skipped files named in one result. */
+/** The skipped files named, and the file names matched, in one result. */
 const skippedListed = 100;
+const namesListed = 50;
+const namesKept = 1000;
+
+/** The file names that hold `query`: the query itself first, then those starting with it (#938). */
+function closestNames(paths: string[], query: string) {
+  const wanted = foldedText(query).toLowerCase();
+  const rank = (file: string) => {
+    const name = foldedText(path.posix.basename(file)).toLowerCase();
+    return name === wanted || name.replace(/\.[^.]*$/, '') === wanted
+      ? 0
+      : name.startsWith(wanted)
+        ? 1
+        : 2;
+  };
+  return paths
+    .map((file, index) => ({ file, index, rank: rank(file) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .slice(0, namesListed)
+    .map(({ file }) => file);
+}
 
 /** A match on one line: where it starts, what it reads, and a link's label. */
 interface LineMatch {
@@ -76,9 +96,21 @@ export class SearchService {
     const narrow = forms.every((form) => Array.from(form).length >= 3)
       ? forms.map((form) => `(${trigramQuery(form)})`).join(' OR ')
       : undefined;
-    return this.request(scopeId, 'search', query, (generation) =>
-      this.scan(scopeId, 'search', generation, query, textFilePattern, () => match, narrow),
-    );
+    const named = (name: string) => !!find(name);
+    return this.request(scopeId, 'search', query, async (generation) => {
+      const result = await this.scan(
+        scopeId,
+        'search',
+        generation,
+        query,
+        textFilePattern,
+        () => match,
+        narrow,
+        undefined,
+        named,
+      );
+      return result.names ? { ...result, names: closestNames(result.names, query) } : result;
+    });
   }
 
   /** Independent callers must not supersede the window's query or one another. */
@@ -155,6 +187,7 @@ export class SearchService {
     matcher: (path: string, text: string) => (line: string) => LineMatch | null,
     narrow?: string,
     backlinkKey?: string,
+    named?: (name: string) => boolean,
   ): Promise<KnowledgeSearch> {
     const space = this.files.get(scopeId);
     const scope = `${scopeId}:${kind}`;
@@ -173,6 +206,7 @@ export class SearchService {
       if ((result.skipped ??= []).length < skippedListed)
         result.skipped.push({ path: file, reason });
     };
+    const names: string[] = [];
     const current = () => {
       if (generation !== this.generations.get(scope))
         throw Error(t('新しい検索に切り替わりました。', 'A newer search replaced this one.'));
@@ -222,7 +256,10 @@ export class SearchService {
           if (entry.more) result.incomplete = true;
           if (entry.blocked || !searchable(space, entry.path)) continue;
           if (entry.directory) directories.push(entry.path);
-          else if (include.test(entry.path)) pending.push(entry);
+          else if (include.test(entry.path)) {
+            pending.push(entry);
+            if (named && names.length < namesKept && named(entry.name)) names.push(entry.path);
+          }
         }
         // One directory's files are stat'ed together: a checked file costs a stat,
         // not a read, and the stats overlap instead of taking turns.
@@ -357,6 +394,7 @@ export class SearchService {
         }
         if (more) result.hits[result.hits.length - 1].more = more;
       }
+      if (named) result.names = names;
       if (backlinkKey && !result.incomplete) {
         this.backlinksCache.delete(backlinkKey);
         this.backlinksCache.set(backlinkKey, { signature, result: structuredClone(result) });

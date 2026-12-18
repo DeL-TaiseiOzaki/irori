@@ -27,7 +27,7 @@ Case and full-width letters do not matter. Enter or F3 moves to the next match, 
 
 ## Search the workspace
 
-Use the app's search to find knowledge in the vaults open in your workspace. A note shows its first five matching lines and how many more it has. Case, full-width and half-width forms, and composed and decomposed characters do not matter. Choosing a result opens its note and owning vault. Files too large or not readable as text are not searched; the results name them.
+Use the app's search to find knowledge in the vaults open in your workspace. Notes whose file names match come first, then the lines that match in the text. A note shows its first five matching lines and how many more it has. Case, full-width and half-width forms, and composed and decomposed characters do not matter. Choosing a result opens its note and owning vault. Files too large or not readable as text are not searched; the results name them.
 
 This documentation site's search covers guide articles. It does not search notes on your computer or AI conversations.
 
