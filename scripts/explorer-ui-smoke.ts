@@ -99,6 +99,13 @@ try {
   expect(await readFile(path.join(root, 'main.py'), 'utf8')).toBe('print(42)');
   await createFile('Makefile', '');
   await expect(row(knowledge, 'Makefile')).toHaveAttribute('aria-current', 'page');
+  // Files at the root beside the knowledge folder stay on the vault's home, with the
+  // folder among them, as the tree shows them (#883).
+  await panel.locator('.brain-home-link').click();
+  const homeKnowledge = page.locator('.home-card.Knowledge_Base');
+  await expect(homeKnowledge).toContainText('main.py');
+  await expect(homeKnowledge).toContainText('Makefile');
+  await expect(homeKnowledge).toContainText('Knowledge_Base');
   await knowledge.getByRole('button', { name: 'Knowledge に新規作成' }).click();
   await menuItem('新しいファイル').click();
   await expect(destination).toHaveValue('Knowledge_Base');
