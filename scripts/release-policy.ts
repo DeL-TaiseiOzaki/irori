@@ -14,6 +14,8 @@ const notShipped = [
   /^docs\/(?!THIRD_PARTY_NOTICES\.md$)/,
   /^tests\//,
   /^website\//,
+  // The phone app (ADR 095) is built and versioned on its own; the desktop package never holds it.
+  /^mobile\//,
   /^\.github\/(?!workflows\/app\.yml$)/,
   /^scripts\/[^/]+-(smoke|acceptance)\.ts$/,
   /^scripts\/extension-compatibility\//,

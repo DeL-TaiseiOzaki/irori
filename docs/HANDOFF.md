@@ -30,7 +30,10 @@ requests are on GitHub and are not listed here.
   remote control is developed alongside mobile support, and a mobile client
   builds on its [protocol](REMOTE-CONTROL.md#protocol). Not in the first
   version: SSH-host vaults and the irori agent from the phone, notifications,
-  a relay for use without a shared network, and a native client.
+  and a relay for use without a shared network. The native client is an Expo
+  app in `mobile/` ([ADR 095](decisions/095-an-android-app-that-connects-directly.md)),
+  Android first over Tailscale; iOS, a release signing key, store listings and
+  the final application id wait for the owner.
 
 ## Not yet verified
 
@@ -53,7 +56,9 @@ requests are on GitHub and are not listed here.
   `GEMINI.md` and `.agents/rules` by itself is unconfirmed.
 - **Remote control on real phones** (0.3.58): pairing and operation were
   checked with Playwright's emulated iPhone against loopback only, not with
-  iOS Safari or Android Chrome over a home network or Tailscale.
+  iOS Safari or Android Chrome over a home network or Tailscale. The Android
+  app (ADR 095) was built into an APK and its logic tested against the real
+  listener, but not yet run on a phone.
 - **Older gates.** Google consent and real Drive mounts, Japanese IME on an
   installed build, a real `gh` on github.com and real model runs on every CLI
   are tracked in [ACCEPTANCE](ACCEPTANCE.md) and the history. Check whether a

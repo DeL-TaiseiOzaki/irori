@@ -45,6 +45,8 @@ test('Only paths that cannot reach the package are exempt from a release', () =>
     'scripts/release-source.ts',
     'scripts/extension-compatibility/example.ts',
     'website/manifest.ts',
+    'mobile/src/app/index.tsx',
+    'mobile/package.json',
     'scripts/start.mjs',
     '.github/workflows/release.yml',
     'README.md',
