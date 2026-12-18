@@ -34,6 +34,7 @@ import { retirementNotice, type SkillProblem, type SkillSummary } from '../domai
 import { t } from '../domain/i18n';
 import { baseName } from '../domain/paths';
 import { useDraft } from './useDraft';
+import { composerDraft } from '../domain/drafts';
 import { useLanguage } from './useLanguage';
 import { useResource } from './useResource';
 import { useWindowItems } from './useWindowItems';
@@ -270,17 +271,8 @@ export function AgentColumn({
     report,
   } = shared;
   // A vault column's draft is kept on the device; the irori agent's lives with the column.
-  const draft = useDraft(
-    !irori && space
-      ? {
-          scopeId: space.scopeId,
-          kind: 'composer',
-          agent,
-          ...(number > 1 ? { column: number } : {}),
-        }
-      : null,
-    space?.root,
-  );
+  const draftKey = !irori && space ? composerDraft(space.scopeId, agent, number) : null;
+  const draft = useDraft(draftKey, space?.root);
   const [localText, setLocalText] = useState('');
   const composer = irori
     ? {
@@ -392,7 +384,8 @@ export function AgentColumn({
   const conversation = useRef<HTMLDivElement>(null);
   const followConversation = useRef(true);
   const textarea = useRef<HTMLTextAreaElement>(null);
-  const attachments = useAttachments(report);
+  // Its files stay with its words while the window is open (#944).
+  const attachments = useAttachments(report, draftKey ? JSON.stringify(draftKey) : undefined);
   const commandMenu = useCommandMenu({
     scopeId,
     agentFolder: irori ? you?.root : undefined,

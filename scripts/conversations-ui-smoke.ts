@@ -175,6 +175,25 @@ try {
   await page.getByRole('button', { name: '選択したスペースを開く' }).click();
   await page.getByRole('button', { name: 'エージェント', exact: true }).click();
 
+  // A file attached to the next instruction stays with its words while the agents
+  // are hidden and shown again (#944).
+  const composer = panel(page).getByLabel('エージェントへの指示');
+  await composer.fill('添付を残す');
+  await panel(page)
+    .locator('.composer input[type=file]')
+    .setInputFiles({ name: 'kept.txt', mimeType: 'text/plain', buffer: Buffer.from('kept') });
+  const attached = panel(page).getByRole('list', { name: '添付ファイル' });
+  await expect(attached).toContainText('kept.txt');
+  await expect(attached.locator('.attachment.pending')).toHaveCount(0);
+  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
+  await expect(panel(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'エージェント', exact: true }).click();
+  await expect(composer).toHaveValue('添付を残す');
+  await expect(attached).toContainText('kept.txt');
+  await attached.getByRole('button', { name: 'kept.txt を外す' }).click();
+  await expect(attached).toHaveCount(0);
+  await composer.fill('');
+
   // The record from before is one conversation, titled 以前の会話, with its events.
   await panel(page).getByRole('button', { name: '履歴', exact: true }).click();
   await expect(row(page, '以前の会話')).toHaveCount(1);
