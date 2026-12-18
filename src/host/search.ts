@@ -382,20 +382,26 @@ export class SearchService {
    * Walks the knowledge layer as the scan does — the same layer rules,
    * exclusions and entry and file limits — entering the directories `descend`
    * accepts, and hands each regular file `include` accepts to `visit` with its
-   * stats and a reader under the scan's guards. Says whether a limit or an
-   * unreadable directory cut the walk short.
+   * stats and a reader under the scan's guards. Says whether the walk was cut
+   * short (`incomplete`): by one of its limits (`limited`), or by the folders and
+   * files it could not read or list whole (`unchecked`, #976).
    */
   async walk(
     scopeId: string,
     include: (path: string) => boolean,
     descend: (path: string) => boolean,
     visit: (file: { path: string; stat: Stats; read: () => Promise<string> }) => Promise<void>,
-  ): Promise<{ incomplete: boolean }> {
+  ): Promise<{ incomplete: boolean; limited?: boolean; unchecked?: string[] }> {
     const space = this.files.get(scopeId);
     const directories = [''];
     let visited = 0;
     let files = 0;
-    let incomplete = false;
+    const unchecked: string[] = [];
+    const outcome = (limited: boolean) => ({
+      incomplete: limited || unchecked.length > 0,
+      ...(limited && { limited }),
+      ...(unchecked.length && { unchecked }),
+    });
     for (let position = 0; position < directories.length; position++) {
       const directory = directories[position];
       let entries;
@@ -403,14 +409,14 @@ export class SearchService {
         entries = await this.files.entries(scopeId, directory);
       } catch (error) {
         if (!directory) throw error;
-        incomplete = true;
+        unchecked.push(directory);
         continue;
       }
       const pending: Entry[] = [];
       for (const entry of entries) {
-        if (++visited > this.limits.entries) return { incomplete: true };
+        if (++visited > this.limits.entries) return outcome(true);
         // A folder listed in part was not checked whole (#916).
-        if (entry.more) incomplete = true;
+        if (entry.more) unchecked.push(directory);
         if (entry.blocked || !searchable(space, entry.path)) continue;
         if (entry.directory) {
           if (descend(entry.path)) directories.push(entry.path);
@@ -420,10 +426,10 @@ export class SearchService {
         pending.map((entry) => lstat(path.join(space.root, entry.path)).catch(() => undefined)),
       );
       for (const [slot, entry] of pending.entries()) {
-        if (++files > this.limits.files) return { incomplete: true };
+        if (++files > this.limits.files) return outcome(true);
         const stat = stats[slot];
         if (!stat?.isFile()) {
-          incomplete = true;
+          unchecked.push(entry.path);
           continue;
         }
         await visit({
@@ -436,7 +442,7 @@ export class SearchService {
         });
       }
     }
-    return { incomplete };
+    return outcome(false);
   }
 
   /**

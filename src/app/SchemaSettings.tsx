@@ -83,6 +83,16 @@ const kinds: Record<SchemaKind, { icon: IconName; name: () => string; one: () =>
 // A file at the root is shown by its name (`AGENTS.md`, `CLAUDE.md`); a knowledge folder's by the folder.
 const instructionsLabel = (file: string) =>
   rootInstructionFiles.includes(file) ? file : parentPath(file);
+/** The places a walk could not read: the first three, the vault's root as `/`, and how many more. */
+function uncheckedNote(places: string[]) {
+  const unique = [...new Set(places)];
+  const named = unique.slice(0, 3).map((place) => place || '/');
+  const rest = unique.length - named.length;
+  return t(
+    `確認できなかった場所: ${named.join('、')}${rest ? ` ほか ${rest} 件` : ''}`,
+    `Could not check: ${named.join(', ')}${rest ? ` and ${rest} more` : ''}`,
+  );
+}
 const hookLabel = (hook: HookEntry) =>
   hook.matcher ? `${hook.event} · ${hook.matcher}` : hook.event;
 /**
@@ -161,9 +171,12 @@ export function SchemaList({
         title: file,
         path: file,
       })),
+      // A limit reached, or which folders could not be read (#976).
       note: settings.incomplete
         ? t('上限到達・一部未確認', 'Limit reached, some unchecked')
-        : undefined,
+        : settings.unchecked?.length
+          ? uncheckedNote(settings.unchecked)
+          : undefined,
     },
     {
       kind: 'skill',

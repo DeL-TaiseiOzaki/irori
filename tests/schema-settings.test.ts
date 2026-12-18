@@ -14,7 +14,7 @@ import {
 } from '../src/domain/schema-settings';
 import { hostArguments } from '../src/domain/host-requests';
 import { FileService, hash } from '../src/host/files';
-import { SearchService } from '../src/host/search';
+import { SearchService, searchLimits } from '../src/host/search';
 import { SchemaSettingsService } from '../src/host/schema-settings';
 import { parseSkill } from '../src/host/skills';
 
@@ -414,4 +414,29 @@ test('The Schema settings requests cross the boundary validated', () => {
   assert.equal(hostArguments.moveSkill.safeParse([id, 'distill', null]).success, true);
   assert.equal(hostArguments.moveSkill.safeParse([id, 'distill', '../x']).success, false);
   assert.equal(hostArguments.moveSkill.safeParse([id, '../x', 'distill']).success, false);
+});
+
+test('The instructions say which folders could not be read, and a limit only when one is reached (#976)', async (t) => {
+  const base = await mkdtemp(path.join(tmpdir(), 'irori-schema-unread-'));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const root = path.join(base, 'KB');
+  await mkdir(path.join(root, 'Knowledge_Base', 'readable'), { recursive: true });
+  await mkdir(path.join(root, 'Knowledge_Base', 'unreadable'), { recursive: true });
+  const files = new FileService(path.join(base, 'device'));
+  await files.init();
+  const id = (await files.register(root, 'KB', 'personal')).scopeId;
+  const entries = files.entries.bind(files);
+  files.entries = async (scopeId, directory) => {
+    if (directory === 'Knowledge_Base/unreadable')
+      throw Object.assign(Error('EACCES: permission denied'), { code: 'EACCES' });
+    return entries(scopeId, directory);
+  };
+  const listing = await new SchemaSettingsService(files, new SearchService(files)).list(id);
+  assert.equal(listing.incomplete, undefined);
+  assert.deepEqual(listing.unchecked, ['Knowledge_Base/unreadable']);
+  const limited = await new SchemaSettingsService(
+    files,
+    new SearchService(files, { ...searchLimits, entries: 1 }),
+  ).list(id);
+  assert.equal(limited.incomplete, true);
 });

@@ -49,8 +49,10 @@ export interface SchemaSettings {
   attachments: Record<string, string[]>;
   /** Hook files one CLI keeps for itself and only it runs, such as `.codex/hooks.json`. */
   ownHooks?: string[];
-  /** A limit or an unreadable folder cut the knowledge walk short. */
+  /** A limit of the knowledge walk cut it short. */
   incomplete?: boolean;
+  /** The knowledge folders and files the walk could not read or list whole (#976). */
+  unchecked?: string[];
 }
 
 export type SettingKind = 'instructions' | 'rule' | 'settings' | 'skill';
