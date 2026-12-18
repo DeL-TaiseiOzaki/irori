@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Compartment, EditorState } from '@codemirror/state';
+import { Compartment, EditorState, type Transaction } from '@codemirror/state';
 import { keymap } from '@codemirror/view';
 import { HighlightStyle, highlightingFor, syntaxTree } from '@codemirror/language';
 import { historyField, undoDepth, undo, redo } from '@codemirror/commands';
@@ -79,4 +79,42 @@ test('Source filenames select real language parsers and unknown files remain pla
     assert.ok(syntaxTree(state).toString().includes(node), `${filename} should parse ${node}`);
   }
   assert.deepEqual(await languageForFilename('unknown.irori-unknown'), []);
+});
+
+/** The first binding of a key, in precedence order, as the editor would run it. */
+function boundTo(state: EditorState, key: string) {
+  return state
+    .facet(keymap)
+    .flat()
+    .find((binding) => binding.key === key);
+}
+
+test('Tab indents in the source view instead of leaving it, with or without assistance', () => {
+  for (const enabled of [false, true]) {
+    let state = EditorState.create({
+      doc: 'def f():\nx',
+      selection: { anchor: 10 },
+      extensions: [editingCore, assistanceExtensions(enabled, HighlightStyle.define([]))],
+    });
+    const tab = boundTo(state, 'Tab');
+    assert.ok(tab?.run, 'Tab is bound');
+    assert.ok(
+      tab.run({
+        state,
+        dispatch: (transaction: Transaction) => {
+          state = transaction.state;
+        },
+      } as never),
+    );
+    assert.equal(state.doc.toString(), 'def f():\n  x');
+    // Read-only text is not indented, so Tab moves on as it would elsewhere.
+    const readOnly = EditorState.create({
+      doc: 'x',
+      extensions: [editingCore, EditorState.readOnly.of(true)],
+    });
+    assert.equal(
+      boundTo(readOnly, 'Tab')!.run!({ state: readOnly, dispatch: () => {} } as never),
+      false,
+    );
+  }
 });

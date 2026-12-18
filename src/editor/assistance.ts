@@ -1,5 +1,6 @@
 import { EditorState, Prec, type Extension } from '@codemirror/state';
 import { keymap } from '@codemirror/view';
+import { indentWithTab } from '@codemirror/commands';
 import { HighlightStyle, LanguageDescription, syntaxHighlighting } from '@codemirror/language';
 import { markdown } from '@codemirror/lang-markdown';
 import { languages } from '@codemirror/language-data';
@@ -11,6 +12,9 @@ import { basicSetup, minimalSetup } from 'codemirror';
 export const editingCore = [
   minimalSetup,
   EditorState.allowMultipleSelections.of(true),
+  // Tab indents, as in every code editor and the note's own code blocks, instead of
+  // leaving the editor; Esc then Tab still moves focus on.
+  keymap.of([indentWithTab]),
   keymap.of(searchKeymap),
 ];
 const plainHighlight = HighlightStyle.define([]);
