@@ -1,3 +1,5 @@
+import { inlineMath, writtenCharacter } from './as-written';
+
 /*
  * A footnote mark, a wiki link or a callout's marker is one piece of a paragraph,
  * a list item or a table cell, kept as its exact text. The block around it is
@@ -24,9 +26,17 @@ const literalSyntax = /\[\[|^>\s*\[!|^\s*<|^\s*:::|\$\$|\{[%{]|\[\^[^\]]{1,256}\
 /** Frontmatter at a note's start; an opening `---` followed by a blank line is a divider. */
 const frontmatterBlock = /^(?:---\n(?![ \t]*\n)[\s\S]*?\n---|\+\+\+\n[\s\S]*?\n\+\+\+)(?:\n|$)/;
 
-export type PieceKind = 'footnote' | 'wiki' | 'embed' | 'callout';
+export type PieceKind = 'footnote' | 'wiki' | 'embed' | 'callout' | 'break' | 'math' | 'character';
+/** The pieces a note writes itself; the others are read as written (as-written.ts). */
+const notePieces = new Set<PieceKind>(['footnote', 'wiki', 'embed', 'callout']);
 /** What a piece shows: its kind, and the label a reader sees. */
 export function readPiece(value: string): { kind: PieceKind; label: string } {
+  // A `<br>` inside a line, written back as written (as-written.ts).
+  if (/^<br\s*\/?>$/i.test(value)) return { kind: 'break', label: '' };
+  // Inline math shows its source, as display math does; `\$` and `&nbsp;` their character.
+  if (new RegExp(`^${inlineMath.source}$`).test(value)) return { kind: 'math', label: value };
+  const character = writtenCharacter(value);
+  if (character !== undefined) return { kind: 'character', label: character };
   const callout = /^\[!([\w-]+)\]/.exec(value);
   if (callout) return { kind: 'callout', label: callout[1] };
   const footnote = new RegExp(`^${footnoteMark.source}$`).exec(value);
@@ -38,8 +48,14 @@ export function readPiece(value: string): { kind: PieceKind; label: string } {
   };
 }
 
-/** Pieces typed into a paragraph; a callout marker counts only where a callout opens. */
-export const typedPieces = new RegExp(`${inlinePieces.source}|${calloutMarker.source}`, 'g');
+/**
+ * Pieces typed into a paragraph; a callout marker counts only where a callout opens.
+ * Inline math typed, or opened and left, closes into a piece too, so it is saved as typed.
+ */
+export const typedPieces = new RegExp(
+  `${inlinePieces.source}|${calloutMarker.source}|${inlineMath.source}`,
+  'g',
+);
 
 export type Mdast = {
   type: string;
@@ -93,8 +109,11 @@ function toPieces(node: Mdast, written: string[]): boolean {
   const shown: Array<{ piece?: Mdast; value: string }> = [];
   const collect = (parent: Mdast) => {
     for (const child of parent.children ?? []) {
-      if (child.type === 'iroriInline') shown.push({ piece: child, value: child.value! });
-      else if (child.type === 'inlineCode' || child.type === 'code' || child.type === 'html')
+      // Pieces read as written (a `<br>`, math) are not the pieces the note's text writes.
+      if (child.type === 'iroriInline') {
+        if (notePieces.has(readPiece(child.value!).kind))
+          shown.push({ piece: child, value: child.value! });
+      } else if (child.type === 'inlineCode' || child.type === 'code' || child.type === 'html')
         for (const [value] of (child.value ?? '').matchAll(writtenPieces)) shown.push({ value });
       else collect(child);
     }
@@ -119,18 +138,29 @@ export function preserveTree(tree: { children: unknown[] }, source: string) {
   tree.children = (tree.children as Mdast[]).flatMap((node) => {
     const start = node.position?.start.offset ?? 0;
     const end = node.position?.end.offset ?? start;
+    // Each block made here keeps its place in the text, so an unchanged one is
+    // written back as that text (unchanged.ts).
     if (frontmatter && start < frontmatter.length)
-      return start === 0 ? [{ type: 'iroriLiteral', value: frontmatter.trimEnd() }] : [];
+      return start === 0
+        ? [
+            {
+              type: 'iroriLiteral',
+              value: frontmatter.trimEnd(),
+              position: { start: { offset: 0 }, end: { offset: frontmatter.trimEnd().length } },
+            },
+          ]
+        : [];
     const raw = source.slice(start, end);
     // Crepe serializes empty paragraphs as HTML breaks; display document spacing.
-    if (/^<br\s*\/?>(?:\s*)$/i.test(raw.trim())) return [{ type: 'paragraph', children: [] }];
+    if (/^<br\s*\/?>(?:\s*)$/i.test(raw.trim()))
+      return [{ type: 'paragraph', children: [], position: node.position }];
     if (node.type === 'code' || !literalSyntax.test(raw)) return [node];
     // A definition, `[^name]: text`, is the editor's footnote block; its name is no piece.
     const body = node.type === 'footnoteDefinition' ? raw.replace(/^\[\^[^\]\s]+\]:/, '') : raw;
     const written = [...body.matchAll(writtenPieces)].map((match) => match[0]);
     if (!literalSyntax.test(body.replace(writtenPieces, '')) && toPieces(node, written))
       return [node];
-    return [{ type: 'iroriLiteral', value: raw }];
+    return [{ type: 'iroriLiteral', value: raw, position: node.position }];
   });
 }
 

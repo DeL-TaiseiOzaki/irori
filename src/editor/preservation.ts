@@ -32,6 +32,9 @@ export const pieceClass = {
   wiki: 'wiki-link',
   embed: 'wiki-link wiki-embed',
   callout: 'callout-marker',
+  break: 'html-break',
+  math: 'math-inline',
+  character: 'written-character',
 };
 /** A footnote mark, wiki link or callout marker: one piece, written back as its text. */
 export const inlinePiece = $node('irori_inline', () => ({

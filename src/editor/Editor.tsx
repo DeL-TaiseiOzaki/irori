@@ -11,12 +11,7 @@ import { placeholder } from '@milkdown/crepe/feature/placeholder';
 import { table } from '@milkdown/crepe/feature/table';
 import { toolbar as toolbarFeature } from '@milkdown/crepe/feature/toolbar';
 import { languages } from '@codemirror/language-data';
-import {
-  serializerCtx,
-  editorViewCtx,
-  remarkCtx,
-  remarkStringifyOptionsCtx,
-} from '@milkdown/kit/core';
+import { serializerCtx, editorViewCtx, remarkCtx } from '@milkdown/kit/core';
 import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
 import { Decoration, DecorationSet, type EditorView as RichView } from '@milkdown/kit/prose/view';
 import {
@@ -31,7 +26,7 @@ import {
 import { $prose } from '@milkdown/kit/utils';
 import { inlinePiece, literalBlock, preserveBlocks, documentEncoding } from './preservation';
 import { calloutView, pieceTyping } from './piece-editing';
-import { writingStyle } from './pieces';
+import { asWritten, configureWriting } from './fidelity';
 import { mermaidPreview } from './mermaid';
 import { embedView, imageAlt, imageOnEmptyLine } from './images';
 import { clipboardOptions } from './clipboard';
@@ -751,11 +746,9 @@ export function Editor({
       });
     crepe.editor
       .config((ctx) => {
-        // An edit writes lists and dividers as the note already does.
-        ctx.update(remarkStringifyOptionsCtx, (options) => ({
-          ...options,
-          ...writingStyle(encoding.body),
-        }));
+        // An edit writes the note as the note already does: lists, dividers,
+        // headings, fences and escapes only where Markdown needs them.
+        configureWriting(ctx, encoding.body);
         ctx.update(codeBlockConfig.key, (config) => ({
           ...config,
           // Crepe installs basicSetup unconditionally. Move that bundle into a
@@ -791,6 +784,7 @@ export function Editor({
       .use(literalBlock)
       .use(inlinePiece)
       .use(imageAlt)
+      .use(asWritten(encoding.body))
       .use(imageOnEmptyLine)
       .use(embedView(() => resolveImageRef.current))
       .use(literalView)

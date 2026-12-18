@@ -21,7 +21,8 @@ The visual editor writes headings, lists and task lists, quotes, tables, code bl
 
 - A `mermaid` code block shows its diagram. **Edit** shows the code, and **Diagram only** hides it again.
 - Footnotes (`[^name]`), wiki links (`[[page|label]]`), and callouts (`> [!note] Title`) show as a reader sees them. Typing `]]` or `]` turns what you typed into a wiki link or footnote mark. Double-click one to edit its text; Backspace removes it whole.
-- The file keeps these marks exactly as written. Math, HTML, and other Markdown the editor cannot write back show their source when you click them.
+- The file keeps these marks exactly as written, as it does images inside a line, `<br>`, reference links, inline math (`$…$`, shown as written), escapes and character references. Display math, HTML, and other Markdown the editor cannot write back show their source when you click them.
+- An edit rewrites only the block you edited. The other blocks and the end of the file stay as written.
 
 Returning to a note in the same window restores your selection and scroll position. The visual editor and source view remember their positions separately. Opening a search result takes you to the match.
 
