@@ -324,6 +324,24 @@ try {
   await expect
     .poll(() => readFile(path.join(plainRoot, 'plain.md'), 'utf8'), { timeout: 10000 })
     .toBe(`---\ntitle: Plain\n${longKey}: soon\ntags: [idea, draft]\n---\n\n# 宣言のないページ\n`);
+  // A long key and a long tag end in an ellipsis inside the block, with the whole text on hover;
+  // the note does not scroll sideways.
+  const key = properties.locator('.properties-key', { hasText: longKey });
+  await expect(key).toHaveAttribute('title', longKey);
+  expect(await key.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+  const longTag = `https://example.com/${'long-identifier-'.repeat(9)}end`;
+  await plainTags.fill(longTag);
+  await plainTags.press('Enter');
+  await expect(properties.locator('.properties-chip').last()).toHaveAttribute('title', longTag);
+  const sideways = () =>
+    page.evaluate(() => {
+      const scroll = document.querySelector('.document-scroll')!;
+      return scroll.scrollWidth - scroll.clientWidth;
+    });
+  expect(await sideways()).toBeLessThanOrEqual(0);
+  await expect(
+    properties.getByRole('button', { name: `${longTag} を外す`, exact: true }),
+  ).toBeInViewport();
 
   if (errors.length) throw Error(`Renderer errors: ${errors.join('\n')}`);
   console.log(

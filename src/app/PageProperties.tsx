@@ -289,7 +289,9 @@ export function PageProperties({
                 return (
                   <div key={key} className="properties-row" data-missing={missing || undefined}>
                     <dt>
-                      {label(key)}
+                      <span className="properties-key" title={key}>
+                        {label(key)}
+                      </span>
                       {missing && (
                         <span className="properties-required">{t('必須', 'Required')}</span>
                       )}
@@ -750,8 +752,8 @@ function Chips({
   return (
     <span className="properties-chips">
       {value.map((item) => (
-        <span key={item} className="properties-chip">
-          {item}
+        <span key={item} className="properties-chip" title={item}>
+          <span className="properties-chip-text">{item}</span>
           {!readOnly && (
             <button
               type="button"
