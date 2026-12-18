@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { SearchService, searchLimits } from '../src/host/search';
 import { dispatchHost, type HostHandlers } from '../src/domain/host-requests';
+import { textFinder } from '../src/domain/search';
 
 async function fixture(t: TestContext) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori search '));
@@ -254,4 +255,34 @@ test('Long matching lines keep the literal match in the preview, and IPC rejects
   dispatchHost(handlers, 'search', [space.scopeId, ' needle ']);
   assert.deepEqual(calls, [[space.scopeId, 'needle']]);
   await assert.rejects(new SearchService(files).search('unknown-scope', 'needle'), /Unknown space/);
+});
+
+test('Search folds Unicode: decomposed, full-width and half-width text reads as typed (#974)', async (t) => {
+  const { files, space, write } = await fixture(t);
+  await write('nfd.md', '# 会議\nがいぎ の記録\nLe café et l’été\n'.normalize('NFD'));
+  await write('wide.md', 'ＡＢＣ の表\nｶﾞｲｷﾞ\n');
+  const search = new SearchService(files);
+  const found = async (query: string) =>
+    (await search.search(space.scopeId, query)).hits.map(({ path, line, match }) => ({
+      path,
+      line,
+      ...(match !== undefined && { match }),
+    }));
+  assert.deepEqual(await found('がいぎ'), [
+    { path: 'nfd.md', line: 2, match: 'がいぎ'.normalize('NFD') },
+  ]);
+  assert.deepEqual(await found('été'), [
+    { path: 'nfd.md', line: 3, match: 'été'.normalize('NFD') },
+  ]);
+  // What already matched as written still does, with nothing more to say.
+  assert.deepEqual(await found('cafe'), [{ path: 'nfd.md', line: 3 }]);
+  assert.deepEqual(await found('abc'), [{ path: 'wide.md', line: 1, match: 'ＡＢＣ' }]);
+  assert.deepEqual(await found('ＡＢＣ'), [{ path: 'wide.md', line: 1 }]);
+  assert.deepEqual(await found('ガイギ'), [{ path: 'wide.md', line: 2, match: 'ｶﾞｲｷﾞ' }]);
+  // The match stands where it is in the line as written.
+  const line = 'Le café et l’été'.normalize('NFD');
+  const at = textFinder('ÉTÉ')(line)!;
+  assert.equal(line.slice(at.index, at.index + at.text.length), 'été'.normalize('NFD'));
+  assert.equal(at.folded, true);
+  assert.equal(textFinder('zzz')(line), undefined);
 });

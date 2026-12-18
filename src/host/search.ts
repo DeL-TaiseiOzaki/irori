@@ -4,7 +4,7 @@ import path from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { linksTo, samePath } from '../domain/note-links';
 import { classify } from '../domain/scopes';
-import { searchQuery, type KnowledgeSearch } from '../domain/search';
+import { foldedText, searchQuery, textFinder, type KnowledgeSearch } from '../domain/search';
 import type { Entry, Space } from '../domain/types';
 import { FileService, hash, textFilePattern, utf8Text } from './files';
 import { textFileByteLimit } from '../domain/viewers';
@@ -22,6 +22,15 @@ export const searchLimits = {
   hits: 200,
   milliseconds: 5000,
 };
+
+/** A match on one line: where it starts, what it reads, and a link's label. */
+interface LineMatch {
+  index: number;
+  0: string;
+  groups?: { label?: string };
+  /** Only folding made the query match (#974). */
+  folded?: boolean;
+}
 
 function searchable(space: Space, relative: string) {
   return (
@@ -44,20 +53,21 @@ export class SearchService {
 
   async search(scopeId: string, input: string): Promise<KnowledgeSearch> {
     const query = searchQuery.parse(input);
-    // Escaping makes the query a literal string, including regex punctuation.
-    const match = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu');
+    // The query is a literal string, including regex punctuation, matched as typed
+    // and folded (#974).
+    const find = textFinder(query);
+    const match = (line: string): LineMatch | null => {
+      const found = find(line);
+      return found ? { index: found.index, 0: found.text, folded: found.folded } : null;
+    };
     // Trigrams need three characters; a shorter query reads every indexed text.
-    const narrow = Array.from(query).length >= 3 ? trigramQuery(query) : undefined;
+    // Both forms narrow: the index holds each text as written and folded.
+    const forms = [...new Set([query, foldedText(query)])];
+    const narrow = forms.every((form) => Array.from(form).length >= 3)
+      ? forms.map((form) => `(${trigramQuery(form)})`).join(' OR ')
+      : undefined;
     return this.request(scopeId, 'search', query, (generation) =>
-      this.scan(
-        scopeId,
-        'search',
-        generation,
-        query,
-        textFilePattern,
-        () => (line) => match.exec(line),
-        narrow,
-      ),
+      this.scan(scopeId, 'search', generation, query, textFilePattern, () => match, narrow),
     );
   }
 
@@ -132,7 +142,7 @@ export class SearchService {
     generation: number,
     query: string,
     include: RegExp,
-    matcher: (path: string, text: string) => (line: string) => RegExpExecArray | null,
+    matcher: (path: string, text: string) => (line: string) => LineMatch | null,
     narrow?: string,
     backlinkKey?: string,
   ): Promise<KnowledgeSearch> {
@@ -318,6 +328,7 @@ export class SearchService {
             line: line + 1,
             preview: `${start ? '…' : ''}${lines[line].slice(start, end)}${end < lines[line].length ? '…' : ''}`,
             ...(label !== undefined && { label, column: found.index }),
+            ...(found.folded && { match: found[0] }),
           });
           if (result.hits.length >= this.limits.hits) {
             result.incomplete = true;

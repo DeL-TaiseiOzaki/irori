@@ -136,7 +136,8 @@ export function SearchPanel({
     setOpening(true);
     setError('');
     try {
-      await onOpen(hitScopeId, hit, searchedQuery);
+      // A line matched only once folded is found again by what it reads (#974).
+      await onOpen(hitScopeId, hit, hit.match ?? searchedQuery);
     } catch (error) {
       setError(errorText(error));
     } finally {
@@ -431,7 +432,7 @@ function Hits({
             endContent={<small>{t(`${hit.line} 行目`, `Line ${hit.line}`)}</small>}
             description={
               <span className="search-result-preview">
-                <Marked text={hit.preview} query={query} />
+                <Marked text={hit.preview} query={hit.match ?? query} />
               </span>
             }
           />

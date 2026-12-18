@@ -14,6 +14,11 @@ export interface SearchHit {
   /** A link's visible text as written and where it starts on the line; text search has neither. */
   label?: string;
   column?: number;
+  /**
+   * The text on the line as written that the query matched, when only folding
+   * made it match: decomposed, full-width or half-width forms (#974).
+   */
+  match?: string;
 }
 
 export interface KnowledgeSearch {
@@ -23,4 +28,58 @@ export interface KnowledgeSearch {
   scannedFiles: number;
   skippedFiles: number;
   incomplete: boolean;
+}
+
+/**
+ * Text as the body search compares it: compatibility-normalized, so decomposed,
+ * full-width and half-width forms read as what is typed (#974).
+ */
+export const foldedText = (text: string) => text.normalize('NFKC');
+
+const literal = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu');
+const ascii = /^[\x00-\x7f]*$/;
+let graphemes: Intl.Segmenter | undefined;
+
+/**
+ * Finds `query` in a line as the body search does: literally, ignoring case, and
+ * with both folded. Says where the match stands in the line as written and what
+ * it reads there; `folded` when the query as typed does not read so.
+ */
+export function textFinder(query: string) {
+  const exact = literal(query);
+  const folded = foldedText(query);
+  const pattern = folded === query ? exact : literal(folded);
+  return (line: string): { index: number; text: string; folded: boolean } | undefined => {
+    const direct = exact.exec(line);
+    if (direct) return { index: direct.index, text: direct[0], folded: false };
+    const near = pattern === exact ? null : pattern.exec(line);
+    if (near) return { index: near.index, text: near[0], folded: true };
+    // ASCII reads the same folded.
+    if (ascii.test(line)) return undefined;
+    const whole = foldedText(line);
+    if (whole === line || !pattern.test(whole)) return undefined;
+    // Each character as written, folded on its own, says where a match in the
+    // folded line starts and ends in the line as written.
+    graphemes ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+    let mapped = '';
+    const starts: number[] = [];
+    const ends: number[] = [];
+    for (const { segment, index } of graphemes.segment(line)) {
+      const piece = foldedText(segment);
+      for (let at = 0; at < piece.length; at++) {
+        starts.push(index);
+        ends.push(index + segment.length);
+      }
+      mapped += piece;
+    }
+    const at = pattern.exec(mapped);
+    // Folding piece by piece can differ from folding the whole line; the line stands then.
+    if (!at || !at[0].length) return { index: 0, text: line, folded: true };
+    const start = starts[at.index];
+    return {
+      index: start,
+      text: line.slice(start, ends[at.index + at[0].length - 1]),
+      folded: true,
+    };
+  };
 }

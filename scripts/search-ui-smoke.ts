@@ -147,9 +147,11 @@ try {
   await launcher.click();
   await expect(scope('参照KB')).toBeChecked();
   await scope('検索対象KB').check();
+  // Full-width letters read as the ASCII they fold to, and the text as written is marked (#974).
   await query.fill('ＯＲＢＩＴＡＬ');
   await submit.click();
-  await expect(results).toContainText('一致する本文はありません。');
+  await expect(results.locator('li')).toHaveCount(1);
+  await expect(results.locator('mark')).toHaveText(['ORBITAL']);
   await query.fill('a.*b');
   await submit.click();
   await expect(results.locator('li')).toHaveCount(1);
@@ -191,7 +193,7 @@ try {
   // Opening a hit switches the active brain; the panel still preselects it, not "all".
   await expect(scope('参照KB')).toBeChecked();
   await scope('すべての vault').check();
-  await query.fill('ＯＲＢＩＴＡＬ');
+  await query.fill('ＯＲＢＩＴＡＸ');
   await submit.click();
   await expect(results).toContainText('一致する本文はありません。');
   await scope('検索対象KB').check();

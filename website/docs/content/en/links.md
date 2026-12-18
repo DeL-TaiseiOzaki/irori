@@ -27,7 +27,7 @@ Case and full-width letters do not matter. Enter or F3 moves to the next match, 
 
 ## Search the workspace
 
-Use the app's search to find knowledge in the vaults open in your workspace. Choosing a result opens its note and owning vault.
+Use the app's search to find knowledge in the vaults open in your workspace. Case, full-width and half-width forms, and composed and decomposed characters do not matter. Choosing a result opens its note and owning vault.
 
 This documentation site's search covers guide articles. It does not search notes on your computer or AI conversations.
 

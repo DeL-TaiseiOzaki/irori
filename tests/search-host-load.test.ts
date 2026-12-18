@@ -240,7 +240,7 @@ test('Returning from an older index writer rebuilds rows without backlink candid
   const rebuilt = new DatabaseSync(filename);
   assert.equal(
     (rebuilt.prepare('PRAGMA user_version').get() as { user_version: number }).user_version,
-    2,
+    3,
   );
   rebuilt.close();
 });

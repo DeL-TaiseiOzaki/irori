@@ -163,9 +163,10 @@ test('Matching ignores case as the line matcher does, beyond ASCII and Unicode 6
       ['lower.md', 'upper.md'],
       query,
     );
+  // Full-width letters read as the ASCII they fold to (#974).
   assert.deepEqual(
-    (await service.search(space.scopeId, 'ORBITAL')).hits.map((hit) => hit.path),
-    [],
+    (await service.search(space.scopeId, 'ORBITAL')).hits.map((hit) => hit.path).sort(),
+    ['lower.md', 'upper.md'],
   );
 });
 
@@ -184,7 +185,7 @@ test('A file that is not a database, or from another schema version, is rebuilt'
   const rebuilt = new DatabaseSync(indexFile);
   assert.equal(
     (rebuilt.prepare('PRAGMA user_version').get() as { user_version: number }).user_version,
-    2,
+    3,
   );
   rebuilt.close();
   // Damage in a page only a query reads — the trigram index's own b-tree —
