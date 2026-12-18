@@ -16,6 +16,10 @@ export const editingCore = [
   // leaving the editor; Esc then Tab still moves focus on.
   keymap.of([indentWithTab]),
   keymap.of(searchKeymap),
+  // irori's find bar stands in for CodeMirror's panels. Its go-to-line panel would
+  // open untranslated and unstyled under the text, so its key opens nothing here,
+  // with or without the assistance's own copy of the search keys.
+  Prec.highest(keymap.of([{ key: 'Mod-Alt-g', run: () => true }])),
 ];
 const plainHighlight = HighlightStyle.define([]);
 

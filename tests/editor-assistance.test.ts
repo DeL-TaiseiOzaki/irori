@@ -5,6 +5,7 @@ import { keymap } from '@codemirror/view';
 import { HighlightStyle, highlightingFor, syntaxTree } from '@codemirror/language';
 import { historyField, undoDepth, undo, redo } from '@codemirror/commands';
 import { tags } from '@lezer/highlight';
+import { gotoLine } from '@codemirror/search';
 import { assistanceExtensions, editingCore, languageForFilename } from '../src/editor/assistance';
 
 test('Assistance reconfiguration preserves text, selections, history, readonly and search', () => {
@@ -116,5 +117,18 @@ test('Tab indents in the source view instead of leaving it, with or without assi
       boundTo(readOnly, 'Tab')!.run!({ state: readOnly, dispatch: () => {} } as never),
       false,
     );
+  }
+});
+
+test("Ctrl+Alt+G opens no go-to-line panel: irori's find bar stands in for CodeMirror's panels", () => {
+  for (const enabled of [false, true]) {
+    const state = EditorState.create({
+      doc: 'one\ntwo\n',
+      extensions: [editingCore, assistanceExtensions(enabled, HighlightStyle.define([]))],
+    });
+    const binding = boundTo(state, 'Mod-Alt-g');
+    assert.ok(binding?.run);
+    assert.notEqual(binding.run, gotoLine);
+    assert.equal(binding.run({ state, dispatch: () => {} } as never), true);
   }
 });
