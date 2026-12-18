@@ -11,6 +11,7 @@ import {
   symlink,
   readdir,
   chmod,
+  utimes,
 } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
@@ -697,4 +698,42 @@ test('past 4,000 changes the status lists staged files first, counts the rest an
     /zz link\.md: .*(リンク|link)/,
   );
   assert.equal(git(root, 'log', '-1', '--format=%s'), 'First part of a large import');
+});
+
+test('a lock file an interrupted Git left is shown and removed only as seen, once quiet and not during a run', async (t) => {
+  const { files, space, root } = await fixture(t);
+  const id = space.scopeId;
+  let running = false;
+  const service = new GitService(files, (scopeId, tree) => !(running && tree && scopeId === id));
+  t.after(() => service.close());
+  const lock = path.join(root, '.git', 'index.lock');
+  await writeFile(path.join(root, 'other.md'), 'Changed while locked\n');
+  await writeFile(lock, '');
+  const long = new Date(Date.now() - 10 * 60_000);
+  await utimes(lock, long, long);
+  let state = await service.status(id);
+  assert.equal(state.lock, long.toISOString());
+  // Git's own refusal names the lock and what to do.
+  const diff = await service.diff(id, 'other.md', false);
+  await assert.rejects(service.stage(id, 'other.md', true, diff.version), /index\.lock/);
+
+  // Only the lock the person saw, never while an agent may be running Git in the vault.
+  await assert.rejects(service.removeLock(id, new Date().toISOString()), /確認後に|changed after/);
+  running = true;
+  await assert.rejects(service.removeLock(id, state.lock!), /エージェント|agent/);
+  running = false;
+  // A lock changed moments ago may be a running Git's.
+  await writeFile(lock, '');
+  state = await service.status(id);
+  await assert.rejects(service.removeLock(id, state.lock!), /少し前|moments ago/);
+  await readFile(lock);
+
+  await utimes(lock, long, long);
+  state = await service.removeLock(id, (await service.status(id)).lock!);
+  assert.equal(state.lock, undefined);
+  await assert.rejects(readFile(lock), { code: 'ENOENT' });
+  await stage(service, id, 'other.md');
+  assert.equal(git(root, 'diff', '--cached', '--name-only'), 'other.md');
+  // Gone already is fine.
+  assert.equal((await service.removeLock(id, long.toISOString())).lock, undefined);
 });

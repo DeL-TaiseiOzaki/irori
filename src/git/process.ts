@@ -90,7 +90,10 @@ export class GitError extends Error {
                   'The commit author name and email are not set.',
                 )
               : /index.lock|another git process/i.test(diagnostic)
-                ? t('別の Git 操作が実行中です。', 'Another Git operation is running.')
+                ? t(
+                    'Git のロックファイル（index.lock）があるため、実行できませんでした。別の Git 操作が終わるのを待ってください。どの Git も動いていなければ、中断された Git 操作が残したものです。',
+                    "Git's lock file (index.lock) is in the way. Wait for the other Git operation to finish; if no Git program is running, an interrupted one left it behind.",
+                  )
                 : /could not resolve|unable to access|connection|repository not found|could not read from remote/i.test(
                       diagnostic,
                     )

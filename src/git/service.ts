@@ -72,6 +72,8 @@ const conflictCodes = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']);
 const diffOptions = ['--no-ext-diff', '--no-textconv', '--no-renames', '--no-color'];
 /** How many changes a status lists; staging takes as many paths at once. */
 const listedChanges = 4000;
+/** A lock file changed more recently than this may be a running Git's, and is not removed. */
+const lockQuiet = 30_000;
 const stale = () =>
   Error(
     t(
@@ -617,6 +619,15 @@ export class GitService {
       throw error;
     }
   }
+  /** The index's lock file, while there is one. */
+  private async indexLock(directory: string) {
+    try {
+      return await fs.lstat(path.join(directory, 'index.lock'));
+    } catch (error) {
+      if (isMissing(error)) return undefined;
+      throw error;
+    }
+  }
   private async operation(directory: string): Promise<GitStatus['operation']> {
     for (const name of [
       'rebase-merge',
@@ -745,12 +756,13 @@ export class GitService {
   }
   private async snapshot(s: Repo): Promise<GitStatus> {
     const directory = await this.gitDirectory(s);
-    const [head, branch, index, op, mergeHead] = await Promise.all([
+    const [head, branch, index, op, mergeHead, lock] = await Promise.all([
       this.optional(s, ['rev-parse', '--verify', 'HEAD']),
       this.optional(s, ['symbolic-ref', '--short', 'HEAD']),
       this.gitFile(directory, 'index'),
       this.operation(directory),
       this.gitFile(directory, 'MERGE_HEAD'),
+      this.indexLock(directory),
     ]);
     const [raw, stagedRaw, remote] = await Promise.all([
       this.git(s, [
@@ -845,6 +857,7 @@ export class GitService {
         ]),
       ),
       fetchedAt: this.fetched.get(s.root),
+      ...(lock && { lock: lock.mtime.toISOString() }),
     };
   }
   private async checked(s: Repo, version: string) {
@@ -1994,6 +2007,33 @@ export class GitService {
         ...detail,
       ].join('\n\n');
     }
+  }
+  /**
+   * Removes the index's lock file that an interrupted Git left behind, once the
+   * person has checked that no Git program is running (#910). Only the lock they
+   * saw, unchanged for a while, and never while irori's own Git or this vault's
+   * agents may be using the repository; a lock that is already gone is fine.
+   */
+  async removeLock(id: GitTarget, since: string): Promise<GitStatus> {
+    return this.mutateFiles(true, id, async (s) => {
+      const directory = await this.gitDirectory(s);
+      const lock = await this.indexLock(directory);
+      if (lock) {
+        if (!lock.isFile() || lock.mtime.toISOString() !== since) throw stale();
+        const age = Date.now() - lock.mtimeMs;
+        if (age >= 0 && age < lockQuiet)
+          throw Error(
+            t(
+              'ロックファイルは少し前に変わったばかりで、Git が使っている可能性があります。しばらく待ってから、もう一度確認してください。',
+              'The lock file changed only moments ago, so Git may be using it. Wait a little, then check again.',
+            ),
+          );
+        await fs.unlink(path.join(directory, 'index.lock')).catch((error) => {
+          if (!isMissing(error)) throw error;
+        });
+      }
+      return this.snapshot(s);
+    });
   }
   /** Makes a registered vault that is an ordinary folder a Git repository on `main`. */
   async init(id: string): Promise<GitStatus> {

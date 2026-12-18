@@ -4,7 +4,7 @@ import {
   type ElectronApplication,
   type Page,
 } from '@playwright/test';
-import { mkdtemp, mkdir, writeFile, readFile, rm, chmod, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm, chmod, symlink, utimes } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -482,6 +482,19 @@ try {
   await panel.getByRole('button', { name: '更新', exact: true }).click();
   await expect(panel.locator('.git-detached')).toHaveCount(0);
   await expect(panel.locator('.git-branch')).toContainText('main');
+  // A lock file an interrupted Git left says so, and goes after a confirmation (#910).
+  const lockFile = path.join(root, '.git', 'index.lock');
+  const longAgo = new Date(Date.now() - 10 * 60_000);
+  await writeFile(lockFile, '');
+  await utimes(lockFile, longAgo, longAgo);
+  await panel.getByRole('button', { name: '更新', exact: true }).click();
+  const lockNotice = panel.getByRole('region', { name: 'Git のロックファイル' });
+  await expect(lockNotice).toContainText('中断された Git 操作');
+  await lockNotice.getByRole('button', { name: 'ロックファイルを削除…', exact: true }).click();
+  await expect(lockNotice).toContainText('リポジトリが壊れる');
+  await lockNotice.getByRole('button', { name: 'ロックファイルを削除', exact: true }).click();
+  await expect(lockNotice).toHaveCount(0);
+  await expect(readFile(lockFile)).rejects.toMatchObject({ code: 'ENOENT' });
 
   // The branch's name switches the vault to another branch, here one only its remote has,
   // made from the peer's older main, and back.

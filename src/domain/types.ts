@@ -629,6 +629,11 @@ export interface HostAPI {
   gitSwitchBranch(target: GitTarget, branch: string, version: string): Promise<GitStatus>;
   /** Makes a vault that is an ordinary folder a Git repository on `main`. */
   gitInit(scopeId: string): Promise<GitStatus>;
+  /**
+   * Removes the index's lock file an interrupted Git left, the one seen at `since`
+   * (`GitStatus.lock`), once the person has checked that no Git program is running.
+   */
+  gitRemoveLock(target: GitTarget, since: string): Promise<GitStatus>;
   /** The account the GitHub CLI is signed in to and its organizations. */
   githubAccount(): Promise<import('./git').GitHubAccount>;
   /** Whether the GitHub CLI is installed and signed in (ADR 062). */

@@ -11,6 +11,8 @@ A commit records local history; it has not been sent to a remote yet. Partial st
 
 When there are more than 4,000 changes, **Changes** lists 4,000 of them, staged files first, and says how many more there are. Stage and commit those listed, and the rest appear. Add files you do not mean to commit to `.gitignore`.
 
+While Git's lock file (`index.lock`) is in the repository, nothing can be staged, committed or pulled, and **Changes** says so. If Git is running elsewhere, in a terminal, an editor or a sync tool, wait for it to finish. If none is, an interrupted Git left the file behind: choose **Remove the lock file…** and confirm. irori does not remove a lock that changed moments ago or while an agent runs in the vault.
+
 ## Without Git
 
 Without Git installed you can still create and open vaults and edit notes. **Changes** says Git is not installed, and history, sync and getting a vault from GitHub are unavailable. Once you install Git, **Start Git** appears there and begins that vault's history.

@@ -1,6 +1,6 @@
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { countLabel } from './display';
+import { countLabel, shortWhen } from './display';
 import { createPortal } from 'react-dom';
 import { kindWord, knowledgeFolder } from '../domain/layers';
 import { useEffect, useRef, useState } from 'react';
@@ -244,7 +244,8 @@ function RepositoryPanel({
     [resolution, setResolution] = useState('');
   const [confirmation, setConfirmation] = useState<GitSyncAction>();
   const [publishing, setPublishing] = useState(false),
-    [switching, setSwitching] = useState(false);
+    [switching, setSwitching] = useState(false),
+    [removingLock, setRemovingLock] = useState(false);
   const [history, setHistory] = useState<GitCommit[]>([]),
     [more, setMore] = useState(false),
     [commit, setCommit] = useState<GitCommit>(),
@@ -466,6 +467,8 @@ function RepositoryPanel({
         else setLoadingReview(false);
       });
   }, [selection, revision, tab, reviewRepeat]);
+  // A confirmation is for the lock it was asked about.
+  useEffect(() => setRemovingLock(false), [status?.lock]);
   async function loadHistory(append = false) {
     const page = await host.gitHistory(target, append ? history.length : 0);
     if (alive.current) {
@@ -832,6 +835,55 @@ function RepositoryPanel({
               )
             : t('rebase・cherry-pick 等が進行中です。', 'A rebase or cherry-pick is in progress.')}
         </p>
+      )}
+      {/* Git changes nothing while its index is locked: wait, or remove a lock left over (#910). */}
+      {status.lock && (
+        <div
+          className="git-notice git-warning git-lock"
+          role="region"
+          aria-label={t('Git のロックファイル', "Git's lock file")}
+        >
+          <p>
+            {t(
+              `Git のロックファイル（index.lock）があります（${shortWhen(status.lock)} に更新）。これがある間は、ステージ・commit・Pull などができません。ターミナル、エディタの Git 連携、Git のアプリ、同期ツールなどで Git が動いていれば、終わるまで待ってください。どれも動いていなければ、中断された Git 操作が残したもので、削除できます。`,
+              `Git's lock file (index.lock) is here (last changed ${shortWhen(status.lock)}). While it is, nothing can be staged, committed or pulled. If Git is running in a terminal, an editor's Git integration, a Git app or a sync tool, wait for it to finish. If none is running, an interrupted Git operation left it, and it can be removed.`,
+            )}
+          </p>
+          {removingLock ? (
+            <>
+              <p>
+                {t(
+                  'Git を使うプログラムがすべて終わっていることを確かめてから削除してください。動いている Git のロックファイルを削除すると、リポジトリが壊れることがあります。',
+                  'Make sure every program that uses Git has finished before removing it. Removing the lock file of a Git that is running can damage the repository.',
+                )}
+              </p>
+              <div className="actions">
+                <button type="button" disabled={busy} onClick={() => setRemovingLock(false)}>
+                  {t('戻る', 'Back')}
+                </button>
+                <Button
+                  variant="primary"
+                  label={t('ロックファイルを削除', 'Remove the lock file')}
+                  disabled={busy}
+                  onClick={() =>
+                    void perform(
+                      async () => {
+                        const next = await host.gitRemoveLock(target, status.lock!);
+                        setRemovingLock(false);
+                        return next;
+                      },
+                      t('ロックファイルを削除しました。', 'Removed the lock file.'),
+                    )
+                  }
+                />
+              </div>
+            </>
+          ) : (
+            <button type="button" disabled={busy} onClick={() => setRemovingLock(true)}>
+              {t('ロックファイルを削除…', 'Remove the lock file…')}
+            </button>
+          )}
+        </div>
       )}
       {!!status.omitted && tab === 'changes' && (
         <p className="git-notice git-warning" role="status">

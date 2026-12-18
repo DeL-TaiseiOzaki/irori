@@ -474,6 +474,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     gitSwitchBranch: (...args) => changed(gitScope(args[0]), () => git.switchBranch(...args)),
     gitResolve: (...args) => changed(gitScope(args[0]), () => git.resolve(...args)),
     gitInit: (id) => changed(id, () => git.init(id)),
+    gitRemoveLock: (...args) => changed(gitScope(args[0]), () => git.removeLock(...args)),
     gitSubmoduleInit: (...args) => changed(args[0], () => git.initSubmodules(...args)),
     gitSubmoduleAdd: (...args) => changed(args[0], () => git.addSubmodule(...args)),
     saveHostGitAuthor: async (scopeId, identity) => {

@@ -49,6 +49,11 @@ export interface GitStatus {
   initializable?: boolean;
   /** Git is not installed: the vault works as an ordinary folder until it is. */
   missing?: boolean;
+  /**
+   * When the index's lock file last changed, while there is one: a Git operation is
+   * running, or an interrupted one left it, and Git changes nothing until it is gone.
+   */
+  lock?: string;
 }
 export interface GitDiff {
   path: string;

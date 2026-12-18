@@ -158,6 +158,7 @@ export const hostArguments = {
   gitSwitchBranch: z.tuple([target, z.string().refine(isBranchName), version]),
   gitOpenRepository: z.tuple([target]),
   gitInit: z.tuple([id]),
+  gitRemoveLock: z.tuple([target, z.iso.datetime()]),
   githubAccount: z.tuple([]),
   githubStatus: z.tuple([]),
   githubRepositories: z.tuple([]),

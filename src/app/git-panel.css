@@ -105,6 +105,11 @@
 .git-notice.git-detached {
   margin: 0 12px 8px;
 }
+.git-lock .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 .git-toolbar {
   /* Its menu opens over the commit form below it. */
   position: relative;
