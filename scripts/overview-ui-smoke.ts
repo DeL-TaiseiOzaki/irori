@@ -379,6 +379,18 @@ try {
   for (const [index, [, right]] of names.slice(0, -1).entries())
     expect(right).toBeLessThanOrEqual(names[index + 1][0]);
   await page.screenshot({ path: 'test-results/irori-overview-long-map.png' });
+  await page.getByRole('radio', { name: '並列', exact: true }).click();
+  const longColumn = columns.getByRole('region', { name: longName, exact: true });
+  const columnWidth = (await longColumn.boundingBox())!.width;
+  expect(await longColumn.locator('.column-brain strong').evaluate(cut)).toBe(true);
+  for (const part of ['.column-head', '.column-cell'])
+    for (const box of await longColumn.locator(part).all())
+      expect((await box.boundingBox())!.width).toBeLessThanOrEqual(columnWidth + 1);
+  await expect(longColumn.locator('.ai-card')).toContainText('待機');
+  const connect = longColumn.getByRole('button', { name: 'フォルダを接続' });
+  await expect(connect).toBeVisible();
+  expect((await connect.boundingBox())!.width).toBeLessThanOrEqual(columnWidth);
+  await page.screenshot({ path: 'test-results/irori-overview-long-columns.png' });
   expect(errors).toEqual([]);
   console.log(
     'Overview UI passed: two brains running at once, switching during a run, a request answered after a switch and from the Overview, a background queue, stop/resume, sending and queueing from the Overview, map and columns, all-brains search read in the irori mode files view, its trees and editing in the vault. Protocol fixture only.',

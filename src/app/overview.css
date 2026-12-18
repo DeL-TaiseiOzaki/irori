@@ -498,6 +498,8 @@
   color: var(--cont);
 }
 .brain-column {
+  /* The column's one track is as wide as the column, not as its longest name. */
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   border-left: 1px solid var(--hair);
   background: var(--panel);

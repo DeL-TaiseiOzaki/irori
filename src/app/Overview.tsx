@@ -456,7 +456,7 @@ function BrainColumn({
         >
           <BrainTile space={space} size={30} />
           <span>
-            <strong>{space.name}</strong>
+            <strong title={space.name}>{space.name}</strong>
             {space.host ? (
               <small>
                 <RemoteVaultPlace space={space} />
