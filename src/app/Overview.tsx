@@ -23,6 +23,7 @@ import { agentAccessLabel, conversationAccess } from '../domain/agent-access';
 import { categoryIcon, categoryName } from '../domain/brains';
 import { board, mapLayout, noteLabel, referenceLinks, type MapHostArea } from '../domain/overview';
 import { t } from '../domain/i18n';
+import { clipEnd } from '../domain/clip-text';
 import { promptLimit } from '../domain/conversation';
 import { AgentRequest } from './AgentLog';
 import { eventTarget } from '../domain/agent-log';
@@ -159,7 +160,7 @@ function AiCard({
       ) : ai.running ? (
         <>
           <p className="ai-card-line shimmer">
-            {step ? step.text.slice(-160) : t('準備しています…', 'Getting ready…')}
+            {step ? clipEnd(step.text, 160) : t('準備しています…', 'Getting ready…')}
             {step && eventTarget(step.details) && (
               <span className="mono">{eventTarget(step.details)}</span>
             )}

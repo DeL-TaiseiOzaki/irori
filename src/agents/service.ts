@@ -167,6 +167,7 @@ import {
 import { AttachmentStore } from './attachments';
 import { attachmentImageType, inlineImageByteLimit } from '../domain/attachments';
 import { elicitationContent, elicitationQuestions } from '../domain/questions';
+import { clipStart } from '../domain/clip-text';
 type Reply = { allow: boolean; answers?: AgentAnswers };
 /** A file the person attached, as a run hands it to its CLI. */
 export interface Attached {
@@ -2680,7 +2681,7 @@ export class AgentService {
       access: defaultAgentAccess(input.agent, 'full-access'),
       task,
     };
-    const label = task.trim().split('\n')[0].slice(0, 120);
+    const label = clipStart(task.trim().split('\n')[0], 120);
     let started: HandOff;
     if (brain.host) {
       // The vault's agent runs on its host (ADR 061); the log names the task before the host answers.

@@ -1,6 +1,7 @@
 import { readPairingFragment } from '../domain/remote-envelope';
 import { appendConversationEvents, mergeHeldEvents } from '../domain/event-merge';
 import { eventTarget } from '../domain/event-target';
+import { clipStart } from '../domain/clip-text';
 import type {
   RemoteActivity,
   RemoteConversation,
@@ -391,7 +392,7 @@ function onAgent(event: AgentEvent) {
         scopeId: event.scopeId,
         conversationId: event.conversationId,
         type: event.type,
-        text: event.text.slice(0, 500),
+        text: clipStart(event.text, 500),
       });
   }
   const view = state.view;

@@ -7,6 +7,7 @@ import { z } from 'zod';
 import type { ConversationRow, Conversation } from '../domain/conversation';
 import { isDamaged } from '../domain/conversation';
 import { t } from '../domain/i18n';
+import { clipStart } from '../domain/clip-text';
 import {
   deriveKey,
   fromBase64Url,
@@ -461,7 +462,7 @@ export class RemoteControlService {
         scopeId,
         ...(event.conversationId && { conversationId: event.conversationId }),
         type: event.type,
-        text: event.text.slice(0, 500),
+        text: clipStart(event.text, 500),
       });
   }
 
