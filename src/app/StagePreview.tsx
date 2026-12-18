@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef } from 'react';
+import { lazy, Suspense, useId, useRef } from 'react';
 import { isPropertyPage } from '../domain/scopes';
 import { t } from '../domain/i18n';
 import { lineTarget, type SearchTarget } from '../editor/search-navigation';
@@ -38,6 +38,9 @@ export function StagePreview({
   onError: (error: unknown) => void;
 }) {
   const applied = useRef<number>(undefined);
+  // The editor is made again for each version of the file; it keeps this preview's own
+  // reading position, apart from the focused editor's and any other preview's.
+  const preview = useId();
   const read = useResource(() => host.read(space.scopeId, path), [space.scopeId, path], {
     refresh: revision,
   });
@@ -55,17 +58,18 @@ export function StagePreview({
       <Suspense fallback={<p className="hint">{t('開いています…', 'Opening…')}</p>}>
         {doc.viewer ? (
           <FileViewer
-            key={doc.hash}
+            key={`${doc.scopeId}:${doc.path}`}
             doc={{ ...doc, viewer: doc.viewer }}
             load={(scopeId, file) => host.viewerBytes(scopeId, file)}
             onExternal={() => void host.openExternal(doc.scopeId, doc.path).catch(onError)}
             onLink={(url) => void host.openUrl(url).catch(onError)}
           />
         ) : /\.csv$/i.test(path) && !target ? (
-          <CsvPreview key={doc.hash} text={doc.text} />
+          <CsvPreview key={`${doc.scopeId}:${doc.path}`} text={doc.text} />
         ) : (
           <PageEditor
             key={`${doc.hash}:${target?.n ?? 0}`}
+            positionKey={JSON.stringify([preview, doc.scopeId, doc.path])}
             page={!doc.cloud && isPropertyPage(space, path)}
             properties={null}
             text={doc.text}

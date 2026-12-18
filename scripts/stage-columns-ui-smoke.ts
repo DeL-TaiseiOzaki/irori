@@ -21,7 +21,11 @@ for (const name of ['Home', 'Paper']) {
   ids.push((await files.register(roots[name], name, 'personal')).scopeId);
 }
 const knowledge = (vault: string, rel: string) => path.join(roots[vault], 'Knowledge_Base', rel);
-await writeFile(knowledge('Home', 'alpha.md'), '# Alpha\n\nFirst page.\n');
+await writeFile(
+  knowledge('Home', 'alpha.md'),
+  '# Alpha\n\nFirst page.\n' +
+    Array.from({ length: 80 }, (_, i) => `\nParagraph ${i + 1} of a long page.\n`).join(''),
+);
 await writeFile(knowledge('Home', 'beta.md'), '# Beta\n');
 await writeFile(knowledge('Home', 'gamma.md'), '# Gamma\n');
 await writeFile(knowledge('Paper', 'paper.md'), '# Paper\n');
@@ -90,14 +94,22 @@ try {
   expect(await readFile(knowledge('Home', 'gamma.md'), 'utf8')).toContain(
     'Written in the second column',
   );
-  // A save in the focused column shows in another column showing the same file.
+  // A save in the focused column shows in another column showing the same file, which
+  // keeps the place its reader scrolled to (#925).
   await tabs(column(2)).first().click();
   await expect(column(2)).toHaveClass(/focused/);
   await expect(column(1).locator('.ProseMirror h1')).toHaveText('Alpha');
+  const reading = column(1).locator('.document-scroll');
+  await reading.getByText('Paragraph 40 of a long page.', { exact: true }).scrollIntoViewIfNeeded();
+  const place = await reading.evaluate((element) => element.scrollTop);
+  expect(place).toBeGreaterThan(0);
   await editor.click();
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.insertText('\nShared between columns\n');
   await expect(column(1).locator('.ProseMirror')).toContainText('Shared between columns');
+  await expect
+    .poll(() => reading.evaluate((element, place) => Math.abs(element.scrollTop - place), place))
+    .toBeLessThan(2);
 
   // Closing a tab of the column without the focus leaves the editor where it is.
   await column(1).getByRole('button', { name: 'alpha.md のタブを閉じる' }).click();
@@ -138,5 +150,5 @@ try {
 }
 expect(errors).toEqual([]);
 console.log(
-  'Stage columns UI passed: files opened as tabs, a column opened beside with the same file, new files went to the focused column, the editor moved to the column clicked after saving, another column showed the saved text, each vault kept its own columns, four was the limit, and closing the focused column moved the editor beside it.',
+  'Stage columns UI passed: files opened as tabs, a column opened beside with the same file, new files went to the focused column, the editor moved to the column clicked after saving, another column showed the saved text at the place its reader had scrolled to, each vault kept its own columns, four was the limit, and closing the focused column moved the editor beside it.',
 );
