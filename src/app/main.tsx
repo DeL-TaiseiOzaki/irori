@@ -261,6 +261,8 @@ import {
 import { errorText } from './ErrorMessage';
 import { hostEvents } from './host-events';
 const host = window.irori;
+/** How long closing the window waits for the note's save before going on with its draft kept. */
+const closingSaveLimit = 10_000;
 /**
  * A backlink points at a link on the line, a search hit at matching text and a
  * path in an agent's reply at a whole line; the notice says which.
@@ -1791,12 +1793,23 @@ function App() {
     const timer = setTimeout(() => void host.draft({ ...doc, text: buffer }).catch(report), 250);
     return () => clearTimeout(timer);
   }, [doc, buffer, dirty]);
+  // The latest render's save, for the window's close below.
+  const saveNow = useRef(save);
+  saveNow.current = save;
   useEffect(() => {
     window.iroriFlushDraft = async () => {
       await flushDrafts();
       const c = current.current;
+      // The editor's text is read through `getText()`, which hands over what was just typed.
       const latest = editor.current?.getText() ?? c.buffer;
       if (c.doc && latest !== c.doc.text) await host.draft({ ...c.doc, text: latest });
+      // Closing the window or quitting saves the note, as opening another one does; the
+      // draft above keeps the text on this device when the save cannot be made (a
+      // conflict, a folder that refuses it) or does not finish in time.
+      await Promise.race([
+        saveNow.current(),
+        new Promise((done) => setTimeout(done, closingSaveLimit)),
+      ]);
     };
     return () => {
       delete window.iroriFlushDraft;

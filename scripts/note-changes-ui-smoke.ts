@@ -27,6 +27,7 @@ const app = await electron.launch({
   ],
   env,
 });
+let closed = false;
 try {
   const page = await app.firstWindow();
   const errors: string[] = [];
@@ -117,10 +118,20 @@ try {
     .poll(() => readFile(path.join(root, 'third.md'), 'utf8'))
     .toBe('# Third note typed\n');
   expect(errors).toEqual([]);
+  // Closing the window at once after typing saves the note's last words to its file,
+  // well within the second autosave waits (#890).
+  await page.keyboard.insertText(' and closed');
+  const exited = app.waitForEvent('close');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  await exited;
+  closed = true;
+  expect(await readFile(path.join(root, 'third.md'), 'utf8')).toBe(
+    '# Third note typed and closed\n',
+  );
   console.log(
-    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, and a slow read dropped after a newer choice.',
+    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, and the last edit saved when the window closes.',
   );
 } finally {
-  await app.close();
+  if (!closed) await app.close();
   await rm(base, { recursive: true, force: true });
 }
