@@ -134,6 +134,49 @@ try {
   await expect(saveState).toHaveText('保存中…');
   await expect(saveState).toHaveText('保存済み');
   expect(await readFile(path.join(root, 'third.md'), 'utf8')).toBe('# Third note typed slowly\n');
+  // A save's error goes once the note saves, and a change on disk shows only as the
+  // conflict bar, not again as the host's CONFLICT line above it (#968).
+  await app.evaluate(({ ipcMain }) => {
+    type Handler = (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown;
+    const original = (
+      ipcMain as unknown as { _invokeHandlers: Map<string, Handler> }
+    )._invokeHandlers.get('irori')!;
+    let refuse = true;
+    ipcMain.removeHandler('irori');
+    ipcMain.handle('irori', async (event, method, ...args) => {
+      if (method === 'save' && refuse) {
+        refuse = false;
+        return { ok: false, error: 'Error: EACCES: permission denied' };
+      }
+      return original(event, method, ...args);
+    });
+  });
+  const banner = page.locator('div.error[role="alert"]');
+  await page.keyboard.insertText(' refused');
+  await expect(banner).toContainText('EACCES: permission denied');
+  await expect(saveState).toHaveText('保存');
+  // The reread after the failed save leaves its error on show.
+  await page.waitForTimeout(500);
+  await expect(banner).toContainText('EACCES: permission denied');
+  await page.keyboard.insertText(' then saved');
+  await expect(saveState).toHaveText('保存済み');
+  await expect(banner).toHaveCount(0);
+  expect(await readFile(path.join(root, 'third.md'), 'utf8')).toBe(
+    '# Third note typed slowly refused then saved\n',
+  );
+  await page.keyboard.insertText(' late');
+  await expect(saveState).toHaveText('保存中…');
+  await writeFile(path.join(root, 'third.md'), '# Changed on disk\n');
+  const conflict = page.locator('.conflict[role="alert"]');
+  await expect(conflict).toContainText('外部でノートが変更されました。');
+  await expect(conflict).toContainText('then saved late');
+  await expect(banner).toHaveCount(0);
+  await conflict.getByRole('button', { name: 'ディスク版を表示', exact: true }).click();
+  await expect(conflict).toHaveCount(0);
+  await expect(banner).toHaveCount(0);
+  await expect(rich).toContainText('Changed on disk');
+  await rich.getByText('Changed on disk', { exact: true }).click();
+  await page.keyboard.press('End');
   expect(errors).toEqual([]);
   // Closing the window at once after typing saves the note's last words to its file,
   // well within the second autosave waits (#890).
@@ -143,10 +186,10 @@ try {
   await exited;
   closed = true;
   expect(await readFile(path.join(root, 'third.md'), 'utf8')).toBe(
-    '# Third note typed slowly and closed\n',
+    '# Changed on disk and closed\n',
   );
   console.log(
-    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, a slow save shown as saving, and the last edit saved when the window closes.',
+    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, a slow save shown as saving, a save error cleared by the next save, a conflict shown once, and the last edit saved when the window closes.',
   );
 } finally {
   if (!closed) await app.close();

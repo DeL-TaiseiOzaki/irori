@@ -261,6 +261,8 @@ import {
 import { errorText } from './ErrorMessage';
 import { hostEvents } from './host-events';
 const host = window.irori;
+/** The host marks a file changed meanwhile with `CONFLICT:` for code to tell; a person reads the rest. */
+const shownError = (error: unknown) => errorText(error).replace(/^CONFLICT: /, '');
 /** How long closing the window waits for the note's save before going on with its draft kept. */
 const closingSaveLimit = 10_000;
 /**
@@ -1493,7 +1495,21 @@ function App() {
   // newer choice is dropped rather than shown over it.
   const opening = useRef(0);
   const dirty = !!doc && buffer !== doc.text;
-  const report = useCallback((e: unknown) => setError(errorText(e)), []);
+  const report = useCallback((e: unknown) => setError(shownError(e)), []);
+  // The error a save or a read of the open note, or an open that failed, showed goes with
+  // the note: the same operation succeeding, or another note on show, takes it away.
+  // Other errors stay until closed.
+  const noteError = useRef<{ text: string; from: 'save' | 'read' | 'open' }>(undefined);
+  function reportNote(e: unknown, from: 'save' | 'read' | 'open') {
+    noteError.current = { text: shownError(e), from };
+    report(e);
+  }
+  function clearNoteError(from?: 'save' | 'read') {
+    const shown = noteError.current;
+    if (!shown || (from && shown.from !== from)) return;
+    noteError.current = undefined;
+    setError((now) => (now === shown.text ? '' : now));
+  }
   /** Says so and is true when the vault left the layer out (ADR 070): what needs it does not start. */
   const lacksLayer = (space: Space, layer: import('../domain/types').Layer) => {
     if (hasLayer(space, layer)) return false;
@@ -1579,6 +1595,7 @@ function App() {
   /** Refreshing the open file on a disk change keeps its original review baseline. */
   function displayDocument(next: Document, navigation?: Navigation, column?: string) {
     reconciliation.current++;
+    clearNoteError();
     current.current = { doc: next, buffer: next.text, external: undefined };
     setSearchTarget(navigation);
     setSearchNotice('');
@@ -1604,6 +1621,7 @@ function App() {
   function unload() {
     reconciliation.current++;
     opening.current++;
+    clearNoteError();
     openingText.current = '';
     setChangesOpen(false);
     current.current = { doc: undefined, buffer: '', external: undefined };
@@ -1695,6 +1713,7 @@ function App() {
         current.current.doc?.scopeId !== now.doc.scopeId
       )
         return;
+      clearNoteError('read');
       if (disk.hash !== now.doc.hash) {
         const latest = editor.current?.getText() ?? current.current.buffer;
         if (latest !== now.doc.text) {
@@ -1710,7 +1729,7 @@ function App() {
         current.current.doc?.scopeId === now.doc.scopeId &&
         current.current.doc?.path === now.doc.path
       ) {
-        report(e);
+        reportNote(e, 'read');
         return false;
       }
     }
@@ -1846,10 +1865,12 @@ function App() {
           setDoc(saved);
           setBuffer(latest);
           setStatus('');
+          clearNoteError('save');
         }
         return true;
       } catch (e) {
-        report(e);
+        // A change on disk shows as the conflict bar, which the reread below brings.
+        if (!/^CONFLICT:/.test(errorText(e))) reportNote(e, 'save');
         return false;
       }
     })();
@@ -2160,7 +2181,7 @@ function App() {
       return true;
     } catch (e) {
       if (superseded()) return true;
-      report(e);
+      reportNote(e, 'open');
       return false;
     }
   }
