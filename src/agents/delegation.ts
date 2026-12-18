@@ -42,6 +42,9 @@ export interface Delegation {
   }[];
 }
 
+/** One vault handed to the irori agent's run. */
+export type HandedVault = Delegation['brains'][number];
+
 /** The handed brains on this device: only their folders are paths here. */
 export const onThisDevice = (delegation: Delegation) =>
   delegation.brains.filter((brain) => !brain.host);

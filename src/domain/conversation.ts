@@ -23,6 +23,8 @@ export const yourAiChoice = z.object({
 });
 /** The longest instruction a person can send to an agent. */
 export const promptLimit = 32000;
+/** The most vaults one irori agent request hands over. */
+export const handedVaultLimit = 50;
 export const messageInput = z.object({
   prompt: z
     .string()
@@ -39,7 +41,7 @@ export const messageInput = z.object({
   /** Tell the agent which lines of the note the person wrote or revised. */
   personLines: z.boolean().optional(),
   /** Brains handed to your AI; refused for a brain's own AI. */
-  brains: z.array(z.uuid()).max(50).optional(),
+  brains: z.array(z.uuid()).max(handedVaultLimit).optional(),
   /** The workspace an irori agent request was sent in; refused for a brain's own AI. */
   workspace: z.uuid().optional(),
   /** Files the person attached, kept in irori's data directory. */

@@ -6,10 +6,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { iroriBridge } from '../src/agents/irori-bridge';
-import { commandLaunchers } from '../src/agents/command-bridge';
+import { commandLaunchers, ReportedError } from '../src/agents/command-bridge';
 import { vaultOf, type Delegation } from '../src/agents/delegation';
 import { brainsCommandPreamble } from '../prompts';
-import { handOffCall, handOffRun } from '../src/agents/hand-off-model';
+import { handOffCalls, handOffRun } from '../src/agents/hand-off-model';
 import type { AgentModels } from '../src/domain/types';
 import { FileService } from '../src/host/files';
 import { YourAiService } from '../src/host/you';
@@ -81,22 +81,52 @@ const claudeList: AgentModels = {
   efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
 };
 
-test('irori call takes a model and an effort before the vault or right after it', () => {
-  assert.deepEqual(handOffCall(['Product', 'Tidy', 'the notes.']), {
-    name: 'Product',
-    task: 'Tidy the notes.',
-    chosen: {},
-  });
-  assert.deepEqual(handOffCall(['--model', 'sonnet', 'Product', '--effort=low', 'Tidy.']), {
-    name: 'Product',
-    task: 'Tidy.',
-    chosen: { model: 'sonnet', effort: 'low' },
-  });
-  // Words of the task are the task's, whatever they look like.
-  assert.deepEqual(handOffCall(['Product', 'Read', '--model', 'x']).task, 'Read --model x');
-  assert.deepEqual(handOffCall(['Product', '--model\nhaiku is it?']).task, '--model\nhaiku is it?');
-  assert.throws(() => handOffCall(['--model']), /--model needs a value/);
-  assert.throws(() => handOffCall(['--effort', 'low', '--effort=high', 'P', 'x']), /given twice/);
+test('irori call takes vaults each followed by its task, with options for every task or one', () => {
+  assert.deepEqual(handOffCalls(['Product', 'Tidy the notes.']), [
+    { name: 'Product', task: 'Tidy the notes.', chosen: {} },
+  ]);
+  assert.deepEqual(handOffCalls(['--model', 'sonnet', 'Product', '--effort=low', 'Tidy.']), [
+    { name: 'Product', task: 'Tidy.', chosen: { model: 'sonnet', effort: 'low' } },
+  ]);
+  // A lone vault without a task: the client found none on standard input either.
+  assert.deepEqual(handOffCalls(['Product']), [{ name: 'Product', task: '', chosen: {} }]);
+  // Several (ADR 094): options before the first vault are for every task, options
+  // right after a vault for its task alone.
+  assert.deepEqual(
+    handOffCalls([
+      '--model=haiku',
+      '--effort',
+      'low',
+      'Product',
+      'Find it.',
+      'Research',
+      '--model',
+      'opus',
+      'Analyse it.',
+    ]),
+    [
+      { name: 'Product', task: 'Find it.', chosen: { model: 'haiku', effort: 'low' } },
+      { name: 'Research', task: 'Analyse it.', chosen: { model: 'opus', effort: 'low' } },
+    ],
+  );
+  // A task is one argument, whatever it looks like; the word after it names the next vault.
+  assert.deepEqual(handOffCalls(['Product', '--model\nhaiku is it?']), [
+    { name: 'Product', task: '--model\nhaiku is it?', chosen: {} },
+  ]);
+  assert.deepEqual(
+    handOffCalls(['Product', 'Tidy', 'the', 'notes.']).map(({ name, task }) => [name, task]),
+    [
+      ['Product', 'Tidy'],
+      ['the', 'notes.'],
+    ],
+  );
+  assert.throws(
+    () => handOffCalls(['Product', 'Read', '--model', 'x', 'Research', 'y']),
+    /Options for one task go right after its vault: irori call <vault> --model <value>/,
+  );
+  assert.throws(() => handOffCalls(['--model']), /--model needs a value/);
+  assert.throws(() => handOffCalls(['--effort', 'low', '--effort=high', 'P', 'x']), /given twice/);
+  assert.throws(() => handOffCalls(['P', '--model', 'a', '--model=b', 'x']), /given twice/);
 });
 
 test('a hand-off runs on the irori agent’s model unless its call chose one the CLI takes', () => {
@@ -150,6 +180,10 @@ test('the preamble offers the CLI’s models and levels for a hand-off, as far a
   assert.match(listed, /irori call --model <model> --effort <level> <vault> "<task>"/);
   assert.match(
     listed,
+    /options before the first vault are for every task, and options right after a vault for its task alone: irori call <vault> --model <model> "<task>" <vault> "<task>"/,
+  );
+  assert.match(
+    listed,
     /it works with yours \(opus, effort high\), unless its vault's own definition/,
   );
   assert.match(
@@ -194,6 +228,8 @@ test('irori call reaches only its own run’s bridge and prints the report', pos
     async ({ argv }) => {
       asked.push(argv);
       if (argv[1] === 'broken') throw Error('No vault named "broken" was handed to this request.');
+      if (argv[1] === 'partly')
+        throw new ReportedError('1 of 2 hand-offs did not complete: Research.', 'Two reports.');
       return `Report from ${argv[1]}: done.`;
     },
     { PATH: process.env.PATH },
@@ -221,11 +257,20 @@ test('irori call reaches only its own run’s bridge and prints the report', pos
     '--effort=low',
     'Line three.\n',
   ]);
+  // Several vaults, each with its task: standard input is not read (ADR 094).
+  await call(bridge.env, ['Product', 'One.', 'Research', 'Two.'], 'Not a task.\n');
+  assert.deepEqual(asked.at(-1), ['call', 'Product', 'One.', 'Research', 'Two.']);
   // A refused hand-off exits non-zero with the reason.
   const refused = await call(bridge.env, ['broken', 'x']);
   assert.equal(refused.code, 1);
   assert.match(refused.stderr, /^irori: No vault named "broken"/);
   assert.equal(refused.stdout, '');
+  // One that did not complete among several prints the reports it has, then the reason.
+  assert.deepEqual(await call(bridge.env, ['partly', 'x', 'Research', 'y']), {
+    code: 1,
+    stdout: 'Two reports.\n',
+    stderr: 'irori: 1 of 2 hand-offs did not complete: Research.\n',
+  });
   // Without the run's URL, or with another token, nothing is handed over.
   const outside = await call({ PATH: bridge.env.PATH }, ['vault-product', 'x']);
   assert.equal(outside.code, 1);
@@ -236,7 +281,7 @@ test('irori call reaches only its own run’s bridge and prints the report', pos
   );
   assert.equal(forged.code, 1);
   assert.match(forged.stderr, /Not found/);
-  assert.equal(asked.length, 4);
+  assert.equal(asked.length, 6);
 });
 
 async function handOffs(t: TestContext) {
@@ -398,6 +443,106 @@ test(
         events.find((event) => event.scopeId === brain.scopeId && event.type === 'done')?.outcome,
         'completed',
       );
+  },
+);
+
+// ADR 094: one call hands tasks to several vaults at once, which a CLI that runs
+// its shell commands one after another cannot do with a call per vault.
+test(
+  'one irori call hands tasks to two vaults at once, each with its own choice, and prints each report under its vault (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const { brains, root, events, run, log } = await handOffs(t);
+    const [product, research] = brains;
+    // Each vault agent marks beside the vaults that it began, then waits up to
+    // 10 s for the other's mark: only hand-offs running at the same time both see it.
+    const task = (mine: string, other: string) =>
+      `'run: touch ../${mine}-began; i=0; while [ ! -f ../${other}-began ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; [ -f ../${other}-began ] && echo ${mine}-saw-${other}'`;
+    const codex = { agent: 'codex', model: 'gpt-fixture', effort: 'xhigh' } as const;
+    const { runId, done } = await run(
+      `run: irori call --effort low Product ${task('product', 'research')} Research --model gpt-other --effort medium ${task('research', 'product')}`,
+      [product, research],
+      codex,
+    );
+    await done;
+    const mine = events.filter((event) => event.runId === runId);
+    assert.equal(mine.at(-1)?.outcome, 'completed', JSON.stringify(mine));
+    const command = (await log(root)).find((call) => call.type === 'command');
+    assert.deepEqual(
+      { code: command.code, stdout: command.stdout, stderr: command.stderr },
+      {
+        code: 0,
+        stdout:
+          'irori: the report of Product\nproduct-saw-research\n\nirori: the report of Research\nresearch-saw-product\n',
+        stderr: '',
+      },
+    );
+    // The options before the first vault went to both tasks; Research's own over them.
+    const ranOn = async (folder: string) =>
+      (await log(folder))
+        .filter((entry) => entry.type === 'prompt')
+        .map(({ model, effort }) => ({ model, effort }));
+    assert.deepEqual(await ranOn(product.root), [{ model: 'gpt-fixture', effort: 'low' }]);
+    assert.deepEqual(await ranOn(research.root), [{ model: 'gpt-other', effort: 'medium' }]);
+    // The irori agent's log follows both as tasks of their vaults.
+    for (const brain of [product, research])
+      assert.deepEqual(
+        mine
+          .filter((event) => event.delegate?.scopeId === brain.scopeId && event.type === 'status')
+          .map((event) => event.delegate?.state),
+        ['started', 'reported'],
+      );
+  },
+);
+
+test(
+  'a call to several vaults starts none when one is wrong, and prints the reports it has when one fails (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const { brains, root, events, run, log } = await handOffs(t);
+    const [product, research] = brains;
+    const commands = async () => (await log(root)).filter((call) => call.type === 'command');
+    const refused = await run(
+      'run: irori call Product "Tidy." Nowhere "Read."; irori call Product "Tidy." vault-product "Again."; irori call Product Tidy the notes.; irori call Product "Tidy." Research',
+      [product, research],
+    );
+    await refused.done;
+    const [wrong] = await commands();
+    assert.equal(wrong.code, 1);
+    assert.equal(wrong.stdout, '');
+    assert.match(
+      wrong.stderr,
+      /^irori: No vault named "Nowhere" was handed to this request\. Use one of: .*\. Each vault is followed by its task, one argument in quotes\.$/m,
+    );
+    assert.match(wrong.stderr, /^irori: The Product vault is named twice\./m);
+    // Unquoted words read as vaults and tasks: refused with how to quote the task.
+    assert.match(wrong.stderr, /^irori: No vault named "the" .* one argument in quotes\.$/m);
+    assert.match(wrong.stderr, /^irori: "Research" has no task\. Follow each vault with its task/m);
+    assert.equal(
+      events.some(
+        (event) => event.scopeId === product.scopeId || event.scopeId === research.scopeId,
+      ),
+      false,
+      'no run started in either vault',
+    );
+
+    // A hand-off that fails does not lose the other's report; the call exits non-zero.
+    const partly = await run('run: irori call Product "run: echo tidied" Research "Please fail."', [
+      product,
+      research,
+    ]);
+    await partly.done;
+    const failed = (await commands()).at(-1);
+    assert.equal(failed.code, 1);
+    assert.match(
+      failed.stdout,
+      /^irori: the report of Product\ntidied\n\nirori: no report from Research\nThe Research agent did not finish: .+\n$/,
+    );
+    assert.equal(failed.stderr, 'irori: 1 of 2 hand-offs did not complete: Research.\n');
+    assert.equal(
+      events.find((event) => event.scopeId === product.scopeId && event.type === 'done')?.outcome,
+      'completed',
+    );
   },
 );
 
