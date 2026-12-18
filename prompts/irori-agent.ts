@@ -6,6 +6,8 @@
  * Channel: the request text.
  */
 import type { BrainAgent } from '../src/domain/you';
+import type { AgentModels } from '../src/domain/types';
+import type { ModelChoice } from '../src/domain/agent-effort';
 import { commentsDirectory } from '../src/domain/comments';
 import { handedConnectedFolders, namedFolder, type ConnectedFolder } from './connected-folders';
 import { handedWorkFolders } from './work-folder';
@@ -84,14 +86,62 @@ const commentsNote = (comments: number[]) =>
       ]
     : [];
 
+/** What a hand-off may run on: the irori agent's CLI, its own model and level, and the CLI's list. */
+export interface HandOffModels {
+  /** The CLI's name, such as `Claude Code`. */
+  cli: string;
+  /** What the irori agent runs on; absent parts are the CLI's defaults. */
+  own: ModelChoice;
+  /** The CLI's models as irori last read them; absent while they have not been read. */
+  models?: AgentModels;
+}
+
+const levelWords = (levels: string[]) =>
+  levels.length ? `effort ${levels.join(', ')}` : 'no effort level';
+/** Each model the CLI lists with the levels it takes, or how to name one when it lists none. */
+const modelList = ({ cli, models }: HandOffModels) =>
+  !models || models.custom
+    ? `Name a model as ${cli} names it${models?.efforts?.length ? `; effort ${models.efforts.join(', ')}` : ''}. An unknown one is refused with the reason.`
+    : `Models on ${cli}: ${models.models
+        .map(
+          (model) =>
+            `${model.id} (${model.default ? 'the default; ' : ''}${levelWords(model.efforts ?? models.efforts ?? [])})`,
+        )
+        .join(', ')}.`;
+/**
+ * That `irori call` may choose the vault agent's model and level for the task
+ * (ADR 093), what it runs on without them, and the CLI's models.
+ */
+const modelNote = (choices?: HandOffModels) => {
+  if (!choices) return [];
+  const { own, models } = choices;
+  const efforts =
+    !models || models.custom
+      ? true
+      : models.models.some((model) => (model.efforts ?? models.efforts ?? []).length);
+  const yours = [
+    own.model || 'the default model',
+    ...(efforts ? [own.effort ? `effort ${own.effort}` : 'the default effort'] : []),
+  ].join(', ');
+  return [
+    `Each call can choose the model${efforts ? ' and thinking effort' : ''} the vault agent works with for that task: irori call --model <model>${efforts ? ' --effort <level>' : ''} <vault> "<task>". Choose for what the task needs: a lighter model${efforts ? ' or a lower effort' : ''} to find, read or make a small change; a stronger model${efforts ? ' or a higher effort' : ''} to analyse, write or make a large change. Without them it works with yours (${yours}), unless its vault's own definition names a model.`,
+    modelList(choices),
+  ];
+};
+
 /**
  * The vaults handed to the irori agent, each on a line naming its vault agent,
  * and how to hand one work: `irori call`, on the `irori` command irori puts on
- * its PATH for the run, on every CLI (ADR 050). The vault agent runs inside its
- * vault and follows that vault's Schema. `comments` counts each vault's
- * comments, in the same order.
+ * its PATH for the run, on every CLI (ADR 050), with the model and level it may
+ * choose for the task (ADR 093). The vault agent runs inside its vault and
+ * follows that vault's Schema. `comments` counts each vault's comments, in the
+ * same order.
  */
-export function brainsCommandPreamble(brains: Handed[], comments: number[] = []) {
+export function brainsCommandPreamble(
+  brains: Handed[],
+  comments: number[] = [],
+  models?: HandOffModels,
+) {
   return [
     handedHeader,
     ...brains.map(
@@ -101,6 +151,7 @@ export function brainsCommandPreamble(brains: Handed[], comments: number[] = [])
     "Hand work in a vault to that vault's agent with `irori call` in your shell: irori call <vault agent or vault name> \"<task>\" (or the task on standard input). Not your CLI's own sub-agents: only the vault agent works with that vault's Schema. Do not change a vault's files yourself.",
     'It runs the vault agent inside that vault, waits until it finishes, however long that takes, and prints its report. A non-zero exit status means the hand-off did not complete; the reason is on standard error.',
     'Hand one task at a time to a vault, and wait for its report before handing it another. Different vaults can work at once: run the calls for independent tasks in parallel.',
+    ...modelNote(models),
     ...remoteNote(brains),
     ...linkedNote(brains),
     ...workNote(brains),

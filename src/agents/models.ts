@@ -200,7 +200,12 @@ async function list(agent: AgentId): Promise<AgentModel[] | AgentModels> {
 /** The models each installed CLI offers, read once per CLI version. */
 export class ModelCatalog {
   private lists = new Map<string, Promise<AgentModel[] | AgentModels>>();
+  private last = new Map<AgentId, AgentModels>();
   constructor(private read = list) {}
+  /** The list last read for `agent` without a failure, if any, without asking the CLI. */
+  known(agent: AgentId) {
+    return this.last.get(agent);
+  }
   async models(agent: AgentId): Promise<AgentModels> {
     let installed: string;
     try {
@@ -218,8 +223,11 @@ export class ModelCatalog {
     }
     try {
       const read = await pending;
-      if (!Array.isArray(read)) return read;
-      return { models: read, custom: !read.length, ...levelsOf(agent) };
+      const models = Array.isArray(read)
+        ? { models: read, custom: !read.length, ...levelsOf(agent) }
+        : read;
+      this.last.set(agent, models);
+      return models;
     } catch (error) {
       return {
         models: agent === 'claude' ? claudeAliases : [],
