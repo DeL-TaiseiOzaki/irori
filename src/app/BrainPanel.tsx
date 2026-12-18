@@ -160,6 +160,15 @@ function RenameField({
   );
 }
 
+/**
+ * How far a row at `depth` is indented: a full step for the first levels and a narrow
+ * one below them, and never more than half the row (`min` in CSS), so a row deep in
+ * nested folders keeps room for its name.
+ */
+function indentAt(depth: number) {
+  return 10 + Math.min(depth, 8) * 14 + Math.max(0, depth - 8) * 4;
+}
+
 /** The drag of an entry inside irori; a drag's data cannot be read before its drop. */
 const entryDrag = 'application/x-irori-entry';
 let dragged: { scopeId: string; entry: Entry } | undefined;
@@ -265,7 +274,7 @@ export function Tree({
       selectedRow.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }),
     );
   }, [target, data, layer, hiddenFiles, schemaView]);
-  const indent = { paddingLeft: 10 + depth * 14 };
+  const indent = { paddingLeft: `min(${indentAt(depth)}px, 50%)` };
   const editable = (entry: Entry) =>
     !!explorer &&
     !entry.blocked &&
@@ -437,7 +446,14 @@ export function Tree({
         ref={tree}
         className={`tree ${drop.over === directory && writable ? 'drop-target' : ''}`}
         role={depth ? 'group' : undefined}
-        style={depth ? ({ '--guide-x': `${15 + (depth - 1) * 14}px` } as CSSProperties) : undefined}
+        style={
+          depth
+            ? ({
+                // Under the chevron of the folder above.
+                '--guide-x': `min(${indentAt(depth - 1) + 5}px, calc(50% + 5px))`,
+              } as CSSProperties)
+            : undefined
+        }
         onDragOver={(event) => {
           if (writable) dragOver(event, directory);
         }}

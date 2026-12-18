@@ -386,18 +386,42 @@ try {
   await panel.getByRole('button', { name: 'エクスプローラーを更新', exact: true }).click();
   await row(knowledge, 'spring').click();
   await expect(row(knowledge, 'inner')).toHaveAttribute('aria-expanded', 'false');
-  const dragOver = (name: string) =>
-    row(knowledge, name).evaluate((target) => {
+  const dragOver = (entry: string) =>
+    at(knowledge, entry).evaluate((target) => {
       const transfer = new DataTransfer();
       transfer.items.add(new File(['x'], 'x.txt'));
       target.dispatchEvent(
         new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: transfer }),
       );
     });
-  await dragOver('inner');
-  await dragOver('table.csv');
+  await dragOver('Knowledge_Base/spring/inner');
+  await dragOver('Knowledge_Base/table.csv');
   await page.waitForTimeout(1200);
   await expect(row(knowledge, 'inner')).toHaveAttribute('aria-expanded', 'false');
+
+  // A note twenty folders down still shows its name: the indentation narrows with depth.
+  const chain = Array.from(
+    { length: 20 },
+    (_, index) => `level${String(index + 1).padStart(2, '0')}`,
+  );
+  await mkdir(path.join(root, 'Knowledge_Base', ...chain), { recursive: true });
+  await writeFile(path.join(root, 'Knowledge_Base', ...chain, 'bottom.md'), '# Bottom\n');
+  await panel.getByRole('button', { name: 'エクスプローラーを更新', exact: true }).click();
+  for (const name of chain) await row(knowledge, name).click();
+  await expect(row(knowledge, 'bottom')).toBeVisible();
+  const nameWidth = (name: string) =>
+    row(knowledge, name)
+      .locator('.filename')
+      .evaluate((element) => element.getBoundingClientRect().width);
+  expect(await nameWidth('bottom')).toBeGreaterThan(30);
+  expect(await nameWidth('level20')).toBeGreaterThan(30);
+  // Rows deeper than the full steps still step in.
+  const left = (name: string) =>
+    row(knowledge, name)
+      .locator('.tree-icon')
+      .evaluate((element) => element.getBoundingClientRect().left);
+  expect(await left('level10')).toBeGreaterThan(await left('level09'));
+  await page.screenshot({ path: 'test-results/explorer-deep.png' });
 
   expect(errors).toEqual([]);
   await writeFile(
@@ -425,6 +449,7 @@ try {
           'files pasted from the system clipboard come in as a drop does',
           'no row holds its menu items before the menu opens',
           'a closed folder left by a drag before it opens stays closed',
+          'a note twenty folders deep still shows its name',
         ],
         errors,
       },
