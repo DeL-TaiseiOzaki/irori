@@ -29,6 +29,7 @@ import { hostname, tmpdir } from 'node:os';
 import chokidar, { type FSWatcher } from 'chokidar';
 import { dispatchHost, type HostHandlers } from '../domain/host-requests';
 import { webAddress } from '../domain/links';
+import { attachTextMenu } from './context-menu';
 import { FileService, watcherIgnored, watchRegistrationChanges } from './files';
 import { resolveWithin, safeRelativeParts } from './path-guard';
 import { vaultReads } from './vault-reads';
@@ -2226,6 +2227,7 @@ app
       window.webContents.on('render-process-gone', stopRendererSessions);
       window.webContents.on('did-start-loading', stopRendererSessions);
       window.webContents.on('will-navigate', (event) => event.preventDefault());
+      attachTextMenu(window.webContents);
       window.webContents.session.setPermissionRequestHandler((_wc, _permission, callback) =>
         callback(false),
       );

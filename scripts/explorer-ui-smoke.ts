@@ -451,6 +451,24 @@ try {
   ).toContain('Bottom');
   await page.evaluate(() => getSelection()!.removeAllRanges());
 
+  // A right click in the note shows the platform's text menu; one on a row keeps the
+  // row's own menu and shows no other. The native menu is recorded, not shown.
+  await app.evaluate(({ Menu }) => {
+    const shown: string[][] = [];
+    Object.assign(globalThis, { shownMenus: shown });
+    Menu.prototype.popup = function (this: Electron.Menu) {
+      shown.push(this.items.map((item) => item.label));
+    };
+  });
+  const shownMenus = () =>
+    app.evaluate(() => (globalThis as unknown as { shownMenus: string[][] }).shownMenus);
+  await note.click({ button: 'right' });
+  await expect.poll(shownMenus).toEqual([['切り取り', 'コピー', '貼り付け', '', 'すべて選択']]);
+  await row(knowledge, 'bottom').click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: '名前を変更' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  expect(await shownMenus()).toHaveLength(1);
+
   expect(errors).toEqual([]);
   await writeFile(
     'test-results/explorer-ui-smoke.json',
@@ -480,6 +498,7 @@ try {
           'a closed folder left by a drag before it opens stays closed',
           'a note twenty folders deep still shows its name',
           'select all marks none of the interface, and the note still selects',
+          "a right click in a note shows the platform's text menu, and a row's keeps its own",
         ],
         errors,
       },
