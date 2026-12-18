@@ -43,6 +43,66 @@ function searchPath(env: NodeJS.ProcessEnv, platform: NodeJS.Platform) {
 }
 
 /**
+ * A Windows `Path` with the folders of `fresh` it lacks added after its own, so a
+ * program installed since irori started is found and nothing found before moves.
+ * Folders compare as Windows compares them: in any case, with or without a final `\`.
+ */
+export function withNewFolders(current: string, fresh: string) {
+  const key = (dir: string) => dir.replace(/[\\/]+$/, '').toLowerCase();
+  const seen = new Set(current.split(';').map(key));
+  const added = fresh
+    .split(/[;\r\n]+/)
+    .map((dir) => dir.trim())
+    .filter((dir) => {
+      if (!path.win32.isAbsolute(dir) || seen.has(key(dir))) return false;
+      seen.add(key(dir));
+      return true;
+    });
+  return [current, ...added].filter(Boolean).join(';');
+}
+/** When the search path was last read again, and the reading under way. */
+let pathRead = { at: 0, reading: undefined as Promise<void> | undefined };
+/**
+ * On Windows, adds to irori's own `Path` the folders the system's and the person's
+ * `Path` have gained since irori started: an installer adds its folder there, but a
+ * running program keeps the environment it started with. Read at most every 30
+ * seconds unless `now`; elsewhere, and when the reading fails, nothing changes.
+ */
+export function refreshSearchPath(now = false): Promise<void> {
+  if (process.platform !== 'win32') return Promise.resolve();
+  if (pathRead.reading) return pathRead.reading;
+  if (!now && Date.now() - pathRead.at < 30_000) return Promise.resolve();
+  const powershell = path.join(
+    process.env.SystemRoot ?? 'C:\\Windows',
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe',
+  );
+  // .NET expands the registry's %VARIABLES% and writes UTF-8, whatever the console's code page.
+  const script =
+    '[Console]::OutputEncoding = [Text.Encoding]::UTF8; ' +
+    "[Environment]::GetEnvironmentVariable('Path', 'Machine'); " +
+    "[Environment]::GetEnvironmentVariable('Path', 'User')";
+  pathRead.reading = promisify(execFile)(
+    powershell,
+    ['-NoProfile', '-NonInteractive', '-Command', script],
+    { cwd: homedir(), encoding: 'utf8', timeout: 10_000, windowsHide: true },
+  )
+    .then(({ stdout }) => {
+      const key = pathKey(process.env);
+      process.env[key] = withNewFolders(process.env[key] ?? '', stdout.replace(/^\uFEFF/, ''));
+    })
+    .catch(() => {
+      // The Path irori started with stays.
+    })
+    .finally(() => {
+      pathRead = { at: Date.now(), reading: undefined };
+    });
+  return pathRead.reading;
+}
+
+/**
  * Where a bare command name is found on `env`'s search path, never in the working
  * folder: Windows looks there first, so a vault holding `git.exe` would run it.
  */

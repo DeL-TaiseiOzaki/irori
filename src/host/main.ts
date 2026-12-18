@@ -84,6 +84,7 @@ import { WorkspaceService, inspectRepository } from './workspaces';
 import { GitService } from '../git/service';
 import { GitHubCli } from '../git/github';
 import { gitInstalled } from '../git/process';
+import { refreshSearchPath } from '../agents/process';
 import { GitAuthorStore } from '../git/author';
 import { approveGitConfig, GitConfigApprovals } from '../git/config-approval';
 import { EnvironmentService } from './environment';
@@ -1326,10 +1327,11 @@ app
         });
         return choice.canceled ? null : choice.filePaths[0];
       },
-      setupCheck: async () => ({
-        git: await gitInstalled(files.dataDir),
-        parent: await defaultParent(),
-      }),
+      setupCheck: async () => {
+        // Git installed while irori runs is found on Windows too (Check again).
+        await refreshSearchPath(true);
+        return { git: await gitInstalled(files.dataDir), parent: await defaultParent() };
+      },
       prepareSetupFolder: async () => {
         const parent = await defaultParent();
         await mkdir(parent, { recursive: true });
@@ -2215,6 +2217,8 @@ app
       window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
       // A drive or sync app often gets ready while irori is in the background.
       window.on('focus', () => void cloud.retry(undefined, true));
+      // So does a program installed meanwhile: Windows keeps irori's Path as it started.
+      window.on('focus', () => void refreshSearchPath());
       window.on('focus', () =>
         fronts.splice(0, fronts.length, window, ...fronts.filter((other) => other !== window)),
       );

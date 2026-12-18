@@ -62,3 +62,21 @@ test('a CLI or shell cmd.exe would run is not started in a network folder on Win
   assert.equal(cannotStartIn('C:\\npm\\claude.cmd', 'D:\\Vault', 'win32'), undefined);
   assert.equal(cannotStartIn('/usr/local/bin/claude', '//nas/share/Vault', 'darwin'), undefined);
 });
+
+test("a folder Windows' Path gained since irori started is added after irori's own", async () => {
+  const { withNewFolders, refreshSearchPath } = await import('../src/agents/process');
+  // As the system's and the person's Path read again: one folder new, the rest known.
+  const fresh =
+    'C:\\WINDOWS\\system32;c:\\users\\me\\bin\\\r\nC:\\Program Files\\Git\\cmd;;relative\r\n';
+  assert.equal(
+    withNewFolders('C:\\Windows\\System32;C:\\Users\\me\\bin', fresh),
+    'C:\\Windows\\System32;C:\\Users\\me\\bin;C:\\Program Files\\Git\\cmd',
+  );
+  assert.equal(withNewFolders('', 'C:\\Git\\cmd;C:\\Git\\cmd'), 'C:\\Git\\cmd');
+  // Elsewhere the search path is irori's own and is not read again.
+  if (process.platform !== 'win32') {
+    const before = process.env.PATH;
+    await refreshSearchPath(true);
+    assert.equal(process.env.PATH, before);
+  }
+});
