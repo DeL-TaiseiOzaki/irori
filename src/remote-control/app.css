@@ -77,6 +77,8 @@ textarea {
 }
 button,
 .action {
+  /* A thumb's size either way, whatever the label's font makes of its width. */
+  min-width: 44px;
   min-height: 44px;
   padding: 0 var(--spacing-4);
   border: 1px solid var(--hair-2);
