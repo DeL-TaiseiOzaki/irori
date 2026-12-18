@@ -32,6 +32,7 @@ export const pages = [
   { slug: 'ssh-hosts', group: 'connections' },
   { slug: 'settings', group: 'reference' },
   { slug: 'troubleshooting', group: 'reference' },
+  { slug: 'privacy', group: 'reference' },
 ] as const;
 
 export interface SearchEntry {
