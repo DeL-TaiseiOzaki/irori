@@ -60,9 +60,19 @@ network or through Orca's relay, with a separate push service.
    of the desktop's releases, and the app has its own version (0.1.0).
    `.github/workflows/mobile.yml` type-checks and tests it, builds an arm64
    APK signed with the generated project's debug key, and keeps it as a
-   workflow artifact for testing. A release signing key, store listings,
-   publishing an APK with a GitHub release and the application id
-   (`io.github.deltaiseiozaki.irori`, provisional) need the owner's decision.
+   workflow artifact for testing. Publishing an APK with a GitHub release and
+   the application id (`io.github.deltaiseiozaki.irori`, provisional) need the
+   owner's decision.
+9. **Google Play, with Play App Signing.** Google keeps the key that signs the
+   app on phones; the owner's upload key lives only in the repository's
+   secrets. `.github/workflows/mobile-release.yml`, dispatched by the owner,
+   builds the app bundle, signs it with that key
+   (`mobile/plugins/with-upload-signing.js`) and refuses a bundle signed by
+   anything else; the versionCode is its run number unless given.
+   `mobile/store/` holds the listing, its graphics and the answers Play
+   Console asks for ([PLAY.md](../../mobile/store/PLAY.md)); the privacy policy
+   is a page of the website. The developer account, the upload key and every
+   submission are the owner's.
 
 ## Consequences
 
@@ -76,5 +86,6 @@ network or through Orca's relay, with a separate push service.
 ## Not in this step
 
 An iOS build, notifications, a relay, SSH-host vaults and the irori agent
-(as in ADR 092), store releases, and opening the app from the phone's own
-camera: the QR code carries the page's `http` link, which opens the browser.
+(as in ADR 092), the store release itself, and opening the app from the
+phone's own camera: the QR code carries the page's `http` link, which opens
+the browser.

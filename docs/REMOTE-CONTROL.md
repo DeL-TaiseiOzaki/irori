@@ -31,7 +31,7 @@ On Android, the irori app is the other way in ([ADR 095](decisions/095-an-androi
 turn on Tailscale on the phone, and scan the QR code from the app's
 **Scan the QR code** instead of the phone's camera. The app keeps each paired
 computer, so one phone can control several. It shows the same screens as the
-page.
+page. Its Google Play release is described in [`mobile/store/PLAY.md`](../mobile/store/PLAY.md).
 
 The phone shows the requests waiting for an answer, the runs under way and the
 vaults of this computer. In a conversation it shows the log as it happens, the
