@@ -969,7 +969,9 @@ function RepositoryPanel({
               >
                 <strong>{item.subject}</strong>
                 <small>
-                  {item.author} ・ {new Date(item.date).toLocaleDateString(displayLocale())}
+                  {item.author}
+                  {t(' ・ ', ' · ')}
+                  {new Date(item.date).toLocaleDateString(displayLocale())}
                 </small>
                 <code>{item.oid.slice(0, 8)}</code>
               </button>
