@@ -818,10 +818,21 @@ export function AgentColumn({
       </span>
     )
   );
-  const schemaTitle =
+  // What the mark stands for, in words: the file of instructions the agent reads and its skills.
+  const markDetail =
     !irori && space
-      ? `${ownerName} (${space.name} · ${instructionFile ?? '—'} · ${skills.length})`
-      : ownerName;
+      ? t(
+          `指示: ${instructionFile ?? 'なし'}・スキル ${skills.length} 件`,
+          `Instructions: ${instructionFile ?? 'none'} · ${skills.length} skill${skills.length === 1 ? '' : 's'}`,
+        )
+      : '';
+  const schemaTitle = markDetail
+    ? t(`${ownerName}（${markDetail}）`, `${ownerName} (${markDetail})`)
+    : ownerName;
+  // The mark as a menu says what clicking it does (#989).
+  const ownerTitle = markDetail
+    ? t(`表示するエージェントを切り替え（${markDetail}）`, `Switch the agent shown (${markDetail})`)
+    : t('表示するエージェントを切り替え', 'Switch the agent shown');
   return (
     <aside className={`agent-panel chrome ${irori ? 'irori-column' : ''}`} aria-label={ownerName}>
       <header className="agent-header">
@@ -835,7 +846,7 @@ export function AgentColumn({
                 {...trigger}
                 className="agent-owner"
                 aria-label={t(`表示するエージェント: ${kind}`, `Agent shown: ${kind}`)}
-                title={schemaTitle}
+                title={ownerTitle}
                 disabled={sending}
               >
                 {mark}
