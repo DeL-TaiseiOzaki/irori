@@ -31,6 +31,8 @@ import { CommandCatalog, codexSkills, commandWords } from './commands';
 import { ConfigApprovals, type ConfigPlace, type FoundConfig } from './config-approval';
 import { handOffTaskLimit, iroriBridge } from './irori-bridge';
 import type { HandOff, HandOffResult, HandedTask, RemoteVaults } from './remote-vaults';
+import { handOffCall, handOffRun } from './hand-off-model';
+import type { ModelChoice } from '../domain/agent-effort';
 import { isReachCommand, reachVault } from './vault-reach';
 import type { NativeContext } from './adapter';
 import { agentCommand, agentEnv, killTree, knownVersion, launch, version } from './process';
@@ -2088,7 +2090,18 @@ export class AgentService {
           ),
         );
         run.delegation = { you: space.root, brains };
-        promptParts.push(brainsCommandPreamble(brains, comments));
+        // The CLI's models, for the irori agent to choose a hand-off's (ADR 093), as last
+        // read: a list not read yet is read meanwhile, for a call that names a model and
+        // the next request, and this request does not wait for it.
+        const models = this.catalog.known(input.agent);
+        if (!models) void this.catalog.models(input.agent);
+        promptParts.push(
+          brainsCommandPreamble(brains, comments, {
+            cli: agentNames[input.agent],
+            own: { model: input.model, effort: input.effort },
+            ...(models && { models }),
+          }),
+        );
       }
       // What irori is, how the vault is laid out and the `irori` command: whole on
       // a session's first request or after a change, otherwise one line (ADR 039).
@@ -2531,15 +2544,18 @@ export class AgentService {
    * agent's default access, shown in that brain's own log. Your AI's log follows
    * it as a task, and the command gets the run's words as its report.
    */
-  /** `irori call <vault> <task>`: one hand-off from the irori agent's run, answered with its report. */
+  /**
+   * `irori call [--model <model>] [--effort <level>] <vault> <task>`: one hand-off
+   * from the irori agent's run, answered with its report. The irori agent may
+   * choose the vault agent's model and level for the task (ADR 093).
+   */
   private call(holder: Run, input: StartRun, words: string[], signal: AbortSignal) {
-    const [name, ...rest] = words;
-    const task = rest.join(' ');
+    const { name, task, chosen } = handOffCall(words);
     if (!name?.trim()) throw Error('Name a vault and a task: irori call <vault> "<task>".');
     if (!task.trim()) throw Error('The task is empty.');
     if (task.length > handOffTaskLimit)
       throw Error(`A task is at most ${handOffTaskLimit} characters.`);
-    return this.handOff(holder, input, name.trim(), task, signal);
+    return this.handOff(holder, input, name.trim(), task, signal, chosen);
   }
   private async handOff(
     holder: Run,
@@ -2547,8 +2563,18 @@ export class AgentService {
     name: string,
     task: string,
     signal: AbortSignal,
+    chosen: ModelChoice = {},
   ) {
     const brain = vaultOf(holder.delegation!, name);
+    // A choice is checked against the CLI's list before anything starts.
+    const runOn = handOffRun(
+      chosen.model === undefined && chosen.effort === undefined
+        ? { models: [], custom: true }
+        : await this.catalog.models(input.agent),
+      agentNames[input.agent],
+      { model: input.model, effort: input.effort },
+      chosen,
+    );
     if (holder.cancelled || signal.aborted) throw Error('The irori agent’s run has stopped.');
     if (!this.delegated.get(brain.scopeId)?.has(holder.id))
       throw Error(`The ${brain.name} vault is not handed to this request.`);
@@ -2596,8 +2622,9 @@ export class AgentService {
     const given: HandedTask = {
       scopeId: brain.scopeId,
       agent: input.agent,
-      ...(input.model && { model: input.model }),
-      ...(input.effort && { effort: input.effort }),
+      ...(runOn.model && { model: runOn.model }),
+      ...(runOn.effort && { effort: runOn.effort }),
+      ...(runOn.chosen && { chosen: true }),
       // The person's request to the irori agent is the permission: a hand-off works
       // without asking, here or on an SSH host (ADR 050 decision 2, amended). A CLI
       // without full access keeps its own settings. A question still reaches the person.
@@ -2647,7 +2674,8 @@ export class AgentService {
   /**
    * Starts a vault agent's run on a task handed to it (ADR 050) and follows it to
    * its end. The vault's own definition of its agent goes with the task, and its
-   * model is used when it is in the CLI's terms. `from` is the irori agent's run
+   * model is used when it is in the CLI's terms, unless `irori call` chose one for
+   * the task (ADR 093). `from` is the irori agent's run
    * when it is one of this device's, else its conversation on the device that
    * handed the task (ADR 061).
    */
@@ -2660,7 +2688,8 @@ export class AgentService {
       (await readAgentDefinitions(this.files.get(task.scopeId).root)).definitions,
       task.agent,
     );
-    const model = definitionModel(own, task.agent) ?? task.model;
+    const model =
+      (task.chosen ? task.model : undefined) ?? definitionModel(own, task.agent) ?? task.model;
     const runId = this.start(
       {
         scopeId: task.scopeId,

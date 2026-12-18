@@ -9,10 +9,12 @@ import { iroriBridge } from '../src/agents/irori-bridge';
 import { commandLaunchers } from '../src/agents/command-bridge';
 import { vaultOf, type Delegation } from '../src/agents/delegation';
 import { brainsCommandPreamble } from '../prompts';
+import { handOffCall, handOffRun } from '../src/agents/hand-off-model';
+import type { AgentModels } from '../src/domain/types';
 import { FileService } from '../src/host/files';
 import { YourAiService } from '../src/host/you';
 import { AgentService } from '../src/agents/service';
-import type { AgentEvent, Space } from '../src/domain/types';
+import type { AgentEvent, Space, StartRun } from '../src/domain/types';
 import type { ConversationSummary } from '../src/domain/conversation';
 import { conversationMetas } from './fixtures/conversations';
 
@@ -63,6 +65,114 @@ test('the command preamble names each vault agent and the command, not their Sch
   assert.doesNotMatch(text, /AGENTS\.md/);
 });
 
+/** A CLI's list as Claude Code gives it: levels per model, one taking none. */
+const claudeList: AgentModels = {
+  models: [
+    {
+      id: 'opus',
+      label: 'Opus',
+      default: true,
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    },
+    { id: 'sonnet', label: 'Sonnet', efforts: ['low', 'medium', 'high'] },
+    { id: 'haiku', label: 'Haiku', efforts: [] },
+  ],
+  custom: false,
+  efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+};
+
+test('irori call takes a model and an effort before the vault or right after it', () => {
+  assert.deepEqual(handOffCall(['Product', 'Tidy', 'the notes.']), {
+    name: 'Product',
+    task: 'Tidy the notes.',
+    chosen: {},
+  });
+  assert.deepEqual(handOffCall(['--model', 'sonnet', 'Product', '--effort=low', 'Tidy.']), {
+    name: 'Product',
+    task: 'Tidy.',
+    chosen: { model: 'sonnet', effort: 'low' },
+  });
+  // Words of the task are the task's, whatever they look like.
+  assert.deepEqual(handOffCall(['Product', 'Read', '--model', 'x']).task, 'Read --model x');
+  assert.deepEqual(handOffCall(['Product', '--model\nhaiku is it?']).task, '--model\nhaiku is it?');
+  assert.throws(() => handOffCall(['--model']), /--model needs a value/);
+  assert.throws(() => handOffCall(['--effort', 'low', '--effort=high', 'P', 'x']), /given twice/);
+});
+
+test('a hand-off runs on the irori agent’s model unless its call chose one the CLI takes', () => {
+  const own = { model: 'opus', effort: 'max' };
+  const on = (chosen: { model?: string; effort?: string }, list = claudeList) =>
+    handOffRun(list, 'Claude Code', own, chosen);
+  assert.deepEqual(on({}), own);
+  // A level the chosen model does not take is left to the CLI; one it takes is kept.
+  assert.deepEqual(on({ model: 'sonnet' }), { model: 'sonnet', chosen: true });
+  assert.deepEqual(handOffRun(claudeList, 'Claude Code', { effort: 'low' }, { model: 'sonnet' }), {
+    model: 'sonnet',
+    effort: 'low',
+    chosen: true,
+  });
+  assert.deepEqual(on({ model: 'sonnet', effort: 'medium' }), {
+    model: 'sonnet',
+    effort: 'medium',
+    chosen: true,
+  });
+  // A level alone is the irori agent's model's, and leaves the vault's own model standing.
+  assert.deepEqual(on({ effort: 'low' }), { model: 'opus', effort: 'low' });
+  assert.deepEqual(handOffRun(claudeList, 'Claude Code', {}, { effort: 'xhigh' }), {
+    effort: 'xhigh',
+  });
+  assert.throws(
+    () => on({ model: 'gpt-fixture' }),
+    /Claude Code has no model "gpt-fixture"\. Its models: opus, sonnet, haiku\./,
+  );
+  assert.throws(
+    () => on({ model: 'sonnet', effort: 'max' }),
+    /sonnet takes the effort levels low, medium, high, not "max"\./,
+  );
+  assert.throws(() => on({ model: 'haiku', effort: 'low' }), /haiku takes no effort level/);
+  // A CLI that lists none takes any well-formed name, with its own levels.
+  const typed: AgentModels = { models: [], custom: true, efforts: ['low', 'high'] };
+  assert.deepEqual(on({ model: 'claude-sonnet-5-5', effort: 'high' }, typed), {
+    model: 'claude-sonnet-5-5',
+    effort: 'high',
+    chosen: true,
+  });
+  assert.throws(() => on({ model: 'a b' }, typed), /"a b" is not a model name/);
+});
+
+test('the preamble offers the CLI’s models and levels for a hand-off, as far as irori knows them', () => {
+  const brains = [{ name: 'Product', agent: 'vault-product', root: '/kb/p' }];
+  const listed = brainsCommandPreamble(brains, [], {
+    cli: 'Claude Code',
+    own: { model: 'opus', effort: 'high' },
+    models: claudeList,
+  });
+  assert.match(listed, /irori call --model <model> --effort <level> <vault> "<task>"/);
+  assert.match(
+    listed,
+    /it works with yours \(opus, effort high\), unless its vault's own definition/,
+  );
+  assert.match(
+    listed,
+    /Models on Claude Code: opus \(the default; effort low, medium, high, xhigh, max\), sonnet \(effort low, medium, high\), haiku \(no effort level\)\./,
+  );
+  // The Antigravity CLI's models name their level: no effort is offered.
+  const levelled = brainsCommandPreamble(brains, [], {
+    cli: 'Antigravity CLI',
+    own: {},
+    models: { models: [{ id: 'gemini-3.8-flash-high', label: 'Flash' }], custom: false },
+  });
+  assert.match(levelled, /irori call --model <model> <vault> "<task>"/);
+  assert.doesNotMatch(levelled, /--effort|thinking effort/);
+  assert.match(levelled, /yours \(the default model\)/);
+  // A list not read yet: the irori agent names a model, and a wrong one is refused.
+  const unread = brainsCommandPreamble(brains, [], { cli: 'Codex', own: { model: 'gpt-x' } });
+  assert.match(unread, /yours \(gpt-x, the default effort\)/);
+  assert.match(unread, /Name a model as Codex names it\. An unknown one is refused/);
+  // Without the CLI's terms, nothing is said of models.
+  assert.doesNotMatch(brainsCommandPreamble(brains), /--model/);
+});
+
 test('the launchers run irori’s runtime as Node, quoting any path', () => {
   const { posix, windows } = commandLaunchers(
     'hands a task to a vault agent and prints its report.',
@@ -101,6 +211,16 @@ test('irori call reaches only its own run’s bridge and prints the report', pos
   const piped = await call(bridge.env, ['Product'], 'Line one.\nLine two.\n');
   assert.equal(piped.code, 0);
   assert.deepEqual(asked.at(-1), ['call', 'Product', 'Line one.\nLine two.\n']);
+  // After a model and an effort, too.
+  await call(bridge.env, ['--model', 'sonnet', 'Product', '--effort=low'], 'Line three.\n');
+  assert.deepEqual(asked.at(-1), [
+    'call',
+    '--model',
+    'sonnet',
+    'Product',
+    '--effort=low',
+    'Line three.\n',
+  ]);
   // A refused hand-off exits non-zero with the reason.
   const refused = await call(bridge.env, ['broken', 'x']);
   assert.equal(refused.code, 1);
@@ -116,7 +236,7 @@ test('irori call reaches only its own run’s bridge and prints the report', pos
   );
   assert.equal(forged.code, 1);
   assert.match(forged.stderr, /Not found/);
-  assert.equal(asked.length, 3);
+  assert.equal(asked.length, 4);
 });
 
 async function handOffs(t: TestContext) {
@@ -126,11 +246,12 @@ async function handOffs(t: TestContext) {
   const you = new YourAiService(path.join(base, 'device'), home);
   const bin = path.join(base, 'bin');
   await mkdir(bin);
-  await writeFile(
-    path.join(bin, 'agy'),
-    `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('agy'));\n`,
-    { mode: 0o700 },
-  );
+  for (const kind of ['agy', 'codex'])
+    await writeFile(
+      path.join(bin, kind),
+      `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run(${JSON.stringify(kind)}));\n`,
+      { mode: 0o700 },
+    );
   const previous = process.env.PATH;
   process.env.PATH = bin + path.delimiter + previous;
   t.after(() => {
@@ -158,10 +279,14 @@ async function handOffs(t: TestContext) {
     you,
   );
   t.after(() => service.cancel());
-  const run = async (prompt: string, handed = [brains[0]]) => {
+  const run = async (
+    prompt: string,
+    handed = [brains[0]],
+    on: Pick<StartRun, 'agent' | 'model' | 'effort'> = { agent: 'antigravity' },
+  ) => {
     const runId = await service.startAccepted({
       scopeId: id,
-      agent: 'antigravity',
+      ...on,
       prompt,
       brains: handed.map((brain) => brain.scopeId),
     });
@@ -319,5 +444,68 @@ test(
     assert.equal(productDone.at(-1)?.outcome, 'cancelled');
     assert.equal(events.filter((event) => event.runId === held.runId).at(-1)?.outcome, 'cancelled');
     assert.equal(service.busy(product.scopeId), false);
+  },
+);
+
+test(
+  'the irori agent chooses a hand-off’s model and effort, over the vault’s own model (protocol fixture)',
+  posixOnly,
+  async (t) => {
+    const { brains, root, events, run, log } = await handOffs(t);
+    const [product, research] = brains;
+    // Research's own definition of its agent names a model in Codex's terms.
+    await mkdir(path.join(research.root, '.codex', 'agents'), { recursive: true });
+    await writeFile(
+      path.join(research.root, '.codex', 'agents', 'vault-agent.toml'),
+      'name = "vault-agent"\ndescription = "Research."\nmodel = "gpt-other"\ndeveloper_instructions = "Look closely."\n',
+    );
+    const codex = { agent: 'codex', model: 'gpt-fixture', effort: 'xhigh' } as const;
+    const first = await run(
+      'run: irori call --model gpt-other --effort low Product "Tidy." && irori call Research "Look." && irori call --model gpt-fixture Research "Again."',
+      [product, research],
+      codex,
+    );
+    await first.done;
+    const mine = events.filter((event) => event.runId === first.runId);
+    assert.equal(mine.at(-1)?.outcome, 'completed', JSON.stringify(mine));
+    const prompts = async (folder: string) =>
+      (await log(folder)).filter((entry) => entry.type === 'prompt');
+    // Chosen for the task: the model and level the call named.
+    assert.deepEqual(
+      (await prompts(product.root)).map(({ model, effort }) => ({ model, effort })),
+      [{ model: 'gpt-other', effort: 'low' }],
+    );
+    // Not chosen: the vault's own model, with the irori agent's level; chosen: the call's model.
+    assert.deepEqual(
+      (await prompts(research.root)).map(({ model, effort }) => ({ model, effort })),
+      [
+        { model: 'gpt-other', effort: 'xhigh' },
+        { model: 'gpt-fixture', effort: 'xhigh' },
+      ],
+    );
+    // The list read for that call is in the next request's words; a wrong choice is refused
+    // with the reason, and nothing starts in the vault.
+    const second = await run(
+      'run: irori call --model nope Product "x"; irori call --model gpt-other --effort max Product "x"',
+      [product, research],
+      codex,
+    );
+    await second.done;
+    const request = (await prompts(root)).at(-1).message as string;
+    assert.match(
+      request,
+      /Models on Codex: gpt-fixture \(effort low, medium, high, xhigh\), gpt-other \(effort low, medium, high, xhigh\)\./,
+    );
+    assert.match(request, /it works with yours \(gpt-fixture, effort xhigh\)/);
+    const refused = (await log(root)).filter((entry) => entry.type === 'command').at(-1);
+    assert.match(
+      refused.stderr,
+      /Codex has no model "nope"\. Its models: gpt-fixture, gpt-other\./,
+    );
+    assert.match(
+      refused.stderr,
+      /gpt-other takes the effort levels low, medium, high, xhigh, not "max"\./,
+    );
+    assert.equal((await prompts(product.root)).length, 1);
   },
 );
