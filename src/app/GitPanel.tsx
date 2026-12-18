@@ -735,7 +735,7 @@ function RepositoryPanel({
       )}
       {/* A commit needs a branch, which irori neither creates nor keeps changes across (#969). */}
       {!status.branch && status.changes.length > 0 && (
-        <p className="git-notice git-warning git-detached" role="status">
+        <p className="git-notice git-warning git-detached" role="note">
           {t(
             'ブランチ上にない（detached HEAD）ため、commit できません。ターミナルなどの Git でブランチを作るか切り替えてから commit してください（git switch -c <名前> なら、変更を保ったままブランチを作れます）。',
             'HEAD is detached (not on a branch), so nothing can be committed. Create or switch to a branch with Git in a terminal, then commit; git switch -c <name> makes one and keeps your changes.',
@@ -886,7 +886,7 @@ function RepositoryPanel({
         </div>
       )}
       {!!status.omitted && tab === 'changes' && (
-        <p className="git-notice git-warning" role="status">
+        <p className="git-notice git-warning" role="note">
           {t(
             `変更が多いため、${status.changes.length.toLocaleString(displayLocale())} 件だけを表示しています（ほか ${status.omitted.toLocaleString(displayLocale())} 件）。表示された分を追加して commit すると、残りが表示されます。commit しないファイルやフォルダは .gitignore に加えてください。`,
             `There are too many changes to list: ${status.changes.length.toLocaleString(displayLocale())} are shown and ${status.omitted.toLocaleString(displayLocale())} more are not. Stage and commit those shown, and the rest appear. Add files and folders you do not commit to .gitignore.`,
