@@ -28,7 +28,7 @@ export default function WordView({ bytes, zoom, width, onInfo, onLink }: ViewPro
     frame.textContent = `.docx-wrapper { background: transparent !important; padding: 20px 0 !important; }
       .docx-wrapper > section.docx { box-shadow: 0 0 0 1px rgba(24, 26, 30, 0.08), 0 8px 24px rgba(24, 26, 30, 0.12) !important; }
       ${findHighlightStyle}`;
-    root.replaceChildren(frame);
+    // The pages on show stay until a rewritten file's are drawn, so the reader keeps the place.
     let live = true;
     setError('');
     renderAsync(bytes, body, styles, {

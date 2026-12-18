@@ -4935,7 +4935,7 @@ function App() {
                                 >
                                   {doc.viewer ? (
                                     <FileViewer
-                                      key={editorKey}
+                                      key={`${doc.scopeId}:${doc.path}`}
                                       doc={{ ...doc, viewer: doc.viewer }}
                                       load={(scopeId, path) => host.viewerBytes(scopeId, path)}
                                       onExternal={() =>

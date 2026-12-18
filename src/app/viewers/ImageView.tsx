@@ -29,8 +29,7 @@ export default function ImageView({
   const [natural, setNatural] = useState<{ width: number; height: number }>();
   useEffect(() => {
     const type = types.find(([pattern]) => pattern.test(path))?.[1] ?? 'application/octet-stream';
-    setUrl('');
-    setNatural(undefined);
+    // The image on show stays until a rewritten file's is read, keeping its size and place.
     setFailed(false);
     const reader = new FileReader();
     reader.onload = () => setUrl(String(reader.result));

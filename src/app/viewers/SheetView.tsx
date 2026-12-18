@@ -140,9 +140,13 @@ export default function SheetView({ bytes, zoom, onInfo }: ViewProps) {
       try {
         const loaded = read(bytes, { type: 'array', dense: true, cellHTML: false, WTF: false });
         sheets.current.clear();
+        // A workbook rewritten on disk stays on the sheet on show, and on its page, while
+        // that sheet is still there; the table keeps the page within its rows.
+        const { book: before, sheet: shown } = live.current;
+        const kept = before ? loaded.SheetNames.indexOf(before.SheetNames[shown]) : -1;
         setBook(loaded);
-        setSheet(0);
-        setPage(0);
+        setSheet(Math.max(0, kept));
+        if (kept < 0) setPage(0);
         onInfo(t(`${loaded.SheetNames.length} シート`, `${loaded.SheetNames.length} sheets`));
       } catch (reason) {
         setError(
