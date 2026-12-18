@@ -269,6 +269,50 @@ export async function moveNoteComments(
   });
 }
 
+/** Where a deleted note's comments wait for it, beside where they were. */
+const keptFor = (filename: string, trashId: string) =>
+  filename.replace(/\.json$/, `.deleted-${trashId}.json`);
+
+/**
+ * Sets a deleted note's comments aside under the deleted note's id. They stay in
+ * `.irori/comments/` and return with the note if it is restored (ADR 018), but a
+ * new note made at its path starts without them.
+ */
+export async function keepDeletedComments(
+  files: FileService,
+  scopeId: string,
+  notePath: string,
+  trashId: string,
+) {
+  return queue.run(async () => {
+    const filename = await location(files, scopeId, notePath, { present: false });
+    const stat = await fs.lstat(filename).catch(() => undefined);
+    if (!stat?.isFile()) return;
+    await fs.rename(filename, keptFor(filename, trashId));
+  });
+}
+
+/**
+ * Brings a restored note's comments back to its path. False when they could not
+ * come back because the path took comments of its own meanwhile.
+ */
+export async function restoreDeletedComments(
+  files: FileService,
+  scopeId: string,
+  notePath: string,
+  trashId: string,
+) {
+  return queue.run(async () => {
+    const filename = await location(files, scopeId, notePath, { present: false });
+    const kept = keptFor(filename, trashId);
+    const stat = await fs.lstat(kept).catch(() => undefined);
+    if (!stat?.isFile()) return true;
+    if (await fs.lstat(filename).then(Boolean, () => false)) return false;
+    await fs.rename(kept, filename);
+    return true;
+  });
+}
+
 /**
  * How many comments a vault holds and on how many files, for the words before
  * an agent's instruction. Files that cannot be read are not counted; the walk

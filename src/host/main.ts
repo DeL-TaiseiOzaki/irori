@@ -728,7 +728,7 @@ app
       trashNote: (scopeId, notePath) =>
         agentChange(scopeId, async () => {
           const doc = await files.read(scopeId, notePath);
-          await files.trashNote({ scopeId, path: notePath, hash: doc.hash });
+          await trashNote({ scopeId, path: notePath, hash: doc.hash });
         }),
       addComment: (scopeId, file, comment, by) =>
         agentChange(scopeId, () => addNoteComment(files, git, scopeId, file, comment, by)),
@@ -909,6 +909,8 @@ app
     // what names a file moves with it.
     const {
       moveNoteCarrying,
+      trashNote,
+      restoreNote,
       moveKnowledgeEntry,
       vaultMoveLinks,
       copyEntry,
@@ -1063,7 +1065,7 @@ app
       },
       moveNote: (ref, destination, links) =>
         changeVault(ref.scopeId, organizing(), () => moveNoteCarrying(ref, destination, links)),
-      trashNote: (ref) => changeVault(ref.scopeId, organizing(), () => files.trashNote(ref)),
+      trashNote: (ref) => changeVault(ref.scopeId, organizing(), () => trashNote(ref)),
       // A restored note only comes back where nothing stands now.
       restoreNote: (id, trashId) =>
         addToVault(
@@ -1072,7 +1074,7 @@ app
             '接続の準備が終わってから復元してください。',
             'Wait for connection setup to finish before restoring.',
           ),
-          () => files.restoreNote(id, trashId),
+          () => restoreNote(id, trashId),
         ),
       restoreSource: async (source) => {
         const bytes = await knowledge.bytes(source);
