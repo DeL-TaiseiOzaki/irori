@@ -263,9 +263,16 @@ export const iroriStepNotice = () =>
     'The irori agent always has full access. It runs commands and changes files without asking for approval.',
   );
 
-/** What a step is, in a few words. */
+/** argv as a command line that `splitCommand` reads back. */
+export function joinCommand(argv: string[]) {
+  return argv
+    .map((arg) => (arg && !/[\s'"\\]/.test(arg) ? arg : `"${arg.replace(/["\\]/g, '\\$&')}"`))
+    .join(' ');
+}
+
+/** What a step is, in a few words: a program's arguments quoted as the editor writes them. */
 export function stepLabel(step: RoutineStep) {
-  if (step.kind === 'run') return Array.isArray(step.run) ? step.run.join(' ') : step.run;
+  if (step.kind === 'run') return Array.isArray(step.run) ? joinCommand(step.run) : step.run;
   return step.agent === 'irori' ? 'irori agent' : 'vault agent';
 }
 

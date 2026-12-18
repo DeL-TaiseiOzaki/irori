@@ -49,6 +49,7 @@ import { agentAccessLabel } from '../src/domain/agent-access';
 import {
   lineDiff,
   stepAccessLabel,
+  stepLabel,
   type RoutineRef,
   type RoutineRun,
   type RunRoutine,
@@ -262,6 +263,15 @@ steps:
   ]);
   const argv = ['a b', 'q"x', '', 'back\\slash', 'plain'];
   assert.deepEqual(splitCommand(joinCommand(argv)), argv);
+});
+
+test("a program step's label quotes its arguments as the editor writes them", () => {
+  const run = ['echo', 'مرحبا שלום', 'two words', 'plain', '', 'say "hi"'];
+  const label = stepLabel({ kind: 'run', run });
+  assert.equal(label, 'echo "مرحبا שלום" "two words" plain "" "say \\"hi\\""');
+  assert.deepEqual(splitCommand(label), run);
+  // A step written as one line is shown as written.
+  assert.equal(stepLabel({ kind: 'run', run: 'fetch.js --all' }), 'fetch.js --all');
 });
 
 test('the gate, the failure marker and the review difference are read exactly', () => {
