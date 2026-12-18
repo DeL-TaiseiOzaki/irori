@@ -33,6 +33,8 @@ export class DraftService {
    * its drafts are kept here all the same, under its host and its folder there.
    */
   elsewhere: (scopeId: string) => string | undefined = () => undefined;
+  /** A draft was saved: every window showing it reads it again (#877). */
+  onWrite: (key: DraftKey, revision: string) => void = () => {};
   constructor(private files: Pick<FileService, 'dataDir' | 'get'>) {}
   idle() {
     return this.queue.idle();
@@ -98,7 +100,12 @@ export class DraftService {
         throw Error('Conflict draft requires its base version');
       const existing = await this.readTarget(target);
       if ((existing?.revision ?? null) !== expectedRevision)
-        throw Error(t('別の操作で下書きが更新されました。', 'Another action updated the draft.'));
+        throw Error(
+          t(
+            '別のウィンドウか操作で下書きが変更されました。再試行すると、ここに表示している文で置き換えます。',
+            'Another window or action changed the draft. Retry replaces it with the text shown here.',
+          ),
+        );
       const record: DraftRecord = {
         ...value,
         revision: randomUUID(),
@@ -109,6 +116,7 @@ export class DraftService {
         identity: target.identity,
         ...record,
       });
+      this.onWrite(target.key, record.revision);
       return record;
     });
   }

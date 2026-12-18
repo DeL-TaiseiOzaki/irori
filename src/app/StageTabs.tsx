@@ -52,6 +52,7 @@ export function StageTabs({
               <button
                 className="stage-tab-close"
                 aria-label={t(`${name} のタブを閉じる`, `Close the ${name} tab`)}
+                title={t(`${name} のタブを閉じる`, `Close the ${name} tab`)}
                 disabled={disabled}
                 onClick={() => onClose(path)}
               >

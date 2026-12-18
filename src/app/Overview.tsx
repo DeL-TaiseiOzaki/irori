@@ -36,6 +36,8 @@ import { Icon } from './Icon';
 import { Button, IconButton, Segmented } from './controls';
 import { aiStateWords, sendOnEnter, type AiState } from './display';
 import { useAction } from './useAction';
+import { useDraft } from './useDraft';
+import { composerDraft } from '../domain/drafts';
 import { shortcut } from './shortcuts';
 import { useResource } from './useResource';
 import { useHiddenFiles } from './useHiddenFiles';
@@ -613,8 +615,12 @@ function OverviewColumns({
   );
 }
 
+// The vault each workspace's composer sends to, for as long as the window is open (#893).
+const composerTargets = new Map<string, string>();
+
 /** Sends one instruction to the chosen brain's vault agent, or queues it behind the run in progress. */
 function OverviewComposer({
+  workspaceId,
   spaces,
   ais,
   agentFor,
@@ -622,6 +628,7 @@ function OverviewComposer({
   preferredAccess,
   onSend,
 }: {
+  workspaceId: string;
   spaces: Space[];
   ais: Record<string, BrainAi>;
   agentFor: (scopeId: string) => AgentId;
@@ -629,19 +636,32 @@ function OverviewComposer({
   preferredAccess: AgentAccess;
   onSend: (scopeId: string, prompt: string) => Promise<void>;
 }) {
-  const [target, setTarget] = useState(spaces[0]?.scopeId);
-  const [text, setText] = useState('');
+  const [target, setTarget] = useState(() => composerTargets.get(workspaceId));
   const { busy: sending, error, run } = useAction();
   const space = spaces.find((item) => item.scopeId === target) ?? spaces[0];
+  // The words wait as the draft of the vault agent's conversation they go to, the one
+  // its first column shows, so a switch of view, vault or mode keeps them (#893).
+  const draft = useDraft(
+    space ? composerDraft(space.scopeId, agentFor(space.scopeId)) : null,
+    space?.root,
+  );
+  const text = draft.text;
   if (!space) return null;
   const ai = ais[space.scopeId] ?? idle;
   // A send waits behind the run or the queue of the conversation it goes to.
   const behind = ai.running || ai.queued.length > 0;
+  function choose(scopeId: string) {
+    composerTargets.set(workspaceId, scopeId);
+    setTarget(scopeId);
+  }
   async function send() {
-    if (!text.trim() || sending) return;
+    if (!text.trim() || sending || !draft.ready || draft.error) return;
     await run(async () => {
+      if (!(await draft.flush())) return;
+      const acknowledged = draft.snapshot().record?.revision;
       await onSend(space.scopeId, text);
-      setText('');
+      if (!(await draft.clear(acknowledged)))
+        throw Error(t('指示は送信済みです。', 'The instruction was sent.'));
     });
   }
   return (
@@ -663,7 +683,7 @@ function OverviewComposer({
               type="radio"
               name="overview-target"
               checked={item.scopeId === space.scopeId}
-              onChange={() => setTarget(item.scopeId)}
+              onChange={() => choose(item.scopeId)}
             />
             <BrainTile space={item} size={16} />
             {item.name}
@@ -676,13 +696,21 @@ function OverviewComposer({
         rows={3}
         value={text}
         maxLength={promptLimit}
-        disabled={sending}
-        onChange={(event) => setText(event.target.value)}
+        disabled={sending || !draft.ready}
+        onChange={(event) => draft.setText(event.target.value)}
         onKeyDown={sendOnEnter(() => void send())}
       />
       {error && (
         <p className="overview-error" role="alert">
           {error}
+        </p>
+      )}
+      {draft.error && (
+        <p className="overview-error" role="alert">
+          {draft.error}
+          <button type="button" onClick={() => void draft.retry()}>
+            {t('再試行', 'Retry')}
+          </button>
         </p>
       )}
       <footer>
@@ -703,7 +731,7 @@ function OverviewComposer({
         <IconButton
           type="submit"
           variant="primary"
-          disabled={!text.trim() || sending}
+          disabled={!text.trim() || sending || !draft.ready || !!draft.error}
           label={behind ? t('送信待ちに追加', 'Add to queue') : t('送信', 'Send')}
           icon={<Icon name={behind ? 'clock' : 'up'} size={15} strokeWidth={2.2} />}
         />
@@ -1155,6 +1183,7 @@ export function Overview({
                       ))}
                     </div>
                     <OverviewComposer
+                      workspaceId={workspace.id}
                       // A vault on an SSH host takes work through the irori agent (ADR 061).
                       spaces={localSpaces}
                       ais={ais}

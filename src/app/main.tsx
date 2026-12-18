@@ -11,7 +11,9 @@ import {
   noLayer,
 } from '../domain/layers';
 import { noteFolder, noteProblems, notesDeclarationFile } from '../domain/notes';
-import { useDraft, flushDrafts } from './useDraft';
+import { useDraft, flushDrafts, swapDrafts } from './useDraft';
+import { composerDraft } from '../domain/drafts';
+import { swapAttachments } from './Attachments';
 import { stripIndexAt, WorkspaceTabs } from './WorkspaceTabs';
 import { TitleBar } from './TitleBar';
 import {
@@ -662,6 +664,8 @@ function App() {
   }>();
   const [workspace, setWorkspace] = useState<WorkspaceProfile>(),
     [startup, setStartup] = useState(true);
+  // Changes of the vault groups made here, counted: only the latest one's answer is taken.
+  const groupChanges = useRef(0);
   // The workspaces open as tabs, by each tab's key, and where each was left: its level,
   // vault and note. A workspace may be open in several tabs (ADR 067); `shownTab` is the
   // key of the one on show, or of the last one on show while the start screen is.
@@ -1628,13 +1632,13 @@ function App() {
   /** A vault just registered joins the workspace on show, and comes on show. */
   async function joinVault(space: Space) {
     await refreshSpaces();
-    if (workspace && !workspace.scopeIds.includes(space.scopeId))
+    // The workspace as saved: another window may have renamed it or changed its vaults (#891).
+    const latest =
+      workspace &&
+      ((await host.workspaces()).find((profile) => profile.id === workspace.id) ?? workspace);
+    if (latest && !latest.scopeIds.includes(space.scopeId))
       setWorkspace(
-        await host.saveWorkspace(
-          workspace.name,
-          [...workspace.scopeIds, space.scopeId],
-          workspace.id,
-        ),
+        await host.saveWorkspace(latest.name, [...latest.scopeIds, space.scopeId], latest.id),
       );
     // An unsaved note keeps the stage; the new vault waits in the rail.
     if (!(await save())) return;
@@ -1976,7 +1980,8 @@ function App() {
   }, []);
   async function selectSpace(space: Space) {
     if (gitBusy) return false;
-    if (!(await composer.flush())) return false;
+    // A composer draft that cannot be saved keeps its text and says so in its column;
+    // it does not hold the window (#878).
     if (!(await save())) return false;
     // Another brain's vault agent keeps running and its queue keeps going; only a send
     // in flight or a connection being prepared holds the brain on show.
@@ -2030,7 +2035,7 @@ function App() {
       setView('note');
       return;
     }
-    if (!(await composer.flush()) || !(await save())) return;
+    if (!(await save())) return;
     if (!target) {
       unload();
       changeStage((set) => focusStage(set, columnId));
@@ -2103,7 +2108,6 @@ function App() {
   ) {
     if (gitBusy) return false;
     try {
-      if (!(await composer.flush())) return false;
       if (entry.blocked) {
         setStatus(entry.blocked);
         return false;
@@ -2344,7 +2348,7 @@ function App() {
     const from = spaces.find((space) => space.scopeId === fromScopeId);
     if (!from || gitBusy || fromScopeId === to.scopeId) return;
     try {
-      if (!(await composer.flush()) || !(await save())) return;
+      if (!(await save())) return;
       const { links, incomplete } = await host.vaultMoveLinks(fromScopeId, entry.path);
       const move = { from, entry, to, directory, links, incomplete };
       if (links || incomplete) setVaultMove(move);
@@ -2865,6 +2869,16 @@ function App() {
     setColumnStatus(({ [next.id]: moved, main: _, ...rest }) =>
       moved ? { ...rest, main: moved } : rest,
     );
+    // Its unsent words and files come too (#892). The closed column's stay on the device
+    // under the number it frees, as a later column's do when it closes (ADR 021 D2).
+    const root = spaces.find((item) => item.scopeId === scopeId)?.root ?? '';
+    for (const agentId of scopeId ? agentIds : []) {
+      const [first, beside] = [1, columnNumber(next.id)].map((number) =>
+        composerDraft(scopeId, agentId, number),
+      );
+      void swapDrafts(first, beside, root).catch(report);
+      swapAttachments(JSON.stringify(first), JSON.stringify(beside));
+    }
     setColumns(
       (all) =>
         all
@@ -2962,11 +2976,17 @@ function App() {
       if (!workspace) return;
       const before = workspace;
       setWorkspace({ ...workspace, groups });
+      // The answer stands only while its workspace is on show and no later change was made (#1004).
+      const change = ++groupChanges.current;
+      const latest = (next: WorkspaceProfile) =>
+        setWorkspace((open) =>
+          open?.id === next.id && change === groupChanges.current ? next : open,
+        );
       void host
         .saveWorkspaceGroups(workspace.id, groups)
-        .then(setWorkspace)
+        .then(latest)
         .catch((error) => {
-          setWorkspace(before);
+          latest(before);
           report(error);
         });
     },
@@ -3766,8 +3786,8 @@ function App() {
   async function joinAway(tab: WorkspaceTab, at: { x: number; y: number }) {
     if (!startup && tab.key === shownTab) {
       try {
-        if (!(await composer.flush()) || !(await save()))
-          return report(t('ノートが未保存です。', 'The note is unsaved.'));
+        if (!(await save())) return report(t('ノートが未保存です。', 'The note is unsaved.'));
+        // This window closes: its drafts are saved first, and one that cannot be says so.
         await flushDrafts();
       } catch (error) {
         return report(error);
@@ -3809,14 +3829,24 @@ function App() {
         step.kind === 'close' ? step.tabs : step.kind === 'move' ? [step.tab] : undefined;
       const shown = !startup && (!leaving || leaving.some((tab) => tab.key === shownTab));
       if (shown) {
-        if (!(await composer.flush()) || !(await save())) {
+        if (!(await save())) {
           setLeaving(undefined);
           report(t('ノートが未保存です。', 'The note is unsaved.'));
           return;
         }
+        // A tab that stays in this window keeps a draft that cannot be saved, with its
+        // error where it is written; only a tab leaving the window waits for its drafts (#878).
+        try {
+          await flushDrafts();
+        } catch (error) {
+          if (leaving) {
+            setLeaving(undefined);
+            report(error);
+            return;
+          }
+        }
         setTerminalIds([]);
         setIroriTerminal(false);
-        await flushDrafts();
       }
       setLeaving(undefined);
       if (step.kind === 'switch') return void (await openWorkspace(step.tab, step.tab.key));

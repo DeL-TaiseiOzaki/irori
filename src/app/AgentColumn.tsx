@@ -34,6 +34,7 @@ import { retirementNotice, type SkillProblem, type SkillSummary } from '../domai
 import { t } from '../domain/i18n';
 import { baseName } from '../domain/paths';
 import { useDraft } from './useDraft';
+import { composerDraft } from '../domain/drafts';
 import { useLanguage } from './useLanguage';
 import { useResource } from './useResource';
 import { useWindowItems } from './useWindowItems';
@@ -270,17 +271,8 @@ export function AgentColumn({
     report,
   } = shared;
   // A vault column's draft is kept on the device; the irori agent's lives with the column.
-  const draft = useDraft(
-    !irori && space
-      ? {
-          scopeId: space.scopeId,
-          kind: 'composer',
-          agent,
-          ...(number > 1 ? { column: number } : {}),
-        }
-      : null,
-    space?.root,
-  );
+  const draftKey = !irori && space ? composerDraft(space.scopeId, agent, number) : null;
+  const draft = useDraft(draftKey, space?.root);
   const [localText, setLocalText] = useState('');
   const composer = irori
     ? {
@@ -392,7 +384,8 @@ export function AgentColumn({
   const conversation = useRef<HTMLDivElement>(null);
   const followConversation = useRef(true);
   const textarea = useRef<HTMLTextAreaElement>(null);
-  const attachments = useAttachments(report);
+  // Its files stay with its words while the window is open (#944).
+  const attachments = useAttachments(report, draftKey ? JSON.stringify(draftKey) : undefined);
   const commandMenu = useCommandMenu({
     scopeId,
     agentFolder: irori ? you?.root : undefined,
@@ -825,10 +818,21 @@ export function AgentColumn({
       </span>
     )
   );
-  const schemaTitle =
+  // What the mark stands for, in words: the file of instructions the agent reads and its skills.
+  const markDetail =
     !irori && space
-      ? `${ownerName} (${space.name} · ${instructionFile ?? '—'} · ${skills.length})`
-      : ownerName;
+      ? t(
+          `指示: ${instructionFile ?? 'なし'}・スキル ${skills.length} 件`,
+          `Instructions: ${instructionFile ?? 'none'} · ${skills.length} skill${skills.length === 1 ? '' : 's'}`,
+        )
+      : '';
+  const schemaTitle = markDetail
+    ? t(`${ownerName}（${markDetail}）`, `${ownerName} (${markDetail})`)
+    : ownerName;
+  // The mark as a menu says what clicking it does (#989).
+  const ownerTitle = markDetail
+    ? t(`表示するエージェントを切り替え（${markDetail}）`, `Switch the agent shown (${markDetail})`)
+    : t('表示するエージェントを切り替え', 'Switch the agent shown');
   return (
     <aside className={`agent-panel chrome ${irori ? 'irori-column' : ''}`} aria-label={ownerName}>
       <header className="agent-header">
@@ -842,7 +846,7 @@ export function AgentColumn({
                 {...trigger}
                 className="agent-owner"
                 aria-label={t(`表示するエージェント: ${kind}`, `Agent shown: ${kind}`)}
-                title={schemaTitle}
+                title={ownerTitle}
                 disabled={sending}
               >
                 {mark}
@@ -1235,10 +1239,9 @@ export function AgentColumn({
         )}
         <div
           className="composer-box"
-          onDragOver={attachments.onDragOver}
-          onDrop={(event) => {
-            if (ready && !sending) attachments.onDrop(event);
-          }}
+          // Files are taken only while the attach button is on: otherwise a drag is refused (#986).
+          onDragOver={ready && !sending ? attachments.onDragOver : undefined}
+          onDrop={ready && !sending ? attachments.onDrop : undefined}
         >
           <div className="composer-context" aria-label={t('相談の対象', 'Ask about')}>
             {irori ? (
@@ -1267,6 +1270,10 @@ export function AgentColumn({
                 <span className="context-chip-label">{baseName(doc!.path)}</span>
                 <button
                   aria-label={t(
+                    `${doc!.path} を相談の対象から外す`,
+                    `Remove ${doc!.path} from the context`,
+                  )}
+                  title={t(
                     `${doc!.path} を相談の対象から外す`,
                     `Remove ${doc!.path} from the context`,
                   )}
@@ -1304,6 +1311,10 @@ export function AgentColumn({
                     <span className="context-chip-label">{source.path}</span>
                     <button
                       aria-label={t(
+                        `${source.path} を参照から外す`,
+                        `Remove ${source.path} from references`,
+                      )}
+                      title={t(
                         `${source.path} を参照から外す`,
                         `Remove ${source.path} from references`,
                       )}

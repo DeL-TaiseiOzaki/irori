@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tabLabels } from '../src/domain/tab-labels';
+import { labelText, tabLabels } from '../src/domain/tab-labels';
 
 const shown = (paths: string[]) =>
   [...tabLabels(paths)].map(([path, label]) => [path, label.folder ?? null]);
@@ -40,4 +40,14 @@ test('a path open twice is labelled once, with no folder', () => {
 
 test('an empty list has no labels', () => {
   assert.equal(tabLabels([]).size, 0);
+});
+
+test('a label on one line puts the folder that tells it apart before the name (#1003)', () => {
+  const labels = tabLabels(['projects/a/README.md', 'projects/b/README.md', 'README.md', 'x.md']);
+  assert.deepEqual([...labels.values()].map(labelText), [
+    'a/README.md',
+    'b/README.md',
+    '/README.md',
+    'x.md',
+  ]);
 });

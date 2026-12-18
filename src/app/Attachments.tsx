@@ -3,6 +3,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ClipboardEvent,
   type DragEvent,
   type RefObject,
@@ -50,18 +51,47 @@ function fileName(file: File) {
   return `${t('貼り付け', 'pasted')}-${new Date().toISOString().replace(/[:.]/g, '-')}.${extension}`;
 }
 
+// The files of each composer's next instruction, by the composer's key, for as long as
+// the window is open: a column hidden and shown again, or another vault shown in it and
+// this one again, finds them with its words (#944).
+const kept = new Map<string, StagedAttachment[]>();
+const keptListeners = new Set<() => void>();
+const noFiles: StagedAttachment[] = [];
+let attached = 0;
+let composers = 0;
+function keep(key: string, items: StagedAttachment[]) {
+  if (items.length) kept.set(key, items);
+  else kept.delete(key);
+  for (const listener of keptListeners) listener();
+}
+function watchKept(listener: () => void) {
+  keptListeners.add(listener);
+  return () => {
+    keptListeners.delete(listener);
+  };
+}
+/** Two composers exchange their files, as their drafts do when a column takes another's place. */
+export function swapAttachments(a: string, b: string) {
+  const [first, second] = [kept.get(a) ?? noFiles, kept.get(b) ?? noFiles];
+  keep(a, second);
+  keep(b, first);
+}
+
 /**
  * The files attached to the next instruction. Each is kept by irori as soon as it
  * is added, so sending names files already in place; one removed before sending
- * is forgotten.
+ * is forgotten. With `key`, the list outlives the composer while the window is open.
  */
-export function useAttachments(onError: (error: unknown) => void) {
-  const [items, setItems] = useState<StagedAttachment[]>([]);
-  const count = useRef(0);
-  const current = useRef(items);
-  current.current = items;
+export function useAttachments(onError: (error: unknown) => void, key?: string) {
+  // A composer without a key keeps its files while it is shown.
+  const [own] = useState(() => `composer-${++composers}`);
+  const store = key ?? own;
+  useEffect(() => (key ? undefined : () => keep(own, noFiles)), [key, own]);
+  const items = useSyncExternalStore(watchKept, () => kept.get(store) ?? noFiles);
+  const setItems = (change: (list: StagedAttachment[]) => StagedAttachment[]) =>
+    keep(store, change(kept.get(store) ?? noFiles));
   async function add(files: File[]) {
-    const room = attachmentLimit - current.current.length;
+    const room = attachmentLimit - (kept.get(store) ?? noFiles).length;
     if (files.length > room)
       onError(
         t(
@@ -79,7 +109,7 @@ export function useAttachments(onError: (error: unknown) => void) {
         );
         continue;
       }
-      const key = `attachment-${++count.current}`;
+      const key = `attachment-${++attached}`;
       const name = fileName(file);
       const preview = attachmentImageType(name)
         ? await dataUrl(file).catch(() => undefined)
@@ -88,7 +118,7 @@ export function useAttachments(onError: (error: unknown) => void) {
       try {
         const ref = await host.stageAttachment(name, new Uint8Array(await file.arrayBuffer()));
         // Removed while it was on its way: it is forgotten at once.
-        if (!current.current.some((item) => item.key === key))
+        if (!(kept.get(store) ?? noFiles).some((item) => item.key === key))
           void host.discardAttachment(ref.id).catch(() => {});
         else setItems((list) => list.map((item) => (item.key === key ? { ...item, ref } : item)));
       } catch (error) {
@@ -98,19 +128,19 @@ export function useAttachments(onError: (error: unknown) => void) {
     }
   }
   function remove(key: string) {
-    const item = current.current.find((entry) => entry.key === key);
+    const item = (kept.get(store) ?? noFiles).find((entry) => entry.key === key);
     setItems((list) => list.filter((entry) => entry.key !== key));
     if (item?.ref) void host.discardAttachment(item.ref.id).catch(onError);
   }
   /** After sending: the files now belong to the conversation. */
   function clear() {
-    setItems([]);
+    setItems(() => noFiles);
   }
   /** Files a message already sent, back for an edit of it: they stay its conversation's. */
   function restore(refs: AttachmentRef[]) {
-    setItems(
+    setItems(() =>
       refs.map((ref) => ({
-        key: `attachment-${++count.current}`,
+        key: `attachment-${++attached}`,
         name: ref.name,
         size: ref.size,
         ref,
@@ -284,15 +314,36 @@ function useAttachmentImage(ref: AttachmentRef) {
   return src;
 }
 
-const SentAttachment = memo(function SentAttachment({ attachment }: { attachment: AttachmentRef }) {
+const SentAttachment = memo(function SentAttachment({
+  attachment,
+  onError,
+}: {
+  attachment: AttachmentRef;
+  onError: (error: unknown) => void;
+}) {
   const src = useAttachmentImage(attachment);
+  // Any other file no longer on this device says so too, as a missing image does (#1000).
+  const [here, setHere] = useState<boolean>();
+  const image = !!attachmentImageType(attachment.name);
+  useEffect(() => {
+    if (image) return;
+    let live = true;
+    void host.attachmentHere(attachment.id).then(
+      (value) => live && setHere(value),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [attachment.id, image]);
+  const missing = image ? src === null : here === false;
   return (
     <li className={`attachment ${src ? 'image' : ''}`}>
       <button
         type="button"
         title={attachment.name}
         aria-label={t(`${attachment.name} を開く`, `Open ${attachment.name}`)}
-        onClick={() => void host.openAttachment(attachment.id).catch(() => {})}
+        onClick={() => void host.openAttachment(attachment.id).catch(onError)}
       >
         {src ? (
           <img src={src} alt={attachment.name} className="attachment-image" />
@@ -301,7 +352,7 @@ const SentAttachment = memo(function SentAttachment({ attachment }: { attachment
             <Icon name="file" size={14} />
             <span className="attachment-name">{attachment.name}</span>
             <small>
-              {src === null && attachmentImageType(attachment.name)
+              {missing
                 ? t('この端末にありません', 'Not on this device')
                 : attachmentSize(attachment.size)}
             </small>
@@ -312,13 +363,19 @@ const SentAttachment = memo(function SentAttachment({ attachment }: { attachment
   );
 });
 
-/** The files a sent message carried, with it in the log. */
-export function MessageAttachments({ attachments }: { attachments?: AttachmentRef[] }) {
+/** The files a sent message carried, with it in the log; a file that does not open says why. */
+export function MessageAttachments({
+  attachments,
+  onError,
+}: {
+  attachments?: AttachmentRef[];
+  onError: (error: unknown) => void;
+}) {
   if (!attachments?.length) return null;
   return (
     <ul className="attachment-list" aria-label={t('添付ファイル', 'Attached files')}>
       {attachments.map((attachment) => (
-        <SentAttachment key={attachment.id} attachment={attachment} />
+        <SentAttachment key={attachment.id} attachment={attachment} onError={onError} />
       ))}
     </ul>
   );

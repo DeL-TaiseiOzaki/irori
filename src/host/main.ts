@@ -251,6 +251,8 @@ app
       for (const window of to ? [to] : windows)
         if (!window.isDestroyed()) window.webContents.send('irori:event', event);
     };
+    // Two windows on one draft show what either saved, not a refusal (#877).
+    drafts.onWrite = (key, revision) => emit({ type: 'draft', key, revision });
     const tabs = new WindowTabs();
     // Tabs dragged out of a window (ADR 063, 064), by the window that takes each: one opened
     // for it once it has loaded, one it was let go on at once, `x` across it. `done` tells
@@ -1539,6 +1541,7 @@ app
       stageAttachment: (name, bytes) => agents.attachments.stage(name, bytes),
       discardAttachment: (id) => agents.attachments.discard(id),
       attachmentImage: (id) => agents.attachments.image(id),
+      attachmentHere: (id) => agents.attachments.here(id),
       openAttachment: async (id) => openFile(await agents.attachments.opened(id)),
       // The field to type into has the focus already; the system's dictation types there.
       dictate: () => startDictation(),
@@ -1861,6 +1864,11 @@ app
         return terminal;
       };
       const id = window.webContents.id;
+      const elsewhere = (workspace: Awaited<ReturnType<WorkspaceService['save']>>) => {
+        for (const other of windows)
+          if (other !== window) emit({ type: 'vaults', workspace }, other);
+        return workspace;
+      };
       const own = onHosts({
         ...handlers,
         showWorkspace: (id) => {
@@ -1894,6 +1902,10 @@ app
           for (const other of windows) if (other !== window) emit({ type: 'windows' }, other);
         },
         otherWindows: () => tabs.elsewhere(id),
+        // Another window's tab of the workspace takes its new name, vaults and groups (#891).
+        saveWorkspace: async (...args) => elsewhere(await handlers.saveWorkspace(...args)),
+        saveWorkspaceGroups: async (...args) =>
+          elsewhere(await handlers.saveWorkspaceGroups(...args)),
         // One window asks what `ssh` asks; the others show the host as waiting.
         remoteHosts: () => {
           const hosts = remote.hosts();

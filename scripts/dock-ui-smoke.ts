@@ -204,6 +204,14 @@ try {
   await expect(columns.nth(1).getByRole('textbox', { name: 'エージェントへの指示' })).toHaveValue(
     '二列目の下書き',
   );
+  // The first column closing, the one beside takes its place with its own draft; the
+  // closed column's stays under the number it frees, as a later column's does (#892).
+  await first.fill('一列目の下書き');
+  await columns.first().getByRole('button', { name: 'この列を閉じる' }).click();
+  await expect(columns).toHaveCount(1);
+  await expect(first).toHaveValue('二列目の下書き');
+  await columns.first().getByRole('button', { name: '列を追加' }).click();
+  await expect(second).toHaveValue('一列目の下書き');
 
   // Closing the first column closes it alone: the one beside takes its place.
   await columns
