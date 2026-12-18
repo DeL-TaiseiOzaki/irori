@@ -43,6 +43,9 @@ const urlScheme = /^[a-z][a-z0-9+.-]*:/i;
 // `AGENTS.md:12` reads as a scheme `agents.md:`; a file's name with a line is not one.
 const namedLine = /^[^/:]+\.[a-z][a-z0-9_-]{0,9}:\d+(?::\d+)?(?:-\d+(?::\d+)?)?(?:#.*)?$/i;
 const drive = /^[a-z]:\//i;
+// A Windows share, `\\server\share\…` as `/` writes it: where Node places a vault on
+// a network share or a mapped network drive (#929).
+const share = /^\/\/[^/]+\/[^/]+\//;
 // `:42`, `:42:7`, `:42-51` (Codex, compilers) or `#L42`, `#L42C7`, `#L42-L51` (GitHub, VS Code).
 const lineSuffix = /:(\d+)(?::(\d+))?(?:-\d+(?::\d+)?)?$/;
 const lineFragment = /^L(\d+)(?:C(\d+))?(?:-L?\d+(?:C\d+)?)?$/;
@@ -76,8 +79,11 @@ export function writtenPath(value: string, kind: 'href' | 'code'): WrittenPath |
     } catch {
       return undefined;
     }
-    if (url.host && url.host !== 'localhost') return undefined;
-    raw = url.pathname.replace(/^\/(?=[a-z]:)/i, '');
+    // `file://server/share/x` names a file of a share.
+    raw =
+      url.host && url.host !== 'localhost'
+        ? `//${url.host}${url.pathname}`
+        : url.pathname.replace(/^\/(?=[a-z]:)/i, '');
     fragment = url.hash.slice(1);
     kind = 'href';
   } else {
@@ -110,8 +116,15 @@ export function writtenPath(value: string, kind: 'href' | 'code'): WrittenPath |
     }
   }
   raw = raw.replace(/\\/g, '/');
-  // `//host/share` and `~/x` name places no vault root is written as.
-  if (!raw || raw.endsWith('/') || raw.startsWith('//') || raw.startsWith('~')) return undefined;
+  // `~/x` names a place no vault root is written as, and `//host` without a share
+  // and a file in it is an address.
+  if (
+    !raw ||
+    raw.endsWith('/') ||
+    (raw.startsWith('//') && !share.test(raw)) ||
+    raw.startsWith('~')
+  )
+    return undefined;
   if (kind === 'code') {
     if (!pathCharacters.test(raw) || raw.startsWith('-')) return undefined;
     if (!(raw.includes('/') ? extension : knownExtension).test(raw)) return undefined;
@@ -134,7 +147,8 @@ function normalized(path: string) {
       parts.pop();
     } else parts.push(part);
   }
-  return [head, ...parts].join('/');
+  // A share's path keeps the two slashes it starts with.
+  return `${path.startsWith('//') ? '/' : ''}${[head, ...parts].join('/')}`;
 }
 
 /**
@@ -157,8 +171,11 @@ export function locatePath(
   let longest = -1;
   for (const { scopeId, root, prefix } of roots) {
     const folder = root.replace(/\\/g, '/').replace(/\/+$/, '');
-    // A Windows path names the same file in either case.
-    const fold = drive.test(folder) ? (s: string) => s.toLowerCase() : (s: string) => s;
+    // A Windows path, on a drive or a share, names the same file in either case.
+    const fold =
+      drive.test(folder) || share.test(`${folder}/`)
+        ? (s: string) => s.toLowerCase()
+        : (s: string) => s;
     if (folder.length <= longest) continue;
     // macOS may give a folder's name decomposed (ド as ト and ゛) where a reply has
     // it composed; then both are read composed, which its file system takes as well.
