@@ -2035,14 +2035,29 @@ function App() {
   }
   /**
    * Opens the file on show in a vault's focused stage column again, while nothing
-   * else came on show meanwhile. A file no longer there leaves its tabs.
+   * else came on show meanwhile. A file no longer there leaves its tabs; one that
+   * cannot be read now — its folder not connected yet, its host offline — keeps
+   * them and says why, unless `quiet`. False when the file could not be read so.
    */
-  async function reopenStage(space: Space, set = stages[space.scopeId]) {
+  async function reopenStage(space: Space, set = stages[space.scopeId], quiet = false) {
     const path = set && focused(set).on;
-    if (!path) return;
-    const note = await host.read(space.scopeId, path).catch(() => undefined);
-    if (!note) followStage(space.scopeId, (item) => (item === path ? undefined : item));
-    else if (!current.current.doc && activeNow.current === space.scopeId) load(note);
+    if (!path) return true;
+    let failure: unknown;
+    const note = await host.read(space.scopeId, path).catch((error) => {
+      failure = error;
+      return undefined;
+    });
+    const shown = !current.current.doc && activeNow.current === space.scopeId;
+    if (note) {
+      if (shown) load(note);
+      return true;
+    }
+    if (/\bENOENT\b/.test(errorText(failure))) {
+      followStage(space.scopeId, (item) => (item === path ? undefined : item));
+      return true;
+    }
+    if (shown && !quiet) reportNote(failure, 'open');
+    return false;
   }
   /** Follows renamed, moved or deleted files in a vault's stage; returns the stage it becomes. */
   function followStage(scopeId: string, rename: (path: string) => string | undefined) {
@@ -2357,7 +2372,7 @@ function App() {
     setConnecting(true);
     try {
       // The vault's stage comes back as it was left, if its note is still there.
-      if (shown) await reopenStage(shown);
+      const reopened = !shown || (await reopenStage(shown, undefined, true));
       // The workspace's connections are linked if they are not yet. Those of vaults an
       // edit took out of it stay: a connection belongs to its vault (ADR 073).
       // A vault on an SSH host links its connections there as its host starts (ADR 083).
@@ -2372,6 +2387,8 @@ function App() {
             });
           }
         }
+      // A document of a connected folder comes on show once the folder is linked.
+      if (shown && !reopened) await reopenStage(shown);
     } catch (error) {
       report(error);
     } finally {

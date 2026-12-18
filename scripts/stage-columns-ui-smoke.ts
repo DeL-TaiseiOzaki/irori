@@ -145,10 +145,42 @@ try {
   await expect(page.locator('.ProseMirror')).toHaveAttribute('contenteditable', 'true');
   await page.waitForTimeout(500);
   await expect(page.getByRole('alert')).toHaveCount(0);
+
+  // A file that cannot be read for the moment, its folder not connected yet, keeps its
+  // place on the stage and comes back once it can be read (#927).
+  await rail.getByRole('button', { name: /^Paper/ }).click();
+  await expect(page.locator('.ProseMirror h1')).toHaveText('Paper');
+  await rail.getByRole('button', { name: /^Home/ }).click();
+  await expect(page.locator('.ProseMirror h1')).toHaveText('Beta');
+  await app.evaluate(({ ipcMain }) => {
+    type Handler = (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown;
+    const original = (
+      ipcMain as unknown as { _invokeHandlers: Map<string, Handler> }
+    )._invokeHandlers.get('irori')!;
+    const fixture = { refuse: true };
+    (globalThis as unknown as { stageFixture: typeof fixture }).stageFixture = fixture;
+    ipcMain.removeHandler('irori');
+    ipcMain.handle('irori', (event, method, ...args) => {
+      if (method === 'read' && fixture.refuse && String(args[1]).endsWith('paper.md'))
+        return { ok: false, error: 'Error: クラウドフォルダは未接続です。' };
+      return original(event, method, ...args);
+    });
+  });
+  const unreadable = page.getByRole('alert').filter({ hasText: 'クラウドフォルダは未接続です。' });
+  await rail.getByRole('button', { name: /^Paper/ }).click();
+  await expect(unreadable).toBeVisible();
+  await app.evaluate(() => {
+    (globalThis as unknown as { stageFixture: { refuse: boolean } }).stageFixture.refuse = false;
+  });
+  await rail.getByRole('button', { name: /^Home/ }).click();
+  await expect(page.locator('.ProseMirror h1')).toHaveText('Beta');
+  await rail.getByRole('button', { name: /^Paper/ }).click();
+  await expect(page.locator('.ProseMirror h1')).toHaveText('Paper');
+  await expect(unreadable).toHaveCount(0);
 } finally {
   await app.close();
 }
 expect(errors).toEqual([]);
 console.log(
-  'Stage columns UI passed: files opened as tabs, a column opened beside with the same file, new files went to the focused column, the editor moved to the column clicked after saving, another column showed the saved text at the place its reader had scrolled to, each vault kept its own columns, four was the limit, and closing the focused column moved the editor beside it.',
+  'Stage columns UI passed: files opened as tabs, a column opened beside with the same file, new files went to the focused column, the editor moved to the column clicked after saving, another column showed the saved text at the place its reader had scrolled to, each vault kept its own columns, four was the limit, closing the focused column moved the editor beside it, and a file that could not be read for the moment kept its place.',
 );
