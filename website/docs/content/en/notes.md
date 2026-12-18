@@ -33,6 +33,8 @@ Changes save automatically. An image pasted or dropped into a note is saved in `
 
 If another tool or an agent changes the same file and saving conflicts, review the incoming content and your draft. Preserve any text you need before discarding an unsaved draft.
 
+A file protected against writing outside irori opens read-only. To edit it, allow writing to the file first.
+
 ## Organize files and folders
 
 The Knowledge and Contents lists work like Finder or Explorer. Right-click a file or folder, or use its **⋯** button:
@@ -46,6 +48,8 @@ The Knowledge and Contents lists work like Finder or Explorer. Right-click a fil
 | **Show in Finder** (**Show in Explorer** on Windows)       | Open its place in the file manager                                     |
 
 Read-only rows show only the items that apply to them.
+
+A folder with more than 4,000 items lists the first 4,000 and says how many more it holds. Special files such as named pipes, and files whose names contain `\`, are marked **Unavailable** and do not open.
 
 Select a row and press F2 to rename it in place; on a Mac, press Return, as in Finder (F2 there changes the screen brightness unless you hold fn), and Space opens the row. A note's name shows without `.md`, and in a file's name only the part before the extension is selected. Enter renames; Esc keeps the name. The Delete key (⌘+Delete on a Mac) deletes the row after asking.
 

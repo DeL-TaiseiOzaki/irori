@@ -5569,20 +5569,17 @@ function App() {
               throw Error(
                 t('この KB はワークスペースにありません。', "This KB isn't in the workspace."),
               );
+            // A file found by its name (line 0) opens at its top.
+            const navigation = hit.line
+              ? { query, line: hit.line, preview: hit.preview }
+              : undefined;
             // A search from irori mode reads the hit beside the columns (ADR 068).
             if (levelNow.current === 'overview' || levelNow.current === 'routines') {
-              readInIrori(scopeId, hit.path, {
-                line: hit.line,
-                search: { query, line: hit.line, preview: hit.preview },
-              });
+              readInIrori(scopeId, hit.path, navigation && { line: hit.line, search: navigation });
               setSearchOpen(false);
               return;
             }
-            const opened = await open(target, fileEntry(hit.path, 'Knowledge_Base'), {
-              query,
-              line: hit.line,
-              preview: hit.preview,
-            });
+            const opened = await open(target, fileEntry(hit.path, 'Knowledge_Base'), navigation);
             if (!opened) throw Error(t('ファイルを開けませんでした。', 'Could not open the file.'));
             setSearchOpen(false);
           }}

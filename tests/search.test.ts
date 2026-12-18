@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { SearchService, searchLimits } from '../src/host/search';
 import { dispatchHost, type HostHandlers } from '../src/domain/host-requests';
+import { textFinder } from '../src/domain/search';
 
 async function fixture(t: TestContext) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori search '));
@@ -106,6 +107,16 @@ test('Invalid and oversized text is reported as skipped while readable results s
   assert.equal(result.scannedFiles, 1);
   assert.equal(result.skippedFiles, 3);
   assert.equal(result.incomplete, true);
+  // Each skipped file is named with the reason, read again or from the index (#979).
+  for (const again of [result, await search.search(space.scopeId, 'needle')])
+    assert.deepEqual(
+      [...(again.skipped ?? [])].sort((a, b) => a.path.localeCompare(b.path)),
+      [
+        { path: 'bad.md', reason: 'unreadable' },
+        { path: 'binary.txt', reason: 'unreadable' },
+        { path: 'large.md', reason: 'large' },
+      ],
+    );
 });
 
 test('Search reports partial results when result, file, entry, byte or time budgets stop it', async (t) => {
@@ -254,4 +265,82 @@ test('Long matching lines keep the literal match in the preview, and IPC rejects
   dispatchHost(handlers, 'search', [space.scopeId, ' needle ']);
   assert.deepEqual(calls, [[space.scopeId, 'needle']]);
   await assert.rejects(new SearchService(files).search('unknown-scope', 'needle'), /Unknown space/);
+});
+
+test('One long note shows its first lines and how many more, leaving room for the others (#973)', async (t) => {
+  const { files, space, write } = await fixture(t);
+  await write('long.md', 'needle\n'.repeat(500));
+  for (let i = 0; i < 30; i++) await write(`notes/n${i}.md`, 'one needle');
+  const result = await new SearchService(files, { ...searchLimits, hits: 40 }).search(
+    space.scopeId,
+    'needle',
+  );
+  const long = result.hits.filter((hit) => hit.path === 'long.md');
+  assert.equal(long.length, searchLimits.fileHits);
+  assert.equal(long.at(-1)!.more, 500 - searchLimits.fileHits);
+  assert.ok(long.slice(0, -1).every((hit) => hit.more === undefined));
+  assert.equal(new Set(result.hits.map((hit) => hit.path)).size, 31);
+  assert.equal(result.incomplete, false);
+  // Backlinks are shown the same way.
+  await write('target.md', '# Target');
+  await write('linking.md', '[t](target.md)\n'.repeat(20));
+  const backlinks = await new SearchService(files).backlinks(space.scopeId, 'target.md');
+  assert.equal(backlinks.hits.length, searchLimits.fileHits);
+  assert.equal(backlinks.hits.at(-1)!.more, 20 - searchLimits.fileHits);
+});
+
+test('Search folds Unicode: decomposed, full-width and half-width text reads as typed (#974)', async (t) => {
+  const { files, space, write } = await fixture(t);
+  await write('nfd.md', '# 会議\nがいぎ の記録\nLe café et l’été\n'.normalize('NFD'));
+  await write('wide.md', 'ＡＢＣ の表\nｶﾞｲｷﾞ\n');
+  const search = new SearchService(files);
+  const found = async (query: string) =>
+    (await search.search(space.scopeId, query)).hits.map(({ path, line, match }) => ({
+      path,
+      line,
+      ...(match !== undefined && { match }),
+    }));
+  assert.deepEqual(await found('がいぎ'), [
+    { path: 'nfd.md', line: 2, match: 'がいぎ'.normalize('NFD') },
+  ]);
+  assert.deepEqual(await found('été'), [
+    { path: 'nfd.md', line: 3, match: 'été'.normalize('NFD') },
+  ]);
+  // What already matched as written still does, with nothing more to say.
+  assert.deepEqual(await found('cafe'), [{ path: 'nfd.md', line: 3 }]);
+  assert.deepEqual(await found('abc'), [{ path: 'wide.md', line: 1, match: 'ＡＢＣ' }]);
+  assert.deepEqual(await found('ＡＢＣ'), [{ path: 'wide.md', line: 1 }]);
+  assert.deepEqual(await found('ガイギ'), [{ path: 'wide.md', line: 2, match: 'ｶﾞｲｷﾞ' }]);
+  // The match stands where it is in the line as written.
+  const line = 'Le café et l’été'.normalize('NFD');
+  const at = textFinder('ÉTÉ')(line)!;
+  assert.equal(line.slice(at.index, at.index + at.text.length), 'été'.normalize('NFD'));
+  assert.equal(at.folded, true);
+  assert.equal(textFinder('zzz')(line), undefined);
+});
+
+test('Files whose names hold the query are found by name, the closest first (#938)', async (t) => {
+  const { files, space, write } = await fixture(t);
+  await write('archive/old-ideas.md', 'nothing');
+  await write('project-ideas-list.md', 'nothing');
+  await write('ideas-2026.md', 'nothing');
+  await write('ideas.md', '# Notes\nnothing');
+  await write('body.md', 'ideas in the body');
+  await write('.hidden-ideas.md', 'nothing');
+  const result = await new SearchService(files).search(space.scopeId, 'IDEAS');
+  assert.deepEqual(result.names, [
+    'ideas.md',
+    'ideas-2026.md',
+    'project-ideas-list.md',
+    'archive/old-ideas.md',
+  ]);
+  assert.deepEqual(
+    result.hits.map((hit) => hit.path),
+    ['body.md'],
+  );
+  // Backlinks look at links only.
+  assert.equal(
+    (await new SearchService(files).backlinks(space.scopeId, 'ideas.md')).names,
+    undefined,
+  );
 });

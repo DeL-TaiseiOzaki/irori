@@ -85,7 +85,7 @@ export class SchemaSettingsService {
             nested.push(relative);
           },
         )
-      : { incomplete: false };
+      : { incomplete: false, limited: false, unchecked: undefined };
     const rules: string[] = [];
     for (const root of ruleRoots)
       rules.push(
@@ -110,7 +110,9 @@ export class SchemaSettingsService {
       claudeSettings,
       attachments,
       ...(ownHooks.length ? { ownHooks } : {}),
-      ...(walk.incomplete || folders.length >= folderLimit ? { incomplete: true } : {}),
+      // A limit reached is told apart from a folder that could not be read (#976).
+      ...(walk.limited || folders.length >= folderLimit ? { incomplete: true } : {}),
+      ...(walk.unchecked?.length ? { unchecked: walk.unchecked } : {}),
     };
   }
 

@@ -45,7 +45,10 @@ export function ReferencePicker({
           t('検索する vault を確認できませんでした。', 'Could not verify the searched vault.'),
         );
       // Only local notes are searchable. The open file can also be a connected document.
-      const matches = [...new Set(result.hits.map((hit) => hit.path))].filter(
+      // Notes found by name come before those found in their text (#938).
+      const matches = [
+        ...new Set([...(result.names ?? []), ...result.hits.map((hit) => hit.path)]),
+      ].filter(
         (path) => !space.contents.some((root) => path === root || path.startsWith(root + '/')),
       );
       return {
@@ -148,7 +151,10 @@ export function ReferencePicker({
             data-autofocus
             type="search"
             aria-label={t('参照するノートを検索', 'Search reference notes')}
-            placeholder={t(`${space.name} の本文を検索…`, `Search notes in ${space.name}…`)}
+            placeholder={t(
+              `${space.name} のノートを名前か本文で検索…`,
+              `Search notes in ${space.name} by name or text…`,
+            )}
             maxLength={200}
             value={query}
             disabled={attaching}

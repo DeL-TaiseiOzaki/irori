@@ -19,6 +19,13 @@ import { classify, inContentsFolder, owner, within } from '../domain/scopes';
 import type { Category, Document, Entry, NewEntry, Space, SpaceChange } from '../domain/types';
 import { entryNameError } from '../domain/connections';
 import {
+  folderRefused,
+  namedError,
+  noteNotDeleted,
+  noteNotMoved,
+  vaultFolderMissing,
+} from './file-errors';
+import {
   copyEntryInto,
   freeName,
   isNewEmptyFile,
@@ -31,9 +38,11 @@ import { internalLinks, rewriteLinks } from '../domain/note-links';
 import { brainLook, categoryText, iconImagePath } from '../domain/brains';
 import {
   imagesForNoteMove,
+  newNoteFilename,
   noteFilename,
   noteRef,
   trashedNote,
+  type DamagedTrashRecord,
   type NoteRef,
   type TrashedNote,
 } from '../domain/note-operations';
@@ -75,6 +84,17 @@ const relative = z
       !(process.platform === 'win32' && p.includes(':')) &&
       p.split('/').every((x) => x && x !== '..' && x !== '.'),
   );
+/** Refuses a path `relative` does not take, in words rather than a schema's issues (#914). */
+function pathInside(rel: string) {
+  if (!relative.safeParse(rel).success)
+    throw Error(
+      t(`「${rel}」は irori で扱えるパスではありません。`, `"${rel}" is not a path irori can use.`),
+    );
+}
+/** A name the explorer lists but `relative` refuses: `\` is a separator on Windows (#914). */
+const unsupportedName = (name: string) => name.includes('\\');
+/** The most entries one folder lists; past it the explorer says how many more there are (#916). */
+export const entryLimit = 4000;
 const declaration = z.object({
   schemaVersion: z.literal(1),
   scopeId: z.uuid(),
@@ -148,13 +168,40 @@ export async function readTextDocument(
   // Any file but a known binary format may be text; its bytes decide (ADR 041).
   if (viewerKind(rel) || binaryFilePattern.test(rel))
     throw Error('Use the external application for this file format');
-  if ((await fs.stat(filename)).size > textFileByteLimit)
-    throw Error('The text editor supports files up to 2 MiB');
+  const stat = await fs.stat(filename);
+  // Opening a named pipe waits for a writer and holds a thread of the pool meanwhile (#882).
+  if (!stat.isFile()) throw notAFile();
+  if (stat.size > textFileByteLimit) throw Error('The text editor supports files up to 2 MiB');
   const bytes = await readSettled(filename);
   const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   if (text.includes('\0')) throw Error('Binary files cannot be edited as text');
   return { scopeId, path: rel, text, hash: hash(bytes) };
 }
+const notAFile = () => Error(t('ファイルではありません。', 'This is not a file.'));
+/**
+ * A file the person protected outside irori: no one may write it, as `chmod a-w`
+ * or Windows' read-only attribute leaves it, or this process may not (#911).
+ * Replacing it through a new file would go around that protection.
+ */
+async function writeProtected(filename: string) {
+  if (((await fs.stat(filename)).mode & 0o222) === 0) return true;
+  return fs.access(filename, fs.constants.W_OK).then(
+    () => false,
+    () => true,
+  );
+}
+const readOnlyNote = (draft = true) =>
+  Error(
+    draft
+      ? t(
+          'このファイルは読み取り専用のため保存できません。下書きは保持されています。',
+          'This file is read-only, so it cannot be saved. Your draft is kept.',
+        )
+      : t(
+          'このノートは読み取り専用のため変更できません。',
+          'This note is read-only, so it cannot be changed.',
+        ),
+  );
 const tooLarge = () =>
   Error(
     t(
@@ -171,7 +218,7 @@ export async function readDocument(filename: string, scopeId: string, rel: strin
   const viewer = viewerKind(rel);
   if (!viewer) return readTextDocument(filename, scopeId, rel);
   const stat = await fs.stat(filename);
-  if (!stat.isFile()) throw Error(t('ファイルではありません。', 'This is not a file.'));
+  if (!stat.isFile()) throw notAFile();
   if (stat.size > viewerByteLimit) throw tooLarge();
   const version = hash(`${stat.size}:${stat.mtimeMs}`);
   return { scopeId, path: rel, text: '', hash: version, viewer } satisfies Document;
@@ -179,7 +226,9 @@ export async function readDocument(filename: string, scopeId: string, rel: strin
 /** The bytes of a file irori shows with a viewer, under the same limit as its document. */
 export async function readViewerBytes(filename: string, rel: string) {
   if (!viewerKind(rel)) throw Error('Use the external application for this file format');
-  if ((await fs.stat(filename)).size > viewerByteLimit) throw tooLarge();
+  const stat = await fs.stat(filename);
+  if (!stat.isFile()) throw notAFile();
+  if (stat.size > viewerByteLimit) throw tooLarge();
   return new Uint8Array(await readSettled(filename));
 }
 const unwatchedNames = new Set([
@@ -1003,14 +1052,19 @@ export class FileService {
   }
   async resolve(id: string, rel: string, allowRoot = false) {
     const s = this.get(id);
-    if (!(allowRoot && rel === '')) relative.parse(rel);
+    if (!(allowRoot && rel === '')) pathInside(rel);
     const requested = path.resolve(s.root, rel);
     if (!within(s.root, requested) || owner(this.spaces, requested)?.scopeId !== id)
       throw Error('Path belongs to another space');
     // A contents folder holds connections, which the cloud service verifies; the
     // vault's own files in Contents (ADR 071) are reached as any file of the vault.
     if (inContentsFolder(s, rel) && this.cloud) return this.cloud.resolve(id, rel);
-    const actual = await fs.realpath(requested);
+    const actual = await fs.realpath(requested).catch(async (error) => {
+      // A vault folder renamed or unmounted while irori runs says so once, in words (#966).
+      if (isMissing(error) && (await fs.stat(s.root).then(() => false, isMissing)))
+        throw vaultFolderMissing(s.root);
+      throw error;
+    });
     if (!within(s.root, actual) || owner(this.spaces, actual)?.scopeId !== id)
       throw Error('Path alias crosses a space boundary');
     if (inContentsFolder(s, rel) || inContentsFolder(s, path.relative(s.root, actual)))
@@ -1024,21 +1078,34 @@ export class FileService {
     const cloudEntries = await this.cloud?.rootEntries(id, rel);
     if (cloudEntries) return cloudEntries;
     const dir = await this.resolve(id, rel, true);
-    const files = (await fs.readdir(dir, { withFileTypes: true })).filter(
+    let files = (await fs.readdir(dir, { withFileTypes: true })).filter(
       (f) => !['.git', 'node_modules'].includes(f.name),
     );
-    if (files.length > 4000) throw Error('This directory exceeds the initial 4,000-entry limit');
+    // A folder past the limit lists its first entries in the explorer's order, and
+    // says how many more it holds, rather than nothing at all (#916).
+    const more = Math.max(0, files.length - entryLimit);
+    if (more) {
+      const collator = new Intl.Collator();
+      files = files
+        .sort(
+          (a, b) =>
+            Number(b.isDirectory()) - Number(a.isDirectory()) || collator.compare(a.name, b.name),
+        )
+        .slice(0, entryLimit);
+    }
     const out: Entry[] = [];
     for (const f of files) {
       const p = rel ? `${rel}/${f.name}` : f.name;
       if (owner(this.spaces, path.join(s.root, p))?.scopeId !== id) continue;
       const layer = classify(s, p);
+      // A named pipe, socket or device is listed, never opened as a note (#882).
+      const special = !f.isFile() && !f.isDirectory() && !f.isSymbolicLink();
       out.push({
         path: p,
         name: f.name,
         directory: f.isDirectory(),
         layer,
-        note: /\.md$/i.test(f.name),
+        note: !special && /\.md$/i.test(f.name),
         blocked:
           layer === 'contents' &&
           !(this.cloud && (s.contents.includes(p) || classify(s, rel) === 'contents'))
@@ -1048,7 +1115,17 @@ export class FileService {
               )
             : f.isSymbolicLink()
               ? t('リンク先はこの版では開けません', 'Link targets cannot be opened in this version')
-              : undefined,
+              : special
+                ? t(
+                    '通常のファイルではないため開けません',
+                    'Not an ordinary file, so it cannot be opened',
+                  )
+                : unsupportedName(f.name)
+                  ? t(
+                      '名前に「\\」を含む項目はこの版では開けません',
+                      'Items whose names contain "\\" cannot be opened in this version',
+                    )
+                  : undefined,
         ...(layer === 'contents' && !f.isSymbolicLink() && this.cloud?.writable?.(id, p)
           ? { writable: true }
           : {}),
@@ -1065,9 +1142,9 @@ export class FileService {
             note: false,
             blocked: this.cloud ? undefined : t('未接続', 'Not connected'),
           });
-    return out.sort(
-      (a, b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name),
-    );
+    out.sort((a, b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name));
+    if (more && out.length) out[out.length - 1].more = more;
+    return out;
   }
   async read(id: string, rel: string): Promise<Document> {
     if (classify(this.get(id), rel) === 'contents' && this.cloud?.document)
@@ -1076,6 +1153,8 @@ export class FileService {
     const doc = await readDocument(filename, id, rel);
     if (classify(this.get(id), rel) === 'contents') return { ...doc, readOnly: true };
     if (doc.viewer) return doc;
+    // A file protected outside irori opens read-only, as contents do (#911).
+    if (await writeProtected(filename)) doc.readOnly = true;
     try {
       doc.draft = z
         .object({ text: z.string(), baseHash: z.string() })
@@ -1093,7 +1172,7 @@ export class FileService {
   }
   private async writeDraft(doc: Document) {
     this.get(doc.scopeId);
-    relative.parse(doc.path);
+    pathInside(doc.path);
     await writeLocalJson(this.draftPath(doc), { text: doc.text, baseHash: doc.hash });
   }
   async save(doc: Document): Promise<Document> {
@@ -1122,6 +1201,7 @@ export class FileService {
           ),
         );
       if (hash(doc.text) !== doc.hash) {
+        if (await writeProtected(filename)) throw readOnlyNote();
         // Retain the previous observed version against a racing external writer.
         await writeLocalFile(
           path.join(this.dataDir, `backup-${hash(before)}.txt`),
@@ -1144,7 +1224,7 @@ export class FileService {
   }
   private noteLocation(id: string, rel: string, directory = false) {
     const space = this.get(id);
-    if (!(directory && rel === '')) relative.parse(rel);
+    if (!(directory && rel === '')) pathInside(rel);
     if (!hasLayer(space, 'Knowledge_Base')) throw noLayer(space, 'Knowledge_Base');
     if (
       /[\u0000-\u001f\\:*?"<>|]/.test(rel) ||
@@ -1207,7 +1287,7 @@ export class FileService {
     directory = defaultNoteDirectory,
     text: (title: string) => string = (title) => `# ${title}\n\n`,
   ) {
-    const filename = noteFilename(name);
+    const filename = newNoteFilename(name);
     return this.createNoteAt(
       id,
       directory ? `${directory}/${filename}` : filename,
@@ -1218,9 +1298,15 @@ export class FileService {
   async createNoteAt(id: string, rel: string, text: string) {
     return this.queue.run(async () => {
       const destination = this.noteLocation(id, rel);
+      newNoteFilename(path.posix.basename(rel));
       const directory = path.posix.dirname(rel);
-      await this.noteDirectory(id, directory === '.' ? '' : directory, true);
-      await fs.writeFile(destination, text, { flag: 'wx' });
+      try {
+        await this.noteDirectory(id, directory === '.' ? '' : directory, true);
+        await fs.writeFile(destination, text, { flag: 'wx' });
+      } catch (error) {
+        // A path longer than the file system takes is said in words, without the path (#917).
+        throw namedError(error);
+      }
       return this.read(id, rel);
     });
   }
@@ -1253,6 +1339,7 @@ export class FileService {
         const ref = { scopeId: id, path: rel, hash: expectedHash };
         const { doc, stat } = await this.existingNote(ref);
         if (doc.text !== text) {
+          if (doc.readOnly) throw readOnlyNote(false);
           await authorize();
           await writeLocalFile(path.join(this.dataDir, `backup-${expectedHash}.txt`), doc.text);
           await replaceChecked(filename, text, stat.mode, async () => {
@@ -1274,7 +1361,7 @@ export class FileService {
    */
   private knowledgeEntry(id: string, rel: string) {
     const space = this.get(id);
-    relative.parse(rel);
+    pathInside(rel);
     if (!hasLayer(space, 'Knowledge_Base')) throw noLayer(space, 'Knowledge_Base');
     if (
       classify(space, rel) !== 'Knowledge_Base' ||
@@ -1424,8 +1511,8 @@ export class FileService {
   ): Promise<{ entry: Entry; files: string[] }> {
     return this.queue.run(async () => {
       const space = this.get(id);
-      relative.parse(from);
-      relative.parse(to);
+      pathInside(from);
+      pathInside(to);
       if (path.posix.dirname(to) !== path.posix.dirname(from))
         throw Error(
           t(
@@ -1495,7 +1582,7 @@ export class FileService {
   async trashSchemaEntry(id: string, rel: string, trash: (filename: string) => Promise<void>) {
     return this.queue.run(async () => {
       const space = this.get(id);
-      relative.parse(rel);
+      pathInside(rel);
       const top = rel.split('/')[0];
       if (top === '.irori' || top === '.git')
         throw Error(t(`${top} の中は削除できません。`, `Nothing in ${top} can be deleted.`));
@@ -1646,7 +1733,7 @@ export class FileService {
    */
   async copySource(id: string, rel: string) {
     const space = this.get(id);
-    relative.parse(rel);
+    pathInside(rel);
     const layer = classify(space, rel);
     if (layer === 'Knowledge_Base') {
       this.knowledgeEntry(id, rel);
@@ -1735,7 +1822,7 @@ export class FileService {
     return this.queue.run(async () => {
       editableText(text);
       const space = this.get(id);
-      relative.parse(rel);
+      pathInside(rel);
       if (
         classify(space, rel) !== 'Knowledge_Base' ||
         owner(this.spaces, path.join(space.root, rel))?.scopeId !== id ||
@@ -1831,6 +1918,9 @@ export class FileService {
       const source = await this.existingNote(ref);
       const destination = this.noteLocation(ref.scopeId, destinationPath);
       if (ref.path === destinationPath) return source.doc;
+      // A new name keeps to the length new names do; a note keeping its name moves as it is.
+      if (path.posix.basename(destinationPath) !== path.posix.basename(ref.path))
+        newNoteFilename(path.posix.basename(destinationPath));
       const from = path.posix.dirname(ref.path);
       const to = path.posix.dirname(destinationPath);
       const assets = from === to ? [] : imagesForNoteMove(source.doc.text, rewriting);
@@ -1862,7 +1952,7 @@ export class FileService {
         await fs.lstat(destination).then(
           () => true,
           (error) => {
-            if (!isMissing(error)) throw error;
+            if (!isMissing(error)) throw namedError(error);
             return false;
           },
         )
@@ -1905,16 +1995,30 @@ export class FileService {
       await this.noteDirectory(ref.scopeId, to === '.' ? '' : to);
       // Flush copied bytes before removing the source. Directory-entry durability
       // still depends on the host filesystem; this is not a power-loss transaction.
-      await writeExclusive(destination, source.doc.text, source.stat.mode);
-      const latest = await this.existingNote(ref);
-      if (latest.stat.ino !== source.stat.ino || hash(await fs.readFile(destination)) !== ref.hash)
-        throw Error(
-          t(
-            'CONFLICT: 移動中にノートが変更されました。',
-            'CONFLICT: The note changed during the move.',
-          ),
-        );
-      await fs.unlink(source.filename);
+      await writeExclusive(destination, source.doc.text, source.stat.mode).catch((error) => {
+        throw namedError(error);
+      });
+      try {
+        const latest = await this.existingNote(ref);
+        if (
+          latest.stat.ino !== source.stat.ino ||
+          hash(await fs.readFile(destination)) !== ref.hash
+        )
+          throw Error(
+            t(
+              'CONFLICT: 移動中にノートが変更されました。',
+              'CONFLICT: The note changed during the move.',
+            ),
+          );
+        await fs.unlink(source.filename);
+      } catch (error) {
+        // A move that cannot finish takes back the copy it made, while that holds
+        // what it wrote, so the note is not left twice (#902).
+        const copy = await fs.lstat(destination).catch(() => undefined);
+        if (copy?.isFile() && hash(await fs.readFile(destination)) === ref.hash)
+          await fs.unlink(destination).catch(() => {});
+        throw folderRefused(error) ? noteNotMoved() : error;
+      }
       return this.read(ref.scopeId, destinationPath);
     });
   }
@@ -1957,25 +2061,45 @@ export class FileService {
       };
       // Retain bytes first. A failure or interruption never removes the recovery copy.
       await writeLocalJson(this.trashPath(record.id), record);
-      const latest = await this.existingNote(ref);
-      if (latest.stat.ino !== source.stat.ino)
-        throw Error(
-          t('CONFLICT: ノートが置き換えられています。', 'CONFLICT: The note has been replaced.'),
-        );
-      await fs.unlink(source.filename);
+      try {
+        const latest = await this.existingNote(ref);
+        if (latest.stat.ino !== source.stat.ino)
+          throw Error(
+            t('CONFLICT: ノートが置き換えられています。', 'CONFLICT: The note has been replaced.'),
+          );
+        await fs.unlink(source.filename);
+      } catch (error) {
+        // While the note itself is still there its copy is not needed, and the
+        // deleted notes list only notes that are gone (#903).
+        const still = await fs.lstat(source.filename).catch(() => undefined);
+        if (still?.isFile() && still.ino === source.stat.ino)
+          await fs.rm(this.trashPath(record.id), { force: true });
+        throw folderRefused(error) ? noteNotDeleted() : error;
+      }
       return trashedNote.parse(record);
     });
   }
-  async trashedNotes(scopeId: string): Promise<TrashedNote[]> {
+  /**
+   * The vault's deleted notes, newest first, then the records on this device that
+   * cannot be read, by name: one damaged record hides no other (#904).
+   */
+  async trashedNotes(scopeId: string): Promise<(TrashedNote | DamagedTrashRecord)[]> {
     this.get(scopeId);
     const names = await fs.readdir(path.join(this.dataDir, 'note-trash')).catch((error) => {
       if (!isMissing(error)) throw error;
       return [];
     });
     const result: TrashedNote[] = [];
+    const damaged: DamagedTrashRecord[] = [];
     for (const name of names) {
       if (!/^[a-f0-9-]{36}\.json$/.test(name)) continue;
-      const record = await this.trashRecord(name.slice(0, -5));
+      let record;
+      try {
+        record = await this.trashRecord(name.slice(0, -5));
+      } catch (error) {
+        if (!isMissing(error)) damaged.push({ id: name.slice(0, -5), file: name, damaged: true });
+        continue;
+      }
       if (
         record.scopeId === scopeId &&
         record.checkoutRootHash === hash(this.get(scopeId).root) &&
@@ -1983,7 +2107,7 @@ export class FileService {
       )
         result.push(trashedNote.parse(record));
     }
-    return result.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+    return [...result.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt)), ...damaged];
   }
   async restoreNote(scopeId: string, trashId: string): Promise<Document & { notice?: string }> {
     return this.queue.run(async () => {

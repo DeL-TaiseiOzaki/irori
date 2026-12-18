@@ -12,6 +12,13 @@ export const trashedNote = noteRef.extend({
   deletedAt: z.iso.datetime(),
 });
 export type TrashedNote = z.infer<typeof trashedNote>;
+/** A record of a deleted note on this device that cannot be read: cut off, emptied or changed. */
+export interface DamagedTrashRecord {
+  id: string;
+  /** The record's file name in the device's deleted notes. */
+  file: string;
+  damaged: true;
+}
 
 export function noteFilename(name: string) {
   const stem = name.replace(/\.md$/i, '');
@@ -29,6 +36,19 @@ export function noteFilename(name: string) {
       ),
     );
   return `${stem}.md`;
+}
+
+/**
+ * A new note's file name, as `noteFilename` gives it, and within the 200 UTF-8
+ * bytes every file system takes, as other new names are (#917).
+ */
+export function newNoteFilename(name: string) {
+  const filename = noteFilename(name);
+  if (new TextEncoder().encode(filename).length > 200)
+    throw Error(
+      t('名前はUTF-8で200バイト以内にしてください。', 'Keep the name within 200 bytes in UTF-8.'),
+    );
+  return filename;
 }
 
 export const managedImage = /^_assets\/image-[a-f0-9]{64}\.(?:png|jpeg|gif|webp)$/;

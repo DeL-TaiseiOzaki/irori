@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { KnowledgeSearch, SearchHit } from '../domain/search';
+import type { KnowledgeSearch, SearchHit, SkippedFile } from '../domain/search';
 import type { Space } from '../domain/types';
 import { Item } from '@astryxdesign/core/Item';
 import { Dialog } from './Dialog';
@@ -20,6 +20,15 @@ interface BrainSearch {
   result?: KnowledgeSearch;
   error?: string;
 }
+
+/**
+ * A result's files found by name, first, then its lines found in the body (#938).
+ * A file found by name is a hit at line 0: it opens at its top.
+ */
+const found = (result?: KnowledgeSearch): SearchHit[] => [
+  ...(result?.names ?? []).map((path) => ({ path, line: 0, preview: '' })),
+  ...(result?.hits ?? []),
+];
 
 export function SearchPanel({
   spaces,
@@ -136,7 +145,8 @@ export function SearchPanel({
     setOpening(true);
     setError('');
     try {
-      await onOpen(hitScopeId, hit, searchedQuery);
+      // A line matched only once folded is found again by what it reads (#974).
+      await onOpen(hitScopeId, hit, hit.match ?? searchedQuery);
     } catch (error) {
       setError(errorText(error));
     } finally {
@@ -154,7 +164,20 @@ export function SearchPanel({
   const allIncomplete = allResults.some((entry) => entry.result?.incomplete);
   const failed = allBrains && allResults.some((entry) => entry.error);
   const allSkipped = allResults.reduce((sum, entry) => sum + (entry.result?.skippedFiles ?? 0), 0);
+  // The files left unread, by name and why (#979); a vault's name leads them when there are several.
+  const skipped: (SkippedFile & { key: string; vault?: string })[] = allBrains
+    ? allResults.flatMap((entry) =>
+        (entry.result?.skipped ?? []).map((file) => ({
+          ...file,
+          key: `${entry.space.scopeId}:${file.path}`,
+          vault: entry.space.name,
+        })),
+      )
+    : (result?.skipped ?? []).map((file) => ({ ...file, key: file.path }));
   const totalHits = allBrains ? allTotalHits : (result?.hits.length ?? 0);
+  const totalFound = allBrains
+    ? allResults.reduce((sum, entry) => sum + found(entry.result).length, 0)
+    : found(result).length;
   const totalScanned = allBrains ? allTotalScanned : (result?.scannedFiles ?? 0);
   const incomplete = allBrains ? allIncomplete : !!result?.incomplete;
   const skippedFiles = allBrains ? allSkipped : (result?.skippedFiles ?? 0);
@@ -163,18 +186,18 @@ export function SearchPanel({
   let cursor = 0;
   const baseIndices = allResults.map((entry) => {
     const base = cursor;
-    cursor += entry.result?.hits.length ?? 0;
+    cursor += found(entry.result).length;
     return base;
   });
   const flat: { hitScopeId: string; hit: SearchHit; query: string }[] = allBrains
     ? allResults.flatMap((entry) =>
-        (entry.result?.hits ?? []).map((hit) => ({
+        found(entry.result).map((hit) => ({
           hitScopeId: entry.space.scopeId,
           hit,
           query: entry.result!.query,
         })),
       )
-    : (result?.hits ?? []).map((hit) => ({
+    : found(result).map((hit) => ({
         hitScopeId: result!.scopeId,
         hit,
         query: result!.query,
@@ -296,16 +319,44 @@ export function SearchPanel({
             aria-label={t('本文の検索結果', 'Body text search results')}
           >
             {(incomplete || skippedFiles > 0) && (
-              <p className="search-notice">
+              <div className="search-notice">
                 {incomplete && t('一部確認できていません。', 'Some notes could not be checked.')}
                 {skippedFiles > 0 &&
-                  ' ' + t(`${skippedFiles} 件スキップ`, `${skippedFiles} skipped`)}
-              </p>
+                  (skipped.length ? (
+                    <details>
+                      <summary>
+                        {t(`${skippedFiles} 件スキップ`, `${skippedFiles} skipped`)}
+                      </summary>
+                      <ul>
+                        {skipped.map((file) => (
+                          <li key={file.key}>
+                            {file.vault && `${file.vault}: `}
+                            {file.path}
+                            {' — '}
+                            {file.reason === 'large'
+                              ? t('大きすぎます（2 MiB 超）', 'Too large (over 2 MiB)')
+                              : t('テキストとして読めません', 'Cannot be read as text')}
+                          </li>
+                        ))}
+                        {skippedFiles > skipped.length && (
+                          <li>
+                            {t(
+                              `ほか ${skippedFiles - skipped.length} 件`,
+                              `${skippedFiles - skipped.length} more`,
+                            )}
+                          </li>
+                        )}
+                      </ul>
+                    </details>
+                  ) : (
+                    ' ' + t(`${skippedFiles} 件スキップ`, `${skippedFiles} skipped`)
+                  ))}
+              </div>
             )}
             {changed && (
               <p className="search-notice">{t('ファイルが更新されました。', 'Files changed.')}</p>
             )}
-            {totalHits === 0 && !failed && (
+            {totalFound === 0 && !failed && (
               <p className="palette-empty">
                 {incomplete
                   ? t('検索した範囲に一致なし', 'No matches in the scanned range')
@@ -323,15 +374,15 @@ export function SearchPanel({
                     <h3 className="palette-group">
                       <BrainTile space={entry.space} size={18} />
                       {entry.space.name}
-                      {!entry.error && <span>{entry.result?.hits.length ?? 0}</span>}
+                      {!entry.error && <span>{found(entry.result).length}</span>}
                     </h3>
                     {entry.error ? (
                       <p className="search-error" role="alert">
                         {entry.error}
                       </p>
-                    ) : entry.result && entry.result.hits.length ? (
+                    ) : entry.result && found(entry.result).length ? (
                       <Hits
-                        hits={entry.result.hits}
+                        hits={found(entry.result)}
                         query={entry.result.query}
                         chosen={chosen}
                         baseIndex={baseIndices[index]}
@@ -340,7 +391,7 @@ export function SearchPanel({
                       />
                     ) : (
                       entry.result &&
-                      totalHits > 0 && (
+                      totalFound > 0 && (
                         <p className="palette-group-empty">{t('該当なし', 'No matches')}</p>
                       )
                     )}
@@ -348,15 +399,15 @@ export function SearchPanel({
                 ))
               : result && (
                   <>
-                    {!!result.hits.length && space && (
+                    {totalFound > 0 && space && (
                       <h3 className="palette-group">
                         <BrainTile space={space} size={18} />
                         {space.name}
-                        <span>{result.hits.length}</span>
+                        <span>{totalFound}</span>
                       </h3>
                     )}
                     <Hits
-                      hits={result.hits}
+                      hits={found(result)}
                       query={result.query}
                       chosen={chosen}
                       disabled={opening || !member}
@@ -428,11 +479,20 @@ function Hits({
                 <strong>{hit.path.slice(slash)}</strong>
               </span>
             }
-            endContent={<small>{t(`${hit.line} 行目`, `Line ${hit.line}`)}</small>}
+            endContent={
+              <small>
+                {hit.line
+                  ? t(`${hit.line} 行目`, `Line ${hit.line}`)
+                  : t('ファイル名', 'File name')}
+                {!!hit.more && t(`・ほか ${hit.more} 行`, ` · ${hit.more} more lines`)}
+              </small>
+            }
             description={
-              <span className="search-result-preview">
-                <Marked text={hit.preview} query={query} />
-              </span>
+              hit.line ? (
+                <span className="search-result-preview">
+                  <Marked text={hit.preview} query={hit.match ?? query} />
+                </span>
+              ) : undefined
             }
           />
         );

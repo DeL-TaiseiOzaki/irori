@@ -4,7 +4,13 @@ import path from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { linksTo, samePath } from '../domain/note-links';
 import { classify } from '../domain/scopes';
-import { searchQuery, type KnowledgeSearch } from '../domain/search';
+import {
+  foldedText,
+  searchQuery,
+  textFinder,
+  type KnowledgeSearch,
+  type SkippedFile,
+} from '../domain/search';
 import type { Entry, Space } from '../domain/types';
 import { FileService, hash, textFilePattern, utf8Text } from './files';
 import { textFileByteLimit } from '../domain/viewers';
@@ -19,9 +25,42 @@ export const searchLimits = {
   entries: 100000,
   bytes: 32 * 1024 * 1024,
   fileBytes: textFileByteLimit,
-  hits: 200,
+  hits: 1000,
+  /** Lines shown for one file, so a long note cannot take every result (#973). */
+  fileHits: 5,
   milliseconds: 5000,
 };
+/** The skipped files named, and the file names matched, in one result. */
+const skippedListed = 100;
+const namesListed = 50;
+const namesKept = 1000;
+
+/** The file names that hold `query`: the query itself first, then those starting with it (#938). */
+function closestNames(paths: string[], query: string) {
+  const wanted = foldedText(query).toLowerCase();
+  const rank = (file: string) => {
+    const name = foldedText(path.posix.basename(file)).toLowerCase();
+    return name === wanted || name.replace(/\.[^.]*$/, '') === wanted
+      ? 0
+      : name.startsWith(wanted)
+        ? 1
+        : 2;
+  };
+  return paths
+    .map((file, index) => ({ file, index, rank: rank(file) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .slice(0, namesListed)
+    .map(({ file }) => file);
+}
+
+/** A match on one line: where it starts, what it reads, and a link's label. */
+interface LineMatch {
+  index: number;
+  0: string;
+  groups?: { label?: string };
+  /** Only folding made the query match (#974). */
+  folded?: boolean;
+}
 
 function searchable(space: Space, relative: string) {
   return (
@@ -44,21 +83,34 @@ export class SearchService {
 
   async search(scopeId: string, input: string): Promise<KnowledgeSearch> {
     const query = searchQuery.parse(input);
-    // Escaping makes the query a literal string, including regex punctuation.
-    const match = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu');
+    // The query is a literal string, including regex punctuation, matched as typed
+    // and folded (#974).
+    const find = textFinder(query);
+    const match = (line: string): LineMatch | null => {
+      const found = find(line);
+      return found ? { index: found.index, 0: found.text, folded: found.folded } : null;
+    };
     // Trigrams need three characters; a shorter query reads every indexed text.
-    const narrow = Array.from(query).length >= 3 ? trigramQuery(query) : undefined;
-    return this.request(scopeId, 'search', query, (generation) =>
-      this.scan(
+    // Both forms narrow: the index holds each text as written and folded.
+    const forms = [...new Set([query, foldedText(query)])];
+    const narrow = forms.every((form) => Array.from(form).length >= 3)
+      ? forms.map((form) => `(${trigramQuery(form)})`).join(' OR ')
+      : undefined;
+    const named = (name: string) => !!find(name);
+    return this.request(scopeId, 'search', query, async (generation) => {
+      const result = await this.scan(
         scopeId,
         'search',
         generation,
         query,
         textFilePattern,
-        () => (line) => match.exec(line),
+        () => match,
         narrow,
-      ),
-    );
+        undefined,
+        named,
+      );
+      return result.names ? { ...result, names: closestNames(result.names, query) } : result;
+    });
   }
 
   /** Independent callers must not supersede the window's query or one another. */
@@ -132,9 +184,10 @@ export class SearchService {
     generation: number,
     query: string,
     include: RegExp,
-    matcher: (path: string, text: string) => (line: string) => RegExpExecArray | null,
+    matcher: (path: string, text: string) => (line: string) => LineMatch | null,
     narrow?: string,
     backlinkKey?: string,
+    named?: (name: string) => boolean,
   ): Promise<KnowledgeSearch> {
     const space = this.files.get(scopeId);
     const scope = `${scopeId}:${kind}`;
@@ -147,6 +200,13 @@ export class SearchService {
       skippedFiles: 0,
       incomplete: false,
     };
+    const skip = (file: string, reason: SkippedFile['reason']) => {
+      result.skippedFiles++;
+      result.incomplete = true;
+      if ((result.skipped ??= []).length < skippedListed)
+        result.skipped.push({ path: file, reason });
+    };
+    const names: string[] = [];
     const current = () => {
       if (generation !== this.generations.get(scope))
         throw Error(t('新しい検索に切り替わりました。', 'A newer search replaced this one.'));
@@ -192,9 +252,14 @@ export class SearchService {
             more = false;
             break;
           }
+          // A folder listed in part leaves the rest unsearched (#916).
+          if (entry.more) result.incomplete = true;
           if (entry.blocked || !searchable(space, entry.path)) continue;
           if (entry.directory) directories.push(entry.path);
-          else if (include.test(entry.path)) pending.push(entry);
+          else if (include.test(entry.path)) {
+            pending.push(entry);
+            if (named && names.length < namesKept && named(entry.name)) names.push(entry.path);
+          }
         }
         // One directory's files are stat'ed together: a checked file costs a stat,
         // not a read, and the stats overlap instead of taking turns.
@@ -209,8 +274,7 @@ export class SearchService {
           }
           const stat = stats[slot];
           if (!stat) {
-            result.skippedFiles++;
-            result.incomplete = true;
+            skip(entry.path, 'unreadable');
             continue;
           }
           // A link or special file replaced after listing is not a text search target.
@@ -228,10 +292,9 @@ export class SearchService {
             row.mtime === stat.mtimeMs &&
             (!row.unreadable || stat.size > this.limits.fileBytes)
           ) {
-            if (row.unreadable) {
-              result.skippedFiles++;
-              result.incomplete = true;
-            } else {
+            if (row.unreadable)
+              skip(entry.path, stat.size > this.limits.fileBytes ? 'large' : 'unreadable');
+            else {
               result.scannedFiles++;
               seen.push(row);
             }
@@ -249,10 +312,9 @@ export class SearchService {
           const id = index.put(entry.path, stat.size, stat.mtimeMs, text, row?.id);
           retain(id);
           if (!current()) break scan;
-          if (text === null) {
-            result.skippedFiles++;
-            result.incomplete = true;
-          } else {
+          if (text === null)
+            skip(entry.path, stat.size > this.limits.fileBytes ? 'large' : 'unreadable');
+          else {
             result.scannedFiles++;
             seen.push({ id, path: entry.path, size: stat.size, mtime: stat.mtimeMs });
           }
@@ -300,14 +362,21 @@ export class SearchService {
         try {
           match = matcher(file, text);
         } catch {
-          result.incomplete = true;
-          result.skippedFiles++;
+          skip(file, 'unreadable');
           continue;
         }
+        // A file shows its first lines; the rest are counted on its last one shown (#973).
+        let shown = 0;
+        let more = 0;
         for (let line = 0; line < lines.length; line++) {
           if (!current()) break matching;
           const found = match(lines[line]);
           if (!found) continue;
+          if (shown >= this.limits.fileHits) {
+            more++;
+            continue;
+          }
+          shown++;
           const start = Math.max(0, found.index - 60);
           const end = Math.min(lines[line].length, found.index + found[0].length + 120);
           const label = found.groups?.label;
@@ -316,13 +385,16 @@ export class SearchService {
             line: line + 1,
             preview: `${start ? '…' : ''}${lines[line].slice(start, end)}${end < lines[line].length ? '…' : ''}`,
             ...(label !== undefined && { label, column: found.index }),
+            ...(found.folded && { match: found[0] }),
           });
           if (result.hits.length >= this.limits.hits) {
             result.incomplete = true;
             break matching;
           }
         }
+        if (more) result.hits[result.hits.length - 1].more = more;
       }
+      if (named) result.names = names;
       if (backlinkKey && !result.incomplete) {
         this.backlinksCache.delete(backlinkKey);
         this.backlinksCache.set(backlinkKey, { signature, result: structuredClone(result) });
@@ -348,20 +420,26 @@ export class SearchService {
    * Walks the knowledge layer as the scan does — the same layer rules,
    * exclusions and entry and file limits — entering the directories `descend`
    * accepts, and hands each regular file `include` accepts to `visit` with its
-   * stats and a reader under the scan's guards. Says whether a limit or an
-   * unreadable directory cut the walk short.
+   * stats and a reader under the scan's guards. Says whether the walk was cut
+   * short (`incomplete`): by one of its limits (`limited`), or by the folders and
+   * files it could not read or list whole (`unchecked`, #976).
    */
   async walk(
     scopeId: string,
     include: (path: string) => boolean,
     descend: (path: string) => boolean,
     visit: (file: { path: string; stat: Stats; read: () => Promise<string> }) => Promise<void>,
-  ): Promise<{ incomplete: boolean }> {
+  ): Promise<{ incomplete: boolean; limited?: boolean; unchecked?: string[] }> {
     const space = this.files.get(scopeId);
     const directories = [''];
     let visited = 0;
     let files = 0;
-    let incomplete = false;
+    const unchecked: string[] = [];
+    const outcome = (limited: boolean) => ({
+      incomplete: limited || unchecked.length > 0,
+      ...(limited && { limited }),
+      ...(unchecked.length && { unchecked }),
+    });
     for (let position = 0; position < directories.length; position++) {
       const directory = directories[position];
       let entries;
@@ -369,12 +447,14 @@ export class SearchService {
         entries = await this.files.entries(scopeId, directory);
       } catch (error) {
         if (!directory) throw error;
-        incomplete = true;
+        unchecked.push(directory);
         continue;
       }
       const pending: Entry[] = [];
       for (const entry of entries) {
-        if (++visited > this.limits.entries) return { incomplete: true };
+        if (++visited > this.limits.entries) return outcome(true);
+        // A folder listed in part was not checked whole (#916).
+        if (entry.more) unchecked.push(directory);
         if (entry.blocked || !searchable(space, entry.path)) continue;
         if (entry.directory) {
           if (descend(entry.path)) directories.push(entry.path);
@@ -384,10 +464,10 @@ export class SearchService {
         pending.map((entry) => lstat(path.join(space.root, entry.path)).catch(() => undefined)),
       );
       for (const [slot, entry] of pending.entries()) {
-        if (++files > this.limits.files) return { incomplete: true };
+        if (++files > this.limits.files) return outcome(true);
         const stat = stats[slot];
         if (!stat?.isFile()) {
-          incomplete = true;
+          unchecked.push(entry.path);
           continue;
         }
         await visit({
@@ -400,7 +480,7 @@ export class SearchService {
         });
       }
     }
-    return { incomplete };
+    return outcome(false);
   }
 
   /**

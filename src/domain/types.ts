@@ -100,6 +100,11 @@ export interface Entry {
   upload?: string;
   /** In a contents folder but named by no connection; the connection dialog registers or removes it. */
   stray?: boolean;
+  /**
+   * On the last entry of a folder listed only in part: how many more entries the
+   * folder holds that the listing leaves out (#916).
+   */
+  more?: number;
 }
 /**
  * A file or folder the explorer adds. A file with `bytes`, or a folder with
@@ -555,7 +560,12 @@ export interface HostAPI {
   trashNote(
     ref: import('./note-operations').NoteRef,
   ): Promise<import('./note-operations').TrashedNote>;
-  trashedNotes(scopeId: string): Promise<import('./note-operations').TrashedNote[]>;
+  /** The vault's deleted notes, then the records on this device that cannot be read. */
+  trashedNotes(
+    scopeId: string,
+  ): Promise<
+    (import('./note-operations').TrashedNote | import('./note-operations').DamagedTrashRecord)[]
+  >;
   restoreNote(scopeId: string, trashId: string): Promise<Document & { notice?: string }>;
   search(scopeId: string, query: string): Promise<import('./search').KnowledgeSearch>;
   /** The lines of other notes in this KB whose links resolve to `path`. */

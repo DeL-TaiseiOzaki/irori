@@ -88,14 +88,16 @@ try {
   await query.fill('orbital');
   await expect(results).toHaveCount(0);
   await submit.click();
-  await expect(results.locator('li')).toHaveCount(1);
+  // A file whose name holds the query comes first, found by its name (#938).
+  await expect(results.locator('li')).toHaveCount(2);
+  await expect(results.locator('li').first()).toContainText('orbital-filename.md');
+  await expect(results.locator('li').first()).toContainText('ファイル名');
   await expect(results).toContainText('notes/body.md');
   await expect(results).toContainText('3 行目');
   await expect(results).toContainText('ORBITAL insight lives in the body.');
   await expect(results).not.toContainText('excluded');
-  await expect(results).not.toContainText('orbital-filename');
   await expect(results).not.toContainText('reference.md');
-  await results.getByRole('button').click();
+  await results.getByRole('button').filter({ hasText: 'notes/body.md' }).click();
   await expect(panel).toHaveCount(0);
   await expect(editor).toContainText('ORBITAL insight');
   await expect(page.getByText('3 行目の一致箇所を選択しました。', { exact: true })).toBeVisible();
@@ -147,9 +149,11 @@ try {
   await launcher.click();
   await expect(scope('参照KB')).toBeChecked();
   await scope('検索対象KB').check();
+  // Full-width letters read as the ASCII they fold to, and the text as written is marked (#974).
   await query.fill('ＯＲＢＩＴＡＬ');
   await submit.click();
-  await expect(results).toContainText('一致する本文はありません。');
+  await expect(results.locator('li')).toHaveCount(2);
+  await expect(results.locator('mark')).toHaveText(['ORBITAL']);
   await query.fill('a.*b');
   await submit.click();
   await expect(results.locator('li')).toHaveCount(1);
@@ -173,15 +177,17 @@ try {
   await scope('すべての vault').check();
   await query.fill('orbital');
   await submit.click();
-  await expect(results.locator('li')).toHaveCount(2);
+  await expect(results.locator('li')).toHaveCount(3);
   const targetGroup = results.getByRole('group', { name: '検索対象KB', exact: true });
   const referenceGroup = results.getByRole('group', { name: '参照KB', exact: true });
+  await expect(targetGroup).toContainText('orbital-filename.md');
   await expect(targetGroup).toContainText('notes/body.md');
   await expect(referenceGroup).toContainText('reference.md');
   await expect(referenceGroup).toContainText('ORBITAL in another KB.');
-  await expect(targetGroup.locator('h3.palette-group > span:not(.brain-tile)')).toHaveText('1');
+  await expect(targetGroup.locator('h3.palette-group > span:not(.brain-tile)')).toHaveText('2');
   await expect(referenceGroup.locator('h3.palette-group > span:not(.brain-tile)')).toHaveText('1');
   // The keyboard choice moves across every group in display order.
+  await query.press('ArrowDown');
   await query.press('ArrowDown');
   await expect(referenceGroup.locator('button[aria-current="true"]')).toHaveCount(1);
   await query.press('Enter');
@@ -191,7 +197,7 @@ try {
   // Opening a hit switches the active brain; the panel still preselects it, not "all".
   await expect(scope('参照KB')).toBeChecked();
   await scope('すべての vault').check();
-  await query.fill('ＯＲＢＩＴＡＬ');
+  await query.fill('ＯＲＢＩＴＡＸ');
   await submit.click();
   await expect(results).toContainText('一致する本文はありません。');
   await scope('検索対象KB').check();
@@ -207,6 +213,9 @@ try {
   await submit.click();
   await expect(results).toContainText('検索した範囲に一致なし');
   await expect(results).toContainText('1 件スキップ');
+  // The skipped file is named with the reason (#979).
+  await results.getByText('1 件スキップ').click();
+  await expect(results).toContainText('oversized.txt — 大きすぎます（2 MiB 超）');
   await query.fill('orbital');
   await submit.click();
   await expect(results).toContainText('notes/body.md');

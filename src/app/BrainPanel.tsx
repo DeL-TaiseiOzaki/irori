@@ -278,6 +278,8 @@ export function Tree({
     );
   }, [target, data, layer, hiddenFiles, schemaView]);
   const indent = { paddingLeft: `min(${indentAt(depth)}px, 50%)` };
+  // A folder past the listing limit names how many entries it left out (#916).
+  const more = data?.entries.reduce((sum, entry) => sum + (entry.more ?? 0), 0) ?? 0;
   const editable = (entry: Entry) =>
     !!explorer &&
     !entry.blocked &&
@@ -660,6 +662,11 @@ export function Tree({
             </div>
           );
         })}
+        {!!more && (
+          <small className="tree-empty" style={indent}>
+            {t(`ほか ${more} 件は一覧に表示していません。`, `${more} more are not listed.`)}
+          </small>
+        )}
       </div>
     </ContextMenu>
   );
