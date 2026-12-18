@@ -227,12 +227,26 @@ function RemoveLocal({
   onTrash: (trash: boolean) => void;
 }) {
   return (
-    <CheckboxInput
-      label={t('フォルダもゴミ箱に移す', 'Also move the folder to the trash')}
-      value={trash}
-      isDisabled={busy}
-      onChange={onTrash}
-    />
+    <>
+      <p>
+        {t(
+          'この端末の一覧と、すべてのワークスペースから外します。フォルダとそのファイルは、ゴミ箱に移すことを選ばない限りそのまま残り、もう一度追加すると同じ vault として戻ります。',
+          'It leaves this device’s list and every workspace. The folder and its files stay as they are unless you also move it to the trash, and adding the folder again brings the same vault back.',
+        )}
+      </p>
+      <p className="hint">
+        {t(
+          'どちらの場合も、この vault の会話・下書き・検索インデックスなどの記録は irori のデータフォルダに残ります。',
+          'Either way, this vault’s conversations, drafts, search index and other records stay in irori’s data folder.',
+        )}
+      </p>
+      <CheckboxInput
+        label={t('フォルダもゴミ箱に移す', 'Also move the folder to the trash')}
+        value={trash}
+        isDisabled={busy}
+        onChange={onTrash}
+      />
+    </>
   );
 }
 
