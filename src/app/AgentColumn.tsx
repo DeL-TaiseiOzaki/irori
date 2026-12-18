@@ -1228,10 +1228,9 @@ export function AgentColumn({
         )}
         <div
           className="composer-box"
-          onDragOver={attachments.onDragOver}
-          onDrop={(event) => {
-            if (ready && !sending) attachments.onDrop(event);
-          }}
+          // Files are taken only while the attach button is on: otherwise a drag is refused (#986).
+          onDragOver={ready && !sending ? attachments.onDragOver : undefined}
+          onDrop={ready && !sending ? attachments.onDrop : undefined}
         >
           <div className="composer-context" aria-label={t('相談の対象', 'Ask about')}>
             {irori ? (
