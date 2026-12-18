@@ -166,11 +166,21 @@ test('The irori agent hands vaults with irori call on every CLI, and hears each 
   // One task at a time per vault, and different vaults at once.
   assert.match(handed, /one task at a time to a vault/);
   assert.match(handed, /Different vaults can work at once/);
+  // In one call, since a CLI may run shell commands one after another (ADR 094).
+  assert.match(
+    handed,
+    /in one call, each vault followed by its task in quotes, irori call <vault> "<task>" <vault> "<task>"/,
+  );
+  assert.match(handed, /Calls in separate commands may run one after another\./);
   assert.doesNotMatch(handed, /sub-agent "|spawn_agent|task tool/);
   // The command's own help and refusal say the same: no CLI is left out (ADR 050).
   const help = prompts.iroriCommandHelp('/kb');
   const call = help.slice(help.indexOf('irori call'), help.indexOf('irori ls'));
   assert.match(call, /on any CLI/);
+  assert.match(
+    call,
+    /Several vaults, each followed by its task as one argument in quotes, work\n  at once/,
+  );
   for (const text of [call, prompts.callRefused(false)])
     assert.doesNotMatch(text, /or the Antigravity CLI|vault's sub-agent/);
   assert.match(prompts.callRefused(false), /handed to this request/);

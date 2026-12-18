@@ -191,13 +191,18 @@ irori skills [--update]
   --update writes this irori's version over them; ask the person first if they
   may have edited one.
 
-irori call [--model <model>] [--effort <level>] <vault agent or vault name> "<task>"
+irori call [--model <model>] [--effort <level>] <vault agent or vault name> "<task>" [<vault> "<task>" ...]
   Hands a task to the agent of a vault handed to this request, on any CLI:
   it runs inside the vault with the vault's own Schema. Waits until it
   finishes and prints its report. The task may come on standard input
   instead. --model and --effort choose the model and thinking effort it
   works with for this task, from those your request lists; without them it
   works with yours.
+  Several vaults, each followed by its task as one argument in quotes, work
+  at once: the command waits for them all and prints each report under its
+  vault's name. Options before the first vault are for every task; options
+  right after a vault are for its task alone. A non-zero exit status means
+  one of them did not complete.
 
 irori ls <vault> [<folder>]
 irori read <vault> <file>

@@ -1,4 +1,5 @@
 import { clientBase, commandBridge, type BridgeCommand } from './command-bridge';
+import { handedVaultLimit } from '../domain/conversation';
 import { iroriArgumentLimit } from '../domain/irori-command';
 
 /** Runs one hand-off to a vault agent and resolves with its report. */
@@ -18,7 +19,8 @@ export type IroriAnswer = (
 // irori over a loopback URL that only this run's environment carries, and
 // prints irori's answer.
 // \`irori call <vault>\` may take its task on standard input, after the options
-// \`--model <model>\` and \`--effort <level>\` too (ADR 093).
+// \`--model <model>\` and \`--effort <level>\` too (ADR 093); a call to several
+// vaults gives each its task as an argument (ADR 094).
 const client = `${clientBase('irori')}
 const address = process.env.IRORI_COMMAND;
 const argv = process.argv.slice(2);
@@ -50,8 +52,11 @@ export const iroriCommand: BridgeCommand = {
   client,
   variable: 'IRORI_COMMAND',
   // Room for every argument and the folder, each escaped in JSON at worst,
-  // and for a task handed over with \`irori call\`.
-  limit: (iroriArgumentLimit.count + 1) * iroriArgumentLimit.length * 6 + handOffTaskLimit * 6 + 64,
+  // and for a task to every vault a request hands over, in one \`irori call\`.
+  limit:
+    (iroriArgumentLimit.count + 1) * iroriArgumentLimit.length * 6 +
+    handOffTaskLimit * 6 * handedVaultLimit +
+    64,
 };
 
 /** Serves one agent run's `irori` command (see `commandBridge`). */
