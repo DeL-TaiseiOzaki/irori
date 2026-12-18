@@ -100,7 +100,10 @@ export interface SplitPage {
   bom: string;
 }
 
-const frontmatterPattern = /^(﻿?)---(\r?\n)(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
+// As Pandoc reads it, an opening `---` followed by a blank line is a divider, not
+// frontmatter, unless only blank lines stand before the closing one.
+const frontmatterPattern =
+  /^(﻿?)---(\r?\n)(?:((?![ \t]*\r?\n)[\s\S]*?|\s*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
 
 export function splitPage(text: string): SplitPage {
   const match = frontmatterPattern.exec(text);
