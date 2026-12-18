@@ -18,6 +18,7 @@ import {
 import { classify, inContentsFolder, owner, within } from '../domain/scopes';
 import type { Category, Document, Entry, NewEntry, Space, SpaceChange } from '../domain/types';
 import { entryNameError } from '../domain/connections';
+import { folderRefused, noteNotDeleted, noteNotMoved } from './file-errors';
 import {
   copyEntryInto,
   freeName,
@@ -1968,15 +1969,27 @@ export class FileService {
       // Flush copied bytes before removing the source. Directory-entry durability
       // still depends on the host filesystem; this is not a power-loss transaction.
       await writeExclusive(destination, source.doc.text, source.stat.mode);
-      const latest = await this.existingNote(ref);
-      if (latest.stat.ino !== source.stat.ino || hash(await fs.readFile(destination)) !== ref.hash)
-        throw Error(
-          t(
-            'CONFLICT: 移動中にノートが変更されました。',
-            'CONFLICT: The note changed during the move.',
-          ),
-        );
-      await fs.unlink(source.filename);
+      try {
+        const latest = await this.existingNote(ref);
+        if (
+          latest.stat.ino !== source.stat.ino ||
+          hash(await fs.readFile(destination)) !== ref.hash
+        )
+          throw Error(
+            t(
+              'CONFLICT: 移動中にノートが変更されました。',
+              'CONFLICT: The note changed during the move.',
+            ),
+          );
+        await fs.unlink(source.filename);
+      } catch (error) {
+        // A move that cannot finish takes back the copy it made, while that holds
+        // what it wrote, so the note is not left twice (#902).
+        const copy = await fs.lstat(destination).catch(() => undefined);
+        if (copy?.isFile() && hash(await fs.readFile(destination)) === ref.hash)
+          await fs.unlink(destination).catch(() => {});
+        throw folderRefused(error) ? noteNotMoved() : error;
+      }
       return this.read(ref.scopeId, destinationPath);
     });
   }
@@ -2019,12 +2032,21 @@ export class FileService {
       };
       // Retain bytes first. A failure or interruption never removes the recovery copy.
       await writeLocalJson(this.trashPath(record.id), record);
-      const latest = await this.existingNote(ref);
-      if (latest.stat.ino !== source.stat.ino)
-        throw Error(
-          t('CONFLICT: ノートが置き換えられています。', 'CONFLICT: The note has been replaced.'),
-        );
-      await fs.unlink(source.filename);
+      try {
+        const latest = await this.existingNote(ref);
+        if (latest.stat.ino !== source.stat.ino)
+          throw Error(
+            t('CONFLICT: ノートが置き換えられています。', 'CONFLICT: The note has been replaced.'),
+          );
+        await fs.unlink(source.filename);
+      } catch (error) {
+        // While the note itself is still there its copy is not needed, and the
+        // deleted notes list only notes that are gone (#903).
+        const still = await fs.lstat(source.filename).catch(() => undefined);
+        if (still?.isFile() && still.ino === source.stat.ino)
+          await fs.rm(this.trashPath(record.id), { force: true });
+        throw folderRefused(error) ? noteNotDeleted() : error;
+      }
       return trashedNote.parse(record);
     });
   }

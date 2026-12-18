@@ -286,7 +286,7 @@ test('A destination occupied after preflight is never overwritten by move', asyn
   assert.equal(await readFile(filename, 'utf8'), 'A racing external file');
 });
 
-test('A source changed during move is retained alongside the exclusive destination copy', async (t) => {
+test('A source changed during move is retained and the copy made for the move is taken back', async (t) => {
   const { files, id, root } = await fixture(t);
   const note = await files.createNote(id, 'Original');
   const destination = 'Knowledge_Base/Notes/Destination.md';
@@ -299,7 +299,8 @@ test('A source changed during move is retained alongside the exclusive destinati
   });
   await assert.rejects(files.moveNote(note, destination), /CONFLICT/);
   assert.equal(await readFile(path.join(root, note.path), 'utf8'), 'External edit during move');
-  assert.equal(await readFile(filename, 'utf8'), note.text);
+  // The note is not left twice (#902).
+  await assert.rejects(readFile(filename), { code: 'ENOENT' });
 });
 
 test('A failed destination flush cannot delete the move source', async (t) => {
@@ -334,5 +335,47 @@ test('Case-insensitive filesystems reject an occupied destination with different
   }
   await assert.rejects(files.moveNote(note, variant));
   assert.equal((await files.read(id, occupied.path)).hash, occupied.hash);
+  assert.equal((await files.read(id, note.path)).hash, note.hash);
+});
+
+/** Makes `unlink` refuse `filename` as a folder that does not let entries go would. */
+function refuseUnlink(t: TestContext, filename: string) {
+  const unlink = fs.unlink.bind(fs);
+  t.mock.method(fs, 'unlink', async (...args: Parameters<typeof fs.unlink>) => {
+    if (args[0] === filename)
+      throw Object.assign(Error(`EACCES: permission denied, unlink '${filename}'`), {
+        code: 'EACCES',
+      });
+    return unlink(...args);
+  });
+}
+
+test('A move its folder refuses leaves the note once, where it was, and says why (#902)', async (t) => {
+  const { files, id, root } = await fixture(t);
+  const note = await files.createNote(id, 'Locked');
+  await mkdir(path.join(root, 'Knowledge_Base/Elsewhere'));
+  const source = path.join(root, note.path);
+  const destination = path.join(root, 'Knowledge_Base/Elsewhere/Locked.md');
+  refuseUnlink(t, source);
+  for (let attempt = 0; attempt < 2; attempt++)
+    await assert.rejects(
+      files.moveNote(note, 'Knowledge_Base/Elsewhere/Locked.md'),
+      (error: Error) => {
+        assert.match(error.message, /読み取り専用のため、移動できませんでした/);
+        assert.ok(!error.message.includes(root));
+        return true;
+      },
+    );
+  assert.equal(await readFile(source, 'utf8'), note.text);
+  await assert.rejects(readFile(destination), { code: 'ENOENT' });
+});
+
+test('A deletion its folder refuses leaves the note out of the deleted notes (#903)', async (t) => {
+  const { files, id, root } = await fixture(t);
+  const note = await files.createNote(id, 'Locked');
+  refuseUnlink(t, path.join(root, note.path));
+  for (let attempt = 0; attempt < 2; attempt++)
+    await assert.rejects(files.trashNote(note), /読み取り専用のため、削除できませんでした/);
+  assert.deepEqual(await files.trashedNotes(id), []);
   assert.equal((await files.read(id, note.path)).hash, note.hash);
 });
