@@ -323,6 +323,13 @@ try {
   await expect(editor).toBeFocused();
   await page.waitForTimeout(300);
   await expect(editor).toBeFocused();
+  // On a slower machine the closed dialog may give the focus back to the button that
+  // opened it only after the editor took it; the new note takes it back.
+  await page
+    .locator('button.section-action')
+    .first()
+    .evaluate((button) => button.focus());
+  await expect(editor).toBeFocused();
   await editor.click();
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.press('Enter');

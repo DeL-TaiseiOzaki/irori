@@ -1857,23 +1857,48 @@ function App() {
     setCloudNoteTarget(undefined);
   }
   /**
-   * A note just created takes what is typed next, at its end, once its editor is drawn:
-   * after the closed dialog has given the focus back to the button that opened it.
+   * A note just created takes what is typed next, at its end. Its editor is drawn after
+   * the dialog closes, and may be drawn again when irori reads the new file back, while
+   * the closed dialog gives the focus back to the button that opened it: until the person
+   * types or points somewhere, or for a few seconds, the editor of that note takes the
+   * focus back whenever it is left on the page or on a button (#889).
    */
   function focusCreated(created: Document) {
-    const until = performance.now() + 5000;
+    const until = performance.now() + 4000;
+    const note = JSON.stringify([created.scopeId, created.path]);
+    let acted = false;
+    const act = () => {
+      acted = true;
+    };
+    window.addEventListener('pointerdown', act, true);
+    window.addEventListener('keydown', act, true);
     const step = () => {
       const now = current.current.doc;
-      if (now?.scopeId !== created.scopeId || now.path !== created.path) return;
-      if (performance.now() > until) return;
-      const field = document.querySelector<HTMLElement>(
-        '#editor-main .document-scroll :is(.ProseMirror, .cm-content)[contenteditable="true"]',
-      );
-      if (!field) return void requestAnimationFrame(step);
-      field.focus({ preventScroll: true });
-      const selection = getSelection();
-      selection?.selectAllChildren(field);
-      selection?.collapseToEnd();
+      if (
+        acted ||
+        now?.scopeId !== created.scopeId ||
+        now.path !== created.path ||
+        performance.now() > until
+      ) {
+        window.removeEventListener('pointerdown', act, true);
+        window.removeEventListener('keydown', act, true);
+        return;
+      }
+      // Only the editor drawn for this note: the one it replaces may still be on show.
+      const field = [
+        ...document.querySelectorAll<HTMLElement>(
+          '#editor-main .document-scroll :is(.ProseMirror, .cm-content)[contenteditable="true"]',
+        ),
+      ].find((element) => element.closest<HTMLElement>('.document-scroll')?.dataset.note === note);
+      // The focus is taken back from the page itself or a button, not from a field.
+      const away = document.activeElement;
+      if (field && (!away || away === document.body || away instanceof HTMLButtonElement)) {
+        field.focus({ preventScroll: true });
+        const selection = getSelection();
+        selection?.selectAllChildren(field);
+        selection?.collapseToEnd();
+      }
+      requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
   }
@@ -5025,7 +5050,11 @@ function App() {
                                 view !== 'note' || level !== 'brain' || stageHidden || gitReview
                               }
                             >
-                              <div className="document-scroll" hidden={view !== 'note'}>
+                              <div
+                                className="document-scroll"
+                                hidden={view !== 'note'}
+                                data-note={JSON.stringify([doc.scopeId, doc.path])}
+                              >
                                 {searchNotice && (
                                   <p className="hint" role="status">
                                     {searchNotice}
