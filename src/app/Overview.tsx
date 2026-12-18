@@ -380,7 +380,7 @@ function OverviewMap({
               {/* The brain floats inside a still button, so a pointer can hold on to it. */}
               <span className="map-node-body" style={{ animationDelay: `${-index * 1.3}s` }}>
                 <BrainTile space={brain} size={64} />
-                <strong>{brain.name}</strong>
+                <strong title={brain.name}>{brain.name}</strong>
                 <StateWords ai={ai} />
               </span>
             </button>

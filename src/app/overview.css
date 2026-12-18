@@ -200,10 +200,13 @@
   text-overflow: ellipsis;
   transform: translate(-50%, -50%);
 }
+/* A node is no wider than the closest the map sets two vaults apart, so a long
+   name gives way to an ellipsis instead of running over its neighbours. */
 .map-node {
   position: absolute;
   z-index: 2;
   min-width: 120px;
+  max-width: max(120px, 11.5%);
   padding: 0;
   border-radius: var(--radius-container);
   background: none;
@@ -232,6 +235,10 @@
   stroke-width: 2;
 }
 .map-node strong {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 13.5px;
   font-weight: var(--font-weight-semibold);
 }
