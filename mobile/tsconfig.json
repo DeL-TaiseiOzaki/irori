@@ -3,14 +3,7 @@
   "compilerOptions": {
     "strict": true,
     "noEmit": true,
-    "types": [
-      "node"
-    ]
+    "types": ["node"]
   },
-  "include": [
-    "index.ts",
-    "src",
-    "tests",
-    "metro.config.js"
-  ]
+  "include": ["index.ts", "src", "tests", "metro.config.js"]
 }
