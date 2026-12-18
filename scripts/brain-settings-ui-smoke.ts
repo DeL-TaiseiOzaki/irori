@@ -1,5 +1,5 @@
 import { _electron as electron, expect } from '@playwright/test';
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FileService } from '../src/host/files';
@@ -268,9 +268,35 @@ try {
     JSON.parse(await readFile(path.join(files.dataDir, 'workspaces.json'), 'utf8'))[0].scopeIds,
   ).toEqual([]);
   expect((await scope()).scopeId).toBe(product.scopeId);
+
+  // A vault whose folder is away at the start says which folder and why, and comes
+  // back without a restart once the folder is back.
+  await app.close();
+  const offline = new FileService(files.dataDir);
+  await offline.init();
+  await offline.register(roots[1], 'Research');
+  await new WorkspaceService(offline).save('Away', [research.scopeId]);
+  await rename(roots[1], `${roots[1]}-moved`);
+  app = await launch();
+  page = await app.firstWindow();
+  page.on('pageerror', (error) => errors.push(String(error)));
+  const away = page.locator('.start-workspace').filter({ hasText: 'Away' });
+  await expect(away.locator('.start-missing')).toHaveText('1 件は利用できません');
+  await expect(away.locator('.start-missing')).toHaveAttribute('title', 'Research');
+  await away.getByRole('button', { name: 'Away を編集', exact: true }).click();
+  const missing = page.locator('.start-chip.unavailable');
+  await expect(missing).toContainText('Research');
+  await expect(missing).toContainText(`フォルダが見つかりません: ${roots[1]}`);
+  await page.screenshot({ path: 'test-results/irori-start-unavailable-vault.png' });
+  await rename(`${roots[1]}-moved`, roots[1]);
+  await missing.getByRole('button', { name: 'Research をもう一度開く', exact: true }).click();
+  await expect(missing).toHaveCount(0);
+  await expect(page.locator('.start-chip').filter({ hasText: 'Research' })).toHaveCount(1);
+  // The card's vault list carries the whole list for when it is cut short.
+  await expect(away.locator('.start-members')).toHaveAttribute('title', 'Research');
   expect(errors).toEqual([]);
   console.log(
-    'Brain settings UI passed: name, no category, a category of its own, a preset typed in English, symbol, colour, letters with their limit, cancel, layer name and folder, the vault root as Knowledge folder, image icon, restart, removal, removal from the start screen.',
+    'Brain settings UI passed: name, no category, a category of its own, a preset typed in English, symbol, colour, letters with their limit, cancel, layer name and folder, the vault root as Knowledge folder, image icon, restart, removal, removal from the start screen, a vault whose folder is away.',
   );
 } finally {
   await app.close();

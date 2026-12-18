@@ -12,7 +12,12 @@ import type { FileService } from './files';
 import type { SearchService } from './search';
 import { relink } from './relink';
 import { carryMove } from './layer-folders';
-import { moveFolderComments, moveNoteComments } from './comments';
+import {
+  keepDeletedComments,
+  moveFolderComments,
+  moveNoteComments,
+  restoreDeletedComments,
+} from './comments';
 
 /** What edits a vault's knowledge and Schema, on the person's device or on the vault's SSH host. */
 export interface KnowledgeEditServices {
@@ -191,11 +196,31 @@ export function knowledgeEdits({
       knowledge ? { scopeId, path: from } : undefined,
     );
   }
+  /**
+   * Deletes a note to irori's deleted notes. Its comments wait under the deleted
+   * note's id (ADR 018), so a new note made at its path starts without them.
+   */
+  async function trashNote(ref: NoteRef) {
+    const trashed = await files.trashNote(ref);
+    await keepDeletedComments(files, ref.scopeId, ref.path, trashed.id).catch(() => undefined);
+    return trashed;
+  }
+  /** Restores a deleted note with its comments, unless its path took comments meanwhile. */
+  async function restoreNote(scopeId: string, trashId: string) {
+    const doc = await files.restoreNote(scopeId, trashId);
+    if (await restoreDeletedComments(files, scopeId, doc.path, trashId).catch(() => false))
+      return doc;
+    const notice = t(
+      'ノートは復元しましたが、そのノートのコメントは戻せませんでした。同じ場所にほかのコメントがあります。',
+      'The note was restored, but its comments could not come back: there are other comments in their place.',
+    );
+    return { ...doc, notice: doc.notice ? `${doc.notice} ${notice}` : notice };
+  }
   /** Deletes a file or folder of knowledge: a note to irori's deleted notes, the rest to the trash. */
   async function trashKnowledgeEntry(scopeId: string, target: string) {
     if (await isNote(scopeId, target)) {
       const doc = await files.read(scopeId, target);
-      await files.trashNote({ scopeId, path: target, hash: doc.hash });
+      await trashNote({ scopeId, path: target, hash: doc.hash });
     } else await files.trashEntry(scopeId, target, trash);
   }
   /** Renames a file or folder of the Schema layer; its comments and drafts follow it. */
@@ -211,6 +236,8 @@ export function knowledgeEdits({
   }
   return {
     moveNoteCarrying,
+    trashNote,
+    restoreNote,
     isNote,
     moveKnowledgeEntry,
     vaultMoveLinks,

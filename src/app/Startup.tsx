@@ -2,7 +2,9 @@ import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Dialog } from './Dialog';
 import { ArrowFillButton } from './obsidian/ArrowFillButton';
 import { useEffect, useState } from 'react';
-import type { AgentAccess, Space, WorkspaceProfile } from '../domain/types';
+import type { AgentAccess, Space, UnavailableVault, WorkspaceProfile } from '../domain/types';
+import { unavailableText } from '../domain/unavailable-vaults';
+import { baseName } from '../domain/paths';
 import type { OpenTab } from '../domain/workspace-tabs';
 import { kindWord, namedLayers, type NamedLayer } from '../domain/layers';
 import { appIcon, appVersion } from './branding';
@@ -438,6 +440,10 @@ export function Startup({
 }) {
   const [profiles, setProfiles] = useState<WorkspaceProfile[]>([]),
     [selected, setSelected] = useState<string[]>([]);
+  // The vaults this device lists whose folders could not be opened, with why.
+  const [missing, setMissing] = useState<UnavailableVault[]>([]);
+  const readMissing = () =>
+    host.unavailableVaults().then(setMissing, (e: unknown) => setError(errorText(e)));
   // Undefined until edited, so the suggested name follows a language change.
   const [edited, setName] = useState<string>(),
     [adding, setAdding] = useState<RegisterMode>(),
@@ -454,6 +460,7 @@ export function Startup({
     currentSetupDone() ? false : undefined,
   );
   useEffect(() => {
+    void readMissing();
     void Promise.all([host.workspaces(), host.spaces()])
       .then(([value, vaults]) => {
         setProfiles(value);
@@ -485,6 +492,24 @@ export function Startup({
     await onRestored();
     setProfiles(await host.workspaces());
   }
+  /** Opens a vault's folder again once it is back where it was. */
+  async function retry(vault: UnavailableVault) {
+    await run(async () => {
+      try {
+        await host.retryVault(vault.scopeId);
+        await refresh();
+      } finally {
+        await readMissing();
+      }
+    });
+  }
+  /** The vault's last known folder, or undefined for one that is not listed on this device. */
+  const listed = (scopeId: string) => missing.find((item) => item.scopeId === scopeId);
+  /** An unavailable vault in a few words: its folder's name, else that it is not on this device. */
+  const missingName = (scopeId: string) => {
+    const found = listed(scopeId);
+    return found ? baseName(found.root) : t('この端末にない vault', 'A vault not on this device');
+  };
   const toggle = (id: string, on: boolean) =>
     setSelected((value) => (on ? [...value, id] : value.filter((item) => item !== id)));
   const inTab = (id: string) => open.some((tab) => tab.id === id),
@@ -577,7 +602,10 @@ export function Startup({
             <div className="start-workspaces">
               {profiles.map((profile) => {
                 const members = spaces.filter((space) => profile.scopeIds.includes(space.scopeId));
-                const missing = profile.scopeIds.length - members.length;
+                const absent = profile.scopeIds.filter(
+                  (id) => !members.some((space) => space.scopeId === id),
+                );
+                const names = members.map((space) => space.name).join(t('・', ' · '));
                 return (
                   <div
                     key={profile.id}
@@ -597,14 +625,18 @@ export function Startup({
                       <span className="start-workspace-text">
                         <strong title={profile.name}>{profile.name}</strong>
                         <small>
-                          <span className="start-members">
-                            {members.length
-                              ? members.map((space) => space.name).join(t('・', ' · '))
-                              : t('vault なし', 'No vaults')}
+                          <span className="start-members" title={names || undefined}>
+                            {members.length ? names : t('vault なし', 'No vaults')}
                           </span>
-                          {missing > 0 && (
-                            <span className="start-missing">
-                              {t(`${missing} 件は利用できません`, `${missing} unavailable`)}
+                          {absent.length > 0 && (
+                            <span
+                              className="start-missing"
+                              title={absent.map(missingName).join(t('・', ' · '))}
+                            >
+                              {t(
+                                `${absent.length} 件は利用できません`,
+                                `${absent.length} unavailable`,
+                              )}
                             </span>
                           )}
                         </small>
@@ -656,19 +688,58 @@ export function Startup({
                 : t('vault を選んで組み合わせる', 'Combine vaults')}
             </h3>
             <div className="start-library">
-              {unavailable?.map((id) => (
-                <label key={id} className="start-chip unavailable" title={id}>
-                  <Check
-                    checked={selected.includes(id)}
-                    disabled={busy}
-                    onChange={(on) => toggle(id, on)}
-                  />
-                  <span>
-                    {t('利用できない vault', 'Unavailable vault')}
-                    <small>{id}</small>
-                  </span>
-                </label>
-              ))}
+              {unavailable?.map((id) => {
+                const found = listed(id);
+                const why = found
+                  ? unavailableText(found.problem, found.root)
+                  : t(
+                      'この端末には登録されていません。フォルダを開くと戻ります。',
+                      'Not registered on this device. Open its folder to bring it back.',
+                    );
+                return (
+                  <label key={id} className="start-chip unavailable" title={why}>
+                    <Check
+                      checked={selected.includes(id)}
+                      disabled={busy}
+                      onChange={(on) => toggle(id, on)}
+                    />
+                    <span>
+                      {missingName(id)}
+                      <small>{why}</small>
+                    </span>
+                    {found && (
+                      <IconButton
+                        className="start-chip-action"
+                        disabled={busy}
+                        title={t('もう一度開く', 'Try again')}
+                        label={t(
+                          `${missingName(id)} をもう一度開く`,
+                          `Try ${missingName(id)} again`,
+                        )}
+                        icon={<Icon name="refresh" size={14} />}
+                        onClick={(event) => {
+                          event.preventDefault();
+                          void retry(found);
+                        }}
+                      />
+                    )}
+                    <IconButton
+                      className="start-chip-action"
+                      disabled={busy}
+                      title={t('フォルダの場所を選ぶ', 'Choose where the folder is')}
+                      label={t(
+                        `${missingName(id)} のフォルダの場所を選ぶ`,
+                        `Choose where ${missingName(id)} is`,
+                      )}
+                      icon={<Icon name="folderOpen" size={14} />}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        setAdding('folder');
+                      }}
+                    />
+                  </label>
+                );
+              })}
               {spaces.map((space) => (
                 <label key={space.scopeId} className="start-chip" title={space.root}>
                   <Check
@@ -692,7 +763,7 @@ export function Startup({
                   />
                 </label>
               ))}
-              {!spaces.length && <p className="start-note">—</p>}
+              {!spaces.length && !unavailable?.length && <p className="start-note">—</p>}
             </div>
             <form
               className="start-create"
@@ -776,9 +847,13 @@ export function Startup({
           mode={adding}
           onCancel={() => setAdding(undefined)}
           onRegistered={(space) => {
-            setSelected((value) => [...value, space.scopeId]);
+            setSelected((value) =>
+              value.includes(space.scopeId) ? value : [...value, space.scopeId],
+            );
             setAdding(undefined);
-            void refresh().catch((e) => setError(errorText(e)));
+            void refresh()
+              .then(readMissing)
+              .catch((e) => setError(errorText(e)));
           }}
         />
       )}

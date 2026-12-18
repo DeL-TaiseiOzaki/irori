@@ -7,9 +7,11 @@ import { FileService } from '../src/host/files';
 import {
   addNoteComment,
   commentsCount,
+  keepDeletedComments,
   moveNoteComments,
   readNoteComments,
   removeNoteComment,
+  restoreDeletedComments,
 } from '../src/host/comments';
 import { commentsFile } from '../src/domain/comments';
 import { brainsCommandPreamble, commentsPointer, commentsSummary } from '../prompts';
@@ -129,6 +131,63 @@ test('What irori does not know in a comments file is kept, and a broken one is n
   assert.equal(await readFile(file, 'utf8'), '{ "comments": [ oops');
   // An unreadable file is not counted for an agent, and nothing fails.
   assert.deepEqual(await commentsCount(files, scopeId), { comments: 0, files: 0 });
+  // A pull that left a conflict is told as one, naming the file inside the vault.
+  await writeFile(file, '<<<<<<< HEAD\n{ "comments": [] }\n=======\n{}\n>>>>>>> main\n');
+  await assert.rejects(readNoteComments(files, scopeId, 'wiki/topic.md'), (error: Error) => {
+    assert.match(error.message, /[(（]\.irori\/comments\/wiki\/topic\.md\.json[)）]/);
+    assert.match(
+      error.message,
+      /Git (の競合が残っています（1 行目）|conflict markers are left in it \(line 1\))/,
+    );
+    assert.match(error.message, /「変更」で競合を解決|Resolve the conflict in Changes/);
+    assert.doesNotMatch(error.message, /Unexpected token|is not valid JSON/);
+    return true;
+  });
+});
+
+test('A deleted note keeps its comments for its return, and a new note in its place has none', async (t) => {
+  const { root, files, scopeId } = await vault(t);
+  const note = 'wiki/topic.md';
+  await addNoteComment(files, git, scopeId, note, { body: 'About the old text.' });
+  const trashed = await files.trashNote({
+    scopeId,
+    path: note,
+    hash: (await files.read(scopeId, note)).hash,
+  });
+  await keepDeletedComments(files, scopeId, note, trashed.id);
+  await writeFile(path.join(root, 'wiki', 'topic.md'), '# A new note\n');
+  assert.deepEqual(await readNoteComments(files, scopeId, note), []);
+  assert.deepEqual(await commentsCount(files, scopeId), { comments: 0, files: 0 });
+  // The kept comments stay in .irori/comments, under the deleted note's id (ADR 018).
+  assert.ok(
+    await stat(
+      path.join(root, '.irori', 'comments', 'wiki', `topic.md.deleted-${trashed.id}.json`),
+    ),
+  );
+  await rm(path.join(root, 'wiki', 'topic.md'));
+  await files.restoreNote(scopeId, trashed.id);
+  assert.equal(await restoreDeletedComments(files, scopeId, note, trashed.id), true);
+  assert.deepEqual(
+    (await readNoteComments(files, scopeId, note)).map((comment) => comment.body),
+    ['About the old text.'],
+  );
+
+  // Comments the path took meanwhile are never overwritten by the ones kept.
+  const again = await files.trashNote({
+    scopeId,
+    path: note,
+    hash: (await files.read(scopeId, note)).hash,
+  });
+  await keepDeletedComments(files, scopeId, note, again.id);
+  await writeFile(path.join(root, 'wiki', 'topic.md'), '# Another\n');
+  await addNoteComment(files, git, scopeId, note, { body: 'On the newer note.' });
+  await rm(path.join(root, 'wiki', 'topic.md'));
+  await files.restoreNote(scopeId, again.id);
+  assert.equal(await restoreDeletedComments(files, scopeId, note, again.id), false);
+  assert.deepEqual(
+    (await readNoteComments(files, scopeId, note)).map((comment) => comment.body),
+    ['On the newer note.'],
+  );
 });
 
 test('Comments stay inside the vault and only Markdown files take them', async (t) => {

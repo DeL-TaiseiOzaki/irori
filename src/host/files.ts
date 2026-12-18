@@ -7,8 +7,14 @@ import { SerialQueue } from './serial-queue';
 import writeFileAtomic from 'write-file-atomic';
 import type { FSWatcher } from 'chokidar';
 import {
+  entryName,
   isMissing,
+  issueSummary,
+  jsonProblem,
   ordinaryFolders,
+  parseJsonText,
+  readableEntries,
+  readRecord,
   replaceChecked,
   stableHash,
   writeExclusive,
@@ -16,7 +22,15 @@ import {
   writeLocalJson,
 } from './local-json';
 import { classify, inContentsFolder, owner, within } from '../domain/scopes';
-import type { Category, Document, Entry, NewEntry, Space, SpaceChange } from '../domain/types';
+import type {
+  Category,
+  Document,
+  Entry,
+  NewEntry,
+  Space,
+  SpaceChange,
+  UnavailableVault,
+} from '../domain/types';
 import { entryNameError } from '../domain/connections';
 import {
   folderRefused,
@@ -66,6 +80,7 @@ import {
 } from '../domain/layers';
 import { frontmatterBlock } from '../domain/bundle';
 import { t } from '../domain/i18n';
+import { unavailableText } from '../domain/unavailable-vaults';
 import {
   binaryFilePattern,
   textFileByteLimit,
@@ -119,6 +134,43 @@ const noNamedLayer = () =>
     'vault には Knowledge か Contents のどちらかの層が要ります。',
     'A vault needs the Knowledge layer, the Contents layer or both.',
   );
+/** The unsaved text of a document kept on this device, with the hash it was edited from. */
+const draftRecord = z.object({ text: z.string(), baseHash: z.string() });
+/** One vault this device lists: its folder and its id. */
+const spaceBinding = z.object({ root: z.string(), scopeId: z.uuid() });
+/** A vault's `.irori/scope.json` that holds something other than its declaration. */
+class UnreadableDeclaration extends Error {}
+/** A vault's folder that now declares another vault. */
+class IdentityChanged extends Error {
+  constructor() {
+    super('Scope identity changed');
+  }
+}
+/** A vault's `.irori/scope.json` as JSON, or an error naming the file and what is wrong. */
+function declarationJson(text: string): unknown {
+  try {
+    return parseJsonText(text);
+  } catch (error) {
+    throw new UnreadableDeclaration(
+      t(
+        `vault の宣言ファイル（.irori/scope.json）を読めません: ${jsonProblem(text, error)}。ファイルを直してから、もう一度お試しください。`,
+        `The vault's declaration file (.irori/scope.json) cannot be read: ${jsonProblem(text, error)}. Fix the file, then try again.`,
+      ),
+    );
+  }
+}
+/** Why a listed vault's folder could not be opened. */
+function unavailableProblem(error: unknown): UnavailableVault['problem'] {
+  const { code, path: where } = error as NodeJS.ErrnoException;
+  if (code === 'ENOENT' || code === 'ENOTDIR')
+    return where && path.basename(where) === 'scope.json' ? 'declaration' : 'folder';
+  if (code === 'EACCES' || code === 'EPERM') return 'access';
+  if (error instanceof UnreadableDeclaration) return 'unreadable';
+  if (error instanceof IdentityChanged) return 'identity';
+  if (error instanceof Error && /already registered|inside contents/.test(error.message))
+    return 'overlap';
+  return 'other';
+}
 export const hash = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
 /** Where the unsaved text of one document is kept on this device. */
 export const draftFile = (dataDir: string, scopeId: string, rel: string) =>
@@ -378,6 +430,8 @@ export class FileService {
   };
   private spaces: Space[] = [];
   private bindings: { root: string; scopeId: string }[] = [];
+  /** Listed vaults whose folders could not be opened, and why. */
+  private missing: UnavailableVault[] = [];
   private queue = new SerialQueue();
   private registrationListeners = new Set<() => void>();
   constructor(readonly dataDir: string) {}
@@ -391,29 +445,64 @@ export class FileService {
   }
   async init() {
     await fs.mkdir(this.dataDir, { recursive: true, mode: 0o700 });
-    try {
-      const bindings = z
-        .array(z.object({ root: z.string(), scopeId: z.uuid() }))
-        .parse(JSON.parse(await fs.readFile(path.join(this.dataDir, 'spaces.json'), 'utf8')));
-      this.bindings = bindings;
-      // Each space's contents are resolved once for the whole startup, not once per pair.
-      const contents = new Map<Space, Promise<string[]>>();
-      for (const b of bindings) {
-        try {
-          const s = await this.inspect(b.root);
-          if (s.scopeId !== b.scopeId) throw Error('Scope identity changed');
-          await this.validateRoot(s, contents);
-          this.spaces.push(s);
-        } catch (error) {
-          console.warn('Space unavailable:', b.root, String(error));
-        }
+    // A damaged list is set aside: irori starts with the vaults it could read.
+    const bindings = await readRecord(path.join(this.dataDir, 'spaces.json'), [], (value) =>
+      readableEntries(value, spaceBinding, (raw, index) => entryName(raw, index, 'root')),
+    );
+    this.bindings = bindings;
+    // Each space's contents are resolved once for the whole startup, not once per pair.
+    const contents = new Map<Space, Promise<string[]>>();
+    for (const b of bindings) {
+      try {
+        this.spaces.push(await this.open(b, contents));
+      } catch (error) {
+        console.warn('Space unavailable:', b.root, String(error));
+        this.missing.push({ ...b, problem: unavailableProblem(error) });
       }
-    } catch (error) {
-      if (!isMissing(error)) throw error;
     }
+  }
+  /** A listed vault's folder, checked as irori starts. */
+  private async open(
+    b: { root: string; scopeId: string },
+    contents?: Map<Space, Promise<string[]>>,
+  ) {
+    const s = await this.inspect(b.root);
+    if (s.scopeId !== b.scopeId) throw new IdentityChanged();
+    await this.validateRoot(s, contents);
+    return s;
   }
   list() {
     return [...this.spaces];
+  }
+  /** The vaults this device lists whose folders could not be opened, with why. */
+  unavailable(): UnavailableVault[] {
+    return this.missing.map((item) => ({ ...item }));
+  }
+  /** Opens an unavailable vault's folder again, once it is back where it was. */
+  retry(scopeId: string): Promise<Space> {
+    return this.queue.run(async () => {
+      const found = this.spaces.find((space) => space.scopeId === scopeId);
+      if (found) return found;
+      const binding = this.bindings.find((item) => item.scopeId === scopeId);
+      if (!binding)
+        throw Error(
+          t('この vault はこの端末に登録されていません。', 'This vault is not on this device.'),
+        );
+      let s: Space;
+      try {
+        s = await this.open(binding);
+      } catch (error) {
+        const problem = unavailableProblem(error);
+        this.missing = this.missing.map((item) =>
+          item.scopeId === scopeId ? { ...item, problem } : item,
+        );
+        throw Error(unavailableText(problem, binding.root));
+      }
+      this.spaces.push(s);
+      this.missing = this.missing.filter((item) => item.scopeId !== scopeId);
+      this.registrationsChanged();
+      return s;
+    });
   }
   get(id: string) {
     const s = this.spaces.find((s) => s.scopeId === id);
@@ -424,7 +513,16 @@ export class FileService {
     root = await fs.realpath(root);
     const meta = path.join(root, '.irori', 'scope.json');
     if (!within(root, await fs.realpath(meta))) throw Error('Metadata must stay inside the KB');
-    return { ...declaration.parse(JSON.parse(await fs.readFile(meta, 'utf8'))), root };
+    const value = declarationJson(await fs.readFile(meta, 'utf8'));
+    const parsed = declaration.safeParse(value);
+    if (!parsed.success)
+      throw new UnreadableDeclaration(
+        t(
+          `vault の宣言ファイル（.irori/scope.json）を読めません: ${issueSummary(parsed.error.issues)}`,
+          `The vault's declaration file (.irori/scope.json) cannot be read: ${issueSummary(parsed.error.issues)}`,
+        ),
+      );
+    return { ...parsed.data, root };
   }
   private async contentsPaths(s: Space) {
     const paths: string[] = [];
@@ -527,6 +625,8 @@ export class FileService {
           );
       }
       this.spaces.push(s);
+      // A vault whose folder moved comes back once its new place is chosen.
+      this.missing = this.missing.filter((item) => item.scopeId !== s.scopeId);
       this.bindings = [
         ...this.bindings.filter((b) => b.scopeId !== s.scopeId),
         { root: s.root, scopeId: s.scopeId },
@@ -560,7 +660,7 @@ export class FileService {
     return this.queue.run(async () => {
       const s = this.get(id);
       const meta = await this.metadata(s.root);
-      const raw = JSON.parse(await fs.readFile(meta, 'utf8')) as Record<string, unknown>;
+      const raw = declarationJson(await fs.readFile(meta, 'utf8')) as Record<string, unknown>;
       if (raw.scopeId !== s.scopeId) throw Error('Scope identity changed');
       if (change.name !== undefined) raw.name = change.name.trim();
       for (const key of ['category', 'appearance'] as const) {
@@ -968,7 +1068,7 @@ export class FileService {
       if (owner(this.spaces, real)?.scopeId !== id)
         throw Error(t('そのフォルダは別の vault です。', "That folder is another vault's."));
       const meta = await this.metadata(s.root);
-      const raw = JSON.parse(await fs.readFile(meta, 'utf8')) as Record<string, unknown>;
+      const raw = declarationJson(await fs.readFile(meta, 'utf8')) as Record<string, unknown>;
       if (raw.scopeId !== s.scopeId) throw Error('Scope identity changed');
       raw.contents = [...s.contents, next];
       const space: Space = { ...declaration.parse(raw), root: s.root };
@@ -1155,13 +1255,27 @@ export class FileService {
     if (doc.viewer) return doc;
     // A file protected outside irori opens read-only, as contents do (#911).
     if (await writeProtected(filename)) doc.readOnly = true;
-    try {
-      doc.draft = z
-        .object({ text: z.string(), baseHash: z.string() })
-        .parse(JSON.parse(await fs.readFile(this.draftPath(doc), 'utf8')));
-    } catch (e) {
-      if (!isMissing(e)) throw e;
-    }
+    // A draft that cannot be read is set aside and the note opens as saved on disk.
+    const draft = await readRecord(
+      this.draftPath(doc),
+      undefined,
+      (value) => {
+        const parsed = draftRecord.safeParse(value);
+        return parsed.success ? { value: parsed.data } : undefined;
+      },
+      {
+        // The text of a note of up to 2 MiB, with JSON's escapes.
+        limit: 16 * 1024 * 1024,
+        about: () => ({
+          what: t(`${rel} の下書き`, `the unsaved draft of ${rel}`),
+          next: t(
+            '下書きを読み込めなかったため、ノートはディスクに保存された内容で開きます。',
+            'The draft could not be read, so the note opens as it is saved on disk.',
+          ),
+        }),
+      },
+    );
+    if (draft) doc.draft = draft;
     return doc;
   }
   private draftPath(doc: Pick<Document, 'scopeId' | 'path'>) {

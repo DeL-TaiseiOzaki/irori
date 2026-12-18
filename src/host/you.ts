@@ -70,15 +70,26 @@ export class YourAiService {
   /** Reads the record, making one with a new id and the default folder the first time. */
   async load() {
     if (this.value) return this.value;
-    const stored = await readLocalJson(this.filename, undefined);
-    const value =
-      stored === undefined
-        ? {
-            schemaVersion: 1 as const,
-            id: randomUUID(),
-            root: path.join(this.home, 'irori', 'you'),
-          }
-        : record.parse(stored);
+    // A damaged record is never replaced, as the device's id is not: its id names the
+    // irori agent's conversations and routines. irori says which file to fix instead.
+    let stored: z.infer<typeof record> | undefined;
+    try {
+      const value = await readLocalJson(this.filename, undefined);
+      stored = value === undefined ? undefined : record.parse(value);
+    } catch (error) {
+      throw Error(
+        t(
+          'irori エージェントの記録（irori のデータフォルダの your-ai.json）を読めません。このファイルを直すか別の場所へ移してから、irori を再起動してください。',
+          "irori cannot read the irori agent's record (your-ai.json in irori's data folder). Fix the file or move it elsewhere, then restart irori.",
+        ),
+        { cause: error },
+      );
+    }
+    const value = stored ?? {
+      schemaVersion: 1 as const,
+      id: randomUUID(),
+      root: path.join(this.home, 'irori', 'you'),
+    };
     if (stored === undefined) await writeLocalJson(this.filename, value);
     const choices = chosenFolders.safeParse(
       await readLocalJson(this.choicesFile, {}).catch(() => ({})),

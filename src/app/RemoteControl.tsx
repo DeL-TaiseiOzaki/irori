@@ -269,6 +269,11 @@ export function RemoteControlSettings() {
             onChange={(on) => configure({ enabled: on })}
           />
         </div>
+        {status.notice && (
+          <div className="settings-item">
+            <ErrorMessage text={status.notice} />
+          </div>
+        )}
         {status.error && (
           <div className="settings-item">
             <ErrorMessage text={status.error} />

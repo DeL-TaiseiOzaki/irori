@@ -63,7 +63,9 @@ import {
 import { classify, ownContents } from '../domain/scopes';
 import type { NamedLayer } from '../domain/layers';
 import { DraftService } from './drafts';
-import { writeExclusive } from './local-json';
+import { onDamagedRecord, reportDamaged, writeExclusive, type DamagedRecord } from './local-json';
+import { damagedRecordText } from './damaged-records';
+import { friendlyFsError } from './fs-errors';
 import { UpdateService } from './updates';
 import { platformInstaller } from './update-installers';
 import { version as appVersion } from '../../package.json';
@@ -81,7 +83,7 @@ import { CloudService } from '../cloud/service';
 import { RepositoryGit } from '../cloud/repositories';
 import { WorkFolders } from './work-folders';
 import { AgentPaths } from './agent-paths';
-import { WorkspaceService, inspectRepository } from './workspaces';
+import { WorkspaceService, homeShortened, inspectRepository } from './workspaces';
 import { GitService } from '../git/service';
 import { GitHubCli } from '../git/github';
 import { gitInstalled } from '../git/process';
@@ -166,14 +168,28 @@ app
   .whenReady()
   .then(async () => {
     if (!ownsDeviceData) return;
+    // A device record found damaged is set aside, or kept where it is, and irori goes
+    // on without it; the person is told which file once a window is there to show it.
+    const damaged: DamagedRecord[] = [];
+    let tellDamaged = () => {};
+    onDamagedRecord((record) => {
+      damaged.push(record);
+      tellDamaged();
+    });
     const files = new FileService(app.getPath('userData'));
     await files.init();
     // Your AI's folder is the device's, not a KB's: its record is read before any run.
     const you = new YourAiService(files.dataDir);
+    const agentRecord = await you.load().catch((error) => {
+      console.warn('The irori agent record could not be read', String(error.cause ?? error));
+      reportDamaged({ file: path.join(files.dataDir, 'your-ai.json') });
+      return undefined;
+    });
     // Records written while vaults were called hibachis take the new name first (ADR 033).
-    await migrateToVault(files.dataDir, (await you.load()).root).catch((error) =>
-      console.warn('Records could not be renamed to vault', String(error)),
-    );
+    if (agentRecord)
+      await migrateToVault(files.dataDir, agentRecord.root).catch((error) =>
+        console.warn('Records could not be renamed to vault', String(error)),
+      );
     const settings = new SettingsService(app.getPath('userData'));
     // Development builds and the package smoke only check when asked.
     const allowUpdateChecks = app.isPackaged && process.env.IRORI_AUTOMATIC_UPDATE_CHECKS !== '0';
@@ -374,16 +390,19 @@ app
     // (ADR 081), once and before any run; a failure leaves the old records to try again
     // next start.
     const identity = new DeviceIdentity(files.dataDir);
-    const sessions = sessionsFolder((await you.load()).root);
-    await migrateConversations(files.dataDir, {
-      deviceId: () => identity.id(),
-      youId: (await you.load()).id,
-      spaceName: (scopeId) => files.list().find((space) => space.scopeId === scopeId)?.name,
-      folder: sessions,
-    }).catch((error) => console.warn('Saved conversations could not be migrated', String(error)));
-    await moveConversationFolders(files.dataDir, sessions).catch((error) =>
-      console.warn('Saved conversations could not be moved', String(error)),
-    );
+    const sessions = sessionsFolder(agentRecord?.root ?? you.defaultFolderNow());
+    // Without the irori agent's record its conversations cannot be told apart: they wait.
+    if (agentRecord) {
+      await migrateConversations(files.dataDir, {
+        deviceId: () => identity.id(),
+        youId: agentRecord.id,
+        spaceName: (scopeId) => files.list().find((space) => space.scopeId === scopeId)?.name,
+        folder: sessions,
+      }).catch((error) => console.warn('Saved conversations could not be migrated', String(error)));
+      await moveConversationFolders(files.dataDir, sessions).catch((error) =>
+        console.warn('Saved conversations could not be moved', String(error)),
+      );
+    }
     // The Schema settings take a vault's id, the irori agent's, whose folder is its
     // Schema, or the shared Schema's, kept inside that folder (ADR 027).
     const schemaFolder = async (scopeId: string) =>
@@ -608,7 +627,8 @@ app
       closing: () => closing,
       error: (error) => console.warn('Watchers could not be refreshed', String(error)),
     });
-    const defaultParent = async () => path.dirname((await you.load()).root);
+    const defaultParent = async () =>
+      path.dirname((await you.load().catch(() => undefined))?.root ?? you.defaultFolderNow());
     const registerWatched = (
       root: string,
       name: string,
@@ -735,7 +755,7 @@ app
       trashNote: (scopeId, notePath) =>
         agentChange(scopeId, async () => {
           const doc = await files.read(scopeId, notePath);
-          await files.trashNote({ scopeId, path: notePath, hash: doc.hash });
+          await trashNote({ scopeId, path: notePath, hash: doc.hash });
         }),
       addComment: (scopeId, file, comment, by) =>
         agentChange(scopeId, () => addNoteComment(files, git, scopeId, file, comment, by)),
@@ -916,6 +936,8 @@ app
     // what names a file moves with it.
     const {
       moveNoteCarrying,
+      trashNote,
+      restoreNote,
       moveKnowledgeEntry,
       vaultMoveLinks,
       copyEntry,
@@ -1072,7 +1094,7 @@ app
       },
       moveNote: (ref, destination, links) =>
         changeVault(ref.scopeId, organizing(), () => moveNoteCarrying(ref, destination, links)),
-      trashNote: (ref) => changeVault(ref.scopeId, organizing(), () => files.trashNote(ref)),
+      trashNote: (ref) => changeVault(ref.scopeId, organizing(), () => trashNote(ref)),
       // A restored note only comes back where nothing stands now.
       restoreNote: (id, trashId) =>
         addToVault(
@@ -1081,7 +1103,7 @@ app
             '接続の準備が終わってから復元してください。',
             'Wait for connection setup to finish before restoring.',
           ),
-          () => files.restoreNote(id, trashId),
+          () => restoreNote(id, trashId),
         ),
       restoreSource: async (source) => {
         const bytes = await knowledge.bytes(source);
@@ -1306,6 +1328,15 @@ app
         changeCloud(args[0], () => cloud.switchRepositoryBranch(...args)),
       bindLocalFolder: (...args) => addCloud(args[0], () => cloud.bindLocal(...args)),
       spaces: () => [...files.list(), ...remote.list()],
+      unavailableVaults: () =>
+        files.unavailable().map((item) => ({ ...item, root: homeShortened(item.root) })),
+      retryVault: (scopeId) =>
+        changeFiles(async () => {
+          const space = await files.retry(scopeId);
+          watch(space);
+          void cloud.connectAll(space.scopeId).catch(() => false);
+          return space;
+        }),
       remoteHosts: () => remote.hosts(),
       answerRemoteHost: (hostId, questionId, answer) => remote.answer(hostId, questionId, answer),
       sshConfigHosts: () => readSshConfigHosts(),
@@ -1956,7 +1987,8 @@ app
           throw Error('Untrusted renderer');
         return { ok: true, value: await dispatchFor(window)(method, args) };
       } catch (error) {
-        return { ok: false, error: String(error) };
+        // A file-system refusal names the file inside its vault, not Node's absolute path.
+        return { ok: false, error: String(friendlyFsError(error, files.list())) };
       }
     });
     // One shutdown at a time, whether the last window is closing or an update restarts irori.
@@ -2410,9 +2442,41 @@ app
     })();
     updates.setAutomaticChecks(allowUpdateChecks && device.automaticUpdateChecks);
     await createWindow().loaded;
+    let telling = false;
+    tellDamaged = () => {
+      if (telling || !damaged.length) return;
+      telling = true;
+      void (async () => {
+        while (damaged.length) {
+          const records = damaged.splice(0);
+          const answer = await dialog.showMessageBox(front(), {
+            type: 'warning',
+            message: t(
+              'irori の記録ファイルを読み込めませんでした',
+              'irori could not read some of its records',
+            ),
+            detail: records.map((record) => damagedRecordText(record, files.dataDir)).join('\n\n'),
+            buttons: [t('OK', 'OK'), t('フォルダを表示', 'Show in folder')],
+            defaultId: 0,
+            cancelId: 0,
+          });
+          if (answer.response === 1) shell.showItemInFolder(records[0].backup ?? records[0].file);
+        }
+      })()
+        .catch((error) => console.warn('Damaged records could not be shown', String(error)))
+        .finally(() => {
+          telling = false;
+        });
+    };
+    tellDamaged();
   })
   .catch((error) => {
     console.error(error);
+    // Never a start that ends without a word: what stopped it is shown before irori quits.
+    dialog.showErrorBox(
+      t('irori を起動できませんでした', 'irori could not start'),
+      error instanceof Error ? error.message : String(error),
+    );
     app.exit(1);
   });
 app.on('window-all-closed', () => app.quit());

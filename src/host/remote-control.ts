@@ -55,7 +55,13 @@ import {
   type AgentInfo,
   type StartRun,
 } from '../domain/types';
-import { readLocalJson, writeLocalJson } from './local-json';
+import {
+  entryName,
+  readableEntries,
+  readRecord,
+  writeLocalJson,
+  type RecordRead,
+} from './local-json';
 import { SerialQueue } from './serial-queue';
 
 /**
@@ -113,7 +119,8 @@ const deviceRecord = z
     pairedAt: date,
     lastSeenAt: date.optional(),
   })
-  .strict();
+  // Fields a later version adds are kept, not taken for damage (as device settings are).
+  .loose();
 type DeviceRecord = z.infer<typeof deviceRecord>;
 const storedState = z
   .object({
@@ -123,8 +130,22 @@ const storedState = z
     port: z.number().int().min(1024).max(65535),
     devices: z.array(deviceRecord).max(remoteDeviceLimit),
   })
-  .strict();
+  .loose();
 type StoredState = z.infer<typeof storedState>;
+/** The saved settings; a paired device this version cannot read is left out, the others stay. */
+function readState(value: unknown): RecordRead<StoredState> {
+  const whole = storedState.safeParse(value);
+  if (whole.success) return { value: whole.data };
+  const rest = storedState.omit({ devices: true }).safeParse(value);
+  const devices = readableEntries(
+    (value as { devices?: unknown } | null)?.devices,
+    deviceRecord,
+    entryName,
+    remoteDeviceLimit,
+  );
+  if (!rest.success || !devices) return undefined;
+  return { value: { ...rest.data, devices: devices.value }, dropped: devices.dropped };
+}
 const envelope = z.object({ v: z.literal(remoteProtocol), sealed: z.string().max(512 * 1024) });
 const pairEnvelope = envelope.extend({ pairing: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/) });
 
@@ -204,6 +225,8 @@ export class RemoteControlService {
   private server?: http.Server;
   private listening?: { address: string; port: number };
   private failure?: string;
+  /** What was left out of the saved settings as they were read, and where the file was kept. */
+  private damaged?: string;
   private pairing?: { id: string; key: Uint8Array; expiresAt: number; failures: number };
   private readonly streams = new Set<Stream>();
   private readonly replies = new Map<string, Map<string, { at: number; body: Promise<string> }>>();
@@ -226,9 +249,21 @@ export class RemoteControlService {
 
   /** Reads the saved settings and listens again when remote control was left on. */
   async init(): Promise<void> {
-    const parsed = storedState.safeParse(await readLocalJson(this.file, this.state));
-    if (!parsed.success) throw Error('Remote control settings are invalid.');
-    this.state = parsed.data;
+    // A file that cannot be read is set aside, never written over, and the page says so.
+    this.state = await readRecord(this.file, this.state, readState, {
+      damaged: (record) => {
+        const kept = record.backup ? path.basename(record.backup) : '';
+        this.damaged = record.dropped?.length
+          ? t(
+              `保存してあったリモート操作の設定のうち、デバイス ${record.dropped.join('、')} を読めませんでした。元のファイルは ${kept} として残してあります。そのデバイスはペアリングし直してください。`,
+              `irori could not read the paired device ${record.dropped.join(', ')} in the saved remote control settings. The original file is kept as ${kept}. Pair that device again.`,
+            )
+          : t(
+              `保存してあったリモート操作の設定（remote-control/state.json）を読めなかったため、既定の設定から始めます。元のファイルは ${kept} として残してあります。デバイスはペアリングし直してください。`,
+              `irori could not read the saved remote control settings (remote-control/state.json) and starts from the defaults. The original file is kept as ${kept}. Pair your devices again.`,
+            );
+      },
+    });
     if (this.state.enabled) await this.listen();
   }
 
@@ -251,6 +286,7 @@ export class RemoteControlService {
         connected: connected.has(device.id),
       })),
       ...(pairing && { pairing: { expiresAt: new Date(pairing.expiresAt).toISOString() } }),
+      ...(this.damaged && { notice: this.damaged }),
     };
   }
 

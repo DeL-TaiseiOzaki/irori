@@ -282,6 +282,8 @@ export const hostArguments = {
   copyEntryPath: z.tuple([id, path, z.boolean()]),
   downloadEntry: z.tuple([id, path.min(1)]),
   spaces: z.tuple([]),
+  unavailableVaults: z.tuple([]),
+  retryVault: z.tuple([id]),
   chooseFolder: z.tuple([]),
   setupCheck: z.tuple([]),
   prepareSetupFolder: z.tuple([]),
