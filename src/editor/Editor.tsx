@@ -36,6 +36,7 @@ import { mermaidPreview } from './mermaid';
 import { embedView, imageAlt, imageOnEmptyLine } from './images';
 import { clipboardOptions } from './clipboard';
 import { linkTyping } from './link-typing';
+import { markdownWriter } from './markdown-writing';
 import { literalEditing, literalView } from './literal-view';
 
 type MermaidApply = Parameters<typeof mermaidPreview>[1];
@@ -618,6 +619,12 @@ export function Editor({
     const markEdited = () => {
       userEdited = true;
     };
+    const writer = markdownWriter<import('@milkdown/kit/prose/model').Node>(
+      initial.current,
+      encoding.restore,
+    );
+    const written = (ctx: import('@milkdown/kit/ctx').Ctx) =>
+      writer.text(ctx.get(editorViewCtx).state.doc, ctx.get(serializerCtx));
     const keyboard = (event: KeyboardEvent) => {
       if (
         event.key === 'Backspace' ||
@@ -797,27 +804,45 @@ export function Editor({
       .use(
         // The debounced Markdown listener can skip a quick save/undo back to its
         // previous value, leaving the saved document and React draft out of sync.
-        $prose(
-          (ctx) =>
-            new Plugin({
-              view: () => ({
-                update: (view, previous) => {
-                  if (ready && !dead && userEdited && !view.state.doc.eq(previous.doc))
-                    change.current(encoding.restore(ctx.get(serializerCtx)(view.state.doc)));
-                  if (
-                    ready &&
-                    !dead &&
-                    !view.state.doc.eq(previous.doc) &&
-                    richFindKey.getState(view.state)?.query
-                  )
-                    foundChanged.current();
-                },
-              }),
+        // A note whose Markdown is quick to write passes it on with every change; a
+        // long one once typing pauses (or every two seconds of typing), so a keystroke
+        // costs the same in any note. getText writes it on demand meanwhile.
+        $prose((ctx) => {
+          let pending = 0;
+          let waiting = 0;
+          const publish = () => {
+            clearTimeout(pending);
+            waiting = 0;
+            if (ready && !dead) change.current(written(ctx));
+          };
+          return new Plugin({
+            view: () => ({
+              update: (view, previous) => {
+                if (ready && !dead && userEdited && !view.state.doc.eq(previous.doc)) {
+                  if (!writer.slow) publish();
+                  else {
+                    clearTimeout(pending);
+                    waiting ||= performance.now();
+                    pending = window.setTimeout(
+                      publish,
+                      performance.now() - waiting > 2000 ? 0 : 300,
+                    );
+                  }
+                }
+                if (
+                  ready &&
+                  !dead &&
+                  !view.state.doc.eq(previous.doc) &&
+                  richFindKey.getState(view.state)?.query
+                )
+                  foundChanged.current();
+              },
+              destroy: () => clearTimeout(pending),
             }),
-        ),
+          });
+        }),
       );
-    snapshot.current = () =>
-      ready && userEdited ? encoding.restore(crepe.getMarkdown()) : initial.current;
+    snapshot.current = () => (ready && userEdited ? crepe.editor.action(written) : initial.current);
     void crepe
       .create()
       .then(() => {

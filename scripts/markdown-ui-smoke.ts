@@ -55,6 +55,11 @@ const note = [
   '',
 ].join('\n');
 await writeFile(path.join(root, 'problem.md'), note);
+// A long note, whose Markdown is slow to write.
+const long = Array.from({ length: 2000 }, (_, n) => `Paragraph ${n + 1} of a long log.\n`).join(
+  '\n',
+);
+await writeFile(path.join(root, 'long.md'), long);
 await chooseJapanese(files.dataDir);
 const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
@@ -223,6 +228,26 @@ try {
         .trimEnd(),
     );
 
+  // A long note's Markdown is written once typing pauses, and on demand before it is left.
+  const longFile = path.join(root, 'long.md');
+  await page.getByRole('button', { name: 'long', exact: true }).click();
+  await editor.getByText('Paragraph 1 of a long log.', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' typed');
+  await page.getByRole('button', { name: 'problem', exact: true }).click();
+  await expect(editor).not.toContainText('Paragraph 1 of a long log.');
+  await expect
+    .poll(() => readFile(longFile, 'utf8'), { timeout: 10000 })
+    .toContain('Paragraph 1 of a long log. typed\n\nParagraph 2 of a long log.\n');
+  await page.getByRole('button', { name: 'long', exact: true }).click();
+  await editor.getByText('Paragraph 2 of a long log.', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' paused');
+  await expect(page.locator('.save-state.pending')).toBeVisible();
+  await expect
+    .poll(() => readFile(longFile, 'utf8'), { timeout: 10000 })
+    .toContain('Paragraph 2 of a long log. paused\n');
+
   expect(errors).toEqual([]);
   await writeFile(
     'test-results/markdown-ui-smoke.json',
@@ -238,6 +263,7 @@ try {
           'typing in a list item and a table cell shows no source; typed links and marks become pieces',
           'a double click opens a piece as its text, Backspace removes it whole; only the formula shows its source',
           'the file keeps the text, with the edits',
+          "a long note's edits are saved when typing pauses and before another note opens",
         ],
         errors,
       },
