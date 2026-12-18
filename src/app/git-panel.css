@@ -101,7 +101,8 @@
 .git-author button {
   flex-shrink: 0;
 }
-.git-notice.git-author-missing {
+.git-notice.git-author-missing,
+.git-notice.git-detached {
   margin: 0 12px 8px;
 }
 .git-toolbar {

@@ -472,6 +472,16 @@ try {
   await rm(path.join(root, 'link.md'));
   await panel.getByRole('button', { name: '更新', exact: true }).click();
   await expect(panel.locator('.git-file').filter({ hasText: 'link.md' })).toHaveCount(0);
+  // Off a branch, the commit form says why nothing can be committed (#969).
+  git(root, 'checkout', '-q', '--detach');
+  await writeFile(path.join(root, 'detached.md'), '# Detached\n');
+  await panel.getByRole('button', { name: '更新', exact: true }).click();
+  await expect(panel.locator('.git-detached')).toContainText('detached HEAD');
+  await rm(path.join(root, 'detached.md'));
+  git(root, 'checkout', '-q', 'main');
+  await panel.getByRole('button', { name: '更新', exact: true }).click();
+  await expect(panel.locator('.git-detached')).toHaveCount(0);
+  await expect(panel.locator('.git-branch')).toContainText('main');
 
   // The branch's name switches the vault to another branch, here one only its remote has,
   // made from the peer's older main, and back.

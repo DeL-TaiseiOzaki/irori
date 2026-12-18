@@ -730,6 +730,15 @@ function RepositoryPanel({
           onSaved={(identity) => setHostAuthor({ identity })}
         />
       )}
+      {/* A commit needs a branch, which irori neither creates nor keeps changes across (#969). */}
+      {!status.branch && status.changes.length > 0 && (
+        <p className="git-notice git-warning git-detached" role="status">
+          {t(
+            'ブランチ上にない（detached HEAD）ため、commit できません。ターミナルなどの Git でブランチを作るか切り替えてから commit してください（git switch -c <名前> なら、変更を保ったままブランチを作れます）。',
+            'HEAD is detached (not on a branch), so nothing can be committed. Create or switch to a branch with Git in a terminal, then commit; git switch -c <name> makes one and keeps your changes.',
+          )}
+        </p>
+      )}
       <form
         className="git-commit-form"
         onSubmit={(e) => {
