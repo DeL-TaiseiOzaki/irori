@@ -477,3 +477,17 @@ test('Workspace edits preserve offline scopes while rejecting newly invented sco
   await restarted.remove(profile.id);
   assert.deepEqual(await restarted.list(), []);
 });
+
+test('An edited workspace keeps its place on the start screen', async (t) => {
+  const { files, space } = await fixture(t);
+  const service = new WorkspaceService(files);
+  const alpha = await service.save('Alpha', [space.scopeId]);
+  await service.save('Beta', []);
+  await service.save('Gamma', []);
+  await service.save('Alpha (renamed)', [], alpha.id);
+  await service.update({ id: alpha.id, name: 'Alpha (renamed)' }, () => []);
+  assert.deepEqual(
+    (await service.list()).map((item) => item.name),
+    ['Alpha (renamed)', 'Beta', 'Gamma'],
+  );
+});

@@ -78,10 +78,11 @@ export class WorkspaceService {
       throw Error(
         t('同じ名前のワークスペースがあります。', 'A workspace with the same name exists.'),
       );
-    await writeLocalJson(path.join(this.files.dataDir, 'workspaces.json'), [
-      ...current.filter((item) => item.id !== id),
-      value,
-    ]);
+    // An edited workspace keeps its place in the list; a new one goes last.
+    await writeLocalJson(
+      path.join(this.files.dataDir, 'workspaces.json'),
+      id ? current.map((item) => (item.id === id ? value : item)) : [...current, value],
+    );
     return value;
   }
   saveGroups(id: string, groups: VaultGroup[]) {
