@@ -7,6 +7,7 @@ import {
   stripUnder,
   titleBarHeight,
   windowChrome,
+  windowTitle,
 } from '../src/domain/window-frame';
 
 const tokens = await readFile(new URL('../src/app/tokens.css', import.meta.url), 'utf8');
@@ -124,4 +125,10 @@ test("the host's dialogs look like the system's own on every platform", async ()
   const pickers = calls('showOpenDialog').filter((options) => options.includes('openDirectory'));
   assert.ok(pickers.length > 0);
   for (const options of pickers) assert.match(options, /'createDirectory'/);
+});
+
+test("a window's title names the workspace it shows, so the system's window lists tell windows apart", () => {
+  assert.equal(windowTitle('Research'), 'Research — irori');
+  // The start screen shows no workspace.
+  assert.equal(windowTitle(), 'irori');
 });

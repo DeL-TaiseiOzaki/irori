@@ -160,6 +160,7 @@ import type {
   CloudRoot,
 } from '../domain/types';
 import { agentIds } from '../domain/types';
+import { windowTitle } from '../domain/window-frame';
 import type { SkillProblem, SkillSummary, retirementNotice } from '../domain/skills';
 import type { YourAi } from '../domain/you';
 import { opensInIrori, textFilePattern, viewerKind } from '../domain/viewers';
@@ -682,6 +683,10 @@ function App() {
   useEffect(() => {
     if (workspace) setWorkspaceTabs((all) => replaceTab(all, workspace));
   }, [workspace]);
+  // The page's title is the window's, so the system's lists of windows tell them apart.
+  useEffect(() => {
+    document.title = windowTitle(startup ? undefined : workspace?.name);
+  }, [startup, workspace?.name]);
   // irori's other windows and their tabs (ADR 051): what they have open stays open.
   const [otherTabs, setOtherTabs] = useState<OpenTab[]>([]);
   useEffect(() => {
