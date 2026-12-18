@@ -26,6 +26,13 @@ records the decision.
    to open by hand; do not share it.
 5. Add the page to the phone's home screen to open it like an app.
 
+On Android, the irori app is the other way in ([ADR 095](decisions/095-an-android-app-that-connects-directly.md),
+[`mobile/`](../mobile/README.md)). Choose a **Tailscale** address in step 2,
+turn on Tailscale on the phone, and scan the QR code from the app's
+**Scan the QR code** instead of the phone's camera. The app keeps each paired
+computer, so one phone can control several. It shows the same screens as the
+page.
+
 The phone shows the requests waiting for an answer, the runs under way and the
 vaults of this computer. In a conversation it shows the log as it happens, the
 request cards, **Stop** while a run continues, and a box for the next
@@ -61,8 +68,9 @@ refused. Up to ten devices can be paired.
 The page itself arrives over plain HTTP. Someone who can alter traffic on the
 network could alter the page before it runs. Use remote control on a network
 you trust, such as home or work, or over Tailscale, and not on public Wi-Fi.
-The device key lives in the phone browser's storage: anyone using the
-unlocked phone can control irori until the device is removed. A key that
+The device key lives in the phone browser's storage, or, in the Android app,
+in secure storage backed by the Android Keystore: anyone using the unlocked
+phone can control irori until the device is removed. A key that
 leaks reveals that device's recorded traffic (there is no forward secrecy).
 Remove a phone you lose or give away.
 
@@ -72,10 +80,13 @@ not synced, restored or exported with the environment.
 
 ## Protocol
 
-The page in `src/remote-control/` is the reference client. A native client
-for the mobile workstream speaks the same protocol, version `1`, and can reuse
-`src/domain/remote-envelope.ts` (pure JavaScript, no Node or DOM APIs) and the
-types and schemas in `src/domain/remote-control.ts`.
+The page in `src/remote-control/` is the reference client. The Android app in
+`mobile/` speaks the same protocol, version `1`, with the same modules:
+`src/domain/remote-envelope.ts` (pure JavaScript, no Node or DOM APIs),
+`src/remote-control/protocol.ts` and the types in
+`src/domain/remote-control.ts`, which `mobile/src/core/shared.ts` imports. A
+change to them is checked against the app as well (`.github/workflows/mobile.yml`).
+A native client sends no `Origin` header, which the listener accepts.
 
 ### Sealing
 
