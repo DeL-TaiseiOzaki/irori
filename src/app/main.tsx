@@ -1971,7 +1971,8 @@ function App() {
   }, []);
   async function selectSpace(space: Space) {
     if (gitBusy) return false;
-    if (!(await composer.flush())) return false;
+    // A composer draft that cannot be saved keeps its text and says so in its column;
+    // it does not hold the window (#878).
     if (!(await save())) return false;
     // Another brain's vault agent keeps running and its queue keeps going; only a send
     // in flight or a connection being prepared holds the brain on show.
@@ -2025,7 +2026,7 @@ function App() {
       setView('note');
       return;
     }
-    if (!(await composer.flush()) || !(await save())) return;
+    if (!(await save())) return;
     if (!target) {
       unload();
       changeStage((set) => focusStage(set, columnId));
@@ -2098,7 +2099,6 @@ function App() {
   ) {
     if (gitBusy) return false;
     try {
-      if (!(await composer.flush())) return false;
       if (entry.blocked) {
         setStatus(entry.blocked);
         return false;
@@ -2339,7 +2339,7 @@ function App() {
     const from = spaces.find((space) => space.scopeId === fromScopeId);
     if (!from || gitBusy || fromScopeId === to.scopeId) return;
     try {
-      if (!(await composer.flush()) || !(await save())) return;
+      if (!(await save())) return;
       const { links, incomplete } = await host.vaultMoveLinks(fromScopeId, entry.path);
       const move = { from, entry, to, directory, links, incomplete };
       if (links || incomplete) setVaultMove(move);
@@ -3761,8 +3761,8 @@ function App() {
   async function joinAway(tab: WorkspaceTab, at: { x: number; y: number }) {
     if (!startup && tab.key === shownTab) {
       try {
-        if (!(await composer.flush()) || !(await save()))
-          return report(t('ノートが未保存です。', 'The note is unsaved.'));
+        if (!(await save())) return report(t('ノートが未保存です。', 'The note is unsaved.'));
+        // This window closes: its drafts are saved first, and one that cannot be says so.
         await flushDrafts();
       } catch (error) {
         return report(error);
@@ -3804,14 +3804,24 @@ function App() {
         step.kind === 'close' ? step.tabs : step.kind === 'move' ? [step.tab] : undefined;
       const shown = !startup && (!leaving || leaving.some((tab) => tab.key === shownTab));
       if (shown) {
-        if (!(await composer.flush()) || !(await save())) {
+        if (!(await save())) {
           setLeaving(undefined);
           report(t('ノートが未保存です。', 'The note is unsaved.'));
           return;
         }
+        // A tab that stays in this window keeps a draft that cannot be saved, with its
+        // error where it is written; only a tab leaving the window waits for its drafts (#878).
+        try {
+          await flushDrafts();
+        } catch (error) {
+          if (leaving) {
+            setLeaving(undefined);
+            report(error);
+            return;
+          }
+        }
         setTerminalIds([]);
         setIroriTerminal(false);
-        await flushDrafts();
       }
       setLeaving(undefined);
       if (step.kind === 'switch') return void (await openWorkspace(step.tab, step.tab.key));

@@ -306,9 +306,16 @@ function RepositoryPanel({
     },
     [],
   );
+  // A draft being saved holds the window for a moment; one that cannot be saved is
+  // reported here and holds only the panel's own actions (#878).
+  const draftSaving =
+    (!messageDraft.error && (!messageDraft.ready || messageDraft.pending)) ||
+    (!!resolutionPath &&
+      !storedResolution.error &&
+      (!storedResolution.ready || storedResolution.pending));
   useEffect(() => {
-    onBusy(busy || conflictDirty || draftBlocked);
-  }, [busy, conflictDirty, draftBlocked]);
+    onBusy(busy || conflictDirty || draftSaving);
+  }, [busy, conflictDirty, draftSaving]);
   function accept(value: GitStatus) {
     if (alive.current) {
       setStatus(value);
