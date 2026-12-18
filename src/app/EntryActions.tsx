@@ -181,6 +181,8 @@ export interface Explorer {
   /** Moves an entry of another vault's knowledge into `directory`: a drop across vaults. */
   moveFrom?(scopeId: string, entry: Entry, directory: string): void;
   reveal(path: string): void;
+  /** Puts an entry's path on the system's clipboard, in full or from the vault, saying so. */
+  copyPath?(path: string, absolute: boolean): void;
   /** Copies an entry into a folder of this computer the person picks. */
   download?(path: string): void;
   /** Puts an entry on irori's clipboard, to be copied on paste or moved when `cut`. */
@@ -240,7 +242,9 @@ export function ExplorerItems({
     />
   );
   const copy = (absolute: boolean) =>
-    void host.copyEntryPath(scopeId, path, absolute).catch(() => {});
+    explorer?.copyPath
+      ? explorer.copyPath(path, absolute)
+      : void host.copyEntryPath(scopeId, path, absolute).catch(() => {});
   const groups = [
     onOpen && [item('open', 'file', t('開く', 'Open'), onOpen)],
     explorer &&

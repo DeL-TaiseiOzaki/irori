@@ -3230,6 +3230,18 @@ function App() {
       void host.revealEntry(space.scopeId, path).catch(report),
     download: (space: Space, path: string) =>
       void host.downloadEntry(space.scopeId, path).catch(report),
+    copyPath: (space: Space, path: string, absolute: boolean) =>
+      void host
+        .copyEntryPath(space.scopeId, path, absolute)
+        .then(
+          () =>
+            setStatus(
+              absolute
+                ? t('パスをコピーしました', 'Copied the path')
+                : t('相対パスをコピーしました', 'Copied the relative path'),
+            ),
+          report,
+        ),
     // The entry's full path goes on the system's clipboard too, as a file manager's copy does.
     clip: (space: Space, entry: Entry, cut: boolean) => {
       const held = { scopeId: space.scopeId, entry, cut };
@@ -3377,6 +3389,7 @@ function App() {
         moveFrom: (scopeId, entry, directory) => act.moveFrom(active, scopeId, entry, directory),
         reveal: (path) => act.reveal(active, path),
         download: (path) => act.download(active, path),
+        copyPath: (path, absolute) => act.copyPath(active, path, absolute),
         clip: (entry, cut) => act.clip(active, entry, cut),
         paste: (directory, from) => act.paste(active, directory, from),
         clipped: clipped && {
@@ -3402,6 +3415,7 @@ function App() {
       moveFrom: (scopeId, entry, directory) => act.moveFrom(space, scopeId, entry, directory),
       reveal: (path) => act.reveal(space, path),
       download: (path) => act.download(space, path),
+      copyPath: (path, absolute) => act.copyPath(space, path, absolute),
       clip: (entry, cut) => act.clip(space, entry, cut),
       paste: (directory, from) => act.paste(space, directory, from),
       clipped: clipped && {

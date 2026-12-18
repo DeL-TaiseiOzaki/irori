@@ -271,10 +271,38 @@ try {
   await expect(menuItem('開く')).toHaveCount(0);
   await menuItem('相対パスをコピー').click();
   await expect.poll(clipboardText).toBe('Knowledge_Base/topics');
+  // The copy says it is done, as the other file actions do (#940).
+  const statusLine = page.getByRole('contentinfo').getByRole('status');
+  await expect(statusLine).toHaveText('相対パスをコピーしました');
   await row(knowledge, 'table.csv').click({ button: 'right' });
   await expect(menuItem('開く')).toBeVisible();
   await menuItem('パスをコピー').click();
   await expect.poll(clipboardText).toBe(path.join(root, 'Knowledge_Base', 'table.csv'));
+  await expect(statusLine).toHaveText('パスをコピーしました');
+  // A copy that fails tells its error instead of passing in silence.
+  await app.evaluate(({ ipcMain }) => {
+    type Handler = (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown;
+    const original = (
+      ipcMain as unknown as { _invokeHandlers: Map<string, Handler> }
+    )._invokeHandlers.get('irori')!;
+    let refuse = true;
+    ipcMain.removeHandler('irori');
+    ipcMain.handle('irori', (event, method, ...args) => {
+      if (method === 'copyEntryPath' && refuse) {
+        refuse = false;
+        return { ok: false, error: 'Error: クリップボードに書き込めません。' };
+      }
+      return original(event, method, ...args);
+    });
+  });
+  await row(knowledge, 'topics').click({ button: 'right' });
+  await menuItem('パスをコピー').click();
+  const copyError = page
+    .locator('.error[role="alert"]')
+    .filter({ hasText: 'クリップボードに書き込めません。' });
+  await expect(copyError).toBeVisible();
+  await copyError.getByRole('button', { name: '閉じる', exact: true }).click();
+  await expect(copyError).toHaveCount(0);
 
   // A connected folder takes folders too, and files brought in from elsewhere.
   await expect(row(contents, '共有')).toBeVisible();
