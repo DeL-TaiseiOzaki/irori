@@ -1485,6 +1485,9 @@ function App() {
   const saving = useRef<Promise<boolean> | undefined>(undefined);
   const organizing = useRef(false);
   const reconciliation = useRef(0);
+  // Counts the person's choices of what the stage shows: a read that finishes after a
+  // newer choice is dropped rather than shown over it.
+  const opening = useRef(0);
   const dirty = !!doc && buffer !== doc.text;
   const report = useCallback((e: unknown) => setError(errorText(e)), []);
   /** Says so and is true when the vault left the layer out (ADR 070): what needs it does not start. */
@@ -1596,6 +1599,7 @@ function App() {
   /** Leaves the editor empty: the focused column shows the vault's home. */
   function unload() {
     reconciliation.current++;
+    opening.current++;
     openingText.current = '';
     setChangesOpen(false);
     current.current = { doc: undefined, buffer: '', external: undefined };
@@ -1610,6 +1614,7 @@ function App() {
   }
   /** Loads a document the person chose to open, and shows it on the stage. */
   function show(next: Document, navigation?: Navigation, column?: string) {
+    opening.current++;
     load(next, navigation, column);
     goToLevel('brain');
     showPage('note');
@@ -1971,6 +1976,8 @@ function App() {
   }, []);
   async function selectSpace(space: Space) {
     if (gitBusy) return false;
+    // A note still being read for the vault left behind does not come on show after this.
+    opening.current++;
     if (!(await composer.flush())) return false;
     if (!(await save())) return false;
     // Another brain's vault agent keeps running and its queue keeps going; only a send
@@ -2097,6 +2104,11 @@ function App() {
     column?: string,
   ) {
     if (gitBusy) return false;
+    // Only the person's last choice comes on show: a slow read that finishes after
+    // another note, vault or workspace was chosen is dropped. True then, as the
+    // newer choice leaves the caller nothing to fall back to.
+    const generation = ++opening.current;
+    const superseded = () => generation !== opening.current;
     try {
       if (!(await composer.flush())) return false;
       if (entry.blocked) {
@@ -2117,6 +2129,10 @@ function App() {
             return undefined;
           })
         : undefined;
+      if (superseded()) return true;
+      // What was typed into the note on show while this one was read is saved before it goes.
+      if (next && !(await save())) return false;
+      if (superseded()) return true;
       if (next) {
         setActive(space);
         show(next, typeof navigation === 'function' ? navigation(next) : navigation, column);
@@ -2124,6 +2140,7 @@ function App() {
       else await host.openExternal(space.scopeId, entry.path);
       return true;
     } catch (e) {
+      if (superseded()) return true;
       report(e);
       return false;
     }

@@ -16,6 +16,7 @@ const original = '---\ntitle: Review\n---\n' + paragraphs.join('\n\n') + '\n';
 const filename = path.join(root, 'review.md');
 await writeFile(filename, original);
 await writeFile(path.join(root, 'other.md'), '# Other note\n');
+await writeFile(path.join(root, 'third.md'), '# Third note\n');
 await chooseJapanese(files.dataDir);
 const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
@@ -86,9 +87,38 @@ try {
   await open('review');
   await showReview();
   await expect(review).toContainText('変更はありません。');
+  // A note still being read when another is chosen does not come on show over it
+  // later, and what is typed into the newer one meanwhile reaches its file (#876).
+  await open('other');
+  await expect(rich).toContainText('Other note');
+  await app.evaluate(({ ipcMain }) => {
+    type Handler = (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown;
+    const original = (
+      ipcMain as unknown as { _invokeHandlers: Map<string, Handler> }
+    )._invokeHandlers.get('irori')!;
+    ipcMain.removeHandler('irori');
+    ipcMain.handle('irori', async (event, method, ...args) => {
+      if (method === 'read' && args[1] === 'review.md')
+        await new Promise((done) => setTimeout(done, 1500));
+      return original(event, method, ...args);
+    });
+  });
+  const slowFrom = Date.now();
+  await open('review');
+  await open('third');
+  await expect(rich).toContainText('Third note');
+  await rich.getByText('Third note', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' typed');
+  await page.waitForTimeout(Math.max(0, slowFrom + 2500 - Date.now()));
+  await expect(rich).toContainText('Third note typed');
+  await expect(rich).not.toContainText('Paragraph 1.');
+  await expect
+    .poll(() => readFile(path.join(root, 'third.md'), 'utf8'))
+    .toBe('# Third note typed\n');
   expect(errors).toEqual([]);
   console.log(
-    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, and a fresh baseline on reopening.',
+    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, and a slow read dropped after a newer choice.',
   );
 } finally {
   await app.close();
