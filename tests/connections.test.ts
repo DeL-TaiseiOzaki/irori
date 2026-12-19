@@ -162,7 +162,7 @@ test('Access is changed per connection, kept in its record, and a connected fold
   await assert.rejects(lstat(entry), { code: 'ENOENT' });
   await assert.rejects(
     cloud.setAccess(space.scopeId, randomUUID(), 'read-only'),
-    /Unknown cloud connection/,
+    /クラウド接続が見つかりません/,
   );
   await cloud.connect(space.scopeId, connection.mountId);
   assert.equal((await files.entries(space.scopeId, 'contents'))[0].writable, undefined);
