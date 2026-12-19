@@ -102,7 +102,7 @@ test('Moves refuse occupied, foreign and impossible destinations and leave every
   await rejects(`${root}/bad:name.md`, /使用できない文字/);
   await rejects(`${root}/nul.md`, /Windows/);
   await rejects(`${root}/trailing.md.`, /末尾/);
-  await rejects(`${root}/../a.md`, /Invalid cloud path/);
+  await rejects(`${root}/../a.md`, /クラウドのパスが正しくありません/);
   await rejects(`${root}/Folder/Inner/Folder`, /自分自身/, `${root}/Folder`);
   await rejects(`${root}/Folder/Folder`, /自分自身/, `${root}/Folder`);
   // The connection folder itself belongs to the connection dialog.

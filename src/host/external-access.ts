@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import type { AgentEvent } from '../domain/types';
+import { t } from '../domain/i18n';
 import {
   externalConnectionInput,
   externalJobInput,
@@ -425,11 +426,22 @@ export class ExternalAccessService {
       if (generation !== this.generation)
         problem('OFFLINE', 503, 'irori restarted before the connection could be created.');
       if (this.records.size >= connectionLimit)
-        problem('CAPACITY', 409, 'External connection storage is full.');
+        problem(
+          'CAPACITY',
+          409,
+          t('外部接続の保存件数が上限に達しています。', 'External connection storage is full.'),
+        );
       if (
         [...this.records.values()].some((record) => !record.revokedAt && record.name === input.name)
       )
-        problem('CONFLICT', 409, 'That external connection name is already in use.');
+        problem(
+          'CONFLICT',
+          409,
+          t(
+            'その外部接続名はすでに使われています。',
+            'That external connection name is already in use.',
+          ),
+        );
       await privateDirectory(this.connectionsDir);
       const record: ConnectionRecord = {
         ...input,
@@ -719,7 +731,11 @@ export class ExternalAccessService {
         return { snapshot: copy(existing), created: false };
       }
       if (this.jobRecords.size >= jobLimit)
-        problem('CAPACITY', 409, 'External job storage is full.');
+        problem(
+          'CAPACITY',
+          409,
+          t('外部ジョブの保存件数が上限に達しています。', 'External job storage is full.'),
+        );
       if (
         [...this.jobRecords.values()].filter((job) => !terminal.has(job.state)).length >=
         activeJobLimit
