@@ -1,20 +1,33 @@
 /**
- * The folder a vault's agents work in: `work` in the vault's contents unless the
- * person chose another on this device.
- *
- * Sent: in a vault agent's introduction (`vaultIntro`), and to the irori agent
- * once within the handed vaults, each of whose lines names its work folder.
+ * Sent: in the vault agent's introduction and on each irori agent request,
+ * even when the person hands it no vaults.
  * Channel: the request text.
  */
 
-/** What goes in a work folder, and what does not go elsewhere. */
-const use =
-  "scratch files, intermediate results, downloads and trial scripts, in a folder per task, never in the system's temporary folder (such as /tmp or %TEMP%), so the person can look at them";
+const scratch = (folder: string) =>
+  `Work folder: ${JSON.stringify(folder)}. Keep scratch files, plans, downloads, trial scripts and intermediate results here, never in the system's temporary folder (such as /tmp or %TEMP%). irori may delete this session's work after seven days of inactivity.`;
 
-/** A vault agent's work folder: a path inside the vault, or an absolute one elsewhere on this device. */
+const deliverables =
+  'Deliverables and their dependencies belong outside work, in a writable Knowledge or Contents location. If none is suitable, ask for a destination. Before reporting completion, verify that the saved files work without the scratch files. Give the person only the permanent paths.';
+
+/** The vault agent receives its own session directory. */
 export function workFolder(folder: string) {
-  return `Work folder: ${JSON.stringify(folder)}. Keep ${use}. What belongs to the vault still goes into its Knowledge or Contents.`;
+  return `${scratch(folder)} ${deliverables}`;
 }
 
-/** The same, for the irori agent: said once after the handed vaults. */
-export const handedWorkFolders = `Each vault's work folder, listed above, is where its agent and you keep ${use}, for work on that vault; tell a vault's agent to use it. Your own notes and plans stay in your folder.`;
+/** The irori agent keeps its own Schema even when the work folder is inside a vault. */
+export function sessionWork(folder: string, center?: { name: string; root: string }) {
+  return [
+    scratch(folder),
+    'Use this session folder (IRORI_SESSION_WORK) as your working directory, including for notes and plans, even if earlier instructions say otherwise. Resolve paths to your Schema, skills and routines from IRORI_SCHEMA_ROOT. Never create a vault or a persistent connection inside session work.',
+    center
+      ? `This session centers on ${JSON.stringify(center.name)} at ${JSON.stringify(center.root)}. Its agent handles deliverables by default.`
+      : 'This session covers the workspace. If a deliverable has no clear destination, ask which vault, container or corpus to use.',
+    'Use `irori call` to have the destination agent save any deliverables and check its report.',
+    deliverables,
+  ].join('\n');
+}
+
+/** The listed work folders belong to the agents receiving hand-offs. */
+export const handedWorkFolders =
+  "Each listed work folder holds temporary files for that vault's agent. Let each agent use its own session directory there, never the system's temporary folder.";

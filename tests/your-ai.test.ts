@@ -68,6 +68,10 @@ test('your AI writes in its own folder; a vault changes only through its vault a
   assert.equal(writeDecision(working, '/kb/product/a.md').allow, false);
   assert.equal(writeDecision(working, '/home/me/Documents/research work/x.csv').allow, true);
   assert.equal(writeDecision(working, '/home/me/Documents/x.csv').allow, false);
+  const centered = { ...working, scratch: '/kb/product/.irori/work/.irori-sessions/one' };
+  assert.ok(writeDecision(centered, centered.scratch + '/try.py').allow);
+  assert.ok(!writeDecision(centered, '/kb/product/.irori/work/.irori-sessions/two/try.py').allow);
+  assert.ok(!writeDecision(centered, '/home/me/Documents/research work/x.csv').allow);
 });
 
 async function yourAi(t: TestContext) {
@@ -399,6 +403,20 @@ test(
       await readFile(path.join(product.root, 'Knowledge_Base', 'from-your-ai.md'), 'utf8'),
       '# From your AI\n',
     );
+    const sessionId = events.find(
+      (event) => event.scopeId === id && event.conversationId,
+    )!.conversationId!;
+    const plan = path.join(
+      path.dirname(root),
+      'workspaces',
+      'setup',
+      'work',
+      '.irori-sessions',
+      sessionId,
+      'next.md',
+    );
+    assert.equal(await readFile(plan, 'utf8'), '# Next\n');
+    assert.equal(existsSync(path.join(root, 'plans')), false);
     const log = await fixtureLog();
     // The preamble named both vaults with their folders and vault agents.
     assert.deepEqual(
@@ -451,7 +469,7 @@ test(
     assert.deepEqual(
       own.filter((event) => event.type === 'text').map((event) => event.text),
       [
-        'Handed the note to the Product agent: `Knowledge_Base/from-your-ai.md`. My plan: `plans/next.md`.',
+        'Handed the note to the Product agent: `Knowledge_Base/from-your-ai.md`. My Schema: `AGENTS.md`.',
       ],
     );
     // The hand-offs are kept with the conversation.
@@ -721,3 +739,83 @@ for (const cli of ['antigravity', 'codex'] as const)
         assert.equal(existsSync(path.join(root, dir, 'agents')), false);
     },
   );
+
+test(
+  'the first queued instruction fixes a local center, including after a restart',
+  fixtureOptions,
+  async (t) => {
+    const { files, service, brains, id, root } = await delegation(t);
+    const workspace = crypto.randomUUID();
+    const [centerId, other] = brains.map((brain) => brain.scopeId);
+    const conversationId = await service.createConversation(id, 'codex', workspace);
+    const input = {
+      scopeId: id,
+      workspace,
+      agent: 'codex' as const,
+      conversationId,
+      prompt: 'Plan',
+      brains: [centerId, other],
+    };
+    const contains = async (key: string, scope: string) => key === workspace && scope === centerId;
+    service.workspaceContains = contains;
+    await assert.rejects(
+      service.queueMessage({ ...input, centerId: other }),
+      /workspace|ワークスペース/,
+    );
+    await assert.rejects(
+      service.queueMessage({ ...input, centerId, brains: [] }),
+      /workspace|ワークスペース/,
+    );
+    await assert.rejects(
+      service.queueMessage({ ...input, centerId, scopeId: other }),
+      /workspace|ワークスペース/,
+    );
+    await service.queueMessage({ ...input, centerId });
+    const you = new YourAiService(files.dataDir, path.dirname(path.dirname(root)));
+    await you.load();
+    const reopened = new AgentService(files, () => {}, undefined, undefined, you);
+    t.after(() => reopened.cancel());
+    reopened.workspaceContains = async () => true;
+    assert.equal(
+      (await reopened.conversation(id, 'codex', conversationId, workspace)).summary?.centerId,
+      centerId,
+    );
+    const queued = await reopened.queueMessage(input);
+    assert.deepEqual(
+      queued.map((item) => item.centerId),
+      [centerId, centerId],
+    );
+    await assert.rejects(
+      reopened.queueMessage({ ...input, centerId: other }),
+      /new conversation|新しい会話/,
+    );
+    reopened.workspaceContains = async () => false;
+    await assert.rejects(reopened.startNextQueued(id, conversationId), /workspace|ワークスペース/);
+    assert.equal(
+      (await reopened.conversation(id, 'codex', conversationId, workspace)).queued.length,
+      2,
+    );
+  },
+);
+
+test('workspace work stays separate from the Schema and other workspaces', async (t) => {
+  const { home, you } = await yourAi(t);
+  const a = crypto.randomUUID();
+  const b = crypto.randomUUID();
+  const { root } = await you.create();
+  const [first, again, second] = await Promise.all([
+    you.workspaceWork(a),
+    you.workspaceWork(a),
+    you.workspaceWork(b),
+  ]);
+  assert.equal(first, path.join(home, 'irori', 'workspaces', a, 'work'));
+  assert.equal(first, again);
+  assert.notEqual(first, second);
+  assert.equal(you.folderOf(a).path, root);
+  await assert.rejects(you.workspaceWork('../you'));
+  if (process.platform !== 'win32') {
+    const c = crypto.randomUUID();
+    await symlink(root, path.join(home, 'irori', 'workspaces', c));
+    await assert.rejects(you.workspaceWork(c));
+  }
+});

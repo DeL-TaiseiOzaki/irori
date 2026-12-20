@@ -136,6 +136,33 @@ export class YourAiService {
   rootOf(scopeId: string, workspaceId?: string) {
     return this.value?.id === scopeId ? this.folderOf(workspaceId).path : undefined;
   }
+  /** Workspace scratch is independent of the selected Schema and of other workspaces. */
+  async workspaceWork(workspaceId?: string) {
+    const root = path.dirname(await this.defaultFolder());
+    await fs.mkdir(root, { recursive: true });
+    let folder = root;
+    // An unscoped request (e.g. initial setup) still gets an isolated conversation.
+    for (const part of [
+      'workspaces',
+      workspaceId ? z.uuid().parse(workspaceId) : 'setup',
+      'work',
+    ]) {
+      folder = path.join(folder, part);
+      try {
+        await fs.mkdir(folder, { mode: 0o700 });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      }
+      if (!(await fs.lstat(folder)).isDirectory())
+        throw Error(
+          t(
+            '作業場所にリンクやファイルがあります。',
+            'A file or link occupies the workspace work folder.',
+          ),
+        );
+    }
+    return folder;
+  }
   /** The folder the record names: the shared Schema, routines and the environment live there. */
   private async defaultFolder() {
     return (await this.load()).root;

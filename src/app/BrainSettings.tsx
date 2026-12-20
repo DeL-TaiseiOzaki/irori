@@ -800,6 +800,12 @@ function WorkFolderSection({ space }: { space: Space }) {
           {current?.path ?? ''}
         </span>
       </div>
+      <small>
+        {t(
+          'エージェントの一時作業用です。irori が作成したセッション別の作業フォルダだけを、最終利用から 7 日後に自動削除します。',
+          'For temporary agent files. After 7 days of inactivity, irori automatically deletes only the session folders it created.',
+        )}
+      </small>
       {current?.missing && (
         <small role="alert">
           {t(

@@ -148,7 +148,7 @@ export function brainsCommandPreamble(
       (brain, index) =>
         `- ${brain.name}${brain.category ? ` (${brain.category})` : ''}: ${place(brain)}, vault agent "${brain.agent}"${described(brain)}${layerList(brain)}${linkedList(brain)}${workItem(brain)}${commentCount(comments[index])}`,
     ),
-    "Hand work in a vault to that vault's agent with `irori call` in your shell: irori call <vault agent or vault name> \"<task>\" (or the task on standard input). Not your CLI's own sub-agents: only the vault agent works with that vault's Schema. Do not change a vault's files yourself.",
+    "Hand work in a vault to that vault's agent with `irori call` in your shell: irori call <vault agent or vault name> \"<task>\" (or the task on standard input). Not your CLI's own sub-agents: only the vault agent works with that vault's Schema. Do not change a vault's files yourself outside your session's work folder.",
     'It runs the vault agent inside that vault, waits until it finishes, however long that takes, and prints its report. A non-zero exit status means a hand-off did not complete; the reason is on standard error.',
     'Hand one task at a time to a vault, and wait for its report before handing it another. Different vaults can work at once: hand independent tasks to them in one call, each vault followed by its task in quotes, irori call <vault> "<task>" <vault> "<task>". It waits for them all and prints each report under its vault\'s name. Calls in separate commands may run one after another.',
     ...modelNote(models),

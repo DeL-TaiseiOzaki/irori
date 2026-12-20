@@ -84,7 +84,11 @@ export async function reachVault(
     throw Error(`${JSON.stringify(words[0])} was not found.`);
   });
   // Only what the irori agent may already read: its folder and the handed vaults here.
-  const readable = [delegation.you, ...onThisDevice(delegation).map((item) => item.root)];
+  const readable = [
+    delegation.you,
+    ...(delegation.scratch ? [delegation.scratch] : []),
+    ...onThisDevice(delegation).map((item) => item.root),
+  ];
   const roots = await Promise.all(readable.map((root) => fs.realpath(root).catch(() => root)));
   if (!roots.some((root) => within(root, file)))
     throw Error(

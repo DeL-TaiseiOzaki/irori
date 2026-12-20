@@ -44,6 +44,7 @@ export const messageInput = z.object({
   brains: z.array(z.uuid()).max(handedVaultLimit).optional(),
   /** The workspace an irori agent request was sent in; refused for a brain's own AI. */
   workspace: z.uuid().optional(),
+  centerId: z.uuid().optional(),
   /** Files the person attached, kept in irori's data directory. */
   attachments: z.array(attachmentRef).max(attachmentLimit).optional(),
 });
@@ -101,6 +102,7 @@ export const conversationMeta = z.looseObject({
    * kept per workspace (ADR 017 D4); one begun in no workspace has none.
    */
   workspace: z.uuid().optional(),
+  centerId: z.uuid().optional(),
   /** Work the irori agent handed to this vault from one of its conversations. */
   handedBy: z.object({ conversationId: z.uuid() }).optional(),
   /** The native session per device: a handle, its access mode and the checkout's digest. */
@@ -151,6 +153,7 @@ export const conversationOwner = (id: string, vault?: string): ConversationOwner
 
 /** One row of an owner's history list. */
 export interface ConversationSummary {
+  centerId?: string;
   id: string;
   agent: AgentId;
   /** The model its last run used; null for the CLI's default. */

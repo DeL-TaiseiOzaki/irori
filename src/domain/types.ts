@@ -466,6 +466,8 @@ export interface StartRun {
   personLines?: boolean;
   /** Brains handed to your AI for this request; only your AI's runs take them. */
   brains?: string[];
+  /** Local vault at the center of this conversation. Omit for Workspace. */
+  centerId?: string;
   /** The workspace an irori agent request was sent in: vaults it registers join it. */
   workspace?: string;
   /** Files the person attached, by the references `stageAttachment` returned. */

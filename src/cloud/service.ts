@@ -100,7 +100,7 @@ type Mounted = {
  * connection, or the vault's work folder (ADR 045).
  */
 type Place = Pick<Mounted, 'entry' | 'target' | 'writable'>;
-/** The name the vault's work folder shows under in its first contents folder. */
+/** The legacy work folder alias inside the first contents folder. */
 const workName = 'work';
 /**
  * The folders in a vault's contents. Each is a folder on this device, often one
@@ -173,7 +173,7 @@ export class CloudService {
     directory: boolean;
     reason: string;
   }) => Promise<boolean>;
-  /** Where a vault's agents work (ADR 044), shown as `<contents>/work` (ADR 045). */
+  /** Where a vault's agents work (ADR 044), reachable by older `<contents>/work` links (ADR 045). */
   workFolder?: (scopeId: string) => Promise<WorkFolder>;
   /** Clones, updates and switches the branch of GitHub repositories in contents (ADR 046). */
   repositories?: Pick<RepositoryGit, 'clone' | 'check' | 'update' | 'branches' | 'switch'>;
@@ -1225,7 +1225,7 @@ export class CloudService {
     ];
   }
   /**
-   * The vault's work folder as it shows in contents: `work` in its first contents
+   * The vault's work folder for older links: `work` in its first contents
    * folder, holding the files of the folder its agents work in, which is that
    * folder itself by default or the one the person chose (ADR 045). None while
    * the folder is not there, while a connection has the name, or when the chosen
@@ -1626,23 +1626,11 @@ export class CloudService {
         local: true,
         ...(record.provider === 'github' ? { repository: true } : {}),
       }));
-    // The work folder shows as a connection does: opened and changed, never renamed as an entry.
-    if (rel === space.contents[0] && (await this.work(scopeId)))
-      entries.push({
-        path: `${rel}/${workName}`,
-        name: workName,
-        directory: true,
-        layer: 'contents',
-        note: false,
-        writable: true,
-        connection: true,
-        local: true,
-      });
-    for (const item of await this.straysIn(
-      scopeId,
-      rel,
-      entries.map((entry) => entry.name),
-    ))
+    // Keep the alias for earlier links, but omit scratch from the explorer.
+    // A real connection named work owns its row and disables the alias.
+    const taken = entries.map((entry) => entry.name);
+    if (rel === space.contents[0] && (await this.work(scopeId))) taken.push(workName);
+    for (const item of await this.straysIn(scopeId, rel, taken))
       entries.push({
         path: `${rel}/${item.name}`,
         name: item.name,

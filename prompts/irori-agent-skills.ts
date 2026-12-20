@@ -238,11 +238,11 @@ Cover only what applies:
   skills to bring over, and repeated jobs that could become routines.
 
 ## 3. Agree a plan
-Write the plan to \`moves/<yyyy-MM-dd>.md\` in your folder: each source and what
-it becomes, the commands you will run, the files you will change, and what
-does not come over. Show it and wait for a clear yes. List separately, each
-needing its own yes: moving or copying folders, \`irori remove\` and
-\`--trash\`, a new GitHub repository, and rewriting notes.
+Draft the plan in the session work folder. List each source and what it
+becomes, the commands you will run, the files you will change, and what
+does not come over. Show the plan in chat and wait for a clear yes.
+List these separately for approval each time: moving or copying folders,
+\`irori remove\` and \`--trash\`, a new GitHub repository, and rewriting notes.
 
 ## 4. Carry it out
 In this order, keeping the command's messages:
@@ -382,8 +382,7 @@ with \`irori run\` once they have reviewed it there; nothing runs on a schedule.
 7. Run \`irori routines\` and fix the routine until it reports ready, or names
    only what the person adds on this device (JavaScript, a secret, a command).
    You may try a program step yourself with \`IRORI_WORK\` set to a new
-   folder inside the vault's work folder (\`irori list\` names it), or inside
-   your own folder for your own routine; never the system's temporary folder.
+   folder inside the session work folder named in this request.
    Do not start the agent steps.
 8. Tell the person the routine's name, what each step does, any secret to
    enter, and to press 実行 on the routines page. The first run shows its

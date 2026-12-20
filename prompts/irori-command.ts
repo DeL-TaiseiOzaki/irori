@@ -210,9 +210,10 @@ irori search <vault> <words>
 irori send <vault> <file> [--as <name>]
   For a vault on an SSH host handed to this request, which has no folder on
   this computer: list a folder of it, print a text file, search its notes,
-  and put a file of your folder or of a handed vault on this computer into
-  its work folder (the command prints where). Paths are those inside the
-  vault. A vault on this computer is read where it is.
+  and send a local file from your session work folder, your Schema folder
+  or a handed vault into the SSH vault's work folder (the command prints
+  where). Read paths are relative to the SSH vault. A vault on this
+  computer is read where it is.
 
 irori connect <vault> <folder> [--name <name in contents>] [--read-only]
   Connects a folder on this computer, such as one Google Drive for desktop,
@@ -247,10 +248,10 @@ irori strays <vault> [--adopt <name> [--folder <folder>] | --remove <name>]
 
 irori work <vault> <folder>
 irori work <vault> --default
-  Chooses the folder where the vault's agents keep scratch files,
-  intermediate results, downloads and trial scripts, on this computer: an
-  existing folder, not another vault's. --default goes back to work in the
-  vault's contents, which Git ignores.
+  Chooses an existing folder on this computer for the vault's temporary
+  session directories. Each can expire after seven days of inactivity.
+  Keep deliverables elsewhere. --default goes back to work in the vault's
+  contents, which Git ignores.
 
 irori set <vault> [--name <name>] [--category ...] [--knowledge-label <label>] [--contents-label <label>] [--layers <layers>] [--own knowledge|contents] [--color <color>] [--icon <icon> | --icon-image <file>]
   Changes the vault's name, its category, the names its Knowledge and

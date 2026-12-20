@@ -244,10 +244,10 @@ try {
   );
   // The reply's paths start where the irori agent works, not in the vault last on
   // show (ADR 044): Research was, but the vault agent's file is Product's, and the
-  // irori agent's own plan opens on its screen.
+  // irori agent's own Schema opens on its screen.
   const replyPaths = island.locator('.message-markdown .path-link');
-  await replyPaths.filter({ hasText: 'plans/next.md' }).click();
-  await expect(page.getByRole('region', { name: 'ファイルの内容' })).toContainText('# Next');
+  await replyPaths.filter({ hasText: 'AGENTS.md' }).click();
+  await expect(page.getByRole('region', { name: 'ファイルの内容' })).toContainText('# irori agent');
   await page.getByRole('button', { name: 'irori mode に戻る' }).click();
   // A vault's file is read in irori mode, beside the columns (ADR 068), and edited in its vault.
   await replyPaths.filter({ hasText: 'from-your-ai.md' }).click();
@@ -395,12 +395,12 @@ try {
   }, chosen);
   await map.getByRole('button', { name: 'irori agent の Schema を開く' }).click();
   await expect(page.locator('.you-root')).toContainText(you);
-  const folderSetting = page.getByRole('region', { name: 'irori agent の作業場所' });
+  const folderSetting = page.getByRole('region', { name: 'irori agent の Schema フォルダ' });
   await folderSetting.getByRole('button', { name: 'フォルダを選ぶ', exact: true }).click();
   await expect(island.getByRole('button', { name: 'irori agent を用意する' })).toBeVisible();
-  await expect(island.getByRole('region', { name: 'irori agent の作業場所' })).toContainText(
-    chosen,
-  );
+  await expect(
+    island.getByRole('region', { name: 'irori agent の Schema フォルダ' }),
+  ).toContainText(chosen);
   // A folder that already holds files is refused where the button is (#269).
   await island.getByRole('button', { name: 'irori agent を用意する' }).click();
   await expect(island.getByRole('alert')).toContainText(`${chosen} にはすでにファイルがあります。`);

@@ -153,6 +153,26 @@ test("A vault agent's introduction names its layers' folders and points at AGENT
   );
 });
 
+test('Work is disposable and the irori agent keeps its Schema with or without a center', () => {
+  const folder = '/work/one';
+  const workspace = prompts.sessionWork(folder);
+  assert.match(workspace, /ask which vault, container or corpus to use/);
+  const centered = prompts.sessionWork(folder, { name: 'Team "A"', root: '/team/a' });
+  assert.ok(centered.includes('centers on "Team \\"A\\"" at "/team/a"'));
+  assert.doesNotMatch(centered, /ask which/);
+  for (const request of [workspace, centered]) {
+    assert.match(request, /Schema, skills and routines from IRORI_SCHEMA_ROOT/);
+    assert.match(request, /irori call.*destination agent/);
+  }
+  for (const request of [workspace, centered, prompts.workFolder(folder)]) {
+    assert.match(request, /Work folder: "\/work\/one"/);
+    assert.match(request, /seven days of inactivity/);
+    assert.match(request, /dependencies belong outside work.*Knowledge or Contents/);
+  }
+  assert.doesNotMatch(prompts.yourAiStarter['AGENTS.md'], /notes and plans in this folder/);
+  assert.doesNotMatch(prompts.handedWorkFolders, /stay in your folder/);
+});
+
 // ADR 050: every CLI hands a vault's work to its vault agent with `irori call`,
 // and a vault's own definition of its agent is told to both sides.
 test('The irori agent hands vaults with irori call on every CLI, and hears each vault agent’s own description', () => {

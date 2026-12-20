@@ -1,3 +1,4 @@
+import { SessionWork } from './session-work';
 import { KnowledgeStore } from '../knowledge/store';
 import { within } from '../domain/scopes';
 import { AuthorshipStore, personLinesNotice, warmPersonLines } from '../knowledge/authorship';
@@ -84,6 +85,7 @@ import {
   sharedSchemaPointer,
   sharedSchemaRemoved,
   sharedSchemaUnread,
+  sessionWork,
   vaultIntro,
   vaultIntroPointer,
   folderSchema,
@@ -291,6 +293,7 @@ type Run = {
   step?: StepRun;
   /** Work folders outside the run's own folder, which its agents may change too. */
   work?: string[];
+  scratch?: Awaited<ReturnType<SessionWork['acquire']>>;
   access: AgentAccess;
   /** What the run was started with, against which an instruction sent now is checked. */
   input: StartRun;
@@ -408,7 +411,14 @@ const handedLayers = (vault: Pick<ScopeDeclaration, 'contents' | 'knowledge' | '
 const configNames = (found: FoundConfig[]) =>
   found.flatMap((item) => (item.label ? [item.label] : item.files)).join(', ');
 /** The environment a run's CLI starts in: `base`, or irori's own, with a routine step's variables. */
-const runEnv = (run: Run, base = run.env) => ({ ...(base ?? agentEnv()), ...run.step?.env });
+const runEnv = (run: Run, base = run.env): NodeJS.ProcessEnv => ({
+  ...(base ?? agentEnv()),
+  ...run.step?.env,
+  ...(run.scratch && {
+    IRORI_SESSION_WORK: run.scratch.path,
+    IRORI_SCHEMA_ROOT: run.binding.root,
+  }),
+});
 /**
  * An absolute path as Claude Code's permission rules spell it: `//` from the
  * filesystem root, Windows drives as `/c/...`.
@@ -539,6 +549,20 @@ export class AgentService {
   setup?: (argv: string[], cwd: string, context: SetupContext) => Promise<string>;
   /** The folder a vault's agents work in, made first when it is the default. Without it none is named. */
   workFolder?: (scopeId: string) => Promise<string>;
+  /** Describe a hand-off without creating work folders in unrelated vaults. */
+  describeWorkFolder?: (scopeId: string) => Promise<string>;
+  workspaceContains?: (workspace: string, scopeId: string) => Promise<boolean>;
+  private readonly scratch: SessionWork;
+
+  /** Called once by each long-lived host. Only folders this device created can expire. */
+  startWorkCleanup() {
+    const clean = () =>
+      void this.scratch
+        .cleanup()
+        .catch((error) => console.warn('Session work cleanup failed', String(error)));
+    clean();
+    setInterval(clean, 60 * 60 * 1000).unref();
+  }
   /**
    * The `AGENTS.md` of a vault's knowledge folders, by their paths inside it,
    * named to a CLI that does not load them itself (ADR 058). Without it none are named.
@@ -587,6 +611,7 @@ export class AgentService {
     private authorship = new AuthorshipStore(files.dataDir),
     private you?: YourAiService,
   ) {
+    this.scratch = new SessionWork(files.dataDir);
     this.device = new DeviceIdentity(files.dataDir);
     this.attachments = new AttachmentStore(files.dataDir);
     void this.attachments.prune().catch(() => {});
@@ -778,12 +803,33 @@ export class AgentService {
     const latest = await this.conversations.latest(input.scopeId, input.agent, placement.workspace);
     return { id: latest ?? randomUUID(), placement: { ...placement, create: !latest } };
   }
+  private async resolveCenter(input: StartRun, id: string) {
+    const you = this.isYou(input.scopeId);
+    if (you && !input.centerId) input.centerId = await this.conversations.centerOf(id);
+    const { centerId, workspace, brains } = input;
+    if (!centerId) return;
+    if (
+      !you ||
+      !workspace ||
+      !brains?.includes(centerId) ||
+      this.remoteVault(centerId) ||
+      !(await this.workspaceContains?.(workspace, centerId))
+    )
+      throw Error(
+        t(
+          '作業の中心に指定した vault はこのワークスペースで使えません。',
+          'The selected work center is unavailable in this workspace.',
+        ),
+      );
+    this.files.get(centerId);
+  }
   async queueMessage(input: StartRun) {
     input = startInput.parse(input);
     input = { ...input, access: this.accessOf(input.scopeId, input.agent, input.access) };
     this.root(input.scopeId);
     if (this.isYou(input.scopeId)) refuseYourMaterials(input);
     const { id, placement } = await this.placement(input);
+    await this.resolveCenter(input, id);
     await this.attachments.claim(input.attachments, id);
     return this.conversations.enqueue(id, placement, input);
   }
@@ -905,6 +951,7 @@ export class AgentService {
       same(item.model, asked.model) &&
       same(item.effort, asked.effort) &&
       same(item.workspace, asked.workspace) &&
+      same(item.centerId, asked.centerId) &&
       set(item.brains) === set(asked.brains) &&
       sources(item.sources) === sources(asked.sources) &&
       !item.skill &&
@@ -1376,9 +1423,8 @@ export class AgentService {
     run.sent[key] = run.heard[key];
     return [words];
   }
-  /** The folder a vault's agents work in, made when it is the default; none when it cannot be. */
-  private async work(scopeId: string) {
-    return this.workFolder?.(scopeId).catch((error) => {
+  private async handedWork(scopeId: string) {
+    return this.describeWorkFolder?.(scopeId).catch((error) => {
       console.warn('Work folder unavailable', String(error));
       return undefined;
     });
@@ -1389,7 +1435,7 @@ export class AgentService {
    */
   private async vaultIntro(scopeId: string, commands: boolean, run: Run) {
     const vault = this.files.get(scopeId);
-    const work = await this.work(scopeId);
+    const work = run.scratch?.path;
     const inside = work !== undefined && within(vault.root, work);
     if (work && !inside) run.work = [work];
     const instructions = await fs
@@ -1407,9 +1453,7 @@ export class AgentService {
             linked: this.files.cloud?.linkedFolders?.(scopeId),
             readOnly: this.files.cloud?.linkedPaths?.(scopeId, false),
           }),
-          work:
-            work &&
-            (inside ? `${path.relative(vault.root, work).split(path.sep).join('/')}/` : work),
+          work,
         },
         commands,
       ),
@@ -1953,6 +1997,7 @@ export class AgentService {
       )
         throw Error(alreadyRunning());
       run.conversationId = placed.id;
+      await this.resolveCenter(input, placed.id);
       await this.attachments.claim(input.attachments, placed.id);
       // The conversation's own queue goes first; `begin` refuses an instruction sent past it.
       const eventId = randomUUID();
@@ -1990,6 +2035,19 @@ export class AgentService {
           }
         : this.files.get(input.scopeId);
       const promptParts: string[] = [];
+      // Keep provider discovery, hooks and skills rooted at the owner's Schema.
+      // Never launch a CLI under a handed vault and inherit that vault's instructions.
+      const base =
+        you && !input.centerId
+          ? await this.you!.workspaceWork(input.workspace)
+          : await this.workFolder?.(input.centerId ?? input.scopeId);
+      if (base) run.scratch = await this.scratch.acquire(base, placed.id);
+      if (you) {
+        if (!run.scratch)
+          throw Error(t('作業フォルダを開けません。', 'The work folder is unavailable.'));
+        run.work = [run.scratch.path];
+        run.delegation = { you: space.root, brains: [], scratch: run.scratch.path };
+      }
       // Every CLI the irori agent runs on gets the `irori` command for setup work,
       // and hands a vault's work to its vault agent with `irori call` (ADR 050).
       const calls = you && !!input.brains?.length;
@@ -2078,11 +2136,10 @@ export class AgentService {
                 linked: this.files.cloud?.linkedFolders?.(brain.scopeId),
                 readOnly: this.files.cloud?.linkedPaths?.(brain.scopeId, false),
               }),
-              work: await this.work(brain.scopeId),
+              work: await this.handedWork(brain.scopeId),
             };
           }),
         );
-        run.work = brains.flatMap((brain) => ('work' in brain && brain.work ? [brain.work] : []));
         const comments = await Promise.all(
           brains.map((brain) =>
             'host' in brain
@@ -2093,7 +2150,7 @@ export class AgentService {
                 ),
           ),
         );
-        run.delegation = { you: space.root, brains };
+        run.delegation!.brains = brains;
         // The CLI's models, for the irori agent to choose a hand-off's (ADR 093), as last
         // read: a list not read yet is read meanwhile, for a call that names a model and
         // the next request, and this request does not wait for it.
@@ -2117,6 +2174,13 @@ export class AgentService {
           : undefined
         : await this.vaultIntro(input.scopeId, commands, run);
       const introAt = intro ? promptParts.push('') - 1 : -1;
+      if (you && run.scratch)
+        promptParts.push(
+          sessionWork(
+            run.scratch.path,
+            input.centerId ? this.files.get(input.centerId) : undefined,
+          ),
+        );
       if (input.notePath) {
         await this.files.resolve(input.scopeId, input.notePath);
         promptParts.push(selectedNote(input.notePath));
@@ -2226,6 +2290,7 @@ export class AgentService {
             ? antigravityHookFolder(this.files.dataDir, placed.id)
             : undefined,
           run.givenSkills?.root,
+          run.work?.[0],
         );
       // A native session continues only on the device, checkout and access mode it
       // was made with (ADR 017 D7). Native sessions can retain approvals, so a
@@ -2453,6 +2518,9 @@ export class AgentService {
         await run.hooks.sessionEnd().catch(() => {});
         await run.hooks.runner.stop();
       }
+      await run.scratch
+        ?.release()
+        .catch((error) => console.warn('Could not refresh session work retention', String(error)));
       run.setup?.forwarded?.close();
       // Do not let a late removal take the next run's hooks with it.
       if (run.antigravity?.hookFolder)
@@ -3068,6 +3136,8 @@ export class AgentService {
         : prompt;
     const turn = await rpc.request('turn/start', {
       threadId: run.threadId,
+      // Codex can set a tool cwd independently of the thread's Schema root.
+      ...(this.isYou(run.binding.scopeId) && run.scratch && { cwd: run.scratch.path }),
       input: [
         ...(run.attached ?? [])
           .filter((file) => file.image)

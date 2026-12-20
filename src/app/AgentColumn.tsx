@@ -1,5 +1,13 @@
 import { Kbd } from '@astryxdesign/core/Kbd';
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from 'react';
 import {
   DropdownMenu,
   DropdownMenuRadioGroup,
@@ -32,6 +40,7 @@ import { agentAccessLabel, agentAccessOptions, conversationAccess } from '../dom
 import { conversationRun } from '../domain/agent-effort';
 import { retirementNotice, type SkillProblem, type SkillSummary } from '../domain/skills';
 import { t } from '../domain/i18n';
+import { kindName } from '../domain/layers';
 import { baseName } from '../domain/paths';
 import { useDraft } from './useDraft';
 import { composerDraft } from '../domain/drafts';
@@ -118,6 +127,9 @@ export interface DockShared {
   queueSignal: { n: number; scopeId?: string; resume: boolean };
   /** An owner's conversation list changed (a run began or ended), counted per owner. */
   tabRevisions: Record<string, number>;
+  /** Unsent conversations only. An empty string is an explicit choice of Workspace. */
+  centerChoice: Record<string, string>;
+  setCenterChoice: Dispatch<SetStateAction<Record<string, string>>>;
   /** The brain's islands are off show (the Overview, routines or the irori agent's Schema is). */
   hidden: boolean;
   /** Where a path in a reply opens: a file of a vault in the workspace, on the stage. */
@@ -136,6 +148,7 @@ export function AgentColumn({
   space,
   you,
   brains,
+  defaultCenterId,
   workspaceId,
   target,
   tabs,
@@ -186,6 +199,8 @@ export function AgentColumn({
   you?: YourAi;
   /** The vaults an irori column hands to its agent: the workspace's. */
   brains: string[];
+  /** An irori agent in a local vault's dock starts new work there. */
+  defaultCenterId?: string;
   /** The workspace open: an irori column's conversations are those kept for it. */
   workspaceId?: string;
   /** The conversation on show, once picked. */
@@ -394,8 +409,29 @@ export function AgentColumn({
     setPrompt,
     field: textarea,
   });
+  // Only local vaults of this workspace can hold the irori agent's work on this device.
+  const handedSpaces = useMemo(
+    () => (irori ? spaces.filter((item) => brains.includes(item.scopeId)) : undefined),
+    [irori, spaces, brains],
+  );
+  const centers = handedSpaces?.filter((item) => !item.host);
+  // The list refreshes on the first run, even when the column showing it never changed tabs.
+  const row = irori && target ? rows.data?.find((item) => item.id === target.id) : undefined;
+  const started = row && !isDamaged(row) ? row : savedRun?.id === target?.id ? savedRun : undefined;
+  const centerId = started
+    ? started.centerId
+    : target && irori
+      ? (shared.centerChoice[target.id] ?? defaultCenterId) || undefined
+      : undefined;
+  const center = centers?.find((item) => item.scopeId === centerId);
+  const unavailable = !!centerId && !center;
+  const centerLocked = !!started || !shownBlank;
+  function chooseCenter(value: string) {
+    if (target) shared.setCenterChoice((all) => ({ ...all, [target.id]: value }));
+  }
   // Something to send: words, or files alone.
-  const sendable = !!prompt.trim() || (attachments.refs.length > 0 && !attachments.pending);
+  const sendable =
+    !unavailable && (!!prompt.trim() || (attachments.refs.length > 0 && !attachments.pending));
 
   useEffect(() => {
     onStatus({ sending, queued: queued.length });
@@ -590,7 +626,7 @@ export function AgentColumn({
       prompt: message,
       ...(attachments.refs.length && { attachments: attachments.refs }),
     };
-    if (irori) return { ...common, brains, workspace: workspaceId };
+    if (irori) return { ...common, brains, workspace: workspaceId, centerId };
     return {
       ...common,
       notePath: noteInContext ? doc!.path : undefined,
@@ -621,6 +657,8 @@ export function AgentColumn({
       const draftRevision = composer.snapshot().record?.revision;
       if (!(await shared.save())) return;
       const input = request(message);
+      // Pin even the implicit default across views until the first summary arrives.
+      if (irori && !started) chooseCenter(centerId ?? '');
       // An edited message goes on from before the one it replaces: that one and what
       // followed leave the view, kept in the history (ADR 017 D6).
       if (editing && target) {
@@ -788,11 +826,6 @@ export function AgentColumn({
     gitBusy,
   ]);
 
-  // The vaults an irori column's log names; the same list across renders keeps the log as it is.
-  const handedSpaces = useMemo(
-    () => (irori ? spaces.filter((item) => brains.includes(item.scopeId)) : undefined),
-    [irori, spaces, brains],
-  );
   const kind = irori ? 'irori agent' : vaultAgentName;
   // Each irori agent column is named apart, so its landmark is its own.
   const ownerName = irori
@@ -1022,6 +1055,44 @@ export function AgentColumn({
             );
           })}
         </div>
+      )}
+      {irori && ready && conversationReady && (
+        <label
+          className="agent-picker work-center"
+          title={
+            centerLocked
+              ? t(
+                  '作業の中心を変えるには、新しい会話を始めてください。',
+                  'Start a new conversation to change where you work.',
+                )
+              : t(
+                  '一時ファイルは会話ごとに分け、最終利用から 7 日後に削除します。成果物は Knowledge または Contents に保存します。',
+                  'Temporary session files expire after 7 days of inactivity. Deliverables belong in Knowledge or Contents.',
+                )
+          }
+        >
+          <span>{t('作業の中心', 'Work in')}</span>
+          {center && <BrainTile space={center} size={16} />}
+          <select
+            aria-label={t('作業の中心', 'Work in')}
+            value={centerId ?? ''}
+            disabled={centerLocked || sending || changingAgent}
+            onChange={(event) => chooseCenter(event.target.value)}
+          >
+            <option value="">Workspace</option>
+            {unavailable && (
+              <option value={centerId} disabled>
+                {t('この作業場所は使えません', 'Unavailable in this workspace')}
+              </option>
+            )}
+            {centers?.map((item) => (
+              <option key={item.scopeId} value={item.scopeId}>
+                {item.name} · {kindName(item)}
+              </option>
+            ))}
+          </select>
+          {!centerLocked && <Icon name="chevronDown" size={12} className="agent-picker-caret" />}
+        </label>
       )}
       {irori && !you && <p className="hint">{t('読み込み中…', 'Loading…')}</p>}
       {irori && you?.state === 'missing' && (

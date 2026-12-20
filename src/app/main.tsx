@@ -524,6 +524,7 @@ const DockColumnView = memo(function DockColumnView({
       space={irori ? undefined : active}
       you={you}
       brains={workspaceScopeIds}
+      defaultCenterId={isYourColumn(column.id) || active?.host ? undefined : active?.scopeId}
       workspaceId={workspaceId}
       target={target}
       tabs={key ? openTabs(tabs, shown, key) : noTabs}
@@ -972,6 +973,8 @@ function App() {
   // keeps that access, wherever it is sent from. A conversation not chosen for
   // runs with what its last run used, a new one in the standard access.
   const [accessChoice, setAccessChoice] = useState<Record<string, AgentAccess>>({});
+  // The first column and a vault's dock share a tab, including its choice before the first send.
+  const [centerChoice, setCenterChoice] = useState<Record<string, string>>({});
   // Runs in progress by id, and sends on their way to the host by conversation (by
   // space when none is named). An owner's conversations run side by side (ADR 020),
   // so a space is running while any of its runs is.
@@ -3528,6 +3531,8 @@ function App() {
       reload,
       queueSignal,
       tabRevisions,
+      centerChoice,
+      setCenterChoice,
       hidden,
       paths: pathOpener,
     }),
@@ -3546,6 +3551,7 @@ function App() {
       reload,
       queueSignal,
       tabRevisions,
+      centerChoice,
       hidden,
       pathOpener,
     ],

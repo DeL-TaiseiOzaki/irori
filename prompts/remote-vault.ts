@@ -12,7 +12,7 @@
 export const handedRemoteVaults = [
   'A vault on an SSH host is not on this computer: no path here is inside it. Its agent runs on that host, so what it runs, runs there.',
   'Read such a vault with `irori ls <vault> [<folder>]`, `irori read <vault> <file>` and `irori search <vault> <words>`; paths are those inside the vault.',
-  "`irori send <vault> <file> [--as <name>]` puts a file of your folder, or of a handed vault on this computer, into that vault's work folder and prints where it is. A task you hand over holds at most 30,000 characters: send longer material this way and name its path in the task.",
+  "`irori send <vault> <file> [--as <name>]` puts a file from this session's work folder, your Schema folder or a handed vault on this computer into that vault's work folder and prints where it is. A task you hand over holds at most 30,000 characters: send longer material this way and name its path in the task.",
 ].join('\n');
 
 /** How each form is written, when its arguments cannot be read. */

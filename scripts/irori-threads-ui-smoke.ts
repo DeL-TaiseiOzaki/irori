@@ -1,5 +1,5 @@
 import { _electron as electron, expect, type Locator, type Page } from '@playwright/test';
-import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { realpath, mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FileService } from '../src/host/files';
@@ -47,7 +47,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
   if (m.method === 'turn/start') {
     const text = m.params.input.map((part) => part.text ?? '').join('\\n');
     const said = text.trim().split('\\n').at(-1);
-    fs.appendFileSync('codex-turns.jsonl', JSON.stringify({ said }) + '\\n');
+    fs.appendFileSync('codex-turns.jsonl', JSON.stringify({ said, cwd: m.params.cwd, work: process.env.IRORI_SESSION_WORK }) + '\\n');
     send({ id: m.id, result: { turn: { id: 'fixture-turn' } } });
     const hold = /hold:(\\w+)/.exec(said)?.[1];
     const finish = () => {
@@ -122,7 +122,7 @@ const app = await electron.launch({
 const errors: string[] = [];
 await mkdir('test-results', { recursive: true });
 /** What the fixture was told, in order, in a folder: turns' last lines, or words steered in. */
-const told = async (folder: string, key: 'said' | 'steered' | 'thread' | 'fork') =>
+const told = async (folder: string, key: 'cwd' | 'work' | 'said' | 'steered' | 'thread' | 'fork') =>
   (await readFile(path.join(folder, 'codex-turns.jsonl'), 'utf8').catch(() => ''))
     .trim()
     .split('\n')
@@ -282,11 +282,17 @@ try {
     ]);
   };
 
-  // Two threads of the irori agent run at once, each in its own column.
+  const center = (n: number) => column(n).getByRole('combobox', { name: '作業の中心' });
+  // Two threads of the irori agent run at once, each with its own work center.
   await open('First');
   await expect(column(1)).toBeVisible();
   await expect(column(1).getByRole('button', { name: 'この列を閉じる' })).toHaveCount(0);
+  await expect(center(1)).toHaveValue('');
+  await expect(center(1).locator('option')).toHaveText(['Workspace', 'Alpha · Vault']);
+  await center(1).selectOption(ids.Alpha);
   await send(column(1), 'irori agent への指示', 'first thread hold:one');
+  await expect(center(1)).toBeDisabled();
+  await expect(center(1)).toHaveValue(ids.Alpha);
   await expect(column(1).getByRole('button', { name: '停止', exact: true })).toBeVisible();
   const island = page.locator('.overview-ai-pane');
   const narrow = (await island.boundingBox())!.width;
@@ -294,6 +300,7 @@ try {
   await expect(column(2)).toBeVisible();
   // The island widens for the new column.
   await expect.poll(async () => (await island.boundingBox())!.width).toBeGreaterThan(narrow + 200);
+  await expect(center(2)).toHaveValue('');
   await send(column(2), 'irori agent への指示', 'second thread hold:two');
   await expect(column(2).getByRole('button', { name: '停止', exact: true })).toBeVisible();
   await expect(column(1).getByRole('button', { name: '停止', exact: true })).toBeVisible();
@@ -303,6 +310,18 @@ try {
         (await conversations(first.id)).filter((row) => 'running' in row && row.running).length,
     )
     .toBe(2);
+  expect(await titled(first.id, 'first thread')).toMatchObject({ centerId: ids.Alpha });
+  // The CLI discovers Schema in youRoot, but each turn works in its own directory.
+  const firstRun = (await titled(first.id, 'first thread'))!;
+  const secondRun = (await titled(first.id, 'second thread'))!;
+  const expectedWork = [
+    path.join(roots.Alpha, 'contents', 'work', '.irori-sessions', firstRun.id),
+    path.join(home, 'irori', 'workspaces', first.id, 'work', '.irori-sessions', secondRun.id),
+  ];
+  await expect.poll(async () => (await told(youRoot, 'cwd')).length).toBe(2);
+  const canonicalWork = (await Promise.all(expectedWork.map((folder) => realpath(folder)))).sort();
+  expect((await told(youRoot, 'cwd')).sort()).toEqual(canonicalWork);
+  expect((await told(youRoot, 'work')).sort()).toEqual(canonicalWork);
   await page.screenshot({ path: 'test-results/irori-threads.png' });
 
   // Up to four columns.
@@ -325,7 +344,10 @@ try {
   await expect.poll(async () => (await titled(first.id, 'second thread'))?.running).toBe(false);
   await tabs.getByRole('tab', { name: /second thread/ }).click();
   await expect(column(1).getByRole('log')).toContainText('reply to second thread hold:two');
+  await expect(center(1)).toHaveValue('');
   await tabs.getByRole('tab', { name: /first thread/ }).click();
+  await expect(center(1)).toHaveValue(ids.Alpha);
+  await expect(center(1)).toBeDisabled();
 
   // A stopped thread takes a new instruction: the one queued behind it goes first,
   // then the new one, without resuming by hand.
@@ -376,6 +398,8 @@ try {
   await expect(column(2)).toHaveCount(0);
   await expect(column(1).getByRole('log')).not.toContainText('first thread');
   await expect(column(1).getByRole('tablist', { name: '開いている会話' })).toHaveCount(0);
+  await expect(center(1)).toHaveValue('');
+  await expect(center(1).locator('option')).toHaveText(['Workspace', 'Beta · Vault']);
   await send(column(1), 'irori agent への指示', 'second workspace');
   await expect(column(1).getByRole('log')).toContainText('reply to second workspace');
   await settled(second.id);
@@ -384,6 +408,7 @@ try {
   await expect(column(2)).toBeVisible();
   await expect(column(1).getByRole('log')).toContainText('after the stop');
   await expect(column(1).getByRole('log')).not.toContainText('second workspace');
+  await expect(center(1)).toHaveValue(ids.Alpha);
   await column(1).getByRole('button', { name: '履歴', exact: true }).click();
   const history = column(1).getByRole('region', { name: '履歴' });
   await expect(history).toContainText('first thread');
@@ -527,6 +552,15 @@ try {
       ),
     )
     .toBe(false);
+
+  // A new irori agent conversation opened beside a vault defaults to that vault.
+  await vault.getByRole('button', { name: /^表示するエージェント/ }).click();
+  await page.getByRole('menuitemradio', { name: 'irori agent' }).click();
+  await expect(center(1)).toBeDisabled();
+  await expect(center(1)).toHaveValue('');
+  await fresh(column(1));
+  await expect(center(1)).toBeEnabled();
+  await expect(center(1)).toHaveValue(ids.Alpha);
 
   expect(errors).toEqual([]);
   console.log(

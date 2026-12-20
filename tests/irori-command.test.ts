@@ -1411,6 +1411,17 @@ test(
       .map((line) => JSON.parse(line));
     const prompt = calls.find((call) => call.type === 'prompt').message;
     assert.ok(prompt.startsWith(iroriCommandPreamble), prompt);
+    const scratch = path.join(
+      await realpathOf(home),
+      'irori',
+      'workspaces',
+      work.id,
+      'work',
+      '.irori-sessions',
+      mine.find((e) => e.conversationId)!.conversationId!,
+    );
+    assert.ok(prompt.includes(JSON.stringify(scratch)), prompt);
+    assert.ok((await stat(scratch)).isDirectory());
     const command = calls.find((call) => call.type === 'command');
     assert.equal(command.code, 0, command.stderr);
     assert.match(command.stdout, /^Registered the vault "Research"/);

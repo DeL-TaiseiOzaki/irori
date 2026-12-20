@@ -156,6 +156,7 @@ try {
   // The work folder: work in the vault's contents, or one chosen on this device (ADR 042, 044).
   await open();
   const work = sheet.getByRole('region', { name: '作業フォルダ' });
+  await expect(work).toContainText('最終利用から 7 日後');
   await expect(work).toContainText(path.join(roots[0], 'contents', 'work'));
   await expect(work.getByRole('button', { name: '既定に戻す' })).toHaveCount(0);
   await sheet.getByRole('button', { name: 'キャンセル', exact: true }).click();

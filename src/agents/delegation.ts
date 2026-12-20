@@ -27,6 +27,8 @@ function canonical(base: string, file: string) {
 export interface Delegation {
   /** Your AI's folder, its working directory. */
   you: string;
+  /** Only this conversation’s work folder is writable for scratch. */
+  scratch?: string;
   /**
    * `work`: the folder work on that brain keeps its scratch in, when it has one.
    * `host`: the SSH host a brain lives on (ADR 061); its `root` is a folder
@@ -68,9 +70,11 @@ export function brainOfPath(delegation: Delegation, file: string) {
 export function writeDecision(delegation: Delegation, file: string): Decision {
   const absolute = canonical(delegation.you, file);
   if (
-    onThisDevice(delegation).some(
-      (item) => item.work && within(canonical(delegation.you, item.work), absolute),
-    )
+    delegation.scratch
+      ? within(canonical(delegation.you, delegation.scratch), absolute)
+      : onThisDevice(delegation).some(
+          (item) => item.work && within(canonical(delegation.you, item.work), absolute),
+        )
   )
     return { allow: true };
   if (within(canonical(delegation.you, delegation.you), absolute)) return { allow: true };

@@ -143,6 +143,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     authorship,
   );
   const work = new WorkFolders(files);
+  agents.startWorkCleanup();
   cloud.workFolder = (scopeId) => work.folder(scopeId);
   agents.workFolder = async (scopeId) => {
     const before = (await work.folder(scopeId)).path;

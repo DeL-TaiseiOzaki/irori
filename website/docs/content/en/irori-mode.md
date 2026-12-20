@@ -17,6 +17,10 @@ The irori agent is the entry point for work across vaults. For example: “Compa
 
 It splits the request, hands work to the relevant vault agents, and brings the results together. Different vaults work at the same time; each vault takes one task at a time. You can answer questions about the work in irori. Work handed to a [vault on an SSH host](ssh-hosts.md) runs on that host.
 
+Choose **Work in** before the first message. Leave **Workspace** selected to add a vault or manage the workspace. To put the result in a particular project, select a local Vault, Container or Corpus. A new conversation beside a local vault defaults to that vault. The choice stays with the conversation. Start a new one to change it.
+
+Temporary files live in a separate directory per conversation in the workspace or selected vault's work folder. **They expire after seven days of inactivity.** The irori agent keeps its own Schema and asks the destination agent to save deliverables.
+
 ## Manage instructions and conversations
 
 The irori agent and the work it hands off to vault agents always use [**Full access**](agents.md#section-3). They can run commands and change files with your user account's permissions without asking for approval.
@@ -29,6 +33,6 @@ Use [conversations and history](conversations.md) to separate jobs. When you ena
 
 The irori agent can also set up vaults: clone your GitHub repositories as vaults, create new ones, register existing folders and connect synced folders. It can change layers, names and categories, make workspaces, disconnect folders, and remove a vault while keeping its folder.
 
-Moving in from Obsidian, orca, an editor or a plain folder? Tell it so. It looks at what you have and asks, a few questions at a time, whether each part should become a vault, a vault's materials, or stay out. It writes the plan in its folder, waits for your yes, sets things up, and reports what came over and what did not.
+Moving in from Obsidian, orca, an editor or a plain folder? Tell it so. It looks at what you have and asks, a few questions at a time, whether each part should become a vault, a vault's materials, or stay out. It shows the plan in the conversation, waits for your yes, sets things up, and reports what came over and what did not.
 
 irori asks you each time the irori agent registers an existing folder as a vault, connects a folder, changes a work folder, removes a vault or runs a routine. These procedures are in the irori agent's standard skills. A folder set up earlier gets the missing ones from **Add the standard skills** on the irori agent's screen.

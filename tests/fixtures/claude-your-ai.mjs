@@ -220,14 +220,12 @@ export function run() {
         ],
       },
     });
-    // Paths as a reply writes them: the vault agent's, relative to its vault, and
-    // the irori agent's own plan, relative to where it works.
-    fs.mkdirSync(path.join(process.cwd(), 'plans'), { recursive: true });
-    fs.writeFileSync(path.join(process.cwd(), 'plans', 'next.md'), '# Next\n');
+    // Only the session holds a draft. The reply links to the vault result and the agent's Schema.
+    fs.writeFileSync(path.join(process.env.IRORI_SESSION_WORK, 'next.md'), '# Next\n');
     assistant([
       {
         type: 'text',
-        text: `Handed the note to the ${brain.name} agent: \`Knowledge_Base/from-your-ai.md\`. My plan: \`plans/next.md\`.`,
+        text: `Handed the note to the ${brain.name} agent: \`Knowledge_Base/from-your-ai.md\`. My Schema: \`AGENTS.md\`.`,
       },
     ]);
     result();

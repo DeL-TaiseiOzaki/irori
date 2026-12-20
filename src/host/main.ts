@@ -517,6 +517,12 @@ app
     // Where each vault's agents keep their scratch, rather than the system's temporary folder.
     const work = new WorkFolders(files);
     const agentPaths = new AgentPaths({ files, you, workspaces: () => workspaces.list() });
+    agents.startWorkCleanup();
+    agents.describeWorkFolder = async (scopeId) => (await work.folder(scopeId)).path;
+    agents.workspaceContains = async (workspaceId, scopeId) =>
+      (await workspaces.list()).some(
+        (profile) => profile.id === workspaceId && profile.scopeIds.includes(scopeId),
+      );
     cloud.workFolder = (scopeId) => work.folder(scopeId);
     agents.workFolder = async (scopeId) => {
       // Contents is not watched: the explorer is told when the first run makes the folder.
