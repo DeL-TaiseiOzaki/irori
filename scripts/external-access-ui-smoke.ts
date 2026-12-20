@@ -61,6 +61,17 @@ try {
   await page.getByRole('button', { name: /^設定（/ }).click();
   const settings = page.getByRole('dialog', { name: '設定', exact: true });
   const search = settings.getByRole('searchbox', { name: '設定を検索', exact: true });
+  await expect(search).toBeFocused();
+  await page.keyboard.insertText('テーマ');
+  await search.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
+  await expect(search).toHaveValue('テーマ');
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveValue('');
+  await expect(search).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(settings).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+,');
+  await expect(search).toBeFocused();
   await search.fill('MCP');
   const section = settings.getByRole('button', { name: '外部ツール', exact: true });
   await expect(section).toBeVisible();
