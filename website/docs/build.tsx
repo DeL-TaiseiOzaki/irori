@@ -110,6 +110,7 @@ function Document({ article, articles }: { article: Article; articles: Article[]
   const { language, slug } = article;
   const l = labels[language];
   const file = filename(language, slug);
+  const canonical = site + file.replace(/index\.html$/, '');
   const local = articles.filter((item) => item.language === language);
   const group = groups.find((item) => item.id === article.group)!;
   const index = pages.findIndex((item) => item.slug === slug);
@@ -137,7 +138,8 @@ function Document({ article, articles }: { article: Article; articles: Article[]
         <meta property="og:title" content={`${article.title} | irori ${l.docs}`} />
         <meta property="og:description" content={article.description} />
         <meta property="og:image" content={`${site}og-image.png`} />
-        <link rel="canonical" href={site + file.replace(/index\.html$/, '')} />
+        <meta property="og:url" content={canonical} />
+        <link rel="canonical" href={canonical} />
         {languages.map((lang) => (
           <link
             key={lang}
@@ -184,7 +186,7 @@ function Document({ article, articles }: { article: Article; articles: Article[]
             <span>{l.search}</span>
             <kbd id="search-shortcut">Ctrl K</kbd>
           </button>
-          <nav className="header-actions" aria-label={l.docs}>
+          <nav className="header-actions" aria-label={l.actions}>
             <a className="download-link" href={relative(file, 'index.html') + '#download'}>
               {l.download}
               <ArrowUpRight size={14} />
@@ -216,8 +218,8 @@ function Document({ article, articles }: { article: Article; articles: Article[]
             </summary>
             <nav className="sidebar-inner" aria-label={l.navigation}>
               {groups.map((item) => (
-                <section className="nav-group" key={item.id}>
-                  <h2>{item[language]}</h2>
+                <div className="nav-group" key={item.id} role="group" aria-labelledby={item.id}>
+                  <p id={item.id}>{item[language]}</p>
                   {local
                     .filter((page) => page.group === item.id)
                     .map((page) => (
@@ -229,7 +231,7 @@ function Document({ article, articles }: { article: Article; articles: Article[]
                         {page.title}
                       </a>
                     ))}
-                </section>
+                </div>
               ))}
               <a className="sidebar-source" href="https://github.com/DeL-TaiseiOzaki/irori">
                 GitHub
@@ -258,7 +260,7 @@ function Document({ article, articles }: { article: Article; articles: Article[]
               <Outline article={article} />
             </details>
             {slug === 'index' && (
-              <div className="layer-diagram" aria-label="Schema, Knowledge, Contents">
+              <div className="layer-diagram" role="group" aria-label="Schema, Knowledge, Contents">
                 <div className="diagram-caption">
                   <Layers size={16} />
                   <span>vault</span>
@@ -418,7 +420,7 @@ function Document({ article, articles }: { article: Article; articles: Article[]
 
 function Outline({ article }: { article: Article }) {
   return (
-    <nav>
+    <nav aria-label={labels[article.language].outline}>
       {article.sections.map((title, i) => (
         <a key={i} href={`#section-${i + 1}`}>
           {plain(title)}
@@ -444,9 +446,23 @@ export function documentation(root: string) {
     }
     writeFileSync(
       path.join(root, 'docs/index.html'),
-      '<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="0;url=./ja/"><title>irori ドキュメント</title><link rel="canonical" href="' +
-        site +
-        'docs/ja/"></head><body><a href="./ja/">日本語ドキュメント</a> / <a href="./en/">English documentation</a></body></html>',
+      `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>irori Documentation / ドキュメント</title>
+    <link rel="canonical" href="${site}docs/">
+    <link rel="stylesheet" href="/docs/style.css">
+  </head>
+  <body>
+    <main class="article-body">
+      <h1>irori</h1>
+      <p><a href="./ja/" lang="ja" hreflang="ja">日本語ドキュメント</a></p>
+      <p><a href="./en/" hreflang="en">English documentation</a></p>
+    </main>
+  </body>
+</html>`,
     );
   }
   generate();

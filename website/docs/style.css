@@ -210,7 +210,7 @@ summary:focus-visible {
 .nav-group {
   margin: 0 0 22px;
 }
-.nav-group h2 {
+.nav-group p {
   font-size: 12px;
   font-weight: var(--font-weight-semibold);
   margin: 0 12px 6px;
