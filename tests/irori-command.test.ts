@@ -397,11 +397,22 @@ test('clone, create and add register vaults and join the request’s workspace, 
     await setup.run(['clone', 'octo/kb'], base, { workspaceId: thesis.id }),
     /Added it to this workspace/,
   );
+  const scratch = path.join(base, '.irori-sessions', 'one');
+  await mkdir(scratch, { recursive: true });
+  await assert.rejects(
+    setup.run(['create', 'Expires', '--parent', 'drafts'], scratch, context),
+    /session work folder expires/,
+  );
+  await assert.rejects(setup.run(['add', '.'], scratch, context), /session work folder expires/);
   // A new vault, relative to the agent's working folder, with its first commit.
   const created = await setup.run(['create', 'Notes', '--parent', 'mine'], base, context);
   assert.match(created, /^Registered the vault "Notes" at /);
   const notes = files.list().find((space) => space.name === 'Notes')!;
   assert.equal(notes.root, path.join(base, 'mine', 'Notes'));
+  await assert.rejects(
+    setup.run(['connect', 'Notes', '.'], scratch, context),
+    /session work folder expires/,
+  );
   assert.match(
     execFileSync('git', ['log', '--format=%s'], { cwd: notes.root, encoding: 'utf8' }),
     /Notes/,
@@ -1410,7 +1421,19 @@ test(
       .split('\n')
       .map((line) => JSON.parse(line));
     const prompt = calls.find((call) => call.type === 'prompt').message;
-    assert.ok(prompt.startsWith(iroriCommandPreamble), prompt);
+    assert.ok(prompt.includes(iroriCommandPreamble), prompt);
+    assert.match(prompt.slice(0, prompt.indexOf(iroriCommandPreamble)), /# irori agent/);
+    const scratch = path.join(
+      await realpathOf(home),
+      'irori',
+      'workspaces',
+      work.id,
+      'work',
+      '.irori-sessions',
+      mine.find((e) => e.conversationId)!.conversationId!,
+    );
+    assert.ok(prompt.includes(JSON.stringify(scratch)), prompt);
+    assert.ok((await stat(scratch)).isDirectory());
     const command = calls.find((call) => call.type === 'command');
     assert.equal(command.code, 0, command.stderr);
     assert.match(command.stdout, /^Registered the vault "Research"/);
@@ -1458,16 +1481,25 @@ test(
   },
 );
 
-test('irori sessions lists every conversation on this computer to the irori agent and a vault agent alike', async (t) => {
-  const { base, deps } = await device(t);
+test('irori sessions applies the same scope to list and read, including hand-offs and copies', async (t) => {
+  const { base, deps, files, workspaces } = await device(t);
+  const vault = async (name: string) => {
+    const root = path.join(base, name);
+    await mkdir(root);
+    const { scopeId } = await files.register(root, name, 'personal');
+    return { kind: 'vault', id: scopeId, name };
+  };
+  const member = await vault('Member');
+  const other = await vault('Other');
+  const outside = await vault('Outside');
+  const workspace = await workspaces.save('Lab', [member.id, other.id]);
+  const elsewhere = await workspaces.save('Company', [member.id, outside.id]);
   const folder = path.join(base, 'home', 'irori', 'sessions');
-  const id = randomUUID();
   await mkdir(folder, { recursive: true });
   // A conversation file: what it is on the first line, then its events.
   const header = {
     type: 'session',
     schemaVersion: 1,
-    id,
     owner: { kind: 'irori-agent', id: randomUUID(), name: 'irori' },
     agent: 'codex',
     model: null,
@@ -1480,7 +1512,9 @@ test('irori sessions lists every conversation on this computer to the irori agen
     pinned: false,
     archived: false,
     forkedFrom: null,
-    native: {},
+    native: {
+      [randomUUID()]: { handle: 'private-native-session', access: 'default', root: 'a'.repeat(64) },
+    },
   };
   const said = {
     id: randomUUID(),
@@ -1490,21 +1524,78 @@ test('irori sessions lists every conversation on this computer to the irori agen
     type: 'status',
     text: 'ノートをまとめて',
   };
-  await writeFile(
-    path.join(folder, `${id}.jsonl`),
-    `${JSON.stringify(header)}\n${JSON.stringify(said)}\n`,
-  );
+  const add = async (fields: Record<string, unknown>) => {
+    const conversation = randomUUID();
+    await writeFile(
+      path.join(folder, `${conversation}.jsonl`),
+      `${JSON.stringify({ ...header, ...fields, id: conversation })}\n${JSON.stringify(said)}\n`,
+    );
+    return conversation;
+  };
+  const local = await add({ workspace: workspace.id });
+  const foreign = await add({ workspace: elsewhere.id });
+  const unscoped = await add({});
+  const ordinary = await add({ owner: member });
+  const unhanded = await add({ owner: other });
+  const out = await add({ owner: outside });
+  const hand = (conversationId: string) => add({ owner: member, handedBy: { conversationId } });
+  const localTask = await hand(local);
+  const foreignTask = await hand(foreign);
+  const orphan = await hand(randomUUID());
+  const copy = (conversationId: string) =>
+    add({ owner: member, forkedFrom: { conversationId, eventId: randomUUID() } });
+  const localCopy = await copy(localTask);
+  const foreignCopy = await copy(foreignTask);
+  const all = [
+    local,
+    foreign,
+    unscoped,
+    ordinary,
+    unhanded,
+    out,
+    localTask,
+    foreignTask,
+    orphan,
+    localCopy,
+    foreignCopy,
+  ];
   await assert.rejects(new AgentSetup(deps).run(['sessions'], base), /not available here/);
   const setup = new AgentSetup({ ...deps, sessions: async () => folder });
-  for (const context of [{}, { vault: randomUUID() }]) {
+  const check = async (context: Parameters<AgentSetup['run']>[2], visible: string[]) => {
     const list = await setup.run(['sessions'], base, context);
-    assert.match(
-      list,
-      new RegExp(`${id}  2026-12-01 10:05  Codex  irori agent  Codex で話したこと`),
-    );
-  }
-  const shown = await setup.run(['sessions', id], base);
-  assert.match(shown, /^Codex で話したこと\nCodex · irori agent/);
-  assert.match(shown, /\] person: ノートをまとめて/);
+    assert.ok(!list.includes(folder));
+    for (const id of all) {
+      assert.equal(list.includes(id), visible.includes(id), id);
+      const request = setup.run(['sessions', id], base, context);
+      if (!visible.includes(id)) {
+        await assert.rejects(request, /No session/);
+        continue;
+      }
+      const shown = await request;
+      assert.match(shown, /\] person: ノートをまとめて/);
+      assert.ok(!shown.includes(folder));
+      assert.doesNotMatch(shown, /private-native-session/);
+    }
+  };
+  await check({ vault: member.id }, [
+    ordinary,
+    localTask,
+    foreignTask,
+    orphan,
+    localCopy,
+    foreignCopy,
+  ]);
+  await check({ workspaceId: workspace.id, handedScopes: [member.id, outside.id] }, [
+    local,
+    ordinary,
+    localTask,
+    localCopy,
+  ]);
+  await check({ workspaceId: workspace.id }, [local]);
+  await check({ handedScopes: [member.id] }, [unscoped]);
+  await assert.rejects(
+    setup.run(['sessions'], base, { workspaceId: randomUUID() }),
+    /not available here/,
+  );
   assert.match(await setup.run(['help'], base, { vault: randomUUID() }), /irori sessions \[<id>\]/);
 });

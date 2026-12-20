@@ -34,7 +34,7 @@ export type VaultLayout = Pick<
   linked?: ConnectedFolder[];
   /** Those of them connected read-only, by their paths inside the vault. */
   readOnly?: string[];
-  /** Where its agents work: a path inside the vault, or an absolute one elsewhere. */
+  /** The session's temporary work directory. */
   work?: string;
 };
 

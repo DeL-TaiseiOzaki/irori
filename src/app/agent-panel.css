@@ -107,6 +107,25 @@
   color: var(--tx-3);
   pointer-events: none;
 }
+/* The work center belongs to the tab. Keep it visible below the tabs in narrow columns. */
+.agent-picker.work-center {
+  flex: none;
+  align-self: flex-start;
+  max-width: calc(100% - 16px);
+  margin: 2px 8px;
+  color: var(--tx-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.work-center select {
+  font-size: inherit;
+  text-overflow: ellipsis;
+}
+.work-center select:disabled {
+  margin-right: 0;
+  padding-right: 0;
+  opacity: 1;
+}
 /* The agent's state in words, with a dot: running is neutral and moves,
    waiting for the person takes the attention colour. */
 .agent-state {

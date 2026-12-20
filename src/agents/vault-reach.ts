@@ -84,7 +84,11 @@ export async function reachVault(
     throw Error(`${JSON.stringify(words[0])} was not found.`);
   });
   // Only what the irori agent may already read: its folder and the handed vaults here.
-  const readable = [delegation.you, ...onThisDevice(delegation).map((item) => item.root)];
+  const readable = [
+    delegation.you,
+    ...(delegation.scratch ? [delegation.scratch] : []),
+    ...onThisDevice(delegation).map((item) => item.root),
+  ];
   const roots = await Promise.all(readable.map((root) => fs.realpath(root).catch(() => root)));
   if (!roots.some((root) => within(root, file)))
     throw Error(
@@ -94,10 +98,12 @@ export async function reachVault(
   if (!info.isFile()) throw Error(`${JSON.stringify(words[0])} is not a file.`);
   if (info.size > sendLimit)
     throw Error(`${JSON.stringify(words[0])} is larger than irori send takes (20 MiB).`);
+  if (!delegation.conversationId) throw Error(reachUsage.send);
   const sent = await remote.send(
     brain.scopeId,
     given ?? path.basename(file),
     new Uint8Array(await fs.readFile(file)),
+    delegation.conversationId,
   );
   return `Sent to the ${brain.name} vault on ${brain.host}: ${sent}`;
 }

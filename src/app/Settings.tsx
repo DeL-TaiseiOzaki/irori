@@ -1147,16 +1147,16 @@ export function Settings({
     'irori-agent': () => (
       <Group>
         <div className="settings-item settings-folder">
-          <div className="settings-row-text">
-            <span className="settings-row-label">{t('作業フォルダ', 'Working folder')}</span>
-          </div>
           {workspace ? (
             <IroriAgentFolderSection
               workspaceId={workspace.id}
               onChanged={workspace.onFolderChanged}
             />
           ) : (
-            needsWorkspace
+            <div className="settings-row-text">
+              <span className="settings-row-label">{t('Schema フォルダ', 'Schema folder')}</span>
+              {needsWorkspace}
+            </div>
           )}
         </div>
         {workspace?.you?.state === 'missing' && (
@@ -1382,8 +1382,8 @@ const searchLabels = (): Record<PartId, readonly string[]> => ({
     'Standard',
   ],
   'irori-agent': [
-    '作業フォルダ',
-    'Working folder',
+    'Schema フォルダ',
+    'Schema folder',
     'irori agent を用意する',
     'Set up the irori agent',
     'irori agent の画面',

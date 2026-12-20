@@ -215,7 +215,7 @@ const destinations = new RegExp(destination.source, 'gd');
  * Each destination in `text` as `linksTo` reads it — outside fenced code and
  * code spans — with its offsets, so that nothing else is touched.
  */
-function* noteDestinations(text: string) {
+export function* noteDestinations(text: string) {
   let fence = '';
   let offset = 0;
   for (const [index, part] of text.split(/(\r\n|\n|\r)/).entries()) {

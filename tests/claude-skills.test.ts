@@ -84,7 +84,8 @@ for (const add of adds) {
   if (!fs.existsSync(dir)) continue;
   for (const name of fs.readdirSync(dir)) seen[name] = fs.readlinkSync(path.join(dir, name));
 }
-fs.appendFileSync('claude-skills.jsonl', JSON.stringify({ seen, adds }) + '\\n');
+const log = path.join(process.env.IRORI_SCHEMA_ROOT ?? process.cwd(), 'claude-skills.jsonl');
+fs.appendFileSync(log, JSON.stringify({ seen, adds }) + '\\n');
 const send = value => process.stdout.write(JSON.stringify(value) + '\\n');
 require('node:readline').createInterface({input:process.stdin}).on('line', line => {
   const message = JSON.parse(line);

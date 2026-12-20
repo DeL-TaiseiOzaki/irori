@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { SerialQueue } from './serial-queue';
 import { within } from '../domain/scopes';
 import { t } from '../domain/i18n';
 import type { Space, WorkFolder } from '../domain/types';
@@ -23,7 +24,7 @@ const recordSchema = z.record(z.string(), z.string().min(1));
 
 /**
  * The folder each vault's agents work in: scratch files, intermediate results,
- * downloads and trial scripts, where the person can look at them. By default it
+ * downloads and trial scripts in temporary session folders. By default it
  * is `contents/work` in the vault; the person may choose another folder on this
  * device. A chosen path names the person, so it stays in irori's data, out of
  * the vault's records, as a connected folder's does.
@@ -57,10 +58,13 @@ export class WorkFolders {
       ? { path: chosen, chosen: true }
       : { path: fallback, chosen: true, missing: chosen };
   }
+  // A vault agent and several irori threads can choose the same vault at once.
+  private readonly preparing = new SerialQueue();
   /** The folder, made first when it is the default and not there yet, for a run or the file manager. */
   async prepare(scopeId: string): Promise<string> {
     const folder = await this.folder(scopeId);
-    if (folder.path === this.fallback(scopeId)) await this.makeDefault(scopeId);
+    if (folder.path === this.fallback(scopeId))
+      await this.preparing.run(() => this.makeDefault(scopeId));
     return folder.path;
   }
   private async makeDefault(scopeId: string) {

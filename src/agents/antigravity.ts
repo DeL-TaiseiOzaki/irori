@@ -18,8 +18,13 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
  * Bind the session to the folders irori will recreate on each turn. With no
  * extra folders the checkout alone still identifies the workspace (ADR 017).
  */
-export function antigravityWorkspace(cwd: string, hookFolder?: string, skillFolder?: string) {
-  const folders = [hookFolder, skillFolder].filter((dir): dir is string => !!dir);
+export function antigravityWorkspace(
+  cwd: string,
+  hookFolder?: string,
+  skillFolder?: string,
+  workFolder?: string,
+) {
+  const folders = [hookFolder, skillFolder, workFolder].filter((dir): dir is string => !!dir);
   return { hookFolder, folders, key: [cwd, ...folders].join('\0') };
 }
 

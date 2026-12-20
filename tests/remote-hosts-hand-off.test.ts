@@ -43,12 +43,16 @@ async function handing(t: TestContext) {
   );
   service.remote = remote;
   t.after(() => service.cancel());
-  const run = async (prompt: string) => {
+  const run = async (
+    prompt: string,
+    center?: { workspace: string; centerId: string; conversationId: string },
+  ) => {
     const runId = await service.startAccepted({
       scopeId: id,
       agent: 'antigravity',
       prompt,
       brains: [notes.scopeId, vault.scopeId],
+      ...center,
     });
     const done = new Promise<void>((resolve) => waiting.set(runId, resolve));
     return { runId, done, mine: () => events.filter((event) => event.runId === runId) };
@@ -61,6 +65,51 @@ async function handing(t: TestContext) {
   return { ...made, far, vault, notes, id, root, service, events, run, log };
 }
 
+test(
+  'a remote center syncs the CLI work and keeps incoming files separate across turns',
+  posixOnly,
+  async (t) => {
+    const { service, run, id, vault, remote, root, log } = await handing(t);
+    const workspace = randomUUID();
+    const centerId = vault.scopeId;
+    const conversationId = service.createConversation(id, 'antigravity', workspace);
+    service.workspaceContains = async (key, scope) => workspace === key && scope === centerId;
+    const center = { workspace, centerId, conversationId };
+    const first = await run(
+      'Make notes.\nrun: echo one > note.txt && irori send Code note.txt >/dev/null',
+      center,
+    );
+    await first.done;
+    assert.equal(first.mine().at(-1)?.outcome, 'completed', JSON.stringify(first.mine()));
+    const a = await remote.openWork(centerId, conversationId);
+    assert.equal(
+      Buffer.from(a.files.find((f) => f.path === 'note.txt')!.bytes).toString(),
+      'one\n',
+    );
+    assert.equal(await readFile(path.join(a.path, '..', 'incoming', 'note.txt'), 'utf8'), 'one\n');
+    await remote.closeWork(centerId, a.token, [
+      { path: 'note.txt', bytes: Buffer.from('edited\n') },
+    ]);
+    const second = await run('Continue.\nrun: echo two >> note.txt', center);
+    await second.done;
+    assert.equal(second.mine().at(-1)?.outcome, 'completed', JSON.stringify(second.mine()));
+    const b = await remote.openWork(centerId, conversationId);
+    assert.equal(Buffer.from(b.files[0].bytes).toString(), 'edited\ntwo\n');
+    await remote.closeWork(centerId, b.token);
+    const saved = path.join(vault.root, 'result.md');
+    await writeFile(saved, '[draft](<' + path.join(b.path, 'note.txt') + '>)');
+    assert.deepEqual(await remote.checkResults(centerId, [saved]), { unsafe: true, saved: false });
+    await writeFile(saved, 'Permanent result');
+    assert.deepEqual(await remote.checkResults(centerId, [saved]), { unsafe: false, saved: true });
+    assert.deepEqual(await remote.checkResults(centerId, [path.join(root, 'AGENTS.md')]), {
+      unsafe: false,
+      saved: false,
+    });
+    const request = (await log(root)).find((call) => call.type === 'prompt');
+    assert.match(request.message, /center is on SSH host/);
+    assert.ok(request.cwd.includes(workspace) && request.cwd.endsWith(conversationId));
+  },
+);
 test(
   'the irori agent hands a task to the agent of a vault on a host, which works there (protocol fixture)',
   posixOnly,
@@ -157,14 +206,14 @@ test(
     // A file of a vault on this device goes into the far vault's work folder.
     const sent = await commands(`run: irori send Code "${notes.root}/eval/method.md"`);
     assert.equal(sent.code, 0, sent.stderr);
-    assert.match(sent.stdout, /Sent to the Code vault on box: contents\/work\/method\.md/);
-    assert.match(
-      await readFile(path.join(far.code, 'contents', 'work', 'method.md'), 'utf8'),
-      /heron-7/,
-    );
-    // Sent again, it does not replace the first.
+    const sentPath =
+      /Sent to the Code vault on box: (contents\/work\/\.irori-sessions\/[a-f0-9-]+\/incoming\/method\.md)/;
+    const file = sentPath.exec(sent.stdout)?.[1];
+    assert.ok(file, sent.stdout);
+    assert.match(await readFile(path.join(far.code, file), 'utf8'), /heron-7/);
+    // Sending again in the same conversation keeps the previous file.
     const again = await commands(`run: irori send Code "${notes.root}/eval/method.md"`);
-    assert.match(again.stdout, /contents\/work\/method 2\.md/);
+    assert.equal(again.stdout, sent.stdout.replace('method.md', 'method 2.md'));
     // Only what the irori agent may already read is sent.
     const outside = path.join(far.base, 'secret.txt');
     await writeFile(outside, 'not for the host\n');

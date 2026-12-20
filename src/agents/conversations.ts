@@ -651,12 +651,26 @@ export class ConversationStore {
     await this.loadMeta(id).catch(() => undefined);
     return this.inWorkspace(id, workspace);
   }
+  /** Clients resuming a thread may omit its center. Never accept a changed one. */
+  async centerOf(id: string) {
+    return this.queued(id, async () => {
+      await this.init();
+      return (await this.loadMeta(id))?.centerId;
+    });
+  }
   /** The conversation a run or a queued instruction goes to, made on its first instruction. */
   private async ensure(id: string, placement: Placement, input: StartRun) {
     const meta = await this.loadMeta(id);
     if (meta) {
       if (meta.owner.id !== placement.owner.id) throw Error(notYours());
       if (!this.inWorkspace(id, placement.workspace)) throw Error(otherWorkspace());
+      if (meta.centerId !== input.centerId)
+        throw Error(
+          t(
+            '作業の中心を変えるには新しい会話を始めてください。',
+            'Start a new conversation to change the work center.',
+          ),
+        );
       if (meta.agent !== placement.agent)
         throw Error(
           t(
@@ -690,6 +704,7 @@ export class ConversationStore {
         ...(placement.routine && { routine: placement.routine }),
         ...(placement.workspace &&
           placement.owner.kind === 'irori-agent' && { workspace: placement.workspace }),
+        ...(input.centerId && { centerId: input.centerId }),
         ...(placement.handedBy && { handedBy: placement.handedBy }),
       }),
       '',
@@ -811,6 +826,7 @@ export class ConversationStore {
     const state = this.states.get(meta.id);
     return {
       id: meta.id,
+      ...(meta.centerId && { centerId: meta.centerId }),
       agent: meta.agent,
       model: meta.model,
       ...(meta.effort && { effort: meta.effort }),
@@ -1321,6 +1337,7 @@ export class ConversationStore {
           createdAt: at,
           linkedNote: meta.linkedNote,
           vaults: meta.vaults,
+          ...(meta.centerId && { centerId: meta.centerId }),
           ...(meta.workspace !== undefined && { workspace: meta.workspace }),
           // A copy keeps the access the conversation had (ADR 009).
           ...(meta.access && { access: meta.access }),

@@ -62,11 +62,19 @@ export function run(kind) {
     );
     return;
   }
+  // Test controls and logs stay together across sessions. Shell commands still
+  // run in the CLI's actual working directory.
   const log = (value) =>
-    fs.appendFileSync('fixture-requests.jsonl', JSON.stringify({ kind, ...value }) + '\n');
+    fs.appendFileSync(
+      fixturePath('fixture-requests.jsonl'),
+      JSON.stringify({ kind, ...value }) + '\n',
+    );
   if (kind === 'agy') return antigravity(log);
   if (kind === 'codex') return codex(log);
 }
+
+const fixturePath = (name) => path.join(process.env.IRORI_SCHEMA_ROOT ?? process.cwd(), name);
+const location = () => ({ cwd: process.cwd(), work: process.env.IRORI_SESSION_WORK });
 
 // `codex app-server --listen stdio://`: JSON-RPC, one message per line. A thread
 // is the session; a turn takes the request as a `text` item and ends with
@@ -112,7 +120,7 @@ function codex(log) {
     if (!m.method || m.id === undefined) return;
     log({ method: m.method, params: m.params });
     if (m.method.startsWith('thread/')) {
-      if (m.method === 'thread/resume' && fs.existsSync('fail-resume')) {
+      if (m.method === 'thread/resume' && fs.existsSync(fixturePath('fail-resume'))) {
         send({ id: m.id, error: { code: -1, message: 'Fixture session no longer exists' } });
         return;
       }
@@ -175,6 +183,7 @@ function codex(log) {
     const message = m.params.input.find((item) => item.type === 'text').text;
     log({
       type: 'prompt',
+      ...location(),
       message,
       thread,
       model: m.params.model,
@@ -242,6 +251,7 @@ async function antigravity(log) {
   // Every stand-in logs a request as `type: 'prompt'` with its words in `message`.
   log({
     type: 'prompt',
+    ...location(),
     message: message.message.content,
     args,
     prompt: message.message.content,
@@ -293,7 +303,7 @@ async function antigravity(log) {
   if (prompt.includes('crash')) process.exit(2);
   const resumed = option('--conversation');
   const id = resumed ?? '273b9d3e-dcbe-4711-baae-0c363553bce7';
-  if (resumed && fs.existsSync('fail-resume')) {
+  if (resumed && fs.existsSync(fixturePath('fail-resume'))) {
     process.stderr.write(`conversation ${resumed} not found\n`);
     result({ status: 'ERROR', response: '', error: `conversation ${resumed} not found` });
     process.exit(1);

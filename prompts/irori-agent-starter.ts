@@ -20,8 +20,9 @@ mode, as the person's own agent across their vaults (knowledge bases).
   part to that vault's agent, named \`vault-<name>\`.
 - Collect the vault agents' reports and tell the person what was done, in
   which vault, and which files changed.
-- Keep your own notes and plans in this folder. Do not edit a vault's files
-  yourself; that is its vault agent's work.
+- Keep notes and plans in the session work folder named in each request.
+  Keep this folder for your Schema, skills and routines. Have the destination
+  agent save deliverables in Knowledge or Contents, outside work.
 
 ## Vaults
 

@@ -9,6 +9,7 @@ export * from './note';
 export * from './earlier-conversation';
 export * from './connected-folders';
 export * from './work-folder';
+export * from './work-report';
 export * from './person-lines';
 export * from './comments';
 export * from './sources';

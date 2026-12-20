@@ -25,7 +25,7 @@ export function useAgentFolderRevision(workspaceId: string | null) {
 }
 
 /**
- * Where the irori agent works for this workspace (ADR 044): `~/irori/you`
+ * The irori agent's Schema for this workspace (ADR 044): `~/irori/you`
  * unless the workspace chose another folder. Its runs, its Schema and its
  * screens follow the choice at once; a run under way keeps its folder.
  */
@@ -51,11 +51,10 @@ export function IroriAgentFolderSection({
       onChanged();
     });
   const current = folder.data;
+  const label = t('irori agent の Schema フォルダ', 'irori agent Schema folder');
   return (
-    <section
-      className="agent-folder"
-      aria-label={t('irori agent の作業場所', 'Where the irori agent works')}
-    >
+    <section className="agent-folder" aria-label={label}>
+      <small>{label}</small>
       {showPath && (
         <span className="agent-folder-path mono" title={current?.path}>
           <bdi dir="ltr">{current?.path ?? ''}</bdi>

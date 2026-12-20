@@ -4,6 +4,7 @@ import { rewriteNoteReferences } from './note-references';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { SerialQueue } from './serial-queue';
+import { sessionWorkNamespace } from '../agents/session-work';
 import writeFileAtomic from 'write-file-atomic';
 import type { FSWatcher } from 'chokidar';
 import {
@@ -30,6 +31,7 @@ import type {
   Space,
   SpaceChange,
   UnavailableVault,
+  WorkFolder,
 } from '../domain/types';
 import { entryNameError } from '../domain/connections';
 import {
@@ -423,7 +425,9 @@ export class FileService {
     linkedPaths?(scopeId: string, writable?: boolean): string[];
     /** Both at once: each folder's path inside the vault and its real place. */
     linkedFolders?(scopeId: string): { path: string; target: string }[];
-    /** The vault's work folder, as it shows in contents and where it is (ADR 045). */
+    /** The work folder may be a folder in this vault or one of its connections. */
+    workFolder?(scopeId: string): Promise<WorkFolder>;
+    /** The vault's work folder, as earlier links name it and where it is (ADR 045). */
     workPlace?(scopeId: string): Promise<{ path: string; target: string } | undefined>;
     /** The folders and repositories the vault's records connect, linked on this device or not. */
     localDeclarations?(scopeId: string): Promise<unknown[]>;
@@ -1181,6 +1185,13 @@ export class FileService {
     let files = (await fs.readdir(dir, { withFileTypes: true })).filter(
       (f) => !['.git', 'node_modules'].includes(f.name),
     );
+    // A chosen folder may also hold the person's files. Hide only its session
+    // area, leaving unrelated folders with the same name visible elsewhere.
+    if (
+      files.some((f) => f.isDirectory() && f.name === sessionWorkNamespace) &&
+      (await this.cloud?.workFolder?.(id))?.path === dir
+    )
+      files = files.filter((f) => f.name !== sessionWorkNamespace);
     // A folder past the limit lists its first entries in the explorer's order, and
     // says how many more it holds, rather than nothing at all (#916).
     const more = Math.max(0, files.length - entryLimit);

@@ -135,7 +135,7 @@ SSH ホストの vault でも、vault agent の列はこのコンピューター
 
 [irori mode](irori-mode.md) では、irori agent からこの vault に仕事を任せることもできます。irori agent が仕事を任せると、その vault のエージェントは**ホストで**、vault の中で動きます。途中の手順や許可の確認は irori agent の会話に出て、ここで答えます。irori agent を止めると、ホストの実行も止まります。
 
-irori agent は必要なときに `irori ls`・`irori read`・`irori search` でその vault を読み、`irori send` でファイルを vault の作業フォルダに渡します。任せる仕事の本文は30,000文字までで、それより長い資料はこの方法で渡します。
+irori agent は必要なときに `irori ls`・`irori read`・`irori search` でその vault を読み、`irori send` でファイルを vault の作業フォルダ内にある会話専用の `incoming` に渡します。任せる仕事の本文は30,000文字までで、それより長い資料はこの方法で渡します。
 
 作業中に接続が切れても、ホストでの実行は続きます。報告はホストで1日待ち、接続が戻ったときに irori が受け取ります。実行も報告の待ちもなく、irori もつながっていない状態が15分続くと、irori がホストで起動したものは自動で終わります。
 
@@ -145,6 +145,7 @@ irori agent は必要なときに `irori ls`・`irori read`・`irori search` で
 
 ## 知っておくこと
 
+- SSH 上の vault を作業の中心に選ぶと、irori agent の作業ファイルも実行後にホストへ送られます。ホストの管理者が読めるため、そのホストに保存してよい情報だけを扱ってください。
 - あなたや irori agent がホストに送った文章（指示、任せた仕事、添付ファイル、`irori send` のファイル）は、ホストに残り、そのホストの管理者が読めます。ホストでの会話や CLI の記録も同じです。
 - いまは対応していないもの：SSH ホストの vault の **GitHub に公開…**、作業フォルダを選ぶこと、その vault のエージェントの `irori` コマンド、このコンピューターのフォルダ・リポジトリ・Drive の接続、ルーチン。
 - 別のコンピューターで環境を復元すると、そのコンピューターに SSH ホストを追加するまで、この vault は使えない状態で表示されます。

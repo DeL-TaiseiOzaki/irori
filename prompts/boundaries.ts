@@ -13,7 +13,7 @@ export const handToVaultAgent = (brain: { name: string; agent: string }) =>
 
 /** The irori agent tried to write outside its folder and every handed vault. */
 export const outsideIroriAgent =
-  "The irori agent writes only in its own folder. Work in a vault goes to that vault's agent with `irori call`.";
+  "Use this session's work folder for scratch. Hand changes to the vault's agent with `irori call`.";
 
 /** The person declined a permission request. */
 export const permissionDenied = 'The user denied this operation.';

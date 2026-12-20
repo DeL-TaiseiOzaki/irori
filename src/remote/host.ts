@@ -62,6 +62,8 @@ import {
   type HandOffState,
   type HostOperation,
 } from './protocol';
+import { inspectPaths } from '../agents/work-report';
+import { HostedWork } from './session-work';
 import { trashOnHost } from './trash';
 
 /** What a vault host asks the person's device: only the person can answer there. */
@@ -143,6 +145,8 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     authorship,
   );
   const work = new WorkFolders(files);
+  const hostedWork = new HostedWork(dataDir, work);
+  agents.startWorkCleanup();
   cloud.workFolder = (scopeId) => work.folder(scopeId);
   agents.workFolder = async (scopeId) => {
     const before = (await work.folder(scopeId)).path;
@@ -598,29 +602,21 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
       );
       return definition?.description ? { description: definition.description } : {};
     },
-    sendFile: async (scopeId, name, bytes) => {
-      const space = files.get(scopeId);
-      const folder = await work.prepare(scopeId);
-      const extension = path.extname(name);
-      const stem = name.slice(0, name.length - extension.length);
-      // Under its name, or the first free one; nothing there is replaced.
-      for (let count = 1; count < 1000; count++) {
-        const target = path.join(folder, count === 1 ? name : `${stem} ${count}${extension}`);
-        try {
-          await fs.writeFile(target, bytes, { flag: 'wx', mode: 0o600 });
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue;
-          throw error;
-        }
-        emit({ type: 'files', scopeId });
-        // As the vault's agent names it: inside the vault when the work folder is.
-        const root = await fs.realpath(space.root);
-        const placed = await fs.realpath(target);
-        return within(root, placed)
-          ? path.relative(root, placed).split(path.sep).join('/')
-          : placed;
-      }
-      throw Error('No free name was found in the work folder.');
+    checkResults: async (scopeId, paths) => {
+      const { root } = files.get(scopeId);
+      const base = (await work.folder(scopeId)).path;
+      return inspectPaths(
+        paths.filter((file) => path.isAbsolute(file) && within(root, file)),
+        { scratch: base, workFolders: [base], schema: root, roots: [root] },
+      );
+    },
+    openWork: (scopeId, conversationId) => hostedWork.open(scopeId, conversationId),
+    closeWork: (scopeId, token, files, protect) =>
+      hostedWork.close(scopeId, token, files ?? undefined, protect ?? undefined),
+    sendFile: async (scopeId, name, bytes, conversationId) => {
+      const root = await fs.realpath(files.get(scopeId).root);
+      const placed = await hostedWork.send(scopeId, conversationId, name, bytes);
+      return within(root, placed) ? path.relative(root, placed).split(path.sep).join('/') : placed;
     },
     handOff: async (task, from) => {
       const pending = new Map<string, AgentEvent>();
@@ -722,6 +718,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
       closing = true;
       await agents.cancel().catch(() => {});
       await agents.flush().catch(() => {});
+      await hostedWork.dispose();
       await git.close().catch(() => {});
       await author.close().catch(() => {});
       await cloud.close().catch(() => {});

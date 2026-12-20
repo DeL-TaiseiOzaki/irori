@@ -61,4 +61,4 @@ A vault agent has the `irori` command for its own vault. With it, the agent move
 
 Registering, grouping and removing vaults and starting routines stay with the [irori agent](irori-mode.md). Secret values, a routine's first review, accounts and updates stay with you.
 
-Each vault has a work folder where its agents keep scratch files, intermediate results, downloads and trial scripts instead of the system's temporary folder. By default it is `work` in the vault's contents, kept out of Git, and Contents shows it as `work`. The irori agent may also write in the work folder of a vault it hands work to. To use another folder on this device, open **vault settings** and choose **Choose a folder** under **Work folder**. **Use the default** goes back, and **Open** opens the folder in the system's file manager.
+Agents keep temporary files in a directory per conversation in the vault's work folder, normally `contents/work`. The explorer hides this folder. Open it or choose a different folder in **vault settings → Work folder**. Managed session directories expire **after seven days of inactivity**. Keep deliverables in Knowledge or Contents.

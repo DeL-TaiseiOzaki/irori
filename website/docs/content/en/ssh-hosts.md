@@ -135,7 +135,7 @@ The vault agent's column works for such a vault as for one on this computer. A l
 
 In [irori mode](irori-mode.md), the irori agent can hand the vault work too. When the irori agent hands it work, the vault's agent runs **on the host**, in the vault. Its steps and permission requests show in the irori agent's conversation, and you answer them here. Stopping the irori agent stops the run there.
 
-The irori agent reads the vault when it needs to, with `irori ls`, `irori read` and `irori search`, and gives it a file with `irori send`, which puts it in the vault's work folder. A handed task holds 30,000 characters; longer material goes this way.
+The irori agent reads the vault when it needs to, with `irori ls`, `irori read` and `irori search`, and gives it a file with `irori send`, which puts it in the conversation's `incoming` directory in the vault's work folder. A handed task holds 30,000 characters; longer material goes this way.
 
 If the connection is cut while an agent works, the run goes on. Its report waits on the host for a day, and irori collects it when the connection is back. With nothing running, no report waiting and no irori attached for fifteen minutes, what irori started on the host ends by itself.
 
@@ -145,6 +145,7 @@ The terminal of such a vault (``Ctrl+` ``, or **Terminal** in the lane header) r
 
 ## Things to know
 
+- When you select an SSH vault as the center, irori sends the session's work files to that host after each run. The host administrator can read them. Only use data that belongs on that host.
 - Text you or the irori agent send to a host, in an instruction, a task, an attached file or with `irori send`, stays on that machine and is readable by whoever administers it, as are the conversations and the CLI's records there.
 - Not yet for a vault on a host: **Publish to GitHub…**, choosing its work folder, its agent's `irori` command, connecting a folder of this computer, a repository or Drive, and routines.
 - On another computer where the environment is restored, such a vault shows as unavailable until its host is added there.

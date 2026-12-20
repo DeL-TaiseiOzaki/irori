@@ -15,7 +15,7 @@ Open **Settings** in the app to see its parts listed at the left, in framed grou
 | Display | What the window shows | The items on the window, such as access, model and branch |
 | Display | Layout | Reset panel sizes and workspace layout |
 | Agents | Shared | Access for new vault agent conversations, the shared Schema and the CLIs on this device |
-| Agents | irori agent | Its working folder, its Schema, its screen |
+| Agents | irori agent | Its Schema folder and screen |
 | Agents | vault agent | Vault agent availability, model and thinking level for new conversations, and each vault's Schema |
 | Agents | External tools | File access and agent requests for local CLI and MCP tools, and recent jobs ([External tools (irori-cli)](external-tools.md)) |
 | Agents | Remote control | Control from a phone, the address to listen on, paired devices ([Remote control (phone)](remote-control.md)) |
@@ -69,7 +69,7 @@ Under **Shared → Access for new vault agent conversations**, choose **Standard
 
 Open **Shared Schema** for the instructions, skills, rules and hooks available to all agents ([Schema settings](schema.md)). **CLIs on this device** shows each CLI's version or reports that it could not be found.
 
-Set a working folder for each workspace under **irori agent**. Files, Schema and new irori agent terminals use the workspace shown in the requesting window. A running shell stays in its current directory.
+Choose an **irori agent Schema folder** for each workspace. New agent terminals also open there. Choose where to keep temporary files with **Work in** in [irori mode](irori-mode.md).
 
 Choose **vault agent → Model and thinking level for new conversations** to open the current vault's settings. Select **Last choice** or **Fixed** per CLI. These choices stay on the device. See [AI agents](agents.md).
 

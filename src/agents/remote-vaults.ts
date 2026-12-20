@@ -7,6 +7,7 @@ import type {
   Entry,
   Space,
 } from '../domain/types';
+import type { WorkFile } from './work-snapshot';
 import type { KnowledgeSearch } from '../domain/search';
 
 /** A vault that lives on an SSH host, as this device knows it (ADR 061). */
@@ -57,7 +58,14 @@ export interface RemoteVaults {
   read(scopeId: string, path: string): Promise<Document>;
   search(scopeId: string, query: string): Promise<KnowledgeSearch>;
   /** Puts a file in the vault's work folder, under its name or the first free one; its path inside the vault. */
-  send(scopeId: string, name: string, bytes: Uint8Array): Promise<string>;
+  send(scopeId: string, name: string, bytes: Uint8Array, conversationId: string): Promise<string>;
+  checkResults(scopeId: string, paths: string[]): Promise<{ unsafe: boolean; saved: boolean }>;
+  /** The host owns the work. A local CLI borrows a snapshot for one turn. */
+  openWork(
+    scopeId: string,
+    conversationId: string,
+  ): Promise<{ token: string; path: string; files: WorkFile[]; protected?: boolean }>;
+  closeWork(scopeId: string, token: string, files?: WorkFile[], protect?: boolean): Promise<void>;
   /**
    * Starts the vault agent's run on its host. `from` is the irori agent's
    * conversation, so that its hand-offs continue in one conversation of the

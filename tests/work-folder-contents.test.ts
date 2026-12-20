@@ -9,7 +9,7 @@ import { connectedFixture, connectionName } from './fixtures/cloud';
 
 /**
  * A vault whose contents holds a connected folder, as the owner's mtd vault does,
- * with its agents' work folder shown beside it as `contents/work` (ADR 045).
+ * with legacy links to its agents' work folder as `contents/work` (ADR 045).
  */
 async function vault(t: any) {
   const value = await connectedFixture(t, { writable: true });
@@ -24,16 +24,14 @@ async function vault(t: any) {
   return { ...value, work, paths, listed };
 }
 
-test('the default work folder shows in contents beside its connections and opens there', async (t) => {
+test('the default work folder stays out of the explorer while legacy links still open', async (t) => {
   const { files, space, cloud, work, paths, listed } = await vault(t);
-  // Not shown until a run makes it.
+  // Neither creating the folder nor writing in it adds a connection or stray.
   assert.equal((await listed()).work, undefined);
   const folder = await work.prepare(space.scopeId);
   assert.equal(folder, path.join(space.root, 'contents', 'work'));
-  const shown = (await listed()).work;
-  assert.equal(shown.blocked, undefined);
-  assert.equal(shown.writable, true);
-  assert.equal(shown.connection, true);
+  assert.equal((await listed()).work, undefined);
+  assert.deepEqual(await cloud.strays(space.scopeId), []);
   assert.equal((await listed())[connectionName].blocked, undefined);
   // What an agent leaves there is read and changed in place.
   await mkdir(path.join(folder, '20261016_intro'));
@@ -63,9 +61,9 @@ test('the default work folder shows in contents beside its connections and opens
   ]);
 });
 
-test('a work folder chosen elsewhere shows as contents/work and its paths open there', async (t) => {
+test('a work folder chosen elsewhere stays hidden and its paths open', async (t) => {
   const { base, files, space, work, paths, listed } = await vault(t);
-  // What a run left in the default before the choice is shown by the chosen one.
+  // Existing default files remain on disk after the change.
   await work.prepare(space.scopeId);
   await writeFile(path.join(space.root, 'contents', 'work', 'old.md'), '# Old\n');
   const chosen = path.join(base, 'Documents', 'Lab work');
@@ -73,7 +71,7 @@ test('a work folder chosen elsewhere shows as contents/work and its paths open t
   await writeFile(path.join(chosen, 'slides', '会社紹介.pptx'), 'pptx');
   await writeFile(path.join(chosen, 'notes.md'), '# Notes\n');
   await work.choose(space.scopeId, chosen);
-  assert.equal((await listed()).work.blocked, undefined);
+  assert.equal((await listed()).work, undefined);
   assert.deepEqual(Object.keys(await listed('contents/work')).sort(), ['notes.md', 'slides']);
   const doc = await files.read(space.scopeId, 'contents/work/notes.md');
   assert.equal(doc.text, '# Notes\n');
@@ -95,6 +93,17 @@ test('a work folder chosen elsewhere shows as contents/work and its paths open t
   assert.equal((await listed()).work.blocked, '登録されていないローカルデータです。');
 });
 
+test('a chosen folder inside a connection only hides its session area', async (t) => {
+  const { space, target, work, listed } = await vault(t);
+  const scratch = path.join(target, 'scratch');
+  await mkdir(path.join(scratch, '.irori-sessions'), { recursive: true });
+  await writeFile(path.join(scratch, 'notes.md'), '# Notes');
+  const rel = `contents/${connectionName}/scratch`;
+  assert.ok((await listed(rel))['.irori-sessions']);
+  await work.choose(space.scopeId, scratch);
+  assert.deepEqual(Object.keys(await listed(rel)), ['notes.md']);
+});
+
 test('a connection named work keeps its name; the work folder does not show over it', async (t) => {
   const { base, space, cloud, work, listed } = await vault(t);
   const chosen = path.join(base, 'Elsewhere');
@@ -110,5 +119,6 @@ test('a connection named work keeps its name; the work folder does not show over
     name: 'work',
   });
   await cloud.connect(space.scopeId, connection.mountId);
+  assert.equal((await listed()).work.connection, true);
   assert.deepEqual(Object.keys(await listed('contents/work')), ['shared.md']);
 });

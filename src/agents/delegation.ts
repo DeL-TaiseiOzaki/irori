@@ -25,8 +25,11 @@ function canonical(base: string, file: string) {
  * it, each worked on by its vault agent through `irori call` (ADR 050).
  */
 export interface Delegation {
-  /** Your AI's folder, its working directory. */
+  conversationId?: string;
+  /** The agent's Schema root. */
   you: string;
+  /** Only this conversation’s work folder is writable for scratch. */
+  scratch?: string;
   /**
    * `work`: the folder work on that brain keeps its scratch in, when it has one.
    * `host`: the SSH host a brain lives on (ADR 061); its `root` is a folder
@@ -53,7 +56,7 @@ export type Decision = { allow: true } | { allow: false; reason: string };
 
 /** The brain a path lies in, if any. */
 export function brainOfPath(delegation: Delegation, file: string) {
-  const absolute = canonical(delegation.you, file);
+  const absolute = canonical(delegation.scratch ?? delegation.you, file);
   return onThisDevice(delegation).find((brain) =>
     within(canonical(delegation.you, brain.root), absolute),
   );
@@ -66,14 +69,33 @@ export function brainOfPath(delegation: Delegation, file: string) {
  * `irori call`, which runs inside the brain with its Schema (ADR 050).
  */
 export function writeDecision(delegation: Delegation, file: string): Decision {
-  const absolute = canonical(delegation.you, file);
+  const absolute = canonical(delegation.scratch ?? delegation.you, file);
   if (
-    onThisDevice(delegation).some(
-      (item) => item.work && within(canonical(delegation.you, item.work), absolute),
-    )
+    delegation.scratch
+      ? within(canonical(delegation.you, delegation.scratch), absolute)
+      : onThisDevice(delegation).some(
+          (item) => item.work && within(canonical(delegation.you, item.work), absolute),
+        )
   )
     return { allow: true };
-  if (within(canonical(delegation.you, delegation.you), absolute)) return { allow: true };
+  const schema = canonical(delegation.you, delegation.you);
+  if (within(schema, absolute)) {
+    const top = path.relative(schema, absolute).split(path.sep)[0];
+    if (
+      !delegation.scratch ||
+      [
+        'AGENTS.md',
+        'CLAUDE.md',
+        'GEMINI.md',
+        '.irori',
+        '.agents',
+        '.claude',
+        '.codex',
+        'routines',
+      ].includes(top)
+    )
+      return { allow: true };
+  }
   const target = brainOfPath(delegation, absolute);
   return { allow: false, reason: target ? handToVaultAgent(target) : outsideIroriAgent };
 }

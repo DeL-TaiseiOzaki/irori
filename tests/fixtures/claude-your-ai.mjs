@@ -9,7 +9,7 @@
 //   which no permission mode answers; the irori agent hands one when its
 //   request says "Ask first".
 // As Claude Code does, hooks run in every permission mode. Each side logs to
-// your-ai-fixture.jsonl in the folder it works in.
+// your-ai-fixture.jsonl in its Schema folder.
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -17,7 +17,11 @@ import { execFile } from 'node:child_process';
 
 export function run() {
   const send = (value) => process.stdout.write(JSON.stringify(value) + '\n');
-  const log = (value) => fs.appendFileSync('your-ai-fixture.jsonl', JSON.stringify(value) + '\n');
+  const logPath = path.join(
+    process.env.IRORI_SCHEMA_ROOT ?? process.cwd(),
+    'your-ai-fixture.jsonl',
+  );
+  const log = (value) => fs.appendFileSync(logPath, JSON.stringify(value) + '\n');
   const pending = new Map();
   const mode = process.argv.includes('--permission-mode')
     ? process.argv[process.argv.indexOf('--permission-mode') + 1]
@@ -101,6 +105,9 @@ export function run() {
   // What irori gave this run beside the words: settings, sub-agents, refusals, model.
   const launched = () => ({
     mode,
+    sources: process.argv.find((arg) => arg.startsWith('--setting-sources='))?.split('=')[1],
+    cwd: process.cwd(),
+    work: process.env.IRORI_SESSION_WORK,
     ...(process.env.IS_SANDBOX && { sandbox: process.env.IS_SANDBOX }),
     agents: Object.keys(agents),
     ...(flag('--settings') && { settings: flag('--settings') }),
@@ -175,7 +182,7 @@ export function run() {
       assistant([{ type: 'text', text: 'No brain was handed to me.' }]);
       return result();
     }
-    if (prompt.includes('direct')) {
+    if (/\bdirect\b/.test(prompt)) {
       const file = path.join(brain.root, 'direct.md');
       const outputs = await hook(
         'PreToolUse',
@@ -220,14 +227,12 @@ export function run() {
         ],
       },
     });
-    // Paths as a reply writes them: the vault agent's, relative to its vault, and
-    // the irori agent's own plan, relative to where it works.
-    fs.mkdirSync(path.join(process.cwd(), 'plans'), { recursive: true });
-    fs.writeFileSync(path.join(process.cwd(), 'plans', 'next.md'), '# Next\n');
+    // Only the session holds a draft. The reply links to the vault result and the agent's Schema.
+    fs.writeFileSync('next.md', '# Next\n');
     assistant([
       {
         type: 'text',
-        text: `Handed the note to the ${brain.name} agent: \`Knowledge_Base/from-your-ai.md\`. My plan: \`plans/next.md\`.`,
+        text: `Handed the note to the ${brain.name} agent: \`Knowledge_Base/from-your-ai.md\`. My Schema: \`AGENTS.md\`.`,
       },
     ]);
     result();

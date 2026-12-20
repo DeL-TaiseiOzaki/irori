@@ -35,7 +35,10 @@ test("A vault's agents work in contents/work, which Git ignores, until another f
   assert.deepEqual(await work.folder(lab.scopeId), { path: fallback, chosen: false });
   // Nothing is made until a run or the person needs it.
   await assert.rejects(lstat(fallback), { code: 'ENOENT' });
-  assert.equal(await work.prepare(lab.scopeId), fallback);
+  assert.deepEqual(await Promise.all([work.prepare(lab.scopeId), work.prepare(lab.scopeId)]), [
+    fallback,
+    fallback,
+  ]);
   assert.match(await readFile(path.join(fallback, '.gitignore'), 'utf8'), /^\*$/m);
   assert.equal(await work.prepare(lab.scopeId), fallback);
   // A folder elsewhere on this device, kept in irori's data rather than the vault.
