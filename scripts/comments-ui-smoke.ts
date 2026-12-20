@@ -75,7 +75,8 @@ try {
   await page.getByRole('button', { name: 'コメント', exact: true }).click();
   const popover = page.locator('.comments-popover');
   await expect(popover.locator('.comment-quote.selected')).toHaveText('needs a source');
-  await popover.getByLabel('新しいコメント').fill('どの資料？');
+  await expect(popover.getByLabel('新しいコメント')).toBeFocused();
+  await page.keyboard.insertText('どの資料？');
   await popover.getByRole('button', { name: '追加', exact: true }).click();
   await expect(popover.locator('.comment-list li')).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'コメント 1 件', exact: true })).toBeVisible();
@@ -181,8 +182,11 @@ try {
 
   // Resolving removes a comment; the last one takes its file with it.
   for (let left = 5; left > 0; left--) {
-    await popover.getByRole('button', { name: '解決', exact: true }).first().click();
+    const resolve = popover.getByRole('button', { name: '解決', exact: true }).first();
+    if (left === 1) await resolve.press('Enter');
+    else await resolve.click();
     await expect(popover.locator('.comment-list li')).toHaveCount(left - 1);
+    await expect(popover.getByLabel('新しいコメント')).toBeFocused();
   }
   await expect(page.getByRole('button', { name: 'コメント', exact: true })).toBeVisible();
   const gone = await stat(commentsFile).then(
@@ -194,7 +198,8 @@ try {
   // A comment being written comes back after another note was opened in between.
   await page.keyboard.press('Escape');
   await expect(popover.getByLabel('新しいコメント')).toBeHidden();
-  await page.getByRole('button', { name: 'コメント', exact: true }).click();
+  await page.getByRole('button', { name: 'コメント', exact: true }).press('Enter');
+  await expect(popover.getByLabel('新しいコメント')).toBeFocused();
   await popover.getByLabel('新しいコメント').fill('書きかけのコメント');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'other', exact: true }).click();
