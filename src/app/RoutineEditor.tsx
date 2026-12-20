@@ -1,5 +1,5 @@
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { t } from '../domain/i18n';
 import { agentIds, agentNames, type AgentId } from '../domain/types';
@@ -385,6 +385,7 @@ function StepCard({
           type="button"
           label={t(`${label}を上へ`, `Move ${label} up`)}
           icon={<Icon name="up" size={13} />}
+          data-step-action="up"
           disabled={index === 0}
           onClick={() => onMove(-1)}
         />
@@ -392,6 +393,7 @@ function StepCard({
           type="button"
           label={t(`${label}を下へ`, `Move ${label} down`)}
           icon={<Icon name="down" size={13} />}
+          data-step-action="down"
           disabled={index === count - 1}
           onClick={() => onMove(1)}
         />
@@ -399,6 +401,7 @@ function StepCard({
           type="button"
           label={t(`${label}を削除`, `Delete ${label}`)}
           icon={<Icon name="trash" size={13} />}
+          data-step-action="remove"
           onClick={onRemove}
         />
       </div>
@@ -492,6 +495,19 @@ export function RoutineEditor({
   const name = view === 'form' ? (draft?.name.trim() ?? '') : nameIn(current);
   const read = version ?? loaded?.version;
   const steps = draft?.steps ?? [];
+  const stepList = useRef<HTMLOListElement>(null);
+  const addStep = useRef<HTMLButtonElement>(null);
+  const pendingFocus = useRef<{ index: number; action: 'up' | 'down' | 'remove' }>(undefined);
+  const [announcement, setAnnouncement] = useState('');
+  // The form reuses rows by position. Follow the step once its controls have updated.
+  useLayoutEffect(() => {
+    const target = pendingFocus.current;
+    if (!target) return;
+    pendingFocus.current = undefined;
+    const row = stepList.current?.children[target.index];
+    const action = row?.querySelector<HTMLButtonElement>(`[data-step-action="${target.action}"]`);
+    (action ?? addStep.current)?.focus();
+  }, [steps]);
   const setSteps = (next: StepDraft[]) => setDraft((value) => value && { ...value, steps: next });
   const label = editing ? editing.name : t('新しいルーティン', 'New routine');
 
@@ -608,7 +624,10 @@ export function RoutineEditor({
         )}
         {view === 'form' && draft && (
           <>
-            <ol className="routine-draft-steps">
+            <span className="sr-only" role="status">
+              {announcement}
+            </span>
+            <ol className="routine-draft-steps" ref={stepList}>
               {steps.map((step, index) => (
                 <StepCard
                   key={index}
@@ -622,10 +641,32 @@ export function RoutineEditor({
                   onChange={(next) => setSteps(steps.map((item, i) => (i === index ? next : item)))}
                   onMove={(by) => {
                     const next = [...steps];
-                    [next[index], next[index + by]] = [next[index + by], next[index]];
+                    const to = index + by;
+                    [next[index], next[to]] = [next[to], next[index]];
+                    // At either end only the opposite direction is available.
+                    pendingFocus.current = {
+                      index: to,
+                      action: to === 0 || (by === 1 && to < next.length - 1) ? 'down' : 'up',
+                    };
+                    setAnnouncement(
+                      t(
+                        `ステップ ${index + 1} を ${to + 1} 番目に移動しました。`,
+                        `Moved step ${index + 1} to position ${to + 1}.`,
+                      ),
+                    );
                     setSteps(next);
                   }}
-                  onRemove={() => setSteps(steps.filter((_, i) => i !== index))}
+                  onRemove={() => {
+                    const next = steps.filter((_, i) => i !== index);
+                    pendingFocus.current = {
+                      index: Math.min(index, next.length - 1),
+                      action: 'remove',
+                    };
+                    setAnnouncement(
+                      t(`ステップ ${index + 1} を削除しました。`, `Deleted step ${index + 1}.`),
+                    );
+                    setSteps(next);
+                  }}
                   onEnterSecret={onEnterSecret}
                 />
               ))}
@@ -640,6 +681,7 @@ export function RoutineEditor({
                 label={t('エージェント', 'Agent')}
                 icon={<Icon name="plus" size={13} />}
                 disabled={steps.length >= routineSteps}
+                ref={addStep}
                 onClick={() => setSteps([...steps, agentDraft()])}
               />
               <Button

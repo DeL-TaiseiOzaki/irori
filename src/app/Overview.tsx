@@ -37,6 +37,7 @@ import { Button, IconButton, Segmented } from './controls';
 import { aiStateWords, sendOnEnter, type AiState } from './display';
 import { useAction } from './useAction';
 import { useDraft } from './useDraft';
+import { usePromptPaste } from './usePromptPaste';
 import { composerDraft } from '../domain/drafts';
 import { shortcut } from './shortcuts';
 import { useResource } from './useResource';
@@ -637,6 +638,7 @@ function OverviewComposer({
 }) {
   const [target, setTarget] = useState(() => composerTargets.get(workspaceId));
   const { busy: sending, error, run } = useAction();
+  const [sendingTo, setSendingTo] = useState<string>();
   const space = spaces.find((item) => item.scopeId === target) ?? spaces[0];
   // The words wait as the draft of the vault agent's conversation they go to, the one
   // its first column shows, so a switch of view, vault or mode keeps them (#893).
@@ -645,6 +647,7 @@ function OverviewComposer({
     space?.root,
   );
   const text = draft.text;
+  const paste = usePromptPaste(text, space?.scopeId);
   if (!space) return null;
   const ai = ais[space.scopeId] ?? idle;
   // A send waits behind the run or the queue of the conversation it goes to.
@@ -656,9 +659,16 @@ function OverviewComposer({
   async function send() {
     if (!text.trim() || sending || !draft.ready || draft.error) return;
     await run(async () => {
-      if (!(await draft.flush())) return;
-      const acknowledged = draft.snapshot().record?.revision;
-      await onSend(space.scopeId, text);
+      setSendingTo(space.scopeId);
+      let acknowledged: string | undefined;
+      try {
+        if (!(await draft.flush())) return;
+        acknowledged = draft.snapshot().record?.revision;
+        await onSend(space.scopeId, text);
+      } finally {
+        // Accept the next draft as soon as the field clears, even while its write is pending.
+        setSendingTo(undefined);
+      }
       if (!(await draft.clear(acknowledged)))
         throw Error(t('指示は送信済みです。', 'The instruction was sent.'));
     });
@@ -695,10 +705,17 @@ function OverviewComposer({
         rows={3}
         value={text}
         maxLength={promptLimit}
-        disabled={sending || !draft.ready}
+        disabled={!draft.ready}
+        readOnly={sendingTo === space.scopeId}
+        onPaste={paste.onPaste}
         onChange={(event) => draft.setText(event.target.value)}
         onKeyDown={sendOnEnter(() => void send())}
       />
+      {paste.warning && (
+        <p className="overview-error" role="alert">
+          {paste.warning}
+        </p>
+      )}
       {error && (
         <p className="overview-error" role="alert">
           {error}

@@ -62,6 +62,10 @@ async function chooseLanguage(page: Page, name: string, trigger: RegExp) {
     .getByRole('button', { name: /^(言語とテーマ|Language and theme)$/ })
     .click();
   await page.getByRole('radio', { name, exact: true }).check();
+  if (name === 'English')
+    await expect(
+      page.locator('.settings-tile').filter({ hasText: 'Match system' }),
+    ).toHaveAttribute('title', 'Match system');
   await page.keyboard.press('Escape');
 }
 
@@ -93,6 +97,17 @@ try {
   await expect(page.locator('.document-editor')).toContainText('Plain notes.');
   await japaneseLeft(page, 'the workspace with a note open');
   visited.push('workspace and open note');
+
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Materials and outputs' }).click();
+  const records = page.getByRole('region', { name: 'Materials and outputs' });
+  await expect(
+    records.getByRole('searchbox', { name: 'Search materials and outputs' }),
+  ).toBeVisible();
+  await expect(records.getByRole('heading', { name: 'Registered outputs' })).toBeVisible();
+  await expect(records.getByRole('heading', { name: 'Register an output' })).toBeVisible();
+  await records.getByRole('button', { name: 'Close', exact: true }).click();
+  visited.push('materials and outputs');
 
   await page.getByRole('button', { name: 'Cloud connection for Research', exact: true }).click();
   const cloud = page.getByRole('dialog', { name: 'Cloud connection' });
@@ -137,6 +152,7 @@ try {
   await page.getByRole('button', { name: 'vault menu', exact: true }).click();
   await page.getByRole('menuitem', { name: 'vault settings', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'vault settings' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Color', exact: true })).toBeVisible();
   await japaneseLeft(page, 'the brain settings sheet');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);

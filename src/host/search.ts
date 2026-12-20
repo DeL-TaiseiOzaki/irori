@@ -62,6 +62,15 @@ interface LineMatch {
   folded?: boolean;
 }
 
+/** Expand the context by one code unit when a preview edge falls inside a surrogate pair. */
+function preview(line: string, match: LineMatch) {
+  let start = Math.max(0, match.index - 60);
+  let end = Math.min(line.length, match.index + match[0].length + 120);
+  if (start > 0 && line.codePointAt(start - 1)! > 0xffff) start--;
+  if (end > 0 && line.codePointAt(end - 1)! > 0xffff) end++;
+  return `${start ? '…' : ''}${line.slice(start, end)}${end < line.length ? '…' : ''}`;
+}
+
 function searchable(space: Space, relative: string) {
   return (
     classify(space, relative) === 'Knowledge_Base' &&
@@ -376,21 +385,22 @@ export class SearchService {
             more++;
             continue;
           }
+          // Only a further match proves truncation. Link scans still need to report
+          // incomplete coverage to callers that rewrite references.
+          if (result.hits.length >= this.limits.hits) {
+            if (kind === 'search') result.hitsTruncated = true;
+            else result.incomplete = true;
+            break matching;
+          }
           shown++;
-          const start = Math.max(0, found.index - 60);
-          const end = Math.min(lines[line].length, found.index + found[0].length + 120);
           const label = found.groups?.label;
           result.hits.push({
             path: file,
             line: line + 1,
-            preview: `${start ? '…' : ''}${lines[line].slice(start, end)}${end < lines[line].length ? '…' : ''}`,
+            preview: preview(lines[line], found),
             ...(label !== undefined && { label, column: found.index }),
             ...(found.folded && { match: found[0] }),
           });
-          if (result.hits.length >= this.limits.hits) {
-            result.incomplete = true;
-            break matching;
-          }
         }
         if (more) result.hits[result.hits.length - 1].more = more;
       }

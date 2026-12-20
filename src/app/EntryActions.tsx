@@ -138,7 +138,10 @@ export function fileManagerName() {
       ? t('エクスプローラー', 'Explorer')
       : t('ファイルマネージャー', 'file manager');
 }
-export const revealLabel = () => t(`${fileManagerName()} で表示`, `Show in ${fileManagerName()}`);
+export function revealLabel() {
+  const manager = fileManagerName();
+  return t(manager === 'Finder' ? 'Finder で表示' : `${manager}で表示`, `Show in ${manager}`);
+}
 
 /** What links a move rewrote, for the status line. */
 export function linkNotice(update: LinkUpdate) {

@@ -1,6 +1,6 @@
 import { Switch } from '@astryxdesign/core/Switch';
 import { Dialog } from './Dialog';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import type { CloudConnection, CloudRoot, StrayEntry } from '../domain/types';
 import { mountNameError } from '../domain/connections';
@@ -181,15 +181,17 @@ export function Connections({
   const validBranch = !branch.trim() || isBranchName(branch.trim());
   const chosen = localPath && (source === 'github' ? repository : folderName(localPath));
   const invalidName = chosen ? mountNameError(name) : undefined;
-  function scrollToForm() {
-    form.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }
+  // The registration form only exists after the chosen folder has rendered.
+  useEffect(() => {
+    if (!localPath) return;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    form.current?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+  }, [localPath]);
   async function chooseLocal() {
     const folder = await chooseFolder();
     if (!folder) return;
     setLocalPath(folder);
     setName(folderName(folder));
-    scrollToForm();
   }
   /** For a repository: a clone of it (`clone`), or the folder irori clones it into. */
   async function chooseRepositoryFolder(clone: boolean) {
@@ -198,7 +200,6 @@ export function Connections({
     setExisting(clone);
     setLocalPath(folder);
     setName(repositoryFolder(url.trim()));
-    scrollToForm();
   }
   /** Registers a stray link as a connection and connects it; a link to nowhere takes a chosen folder. */
   async function adopt(stray: StrayEntry) {

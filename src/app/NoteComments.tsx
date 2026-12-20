@@ -92,9 +92,9 @@ export function NoteComments({
   const label = count ? t(`コメント ${count} 件`, `${count} comments`) : t('コメント', 'Comments');
 
   const field = useRef<HTMLTextAreaElement>(null);
-  // Asked from the toolbar, the field takes focus once the editor has handled the press.
+  // Both entry points need the field after the anchored popover becomes visible.
   useEffect(() => {
-    if (!open || !anchor) return;
+    if (!open) return;
     const frame = requestAnimationFrame(() => field.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, [open, anchor]);
@@ -211,6 +211,7 @@ export function NoteComments({
         alignment={anchor ? 'start' : 'end'}
         width={380}
         hasCloseButton={false}
+        hasAutoFocus={false}
         content={
           <>
             <div className="backlinks-heading">
@@ -250,7 +251,7 @@ export function NoteComments({
                 value={body}
                 maxLength={4000}
                 rows={3}
-                autoFocus
+                data-autofocus
                 onChange={(event) => setBody(event.target.value)}
                 onKeyDown={(event) => {
                   if (
@@ -317,9 +318,11 @@ export function NoteComments({
                         disabled={busy || drafting}
                         label={t('解決', 'Resolve')}
                         icon={<Icon name="check" size={14} />}
-                        onClick={() =>
-                          void change(() => host.removeNoteComment(scopeId, path, comment.id))
-                        }
+                        onClick={() => {
+                          // Resolve disables the button immediately and may remove the entire list.
+                          field.current?.focus();
+                          void change(() => host.removeNoteComment(scopeId, path, comment.id));
+                        }}
                       />
                     </div>
                   </li>

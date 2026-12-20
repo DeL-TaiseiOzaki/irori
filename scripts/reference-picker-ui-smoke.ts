@@ -28,6 +28,9 @@ try {
     stdin: {
       contents: `import { createRoot } from 'react-dom/client';
 import { useState } from 'react';
+import '@astryxdesign/core/astryx.css';
+import './src/app/astryx-tokens.css';
+import './src/app/tokens.css';
 const fixture = window.referenceFixture = { reads: [], attached: [], pending: undefined, pendingSearch: undefined, open: undefined, doc: undefined };
 const note = (scopeId, path, text) => ({ scopeId, path, text, hash: 'fixture' });
 window.irori = {
@@ -62,6 +65,7 @@ createRoot(document.getElementById('app')).render(<Fixture/>);`,
       loader: 'tsx',
     },
     bundle: true,
+    loader: { '.woff2': 'dataurl' },
     format: 'esm',
     jsx: 'automatic',
     outfile: path.join(temporary, 'fixture.js'),
@@ -208,6 +212,28 @@ app.on('window-all-closed',()=>app.quit());`,
     scopeId: 'drive-vault',
     path: 'contents/report.pdf',
   });
+  await page.evaluate(() => {
+    const f = (window as unknown as { referenceFixture: Fixture }).referenceFixture;
+    f.doc({
+      scopeId: 'local-vault',
+      path: 'very-long-path/'.repeat(8) + 'note.md',
+      text: '# Note',
+      hash: 'long',
+    });
+    f.open();
+  });
+  const current = dialog
+    .locator('.reference-candidate')
+    .filter({ hasText: /Open note|開いているノート/ });
+  await expect(current).toBeVisible();
+  const pathLabel = current.locator('.reference-path');
+  await expect(pathLabel).toHaveCSS('text-overflow', 'ellipsis');
+  expect(await pathLabel.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  const pathBox = (await pathLabel.boundingBox())!;
+  const badge = (await current.locator('small').boundingBox())!;
+  const candidate = (await current.boundingBox())!;
+  expect(badge.x).toBeGreaterThan(pathBox.x + pathBox.width);
+  expect(badge.x + badge.width).toBeLessThanOrEqual(candidate.x + candidate.width);
   assert.deepEqual(errors, []);
   console.log(
     'Reference picker: unsaved and cross-vault previews, inert content, stale reads, explicit attachment, duplicates and binary references passed.',

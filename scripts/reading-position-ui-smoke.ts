@@ -83,7 +83,7 @@ try {
     await dialog.getByRole('button', { name: '検索', exact: true }).click();
     await dialog
       .getByRole('region', { name: '本文の検索結果', exact: true })
-      .getByRole('button')
+      .getByRole('option')
       .click();
     await expect(content).toBeFocused();
     await expect.poll(selected).toBe(query);

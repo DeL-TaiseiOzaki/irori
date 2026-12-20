@@ -168,7 +168,9 @@ try {
         await expect(page.getByRole('menuitem', { name: item, exact: true })).toBeEnabled();
       await page.getByRole('menuitem', { name: 'vault の設定', exact: true }).click();
       const settings = page.getByRole('dialog', { name: 'vault の設定' });
-      await expect(settings.getByRole('status')).toContainText('実行中のため層と削除はロック');
+      await expect(
+        settings.getByRole('status').filter({ hasText: '実行中のため層と削除はロック' }),
+      ).toBeVisible();
       await expect(settings.getByRole('textbox', { name: 'Contents のフォルダ' })).toBeDisabled();
       await expect(
         settings.getByRole('button', { name: 'vault を削除', exact: true }),
@@ -424,7 +426,7 @@ try {
   await page.screenshot({ path: 'test-results/irori-path-links.png' });
   // Files go with an instruction, picked or pasted as an image; Codex is given the picture as a file.
   await page.locator('.composer input[type=file]').setInputFiles({
-    name: 'notes.txt',
+    name: '.notes:meeting?.txt',
     mimeType: 'text/plain',
     buffer: Buffer.from('attached words'),
   });
@@ -439,6 +441,9 @@ try {
   await expect(page.locator('.composer-attachments .attachment')).toHaveCount(2);
   await expect(page.locator('.composer-attachments .attachment.pending')).toHaveCount(0);
   await expect(page.locator('.composer-attachments img')).toHaveCount(1);
+  const stagedName = page.locator('.composer-attachments .attachment-name').first();
+  await expect(stagedName).toHaveText('notes_meeting_.txt');
+  await expect(stagedName).toHaveAttribute('title', 'notes_meeting_.txt');
   await page.screenshot({ path: 'test-results/irori-attachments-composer.png' });
   // Files alone can be sent; the message says what they are for.
   const finished = await page.locator('.message.done').count();
@@ -447,7 +452,7 @@ try {
   await expect(page.locator('.composer-attachments')).toHaveCount(0);
   const sent = page.locator('.message.user').last();
   await expect(sent).toContainText('添付したファイルを見てください。');
-  await expect(sent).toContainText('notes.txt');
+  await expect(sent).toContainText('notes_meeting_.txt');
   await expect(sent.locator('img.attachment-image')).toBeVisible();
   const prompt = (await readFile(path.join(root, 'fixture-requests.jsonl'), 'utf8'))
     .trim()
@@ -457,7 +462,7 @@ try {
     .at(-1);
   expect(prompt.images).toHaveLength(1);
   expect((await readFile(prompt.images[0].path)).toString('base64')).toBe(onePixel);
-  expect(prompt.message).toContain('notes.txt');
+  expect(prompt.message).toContain('notes_meeting_.txt');
   await page.screenshot({ path: 'test-results/irori-attachments-sent.png' });
   await page
     .getByRole('combobox', { name: 'エージェント', exact: true })

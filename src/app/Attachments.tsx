@@ -12,6 +12,7 @@ import {
   attachmentByteLimit,
   attachmentImageType,
   attachmentLimit,
+  attachmentName,
   attachmentSize,
   type AttachmentRef,
 } from '../domain/attachments';
@@ -103,20 +104,21 @@ export function useAttachments(onError: (error: unknown) => void, key?: string) 
       if (file.size > attachmentByteLimit) {
         onError(
           t(
-            `${file.name} は 25 MB を超えるため添付できません。`,
-            `${file.name} is over 25 MB and cannot be attached.`,
+            `${file.name} は 25 MiB を超えるため添付できません。`,
+            `${file.name} is over 25 MiB and cannot be attached.`,
           ),
         );
         continue;
       }
       const key = `attachment-${++attached}`;
-      const name = fileName(file);
+      const original = fileName(file);
+      const name = attachmentName(original);
       const preview = attachmentImageType(name)
         ? await dataUrl(file).catch(() => undefined)
         : undefined;
       setItems((list) => [...list, { key, name, size: file.size, preview }]);
       try {
-        const ref = await host.stageAttachment(name, new Uint8Array(await file.arrayBuffer()));
+        const ref = await host.stageAttachment(original, new Uint8Array(await file.arrayBuffer()));
         // Removed while it was on its way: it is forgotten at once.
         if (!(kept.get(store) ?? noFiles).some((item) => item.key === key))
           void host.discardAttachment(ref.id).catch(() => {});
@@ -276,7 +278,9 @@ export function ComposerAttachments({ attachments }: { attachments: Attachments 
           ) : (
             <Icon name="file" size={14} />
           )}
-          <span className="attachment-name">{item.name}</span>
+          <span className="attachment-name" title={item.name}>
+            {item.name}
+          </span>
           <small>{item.ref ? attachmentSize(item.size) : t('準備中…', 'Preparing…')}</small>
           <button
             type="button"
