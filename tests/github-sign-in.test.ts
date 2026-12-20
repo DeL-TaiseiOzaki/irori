@@ -104,7 +104,7 @@ test('signing in keeps a Git author part that is already set', async (t) => {
 test('cancelling stops the waiting GitHub CLI', async (t) => {
   const { service, fake } = await device(t);
   await service.start();
-  const finished = assert.rejects(service.finish(), /cancelled/);
+  const finished = assert.rejects(service.finish(), /Sign-in was canceled\./);
   const pid = await fake.loginPid();
   await service.cancel();
   await finished;
@@ -116,7 +116,7 @@ test('a second start replaces the sign-in still waiting', async (t) => {
   const { service, fake } = await device(t);
   await service.start();
   const first = await fake.loginPid();
-  const abandoned = assert.rejects(service.finish(), /cancelled/);
+  const abandoned = assert.rejects(service.finish(), /Sign-in was canceled\./);
   await service.start();
   await abandoned;
   assert.throws(() => process.kill(first, 0));

@@ -25,7 +25,7 @@ interface Pending {
   shown?: GitHubDeviceCode;
 }
 
-const stopped = () => Error(t('ログインを取りやめました。', 'Sign-in was cancelled.'));
+const stopped = () => Error(t('ログインを取りやめました。', 'Sign-in was canceled.'));
 
 /**
  * Signs the GitHub CLI in from irori's window, so a new device needs no
