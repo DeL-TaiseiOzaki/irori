@@ -16,6 +16,8 @@ const notShipped = [
   /^website\//,
   // The phone app (ADR 095) is built and versioned on its own; the desktop package never holds it.
   /^mobile\//,
+  // The remote control relay (a Cloudflare Worker) is deployed on its own, never in the package.
+  /^relay\//,
   /^\.github\/(?!workflows\/app\.yml$)/,
   /^scripts\/[^/]+-(smoke|acceptance)\.ts$/,
   /^scripts\/extension-compatibility\//,

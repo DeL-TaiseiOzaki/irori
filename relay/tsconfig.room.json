@@ -1,0 +1,6 @@
+{
+  // room.ts must stay free of Cloudflare, Node and DOM APIs so Node tests can run it in-process.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "types": [] },
+  "include": ["src/room.ts"]
+}
