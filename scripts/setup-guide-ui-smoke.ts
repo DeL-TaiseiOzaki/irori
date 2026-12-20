@@ -69,6 +69,7 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
     await page.getByRole('button', { name: '日本語' }).click();
     await expect(page.getByRole('heading', { name: 'Git を使いますか？' })).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.documentElement.lang)).toBe('ja');
+    await expect(page.getByText(/迷ったら「Git を使わずに始める」/)).toBeVisible();
     await shot(page, 'path');
     await page.getByRole('button', { name: /Git を使わずに始める/ }).click();
     // Without Git the guide skips the tools: the vault, its goal, comes next.
@@ -287,6 +288,7 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
     await page.getByRole('button', { name: 'Guided setup' }).click();
     await expect(page.getByRole('heading', { name: 'Welcome to irori' })).toBeVisible();
     await page.getByRole('button', { name: 'English' }).click();
+    await expect(page.getByText(/If unsure, choose “Start without Git”/)).toBeVisible();
     await page.getByRole('button', { name: /Start without Git/ }).click();
     await expect(page.getByRole('heading', { name: 'Set up your first vault' })).toBeVisible();
     await page.getByRole('button', { name: 'Back' }).click();

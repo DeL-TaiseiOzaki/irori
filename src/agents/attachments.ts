@@ -40,7 +40,7 @@ export class AttachmentStore {
   async stage(name: string, bytes: Uint8Array): Promise<AttachmentRef> {
     if (bytes.length > attachmentByteLimit)
       throw Error(
-        t('添付できるファイルは 1 つ 25 MB までです。', 'Each attached file can be up to 25 MB.'),
+        t('添付できるファイルは 1 つ 25 MiB までです。', 'Each attached file can be up to 25 MiB.'),
       );
     const id = randomUUID();
     const safe = attachmentName(name);

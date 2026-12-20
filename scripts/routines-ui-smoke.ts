@@ -63,6 +63,11 @@ await routine(path.join(routines, 'collect'), {
   'fetch.js': fetchJs,
   'place.js': `const fs = require('node:fs');\nfs.mkdirSync('inbox', { recursive: true });\nfs.writeFileSync('inbox/items.md', fs.readFileSync(require('node:path').join(process.env.IRORI_WORK, 'items.txt')));\nconsole.log('placed');\n`,
 });
+const longName = 'Long routine name '.repeat(4).trim();
+await routine(path.join(routines, 'long-name'), {
+  'routine.yaml': `name: ${longName}\nsteps:\n  - run: check.js\n`,
+  'check.js': 'console.log("ok")',
+});
 await routine(path.join(routines, 'quiet'), {
   'routine.yaml': 'name: Quiet\nsteps:\n  - run: check.js\n  - run: [git, status]\n',
   'check.js': `console.log(JSON.stringify({ continue: false }));\n`,
@@ -147,6 +152,12 @@ try {
     expect(card(name).locator(`.routine-head .routine-state.${state}`)).toBeVisible();
   await expect(view.getByRole('region', { name: 'irori agent' })).toContainText('Git version');
   await expect(view.getByRole('region', { name: 'Product' })).toContainText('Collect');
+  await expect(card(longName).locator('.routine-toggle')).toHaveAttribute('title', longName);
+  const runWidth = (name: string) =>
+    card(name)
+      .getByRole('button', { name: '実行', exact: true })
+      .evaluate((button) => button.clientWidth);
+  expect(await runWidth(longName)).toBe(await runWidth('Quiet'));
   // The agent panel stays beside the routines.
   await expect(page.getByRole('complementary', { name: 'irori agent' })).toBeVisible();
   // The irori mode layout survives a visit to routines; routines is no longer a layout tab.

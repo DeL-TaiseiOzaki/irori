@@ -72,9 +72,10 @@ export function ConversationHistory({
   }
   if (!rows) return <p className="hint">{t('読み込み中…', 'Loading…')}</p>;
   const noted = rows.some((row) => !isDamaged(row) && row.linkedNote);
-  const visible = rows.filter(
-    (row) => !onlyNote || !note || (!isDamaged(row) && row.linkedNote === note),
-  );
+  const filterByNote = onlyNote && !!note;
+  const visible = filterByNote
+    ? rows.filter((row) => !isDamaged(row) && row.linkedNote === note)
+    : rows;
   const live = visible.filter((row) => isDamaged(row) || !row.archived);
   const pinned = live.filter((row) => !isDamaged(row) && row.pinned);
   const others = live.filter((row) => isDamaged(row) || !row.pinned);
@@ -226,7 +227,11 @@ export function ConversationHistory({
         </div>
       )}
       {!visible.length && (
-        <p className="hint">{t('会話はまだありません。', 'No conversations yet.')}</p>
+        <p className="hint">
+          {filterByNote
+            ? t('このノートの会話はありません。', 'No conversations for this note.')
+            : t('会話はまだありません。', 'No conversations yet.')}
+        </p>
       )}
       {pinned.length > 0 && (
         <>

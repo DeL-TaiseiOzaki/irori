@@ -130,7 +130,7 @@ export function KnowledgePanel({
           <span className="sr-only">{t('記録を検索', 'Search records')}</span>
           <input
             type="search"
-            aria-label={t('資料・成果物の記録を検索', 'Search material & artifact records')}
+            aria-label={t('資料・成果物の記録を検索', 'Search materials and outputs')}
             value={query}
             placeholder={t('パス・資料 ID・実行 ID・CLI', 'Path, material ID, run ID, CLI')}
             onChange={(event) => setQuery(event.target.value)}
@@ -184,7 +184,7 @@ export function KnowledgePanel({
                   .filter((item) => item.runId === run.id)
                   .map((item) => (
                     <p key={item.id}>
-                      {t('登録した成果物', 'Registered artifact')}: {item.source.path} ·{' '}
+                      {t('登録した成果物', 'Registered output')}: {item.source.path} ·{' '}
                       {item.source.hash.slice(0, 12)}
                       <br />
                       <small>
@@ -196,13 +196,13 @@ export function KnowledgePanel({
               </details>
             ))}
           </section>
-          <section aria-label={t('登録された成果物', 'Registered artifacts')}>
-            <h3>{t('登録された成果物', 'Registered artifacts')}</h3>
+          <section aria-label={t('登録された成果物', 'Registered outputs')}>
+            <h3>{t('登録された成果物', 'Registered outputs')}</h3>
             {!visibleArtifacts.length && (
               <p>
                 {needle
-                  ? t('一致する成果物はありません。', 'No matching artifacts.')
-                  : t('成果物はまだ登録されていません。', 'No artifacts are registered yet.')}
+                  ? t('一致する成果物はありません。', 'No matching outputs.')
+                  : t('成果物はまだ登録されていません。', 'No outputs are registered yet.')}
               </p>
             )}
             <ul>
@@ -325,7 +325,7 @@ export function KnowledgePanel({
                       : t('別の版', 'A different version')}
                   </button>
                 ))}
-              <p>{t('成果物登録', 'Artifact registrations')}</p>
+              <p>{t('成果物登録', 'Output registrations')}</p>
               {history.artifacts
                 .filter(
                   (item) =>
@@ -351,7 +351,7 @@ export function KnowledgePanel({
         </div>
         <aside className="records-side">
           <section>
-            <h3>{t('成果物を登録', 'Register an artifact')}</h3>
+            <h3>{t('成果物を登録', 'Register an output')}</h3>
             <label>
               {t('ファイル', 'File')}
               <input value={filename} onChange={(e) => setFilename(e.target.value)} />

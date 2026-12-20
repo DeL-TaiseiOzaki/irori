@@ -75,7 +75,7 @@ The Contents of a vault on a host takes the same actions as a vault's Contents o
 - **Delete** moves an entry to the host's trash: `~/.local/share/Trash` in the home folder, or `.Trash-<uid>` at the top of another disk. When it cannot, irori asks before deleting it permanently.
 - A copy pasted between it and a vault on this computer is carried through this computer.
 - A file that opens in another application opens as a read-only copy in this computer's temporary folder, up to 2 GiB. Changes to that copy do not go back to the host.
-- This computer's file manager cannot show a file on the host, so the menu offers **Download…** in place of **Show in the file manager**. It copies the entry into a folder of this computer you pick and shows it there. Files and folders of its knowledge download too.
+- This computer's file manager cannot show a file on the host, so the menu offers **Download…** in place of **Show in Finder** on Mac or **Show in Explorer** on Windows. It copies the entry into a folder of this computer you pick and shows it there. Files and folders of its knowledge download too.
 
 ## Edit its knowledge
 

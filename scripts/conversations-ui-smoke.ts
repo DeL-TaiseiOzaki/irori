@@ -194,10 +194,18 @@ try {
   await expect(attached).toHaveCount(0);
   await composer.fill('');
 
+  // The migrated conversations have no linked note. Filtering them must explain the empty list.
+  await page.getByRole('button', { name: 'note', exact: true }).click();
+  await expect(page.locator('.document-editor')).toContainText('Conversation fixture');
+
   // The record from before is one conversation, titled 以前の会話, with its events.
   await panel(page).getByRole('button', { name: '履歴', exact: true }).click();
   await expect(row(page, '以前の会話')).toHaveCount(1);
   await expect(row(page, '以前の会話')).toContainText('Antigravity CLI');
+  const thisNote = history(page).getByRole('button', { name: 'このノート' });
+  await thisNote.click();
+  await expect(history(page)).toContainText('このノートの会話はありません。');
+  await thisNote.click();
   await row(page, '以前の会話').locator('.history-open').click();
   await expect(history(page)).toHaveCount(0);
   await expect(panel(page).getByLabel('エージェント', { exact: true })).toHaveValue('antigravity');

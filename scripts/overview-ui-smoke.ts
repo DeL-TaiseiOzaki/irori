@@ -322,7 +322,7 @@ try {
   const link = researchFiles.locator('[data-entry="Knowledge_Base/link.md"]');
   await expect(link).toBeVisible();
   await link.click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'ファイルマネージャー で表示', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'ファイルマネージャーで表示', exact: true }).click();
   const failed = page.locator('.window-error');
   await expect(failed).toContainText('Path alias crosses a space boundary');
   await failed.getByRole('button', { name: '閉じる', exact: true }).click();

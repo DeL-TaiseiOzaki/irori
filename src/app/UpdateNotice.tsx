@@ -16,7 +16,7 @@ export type UpdateHost = Pick<
   | 'onEvent'
 >;
 
-const megabytes = (bytes: number) => (bytes / 1024 / 1024).toFixed(1);
+const mebibytes = (bytes: number) => (bytes / 1024 / 1024).toFixed(1);
 const message = errorText;
 
 /** What the host knows about updates, including a check irori made by itself. */
@@ -120,7 +120,7 @@ export function UpdateNotice({ host }: { host: UpdateHost }) {
               />
               <p className="update-notice-version">
                 {Math.floor((install.received / install.total) * 100)}% ·{' '}
-                {megabytes(install.received)} / {megabytes(install.total)} MB
+                {mebibytes(install.received)} / {mebibytes(install.total)} MiB
               </p>
               <div className="update-notice-actions">
                 <button type="button" onClick={() => void host.cancelUpdate().catch(() => {})}>

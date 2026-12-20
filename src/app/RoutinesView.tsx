@@ -385,7 +385,12 @@ function RoutineCard({
   return (
     <article className={`routine ${running ? 'running' : ''}`} aria-label={routine.name}>
       <header className="routine-head">
-        <button className="routine-toggle" aria-expanded={open} onClick={onToggle}>
+        <button
+          className="routine-toggle"
+          title={routine.name}
+          aria-expanded={open}
+          onClick={onToggle}
+        >
           <Icon name={open ? 'chevronDown' : 'chevron'} size={12} />
           <strong>{routine.name}</strong>
         </button>
