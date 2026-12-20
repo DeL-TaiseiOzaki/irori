@@ -1,6 +1,6 @@
 # irori continuation handoff
 
-The threads still open, as of 2026-12-11 after 0.3.45. What changed is in the
+The threads still open, as of 2026-12-20 after 0.3.64. What changed is in the
 [release notes](releases/) and pull requests, not here; [STATUS](STATUS.md) says
 where each kind of record is kept, and [HANDOFF-HISTORY](HANDOFF-HISTORY.md)
 holds the handoff entries up to 0.3.45.
@@ -15,6 +15,28 @@ requests are on GitHub and are not listed here.
   branches, most of them merged; agents here may not delete a branch there. The
   repository setting **Automatically delete head branches** would remove each
   one at its merge.
+- **Product choices made while fixing the third bug sweep** (0.3.64,
+  [#1025](https://github.com/DeL-TaiseiOzaki/irori/pull/1025), under
+  "Decisions to confirm"): a single `~` is not strikethrough (#894); typed
+  inline math becomes a piece once it is closed (#895); the vault home lists
+  the root when a note or folder sits beside the knowledge folder (#883); the
+  start screen has no "without Git" choice (#884); closing the first agent
+  column brings the second column's draft along (#892); a merged spreadsheet
+  cell repeats its value on the next page (#924); a long title wraps to two
+  lines on the phone (#992); untracked files still block a branch switch, as
+  ADR 088 D3 decides (#885). Each can be changed on its own. Still undecided:
+  where the first new note goes in an opened notes folder (#883).
+
+## Handed over unfinished
+
+- **Bug sweep issues** (filed 2026-12-17 and 18; each sweep's issues are listed
+  in [#685](https://github.com/DeL-TaiseiOzaki/irori/issues/685),
+  [#874](https://github.com/DeL-TaiseiOzaki/irori/issues/874) and
+  [#1022](https://github.com/DeL-TaiseiOzaki/irori/issues/1022)). On
+  2026-12-20 the first sweep's 197 issues (#488 to #684) and the second's 187
+  (#687 to #873) were all open. 0.3.64 closed 133 of the third sweep's 146;
+  [its release notes](releases/0.3.64-preview.1.md) list the 13 still open:
+  eight partly fixed and five Windows or macOS items not started.
 
 ## Follow-ups to take up when asked
 
