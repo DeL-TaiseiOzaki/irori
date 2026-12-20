@@ -168,7 +168,9 @@ try {
         await expect(page.getByRole('menuitem', { name: item, exact: true })).toBeEnabled();
       await page.getByRole('menuitem', { name: 'vault の設定', exact: true }).click();
       const settings = page.getByRole('dialog', { name: 'vault の設定' });
-      await expect(settings.getByRole('status')).toContainText('実行中のため層と削除はロック');
+      await expect(
+        settings.getByRole('status').filter({ hasText: '実行中のため層と削除はロック' }),
+      ).toBeVisible();
       await expect(settings.getByRole('textbox', { name: 'Contents のフォルダ' })).toBeDisabled();
       await expect(
         settings.getByRole('button', { name: 'vault を削除', exact: true }),
