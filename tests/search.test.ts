@@ -119,12 +119,40 @@ test('Invalid and oversized text is reported as skipped while readable results s
     );
 });
 
-test('Search reports partial results when result, file, entry, byte or time budgets stop it', async (t) => {
+test('Preview edges never split a surrogate pair on either side of a match (#560)', async (t) => {
+  const { files, space, write } = await fixture(t);
+  const before = '😀' + 'a'.repeat(59);
+  const after = 'b'.repeat(119) + '😀';
+  await write('note.md', 'start' + before + 'needle' + after + 'end');
+  const result = await new SearchService(files).search(space.scopeId, 'needle');
+  assert.equal(result.hits[0].preview, '…' + before + 'needle' + after + '…');
+});
+
+test('A cap on displayed lines is independent of unread files (#559)', async (t) => {
+  const { files, space, write } = await fixture(t);
+  const search = new SearchService(files, { ...searchLimits, hits: 2 });
+  await write('a.md', 'needle\nneedle\n');
+  const exact = await search.search(space.scopeId, 'needle');
+  assert.equal(exact.incomplete, false);
+  assert.ok(!exact.hitsTruncated);
+  await write('b.md', 'needle\n');
+  const capped = await search.search(space.scopeId, 'needle');
+  assert.equal(capped.hits.length, 2);
+  assert.equal(capped.hitsTruncated, true);
+  assert.equal(capped.incomplete, false);
+  assert.equal(capped.scannedFiles, 2);
+  await write('bad.md', Buffer.from([0xff]));
+  const both = await search.search(space.scopeId, 'needle');
+  assert.equal(both.hitsTruncated, true);
+  assert.equal(both.incomplete, true);
+  assert.equal(both.skippedFiles, 1);
+});
+
+test('Search reports partial results when file, entry, byte or time budgets stop it', async (t) => {
   const { files, space, write } = await fixture(t);
   await write('a.md', 'needle\nneedle\n');
   await write('b.md', 'needle\n');
   for (const [name, value] of Object.entries({
-    hits: 1,
     files: 1,
     entries: 1,
     bytes: 14,
@@ -138,7 +166,6 @@ test('Search reports partial results when result, file, entry, byte or time budg
     );
     assert.equal(result.incomplete, true, name);
     assert.ok(result.hits.length < 3, name);
-    if (name === 'hits') assert.equal(result.hits.length, 1);
     if (name === 'files') assert.equal(result.scannedFiles, 1);
   }
 });

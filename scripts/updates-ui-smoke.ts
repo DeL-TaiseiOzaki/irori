@@ -166,7 +166,7 @@ app.on('window-all-closed', () => app.quit());`,
   });
   await expect(page.getByRole('status')).toContainText('0.1.4 をダウンロードしています');
   await expect(page.getByRole('progressbar', { name: 'ダウンロードの進み具合' })).toBeVisible();
-  await expect(page.getByRole('status')).toContainText('25% · 50.0 / 200.0 MB');
+  await expect(page.getByRole('status')).toContainText('25% · 50.0 / 200.0 MiB');
   await page.getByRole('button', { name: 'キャンセル', exact: true }).click();
   await expect.poll(async () => (await state()).cancels).toBe(1);
   await emit({ check: available, install: { phase: 'preparing', version: '0.1.4' } });

@@ -53,7 +53,11 @@ export function ReferencePicker({
       );
       return {
         sources: matches.slice(0, resultLimit).map((path) => ({ scopeId: space.scopeId, path })),
-        partial: result.incomplete || result.skippedFiles > 0 || matches.length > resultLimit,
+        partial:
+          result.incomplete ||
+          !!result.hitsTruncated ||
+          result.skippedFiles > 0 ||
+          matches.length > resultLimit,
       };
     },
     [space.scopeId, submitted],
@@ -199,6 +203,7 @@ export function ReferencePicker({
                   icon={<Icon name="book" size={14} />}
                   type="button"
                   className="reference-candidate"
+                  title={ref.path}
                   aria-pressed={selected === key}
                   aria-controls={previewId}
                   disabled={attaching}
@@ -206,8 +211,10 @@ export function ReferencePicker({
                   onMouseEnter={pick}
                   onClick={pick}
                 >
-                  <span>{ref.path}</span>
-                  {isOpen && <small>{t('開いているノート', 'Open note')}</small>}
+                  <span className="reference-label">
+                    <span className="reference-path">{ref.path}</span>
+                    {isOpen && <small>{t('開いているノート', 'Open note')}</small>}
+                  </span>
                 </Button>
               );
             })}

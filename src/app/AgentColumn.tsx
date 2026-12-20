@@ -43,6 +43,7 @@ import { t } from '../domain/i18n';
 import { kindName } from '../domain/layers';
 import { baseName } from '../domain/paths';
 import { useDraft } from './useDraft';
+import { usePromptPaste } from './usePromptPaste';
 import { composerDraft } from '../domain/drafts';
 import { useLanguage } from './useLanguage';
 import { useResource } from './useResource';
@@ -125,11 +126,12 @@ export interface DockShared {
   reload: number;
   /** A queue changed outside the column; `resume` also lets a paused one go on. */
   queueSignal: { n: number; scopeId?: string; resume: boolean };
-  /** An owner's conversation list changed (a run began or ended), counted per owner. */
+  /** Runs, queue changes and history edits refresh the list for all columns of this owner. */
   tabRevisions: Record<string, number>;
   /** Unsent conversations only. An empty string is an explicit choice of Workspace. */
   centerChoice: Record<string, string>;
   setCenterChoice: Dispatch<SetStateAction<Record<string, string>>>;
+  refreshConversations: (scopeId: string) => void;
   /** The brain's islands are off show (the Overview, routines or the irori agent's Schema is). */
   hidden: boolean;
   /** Where a path in a reply opens: a file of a vault in the workspace, on the stage. */
@@ -305,7 +307,11 @@ export function AgentColumn({
       }
     : draft;
   const prompt = composer.text;
+  const paste = usePromptPaste(prompt, `${scopeId}:${agent}:${number}`);
+  const [keptDraft, setKeptDraft] = useState<{ from: AgentId; to: AgentId }>();
+  useEffect(() => setKeptDraft(undefined), [scopeId, number]);
   function setPrompt(value: string) {
+    setKeptDraft(undefined);
     if (irori) setLocalText(value);
     else draft.setText(value);
   }
@@ -378,7 +384,7 @@ export function AgentColumn({
   const shownWaiting = !!target && shared.conversationWaiting(target.id);
   // Nothing has been said in the conversation on show: a new one can take its place.
   const shownBlank = conversationReady && !events.length && !queued.length && !shownRunning;
-  // A copy made here joins the list at once, before any run of it (ADR 017 D6).
+  // The tabs and open history use the same list. Recheck on opening history too.
   const [listRevision, setListRevision] = useState(0);
   const rows = useResource(
     () => host.agentConversations(scopeId!, workspaceId),
@@ -636,19 +642,41 @@ export function AgentColumn({
       personLines: (shown.personLines && personLines && personLinesOffered) || undefined,
     };
   }
+  // Enter and the button must agree, including while a CLI or connection is starting.
+  const sendBlock = shared.external
+    ? t(
+        '送信する前にノートの外部変更を確認してください。',
+        'Review the external changes to the note before sending.',
+      )
+    : connecting
+      ? t(
+          '接続が完了してから送信してください。',
+          'Wait for the connection to finish before sending.',
+        )
+      : gitBusy
+        ? t(
+            'Git の操作が完了してから送信してください。',
+            'Wait for the Git operation to finish before sending.',
+          )
+        : !cliReady && !agentInfo
+          ? t('CLI を確認しています…', 'Checking the CLI…')
+          : '';
+  const canSend =
+    !!scopeId &&
+    ready &&
+    !changingAgent &&
+    conversationReady &&
+    composer.ready &&
+    !composer.error &&
+    !sending &&
+    !shared.external &&
+    !connecting &&
+    !gitBusy &&
+    cliReady &&
+    !attachments.pending &&
+    sendable;
   async function start() {
-    if (
-      !scopeId ||
-      changingAgent ||
-      !conversationReady ||
-      !composer.ready ||
-      composer.error ||
-      submitting.current ||
-      gitBusy ||
-      attachments.pending ||
-      !sendable
-    )
-      return;
+    if (!scopeId || !canSend || submitting.current) return;
     submitting.current = true;
     setSending(true);
     const message = prompt.trim() ? prompt : attachedOnly();
@@ -674,6 +702,7 @@ export function AgentColumn({
       // (ADR 020). A queue left by a stop or a failure goes on with this send (ADR 034).
       if (shownRunning || queued.length) {
         setQueued(await host.queueAgentMessage(input));
+        shared.refreshConversations(scopeId);
         if (queuePaused || !shownRunning) setResumeWanted(true);
       } else {
         setQueuePaused(false);
@@ -718,7 +747,7 @@ export function AgentColumn({
     if (!scopeId || !target) return;
     try {
       const id = await host.forkConversation(scopeId, target.id, event.id!, workspaceId);
-      setListRevision((value) => value + 1);
+      shared.refreshConversations(scopeId);
       onShow({ id, agent: target.agent }, false);
     } catch (error) {
       report(error);
@@ -759,6 +788,7 @@ export function AgentColumn({
       await shared.launch(scopeId, conversationId, async () => {
         const sent = await host.sendQueuedNow(scopeId, conversationId, item.id, workspaceId);
         if (targetNow.current?.id === conversationId) setQueued(sent.queued);
+        shared.refreshConversations(scopeId);
         steered = sent.steered;
         return sent.runId;
       });
@@ -929,7 +959,14 @@ export function AgentColumn({
               if (next === agent) return;
               setPendingAgent(next);
               try {
-                if (await composer.flush()) await onAgent(next, shownBlank);
+                if (!(await composer.flush())) return;
+                await onAgent(next, shownBlank);
+                // Vault drafts and staged files are separate for each CLI.
+                setKeptDraft(
+                  !irori && (prompt || attachments.items.length)
+                    ? { from: agent, to: next }
+                    : undefined,
+                );
               } catch (error) {
                 report(error);
               } finally {
@@ -971,7 +1008,10 @@ export function AgentColumn({
           icon={<Icon name="history" size={16} />}
           aria-pressed={historyOpen}
           disabled={!ready}
-          onClick={() => setHistoryOpen((value) => !value)}
+          onClick={() => {
+            if (!historyOpen) setListRevision((value) => value + 1);
+            setHistoryOpen((value) => !value);
+          }}
         />
         {shown.columns && (
           <IconButton
@@ -1158,8 +1198,9 @@ export function AgentColumn({
       {historyOpen && scopeId && (
         <ConversationHistory
           key={scopeId}
-          scopeId={scopeId}
-          workspaceId={workspaceId}
+          rows={rows.data}
+          error={rows.error}
+          onChanged={() => shared.refreshConversations(scopeId)}
           current={target?.id}
           note={!irori && doc?.scopeId === scopeId ? doc.path : undefined}
           onOpen={(row) => {
@@ -1288,7 +1329,10 @@ export function AgentColumn({
                     setSending(true);
                     void host
                       .removeQueuedMessage(target!.id, item.id)
-                      .then(setQueued)
+                      .then((remaining) => {
+                        if (targetNow.current?.id === target?.id) setQueued(remaining);
+                        if (scopeId) shared.refreshConversations(scopeId);
+                      })
                       .catch(report)
                       .finally(() => setSending(false));
                   }}
@@ -1428,13 +1472,18 @@ export function AgentColumn({
             }
             value={prompt}
             rows={3}
-            disabled={!ready || !composer.ready || sending || changingAgent}
+            disabled={!ready || !composer.ready || changingAgent}
+            readOnly={sending}
             maxLength={promptLimit}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={(event) => {
-              if (!commandMenu.onKeyDown(event)) sendOnEnter(() => void start())(event);
+              if (!sending && !commandMenu.onKeyDown(event)) sendOnEnter(() => void start())(event);
             }}
-            onPaste={attachments.onPaste}
+            onPaste={(event) => {
+              if (sending) return;
+              attachments.onPaste(event);
+              paste.onPaste(event);
+            }}
             {...commandMenu.field}
           />
           <div className="composer-actions">
@@ -1517,20 +1566,7 @@ export function AgentColumn({
                     ? t('送信待ちに追加', 'Add to pending sends')
                     : t('送信', 'Send')
                 }
-                disabled={
-                  !ready ||
-                  changingAgent ||
-                  !conversationReady ||
-                  !composer.ready ||
-                  !!composer.error ||
-                  sending ||
-                  gitBusy ||
-                  connecting ||
-                  !sendable ||
-                  attachments.pending ||
-                  shared.external ||
-                  !cliReady
-                }
+                disabled={!canSend}
                 onClick={() => void start()}
               >
                 <Icon name="up" size={17} strokeWidth={2.2} />
@@ -1538,6 +1574,20 @@ export function AgentColumn({
             </div>
           </div>
         </div>
+        {sendable && sendBlock && <small role="status">{sendBlock}</small>}
+        {paste.warning && (
+          <div className="hint" role="alert">
+            {paste.warning}
+          </div>
+        )}
+        {keptDraft?.to === agent && (
+          <small role="status">
+            {t(
+              `${agentNames[keptDraft.from]} に下書きがあります。切り替えると続きを書けます。`,
+              `Your draft is still with ${agentNames[keptDraft.from]}. Switch back to continue editing.`,
+            )}
+          </small>
+        )}
         {composer.error && (
           <div className="hint" role="alert">
             {composer.error}

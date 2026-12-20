@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   DropdownMenu,
   DropdownMenuGroup,
@@ -48,6 +48,7 @@ function TypedPill({
   disabled,
   onCommit,
   onCancel,
+  returnFocus,
 }: {
   icon: IconName;
   label: string;
@@ -56,6 +57,7 @@ function TypedPill({
   disabled?: boolean;
   onCommit: (value: string) => void;
   onCancel: () => void;
+  returnFocus: () => void;
 }) {
   const [typing, setTyping] = useState(initial);
   const ok = !typing.trim() || valid(typing.trim());
@@ -76,12 +78,17 @@ function TypedPill({
         onChange={(event) => setTyping(event.target.value)}
         onBlur={commit}
         onKeyDown={(event) => {
-          if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === 'Enter') {
             event.preventDefault();
-            commit();
-          }
-          if (event.key === 'Escape') {
+            if (ok) {
+              returnFocus();
+              commit();
+            }
+          } else if (event.key === 'Escape') {
             event.preventDefault();
+            event.stopPropagation();
+            returnFocus();
             onCancel();
           }
         }}
@@ -139,6 +146,15 @@ export function RunSettings({
   const list = useModels(agent, show.model, opened);
   const [typing, setTyping] = useState<'model'>();
   useEffect(() => setTyping(undefined), [agent]);
+  const button = useRef<HTMLButtonElement>(null);
+  const restore = useRef(false);
+  // Only keyboard dismissal returns to the menu. A blur keeps its new target.
+  useLayoutEffect(() => {
+    if (!typing && restore.current) {
+      restore.current = false;
+      button.current?.focus();
+    }
+  }, [typing]);
   // "Other…" was chosen: the name is typed once the menu has closed and given the
   // focus back, so that the field keeps it.
   const wanted = useRef<'model'>(undefined);
@@ -170,6 +186,9 @@ export function RunSettings({
           setTyping(undefined);
         }}
         onCancel={() => setTyping(undefined)}
+        returnFocus={() => {
+          restore.current = true;
+        }}
       />
     ) : undefined;
   const levels = choices && choices.levels.length > 0 ? choices : undefined;
@@ -208,6 +227,10 @@ export function RunSettings({
           <button
             type="button"
             {...trigger}
+            ref={(element) => {
+              trigger.ref(element);
+              button.current = element;
+            }}
             className={`composer-settings ${full ? 'full' : ''}`}
             hidden={!!typed}
             aria-label={label}

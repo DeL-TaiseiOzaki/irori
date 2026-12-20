@@ -1067,6 +1067,7 @@ function RepositoryPanel({
               <button
                 key={item.oid}
                 className="git-history-item"
+                title={item.subject}
                 aria-pressed={commit?.oid === item.oid}
                 disabled={busy}
                 onClick={() => void showCommit(item)}
@@ -1075,7 +1076,10 @@ function RepositoryPanel({
                 <small>
                   {item.author}
                   {t(' ・ ', ' · ')}
-                  {new Date(item.date).toLocaleDateString(displayLocale())}
+                  {new Date(item.date).toLocaleString(displayLocale(), {
+                    dateStyle: 'medium',
+                    timeStyle: 'short',
+                  })}
                 </small>
                 <code>{item.oid.slice(0, 8)}</code>
               </button>

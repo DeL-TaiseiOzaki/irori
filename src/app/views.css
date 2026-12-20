@@ -900,6 +900,7 @@ button.home-row:hover {
   gap: 2px;
 }
 .search-result-path {
+  display: block;
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -915,6 +916,7 @@ button.home-row:hover {
   font-weight: 600;
 }
 .search-result-preview {
+  display: block;
   padding-left: 22px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -923,7 +925,7 @@ button.home-row:hover {
   color: var(--tx-2);
 }
 .search-result-preview mark {
-  padding: 0 2px;
+  padding: 0;
   border-radius: 3px;
   background: transparent;
   color: var(--tx);

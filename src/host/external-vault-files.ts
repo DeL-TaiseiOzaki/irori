@@ -183,6 +183,7 @@ export function externalVaultFiles(options: {
           skipped: result.skipped?.filter((file) => externalFilePath.safeParse(file.path).success),
           incomplete:
             result.incomplete ||
+            !!result.hitsTruncated ||
             visible.length !== result.hits.length ||
             visible.length > input.limit,
         };

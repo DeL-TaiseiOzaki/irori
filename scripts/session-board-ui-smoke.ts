@@ -11,6 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { FileService } from '../src/host/files';
 import { SettingsService } from '../src/host/settings';
+import { runSettings } from '../tests/fixtures/run-settings';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 import { nativeAttentionDesktop } from '../tests/fixtures/native-attention-desktop';
 
@@ -40,7 +41,7 @@ await mkdir(bin);
 for (const cli of ['agy', 'codex'])
   await writeFile(
     path.join(bin, cli),
-    `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run(${JSON.stringify(cli)}));\n`,
+    `#!/usr/bin/env node\nif (process.argv[2] === 'models') process.exit(0);\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run(${JSON.stringify(cli)}));\n`,
     { mode: 0o700 },
   );
 await chooseJapanese(files.dataDir);
@@ -100,7 +101,30 @@ try {
   if (!boardBox || !panelBox || boardBox.x <= panelBox.x)
     throw Error('The session board is not right of the agent column');
   await expect(board(page).locator('.session-empty')).toBeVisible();
+  await expect(board(page).getByRole('status').filter({ hasText: '待機中' })).toHaveCount(1);
   await panel(page).getByLabel('エージェント', { exact: true }).selectOption('antigravity');
+
+  // The fixture lists no models, so the name can be entered by hand.
+  const run = runSettings(panel(page));
+  const custom = panel(page).getByRole('textbox', { name: 'モデル名', exact: true });
+  const typeModel = async () => {
+    await run.open();
+    await run.menu.getByRole('menuitem', { name: 'その他…' }).click();
+    await expect(custom).toBeFocused();
+  };
+  await typeModel();
+  await custom.fill('my-model');
+  await custom.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
+  await expect(custom).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(run.button).toBeFocused();
+  await run.model('my-model');
+  await typeModel();
+  await custom.fill('discard-this');
+  await page.keyboard.press('Escape');
+  await expect(run.button).toBeFocused();
+  await run.model('my-model');
+  await run.choose('CLI の既定');
 
   // A run shows as a card under 実行中, with what was asked and the step it takes.
   await send(page, '最初の話題\nrun: sleep 4');

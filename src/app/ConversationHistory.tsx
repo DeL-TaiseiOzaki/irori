@@ -9,7 +9,6 @@ import { shortWhen as when } from './display';
 import { Icon } from './Icon';
 import { Button, IconButton } from './controls';
 import { useAction } from './useAction';
-import { useResource } from './useResource';
 
 const host = window.irori;
 
@@ -19,18 +18,18 @@ const host = window.irori;
  * linked note and the open note's conversations narrow the list.
  */
 export function ConversationHistory({
-  scopeId,
-  workspaceId,
+  rows,
+  error,
+  onChanged,
   current,
   note,
   onOpen,
   onDeleted,
   onError,
 }: {
-  /** The owner: a vault's scope or the irori agent's id. */
-  scopeId: string;
-  /** For the irori agent: the workspace whose history is listed (ADR 017 D4). */
-  workspaceId?: string;
+  rows?: ConversationRow[];
+  error?: string;
+  onChanged: () => void;
   /** The conversation on show. */
   current?: string;
   /** The note open beside the panel, whose conversations can be listed alone. */
@@ -39,25 +38,16 @@ export function ConversationHistory({
   onDeleted: (id: string) => void;
   onError: (error: unknown) => void;
 }) {
-  const [reload, setReload] = useState(0);
-  const list = useResource(
-    () => host.agentConversations(scopeId, workspaceId),
-    [scopeId, workspaceId],
-    {
-      refresh: reload,
-    },
-  );
-  const rows: ConversationRow[] | undefined = list.data;
   useEffect(() => {
-    if (list.error) onError(list.error);
-  }, [list.error]);
+    if (error) onError(error);
+  }, [error]);
   const [byNote, setByNote] = useState(false);
   const [onlyNote, setOnlyNote] = useState(false);
   const [renaming, setRenaming] = useState<{ id: string; title: string }>();
   const [deleting, setDeleting] = useState<string>();
   const { busy, run: act } = useAction({
     onError,
-    after: () => setReload((value) => value + 1),
+    after: onChanged,
   });
   async function remove(id: string) {
     if (await act(() => host.deleteConversation(id))) {
@@ -72,9 +62,10 @@ export function ConversationHistory({
   }
   if (!rows) return <p className="hint">{t('読み込み中…', 'Loading…')}</p>;
   const noted = rows.some((row) => !isDamaged(row) && row.linkedNote);
-  const visible = rows.filter(
-    (row) => !onlyNote || !note || (!isDamaged(row) && row.linkedNote === note),
-  );
+  const filterByNote = onlyNote && !!note;
+  const visible = filterByNote
+    ? rows.filter((row) => !isDamaged(row) && row.linkedNote === note)
+    : rows;
   const live = visible.filter((row) => isDamaged(row) || !row.archived);
   const pinned = live.filter((row) => !isDamaged(row) && row.pinned);
   const others = live.filter((row) => isDamaged(row) || !row.pinned);
@@ -99,7 +90,12 @@ export function ConversationHistory({
           <span className="history-title">{t('読み込めない会話', 'Unreadable conversation')}</span>
           <small>{row.damaged}</small>
         </span>
-        <Button label={t('削除', 'Delete')} disabled={busy} onClick={() => setDeleting(row.id)} />
+        <Button
+          data-history-action
+          label={t('削除', 'Delete')}
+          disabled={busy}
+          onClick={() => setDeleting(row.id)}
+        />
         {deleting === row.id && confirmation(row.id)}
       </li>
     ) : (
@@ -137,7 +133,7 @@ export function ConversationHistory({
           <button className="history-open" onClick={() => onOpen(row)}>
             <span className="history-title">
               {row.pinned && <Icon name="pin" size={12} />}
-              {row.title}
+              <span title={row.title}>{row.title}</span>
             </span>
             <small>
               {[
@@ -160,6 +156,7 @@ export function ConversationHistory({
           renderTrigger={(trigger) => (
             <IconButton
               {...trigger}
+              data-history-action
               disabled={busy}
               label={t(`${row.title} の操作`, `Actions for ${row.title}`)}
               icon={<Icon name="more" size={15} />}
@@ -191,8 +188,25 @@ export function ConversationHistory({
         {deleting === row.id && confirmation(row.id)}
       </li>
     );
+  function cancelDeletion(element: HTMLElement) {
+    setDeleting(undefined);
+    element
+      .closest('.history-row')
+      ?.querySelector<HTMLButtonElement>('[data-history-action]')
+      ?.focus();
+  }
   const confirmation = (id: string) => (
-    <div className="history-confirm" role="group" aria-label={t('削除の確認', 'Confirm deletion')}>
+    <div
+      className="history-confirm"
+      role="group"
+      aria-label={t('削除の確認', 'Confirm deletion')}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || busy || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        cancelDeletion(event.currentTarget);
+      }}
+    >
       <span>
         {t(
           '削除しますか？CLI 側の履歴は残ります。実行に使ったノートや資料の控えも irori のデータフォルダに残ります。',
@@ -206,7 +220,12 @@ export function ConversationHistory({
         disabled={busy}
         onClick={() => void remove(id)}
       />
-      <Button label={t('戻る', 'Back')} disabled={busy} onClick={() => setDeleting(undefined)} />
+      <Button
+        autoFocus
+        label={t('戻る', 'Back')}
+        disabled={busy}
+        onClick={(event) => cancelDeletion(event.currentTarget)}
+      />
     </div>
   );
   return (
@@ -226,7 +245,11 @@ export function ConversationHistory({
         </div>
       )}
       {!visible.length && (
-        <p className="hint">{t('会話はまだありません。', 'No conversations yet.')}</p>
+        <p className="hint">
+          {filterByNote
+            ? t('このノートの会話はありません。', 'No conversations for this note.')
+            : t('会話はまだありません。', 'No conversations yet.')}
+        </p>
       )}
       {pinned.length > 0 && (
         <>

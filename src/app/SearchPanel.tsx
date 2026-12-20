@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { KnowledgeSearch, SearchHit, SkippedFile } from '../domain/search';
 import type { Space } from '../domain/types';
 import { Item } from '@astryxdesign/core/Item';
@@ -104,6 +104,7 @@ export function SearchPanel({
 
   async function search() {
     if (!member || !query.trim() || searching || opening) return;
+    queryInput.current?.focus();
     const id = ++request.current;
     setSearching(true);
     setResult(undefined);
@@ -156,7 +157,11 @@ export function SearchPanel({
 
   const space = spaces.find((item) => item.scopeId === scopeId);
   const hasResults = allBrains ? allResults.length > 0 : !!result;
-  const allTotalHits = allResults.reduce((sum, entry) => sum + (entry.result?.hits.length ?? 0), 0);
+  const capped = allBrains
+    ? allResults.filter((entry) => entry.result?.hitsTruncated)
+    : result?.hitsTruncated
+      ? [{ space, result }]
+      : [];
   const allTotalScanned = allResults.reduce(
     (sum, entry) => sum + (entry.result?.scannedFiles ?? 0),
     0,
@@ -174,10 +179,6 @@ export function SearchPanel({
         })),
       )
     : (result?.skipped ?? []).map((file) => ({ ...file, key: file.path }));
-  const totalHits = allBrains ? allTotalHits : (result?.hits.length ?? 0);
-  const totalFound = allBrains
-    ? allResults.reduce((sum, entry) => sum + found(entry.result).length, 0)
-    : found(result).length;
   const totalScanned = allBrains ? allTotalScanned : (result?.scannedFiles ?? 0);
   const incomplete = allBrains ? allIncomplete : !!result?.incomplete;
   const skippedFiles = allBrains ? allSkipped : (result?.skippedFiles ?? 0);
@@ -202,6 +203,13 @@ export function SearchPanel({
         hit,
         query: result!.query,
       }));
+  const totalFound = flat.length;
+  const listId = useId();
+  const activeId = flat[chosen] ? `${listId}-${chosen}` : undefined;
+  useEffect(() => {
+    if (activeId) document.getElementById(activeId)?.scrollIntoView({ block: 'nearest' });
+  }, [activeId]);
+
   return (
     <Dialog
       label={t('KB内を検索', 'Search in KB')}
@@ -209,19 +217,7 @@ export function SearchPanel({
       busy={opening}
       onClose={onClose}
     >
-      <div
-        className="palette chrome"
-        onKeyDown={(event) => {
-          // The results are chosen from the keyboard while the query keeps focus.
-          if (!flat.length || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return;
-          event.preventDefault();
-          setChosen((value) =>
-            event.key === 'ArrowDown'
-              ? Math.min(flat.length - 1, value + 1)
-              : Math.max(0, value - 1),
-          );
-        }}
-      >
+      <div className="palette chrome">
         <form
           className="palette-query"
           onSubmit={(event) => {
@@ -237,6 +233,17 @@ export function SearchPanel({
           <input
             ref={queryInput}
             type="search"
+            role="combobox"
+            aria-expanded={totalFound > 0}
+            aria-controls={totalFound ? listId : undefined}
+            aria-activedescendant={activeId}
+            onKeyDown={(event) => {
+              if (!totalFound || event.nativeEvent.isComposing || event.keyCode === 229) return;
+              if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+              event.preventDefault();
+              const step = event.key === 'ArrowDown' ? 1 : -1;
+              setChosen((value) => Math.max(0, Math.min(totalFound - 1, value + step)));
+            }}
             aria-label={t('本文を検索', 'Search body text')}
             maxLength={200}
             value={query}
@@ -311,13 +318,29 @@ export function SearchPanel({
         )}
         <div className="palette-status" role="status" aria-live="polite">
           {searching && t('検索中…', 'Searching…')}
-          {hasResults && `${totalHits} / ${totalScanned}`}
+          {hasResults &&
+            t(
+              `検索結果 ${totalFound} 件（${totalScanned} ファイルを検索）`,
+              `${totalFound} ${totalFound === 1 ? 'result' : 'results'} · ${totalScanned} ${totalScanned === 1 ? 'file' : 'files'} searched`,
+            )}
         </div>
         {hasResults && (
           <section
             className="palette-results"
             aria-label={t('本文の検索結果', 'Body text search results')}
           >
+            {capped.map((entry) => {
+              const count = entry.result!.hits.length;
+              return (
+                <p key={entry.space?.scopeId} className="search-notice">
+                  {allBrains && `${entry.space?.name}: `}
+                  {t(
+                    `本文の一致は最初の ${count} 件を表示しています。`,
+                    `Showing the first ${count} body text ${count === 1 ? 'match' : 'matches'}.`,
+                  )}
+                </p>
+              );
+            })}
             {(incomplete || skippedFiles > 0) && (
               <div className="search-notice">
                 {incomplete && t('一部確認できていません。', 'Some notes could not be checked.')}
@@ -363,58 +386,66 @@ export function SearchPanel({
                   : t('一致する本文はありません。', 'No matching body text.')}
               </p>
             )}
-            {allBrains
-              ? allResults.map((entry, index) => (
-                  <section
-                    key={entry.space.scopeId}
-                    className="palette-brain-group"
-                    role="group"
-                    aria-label={entry.space.name}
-                  >
-                    <h3 className="palette-group">
-                      <BrainTile space={entry.space} size={18} />
-                      {entry.space.name}
-                      {!entry.error && <span>{found(entry.result).length}</span>}
-                    </h3>
-                    {entry.error ? (
-                      <p className="search-error" role="alert">
-                        {entry.error}
-                      </p>
-                    ) : entry.result && found(entry.result).length ? (
-                      <Hits
-                        hits={found(entry.result)}
-                        query={entry.result.query}
-                        chosen={chosen}
-                        baseIndex={baseIndices[index]}
-                        disabled={opening || !member}
-                        onOpen={(hit) => open(entry.space.scopeId, hit, entry.result!.query)}
-                      />
-                    ) : (
-                      entry.result &&
-                      totalFound > 0 && (
-                        <p className="palette-group-empty">{t('該当なし', 'No matches')}</p>
-                      )
-                    )}
-                  </section>
-                ))
-              : result && (
-                  <>
-                    {totalFound > 0 && space && (
+            <div
+              id={listId}
+              role={totalFound ? 'listbox' : undefined}
+              aria-label={totalFound ? t('検索結果', 'Search results') : undefined}
+            >
+              {allBrains
+                ? allResults.map((entry, index) => (
+                    <section
+                      key={entry.space.scopeId}
+                      className="palette-brain-group"
+                      role="group"
+                      aria-label={entry.space.name}
+                    >
                       <h3 className="palette-group">
-                        <BrainTile space={space} size={18} />
-                        {space.name}
-                        <span>{totalFound}</span>
+                        <BrainTile space={entry.space} size={18} />
+                        {entry.space.name}
+                        {!entry.error && <span>{found(entry.result).length}</span>}
                       </h3>
-                    )}
-                    <Hits
-                      hits={found(result)}
-                      query={result.query}
-                      chosen={chosen}
-                      disabled={opening || !member}
-                      onOpen={(hit) => open(result.scopeId, hit, result.query)}
-                    />
-                  </>
-                )}
+                      {entry.error ? (
+                        <p className="search-error" role="alert">
+                          {entry.error}
+                        </p>
+                      ) : entry.result && found(entry.result).length ? (
+                        <Hits
+                          listId={listId}
+                          hits={found(entry.result)}
+                          query={entry.result.query}
+                          chosen={chosen}
+                          baseIndex={baseIndices[index]}
+                          disabled={opening || !member}
+                          onOpen={(hit) => open(entry.space.scopeId, hit, entry.result!.query)}
+                        />
+                      ) : (
+                        entry.result &&
+                        totalFound > 0 && (
+                          <p className="palette-group-empty">{t('該当なし', 'No matches')}</p>
+                        )
+                      )}
+                    </section>
+                  ))
+                : result && (
+                    <>
+                      {totalFound > 0 && space && (
+                        <h3 className="palette-group">
+                          <BrainTile space={space} size={18} />
+                          {space.name}
+                          <span>{totalFound}</span>
+                        </h3>
+                      )}
+                      <Hits
+                        listId={listId}
+                        hits={found(result)}
+                        query={result.query}
+                        chosen={chosen}
+                        disabled={opening || !member}
+                        onOpen={(hit) => open(result.scopeId, hit, result.query)}
+                      />
+                    </>
+                  )}
+            </div>
           </section>
         )}
       </div>
@@ -443,6 +474,7 @@ function Marked({ text, query }: { text: string; query: string }) {
 }
 
 function Hits({
+  listId,
   hits,
   query,
   chosen,
@@ -450,6 +482,7 @@ function Hits({
   disabled,
   onOpen,
 }: {
+  listId: string;
   hits: SearchHit[];
   query: string;
   chosen: number;
@@ -458,7 +491,7 @@ function Hits({
   onOpen: (hit: SearchHit) => Promise<void>;
 }) {
   return (
-    <ul className="search-results">
+    <ul className="search-results" role="presentation">
       {hits.map((hit, index) => {
         const slash = hit.path.lastIndexOf('/') + 1;
         const current = index + baseIndex === chosen;
@@ -470,8 +503,12 @@ function Hits({
             layout="stacked"
             isHighlighted={current}
             isDisabled={disabled}
-            aria-current={current ? 'true' : undefined}
-            onClick={() => void onOpen(hit)}
+            id={`${listId}-${index + baseIndex}`}
+            role="option"
+            isSelected={current}
+            onClick={() => {
+              if (!disabled) void onOpen(hit);
+            }}
             startContent={<Icon name="file" size={14} />}
             label={
               <span className="search-result-path">

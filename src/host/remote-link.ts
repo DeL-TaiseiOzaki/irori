@@ -83,7 +83,7 @@ const architectures: Record<string, string> = {
   arm64: 'arm64',
 };
 
-const megabytes = (bytes: number) => Math.round(bytes / (1024 * 1024));
+const mebibytes = (bytes: number) => Math.round(bytes / (1024 * 1024));
 /** The end of what `ssh` or the host wrote to standard error, as the reason to show. */
 const reason = (stderr: string) => stderr.trim().split('\n').slice(-4).join('\n').slice(-600);
 
@@ -167,7 +167,7 @@ export class RemoteLink {
           const step = Math.floor((sent / total) * 20);
           if (step === shown) return;
           shown = step;
-          onProgress(`${label} (${megabytes(sent)} / ${megabytes(total)} MB)`);
+          onProgress(`${label} (${mebibytes(sent)} / ${mebibytes(total)} MiB)`);
         });
         source.on('error', () => failed());
         sending = true;
@@ -396,7 +396,7 @@ export class LoginCancelled extends Error {
     super(
       t(
         '入力を取り消したため、接続していません。もう一度接続すると、あらためて尋ねます。',
-        'Not connected: the question was cancelled. Connecting again asks again.',
+        'Not connected: the question was canceled. Connecting again asks again.',
       ),
     );
   }

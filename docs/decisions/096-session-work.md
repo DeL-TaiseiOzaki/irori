@@ -40,4 +40,4 @@ a result for one.
    removal. A resumed conversation can use fresh scratch. No migration or
    expiration applies to older files.
 
-See the [release notes](../releases/0.3.65-preview.1.md) for user-facing behavior.
+See the [release notes](../releases/0.3.70-preview.1.md) for user-facing behavior.

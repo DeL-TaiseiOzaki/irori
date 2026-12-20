@@ -337,7 +337,7 @@ function Choices<T extends string>({
                 className="settings-tile"
                 data-checked={checked}
                 data-tone={tone?.(option)}
-                title={text === full ? undefined : full}
+                title={full}
               >
                 <input
                   type="radio"
@@ -1534,6 +1534,12 @@ function SettingsSheet({
             value={query}
             placeholder={t('設定を検索…', 'Filter settings…')}
             aria-label={t('設定を検索', 'Filter settings')}
+            data-autofocus
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape' || !query || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              setQuery('');
+            }}
             spellCheck={false}
             onChange={(event) => {
               const next = event.target.value;

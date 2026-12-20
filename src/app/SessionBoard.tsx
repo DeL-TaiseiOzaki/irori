@@ -236,7 +236,8 @@ export const SessionBoard = memo(function SessionBoard({
       </header>
       <div className="session-lanes">
         {!shown.length && (
-          <div className="session-empty" role="status" aria-label={t('待機中', 'Idle')}>
+          <div className="session-empty" role="status">
+            <span className="sr-only">{t('待機中', 'Idle')}</span>
             <Icon name="agent" size={24} />
           </div>
         )}

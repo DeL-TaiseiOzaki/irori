@@ -111,7 +111,7 @@ try {
   await island.locator('.composer input[type=file]').setInputFiles(large);
   const windowError = page.locator('.window-error');
   await expect(windowError).toHaveAttribute('role', 'alert');
-  await expect(windowError).toContainText('large.bin は 25 MB を超えるため添付できません。');
+  await expect(windowError).toContainText('large.bin は 25 MiB を超えるため添付できません。');
   await page.screenshot({ path: 'test-results/irori-window-error.png' });
   await windowError.getByRole('button', { name: '閉じる', exact: true }).click();
   await expect(windowError).toHaveCount(0);
