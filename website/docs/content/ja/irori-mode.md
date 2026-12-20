@@ -5,7 +5,9 @@ description: ワークスペースを見渡し、複数の vault にまたがる
 
 ## 全体を見渡す
 
-左のレールから **irori mode** を開きます。**マッピング** では、ワークスペースの vault をその順に1行4つずつ並べて見渡せます。[SSH ホストの vault](ssh-hosts.md) は、このコンピュータの vault の下に、ホストの名前が付いた四角い枠の中に並びます。**並列** では、それぞれの AI・Schema・Knowledge・Contents を並べて確認できます。
+左のレールから **irori mode** を開きます。**マッピング** では、ワークスペースの vault をその順に1行4つずつ並べて見渡せます。[SSH ホストの vault](ssh-hosts.md) は、このコンピューターの vault の下に、ホストの名前が付いた四角い枠の中に並びます。**並列** では、それぞれの AI・Schema・Knowledge・Contents を並べて確認できます。
+
+**ファイル** では、irori agent の横でファイルを読めます。vault の Knowledge や Contents のツリーから選べます。返答にある vault 内のファイルパスや、ワークスペースの検索結果を押したときもここに開きます。編集するときは、そのファイルを vault で開きます。
 
 vault の名前・アイコン・色は[vault の設定](workspaces.md#section-3)から変更できます。
 
@@ -13,11 +15,13 @@ vault の名前・アイコン・色は[vault の設定](workspaces.md#section-3
 
 irori agent は、複数の vault を使う仕事の窓口です。例えば「個人の調査ノートとチームの計画を比べて、次の打ち合わせ用のメモを作ってください」と頼めます。
 
-irori agent は依頼を分け、必要な vault の vault agent に渡し、結果をまとめます。別々の vault への仕事は同時に進み、1つの vault では1件ずつ進みます。渡された仕事の許可や質問も画面で確認します。[SSH ホストの vault](ssh-hosts.md)に任せた仕事は、そのホストで動きます。
+irori agent は依頼を分け、必要な vault の vault agent に渡し、結果をまとめます。別々の vault への仕事は同時に進み、1つの vault では1件ずつ進みます。仕事についての質問には irori で回答できます。[SSH ホストの vault](ssh-hosts.md)に任せた仕事は、そのホストで動きます。
 
 ## 指示と会話を管理する
 
-irori agent も CLI とモデルを選んで使います。標準のアクセスで始まり、自分の Schema は[同じ設定画面](schema.md)から編集できます。
+irori agent と、irori agent が vault agent に任せた仕事は、常に [**フルアクセス**](agents.md#section-3) で動きます。承認を求めずに、あなたのユーザー権限でコマンドを実行し、ファイルを変更できます。
+
+irori agent の CLI とモデルを選び、専用の [Schema](schema.md) を編集できます。
 
 [会話と履歴](conversations.md)で仕事ごとに会話を分けられます。[設定](settings.md#section-3)の **画面に出すもの** で **列を追加** をオンにすると、会話ヘッダーの追加ボタンで別の会話を並べて進められます（4列まで）。会話と列はワークスペースごとに分かれます。決まった手順を動かす場合は、左のレールの irori mode の下にある **ルーティン** を開いて[実行](routines.md)します。
 
