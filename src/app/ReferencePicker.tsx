@@ -53,7 +53,11 @@ export function ReferencePicker({
       );
       return {
         sources: matches.slice(0, resultLimit).map((path) => ({ scopeId: space.scopeId, path })),
-        partial: result.incomplete || result.skippedFiles > 0 || matches.length > resultLimit,
+        partial:
+          result.incomplete ||
+          !!result.hitsTruncated ||
+          result.skippedFiles > 0 ||
+          matches.length > resultLimit,
       };
     },
     [space.scopeId, submitted],
