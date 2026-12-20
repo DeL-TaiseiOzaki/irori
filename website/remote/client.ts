@@ -1,17 +1,22 @@
-import { readPairingFragment, type PairingCode } from '../domain/remote-envelope';
-import { appendConversationEvents, mergeHeldEvents } from '../domain/event-merge';
-import { eventTarget } from '../domain/event-target';
-import { clipStart } from '../domain/clip-text';
+import { readPairingFragment, type PairingCode } from '../../src/domain/remote-envelope';
+import { appendConversationEvents, mergeHeldEvents } from '../../src/domain/event-merge';
+import { eventTarget } from '../../src/domain/event-target';
+import { clipStart } from '../../src/domain/clip-text';
 import type {
   RemoteActivity,
   RemoteConversation,
   RemoteEvent,
   RemoteHello,
-} from '../domain/remote-control';
-import type { ConversationSummary } from '../domain/conversation';
-import type { AgentAnswers, AgentEvent, AgentId, Question } from '../domain/types';
-import { pairDevice, RemoteCallError, RemoteClient, type RemoteCredential } from './protocol';
-import { replyParts } from './rich-text';
+} from '../../src/domain/remote-control';
+import type { ConversationSummary } from '../../src/domain/conversation';
+import type { AgentAnswers, AgentEvent, AgentId, Question } from '../../src/domain/types';
+import {
+  pairDevice,
+  RemoteCallError,
+  RemoteClient,
+  type RemoteCredential,
+} from '../../src/remote-control/protocol';
+import { replyParts } from '../../src/remote-control/rich-text';
 
 /*
  * The page a paired phone opens (ADR 092), served by the website and connected to
@@ -74,8 +79,33 @@ function toast(message: string, kind: 'error' | 'info' = 'error') {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => node.remove(), 5000);
 }
-const messageOf = (error: unknown) =>
-  error instanceof RemoteCallError || error instanceof Error ? error.message : String(error);
+/** What a failure says to the person: the connection's in the page's words, the desktop's in its. */
+function messageOf(error: unknown) {
+  if (error instanceof RemoteCallError)
+    switch (error.code) {
+      case 'NETWORK':
+        return L(
+          'irori のリレーに接続できません。インターネット接続を確認してください。',
+          'Can’t reach irori’s relay. Check the internet connection.',
+        );
+      case 'OFFLINE':
+        return L(
+          'パソコンの irori がつながっていません。irori が閉じているか、パソコンがスリープ中か、リモート操作がオフです。',
+          'irori on the computer isn’t connected: it is closed, the computer is asleep, or remote control is off.',
+        );
+      case 'BUSY':
+        return L(
+          'リレーへの送信が多すぎます。少し待ってからもう一度試してください。',
+          'Too much was sent to the relay. Wait a moment and try again.',
+        );
+      case 'PAIRING_EXPIRED':
+        return L(
+          'このペアリングコードは使えません。irori の設定で新しい QR コードを表示してください。',
+          "This pairing code can't be used. Show a new QR code in irori's settings.",
+        );
+    }
+  return error instanceof Error ? error.message : String(error);
+}
 
 // ---------------------------------------------------------------------------
 // State
@@ -1158,7 +1188,10 @@ async function loadConversation(view: View) {
 
 function start(credential: Pairing) {
   state.credential = credential;
-  state.client = new RemoteClient(credential.base, credential);
+  state.client = new RemoteClient(credential.base, credential, {
+    // The desktop is back on the relay: follow it now rather than after the current wait.
+    onOnline: () => state.wake?.(),
+  });
   void show();
   follow();
 }

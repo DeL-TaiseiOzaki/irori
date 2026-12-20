@@ -25,7 +25,7 @@
     "preview:vm": "xvfb-run -a -s \"-screen 0 1440x960x24 -nolisten tcp\" tsx scripts/preview-vm.ts",
     "dev:website": "vite --config website/vite.config.ts --host 127.0.0.1",
     "build:website": "npm run typecheck && npm run build:website:app",
-    "build:website:app": "tsx website/release.ts && vite build --config website/vite.config.ts",
+    "build:website:app": "tsx website/release.ts && vite build --config website/vite.config.ts && tsx website/remote/build.ts",
     "preview:website": "vite preview --config website/vite.config.ts --host 127.0.0.1",
     "test:website": "tsx scripts/website-smoke.ts",
     "package": "npm run build && electron-forge package",
@@ -98,6 +98,7 @@
     "@types/ssh2": "^1.15.6",
     "@types/which": "3.0.4",
     "@types/write-file-atomic": "4.0.3",
+    "@types/ws": "8.18.2",
     "@xmldom/xmldom": "0.9.12",
     "electron": "44.9.3",
     "esbuild": "0.28.2",
@@ -107,7 +108,8 @@
     "ssh2": "^1.17.0",
     "tsx": "4.23.13",
     "typescript": "7.0.2",
-    "vite": "6.4.3"
+    "vite": "6.4.3",
+    "ws": "8.23.4"
   },
   "engines": {
     "node": "^24.15.0 || >=26.0.0"

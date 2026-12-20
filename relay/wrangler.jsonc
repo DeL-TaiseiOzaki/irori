@@ -9,7 +9,8 @@
   // Until then, deploy without this route and use the workers.dev address.
   "routes": [{ "pattern": "relay.irori-ai.com", "custom_domain": true }],
   "vars": {
-    // Comma-separated origins whose pages may open /v1/device/*. Native apps send no Origin.
+    // Comma-separated origins whose pages may open /v1/device/*. Native apps send no Origin,
+    // or the relay's own, which is always admitted.
     "ALLOWED_ORIGINS": "https://irori-ai.com"
   },
   "durable_objects": {

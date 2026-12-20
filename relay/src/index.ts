@@ -30,12 +30,21 @@ function route(url: URL): { role: Role; hostId: string } | undefined {
   return { role: match[1] as Role, hostId: match[2] };
 }
 
-/** Whether a request with this `Origin` header (null when absent) may open `role`'s route. */
-export function originAllowed(role: Role, origin: string | null, allowed: string): boolean {
+/**
+ * Whether a request with this `Origin` header (null when absent) may open `role`'s route.
+ * `own` is the relay's own origin, which React Native's WebSocket sends on Android and iOS.
+ */
+export function originAllowed(
+  role: Role,
+  origin: string | null,
+  allowed: string,
+  own: string,
+): boolean {
   // The desktop is a native client and sends no Origin; a page claiming to be it is refused.
   if (role === 'host') return origin === null;
-  // Native apps send no Origin. A browser always does, and only the listed sites may connect.
-  if (origin === null) return true;
+  // A native app sends none, or the relay's own origin, where no page is ever served. A browser
+  // always sends its page's origin, and only the listed sites may connect.
+  if (origin === null || origin === own) return true;
   return allowed
     .split(',')
     .map((entry) => entry.trim())
@@ -51,7 +60,9 @@ export default {
     const target = route(url);
     if (!target) return text(404, 'Not found\n');
     if (!isUpgrade(request)) return text(426, 'Upgrade required\n', { Upgrade: 'websocket' });
-    if (!originAllowed(target.role, request.headers.get('Origin'), env.ALLOWED_ORIGINS))
+    if (
+      !originAllowed(target.role, request.headers.get('Origin'), env.ALLOWED_ORIGINS, url.origin)
+    )
       return text(403, 'Forbidden\n');
     return env.ROOMS.get(env.ROOMS.idFromName(target.hostId)).fetch(request);
   },

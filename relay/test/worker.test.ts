@@ -135,7 +135,7 @@ describe('routing', () => {
     }
   });
 
-  it('admits only the allowed origins on the device route', async () => {
+  it('admits only the allowed origins, and the native apps, on the device route', async () => {
     const id = hostId();
     const status = async (role: string, origin?: string) => {
       const headers: Record<string, string> = { Upgrade: 'websocket' };
@@ -151,6 +151,9 @@ describe('routing', () => {
     expect(await status('device', 'https://irori-ai.com.example')).toBe(403);
     expect(await status('device', 'http://irori-ai.com')).toBe(403);
     expect(await status('device', 'null')).toBe(403);
+    // React Native's WebSocket sends the relay's own origin, where no page is served.
+    expect(await status('device', BASE)).toBe(101);
+    expect(await status('host', BASE)).toBe(403);
     expect(await status('host')).toBe(101);
     expect(await status('host', 'https://irori-ai.com')).toBe(403);
   });

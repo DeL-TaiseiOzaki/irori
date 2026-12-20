@@ -97,6 +97,14 @@ try {
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   await page.screenshot({ path: 'test-results/irori-website-mobile.png', fullPage: true });
   await checkDocumentation(page);
+  // The remote control page (ADR 096) is the website's own, reaching only irori's relay.
+  const remote = await fetch(`${url}remote/`).then((response) => response.text());
+  assert.match(remote, /connect-src wss:\/\/relay\.irori-ai\.com;/);
+  for (const name of ['app.js', 'app.css', 'manifest.webmanifest', 'icon.png', 'licenses.txt'])
+    assert.equal((await fetch(`${url}remote/${name}`)).status, 200, name);
+  await page.goto(`${url}remote/`);
+  await page.getByRole('heading', { name: /irori/ }).first().waitFor();
+  await page.goto(url);
   // An actual JavaScript-disabled window must still read and navigate static guides.
   const offlineWindow = app.waitForEvent('window');
   await app.evaluate(({ BrowserWindow }, target) => {

@@ -38,7 +38,7 @@ All frames are JSON text. `data` is always an opaque string the relay passes on 
 | --- | --- |
 | `GET /` | `200`, `text/plain`: `irori relay` |
 | `GET /v1/host/<hostId>` with `Upgrade: websocket` | The desktop's WebSocket. Refused with `403` when the request has an `Origin` header. |
-| `GET /v1/device/<hostId>` with `Upgrade: websocket` | A phone app's or browser page's WebSocket. An `Origin` header, when present, must be one of `ALLOWED_ORIGINS` (comma-separated, exact match), else `403`. Native apps send none. |
+| `GET /v1/device/<hostId>` with `Upgrade: websocket` | A phone app's or browser page's WebSocket. An `Origin` header, when present, must be one of `ALLOWED_ORIGINS` (comma-separated, exact match) or the relay's own origin, else `403`. A native client sends none, or (React Native on Android and iOS) the relay's own origin, where no page is served. |
 | Either WebSocket route without an upgrade | `426` |
 | Anything else, or a `hostId` that is not 22 base64url characters (16 random bytes) | `404` |
 
