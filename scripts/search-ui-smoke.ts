@@ -25,6 +25,12 @@ await writeFile(
   '# A quiet note\n\nORBITAL insight lives in the body.\nLiteral a.*b example.\n',
 );
 await writeFile(path.join(root, 'editing.md'), '# Editing\n');
+// Enough wide rows to overflow the palette vertically and exercise clipping on both lines.
+for (let i = 0; i < 6; i++)
+  await writeFile(
+    path.join(root, 'notes', '長い名前'.repeat(18) + i + '.md'),
+    ('今日の会議では' + '議題'.repeat(60) + '\n').repeat(5),
+  );
 await writeFile(path.join(root, 'unicode.md'), 'ÉCLAIR and éclair\naſb asb\nİstanbul\n');
 await writeFile(
   path.join(root, 'navigation.md'),
@@ -70,7 +76,7 @@ try {
   await expect(page.getByRole('button', { name: /^検索(?:（|$)/ })).toHaveCount(1);
   await launcher.click();
   const panel = page.getByRole('dialog', { name: 'KB内を検索', exact: true });
-  const query = panel.getByLabel('本文を検索', { exact: true });
+  const query = panel.getByRole('combobox', { name: '本文を検索', exact: true });
   // The brain to search is one chip each; the brain on show is chosen first.
   const scope = (name: string) => panel.getByRole('radio', { name, exact: true });
   const submit = panel.getByRole('button', { name: '検索', exact: true });
@@ -85,11 +91,50 @@ try {
   await expect(results).toContainText('editing.md');
   expect(await readFile(path.join(root, 'editing.md'), 'utf8')).toContain('AutosaveSearchToken');
 
+  await query.fill('会議');
+  await query.press('Enter');
+  const list = results.getByRole('listbox');
+  const options = list.getByRole('option');
+  await expect(options).toHaveCount(30);
+  await expect(query).toHaveAttribute('aria-expanded', 'true');
+  await expect(query).toHaveAttribute('aria-controls', (await list.getAttribute('id'))!);
+  await expect(panel.getByRole('status')).toHaveText(/^検索結果 30 件（\d+ ファイルを検索）$/);
+  for (const selector of ['.search-result-path', '.search-result-preview']) {
+    const line = options.first().locator(selector);
+    await expect(line).toHaveCSS('text-overflow', 'ellipsis');
+    expect(await line.evaluate((el) => el.scrollWidth > el.clientWidth && el.clientWidth > 0)).toBe(
+      true,
+    );
+  }
+  expect(await results.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const mark = options.first().locator('mark');
+  await expect(mark).toHaveText('会議');
+  await expect(mark).toHaveCSS('padding-left', '0px');
+  await expect(mark).toHaveCSS('padding-right', '0px');
+  const selected = list.getByRole('option', { selected: true });
+  const checkChosen = async (index: number) => {
+    const id = (await options.nth(index).getAttribute('id'))!;
+    await expect(query).toBeFocused();
+    await expect(query).toHaveAttribute('aria-activedescendant', id);
+    await expect(selected).toHaveAttribute('id', id);
+    await expect(selected).toBeInViewport({ ratio: 0.99 });
+  };
+  await checkChosen(0);
+  await expect(selected).toHaveAccessibleName(/今日の会議では/);
+  await query.dispatchEvent('keydown', { key: 'ArrowDown', isComposing: true });
+  await checkChosen(0);
+  for (let i = 0; i < 30; i++) await query.press('ArrowDown');
+  await checkChosen(29);
+  await query.press('ArrowUp');
+  await checkChosen(28);
   await query.fill('orbital');
+  await expect(query).toHaveAttribute('aria-expanded', 'false');
+  await expect(query).not.toHaveAttribute('aria-activedescendant');
   await expect(results).toHaveCount(0);
   await submit.click();
   // A file whose name holds the query comes first, found by its name (#938).
   await expect(results.locator('li')).toHaveCount(2);
+  await expect(panel.getByRole('status')).toHaveText(/^検索結果 2 件（\d+ ファイルを検索）$/);
   await expect(results.locator('li').first()).toContainText('orbital-filename.md');
   await expect(results.locator('li').first()).toContainText('ファイル名');
   await expect(results).toContainText('notes/body.md');
@@ -97,7 +142,7 @@ try {
   await expect(results).toContainText('ORBITAL insight lives in the body.');
   await expect(results).not.toContainText('excluded');
   await expect(results).not.toContainText('reference.md');
-  await results.getByRole('button').filter({ hasText: 'notes/body.md' }).click();
+  await results.getByRole('option').filter({ hasText: 'notes/body.md' }).click();
   await expect(panel).toHaveCount(0);
   await expect(editor).toContainText('ORBITAL insight');
   await expect(page.getByText('3 行目の一致箇所を選択しました。', { exact: true })).toBeVisible();
@@ -108,7 +153,7 @@ try {
   await query.fill('Waypoint');
   await submit.click();
   await expect(results.locator('li')).toHaveCount(2);
-  await results.getByRole('button').last().click();
+  await results.getByRole('option').last().click();
   await expect(page.getByText('5 行目の一致箇所を選択しました。', { exact: true })).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => window.getSelection()?.anchorNode?.parentElement?.textContent))
@@ -116,12 +161,12 @@ try {
   await launcher.click();
   await query.fill('ambiguous');
   await submit.click();
-  await results.getByRole('button').click();
+  await results.getByRole('option').click();
   await expect(page.getByText(/一致箇所を特定できませんでした/)).toBeVisible();
   await launcher.click();
   await query.fill('CRLFMatch');
   await submit.click();
-  await results.getByRole('button').click();
+  await results.getByRole('option').click();
   await expect(page.getByText('3 行目の一致箇所を選択しました。', { exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('CRLFMatch');
   expect(await readFile(path.join(root, 'line-endings.txt'), 'utf8')).toBe(
@@ -131,7 +176,7 @@ try {
   await launcher.click();
   await query.fill('CRMatch');
   await submit.click();
-  await results.getByRole('button').click();
+  await results.getByRole('option').click();
   await expect(page.getByText('3 行目の一致箇所を選択しました。', { exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('CRMatch');
   expect(await readFile(path.join(root, 'cr-line-endings.txt'), 'utf8')).toBe('First\r\rCRMatch\r');
@@ -143,7 +188,7 @@ try {
   await expect(results.locator('li')).toHaveCount(1);
   await expect(results).toContainText('reference.md');
   await expect(results).not.toContainText('notes/body.md');
-  await results.getByRole('button').click();
+  await results.getByRole('option').click();
   await expect(panel).toHaveCount(0);
   await expect(editor).toContainText('ORBITAL in another KB.');
   await launcher.click();
@@ -189,7 +234,8 @@ try {
   // The keyboard choice moves across every group in display order.
   await query.press('ArrowDown');
   await query.press('ArrowDown');
-  await expect(referenceGroup.locator('button[aria-current="true"]')).toHaveCount(1);
+  await checkChosen(2);
+  await expect(referenceGroup.getByRole('option', { selected: true })).toHaveCount(1);
   await query.press('Enter');
   await expect(panel).toHaveCount(0);
   await expect(editor).toContainText('ORBITAL in another KB.');
@@ -267,6 +313,7 @@ try {
           scannedFiles: 1,
           skippedFiles: 0,
           incomplete: false,
+          hitsTruncated: pending.query === 'capped',
         };
         pending.resolve(error ? { ok: false, error: preview } : { ok: true, value });
       },
@@ -278,6 +325,13 @@ try {
       () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
     );
   };
+  await query.fill('capped');
+  await submit.click();
+  await expect.poll(pendingCount).toBe(1);
+  await release(0, 'capped result');
+  await expect(results).toContainText('本文の一致は最初の 1 件を表示しています。');
+  await expect(results).not.toContainText('一部確認できていません');
+  await expect(panel.getByRole('status')).toHaveText('検索結果 1 件（1 ファイルを検索）');
   await query.fill('first');
   await submit.click();
   await expect.poll(pendingCount).toBe(1);

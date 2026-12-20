@@ -294,7 +294,7 @@ try {
   await expect(palette.getByRole('group', { name: 'Product', exact: true })).toContainText(
     'Product note',
   );
-  await found.getByRole('button').first().click();
+  await found.getByRole('option').first().click();
   await expect(palette).toHaveCount(0);
   await expect(map).toHaveCount(0);
   const views = page.getByRole('radiogroup', { name: 'irori mode の表示' });
