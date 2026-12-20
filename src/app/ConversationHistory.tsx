@@ -9,7 +9,6 @@ import { shortWhen as when } from './display';
 import { Icon } from './Icon';
 import { Button, IconButton } from './controls';
 import { useAction } from './useAction';
-import { useResource } from './useResource';
 
 const host = window.irori;
 
@@ -19,18 +18,18 @@ const host = window.irori;
  * linked note and the open note's conversations narrow the list.
  */
 export function ConversationHistory({
-  scopeId,
-  workspaceId,
+  rows,
+  error,
+  onChanged,
   current,
   note,
   onOpen,
   onDeleted,
   onError,
 }: {
-  /** The owner: a vault's scope or the irori agent's id. */
-  scopeId: string;
-  /** For the irori agent: the workspace whose history is listed (ADR 017 D4). */
-  workspaceId?: string;
+  rows?: ConversationRow[];
+  error?: string;
+  onChanged: () => void;
   /** The conversation on show. */
   current?: string;
   /** The note open beside the panel, whose conversations can be listed alone. */
@@ -39,25 +38,16 @@ export function ConversationHistory({
   onDeleted: (id: string) => void;
   onError: (error: unknown) => void;
 }) {
-  const [reload, setReload] = useState(0);
-  const list = useResource(
-    () => host.agentConversations(scopeId, workspaceId),
-    [scopeId, workspaceId],
-    {
-      refresh: reload,
-    },
-  );
-  const rows: ConversationRow[] | undefined = list.data;
   useEffect(() => {
-    if (list.error) onError(list.error);
-  }, [list.error]);
+    if (error) onError(error);
+  }, [error]);
   const [byNote, setByNote] = useState(false);
   const [onlyNote, setOnlyNote] = useState(false);
   const [renaming, setRenaming] = useState<{ id: string; title: string }>();
   const [deleting, setDeleting] = useState<string>();
   const { busy, run: act } = useAction({
     onError,
-    after: () => setReload((value) => value + 1),
+    after: onChanged,
   });
   async function remove(id: string) {
     if (await act(() => host.deleteConversation(id))) {
@@ -137,7 +127,7 @@ export function ConversationHistory({
           <button className="history-open" onClick={() => onOpen(row)}>
             <span className="history-title">
               {row.pinned && <Icon name="pin" size={12} />}
-              {row.title}
+              <span title={row.title}>{row.title}</span>
             </span>
             <small>
               {[

@@ -1568,6 +1568,8 @@
   align-items: center;
   gap: 5px;
   max-width: 100%;
+}
+.history-title > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
