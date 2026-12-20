@@ -266,7 +266,11 @@ try {
   await expect(back).toHaveCount(0);
   await expect(history(page).getByRole('button', { name: '二つ目の話題 の操作' })).toBeFocused();
   await page.keyboard.press('Enter');
+  // Keyboard opening focuses the first item on the next animation frame.
+  const actions = page.getByRole('menu', { name: '二つ目の話題 の操作' });
+  await expect(actions.getByRole('menuitem', { name: '名前を変更' })).toBeFocused();
   await page.keyboard.press('End');
+  await expect(actions.getByRole('menuitem', { name: '削除', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(back).toBeFocused();
   await history(page).getByRole('button', { name: '削除する', exact: true }).click();
