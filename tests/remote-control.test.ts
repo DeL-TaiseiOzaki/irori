@@ -1,29 +1,63 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFile, stat } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { RemoteControlService } from '../src/host/remote-control';
+import { remoteControlEndpoints } from '../src/host/remote-control';
 import {
   deriveKey,
   fromBase64Url,
   open,
+  pairingFragment,
   randomBytes,
   randomId,
   readPairingFragment,
+  readRelayOrigin,
+  relayDeviceUrl,
+  relayToken,
+  relayTokenHash,
   remoteLabels,
+  remoteProtocol,
   seal,
   toBase64Url,
 } from '../src/domain/remote-envelope';
-import { remoteAddressKind, type RemoteEvent } from '../src/domain/remote-control';
+import { remoteSnapshotBytes, type RemoteEvent } from '../src/domain/remote-control';
 import { pairDevice, RemoteCallError, RemoteClient } from '../src/remote-control/protocol';
 import { replyParts } from '../src/remote-control/rich-text';
-import type { Conversation } from '../src/domain/conversation';
 import type { AgentEvent } from '../src/domain/types';
 import { setLanguage } from '../src/domain/i18n';
-import { fixture } from './fixtures/remote-control-desktop';
+import { fixture, summary, until } from './fixtures/remote-control-desktop';
+import type { LocalRelay } from './fixtures/local-relay';
 
 setLanguage('en');
+
+const code = (expected: string) => (error: RemoteCallError) => {
+  assert.equal(error.code, expected);
+  return true;
+};
+
+/** A connection to the relay that speaks its frames by hand, as a client that misbehaves would. */
+function raw(relay: LocalRelay, url: string, token: string) {
+  const frames: Record<string, unknown>[] = [];
+  let closed: number | undefined;
+  const socket = relay.socket(url);
+  socket.onopen = () => socket.send(JSON.stringify({ t: 'hello', token }));
+  socket.onmessage = (event) => frames.push(JSON.parse(String(event.data)) as never);
+  socket.onclose = (event) => {
+    closed = event.code;
+  };
+  return {
+    frames,
+    closed: () => closed,
+    /** What the desktop answered, out of the relay's `msg` frames. */
+    answers: () =>
+      frames
+        .filter((frame) => frame.t === 'msg')
+        .map((frame) => JSON.parse(frame.data as string) as Record<string, unknown>),
+    send: (data: unknown) => socket.send(JSON.stringify({ t: 'msg', data: JSON.stringify(data) })),
+    close: () => socket.close(),
+  };
+}
 
 test("the phone shows a reply's code blocks without blank lines around them", () => {
   assert.deepEqual(replyParts('text\n\n```sh\nls -la\n```\n\nmore text'), [
@@ -60,79 +94,180 @@ test('seals bind their key and their label, and base64url round-trips every leng
   assert.equal(fromBase64Url('AB'), undefined);
   assert.notDeepEqual(deriveKey(key, 'call'), deriveKey(key, 'answer'));
   assert.match(randomId(), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-  assert.equal(remoteAddressKind('192.168.1.4', 4), 'private');
-  assert.equal(remoteAddressKind('100.101.2.3', 4), 'tailscale');
-  assert.equal(remoteAddressKind('8.8.8.8', 4), 'other');
-  assert.equal(remoteAddressKind('fd7a:115c:a1e0::1', 6), 'tailscale');
 });
 
-test('remote control is off until turned on, then serves its page with a strict policy', async (t) => {
+test('a pairing link names an encrypted relay, and the relay learns only a hash', () => {
+  assert.equal(readRelayOrigin('wss://relay.irori-ai.com'), 'wss://relay.irori-ai.com');
+  assert.equal(readRelayOrigin('wss://relay.example:8443'), 'wss://relay.example:8443');
+  assert.equal(readRelayOrigin('ws://127.0.0.1:8787'), 'ws://127.0.0.1:8787');
+  for (const refused of [
+    'ws://relay.example',
+    'wss://relay.example/path',
+    'wss://relay.example:0',
+    'https://relay.example',
+    'wss://user@relay.example',
+  ])
+    assert.equal(readRelayOrigin(refused), undefined, refused);
+  const pairing = {
+    relay: 'wss://relay.irori-ai.com',
+    hostId: toBase64Url(randomBytes(16)),
+    pairingId: toBase64Url(randomBytes(16)),
+    secret: randomBytes(32),
+  };
+  assert.deepEqual(readPairingFragment(pairingFragment(pairing)), pairing);
+  // A link may not send the page to a relay in the clear, nor carry anything more.
+  assert.equal(
+    readPairingFragment(pairingFragment({ ...pairing, relay: 'ws://relay.example' })),
+    undefined,
+  );
+  assert.equal(readPairingFragment(`${pairingFragment(pairing)}&x=1`), undefined);
+  // The relay token is a separate derivation of the secret, and the relay keeps its SHA-256.
+  const secret = randomBytes(32);
+  assert.match(relayToken(secret), /^[A-Za-z0-9_-]{43}$/);
+  for (const purpose of ['pairing', 'call', 'answer'] as const)
+    assert.notEqual(relayToken(secret), toBase64Url(deriveKey(secret, purpose)));
+  assert.equal(relayTokenHash('abc'), 'ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0');
+  // Development may point irori at a relay and a page on this computer, never elsewhere in the clear.
+  assert.deepEqual(
+    remoteControlEndpoints({
+      IRORI_REMOTE_RELAY: 'ws://localhost:8787',
+      IRORI_REMOTE_PAGE: 'http://localhost:5173/remote/',
+    }),
+    { relay: 'ws://localhost:8787', page: 'http://localhost:5173/remote/' },
+  );
+  assert.deepEqual(
+    remoteControlEndpoints({
+      IRORI_REMOTE_RELAY: 'ws://relay.example',
+      IRORI_REMOTE_PAGE: 'http://pages.example/remote/',
+    }),
+    {},
+  );
+  assert.deepEqual(remoteControlEndpoints({}), {});
+});
+
+test('remote control is off until turned on, then keeps its room on the relay', async (t) => {
   const lab = await fixture(t);
   assert.equal(lab.service.status().state, 'off');
-  await assert.rejects(fetch(lab.base), /fetch failed/);
-  assert.throws(() => lab.service.pair(), /Turn remote control on first/);
+  assert.throws(() => lab.service.pair(), /Turn remote control on/);
   const status = await lab.enable();
-  assert.equal(status.state, 'listening');
-  assert.equal(status.url, lab.base);
-  const page = await fetch(`${lab.base}/`);
-  assert.equal(page.status, 200);
-  assert.match(page.headers.get('content-security-policy')!, /script-src 'self'/);
-  assert.match(page.headers.get('content-security-policy')!, /frame-ancestors 'none'/);
-  assert.equal((await fetch(`${lab.base}/app.js`)).status, 200);
-  assert.equal((await fetch(`${lab.base}/state.json`)).status, 404);
-  assert.equal((await fetch(`${lab.base}/../device/remote-control/state.json`)).status, 404);
-  // The settings are kept private to the user.
+  assert.equal(status.state, 'online');
+  assert.equal(status.relay, 'relay.test');
+  // The settings are kept private to the user, with the room this computer claimed.
   const saved = path.join(lab.data, 'remote-control', 'state.json');
   if (process.platform !== 'win32') assert.equal((await stat(saved)).mode & 0o077, 0);
+  const room = (JSON.parse(await readFile(saved, 'utf8')) as { room: { id: string } }).room;
+  assert.match(room.id, /^[A-Za-z0-9_-]{22}$/);
+
+  // A dropped connection comes back by itself, and so does one the relay could not take.
+  const changes = lab.changes.count;
+  lab.relay.dropAll();
+  await until(
+    () => lab.changes.count > changes && lab.service.status().state === 'online',
+    'the reconnection',
+  );
+  lab.relay.down = true;
+  lab.relay.dropAll();
+  await until(() => lab.service.status().state === 'connecting', 'the drop');
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(lab.service.status().state, 'connecting');
+  lab.relay.down = false;
+  await until(() => lab.service.status().state === 'online', 'the relay coming back');
+
   const off = await lab.service.configure({ enabled: false });
   assert.equal(off.state, 'off');
-  await assert.rejects(fetch(lab.base), /fetch failed/);
-  await assert.rejects(
-    lab.service.configure({ enabled: true, address: '10.9.8.7' }),
-    /does not belong to this device/,
+  assert.equal(off.enabled, false);
+  // Turned on again, it returns to the same room, so paired devices still reach it.
+  await lab.enable();
+  assert.equal(
+    (JSON.parse(await readFile(saved, 'utf8')) as { room: { id: string } }).room.id,
+    room.id,
   );
 });
 
-test('a pairing code pairs one device once and is refused after too many wrong tries', async (t) => {
+test('another irori with the same settings stops this one, which then starts a new room', async (t) => {
+  const lab = await fixture(t);
+  await lab.enable();
+  await lab.paired();
+  const copy = await lab.start();
+  await until(() => lab.service.status().state === 'failed', 'the replaced connection');
+  assert.match(lab.service.status().error!, /Another irori connected/);
+  await copy.close();
+  // Turned off and on after that, this computer takes a new room and pairs its devices again.
+  const saved = path.join(lab.data, 'remote-control', 'state.json');
+  const before = (JSON.parse(await readFile(saved, 'utf8')) as { room: { id: string } }).room.id;
+  await lab.service.configure({ enabled: false });
+  const status = await lab.enable();
+  assert.deepEqual(status.devices, []);
+  const after = (JSON.parse(await readFile(saved, 'utf8')) as { room: { id: string } }).room.id;
+  assert.notEqual(after, before);
+});
+
+test('a pairing code pairs one device once, and the relay never sees a key', async (t) => {
   const lab = await fixture(t);
   await lab.enable();
   const { url, expiresAt } = lab.service.pair();
-  assert.ok(Date.parse(expiresAt) - lab.clock.get() === 5 * 60_000);
+  assert.equal(Date.parse(expiresAt) - lab.clock.get(), 5 * 60_000);
+  assert.ok(url.startsWith('https://irori-ai.com/remote/#r='), url);
   const pairing = readPairingFragment(new URL(url).hash)!;
-  assert.ok(pairing, 'the secret travels in the fragment, never to the server');
-  assert.equal(new URL(url).pathname, '/');
-  const credential = await pairDevice(lab.base, pairing, 'My phone');
+  assert.ok(pairing, 'the secret travels in the fragment, never to a server');
+  assert.equal(pairing.relay, 'wss://relay.test');
+  const { base, ...credential } = await pairDevice(pairing, 'My phone', lab.client);
+  assert.equal(base, relayDeviceUrl('wss://relay.test', pairing.hostId));
   assert.equal(credential.desktop, 'Desk fixture');
+  await until(() => lab.service.status().pairing === undefined, 'the pairing to end');
   const status = lab.service.status();
   assert.deepEqual(
     status.devices.map((device) => device.name),
     ['My phone'],
   );
-  assert.equal(status.pairing, undefined);
   // The key itself never reaches the window's status.
   assert.doesNotMatch(JSON.stringify(status), new RegExp(credential.key));
-  await assert.rejects(pairDevice(lab.base, pairing, 'Second phone'), (error: RemoteCallError) => {
-    assert.equal(error.code, 'PAIRING_EXPIRED');
-    return true;
-  });
-  // A wrong secret five times ends the code.
-  const next = readPairingFragment(new URL(lab.service.pair().url).hash)!;
-  for (let attempt = 0; attempt < 5; attempt++)
-    await assert.rejects(
-      pairDevice(lab.base, { ...next, secret: randomBytes(32) }, 'Intruder'),
-      (error: RemoteCallError) => error.code === 'UNAUTHORIZED',
-    );
+  // Nothing the relay carried holds the pairing secret, the device key or what they protect.
+  const client = new RemoteClient(base, credential, lab.client);
+  await client.call('hello', {});
+  const carried = lab.relay.sent.join('\n');
+  for (const hidden of [toBase64Url(pairing.secret), credential.key, 'My phone', 'Desk fixture'])
+    assert.ok(!carried.includes(hidden), `the relay saw ${hidden}`);
+  // The code is used up.
+  await assert.rejects(pairDevice(pairing, 'Second phone', lab.client), code('PAIRING_EXPIRED'));
+  // A wrong secret does not even reach the desktop: the relay refuses it.
+  const next = lab.code();
   await assert.rejects(
-    pairDevice(lab.base, next, 'Too late'),
-    (error: RemoteCallError) => error.code === 'PAIRING_EXPIRED',
+    pairDevice({ ...next, secret: randomBytes(32) }, 'Intruder', lab.client),
+    code('PAIRING_EXPIRED'),
   );
   // An expired code is refused.
-  const late = readPairingFragment(new URL(lab.service.pair().url).hash)!;
   lab.clock.set(lab.clock.get() + 5 * 60_000 + 1);
-  await assert.rejects(
-    pairDevice(lab.base, late, 'Late'),
-    (error: RemoteCallError) => error.code === 'PAIRING_EXPIRED',
+  await assert.rejects(pairDevice(next, 'Late', lab.client), code('PAIRING_EXPIRED'));
+  assert.equal(lab.service.status().pairing, undefined);
+});
+
+test('a pairing request the desktop cannot open five times ends the code', async (t) => {
+  const lab = await fixture(t);
+  await lab.enable();
+  const pairing = lab.code();
+  const socket = raw(
+    lab.relay,
+    relayDeviceUrl(pairing.relay, pairing.hostId),
+    relayToken(pairing.secret),
   );
+  await until(() => socket.frames.some((frame) => frame.t === 'ready'), 'the pairing connection');
+  for (let attempt = 0; attempt < 5; attempt++)
+    socket.send({
+      v: remoteProtocol,
+      type: 'pair',
+      rid: randomId(),
+      pairing: pairing.pairingId,
+      sealed: seal(randomBytes(32), '{"name":"x"}', remoteLabels.pair(pairing.pairingId)),
+    });
+  await until(() => socket.closed() !== undefined, 'the code to end');
+  assert.equal(socket.closed(), 4403);
+  assert.deepEqual(
+    socket.answers().map((answer) => (answer.error as { code: string }).code),
+    ['UNAUTHORIZED', 'UNAUTHORIZED', 'UNAUTHORIZED', 'UNAUTHORIZED', 'UNAUTHORIZED'],
+  );
+  assert.equal(lab.service.status().pairing, undefined);
+  await assert.rejects(pairDevice(pairing, 'Too late', lab.client), code('PAIRING_EXPIRED'));
 });
 
 test('calls are sealed, bound to their device and answered once', async (t) => {
@@ -174,53 +309,40 @@ test('calls are sealed, bound to their device and answered once', async (t) => {
       prompt: 'Start from the phone',
     },
   );
-  // Wire-level refusals: an unknown device, a changed body, another site.
-  const post = (headers: Record<string, string>, body: string) =>
-    fetch(`${lab.base}/v1/call`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', ...headers },
-      body,
-    });
+  // A changed body, and another device's call sent over this device's connection, are refused.
   const sealed = client.sealCall('hello', {});
-  assert.equal((await post({ 'x-irori-device': randomUUID() }, sealed.body)).status, 401);
-  const changed = JSON.parse(sealed.body) as { sealed: string };
-  const bytes = fromBase64Url(changed.sealed)!;
+  const bytes = fromBase64Url(sealed.sealed)!;
   bytes[40] ^= 1;
-  assert.equal(
-    (
-      await post(
-        { 'x-irori-device': client.credential.deviceId },
-        JSON.stringify({ ...changed, sealed: toBase64Url(bytes) }),
-      )
-    ).status,
-    401,
+  await assert.rejects(
+    client.send({ id: sealed.id, sealed: toBase64Url(bytes) }),
+    code('UNAUTHORIZED'),
   );
-  assert.equal(
-    (
-      await post(
-        { 'x-irori-device': client.credential.deviceId, origin: 'http://evil.example' },
-        sealed.body,
-      )
-    ).status,
-    403,
-  );
+  const other = await lab.paired('Other phone');
+  await assert.rejects(other.send(client.sealCall('hello', {})), code('UNAUTHORIZED'));
   // An operation outside the list, and a clock far off.
   await assert.rejects(
     client.send(client.sealCall('deleteConversation', {})),
-    (error: RemoteCallError) => error.code === 'UNSUPPORTED_OPERATION',
+    code('UNSUPPORTED_OPERATION'),
   );
-  const skewed = new RemoteClient(lab.base, client.credential, {
+  const { base } = client;
+  const skewed = new RemoteClient(base, client.credential, {
+    ...lab.client,
     now: () => lab.clock.get() - 6 * 60_000,
   });
-  await assert.rejects(
-    skewed.call('hello', {}),
-    (error: RemoteCallError) => error.code === 'CLOCK',
-  );
+  await assert.rejects(skewed.call('hello', {}), code('CLOCK'));
   // A vault not on this device is out of reach.
   await assert.rejects(
     client.call('conversations', { scopeId: lab.sshVault }),
-    (error: RemoteCallError) => error.code === 'NOT_FOUND',
+    code('NOT_FOUND'),
   );
+  // A token the room does not let in gets no further than the relay.
+  const stranger = new RemoteClient(
+    base,
+    { deviceId: randomUUID(), key: toBase64Url(randomBytes(32)), desktop: 'x' },
+    lab.client,
+  );
+  await assert.rejects(stranger.call('hello', {}), code('UNAUTHORIZED'));
+  for (const item of [client, other, skewed, stranger]) item.close();
 });
 
 test('a conversation keeps its own run settings and queues behind its run', async (t) => {
@@ -282,12 +404,45 @@ test('a conversation keeps its own run settings and queues behind its run', asyn
   assert.deepEqual(lab.calls.cancel, [lab.conversationId]);
   await assert.rejects(
     client.call('send', { scopeId: lab.vault, prompt: 'No CLI' }),
-    (error: RemoteCallError) => error.code === 'INVALID_REQUEST',
+    code('INVALID_REQUEST'),
   );
   await assert.rejects(
     client.call('send', { scopeId: lab.vault, agent: 'claude', prompt: 'Missing CLI' }),
-    (error: RemoteCallError) => error.code === 'UNAVAILABLE',
+    code('UNAVAILABLE'),
   );
+  client.close();
+});
+
+test('a long conversation leaves out its oldest events to fit one relay frame', async (t) => {
+  const lab = await fixture(t, {
+    conversation: async (_scopeId, _agent, id) => ({
+      id,
+      summary: summary(id),
+      events: Array.from({ length: 120 }, (_, n) => ({
+        id: `e${n}`,
+        runId: 'r',
+        type: 'text' as const,
+        text: `${n} ${'z'.repeat(60_000)}`,
+      })),
+      queued: [],
+      pending: 0,
+      earlier: 2,
+      damaged: 0,
+      session: { state: 'saved' },
+    }),
+  });
+  await lab.enable();
+  const client = await lab.paired();
+  const view = await client.call('conversation', {
+    scopeId: lab.vault,
+    conversationId: lab.conversationId,
+  });
+  assert.ok(Buffer.byteLength(JSON.stringify(view.events)) <= remoteSnapshotBytes);
+  assert.ok(view.events.length > 20 && view.events.length < 120, String(view.events.length));
+  // The newest events are kept, and the rest are counted as earlier ones.
+  assert.match(view.events.at(-1)!.text, /^119 /);
+  assert.equal(view.earlier, 2 + 120 - view.events.length);
+  client.close();
 });
 
 test('requests are answered only while they wait, and events reach paired streams', async (t) => {
@@ -296,12 +451,8 @@ test('requests are answered only while they wait, and events reach paired stream
   const client = await lab.paired();
   const received: RemoteEvent[] = [];
   const abort = new AbortController();
-  const following = client.events((event) => received.push(event), abort.signal).catch(() => {});
-  const until = async (check: () => boolean) => {
-    for (let n = 0; n < 200 && !check(); n++) await new Promise((r) => setTimeout(r, 5));
-    assert.ok(check());
-  };
-  await until(() => received.some((event) => event.type === 'ready'));
+  const following = client.events((event) => received.push(event), abort.signal);
+  await until(() => received.some((event) => event.type === 'ready'), 'the stream');
   assert.equal(lab.service.status().devices[0].connected, true);
   const runId = randomUUID();
   const requestId = randomUUID();
@@ -318,7 +469,7 @@ test('requests are answered only while they wait, and events reach paired stream
   lab.service.onAgentEvent(permission);
   // Another vault's run (an SSH host's, or the irori agent's) is not sent.
   lab.service.onAgentEvent({ ...permission, scopeId: lab.sshVault, requestId: randomUUID() });
-  await until(() => received.some((event) => event.type === 'agent'));
+  await until(() => received.some((event) => event.type === 'agent'), 'the agent event');
   const agentEvents = received.filter((event) => event.type === 'agent');
   assert.equal(agentEvents.length, 1);
   assert.equal(agentEvents[0].event.details!.length, 2000);
@@ -330,47 +481,74 @@ test('requests are answered only while they wait, and events reach paired stream
   await client.call('respond', { requestId, allow: true, answers: { q: 'yes' } });
   assert.deepEqual(lab.calls.respond, [[requestId, true, { q: 'yes' }]]);
   lab.service.onAgentEvent({ runId, type: 'status', text: '', resolved: requestId });
-  await assert.rejects(
-    client.call('respond', { requestId, allow: false }),
-    (error: RemoteCallError) => error.code === 'ENDED',
-  );
-  // Revoking ends the stream with a word why and stops the key working.
+  await assert.rejects(client.call('respond', { requestId, allow: false }), code('ENDED'));
+  // Revoking ends the stream with a word why, and the relay lets the device in no more.
   const device = client.credential.deviceId;
   await lab.service.revoke(device);
-  await until(() => received.some((event) => event.type === 'closed'));
-  assert.deepEqual(received.at(-1), { type: 'closed', reason: 'revoked' });
   await following;
-  await assert.rejects(
-    client.call('hello', {}),
-    (error: RemoteCallError) => error.code === 'UNAUTHORIZED',
-  );
+  assert.deepEqual(received.at(-1), { type: 'closed', reason: 'revoked' });
+  await assert.rejects(client.call('hello', {}), code('UNAUTHORIZED'));
   abort.abort();
+  client.close();
+});
+
+test('turned off or closed, the desktop is offline to its devices until it returns', async (t) => {
+  const lab = await fixture(t);
+  await lab.enable();
+  const client = await lab.paired();
+  const received: RemoteEvent[] = [];
+  const following = client.events((event) => received.push(event));
+  await until(() => received.some((event) => event.type === 'ready'), 'the stream');
+  await lab.service.configure({ enabled: false });
+  await following;
+  assert.deepEqual(received.at(-1), { type: 'closed', reason: 'off' });
+  await assert.rejects(client.call('hello', {}), code('OFFLINE'));
+  // Back on, the same connection reaches it again.
+  await lab.enable();
+  let hello: Awaited<ReturnType<RemoteClient['call']>> | undefined;
+  for (let attempt = 0; attempt < 50 && !hello; attempt++)
+    hello = await client.call('hello', {}).catch(async (error: RemoteCallError) => {
+      assert.equal(error.code, 'OFFLINE');
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return undefined;
+    });
+  assert.ok(hello);
+  // A stream that loses its connection fails, so the client follows again.
+  const heard: RemoteEvent[] = [];
+  const lost = client.events((event) => heard.push(event));
+  await until(() => heard.length > 0, 'the stream');
+  lab.relay.dropAll();
+  await assert.rejects(lost, code('NETWORK'));
+  client.close();
 });
 
 test('an event stream line cannot be replayed, dropped or moved', async (t) => {
   const lab = await fixture(t);
   await lab.enable();
   const client = await lab.paired();
+  const secret = fromBase64Url(client.credential.key)!;
+  const socket = raw(lab.relay, client.base, relayToken(secret));
+  await until(() => socket.frames.some((frame) => frame.t === 'ready'), 'the connection');
   const call = client.sealCall('events', {});
-  const subscribe = () =>
-    fetch(`${lab.base}/v1/events`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-irori-device': client.credential.deviceId },
-      body: call.body,
-    });
-  const first = await subscribe();
-  assert.equal(first.status, 200);
+  const subscribe = { v: remoteProtocol, type: 'events', rid: call.id, sealed: call.sealed };
+  socket.send(subscribe);
+  await until(() => socket.answers().length > 0, 'the first event');
   // The same subscription sent again is refused.
-  assert.equal((await subscribe()).status, 409);
-  const reader = first.body!.pipeThrough(new TextDecoderStream()).getReader();
-  const { value } = await reader.read();
-  const frame = JSON.parse(value!.split('\n')[0]) as { seq: number; sealed: string };
-  const key = deriveKey(fromBase64Url(client.credential.key)!, 'answer');
+  socket.send(subscribe);
+  await until(() => socket.answers().some((answer) => answer.type === 'error'), 'the refusal');
+  const [frame, refusal] = socket.answers() as [
+    { seq: number; sealed: string; stream: string },
+    { error: { code: string } },
+  ];
+  assert.equal(refusal.error.code, 'CONFLICT');
+  const key = deriveKey(secret, 'answer');
   const label = (seq: number) => remoteLabels.event(client.credential.deviceId, call.id, seq);
   assert.equal(frame.seq, 0);
+  assert.equal(frame.stream, call.id);
   assert.match(open(key, frame.sealed, label(0))!, /"ready"/);
   assert.equal(open(key, frame.sealed, label(1)), undefined);
-  await reader.cancel();
+  socket.close();
+  client.close();
 });
 
 test('remote control comes back on at startup with its devices', async (t) => {
@@ -378,23 +556,43 @@ test('remote control comes back on at startup with its devices', async (t) => {
   await lab.enable();
   const client = await lab.paired();
   await lab.service.close();
-  const restarted = new RemoteControlService(lab.data, lab.host, lab.options);
-  await restarted.init();
-  t.after(() => restarted.close());
-  assert.equal(restarted.status().state, 'listening');
-  assert.equal((await client.call('hello', {})).device.name, 'Phone fixture');
+  const restarted = await lab.start();
+  await until(() => restarted.status().state === 'online', 'the restart');
+  const fresh = new RemoteClient(client.base, client.credential, lab.client);
+  assert.equal((await fresh.call('hello', {})).device.name, 'Phone fixture');
   const saved = JSON.parse(
     await readFile(path.join(lab.data, 'remote-control', 'state.json'), 'utf8'),
   ) as { devices: { key: string }[] };
   assert.equal(saved.devices.length, 1);
-  // A desktop whose chosen address is gone says so instead of listening elsewhere.
-  const moved = new RemoteControlService(lab.data, lab.host, {
-    ...lab.options,
-    addresses: () => [],
-  });
-  await restarted.close();
-  await moved.init();
-  t.after(() => moved.close());
-  assert.equal(moved.status().state, 'failed');
-  assert.match(moved.status().error!, /not on this device/);
+  client.close();
+  fresh.close();
+});
+
+test('the settings of the version that listened on an address start over, off', async (t) => {
+  const lab = await fixture(t);
+  const file = path.join(lab.root, 'listener', 'remote-control', 'state.json');
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(
+    file,
+    JSON.stringify({
+      version: 1,
+      enabled: true,
+      address: '100.101.2.3',
+      port: 47213,
+      devices: [
+        {
+          id: randomUUID(),
+          name: 'Phone',
+          key: 'A'.repeat(43),
+          pairedAt: '2026-12-01T00:00:00.000Z',
+        },
+      ],
+    }),
+  );
+  const service = await lab.start(path.join(lab.root, 'listener'));
+  const status = service.status();
+  assert.equal(status.enabled, false);
+  assert.equal(status.state, 'off');
+  assert.deepEqual(status.devices, []);
+  assert.match(status.notice!, /now connects through a relay/);
 });

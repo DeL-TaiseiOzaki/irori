@@ -6,10 +6,10 @@ import { sha256 } from '@noble/hashes/sha2.js';
  * The sealing every remote control message goes through (ADR 092). The phone and
  * the desktop share a key from pairing; each message is XChaCha20-Poly1305 with a
  * random 24-byte nonce and associated data naming what the message is, so a
- * sealed message cannot be read on plain HTTP, changed, or replayed as another
- * kind of message. Pure JavaScript: a page loaded over plain HTTP has no
- * WebCrypto (`crypto.subtle`), only `crypto.getRandomValues`. Imported by the
- * desktop and by the phone's page, so it uses neither Node nor DOM APIs.
+ * sealed message cannot be read by the relay that carries it (ADR 096), changed,
+ * or replayed as another kind of message. Pure JavaScript, so React Native's
+ * engine, which has no WebCrypto (`crypto.subtle`), runs it too. Imported by the
+ * desktop, the phone's page and the app, so it uses neither Node nor DOM APIs.
  */
 export const remoteProtocol = 1;
 const encoder = new TextEncoder();
@@ -62,8 +62,14 @@ export function fromBase64Url(text: string): Uint8Array | undefined {
   return out;
 }
 
-/** A key for one purpose from a shared secret: pairing, the phone's calls, the desktop's answers. */
-export function deriveKey(secret: Uint8Array, purpose: 'pairing' | 'call' | 'answer'): Uint8Array {
+/**
+ * A key for one purpose from a shared secret: pairing, the phone's calls, the desktop's
+ * answers, and the token that lets the phone into the desktop's room on the relay.
+ */
+export function deriveKey(
+  secret: Uint8Array,
+  purpose: 'pairing' | 'call' | 'answer' | 'relay',
+): Uint8Array {
   return hkdf(
     sha256,
     secret,
@@ -110,19 +116,77 @@ export function open(key: Uint8Array, sealed: string, label: string): string | u
   }
 }
 
-/** A pairing link's fragment: `#p=<pairing id>.<secret>`; the secret never reaches a server. */
-export function pairingFragment(pairingId: string, secret: Uint8Array) {
-  return `#p=${pairingId}.${toBase64Url(secret)}`;
+/**
+ * The token a client shows the relay to enter the desktop's room (ADR 096): derived from the
+ * pairing secret or the device key, so the relay, which keeps only its hash, learns neither.
+ */
+export function relayToken(secret: Uint8Array): string {
+  return toBase64Url(deriveKey(secret, 'relay'));
 }
-export function readPairingFragment(
-  hash: string,
-): { pairingId: string; secret: Uint8Array } | undefined {
-  const found = /^#p=([A-Za-z0-9_-]{16,64})\.([A-Za-z0-9_-]{43})$/.exec(hash);
-  const secret = found && fromBase64Url(found[2]);
-  return found && secret?.length === remoteKeyLength ? { pairingId: found[1], secret } : undefined;
+/** What the desktop tells the relay to expect: SHA-256 of the token's text, base64url. */
+export function relayTokenHash(token: string): string {
+  return toBase64Url(sha256(encoder.encode(token)));
 }
 
-/** A random UUID (version 4). `crypto.randomUUID` exists only on secure pages, which plain HTTP is not. */
+/**
+ * The relay's address as a link carries it: `wss://` and a host, or `ws://` to this computer
+ * for development. Anything else is refused, so a link cannot send a client in the clear.
+ */
+export function readRelayOrigin(text: string): string | undefined {
+  const found =
+    /^(?:wss:\/\/[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|ws:\/\/(?:localhost|127\.0\.0\.1|\[::1\]))(?::(\d{1,5}))?$/.exec(
+      text,
+    );
+  if (!found) return undefined;
+  if (found[1] !== undefined && (Number(found[1]) < 1 || Number(found[1]) > 65535)) return undefined;
+  return text.toLowerCase();
+}
+
+/** A desktop's room on the relay: a random 16-byte id, base64url. */
+export const relayRoomPattern = /^[A-Za-z0-9_-]{22}$/;
+/** Where a phone or page connects to reach a desktop. */
+export function relayDeviceUrl(relay: string, hostId: string) {
+  return `${relay}/v1/device/${hostId}`;
+}
+/** Where the desktop connects to wait for its phones. */
+export function relayHostUrl(relay: string, hostId: string) {
+  return `${relay}/v1/host/${hostId}`;
+}
+
+export interface PairingCode {
+  /** The relay's origin, `wss://…`. */
+  relay: string;
+  /** The desktop's room on it. */
+  hostId: string;
+  pairingId: string;
+  secret: Uint8Array;
+}
+
+/**
+ * A pairing link's fragment: `#r=<relay>&h=<room>&p=<pairing id>.<secret>`. A fragment never
+ * reaches a server, so the page that opens the link does not learn the secret either.
+ */
+export function pairingFragment(code: PairingCode) {
+  return `#r=${encodeURIComponent(code.relay)}&h=${code.hostId}&p=${code.pairingId}.${toBase64Url(code.secret)}`;
+}
+export function readPairingFragment(hash: string): PairingCode | undefined {
+  const found = /^#r=([^&#]{1,300})&h=([A-Za-z0-9_-]{22})&p=([A-Za-z0-9_-]{16,64})\.([A-Za-z0-9_-]{43})$/.exec(
+    hash,
+  );
+  if (!found) return undefined;
+  let relay: string | undefined;
+  try {
+    relay = readRelayOrigin(decodeURIComponent(found[1]));
+  } catch {
+    return undefined;
+  }
+  const secret = fromBase64Url(found[4]);
+  return relay && secret?.length === remoteKeyLength
+    ? { relay, hostId: found[2], pairingId: found[3], secret }
+    : undefined;
+}
+
+/** A random UUID (version 4), made here because React Native's engine has no `crypto.randomUUID`. */
 export function randomId(): string {
   const bytes = randomBytes(16);
   bytes[6] = (bytes[6] & 0x0f) | 0x40;

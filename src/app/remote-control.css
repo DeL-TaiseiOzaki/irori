@@ -34,9 +34,6 @@
 .remote-pairing [role='timer'] {
   font-variant-numeric: tabular-nums;
 }
-.remote-port {
-  width: 96px;
-}
 /* A device that follows this computer now: a filled dot, no colour, as normal. */
 .remote-device-name {
   display: inline-flex;

@@ -1,4 +1,4 @@
-import { readPairingFragment } from '../domain/remote-envelope';
+import { readPairingFragment, type PairingCode } from '../domain/remote-envelope';
 import { appendConversationEvents, mergeHeldEvents } from '../domain/event-merge';
 import { eventTarget } from '../domain/event-target';
 import { clipStart } from '../domain/clip-text';
@@ -14,13 +14,17 @@ import { pairDevice, RemoteCallError, RemoteClient, type RemoteCredential } from
 import { replyParts } from './rich-text';
 
 /*
- * The page a paired phone opens (ADR 092). It follows the desktop's vault agents
+ * The page a paired phone opens (ADR 092), served by the website and connected to
+ * the desktop through the relay (ADR 096). It follows the desktop's vault agents
  * and steers them: what waits for an answer, what runs, each vault's
  * conversations, one conversation live with its requests and an instruction box.
  * Everything an agent wrote is shown as text, never as markup.
  */
 
-const storageKey = 'irori.remote.v1';
+/** The pairing this browser keeps: the device's credential and the desktop's room. */
+type Pairing = RemoteCredential & { base: string };
+const storageKey = 'irori.remote.v2';
+const roomUrl = /^wss?:\/\/[^/\s]+\/v1\/device\/[A-Za-z0-9_-]{22}$/;
 const root = document.getElementById('app')!;
 let language: 'ja' | 'en' = navigator.language.toLowerCase().startsWith('ja') ? 'ja' : 'en';
 const L = (ja: string, en: string) => (language === 'ja' ? ja : en);
@@ -94,12 +98,14 @@ interface View {
 }
 
 const state = {
-  credential: undefined as RemoteCredential | undefined,
+  credential: undefined as Pairing | undefined,
   client: undefined as RemoteClient | undefined,
   hello: undefined as RemoteHello | undefined,
   activity: { runs: [], requests: [] } as RemoteActivity,
   connected: false,
   closed: undefined as 'off' | undefined,
+  /** The desktop is not connected to the relay: irori is closed, asleep, or remote control is off. */
+  offline: false,
   rows: new Map<string, ConversationSummary[]>(),
   view: undefined as View | undefined,
   abort: undefined as AbortController | undefined,
@@ -107,15 +113,15 @@ const state = {
   lastFrame: 0,
 };
 
-function loadCredential(): RemoteCredential | undefined {
+function loadCredential(): Pairing | undefined {
   try {
-    const saved = JSON.parse(localStorage.getItem(storageKey) ?? 'null') as RemoteCredential | null;
-    return saved?.deviceId && saved.key ? saved : undefined;
+    const saved = JSON.parse(localStorage.getItem(storageKey) ?? 'null') as Pairing | null;
+    return saved?.deviceId && saved.key && roomUrl.test(saved.base ?? '') ? saved : undefined;
   } catch {
     return undefined;
   }
 }
-function saveCredential(credential: RemoteCredential | undefined) {
+function saveCredential(credential: Pairing | undefined) {
   try {
     if (credential) localStorage.setItem(storageKey, JSON.stringify(credential));
     else localStorage.removeItem(storageKey);
@@ -162,8 +168,8 @@ function frame(
 ) {
   const status = state.connected
     ? { class: 'online', label: L('接続中', 'Connected') }
-    : state.closed === 'off'
-      ? { class: 'offline', label: L('オフ', 'Off') }
+    : state.closed === 'off' || state.offline
+      ? { class: 'offline', label: L('オフライン', 'Offline') }
       : { class: 'waiting', label: L('再接続中', 'Reconnecting') };
   const parts: Child[] = [
     h(
@@ -192,7 +198,16 @@ function frame(
         h('span', { class: 'link-label' }, status.label),
       ),
     ),
-    !state.connected && state.closed === 'off'
+    !state.connected && state.offline && state.closed !== 'off'
+      ? h(
+          'p',
+          { class: 'banner' },
+          L(
+            'パソコンの irori につながっていません。irori が閉じているか、スリープ中か、リモート操作がオフです。つながると再接続します。',
+            'irori on the computer is not connected: it is closed, asleep, or remote control is off. This page reconnects when it is back.',
+          ),
+        )
+      : !state.connected && state.closed === 'off'
       ? h(
           'p',
           { class: 'banner' },
@@ -225,7 +240,7 @@ function guessName() {
   return L('このデバイス', 'This device');
 }
 
-function showPairing(pairing?: { pairingId: string; secret: Uint8Array }, notice?: string) {
+function showPairing(pairing?: PairingCode, notice?: string) {
   if (!pairing) {
     root.replaceChildren(
       h(
@@ -263,7 +278,7 @@ function showPairing(pairing?: { pairingId: string; secret: Uint8Array }, notice
       onsubmit: (event: Event) => {
         event.preventDefault();
         button.disabled = true;
-        void pairDevice(location.origin, pairing, name.value.trim() || guessName())
+        void pairDevice(pairing, name.value.trim() || guessName())
           .then((credential) => {
             saveCredential(credential);
             history.replaceState(null, '', '#/');
@@ -289,8 +304,8 @@ function showPairing(pairing?: { pairingId: string; secret: Uint8Array }, notice
         'p',
         {},
         L(
-          `${location.host} の irori を、このデバイスから操作できるようにします。名前はパソコンの設定に表示されます。`,
-          `This device will be able to control irori at ${location.host}. The name is shown in irori’s settings.`,
+          'QR コードを表示したパソコンの irori を、このデバイスから操作できるようにします。名前はパソコンの設定に表示されます。',
+          'This device will be able to control irori on the computer that showed the QR code. The name is shown in irori’s settings.',
         ),
       ),
       form,
@@ -301,6 +316,7 @@ function showPairing(pairing?: { pairingId: string; secret: Uint8Array }, notice
 
 function unpaired(notice: string) {
   state.abort?.abort();
+  state.client?.close();
   state.client = undefined;
   state.credential = undefined;
   saveCredential(undefined);
@@ -321,6 +337,11 @@ function follow() {
         await client.events(onRemoteEvent, abort.signal);
         delay = 1000;
       } catch (error) {
+        const offline = error instanceof RemoteCallError && error.code === 'OFFLINE';
+        if (offline !== state.offline) {
+          state.offline = offline;
+          if (!state.connected) void show();
+        }
         if (error instanceof RemoteCallError && error.code === 'UNAUTHORIZED')
           return unpaired(
             L(
@@ -352,6 +373,7 @@ function onRemoteEvent(event: RemoteEvent) {
   switch (event.type) {
     case 'ready': {
       state.connected = true;
+      state.offline = false;
       state.closed = undefined;
       state.activity = event.activity;
       void refresh();
@@ -1134,9 +1156,9 @@ async function loadConversation(view: View) {
 // ---------------------------------------------------------------------------
 // Start
 
-function start(credential: RemoteCredential) {
+function start(credential: Pairing) {
   state.credential = credential;
-  state.client = new RemoteClient(location.origin, credential);
+  state.client = new RemoteClient(credential.base, credential);
   void show();
   follow();
 }
@@ -1153,6 +1175,7 @@ window.addEventListener('hashchange', () => {
   const pairing = takePairing();
   if (!pairing) return void show();
   state.abort?.abort();
+  state.client?.close();
   state.client = undefined;
   showPairing(pairing);
 });

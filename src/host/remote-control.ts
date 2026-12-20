@@ -1,7 +1,4 @@
-import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
-import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { ConversationRow, Conversation } from '../domain/conversation';
@@ -14,6 +11,10 @@ import {
   open,
   pairingFragment,
   randomBytes,
+  readRelayOrigin,
+  relayHostUrl,
+  relayToken,
+  relayTokenHash,
   remoteKeyLength,
   remoteLabels,
   remoteProtocol,
@@ -21,21 +22,21 @@ import {
   toBase64Url,
 } from '../domain/remote-envelope';
 import {
-  remoteAddressKind,
   remoteCall,
   remoteControlInput,
-  remoteDefaultPort,
   remoteDeviceLimit,
   remoteDeviceName,
   remoteEventLimit,
   remoteEventOf,
   remoteInputs,
+  remotePageDefault,
   remotePairRequest,
   remotePairingMinutes,
+  remoteRelayDefault,
+  remoteRequestFrame,
+  remoteSnapshotBytes,
   remoteTextLimit,
-  remoteUrlHost,
   type RemoteActivity,
-  type RemoteAddress,
   type RemoteControlInput,
   type RemoteControlStatus,
   type RemoteConversation,
@@ -44,6 +45,8 @@ import {
   type RemotePaired,
   type RemotePairing,
   type RemoteReply,
+  type RemoteRequestFrame,
+  type RemoteResponseFrame,
   type RemoteResults,
   type RemoteVault,
 } from '../domain/remote-control';
@@ -55,6 +58,7 @@ import {
   type AgentInfo,
   type StartRun,
 } from '../domain/types';
+import type { SocketFactory } from '../remote-control/protocol';
 import {
   entryName,
   readableEntries,
@@ -62,6 +66,7 @@ import {
   writeLocalJson,
   type RecordRead,
 } from './local-json';
+import { RelayLink, type RelayEntry, type RelayInbound, type RelayPeer } from './remote-relay';
 import { SerialQueue } from './serial-queue';
 
 /**
@@ -88,26 +93,46 @@ export interface RemoteControlHost {
 }
 
 export interface RemoteControlOptions {
-  /** The folder of the phone's page: index.html, app.js, app.css and the rest. */
-  assets: string;
-  /** This device's addresses; the system's by default. */
-  addresses?: () => RemoteAddress[];
+  /** The relay's origin, `wss://…`; irori's own by default. */
+  relay?: string;
+  /** The page a pairing link opens; the website's by default. */
+  page?: string;
+  /** Opens the WebSocket to the relay; the platform's by default. */
+  socket?: SocketFactory;
   now?: () => number;
-  /** Called when what the settings show changes: a pairing, a device, the listener. */
+  /** Waits before connecting to the relay again, doubling up to the second value. */
+  retry?: [first: number, max: number];
+  /** Called when what the settings show changes: a pairing, a device, the connection. */
   onChange?: () => void;
+}
+
+/**
+ * The relay and page development chooses: `IRORI_REMOTE_RELAY` (`wss://…`, or `ws://` to this
+ * computer) and `IRORI_REMOTE_PAGE` (`https://…`, or `http://` to this computer). A value that
+ * is not one of those is ignored, so irori never pairs through an address in the clear.
+ */
+export function remoteControlEndpoints(env: Record<string, string | undefined>) {
+  const relay = env.IRORI_REMOTE_RELAY && readRelayOrigin(env.IRORI_REMOTE_RELAY);
+  const page =
+    env.IRORI_REMOTE_PAGE &&
+    /^(?:https:\/\/[^\s#]+|http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?\/[^\s#]*)$/.test(
+      env.IRORI_REMOTE_PAGE,
+    )
+      ? env.IRORI_REMOTE_PAGE
+      : undefined;
+  return { ...(relay && { relay }), ...(page && { page }) };
 }
 
 class RemoteError extends Error {
   constructor(
     public readonly code: string,
-    public readonly status: number,
     message: string,
   ) {
     super(message);
   }
 }
-function problem(code: string, status: number, message: string): never {
-  throw new RemoteError(code, status, message);
+function problem(code: string, message: string): never {
+  throw new RemoteError(code, message);
 }
 
 const date = z.iso.datetime();
@@ -124,14 +149,21 @@ const deviceRecord = z
 type DeviceRecord = z.infer<typeof deviceRecord>;
 const storedState = z
   .object({
-    version: z.literal(1),
+    version: z.literal(2),
     enabled: z.boolean(),
-    address: z.string().min(1).max(64).optional(),
-    port: z.number().int().min(1024).max(65535),
+    /** This computer's room on the relay, and the token that claimed it. */
+    room: z
+      .object({
+        id: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
+        token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+      })
+      .optional(),
     devices: z.array(deviceRecord).max(remoteDeviceLimit),
   })
   .loose();
 type StoredState = z.infer<typeof storedState>;
+/** The settings of the version that listened on an address (ADR 092), before the relay. */
+const listenerState = z.object({ version: z.literal(1) }).loose();
 /** The saved settings; a paired device this version cannot read is left out, the others stay. */
 function readState(value: unknown): RecordRead<StoredState> {
   const whole = storedState.safeParse(value);
@@ -146,10 +178,7 @@ function readState(value: unknown): RecordRead<StoredState> {
   if (!rest.success || !devices) return undefined;
   return { value: { ...rest.data, devices: devices.value }, dropped: devices.dropped };
 }
-const envelope = z.object({ v: z.literal(remoteProtocol), sealed: z.string().max(512 * 1024) });
-const pairEnvelope = envelope.extend({ pairing: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/) });
 
-const bodyLimit = 256 * 1024;
 /** How far the phone's clock may be from the desktop's. */
 const clockWindow = 5 * 60_000;
 /** How long a reply is kept so the same call, sent again, gets it rather than acting twice. */
@@ -159,75 +188,46 @@ const streamsPerDevice = 3;
 const pingInterval = 20_000;
 const pairingFailures = 5;
 const lastSeenWrite = 10 * 60_000;
-const assetTypes: Record<string, string> = {
-  'index.html': 'text/html; charset=utf-8',
-  'app.js': 'text/javascript; charset=utf-8',
-  'app.css': 'text/css; charset=utf-8',
-  'icon.png': 'image/png',
-  'manifest.webmanifest': 'application/manifest+json',
-  'licenses.txt': 'text/plain; charset=utf-8',
-};
-const securityHeaders = {
-  'content-security-policy':
-    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-  'x-content-type-options': 'nosniff',
-  'referrer-policy': 'no-referrer',
-  'cross-origin-resource-policy': 'same-origin',
-  'x-frame-options': 'DENY',
-};
-
-/** The system's network addresses a phone could reach, loopback included for checking. */
-export function systemAddresses(): RemoteAddress[] {
-  const found: RemoteAddress[] = [];
-  for (const [name, list] of Object.entries(os.networkInterfaces()))
-    for (const item of list ?? []) {
-      const family = item.family === 'IPv6' ? 6 : 4;
-      // A link-local address needs its interface named in the URL, which browsers refuse.
-      if (family === 6 && /^fe80:/i.test(item.address)) continue;
-      found.push({
-        address: item.address,
-        family,
-        interface: name,
-        kind: remoteAddressKind(item.address, family),
-      });
-    }
-  const order = { private: 0, tailscale: 1, other: 2, loopback: 3 };
-  return found.sort((a, b) => order[a.kind] - order[b.kind] || a.family - b.family);
-}
 
 interface Stream {
   deviceId: string;
+  /** The relay connection that follows it. */
+  conn: string;
   id: string;
   key: Uint8Array;
   seq: number;
-  response: http.ServerResponse;
   timer: ReturnType<typeof setInterval>;
 }
 
 /**
- * Remote control (ADR 092): an HTTP listener on an address of this device the
- * person chose, off until they turn it on. It serves the phone's page, pairs a
- * device with a one-time code shown as a QR code, and answers sealed calls from
- * paired devices with what the window's agent columns do: list conversations,
- * read one, send an instruction, answer a request, stop a run.
+ * Remote control (ADR 092, ADR 096): off until the person turns it on. Then this
+ * computer keeps a connection to its room on the relay, pairs a device with a
+ * one-time code shown as a QR code, and answers sealed calls from paired devices
+ * with what the window's agent columns do: list conversations, read one, send an
+ * instruction, answer a request, stop a run.
  */
 export class RemoteControlService {
   private readonly file: string;
   private readonly queue = new SerialQueue();
-  private readonly addresses: () => RemoteAddress[];
   private readonly now: () => number;
-  private state: StoredState = {
-    version: 1,
-    enabled: false,
-    port: remoteDefaultPort,
-    devices: [],
-  };
-  private server?: http.Server;
-  private listening?: { address: string; port: number };
-  private failure?: string;
+  private readonly relay: string;
+  private readonly page: string;
+  private state: StoredState = { version: 2, enabled: false, devices: [] };
+  private link?: RelayLink;
+  /** The relay refused this room or gave it to another irori; turned on again, a new room is made. */
+  private lost = false;
   /** What was left out of the saved settings as they were read, and where the file was kept. */
   private damaged?: string;
-  private pairing?: { id: string; key: Uint8Array; expiresAt: number; failures: number };
+  private pairing?: {
+    id: string;
+    key: Uint8Array;
+    hash: string;
+    expiresAt: number;
+    failures: number;
+    timer: ReturnType<typeof setTimeout>;
+  };
+  /** The clients connected to the room now, by the relay's connection id. */
+  private readonly peers = new Map<string, RelayPeer>();
   private readonly streams = new Set<Stream>();
   private readonly replies = new Map<string, Map<string, { at: number; body: Promise<string> }>>();
   private readonly lastSeenSaved = new Map<string, number>();
@@ -235,49 +235,67 @@ export class RemoteControlService {
   private readonly requests = new Map<string, RemoteActivity['requests'][number]>();
   /** Conversations a remote client queued an instruction in, which it sends on at a run's end. */
   private readonly queuedHere = new Map<string, string>();
-  private assetCache = new Map<string, Buffer>();
 
   constructor(
     dataDir: string,
     private readonly host: RemoteControlHost,
-    private readonly options: RemoteControlOptions,
+    private readonly options: RemoteControlOptions = {},
   ) {
     this.file = path.join(dataDir, 'remote-control', 'state.json');
-    this.addresses = options.addresses ?? systemAddresses;
     this.now = options.now ?? Date.now;
+    this.relay = options.relay ?? remoteRelayDefault;
+    this.page = options.page ?? remotePageDefault;
   }
 
-  /** Reads the saved settings and listens again when remote control was left on. */
+  /** Reads the saved settings and connects again when remote control was left on. */
   async init(): Promise<void> {
+    let fromListener = false;
     // A file that cannot be read is set aside, never written over, and the page says so.
-    this.state = await readRecord(this.file, this.state, readState, {
-      damaged: (record) => {
-        const kept = record.backup ? path.basename(record.backup) : '';
-        this.damaged = record.dropped?.length
-          ? t(
-              `保存してあったリモート操作の設定のうち、デバイス ${record.dropped.join('、')} を読めませんでした。元のファイルは ${kept} として残してあります。そのデバイスはペアリングし直してください。`,
-              `irori could not read the paired device ${record.dropped.join(', ')} in the saved remote control settings. The original file is kept as ${kept}. Pair that device again.`,
-            )
-          : t(
-              `保存してあったリモート操作の設定（remote-control/state.json）を読めなかったため、既定の設定から始めます。元のファイルは ${kept} として残してあります。デバイスはペアリングし直してください。`,
-              `irori could not read the saved remote control settings (remote-control/state.json) and starts from the defaults. The original file is kept as ${kept}. Pair your devices again.`,
-            );
+    this.state = await readRecord(
+      this.file,
+      this.state,
+      (value) => {
+        // The settings of the listener version name no relay room: they start over, off.
+        if (listenerState.safeParse(value).success) {
+          fromListener = true;
+          return { value: { version: 2, enabled: false, devices: [] } };
+        }
+        return readState(value);
       },
-    });
-    if (this.state.enabled) await this.listen();
+      {
+        damaged: (record) => {
+          const kept = record.backup ? path.basename(record.backup) : '';
+          this.damaged = record.dropped?.length
+            ? t(
+                `保存してあったリモート操作の設定のうち、デバイス ${record.dropped.join('、')} を読めませんでした。元のファイルは ${kept} として残してあります。そのデバイスはペアリングし直してください。`,
+                `irori could not read the paired device ${record.dropped.join(', ')} in the saved remote control settings. The original file is kept as ${kept}. Pair that device again.`,
+              )
+            : t(
+                `保存してあったリモート操作の設定（remote-control/state.json）を読めなかったため、既定の設定から始めます。元のファイルは ${kept} として残してあります。デバイスはペアリングし直してください。`,
+                `irori could not read the saved remote control settings (remote-control/state.json) and starts from the defaults. The original file is kept as ${kept}. Pair your devices again.`,
+              );
+        },
+      },
+    );
+    if (fromListener)
+      this.damaged = t(
+        'リモート操作はリレーを通してつながるようになりました。ネットワークを選ぶ必要はありません。オンにして、デバイスをペアリングし直してください。',
+        'Remote control now connects through a relay, with no network to choose. Turn it on and pair your devices again.',
+      );
+    if (this.state.enabled) this.connect();
   }
 
   status(): RemoteControlStatus {
-    const connected = new Set([...this.streams].map((stream) => stream.deviceId));
+    const connected = new Set(
+      [...this.peers.values()].filter((item) => item.kind === 'device').map((item) => item.id),
+    );
     const pairing = this.livePairing();
+    const link = this.link;
     return {
       enabled: this.state.enabled,
-      state: this.listening ? 'listening' : this.failure ? 'failed' : 'off',
-      ...(this.failure && { error: this.failure }),
-      ...(this.state.address && { address: this.state.address }),
-      port: this.state.port,
-      ...(this.listening && { url: this.url() }),
-      addresses: this.addresses(),
+      state: link?.state ?? 'off',
+      ...(link?.error && { error: link.error }),
+      relay: new URL(this.relay.replace(/^ws/, 'http')).host,
       devices: this.state.devices.map((device) => ({
         id: device.id,
         name: device.name,
@@ -290,93 +308,98 @@ export class RemoteControlService {
     };
   }
 
-  /** Turns remote control on or off, or moves it to another address or port. */
+  /** Turns remote control on or off. */
   async configure(value: RemoteControlInput): Promise<RemoteControlStatus> {
     const input = remoteControlInput.parse(value);
+    // Turned on again after the relay refused the room, this computer takes a new one: the
+    // devices paired to the old room cannot reach the new one and are paired again.
+    const fresh = input.enabled && this.lost;
+    if (fresh) this.lost = false;
     await this.queue.run(async () => {
-      const address = input.address ?? this.state.address ?? this.addresses()[0]?.address;
-      if (input.enabled && !address)
-        problem(
-          'NO_ADDRESS',
-          400,
-          t(
-            'このデバイスにネットワークのアドレスがありません。',
-            'This device has no network address.',
-          ),
-        );
-      if (input.enabled && !this.addresses().some((item) => item.address === address))
-        problem(
-          'NO_ADDRESS',
-          400,
-          t(
-            'そのアドレスはこのデバイスにありません。',
-            'That address does not belong to this device.',
-          ),
-        );
       this.state = {
         ...this.state,
         enabled: input.enabled,
-        ...(address && { address }),
-        port: input.port ?? this.state.port,
+        ...(input.enabled &&
+          (!this.state.room || fresh) && {
+            room: { id: toBase64Url(randomBytes(16)), token: toBase64Url(randomBytes(32)) },
+          }),
+        ...(fresh && { devices: [] }),
       };
       await writeLocalJson(this.file, this.state);
     });
-    await this.stop('off');
-    if (this.state.enabled) await this.listen();
+    this.disconnect('off');
+    if (this.state.enabled) this.connect();
     this.changed();
     return this.status();
   }
 
   /** A one-time pairing code for one device, good for a few minutes; it replaces any other. */
   pair(): RemotePairing {
-    if (!this.listening)
+    const room = this.state.room;
+    if (!this.state.enabled || !room || this.link?.state !== 'online')
       problem(
         'OFF',
-        409,
-        t('リモート操作をオンにしてからペアリングしてください。', 'Turn remote control on first.'),
+        t(
+          'リモート操作をオンにして、リレーにつながってからペアリングしてください。',
+          'Turn remote control on and wait until it is connected to the relay.',
+        ),
       );
     if (this.state.devices.length >= remoteDeviceLimit)
       problem(
         'CAPACITY',
-        409,
         t(
           `ペアリングできるデバイスは ${remoteDeviceLimit} 台までです。使わないデバイスを解除してください。`,
           `Up to ${remoteDeviceLimit} devices can be paired. Remove one you no longer use.`,
         ),
       );
+    this.endPairing();
     const id = toBase64Url(randomBytes(16));
     const secret = randomBytes(remoteKeyLength);
     const expiresAt = this.now() + remotePairingMinutes * 60_000;
-    this.pairing = { id, key: deriveKey(secret, 'pairing'), expiresAt, failures: 0 };
+    const hash = relayTokenHash(relayToken(secret));
+    this.pairing = {
+      id,
+      key: deriveKey(secret, 'pairing'),
+      hash,
+      expiresAt,
+      failures: 0,
+      timer: setTimeout(() => {
+        this.endPairing();
+        this.changed();
+      }, expiresAt - this.now()),
+    };
+    this.link.send({ t: 'allow', id, kind: 'pairing', hash, expires: expiresAt });
     this.changed();
     return {
-      url: `${this.url()}/${pairingFragment(id, secret)}`,
+      url: `${this.page}${pairingFragment({ relay: this.relay, hostId: room.id, pairingId: id, secret })}`,
       expiresAt: new Date(expiresAt).toISOString(),
     };
   }
 
   cancelPairing() {
     if (!this.pairing) return;
-    this.pairing = undefined;
+    this.endPairing();
     this.changed();
   }
 
-  /** Forgets a device: its key stops working at once and its open streams end. */
+  /** Forgets a device: its key stops working at once and its connections end. */
   async revoke(id: string): Promise<void> {
     await this.queue.run(async () => {
       if (!this.state.devices.some((device) => device.id === id))
-        problem('NOT_FOUND', 404, t('そのデバイスはありません。', 'No such device.'));
+        problem('NOT_FOUND', t('そのデバイスはありません。', 'No such device.'));
       this.state = { ...this.state, devices: this.state.devices.filter((item) => item.id !== id) };
       await writeLocalJson(this.file, this.state);
     });
     this.replies.delete(id);
     for (const stream of [...this.streams])
       if (stream.deviceId === id) this.endStream(stream, 'revoked');
+    // The relay closes the device's connections, so it cannot even reach the room again.
+    this.link?.send({ t: 'revoke', id });
     this.changed();
   }
 
   async close(): Promise<void> {
-    await this.stop('off');
+    this.disconnect('off');
     await this.queue.idle();
   }
 
@@ -393,67 +416,268 @@ export class RemoteControlService {
   private changed() {
     this.options.onChange?.();
   }
-  private url() {
-    const at = this.listening ?? { address: this.state.address!, port: this.state.port };
-    return `http://${remoteUrlHost(at.address, at.port)}`;
-  }
   private livePairing() {
-    if (this.pairing && this.pairing.expiresAt <= this.now()) this.pairing = undefined;
+    if (this.pairing && this.pairing.expiresAt <= this.now()) this.endPairing();
     return this.pairing;
   }
+  private endPairing() {
+    const pairing = this.pairing;
+    if (!pairing) return;
+    this.pairing = undefined;
+    clearTimeout(pairing.timer);
+    this.link?.send({ t: 'revoke', id: pairing.id });
+  }
 
-  private async listen() {
-    this.failure = undefined;
-    const address = this.state.address;
-    const port = this.state.port;
-    if (!address || !this.addresses().some((item) => item.address === address)) {
-      this.failure = t(
-        '選んだアドレスが今このデバイスにありません。ネットワークを確認するか、別のアドレスを選んでください。',
-        'The chosen address is not on this device now. Check the network or choose another address.',
-      );
-      return;
-    }
-    const server = http.createServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, (q, r) => {
-      void this.answer(q, r).catch((error) => this.replyError(r, error));
-    });
-    server.on('clientError', (_error, socket) => socket.destroy());
-    try {
-      await new Promise<void>((resolve, reject) => {
-        server.once('error', reject);
-        server.listen(port, address, () => {
-          server.off('error', reject);
-          resolve();
-        });
+  /** Who the room lets in: every paired device, and the pairing code on show. */
+  private allowed(): RelayEntry[] {
+    const entries: RelayEntry[] = this.state.devices.map((device) => ({
+      id: device.id,
+      kind: 'device',
+      hash: relayTokenHash(relayToken(fromBase64Url(device.key)!)),
+    }));
+    const pairing = this.livePairing();
+    if (pairing)
+      entries.push({
+        id: pairing.id,
+        kind: 'pairing',
+        hash: pairing.hash,
+        expires: pairing.expiresAt,
       });
-      this.server = server;
-      this.listening = { address, port };
-    } catch (error) {
-      server.close();
-      const code = (error as NodeJS.ErrnoException).code;
-      this.failure =
-        code === 'EADDRINUSE'
-          ? t(
-              `ポート ${port} は別のアプリが使っています。別のポートを選んでください。`,
-              `Port ${port} is in use by another app. Choose another port.`,
-            )
-          : t(
-              `${remoteUrlHost(address, port)} で待ち受けできませんでした。`,
-              `Could not listen on ${remoteUrlHost(address, port)}.`,
-            ) + (code ? ` (${code})` : '');
+    return entries;
+  }
+
+  private connect() {
+    const room = this.state.room;
+    if (!room) return;
+    this.link = new RelayLink({
+      url: relayHostUrl(this.relay, room.id),
+      token: room.token,
+      allow: () => this.allowed(),
+      onFrame: (frame) => this.receive(frame),
+      onState: () => {
+        if (this.link?.state === 'failed') this.lost = true;
+        // A dropped connection takes its clients' streams with it.
+        if (this.link?.state !== 'online') this.forgetPeers();
+        this.changed();
+      },
+      ...(this.options.socket && { socket: this.options.socket }),
+      ...(this.options.retry && { retry: this.options.retry }),
+    });
+    this.link.start();
+  }
+
+  private disconnect(reason: 'off') {
+    this.endPairing();
+    for (const stream of [...this.streams]) this.endStream(stream, reason);
+    const link = this.link;
+    this.link = undefined;
+    link?.stop();
+    this.forgetPeers();
+  }
+
+  private forgetPeers() {
+    for (const stream of [...this.streams]) {
+      clearInterval(stream.timer);
+      this.streams.delete(stream);
+    }
+    this.peers.clear();
+  }
+
+  private receive(frame: RelayInbound) {
+    switch (frame.t) {
+      case 'ready':
+        this.peers.clear();
+        for (const item of frame.devices) this.peers.set(item.conn, item);
+        return this.changed();
+      case 'open':
+        this.peers.set(frame.conn, { conn: frame.conn, id: frame.id, kind: frame.kind });
+        return this.changed();
+      case 'gone': {
+        this.peers.delete(frame.conn);
+        for (const stream of [...this.streams])
+          if (stream.conn === frame.conn) {
+            clearInterval(stream.timer);
+            this.streams.delete(stream);
+          }
+        return this.changed();
+      }
+      case 'msg':
+        return void this.answer(frame).catch((error: unknown) =>
+          console.warn('Remote control could not answer a request', String(error)),
+        );
+      case 'error':
+        return console.warn('The relay refused a frame', frame.message);
     }
   }
 
-  private async stop(reason: 'off' | 'revoked') {
-    this.pairing = undefined;
-    for (const stream of [...this.streams]) this.endStream(stream, reason);
-    const server = this.server;
-    this.server = undefined;
-    this.listening = undefined;
-    this.failure = undefined;
-    if (server) {
-      server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+  private reply(conn: string, frame: RemoteResponseFrame) {
+    this.link?.send({ t: 'send', conn, data: JSON.stringify(frame) });
+  }
+
+  private async answer(message: RelayPeer & { data: string }) {
+    const parsed = remoteRequestFrame.safeParse(parseJson(message.data));
+    if (!parsed.success) return;
+    const frame = parsed.data;
+    if (frame.type === 'close') {
+      for (const stream of [...this.streams])
+        if (stream.conn === message.conn && stream.id === frame.stream) this.endStream(stream);
+      return;
     }
+    if (frame.type === 'pair') {
+      if (message.kind !== 'pairing')
+        return this.reply(
+          message.conn,
+          failure(frame.rid, new RemoteError('INVALID_REQUEST', 'Pair with a pairing code.')),
+        );
+      this.reply(
+        message.conn,
+        await this.pairDevice(message.id, frame).catch((error: unknown) =>
+          failure(frame.rid, error),
+        ),
+      );
+      // A used or ended code leaves the room after its answer is on its way, which ends the
+      // phone's pairing connection once the answer has reached it.
+      if (this.pairing?.id !== message.id) this.link?.send({ t: 'revoke', id: message.id });
+      return;
+    }
+    try {
+      if (message.kind !== 'device') problem('UNAUTHORIZED', unpaired());
+      const { device, call, keys } = this.authenticate(message.id, frame);
+      if (frame.type === 'events')
+        return this.subscribe(device, call, keys.answer, message.conn, frame.rid);
+      this.reply(message.conn, {
+        v: remoteProtocol,
+        type: 'reply',
+        rid: frame.rid,
+        sealed: await this.callOnce(device, call, keys.answer),
+      });
+    } catch (error) {
+      this.reply(message.conn, failure(frame.rid, error));
+    }
+  }
+
+  private async pairDevice(
+    pairingId: string,
+    frame: Extract<RemoteRequestFrame, { type: 'pair' }>,
+  ): Promise<RemoteResponseFrame> {
+    const pairing = this.livePairing();
+    if (!pairing || pairing.id !== pairingId || frame.pairing !== pairingId)
+      problem(
+        'PAIRING_EXPIRED',
+        t(
+          'このペアリングコードは使えません。irori の設定で新しい QR コードを表示してください。',
+          "This pairing code can't be used. Show a new QR code in irori's settings.",
+        ),
+      );
+    const text = open(pairing.key, frame.sealed, remoteLabels.pair(pairingId));
+    const asked = text === undefined ? undefined : remotePairRequest.safeParse(parseJson(text));
+    if (!asked?.success) {
+      // Too many, and the code ends; the relay hears of it after this answer (in `answer`).
+      if (++pairing.failures >= pairingFailures) {
+        this.pairing = undefined;
+        clearTimeout(pairing.timer);
+        this.changed();
+      }
+      return problem('UNAUTHORIZED', 'The pairing request could not be read.');
+    }
+    // One code pairs one device, even if saving it fails below. The relay hears of it after the
+    // answer is on its way (in `answer`), so the phone receives it before its connection ends.
+    const ended = this.pairing;
+    this.pairing = undefined;
+    if (ended) clearTimeout(ended.timer);
+    const key = randomBytes(remoteKeyLength);
+    const device: DeviceRecord = {
+      id: randomUUID(),
+      name: asked.data.name,
+      key: toBase64Url(key),
+      pairedAt: new Date(this.now()).toISOString(),
+    };
+    await this.queue.run(async () => {
+      if (this.state.devices.length >= remoteDeviceLimit)
+        problem('CAPACITY', 'Too many devices are paired.');
+      this.state = { ...this.state, devices: [...this.state.devices, device] };
+      await writeLocalJson(this.file, this.state);
+    });
+    this.link?.send({
+      t: 'allow',
+      id: device.id,
+      kind: 'device',
+      hash: relayTokenHash(relayToken(key)),
+    });
+    this.changed();
+    const paired: RemotePaired = {
+      deviceId: device.id,
+      key: device.key,
+      desktop: this.host.desktop().name,
+    };
+    return {
+      v: remoteProtocol,
+      type: 'reply',
+      rid: frame.rid,
+      sealed: seal(pairing.key, JSON.stringify(paired), remoteLabels.paired(pairingId)),
+    };
+  }
+
+  private authenticate(deviceId: string, frame: { sealed: string }) {
+    const device = this.state.devices.find((item) => item.id === deviceId);
+    if (!device) return problem('UNAUTHORIZED', unpaired());
+    const secret = fromBase64Url(device.key)!;
+    const keys = { call: deriveKey(secret, 'call'), answer: deriveKey(secret, 'answer') };
+    const text = open(keys.call, frame.sealed, remoteLabels.call(device.id));
+    const call = text === undefined ? undefined : remoteCall.safeParse(parseJson(text));
+    if (!call?.success) return problem('UNAUTHORIZED', unpaired());
+    this.seen(device);
+    return { device, call: call.data, keys };
+  }
+
+  private seen(device: DeviceRecord) {
+    const now = this.now();
+    device.lastSeenAt = new Date(now).toISOString();
+    if (now - (this.lastSeenSaved.get(device.id) ?? 0) < lastSeenWrite) return;
+    this.lastSeenSaved.set(device.id, now);
+    void this.queue.run(() => writeLocalJson(this.file, this.state)).catch(() => {});
+  }
+
+  /** Answers a call once: the same call again gets the same sealed reply and acts no further. */
+  private callOnce(
+    device: DeviceRecord,
+    call: z.infer<typeof remoteCall>,
+    key: Uint8Array,
+  ): Promise<string> {
+    const now = this.now();
+    const kept = this.replies.get(device.id) ?? new Map();
+    this.replies.set(device.id, kept);
+    for (const [id, item] of kept) if (now - item.at > replyRetention) kept.delete(id);
+    const earlier = kept.get(call.id);
+    if (earlier) return earlier.body;
+    const body = (async () => {
+      let reply: RemoteReply;
+      try {
+        if (Math.abs(now - call.at) > clockWindow)
+          problem('CLOCK',
+            t(
+              'このデバイスと irori の時計が 5 分以上ずれています。',
+              "This device's clock and irori's differ by more than five minutes.",
+            ),
+          );
+        reply = { ok: true, result: await this.operate(device, call.op, call.input) };
+      } catch (error) {
+        reply = {
+          ok: false,
+          error:
+            error instanceof RemoteError
+              ? { code: error.code, message: error.message }
+              : {
+                  code: 'FAILED',
+                  message: error instanceof Error ? error.message : String(error),
+                },
+        };
+      }
+      return seal(key, JSON.stringify(reply), remoteLabels.reply(device.id, call.id));
+    })();
+    kept.set(call.id, { at: now, body });
+    while (kept.size > replyCacheLimit) kept.delete(kept.keys().next().value!);
+    return body;
   }
 
   private track(event: AgentEvent) {
@@ -510,218 +734,9 @@ export class RemoteControlService {
     };
   }
 
-  private async serveAsset(request: http.IncomingMessage, response: http.ServerResponse) {
-    const pathname = (request.url ?? '/').split('?')[0];
-    const name = pathname === '/' ? 'index.html' : pathname.slice(1);
-    const type = assetTypes[name];
-    if (!type) problem('NOT_FOUND', 404, 'Not found.');
-    let bytes = this.assetCache.get(name);
-    if (!bytes) {
-      bytes = await readFile(path.join(this.options.assets, name)).catch(() =>
-        problem('NOT_FOUND', 404, 'Not found.'),
-      );
-      this.assetCache.set(name, bytes);
-    }
-    response.writeHead(200, {
-      ...securityHeaders,
-      'content-type': type,
-      'content-length': bytes.length,
-      'cache-control': 'no-cache',
-    });
-    response.end(request.method === 'HEAD' ? undefined : bytes);
-  }
-
-  private reply(response: http.ServerResponse, status: number, body: unknown) {
-    if (response.headersSent) return void response.end();
-    response.writeHead(status, {
-      ...securityHeaders,
-      'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'no-store',
-    });
-    response.end(JSON.stringify(body));
-  }
-  private replyError(response: http.ServerResponse, error: unknown) {
-    if (response.destroyed || response.writableEnded) return;
-    const failure =
-      error instanceof RemoteError
-        ? error
-        : new RemoteError('INTERNAL_ERROR', 500, 'irori could not answer the request.');
-    this.reply(response, failure.status, {
-      v: remoteProtocol,
-      error: { code: failure.code, message: failure.message },
-    });
-  }
-
-  private async body(request: http.IncomingMessage): Promise<unknown> {
-    if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] ?? ''))
-      problem('INVALID_REQUEST', 415, 'Send a JSON request.');
-    const chunks: Buffer[] = [];
-    let size = 0;
-    for await (const chunk of request as AsyncIterable<Buffer>) {
-      size += chunk.length;
-      if (size > bodyLimit) problem('INVALID_REQUEST', 413, 'The request is too large.');
-      chunks.push(chunk);
-    }
-    try {
-      return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
-    } catch {
-      return problem('INVALID_REQUEST', 400, 'The request is not valid JSON.');
-    }
-  }
-
-  private async answer(request: http.IncomingMessage, response: http.ServerResponse) {
-    if (request.method === 'GET' || request.method === 'HEAD')
-      return this.serveAsset(request, response);
-    if (request.method !== 'POST') problem('METHOD_NOT_ALLOWED', 405, 'Use POST.');
-    // Only the page this listener serves calls it; another site's page is refused
-    // (its JSON request is preflighted, and the preflight is never answered).
-    const origin = request.headers.origin;
-    if (origin !== undefined && origin !== `http://${request.headers.host}`)
-      problem('FORBIDDEN', 403, 'Requests from another site are refused.');
-    const url = request.url ?? '';
-    if (url === '/v1/pair') return this.reply(response, 200, await this.pairDevice(request));
-    if (url !== '/v1/call' && url !== '/v1/events') problem('NOT_FOUND', 404, 'Not found.');
-    const { device, call, keys } = await this.authenticate(request);
-    if (url === '/v1/events') return this.subscribe(device, call, keys.answer, response);
-    this.reply(response, 200, {
-      v: remoteProtocol,
-      sealed: await this.callOnce(device, call, keys.answer),
-    });
-  }
-
-  private async pairDevice(request: http.IncomingMessage) {
-    const parsed = pairEnvelope.safeParse(await this.body(request));
-    if (!parsed.success) problem('INVALID_REQUEST', 400, 'The pairing request is invalid.');
-    const { pairing: id, sealed } = parsed.data;
-    const pairing = this.livePairing();
-    if (!pairing || pairing.id !== id)
-      problem(
-        'PAIRING_EXPIRED',
-        410,
-        t(
-          'このペアリングコードは使えません。irori の設定で新しい QR コードを表示してください。',
-          "This pairing code can't be used. Show a new QR code in irori's settings.",
-        ),
-      );
-    const text = open(pairing.key, sealed, remoteLabels.pair(id));
-    const asked = text === undefined ? undefined : remotePairRequest.safeParse(parseJson(text));
-    if (!asked?.success) {
-      if (++pairing.failures >= pairingFailures) {
-        this.pairing = undefined;
-        this.changed();
-      }
-      return problem('UNAUTHORIZED', 401, 'The pairing request could not be read.');
-    }
-    // One code pairs one device, even if saving it fails below.
-    this.pairing = undefined;
-    const key = randomBytes(remoteKeyLength);
-    const device: DeviceRecord = {
-      id: randomUUID(),
-      name: asked.data.name,
-      key: toBase64Url(key),
-      pairedAt: new Date(this.now()).toISOString(),
-    };
-    await this.queue.run(async () => {
-      if (this.state.devices.length >= remoteDeviceLimit)
-        problem('CAPACITY', 409, 'Too many devices are paired.');
-      this.state = { ...this.state, devices: [...this.state.devices, device] };
-      await writeLocalJson(this.file, this.state);
-    });
-    this.changed();
-    const paired: RemotePaired = {
-      deviceId: device.id,
-      key: device.key,
-      desktop: this.host.desktop().name,
-    };
-    return {
-      v: remoteProtocol,
-      sealed: seal(pairing.key, JSON.stringify(paired), remoteLabels.paired(id)),
-    };
-  }
-
-  private async authenticate(request: http.IncomingMessage) {
-    const header = request.headers['x-irori-device'];
-    const device =
-      typeof header === 'string' && this.state.devices.find((item) => item.id === header);
-    const unauthorized = () =>
-      problem(
-        'UNAUTHORIZED',
-        401,
-        t(
-          'このデバイスはペアリングされていません。irori の設定でもう一度ペアリングしてください。',
-          "This device isn't paired. Pair it again in irori's settings.",
-        ),
-      );
-    const parsed = envelope.safeParse(await this.body(request));
-    if (!device || !parsed.success) return unauthorized();
-    const secret = fromBase64Url(device.key)!;
-    const keys = { call: deriveKey(secret, 'call'), answer: deriveKey(secret, 'answer') };
-    const text = open(keys.call, parsed.data.sealed, remoteLabels.call(device.id));
-    const call = text === undefined ? undefined : remoteCall.safeParse(parseJson(text));
-    if (!call?.success) return unauthorized();
-    // A device revoked while its request was read.
-    if (!this.state.devices.includes(device)) return unauthorized();
-    this.seen(device);
-    return { device, call: call.data, keys };
-  }
-
-  private seen(device: DeviceRecord) {
-    const now = this.now();
-    device.lastSeenAt = new Date(now).toISOString();
-    if (now - (this.lastSeenSaved.get(device.id) ?? 0) < lastSeenWrite) return;
-    this.lastSeenSaved.set(device.id, now);
-    void this.queue.run(() => writeLocalJson(this.file, this.state)).catch(() => {});
-  }
-
-  /** Answers a call once: the same call again gets the same sealed reply and acts no further. */
-  private callOnce(
-    device: DeviceRecord,
-    call: z.infer<typeof remoteCall>,
-    key: Uint8Array,
-  ): Promise<string> {
-    const now = this.now();
-    const kept = this.replies.get(device.id) ?? new Map();
-    this.replies.set(device.id, kept);
-    for (const [id, item] of kept) if (now - item.at > replyRetention) kept.delete(id);
-    const earlier = kept.get(call.id);
-    if (earlier) return earlier.body;
-    const body = (async () => {
-      let reply: RemoteReply;
-      try {
-        if (Math.abs(now - call.at) > clockWindow)
-          problem(
-            'CLOCK',
-            400,
-            t(
-              'このデバイスと irori の時計が 5 分以上ずれています。',
-              "This device's clock and irori's differ by more than five minutes.",
-            ),
-          );
-        reply = { ok: true, result: await this.operate(device, call.op, call.input) };
-      } catch (error) {
-        reply = {
-          ok: false,
-          error:
-            error instanceof RemoteError
-              ? { code: error.code, message: error.message }
-              : {
-                  code: 'FAILED',
-                  message: error instanceof Error ? error.message : String(error),
-                },
-        };
-      }
-      return seal(key, JSON.stringify(reply), remoteLabels.reply(device.id, call.id));
-    })();
-    kept.set(call.id, { at: now, body });
-    while (kept.size > replyCacheLimit) kept.delete(kept.keys().next().value!);
-    return body;
-  }
-
   private local(scopeId: string) {
     if (!this.host.isLocalVault(scopeId))
-      problem(
-        'NOT_FOUND',
-        404,
+      problem('NOT_FOUND',
         t('その vault はこのデバイスにありません。', 'That vault is not on this device.'),
       );
   }
@@ -731,10 +746,10 @@ export class RemoteControlService {
     op: string,
     value: unknown,
   ): Promise<RemoteResults[RemoteOperation]> {
-    if (!(op in remoteInputs)) problem('UNSUPPORTED_OPERATION', 404, `No operation "${op}".`);
+    if (!(op in remoteInputs)) problem('UNSUPPORTED_OPERATION', `No operation "${op}".`);
     const operation = op as RemoteOperation;
     const parsed = remoteInputs[operation].safeParse(value);
-    if (!parsed.success) problem('INVALID_REQUEST', 400, 'The request could not be read.');
+    if (!parsed.success) problem('INVALID_REQUEST', 'The request could not be read.');
     switch (operation) {
       case 'hello': {
         const results: RemoteResults['hello'] = {
@@ -767,9 +782,7 @@ export class RemoteControlService {
         const { requestId, allow, answers } = remoteInputs.respond.parse(value);
         const request = this.requests.get(requestId);
         if (!request || !this.host.isLocalVault(request.scopeId))
-          problem(
-            'ENDED',
-            409,
+          problem('ENDED',
             t(
               'この確認はもう答えられたか、終わっています。',
               'This request has already been answered or has ended.',
@@ -793,18 +806,25 @@ export class RemoteControlService {
       (item) => !isDamaged(item) && item.id === conversationId,
     );
     if (!row || isDamaged(row))
-      problem('NOT_FOUND', 404, t('その会話はありません。', 'No such conversation.'));
+      problem('NOT_FOUND', t('その会話はありません。', 'No such conversation.'));
     return row;
   }
 
   private async conversation(scopeId: string, id: string): Promise<RemoteConversation> {
     const row = await this.row(scopeId, id);
     const value = await this.host.conversation(scopeId, row.agent, id);
-    const dropped = Math.max(0, value.events.length - remoteEventLimit);
+    let dropped = Math.max(0, value.events.length - remoteEventLimit);
+    const events = value.events.slice(dropped).map((event) => remoteEventOf(event, remoteTextLimit));
+    // The oldest events give way until the snapshot fits one relay frame once sealed.
+    const sizes = events.map((event) => Buffer.byteLength(JSON.stringify(event)) + 1);
+    let size = sizes.reduce((total, item) => total + item, 0);
+    let first = 0;
+    while (size > remoteSnapshotBytes && first < events.length - 1) size -= sizes[first++];
+    dropped += first;
     return {
       id,
       ...(value.summary && { summary: value.summary }),
-      events: value.events.slice(dropped).map((event) => remoteEventOf(event, remoteTextLimit)),
+      events: events.slice(first),
       earlier: value.earlier + dropped,
       ...(value.activeRunId && { activeRunId: value.activeRunId }),
       requests: (value.requests ?? []).map((event) => remoteEventOf(event)),
@@ -827,13 +847,11 @@ export class RemoteControlService {
     this.local(input.scopeId);
     if (!input.conversationId) {
       if (!input.agent)
-        problem('INVALID_REQUEST', 400, t('CLI を選んでください。', 'Choose a CLI.'));
+        problem('INVALID_REQUEST', t('CLI を選んでください。', 'Choose a CLI.'));
       const agent = input.agent;
       const available = (await this.host.agents()).find((item) => item.id === agent);
       if (!available?.available)
-        problem(
-          'UNAVAILABLE',
-          409,
+        problem('UNAVAILABLE',
           t(
             `${agentNames[agent]} はこのデバイスで使えません。`,
             `${agentNames[agent]} is not available on this device.`,
@@ -879,59 +897,64 @@ export class RemoteControlService {
     device: DeviceRecord,
     call: z.infer<typeof remoteCall>,
     key: Uint8Array,
-    response: http.ServerResponse,
+    conn: string,
+    rid: string,
   ) {
-    if (call.op !== 'events' || Math.abs(this.now() - call.at) > clockWindow)
-      problem('INVALID_REQUEST', 400, 'The event request is invalid.');
+    if (call.op !== 'events' || call.id !== rid || Math.abs(this.now() - call.at) > clockWindow)
+      problem('INVALID_REQUEST', 'The event request is invalid.');
     const kept = this.replies.get(device.id) ?? new Map();
     this.replies.set(device.id, kept);
     // A stream request is used once; sent again, it is refused.
-    if (kept.has(call.id)) problem('CONFLICT', 409, 'That event request was already used.');
+    if (kept.has(call.id)) problem('CONFLICT', 'That event request was already used.');
     kept.set(call.id, { at: this.now(), body: Promise.resolve('') });
     const own = [...this.streams].filter((stream) => stream.deviceId === device.id);
     for (const stream of own.slice(0, Math.max(0, own.length - streamsPerDevice + 1)))
       this.endStream(stream);
-    response.writeHead(200, {
-      ...securityHeaders,
-      'content-type': 'application/x-ndjson; charset=utf-8',
-      'cache-control': 'no-store',
-      'x-accel-buffering': 'no',
-    });
-    response.socket?.setNoDelay(true);
     const stream: Stream = {
       deviceId: device.id,
+      conn,
       id: call.id,
       key,
       seq: 0,
-      response,
       timer: setInterval(() => this.write(stream, { type: 'ping' }), pingInterval),
     };
     this.streams.add(stream);
-    response.on('close', () => {
-      clearInterval(stream.timer);
-      if (this.streams.delete(stream)) this.changed();
-    });
     this.write(stream, { type: 'ready', activity: this.activity() });
     this.changed();
   }
 
   private write(stream: Stream, event: RemoteEvent) {
-    if (stream.response.destroyed || stream.response.writableEnded) return;
     const seq = stream.seq++;
     const sealed = seal(
       stream.key,
       JSON.stringify(event),
       remoteLabels.event(stream.deviceId, stream.id, seq),
     );
-    stream.response.write(JSON.stringify({ seq, sealed }) + '\n');
+    this.reply(stream.conn, { v: remoteProtocol, type: 'event', stream: stream.id, seq, sealed });
   }
 
   private endStream(stream: Stream, reason?: 'off' | 'revoked') {
     if (reason) this.write(stream, { type: 'closed', reason });
     clearInterval(stream.timer);
     this.streams.delete(stream);
-    stream.response.end();
+    this.reply(stream.conn, { v: remoteProtocol, type: 'end', stream: stream.id });
   }
+}
+
+/** The answer to a request that failed: the desktop's own refusal, or a general one. */
+function failure(rid: string, error: unknown): RemoteResponseFrame {
+  const known =
+    error instanceof RemoteError
+      ? error
+      : new RemoteError('INTERNAL_ERROR', 'irori could not answer the request.');
+  return { v: remoteProtocol, type: 'error', rid, error: { code: known.code, message: known.message } };
+}
+
+function unpaired() {
+  return t(
+    'このデバイスはペアリングされていません。irori の設定でもう一度ペアリングしてください。',
+    "This device isn't paired. Pair it again in irori's settings.",
+  );
 }
 
 function parseJson(text: string): unknown {

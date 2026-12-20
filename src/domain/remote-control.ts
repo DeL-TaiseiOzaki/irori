@@ -4,14 +4,16 @@ import type { AgentAccess, AgentEvent, AgentId } from './types';
 import { agentIds } from './types';
 
 /**
- * Remote control (ADR 092): the person's own phone, tablet or other computer
- * follows and steers this desktop's vault agents over the network. This module is
- * the contract the desktop and every remote client share; docs/REMOTE-CONTROL.md
- * describes it for a client written elsewhere.
+ * Remote control (ADR 092, ADR 096): the person's own phone, tablet or other
+ * computer follows and steers this desktop's vault agents through a relay both
+ * connect out to. This module is the contract the desktop and every remote
+ * client share; docs/REMOTE-CONTROL.md describes it for a client written elsewhere.
  */
 
-/** The port a new setup listens on; the person may choose another. */
-export const remoteDefaultPort = 47213;
+/** The relay irori uses unless development points it elsewhere. */
+export const remoteRelayDefault = 'wss://relay.irori-ai.com';
+/** The page a pairing link opens: the phone's remote control page on the website. */
+export const remotePageDefault = 'https://irori-ai.com/remote/';
 /** How long a pairing code shown as a QR code can be used. */
 export const remotePairingMinutes = 5;
 /** Devices one desktop keeps paired. */
@@ -24,6 +26,11 @@ export const remoteEventLimit = 300;
 export const remoteDetailsLimit = 2000;
 /** Characters of one event's text a client receives in a conversation's snapshot. */
 export const remoteTextLimit = 64 * 1024;
+/**
+ * Bytes of a conversation's snapshot, as JSON, before sealing: older events are left out past
+ * it, so a sealed reply stays under the relay's frame limit (4 MiB).
+ */
+export const remoteSnapshotBytes = 2 * 1024 * 1024;
 
 export const remoteDeviceName = z
   .string()
@@ -32,45 +39,29 @@ export const remoteDeviceName = z
   .max(remoteDeviceNameLimit)
   .refine((value) => !/[\u0000-\u001f\u007f]/.test(value));
 
-/** What the settings change: whether irori listens, on which of this device's addresses and port. */
-export const remoteControlInput = z
-  .object({
-    enabled: z.boolean(),
-    address: z.string().min(1).max(64).optional(),
-    port: z.number().int().min(1024).max(65535).optional(),
-  })
-  .strict();
+/** What the settings change: whether remote control is on. */
+export const remoteControlInput = z.object({ enabled: z.boolean() }).strict();
 export type RemoteControlInput = z.infer<typeof remoteControlInput>;
-
-/** One of this device's network addresses a phone could reach it on. */
-export interface RemoteAddress {
-  address: string;
-  family: 4 | 6;
-  /** The network interface's name, as the system calls it. */
-  interface: string;
-  /** A home or office network, a Tailscale network, this computer only, or another. */
-  kind: 'private' | 'tailscale' | 'loopback' | 'other';
-}
 
 export interface RemoteDevice {
   id: string;
   name: string;
   pairedAt: string;
   lastSeenAt?: string;
-  /** It follows this desktop's events now. */
+  /** It is connected to this desktop through the relay now. */
   connected: boolean;
 }
 
 export interface RemoteControlStatus {
   enabled: boolean;
-  /** Not listening, listening, or the listener could not start (`error` says why). */
-  state: 'off' | 'listening' | 'failed';
+  /**
+   * Off, connecting to the relay (again, after a dropped connection), connected and
+   * reachable, or refused by the relay (`error` says why).
+   */
+  state: 'off' | 'connecting' | 'online' | 'failed';
   error?: string;
-  address?: string;
-  port: number;
-  /** Where a paired device opens remote control, while it listens. */
-  url?: string;
-  addresses: RemoteAddress[];
+  /** The relay's host, as the settings show it. */
+  relay: string;
   devices: RemoteDevice[];
   /** A pairing code on show: when it stops working. */
   pairing?: { expiresAt: string };
@@ -115,6 +106,39 @@ export const remoteInputs = {
 export type RemoteOperation = keyof typeof remoteInputs;
 export type RemoteInput<O extends RemoteOperation> = z.infer<(typeof remoteInputs)[O]>;
 export const remoteOperations = Object.keys(remoteInputs) as RemoteOperation[];
+
+/**
+ * What a client sends the desktop through the relay, as the text of a relay message. The
+ * relay tells the desktop which device or pairing sent it; `sealed` carries the rest.
+ */
+const rid = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+const sealedText = z.string().min(1).max(512 * 1024);
+export const remoteRequestFrame = z.discriminatedUnion('type', [
+  z
+    .object({
+      v: z.literal(1),
+      type: z.literal('pair'),
+      rid,
+      pairing: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/),
+      sealed: sealedText,
+    })
+    .strict(),
+  z.object({ v: z.literal(1), type: z.literal('call'), rid, sealed: sealedText }).strict(),
+  /** A sealed call with `op: "events"`: its id names the stream that follows. */
+  z.object({ v: z.literal(1), type: z.literal('events'), rid, sealed: sealedText }).strict(),
+  /** The client stops following a stream. */
+  z.object({ v: z.literal(1), type: z.literal('close'), stream: z.uuid() }).strict(),
+]);
+export type RemoteRequestFrame = z.infer<typeof remoteRequestFrame>;
+
+/** What the desktop sends a client through the relay. */
+export type RemoteResponseFrame =
+  | { v: 1; type: 'reply'; rid: string; sealed: string }
+  /** A failure the desktop could not seal: the device or pairing is unknown, or the frame was. */
+  | { v: 1; type: 'error'; rid: string; error: { code: string; message: string } }
+  | { v: 1; type: 'event'; stream: string; seq: number; sealed: string }
+  /** The desktop ended a stream, after its `closed` event when it says why. */
+  | { v: 1; type: 'end'; stream: string };
 
 /** The sealed body of a call: its id answers replays with the same reply. */
 export const remoteCall = z
@@ -205,23 +229,4 @@ export function remoteEventOf(event: AgentEvent, textLimit = Infinity): AgentEve
     shown.details = shown.details.slice(0, remoteDetailsLimit);
   if (shown.text.length > textLimit) shown.text = shown.text.slice(0, textLimit);
   return shown;
-}
-
-/** How an address is written in a URL: an IPv6 address in brackets. */
-export function remoteUrlHost(address: string, port: number) {
-  return `${address.includes(':') ? `[${address}]` : address}:${port}`;
-}
-
-/** Whether an IPv4 address is in a private range, Tailscale's range or loopback. */
-export function remoteAddressKind(address: string, family: 4 | 6): RemoteAddress['kind'] {
-  if (family === 6) {
-    if (address === '::1') return 'loopback';
-    if (/^fd7a:115c:a1e0:/i.test(address)) return 'tailscale';
-    return /^f[cd]/i.test(address) ? 'private' : 'other';
-  }
-  const [a, b] = address.split('.').map(Number);
-  if (a === 127) return 'loopback';
-  if (a === 100 && b >= 64 && b <= 127) return 'tailscale';
-  if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) return 'private';
-  return 'other';
 }
