@@ -8,11 +8,11 @@ What it does
 
 What you need
 • irori on your computer (https://irori-ai.com/). irori is in preview.
-• The computer and the phone on one Tailscale network, or on the same Wi-Fi.
+• The computer and the phone each connected to the internet, on any network.
 • In irori, open Settings → Agents → Remote control to show the pairing QR code, and scan it with the app. You can also pair without the camera by pasting the link.
 
 Privacy
-• The app talks directly to the computers you pair. There is no server of the developer's, and what it exchanges is encrypted with the key agreed at pairing.
+• What the app exchanges with a computer is encrypted with the key agreed at pairing. irori's relay passes it on without being able to read it.
 • No account, no ads, no usage analytics by the developer.
 • Privacy policy: https://irori-ai.com/docs/en/privacy/
 

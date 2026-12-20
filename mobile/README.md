@@ -2,20 +2,21 @@
 
 A phone app that follows and steers the vault agents of irori on your computer:
 the requests waiting for an answer, the runs under way, each vault's
-conversations, and a box for the next instruction. It talks directly to the
-remote control listener of the desktop app ([ADR 092](../docs/decisions/092-remote-control.md),
-[ADR 095](../docs/decisions/095-an-android-app-that-connects-directly.md)),
-normally over Tailscale. irori on the computer does the work.
+conversations, and a box for the next instruction. It reaches the desktop
+app's remote control through irori's relay, from any network, with every
+message sealed so the relay cannot read it ([ADR 092](../docs/decisions/092-remote-control.md),
+[ADR 095](../docs/decisions/095-an-android-app-that-connects-directly.md),
+[ADR 096](../docs/decisions/096-remote-control-through-a-relay.md)). irori on
+the computer does the work.
 
 It is an [Expo](https://expo.dev) app (SDK 58, React Native, Expo Router). iOS
 uses the same code and is not built yet.
 
 ## Use it
 
-1. Install Tailscale on the computer and on the phone, on one tailnet.
-2. In irori on the computer, open **Settings → Agents → Remote control**,
-   choose the **Tailscale** address and turn remote control on.
-3. Press **Pair** there. In the app, press **Scan the QR code** and point the
+1. In irori on the computer, open **Settings → Agents → Remote control** and
+   turn remote control on.
+2. Press **Pair** there. In the app, press **Scan the QR code** and point the
    camera at it, or paste the link from **Open without a camera**. Name the
    phone and press **Pair**.
 
@@ -27,7 +28,7 @@ notifications.
 
 | Path | Holds |
 | --- | --- |
-| `src/core/` | Plain TypeScript: the session with one computer (`session.ts`), the pairing link, the transcript, answers to questions, the list of computers, a UTF-8 decoder. No React Native, so the desktop's tests run it against the real listener. |
+| `src/core/` | Plain TypeScript: the session with one computer (`session.ts`), the pairing link, the transcript, answers to questions, the list of computers, a UTF-8 decoder. No React Native, so the desktop's tests run it against the real remote control service. |
 | `src/core/shared.ts` | The only import of the desktop's `src/`: the protocol and the event handling the window uses. |
 | `src/ui/` | Components and the providers for the computers and the session. |
 | `src/app/` | The screens, as Expo Router routes. |
@@ -51,7 +52,8 @@ npm run typecheck
 npm test
 ```
 
-The desktop's tests cover `src/core/` against the real listener:
+The desktop's tests cover `src/core/` against the real remote control service
+through an in-process relay:
 `npx tsx --test tests/mobile-*.test.ts` from `irori/`.
 
 ### Build an APK

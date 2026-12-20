@@ -60,9 +60,7 @@ export default {
     const target = route(url);
     if (!target) return text(404, 'Not found\n');
     if (!isUpgrade(request)) return text(426, 'Upgrade required\n', { Upgrade: 'websocket' });
-    if (
-      !originAllowed(target.role, request.headers.get('Origin'), env.ALLOWED_ORIGINS, url.origin)
-    )
+    if (!originAllowed(target.role, request.headers.get('Origin'), env.ALLOWED_ORIGINS, url.origin))
       return text(403, 'Forbidden\n');
     return env.ROOMS.get(env.ROOMS.idFromName(target.hostId)).fetch(request);
   },

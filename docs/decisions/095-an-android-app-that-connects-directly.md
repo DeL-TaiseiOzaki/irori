@@ -1,6 +1,9 @@
 # ADR 095 — An Android app that connects directly
 
-Date: 2026-12-18. Status: implemented in `mobile/`; proposed for merge.
+Date: 2026-12-18. Status: implemented in `mobile/`. Decisions 2 and 4 (a
+direct connection over Tailscale, cleartext traffic) are superseded by
+[ADR 096](096-remote-control-through-a-relay.md): the app reaches the computer
+through irori's relay over TLS.
 Builds on [ADR 092](092-remote-control.md).
 
 ## Context
