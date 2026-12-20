@@ -100,7 +100,12 @@ export function ConversationHistory({
           <span className="history-title">{t('読み込めない会話', 'Unreadable conversation')}</span>
           <small>{row.damaged}</small>
         </span>
-        <Button label={t('削除', 'Delete')} disabled={busy} onClick={() => setDeleting(row.id)} />
+        <Button
+          data-history-action
+          label={t('削除', 'Delete')}
+          disabled={busy}
+          onClick={() => setDeleting(row.id)}
+        />
         {deleting === row.id && confirmation(row.id)}
       </li>
     ) : (
@@ -161,6 +166,7 @@ export function ConversationHistory({
           renderTrigger={(trigger) => (
             <IconButton
               {...trigger}
+              data-history-action
               disabled={busy}
               label={t(`${row.title} の操作`, `Actions for ${row.title}`)}
               icon={<Icon name="more" size={15} />}
@@ -192,8 +198,25 @@ export function ConversationHistory({
         {deleting === row.id && confirmation(row.id)}
       </li>
     );
+  function cancelDeletion(element: HTMLElement) {
+    setDeleting(undefined);
+    element
+      .closest('.history-row')
+      ?.querySelector<HTMLButtonElement>('[data-history-action]')
+      ?.focus();
+  }
   const confirmation = (id: string) => (
-    <div className="history-confirm" role="group" aria-label={t('削除の確認', 'Confirm deletion')}>
+    <div
+      className="history-confirm"
+      role="group"
+      aria-label={t('削除の確認', 'Confirm deletion')}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || busy || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        cancelDeletion(event.currentTarget);
+      }}
+    >
       <span>
         {t(
           '削除しますか？CLI 側の履歴は残ります。実行に使ったノートや資料の控えも irori のデータフォルダに残ります。',
@@ -207,7 +230,12 @@ export function ConversationHistory({
         disabled={busy}
         onClick={() => void remove(id)}
       />
-      <Button label={t('戻る', 'Back')} disabled={busy} onClick={() => setDeleting(undefined)} />
+      <Button
+        autoFocus
+        label={t('戻る', 'Back')}
+        disabled={busy}
+        onClick={(event) => cancelDeletion(event.currentTarget)}
+      />
     </div>
   );
   return (

@@ -268,6 +268,15 @@ try {
   await expect(history(page).getByRole('group', { name: '削除の確認' })).toContainText(
     'CLI 側の履歴は残ります',
   );
+  const back = history(page).getByRole('button', { name: '戻る', exact: true });
+  await expect(back).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(back).toHaveCount(0);
+  await expect(history(page).getByRole('button', { name: '二つ目の話題 の操作' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await expect(back).toBeFocused();
   await history(page).getByRole('button', { name: '削除する', exact: true }).click();
   await expect(row(page, '二つ目の話題')).toHaveCount(0);
   await panel(page).getByRole('button', { name: '履歴', exact: true }).click();

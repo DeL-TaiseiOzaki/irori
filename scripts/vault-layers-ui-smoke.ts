@@ -67,7 +67,7 @@ try {
     await sheet.getByRole('button', { name: '保存', exact: true }).click();
     await expect(sheet).toHaveCount(0);
   };
-  const choice = sheet.getByRole('group', { name: 'この vault が持つ層' });
+  const choice = sheet.getByRole('group', { name: 'この vault が持つ層', exact: true });
 
   // A vault starts with all three layers; Schema's choice is always on.
   for (const name of ['Schema', 'Knowledge', 'Contents']) await expect(section(name)).toBeVisible();
@@ -80,7 +80,7 @@ try {
 
   // Schema and Contents: a workspace for code, with no notes: a Container.
   await choice.getByRole('checkbox', { name: 'Knowledge' }).uncheck();
-  await expect(choice.locator('.layer-kind')).toHaveText('Container');
+  await expect(choice.getByRole('status')).toHaveText('Container');
   await expect(sheet.getByRole('heading', { name: 'container の設定' })).toBeVisible();
   // Contents is the one layer left, so it stays: a vault is never Schema alone.
   await expect(choice.getByRole('checkbox', { name: 'Contents' })).toBeDisabled();
