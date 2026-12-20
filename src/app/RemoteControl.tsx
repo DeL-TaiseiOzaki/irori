@@ -5,7 +5,6 @@ import { useEffect, useId, useState, useSyncExternalStore, type ReactNode } from
 import { encode } from 'uqr';
 import {
   remoteDeviceLimit,
-  type RemoteAddress,
   type RemoteControlStatus,
   type RemotePairing,
 } from '../domain/remote-control';
@@ -21,9 +20,9 @@ import './remote-control.css';
 const host = window.irori;
 
 /*
- * Remote control as this window knows it (ADR 092): read once for every part
- * that shows it and again on each `remoteControl` event — the listener, a
- * pairing, a device paired, revoked, connected or gone.
+ * Remote control as this window knows it (ADR 092, ADR 096): read once for every
+ * part that shows it and again on each `remoteControl` event — the connection to
+ * the relay, a pairing, a device paired, revoked, connected or gone.
  */
 type ControlState = { status?: RemoteControlStatus; error?: string };
 let state: ControlState = {};
@@ -83,20 +82,10 @@ export function remoteControlSummary(status?: RemoteControlStatus) {
   const connected = status.devices.filter((device) => device.connected).length;
   return {
     text: connected ? t(`オン・接続 ${connected}`, `On, ${connected} connected`) : t('オン', 'On'),
-    // A listener other devices can reach is worth seeing from the list.
+    // A computer paired devices can reach from anywhere is worth seeing from the list.
     attention: true,
   };
 }
-
-const kindLabels: Record<RemoteAddress['kind'], readonly [string, string]> = {
-  private: ['同じネットワーク', 'Local network'],
-  tailscale: ['Tailscale', 'Tailscale'],
-  loopback: ['このパソコンのみ', 'This computer only'],
-  other: ['その他のネットワーク', 'Other network'],
-};
-
-const addressLabel = (item: RemoteAddress) =>
-  `${item.family === 6 ? `[${item.address}]` : item.address}（${t(...kindLabels[item.kind])}・${item.interface}）`;
 
 function Group({ title, children }: { title?: string; children: ReactNode }) {
   return (
@@ -157,12 +146,15 @@ function Pairing({
       <QrCode text={pairing.url} label={t('ペアリング用の QR コード', 'QR code for pairing')} />
       <div className="remote-pairing-text">
         <strong className="settings-row-label">
-          {t('スマートフォンのカメラで読み取ってください', 'Scan this with the phone’s camera')}
+          {t(
+            'irori アプリかスマートフォンのカメラで読み取ってください',
+            'Scan this with the irori app or the phone’s camera',
+          )}
         </strong>
         <p className="settings-description">
           {t(
-            '開いたページでペアリングすると、そのデバイスがこの一覧に加わります。コードは一度だけ使えます。',
-            'Pair on the page that opens, and the device joins this list. The code works once.',
+            'アプリか開いたページでペアリングすると、そのデバイスがこの一覧に加わります。コードは一度だけ使えます。',
+            'Pair in the app or on the page that opens, and the device joins this list. The code works once.',
           )}
         </p>
         <details className="remote-link">
@@ -195,13 +187,9 @@ export function RemoteControlSettings() {
   const pair = useAction();
   const revoke = useAction();
   const [pairing, setPairing] = useState<RemotePairing>();
-  const [port, setPort] = useState('');
   const switchId = useId();
   // The code on show leaves once it is used, cancelled or replaced on another window.
   const shown = pairing && status?.pairing?.expiresAt === pairing.expiresAt ? pairing : undefined;
-  useEffect(() => {
-    if (status) setPort(String(status.port));
-  }, [status?.port]);
 
   if (!status)
     return error ? (
@@ -212,26 +200,18 @@ export function RemoteControlSettings() {
       </p>
     );
 
-  const configure = (input: { enabled: boolean; address?: string; port?: number }) =>
+  const configure = (input: { enabled: boolean }) =>
     void change.run(() => host.setRemoteControl(input));
-  const listening = status.state === 'listening';
+  const online = status.state === 'online';
   const full = status.devices.length >= remoteDeviceLimit;
-  const portValue = Number(port);
-  const portValid = Number.isInteger(portValue) && portValue >= 1024 && portValue <= 65535;
-  const savePort = () => {
-    if (portValid && portValue !== status.port)
-      configure({ enabled: status.enabled, port: portValue });
-  };
-  const chosen = status.address ?? status.addresses[0]?.address ?? '';
-  // Off with no address to listen on, there is nothing to turn on.
-  const switchDisabled = change.busy || (!status.enabled && !status.addresses.length);
+  const switchDisabled = change.busy;
 
   return (
     <>
       <p className="settings-description">
         {t(
-          'スマートフォンやタブレットのブラウザから、このパソコンの vault agent の会話を見て、指示を送り、許可や質問に答え、実行を止められます。',
-          'From a phone or tablet browser, follow this computer’s vault agent conversations, send instructions, answer permission requests and questions, and stop runs.',
+          'irori アプリやスマートフォン・タブレットのブラウザから、このパソコンの vault agent の会話を見て、指示を送り、許可や質問に答え、実行を止められます。どこにいても、ペアリングしたデバイスだけがつながります。',
+          'From the irori app or a phone or tablet browser, follow this computer’s vault agent conversations, send instructions, answer permission requests and questions, and stop runs. Only paired devices connect, wherever they are.',
         )}
       </p>
       <Group>
@@ -247,14 +227,16 @@ export function RemoteControlSettings() {
               {t('リモート操作を使う', 'Use remote control')}
             </span>
             <p className="settings-description" id={`${switchId}-state`}>
-              {listening
-                ? t(`待ち受け中・${status.url}`, `Listening at ${status.url}`)
-                : status.state === 'failed'
-                  ? t('待ち受けを開始できませんでした', 'Could not start listening')
-                  : t(
-                      'オンにすると、選んだアドレスでペアリング済みのデバイスを待ち受けます。',
-                      'When on, irori listens for paired devices at the address you choose.',
-                    )}
+              {online
+                ? t(`接続中・${status.relay}`, `Connected via ${status.relay}`)
+                : status.state === 'connecting'
+                  ? t(`${status.relay} に接続しています…`, `Connecting to ${status.relay}…`)
+                  : status.state === 'failed'
+                    ? t('リレーに接続できませんでした', 'Could not connect to the relay')
+                    : t(
+                        'オンにすると、このパソコンが irori のリレーに接続し、ペアリングしたデバイスからの操作を待ちます。',
+                        'When on, this computer connects to irori’s relay and waits for its paired devices.',
+                      )}
             </p>
           </div>
           <Switch
@@ -284,67 +266,6 @@ export function RemoteControlSettings() {
             <ErrorMessage text={change.error} />
           </div>
         )}
-        <label className="settings-item settings-row-text">
-          <span className="settings-row-label">
-            {t('待ち受けるアドレス', 'Address to listen on')}
-          </span>
-          <p className="settings-description">
-            {t(
-              '同じ Wi-Fi などのネットワークのアドレスか、外出先からも使うなら Tailscale のアドレスを選びます。すべてのネットワークで待ち受けることはしません。',
-              'Choose an address on your home or office network, or a Tailscale address to use it while away. irori never listens on every network at once.',
-            )}
-          </p>
-          {status.addresses.length ? (
-            <select
-              aria-label={t('待ち受けるアドレス', 'Address to listen on')}
-              value={chosen}
-              disabled={change.busy}
-              onChange={(event) =>
-                configure({ enabled: status.enabled, address: event.target.value })
-              }
-            >
-              {/* A saved address that is gone still shows, so the choice says what failed. */}
-              {status.address &&
-                !status.addresses.some((item) => item.address === status.address) && (
-                  <option value={status.address}>
-                    {t(`${status.address}（見つかりません）`, `${status.address} (not found)`)}
-                  </option>
-                )}
-              {status.addresses.map((item) => (
-                <option key={item.address} value={item.address}>
-                  {addressLabel(item)}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <p className="settings-note attention">
-              {t(
-                'このパソコンにネットワークのアドレスがありません。',
-                'This computer has no network address.',
-              )}
-            </p>
-          )}
-        </label>
-        <label className="settings-item settings-row-text">
-          <span className="settings-row-label">{t('ポート', 'Port')}</span>
-          <input
-            aria-label={t('ポート', 'Port')}
-            className="mono remote-port"
-            inputMode="numeric"
-            value={port}
-            disabled={change.busy}
-            onChange={(event) => setPort(event.target.value.replace(/\D/g, '').slice(0, 5))}
-            onBlur={savePort}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') savePort();
-            }}
-          />
-          {!portValid && (
-            <p className="settings-note attention">
-              {t('1024〜65535 の番号にしてください。', 'Use a number from 1024 to 65535.')}
-            </p>
-          )}
-        </label>
       </Group>
       <Group title={t('デバイス', 'Devices')}>
         {shown ? (
@@ -365,8 +286,11 @@ export function RemoteControlSettings() {
                 {t('デバイスをペアリング', 'Pair a device')}
               </span>
               <p className="settings-description">
-                {!listening
-                  ? t('先にリモート操作をオンにしてください。', 'Turn remote control on first.')
+                {!online
+                  ? t(
+                      '先にリモート操作をオンにして、接続されるのを待ってください。',
+                      'Turn remote control on first, and wait until it is connected.',
+                    )
                   : full
                     ? t(
                         `ペアリングできるのは ${remoteDeviceLimit} 台までです。使わないデバイスを解除してください。`,
@@ -381,7 +305,7 @@ export function RemoteControlSettings() {
             <Button
               label={t('ペアリング', 'Pair')}
               variant="primary"
-              disabled={!listening || full || pair.busy}
+              disabled={!online || full || pair.busy}
               onClick={() => void pair.run(async () => setPairing(await host.pairRemoteDevice()))}
             />
           </div>
@@ -447,8 +371,8 @@ export function RemoteControlSettings() {
       </Group>
       <p className="settings-note">
         {t(
-          'やりとりはデバイスごとの鍵で暗号化されます。操作画面そのものは暗号化されない HTTP で届くため、自宅や職場など信頼できるネットワークか Tailscale で使ってください。スマートフォンから始めた会話は標準のアクセスで動き、許可の要求はスマートフォンにも届きます。',
-          'Messages are encrypted with a key for each device. The page itself arrives over plain HTTP, so use a network you trust, such as home or work, or Tailscale. A conversation started from the phone runs in the standard access, and its permission requests reach the phone.',
+          'やりとりはデバイスごとの鍵で暗号化され、中継するリレーには読めません。スマートフォンから始めた会話は標準のアクセスで動き、許可の要求はスマートフォンにも届きます。',
+          'Messages are encrypted with a key for each device, which the relay that carries them cannot read. A conversation started from the phone runs in the standard access, and its permission requests reach the phone.',
         )}
       </p>
     </>

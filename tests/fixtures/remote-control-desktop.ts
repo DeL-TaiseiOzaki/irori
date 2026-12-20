@@ -1,28 +1,26 @@
 import type { TestContext } from 'node:test';
-import net from 'node:net';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { RemoteControlService, type RemoteControlHost } from '../../src/host/remote-control';
 import { readPairingFragment } from '../../src/domain/remote-envelope';
 import { pairDevice, RemoteClient } from '../../src/remote-control/protocol';
 import type { Conversation, ConversationSummary } from '../../src/domain/conversation';
 import type { StartRun } from '../../src/domain/types';
+import { LocalRelay, localRelayOrigin } from './local-relay';
 
-// A desktop's remote control listener (ADR 092) over a fixture host: one local vault
-// with one conversation, and an SSH vault the listener must refuse. Used by the
-// desktop's own tests and by the mobile app's session tests.
+// A desktop's remote control (ADR 092, ADR 096) over a fixture host and a relay in this
+// process: one local vault with one conversation, and an SSH vault remote control must
+// refuse. Used by the desktop's own tests and by the mobile app's session tests.
 
 const work = path.resolve(
   process.env.IRORI_REMOTE_TEST_ROOT ?? 'contents/work/remote-control-tests',
 );
 
-export async function freePort() {
-  const server = net.createServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as net.AddressInfo;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return port;
+/** Waits until `check` holds, for what crosses the relay a moment later. */
+export async function until(check: () => boolean, what = 'the condition') {
+  for (let n = 0; n < 400 && !check(); n++) await new Promise((r) => setTimeout(r, 5));
+  if (!check()) throw new Error(`Timed out waiting for ${what}.`);
 }
 
 export const summary = (
@@ -47,10 +45,6 @@ export const summary = (
 export async function fixture(t: TestContext, overrides: Partial<RemoteControlHost> = {}) {
   await mkdir(work, { recursive: true });
   const root = await mkdtemp(path.join(work, 'case-'));
-  const assets = path.join(root, 'assets');
-  await mkdir(assets);
-  await writeFile(path.join(assets, 'index.html'), '<!doctype html><title>fixture</title>');
-  await writeFile(path.join(assets, 'app.js'), 'console.log(1)');
   const vault = randomUUID(),
     sshVault = randomUUID(),
     conversationId = randomUUID();
@@ -122,38 +116,47 @@ export async function fixture(t: TestContext, overrides: Partial<RemoteControlHo
     ...overrides,
   };
   const changes = { count: 0 };
-  let now = Date.parse('2026-12-17T10:00:00.000Z');
+  let now = Date.now();
+  const relay = new LocalRelay({ now: () => now });
+  const client = { socket: relay.socket, now: () => now };
   const options = {
-    assets,
-    addresses: () => [
-      { address: '127.0.0.1', family: 4 as const, interface: 'lo', kind: 'loopback' as const },
-    ],
+    relay: localRelayOrigin,
+    socket: relay.socket,
+    retry: [5, 20] as [number, number],
     now: () => now,
     onChange: () => changes.count++,
   };
   const data = path.join(root, 'device');
-  const service = new RemoteControlService(data, host, options);
-  await service.init();
+  const services: RemoteControlService[] = [];
+  /** Another desktop process over the same relay, closed with the fixture. */
+  const start = async (folder = data) => {
+    const opened = new RemoteControlService(folder, host, options);
+    services.push(opened);
+    await opened.init();
+    return opened;
+  };
+  const service = await start();
   t.after(async () => {
-    await service.close();
+    for (const item of services) await item.close();
+    relay.close();
     await rm(root, { recursive: true, force: true });
   });
-  const port = await freePort();
-  const base = `http://127.0.0.1:${port}`;
   return {
     root,
     data,
     service,
+    start,
     host,
     options,
+    relay,
+    /** What a phone passes to `pairDevice` and `RemoteClient` to reach this relay. */
+    client,
     calls,
     state,
     changes,
     vault,
     sshVault,
     conversationId,
-    port,
-    base,
     clock: {
       set: (value: number) => {
         now = value;
@@ -161,13 +164,17 @@ export async function fixture(t: TestContext, overrides: Partial<RemoteControlHo
       get: () => now,
     },
     async enable() {
-      return service.configure({ enabled: true, address: '127.0.0.1', port });
+      await service.configure({ enabled: true });
+      await until(() => service.status().state === 'online', 'the relay connection');
+      return service.status();
+    },
+    /** A pairing code as a phone reads it from the QR code. */
+    code() {
+      return readPairingFragment(new URL(service.pair().url).hash)!;
     },
     async paired(name = 'Phone fixture') {
-      const { url } = service.pair();
-      const pairing = readPairingFragment(new URL(url).hash)!;
-      const credential = await pairDevice(base, pairing, name);
-      return new RemoteClient(base, credential, { now: () => now });
+      const { base, ...credential } = await pairDevice(this.code(), name, client);
+      return new RemoteClient(base, credential, client);
     },
   };
 }

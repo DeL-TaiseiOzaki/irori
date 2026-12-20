@@ -3,35 +3,26 @@
 A phone or tablet can follow and steer this computer's vault agent
 conversations: see what each run is doing, send instructions, answer
 permission requests and questions, and stop a run. irori on the computer does
-the work; the phone is a window onto it. [ADR 092](decisions/092-remote-control.md)
-records the decision.
+the work; the phone is a window onto it. The computer and the phone meet at
+irori's relay, so each needs only the internet, on any network.
+[ADR 092](decisions/092-remote-control.md) records the decision and
+[ADR 096](decisions/096-remote-control-through-a-relay.md) the relay.
 
 ## Use it
 
 1. Open **Settings → Agents → Remote control** (設定 → エージェント → リモート操作).
-2. Choose the **Address to listen on**:
+2. Turn on **Use remote control**. The row shows **Connected via
+   relay.irori-ai.com** once this computer has reached the relay.
+3. Press **Pair** and scan the QR code with the irori app, or with the phone's
+   camera to open the page at `irori-ai.com/remote/`. Name the device and press
+   **Pair**. The code works for one device and for five minutes. **Open without
+   a camera** shows the same link to open by hand; do not share it.
+4. On the page, add it to the home screen to open it like an app.
 
-   | Kind | When to choose it |
-   | --- | --- |
-   | Local network | The phone is on the same home or office Wi-Fi. |
-   | Tailscale | The phone and the computer are on one Tailscale network, at home or away. |
-   | This computer only | Testing on the same computer. |
-
-   irori never listens on every network at once. The port is 47213 unless
-   another app uses it; then choose another.
-3. Turn on **Use remote control**. The row shows the address it listens at.
-4. Press **Pair** and scan the QR code with the phone's camera. On the page
-   that opens, name the device and press **Pair**. The code works for one
-   device and for five minutes. **Open without a camera** shows the same link
-   to open by hand; do not share it.
-5. Add the page to the phone's home screen to open it like an app.
-
-On Android, the irori app is the other way in ([ADR 095](decisions/095-an-android-app-that-connects-directly.md),
-[`mobile/`](../mobile/README.md)). Choose a **Tailscale** address in step 2,
-turn on Tailscale on the phone, and scan the QR code from the app's
-**Scan the QR code** instead of the phone's camera. The app keeps each paired
-computer, so one phone can control several. It shows the same screens as the
-page. Its Google Play release is described in [`mobile/store/PLAY.md`](../mobile/store/PLAY.md).
+On Android, the irori app keeps each paired computer, so one phone can control
+several ([ADR 095](decisions/095-an-android-app-that-connects-directly.md),
+[`mobile/`](../mobile/README.md)). It shows the same screens as the page. Its
+Google Play release is described in [`mobile/store/PLAY.md`](../mobile/store/PLAY.md).
 
 The phone shows the requests waiting for an answer, the runs under way and the
 vaults of this computer. In a conversation it shows the log as it happens, the
@@ -42,7 +33,8 @@ computer.
 
 Each paired device is listed with when it paired, when it was last seen and
 whether it is connected now. **Remove** ends its access at once. Turning remote
-control off closes the listener and every phone's connection.
+control off ends this computer's connection to the relay; the phones then say
+that irori on the computer is not connected.
 
 ## What it covers
 
@@ -55,38 +47,56 @@ control off closes the listener and every phone's connection.
   permission requests reach the phone. An existing conversation keeps its own
   access, model and thinking level.
 - Nothing arrives while the computer sleeps or irori is closed, and there are
-  no push notifications.
+  no push notifications. The relay holds no messages for later.
 
-## Security
+## Security and privacy
 
 Every request, reply and live event is sealed with a key the computer gave
 that device at pairing (XChaCha20-Poly1305, with HKDF-SHA256 keys per
-purpose). Another device on the network cannot read or forge them, a captured
-request cannot be replayed to act twice, and a request from another website is
-refused. Up to ten devices can be paired.
+purpose). The relay carries them but cannot read or alter them; it cannot
+pair a device or act as one either, because it holds only the SHA-256 of each
+device's relay token, itself derived from the key. A captured request cannot
+be replayed to act twice. Up to ten devices can be paired.
 
-The page itself arrives over plain HTTP. Someone who can alter traffic on the
-network could alter the page before it runs. Use remote control on a network
-you trust, such as home or work, or over Tailscale, and not on public Wi-Fi.
-The device key lives in the phone browser's storage, or, in the Android app,
-in secure storage backed by the Android Keystore: anyone using the unlocked
-phone can control irori until the device is removed. A key that
-leaks reveals that device's recorded traffic (there is no forward secrecy).
-Remove a phone you lose or give away.
+The relay does see metadata: the IP addresses of the computer and the devices,
+when they connect, this computer's room id, and the size and timing of what
+passes. irori runs it on Cloudflare.
 
-Paired devices and the listening address are kept in
+The page arrives over HTTPS from irori-ai.com, and may connect only to the
+relay. The device key lives in the browser's storage for irori-ai.com, or, in
+the Android app, in secure storage backed by the Android Keystore: anyone
+using the unlocked phone can control irori until the device is removed. A key
+that leaks reveals that device's recorded traffic (there is no forward
+secrecy). Remove a phone you lose or give away.
+
+This computer's room, its token and the paired devices are kept in
 `<dataDir>/remote-control/state.json`, readable by this user only. They are
-not synced, restored or exported with the environment.
+not synced, restored or exported with the environment. If another irori
+connects with the same file, the first one stops and says so; turning remote
+control off and on gives it a new room, and its devices pair again.
 
 ## Protocol
 
-The page in `src/remote-control/` is the reference client. The Android app in
-`mobile/` speaks the same protocol, version `1`, with the same modules:
+The page in `website/remote/` and the Android app in `mobile/` are the
+clients. They speak protocol version `1` with the same modules:
 `src/domain/remote-envelope.ts` (pure JavaScript, no Node or DOM APIs),
 `src/remote-control/protocol.ts` and the types in
 `src/domain/remote-control.ts`, which `mobile/src/core/shared.ts` imports. A
 change to them is checked against the app as well (`.github/workflows/mobile.yml`).
-A native client sends no `Origin` header, which the listener accepts.
+The desktop's side is `src/host/remote-control.ts` and its connection to the
+relay, `src/host/remote-relay.ts`.
+
+### The relay
+
+The relay's own frames, routes, limits and close codes are in
+[`relay/README.md`](../relay/README.md#protocol-relay-v1). In short, both ends
+open a WebSocket to `<relay>/v1/host/<room>` or `<relay>/v1/device/<room>` and
+send `hello` with a token. The desktop's `allow` frames list the SHA-256
+(base64url) of each client's relay token. A client then sends
+`{ t: "msg", data }` and receives `{ t: "msg", data }`, `offline` and
+`online`; the desktop sends and receives the same `data` addressed by
+connection. `{"t":"ping"}` is answered with `{"t":"pong"}`. The relay never
+parses `data`, which carries the frames below as JSON text.
 
 ### Sealing
 
@@ -94,7 +104,8 @@ A native client sends no `Origin` header, which the listener accepts.
 followed by the XChaCha20-Poly1305 ciphertext of the UTF-8 text, with the label
 as associated data. Keys are 32 bytes:
 `HKDF-SHA256(ikm = secret, salt = "irori remote control", info = "irori-remote/1 <purpose>")`
-with purpose `pairing`, `call` or `answer`.
+with purpose `pairing`, `call`, `answer` or `relay`. The relay token is the
+base64url of the `relay` key; it is never used to seal.
 
 | Label | Sealed with | Carries |
 | --- | --- | --- |
@@ -104,26 +115,44 @@ with purpose `pairing`, `call` or `answer`.
 | `irori-remote/1 reply <deviceId> <id>` | device answer key | `{ ok: true, result }` or `{ ok: false, error: { code, message } }` |
 | `irori-remote/1 event <deviceId> <streamId> <seq>` | device answer key | a `RemoteEvent` |
 
-### Requests
+### Frames
 
-Every request is a `POST` with a JSON body; a reply is JSON with `v: 1`. An
-unsealed failure (`{ v, error: { code, message } }`) comes with an HTTP error
-status: `UNAUTHORIZED` (401) means the device is no longer paired.
+Every frame is JSON with `v: 1`. A client sends:
 
-- **Pair.** The QR link is `http://<host>:<port>/#p=<pairingId>.<secret>`, the
-  secret 32 random bytes. `POST /v1/pair` with
-  `{ v: 1, pairing: pairingId, sealed }` returns `{ v: 1, sealed }`. The
-  device key in it is base64url; keep it with `deviceId`.
-- **Call.** `POST /v1/call` with header `x-irori-device: <deviceId>` and body
-  `{ v: 1, sealed }`. `id` is a new UUID per call (send the same `id` again to
-  retry: the same reply comes back and nothing is done twice), `at` the
-  client's time in milliseconds (refused with `CLOCK` beyond five minutes).
-- **Events.** `POST /v1/events`, sealed like a call with `op: "events"` and a
-  fresh `id`, which becomes the stream id. The reply is NDJSON lines
-  `{ seq, sealed }` with `seq` counting from 0. The first event is `ready` with
-  the current activity; `ping` follows every 20 seconds; `closed` says the
-  device was removed or remote control was turned off. A device keeps at most
-  three streams; a fourth ends the oldest.
+| `type` | Fields | Answered by |
+| --- | --- | --- |
+| `pair` | `rid`, `pairing`, `sealed` | `reply` (sealed as `paired`) or `error` |
+| `call` | `rid` (the call's `id`), `sealed` | `reply` or `error` |
+| `events` | `rid` (the call's `id`, which names the stream), `sealed` | `event` frames until `end`, or `error` |
+| `close` | `stream` | nothing; the desktop stops the stream |
+
+The desktop sends `reply { rid, sealed }`, `error { rid, error: { code,
+message } }`, `event { stream, seq, sealed }` and `end { stream }`. An
+`error` is unsealed and says only why the desktop refused to read the request:
+`UNAUTHORIZED` means the device is no longer paired, `PAIRING_EXPIRED` that
+the code is used or gone, `CONFLICT` that a stream's request was used before.
+A refusal of the operation itself is a sealed reply with `ok: false`.
+
+- **Pair.** The QR link is
+  `https://irori-ai.com/remote/#r=<relay>&h=<room>&p=<pairingId>.<secret>`,
+  with the relay URL-encoded, the room 16 random bytes and the secret 32, both
+  base64url. The client connects to `<relay>/v1/device/<room>` with the
+  pairing secret's relay token and sends `pair`. The device key in the reply
+  is base64url; keep it with `deviceId` and the room's address. The relay then
+  closes the pairing connection.
+- **Call.** Connect with the device key's relay token. `id` is a new UUID per
+  call (send the same `id` again to retry: the same reply comes back and
+  nothing is done twice), `at` the client's time in milliseconds (refused
+  with `CLOCK` beyond five minutes).
+- **Events.** An `events` frame is sealed like a call with `op: "events"` and
+  a fresh `id`. `seq` counts from 0. The first event is `ready` with the
+  current activity; `ping` follows every 20 seconds; `closed` says the device
+  was removed or remote control was turned off. A device keeps at most three
+  streams; a fourth ends the oldest. A stream ends with its connection.
+
+The clients map the connection's failures to codes of their own: `NETWORK`
+(the relay could not be reached), `OFFLINE` (the desktop is not connected),
+`BUSY` (the relay refused more traffic for now) and `TOO_LARGE`.
 
 ### Operations
 
@@ -131,11 +160,21 @@ status: `UNAUTHORIZED` (401) means the device is no longer paired.
 | --- | --- | --- |
 | `hello` | `{}` | The desktop's name, version and language; this device; the CLIs; the vaults; the activity (runs and waiting requests). |
 | `conversations` | `{ scopeId }` | `{ rows }`: the vault's conversation summaries. |
-| `conversation` | `{ scopeId, conversationId }` | The latest 300 events (details up to 2,000 characters), `earlier` (how many were left out), the active run, waiting requests, the queue and the access. |
+| `conversation` | `{ scopeId, conversationId }` | The latest events, up to 300 and 2 MiB of JSON (details up to 2,000 characters), `earlier` (how many were left out), the active run, waiting requests, the queue and the access. |
 | `send` | `{ scopeId, conversationId?, agent?, prompt }` | `{ conversationId, queued }`. Without `conversationId`, `agent` starts a new conversation. |
 | `respond` | `{ requestId, allow, answers? }` | `{}`. `answers` maps a question's id to a string or strings, as the window sends them. |
 | `cancel` | `{ scopeId, conversationId }` | `{}`. |
 
 `agent` events carry the window's `AgentEvent`. A client merges them into a
 conversation it loaded with `mergeHeldEvents` and `appendConversationEvents`
-from `src/domain/event-merge.ts`, as the reference client does.
+from `src/domain/event-merge.ts`, as the page does.
+
+## Development
+
+`IRORI_REMOTE_RELAY` (`wss://…`, or `ws://` to this computer) and
+`IRORI_REMOTE_PAGE` (`https://…`, or `http://` to this computer) point irori
+at another relay and page; any other value is ignored. `relay/README.md`
+describes running the relay with `wrangler dev`. The tests run the relay's
+room in the test process (`tests/fixtures/local-relay.ts`), and the UI smoke
+on a loopback relay that also serves the built page
+(`tests/fixtures/network-relay.ts`).

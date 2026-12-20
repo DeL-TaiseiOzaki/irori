@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "irori-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  // relay.irori-ai.com is a Workers Custom Domain: Cloudflare creates its DNS record and
+  // certificate, which needs the irori-ai.com zone (its DNS) on the same Cloudflare account.
+  // Until then, deploy without this route and use the workers.dev address.
+  "routes": [{ "pattern": "relay.irori-ai.com", "custom_domain": true }],
+  "vars": {
+    // Comma-separated origins whose pages may open /v1/device/*. Native apps send no Origin,
+    // or the relay's own, which is always admitted.
+    "ALLOWED_ORIGINS": "https://irori-ai.com"
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "RelayRoom" }]
+  },
+  // SQLite-backed Durable Objects are the kind the Workers Free plan offers.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RelayRoom"] }]
+}

@@ -1,6 +1,6 @@
 /* The phone's page (ADR 092): Astryx's tokens as the app uses them, paper in the
    light and graphite in the dark, sized for a thumb. */
-@import '../app/astryx-tokens.css';
+@import '../../src/app/astryx-tokens.css';
 
 :root {
   color-scheme: light dark;

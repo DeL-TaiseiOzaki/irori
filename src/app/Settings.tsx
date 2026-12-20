@@ -1461,7 +1461,7 @@ const partKeywords: Record<PartId, string> = {
   'external-tools':
     'external tools cli mcp incur connection jobs desktop plugin Claude ChatGPT Dots Duet 外部ツール 接続 仕事 許可 失効',
   'remote-control':
-    'remote control phone mobile smartphone tablet iphone android pair qr tailscale lan リモート 遠隔 スマホ スマートフォン タブレット モバイル ペアリング QR 外出先',
+    'remote control phone mobile smartphone tablet iphone android pair qr relay リモート 遠隔 スマホ スマートフォン タブレット モバイル ペアリング QR 外出先',
   account:
     'account アカウント github sync backup restore ' +
     environmentRepository +

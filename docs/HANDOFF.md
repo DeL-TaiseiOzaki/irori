@@ -51,13 +51,18 @@ requests are on GitHub and are not listed here.
 - **Remote control and mobile support** (0.3.58, [ADR 092](decisions/092-remote-control.md)):
   remote control is developed alongside mobile support, and a mobile client
   builds on its [protocol](REMOTE-CONTROL.md#protocol). Not in the first
-  version: SSH-host vaults and the irori agent from the phone, notifications,
-  and a relay for use without a shared network. The native client is an Expo
-  app in `mobile/` ([ADR 095](decisions/095-an-android-app-that-connects-directly.md)),
-  Android first over Tailscale. Google Play release is prepared in
-  [`mobile/store/PLAY.md`](../mobile/store/PLAY.md): a signed bundle workflow,
-  the listing and the privacy policy. The Play Console account, the upload key,
-  the final application id and iOS wait for the owner.
+  version: SSH-host vaults and the irori agent from the phone, and
+  notifications. Since 0.3.70 every client reaches the desktop through irori's
+  relay ([ADR 096](decisions/096-remote-control-through-a-relay.md)): a
+  Cloudflare Worker in `relay/` that the owner deploys with the **Relay**
+  workflow to `relay.irori-ai.com`, and the browser page is served at
+  `irori-ai.com/remote/`. The native client is an Expo app in `mobile/`
+  ([ADR 095](decisions/095-an-android-app-that-connects-directly.md)), Android
+  first. Google Play release is prepared in
+  [`mobile/store/PLAY.md`](../mobile/store/PLAY.md); the owner has the Play
+  Console app and the upload key. The relay's first deploy (Cloudflare
+  secrets, the irori-ai.com zone, the Workers Paid plan before public release),
+  the first Play upload and iOS wait for the owner.
 
 ## Not yet verified
 
@@ -78,11 +83,11 @@ requests are on GitHub and are not listed here.
   `.agents/rules` reaching Claude Code, Codex and the Antigravity CLI were
   checked with the protocol stand-ins only. That the Antigravity CLI reads
   `GEMINI.md` and `.agents/rules` by itself is unconfirmed.
-- **Remote control on real phones** (0.3.58): pairing and operation were
-  checked with Playwright's emulated iPhone against loopback only, not with
-  iOS Safari or Android Chrome over a home network or Tailscale. The Android
-  app (ADR 095) was built into an APK and its logic tested against the real
-  listener, but not yet run on a phone.
+- **Remote control on real phones and the deployed relay** (0.3.58, 0.3.70):
+  pairing and operation were checked with Playwright's emulated iPhone and an
+  in-process or loopback relay only. The relay has not run on Cloudflare, and
+  neither iOS Safari, Android Chrome nor the Android app (ADR 095) has reached
+  a desktop through it.
 - **Older gates.** Google consent and real Drive mounts, Japanese IME on an
   installed build, a real `gh` on github.com and real model runs on every CLI
   are tracked in [ACCEPTANCE](ACCEPTANCE.md) and the history. Check whether a

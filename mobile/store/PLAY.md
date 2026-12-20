@@ -134,11 +134,11 @@ before any review.
 on a computer; there is no account to give the reviewer. Instructions:
 
 > The app is a remote for irori, a desktop app (https://irori-ai.com/), running
-> on the user's own computer; it has no account and no server. To try it,
-> install irori on a Windows or Apple silicon Mac computer, open Settings →
-> Agents → Remote control, choose the "same network" address, turn remote
-> control on, press Pair, and scan the QR code with the app while the phone is
-> on the same Wi-Fi. A video of this flow: <link>.
+> on the user's own computer; it has no account. The phone and the computer
+> reach each other through irori's relay, on any network. To try it, install
+> irori on a Windows or Apple silicon Mac computer, open Settings → Agents →
+> Remote control, turn remote control on, press Pair, and scan the QR code with
+> the app. A video of this flow: <link>.
 
 Record that video on the phone during internal testing (Android's screen
 recorder) and link it there.
@@ -168,6 +168,16 @@ with the key the phone and that computer agreed on at pairing, so no one else,
 the developer included, can read it. Play exempts data that is end-to-end
 encrypted that way. The pairing keys and the list of computers never leave the
 phone.
+
+The sealed messages pass through irori's relay (`relay.irori-ai.com`, run by
+the developer on Cloudflare; [ADR 096](../../docs/decisions/096-remote-control-through-a-relay.md)).
+To let the phone in, the app shows the relay a token derived from its key; the
+relay compares its hash with the ones the computer listed and keeps nothing the
+app sends. It sees the connection's IP address and timing only to carry it.
+That is processing in memory to serve the request, which Play does not count as
+collection. Read Play's definitions again when filling the form; if a reviewer
+counts the token, the answer is **Device or other IDs**, collected, not shared,
+required, for **App functionality**.
 
 The ML Kit row follows Google's [ML Kit data disclosure](https://developers.google.com/ml-kit/android-data-disclosure),
 which lists device information (manufacturer, model, OS), the app's package

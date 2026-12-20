@@ -12,6 +12,11 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="irori" />
     <meta name="referrer" content="no-referrer" />
+    <!-- The page reaches nothing but its own files and irori's relay (ADR 096). -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src wss://relay.irori-ai.com; manifest-src 'self'; base-uri 'none'; form-action 'none'"
+    />
     <title>irori remote</title>
     <link rel="icon" href="icon.png" />
     <link rel="apple-touch-icon" href="icon.png" />

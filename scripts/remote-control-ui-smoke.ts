@@ -1,6 +1,5 @@
 import { _electron as electron, expect } from '@playwright/test';
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
-import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -9,12 +8,15 @@ import { SettingsService } from '../src/host/settings';
 import { readPairingFragment } from '../src/domain/remote-envelope';
 import { pairDevice } from '../src/remote-control/protocol';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+import { startNetworkRelay } from '../tests/fixtures/network-relay';
+import { buildRemotePage } from '../website/remote/build';
 
-// Remote control (ADR 092) end to end: the settings turn it on at this computer's
-// loopback address and show a pairing code; a phone-sized window pairs with it,
-// starts a vault agent conversation, answers the agent's permission request and
-// question, and sees the reply; removing the device ends its session, and turning
-// remote control off stops the listener. `codex` is a protocol fixture. No model runs.
+// Remote control (ADR 092, ADR 096) end to end, through a relay on this computer's
+// loopback address that also serves the website's remote page: the settings turn it
+// on and show a pairing code; a phone-sized window pairs with it, starts a vault
+// agent conversation, answers the agent's permission request and question, and sees
+// the reply; removing the device ends its session, and turning remote control off
+// leaves the relay. `codex` is a protocol fixture. No model runs.
 if (process.platform === 'win32') {
   console.log('Remote control UI executable fixtures are POSIX only.');
   process.exit(0);
@@ -40,20 +42,17 @@ await writeFile(
 );
 await chooseJapanese(files.dataDir);
 
-async function freePort() {
-  const server = net.createServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as net.AddressInfo;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return port;
-}
-const port = await freePort();
+const pageDir = path.join(base, 'remote-page');
+const relay = await startNetworkRelay({ pageDir });
+await buildRemotePage(pageDir, [relay.origin]);
 
 const env = {
   ...process.env,
   HOME: home,
   PATH: bin + path.delimiter + process.env.PATH,
   IRORI_DATA_DIR: files.dataDir,
+  IRORI_REMOTE_RELAY: relay.origin,
+  IRORI_REMOTE_PAGE: relay.page,
 } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
 const app = await electron.launch({
@@ -117,26 +116,13 @@ try {
   ).toBeVisible();
   await expect(settings.getByRole('button', { name: 'ペアリング', exact: true })).toBeDisabled();
 
-  // Choose this computer's loopback address and a free port, then turn it on.
-  const address = settings.getByRole('combobox', { name: '待ち受けるアドレス' });
-  const loopback = await address
-    .locator('option')
-    .filter({ hasText: /^127\.0\.0\.1（/ })
-    .getAttribute('value');
-  expect(loopback).toBe('127.0.0.1');
-  await address.selectOption('127.0.0.1');
-  const portField = settings.getByRole('textbox', { name: 'ポート', exact: true });
-  await portField.fill(String(port));
-  await portField.press('Enter');
-  await expect(portField).toHaveValue(String(port));
+  // Turned on, it connects to the relay; there is no network to choose.
+  await expect(settings.getByRole('combobox')).toHaveCount(0);
   await onOff.click();
   await expect(onOff).toBeChecked();
-  const url = `http://127.0.0.1:${port}`;
-  await expect(settings.getByText(`待ち受け中・${url}`)).toBeVisible();
+  const relayHost = new URL(relay.origin.replace(/^ws/, 'http')).host;
+  await expect(settings.getByText(`接続中・${relayHost}`)).toBeVisible();
   await expect(section).toContainText('オン');
-  expect((await fetch(`${url}/`)).headers.get('content-security-policy')).toContain(
-    "default-src 'none'",
-  );
 
   // A pairing code, as a QR code and as a link for a device without a camera.
   await settings.getByRole('button', { name: 'ペアリング', exact: true }).click();
@@ -145,7 +131,7 @@ try {
   await expect(pairing.getByRole('timer')).toContainText('あと 4:5');
   await pairing.getByText('カメラを使わずに開く').click();
   const link = (await pairing.getByTestId('remote-pairing-url').textContent()) ?? '';
-  expect(link.startsWith(`${url}/#p=`)).toBe(true);
+  expect(link.startsWith(`${relay.page}#r=`)).toBe(true);
 
   // The phone pairs, and the computer lists it as connected.
   const mobile = await phone.firstWindow();
@@ -153,7 +139,11 @@ try {
   mobile.setDefaultTimeout(20000);
   await mobile.goto(link);
   // The code leaves the address bar before anything else happens.
-  expect(mobile.url()).toBe(`${url}/`);
+  expect(mobile.url()).toBe(relay.page);
+  // The page reaches its own files and the relay, nothing else.
+  expect(
+    await mobile.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content'),
+  ).toContain(`connect-src ${relay.origin};`);
   await expect(mobile.getByRole('heading', { name: 'irori とペアリング' })).toBeVisible();
   await mobile.getByLabel('このデバイスの名前').fill('検証用 iPhone');
   await mobile.getByRole('button', { name: 'ペアリング', exact: true }).click();
@@ -172,7 +162,7 @@ try {
   // The used code is gone: the same link no longer pairs.
   const code = readPairingFragment(new URL(link).hash);
   expect(code).toBeTruthy();
-  const again = await pairDevice(url, code!, 'Second use').then(
+  const again = await pairDevice(code!, 'Second use').then(
     () => 'paired',
     () => 'refused',
   );
@@ -248,7 +238,7 @@ try {
     }),
   ).toHaveCount(1);
 
-  // Removing the device ends its session at once; turning off stops the listener.
+  // Removing the device ends its session at once; turning off leaves the relay.
   await page.getByRole('button', { name: /^設定（/ }).click();
   await search.fill('リモート操作');
   await section.click();
@@ -259,15 +249,10 @@ try {
   await onOffLabel.click();
   await expect(onOff).not.toBeChecked();
   await expect(section).toContainText('オフ');
-  expect(
-    await fetch(`${url}/`).then(
-      () => 'answered',
-      () => 'refused',
-    ),
-  ).toBe('refused');
   if (errors.length) throw Error(errors.join('\n'));
   console.log('Remote control UI smoke passed.');
 } finally {
   await phone.close();
   await app.close();
+  await relay.close();
 }

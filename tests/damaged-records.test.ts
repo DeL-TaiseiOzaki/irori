@@ -272,29 +272,28 @@ test('remote control keeps its paired devices past an unknown field and says whe
   };
   await writeFile(
     file,
-    JSON.stringify({ version: 1, enabled: false, port: 48000, devices: [device], later: true }),
+    JSON.stringify({ version: 2, enabled: false, devices: [device], later: true }),
   );
-  const options = { assets: root, addresses: () => [] };
   const host = {} as RemoteControlHost;
-  const service = new RemoteControlService(data, host, options);
+  const service = new RemoteControlService(data, host);
   await service.init();
   const status = service.status();
-  assert.equal(status.port, 48000);
+  assert.equal(status.state, 'off');
   assert.deepEqual(
     status.devices.map((item) => item.name),
     ['Phone'],
   );
   assert.equal(status.notice, undefined);
 
-  await writeFile(file, '{"version": 1, "enabled": fal');
-  const damaged = new RemoteControlService(data, host, options);
+  await writeFile(file, '{"version": 2, "enabled": fal');
+  const damaged = new RemoteControlService(data, host);
   const { records } = await reported(() => damaged.init());
   assert.equal(records.length, 1);
   assert.match(damaged.status().notice ?? '', /remote-control\/state\.json/);
   const [backup] = await backups(path.dirname(file));
   assert.equal(
     await readFile(path.join(path.dirname(file), backup), 'utf8'),
-    '{"version": 1, "enabled": fal',
+    '{"version": 2, "enabled": fal',
   );
 });
 

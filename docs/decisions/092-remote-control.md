@@ -1,6 +1,9 @@
 # ADR 092 — Remote control from a paired phone
 
-Date: 2026-12-17. Status: implemented for 0.3.58; proposed for merge.
+Date: 2026-12-17. Status: implemented for 0.3.58. Decisions 1, 2, 3 and 7
+(the listener, the page it served, the pairing link and the HTTP transport)
+are superseded by [ADR 096](096-remote-control-through-a-relay.md): remote
+control now connects through irori's relay.
 Builds on [ADR 005](005-host-and-references.md),
 [ADR 009](009-agent-access-and-extension-compatibility.md),
 [ADR 020](020-parallel-conversations.md) and
