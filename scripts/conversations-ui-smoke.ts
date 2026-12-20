@@ -113,6 +113,8 @@ for (const cli of ['agy', 'codex'])
     `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('${cli}'));\n`,
     { mode: 0o700 },
   );
+// An unavailable CLI must never receive a run through the Enter shortcut.
+await writeFile(path.join(bin, 'claude'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 await chooseJapanese(files.dataDir);
 const env = {
   ...process.env,
@@ -178,6 +180,18 @@ try {
   // A file attached to the next instruction stays with its words while the agents
   // are hidden and shown again (#944).
   const composer = panel(page).getByLabel('エージェントへの指示');
+  // A paste either fits in full, counting the selection it replaces, or leaves the draft intact.
+  await composer.fill('残す');
+  await app.evaluate(({ clipboard }) => clipboard.writeText('a'.repeat(32000)));
+  await composer.press('End');
+  await page.keyboard.press('ControlOrMeta+v');
+  const tooLong = panel(page).getByRole('alert').filter({ hasText: '32,000' });
+  await expect(tooLong).toBeVisible();
+  await expect(composer).toHaveValue('残す');
+  await composer.selectText();
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(composer).toHaveValue('a'.repeat(32000));
+  await expect(tooLong).toHaveCount(0);
   await composer.fill('添付を残す');
   await panel(page)
     .locator('.composer input[type=file]')
@@ -236,6 +250,13 @@ try {
   await first.click();
   await expect(panel(page).locator('.message.user')).toHaveText(['最初の話題\nrun: sleep 6']);
   await expect(panel(page).getByRole('button', { name: '停止', exact: true })).toBeVisible();
+  // The running label follows the run to its end without reopening history.
+  const toggleHistory = panel(page).getByRole('button', { name: '履歴', exact: true });
+  await toggleHistory.click();
+  const running = row(page, '最初の話題');
+  await expect(running).toContainText('実行中');
+  await expect(running).not.toContainText('実行中', { timeout: 30000 });
+  await toggleHistory.click();
   await expect(panel(page).locator('.message.done')).toHaveCount(1, { timeout: 30000 });
   await expect(first.getByRole('img')).toHaveCount(0);
   await tabs.getByRole('button', { name: '以前の会話 のタブを閉じる' }).click();
@@ -254,6 +275,15 @@ try {
   await expect(row(page, '二つ目の話題')).toHaveAttribute('aria-current', 'true');
   // Rename, pin and archive.
   await act(page, '最初の話題', '名前を変更');
+  const longTitle = 'とても長い会話のタイトル'.repeat(12);
+  await history(page).getByLabel('会話の名前', { exact: true }).fill(longTitle);
+  await history(page).getByLabel('会話の名前', { exact: true }).press('Enter');
+  const title = row(page, longTitle).locator('.history-title span');
+  await expect(title).toHaveAttribute('title', longTitle);
+  await expect(title).toHaveCSS('text-overflow', 'ellipsis');
+  expect(await title.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  await expect(tabs.getByRole('tab', { name: longTitle })).toBeVisible();
+  await act(page, longTitle, '名前を変更');
   await history(page).getByLabel('会話の名前', { exact: true }).fill('名前を変えた話題');
   await history(page).getByLabel('会話の名前', { exact: true }).press('Enter');
   await expect(row(page, '名前を変えた話題')).toHaveCount(1);
@@ -386,6 +416,30 @@ try {
   await fresh();
   await run.model('gpt-fixture');
   await run.effort('low');
+
+  // Switching CLIs keeps independent drafts and tells the person where to find the old one.
+  const field = panel(page).getByLabel('エージェントへの指示');
+  const picker = panel(page).getByLabel('エージェント', { exact: true });
+  await field.fill('Codex の下書き');
+  await picker.selectOption('claude');
+  await expect(panel(page).getByRole('status').filter({ hasText: 'Codex に下書き' })).toBeVisible();
+  await expect(field).toHaveValue('');
+  await field.fill('送信しない');
+  await expect(panel(page).getByRole('button', { name: '送信', exact: true })).toBeDisabled();
+  await field.press('Enter');
+  await expect(panel(page).getByText(/CLI が見つかりません/)).toBeVisible();
+  await expect(field).toHaveValue('送信しない');
+  await picker.selectOption('codex');
+  await expect(field).toHaveValue('Codex の下書き');
+  await expect(
+    panel(page).getByRole('status').filter({ hasText: 'Claude Code に下書き' }),
+  ).toBeVisible();
+  await picker.selectOption('claude');
+  await expect(field).toHaveValue('送信しない');
+
+  await panel(page).getByRole('button', { name: '履歴', exact: true }).click();
+  await expect(history(page)).toContainText('名前を変えた話題');
+  await expect(history(page)).not.toContainText('送信しない');
 
   // The irori agent's history is its own: none of the vault's conversations.
   const rail = page.getByRole('navigation', { name: 'vault' });
