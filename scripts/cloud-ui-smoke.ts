@@ -135,8 +135,19 @@ try {
   await expect(dialog.locator('.account-row, .folder-row')).toHaveCount(0);
   const cards = dialog.locator('.connection-card');
   // Register a first local folder kept across restart.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => {
+    const scroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (options) {
+      if (this.matches('.attachment-form') && typeof options === 'object')
+        this.setAttribute('data-scroll', options.behavior ?? 'auto');
+      scroll.call(this, options);
+    };
+  });
   await choose(drive);
   await dialog.getByRole('button', { name: 'フォルダを選ぶ', exact: true }).click();
+  await expect(dialog.locator('.attachment-form')).toHaveAttribute('data-scroll', 'auto');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await dialog.getByRole('button', { name: '登録して接続', exact: true }).click();
   const shared = cards.filter({ hasText: 'contents/共有 資料/' });
   await expect(shared.locator('.connection-state')).toHaveText('接続済み');
@@ -150,6 +161,7 @@ try {
   await choose(research);
   await dialog.getByRole('button', { name: 'フォルダを選ぶ', exact: true }).click();
   await expect(dialog.locator('.local-path')).toHaveText(research);
+  await expect(dialog.locator('.attachment-form')).toHaveAttribute('data-scroll', 'smooth');
   await expect(dialog.getByLabel('フォルダ名')).toHaveValue('研究');
   await expect(dialog.locator('.mount-preview')).toContainText('contents/研究/');
   await expect(dialog.getByRole('switch', { name: '編集を許可' })).toBeChecked();

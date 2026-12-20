@@ -384,7 +384,7 @@ export function BrainSettings({
   async function pick(file: File) {
     setError('');
     if (file.size > 2 * 1024 * 1024) {
-      setError(t('画像は 2 MB 以下にしてください。', 'Use an image of 2 MB or less.'));
+      setError(t('画像は 2 MiB 以下にしてください。', 'Use an image of 2 MiB or less.'));
       return;
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -698,9 +698,9 @@ export function BrainSettings({
             )}
           </section>
           <section className="brain-sheet-colors">
-            <h3>{t('色', 'Colour')}</h3>
+            <h3>{t('色', 'Color')}</h3>
             <fieldset className="swatches">
-              <legend className="sr-only">{t('色', 'Colour')}</legend>
+              <legend className="sr-only">{t('色', 'Color')}</legend>
               {brainColors.map((value) => (
                 <label key={value} data-checked={value === color}>
                   <input

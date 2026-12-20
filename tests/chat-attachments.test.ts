@@ -6,7 +6,12 @@ import path from 'node:path';
 import { AgentService } from '../src/agents/service';
 import { AttachmentStore } from '../src/agents/attachments';
 import { FileService } from '../src/host/files';
-import { attachmentName, attachmentImageType } from '../src/domain/attachments';
+import {
+  attachmentName,
+  attachmentImageType,
+  attachmentSize,
+  attachmentByteLimit,
+} from '../src/domain/attachments';
 import {
   elicitationContent,
   elicitationQuestions,
@@ -24,6 +29,13 @@ const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
   'base64',
 );
+
+test('Attachment sizes use the same binary units as the upload limit', () => {
+  assert.equal(attachmentSize(1023), '1023 B');
+  assert.equal(attachmentSize(1024), '1 KiB');
+  assert.equal(attachmentSize(1024 ** 2), '1.0 MiB');
+  assert.equal(attachmentSize(attachmentByteLimit), '25.0 MiB');
+});
 
 test('Attached files are kept by id under a safe name and live as long as their conversation', async (t) => {
   const base = await mkdtemp(path.join(tmpdir(), 'irori attachments '));
@@ -46,7 +58,7 @@ test('Attached files are kept by id under a safe name and live as long as their 
     /not on this device|この端末/,
   );
   await assert.rejects(store.path({ id: '../x', name: 'notes.txt' }));
-  await assert.rejects(store.stage('big.bin', new Uint8Array(25 * 1024 * 1024 + 1)), /25 MB/);
+  await assert.rejects(store.stage('big.bin', new Uint8Array(25 * 1024 * 1024 + 1)), /25 MiB/);
 
   // A sent file stays when the person would discard it; an unsent one goes.
   await store.claim([image], 'c0000000-0000-4000-8000-000000000001');

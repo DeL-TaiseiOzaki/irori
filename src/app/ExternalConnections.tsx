@@ -35,7 +35,7 @@ const jobLabels: Record<ExternalJobState, readonly [string, string]> = {
   cancel_requested: ['停止しています', 'Stopping'],
   succeeded: ['完了', 'Completed'],
   failed: ['失敗', 'Failed'],
-  cancelled: ['停止済み', 'Cancelled'],
+  cancelled: ['停止済み', 'Canceled'],
   interrupted: ['中断', 'Interrupted'],
 };
 

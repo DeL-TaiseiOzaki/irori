@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import {
   defaultLayerLabel,
@@ -26,11 +27,14 @@ export function LayerChoice({
   disabled?: boolean;
   onChange: (layers: NamedLayer[]) => void;
 }) {
+  const label = useId();
   return (
-    <fieldset className="layer-choice">
+    <fieldset className="layer-choice" aria-labelledby={label}>
       <legend>
-        {t('この vault が持つ層', 'The layers this vault has')}
-        <span className={`layer-kind ${kindOfLayers(value)}`}>{kindName({ layers: value })}</span>
+        <span id={label}>{t('この vault が持つ層', 'The layers this vault has')}</span>
+        <span className={`layer-kind ${kindOfLayers(value)}`} role="status">
+          {kindName({ layers: value })}
+        </span>
       </legend>
       <CheckboxInput
         label={defaultLayerLabel('schema')}

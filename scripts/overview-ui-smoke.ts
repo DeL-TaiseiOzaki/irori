@@ -80,6 +80,17 @@ try {
   await page.getByLabel('エージェントへの指示').fill('dialog');
   await page.getByRole('button', { name: '送信', exact: true }).click();
   await expect(page.locator('.request')).toContainText('Fixture confirmation');
+  // While the fixture waits for permission, the open history follows additions and cancellations.
+  const historyButton = page.getByRole('button', { name: '履歴', exact: true });
+  await historyButton.click();
+  const inHistory = page.locator('.history-row').filter({ hasText: 'dialog' });
+  await expect(inHistory).toContainText('実行中');
+  await page.getByLabel('エージェントへの指示').fill('取り消す指示');
+  await page.getByRole('button', { name: '送信待ちに追加', exact: true }).click();
+  await expect(inHistory).toContainText('送信待ち 1');
+  await page.getByRole('button', { name: /送信待ち .* を削除/ }).click();
+  await expect(inHistory).not.toContainText('送信待ち');
+  await historyButton.click();
   await page.getByLabel('エージェントへの指示').fill('second turn');
   await page.getByRole('button', { name: '送信待ちに追加', exact: true }).click();
   await expect(page.getByLabel('送信待ち', { exact: true })).toContainText('second turn');
@@ -196,9 +207,20 @@ try {
   await expect(ais).toHaveCount(0);
   await page.getByRole('radio', { name: 'vault agent', exact: true }).click();
   await expect(ais.getByRole('radio', { name: 'Research', exact: true })).toBeChecked();
-  await expect(ais.getByLabel('Research agent への指示')).toHaveValue('queued from overview');
-  await ais.getByRole('button', { name: '送信待ちに追加', exact: true }).click();
+  const overviewPrompt = ais.getByLabel('Research agent への指示');
+  await expect(overviewPrompt).toHaveValue('queued from overview');
+  await overviewPrompt.press('End');
+  await app.evaluate(({ clipboard }) => clipboard.writeText('a'.repeat(32000)));
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(ais.getByRole('alert').filter({ hasText: '32,000' })).toBeVisible();
+  await expect(overviewPrompt).toHaveValue('queued from overview');
+  await page.keyboard.press('Enter');
   await expect.poll(async () => (await conversation(research.scopeId)).queued.length).toBe(1);
+  await expect(overviewPrompt).toHaveValue('');
+  await expect(overviewPrompt).toBeFocused();
+  await page.keyboard.insertText('次の指示');
+  await expect(overviewPrompt).toHaveValue('次の指示');
+  await overviewPrompt.fill('');
 
   // Side by side: stop Research's run, then resume its queue.
   await page.getByRole('radio', { name: '並列', exact: true }).click();
@@ -294,7 +316,7 @@ try {
   await expect(palette.getByRole('group', { name: 'Product', exact: true })).toContainText(
     'Product note',
   );
-  await found.getByRole('button').first().click();
+  await found.getByRole('option').first().click();
   await expect(palette).toHaveCount(0);
   await expect(map).toHaveCount(0);
   const views = page.getByRole('radiogroup', { name: 'irori mode の表示' });
@@ -322,7 +344,7 @@ try {
   const link = researchFiles.locator('[data-entry="Knowledge_Base/link.md"]');
   await expect(link).toBeVisible();
   await link.click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'ファイルマネージャー で表示', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'ファイルマネージャーで表示', exact: true }).click();
   const failed = page.locator('.window-error');
   await expect(failed).toContainText('Path alias crosses a space boundary');
   await failed.getByRole('button', { name: '閉じる', exact: true }).click();

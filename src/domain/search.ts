@@ -37,6 +37,8 @@ export interface KnowledgeSearch {
   scannedFiles: number;
   skippedFiles: number;
   incomplete: boolean;
+  /** Additional body matches were omitted by the display limit, independently of unread files. */
+  hitsTruncated?: boolean;
   /** The first of the files the search left unread, with the reason. */
   skipped?: SkippedFile[];
   /** A text search's files whose names hold the query, closest first (#938). */

@@ -63,6 +63,11 @@ await routine(path.join(routines, 'collect'), {
   'fetch.js': fetchJs,
   'place.js': `const fs = require('node:fs');\nfs.mkdirSync('inbox', { recursive: true });\nfs.writeFileSync('inbox/items.md', fs.readFileSync(require('node:path').join(process.env.IRORI_WORK, 'items.txt')));\nconsole.log('placed');\n`,
 });
+const longName = 'Long routine name '.repeat(4).trim();
+await routine(path.join(routines, 'long-name'), {
+  'routine.yaml': `name: ${longName}\nsteps:\n  - run: check.js\n`,
+  'check.js': 'console.log("ok")',
+});
 await routine(path.join(routines, 'quiet'), {
   'routine.yaml': 'name: Quiet\nsteps:\n  - run: check.js\n  - run: [git, status]\n',
   'check.js': `console.log(JSON.stringify({ continue: false }));\n`,
@@ -147,6 +152,12 @@ try {
     expect(card(name).locator(`.routine-head .routine-state.${state}`)).toBeVisible();
   await expect(view.getByRole('region', { name: 'irori agent' })).toContainText('Git version');
   await expect(view.getByRole('region', { name: 'Product' })).toContainText('Collect');
+  await expect(card(longName).locator('.routine-toggle')).toHaveAttribute('title', longName);
+  const runWidth = (name: string) =>
+    card(name)
+      .getByRole('button', { name: '実行', exact: true })
+      .evaluate((button) => button.clientWidth);
+  expect(await runWidth(longName)).toBe(await runWidth('Quiet'));
   // The agent panel stays beside the routines.
   await expect(page.getByRole('complementary', { name: 'irori agent' })).toBeVisible();
   // The irori mode layout survives a visit to routines; routines is no longer a layout tab.
@@ -206,6 +217,12 @@ try {
   );
   await create.getByRole('textbox', { name: '名前' }).fill('Daily mail');
   const first = create.getByRole('listitem', { name: 'ステップ 1' });
+  await first.getByRole('button', { name: 'ステップ 1を削除' }).press('Enter');
+  const addAgent = create
+    .getByRole('group', { name: 'ステップを追加' })
+    .getByRole('button', { name: 'エージェント' });
+  await expect(addAgent).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(first).toContainText('irori agent');
   const fullAccess = '常にフルアクセスで、承認を求めず';
   await expect(first).toContainText(fullAccess);
@@ -221,6 +238,23 @@ try {
     .click();
   const second = create.getByRole('listitem', { name: 'ステップ 2' });
   await second.getByRole('textbox', { name: 'コマンド' }).fill('git --version');
+  await create.getByRole('button', { name: 'プログラム', exact: true }).click();
+  const third = create.getByRole('listitem', { name: 'ステップ 3' });
+  await third.getByRole('textbox', { name: 'コマンド' }).fill('echo third');
+  await third.getByRole('button', { name: 'ステップ 3を上へ' }).press('Enter');
+  await expect(second.getByRole('button', { name: 'ステップ 2を上へ' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(first.getByRole('textbox', { name: 'コマンド' })).toHaveValue('echo third');
+  await expect(first.getByRole('button', { name: 'ステップ 1を下へ' })).toBeFocused();
+  await expect(
+    create.getByRole('status').filter({ hasText: 'ステップ 2 を 1 番目に移動しました。' }),
+  ).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(second.getByRole('button', { name: 'ステップ 2を下へ' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(third.getByRole('textbox', { name: 'コマンド' })).toHaveValue('echo third');
+  await third.getByRole('button', { name: 'ステップ 3を削除' }).press('Enter');
+  await expect(second.getByRole('button', { name: 'ステップ 2を削除' })).toBeFocused();
   await second.getByRole('button', { name: 'ステップ 2を上へ' }).click();
   await expect(first.getByRole('textbox', { name: 'コマンド' })).toHaveValue('git --version');
   await second.getByRole('textbox', { name: 'プロンプト' }).fill('Sort the mail.');

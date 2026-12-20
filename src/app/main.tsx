@@ -1422,9 +1422,12 @@ function App() {
       ),
     [liveRuns, waitingRuns],
   );
-  // The vault's conversations, read again when one begins or a run ends, name the
-  // tabs; one running without a tab, after a reload or from the Overview, gets one.
+  // The owner's tabs and history share a revision across columns. A conversation
+  // running without a tab, after a reload or from the Overview, gets one.
   const [tabRevisions, setTabRevisions] = useState<Record<string, number>>({});
+  const refreshConversations = useCallback((scopeId: string) => {
+    setTabRevisions((all) => ({ ...all, [scopeId]: (all[scopeId] ?? 0) + 1 }));
+  }, []);
   const tabRows = useResource(() => host.agentConversations(active!.scopeId), [active?.scopeId], {
     enabled: !!active && !startup,
     refresh: active ? (tabRevisions[active.scopeId] ?? 0) : 0,
@@ -1793,8 +1796,7 @@ function App() {
           // An answered request says only that it ended; the run goes on.
           trackRun(incoming);
           trackRequests(incoming);
-          if (incoming.type === 'done' || incoming.role === 'user')
-            setTabRevisions((all) => ({ ...all, [scopeId]: (all[scopeId] ?? 0) + 1 }));
+          if (incoming.type === 'done' || incoming.role === 'user') refreshConversations(scopeId);
           // The AI that runs in a brain is that brain's vault agent from now on.
           if (incoming.agent) {
             const agentId = incoming.agent;
@@ -2320,6 +2322,7 @@ function App() {
     };
     if (behind(input.conversationId, value)) {
       await host.queueAgentMessage(input);
+      refreshConversations(scopeId);
       // Behind its queue alone, after a stop or a failure: this send lets the queue go
       // on, oldest first (ADR 034).
       const stopped = !!input.conversationId && !runs(input.conversationId, value);
@@ -3528,6 +3531,7 @@ function App() {
       reload,
       queueSignal,
       tabRevisions,
+      refreshConversations,
       hidden,
       paths: pathOpener,
     }),
@@ -3546,6 +3550,7 @@ function App() {
       reload,
       queueSignal,
       tabRevisions,
+      refreshConversations,
       hidden,
       pathOpener,
     ],

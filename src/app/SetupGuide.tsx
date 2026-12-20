@@ -284,8 +284,8 @@ function PathStep({
       </h2>
       <p className="setup-lead">
         {t(
-          'あとから変えられます。わからなければ「使わない」を選んでください。',
-          'You can change this later. If unsure, choose not to.',
+          'あとから変えられます。迷ったら「Git を使わずに始める」を選んでください。',
+          'You can change this later. If unsure, choose “Start without Git”.',
         )}
       </p>
       <div className="setup-choices">
