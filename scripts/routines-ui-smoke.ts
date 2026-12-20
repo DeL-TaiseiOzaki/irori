@@ -206,6 +206,12 @@ try {
   );
   await create.getByRole('textbox', { name: '名前' }).fill('Daily mail');
   const first = create.getByRole('listitem', { name: 'ステップ 1' });
+  await first.getByRole('button', { name: 'ステップ 1を削除' }).press('Enter');
+  const addAgent = create
+    .getByRole('group', { name: 'ステップを追加' })
+    .getByRole('button', { name: 'エージェント' });
+  await expect(addAgent).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(first).toContainText('irori agent');
   const fullAccess = '常にフルアクセスで、承認を求めず';
   await expect(first).toContainText(fullAccess);
@@ -221,6 +227,23 @@ try {
     .click();
   const second = create.getByRole('listitem', { name: 'ステップ 2' });
   await second.getByRole('textbox', { name: 'コマンド' }).fill('git --version');
+  await create.getByRole('button', { name: 'プログラム', exact: true }).click();
+  const third = create.getByRole('listitem', { name: 'ステップ 3' });
+  await third.getByRole('textbox', { name: 'コマンド' }).fill('echo third');
+  await third.getByRole('button', { name: 'ステップ 3を上へ' }).press('Enter');
+  await expect(second.getByRole('button', { name: 'ステップ 2を上へ' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(first.getByRole('textbox', { name: 'コマンド' })).toHaveValue('echo third');
+  await expect(first.getByRole('button', { name: 'ステップ 1を下へ' })).toBeFocused();
+  await expect(
+    create.getByRole('status').filter({ hasText: 'ステップ 2 を 1 番目に移動しました。' }),
+  ).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(second.getByRole('button', { name: 'ステップ 2を下へ' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(third.getByRole('textbox', { name: 'コマンド' })).toHaveValue('echo third');
+  await third.getByRole('button', { name: 'ステップ 3を削除' }).press('Enter');
+  await expect(second.getByRole('button', { name: 'ステップ 2を削除' })).toBeFocused();
   await second.getByRole('button', { name: 'ステップ 2を上へ' }).click();
   await expect(first.getByRole('textbox', { name: 'コマンド' })).toHaveValue('git --version');
   await second.getByRole('textbox', { name: 'プロンプト' }).fill('Sort the mail.');
