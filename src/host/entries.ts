@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { entryNameError, nameKey } from '../domain/connections';
 import { t } from '../domain/i18n';
 import { isSchemaPath } from '../domain/layers';
+import { nameConflict } from './file-errors';
 import type { NewEntry } from '../domain/types';
 
 export function isNewEmptyFile(entry: NewEntry) {
@@ -23,14 +24,6 @@ export function isNewRootSchemaFile(directory: string, entry: NewEntry) {
  * replacing an entry, and renames a case-insensitive volume does not lose.
  */
 
-const taken = () =>
-  Error(
-    t(
-      '同じ名前のファイルまたはフォルダがあります。',
-      'A file or folder with the same name exists.',
-    ),
-  );
-
 /** Whether `parent` holds `name` in any case or normalization, other than `except` itself. */
 export async function nameTaken(parent: string, name: string, except?: string) {
   const key = nameKey(name);
@@ -40,16 +33,17 @@ export async function nameTaken(parent: string, name: string, except?: string) {
 }
 
 /** `name`, or `name 2.ext`, `name 3.ext`… the first that `parent` does not hold. */
-export async function freeName(parent: string, name: string) {
+export async function freeName(parent: string, name: string, directory = false) {
   const held = new Set((await fs.readdir(parent)).map(nameKey));
   if (!held.has(nameKey(name))) return name;
-  const dot = name.lastIndexOf('.');
+  // Dots belong to folder names. Preserve a file's full suffix, including .tar.gz.
+  const dot = directory ? -1 : name.indexOf('.', 1);
   const [stem, extension] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
   for (let n = 2; n < 10_000; n++) {
     const candidate = `${stem} ${n}${extension}`;
     if (!held.has(nameKey(candidate))) return candidate;
   }
-  throw taken();
+  throw nameConflict();
 }
 
 /**
@@ -87,7 +81,7 @@ export async function copyEntryInto(
         ),
       );
   }
-  const free = await freeName(parent, name);
+  const free = await freeName(parent, name, info.isDirectory());
   const destination = path.join(parent, free);
   try {
     await fs.cp(source, destination, {
@@ -129,8 +123,8 @@ export async function writeNewEntry(
   if (!(await fs.stat(parent)).isDirectory())
     throw Error(t('フォルダを指定してください。', 'Choose a folder.'));
   const brought = entry.kind === 'file' ? !!entry.bytes : !!entry.brought;
-  const name = brought ? await freeName(parent, entry.name) : entry.name;
-  if (!brought && (await nameTaken(parent, name))) throw taken();
+  const name = brought ? await freeName(parent, entry.name, entry.kind === 'folder') : entry.name;
+  if (!brought && (await nameTaken(parent, name))) throw nameConflict();
   const filename = path.join(parent, name);
   try {
     if (entry.kind === 'folder') await fs.mkdir(filename);
@@ -142,7 +136,7 @@ export async function writeNewEntry(
       return { name, upload };
     } else await fs.writeFile(filename, entry.bytes ?? '', { flag: 'wx' });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw taken();
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw nameConflict();
     throw error;
   }
   return { name };
@@ -192,7 +186,7 @@ export async function discardUpload(upload: string) {
 export async function renameEntry(actual: string, destination: string) {
   const parent = path.dirname(destination);
   const name = path.basename(destination);
-  if (await nameTaken(parent, name, actual)) throw taken();
+  if (await nameTaken(parent, name, actual)) throw nameConflict();
   if (destination === actual) return;
   if (path.dirname(actual) === parent && nameKey(path.basename(actual)) === nameKey(name)) {
     const temporary = path.join(parent, `${name}.irori-${randomUUID().slice(0, 8)}`);

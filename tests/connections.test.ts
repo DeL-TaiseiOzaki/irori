@@ -133,6 +133,7 @@ test('Notes are added to an editable folder without replacing a file', async (t)
   await writeFile(path.join(target, 'Folder', 'アイデア.md'), 'Kept');
   await assert.rejects(cloud.createNote(space.scopeId, `${connectionRoot}/Folder`, 'アイデア'), {
     code: 'EEXIST',
+    message: /^同じ名前のファイルまたはフォルダが既にあります。$/,
   });
   assert.equal(await readFile(path.join(target, 'Folder', 'アイデア.md'), 'utf8'), 'Kept');
   await assert.rejects(
