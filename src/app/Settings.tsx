@@ -337,7 +337,7 @@ function Choices<T extends string>({
                 className="settings-tile"
                 data-checked={checked}
                 data-tone={tone?.(option)}
-                title={text === full ? undefined : full}
+                title={full}
               >
                 <input
                   type="radio"

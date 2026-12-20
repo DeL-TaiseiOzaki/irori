@@ -93,8 +93,8 @@ function RepositoryList({ space, connections }: { space: Space; connections: Clo
                   (item.remote
                     ? item.remote
                     : item.kind === 'vault'
-                      ? t('GitHub に未公開', 'Not on GitHub')
-                      : t('GitHub 以外', 'Not on GitHub'))}
+                      ? t('GitHub に未公開', 'Not published to GitHub')
+                      : t('GitHub 以外', 'Non-GitHub remote'))}
               </span>
               {item.repository && (
                 <button

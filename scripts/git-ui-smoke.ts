@@ -323,6 +323,8 @@ await chooseJapanese(files.dataDir);
 const env = {
   ...process.env,
   IRORI_DATA_DIR: files.dataDir,
+  // A system-wide author would mask the missing-identity scenario.
+  GIT_CONFIG_NOSYSTEM: '1',
   GIT_CONFIG_GLOBAL: globalConfig,
   PATH: [ghBin, process.env.PATH].filter(Boolean).join(path.delimiter),
 } as Record<string, string>;
@@ -435,7 +437,10 @@ try {
   await page.keyboard.press('ArrowRight');
   await expect(historyView).toBeFocused();
   await expect(historyView).toBeChecked();
-  await panel.locator('.git-history-item').filter({ hasText: 'UI note update' }).click();
+  const historyItem = panel.locator('.git-history-item').filter({ hasText: 'UI note update' });
+  await expect(historyItem).toHaveAttribute('title', 'UI note update');
+  await expect(historyItem.locator('small')).toContainText(/\d{1,2}:\d{2}/);
+  await historyItem.click();
   // Refreshing (or any file event) while the commit diff is in flight must not
   // discard the patch and leave the loading text on screen.
   await panel.getByRole('button', { name: '更新', exact: true }).click();
