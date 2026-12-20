@@ -138,7 +138,8 @@ export function readRelayOrigin(text: string): string | undefined {
       text,
     );
   if (!found) return undefined;
-  if (found[1] !== undefined && (Number(found[1]) < 1 || Number(found[1]) > 65535)) return undefined;
+  if (found[1] !== undefined && (Number(found[1]) < 1 || Number(found[1]) > 65535))
+    return undefined;
   return text.toLowerCase();
 }
 
@@ -170,9 +171,10 @@ export function pairingFragment(code: PairingCode) {
   return `#r=${encodeURIComponent(code.relay)}&h=${code.hostId}&p=${code.pairingId}.${toBase64Url(code.secret)}`;
 }
 export function readPairingFragment(hash: string): PairingCode | undefined {
-  const found = /^#r=([^&#]{1,300})&h=([A-Za-z0-9_-]{22})&p=([A-Za-z0-9_-]{16,64})\.([A-Za-z0-9_-]{43})$/.exec(
-    hash,
-  );
+  const found =
+    /^#r=([^&#]{1,300})&h=([A-Za-z0-9_-]{22})&p=([A-Za-z0-9_-]{16,64})\.([A-Za-z0-9_-]{43})$/.exec(
+      hash,
+    );
   if (!found) return undefined;
   let relay: string | undefined;
   try {

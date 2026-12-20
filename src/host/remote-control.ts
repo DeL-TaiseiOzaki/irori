@@ -654,7 +654,8 @@ export class RemoteControlService {
       let reply: RemoteReply;
       try {
         if (Math.abs(now - call.at) > clockWindow)
-          problem('CLOCK',
+          problem(
+            'CLOCK',
             t(
               'このデバイスと irori の時計が 5 分以上ずれています。',
               "This device's clock and irori's differ by more than five minutes.",
@@ -736,7 +737,8 @@ export class RemoteControlService {
 
   private local(scopeId: string) {
     if (!this.host.isLocalVault(scopeId))
-      problem('NOT_FOUND',
+      problem(
+        'NOT_FOUND',
         t('その vault はこのデバイスにありません。', 'That vault is not on this device.'),
       );
   }
@@ -782,7 +784,8 @@ export class RemoteControlService {
         const { requestId, allow, answers } = remoteInputs.respond.parse(value);
         const request = this.requests.get(requestId);
         if (!request || !this.host.isLocalVault(request.scopeId))
-          problem('ENDED',
+          problem(
+            'ENDED',
             t(
               'この確認はもう答えられたか、終わっています。',
               'This request has already been answered or has ended.',
@@ -814,7 +817,9 @@ export class RemoteControlService {
     const row = await this.row(scopeId, id);
     const value = await this.host.conversation(scopeId, row.agent, id);
     let dropped = Math.max(0, value.events.length - remoteEventLimit);
-    const events = value.events.slice(dropped).map((event) => remoteEventOf(event, remoteTextLimit));
+    const events = value.events
+      .slice(dropped)
+      .map((event) => remoteEventOf(event, remoteTextLimit));
     // The oldest events give way until the snapshot fits one relay frame once sealed.
     const sizes = events.map((event) => Buffer.byteLength(JSON.stringify(event)) + 1);
     let size = sizes.reduce((total, item) => total + item, 0);
@@ -846,12 +851,12 @@ export class RemoteControlService {
   private async send(input: z.infer<typeof remoteInputs.send>): Promise<RemoteResults['send']> {
     this.local(input.scopeId);
     if (!input.conversationId) {
-      if (!input.agent)
-        problem('INVALID_REQUEST', t('CLI を選んでください。', 'Choose a CLI.'));
+      if (!input.agent) problem('INVALID_REQUEST', t('CLI を選んでください。', 'Choose a CLI.'));
       const agent = input.agent;
       const available = (await this.host.agents()).find((item) => item.id === agent);
       if (!available?.available)
-        problem('UNAVAILABLE',
+        problem(
+          'UNAVAILABLE',
           t(
             `${agentNames[agent]} はこのデバイスで使えません。`,
             `${agentNames[agent]} is not available on this device.`,
@@ -947,7 +952,12 @@ function failure(rid: string, error: unknown): RemoteResponseFrame {
     error instanceof RemoteError
       ? error
       : new RemoteError('INTERNAL_ERROR', 'irori could not answer the request.');
-  return { v: remoteProtocol, type: 'error', rid, error: { code: known.code, message: known.message } };
+  return {
+    v: remoteProtocol,
+    type: 'error',
+    rid,
+    error: { code: known.code, message: known.message },
+  };
 }
 
 function unpaired() {

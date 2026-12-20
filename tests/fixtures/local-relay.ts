@@ -76,6 +76,10 @@ class ClientSocket implements SocketLike {
   deliver(text: string) {
     if (!this.done) this.onmessage?.({ data: text });
   }
+  /** A socket closed while it was connecting never opens, as the platform's does. */
+  opened() {
+    if (!this.done) this.onopen?.({});
+  }
   closedBy(code: number, reason: string) {
     if (this.done) return;
     this.done = true;
@@ -164,7 +168,7 @@ export class LocalRelay {
     state!.sockets.add(server);
     this.run(state!, async () => {
       await state!.room.open(server, role);
-      setImmediate(() => client.onopen?.({}));
+      setImmediate(() => client.opened());
     });
     return client;
   };

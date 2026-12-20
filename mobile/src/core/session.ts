@@ -11,14 +11,16 @@ import {
   type RemoteCredential,
   type RemoteEvent,
   type RemoteHello,
+  type SocketFactory,
 } from './shared';
 import { setLanguage, type Language } from './i18n';
 
 /*
- * One paired desktop as the app sees it (ADR 092): its hello, what runs and waits
- * across its vaults, each vault's conversations, and the conversation open on the
- * screen, kept current by the desktop's event stream. It holds no React and no
- * native module, so the desktop's own tests drive it against the real listener.
+ * One paired desktop as the app sees it (ADR 092, ADR 096): its hello, what runs
+ * and waits across its vaults, each vault's conversations, and the conversation
+ * open on the screen, kept current by the desktop's event stream through the
+ * relay. It holds no React and no native module, so the desktop's own tests drive
+ * it against the real desktop service.
  */
 
 export type Connection = 'connecting' | 'connected' | 'off';
@@ -38,7 +40,10 @@ export interface ConversationState {
 
 /** Why the stream is not connected, once an attempt has failed. */
 export interface ConnectionProblem {
-  /** The desktop's error code, or NETWORK when it could not be reached. */
+  /**
+   * The desktop's error code; NETWORK when the relay could not be reached, OFFLINE when
+   * the desktop is not connected to it.
+   */
   code: string;
   /** The desktop's explanation, in its language. */
   message?: string;
@@ -60,10 +65,12 @@ export interface SessionState {
 }
 
 export interface SessionOptions {
+  /** The desktop's room on the relay. */
   base: string;
   credential: RemoteCredential;
   language: Language;
-  fetch?: typeof fetch;
+  /** Opens the WebSocket to the relay; the platform's by default. */
+  socket?: SocketFactory;
   /** The clock each call carries; the desktop refuses one far from its own. */
   now?: () => number;
   /** Waits before reconnecting, doubling up to the second value. */
@@ -95,7 +102,9 @@ export class RemoteSession {
 
   constructor(readonly options: SessionOptions) {
     this.client = new RemoteClient(options.base, options.credential, {
-      ...(options.fetch && { fetch: options.fetch }),
+      ...(options.socket && { socket: options.socket }),
+      // The desktop is back on the relay: follow it now rather than after the current wait.
+      onOnline: () => this.wake?.(),
       ...(options.now && { now: options.now }),
     });
     this.retry = options.retry ?? [1000, 15000];
@@ -149,11 +158,15 @@ export class RemoteSession {
     void this.follow(generation);
   }
 
-  /** Stops following, as when the app leaves the screen; `start` picks up again. */
+  /**
+   * Stops following, as when the app leaves the screen, and closes the connection to the
+   * relay; `start` picks up again.
+   */
   pause() {
     this.following = false;
     this.generation++;
     this.abort?.abort();
+    this.client.close();
     this.wake?.();
     if (this.watchdog) clearInterval(this.watchdog);
     this.watchdog = undefined;

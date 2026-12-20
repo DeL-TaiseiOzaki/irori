@@ -129,10 +129,15 @@ export class RelayLink {
       return this.later();
     }
     this.socket = socket;
-    socket.onopen = () =>
-      socket.send(
-        JSON.stringify({ t: 'hello', token: this.options.token, allow: this.options.allow() }),
-      );
+    socket.onopen = () => {
+      try {
+        socket.send(
+          JSON.stringify({ t: 'hello', token: this.options.token, allow: this.options.allow() }),
+        );
+      } catch {
+        // Closed as it opened; its close reconnects.
+      }
+    };
     socket.onmessage = (event) => {
       if (this.socket !== socket) return;
       this.answered = true;

@@ -208,15 +208,15 @@ function frame(
           ),
         )
       : !state.connected && state.closed === 'off'
-      ? h(
-          'p',
-          { class: 'banner' },
-          L(
-            'デスクトップでリモート操作がオフになりました。オンになると再接続します。',
-            'Remote control was turned off on the desktop. This page reconnects when it is on again.',
-          ),
-        )
-      : null,
+        ? h(
+            'p',
+            { class: 'banner' },
+            L(
+              'デスクトップでリモート操作がオフになりました。オンになると再接続します。',
+              'Remote control was turned off on the desktop. This page reconnects when it is on again.',
+            ),
+          )
+        : null,
     h('main', {}, ...body),
     options.footer,
   ];

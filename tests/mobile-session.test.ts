@@ -1,7 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readPairingFragment } from '../src/domain/remote-envelope';
+import {
+  pairingFragment,
+  randomBytes,
+  relayDeviceUrl,
+  toBase64Url,
+} from '../src/domain/remote-envelope';
 import { pairDevice } from '../src/remote-control/protocol';
 import type { AgentEvent, Question } from '../src/domain/types';
 import { setLanguage } from '../src/domain/i18n';
@@ -9,56 +14,69 @@ import { RemoteSession, type SessionState } from '../mobile/src/core/session';
 import { readPairingLink } from '../mobile/src/core/link';
 import { transcript } from '../mobile/src/core/transcript';
 import { answersOf, choose, chooseOther, emptyDraft } from '../mobile/src/core/answers';
-import { fixture, freePort } from './fixtures/remote-control-desktop';
+import { fixture, until } from './fixtures/remote-control-desktop';
 
 // The mobile app's own logic (mobile/src/core) against the desktop's real remote
-// control listener: what the app shows and sends is what the desktop serves.
+// control service through a relay in this process: what the app shows and sends is
+// what the desktop answers.
 
 setLanguage('en');
 
-async function until(check: () => boolean, what: string) {
-  for (let n = 0; n < 400 && !check(); n++) await new Promise((r) => setTimeout(r, 5));
-  assert.ok(check(), `waited for ${what}`);
+type Lab = Awaited<ReturnType<typeof fixture>>;
+
+/** A session with a computer, reached through the fixture's relay. */
+function sessionOf(
+  lab: Lab,
+  base: string,
+  paired: Awaited<ReturnType<typeof pairDevice>>,
+  extra: { now?: () => number; language?: 'ja' | 'en' } = {},
+) {
+  const { deviceId, key, desktop } = paired;
+  return new RemoteSession({
+    base,
+    credential: { deviceId, key, desktop },
+    language: extra.language ?? 'en',
+    socket: lab.relay.socket,
+    retry: [20, 40],
+    now: extra.now ?? lab.clock.get,
+  });
 }
 
-async function pairedSession(lab: Awaited<ReturnType<typeof fixture>>) {
+async function pairedSession(lab: Lab, name = 'Pixel fixture') {
   const { url } = lab.service.pair();
   const link = readPairingLink(url);
   assert.ok(link, url);
-  assert.equal(link.base, lab.base);
-  const credential = await pairDevice(link.base, link.pairing, 'Pixel fixture');
-  const session = new RemoteSession({
-    base: link.base,
-    credential,
-    language: 'ja',
-    retry: [20, 40],
-    now: lab.clock.get,
-  });
-  return session;
+  assert.equal(link.base, relayDeviceUrl('wss://relay.test', link.pairing.hostId));
+  const paired = await pairDevice(link.pairing, name, lab.client);
+  assert.equal(paired.base, link.base);
+  return sessionOf(lab, link.base, paired, { language: 'ja' });
 }
 
 test('a pairing link is read from what the QR code carries, and nothing else', () => {
-  const secret = 'A'.repeat(43);
-  const id = 'pairing-id-0123456789';
-  const fragment = `#p=${id}.${secret}`;
-  for (const [text, base] of [
-    [`http://100.101.102.103:47213/${fragment}`, 'http://100.101.102.103:47213'],
-    [`  http://desk.tailnet.ts.net:47213${fragment}\n`, 'http://desk.tailnet.ts.net:47213'],
-    [`http://[fd7a:115c:a1e0::1]:47213/${fragment}`, 'http://[fd7a:115c:a1e0::1]:47213'],
-    [`HTTP://192.168.1.5/${fragment}`.replace('HTTP', 'http'), 'http://192.168.1.5'],
-  ] as const) {
+  const code = {
+    relay: 'wss://relay.irori-ai.com',
+    hostId: toBase64Url(randomBytes(16)),
+    pairingId: toBase64Url(randomBytes(16)),
+    secret: randomBytes(32),
+  };
+  const fragment = pairingFragment(code);
+  for (const text of [
+    `https://irori-ai.com/remote/${fragment}`,
+    `  https://irori-ai.com/remote/${fragment}\n`,
+    `http://localhost:5173/remote/${fragment}`,
+  ]) {
     const link = readPairingLink(text);
-    assert.equal(link?.base, base, text);
-    assert.equal(link?.pairing.pairingId, id);
-    assert.equal(link?.pairing.secret.length, 32);
+    assert.equal(link?.base, `wss://relay.irori-ai.com/v1/device/${code.hostId}`, text);
+    assert.equal(link?.pairing.pairingId, code.pairingId);
+    assert.deepEqual(link?.pairing.secret, code.secret);
   }
   for (const text of [
-    `ftp://100.101.102.103:47213/${fragment}`,
-    `http://user@100.101.102.103:47213/${fragment}`,
-    `http://100.101.102.103:70000/${fragment}`,
-    `http://100.101.102.103:47213/other${fragment}`,
-    `http://100.101.102.103:47213/#p=${id}.short`,
-    `http://100.101.102.103:47213/`,
+    `ftp://irori-ai.com/remote/${fragment}`,
+    `https://irori-ai.com/remote/${pairingFragment({ ...code, relay: 'ws://relay.example' })}`,
+    `https://irori-ai.com/remote/${fragment.replace(/\.[^.]+$/, '.short')}`,
+    // A link of the version that listened on an address.
+    `http://100.101.102.103:47213/#p=${code.pairingId}.${toBase64Url(code.secret)}`,
+    'https://irori-ai.com/remote/',
     'not a link',
   ])
     assert.equal(readPairingLink(text), undefined, text);
@@ -185,6 +203,8 @@ test('a session waits while remote control is off, and ends when the device is r
   await lab.service.configure({ enabled: false });
   await until(() => session.getSnapshot().connection !== 'connected', 'turning off');
   assert.equal(session.getSnapshot().unpaired, false);
+  // While it is off, the relay says the computer is not there.
+  await until(() => session.getSnapshot().problem?.code === 'OFFLINE', 'the computer offline');
   await lab.enable();
   await until(() => session.getSnapshot().connection === 'connected', 'turning on again');
 
@@ -197,34 +217,20 @@ test('a session waits while remote control is off, and ends when the device is r
 test('a session whose key the desktop no longer knows ends as unpaired', async (t) => {
   const lab = await fixture(t);
   await lab.enable();
-  const { url } = lab.service.pair();
-  const credential = await pairDevice(lab.base, readPairingFragment(new URL(url).hash)!, 'Old');
-  await lab.service.revoke(credential.deviceId);
-  const session = new RemoteSession({
-    base: lab.base,
-    credential,
-    language: 'en',
-    retry: [20, 40],
-    now: lab.clock.get,
-  });
+  const paired = await pairDevice(lab.code(), 'Old', lab.client);
+  await lab.service.revoke(paired.deviceId);
+  const session = sessionOf(lab, paired.base, paired);
   t.after(() => session.close());
   session.start();
   await until(() => session.getSnapshot().unpaired, 'the refusal');
   await assert.rejects(session.refresh());
 });
 
-test('a session says why it cannot connect: the clocks differ, or the computer is unreachable', async (t) => {
+test('a session says why it cannot connect: the clocks differ, or the relay is unreachable', async (t) => {
   const lab = await fixture(t);
   await lab.enable();
-  const { url } = lab.service.pair();
-  const credential = await pairDevice(lab.base, readPairingFragment(new URL(url).hash)!, 'Skewed');
-  const skewed = new RemoteSession({
-    base: lab.base,
-    credential,
-    language: 'en',
-    retry: [20, 40],
-    now: () => lab.clock.get() + 10 * 60_000,
-  });
+  const paired = await pairDevice(lab.code(), 'Skewed', lab.client);
+  const skewed = sessionOf(lab, paired.base, paired, { now: () => lab.clock.get() + 10 * 60_000 });
   t.after(() => skewed.close());
   skewed.start();
   await until(() => !!skewed.getSnapshot().problem, 'the problem');
@@ -234,49 +240,31 @@ test('a session says why it cannot connect: the clocks differ, or the computer i
   assert.equal(skewed.getSnapshot().connection, 'connecting');
   assert.equal(skewed.getSnapshot().unpaired, false);
 
-  const away = new RemoteSession({
-    base: `http://127.0.0.1:${await freePort()}`,
-    credential,
-    language: 'en',
-    retry: [20, 40],
-    now: lab.clock.get,
-  });
+  const away = sessionOf(lab, relayDeviceUrl('wss://unreachable.test', 'A'.repeat(22)), paired);
   t.after(() => away.close());
   away.start();
-  await until(() => !!away.getSnapshot().problem, 'the unreachable computer');
-  assert.deepEqual(away.getSnapshot().problem, { code: 'NETWORK' });
+  await until(() => !!away.getSnapshot().problem, 'the unreachable relay');
+  assert.equal(away.getSnapshot().problem?.code, 'NETWORK');
+  assert.equal(away.getSnapshot().unpaired, false);
 });
 
 test('pausing and starting again quickly keeps a single stream', async (t) => {
   const lab = await fixture(t);
   await lab.enable();
-  const { url } = lab.service.pair();
-  const credential = await pairDevice(lab.base, readPairingFragment(new URL(url).hash)!, 'Phone');
-  let streams = 0;
-  // Counts the event streams open at once, as the desktop would see them.
-  const counting: typeof fetch = async (input, init) => {
-    const response = await fetch(input, init);
-    if (!String(input).endsWith('/v1/events') || !response.body) return response;
-    streams++;
-    let ended = false;
-    const end = () => {
-      if (!ended) streams--;
-      ended = true;
-    };
-    init?.signal?.addEventListener('abort', end);
-    return new Response(response.body.pipeThrough(new TransformStream({ flush: end })), response);
-  };
-  const session = new RemoteSession({
-    base: lab.base,
-    credential,
-    language: 'en',
-    fetch: counting,
-    retry: [20, 40],
-    now: lab.clock.get,
-  });
+  const paired = await pairDevice(lab.code(), 'Phone', lab.client);
+  const session = sessionOf(lab, paired.base, paired);
   t.after(() => session.close());
+  // The event streams the desktop follows at once.
+  const streams = () => (lab.service as unknown as { streams: Set<unknown> }).streams.size;
   session.start();
   await until(() => session.getSnapshot().connection === 'connected', 'the connection');
+  assert.equal(streams(), 1);
+  // Paused, the app lets go of the relay, as it does when it leaves the screen.
+  session.pause();
+  await until(() => !lab.service.status().devices[0].connected, 'the connection to close');
+  assert.equal(streams(), 0);
+  session.start();
+  await until(() => session.getSnapshot().connection === 'connected', 'the connection again');
   // The app goes to the background and back, as a phone does in quick succession.
   for (let n = 0; n < 4; n++) {
     session.pause();
@@ -284,7 +272,7 @@ test('pausing and starting again quickly keeps a single stream', async (t) => {
   }
   await until(() => session.getSnapshot().connection === 'connected', 'the connection again');
   await new Promise((resolve) => setTimeout(resolve, 200));
-  assert.equal(streams, 1);
+  assert.equal(streams(), 1);
 });
 
 test('a transcript joins tool results to their calls and keeps text as text', () => {

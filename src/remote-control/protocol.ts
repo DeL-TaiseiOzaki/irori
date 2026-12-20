@@ -67,6 +67,8 @@ export interface ClientOptions {
   timeoutMs?: number;
   /** How often the connection is checked while open. */
   keepaliveMs?: number;
+  /** The desktop has connected to the relay again, so a client waiting to retry can go now. */
+  onOnline?: () => void;
 }
 
 const defaultSocket: SocketFactory = (url) =>
@@ -80,7 +82,10 @@ const offlineError = () =>
     'irori on the computer is not connected: it is closed, asleep, or remote control is off.',
   );
 const unpairedError = () =>
-  new RemoteCallError('UNAUTHORIZED', "This device isn't paired. Pair it again in irori's settings.");
+  new RemoteCallError(
+    'UNAUTHORIZED',
+    "This device isn't paired. Pair it again in irori's settings.",
+  );
 const unreadable = (what: string) =>
   new RemoteCallError('UNREADABLE', `${what} could not be read.`);
 const abortError = () => new RemoteCallError('ABORTED', 'The request was stopped.');
@@ -122,7 +127,10 @@ class RelayConnection {
   constructor(
     private readonly url: string,
     private readonly token: string,
-    private readonly options: Required<Pick<ClientOptions, 'socket' | 'timeoutMs' | 'keepaliveMs'>>,
+    private readonly options: Required<
+      Pick<ClientOptions, 'socket' | 'timeoutMs' | 'keepaliveMs'>
+    > &
+      Pick<ClientOptions, 'onOnline'>,
   ) {}
 
   connect(): Promise<void> {
@@ -153,7 +161,13 @@ class RelayConnection {
         return reject(networkError());
       }
       this.socket = socket;
-      socket.onopen = () => socket.send(JSON.stringify({ t: 'hello', token: this.token }));
+      socket.onopen = () => {
+        try {
+          socket.send(JSON.stringify({ t: 'hello', token: this.token }));
+        } catch {
+          // Closed as it opened; its close says why.
+        }
+      };
       socket.onmessage = (event) => {
         const frame = parse(event.data);
         if (!frame || this.socket !== socket) return;
@@ -241,11 +255,13 @@ class RelayConnection {
         return;
       case 'online':
         this.online = true;
+        this.options.onOnline?.();
         return;
       case 'msg': {
         const data = parse(frame.data) as RemoteResponseFrame | undefined;
         if (!data || data.v !== remoteProtocol) return;
-        if (data.type === 'reply' || data.type === 'error') this.waiting.get(data.rid)?.handle(data);
+        if (data.type === 'reply' || data.type === 'error')
+          this.waiting.get(data.rid)?.handle(data);
         else if (data.type === 'event' || data.type === 'end')
           this.streams.get(data.stream)?.handle(data);
         return;
@@ -350,6 +366,7 @@ function withDefaults(options: ClientOptions) {
     socket: options.socket ?? defaultSocket,
     timeoutMs: options.timeoutMs ?? 30_000,
     keepaliveMs: options.keepaliveMs ?? 25_000,
+    ...(options.onOnline && { onOnline: options.onOnline }),
   };
 }
 

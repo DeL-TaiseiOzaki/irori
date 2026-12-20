@@ -112,7 +112,10 @@ export const remoteOperations = Object.keys(remoteInputs) as RemoteOperation[];
  * relay tells the desktop which device or pairing sent it; `sealed` carries the rest.
  */
 const rid = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
-const sealedText = z.string().min(1).max(512 * 1024);
+const sealedText = z
+  .string()
+  .min(1)
+  .max(512 * 1024);
 export const remoteRequestFrame = z.discriminatedUnion('type', [
   z
     .object({

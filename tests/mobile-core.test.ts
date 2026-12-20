@@ -80,15 +80,15 @@ test('the UTF-8 decoder agrees with the platform decoder, fatal or not, whole or
   assert.equal(decoderIsFatal(undefined), false);
 });
 
-test('pairings are kept apart from their keys, and one address keeps one pairing', async () => {
+test('pairings are kept apart from their keys, and one room keeps one pairing', async () => {
   const { items, storage } = memoryStorage();
   const store = new ComputerStore(storage);
   assert.deepEqual(await store.list(), []);
+  const room = (id: string) => `wss://relay.irori-ai.com/v1/device/${id.repeat(22)}`;
 
   const key = 'k'.repeat(43);
   const first = await store.add(
-    'http://100.64.0.1:47213',
-    '100.64.0.1:47213',
+    room('a'),
     { deviceId: '0b0b0b0b-1111-4222-8333-444444444444', key, desktop: 'Desk' },
     new Date('2026-12-18T00:00:00Z'),
   );
@@ -101,7 +101,7 @@ test('pairings are kept apart from their keys, and one address keeps one pairing
   assert.equal((await store.list())[0].name, 'Studio');
 
   // Pairing again with the same computer replaces the old pairing and its key.
-  const again = await store.add('http://100.64.0.1:47213', '100.64.0.1:47213', {
+  const again = await store.add(room('a'), {
     deviceId: '0c0c0c0c-1111-4222-8333-444444444444',
     key: 'n'.repeat(43),
     desktop: 'Studio',
@@ -112,7 +112,7 @@ test('pairings are kept apart from their keys, and one address keeps one pairing
   );
   assert.equal(await store.credential(first), undefined);
 
-  const other = await store.add('http://100.64.0.2:47213', '100.64.0.2:47213', {
+  const other = await store.add(room('b'), {
     deviceId: '0d0d0d0d-1111-4222-8333-444444444444',
     key: 'o'.repeat(43),
     desktop: 'Laptop',
@@ -128,10 +128,34 @@ test('pairings are kept apart from their keys, and one address keeps one pairing
   );
   assert.equal(items.has(`irori.key.${again.id}`), false);
 
-  // A device id that cannot name a storage item is refused; a damaged list reads as empty.
+  // A device id that cannot name a storage item, or a pairing with no relay room, is refused.
+  await assert.rejects(store.add(room('c'), { deviceId: '../x', key, desktop: 'Bad' }));
   await assert.rejects(
-    store.add('http://100.64.0.3:1', '100.64.0.3:1', { deviceId: '../x', key, desktop: 'Bad' }),
+    store.add('http://100.64.0.3:47213', { deviceId: 'abc', key, desktop: 'Old' }),
   );
+  // A pairing from the version that reached a computer's own address is forgotten, with its key.
+  const listed = JSON.parse(items.get('irori.computers')!) as unknown[];
+  items.set(
+    'irori.computers',
+    JSON.stringify([
+      ...listed,
+      {
+        id: 'old-pairing',
+        base: 'http://100.64.0.3:47213',
+        host: '100.64.0.3:47213',
+        name: 'Old',
+        pairedAt: '2026-12-17T00:00:00.000Z',
+      },
+    ]),
+  );
+  items.set('irori.key.old-pairing', 'p'.repeat(43));
+  assert.deepEqual(
+    (await store.list()).map((item) => item.id),
+    [other.id],
+  );
+  assert.equal(items.has('irori.key.old-pairing'), false);
+  assert.ok(!items.get('irori.computers')!.includes('old-pairing'));
+  // A damaged list reads as empty.
   items.set('irori.computers', '{not json');
   assert.deepEqual(await store.list(), []);
 });
