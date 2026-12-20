@@ -1,7 +1,8 @@
 # irori documentation website
 
-The public user guide lives at `docs/ja/` (default) and `docs/en/`, beside the
-existing download page. Both languages are authored; no runtime translation or
+The public user guide lives at `docs/ja/` and `docs/en/`. The English download
+page links to the English guide, and `docs/` offers both languages.
+Both languages are authored. No runtime translation or
 external search service is involved. `npm run dev:website` serves both sites and
 `npm run build:website` emits them together into `dist-website/` for the existing
 GitHub Pages workflow.
@@ -19,11 +20,12 @@ Reference sites, consulted on 2026-09-30:
   Orca Note, the knowledge app.
 
 The guide uses irori's three layers as its characteristic visual: a compact
-Schema / Knowledge / Contents diagram on the introduction. The palette is white
-`#ffffff`, navigation grey `#f4f6f8`, graphite `#15171a`, ink `#242930`, ember
-`#a85416`, with the existing violet and teal layer colours. Geist carries English
-and interface text, Japanese uses the system's Japanese sans-serif, and Geist
-Mono is reserved for code. Light is the initial theme; dark is available.
+Schema / Knowledge / Contents diagram on the introduction. As described in
+[ADR 076](../../docs/decisions/076-astryx-design-system.md), the guide uses
+Astryx's neutral theme and Figtree. [The stylesheet](style.css) maps the
+[app's tokens](../../src/app/astryx-tokens.css) to light and dark colours and
+keeps the ember accent. Japanese uses the system's Japanese sans-serif and
+code uses Geist Mono. The guide opens in light mode until the reader chooses dark.
 
 Layout: a quiet header, a persistent left topic navigation, a left-aligned
 article of at most 72 characters per line, and an outline on the right. On small

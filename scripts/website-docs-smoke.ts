@@ -49,13 +49,19 @@ export async function checkDocumentation(page: Page) {
   try {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto(root);
-    await page.getByRole('link', { name: 'Docs', exact: true }).click();
+    for (const name of ['Docs', 'Documentation']) {
+      await page.getByRole('link', { name, exact: true }).click();
+      await page.waitForURL(doc('en'));
+      await page.goBack();
+    }
+    await page.goto(`${root}docs/`);
+    await page.getByRole('link', { name: 'English documentation' }).click();
+    await page.waitForURL(doc('en'));
+    await page.goBack();
+    await page.getByRole('link', { name: '日本語ドキュメント' }).click();
     await page.waitForURL(doc('ja'));
-    assert.equal(await page.locator('html').getAttribute('lang'), 'ja');
     await page.locator('#guide-navigation[open]').waitFor();
     await page.screenshot({ path: 'test-results/irori-docs-desktop-ja.png', fullPage: true });
-    await page.goto(`${root}docs/`);
-    await page.waitForURL(doc('ja'));
 
     // Every article is complete HTML, with valid headings, assets and local links.
     const links = new Set<string>();
@@ -64,6 +70,27 @@ export async function checkDocumentation(page: Page) {
         await page.goto(doc(language, article.slug));
         assert.equal(await page.locator('html').getAttribute('lang'), language);
         assert.equal(await page.locator('h1').count(), 1);
+        assert.equal(
+          await page
+            .locator('h1,h2,h3,h4,h5,h6')
+            .first()
+            .evaluate((el) => el.tagName),
+          'H1',
+        );
+        assert.equal(await page.locator('nav:not([aria-label])').count(), 0);
+        assert.equal(
+          await page.locator('.header-actions').getAttribute('aria-label'),
+          labels[language].actions,
+        );
+        assert.equal(
+          await page.locator('meta[property="og:url"]').getAttribute('content'),
+          await page.locator('link[rel="canonical"]').getAttribute('href'),
+        );
+        if (article.slug === 'index') {
+          await expect(
+            page.getByRole('group', { name: 'Schema, Knowledge, Contents' }),
+          ).toBeVisible();
+        }
         assert.equal(
           await page.title(),
           `${await page.locator('h1').innerText()} | irori ${labels[language].docs}`,
@@ -130,10 +157,19 @@ export async function checkDocumentation(page: Page) {
     await page.locator('#search-input').fill('未送信分');
     await page.locator('#search-results a').first().waitFor();
     assert((await page.locator('#search-results').innerText()).includes('Google Drive'));
-    await page.locator('#search-input').fill('存在しない検索語xyz');
+    const input = page.locator('#search-input');
+    for (const key of ['ArrowDown', 'ArrowUp', 'Escape', 'Enter']) {
+      await input.dispatchEvent('keydown', { key, isComposing: true });
+      await expect(input).toBeFocused();
+    }
+    await input.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+    await expect(input).toBeFocused();
+    await input.fill('存在しない検索語xyz');
     assert.equal(await page.locator('#search-results li').count(), 0);
     assert.equal(await page.locator('#search-status').innerText(), labels.ja.empty);
-    await page.locator('#search-input').fill('Google Drive');
+    await page.keyboard.press('Enter');
+    await expect(input).toBeFocused();
+    await input.fill('Google Drive');
     await page.locator('#search-results a').first().waitFor();
     await page.keyboard.press('ArrowDown');
     assert(
@@ -158,16 +194,28 @@ export async function checkDocumentation(page: Page) {
       (await page.locator('#search-results a').first().getAttribute('href'))?.startsWith(doc('en')),
     );
     await page.screenshot({ path: 'test-results/irori-docs-search-en.png' });
-    await page.keyboard.press('Escape');
+    await input.fill('mermaid');
+    await expect(page.locator('#search-status')).toHaveText('1 article');
+    await input.fill('Google Drive');
+    const count = await page.locator('#search-results a').count();
+    assert(count > 1);
+    await expect(page.locator('#search-status')).toHaveText(`${count} articles`);
+    await page.keyboard.press('Enter');
+    await page.waitForURL(doc('en', 'drive'));
+    await page.goto(doc('en', 'notes'));
 
     // Theme choice survives reloads and language navigation.
+    const theme = page.locator('.theme-toggle');
+    await expect(theme).toHaveAttribute('aria-pressed', 'false');
     await page.getByRole('button', { name: labels.en.theme }).click();
+    await expect(theme).toHaveAttribute('aria-pressed', 'true');
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
     await page.reload();
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
     await page.getByRole('link', { name: '日本語', exact: true }).click();
     await page.waitForURL(doc('ja', 'notes'));
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
+    await expect(theme).toHaveAttribute('aria-pressed', 'true');
     await page.screenshot({ path: 'test-results/irori-docs-desktop-dark.png', fullPage: true });
     await page.getByRole('button', { name: labels.ja.theme }).click();
 
