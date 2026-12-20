@@ -58,7 +58,10 @@ export default function Computers() {
                 first={index === 0}
                 leading={<Tile text={computer.name} />}
                 title={computer.name}
-                meta={computer.host}
+                meta={L(
+                  `ペアリング ${new Date(computer.pairedAt).toLocaleDateString('ja')}`,
+                  `Paired ${new Date(computer.pairedAt).toLocaleDateString('en')}`,
+                )}
                 onPress={() =>
                   router.push({ pathname: '/computer/[id]', params: { id: computer.id } })
                 }
@@ -80,8 +83,8 @@ export default function Computers() {
           </Text>
           <Text style={[styles.body, { color: palette.tx2 }]}>
             {L(
-              'このスマートフォンとパソコンは Tailscale で同じ tailnet に入っている必要があります。パソコンでは Tailscale のアドレスを選んで QR コードを表示してください。',
-              'This phone and the computer need to be on the same Tailscale tailnet. On the computer, choose its Tailscale address before showing the QR code.',
+              'このスマートフォンとパソコンがそれぞれインターネットにつながっていれば、別のネットワークにいてもつながります。やり取りは暗号化され、中継するサーバーにも読めません。',
+              'This phone and the computer connect wherever each one has the internet, on any network. What they exchange is encrypted, so even the server that passes it on cannot read it.',
             )}
           </Text>
         </View>

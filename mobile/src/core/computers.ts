@@ -9,10 +9,8 @@ import type { RemoteCredential } from './shared';
 export interface Computer {
   /** The id the desktop gave this device when it paired. */
   id: string;
-  /** The desktop's origin, which every call goes to. */
+  /** The desktop's room on the relay, which every call goes to. */
   base: string;
-  /** Address and port, as the person sees them. */
-  host: string;
   /** The desktop's name, as it last said it. */
   name: string;
   pairedAt: string;
@@ -27,33 +25,46 @@ export interface SecureStorage {
 const listKey = 'irori.computers';
 const keyOf = (id: string) => `irori.key.${id}`;
 const safeId = /^[A-Za-z0-9_-]{1,64}$/;
+/** A room on a relay: what `relayDeviceUrl` makes. */
+const roomUrl = /^wss?:\/\/[^/\s]+\/v1\/device\/[A-Za-z0-9_-]{22}$/;
 
-function readList(text: string | null): Computer[] {
-  if (!text) return [];
+function readList(text: string | null): { computers: Computer[]; stale: string[] } {
+  const computers: Computer[] = [];
+  const stale: string[] = [];
+  let value: unknown;
   try {
-    const value = JSON.parse(text) as unknown;
-    if (!Array.isArray(value)) return [];
-    return value.filter(
-      (item): item is Computer =>
-        !!item &&
-        typeof item === 'object' &&
-        typeof item.id === 'string' &&
-        safeId.test(item.id) &&
-        typeof item.base === 'string' &&
-        typeof item.host === 'string' &&
-        typeof item.name === 'string' &&
-        typeof item.pairedAt === 'string',
-    );
+    value = text ? JSON.parse(text) : [];
   } catch {
-    return [];
+    value = [];
   }
+  for (const item of Array.isArray(value) ? (value as Partial<Computer>[]) : []) {
+    if (
+      !item ||
+      typeof item !== 'object' ||
+      typeof item.id !== 'string' ||
+      !safeId.test(item.id) ||
+      typeof item.base !== 'string' ||
+      typeof item.name !== 'string' ||
+      typeof item.pairedAt !== 'string'
+    )
+      continue;
+    // A pairing with a desktop's own address, from before the relay, reaches nothing now.
+    if (!roomUrl.test(item.base)) stale.push(item.id);
+    else computers.push({ id: item.id, base: item.base, name: item.name, pairedAt: item.pairedAt });
+  }
+  return { computers, stale };
 }
 
 export class ComputerStore {
   constructor(private readonly storage: SecureStorage) {}
 
   async list(): Promise<Computer[]> {
-    return readList(await this.storage.getItemAsync(listKey));
+    const { computers, stale } = readList(await this.storage.getItemAsync(listKey));
+    if (stale.length) {
+      await this.storage.setItemAsync(listKey, JSON.stringify(computers));
+      for (const id of stale) await this.storage.deleteItemAsync(keyOf(id));
+    }
+    return computers;
   }
 
   /** The credential of a computer in the list; undefined once its key is gone. */
@@ -62,14 +73,14 @@ export class ComputerStore {
     return key ? { deviceId: computer.id, key, desktop: computer.name } : undefined;
   }
 
-  /** Keeps a new pairing; one with the same desktop address replaces the older one. */
-  async add(base: string, host: string, credential: RemoteCredential, now = new Date()) {
+  /** Keeps a new pairing; one with the same desktop room replaces the older one. */
+  async add(base: string, credential: RemoteCredential, now = new Date()) {
     if (!safeId.test(credential.deviceId))
       throw new Error('The desktop gave an unusable device id.');
+    if (!roomUrl.test(base)) throw new Error('The pairing names no room on a relay.');
     const computer: Computer = {
       id: credential.deviceId,
       base,
-      host,
       name: credential.desktop,
       pairedAt: now.toISOString(),
     };

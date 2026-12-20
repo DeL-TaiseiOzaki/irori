@@ -11,9 +11,9 @@ import { usePalette } from '../ui/theme';
 import { messageOf, useToast } from '../ui/toast';
 
 /*
- * Pairing: the QR code irori shows carries the computer's address and a one-time
- * code. The app reads it with the camera, or from the link pasted, and the
- * computer gives this phone its own key.
+ * Pairing: the QR code irori shows carries the computer's room on the relay and a
+ * one-time code. The app reads it with the camera, or from the link pasted, and
+ * the computer gives this phone its own key.
  */
 
 const deviceName = () => (Platform.OS === 'ios' ? 'iPhone' : 'Android');
@@ -43,8 +43,8 @@ export default function Pair() {
     if (!link || busy) return;
     setBusy(true);
     try {
-      const credential = await pairDevice(link.base, link.pairing, name.trim() || deviceName());
-      const computer = await store.add(link.base, link.host, credential);
+      const { base, ...credential } = await pairDevice(link.pairing, name.trim() || deviceName());
+      const computer = await store.add(base, credential);
       await reload();
       router.replace({ pathname: '/computer/[id]', params: { id: computer.id } });
     } catch (error) {
@@ -59,8 +59,8 @@ export default function Pair() {
         <Stack.Screen options={{ title: L('irori とペアリング', 'Pair with irori') }} />
         <Text style={[styles.body, { color: palette.tx2 }]}>
           {L(
-            `${link.host} の irori を、このスマートフォンから操作できるようにします。名前はパソコンの設定に表示されます。`,
-            `This phone will be able to control irori at ${link.host}. The name is shown in irori’s settings.`,
+            'QR コードを表示したパソコンの irori を、このスマートフォンから操作できるようにします。名前はパソコンの設定に表示されます。',
+            'This phone will be able to control irori on the computer that shows the QR code. The name is shown in irori’s settings.',
           )}
         </Text>
         <Text style={[styles.label, { color: palette.tx }]}>
@@ -140,7 +140,7 @@ export default function Pair() {
       <TextInput
         value={pasted}
         onChangeText={setPasted}
-        placeholder="http://100.x.y.z:port/#p=…"
+        placeholder="https://irori-ai.com/remote/#r=…"
         placeholderTextColor={palette.tx2}
         autoCapitalize="none"
         autoCorrect={false}

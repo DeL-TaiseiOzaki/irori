@@ -45,14 +45,6 @@
           "recordAudioAndroid": false
         }
       ],
-      [
-        "expo-build-properties",
-        {
-          "android": {
-            "usesCleartextTraffic": true
-          }
-        }
-      ],
       "./plugins/with-upload-signing"
     ],
     "experiments": {

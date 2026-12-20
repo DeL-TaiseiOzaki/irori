@@ -9,8 +9,8 @@ import {
 } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { L } from '../core/i18n';
 import { RemoteCallError } from '../core/shared';
+import { connectionText } from './kit';
 import { usePalette } from './theme';
 
 /* One short message over the screen: a failure, or that an instruction waits. */
@@ -26,13 +26,8 @@ export function useToast() {
 
 /** What a failure says to the person. */
 export function messageOf(error: unknown) {
-  if (error instanceof RemoteCallError) return error.message;
-  // React Native's fetch fails with a TypeError, Expo's with "fetch failed: …".
-  if (error instanceof TypeError || (error instanceof Error && /^fetch failed/.test(error.message)))
-    return L(
-      'パソコンに接続できません。このスマートフォンとパソコンの Tailscale がオンか、irori でリモート操作がオンか確認してください。',
-      'Can’t reach the computer. Check that Tailscale is on for this phone and the computer, and that remote control is on in irori.',
-    );
+  // The desktop explains its refusals in its own language; the connection's failures are said here.
+  if (error instanceof RemoteCallError) return connectionText(error.code) ?? error.message;
   return error instanceof Error ? error.message : String(error);
 }
 

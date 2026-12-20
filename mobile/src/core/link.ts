@@ -1,25 +1,22 @@
-import { readPairingFragment } from './shared';
+import { readPairingFragment, relayDeviceUrl, type PairingCode } from './shared';
 
-/** A pairing link as the desktop's QR code carries it: `http://<address>:<port>/#p=<id>.<secret>`. */
+/**
+ * A pairing link as the desktop's QR code carries it: the page's address, then
+ * `#r=<relay>&h=<room>&p=<id>.<secret>` (ADR 096). The app needs only the fragment:
+ * it goes to the relay itself, not to the page.
+ */
 export interface PairingLink {
-  /** The desktop's origin, which every later request goes to. */
+  /** The desktop's room on the relay, which every later call goes to. */
   base: string;
-  /** Address and port, as the person sees them. */
-  host: string;
-  pairing: { pairingId: string; secret: Uint8Array };
+  pairing: PairingCode;
 }
 
-const pattern =
-  /^(https?):\/\/(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?)(?::(\d{1,5}))?\/?(#.*)$/;
+const pattern = /^https?:\/\/[^\s#]+(#\S*)$/;
 
 /** The pairing a scanned or pasted text carries; undefined for anything else. */
 export function readPairingLink(text: string): PairingLink | undefined {
   const found = pattern.exec(text.trim());
-  if (!found) return undefined;
-  const [, scheme, address, port, fragment] = found;
-  if (port !== undefined && (Number(port) < 1 || Number(port) > 65535)) return undefined;
-  const pairing = readPairingFragment(fragment);
+  const pairing = found ? readPairingFragment(found[1]) : undefined;
   if (!pairing) return undefined;
-  const host = `${address.toLowerCase()}${port === undefined ? '' : `:${port}`}`;
-  return { base: `${scheme}://${host}`, host, pairing };
+  return { base: relayDeviceUrl(pairing.relay, pairing.hostId), pairing };
 }

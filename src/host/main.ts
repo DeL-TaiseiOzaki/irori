@@ -108,7 +108,7 @@ import { AgentSetup } from './agent-setup';
 import { ExternalAccessService } from './external-access';
 import { externalAgentHost } from './external-agent-jobs';
 import { externalVaultFiles } from './external-vault-files';
-import { RemoteControlService } from './remote-control';
+import { RemoteControlService, remoteControlEndpoints } from './remote-control';
 import { vaultModelFor } from '../domain/agent-effort';
 import { removeSpace } from './remove-space';
 import { spaceFolder } from './schema-folder';
@@ -835,9 +835,11 @@ app
         );
       return externalAccess!;
     }
-    // Remote control from the person's phone (ADR 092): off until turned on in the
-    // settings. It reaches this device's vaults through the same AgentService and
-    // start guard as the window, never files, Schema, settings or access choices.
+    // Remote control from the person's phone (ADR 092, ADR 096): off until turned on
+    // in the settings, then connected out to irori's relay. It reaches this device's
+    // vaults through the same AgentService and start guard as the window, never
+    // files, Schema, settings or access choices. Development and the UI smoke point
+    // it at a relay and page on this computer with IRORI_REMOTE_RELAY and IRORI_REMOTE_PAGE.
     const localVault = (scopeId: string) =>
       files.list().some((space) => space.scopeId === scopeId && !space.host);
     remoteControl = new RemoteControlService(
@@ -875,7 +877,7 @@ app
         cancel: (scopeId, conversationId) => agents.cancel(scopeId, conversationId),
       },
       {
-        assets: path.join(__dirname, 'remote-control'),
+        ...remoteControlEndpoints(process.env),
         onChange: () => emit({ type: 'remoteControl' }),
       },
     );

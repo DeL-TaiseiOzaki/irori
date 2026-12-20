@@ -47,6 +47,8 @@ test('Only paths that cannot reach the package are exempt from a release', () =>
     'website/manifest.ts',
     'mobile/src/app/index.tsx',
     'mobile/package.json',
+    'relay/src/room.ts',
+    'website/remote/client.ts',
     'scripts/start.mjs',
     '.github/workflows/release.yml',
     'README.md',

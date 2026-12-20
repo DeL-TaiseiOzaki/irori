@@ -224,6 +224,26 @@ export const styles = StyleSheet.create({
   statusText: { fontSize: 12 },
 });
 
+/** What a connection failure says to the person; undefined for a failure of another kind. */
+export function connectionText(code: string) {
+  if (code === 'NETWORK')
+    return L(
+      'irori のリレーに接続できません。再接続を続けています。このスマートフォンがインターネットにつながっているか確認してください。',
+      'Can’t reach irori’s relay; still trying. Check that this phone is connected to the internet.',
+    );
+  if (code === 'OFFLINE')
+    return L(
+      'パソコンの irori がつながっていません。irori が閉じているか、パソコンがスリープ中か、リモート操作がオフです。つながると自動で再接続します。',
+      'irori on the computer isn’t connected: it is closed, the computer is asleep, or remote control is off. The app reconnects when it is back.',
+    );
+  if (code === 'BUSY')
+    return L(
+      'リレーへの送信が多すぎます。少し待ってからもう一度試してください。',
+      'Too much was sent to the relay. Wait a moment and try again.',
+    );
+  return undefined;
+}
+
 /** Why the computer is not answering, when it is not. */
 export function ConnectionBanner({
   connection,
@@ -242,14 +262,5 @@ export function ConnectionBanner({
       />
     );
   if (connection !== 'connecting' || !problem) return null;
-  if (problem.code === 'NETWORK')
-    return (
-      <Banner
-        text={L(
-          'パソコンに接続できません。再接続を続けています。このスマートフォンとパソコンの Tailscale がオンか、パソコンが起きているか確認してください。',
-          'Can’t reach the computer; still trying. Check that Tailscale is on for this phone and the computer, and that the computer is awake.',
-        )}
-      />
-    );
-  return <Banner text={problem.message ?? problem.code} />;
+  return <Banner text={connectionText(problem.code) ?? problem.message ?? problem.code} />;
 }

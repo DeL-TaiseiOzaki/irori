@@ -1,11 +1,11 @@
 ---
 title: Remote control (phone)
-description: From a paired phone or tablet browser, follow this computer's vault agent conversations, send instructions, answer and stop runs.
+description: From the irori app or a paired phone or tablet browser, follow this computer's vault agent conversations, send instructions, answer and stop runs, from any network.
 ---
 
 ## What it does
 
-From a phone or tablet browser, you can work with the vault agent conversations running on this computer:
+From the irori app for Android or a phone or tablet browser, you can work with the vault agent conversations running on this computer, on any network:
 
 - See the permission requests and questions waiting for you, the conversations under way and this computer's vaults
 - Follow a conversation as it happens
@@ -18,12 +18,13 @@ irori on the computer does the work; the phone is a window onto it. It does not 
 ## Get started
 
 1. Open **Settings → Agents → Remote control**.
-2. Choose the **Address to listen on**: a **Local network** address to use it on the same Wi-Fi, or a **Tailscale** address to use it while away too. irori never listens on every network at once. The port can usually stay at 47213.
-3. Turn on **Use remote control**. The address it listens at is shown.
-4. Press **Pair** and scan the QR code with the phone's camera. On the page that opens, check the device's name and press **Pair**. The code works for five minutes and one device. Without a camera, open the link under **Open without a camera** in that device's browser. Do not share this link.
-5. Add the page to the home screen to open it like an app.
+2. Turn on **Use remote control**. This computer connects to irori's relay, and **Connected via relay.irori-ai.com** appears.
+3. Press **Pair** and scan the QR code with the irori app or the phone's camera. In the app, or on the page that opens (`irori-ai.com/remote/`), check the device's name and press **Pair**. The code works for five minutes and one device. Without a camera, open the link under **Open without a camera** in that device's browser, or paste it into the app. Do not share this link.
+4. In a browser, add the page to the home screen to open it like an app.
 
-Paired devices are listed with when they paired, when they were last seen and whether they are connected now. **Remove** ends a device's access at once. Turning remote control off stops listening and disconnects every device.
+The phone and this computer do not need to be on the same network; there is nothing to set up for the network. Paired devices are listed with when they paired, when they were last seen and whether they are connected now. **Remove** ends a device's access at once. Turning remote control off disconnects this computer from the relay and every device with it.
+
+If you used remote control in irori 0.3.69 or earlier, it starts off after the update: turn it on and pair your devices again.
 
 ## What it covers
 
@@ -33,8 +34,8 @@ Paired devices are listed with when they paired, when they were last seen and wh
 
 ## Use it safely
 
-Everything exchanged is encrypted with a key each device receives when it pairs. Other devices on the network cannot read it or send forged operations. An operation sent again runs only once, and requests from other websites are refused. Up to ten devices can be paired.
+Everything exchanged is encrypted with a key each device receives when it pairs. irori's relay, which passes messages between the phone and this computer, cannot read them or send forged operations, and neither can anyone else on the network. An operation sent again runs only once, and connections from other websites are refused. Up to ten devices can be paired.
 
-The page itself, however, arrives over plain HTTP. On a network where someone can alter traffic, the page could be altered. Use a network you trust, such as home or work, or Tailscale, and not public Wi-Fi.
+The relay sees when the phone and this computer connect and how much passes between them, not what. The page comes over HTTPS from `irori-ai.com` and connects only to the relay. What the relay keeps is in the [privacy policy](privacy.md).
 
-The key is stored in the phone's browser. Anyone using the unlocked phone can control this computer until the device is removed. Remove a phone you lose or give away in the settings.
+The key is stored in the app or the phone's browser. Anyone using the unlocked phone can control this computer until the device is removed. Remove a phone you lose or give away in the settings.

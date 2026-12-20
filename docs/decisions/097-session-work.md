@@ -1,4 +1,4 @@
-# 096 — Session work belongs to a workspace or a vault
+# 097 — Session work belongs to a workspace or a vault
 
 Revises [044](044-where-agents-work.md) and [045](045-work-folder-in-contents.md)
 for temporary files. The shared Schema and the irori agent's Schema keep their
@@ -58,4 +58,4 @@ a result for one.
    Refuse vault registration and persistent connections inside session work.
    Full-access shells can still read and write elsewhere.
 
-See the [release notes](../releases/0.3.70-preview.1.md) for user-facing behavior.
+See the [release notes](../releases/0.3.71-preview.1.md) for user-facing behavior.
