@@ -7,17 +7,21 @@ description: See the workspace and ask for work that spans several vaults.
 
 Open **irori mode** from the left rail. **Mapping** shows the workspace's vaults in its order, four to a row. [Vaults on an SSH host](ssh-hosts.md) stand below this computer's, in a box named after their host. **Columns** places each one's AI, Schema, Knowledge, and Contents beside the others.
 
+**Files** lets you read a file beside the irori agent. Choose one from a vault's Knowledge or Contents tree, follow a vault file path in a reply, or open a workspace search result. To edit the file, open it in its vault.
+
 Change vault names, icons, and colors in [vault settings](workspaces.md#section-3).
 
 ## Ask the irori agent
 
 The irori agent is the entry point for work across vaults. For example: “Compare my research notes with the team's plan and prepare a memo for our next meeting.”
 
-It splits the request, hands work to the relevant vault agents, and brings the results together. Different vaults work at the same time; each vault takes one task at a time. Review questions and permission requests from handed work in the interface. Work handed to a [vault on an SSH host](ssh-hosts.md) runs on that host.
+It splits the request, hands work to the relevant vault agents, and brings the results together. Different vaults work at the same time; each vault takes one task at a time. You can answer questions about the work in irori. Work handed to a [vault on an SSH host](ssh-hosts.md) runs on that host.
 
 ## Manage instructions and conversations
 
-Choose a CLI and model for the irori agent as well. It starts in standard access. Edit its own Schema through the [same settings interface](schema.md).
+The irori agent and the work it hands off to vault agents always use [**Full access**](agents.md#section-3). They can run commands and change files with your user account's permissions without asking for approval.
+
+You can choose the irori agent's CLI and model and edit its [Schema](schema.md).
 
 Use [conversations and history](conversations.md) to separate jobs. When you enable **Add a column** under **What the window shows** in the [settings](settings.md#section-3), the button in the conversation header runs another conversation beside the first, up to four. Each workspace keeps its own conversations and columns. For a defined procedure, open the left rail's **Routines** button below irori mode and [run it](routines.md).
 
