@@ -16,10 +16,18 @@ export function workFolder(folder: string) {
 }
 
 /** The irori agent keeps its own Schema even when the work folder is inside a vault. */
-export function sessionWork(folder: string, center?: { name: string; root: string }) {
+export function sessionWork(
+  folder: string,
+  center?: { name: string; root: string; host?: { name: string } },
+) {
   return [
     scratch(folder),
     'Use this session folder (IRORI_SESSION_WORK) as your working directory, including for notes and plans, even if earlier instructions say otherwise. Resolve paths to your Schema, skills and routines from IRORI_SCHEMA_ROOT. Never create a vault or a persistent connection inside session work.',
+    ...(center?.host
+      ? [
+          `The center is on SSH host ${JSON.stringify(center.host.name)}. Its root is remote. Work in the local session copy, synchronized after this run. Use ordinary files only (64 MiB total, 2048 entries). Use irori send for immediate hand-offs.`,
+        ]
+      : []),
     center
       ? `This session centers on ${JSON.stringify(center.name)} at ${JSON.stringify(center.root)}. Its agent handles deliverables by default.`
       : 'This session covers the workspace. If a deliverable has no clear destination, ask which vault, container or corpus to use.',

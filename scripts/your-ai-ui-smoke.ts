@@ -1,5 +1,5 @@
 import { _electron as electron, expect } from '@playwright/test';
-import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -35,7 +35,10 @@ for (const name of ['Product', 'Research']) {
 }
 const product = await files.register(roots[0], 'Product', 'team');
 const research = await files.register(roots[1], 'Research', 'personal');
-await new WorkspaceService(files).save('Lab', [product.scopeId, research.scopeId]);
+const workspace = await new WorkspaceService(files).save('Lab', [
+  product.scopeId,
+  research.scopeId,
+]);
 const bin = path.join(base, 'bin');
 await mkdir(bin);
 await writeFile(
@@ -88,7 +91,7 @@ try {
   });
   const asked = () =>
     app.evaluate(() => (globalThis as { asked?: string[] }).asked ?? []) as Promise<string[]>;
-  // Each side of a hand-off logs in the folder it works in.
+  // Each side of a hand-off logs in its Schema folder, independently of its session work.
   const fixtureLog = async (folder = you) =>
     (await readFile(path.join(folder, 'your-ai-fixture.jsonl'), 'utf8').catch(() => ''))
       .trim()
@@ -242,9 +245,30 @@ try {
   expect(await readFile(path.join(roots[0], 'Knowledge_Base', 'from-your-ai.md'), 'utf8')).toBe(
     '# From your AI\n',
   );
-  // The reply's paths start where the irori agent works, not in the vault last on
-  // show (ADR 044): Research was, but the vault agent's file is Product's, and the
-  // irori agent's own Schema opens on its screen.
+  // The irori agent's draft stays in this conversation's work folder.
+  const session = await page.evaluate(async (workspaceId) => {
+    const { id } = await window.irori.yourAi();
+    return window.irori.agentConversation(id, 'claude', undefined, workspaceId);
+  }, workspace.id);
+  if (!session.id) throw Error('The irori agent has no conversation');
+  const work = path.join(
+    home,
+    'irori',
+    'workspaces',
+    workspace.id,
+    'work',
+    '.irori-sessions',
+    session.id,
+  );
+  const [claude] = await fixtureLog();
+  expect(claude.cwd).toBe(await realpath(work));
+  expect(claude.work).toBe(claude.cwd);
+  expect(claude.prompt).toContain('# irori agent');
+  expect(claude.prompt).not.toMatch(/# (Product|Research) agents/);
+  expect(await readFile(path.join(work, 'next.md'), 'utf8')).toBe('# Next\n');
+  await expect(readFile(path.join(you, 'next.md'))).rejects.toMatchObject({ code: 'ENOENT' });
+  // The irori agent's Schema opens on its screen and the vault agent's file opens
+  // in Product, even though Research was the last vault on show (ADR 044).
   const replyPaths = island.locator('.message-markdown .path-link');
   await replyPaths.filter({ hasText: 'AGENTS.md' }).click();
   await expect(page.getByRole('region', { name: 'ファイルの内容' })).toContainText('# irori agent');

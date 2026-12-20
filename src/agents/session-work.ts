@@ -14,6 +14,8 @@ const record = z.object({
   identity: z.string(),
   token: z.uuid(),
   lastUse: z.number(),
+  protected: z.boolean().optional(),
+  pending: z.string().optional(),
 });
 type WorkRecord = z.infer<typeof record>;
 
@@ -115,8 +117,26 @@ export class SessionWork {
       await writeLocalJson(file, item);
       active.set(file, (active.get(file) ?? 0) + 1);
       let released = false;
+      // A reported deliverable is not disposable until the destination is verified.
+      const update = (changes: Partial<Pick<WorkRecord, 'protected' | 'pending'>>) =>
+        queue.run(async () => {
+          if (released) throw unsafe();
+          const latest = await this.read(file);
+          if (latest.token !== item.token || !(await owned(latest))) throw unsafe();
+          await writeLocalJson(file, { ...latest, ...changes });
+          Object.assign(item, changes);
+        });
       return {
         path: folder,
+        get protected() {
+          return !!item.protected;
+        },
+        get pending() {
+          return item.pending;
+        },
+        setPending: (pending?: string) => update({ pending }),
+        protect: () => update({ protected: true }),
+        unprotect: () => update({ protected: false }),
         release: () =>
           queue.run(async () => {
             if (released) return;
@@ -143,7 +163,7 @@ export class SessionWork {
         if (active.has(file)) return;
         try {
           const item = await this.read(file);
-          if (this.now() - item.lastUse < lifetime) return;
+          if (item.pending || item.protected || this.now() - item.lastUse < lifetime) return;
           const folder = directory(item);
           // The work folder may be on a removable drive. Keep its ownership
           // record until the drive is present, even when a mount point remains.

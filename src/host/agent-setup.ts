@@ -14,6 +14,7 @@ import {
   indexUpdated,
   ontologyChecked,
   callRefused,
+  sessionFolderRefused,
   iroriCommandHelp,
   layerChosen,
   workFolderChosen,
@@ -84,7 +85,8 @@ import { githubRepository, repositoryFolder } from '../domain/git';
 import { renameLayerFolder } from './layer-folders';
 import type { WorkFolders } from './work-folders';
 import type { RemoteHosts } from './remote-hosts';
-import { readSession, readSessions } from '../agents/session-files';
+import { sessionWorkNamespace } from '../agents/session-work';
+import { readSession, readSessions, type SessionScope } from '../agents/session-files';
 
 /** What the `irori` command reaches in the host. */
 export interface AgentSetupHost {
@@ -286,8 +288,22 @@ export class AgentSetup {
           : value;
     return path.resolve(cwd, expanded);
   }
+  /** A registration or connection must survive the session's expiry. */
+  private async permanent(folder: string) {
+    for (let probe = folder; ; probe = path.dirname(probe)) {
+      const real = await fs.realpath(probe).catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      if (
+        (real ?? probe).split(path.sep).some((part) => part.toLowerCase() === sessionWorkNamespace)
+      )
+        throw Error(sessionFolderRefused);
+      if (real || probe === path.dirname(probe)) return folder;
+    }
+  }
   private async parent(cwd: string, value?: string) {
     const parent = value ? this.folder(cwd, value) : await this.host.defaultParent();
+    await this.permanent(parent);
     await fs.mkdir(parent, { recursive: true });
     return parent;
   }
@@ -354,7 +370,7 @@ export class AgentSetup {
           : this.create(command, cwd, context);
       case 'add':
         if (command.host) return this.onHost(command, command.host, context);
-        return this.add(this.folder(cwd, command.folder), command, context);
+        return this.add(await this.permanent(this.folder(cwd, command.folder)), command, context);
       case 'connect':
         return this.connect(command, cwd, context);
       case 'disconnect':
@@ -401,11 +417,21 @@ export class AgentSetup {
       case 'sessions': {
         const folder = await this.host.sessions?.();
         if (!folder) throw Error('Sessions are not available here.');
+        const scope = await this.sessionScope(context);
         return command.id
-          ? sessionShown(await readSession(folder, command.id))
-          : sessionList(folder, await readSessions(folder));
+          ? sessionShown(await readSession(folder, command.id, scope))
+          : sessionList(await readSessions(folder, scope));
       }
     }
+  }
+  private async sessionScope(context: SetupContext): Promise<SessionScope> {
+    if (context.vault) return { vault: context.vault };
+    const workspace = await this.workspace(context);
+    if (context.workspaceId && !workspace) throw Error('Sessions are not available here.');
+    return {
+      workspace: workspace?.id,
+      vaults: new Set(workspace?.scopeIds.filter((id) => context.handedScopes?.includes(id))),
+    };
   }
   private async workspace(context: SetupContext) {
     if (!context.workspaceId) return undefined;
@@ -520,7 +546,7 @@ export class AgentSetup {
         );
     const parent = await this.parent(cwd, command.parent);
     const folder = command.folder ?? repository.split('/')[1];
-    const destination = path.join(parent, folder);
+    const destination = await this.permanent(path.join(parent, folder));
     const existing = await fs.stat(destination).catch(() => undefined);
     if (existing) {
       // The same repository cloned there before is registered as it is.
@@ -551,6 +577,7 @@ export class AgentSetup {
     context: SetupContext,
   ) {
     const parent = await this.parent(cwd, command.parent);
+    await this.permanent(path.join(parent, command.folder));
     const root = await this.host.git.create({ parent, folder: command.folder }, true);
     let space: Space;
     try {
@@ -892,7 +919,7 @@ export class AgentSetup {
     // A folder connected only adds to contents, so it goes on during the vault's run (ADR 042 D2).
     const space = this.vault(command.vault, cwd, context.vault, context.handedScopes);
     if (command.repository) return this.connectRepository(space, command, cwd);
-    const folder = this.folder(cwd, command.folder);
+    const folder = await this.permanent(this.folder(cwd, command.folder));
     const contentsRoot = space.contents[0];
     const connection = await this.host.cloud.addLocal({
       scopeId: space.scopeId,
@@ -928,7 +955,7 @@ export class AgentSetup {
       throw Error(
         'Say where the clone goes with --into <folder>, or name a clone already on this computer with --existing <folder>. Ask the person which they want.',
       );
-    const folder = this.folder(cwd, (into ?? existing)!);
+    const folder = await this.permanent(this.folder(cwd, (into ?? existing)!));
     const wanted = githubRepository(command.folder)!.toLowerCase();
     const recorded = (await this.host.cloud.connections(space.scopeId)).find(
       (item) => item.provider === 'github' && githubRepository(item.url)?.toLowerCase() === wanted,
@@ -1073,7 +1100,7 @@ export class AgentSetup {
           space.scopeId,
           stray.contentsRoot,
           stray.name,
-          command.folder ? this.folder(cwd, command.folder) : undefined,
+          command.folder ? await this.permanent(this.folder(cwd, command.folder)) : undefined,
         );
         return strayAdopted(space.name, stray, connection.state);
       }
@@ -1167,7 +1194,7 @@ export class AgentSetup {
     if (!this.host.work) throw Error('irori cannot choose work folders here.');
     const chosen = await this.host.work.choose(
       space.scopeId,
-      command.folder === undefined ? null : this.folder(cwd, command.folder),
+      command.folder === undefined ? null : await this.permanent(this.folder(cwd, command.folder)),
     );
     return workFolderChosen(space.name, chosen);
   }

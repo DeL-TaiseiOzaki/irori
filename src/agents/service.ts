@@ -1,3 +1,5 @@
+import { checkoutWork } from './remote-work';
+import { checkWorkReport, hasSavedResult } from './work-report';
 import { SessionWork } from './session-work';
 import { KnowledgeStore } from '../knowledge/store';
 import { within } from '../domain/scopes';
@@ -86,6 +88,8 @@ import {
   sharedSchemaRemoved,
   sharedSchemaUnread,
   sessionWork,
+  repairWorkReport,
+  unsafeWorkReport,
   vaultIntro,
   vaultIntroPointer,
   folderSchema,
@@ -237,6 +241,53 @@ async function claudeHooksDisabled(root: string) {
   }
   return false;
 }
+// When the CLI runs outside the irori Schema, load that Schema's settings
+// explicitly. Ancestors of the scratch folder can belong to another agent.
+async function claudeSchemaSettings(
+  root: string,
+  scratch: string,
+  shared?: Record<string, unknown>,
+) {
+  const settings: Settings = {};
+  const hooks = new Map<string, unknown[]>();
+  for (const file of ['settings.json', 'settings.local.json']) {
+    const raw = await fs.readFile(path.join(root, '.claude', file), 'utf8').catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    if (!raw) continue;
+    const { hooks: own, permissions, ...rest } = JSON.parse(raw) as Settings;
+    Object.assign(settings, rest);
+    if (permissions) {
+      const old = settings.permissions;
+      settings.permissions = { ...old, ...permissions };
+      for (const key of ['allow', 'deny', 'ask'] as const) {
+        if (old?.[key] && permissions[key])
+          settings.permissions[key] = [...old[key], ...permissions[key]];
+      }
+    }
+    for (const [name, entries] of Object.entries(own ?? {}))
+      if (Array.isArray(entries)) hooks.set(name, [...(hooks.get(name) ?? []), ...entries]);
+  }
+  for (const [name, entries] of Object.entries(shared ?? {}))
+    if (Array.isArray(entries)) hooks.set(name, [...(hooks.get(name) ?? []), ...entries]);
+  const excludes = [...(settings.claudeMdExcludes ?? [])];
+  for (let folder = scratch; folder !== path.dirname(folder); folder = path.dirname(folder)) {
+    if (folder === os.homedir()) break;
+    for (const name of [
+      'CLAUDE.md',
+      'CLAUDE.local.md',
+      'AGENTS.md',
+      '.claude/CLAUDE.md',
+      '.claude/rules/**',
+    ])
+      excludes.push(path.join(folder, name).replaceAll('\\', '/'));
+  }
+  return {
+    ...settings,
+    claudeMdExcludes: excludes,
+    ...(hooks.size && { hooks: Object.fromEntries(hooks) }),
+  };
+}
 /** A Codex file change as the patch its hooks would hear, for the files it names. */
 const patchOf = (changes: unknown) =>
   [
@@ -362,6 +413,8 @@ type Run = {
   words?: string;
   /** The words are a CLI's command, `/name`, and went alone. */
   command?: boolean;
+  commandContext?: string;
+  correcting?: boolean;
   /** The title a new conversation for this run takes instead of its first line. */
   title?: string;
   accepted: Promise<void>;
@@ -812,7 +865,6 @@ export class AgentService {
       !you ||
       !workspace ||
       !brains?.includes(centerId) ||
-      this.remoteVault(centerId) ||
       !(await this.workspaceContains?.(workspace, centerId))
     )
       throw Error(
@@ -821,7 +873,7 @@ export class AgentService {
           'The selected work center is unavailable in this workspace.',
         ),
       );
-    this.files.get(centerId);
+    if (!this.remoteVault(centerId)) this.files.get(centerId);
   }
   async queueMessage(input: StartRun) {
     input = startInput.parse(input);
@@ -1082,7 +1134,7 @@ export class AgentService {
       reached: new Set(),
       heard: {},
       sent: {},
-      reply: new Tail(20_000),
+      reply: new Tail(reportLimit),
       later: [],
       title,
       accepted,
@@ -1273,6 +1325,7 @@ export class AgentService {
   ): { runId: string; conversationId: string; done: Promise<StepEnd> } {
     const runId = this.start(input, undefined, undefined, step);
     const conversationId = this.runs.get(runId)!.conversationId!;
+    const stepRun = this.runs.get(runId)!;
     const report = new Tail(reportLimit);
     let after = true;
     const errors: string[] = [];
@@ -1291,7 +1344,7 @@ export class AgentService {
         this.watchers.delete(runId);
         resolve({
           outcome: event.outcome ?? 'failed',
-          report: report.toString(),
+          report: stepRun.correcting && event.outcome !== 'completed' ? '' : report.toString(),
           error: errors.at(-1),
         });
       });
@@ -1480,7 +1533,7 @@ export class AgentService {
       const folder = you
         ? await this.you!.schemaFolder(input.workspace)
         : spaceFolder(this.files, input.scopeId);
-      const native = nativeSkillRoots[input.agent];
+      const native = you && input.agent !== 'codex' ? [] : nativeSkillRoots[input.agent];
       const { packages, taken } = await skillPackages(folder);
       const skills: LinkedSkill[] = [
         ...packages
@@ -1567,13 +1620,21 @@ export class AgentService {
       ? await this.you!.schemaFolder(input.workspace)
       : spaceFolder(this.files, input.scopeId);
     const parts = await readSchemaParts(folder);
-    const given = !reach.instructions.reads ? parts.instructions : undefined;
+    // Only Codex can load a project from a thread root independent of its tool cwd.
+    const given =
+      !reach.instructions.reads || (you && input.agent !== 'codex')
+        ? parts.instructions
+        : undefined;
     // What another CLI keeps in a place of its own, which this one does not read (ADR 090).
     const fitted = fitParts(
       given,
-      parts.rules.filter((rule) => !nativeRuleRoots[input.agent].includes(rule.root)),
+      parts.rules.filter((rule) => you || !nativeRuleRoots[input.agent].includes(rule.root)),
       schemaInline,
-      parts.own.filter((file) => !nativeInstructionFiles[input.agent].includes(file.name)),
+      parts.own.filter(
+        (file) =>
+          (you && input.agent !== 'codex') ||
+          !nativeInstructionFiles[input.agent].includes(file.name),
+      ),
     );
     const prompt: FolderSchemaPrompt = {
       root: folder.root,
@@ -1593,7 +1654,7 @@ export class AgentService {
         ? { file: parts.file, text: fitted.instructions }
         : { file: parts.file };
     // An AGENTS.md irori cannot read as text here is the agent's to read.
-    else if (!reach.instructions.reads && parts.unreadable)
+    else if ((!reach.instructions.reads || you) && parts.unreadable)
       prompt.instructions = { file: parts.file };
     else if (
       parts.instructions &&
@@ -1859,7 +1920,7 @@ export class AgentService {
       }
     const forwarded = setup.forwarded;
     const context: NativeContext = {
-      cwd: root,
+      cwd: run.delegation?.scratch ?? root,
       prompt,
       session,
       access: run.access,
@@ -1977,16 +2038,87 @@ export class AgentService {
       );
     const refused = (name: string) => (you ? name.startsWith('vault-') : name === vaultAgentName);
     const foreign = foreignDefinitions(definitions, agent, refused);
+    if (you && agent === 'claude') {
+      foreign.push(...definitions.filter((item) => item.format === agent && !refused(item.name)));
+    }
     const own = definitions.filter((item) => item.format === agent && refused(item.name));
     run.subAgents = { foreign, refused: [...new Set(own.map((item) => item.name))] };
     if (!foreign.length) return;
     if (agent === 'codex')
       run.codexRoles = await writeCodexRoles(this.files.dataDir, run.id, foreign);
   }
+  /** Keep a rejected deliverable recoverable, even if the correction is stopped. */
+  private async verifyReport(run: Run, input: StartRun, root: string, effort?: string) {
+    const scratch = run.scratch;
+    if (!scratch || run.cancelled || run.halted) return;
+    const local = run.delegation ? onThisDevice(run.delegation) : [];
+    const locations = {
+      schema: root,
+      scratch: scratch.path,
+      remote: run.delegation?.brains
+        .filter((brain) => brain.host)
+        .map((brain) => ({
+          root: brain.root,
+          verify: (paths: string[]) => this.remote!.checkResults(brain.scopeId, paths),
+        })),
+      roots: [
+        ...(run.delegation ? local.map((brain) => brain.root) : [root]),
+        ...this.localFolders(run),
+      ],
+      workFolders: [
+        path.dirname(path.dirname(scratch.path)),
+        ...local.flatMap((brain) => (brain.work ? [brain.work] : [])),
+      ],
+    };
+    const reply = run.reply.toString();
+    const rejected = await checkWorkReport(reply, locations).catch(async (error) => {
+      await scratch.protect();
+      throw error;
+    });
+    if (!rejected) {
+      if (scratch.protected && (await hasSavedResult(reply, locations))) await scratch.unprotect();
+      return;
+    }
+    run.correcting = true;
+    run.steering.close();
+    await scratch.protect();
+    const failure = t(
+      '成果物の永続的な保存先を確認できません。Knowledge または Contents に保存してください。',
+      unsafeWorkReport,
+    );
+    const session = run.handle ?? run.nativeHandle;
+    if (!session || run.cancelled || run.halted) throw Error(failure);
+    this.event(
+      run,
+      'status',
+      t(
+        '直前の回答は一時ファイルに依存しています。成果物の保存先を修正するよう依頼します。',
+        'The last reply relies on temporary files. Asking the agent to correct the destination.',
+      ),
+    );
+    run.reply.clear();
+    run.command = false;
+    run.commandContext = undefined;
+    run.words = repairWorkReport;
+    let prompt: string = repairWorkReport;
+    if (run.hooks) {
+      const submitted = await run.hooks.userPromptSubmit(prompt);
+      if (submitted.blocked) throw new NotSent(failure + ' ' + submitted.blocked);
+      if (submitted.context.length)
+        prompt += '\n\n' + hookContext('UserPromptSubmit', submitted.context);
+    }
+    if (run.cancelled || run.halted) throw Error(failure);
+    await this.runCli(run, input, root, prompt, session, undefined, effort);
+    if (run.hooks) await this.afterTurn(run, input, root, effort);
+    if (run.cancelled || run.halted || !(await hasSavedResult(run.reply.toString(), locations)))
+      throw Error(failure);
+    await scratch.unprotect();
+  }
   private async execute(run: Run, input: StartRun) {
     let outcome: AgentEvent['outcome'] = 'completed';
     let resuming = false;
     let record: RunRecord | undefined;
+    let syncWork: (() => Promise<void>) | undefined;
     // Claude Code and Codex take words mid-turn; the others, a routine's step and a
     // hand-off take an instruction sent now only by being stopped (ADR 056).
     if (run.step || handed(run) || !steerable.has(input.agent)) run.steering.close();
@@ -2035,18 +2167,25 @@ export class AgentService {
           }
         : this.files.get(input.scopeId);
       const promptParts: string[] = [];
-      // Keep provider discovery, hooks and skills rooted at the owner's Schema.
-      // Never launch a CLI under a handed vault and inherit that vault's instructions.
+      // Local CLIs borrow a workspace-scoped copy for a center on an SSH host.
+      const remoteCenter = you && input.centerId ? this.remoteVault(input.centerId) : undefined;
       const base =
-        you && !input.centerId
+        you && (!input.centerId || remoteCenter)
           ? await this.you!.workspaceWork(input.workspace)
           : await this.workFolder?.(input.centerId ?? input.scopeId);
       if (base) run.scratch = await this.scratch.acquire(base, placed.id);
       if (you) {
         if (!run.scratch)
           throw Error(t('作業フォルダを開けません。', 'The work folder is unavailable.'));
+        if (remoteCenter)
+          syncWork = await checkoutWork(this.remote!, remoteCenter.scopeId, placed.id, run.scratch);
         run.work = [run.scratch.path];
-        run.delegation = { you: space.root, brains: [], scratch: run.scratch.path };
+        run.delegation = {
+          you: space.root,
+          brains: [],
+          scratch: run.scratch.path,
+          conversationId: placed.id,
+        };
       }
       // Every CLI the irori agent runs on gets the `irori` command for setup work,
       // and hands a vault's work to its vault agent with `irori call` (ADR 050).
@@ -2178,7 +2317,7 @@ export class AgentService {
         promptParts.push(
           sessionWork(
             run.scratch.path,
-            input.centerId ? this.files.get(input.centerId) : undefined,
+            remoteCenter ?? (input.centerId ? this.files.get(input.centerId) : undefined),
           ),
         );
       if (input.notePath) {
@@ -2285,18 +2424,26 @@ export class AgentService {
       // CLI can remember every workspace folder it was given with --add-dir.
       if (input.agent === 'antigravity')
         run.antigravity = antigravityWorkspace(
-          space.root,
+          run.delegation?.scratch ?? space.root,
           forwardedEvents(hooks?.run).length
             ? antigravityHookFolder(this.files.dataDir, placed.id)
             : undefined,
           run.givenSkills?.root,
-          run.work?.[0],
+          you ? undefined : run.work?.[0],
         );
       // A native session continues only on the device, checkout and access mode it
       // was made with (ADR 017 D7). Native sessions can retain approvals, so a
       // policy change starts a fresh one in the same conversation (ADR 009). A
       // routine's step always starts afresh and is never kept.
-      run.root = rootDigest(run.antigravity?.key ?? space.root);
+      // Claude's native sessions are keyed by the launch directory. Codex forks
+      // threads under the same Schema and takes a fresh cwd on every turn.
+      const sessionRoot =
+        run.antigravity?.key ?? (input.agent === 'claude' && run.delegation?.scratch);
+      run.root = rootDigest(
+        you && sessionRoot
+          ? [space.root, sessionRoot].join('\0')
+          : (run.antigravity?.key ?? space.root),
+      );
       let saved: string | undefined;
       let branch: string | undefined;
       if (!run.step) {
@@ -2351,7 +2498,11 @@ export class AgentService {
       if (run.cancelled) return;
       // A CLI's own command (`/compact`) works only as the
       // whole request, so nothing irori adds goes before it, and nothing counts as heard.
-      const command = !selectedSkill && !run.attached?.length && commandWords.test(input.prompt);
+      const command =
+        !(run.scratch && input.agent === 'antigravity') &&
+        !selectedSkill &&
+        !run.attached?.length &&
+        commandWords.test(input.prompt);
       run.words = input.prompt;
       run.command = command;
       if (intro && !command) promptParts[introAt] = this.said(run, 'intro', intro)[0];
@@ -2377,7 +2528,7 @@ export class AgentService {
       await this.prepareSubAgents(run, input.agent, you, space.root);
       // What this CLI loads itself of its folder's Schema, and what irori gives it (ADR 058).
       const reach = await this.reachFor(input.agent, space.root);
-      run.agentsBesideClaude = reach.claudeMd;
+      run.agentsBesideClaude = !you && reach.claudeMd;
       let folderUnread = false;
       const folder = await this.folderSchemaParts(input, you, reach).catch((error) => {
         folderUnread = true;
@@ -2391,8 +2542,19 @@ export class AgentService {
         );
         return undefined;
       });
-      if (command) run.sent = { ...run.heard };
-      else {
+      if (command) {
+        run.sent = { ...run.heard };
+        if (run.scratch) {
+          if (intro) promptParts[introAt] = intro.words;
+          run.commandContext = [
+            shared && sharedSchema(shared),
+            folder?.part?.words,
+            ...promptParts.slice(0, -1),
+          ]
+            .filter(Boolean)
+            .join('\n\n');
+        }
+      } else {
         const lead = [
           ...(sharedUnread
             ? this.unread(run, 'shared', sharedSchemaUnread())
@@ -2483,6 +2645,7 @@ export class AgentService {
       await this.runCli(run, input, space.root, prompt, saved, branch, effort);
       // Stop hooks, and what a hook said once the turn could not take it, go on in the same session.
       if (run.hooks && !command) await this.afterTurn(run, input, space.root, effort);
+      await this.verifyReport(run, input, space.root, effort);
     } catch (e) {
       run.reject(e);
       if (!run.cancelled) {
@@ -2517,6 +2680,21 @@ export class AgentService {
         if (!run.cancelled) await run.hooks.settled();
         await run.hooks.sessionEnd().catch(() => {});
         await run.hooks.runner.stop();
+      }
+      if (syncWork) {
+        try {
+          await syncWork();
+        } catch (error) {
+          outcome = 'failed';
+          this.event(
+            run,
+            'error',
+            t(
+              `SSH に同期できません。未送信のファイルを ${run.scratch!.path} に保護しています。 ${error}`,
+              `Cannot sync to SSH. Unsent files are protected in ${run.scratch!.path}. ${error}`,
+            ),
+          );
+        }
       }
       await run.scratch
         ?.release()
@@ -2828,6 +3006,7 @@ export class AgentService {
       conversationTitle(task.task),
     );
     if (!('holder' in from)) this.runs.get(runId)!.handedFrom = from.conversationId ?? '';
+    const handOff = this.runs.get(runId)!;
     const words = new Tail(reportLimit);
     const errors: string[] = [];
     // Registered before the run's first event, which waits for the next tick.
@@ -2840,7 +3019,11 @@ export class AgentService {
         this.watchers.delete(runId);
         resolve({
           outcome: event.outcome ?? 'failed',
-          report: words.toString(),
+          report: handOff.correcting
+            ? event.outcome === 'completed'
+              ? handOff.reply.toString()
+              : ''
+            : words.toString(),
           ...(errors.length && { error: errors.at(-1) }),
         });
       });
@@ -2938,7 +3121,7 @@ export class AgentService {
     branch?: string,
     setup?: CliSetup,
   ) {
-    const child = codexServer(cwd, runEnv(run, setup?.env ?? run.env));
+    const child = codexServer(run.delegation?.scratch ?? cwd, runEnv(run, setup?.env ?? run.env));
     run.child = child;
     let finished = false;
     let failure: Error | undefined;
@@ -3052,6 +3235,7 @@ export class AgentService {
     const hooked = forwarded && setup?.codexHooks?.length ? setup.codexHooks : undefined;
     const params = {
       cwd,
+      ...(run.commandContext && { developerInstructions: run.commandContext }),
       approvalPolicy: run.access === 'full-access' ? 'never' : 'on-request',
       approvalsReviewer: 'user',
       sandbox: run.access === 'full-access' ? 'danger-full-access' : 'workspace-write',
@@ -3394,18 +3578,26 @@ export class AgentService {
     // telling the agent the person refused it. So both wait for the background
     // agents however long they work; the person can still stop the run.
     env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS = '0';
+    const schema = delegation
+      ? await claudeSchemaSettings(cwd, delegation.scratch!, sharedHooks)
+      : undefined;
     const response = query({
       prompt: input,
       options: {
-        cwd,
+        cwd: delegation?.scratch ?? cwd,
         pathToClaudeCodeExecutable: 'claude',
         env,
-        settingSources: ['user', 'project', 'local'],
-        ...((sharedHooks || readOnly.length || run.agentsBesideClaude) && {
+        settingSources: delegation ? ['user'] : ['user', 'project', 'local'],
+        ...((schema || sharedHooks || readOnly.length || run.agentsBesideClaude) && {
           settings: {
-            ...(sharedHooks && { hooks: sharedHooks }),
+            ...(schema ?? (sharedHooks && { hooks: sharedHooks })),
             // A read-only connection stays read-only for Claude Code's file tools.
-            ...(readOnly.length && { permissions: { deny: readOnly } }),
+            ...(readOnly.length && {
+              permissions: {
+                ...schema?.permissions,
+                deny: [...(schema?.permissions?.deny ?? []), ...readOnly],
+              },
+            }),
             // AGENTS.md is the Schema's instructions: read beside a CLAUDE.md too (ADR 058).
             ...(run.agentsBesideClaude && {
               pluginConfigs: {
@@ -3416,7 +3608,11 @@ export class AgentService {
             }),
           } as Settings,
         }),
-        systemPrompt: { type: 'preset', preset: 'claude_code' },
+        systemPrompt: {
+          type: 'preset',
+          preset: 'claude_code',
+          ...(run.commandContext && { append: run.commandContext }),
+        },
         permissionMode: full ? 'bypassPermissions' : 'default',
         allowDangerouslySkipPermissions: full,
         includePartialMessages: true,
@@ -3445,7 +3641,7 @@ export class AgentService {
             ...(delegation ? onThisDevice(delegation).map((brain) => brain.root) : []),
             ...(run.step?.directories ?? []),
             ...this.localFolders(run),
-            ...(run.work ?? []),
+            ...(delegation ? [] : (run.work ?? [])),
             ...attachedFolders,
           ],
         }),

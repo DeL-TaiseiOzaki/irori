@@ -39,11 +39,11 @@ async function fixture(t: TestContext) {
     await store.flush();
     await rm(dataDir, { recursive: true, force: true });
   });
-  return { dataDir, sessions, open, store, owner, run, file };
+  return { dataDir, sessions, open, store, owner, scope: { vault: owner.id }, run, file };
 }
 
 test('A conversation is one JSONL file in ~/irori/sessions: its metadata, then its events', async (t) => {
-  const { dataDir, sessions, open, store, run, file } = await fixture(t);
+  const { dataDir, sessions, open, store, run, file, scope } = await fixture(t);
   assert.equal(sessions, path.join(dataDir, 'irori', 'sessions'));
   const id = randomUUID();
   await run(store, id, 'claude', '最初の指示\n二行目');
@@ -83,30 +83,30 @@ test('A conversation is one JSONL file in ~/irori/sessions: its metadata, then i
   );
 
   // irori sessions reads the same file.
-  const list = sessionList(sessions, await readSessions(sessions));
-  assert.match(list, /^1 conversations run through irori/);
+  const list = sessionList(await readSessions(sessions, scope));
+  assert.match(list, /^1 conversations available/);
   assert.match(list, new RegExp(`${id}  .*  Claude Code  vault KB  名前を変えた`));
-  const shown = sessionShown(await readSession(sessions, id));
+  const shown = sessionShown(await readSession(sessions, id, scope));
   assert.match(shown, /\] person: 最初の指示/);
   assert.match(shown, /\] agent: 途中までの返答/);
   assert.match(shown, /\] tool: Bash/);
   assert.doesNotMatch(shown, /"command"/, 'tool details stay in the file');
-  await assert.rejects(readSession(sessions, randomUUID()), /No session/);
-  await assert.rejects(readSession(sessions, '../meta'), /not a session id/);
+  await assert.rejects(readSession(sessions, randomUUID(), scope), /No session/);
+  await assert.rejects(readSession(sessions, '../meta', scope), /not a session id/);
 
   await store.remove(id);
   assert.deepEqual(await readdir(sessions), []);
 });
 
 test('A rewind and a copy keep one file each; set-aside lines are not shown', async (t) => {
-  const { sessions, store, run, file } = await fixture(t);
+  const { sessions, store, run, file, scope } = await fixture(t);
   const id = randomUUID();
   await run(store, id, 'codex', '一つ目');
   const second = await run(store, id, 'codex', '二つ目');
   await store.rewind(id, second);
   const set = (await conversationLines(file(id))).slice(1).map((line) => JSON.parse(line));
   assert.equal(set.filter((line) => line.aside).length, 5, 'the second run is kept, set aside');
-  const shown = sessionShown(await readSession(sessions, id));
+  const shown = sessionShown(await readSession(sessions, id, scope));
   assert.match(shown, /一つ目/);
   assert.doesNotMatch(shown, /二つ目/);
   const copy = randomUUID();

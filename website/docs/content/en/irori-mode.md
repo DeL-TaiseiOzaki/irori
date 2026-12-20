@@ -17,9 +17,13 @@ The irori agent is the entry point for work across vaults. For example: “Compa
 
 It splits the request, hands work to the relevant vault agents, and brings the results together. Different vaults work at the same time; each vault takes one task at a time. You can answer questions about the work in irori. Work handed to a [vault on an SSH host](ssh-hosts.md) runs on that host.
 
-Choose **Work in** before the first message. Leave **Workspace** selected to add a vault or manage the workspace. To put the result in a particular project, select a local Vault, Container or Corpus. A new conversation beside a local vault defaults to that vault. The choice stays with the conversation. Start a new one to change it.
+Choose **Work in** before the first message. Leave **Workspace** selected to add a vault or manage the workspace. To put the result in a particular project, select a Vault, Container or Corpus on this computer or an SSH host. A new conversation beside a vault defaults to that vault. The choice stays with the conversation. Start a new one to change it.
 
 Temporary files live in a separate directory per conversation in the workspace or selected vault's work folder. **They expire after seven days of inactivity.** The irori agent keeps its own Schema and asks the destination agent to save deliverables.
+
+For an SSH vault, the irori agent uses a temporary copy in the workspace on this computer and syncs it back after each run. Use ordinary files up to 64 MiB in total, 2,048 entries and 32 levels deep. irori keeps unsent files on this computer and stops if both sides changed.
+
+If a reply points into work or a Markdown or HTML file links directly into work, irori asks once for a correction. If it cannot verify the corrected file, the run fails and irori protects the work folder from automatic cleanup.
 
 ## Manage instructions and conversations
 

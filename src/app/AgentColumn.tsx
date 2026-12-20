@@ -201,7 +201,7 @@ export function AgentColumn({
   you?: YourAi;
   /** The vaults an irori column hands to its agent: the workspace's. */
   brains: string[];
-  /** An irori agent in a local vault's dock starts new work there. */
+  /** An irori agent in a vault's dock starts new work there. */
   defaultCenterId?: string;
   /** The workspace open: an irori column's conversations are those kept for it. */
   workspaceId?: string;
@@ -415,12 +415,11 @@ export function AgentColumn({
     setPrompt,
     field: textarea,
   });
-  // Only local vaults of this workspace can hold the irori agent's work on this device.
+  // Any vault handed over in this workspace can be the center, including one on SSH.
   const handedSpaces = useMemo(
     () => (irori ? spaces.filter((item) => brains.includes(item.scopeId)) : undefined),
     [irori, spaces, brains],
   );
-  const centers = handedSpaces?.filter((item) => !item.host);
   // The list refreshes on the first run, even when the column showing it never changed tabs.
   const row = irori && target ? rows.data?.find((item) => item.id === target.id) : undefined;
   const started = row && !isDamaged(row) ? row : savedRun?.id === target?.id ? savedRun : undefined;
@@ -429,7 +428,7 @@ export function AgentColumn({
     : target && irori
       ? (shared.centerChoice[target.id] ?? defaultCenterId) || undefined
       : undefined;
-  const center = centers?.find((item) => item.scopeId === centerId);
+  const center = handedSpaces?.find((item) => item.scopeId === centerId);
   const unavailable = !!centerId && !center;
   const centerLocked = !!started || !shownBlank;
   function chooseCenter(value: string) {
@@ -1125,14 +1124,23 @@ export function AgentColumn({
                 {t('この作業場所は使えません', 'Unavailable in this workspace')}
               </option>
             )}
-            {centers?.map((item) => (
+            {handedSpaces?.map((item) => (
               <option key={item.scopeId} value={item.scopeId}>
-                {item.name} · {kindName(item)}
+                {item.name}
+                {item.host ? ` · SSH ${item.host.name}` : ''} · {kindName(item)}
               </option>
             ))}
           </select>
           {!centerLocked && <Icon name="chevronDown" size={12} className="agent-picker-caret" />}
         </label>
+      )}
+      {irori && ready && conversationReady && center?.host && !centerLocked && (
+        <p className="hint">
+          {t(
+            `実行後にこの会話の作業ファイルを SSH ホスト「${center.host.name}」に同期します。`,
+            `After each run, irori syncs this conversation’s work files to SSH host “${center.host.name}”.`,
+          )}
+        </p>
       )}
       {irori && !you && <p className="hint">{t('読み込み中…', 'Loading…')}</p>}
       {irori && you?.state === 'missing' && (

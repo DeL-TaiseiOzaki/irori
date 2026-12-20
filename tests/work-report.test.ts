@@ -1,0 +1,136 @@
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
+import { checkWorkReport, hasSavedResult } from '../src/agents/work-report';
+
+async function fixture(t: TestContext) {
+  const dir = await mkdtemp(path.join(tmpdir(), 'irori report '));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const root = path.join(dir, 'Lab');
+  const base = path.join(root, 'contents', 'work');
+  const scratch = path.join(base, '.irori-sessions', 'xyz');
+  const schema = path.join(dir, 'you');
+  const options = { scratch, schema, roots: [root], workFolders: [base] };
+  await mkdir(scratch, { recursive: true });
+  await mkdir(schema);
+  await mkdir(path.join(root, 'notes'));
+  return {
+    dir,
+    root,
+    scratch,
+    schema,
+    unsafe: (text: string) => checkWorkReport(text, options),
+    saved: (text: string) => hasSavedResult(text, options),
+  };
+}
+
+test('A final report cannot present session or legacy work paths as deliverables', async (t) => {
+  const { scratch, unsafe } = await fixture(t);
+  const output = path.join(scratch, 'slides.pptx');
+  await writeFile(output, '');
+  for (const text of [
+    'Finished: `' + output + '`',
+    '[Slides](' + pathToFileURL(output).href + ')',
+    '![Slides](contents/%77ork/file.png#x)',
+    '保存しました。contents/work/slides.pdf。',
+    'Slides: `slides.pptx`',
+    'Report: `$IRORI_SESSION_WORK/final.md`',
+    'Report: `%IRORI_SESSION_WORK%\\final.md`',
+    'Report: `~/work/.irori-sessions/abc/final.md`',
+    'Report: `/remote/vault/staging/.irori-sessions/abc/final.md`',
+    '[Download](./notes/../contents/work/result.zip)',
+  ])
+    assert.equal(await unsafe(text), true, text);
+  for (const text of [
+    'The temporary file `contents/work/data.csv` was deleted.',
+    'The work folder is `contents/work/`.',
+    'Work folder: `' + scratch + '`',
+    '```sh\ncat contents/work/abc.pdf\n[report](contents/work/file.pdf)\n```',
+    'Example: `cat contents/work/data.csv`',
+    '[Online](https://example.org/contents/work/notes.md)',
+    '`contents/workshop/paper.md`',
+    'Handed the note to the Product agent: `Knowledge_Base/from-your-ai.md`. My Schema: `AGENTS.md`.',
+  ])
+    assert.equal(await unsafe(text), false, text);
+});
+
+test('Check direct Markdown and HTML dependencies relative to the reported document', async (t) => {
+  const { root, unsafe, saved } = await fixture(t);
+  const note = path.join(root, 'notes', 'report.md');
+  const link = '[Report](notes/report.md:12)';
+  for (const content of [
+    '![chart](../contents/work/chart.png)',
+    '[chart]: ../contents/work/chart.png\n\n![chart][chart]',
+    '<img src="../contents/work/chart.png?v=3">',
+    '[Data](' + pathToFileURL(path.join(root, 'contents/work/data.csv')).href + ')',
+  ]) {
+    await writeFile(note, content);
+    assert.equal(await unsafe(link), true, content);
+    assert.equal(await saved(link), false);
+  }
+  await writeFile(
+    path.join(root, 'notes', 'page.html'),
+    "<a href='../contents/work/data.csv'>data</a>",
+  );
+  assert.equal(await unsafe('Report: `notes/page.html`'), true);
+  await writeFile(note, '`![chart](../contents/work/chart.png)`\n![chart](./chart.png)');
+  assert.equal(await unsafe(link), false);
+  assert.equal(await saved(link), true);
+});
+
+test('A corrected report must name a durable file in an authorized root', async (t) => {
+  const { dir, root, schema, scratch, unsafe, saved } = await fixture(t);
+  await writeFile(path.join(schema, 'draft.md'), '# Draft');
+  assert.equal(await unsafe('[report](<' + path.join(schema, 'draft.md') + '>)'), true);
+  await writeFile(path.join(root, 'AGENTS.md'), '# Schema');
+  await writeFile(path.join(scratch, 'report.pdf'), '');
+  await writeFile(path.join(root, 'report.pdf'), '');
+  assert.equal(await saved('Saved as `report.pdf`.'), true);
+  for (const reply of [
+    'Done',
+    '[Missing](missing.md)',
+    '`draft.md`',
+    '`AGENTS.md`',
+    '[work](contents/work/abc.txt)',
+  ])
+    assert.equal(await saved(reply), false, reply);
+  const outer = path.join(dir, 'other');
+  await mkdir(outer);
+  await writeFile(path.join(outer, 'data.md'), '[private](../Lab/contents/work/private.pdf)');
+  assert.equal(await unsafe('[Outside](../other/data.md)'), false);
+  assert.equal(await saved('[Outside](../other/data.md)'), false);
+  await symlink(outer, path.join(root, 'alias'), process.platform === 'win32' ? 'junction' : 'dir');
+  assert.equal(await unsafe('[Linked](alias/data.md)'), false);
+  assert.equal(await saved('[Linked](alias/data.md)'), false);
+});
+
+test('Only absolute paths inside one handed SSH vault go back to that host', async (t) => {
+  const { root, schema, scratch } = await fixture(t);
+  const batches: string[][] = [];
+  const verify = async (files: string[]) => {
+    batches.push(files);
+    return { saved: true, unsafe: false };
+  };
+  const options = {
+    schema,
+    scratch,
+    roots: [root],
+    workFolders: [],
+    remote: [{ root: '/srv/lab', verify }],
+  };
+  assert.ok(
+    await hasSavedResult(
+      'Private words [Result](/srv/lab/notes/report.md) [other](/srv/other/x.md)',
+      options,
+    ),
+  );
+  assert.deepEqual(batches, [['/srv/lab/notes/report.md']]);
+  assert.equal(await hasSavedResult('Report: `notes/report.md`', options), false);
+  assert.equal(await hasSavedResult('[Missing](/srv/lab/../../other/x.md)', options), false);
+  options.remote.push({ root: '/srv/lab', verify });
+  assert.equal(await hasSavedResult('[Unclear](/srv/lab/report.md)', options), false);
+  assert.equal(batches.length, 1);
+});

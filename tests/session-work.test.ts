@@ -16,6 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { SessionWork } from '../src/agents/session-work';
+import { checkoutWork } from '../src/agents/remote-work';
 
 const week = 7 * 24 * 60 * 60 * 1000;
 
@@ -148,4 +149,67 @@ test('An expired folder whose ownership marker is gone is left alone', async (t)
   await work.cleanup();
   await assert.rejects(work.acquire(base, id));
   assert.equal(await readFile(marker, 'utf8'), 'personal rules');
+});
+
+test('A rejected delivery outlives cleanup until a verified correction', async (t) => {
+  const { work, base, advance, start } = await device(t);
+  const id = randomUUID();
+  const a = await work.acquire(base, id);
+  await a.protect();
+  await a.release();
+  advance(2 * week);
+  const next = start();
+  await next.cleanup();
+  const b = await next.acquire(base, id);
+  assert.ok(b.protected);
+  await b.unprotect();
+  await b.release();
+  advance(week);
+  await next.cleanup();
+  await assert.rejects(lstat(a.path), { code: 'ENOENT' });
+});
+
+test('SSH copies keep unsent work on disconnect, retry and concurrent changes', async (t) => {
+  const { work, base, advance, start } = await device(t);
+  const id = randomUUID();
+  const a = await work.acquire(base, id);
+  const file = path.join(a.path, 'draft.txt');
+  let connected = true;
+  let host = 'remote';
+  const remote = {
+    async openWork() {
+      return {
+        path: '/remote/center',
+        token: 'lease',
+        files: [{ path: 'draft.txt', bytes: Buffer.from(host) }],
+      };
+    },
+    async closeWork(scope: string, token: string, files?: { path: string; bytes: Uint8Array }[]) {
+      assert.equal(scope, 'vault');
+      assert.equal(token, 'lease');
+      if (!connected) throw Error('disconnected');
+      if (files) host = Buffer.from(files[0].bytes).toString();
+    },
+  };
+  const sync = await checkoutWork(remote, 'vault', id, a);
+  assert.equal(await readFile(file, 'utf8'), host);
+  await writeFile(file, 'local');
+  connected = false;
+  await assert.rejects(sync(), /disconnected/);
+  await a.release();
+  advance(week);
+  const next = start();
+  await next.cleanup();
+  const b = await next.acquire(base, id);
+  assert.ok(b.pending);
+  connected = true;
+  host = 'diverged';
+  await assert.rejects(checkoutWork(remote, 'vault', id, b), /SSH/);
+  assert.equal(await readFile(file, 'utf8'), 'local');
+  host = 'remote';
+  const retry = await checkoutWork(remote, 'vault', id, b);
+  await retry();
+  assert.equal(host, 'local');
+  assert.equal(b.pending, undefined);
+  await b.release();
 });

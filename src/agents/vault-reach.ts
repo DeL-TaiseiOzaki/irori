@@ -98,10 +98,12 @@ export async function reachVault(
   if (!info.isFile()) throw Error(`${JSON.stringify(words[0])} is not a file.`);
   if (info.size > sendLimit)
     throw Error(`${JSON.stringify(words[0])} is larger than irori send takes (20 MiB).`);
+  if (!delegation.conversationId) throw Error(reachUsage.send);
   const sent = await remote.send(
     brain.scopeId,
     given ?? path.basename(file),
     new Uint8Array(await fs.readFile(file)),
+    delegation.conversationId,
   );
   return `Sent to the ${brain.name} vault on ${brain.host}: ${sent}`;
 }

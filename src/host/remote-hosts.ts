@@ -13,6 +13,7 @@ import type {
   Space,
   StartRun,
 } from '../domain/types';
+import type { WorkFile } from '../agents/work-snapshot';
 import type { KnowledgeSearch } from '../domain/search';
 import {
   remoteHostInput,
@@ -794,8 +795,17 @@ export class RemoteHosts implements RemoteVaults {
   search(scopeId: string, query: string): Promise<KnowledgeSearch> {
     return this.forward(scopeId, 'search', [scopeId, query]);
   }
-  send(scopeId: string, name: string, bytes: Uint8Array): Promise<string> {
-    return this.request(scopeId, 'sendFile', [scopeId, name, bytes]);
+  send(scopeId: string, name: string, bytes: Uint8Array, conversationId: string): Promise<string> {
+    return this.request(scopeId, 'sendFile', [scopeId, name, bytes, conversationId]);
+  }
+  checkResults(scopeId: string, paths: string[]): ReturnType<RemoteVaults['checkResults']> {
+    return this.request(scopeId, 'checkResults', [scopeId, paths]);
+  }
+  openWork(scopeId: string, conversationId: string): ReturnType<RemoteVaults['openWork']> {
+    return this.request(scopeId, 'openWork', [scopeId, conversationId]);
+  }
+  closeWork(scopeId: string, token: string, files?: WorkFile[], protect?: boolean): Promise<void> {
+    return this.request(scopeId, 'closeWork', [scopeId, token, files ?? null, protect ?? null]);
   }
   async handOff(
     task: HandedTask,

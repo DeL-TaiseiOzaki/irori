@@ -1187,13 +1187,15 @@ test(
     const vault = await remote.register(host.id, `${home}/${folder}`, 'Far', 'team');
     assert.match((await remote.read(vault.scopeId, 'notes/a.md')).text, /lapwing-9/);
     assert.equal((await remote.search(vault.scopeId, 'lapwing')).hits[0]?.path, 'notes/a.md');
+    const conversation = randomUUID();
     const sent = await remote.send(
       vault.scopeId,
       'from here.txt',
       new TextEncoder().encode('hi\n'),
+      conversation,
     );
-    assert.equal(sent, 'contents/work/from here.txt');
-    assert.equal(far(`cat ~/${folder}/contents/work/'from here.txt'`), 'hi\n');
+    assert.equal(sent, `contents/work/.irori-sessions/${conversation}/incoming/from here.txt`);
+    assert.equal(far(`cat ~/${folder}/'${sent}'`), 'hi\n');
     // The connection ends; the vault host does not, and the next connection finds it.
     const pid = far('cat ~/.irori-host/data/host.pid').trim();
     remote.close();

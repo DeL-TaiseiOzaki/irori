@@ -1,7 +1,16 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -11,6 +20,7 @@ import { SearchService } from '../src/host/search';
 import { SchemaSettingsService } from '../src/host/schema-settings';
 import { readFolderSkills } from '../src/host/skills';
 import { AgentService } from '../src/agents/service';
+import { SessionWork } from '../src/agents/session-work';
 import { defaultAgentAccess } from '../src/domain/agent-access';
 import { writeDecision, type Delegation } from '../src/agents/delegation';
 import { brainAgentNames } from '../src/domain/you';
@@ -204,19 +214,20 @@ test('the irori agent’s folder takes the same Schema settings as a vault, conf
   assert.deepEqual(await readdir(outside), []);
 });
 
-// A Codex app server whose turn waits for a `release` file in its folder.
+// A Codex app server whose turns share a release signal in the fixture's Schema.
 const heldCodex = `#!/usr/bin/env node
 const fs = require('node:fs');
+const control = name => require('node:path').join(process.env.IRORI_SCHEMA_ROOT, name);
 const send = (value) => process.stdout.write(JSON.stringify(value) + '\\n');
 const thread = 'fixture-thread-' + process.pid;
 require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
   const m = JSON.parse(line);
   if (!m.method || m.id === undefined) return;
-  fs.appendFileSync('protocol.jsonl', JSON.stringify({ method: m.method, threadId: m.params.threadId }) + '\\n');
+  fs.appendFileSync(control('protocol.jsonl'), JSON.stringify({ method: m.method, threadId: m.params.threadId, cwd: process.cwd() }) + '\\n');
   if (m.method !== 'turn/start') return send({ id: m.id, result: { thread: { id: thread } } });
   send({ id: m.id, result: { turn: { id: 'turn-' + process.pid } } });
   const timer = setInterval(() => {
-    if (!fs.existsSync('release')) return;
+    if (!fs.existsSync(control('release'))) return;
     clearInterval(timer);
     send({ method: 'turn/completed', params: { turn: { status: 'completed' } } });
   }, 50);
@@ -224,7 +235,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
 `;
 
 test(
-  'two threads of the irori agent run at once in its folder, each with its own session, kept to its workspace (protocol fixture)',
+  'two threads of the irori agent run at once in separate work folders in one workspace (protocol fixture)',
   fixtureOptions,
   async (t) => {
     const { base, you } = await yourAi(t);
@@ -297,7 +308,13 @@ test(
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line));
-    assert.equal(protocol.filter((m) => m.method === 'thread/start').length, 2);
+    const starts = protocol.filter((m) => m.method === 'thread/start');
+    assert.equal(starts.length, 2);
+    const work = await realpath(await you.workspaceWork(here));
+    assert.deepEqual(
+      starts.map((m) => m.cwd).sort(),
+      [one, two].map((id) => path.join(work, '.irori-sessions', id)).sort(),
+    );
     assert.equal(
       new Set(protocol.filter((m) => m.method === 'turn/start').map((m) => m.threadId)).size,
       2,
@@ -418,6 +435,9 @@ test(
     assert.equal(await readFile(plan, 'utf8'), '# Next\n');
     assert.equal(existsSync(path.join(root, 'plans')), false);
     const log = await fixtureLog();
+    assert.equal(log[0].cwd, await realpath(path.dirname(plan)));
+    assert.equal(log[0].cwd, log[0].work);
+    assert.equal(existsSync(path.join(root, 'next.md')), false);
     // The preamble named both vaults with their folders and vault agents.
     assert.deepEqual(
       log[0].brains.map((brain: { name: string; root: string }) => [brain.name, brain.root]),
@@ -436,6 +456,7 @@ test(
     // vault's introduction, then the task.
     const [vault] = await fixtureLog(product.root);
     assert.equal(vault.role, 'vault');
+    assert.equal(vault.cwd, await realpath(product.root));
     assert.match(vault.prompt, /^irori: you are the agent of the "Product" vault/);
     assert.match(
       vault.prompt,
@@ -621,18 +642,31 @@ test(
   async (t) => {
     const { root, run, fixtureLog } = await delegation(t);
     await run('Write a decision note.');
-    // Without shared hooks no settings are added.
-    assert.equal((await fixtureLog())[0].settings, undefined);
+    // The irori agent receives its own Schema. Project files in and above the
+    // session work directory must not become its Claude Code settings.
+    const [first] = await fixtureLog();
+    assert.equal(first.sources, 'user');
+    const initial = JSON.parse(first.settings);
+    assert.ok(initial.claudeMdExcludes.includes(path.join(first.cwd, 'CLAUDE.md')));
+    assert.ok(initial.claudeMdExcludes.includes(path.join(path.dirname(first.cwd), 'AGENTS.md')));
+    assert.equal(initial.hooks, undefined);
+    assert.ok(first.prompt.includes('# irori agent'));
     const hooks = {
       Stop: [{ hooks: [{ type: 'command', command: 'echo stopped', timeout: 5 }] }],
     };
+    const own = { Stop: [{ hooks: [{ type: 'command', command: 'echo own' }] }] };
+    await mkdir(path.join(root, '.claude'), { recursive: true });
+    await writeFile(path.join(root, '.claude', 'settings.json'), JSON.stringify({ hooks: own }));
     const settings = path.join(root, '.irori', 'shared', '.claude', 'settings.json');
     await mkdir(path.dirname(settings), { recursive: true });
     await writeFile(settings, JSON.stringify({ hooks, model: 'not-shared' }));
     await run('Write a decision note.');
     const launched = (await fixtureLog()).filter((entry) => entry.prompt !== undefined).at(-1);
     // Only the hooks are carried: the shared Schema sets nothing else of Claude Code's.
-    assert.deepEqual(JSON.parse(launched.settings), { hooks });
+    assert.deepEqual(JSON.parse(launched.settings), {
+      ...initial,
+      hooks: { Stop: [...own.Stop, ...hooks.Stop] },
+    });
   },
 );
 
@@ -690,6 +724,10 @@ for (const cli of ['antigravity', 'codex'] as const)
       const brainRoot = path.join(base, 'Product');
       await mkdir(brainRoot);
       const brain = await files.register(brainRoot, 'Product', 'team');
+      await writeFile(path.join(brainRoot, 'AGENTS.md'), 'Private Product instructions');
+      const workspace = crypto.randomUUID();
+      const work = path.join(brain.root, 'contents', 'work');
+      await mkdir(work, { recursive: true });
       const { id, root } = await you.create();
       let finished!: () => void;
       const done = new Promise<void>((resolve) => {
@@ -707,11 +745,18 @@ for (const cli of ['antigravity', 'codex'] as const)
         you,
       );
       t.after(() => service.cancel());
+      service.workspaceContains = async (key, scope) =>
+        key === workspace && scope === brain.scopeId;
+      service.workFolder = async () => work;
+      const conversationId = service.createConversation(id, cli, workspace);
       await service.startAccepted({
         scopeId: id,
         agent: cli,
+        conversationId,
+        workspace,
+        centerId: brain.scopeId,
         access: defaultAgentAccess(cli),
-        prompt: 'Tidy the product notes.',
+        prompt: 'Tidy the product notes.\nrun: echo draft > draft.txt',
         brains: [brain.scopeId],
       });
       // The brain is held as it is for Claude Code.
@@ -723,9 +768,21 @@ for (const cli of ['antigravity', 'codex'] as const)
         .trim()
         .split('\n')
         .map((line) => JSON.parse(line));
-      const sent = requests.find((call) => call.type === 'prompt').message as string;
+      const request = requests.find((call) => call.type === 'prompt');
+      const scratch = path.join(await realpath(work), '.irori-sessions', conversationId);
+      assert.equal(request.cwd, scratch);
+      assert.equal(request.work, scratch);
+      if (cli === 'codex') {
+        assert.equal(requests.find((call) => call.method === 'thread/start').params.cwd, root);
+        assert.equal(requests.find((call) => call.method === 'turn/start').params.cwd, scratch);
+      }
+      assert.equal(await readFile(path.join(scratch, 'draft.txt'), 'utf8'), 'draft\n');
+      assert.equal(existsSync(path.join(root, 'draft.txt')), false);
+      const sent = request.message as string;
+      if (cli === 'antigravity') assert.ok(sent.includes('# irori agent'));
+      assert.match(sent, /This session centers on "Product"/);
       assert.ok(sent.includes(`Product (チーム): folder ${JSON.stringify(brainRoot)}`), sent);
-      assert.ok(sent.endsWith('Tidy the product notes.'));
+      assert.ok(sent.endsWith('Tidy the product notes.\nrun: echo draft > draft.txt'));
       // Every CLI hands a vault's work with `irori call` (ADR 050).
       assert.match(sent, /vault agent "vault-product"/);
       assert.match(
@@ -733,7 +790,8 @@ for (const cli of ['antigravity', 'codex'] as const)
         /with `irori call` in your shell: irori call <vault agent or vault name> "<task>"/,
       );
       // The vault agent reads its own Schema; the irori agent is not told to.
-      assert.doesNotMatch(sent, /AGENTS\.md/);
+      assert.doesNotMatch(sent, /Private Product instructions/);
+      assert.ok(!sent.includes(path.join(brainRoot, 'AGENTS.md')));
       // irori writes no sub-agent files for the vaults.
       for (const dir of ['.claude', '.codex'])
         assert.equal(existsSync(path.join(root, dir, 'agents')), false);
@@ -819,3 +877,95 @@ test('workspace work stays separate from the Schema and other workspaces', async
     await assert.rejects(you.workspaceWork(c));
   }
 });
+
+test(
+  'a temporary report gets one same-session correction and requires a permanent file',
+  fixtureOptions,
+  async (t) => {
+    const { base, you } = await yourAi(t);
+    const { id, root } = await you.create();
+    const files = new FileService(path.join(base, 'device'));
+    await files.init();
+    const vault = path.join(base, 'vault');
+    const work = path.join(vault, 'contents', 'work');
+    await mkdir(work, { recursive: true });
+    const brain = await files.register(vault, 'Product', 'team');
+    const workspace = crypto.randomUUID();
+    const bin = path.join(base, 'bin');
+    await mkdir(bin);
+    const result = path.join(vault, 'contents', 'final.md');
+    await writeFile(
+      path.join(bin, 'codex'),
+      `#!/usr/bin/env node
+ const fs=require('node:fs');
+ const path=require('node:path');
+ const send=value=>console.log(JSON.stringify(value));
+ const thread='corrected';
+ let resumed=false;
+ require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+   const m=JSON.parse(line);
+   if(!m.method||m.id===undefined) return;
+   if(m.method==='thread/resume') resumed=m.params.threadId===thread;
+   if(m.method!=='turn/start') return send({id:m.id,result:{thread:{id:thread}}});
+   send({id:m.id,result:{turn:{id:'turn'}}});
+   const request=m.params.input.at(-1).text;
+   fs.appendFileSync(path.join(process.env.IRORI_SCHEMA_ROOT,'requests'),JSON.stringify({resumed,request})+'\\n');
+   const draft=path.join(process.cwd(),'draft.md');
+   fs.writeFileSync(draft,'saved');
+   const file=resumed?${JSON.stringify(result)}:draft;
+   send({method:'item/agentMessage/delta',params:{threadId:thread,delta:'[result](<'+file+'>)'}});
+   send({method:'turn/completed',params:{threadId:thread,turn:{status:'completed'}}});
+ });
+ `,
+      { mode: 0o700 },
+    );
+    const previous = process.env.PATH;
+    process.env.PATH = bin + path.delimiter + previous;
+    t.after(() => {
+      process.env.PATH = previous;
+    });
+    for (const saved of [false, true]) {
+      if (saved) await writeFile(result, 'saved');
+      const events: AgentEvent[] = [];
+      let resolve!: () => void;
+      const promise = new Promise<void>((finish) => {
+        resolve = finish;
+      });
+      const service = new AgentService(
+        files,
+        (e) => {
+          events.push(e);
+          if (e.type === 'done') resolve();
+        },
+        undefined,
+        undefined,
+        you,
+      );
+      t.after(() => service.cancel());
+      service.workspaceContains = async () => true;
+      service.workFolder = async () => work;
+      const conversationId = service.createConversation(id, 'codex', workspace);
+      await service.startAccepted({
+        scopeId: id,
+        workspace,
+        conversationId,
+        agent: 'codex',
+        prompt: 'Write a note',
+        centerId: brain.scopeId,
+        brains: [brain.scopeId],
+      });
+      await promise;
+      assert.equal(events.at(-1)?.outcome, saved ? 'completed' : 'failed', JSON.stringify(events));
+      const requests = (await readFile(path.join(root, 'requests'), 'utf8'))
+        .trim()
+        .split('\n')
+        .map((s) => JSON.parse(s));
+      assert.equal(requests.length, saved ? 4 : 2);
+      assert.equal(requests.at(-1).resumed, true);
+      assert.match(requests.at(-1).request, /permanent paths only/);
+      const lease = await new SessionWork(files.dataDir).acquire(work, conversationId);
+      assert.equal(lease.protected, !saved);
+      await lease.release();
+    }
+  },
+);

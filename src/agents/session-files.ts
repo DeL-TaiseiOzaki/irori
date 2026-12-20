@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import type { ConversationMeta } from '../domain/conversation';
 import { agentNames } from '../domain/types';
 import { headerMeta, storedEvent, type StoredEvent } from './conversations';
 
@@ -14,10 +15,6 @@ import { headerMeta, storedEvent, type StoredEvent } from './conversations';
 export const sessionsFolder = (iroriAgentFolder: string) =>
   path.join(path.dirname(iroriAgentFolder), 'sessions');
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const fileOf = (folder: string, id: string) => {
-  if (!uuid.test(id)) throw Error(`"${id}" is not a session id. Run "irori sessions".`);
-  return path.join(folder, `${id}.jsonl`);
-};
 
 /** What `irori sessions` says of a conversation. */
 export interface SessionHeader {
@@ -28,8 +25,6 @@ export interface SessionHeader {
   title: string;
   createdAt: string;
   updatedAt: string;
-  /** The CLI's own session ids, oldest first: where its transcript is found. */
-  nativeSessions: string[];
 }
 /** One event as `irori sessions <id>` shows it; the person's messages have the role `user`. */
 export interface SessionLine {
@@ -39,39 +34,67 @@ export interface SessionLine {
   text: string;
 }
 
-function header(line: string, id: string, events: StoredEvent[] = []): SessionHeader {
-  const meta = headerMeta(line, id);
+function header(meta: ConversationMeta): SessionHeader {
   return {
-    id,
+    id: meta.id,
     cliName: agentNames[meta.agent],
     model: meta.model,
     owner: { kind: meta.owner.kind, name: meta.owner.name },
     title: meta.title,
     createdAt: meta.createdAt,
     updatedAt: meta.updatedAt,
-    nativeSessions: [
-      ...new Set([
-        ...events.flatMap((event) => (event.native ? [event.native.handle] : [])),
-        ...Object.values(meta.native).map((entry) => entry.handle),
-      ]),
-    ],
   };
 }
 
-/** A conversation file's first line, read without the rest. */
-async function firstLine(file: string) {
-  const handle = await fs.open(file, 'r');
+/** The vaults here are both current workspace members and handed to this request. */
+export type SessionScope =
+  { vault: string } | { workspace: string | undefined; vaults: ReadonlySet<string> };
+
+/** Read the first line before any events, keeping the same file open for an allowed read. */
+async function openSession(folder: string, id: string) {
+  // All ids reaching here are validated by the command, directory listing or headerMeta.
+  const file = path.join(folder, `${id}.jsonl`);
+  if (!(await fs.lstat(file)).isFile()) throw Error('Not a session file');
+  return fs.open(file, 'r');
+}
+
+async function firstLine(handle: fs.FileHandle) {
+  const buffer = Buffer.alloc(64 * 1024 + 1);
+  const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+  return buffer.subarray(0, bytesRead).toString('utf8').split('\n', 1)[0];
+}
+
+async function metadata(folder: string, id: string) {
+  const handle = await openSession(folder, id);
   try {
-    const buffer = Buffer.alloc(64 * 1024 + 1);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    return buffer.subarray(0, bytesRead).toString('utf8').split('\n', 1)[0];
+    return headerMeta(await firstLine(handle), id);
   } finally {
     await handle.close();
   }
 }
 
-/** The conversations in `folder`, newest first; a file that is not one is left out. */
-export async function readSessions(folder: string) {
+async function visible(folder: string, scope: SessionScope, meta: ConversationMeta) {
+  if ('vault' in scope) return meta.owner.kind === 'vault' && meta.owner.id === scope.vault;
+  if (meta.owner.kind === 'irori-agent') return meta.workspace === scope.workspace;
+  if (!scope.workspace || !scope.vaults.has(meta.owner.id)) return false;
+
+  // A vault can belong to several workspaces. A copy drops handedBy, so check
+  // the original as well. Missing, damaged or cyclic ancestry grants no access.
+  const visited = new Set<string>();
+  let source = meta;
+  while (source.forkedFrom) {
+    if (visited.has(source.id)) return false;
+    visited.add(source.id);
+    source = await metadata(folder, source.forkedFrom.conversationId);
+    if (source.owner.kind !== 'vault' || source.owner.id !== meta.owner.id) return false;
+  }
+  if (!source.handedBy) return true;
+  const parent = await metadata(folder, source.handedBy.conversationId);
+  return parent.owner.kind === 'irori-agent' && parent.workspace === scope.workspace;
+}
+
+/** The conversations available to this agent, newest first. */
+export async function readSessions(folder: string, scope: SessionScope) {
   const names = await fs.readdir(folder).catch(() => [] as string[]);
   const sessions: SessionHeader[] = [];
   // One file at a time, so that thousands of them never exhaust the open files.
@@ -79,7 +102,8 @@ export async function readSessions(folder: string) {
     const id = name.slice(0, -'.jsonl'.length);
     if (!name.endsWith('.jsonl') || !uuid.test(id)) continue;
     try {
-      sessions.push(header(await firstLine(path.join(folder, name)), id));
+      const meta = await metadata(folder, id);
+      if (await visible(folder, scope, meta)) sessions.push(header(meta));
     } catch {
       // Damaged or not a conversation: the window lists it for deletion.
     }
@@ -87,13 +111,27 @@ export async function readSessions(folder: string) {
   return sessions.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-/** One conversation: what it is, its file and its events, a streamed reply joined. */
-export async function readSession(folder: string, id: string) {
-  const file = fileOf(folder, id);
-  const text = await fs.readFile(file, 'utf8').catch(() => {
-    throw Error(`No session "${id}". Run "irori sessions".`);
+/** A guessed id outside this request's scope is indistinguishable from a missing one. */
+export async function readSession(folder: string, id: string, scope: SessionScope) {
+  if (!uuid.test(id)) throw Error(`"${id}" is not a session id. Run "irori sessions".`);
+  const unavailable = () => Error(`No session "${id}". Run "irori sessions".`);
+  const handle = await openSession(folder, id).catch(() => {
+    throw unavailable();
   });
-  const [first = '', ...rest] = text.split('\n').filter(Boolean);
+  let meta: ConversationMeta;
+  let rest: string[];
+  try {
+    const first = await firstLine(handle);
+    meta = headerMeta(first, id);
+    if (!(await visible(folder, scope, meta))) throw unavailable();
+    const [current, ...events] = (await handle.readFile('utf8')).split('\n');
+    if (current !== first) throw unavailable();
+    rest = events;
+  } catch {
+    throw unavailable();
+  } finally {
+    await handle.close();
+  }
   const events = rest.flatMap((raw) => {
     try {
       const event = storedEvent.parse(JSON.parse(raw));
@@ -114,11 +152,5 @@ export async function readSession(folder: string, id: string) {
     streamed = event.type === 'text' ? event.id : undefined;
     lines.push({ type: event.type, at: event.at, role: event.role, text: event.text });
   }
-  let described: SessionHeader;
-  try {
-    described = header(first, id, events);
-  } catch {
-    throw Error(`The session "${id}" cannot be read.`);
-  }
-  return { header: described, file, lines };
+  return { header: header(meta), lines };
 }

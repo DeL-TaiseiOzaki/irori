@@ -1,4 +1,5 @@
 import { _electron as electron, expect, type Locator, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { realpath, mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -23,11 +24,14 @@ if (process.platform === 'win32') {
   process.exit(0);
 }
 // A Codex app server that answers each turn with the instruction's last line. A turn
-// whose instruction says `hold:NAME` waits until a file `release-NAME` is in its folder,
+// whose instruction says `hold:NAME` waits until `release-NAME` is in the fixture log folder,
 // or until words are steered into it, which it answers and then ends.
 const codexFixture = `#!/usr/bin/env node
 if (process.argv.includes('--version')) { console.log('codex-cli 0.154.0 fixture'); process.exit(0); }
 const fs = require('node:fs');
+const path = require('node:path');
+const logFolder = process.env.IRORI_SCHEMA_ROOT || process.cwd();
+const log = path.join(logFolder, 'codex-turns.jsonl');
 const send = (value) => process.stdout.write(JSON.stringify(value) + '\\n');
 let held;
 require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
@@ -35,7 +39,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
   if (!m.method || m.id === undefined) return;
   if (m.method === 'turn/steer') {
     const steered = m.params.input.map((part) => part.text ?? '').join('\\n');
-    fs.appendFileSync('codex-turns.jsonl', JSON.stringify({ steered }) + '\\n');
+    fs.appendFileSync(log, JSON.stringify({ steered }) + '\\n');
     send({ id: m.id, result: { turnId: m.params.expectedTurnId } });
     clearInterval(held);
     setTimeout(() => {
@@ -47,7 +51,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
   if (m.method === 'turn/start') {
     const text = m.params.input.map((part) => part.text ?? '').join('\\n');
     const said = text.trim().split('\\n').at(-1);
-    fs.appendFileSync('codex-turns.jsonl', JSON.stringify({ said, cwd: m.params.cwd, work: process.env.IRORI_SESSION_WORK }) + '\\n');
+    fs.appendFileSync(log, JSON.stringify({ said, cwd: m.params.cwd, processCwd: process.cwd(), work: process.env.IRORI_SESSION_WORK }) + '\\n');
     send({ id: m.id, result: { turn: { id: 'fixture-turn' } } });
     const hold = /hold:(\\w+)/.exec(said)?.[1];
     const finish = () => {
@@ -56,16 +60,16 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
     };
     if (!hold) return finish();
     const timer = (held = setInterval(() => {
-      if (!fs.existsSync('release-' + hold)) return;
+      if (!fs.existsSync(path.join(logFolder, 'release-' + hold))) return;
       clearInterval(timer);
       finish();
     }, 100));
     return;
   }
   if (m.method.startsWith('thread/'))
-    fs.appendFileSync('codex-turns.jsonl', JSON.stringify({ thread: m.method + ':' + m.params.approvalPolicy }) + '\\n');
+    fs.appendFileSync(log, JSON.stringify({ thread: m.method + ':' + m.params.approvalPolicy }) + '\\n');
   if (m.method === 'thread/fork') {
-    fs.appendFileSync('codex-turns.jsonl', JSON.stringify({ fork: m.params.lastTurnId }) + '\\n');
+    fs.appendFileSync(log, JSON.stringify({ fork: m.params.lastTurnId }) + '\\n');
     send({ id: m.id, result: { thread: { id: 'fixture-fork-' + Date.now() + Math.random() } } });
     return;
   }
@@ -100,8 +104,24 @@ for (const name of ['Alpha', 'Beta']) {
 const workspaces = new WorkspaceService(files);
 const first = await workspaces.save('First', [ids.Alpha]);
 const second = await workspaces.save('Second', [ids.Beta]);
+// A cached vault on an offline host shares its name with one on this device.
+const remoteId = randomUUID();
+await writeFile(
+  path.join(files.dataDir, 'remote-hosts.json'),
+  JSON.stringify([
+    {
+      id: randomUUID(),
+      name: 'Lab',
+      destination: 'lab.invalid',
+      vaults: [{ ...files.get(ids.Alpha), scopeId: remoteId, root: '/srv/Alpha' }],
+    },
+  ]),
+);
+workspaces.elsewhere = (id) => id === remoteId;
+await workspaces.save('Mixed', [ids.Alpha, remoteId]);
 const bin = path.join(base, 'bin');
 await mkdir(bin);
+await writeFile(path.join(bin, 'ssh'), '#!/bin/sh\nexit 255\n', { mode: 0o700 });
 await writeFile(path.join(bin, 'codex'), codexFixture, { mode: 0o700 });
 await chooseJapanese(files.dataDir);
 await showEveryWindowItem(files.dataDir);
@@ -122,7 +142,10 @@ const app = await electron.launch({
 const errors: string[] = [];
 await mkdir('test-results', { recursive: true });
 /** What the fixture was told, in order, in a folder: turns' last lines, or words steered in. */
-const told = async (folder: string, key: 'cwd' | 'work' | 'said' | 'steered' | 'thread' | 'fork') =>
+const told = async (
+  folder: string,
+  key: 'cwd' | 'processCwd' | 'work' | 'said' | 'steered' | 'thread' | 'fork',
+) =>
   (await readFile(path.join(folder, 'codex-turns.jsonl'), 'utf8').catch(() => ''))
     .trim()
     .split('\n')
@@ -311,7 +334,7 @@ try {
     )
     .toBe(2);
   expect(await titled(first.id, 'first thread')).toMatchObject({ centerId: ids.Alpha });
-  // The CLI discovers Schema in youRoot, but each turn works in its own directory.
+  // Both the CLI process and its turn run in scratch. Only fixture logs and flags use youRoot.
   const firstRun = (await titled(first.id, 'first thread'))!;
   const secondRun = (await titled(first.id, 'second thread'))!;
   const expectedWork = [
@@ -320,8 +343,10 @@ try {
   ];
   await expect.poll(async () => (await told(youRoot, 'cwd')).length).toBe(2);
   const canonicalWork = (await Promise.all(expectedWork.map((folder) => realpath(folder)))).sort();
-  expect((await told(youRoot, 'cwd')).sort()).toEqual(canonicalWork);
-  expect((await told(youRoot, 'work')).sort()).toEqual(canonicalWork);
+  const work = await told(youRoot, 'work');
+  expect(await told(youRoot, 'cwd')).toEqual(work);
+  expect(await told(youRoot, 'processCwd')).toEqual(work);
+  expect(work.sort()).toEqual(canonicalWork);
   await page.screenshot({ path: 'test-results/irori-threads.png' });
 
   // Up to four columns.
@@ -561,6 +586,18 @@ try {
   await fresh(column(1));
   await expect(center(1)).toBeEnabled();
   await expect(center(1)).toHaveValue(ids.Alpha);
+
+  // SSH centers are selectable independently of the local vault with the same name.
+  await goHome();
+  await open('Mixed');
+  await expect(center(1).locator('option')).toHaveText([
+    'Workspace',
+    'Alpha · Vault',
+    'Alpha · SSH Lab · Vault',
+  ]);
+  await center(1).selectOption(remoteId);
+  await expect(center(1)).toHaveValue(remoteId);
+  await expect(column(1)).toContainText('作業ファイルを SSH ホスト「Lab」に同期します。');
 
   expect(errors).toEqual([]);
   console.log(
