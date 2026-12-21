@@ -141,6 +141,10 @@ try {
   // A new vault has all three layers unless chosen otherwise, and no category is asked (ADR 072).
   const layerChoice = page.getByRole('group', { name: 'この vault が持つ層' });
   await expect(layerChoice.getByRole('checkbox', { name: 'Knowledge' })).toBeChecked();
+  // The Hearth registration form is on paper even though the start screen is dark.
+  const paperInk = await registration.evaluate((el) => getComputedStyle(el).color);
+  await expect(layerChoice.locator('.layer-kind')).toHaveCSS('color', paperInk);
+  await expect(layerChoice.locator('.layer-icon.Knowledge_Base')).toHaveCSS('color', paperInk);
   await expect(layerChoice.getByRole('checkbox', { name: 'Contents' })).toBeChecked();
   await expect(page.getByText('分類', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '登録して開く' }).click();

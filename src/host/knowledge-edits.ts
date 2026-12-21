@@ -81,7 +81,7 @@ export function knowledgeEdits({
     } catch {
       addNotice(
         t(
-          'ノートは移動しましたが、人の行の記録を引き継げませんでした。',
+          'ノートは移動しましたが、人が書いた行の記録を引き継げませんでした。',
           'The note moved, but the record of human-written lines could not be carried over.',
         ),
       );
@@ -93,7 +93,7 @@ export function knowledgeEdits({
       } catch {
         addNotice(
           t(
-            `${after.path} のリンクは更新しましたが、人の行の記録を引き継げませんでした。`,
+            `${after.path} のリンクは更新しましたが、人が書いた行の記録を引き継げませんでした。`,
             `Links in ${after.path} were updated, but the record of human-written lines could not be carried over.`,
           ),
         );

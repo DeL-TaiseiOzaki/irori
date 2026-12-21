@@ -36,7 +36,10 @@ test('Create notes in a selected folder or root, keeping the default and existin
   const custom = await files.createNote(id, '日本語.md', 'Knowledge_Base/Projects/顧客');
   assert.equal(custom.path, 'Knowledge_Base/Projects/顧客/日本語.md');
   assert.equal((await files.createNote(id, 'Root', '')).path, 'Root.md');
-  await assert.rejects(files.createNote(id, 'First'), { code: 'EEXIST' });
+  await assert.rejects(files.createNote(id, 'First'), {
+    code: 'EEXIST',
+    message: /^同じ名前のファイルまたはフォルダが既にあります。$/,
+  });
   assert.equal((await files.read(id, original.path)).text, original.text);
   for (const dir of [
     'schema',
@@ -77,13 +80,17 @@ test('Moving refuses occupied destinations and preserves the source and destinat
   const { files, id, root } = await fixture(t);
   const note = await files.createNote(id, 'Source');
   const occupied = await files.createNote(id, 'Occupied');
-  await assert.rejects(files.moveNote(note, occupied.path), /既に/);
+  await assert.rejects(
+    files.moveNote(note, occupied.path),
+    /同じ名前のファイルまたはフォルダが既にあります/,
+  );
   assert.equal((await files.read(id, note.path)).hash, note.hash);
   assert.equal((await files.read(id, occupied.path)).hash, occupied.hash);
   await mkdir(path.join(root, 'Knowledge_Base/Notes/Directory.md'));
   await assert.rejects(files.moveNote(note, 'Knowledge_Base/Notes/Directory.md'), /既に/);
   await assert.rejects(files.moveNote(note, 'Knowledge_Base/Missing/Destination.md'), {
     code: 'ENOENT',
+    message: /^移動先のフォルダがありません。$/,
   });
   await assert.rejects(files.moveNote(note, 'schema/Blocked.md'));
   await assert.rejects(files.moveNote(note, 'contents/Blocked.md'));
@@ -281,7 +288,10 @@ test('A destination occupied after preflight is never overwritten by move', asyn
       await writeFile(filename, 'A racing external file', { flag: 'wx' });
     return open(...args);
   });
-  await assert.rejects(files.moveNote(note, destination), { code: 'EEXIST' });
+  await assert.rejects(files.moveNote(note, destination), {
+    code: 'EEXIST',
+    message: /^同じ名前のファイルまたはフォルダが既にあります。$/,
+  });
   assert.equal((await files.read(id, note.path)).hash, note.hash);
   assert.equal(await readFile(filename, 'utf8'), 'A racing external file');
 });

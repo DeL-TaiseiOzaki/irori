@@ -331,7 +331,10 @@ test('calls are sealed, bound to their device and answered once', async (t) => {
   });
   await assert.rejects(skewed.call('hello', {}), code('CLOCK'));
   // A vault not on this device is out of reach.
-  await assert.rejects(client.call('conversations', { scopeId: lab.sshVault }), code('NOT_FOUND'));
+  await assert.rejects(client.call('conversations', { scopeId: lab.sshVault }), {
+    code: 'NOT_FOUND',
+    message: 'That vault is not on this computer.',
+  });
   // A token the room does not let in gets no further than the relay.
   const stranger = new RemoteClient(
     base,
@@ -405,7 +408,7 @@ test('a conversation keeps its own run settings and queues behind its run', asyn
   );
   await assert.rejects(
     client.call('send', { scopeId: lab.vault, agent: 'claude', prompt: 'Missing CLI' }),
-    code('UNAVAILABLE'),
+    { code: 'UNAVAILABLE', message: /is not available on this computer\.$/ },
   );
   client.close();
 });

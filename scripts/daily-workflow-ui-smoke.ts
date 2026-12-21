@@ -286,6 +286,8 @@ try {
   await expect(create.getByRole('alert')).toContainText('.irori/notes.json');
   await expect(create.getByRole('alert')).toContainText('daily.path');
   await expect(folder).toHaveValue('Knowledge_Base/journal');
+  const noteName = create.getByLabel('ノート名', { exact: true });
+  await noteName.fill('キャンセルした名前');
   await create.getByRole('button', { name: 'キャンセル' }).click();
 
   const sheet = page.getByRole('dialog', { name: 'vault の設定', exact: true });
@@ -311,7 +313,23 @@ try {
   await startNote();
   await expect(create.getByRole('alert')).toHaveCount(0);
   await expect(folder).toHaveValue('Knowledge_Base/inbox');
-  await create.getByLabel('ノート名', { exact: true }).fill('整理前');
+  await expect(noteName).toHaveValue('');
+  const existing = path.join(root, customDirectory, '作成済み.md');
+  await writeFile(existing, 'keep me');
+  await folder.fill(customDirectory);
+  await noteName.fill('作成済み');
+  await create.getByRole('button', { name: '作成', exact: true }).click();
+  await expect(create.getByRole('alert')).toHaveText(
+    '同じ名前のファイルまたはフォルダが既にあります。',
+  );
+  await expect(noteName).toHaveValue('作成済み');
+  expect(await readFile(existing, 'utf8')).toBe('keep me');
+  await page.keyboard.press('Escape');
+  await expect(create).toHaveCount(0);
+  await startNote();
+  await expect(noteName).toHaveValue('');
+  await expect(create.getByRole('alert')).toHaveCount(0);
+  await noteName.fill('整理前');
   await folder.fill(customDirectory);
   await create.getByRole('button', { name: '作成', exact: true }).click();
   await expect(create).toHaveCount(0);
@@ -359,6 +377,22 @@ try {
 
   await noteMenu(page, '名前・場所');
   let move = page.getByRole('dialog', { name: '名前と場所', exact: true });
+  const change = move.getByRole('button', { name: '変更する', exact: true });
+  const moveFolder = move.getByLabel('移動先', { exact: true });
+  await expect(change).toBeDisabled();
+  await move.getByLabel('名前', { exact: true }).fill('整理前.md');
+  await expect(change).toBeDisabled();
+  await moveFolder.fill(`${customDirectory}/`);
+  await expect(change).toBeDisabled();
+  await moveFolder.fill('日常\\移動先');
+  await expect(move.getByRole('alert')).toContainText('/ を使って');
+  await expect(change).toBeDisabled();
+  await moveFolder.fill('日常/存在しない');
+  await change.click();
+  await expect(move.getByRole('alert')).toHaveText('移動先のフォルダがありません。');
+  await moveFolder.fill(customDirectory);
+  await expect(move.getByRole('alert')).toHaveCount(0);
+  await expect(change).toBeDisabled();
   await move.getByLabel('名前', { exact: true }).fill('名前変更');
   await move.getByRole('button', { name: '変更する', exact: true }).click();
   await expect(move).toHaveCount(0);

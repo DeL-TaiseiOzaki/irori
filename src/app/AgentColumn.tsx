@@ -1520,7 +1520,7 @@ export function AgentColumn({
                     onChange={(e) => setPersonLines(e.target.checked)}
                   />
                   <Icon name="penLine" size={13} />
-                  {t('人の行を伝える', "Share the person's lines")}
+                  {t('人が書いた行を伝える', 'Share human-written lines')}
                 </label>
               )}
             </div>

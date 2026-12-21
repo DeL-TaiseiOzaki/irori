@@ -32,7 +32,7 @@ await new SettingsService(files.dataDir).save({ vaultAgent: true, automaticUpdat
 const root = path.join(base, 'KB');
 await mkdir(root);
 await writeFile(path.join(root, 'note.md'), '# Remote control fixture\n');
-await files.register(root, 'リモート検証', 'personal');
+await files.register(root, '📚 リモート検証', 'personal');
 const bin = path.join(base, 'bin');
 await mkdir(bin);
 await writeFile(
@@ -121,7 +121,7 @@ try {
   await onOff.click();
   await expect(onOff).toBeChecked();
   const relayHost = new URL(relay.origin.replace(/^ws/, 'http')).host;
-  await expect(settings.getByText(`接続中・${relayHost}`)).toBeVisible();
+  await expect(settings.getByText(`接続済み・${relayHost}`)).toBeVisible();
   await expect(section).toContainText('オン');
 
   // A pairing code, as a QR code and as a link for a device without a camera.
@@ -149,6 +149,7 @@ try {
   await mobile.getByRole('button', { name: 'ペアリング', exact: true }).click();
   const vaultRow = mobile.locator('a.row').filter({ hasText: 'リモート検証' });
   await expect(vaultRow).toBeVisible();
+  await expect(vaultRow.locator('.tile')).toHaveText('📚');
   // A long name or title wraps to two lines in a list, as a phone's lists do.
   expect(
     await vaultRow
@@ -157,7 +158,7 @@ try {
   ).toBe('2');
   await expect(pairing).toHaveCount(0);
   const device = settings.locator('[data-device="検証用 iPhone"]');
-  await expect(device).toContainText('接続中');
+  await expect(device).toContainText('接続済み');
   await expect(section).toContainText('接続 1');
   // The used code is gone: the same link no longer pairs.
   const code = readPairingFragment(new URL(link).hash);
@@ -181,6 +182,16 @@ try {
   await newConversation.click();
   const send = mobile.getByRole('button', { name: '送信', exact: true });
   await thumbSized(send);
+  const field = mobile.getByLabel('エージェントへの指示');
+  await expect(send).toBeDisabled();
+  await field.fill('   ');
+  await expect(send).toBeDisabled();
+  await field.fill('first line');
+  await field.press('Enter');
+  await expect(field).toHaveValue('first line\n');
+  await expect(field).not.toHaveAttribute('enterkeyhint', 'send');
+  await expect(send).toBeEnabled();
+  await expect(mobile.getByRole('combobox', { name: 'CLI' })).toHaveCSS('font-size', '16px');
   // Pressed and let go elsewhere, so nothing is sent.
   await send.hover();
   await mobile.mouse.down();
@@ -196,6 +207,13 @@ try {
   await expect(mobile.getByRole('button', { name: '停止', exact: true })).toBeVisible();
   await thumbSized(mobile.getByRole('button', { name: '停止', exact: true }));
   await thumbSized(send);
+  await expect(send).toBeDisabled();
+  await field.fill('next');
+  await expect(send).toBeEnabled();
+  await field.fill('');
+  await expect(send).toBeDisabled();
+  await expect(mobile.locator('.earlier')).toHaveCount(1);
+  await expect(mobile.locator('.earlier')).toBeHidden();
   // A long title wraps to two lines at the top, where a tap shows it whole.
   const heading = mobile.locator('.bar h1');
   expect(await heading.evaluate((element) => getComputedStyle(element).webkitLineClamp)).toBe('2');
@@ -230,7 +248,7 @@ try {
   // The conversation is the computer's own: the window lists it with the others.
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'エージェント', exact: true }).click();
-  const panel = page.getByRole('complementary', { name: 'リモート検証 agent' });
+  const panel = page.getByRole('complementary', { name: '📚 リモート検証 agent' });
   await panel.getByRole('button', { name: '履歴', exact: true }).click();
   await expect(
     panel.getByRole('region', { name: '履歴' }).locator('.history-row').filter({

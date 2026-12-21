@@ -3,13 +3,13 @@ import { useState } from 'react';
 import type { Document } from '../domain/types';
 import { noteFilename, type TrashedNote } from '../domain/note-operations';
 import { noteLabel } from '../domain/overview';
-import { parentPath } from '../domain/paths';
+import { baseName, parentPath } from '../domain/paths';
 import { Dialog } from './Dialog';
 import { displayLocale, t } from '../domain/i18n';
 import { useAction } from './useAction';
 import { Button } from './controls';
 import { useResource } from './useResource';
-import { linkNotice } from './EntryActions';
+import { destinationProblem, linkNotice } from './EntryActions';
 
 const host = window.irori;
 
@@ -38,7 +38,13 @@ export function NoteActionDialog({
 }) {
   const [name, setName] = useState(() => noteLabel(doc.path));
   const [directory, setDirectory] = useState(() => parentPath(doc.path));
-  const { busy, error, run } = useAction();
+  const { busy, error, setError, run } = useAction();
+  const original = noteLabel(doc.path);
+  const sameName = name === original || name.replace(/\.md$/i, '') === original;
+  // Spaces can belong to a folder that already exists on disk.
+  const folder = directory.replace(/\/+$/, '');
+  const unchanged = action === 'move' && sameName && folder === parentPath(doc.path);
+  const problem = action === 'move' ? destinationProblem(folder) : '';
   const [links, setLinks] = useState(true);
   const referring = useResource(
     () => host.referringLinks(doc.scopeId, doc.path),
@@ -47,6 +53,7 @@ export function NoteActionDialog({
   );
   const close = onClose;
   async function submit() {
+    if (busy || unchanged || problem) return;
     onBusyChange(true);
     await run(async () => {
       const saved = await beforeChange();
@@ -57,8 +64,8 @@ export function NoteActionDialog({
         await host.trashNote(saved);
         onChanged(null);
       } else {
-        const filename = noteFilename(name);
-        const destination = directory ? `${directory}/${filename}` : filename;
+        const filename = sameName ? baseName(doc.path) : noteFilename(name);
+        const destination = folder ? `${folder}/${filename}` : filename;
         const moved = await host.moveNote(saved, destination, links);
         onChanged(
           moved,
@@ -115,7 +122,10 @@ export function NoteActionDialog({
               {t('名前', 'Name')}
               <input
                 value={name}
-                onChange={(event) => setName(event.target.value)}
+                onChange={(event) => {
+                  setName(event.target.value);
+                  setError('');
+                }}
                 disabled={busy}
                 required
               />
@@ -124,7 +134,10 @@ export function NoteActionDialog({
               {t('移動先', 'Destination')}
               <input
                 value={directory}
-                onChange={(event) => setDirectory(event.target.value)}
+                onChange={(event) => {
+                  setDirectory(event.target.value);
+                  setError('');
+                }}
                 disabled={busy}
               />
             </label>
@@ -143,7 +156,11 @@ export function NoteActionDialog({
         ) : (
           <p>{t('削除済みノートから復元できます。', 'You can restore it from Deleted notes.')}</p>
         )}
-        {error && <p role="alert">{error}</p>}
+        {(problem || error) && (
+          <p className="entry-error" role="alert">
+            {problem || error}
+          </p>
+        )}
         <div className="actions">
           <button type="button" disabled={busy} onClick={close}>
             {t('キャンセル', 'Cancel')}
@@ -151,7 +168,7 @@ export function NoteActionDialog({
           <Button
             type="submit"
             variant="primary"
-            disabled={busy}
+            disabled={busy || unchanged || !!problem}
             label={
               action === 'move' ? t('変更する', 'Change') : t('削除済みに移す', 'Move to deleted')
             }

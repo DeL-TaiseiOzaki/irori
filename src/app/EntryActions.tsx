@@ -368,6 +368,21 @@ function connectionOf(contents: string[], entryPath: string) {
   return slash < 0 ? entryPath : `${root}/${rest.slice(0, slash)}`;
 }
 
+export function destinationProblem(directory: string, connection?: string) {
+  if (directory.includes('\\'))
+    return t('フォルダの区切りには / を使ってください。', 'Use / to separate folders.');
+  if (
+    connection !== undefined &&
+    directory !== connection &&
+    !directory.startsWith(`${connection}/`)
+  )
+    return t(
+      `${connection} の中のフォルダを指定してください。`,
+      `Choose a folder inside ${connection}.`,
+    );
+  return '';
+}
+
 /** Names a new empty file or folder; the host checks the name again. */
 export function NewEntryDialog({
   scopeId,
@@ -383,20 +398,21 @@ export function NewEntryDialog({
   onClose: () => void;
 }) {
   const [name, setName] = useState('');
-  const { busy, error, run } = useAction();
+  const { busy, error, setError, run } = useAction();
   const title = createLabel(kind);
   const [destination, setDestination] = useState(directory);
   const hiddenFiles = useHiddenFiles();
-  const problem = name ? entryNameError(name) : undefined;
+  const typed = name.trim();
+  const problem = name ? entryNameError(typed) : undefined;
   return (
     <Dialog label={title} busy={busy} onClose={onClose}>
       <form
         className="modal"
         onSubmit={(event) => {
           event.preventDefault();
-          if (busy || problem) return;
+          if (busy || !typed || problem) return;
           void run(async () => {
-            onDone(await host.createEntry(scopeId, destination, { kind, name }));
+            onDone(await host.createEntry(scopeId, destination, { kind, name: typed }));
             onClose();
           });
         }}
@@ -407,7 +423,10 @@ export function NewEntryDialog({
             kind === 'file' ? t('ファイル名', 'File name') : t('フォルダ名', 'Folder name')
           }
           value={name}
-          onChange={(event) => setName(event.target.value)}
+          onChange={(event) => {
+            setName(event.target.value);
+            setError('');
+          }}
           placeholder={
             kind === 'file' ? t('例: data.csv', 'e.g. data.csv') : t('フォルダ名', 'Folder name')
           }
@@ -420,7 +439,10 @@ export function NewEntryDialog({
             {t('保存先フォルダー', 'Destination folder')}
             <input
               value={destination}
-              onChange={(event) => setDestination(event.target.value)}
+              onChange={(event) => {
+                setDestination(event.target.value);
+                setError('');
+              }}
               placeholder={t('vault のルート', 'Vault root')}
               maxLength={4096}
               disabled={busy}
@@ -431,7 +453,7 @@ export function NewEntryDialog({
             {t('保存先', 'Destination')}: {directory ? `${directory}/` : './'}
           </p>
         )}
-        {kind === 'file' && !hiddenFiles && name.startsWith('.') && !problem && (
+        {kind === 'file' && !hiddenFiles && typed.startsWith('.') && !problem && (
           <p className="mount-preview">
             {t(
               '作成後にツリーで見るには、設定の「ファイル一覧」で「隠しファイルを表示」をオンにしてください。',
@@ -439,8 +461,11 @@ export function NewEntryDialog({
             )}
           </p>
         )}
-        {problem && <small role="alert">{problem}</small>}
-        {error && <p role="alert">{error}</p>}
+        {(problem || error) && (
+          <p className="entry-error" role="alert">
+            {problem || error}
+          </p>
+        )}
         <div className="actions">
           <button type="button" disabled={busy} onClick={onClose}>
             {t('キャンセル', 'Cancel')}
@@ -449,7 +474,7 @@ export function NewEntryDialog({
             type="submit"
             variant="primary"
             label={t('作成', 'Create')}
-            disabled={busy || !!problem}
+            disabled={busy || !typed || !!problem}
           />
         </div>
       </form>
@@ -482,35 +507,24 @@ export function EntryDialog({
 }) {
   const [name, setName] = useState(entry.name);
   const [directory, setDirectory] = useState(parentPath(entry.path));
-  const { busy, error, run } = useAction();
+  const { busy, error, setError, run } = useAction();
   const layer: Layer = entry.layer;
   // One of the vault's own files in Contents moves anywhere among them (ADR 071); the host checks.
   const connection = inContentsFolder(space, entry.path)
     ? connectionOf(space.contents, entry.path)
     : undefined;
   const title = actionLabel(action);
+  const typed = name.trim();
   const destination = directory.trim().replace(/^\/+|\/+$/g, '');
-  const problem =
-    action === 'rename'
-      ? name === entry.name
-        ? ''
-        : (entryNameError(name) ?? '')
-      : action === 'move' &&
-          layer === 'contents' &&
-          connection !== undefined &&
-          destination !== connection &&
-          !destination.startsWith(`${connection}/`)
-        ? t(
-            `${connection} の中のフォルダを指定してください。`,
-            `Choose a folder inside ${connection}.`,
-          )
-        : '';
   const unchanged =
-    action === 'rename'
-      ? name === entry.name
+    (action === 'rename' && typed === entry.name) ||
+    (action === 'move' && destination === parentPath(entry.path));
+  const problem =
+    action === 'rename' && !unchanged
+      ? entryNameError(typed)
       : action === 'move'
-        ? destination === parentPath(entry.path)
-        : false;
+        ? destinationProblem(destination, layer === 'contents' ? connection : undefined)
+        : '';
   const inFolder = (folder: string, item: string) => (folder ? `${folder}/${item}` : item);
   async function submit() {
     if (busy || problem || unchanged) return;
@@ -524,7 +538,7 @@ export function EntryDialog({
       } else {
         const to =
           action === 'rename'
-            ? inFolder(parentPath(entry.path), name)
+            ? inFolder(parentPath(entry.path), typed)
             : inFolder(destination, entry.name);
         const moved: EntryMove = await host.moveEntry(space.scopeId, entry.path, to);
         await onDone({
@@ -557,7 +571,10 @@ export function EntryDialog({
             {t('新しい名前', 'New name')}
             <input
               value={name}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => {
+                setName(event.target.value);
+                setError('');
+              }}
               disabled={busy}
               autoFocus
               required
@@ -569,7 +586,10 @@ export function EntryDialog({
             {t('移動先フォルダ', 'Destination folder')}
             <input
               value={directory}
-              onChange={(event) => setDirectory(event.target.value)}
+              onChange={(event) => {
+                setDirectory(event.target.value);
+                setError('');
+              }}
               disabled={busy}
               autoFocus
               required={layer === 'contents'}
@@ -611,8 +631,11 @@ export function EntryDialog({
                       )}
           </p>
         )}
-        {problem && <small role="alert">{problem}</small>}
-        {error && <p role="alert">{error}</p>}
+        {(problem || error) && (
+          <p className="entry-error" role="alert">
+            {problem || error}
+          </p>
+        )}
         <div className="actions">
           <button type="button" disabled={busy} onClick={onClose}>
             {t('キャンセル', 'Cancel')}

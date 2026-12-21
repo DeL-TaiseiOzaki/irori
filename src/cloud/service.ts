@@ -15,6 +15,7 @@ import type { RepositoryGit } from './repositories';
 import { ownContents, ownLayer, owner, within } from '../domain/scopes';
 import { isMissing, readLocalJson, writeLocalFile, writeLocalJson } from '../host/local-json';
 import { draftFile, editableText, hash, readDocument } from '../host/files';
+import { destinationError, namedError } from '../host/file-errors';
 import { copyEntryInto, renameEntry, writeNewEntry } from '../host/entries';
 import { newNoteFilename } from '../domain/note-operations';
 import type { CloudStorage } from './storage';
@@ -1406,13 +1407,7 @@ export class CloudService {
             'An entry can only be moved within its own connected folder.',
           ),
         );
-      let parent: string;
-      try {
-        parent = await this.resolve(scopeId, directory);
-      } catch (error) {
-        if (!isMissing(error)) throw error;
-        throw Error(t('移動先のフォルダがありません。', 'The destination folder does not exist.'));
-      }
+      const parent = await this.resolve(scopeId, directory).catch(destinationError);
       if (!(await fs.stat(parent)).isDirectory())
         throw Error(
           t('移動先にはフォルダを指定してください。', 'Choose a folder as the destination.'),
@@ -1546,9 +1541,13 @@ export class CloudService {
       const filename = newNoteFilename(name);
       const folder = await this.target(scopeId, directory, filename);
       if (!(await fs.stat(folder)).isDirectory()) throw Error('Choose a folder for the new note');
-      await fs.writeFile(path.join(folder, filename), `# ${filename.slice(0, -3)}\n\n`, {
-        flag: 'wx',
-      });
+      await fs
+        .writeFile(path.join(folder, filename), `# ${filename.slice(0, -3)}\n\n`, {
+          flag: 'wx',
+        })
+        .catch((error) => {
+          throw namedError(error);
+        });
       return this.document(scopeId, inDirectory(directory, filename));
     });
   }

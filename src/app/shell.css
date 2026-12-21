@@ -1453,6 +1453,10 @@ label:focus-within > .file-button {
   color: var(--act);
   visibility: hidden;
 }
+.settings-tile[data-checked='true'] .settings-tile-hint,
+.settings-tile[data-checked='true'] .settings-tile-text small {
+  color: inherit;
+}
 .settings-tile[data-checked='true'] .settings-tile-check {
   visibility: visible;
 }

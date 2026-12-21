@@ -387,6 +387,12 @@ body {
 .modal [role='alert'] {
   overflow-wrap: anywhere;
 }
+.modal .entry-error {
+  color: var(--danger-on-nav);
+  border: 1px solid currentColor;
+  border-radius: var(--radius-element);
+  padding: 4px 7px;
+}
 .csv-preview {
   padding: 16px 28px;
 }

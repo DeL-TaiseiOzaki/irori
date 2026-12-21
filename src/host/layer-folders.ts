@@ -110,7 +110,7 @@ export async function carryMove(
           pages.map((file) => [file, movedPath(move, file)!]),
         ),
       ),
-      '人の行の記録を引き継げませんでした。',
+      '人が書いた行の記録を引き継げませんでした。',
       'The record of human-written lines could not be carried over.',
     );
   if (layer !== 'contents')

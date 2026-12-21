@@ -35,9 +35,37 @@ export const nameTooLong = () =>
     ),
   );
 
-/** `error`, or the words above when it is a name the file system found too long. */
-export const namedError = (error: unknown) =>
-  code(error) === 'ENAMETOOLONG' ? nameTooLong() : error;
+export const nameConflict = () =>
+  Object.assign(
+    Error(
+      t(
+        '同じ名前のファイルまたはフォルダが既にあります。',
+        'A file or folder with that name already exists.',
+      ),
+    ),
+    { code: 'EEXIST' },
+  );
+
+export function namedError(error: unknown) {
+  switch (code(error)) {
+    case 'EEXIST':
+      return nameConflict();
+    case 'ENAMETOOLONG':
+      return nameTooLong();
+    default:
+      return error;
+  }
+}
+
+/** Only translate missing paths while resolving the destination folder. */
+export function destinationError(error: unknown): never {
+  if (code(error) === 'ENOENT')
+    throw Object.assign(
+      Error(t('移動先のフォルダがありません。', 'The destination folder does not exist.')),
+      { code: 'ENOENT' },
+    );
+  throw namedError(error);
+}
 
 /** The folder of a vault that is gone from where it was registered: renamed, moved or unmounted. */
 export const vaultFolderMissing = (root: string) =>
