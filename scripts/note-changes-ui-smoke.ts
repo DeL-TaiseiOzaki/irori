@@ -177,6 +177,33 @@ try {
   await expect(rich).toContainText('Changed on disk');
   await rich.getByText('Changed on disk', { exact: true }).click();
   await page.keyboard.press('End');
+  // Keeping an edit for a manual merge must not start an autosave over the disk version (#497).
+  const third = path.join(root, 'third.md');
+  await page.keyboard.insertText(' locally');
+  await writeFile(third, '# New from disk\n');
+  const keep = conflict.getByRole('button', { name: '編集を維持して手動で統合' });
+  await keep.click();
+  await expect(conflict).toContainText('New from disk');
+  await rich.getByText('Changed on disk locally', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' + New from disk');
+  await page.keyboard.press('ControlOrMeta+s');
+  await page.waitForTimeout(2800); // Both the autosave interval and the slow save above.
+  expect(await readFile(third, 'utf8')).toBe('# New from disk\n');
+  await expect(conflict).toContainText('Changed on disk locally + New from disk');
+  const replace = conflict.getByRole('button', { name: '編集内容で上書き保存' });
+  await replace.click();
+  await expect(saveState).toHaveText('保存中…');
+  // Only the version actually reviewed can be replaced, even after an explicit click.
+  await writeFile(third, '# Changed once more\n');
+  await expect(conflict).toContainText('Changed once more');
+  await keep.click();
+  await replace.click();
+  await expect(conflict).toHaveCount(0);
+  await expect(saveState).toHaveText('保存済み');
+  expect(await readFile(third, 'utf8')).toBe('# Changed on disk locally + New from disk\n');
+  await rich.getByText('Changed on disk locally + New from disk', { exact: true }).click();
+  await page.keyboard.press('End');
   expect(errors).toEqual([]);
   // Closing the window at once after typing saves the note's last words to its file,
   // well within the second autosave waits (#890).
@@ -186,7 +213,7 @@ try {
   await exited;
   closed = true;
   expect(await readFile(path.join(root, 'third.md'), 'utf8')).toBe(
-    '# Changed on disk and closed\n',
+    '# Changed on disk locally + New from disk and closed\n',
   );
   console.log(
     'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, a slow save shown as saving, a save error cleared by the next save, a conflict shown once, and the last edit saved when the window closes.',

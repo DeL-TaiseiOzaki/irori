@@ -61,6 +61,8 @@ x-team: keep me
 `;
 const proposalBody = '\n# 提案書\n\n本文はそのまま残ります。\n';
 await writeFile(path.join(root, 'proposal.md'), proposalHead + proposalBody);
+const sourcePage = '---\r\ntitle: Source test\r\n---\r\n\r\nFirst draft\r\n';
+await writeFile(path.join(root, 'source-test.md'), sourcePage);
 await writeFile(
   path.join(root, 'index.md'),
   '# Artifacts\n\n* [proposal](proposal.md) - What we sent\n',
@@ -125,6 +127,42 @@ try {
   await expect(properties.locator('.properties-row[data-missing]')).toContainText('ファイル');
   // Opening a page and doing nothing leaves its bytes alone.
   expect(await onDisk('proposal.md')).toBe(proposalHead + proposalBody);
+
+  // Follow an external change into source. Only the subsequent human edit stamps it (#545).
+  await page.getByRole('button', { name: 'source-test', exact: true }).click();
+  await expect(editor).toContainText('First draft');
+  await writeFile(path.join(root, 'source-test.md'), sourcePage.replace('First', 'Second'));
+  const more = page.getByRole('button', { name: 'その他', exact: true });
+  await more.click();
+  await page.getByRole('menuitem', { name: '再読み込み', exact: true }).click();
+  await expect(editor).toContainText('Second draft');
+  await more.click();
+  await page.getByRole('menuitemcheckbox', { name: '開いてからの変更' }).click();
+  await page.keyboard.press('Escape');
+  const review = page.getByRole('region', { name: '開いてからの変更', exact: true });
+  await review.getByRole('button', { name: 'ソースの 5 行目へ' }).click();
+  const source = page.locator('.document-editor.source .cm-content');
+  await expect(source).toBeFocused();
+  expect(await onDisk('source-test.md')).toBe(sourcePage.replace('First', 'Second'));
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' reviewed');
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect
+    .poll(() => onDisk('source-test.md'))
+    .toMatch(
+      /^---\r\ntitle: Source test\r\ngenerated: \{ by: human:properties\.person, at: [^}]+ \}\r\n---\r\n\r\nSecond draft reviewed\r\n$/,
+    );
+  await expect(source).toContainText('human:properties.person');
+  await page.keyboard.insertText('!');
+  await expect(source).toContainText('Second draft reviewed!');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(source).not.toContainText('reviewed!');
+  await expect(source).toContainText('human:properties.person');
+  await more.click();
+  await page.getByRole('menuitemcheckbox', { name: '開いてからの変更' }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'proposal', exact: true }).click();
+  await expect(editor).toContainText('本文はそのまま残ります。');
 
   // Smaller side margins widen the page; the properties stay aligned with the body.
   const pageEdges = () =>
