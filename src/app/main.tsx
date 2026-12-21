@@ -25,6 +25,7 @@ import {
   openTab,
   profileOf,
   replaceTab,
+  tabActivity,
   tabOf,
   type TabPlace,
   type WorkspaceTab,
@@ -302,7 +303,7 @@ type Leaving =
   | { kind: 'close'; tabs: WorkspaceTab[]; scopes: string[]; conversations: string[] }
   | { kind: 'move'; tab: WorkspaceTab; at?: { x: number; y: number } };
 /** A run in progress: its space, and its conversation once the host has placed it. */
-type LiveRun = { scopeId: string; conversationId?: string };
+type LiveRun = { scopeId: string; conversationId?: string; workspaceId?: string };
 /** The AI chosen for each brain; a brain not chosen yet starts with the last choice. */
 type AgentChoice = { last: AgentId; brains: Record<string, AgentId> };
 const agentOf = (choice: AgentChoice, scopeId?: string) =>
@@ -995,6 +996,10 @@ function App() {
     ],
     [liveRuns, starting],
   );
+  const activity = useMemo(
+    () => tabActivity(runningScopes, waitingScopes, liveRuns, waitingRuns),
+    [runningScopes, waitingScopes, liveRuns, waitingRuns],
+  );
   const runningConversations = useMemo(
     () =>
       new Set([
@@ -1189,22 +1194,32 @@ function App() {
       : (noteTypes[0] ?? '');
   // Every run is tracked so the explorer can mark its space and the panel its
   // conversation's tab, while the panel's controls follow the conversation on show.
-  function addRun(runId: string, scopeId: string, conversationId?: string) {
+  function addRun(runId: string, scopeId: string, conversationId?: string, workspaceId?: string) {
     if (endedRuns.current.has(runId)) return;
-    setLiveRuns((all) =>
-      all[runId] && (!conversationId || all[runId].conversationId === conversationId)
-        ? all
-        : {
-            ...all,
-            [runId]: { scopeId, conversationId: conversationId ?? all[runId]?.conversationId },
-          },
-    );
+    setLiveRuns((all) => {
+      // A start reply, a live event and a conversation read can arrive in any order.
+      const prior = all[runId];
+      if (
+        prior &&
+        (!conversationId || prior.conversationId === conversationId) &&
+        (!workspaceId || prior.workspaceId === workspaceId)
+      )
+        return all;
+      return {
+        ...all,
+        [runId]: {
+          scopeId,
+          conversationId: conversationId ?? prior?.conversationId,
+          workspaceId: workspaceId ?? prior?.workspaceId,
+        },
+      };
+    });
   }
   /** Follows a run from its events: it runs from its first event until its end. */
-  function trackRun(event: AgentEvent) {
+  function trackRun(event: AgentEvent, workspaceId?: string) {
     if (!event.scopeId || !event.runId || event.resolved) return;
     if (event.type !== 'done') {
-      addRun(event.runId, event.scopeId, event.conversationId);
+      addRun(event.runId, event.scopeId, event.conversationId, workspaceId);
       return;
     }
     endedRuns.current.add(event.runId);
@@ -1431,6 +1446,8 @@ function App() {
   });
   useEffect(() => {
     if (!active || !tabRows.data) return;
+    for (const row of tabRows.data)
+      if (!isDamaged(row) && row.activeRunId) addRun(row.activeRunId, active.scopeId, row.id);
     const open = tabsOf(active.scopeId);
     const anywhere = columns.flatMap((column) => tabsOf(slot(column.id, active.scopeId)));
     const missing = tabRows.data.flatMap((row) =>
@@ -1463,7 +1480,9 @@ function App() {
     return { yourAiRunning: running, heldByYou: (id: string) => vaults.has(id) };
   }, [yourRows.data]);
   useEffect(() => {
-    if (!yourKey || !yourRows.data) return;
+    if (!yourKey || !you || !workspace || !yourRows.data) return;
+    for (const row of yourRows.data)
+      if (!isDamaged(row) && row.activeRunId) addRun(row.activeRunId, you.id, row.id, workspace.id);
     // A column of another vault's dock may show the irori agent too.
     const anywhere = [...yourColumns, ...columns, ...Object.values(columnSets).flat()].flatMap(
       (column) => tabsOf(slot(column.id, yourKey)),
@@ -1803,7 +1822,7 @@ function App() {
         if (incoming.scopeId) {
           const scopeId = incoming.scopeId;
           // An answered request says only that it ended; the run goes on.
-          trackRun(incoming);
+          trackRun(incoming, event.workspaceId);
           trackRequests(incoming);
           if (incoming.type === 'done' || incoming.role === 'user') refreshConversations(scopeId);
           // The AI that runs in a brain is that brain's vault agent from now on.
@@ -4074,8 +4093,7 @@ function App() {
     <WorkspaceTabs
       tabs={workspaceTabs}
       shown={startup ? undefined : shownTab}
-      running={runningScopes}
-      waiting={waitingScopes}
+      activity={activity}
       disabled={connecting || gitBusy || goingHome}
       moving={movingTabs}
       incoming={tabOver}

@@ -76,6 +76,28 @@ export function onlyIn(tabs: WorkspaceTab[], keys: string[]) {
 /** What the host keeps of a window's tab: the workspace and the vaults it shows. */
 export type OpenTab = Pick<WorkspaceProfile, 'id' | 'scopeIds'>;
 
+/** Vault agents follow their vault across tabs. The irori agent shares one
+ * scope across workspaces, so each of its runs names the workspace instead. */
+export function tabActivity(
+  runningScopes: readonly string[],
+  waitingScopes: readonly string[],
+  runs: Record<string, { workspaceId?: string }>,
+  waitingRuns: readonly string[],
+) {
+  const workspaces = new Map<string, 'running' | 'waiting'>();
+  for (const [runId, { workspaceId }] of Object.entries(runs)) {
+    if (!workspaceId || workspaces.get(workspaceId) === 'waiting') continue;
+    workspaces.set(workspaceId, waitingRuns.includes(runId) ? 'waiting' : 'running');
+  }
+  return (tab: OpenTab) => {
+    const own = workspaces.get(tab.id);
+    if (own === 'waiting' || tab.scopeIds.some((id) => waitingScopes.includes(id)))
+      return 'waiting';
+    if (own === 'running' || tab.scopeIds.some((id) => runningScopes.includes(id)))
+      return 'running';
+  };
+}
+
 export const tabLevels = ['overview', 'routines', 'brain', 'you'] as const;
 export const overviewViews = ['map', 'columns', 'files'] as const;
 /** Where a tab was left, to come back to (ADR 037 D6). */

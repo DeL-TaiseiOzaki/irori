@@ -2,8 +2,7 @@ import { Fragment, memo, useEffect, useRef, useState, type PointerEvent } from '
 import { createPortal } from 'react-dom';
 import { ContextMenu } from '@astryxdesign/core/ContextMenu';
 import { DropdownMenuDivider, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
-import type { WorkspaceProfile } from '../domain/types';
-import type { WorkspaceTab } from '../domain/workspace-tabs';
+import type { tabActivity, WorkspaceTab } from '../domain/workspace-tabs';
 import { t } from '../domain/i18n';
 import { Icon } from './Icon';
 import { useLanguage } from './useLanguage';
@@ -58,8 +57,7 @@ export function stripIndexAt(x: number) {
 export const WorkspaceTabs = memo(function WorkspaceTabs({
   tabs,
   shown,
-  running,
-  waiting,
+  activity,
   disabled,
   moving,
   incoming,
@@ -74,8 +72,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
   tabs: WorkspaceTab[];
   /** The key of the tab on show; none while the start screen is. */
   shown?: string;
-  running: string[];
-  waiting: string[];
+  activity: ReturnType<typeof tabActivity>;
   disabled: boolean;
   /** The keys of tabs on their way to another window: they stay until it shows them. */
   moving: string[];
@@ -156,12 +153,6 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
     if (now.told) onDragOver();
     pointing.current = { told: false };
   }
-  const state = (tab: WorkspaceProfile) =>
-    tab.scopeIds.some((id) => waiting.includes(id))
-      ? 'waiting'
-      : tab.scopeIds.some((id) => running.includes(id))
-        ? 'running'
-        : undefined;
   const out = (event: PointerEvent, foot: number) =>
     event.clientY > foot + outBelow ||
     event.clientY < 0 ||
@@ -238,7 +229,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
           <i className="workspace-tab-slot" style={{ left: drag.slot }} aria-hidden="true" />
         )}
         {tabs.map((tab, index) => {
-          const ai = state(tab);
+          const ai = activity(tab);
           const current = tab.key === shown;
           const away = moving.includes(tab.key);
           const others = tabs.filter(
