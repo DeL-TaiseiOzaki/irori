@@ -327,7 +327,7 @@ try {
             .getByLabel('送信待ち', { exact: true })
             .locator('div')
             .filter({ hasText: 'discard queued message' })
-            .getByRole('button', { name: /を削除$/ })
+            .getByRole('button', { name: '送信待ち 2 を取消', exact: true })
             .click();
           await expect(page.getByLabel('送信待ち', { exact: true })).not.toContainText(
             'discard queued message',
