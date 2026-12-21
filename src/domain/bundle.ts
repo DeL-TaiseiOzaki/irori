@@ -29,14 +29,19 @@ export function bundlePage(path: string, root: string = bundleRoot) {
  * costs its length and no more.
  */
 export function frontmatterBlock(text: string): string | undefined {
-  const source = text.startsWith('﻿') ? text.slice(1) : text;
-  const opening = /^---[ \t]*\r?\n/.exec(source);
+  return frontmatterSpan(text)?.block;
+}
+
+/** YAML and exact offsets in the original file, including a possible BOM and CRLF. */
+export function frontmatterSpan(text: string) {
+  const opening = /^\uFEFF?---[ \t]*\r?\n/.exec(text);
   if (!opening) return undefined;
   const start = opening[0].length;
-  for (let at = start; at <= source.length;) {
-    const newline = source.indexOf('\n', at);
-    const end = newline === -1 ? source.length : newline;
-    if (/^---[ \t]*\r?$/.test(source.slice(at, end))) return source.slice(start, at);
+  for (let at = start; at <= text.length;) {
+    const newline = text.indexOf('\n', at);
+    const end = newline === -1 ? text.length : newline;
+    if (/^---[ \t]*\r?$/.test(text.slice(at, end)))
+      return { block: text.slice(start, at), start, body: newline === -1 ? end : newline + 1 };
     if (newline === -1) return undefined;
     at = newline + 1;
   }

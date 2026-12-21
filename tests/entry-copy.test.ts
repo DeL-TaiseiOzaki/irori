@@ -102,6 +102,39 @@ test("A copy in another folder of the vault still leads where the original's lin
   );
 });
 
+test('Copies rebase OKF paths and body links together without editing other YAML', async (t) => {
+  const { a, copy } = await fixture(t);
+  const original =
+    '\ufeff---\r\nrelations: [{target: other.md}]\r\nsources:\r\n  - resource: "../top.md#part" # keep\r\n  - resource: Knowledge_Base/project/other.md\r\nsummary: "[other](other.md)"\r\n---\r\n[other](other.md)\r\n';
+  await a.write('Knowledge_Base/project/n.md', original);
+  await a.write('Knowledge_Base/project/other.md', 'Other');
+  await a.write('Knowledge_Base/top.md', 'Top');
+  await a.write('Knowledge_Base/archive/.keep', '');
+  const note = await copy(a.id, 'Knowledge_Base/project/n.md', a.id, 'Knowledge_Base/archive');
+  assert.equal(
+    await a.read(note.path),
+    original
+      .replace('target: other.md', 'target: ../project/other.md')
+      .replace('\r\n[other](other.md)', '\r\n[other](../project/other.md)'),
+  );
+  const folder = await copy(a.id, 'Knowledge_Base/project', a.id, 'Knowledge_Base/archive');
+  assert.equal(
+    await a.read(folder.path + '/n.md'),
+    original
+      .replace('../top.md#part', '../../top.md#part')
+      .replace('Knowledge_Base/project/', 'Knowledge_Base/archive/project/'),
+  );
+  assert.equal(await a.read('Knowledge_Base/project/n.md'), original);
+});
+
+test('An unsupported source field does not hide the body or break a copy', async (t) => {
+  const { a, copy } = await fixture(t);
+  const header = '---\nsources: x.md\nsummary: "[other](other.md)"\n---\n';
+  await a.write('Knowledge_Base/a/n.md', header + '[other](other.md)\n');
+  const note = await copy(a.id, 'Knowledge_Base/a/n.md', a.id, 'Knowledge_Base');
+  assert.equal(await a.read(note.path), header + '[other](a/other.md)\n');
+});
+
 test('A copy refuses a folder into itself, the knowledge folder, a folder holding a vault and aliases', async (t) => {
   const { base, files, a, copy } = await fixture(t);
   await a.write('Knowledge_Base/a/x.txt', 'x');

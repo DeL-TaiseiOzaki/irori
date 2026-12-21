@@ -162,23 +162,89 @@ function labelled(line: string, plain: string, found: RegExpExecArray) {
   });
 }
 
-/**
- * Reads one note line by line and answers where a line links to `target`, as a
- * Markdown reader would see it: code spans and fenced code are text, not links.
- */
-export function linksTo(from: string, target: string, foldCase = false) {
+/** Track code blocks in one pass, leaving the original line and its offsets intact. */
+function codeLines() {
+  // A quote consumes a marker on each line, a list its item's indentation.
+  const containers: ('>' | number)[] = [];
+  const bullet = /(?:[-+*]|\d{1,9}[.)])(?=[ \t]|$)/y;
   let fence = '';
+  let paragraph = false;
   return (line: string) => {
-    const [, marker = '', info = ''] = /^\s*(`{3,}|~{3,})(.*)/.exec(line) ?? [];
+    let at = line.startsWith('\uFEFF') ? 1 : 0;
+    let column = 0;
+    const spaces = () => {
+      const start = column;
+      while (line[at] === ' ' || line[at] === '\t')
+        column += line[at++] === '\t' ? 4 - (column % 4) : 1;
+      return column - start;
+    };
+    let indent = spaces();
+    for (let depth = 0; ; depth++) {
+      const parent = containers[depth];
+      if (typeof parent === 'number') {
+        if (at === line.length) break;
+        if (indent >= parent) {
+          indent -= parent;
+          continue;
+        }
+      }
+      const quote = indent < 4 && line[at] === '>';
+      if (parent !== undefined && !(parent === '>' && quote)) {
+        // Leaving a quote or list also ends any unclosed fence inside it.
+        containers.length = depth;
+        fence = '';
+        paragraph = false;
+      }
+      if (quote && (!fence || parent === '>')) {
+        if (parent !== '>') {
+          containers.push('>');
+          paragraph = false;
+        }
+        at++;
+        column++;
+        indent = Math.max(0, spaces() - 1);
+        continue;
+      }
+      if (fence || indent >= 4) break;
+      bullet.lastIndex = at;
+      const item = bullet.exec(line);
+      if (!item) break;
+      at += item[0].length;
+      column += item[0].length;
+      const gap = spaces();
+      const padding = gap > 4 || !gap ? 1 : gap;
+      containers.push(indent + item[0].length + padding);
+      indent = Math.max(0, gap - padding);
+      paragraph = false;
+    }
+    if (at === line.length) {
+      paragraph = false;
+      return true;
+    }
+    // Four spaces start code only outside a paragraph, relative to its containers.
+    if (indent >= 4) return !paragraph;
+    const content = line.slice(at);
+    const [, marker = '', info = ''] = /^(`{3,}|~{3,})(.*)/.exec(content) ?? [];
     if (fence) {
       if (marker.startsWith(fence) && !info.trim()) fence = '';
-      return null;
+      return true;
     }
     // A backtick run whose info string holds a backtick is inline code, not a fence.
     if (marker && !(marker[0] === '`' && info.includes('`'))) {
       fence = marker;
-      return null;
+      paragraph = false;
+      return true;
     }
+    paragraph = !/^(?:#{1,6}(?:[ \t]|$)|(?:-+|=+|\*{3,}|_{3,})[ \t]*$)/.test(content);
+    return false;
+  };
+}
+
+/** Read links to `target` line by line, outside code blocks and code spans. */
+export function linksTo(from: string, target: string, foldCase = false) {
+  const code = codeLines();
+  return (line: string) => {
+    if (code(line)) return null;
     const plain = withoutCode(line);
     for (const found of plain.matchAll(destination)) {
       const href = (found[1] ?? found[2] ?? found[3] ?? found[4]).replace(
@@ -212,25 +278,16 @@ const unescaped = (written: string) => written.replace(/\\([!-/:-@[-`{-~])/g, '$
 const destinations = new RegExp(destination.source, 'gd');
 
 /**
- * Each destination in `text` as `linksTo` reads it — outside fenced code and
+ * Each destination in `text` as `linksTo` reads it — outside code blocks and
  * code spans — with its offsets, so that nothing else is touched.
  */
 export function* noteDestinations(text: string) {
-  let fence = '';
+  const code = codeLines();
   let offset = 0;
   for (const [index, part] of text.split(/(\r\n|\n|\r)/).entries()) {
     const start = offset;
     offset += part.length;
-    if (index % 2) continue;
-    const [, marker = '', info = ''] = /^\s*(`{3,}|~{3,})(.*)/.exec(part) ?? [];
-    if (fence) {
-      if (marker.startsWith(fence) && !info.trim()) fence = '';
-      continue;
-    }
-    if (marker && !(marker[0] === '`' && info.includes('`'))) {
-      fence = marker;
-      continue;
-    }
+    if (index % 2 || code(part)) continue;
     for (const found of withoutCode(part).matchAll(destinations)) {
       const group = [1, 2, 3, 4].find((group) => found[group] !== undefined)!;
       const [from, to] = found.indices![group]!;
@@ -282,13 +339,21 @@ export function linkCount(text: string, from: string, target: string, foldCase =
   return count;
 }
 
-/** `to` relative to the folder of `at`, on the knowledge base's own `/` paths. */
-function relativeTo(at: string, to: string) {
+/** A relative destination, retaining a folder link while its target is still that folder's index. */
+export function relativeDestination(at: string, to: string, href: string) {
   const base = at.split('/').slice(0, -1);
   const target = to.split('/');
   let shared = 0;
-  while (shared < base.length && base[shared] === target[shared]) shared++;
-  return [...base.slice(shared).map(() => '..'), ...target.slice(shared)].join('/');
+  while (
+    shared < base.length &&
+    shared < target.length - 1 &&
+    samePath(base[shared], target[shared])
+  )
+    shared++;
+  const relative = [...base.slice(shared).map(() => '..'), ...target.slice(shared)].join('/');
+  if (href.split('#', 1)[0].endsWith('/') && to.endsWith('/index.md'))
+    return relative.slice(0, -'index.md'.length) || './';
+  return relative;
 }
 
 /**
@@ -335,7 +400,8 @@ export function rewriteLinks(
     if (now.kind === 'internal' && now.path.normalize('NFC') === next.normalize('NFC')) continue;
     const fragment = href.includes('#') ? href.slice(href.indexOf('#')) : '';
     out +=
-      text.slice(cursor, start) + destinationText(relativeTo(at, next), fragment, written, angled);
+      text.slice(cursor, start) +
+      destinationText(relativeDestination(at, next, href), fragment, written, angled);
     cursor = end;
     links++;
   }

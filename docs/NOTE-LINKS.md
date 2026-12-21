@@ -55,8 +55,8 @@ carries it by `resolveNoteLink`, names the open note's path. So `../wiki/x.md`,
 count, while an absolute path, a `..` above the KB or another scheme does not.
 
 What counts is what a Markdown reader sees as a link: inline links, images and
-reference definitions. A link inside a code span or a fenced code block is text —
-a note that explains how to write a link is not linking. Paths compare in NFC,
+reference definitions. The scanner leaves examples in code spans, indented code
+blocks and fenced code alone, including fences in block quotes. Paths compare in NFC,
 because a Mac may store a Japanese file name decomposed while the link is
 written composed.
 
@@ -123,9 +123,10 @@ then are links rewritten, each as an ordinary hash-checked save:
 
 What counts as a link is what the backlink list counts: inline links, images
 and reference definitions, read by `resolveNoteLink` outside code spans and
-fenced code, compared in NFC. Only the destination changes. The link text, the
-title, the `#fragment`, CRLF line endings, a BOM and frontmatter stay as they
-were, and the author's form is kept: `<…>` stays `<…>`, a percent-encoded
+code blocks, compared in NFC. Only the destination changes. The link text, the
+title, the `#fragment`, CRLF line endings, a BOM and unrelated frontmatter
+stay as they were. A folder link such as `sub/` keeps its trailing slash when
+it still leads to the folder's index. `<…>` stays `<…>`, a percent-encoded
 destination stays encoded, a new path with a space is written in `<…>`, one
 with parentheses with the editor's own `\(` `\)`, and `#` or `%` in a name is
 percent-encoded because a reader splits at the one and decodes the other. A
@@ -135,8 +136,9 @@ the same mechanism. The rewrite is pure text work in `src/domain/note-links.ts`
 (`rewriteLinks`, `linkCount`), linear in a line's length like the backlink
 reading; `src/host/relink.ts` does the reading and writing.
 
-A write is the editor's own save: atomic, fsynced, and refused when the file's
-hash changed since it was read. A note changed meanwhile, holding unsaved text,
+A link update uses the editor's atomic, fsynced write and hash checks. It
+checks for unsaved edits inside the write queue and never creates a recovery
+draft from an automatic rewrite. A note changed meanwhile, holding unsaved text,
 or unreadable is skipped and named in the status line rather than overwritten,
 and the move stands. The status states what happened —
 「このノート内 2 件と参照元 2 件のノートの 3 件のリンクを更新しました。」 — and,
@@ -145,7 +147,14 @@ rewrite runs under the move's guards: refused during an agent run or cloud
 work, serialized with the other file mutations. Trash and restore rewrite
 nothing.
 
-## Not built here
+## When a note is copied within a vault
+
+The copy keeps links to files outside the copied tree pointing at the
+originals. References within the tree follow the copies, even if the copied
+folder has a new name. This applies to body links and the supported OKF fields
+below. A description containing Markdown stays as written.
+
+## Limits
 
 Source view does not follow links; the gesture works in the rich editor. A
 heading is not scrolled to. A missing page is not offered for creation. Links
@@ -158,12 +167,13 @@ when it is opened again. Move previews and updates now include OKF
 `relations[].target` and `sources[].resource` strings. `Knowledge_Base/` and
 `contents/` source paths are repository-rooted; other page references are
 relative to their note. Only the scalar spans change, keeping comments,
-unrelated fields, BOM and line endings. Malformed YAML, aliases and multiline
-reference scalars are not rewritten: incoming scans report incomplete coverage,
-and unsupported outgoing metadata refuses a folder move. The ordinary backlink
-list still shows Markdown body links. A link whose case
-differs from the file's name is listed where the disk folds case, but it is not
-rewritten when the note moves. Wiki links `[[…]]` and HTML `src=` / `href=` are
+unrelated fields, BOM and line endings. Malformed YAML stays as written.
+The delimiters still identify the body, so its links can be counted and
+updated independently. A scan reports incomplete coverage if it cannot read
+all metadata. A known reference that uses an alias or a multiline scalar still
+blocks moving its own note to a different folder. The ordinary backlink list
+still shows Markdown body links. A single-note move accounts for case differences
+where the disk folds case. Wiki links `[[…]]` and HTML `src=` / `href=` are
 not rewritten, so a note holding one still refuses a folder change. The count
 shown before a move covers the other notes; the note's own links are stated, not
 counted, and a referring note holding unsaved text is counted there but skipped
