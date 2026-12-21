@@ -157,13 +157,15 @@ try {
   await expect(picker.locator('option')).toHaveCount(4);
 
   await picker.selectOption('distill');
-  // A run may add a package. It must appear when the run settles without clearing the choice.
+  // A run may add a package. Refreshing the list must keep the next request's choice.
   await skill(
     'journal',
     '---\nname: journal\ndescription: Appends to a dated record.\n---\n\nAppend only.\n',
   );
   await page.getByLabel('エージェントへの指示').fill('sort out yesterday');
   await page.getByRole('button', { name: '送信', exact: true }).click();
+  await expect(picker).toHaveValue('');
+  await picker.selectOption('review');
   await expect(page.locator('.message.done').last()).toContainText('完了');
   await expect(page.locator('.agent-panel')).toContainText('distill スキルの手順で実行します。');
   await expect(picker.locator('option')).toContainText([
@@ -173,7 +175,7 @@ try {
     'promote — Opens a promotion pull request.',
     'review — Reads a draft closely.',
   ]);
-  await expect(picker).toHaveValue('distill');
+  await expect(picker).toHaveValue('review');
 
   const sent = (await readFile(path.join(root, 'fixture-requests.jsonl'), 'utf8'))
     .trim()

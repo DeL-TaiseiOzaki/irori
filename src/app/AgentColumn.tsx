@@ -705,6 +705,7 @@ export function AgentColumn({
         followConversation.current = true;
         await shared.launch(scopeId, target?.id, () => host.start(input));
       }
+      if ('skill' in input && input.skill) setSkill('');
       attachments.clear();
       if (!(await composer.clear(draftRevision)))
         report(t('指示は送信済みです。', 'The instruction was sent.'));
@@ -1311,7 +1312,7 @@ export function AgentColumn({
               {t(`送信待ち ${queued.length} 件`, `${queued.length} pending`)}
             </strong>
             {queuePaused && <p>{t('一時停止中', 'Paused')}</p>}
-            {queued.map((item) => (
+            {queued.map((item, index) => (
               <div key={item.id}>
                 <span>{item.prompt}</span>
                 <small>{agentAccessLabel(agent, item.access)}</small>
@@ -1320,7 +1321,10 @@ export function AgentColumn({
                   disabled={
                     sending || gitBusy || shared.external || !conversationReady || !cliReady
                   }
-                  aria-label={t(`送信待ち ${item.id} を今すぐ送る`, `Send pending ${item.id} now`)}
+                  aria-label={t(
+                    `送信待ち ${index + 1} を今すぐ送る`,
+                    `Send now, pending instruction ${index + 1}`,
+                  )}
                   title={t('今すぐ送る', 'Send now')}
                   onClick={() => void sendNow(item)}
                 >
@@ -1328,7 +1332,10 @@ export function AgentColumn({
                 </button>
                 <button
                   disabled={sending}
-                  aria-label={t(`送信待ち ${item.id} を削除`, `Remove pending send ${item.id}`)}
+                  aria-label={t(
+                    `送信待ち ${index + 1} を取消`,
+                    `Cancel pending instruction ${index + 1}`,
+                  )}
                   onClick={() => {
                     setSending(true);
                     void host
