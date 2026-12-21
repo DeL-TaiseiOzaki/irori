@@ -160,6 +160,10 @@ try {
   page.on('pageerror', (error) => errors.push(String(error)));
   page.setDefaultTimeout(20000);
   const rail = page.getByRole('navigation', { name: 'vault' });
+  const vaultRing = (name: string) =>
+    rail.getByRole('button', { name: new RegExp('^' + name) }).locator('.rail-ring');
+  const tabMark = (name: string, view: Page = page) =>
+    view.locator('.workspace-tab-name').filter({ hasText: name }).locator('.workspace-tab-ai');
   const open = async (name: string) => {
     await page.locator('.workspace-card').filter({ hasText: name }).click();
     await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
@@ -367,6 +371,8 @@ try {
   expect((await titled(first.id, 'second thread'))?.running).toBe(true);
   await release(youRoot, 'two');
   await expect.poll(async () => (await titled(first.id, 'second thread'))?.running).toBe(false);
+  await expect(vaultRing('Alpha')).toHaveCount(1);
+  await expect(tabMark('First')).toHaveAttribute('data-ai', 'running');
   await tabs.getByRole('tab', { name: /second thread/ }).click();
   await expect(column(1).getByRole('log')).toContainText('reply to second thread hold:two');
   await expect(center(1)).toHaveValue('');
@@ -417,7 +423,11 @@ try {
   await column(1).getByRole('button', { name: '列を追加' }).click();
   await expect(column(2)).toBeVisible();
   await settled(first.id);
+  // Leave a run in First while a second workspace starts and finishes its own.
+  await send(column(1), 'irori agent への指示', 'background hold:firstWorkspace');
+  await expect(vaultRing('Alpha')).toHaveCount(1);
   await goHome();
+  await expect(tabMark('First')).toBeVisible();
   await open('Second');
   await expect(column(1)).toBeVisible();
   await expect(column(2)).toHaveCount(0);
@@ -425,11 +435,39 @@ try {
   await expect(column(1).getByRole('tablist', { name: '開いている会話' })).toHaveCount(0);
   await expect(center(1)).toHaveValue('');
   await expect(center(1).locator('option')).toHaveText(['Workspace', 'Beta · Vault']);
-  await send(column(1), 'irori agent への指示', 'second workspace');
+  await expect(vaultRing('Beta')).toHaveCount(0);
+  await expect(tabMark('First')).toHaveAttribute('data-ai', 'running');
+  await expect(tabMark('Second')).toHaveCount(0);
+  await send(column(1), 'irori agent への指示', 'second workspace hold:secondWorkspace');
+  await expect(vaultRing('Beta')).toHaveCount(1);
+  await expect(tabMark('Second')).toHaveAttribute('data-ai', 'running');
+  await expect(tabMark('First')).toBeVisible();
+  await release(youRoot, 'secondWorkspace');
   await expect(column(1).getByRole('log')).toContainText('reply to second workspace');
   await settled(second.id);
+  await expect(vaultRing('Beta')).toHaveCount(0);
+  await expect(tabMark('Second')).toHaveCount(0);
+  await expect(tabMark('First')).toBeVisible();
+  await expect(rail.getByRole('button', { name: 'Beta・AI 待機' })).toBeVisible();
+  // A window that missed the start can still see the run and follow its end.
+  const [observer] = await Promise.all([
+    app.waitForEvent('window'),
+    app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.getMenuItemById('new-window')!.click()),
+  ]);
+  observer.on('pageerror', (error) => errors.push(String(error)));
+  await observer.locator('.workspace-card').filter({ hasText: 'First' }).click();
+  await expect(tabMark('First', observer)).toHaveAttribute('data-ai', 'running');
+  await page.bringToFront();
   await goHome();
   await open('First');
+  await expect(vaultRing('Alpha')).toHaveCount(1);
+  await release(youRoot, 'firstWorkspace');
+  await settled(first.id);
+  await expect(vaultRing('Alpha')).toHaveCount(0);
+  await expect(tabMark('First')).toHaveCount(0);
+  await expect(tabMark('First', observer)).toHaveCount(0);
+  await observer.getByRole('button', { name: 'ワークスペースを選択', exact: true }).click();
+  await expect(observer.locator('.workspace-card').first()).toBeVisible();
   await expect(column(2)).toBeVisible();
   await expect(column(1).getByRole('log')).toContainText('after the stop');
   await expect(column(1).getByRole('log')).not.toContainText('second workspace');
@@ -453,11 +491,16 @@ try {
   );
   expect(refused).toContain('別のワークスペース');
 
-  // The first of two columns closes alone, as a vault's does: the one beside it
-  // takes its place with its conversation.
-  await send(column(2), 'irori agent への指示', 'moves first');
+  // At Home the second window tracks new runs from events alone.
+  await send(column(2), 'irori agent への指示', 'moves first hold:observed');
+  await expect(tabMark('First', observer)).toHaveAttribute('data-ai', 'running');
+  await release(youRoot, 'observed');
   await expect(column(2).getByRole('log')).toContainText('reply to moves first');
   await settled(first.id);
+  await expect(tabMark('First', observer)).toHaveCount(0);
+  await observer.close();
+  // The first of two columns closes alone, as a vault's does: the one beside it
+  // takes its place with its conversation.
   await column(1).getByRole('button', { name: 'この列を閉じる' }).click();
   await expect(column(2)).toHaveCount(0);
   await expect(column(1).getByRole('log')).toContainText('reply to moves first');
@@ -609,9 +652,16 @@ try {
     [youRoot, 'one'],
     [youRoot, 'two'],
     [youRoot, 'steer'],
+    [youRoot, 'firstWorkspace'],
+    [youRoot, 'secondWorkspace'],
+    [youRoot, 'observed'],
     [roots.Alpha, 'vault'],
     [roots.Alpha, 'vaultsteer'],
   ])
     await release(folder, name);
+  await app
+    .windows()[0]
+    ?.evaluate(() => window.irori.cancel())
+    .catch(() => {});
   await app.close();
 }

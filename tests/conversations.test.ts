@@ -609,6 +609,37 @@ test('Large tool histories open within a bounded heap while their full details s
   assert.deepEqual(value.details, Array(400).fill(viewDetails));
 });
 
+test('Workspace activity follows only the vaults of each active turn', async (t) => {
+  const { store, input } = await fixture(t);
+  const owner = { kind: 'irori-agent' as const, id: randomUUID(), name: 'irori agent' };
+  const [a, b, alpha, beta] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  const start = async (workspace: string, brains?: string[]) => {
+    const id = randomUUID();
+    const runId = randomUUID();
+    const placement = { owner, agent: 'antigravity' as const, workspace, create: true };
+    const turn = input('now', { scopeId: owner.id, workspace, brains });
+    await store.begin(id, placement, { runId, eventId: randomUUID() }, turn);
+    await store.enqueue(id, placement, { ...turn, prompt: 'later', brains: [alpha, beta] });
+    return () => store.finish(id, { runId, type: 'done', text: 'done', outcome: 'completed' });
+  };
+  const activity = async (workspace: string) =>
+    (await store.list(owner.id, workspace)).flatMap((row) =>
+      'activeVaultIds' in row ? [row.activeVaultIds] : [],
+    );
+  const stopAlpha = await start(a, [alpha]);
+  const stopEmpty = await start(a);
+  const stopBeta = await start(b, [beta]);
+  assert.deepEqual(await activity(a), [[], [alpha]]);
+  assert.deepEqual(await activity(b), [[beta]]);
+  await stopBeta();
+  assert.deepEqual(await activity(b), []);
+  assert.deepEqual(await activity(a), [[], [alpha]]);
+  await stopAlpha();
+  assert.deepEqual(await activity(a), [[]]);
+  await stopEmpty();
+  assert.deepEqual(await activity(a), []);
+});
+
 test('The irori agent keeps a history per workspace; a vault keeps one wherever it is opened', async (t) => {
   const { open, store, owner: vault, input } = await fixture(t);
   const you = { kind: 'irori-agent' as const, id: randomUUID(), name: 'irori agent' };

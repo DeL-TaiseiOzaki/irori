@@ -417,10 +417,10 @@ app
     let remoteControl: RemoteControlService | undefined;
     const agents = new AgentService(
       files,
-      (event) => {
+      (event, workspaceId) => {
         externalAccess?.onAgentEvent(event);
         remoteControl?.onAgentEvent(event);
-        emit({ type: 'agent', event });
+        emit({ type: 'agent', event, workspaceId });
       },
       knowledge,
       authorship,

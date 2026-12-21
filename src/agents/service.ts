@@ -657,7 +657,7 @@ export class AgentService {
   private watchers = new Map<string, (event: AgentEvent) => void>();
   constructor(
     private files: FileService,
-    private emit: (event: AgentEvent) => void,
+    private emit: (event: AgentEvent, workspaceId?: string) => void,
     private knowledge = new KnowledgeStore(files.dataDir, (ref) =>
       files.resolve(ref.scopeId, ref.path),
     ),
@@ -1224,7 +1224,7 @@ export class AgentService {
       event.details && event.details.length > viewDetails
         ? { ...event, details: event.details.slice(0, viewDetails) }
         : event;
-    this.emit(shown);
+    this.emit(shown, run.input.workspace);
     this.watchers.get(run.id)?.(shown);
     return event;
   }

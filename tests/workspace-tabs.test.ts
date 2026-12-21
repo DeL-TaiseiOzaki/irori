@@ -8,6 +8,7 @@ import {
   openTab,
   profileOf,
   replaceTab,
+  tabActivity,
   tabOf,
   WindowTabs,
   type WorkspaceTab,
@@ -22,6 +23,43 @@ const tab = (id: string, scopeIds: string[] = [id], key = id): WorkspaceTab => (
   key,
 });
 const keys = (tabs: WorkspaceTab[]) => tabs.map((item) => item.key);
+
+test('An irori run marks every copy of its workspace, even without a vault, until its last run ends', () => {
+  const tabs = [
+    tab('a', ['shared']),
+    tab('b', ['shared']),
+    tab('a', ['shared'], 'copy'),
+    tab('c', []),
+  ];
+  const first = { workspaceId: 'a' };
+  const empty = { workspaceId: 'c' };
+  const marks = (runs: Record<string, typeof first>, waiting: string[] = []) =>
+    tabs.map(tabActivity(['irori'], [], runs, waiting));
+  assert.deepEqual(marks({ first, empty }), ['running', undefined, 'running', 'running']);
+  assert.deepEqual(marks({ first, second: first, empty }, ['first']), [
+    'waiting',
+    undefined,
+    'waiting',
+    'running',
+  ]);
+  assert.deepEqual(marks({ second: first }), ['running', undefined, 'running', undefined]);
+  assert.deepEqual(marks({}), [undefined, undefined, undefined, undefined]);
+});
+
+test('A vault run marks every workspace with that vault, and a pending answer takes priority', () => {
+  const tabs = [tab('a', ['shared']), tab('b', ['shared']), tab('c', ['other'])];
+  const runs = { one: { workspaceId: 'a' } };
+  assert.deepEqual(tabs.map(tabActivity(['shared'], [], runs, ['one'])), [
+    'waiting',
+    'running',
+    undefined,
+  ]);
+  assert.deepEqual(tabs.map(tabActivity(['irori'], ['shared'], runs, [])), [
+    'waiting',
+    'waiting',
+    undefined,
+  ]);
+});
 
 test('A tab opens after the tab on show, or at the end; one open comes on show where it is', () => {
   const tabs = [tab('a'), tab('b')];

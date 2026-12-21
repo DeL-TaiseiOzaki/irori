@@ -419,7 +419,8 @@ export type TerminalEvent =
   { id: string; type: 'data'; data: string } | { id: string; type: 'exit'; code: number };
 export type HostEvent =
   | { type: 'files'; scopeId: string }
-  | { type: 'agent'; event: AgentEvent }
+  /** The irori agent's workspace follows the run across windows. Vault agents have none. */
+  | { type: 'agent'; event: AgentEvent; workspaceId?: string }
   | { type: 'terminal'; event: TerminalEvent }
   | { type: 'update'; state: import('./updates').UpdateState }
   | { type: 'routine'; run: import('./routines').RoutineRun }
