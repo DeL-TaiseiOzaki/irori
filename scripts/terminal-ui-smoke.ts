@@ -22,6 +22,10 @@ const settings = new SettingsService(files.dataDir);
 await settings.save({ terminalShell: 'shell-no-longer-installed' });
 const env = { ...process.env, HOME: home, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
+// Desktop launchers may supply no locale. The shell still needs to read Japanese.
+delete env.LANG;
+delete env.LC_ALL;
+delete env.LC_CTYPE;
 const app = await electron.launch({
   args: [...(process.getuid?.() === 0 ? ['--no-sandbox', '--disable-dev-shm-usage'] : []), '.'],
   env,
@@ -44,7 +48,9 @@ try {
   await expect(preference).toBeEnabled();
   await expect(sheet).toContainText('選んだシェルが見つからないため');
   const detected = await page.evaluate(() => window.irori.terminalShells());
-  const alternative = detected[1] ?? detected[0];
+  // A multiplexer listed in /etc/shells can leave a detached server after the test.
+  const alternative =
+    detected.slice(1).find((shell) => !['tmux', 'screen'].includes(shell.name)) ?? detected[0];
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
   await page.getByRole('checkbox', { name: /端末のKB/ }).check();
@@ -166,6 +172,16 @@ try {
   await expect(panel.getByLabel('ターミナルのシェル')).toBeEnabled();
   await panel.getByRole('button', { name: '開く', exact: true }).click();
   await expect(panel.locator('.terminal-state')).toHaveText('実行中');
+  // After a shell exits, fitting its scrollback must leave the closed session alone.
+  await screen.focus();
+  await page.keyboard.type('exit');
+  await page.keyboard.press('Enter');
+  await expect(panel.locator('.terminal-state')).toHaveText('終了');
+  await page.setViewportSize({ width: 1150, height: 760 });
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  await expect(panel.getByRole('alert')).toHaveCount(0);
   await panel.getByRole('button', { name: '終了して閉じる' }).click();
   await expect(panel).toHaveCount(0);
   await expect(home).toBeEnabled();
