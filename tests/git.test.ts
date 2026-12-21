@@ -17,6 +17,8 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { GitService } from '../src/git/service';
+import { CloudService } from '../src/cloud/service';
+import { syncedFolder } from './fixtures/cloud';
 
 function git(root: string, ...args: string[]) {
   return execFileSync(
@@ -317,6 +319,58 @@ test('receive refuses dirty work and incoming changes to cloud contents or scope
     /クラウド/,
   );
   assert.equal(git(root, 'rev-parse', 'HEAD'), before);
+});
+
+test('Git disconnects links only under retired contents roots on pull and branch switch', async (t) => {
+  const { service, space, root, peer, files, base } = await remoteFixture(t);
+  const id = space.scopeId;
+  const cloud = new CloudService(files);
+  files.cloud = cloud;
+  const scope = '.irori/scope.json';
+  const connections = '.irori/local-folders.json';
+  const declaration = JSON.parse(await readFile(path.join(root, scope), 'utf8'));
+  await writeFile(
+    path.join(root, scope),
+    JSON.stringify({ ...declaration, contents: ['contents', 'other'] }),
+  );
+  await files.reloadDeclaration(id);
+  const connect = async (contentsRoot: string) => {
+    const target = await syncedFolder(base, contentsRoot);
+    const connection = await cloud.addLocal({
+      scopeId: id,
+      path: target,
+      contentsRoot,
+      name: 'linked',
+    });
+    await cloud.connect(id, connection.mountId);
+    return connection.mountId;
+  };
+  const moved = await connect('contents');
+  const kept = await connect('other');
+  git(root, 'add', '.');
+  git(root, 'commit', '-m', 'Connect two folders');
+  git(root, 'branch', 'before');
+  git(root, 'push');
+  git(peer, 'pull', '--ff-only');
+  const renamed = { ...declaration, contents: ['materials', 'other'] };
+  await writeFile(path.join(peer, scope), JSON.stringify(renamed));
+  const records = JSON.parse(await readFile(path.join(peer, connections), 'utf8'));
+  records.find((item: { mountId: string }) => item.mountId === moved).contentsRoot = 'materials';
+  await writeFile(path.join(peer, connections), JSON.stringify(records));
+  git(peer, 'commit', '-am', 'Rename contents on another device');
+  git(peer, 'push');
+  const status = await service.sync(id, 'pull', (await service.status(id)).version);
+  assert.deepEqual(files.get(id).contents, renamed.contents);
+  assert.equal(cloud.isLinked(id, moved), false);
+  assert.equal(cloud.isLinked(id, kept), true);
+  assert.deepEqual(await readdir(path.join(root, 'contents')), []);
+  await cloud.connect(id, moved);
+  assert.equal(cloud.isLinked(id, moved), true);
+  await service.switchBranch(id, 'before', status.version);
+  assert.equal(cloud.isLinked(id, moved), false);
+  assert.equal(cloud.isLinked(id, kept), true);
+  assert.deepEqual(await readdir(path.join(root, 'materials')), []);
+  await cloud.close();
 });
 
 test('a pulled scope declaration that keeps the identity is taken in; any other is refused', async (t) => {

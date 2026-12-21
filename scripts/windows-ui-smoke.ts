@@ -22,6 +22,8 @@ const kb = path.join(base, 'KB one');
 const other = path.join(base, 'KB two');
 await mkdir(kb);
 await mkdir(other);
+await writeFile(path.join(kb, 'alpha.md'), 'First query [next](beta.md)\n');
+await writeFile(path.join(kb, 'beta.md'), 'Second query [back](alpha.md)\n');
 const first = await files.register(kb, '一つ目のKB', 'personal');
 const second = await files.register(other, '二つ目のKB', 'personal');
 const workspaces = new WorkspaceService(files);
@@ -112,9 +114,31 @@ try {
     .toEqual({ branch: true, version: true });
   for (const where of [next, page]) await where.keyboard.press('Escape');
 
-  // A changed folder for the same workspace reaches an already open settings page.
   await next.locator('.workspace-card').filter({ hasText: '最初の作業' }).click();
   await expect.poll(() => shown(next)).toBe(agentA);
+  // Each window can search and refresh its backlinks in the same vault (#508).
+  const find = (where: typeof page, query: string, target: string) =>
+    where.evaluate(
+      async ({ id, query, target }) => {
+        const results = await Promise.all([
+          window.irori.search(id, query),
+          window.irori.backlinks(id, target),
+        ]);
+        return results.map((result) => result.hits.map((hit) => hit.path));
+      },
+      { id: firstProfile.scopeIds[0], query, target },
+    );
+  expect(
+    await Promise.all([
+      find(page, 'First query', 'alpha.md'),
+      find(next, 'Second query', 'beta.md'),
+    ]),
+  ).toEqual([
+    [['alpha.md'], ['beta.md']],
+    [['beta.md'], ['alpha.md']],
+  ]);
+
+  // A changed folder for the same workspace reaches an already open settings page.
   await next.getByRole('button', { name: /^設定/ }).click();
   await next
     .getByRole('navigation', { name: '設定の項目' })

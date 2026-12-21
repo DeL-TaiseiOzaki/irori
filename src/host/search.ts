@@ -80,17 +80,19 @@ function searchable(space: Space, relative: string) {
 
 /** Search saved local text through the same scope boundaries as the explorer. */
 export class SearchService {
-  // Only a newer request of the same kind replaces a scan. Identical requests
-  // share the work, including the layer walk, while it is in flight.
-  private generations = new Map<string, number>();
-  private pending = new Map<string, { generation: number; result: Promise<KnowledgeSearch> }>();
+  // Text queries replace only the issuing window's query. Link reads share
+  // an in-flight scan only when they ask about the same target.
+  private pending = new Map<
+    string,
+    { input: string; controller: AbortController; result: Promise<KnowledgeSearch> }
+  >();
   private backlinksCache = new Map<string, { signature: string; result: KnowledgeSearch }>();
   constructor(
     private readonly files: FileService,
     private readonly limits = searchLimits,
   ) {}
 
-  async search(scopeId: string, input: string): Promise<KnowledgeSearch> {
+  async search(scopeId: string, input: string, windowId?: number): Promise<KnowledgeSearch> {
     const query = searchQuery.parse(input);
     // The query is a literal string, including regex punctuation, matched as typed
     // and folded (#974).
@@ -106,11 +108,11 @@ export class SearchService {
       ? forms.map((form) => `(${trigramQuery(form)})`).join(' OR ')
       : undefined;
     const named = (name: string) => !!find(name);
-    return this.request(scopeId, 'search', query, async (generation) => {
+    return this.request(JSON.stringify([scopeId, 'search', windowId]), query, async (signal) => {
       const result = await this.scan(
         scopeId,
         'search',
-        generation,
+        signal,
         query,
         textFilePattern,
         () => match,
@@ -129,12 +131,12 @@ export class SearchService {
 
   /** Lines of the other Markdown notes in this KB whose links resolve to `target`. */
   async backlinks(scopeId: string, target: string): Promise<KnowledgeSearch> {
-    return this.request(scopeId, 'backlinks', target, async (generation) => {
+    return this.request(JSON.stringify([scopeId, 'backlinks', target]), target, async (signal) => {
       const foldCase = await foldsCase(this.files, scopeId, target);
       return this.scan(
         scopeId,
         'backlinks',
-        generation,
+        signal,
         target,
         /\.md$/i,
         (from) => (samePath(from, target, foldCase) ? () => null : linksTo(from, target, foldCase)),
@@ -144,40 +146,50 @@ export class SearchService {
     });
   }
 
-  /** Move previews include the OKF relation and source fields as well as body links. */
-  async references(scopeId: string, target: string, foldCase?: boolean): Promise<KnowledgeSearch> {
-    return this.request(
-      scopeId,
-      'references',
-      JSON.stringify([target, foldCase]),
-      async (generation) => {
-        foldCase ??= await foldsCase(this.files, scopeId, target);
-        const roots = layerRoots(this.files.get(scopeId));
-        return this.scan(scopeId, 'references', generation, target, /\.md$/i, (from, text) =>
-          samePath(from, target, foldCase)
-            ? () => null
-            : referencesTo(text, from, target, foldCase, roots),
-        );
-      },
-    );
+  /** Include OKF fields as well as body links. An update always reads a fresh snapshot. */
+  async references(
+    scopeId: string,
+    target: string,
+    foldCase?: boolean,
+    mode: 'preview' | 'update' = 'preview',
+  ): Promise<KnowledgeSearch> {
+    const scan = async (signal?: AbortSignal) => {
+      const fold = foldCase ?? (await foldsCase(this.files, scopeId, target));
+      const roots = layerRoots(this.files.get(scopeId));
+      let incomplete = false;
+      const result = await this.scan(
+        scopeId,
+        'references',
+        signal,
+        target,
+        /\.md$/i,
+        (from, text) => {
+          if (samePath(from, target, fold)) return () => null;
+          const references = referencesTo(text, from, target, fold, roots);
+          incomplete ||= references.incomplete;
+          return references.match;
+        },
+      );
+      result.incomplete ||= incomplete;
+      return result;
+    };
+    if (mode === 'update') return scan();
+    return this.request(JSON.stringify([scopeId, 'references', target, foldCase]), target, scan);
   }
 
   private request(
-    scopeId: string,
-    kind: string,
+    key: string,
     input: string,
-    scan: (generation: number) => Promise<KnowledgeSearch>,
+    scan: (signal: AbortSignal) => Promise<KnowledgeSearch>,
   ) {
-    const scope = `${scopeId}:${kind}`;
-    const key = JSON.stringify([scope, input]);
     const pending = this.pending.get(key);
-    if (pending && pending.generation === this.generations.get(scope)) return pending.result;
-    const generation = (this.generations.get(scope) ?? 0) + 1;
-    this.generations.set(scope, generation);
-    const result = scan(generation).finally(() => {
+    if (pending?.input === input) return pending.result;
+    pending?.controller.abort();
+    const controller = new AbortController();
+    const result = scan(controller.signal).finally(() => {
       if (this.pending.get(key)?.result === result) this.pending.delete(key);
     });
-    this.pending.set(key, { generation, result });
+    this.pending.set(key, { input, controller, result });
     return result;
   }
 
@@ -190,7 +202,7 @@ export class SearchService {
   private async scan(
     scopeId: string,
     kind: string,
-    generation: number,
+    signal: AbortSignal | undefined,
     query: string,
     include: RegExp,
     matcher: (path: string, text: string) => (line: string) => LineMatch | null,
@@ -199,7 +211,6 @@ export class SearchService {
     named?: (name: string) => boolean,
   ): Promise<KnowledgeSearch> {
     const space = this.files.get(scopeId);
-    const scope = `${scopeId}:${kind}`;
     let deadline = performance.now() + this.limits.milliseconds;
     const result: KnowledgeSearch = {
       scopeId,
@@ -217,7 +228,7 @@ export class SearchService {
     };
     const names: string[] = [];
     const current = () => {
-      if (generation !== this.generations.get(scope))
+      if (signal?.aborted)
         throw Error(t('新しい検索に切り替わりました。', 'A newer search replaced this one.'));
       if (performance.now() >= deadline) {
         result.incomplete = true;

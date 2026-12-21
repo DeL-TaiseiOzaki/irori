@@ -1,5 +1,5 @@
 import { _electron as electron, expect } from '@playwright/test';
-import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FileService } from '../src/host/files';
@@ -58,6 +58,15 @@ await writeFile(path.join(root, 'problem.md'), note);
 // A note the editor writes in another form.
 const numbered = '1) one\n2) two\n\nTitle\n=====\n\nEND\n';
 await writeFile(path.join(root, 'numbered.md'), numbered);
+const tasks = path.join(root, 'tasks.md');
+const noEdit = path.join(root, 'copy.md');
+const code = 'user_id [x]\r\n\r\n```js\r\nconst n = 1;\r\n```';
+await writeFile(noEdit, code);
+await writeFile(tasks, '- [ ] buy milk\n- [ ] pay bill\n');
+await writeFile(path.join(root, 'format.md'), 'A title\n');
+const index = path.join(root, 'index.md');
+const header = '---\nsummary: |\n  <p>Hello</p>\n  ```\n---\n';
+await writeFile(index, header + '# Visible title\n\nBody text\n');
 // A long note, whose Markdown is slow to write.
 const long = Array.from({ length: 2000 }, (_, n) => `Paragraph ${n + 1} of a long log.\n`).join(
   '\n',
@@ -153,9 +162,62 @@ try {
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /表示のKB/ }).check();
   await page.getByRole('button', { name: '選択したスペースを開く', exact: true }).click();
-  await page.getByRole('button', { name: 'problem', exact: true }).click();
   const editor = page.locator('.ProseMirror');
+  const open = (name: string) =>
+    page.locator('.brain-panel').getByRole('button', { name, exact: true }).click();
+
+  // A copy and an empty undo on a note ending with a fence keep the original bytes (#489).
+  const before = await stat(noEdit);
+  await open('copy');
+  await editor.getByText('user_id [x]', { exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+z');
+  await editor.getByRole('button', { name: 'コピー', exact: true }).click();
+  await open('tasks');
+  await expect(editor).toContainText('buy milk');
+  expect(await readFile(noEdit, 'utf8')).toBe(code);
+  expect((await stat(noEdit)).mtimeMs).toBe(before.mtimeMs);
+
+  // A pointer-only change autosaves. A keymap-only change survives navigation (#488).
+  await editor.locator('.label-wrapper .unchecked').first().click();
+  await expect(editor.locator('.label-wrapper .checked')).toHaveCount(1);
+  await expect.poll(() => readFile(tasks, 'utf8')).toBe('- [x] buy milk\n- [ ] pay bill\n');
+  await open('format');
+  await editor.getByText('A title', { exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+Alt+1');
+  await expect(editor.locator('h1')).toHaveText('A title');
+  await open('tasks');
+  await expect(editor.locator('.label-wrapper .checked')).toHaveCount(1);
+  expect(await readFile(path.join(root, 'format.md'), 'utf8')).toBe('# A title\n');
+  // Chromium can deliver Tab before selectionchange. Let ProseMirror receive
+  // the click's new caret position so its keymap acts on the second item.
+  const secondTask = editor.getByText('pay bill', { exact: true });
+  const caret = await secondTask.evaluateHandle((item) => {
+    const controller = new AbortController();
+    document.addEventListener(
+      'selectionchange',
+      () => {
+        if (item.contains(document.getSelection()?.anchorNode ?? null)) controller.abort();
+      },
+      { signal: controller.signal },
+    );
+    return controller.signal;
+  });
+  await secondTask.click();
+  await expect.poll(() => caret.evaluate((signal) => signal.aborted)).toBe(true);
+  await caret.dispose();
+  await page.keyboard.press('Tab');
+  await expect(editor.locator('ul ul')).toContainText('pay bill');
+  await open('index');
+  await expect(editor.locator('h1')).toHaveText('Visible title');
+  await expect.poll(() => readFile(tasks, 'utf8')).toMatch(/\n +- \[ \] pay bill/);
+
+  // An index holds its YAML in the editor. Its markup cannot swallow the body (#498).
+  await editor.getByText('Body text', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' edited');
+  await open('problem');
   await expect(editor).toContainText('MTD-RLの問題設定');
+  expect(await readFile(index, 'utf8')).toBe(header + '# Visible title\n\nBody text edited\n');
 
   // A paragraph, a list item and a table cell with a footnote are text with a small mark.
   const reference = editor.locator('p', { hasText: '人がRLの判断' });

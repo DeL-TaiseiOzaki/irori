@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { t } from './i18n';
+import { frontmatterSpan } from './bundle';
 
 export const noteRef = z.object({
   scopeId: z.uuid(),
@@ -60,6 +61,7 @@ export const managedImage = /^_assets\/image-[a-f0-9]{64}\.(?:png|jpeg|gif|webp)
  * unless they are being rewritten for the new location.
  */
 export function imagesForNoteMove(text: string, rewriting = false): string[] {
+  text = text.slice(frontmatterSpan(text)?.body ?? 0);
   const images = new Set<string>();
   const reject = () => {
     throw Error(

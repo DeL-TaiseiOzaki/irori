@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { unlinkSync } from 'node:fs';
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -7,6 +8,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FileService } from '../src/host/files';
 import { AgentService } from '../src/agents/service';
+import { runAntigravity } from '../src/agents/antigravity';
 import { YourAiService } from '../src/host/you';
 import { latestConversation } from './fixtures/conversations';
 import type { AgentEvent, AgentId, StartRun } from '../src/domain/types';
@@ -202,6 +204,71 @@ test(
         .map((event) => event.text);
     assert.deepEqual(await words(first), ['hold', 'afterwards']);
     assert.deepEqual(await words(second), ['beside it', 'second again']);
+  },
+);
+
+test('A session save failure stops a running Antigravity process', fixtureOptions, async (t) => {
+  const { root } = await setup(t);
+  await assert.rejects(
+    runAntigravity({
+      cwd: root,
+      prompt: 'hold',
+      signal: t.signal,
+      child(child) {
+        t.after(() => {
+          child.kill();
+        });
+      },
+      event() {},
+      async saveSession() {
+        throw Error('Cannot save the session');
+      },
+    }),
+    /Cannot save the session/,
+  );
+});
+
+test(
+  'Losing one history stops only its run and sessions still flushes',
+  fixtureOptions,
+  async (t) => {
+    const { files, space, execute } = await setup(t);
+    // Resume an existing session so the next write is the buffered tool event.
+    const first = await execute('antigravity', 'start');
+    const broken = first.events.at(-1)!.conversationId!;
+    const events: AgentEvent[] = [];
+    let end!: () => void;
+    const finished = new Promise<void>((resolve) => {
+      end = resolve;
+    });
+    const service = new AgentService(files, (event) => {
+      events.push(event);
+      if (event.conversationId !== broken) return;
+      if (event.type === 'tool' && !removed) {
+        removed = true;
+        unlinkSync(path.join(folder, `${broken}.jsonl`));
+      }
+      if (event.type === 'done') end();
+    });
+    t.after(() => service.cancel());
+    const folder = await service.sessions();
+    const { scopeId } = space;
+    const good = service.createConversation(scopeId, 'antigravity');
+    let removed = false;
+    const input = { scopeId, agent: 'antigravity' as const, prompt: 'hold' };
+    const running = await service.startAccepted({ ...input, conversationId: good });
+    const stopped = await service.startAccepted({ ...input, conversationId: broken });
+    await finished;
+    assert.equal(removed, true);
+    assert.ok(events.some((e) => e.runId === stopped && e.type === 'error'));
+    assert.equal(events.find((e) => e.runId === stopped && e.type === 'done')?.outcome, 'failed');
+    assert.equal(await service.sessions(), folder);
+    assert.equal((await service.conversation(scopeId, 'antigravity', good)).activeRunId, running);
+    assert.ok(
+      !events.some((e) => e.runId === running && (e.type === 'error' || e.type === 'done')),
+    );
+    await service.cancel();
+    await service.flush();
   },
 );
 

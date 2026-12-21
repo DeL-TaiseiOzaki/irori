@@ -11,9 +11,15 @@ import { layerRoots, movedPath, reversedMove, type LayerMove } from '../domain/l
 import { owner } from '../domain/scopes';
 
 /** The other notes whose links lead to `target`, as the backlink scan finds them. */
-async function linking(search: SearchService, scopeId: string, target: string, foldCase?: boolean) {
+async function linking(
+  search: SearchService,
+  scopeId: string,
+  target: string,
+  foldCase: boolean,
+  mode: 'preview' | 'update',
+) {
   try {
-    const found = await search.references(scopeId, target, foldCase);
+    const found = await search.references(scopeId, target, foldCase, mode);
     return { paths: [...new Set(found.hits.map((hit) => hit.path))], incomplete: found.incomplete };
   } catch {
     return { paths: [], incomplete: true };
@@ -28,7 +34,7 @@ export async function referringLinks(
   target: string,
 ): Promise<Pick<LinkUpdate, 'notes' | 'links' | 'incomplete'>> {
   const foldCase = await foldsCase(files, scopeId, target);
-  const found = await linking(search, scopeId, target, foldCase);
+  const found = await linking(search, scopeId, target, foldCase, 'preview');
   const result = { notes: 0, links: 0, incomplete: found.incomplete };
   for (const note of found.paths) {
     let links = 0;
@@ -87,8 +93,9 @@ export async function relink(
       moved,
       layerRoots(files.get(note.scopeId)),
     );
+    if (rewritten.incomplete) result.incomplete = true;
     if (!rewritten.links) return { doc: note, links: 0 };
-    const saved = await files.save({ ...note, text: rewritten.text });
+    const saved = await files.save({ ...note, text: rewritten.text }, 'relink');
     await onSaved?.(note, saved);
     return { doc: saved, links: rewritten.links };
   };
@@ -101,8 +108,8 @@ export async function relink(
   } catch {
     result.skipped.push(doc.path);
   }
-  const found = await linking(search, doc.scopeId, previous, foldCase);
-  result.incomplete = found.incomplete;
+  const found = await linking(search, doc.scopeId, previous, foldCase, 'update');
+  result.incomplete ||= found.incomplete;
   for (const note of found.paths) {
     if (note === doc.path) continue;
     try {
@@ -172,7 +179,7 @@ export async function relinkFolder(
         roots,
       );
       if (!rewritten.links) continue;
-      const saved = await files.save({ ...note, text: rewritten.text });
+      const saved = await files.save({ ...note, text: rewritten.text }, 'relink');
       await onSaved?.(note, saved);
       result.notes++;
       result.links += rewritten.links;

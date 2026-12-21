@@ -13,7 +13,7 @@ import {
 } from 'node:fs/promises';
 import path from 'node:path';
 import { CloudService, folderLabel, localLinkKind, type WaitTiming } from '../src/cloud/service';
-import { fixture } from './fixtures/cloud';
+import { connectedFixture, fixture } from './fixtures/cloud';
 
 /** A vault with a folder outside it, standing for one a sync app keeps on this device. */
 async function local(t: any) {
@@ -73,6 +73,95 @@ test('A local folder appears in contents through a link and is edited in place',
   assert.deepEqual(cloud.linkedPaths(space.scopeId), []);
   assert.deepEqual(cloud.linkedFolders(space.scopeId), []);
   await assert.rejects(files.read(space.scopeId, rel), /未接続/);
+});
+
+test('Disconnect, suspend and quit tolerate a missing contents folder or vault (#494)', async (t) => {
+  for (const action of ['disconnect', 'suspend', 'close']) {
+    const { space, cloud, connection, entry, target } = await connectedFixture(t);
+    const { scopeId } = space;
+    const missing = action === 'close' ? space.root : path.dirname(entry);
+    await rename(missing, missing + '-moved');
+    if (action === 'disconnect') await cloud.disconnect(scopeId, connection.mountId);
+    if (action === 'suspend') assert.deepEqual(await cloud.suspend(scopeId), [connection.mountId]);
+    await cloud.close();
+    assert.equal(cloud.isLinked(scopeId, connection.mountId), false);
+    assert.deepEqual(cloud.localFolders(scopeId), []);
+    await assert.rejects(lstat(missing), { code: 'ENOENT' });
+    assert.ok((await lstat(target)).isDirectory());
+  }
+});
+
+test('Cleanup leaves a former contents root alone after the declaration changed (#494)', async (t) => {
+  const { files, space, cloud, connection, entry, target } = await connectedFixture(t);
+  // The storage layer already serves the new declaration when cleanup starts.
+  t.mock.method(files, 'get', () => ({ ...space, contents: ['materials'] }));
+  await cloud.close();
+  assert.equal(cloud.isLinked(space.scopeId, connection.mountId), false);
+  assert.equal(await readlink(entry), target);
+  await assert.rejects(lstat(path.join(space.root, 'materials')), { code: 'ENOENT' });
+});
+
+test('A waiting connection can be suspended after its vault disappears', async (t) => {
+  const { space, cloud, connection, target } = await connectedFixture(t);
+  await rename(target, target + '-away');
+  assert.equal((await cloud.connections(space.scopeId))[0].state, 'waiting');
+  await rename(space.root, space.root + '-moved');
+  assert.deepEqual(await cloud.suspend(space.scopeId), [connection.mountId]);
+  assert.deepEqual(await cloud.suspend(space.scopeId), []);
+  await cloud.close();
+});
+
+test('Suspending removed roots uses the waiting connection from before the pull', async (t) => {
+  const { space, cloud, connection, target, entry } = await connectedFixture(t);
+  const { scopeId } = space;
+  assert.deepEqual(await cloud.suspend(scopeId, ['other']), []);
+  assert.equal(cloud.isLinked(scopeId, connection.mountId), true);
+  await rename(target, target + '-away');
+  assert.equal((await cloud.connections(scopeId))[0].state, 'waiting');
+  const declaration = path.join(space.root, '.irori', 'local-folders.json');
+  const [record] = JSON.parse(await readFile(declaration, 'utf8'));
+  await writeFile(declaration, JSON.stringify([{ ...record, contentsRoot: 'materials' }]));
+  assert.deepEqual(await cloud.suspend(scopeId, ['other']), []);
+  assert.deepEqual(await cloud.suspend(scopeId, ['contents']), [connection.mountId]);
+  await assert.rejects(lstat(entry), { code: 'ENOENT' });
+  await cloud.close();
+});
+
+test('Quit leaves a replacement link to the same target alone', async (t) => {
+  const { cloud, entry, target } = await connectedFixture(t);
+  await rename(entry, entry + '-original');
+  await symlink(target, entry, localLinkKind(target));
+  await cloud.close();
+  assert.equal(await readlink(entry), target);
+});
+
+test('A waiting connection refuses cleanup through a replacement vault link', async (t) => {
+  const { space, cloud, connection, entry, target } = await connectedFixture(t);
+  await rename(target, target + '-away');
+  assert.equal((await cloud.connections(space.scopeId))[0].state, 'waiting');
+  await rename(space.root, space.root + '-moved');
+  await symlink(space.root + '-moved', space.root, localLinkKind(space.root));
+  await assert.rejects(cloud.suspend(space.scopeId), /Path alias/);
+  assert.equal(await readlink(entry), target);
+  await rm(space.root);
+  await rename(space.root + '-moved', space.root);
+  assert.deepEqual(await cloud.suspend(space.scopeId), [connection.mountId]);
+  await assert.rejects(lstat(entry), { code: 'ENOENT' });
+  await cloud.close();
+});
+
+test('An unsafe parent still blocks cleanup and can be fixed before retrying', async (t) => {
+  const { space, cloud, connection, entry, target } = await connectedFixture(t);
+  const parent = path.dirname(entry);
+  await rename(parent, parent + '-moved');
+  await symlink(parent + '-moved', parent, localLinkKind(parent));
+  await assert.rejects(cloud.close(), /親フォルダ|parent folder/);
+  assert.equal(cloud.isLinked(space.scopeId, connection.mountId), true);
+  assert.equal(await readlink(entry), target);
+  await rm(parent);
+  await rename(parent + '-moved', parent);
+  await cloud.close();
+  await assert.rejects(lstat(entry), { code: 'ENOENT' });
 });
 
 test('A read-only local folder refuses changes, and access changes reconnect it', async (t) => {

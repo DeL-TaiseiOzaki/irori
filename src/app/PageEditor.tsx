@@ -17,7 +17,7 @@ import {
 import { PageProperties } from './PageProperties';
 import { baseName } from '../domain/paths';
 
-export interface PageEditorHandle extends EditorHandle {
+export interface PageEditorHandle extends Omit<EditorHandle, 'replaceSourceHead'> {
   /**
    * Names the person as the last to change the page, in the editor's own text,
    * and returns the text to save. Undefined when nothing is to be stamped.
@@ -97,19 +97,23 @@ export function PageEditor({
         false,
       stamp: () => {
         const current = declared.current;
-        // Markdown notes open in the rich view; only there is the frontmatter held here.
-        if (!split || readOnly || !current?.declaration || !current.actor) return undefined;
+        if (!page || readOnly || !current?.declaration || !current.actor) return undefined;
         const before = whole();
         const after = stampLastChange(before, current.declaration, current.actor, new Date());
         if (after === before) return before;
         const next = splitPage(after);
+        if (!split) {
+          if (mode !== 'source' || !inner.current) return before;
+          inner.current.replaceSourceHead(splitPage(before).head, next.head);
+          return inner.current.getText();
+        }
         head.current = next.head + blankLinesAfterHead(next);
         setYaml(next.yaml);
         change.current(after);
         return after;
       },
     }),
-    [readOnly, split, headLines],
+    [page, mode, readOnly, split, headLines],
   );
   // A search hit inside the frontmatter is on show in the properties above.
   useEffect(() => {

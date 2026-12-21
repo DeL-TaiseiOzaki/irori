@@ -1,5 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
 import {
   appendFile,
   mkdtemp,
@@ -403,6 +404,85 @@ test('Rename, pin, archive and delete change only irori’s copy', async (t) => 
     await fresh.remove(linked);
     assert.equal(await readFile(path.join(outside, 'keep.txt'), 'utf8'), 'keep');
   }
+});
+
+test('A vanished or replaced history cannot block other conversations or quitting', async (t) => {
+  const { dataDir, placement, input, file, open } = await fixture(t);
+  const failed: (string | undefined)[] = [];
+  const store = new ConversationStore(dataDir, new DeviceIdentity(dataDir), (_, id) =>
+    failed.push(id),
+  );
+  const good = randomUUID();
+  const runId = randomUUID();
+  await store.begin(good, placement, { runId, eventId: randomUUID() }, input('keep working'));
+  const ids: string[] = [];
+  for (const replacement of posix ? ['missing', 'directory', 'link'] : ['missing', 'directory']) {
+    const id = randomUUID();
+    ids.push(id);
+    const lost = randomUUID();
+    await store.begin(id, placement, { runId: lost, eventId: randomUUID() }, input('lost'));
+    const [queued] = await store.enqueue(id, placement, input('keep queued'));
+    await rm(file(id));
+    if (replacement === 'directory') await mkdir(file(id));
+    if (replacement === 'link') await symlink(file(good), file(id));
+    store.event(id, { runId: lost, type: 'text', text: 'never write here' });
+    store.event(good, { runId, type: 'tool', text: replacement });
+    await store.flush();
+    store.event(id, { runId: lost, type: 'text', text: 'late output' });
+    await store.flush();
+    assert.deepEqual(failed, ids);
+    await assert.rejects(store.finish(id, { runId: lost, type: 'done', text: 'end' }));
+    await assert.rejects(store.saveNative(id, undefined));
+    if (replacement === 'missing') await assert.rejects(stat(file(id)), { code: 'ENOENT' });
+    const saved = JSON.parse(
+      await readFile(path.join(dataDir, 'conversation-state', `${id}.json`), 'utf8'),
+    );
+    assert.equal(saved.active, undefined);
+    assert.equal(saved.queued[0].id, queued.id);
+    await store.removeQueued(id, queued.id);
+    await store.remove(id);
+  }
+  await store.finish(good, { runId, type: 'done', text: 'done', outcome: 'completed' });
+  await store.flush();
+  const events = (await open().read(good)).events;
+  assert.equal(events.length, ids.length + 2);
+  assert.ok(events.every((event) => event.runId === runId));
+});
+
+test('A history lost just before the final write releases the run without recreating it', async (t) => {
+  const { store, placement, input, file } = await fixture(t);
+  const id = randomUUID();
+  const runId = randomUUID();
+  await store.begin(id, placement, { runId, eventId: randomUUID() }, input('start'));
+  await rm(file(id));
+  await assert.rejects(store.finish(id, { runId, type: 'done', text: 'done' }));
+  await store.flush();
+  assert.equal(await store.latest(placement.owner.id, placement.agent), undefined);
+  await assert.rejects(stat(file(id)), { code: 'ENOENT' });
+  await store.remove(id);
+});
+
+test('A device write error keeps buffered lines for the next flush', async (t) => {
+  const { store, placement, input, file } = await fixture(t);
+  const id = randomUUID();
+  const runId = randomUUID();
+  await store.begin(id, placement, { runId, eventId: randomUUID() }, input('start'));
+  store.event(id, { runId, type: 'tool', text: 'first' });
+  t.mock.method(
+    fs,
+    'open',
+    async () => {
+      throw Object.assign(Error('disk full'), { code: 'ENOSPC' });
+    },
+    { times: 1 },
+  );
+  await assert.rejects(store.flush(), { code: 'ENOSPC' });
+  store.event(id, { runId, type: 'tool', text: 'second' });
+  await store.flush();
+  assert.deepEqual(
+    (await lines(file(id))).map((line) => JSON.parse(line).text),
+    ['start', 'first', 'second'],
+  );
 });
 
 test('A failed claim leaves its queued instruction where it was', async (t) => {

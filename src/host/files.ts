@@ -51,8 +51,8 @@ import {
   renameEntry,
   writeNewEntry,
 } from './entries';
-import { carriedImage, movedWith } from '../domain/vault-move';
-import { internalLinks, rewriteLinks } from '../domain/note-links';
+import { carriedImage } from '../domain/vault-move';
+import { internalLinks } from '../domain/note-links';
 import { brainLook, categoryText, iconImagePath } from '../domain/brains';
 import {
   imagesForNoteMove,
@@ -433,6 +433,8 @@ export class FileService {
     workPlace?(scopeId: string): Promise<{ path: string; target: string } | undefined>;
     /** The folders and repositories the vault's records connect, linked on this device or not. */
     localDeclarations?(scopeId: string): Promise<unknown[]>;
+    /** Disconnect links under roots that an incoming Git declaration retires. */
+    suspend?(scopeId: string, removedRoots: string[]): Promise<string[]>;
   };
   private spaces: Space[] = [];
   private bindings: { root: string; scopeId: string }[] = [];
@@ -774,6 +776,10 @@ export class FileService {
       const contents = await this.contentsPaths(next);
       if (others.some((other) => contents.some((c) => within(c, other.root))))
         throw Error('A space cannot be registered inside contents (including aliases)');
+      // Remove our links while their old roots are still declared. Folders renamed
+      // on another device stay disconnected until this device reconnects (ADR 024).
+      const removed = s.contents.filter((root) => !next.contents.includes(root));
+      if (removed.length) await this.cloud?.suspend?.(id, removed);
       this.spaces = this.spaces.map((item) => (item.scopeId === id ? next : item));
       this.registrationsChanged();
       return next;
@@ -1263,7 +1269,13 @@ export class FileService {
     // A file protected outside irori opens read-only, as contents do (#911).
     if (await writeProtected(filename)) doc.readOnly = true;
     // A draft that cannot be read is set aside and the note opens as saved on disk.
-    const draft = await readRecord(
+    const draft = await this.readDraft(doc);
+    if (draft) doc.draft = draft;
+    return doc;
+  }
+  private readDraft(doc: Pick<Document, 'scopeId' | 'path'>) {
+    const rel = doc.path;
+    return readRecord(
       this.draftPath(doc),
       undefined,
       (value) => {
@@ -1282,8 +1294,6 @@ export class FileService {
         }),
       },
     );
-    if (draft) doc.draft = draft;
-    return doc;
   }
   private draftPath(doc: Pick<Document, 'scopeId' | 'path'>) {
     return draftFile(this.dataDir, doc.scopeId, doc.path);
@@ -1296,10 +1306,11 @@ export class FileService {
     pathInside(doc.path);
     await writeLocalJson(this.draftPath(doc), { text: doc.text, baseHash: doc.hash });
   }
-  async save(doc: Document): Promise<Document> {
+  async save(doc: Document, source: 'editor' | 'relink' = 'editor'): Promise<Document> {
     return this.queue.run(async () => {
       editableText(doc.text);
       if (classify(this.get(doc.scopeId), doc.path) === 'contents') {
+        if (source === 'relink') throw readOnlyNote(false);
         if (!this.cloud?.write)
           throw Error(
             t('このクラウド接続は読み取り専用です。', 'This cloud connection is read-only.'),
@@ -1311,18 +1322,29 @@ export class FileService {
         await fs.rm(this.draftPath(doc), { force: true });
         return this.read(doc.scopeId, doc.path);
       }
-      await this.writeDraft(doc);
+      // Automatic rewrites must never create a recovery draft or replace one
+      // the editor queued between the link scan and this save.
+      if (source === 'editor') await this.writeDraft(doc);
+      else {
+        const draft = await this.readDraft(doc);
+        if (draft && hash(draft.text) !== doc.hash) throw Error('Unsaved text');
+      }
       const filename = await this.resolve(doc.scopeId, doc.path);
       const before = await fs.readFile(filename);
-      if (hash(before) !== doc.hash)
-        throw Error(
-          t(
-            'CONFLICT: ディスク上でファイルが変更されました。下書きは保持されています。',
-            'CONFLICT: The file changed on disk. Your draft is kept.',
-          ),
-        );
+      const checkHash = (bytes: Buffer, message: string) => {
+        if (hash(bytes) === doc.hash) return;
+        if (source === 'relink') throw Error('CONFLICT: The file changed during the link update.');
+        throw Error(message);
+      };
+      checkHash(
+        before,
+        t(
+          'CONFLICT: ディスク上でファイルが変更されました。下書きは保持されています。',
+          'CONFLICT: The file changed on disk. Your draft is kept.',
+        ),
+      );
       if (hash(doc.text) !== doc.hash) {
-        if (await writeProtected(filename)) throw readOnlyNote();
+        if (await writeProtected(filename)) throw readOnlyNote(source === 'editor');
         // Retain the previous observed version against a racing external writer.
         await writeLocalFile(
           path.join(this.dataDir, `backup-${hash(before)}.txt`),
@@ -1330,13 +1352,13 @@ export class FileService {
         );
         const mode = (await fs.stat(filename)).mode;
         await replaceChecked(filename, doc.text, mode, async () => {
-          if (hash(await fs.readFile(filename)) !== doc.hash)
-            throw Error(
-              t(
-                'CONFLICT: 保存中にファイルが変更されました。下書きは保持されています。',
-                'CONFLICT: The file changed during the save. Your draft is kept.',
-              ),
-            );
+          checkHash(
+            await fs.readFile(filename),
+            t(
+              'CONFLICT: 保存中にファイルが変更されました。下書きは保持されています。',
+              'CONFLICT: The file changed during the save. Your draft is kept.',
+            ),
+          );
         });
       }
       await fs.rm(this.draftPath(doc), { force: true });
@@ -1903,8 +1925,12 @@ export class FileService {
           const text = await fs.readFile(filename, 'utf8');
           const original = movedPath({ from: to, to: from.path }, note)!;
           // A link into what was copied leads into the copy; any other to where it led.
-          const update = rewriteLinks(text, original, note, (link) =>
-            movedWith(from.path, link) ? undefined : link,
+          const update = rewriteNoteReferences(
+            text,
+            original,
+            note,
+            (link) => movedPath({ from: from.path, to }, link) ?? link,
+            layerRoots(this.get(id)),
           );
           if (update.links) await fs.writeFile(filename, update.text);
         }
@@ -2059,6 +2085,13 @@ export class FileService {
           (p) => copied.get(p) ?? p,
           layerRoots(this.get(ref.scopeId)),
         );
+        if (references.unsafe)
+          throw Error(
+            t(
+              'frontmatter の参照には単一行の文字列を指定してください。',
+              'Frontmatter references must be single-line strings.',
+            ),
+          );
         if (!rewriting && references.links)
           throw Error(
             t(

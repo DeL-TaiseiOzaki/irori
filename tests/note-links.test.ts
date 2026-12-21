@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { foldsCase, resolveLink } from '../src/host/links';
 import { SearchService, searchLimits } from '../src/host/search';
-import { linksTo, resolveNoteLink, samePath } from '../src/domain/note-links';
+import { linksTo, resolveNoteLink, rewriteLinks, samePath } from '../src/domain/note-links';
 import type { KnowledgeSearch } from '../src/domain/search';
 import { dispatchHost, type HostHandlers } from '../src/domain/host-requests';
 
@@ -218,6 +218,49 @@ test('A backlink is a Markdown link that resolves to the note, as a reader sees 
     '[prefix](target.md.bak)',
   ].join('\n');
   assert.deepEqual(linkingLines('wiki/topic.md', 'wiki/target.md', text), [1, 2, 3, 4, 5, 15]);
+});
+
+test('Backlinks and moves leave indented and quoted code examples alone', () => {
+  const lines = [
+    '\ufeff```',
+    '[example](a.md)',
+    '```',
+    'Paragraph',
+    '',
+    '    [example](a.md)',
+    '\t[example](a.md)',
+    '',
+    '[live](a.md)',
+    '> ```md',
+    '> [example](a.md)',
+    '> ```',
+    '> [live](a.md)',
+    '> > ~~~~',
+    '> > [example](a.md)',
+    '> [live](a.md)',
+    '>',
+    '>     [example](a.md)',
+    '> ```',
+    '> [example](a.md)',
+    '[live](a.md)',
+    '    [live](a.md)',
+    '- list',
+    '',
+    '    [live](a.md)',
+    '',
+    '      [example](a.md)',
+    '1. > ```',
+    '   > [example](a.md)',
+    '   > ```',
+    '   > [live](a.md)',
+  ];
+  const text = lines.join('\n');
+  const live = lines.flatMap((line, index) => (line.includes('[live]') ? [index + 1] : []));
+  assert.deepEqual(linkingLines('index.md', 'a.md', text), live);
+  assert.deepEqual(
+    rewriteLinks(text, 'index.md', 'index.md', (p) => (p === 'a.md' ? 'b.md' : undefined)),
+    { text: text.replaceAll('[live](a.md)', '[live](b.md)'), links: live.length },
+  );
 });
 
 test('A backlink is found however the editor or an agent wrote the destination', () => {

@@ -28,6 +28,7 @@ import type {
 import type { SchemaSettings } from '../src/domain/schema-settings';
 import type { GitConflict, GitDiff, GitIdentity, GitStatus } from '../src/domain/git';
 import type { NoteComment } from '../src/domain/comments';
+import type { KnowledgeSearch } from '../src/domain/search';
 import type { TrashedNote } from '../src/domain/note-operations';
 import { broughtChunkBytes } from '../src/domain/connections';
 import { copiedPiece, copiedTree, writeCopy } from '../src/host/copy-across';
@@ -114,6 +115,15 @@ test(
     assert.equal(
       (await remote.search(vault.scopeId, 'zebrafinch')).hits[0]?.path,
       'notes/train.md',
+    );
+    const searches = await Promise.all(
+      ['zebrafinch', 'finch-42'].map((query, i) =>
+        remote.forward<KnowledgeSearch>(vault.scopeId, 'search', [vault.scopeId, query, i + 1]),
+      ),
+    );
+    assert.deepEqual(
+      searches.map((result) => result.hits[0]?.path),
+      ['notes/train.md', 'notes/train.md'],
     );
     // A change made there reaches this device as the vault's own event.
     const before = events.length;
