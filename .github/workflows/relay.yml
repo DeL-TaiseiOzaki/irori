@@ -68,7 +68,7 @@ jobs:
         run: |
           missing=0
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "::error::The repository secret CLOUDFLARE_API_TOKEN is empty. Add an API token that can edit Workers scripts (and, for the custom domain, the irori-ai.com zone's Workers routes and DNS); see relay/README.md."
+            echo "::error::The repository secret CLOUDFLARE_API_TOKEN is empty. Add an API token that can edit Workers scripts (and, for the custom domain, Workers Routes on the irori-ai.com zone), with no client IP filtering; see relay/README.md."
             missing=1
           fi
           if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then

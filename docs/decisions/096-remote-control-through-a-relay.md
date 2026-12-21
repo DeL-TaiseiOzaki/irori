@@ -1,6 +1,7 @@
 # ADR 096 — Remote control through a relay
 
-Date: 2026-12-20. Status: implemented; proposed for merge.
+Date: 2026-12-20. Status: owner decision; implemented for 0.3.70, relay deployed
+2026-12-21.
 Supersedes in part [ADR 092](092-remote-control.md) (decisions 1, 2, 3 and 7:
 the listener, its address and port, the page it served, the pairing link and the
 HTTP transport) and [ADR 095](095-an-android-app-that-connects-directly.md)

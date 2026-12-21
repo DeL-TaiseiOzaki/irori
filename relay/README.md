@@ -141,8 +141,10 @@ by hand. Its `deploy` job runs only on that manual dispatch, after the checks pa
 `wrangler deploy` with two repository secrets:
 
 - `CLOUDFLARE_API_TOKEN`: an API token that may deploy Workers on the account (Cloudflare's
-  _Edit Cloudflare Workers_ template); for the custom domain it must also cover the
-  irori-ai.com zone.
+  _Edit Cloudflare Workers_ template); for the custom domain its Workers Routes permission
+  must also cover the irori-ai.com zone. Leave its client IP filtering empty: GitHub-hosted
+  runners change address, and a filtered token fails with `Cannot use the access token from
+  location` (code 9109).
 - `CLOUDFLARE_ACCOUNT_ID`: the account's ID.
 
 The job stops with an error when either secret is empty. The first deployment creates the
