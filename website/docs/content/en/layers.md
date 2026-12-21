@@ -45,7 +45,7 @@ An agent makes the same choices with `irori set <vault> --layers schema,contents
 
 Renaming a folder moves it and updates what points into it: links in the vault's notes, comments, drafts and connected folders. If links in some files could not be updated, irori says how many. The names are kept in the vault's `.irori/scope.json`, so everyone who opens the vault sees the same ones, and a change pulled from another computer applies at once.
 
-See [irori-templete](https://github.com/DeL-TaiseiOzaki/irori-templete) for a recommended structure. Creating a new vault does not automatically copy the entire template.
+See [irori-template](https://github.com/DeL-TaiseiOzaki/irori-template) for a recommended structure. Creating a new vault does not automatically copy the entire template.
 
 ## What agents use
 

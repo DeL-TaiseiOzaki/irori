@@ -532,7 +532,7 @@ button.save-state > i {
   --crepe-color-on-secondary: var(--ink);
   --crepe-color-inverse: var(--ink-solid);
   --crepe-color-on-inverse: var(--on-ink-solid);
-  --crepe-color-inline-code: var(--del-ink);
+  --crepe-color-inline-code: var(--ink);
   --crepe-color-error: var(--del-ink);
   --crepe-color-hover: var(--stage-2);
   --crepe-color-selected: var(--stage-3);
@@ -541,6 +541,12 @@ button.save-state > i {
   --crepe-shadow-2: var(--pop);
   --crepe-font-default: inherit;
   --crepe-font-title: inherit;
+}
+.document-editor .milkdown .milkdown-list-item-block .label-wrapper .unchecked {
+  --crepe-color-outline: var(--ink-2);
+}
+.document-editor .milkdown .milkdown-list-item-block .label-wrapper .checked {
+  --crepe-color-outline: var(--ink);
 }
 .document-editor .milkdown .ProseMirror {
   padding: 16px 48px;

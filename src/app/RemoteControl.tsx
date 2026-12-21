@@ -228,7 +228,7 @@ export function RemoteControlSettings() {
             </span>
             <p className="settings-description" id={`${switchId}-state`}>
               {online
-                ? t(`接続中・${status.relay}`, `Connected via ${status.relay}`)
+                ? t(`接続済み・${status.relay}`, `Connected via ${status.relay}`)
                 : status.state === 'connecting'
                   ? t(`${status.relay} に接続しています…`, `Connecting to ${status.relay}…`)
                   : status.state === 'failed'
@@ -320,7 +320,7 @@ export function RemoteControlSettings() {
             <div className="settings-row-text" style={{ overflowWrap: 'anywhere' }}>
               <strong className="settings-row-label remote-device-name">
                 {device.connected && (
-                  <i className="remote-live" aria-label={t('接続中', 'Connected')} />
+                  <i className="remote-live" aria-label={t('接続済み', 'Connected')} />
                 )}
                 {device.name}
               </strong>
@@ -331,7 +331,7 @@ export function RemoteControlSettings() {
                     `Paired ${shortWhen(device.pairedAt)}`,
                   ),
                   device.connected
-                    ? t('接続中', 'Connected')
+                    ? t('接続済み', 'Connected')
                     : device.lastSeenAt
                       ? t(
                           `最終接続 ${shortWhen(device.lastSeenAt)}`,

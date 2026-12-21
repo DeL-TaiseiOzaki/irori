@@ -202,8 +202,8 @@ function ConnectionForm({
           ) : !offered.length ? (
             <p className="settings-note">
               {t(
-                'このワークスペースには、この端末の vault がありません。',
-                'This workspace has no vault on this device.',
+                'このワークスペースには、このパソコンの vault がありません。',
+                'This workspace has no vault on this computer.',
               )}
             </p>
           ) : (
@@ -306,8 +306,8 @@ function ConnectionForm({
                 'Jobs run with your user permissions without asking. The CLI can also access files outside the selected vaults.',
               )
             : t(
-                '実行する CLI の承認と、この端末の設定に従います。vault の選択は CLI のファイルアクセスを隔離するものではありません。',
-                'Jobs follow the CLI’s approvals and this device’s settings. Selecting vaults does not isolate the CLI’s filesystem access.',
+                '実行する CLI の承認と、このパソコンの設定に従います。vault の選択は CLI のファイルアクセスを隔離するものではありません。',
+                'Jobs follow the CLI’s approvals and this computer’s settings. Selecting vaults does not isolate the CLI’s filesystem access.',
               )}
         </p>
       </label>
@@ -387,7 +387,7 @@ function ConnectionRow({
         <>
           <p className="settings-note">
             {t(
-              '接続ファイルは、この端末の CLI・MCP から使えます。',
+              '接続ファイルは、このパソコンの CLI・MCP から使えます。',
               'The connection file is available to the CLI and MCP on this computer.',
             )}
           </p>

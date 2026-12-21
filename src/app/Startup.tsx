@@ -317,7 +317,7 @@ export function RegisterSpace({
                           ? t('Gitリポジトリ', 'Git repository')
                           : info.kind === 'folder'
                             ? t('ローカルのKBフォルダ', 'Local KB folder')
-                            : t('確認が必要', 'Needs attention')}
+                            : t('要確認', 'Needs review')}
                     </strong>
                     {info.branch && (
                       <p>

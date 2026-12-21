@@ -178,7 +178,7 @@ The SSH vault host and the irori agent's vault creation go through the same
 service, so they behave the same on a host without Git.
 
 A vault with a commit and no remote shows **GitHub に公開…** (`gitPublish`),
-also offered by the creation form's **GitHub にもリポジトリを作成する**. irori runs
+also offered as **GitHub にも作成** on the start screen and **GitHub にもリポジトリを作る** in guided setup. irori runs
 the GitHub CLI with `GH_HOST=github.com` and prompts disabled:
 `gh api user` and `gh api user/orgs` list where the repository may go (without
 the `read:org` scope only the account itself), and `gh repo create

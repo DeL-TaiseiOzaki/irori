@@ -268,6 +268,7 @@ import {
   type LaneParts,
 } from '../domain/lanes';
 import { errorText } from './ErrorMessage';
+import { useAction } from './useAction';
 import { hostEvents } from './host-events';
 const host = window.irori;
 /** The host marks a file changed meanwhile with `CONFLICT:` for code to tell; a person reads the rest. */
@@ -645,7 +646,12 @@ function App() {
     },
     (error) => report(error),
   );
-  const [creatingNote, setCreatingNote] = useState(false);
+  const {
+    busy: creatingNote,
+    error: noteCreationError,
+    setError: setNoteCreationError,
+    run: createNote,
+  } = useAction();
   // An editable connected folder the next note goes into, instead of the active KB.
   const [cloudNoteTarget, setCloudNoteTarget] = useState<{ scopeId: string; directory: string }>();
   // A file or folder of knowledge or an editable connected folder being renamed, moved or deleted.
@@ -1858,6 +1864,8 @@ function App() {
   }, []);
   function closeNewNote() {
     setNewNote(false);
+    setNoteName('');
+    setNoteCreationError('');
     setNoteScopeId(undefined);
     setCloudNoteTarget(undefined);
   }
@@ -5658,11 +5666,10 @@ function App() {
             onSubmit={(e) => {
               e.preventDefault();
               if ((newNoteScope || cloudNoteTarget) && !creatingNote && !waitingForNotes) {
-                setCreatingNote(true);
-                void (async () => {
+                void createNote(async () => {
                   if (!(await save()))
                     throw Error(t('現在のノートが未保存です。', 'The current note is unsaved.'));
-                  return cloudNoteTarget
+                  const d = await (cloudNoteTarget
                     ? host.createCloudNote(
                         cloudNoteTarget.scopeId,
                         cloudNoteTarget.directory,
@@ -5673,19 +5680,14 @@ function App() {
                         noteName,
                         noteDirectory ?? defaultNoteDirectory,
                         chosenNoteType || undefined,
-                      );
-                })()
-                  .then((d) => {
-                    const target = workspaceSpaces.find((space) => space.scopeId === d.scopeId);
-                    if (target) setActive(target);
-                    show(d);
-                    closeNewNote();
-                    setNoteName('');
-                    bump(d.scopeId);
-                    focusCreated(d);
-                  })
-                  .catch(report)
-                  .finally(() => setCreatingNote(false));
+                      ));
+                  const target = workspaceSpaces.find((space) => space.scopeId === d.scopeId);
+                  if (target) setActive(target);
+                  show(d);
+                  closeNewNote();
+                  bump(d.scopeId);
+                  focusCreated(d);
+                });
               }
             }}
           >
@@ -5699,7 +5701,11 @@ function App() {
             <input
               aria-label={t('ノート名', 'Note name')}
               value={noteName}
-              onChange={(e) => setNoteName(e.target.value)}
+              disabled={creatingNote}
+              onChange={(e) => {
+                setNoteName(e.target.value);
+                setNoteCreationError('');
+              }}
               placeholder={t('ノート名', 'Note name')}
               required
             />
@@ -5713,9 +5719,12 @@ function App() {
                 <input
                   aria-label={t('保存先フォルダー', 'Destination folder')}
                   value={waitingForNotes ? '' : (noteDirectory ?? defaultNoteDirectory)}
-                  onChange={(event) => setNoteDirectory(event.target.value)}
+                  onChange={(event) => {
+                    setNoteDirectory(event.target.value);
+                    setNoteCreationError('');
+                  }}
                   maxLength={4096}
-                  disabled={waitingForNotes}
+                  disabled={creatingNote || waitingForNotes}
                   placeholder={
                     waitingForNotes
                       ? t('読み込み中…', 'Loading…')
@@ -5740,6 +5749,11 @@ function App() {
                   <option value="">{t('種類なし', 'No type')}</option>
                 </select>
               </label>
+            )}
+            {noteCreationError && (
+              <p className="entry-error" role="alert">
+                {noteCreationError}
+              </p>
             )}
             <div className="actions">
               <button type="button" disabled={creatingNote} onClick={closeNewNote}>

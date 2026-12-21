@@ -265,7 +265,9 @@ try {
   // A page without frontmatter offers to start one with the declared keys.
   await page.getByRole('button', { name: 'bare', exact: true }).click();
   await expect(editor).toContainText('素のページ');
-  await properties.getByRole('button', { name: '＋ プロパティを追加' }).click();
+  const firstProperty = properties.getByRole('button', { name: '＋ プロパティを追加' });
+  await expect(firstProperty).toHaveCSS('opacity', '1');
+  await firstProperty.click();
   await expect(properties.getByLabel('タイトル')).toHaveValue('bare');
   // The fold holds on the next page too.
   await expect(fold).toHaveAttribute('aria-expanded', 'false');

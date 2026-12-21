@@ -1265,6 +1265,14 @@
 }
 .agent-panel .composer-settings.full {
   background: var(--attn-soft);
+  color: var(--tx);
+}
+.composer-settings.full .composer-settings-caret,
+.composer-settings.full .composer-settings-model > i {
+  color: inherit;
+}
+.composer-settings.full .composer-settings-access {
+  color: color-mix(in srgb, var(--attn-tx) 70%, var(--tx));
 }
 .composer-settings-caret {
   flex: none;

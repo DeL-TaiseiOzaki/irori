@@ -373,7 +373,7 @@ try {
   await page.getByRole('button', { name: 'note', exact: true }).click();
   await expect.poll(() => authorship(page)).toContain('人が書いた行 2');
   await page.getByRole('button', { name: 'エージェント', exact: true }).click();
-  await expect(page.getByLabel('人の行を伝える', { exact: true })).not.toBeChecked();
+  await expect(page.getByLabel('人が書いた行を伝える', { exact: true })).not.toBeChecked();
   // An assistant reply is Markdown: it reaches the conversation as structure, not
   // as the characters the model wrote.
   await page.getByRole('combobox', { name: 'エージェント', exact: true }).selectOption('codex');

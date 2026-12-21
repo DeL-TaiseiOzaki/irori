@@ -53,6 +53,6 @@ irori は宣言をページに当てはめ、宣言と違うページを一覧�
 
 vault agent をオンにしている場合は、**vault agent** を押すと、宣言とページを一緒に見直す依頼が vault agent の入力欄に入ります。送信するまでは何も実行されません。
 
-[irori-templete](https://github.com/DeL-TaiseiOzaki/irori-templete) をもとにした vault では、**索引を更新**（まだ索引がなければ **索引を作成**）で各フォルダの `index.md` を書きます。索引には、サブフォルダ、続いて種類の見出しごとにページが説明付きで並びます。フォルダの説明は残り、索引に書いたほかの文章は置き換わります。共有するには索引をコミットします。vault agent は `irori index` で同じ更新ができます。
+[irori-template](https://github.com/DeL-TaiseiOzaki/irori-template) をもとにした vault では、**索引を更新**（まだ索引がなければ **索引を作成**）で各フォルダの `index.md` を書きます。索引には、サブフォルダ、続いて種類の見出しごとにページが説明付きで並びます。フォルダの説明は残り、索引に書いたほかの文章は置き換わります。共有するには索引をコミットします。vault agent は `irori index` で同じ更新ができます。
 
 以前の irori が作った `ontology/` フォルダは、もう読み書きしません。残っている場合は画面に表示されるので、削除してかまいません。

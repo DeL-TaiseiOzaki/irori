@@ -105,7 +105,7 @@ nothing is written inside the knowledge base.
 
 **名前・場所** keeps links correct across a rename or a move inside the
 knowledge layer. Before anything moves, the dialog states what will change —
-「参照元 2 件のノートにある 3 件のリンク」 — from the same scan that lists
+「参照元 2 件・リンク 3 件を更新」 — from the same scan that lists
 backlinks; the count is exact, since each referring note is read and its links
 counted, not its matching lines. **リンクも更新する** is on by default. With it
 off, the move preserves every byte as before, and a note with relative links

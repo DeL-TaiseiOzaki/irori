@@ -117,6 +117,8 @@ const written = [
   '- [X] done',
   '- [ ] todo',
   '',
+  'An inline `sample` here.',
+  '',
   'first line  ',
   'second line',
   '',
@@ -351,6 +353,10 @@ try {
   await expect(editor.locator('.math-inline').first()).toHaveText('$S = \\{1, 2\\}$');
   await expect(editor.locator('p', { hasText: 'price' })).toContainText('price $5 and $10.');
   await expect(editor.locator('p', { hasText: 'Entities' })).toContainText('Entities © & ');
+  const ink = await editor.evaluate((element) => getComputedStyle(element).color);
+  await expect(editor.locator('p code', { hasText: 'sample' })).toHaveCSS('color', ink);
+  await expect(editor.locator('.label-wrapper .checked svg')).toHaveCSS('fill', ink);
+  await expect(editor.locator('.label-wrapper .unchecked svg')).not.toHaveCSS('fill', ink);
   // A table without alignment shows none, so a copy of it has none either (#963).
   expect(
     await editor
