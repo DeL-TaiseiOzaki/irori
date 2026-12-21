@@ -55,14 +55,16 @@ requests are on GitHub and are not listed here.
   notifications. Since 0.3.70 every client reaches the desktop through irori's
   relay ([ADR 096](decisions/096-remote-control-through-a-relay.md)): a
   Cloudflare Worker in `relay/` that the owner deploys with the **Relay**
-  workflow to `relay.irori-ai.com`, and the browser page is served at
-  `irori-ai.com/remote/`. The native client is an Expo app in `mobile/`
-  ([ADR 095](decisions/095-an-android-app-that-connects-directly.md)), Android
-  first. Google Play release is prepared in
+  workflow to `relay.irori-ai.com` (first deployed 2026-12-21), and the browser
+  page is served at `irori-ai.com/remote/`. The native client is an Expo app in
+  `mobile/` ([ADR 095](decisions/095-an-android-app-that-connects-directly.md)),
+  Android first. Google Play release is prepared in
   [`mobile/store/PLAY.md`](../mobile/store/PLAY.md); the owner has the Play
-  Console app and the upload key. The relay's first deploy (Cloudflare
-  secrets, the irori-ai.com zone, the Workers Paid plan before public release),
-  the first Play upload and iOS wait for the owner.
+  Console app and the upload key. Waiting for the owner: trying a phone
+  through the deployed relay, a Play upload of an app built for the relay, the
+  Workers Paid plan before public release, iOS, and setting the irori-ai.com
+  records that GitHub Pages serves back to DNS only (they came into
+  Cloudflare proxied when the zone moved there).
 
 ## Not yet verified
 
@@ -85,9 +87,9 @@ requests are on GitHub and are not listed here.
   `GEMINI.md` and `.agents/rules` by itself is unconfirmed.
 - **Remote control on real phones and the deployed relay** (0.3.58, 0.3.70):
   pairing and operation were checked with Playwright's emulated iPhone and an
-  in-process or loopback relay only. The relay has not run on Cloudflare, and
-  neither iOS Safari, Android Chrome nor the Android app (ADR 095) has reached
-  a desktop through it.
+  in-process or loopback relay only. The relay runs on Cloudflare since
+  2026-12-21, but neither iOS Safari, Android Chrome nor the Android app
+  (ADR 095) has reached a desktop through it yet.
 - **Older gates.** Google consent and real Drive mounts, Japanese IME on an
   installed build, a real `gh` on github.com and real model runs on every CLI
   are tracked in [ACCEPTANCE](ACCEPTANCE.md) and the history. Check whether a
