@@ -35,7 +35,9 @@ import type {
 } from '../domain/types';
 import { entryNameError } from '../domain/connections';
 import {
+  destinationError,
   folderRefused,
+  nameConflict,
   namedError,
   noteNotDeleted,
   noteNotMoved,
@@ -852,13 +854,7 @@ export class FileService {
       );
       if (before && (before.isSymbolicLink() || !before.isDirectory())) throw notFolder;
       if (!before && after && (after.isSymbolicLink() || !after.isDirectory())) throw notFolder;
-      if (before && after && !sameEntry)
-        throw Error(
-          t(
-            '同じ名前のファイルかフォルダが既にあります。',
-            'A file or folder with that name already exists.',
-          ),
-        );
+      if (before && after && !sameEntry) throw nameConflict();
       const moved = before && layer === 'Knowledge_Base' ? await this.walk(from, previous) : [];
       const meta = await this.metadata(s.root);
       const original = await fs.readFile(meta, 'utf8');
@@ -1599,7 +1595,7 @@ export class FileService {
           );
         this.holdsNoBoundary(space, from);
       }
-      const destination = path.join(await parentOf(to), name);
+      const destination = path.join(await parentOf(to).catch(destinationError), name);
       const moved = info.isDirectory() ? await this.walk(actual, from) : [from];
       await renameEntry(actual, destination);
       // A kept draft follows its file.
@@ -1764,7 +1760,7 @@ export class FileService {
         );
       if (info.isDirectory()) this.holdsNoBoundary(space, from);
       const target = await this.knowledgeFolderOf(toId, directory);
-      const name = await freeName(target, path.posix.basename(from));
+      const name = await freeName(target, path.posix.basename(from), info.isDirectory());
       const to = directory ? `${directory}/${name}` : name;
       this.knowledgeEntry(toId, to);
       const destination = path.join(target, name);
@@ -2071,7 +2067,7 @@ export class FileService {
             ),
           );
       }
-      await this.noteDirectory(ref.scopeId, to === '.' ? '' : to);
+      await this.noteDirectory(ref.scopeId, to === '.' ? '' : to).catch(destinationError);
       // Exclusive publication must reject existing files, directories and aliases.
       if (
         await fs.lstat(destination).then(
@@ -2082,9 +2078,7 @@ export class FileService {
           },
         )
       )
-        throw Error(
-          t('移動先には既にファイルがあります。', 'A file already exists at the destination.'),
-        );
+        throw nameConflict();
       for (const asset of assets) {
         const oldRel = path.posix.join(from, asset);
         const newRel = path.posix.join(to, asset);
@@ -2117,7 +2111,7 @@ export class FileService {
         }
       }
       await this.existingNote(ref);
-      await this.noteDirectory(ref.scopeId, to === '.' ? '' : to);
+      await this.noteDirectory(ref.scopeId, to === '.' ? '' : to).catch(destinationError);
       // Flush copied bytes before removing the source. Directory-entry durability
       // still depends on the host filesystem; this is not a power-loss transaction.
       await writeExclusive(destination, source.doc.text, source.stat.mode).catch((error) => {

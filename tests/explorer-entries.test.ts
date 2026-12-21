@@ -44,6 +44,37 @@ async function fixture(t: TestContext) {
 
 const git = { userEmail: async () => 'person@example.com' };
 
+test('Copies number whole folder names and retain compound file extensions', async (t) => {
+  const { files, id, root, write, read } = await fixture(t);
+  const folder = 'Knowledge_Base';
+  await write('Knowledge_Base/v1.2/item.txt', 'kept');
+  await write('Knowledge_Base/archive.tar.gz', 'archive');
+  await write('Knowledge_Base/.env', 'hidden');
+  const copy = (name: string) => files.copyEntry(id, folder, path.join(root, folder, name), name);
+  assert.equal((await copy('v1.2')).name, 'v1.2 2');
+  assert.equal(await read('Knowledge_Base/v1.2 2/item.txt'), 'kept');
+  const imported = await files.createEntry(id, folder, {
+    kind: 'folder',
+    name: 'v1.2',
+    brought: true,
+  });
+  assert.equal(imported.name, 'v1.2 3');
+  assert.equal((await copy('archive.tar.gz')).name, 'archive 2.tar.gz');
+  assert.equal(await read('Knowledge_Base/archive 2.tar.gz'), 'archive');
+  assert.equal(await freeName(path.join(root, folder), '.env'), '.env 2');
+});
+
+test('A missing move destination is reported without the local path', async (t) => {
+  const { files, id, write, read } = await fixture(t);
+  const from = 'Knowledge_Base/file.txt';
+  await write(from, 'original');
+  await assert.rejects(files.moveEntry(id, from, 'Knowledge_Base/missing/file.txt'), {
+    code: 'ENOENT',
+    message: /^移動先のフォルダがありません。$/,
+  });
+  assert.equal(await read(from), 'original');
+});
+
 test('Knowledge takes new folders and files of any kind, never over an existing name', async (t) => {
   const { files, id, read, exists } = await fixture(t);
   const folder = await files.createEntry(id, 'Knowledge_Base', { kind: 'folder', name: '資料' });
