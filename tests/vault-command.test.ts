@@ -1,12 +1,14 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { iroriBridge } from '../src/agents/irori-bridge';
-import { commandLaunchers, ReportedError } from '../src/agents/command-bridge';
+import { commandLaunchers, loopbackServer, ReportedError } from '../src/agents/command-bridge';
 import { vaultOf, type Delegation } from '../src/agents/delegation';
 import { brainsCommandPreamble } from '../prompts';
 import { handOffCalls, handOffRun } from '../src/agents/hand-off-model';
@@ -220,6 +222,21 @@ test('the launchers run irori’s runtime as Node, quoting any path', () => {
   assert.match(windows, /"C:\\data\\100%%\\client\.cjs" %\*\r\n$/);
 });
 
+test('a bridge decodes split UTF-8 characters before applying its character limit', async (t) => {
+  let received = '';
+  const bridge = await loopbackServer(2, async (body, response) => {
+    received = body;
+    response.end();
+  });
+  t.after(bridge.close);
+  const bytes = Buffer.from('日本語');
+  const post = request(bridge.url, { method: 'POST' });
+  post.write(bytes.subarray(0, 1));
+  post.end(bytes.subarray(1));
+  await once(post, 'response');
+  assert.equal(received, '日本');
+});
+
 test('irori call reaches only its own run’s bridge and prints the report', posixOnly, async (t) => {
   const base = await temp(t);
   const asked: string[][] = [];
@@ -345,6 +362,16 @@ async function handOffs(t: TestContext) {
       .map((line) => JSON.parse(line));
   return { base, files, brains, id, root, service, events, run, log };
 }
+
+test('a hand-off names the definition that puts its prompt over the limit', async (t) => {
+  const { service, brains } = await handOffs(t);
+  const { root, scopeId } = brains[0];
+  const file = path.join(root, '.claude/agents/vault-agent.md');
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, '---\ndescription: Review.\n---\n' + 'x'.repeat(3000));
+  const task = { scopeId, agent: 'codex', access: 'full-access', task: 'y'.repeat(29000) } as const;
+  await assert.rejects(service.startHanded(task, {}), /vault-agent\.md.*32000/);
+});
 
 test(
   'the irori agent on the Antigravity CLI hands a vault to its agent with irori call (protocol fixture)',
