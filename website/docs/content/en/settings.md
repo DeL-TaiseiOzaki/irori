@@ -16,7 +16,7 @@ Open **Settings** in the app to see its parts listed at the left, in framed grou
 | Display | Layout | Reset panel sizes and workspace layout |
 | Agents | Shared | Access for new vault agent conversations, the shared Schema and the CLIs on this device |
 | Agents | irori agent | Its Schema folder and screen |
-| Agents | vault agent | Vault agent availability, model and thinking level for new conversations, and each vault's Schema |
+| Agents | vault agent | Vault agent availability, model and effort for new conversations, and each vault's Schema |
 | Agents | External tools | File access and agent requests for local CLI and MCP tools, and recent jobs ([External tools (irori-cli)](external-tools.md)) |
 | Agents | Remote control | Control from a phone, the address to listen on, paired devices ([Remote control (phone)](remote-control.md)) |
 | Automation | Routines | The JavaScript and Python runtimes |
@@ -42,14 +42,14 @@ Use **English / 日本語** at the top right of this site to open the correspond
 
 ## What the window shows
 
-irori's window shows what a note and a conversation need. A conversation's model, thinking level and access are chosen in one menu, opened from a button under the instruction box. Changes to **What the window shows** take effect immediately.
+irori's window shows what a note and a conversation need. A conversation's model, effort and access are chosen in one menu, opened from a button under the instruction box. Changes to **What the window shows** take effect immediately.
 
 | Where | Item | At first | While it is off |
 | --- | --- | --- | --- |
 | Instruction box menu | Access | On | New vault agent conversations use the choice under **Shared**. Full access always stays visible |
-| Instruction box menu | Model and thinking level | On | Uses the conversation's choices or the defaults for new conversations |
+| Instruction box menu | Model and effort | On | Uses the conversation's choices or the defaults for new conversations |
 | Instruction box | Skill | On | No skill goes with a request |
-| Instruction box | Share the person's lines | Off | The lines a person wrote are not told |
+| Instruction box | Share human-written lines | Off | The agent receives no information about which lines you wrote |
 | Column header | Add a column | Off | The button for adding another conversation column is hidden |
 | Side pane | Session board | On | The list of sessions is hidden |
 | Status bar | Branch | Off | — |
@@ -71,7 +71,7 @@ Open **Shared Schema** for the instructions, skills, rules and hooks available t
 
 Choose an **irori agent Schema folder** for each workspace. New agent terminals also open there. Choose where to keep temporary files with **Work in** in [irori mode](irori-mode.md).
 
-Choose **vault agent → Model and thinking level for new conversations** to open the current vault's settings. Select **Last choice** or **Fixed** per CLI. These choices stay on the device. See [AI agents](agents.md).
+Choose **vault agent → Model and effort for new conversations** to open the current vault's settings. Select **Last choice** or **Fixed** per CLI. These choices stay on the device. See [AI agents](agents.md).
 
 Turn on the vault agent with the switch under **vault agent**. It is off by default. Off hides the vault agents' columns and Schema, but hand-offs from the irori agent and routines still run a CLI inside the vault, with the vault's agent configuration. While it is on, each vault's Schema opens from there.
 
@@ -83,7 +83,7 @@ With **Updates → Check for updates automatically** on, installed copies check 
 
 Select a detected shell under **Terminal → Default local shell**. It applies to new local terminals. **Automatic** and unavailable choices use the first available shell. SSH connections use the host's login shell.
 
-To use JavaScript or Python in [routines](routines.md), turn on **JavaScript** or **Python** under **Routines**. Turning Python on downloads uv, and "Downloading and preparing uv…" shows until it is done. Choose the AI CLI at the top of the [AI panel](agents.md), and the model, thinking level and access in the menu under the instruction box.
+To use JavaScript or Python in [routines](routines.md), turn on **JavaScript** or **Python** under **Routines**. Turning Python on downloads uv, and "Downloading and preparing uv…" shows until it is done. Choose the AI CLI at the top of the [AI panel](agents.md), and the model, effort and access in the menu under the instruction box.
 
 ## Sign in to GitHub
 

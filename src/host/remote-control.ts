@@ -739,7 +739,7 @@ export class RemoteControlService {
     if (!this.host.isLocalVault(scopeId))
       problem(
         'NOT_FOUND',
-        t('その vault はこのデバイスにありません。', 'That vault is not on this device.'),
+        t('その vault はこのパソコンにありません。', 'That vault is not on this computer.'),
       );
   }
 
@@ -858,8 +858,8 @@ export class RemoteControlService {
         problem(
           'UNAVAILABLE',
           t(
-            `${agentNames[agent]} はこのデバイスで使えません。`,
-            `${agentNames[agent]} is not available on this device.`,
+            `${agentNames[agent]} はこのパソコンで使えません。`,
+            `${agentNames[agent]} is not available on this computer.`,
           ),
         );
       const conversationId = await this.host.createConversation(input.scopeId, agent);

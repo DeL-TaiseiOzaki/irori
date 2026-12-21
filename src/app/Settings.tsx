@@ -138,9 +138,9 @@ const windowAreaLabels: Record<WindowItemArea, readonly [string, string]> = {
 
 const windowItemLabels: Record<WindowItem, readonly [string, string]> = {
   access: ['アクセス', 'Access'],
-  model: ['モデルと思考量', 'Model and thinking level'],
+  model: ['モデルと思考量', 'Model and effort'],
   skill: ['スキル', 'Skill'],
-  personLines: ['人の行を伝える', "Share the person's lines"],
+  personLines: ['人が書いた行を伝える', 'Share human-written lines'],
   columns: ['列を追加', 'Add a column'],
   sessions: ['セッションボード', 'Session board'],
   branch: ['ブランチ', 'Branch'],
@@ -174,7 +174,7 @@ const labels = {
   },
   vaultAgent: {
     vaultAgent: ['vault agent を使う', 'Use vault agents'],
-    models: ['新しい会話のモデルと思考量', 'Model and thinking level for new conversations'],
+    models: ['新しい会話のモデルと思考量', 'Model and effort for new conversations'],
   },
   updates: {
     automatic: ['更新を自動で確認', 'Check for updates automatically'],
@@ -1450,11 +1450,12 @@ const partKeywords: Record<PartId, string> = {
   layout:
     'layout pane width height lane fold reset レイアウト レーン 折りたたみ パネル幅 高さ 配置をリセット',
   window:
-    'what the window shows toolbar status column session board branch skill model access 表示 画面に出すもの ツールバー セッション',
+    'what the window shows toolbar status column session board branch skill model access thinking level 人の行を伝える 表示 画面に出すもの ツールバー セッション',
   agents:
     'cli access permission shared schema 権限 確認 共通 新しい会話のアクセス access of a new conversation',
   'irori-agent': 'workspace folder schema setup ワークスペース 全体 作業フォルダ',
-  'vault-agent': 'schema skills instructions vault スキル 指示 既定のモデル 思考量 effort',
+  'vault-agent':
+    'schema skills instructions vault スキル 指示 既定のモデル 思考量 effort thinking level',
   routines: 'routines node uv automation run ルーティン 自動化 定期実行 スクリプト 実行環境',
   terminal: 'terminal shell ターミナル シェル bash zsh powershell cmd',
   'ssh-hosts': 'remote server ssh host リモート サーバー 接続',
