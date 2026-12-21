@@ -46,6 +46,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   }
   if (message.type === 'user') {
     send({type:'system',subtype:'init',session_id:'fixture-session'});
+    if (!process.argv.includes('bypassPermissions')) {
+      send({type:'control_request',request_id:'withdrawn',request:{subtype:'can_use_tool',tool_name:'Read',tool_use_id:'read',input:{file_path:'note.md'}}});
+      send({type:'control_cancel_request',request_id:'withdrawn'});
+    }
     send({type:'control_request',request_id:'fixture-question',request:{subtype:'can_use_tool',tool_name:'AskUserQuestion',tool_use_id:'fixture-tool',input:{questions:[{question:'Fixture question?',options:[{label:'Choice'}]}]}}});
   }
   if (message.type === 'control_response' && message.response.request_id === 'fixture-question') {
@@ -81,8 +85,12 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         resolve = finish;
       });
       let questions = 0;
+      let permission: string | undefined;
+      let withdrawn = false;
       let outcome: string | undefined;
       const service = new AgentService(files, (event) => {
+        if (event.type === 'permission') permission = event.requestId;
+        if (permission && event.resolved === permission && !questions) withdrawn = true;
         if (event.type === 'question') {
           questions++;
           service.respond(event.requestId!, true, { 'Fixture question?': 'Choice' });
@@ -99,6 +107,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       });
       await done;
       assert.equal(outcome, 'completed');
+      assert.equal(
+        withdrawn,
+        access === 'default',
+        'the CLI withdrew its permission before asking',
+      );
       assert.equal(questions, 1, 'full access never substitutes an answer to a user question');
       assert.equal(
         JSON.parse(await readFile(path.join(root, 'answer.json'), 'utf8')).response.updatedInput

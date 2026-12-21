@@ -1233,18 +1233,23 @@ export class AgentService {
     text: string,
     details: unknown,
     questions?: Question[],
-    extra: Partial<AgentEvent> = {},
+    { signal, ...extra }: Partial<AgentEvent> & { signal?: AbortSignal } = {},
   ): Promise<Reply> {
-    if (run.cancelled) return Promise.resolve({ allow: false });
+    if (run.cancelled || signal?.aborted) return Promise.resolve({ allow: false });
     // A question irori asks before the CLI starts is not the agent's doing.
     if (run.sending) run.progressed = true;
     // Notification hooks hear that the person is asked, as in Claude Code (ADR 058).
     run.hooks?.notification(text, questions ? 'elicitation_dialog' : 'permission_prompt');
     const requestId = randomUUID();
-    return new Promise((resolve) => {
+    // Claude Code can withdraw one request while the run continues.
+    const withdraw = () => {
+      if (this.requests.has(requestId)) this.respond(requestId, false);
+    };
+    return new Promise<Reply>((resolve) => {
       // Registered before it is published, since an answer can arrive at once.
       const pending = { run, event: undefined as unknown as AgentEvent, reply: resolve };
       this.requests.set(requestId, pending);
+      signal?.addEventListener('abort', withdraw);
       pending.event = this.publish(run, questions ? 'question' : 'permission', text, {
         requestId,
         details: shownRequest(JSON.stringify(details, null, 2)),
@@ -1252,7 +1257,7 @@ export class AgentService {
         ...extra,
       });
       this.record(run, pending.event);
-    });
+    }).finally(() => signal?.removeEventListener('abort', withdraw));
   }
   /**
    * The access a run takes: the irori agent's is always full access where its
@@ -1276,12 +1281,8 @@ export class AgentService {
   }
   /** Denies and forgets every request one run is waiting on, leaving other runs' requests alone. */
   private denyRequests(run: Run) {
-    for (const [id, pending] of [...this.requests]) {
-      if (pending.run !== run) continue;
-      this.requests.delete(id);
-      pending.reply({ allow: false });
-      this.publish(run, 'status', '', { resolved: id });
-    }
+    for (const [id, pending] of [...this.requests])
+      if (pending.run === run) this.respond(id, false);
   }
   /** Stops the runs in a space, or that of one of its conversations; with neither, every run. */
   async cancel(scopeId?: string, conversationId?: string) {
@@ -3758,7 +3759,9 @@ export class AgentService {
           child.stderr!.on('data', (b) => stderr.add(String(b)));
           return child as ChildProcessWithoutNullStreams;
         },
-        canUseTool: async (tool, input, options) => {
+        canUseTool: async (tool, input, { signal }) => {
+          const ask = (text: string, questions?: Question[]) =>
+            this.ask(run, text, input, questions, { signal });
           if (tool === 'AskUserQuestion') {
             // Claude Code always lets the person answer in words of their own.
             const questions: Question[] = (input.questions as any[]).map((q) => ({
@@ -3769,10 +3772,8 @@ export class AgentService {
               multiple: q.multiSelect === true,
               other: true,
             }));
-            const reply = await this.ask(
-              run,
+            const reply = await ask(
               t('Claude Code からの質問', 'Question from Claude Code'),
-              input,
               questions,
             );
             return reply.allow
@@ -3792,7 +3793,7 @@ export class AgentService {
           }
           // A question still goes to the person; a permission in full access does not.
           if (full) return { behavior: 'allow', updatedInput: input };
-          const reply = await this.ask(run, t(`${tool} の許可`, `Allow ${tool}`), input);
+          const reply = await ask(t(`${tool} の許可`, `Allow ${tool}`));
           return reply.allow
             ? { behavior: 'allow', updatedInput: input }
             : { behavior: 'deny', message: permissionDenied };
