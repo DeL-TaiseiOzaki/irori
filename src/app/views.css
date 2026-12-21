@@ -385,7 +385,7 @@ button.home-row:hover {
 .home-state.state-new,
 .home-state.state-A {
   background: var(--add-wash);
-  color: var(--add-ink);
+  color: color-mix(in srgb, var(--add-ink) 82%, var(--ink));
 }
 .home-state.state-D {
   background: var(--del-wash);
@@ -1329,6 +1329,12 @@ button.home-row:hover {
 .modal .layer-choice {
   margin: 15px 0;
 }
+/* Registration and vault settings use the stage palette, even under Hearth. */
+:is(.modal, .brain-sheet) .layer-choice .layer-kind,
+:is(.modal, .brain-sheet) .layer-choice .layer-icon.Knowledge_Base,
+.brain-sheet-layer .layer-icon.Knowledge_Base {
+  color: var(--ink);
+}
 .layer-choice .layer-icon.schema {
   color: var(--schema);
 }
@@ -1362,9 +1368,6 @@ button.home-row:hover {
   grid-column: 2 / -1;
   font-size: 12px;
   color: var(--del-ink);
-}
-.brain-sheet-layer .layer-icon.Knowledge_Base {
-  color: var(--know);
 }
 .brain-sheet-layer .layer-icon.contents {
   color: var(--cont);
