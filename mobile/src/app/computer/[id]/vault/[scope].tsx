@@ -1,7 +1,8 @@
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text } from 'react-native';
-import { L, when } from '../../../../core/i18n';
+import { L } from '../../../../core/i18n';
+import { elapsedLabel, pendingLabel } from '../../../../core/list-labels';
 import { Busy, ConnectionBanner, Empty, Idle, Row } from '../../../../ui/kit';
 import { useSession, useSessionState } from '../../../../ui/session';
 import { usePalette } from '../../../../ui/theme';
@@ -81,8 +82,8 @@ export default function Vault() {
             title={row.pinned ? `📌 ${row.title}` : row.title}
             meta={[
               session.agentName(row.agent),
-              when(row.updatedAt),
-              row.queued ? L(`待機 ${row.queued}`, `${row.queued} queued`) : '',
+              elapsedLabel(row.updatedAt, L),
+              pendingLabel(row.queued, L),
             ]
               .filter(Boolean)
               .join(' · ')}
