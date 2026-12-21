@@ -242,6 +242,7 @@ import { NoteComments, type CommentRequest } from './NoteComments';
 import { noteReviewFeedback } from '../../prompts';
 import { Backlinks } from './Backlinks';
 import { NoteChanges } from './NoteChanges';
+import { NoteConflict } from './NoteConflict';
 import { Rail, type BrainAiState } from './Rail';
 import { Settings } from './Settings';
 import { SchemaDialog } from './SchemaDialog';
@@ -1741,9 +1742,9 @@ function App() {
       )
         return;
       clearNoteError('read');
-      if (disk.hash !== now.doc.hash) {
+      if (disk.hash !== (now.external ?? now.doc).hash) {
         const latest = editor.current?.getText() ?? current.current.buffer;
-        if (latest !== now.doc.text) {
+        if (now.external || latest !== now.doc.text) {
           setBuffer(latest);
           setExternal(disk);
         } else displayDocument(disk);
@@ -1915,27 +1916,32 @@ function App() {
     };
     requestAnimationFrame(step);
   }
-  async function save(): Promise<boolean> {
+  async function save(reviewed?: Document): Promise<boolean> {
     if (saving.current) {
+      if (reviewed) return false;
       if (!(await saving.current)) return false;
       return save();
     }
     const now = current.current;
     if (!now.doc || now.doc.readOnly) return true;
-    if (now.external) return false;
+    // Only the explicit merge action supplies the version the person reviewed.
+    // Autosave, navigation and window close stay blocked until the write succeeds.
+    if (now.external !== reviewed || reviewed?.readOnly) return false;
+    const base = reviewed ?? now.doc;
     let text = editor.current?.getText() ?? now.buffer;
-    if (text === now.doc.text) return true;
+    if (!reviewed && text === base.text) return true;
     // A knowledge page names the person as its last change (ADR 015).
-    text = editor.current?.stamp?.() ?? text;
+    if (text !== base.text) text = editor.current?.stamp?.() ?? text;
     const operation = (async () => {
       try {
-        const saved = await host.save({ ...now.doc!, text });
+        const saved = await host.save({ ...base, text });
         if (
           current.current.doc?.scopeId === saved.scopeId &&
           current.current.doc?.path === saved.path
         ) {
           const latest = editor.current?.getText() ?? current.current.buffer;
-          current.current = { ...current.current, doc: saved, buffer: latest };
+          current.current = { doc: saved, buffer: latest, external: undefined };
+          if (reviewed) setExternal(undefined);
           setDoc(saved);
           setBuffer(latest);
           setStatus('');
@@ -4921,33 +4927,14 @@ function App() {
                       </div>
                     )}
                     {external && (
-                      <div className="conflict" role="alert">
-                        <strong>
-                          {t('外部でノートが変更されました。', 'The note changed outside irori.')}
-                        </strong>
-                        <div className="versions">
-                          <label>
-                            {t('あなたの編集', 'Your edit')}
-                            <pre>{buffer}</pre>
-                          </label>
-                          <label>
-                            {t('ディスク版', 'Disk version')}
-                            <pre>{external.text}</pre>
-                          </label>
-                        </div>
-                        <button onClick={() => displayDocument(external)}>
-                          {t('ディスク版を表示', 'Show the disk version')}
-                        </button>
-                        <button
-                          onClick={() => {
-                            setDoc(external);
-                            setExternal(undefined);
-                            setStatus(t('要確認', 'Needs review'));
-                          }}
-                        >
-                          {t('編集を維持して手動で統合', 'Keep the edit and merge manually')}
-                        </button>
-                      </div>
+                      <NoteConflict
+                        key={external.hash}
+                        buffer={buffer}
+                        disk={external.text}
+                        readOnly={!!doc?.readOnly || !!external.readOnly}
+                        onShowDisk={() => displayDocument(external)}
+                        onReplace={() => save(external)}
+                      />
                     )}
                     {doc?.draft && doc.draft.text !== doc.text && (
                       <div className="hint">

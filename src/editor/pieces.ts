@@ -1,3 +1,4 @@
+import type { Processor } from 'unified';
 import { inlineMath, writtenCharacter } from './as-written';
 
 /*
@@ -25,6 +26,20 @@ const writtenPieces = new RegExp(
 const literalSyntax = /\[\[|^>\s*\[!|^\s*<|^\s*:::|\$\$|\{[%{]|\[\^[^\]]{1,256}\]/m;
 /** Frontmatter at a note's start; an opening `---` followed by a blank line is a divider. */
 const frontmatterBlock = /^(?:---\n(?![ \t]*\n)[\s\S]*?\n---|\+\+\+\n[\s\S]*?\n\+\+\+)(?:\n|$)/;
+
+/**
+ * Parse only the Markdown body. An HTML block or fence inside the header can
+ * otherwise run past the closing delimiter and swallow the body. Blanking it
+ * keeps every line and offset in the original file, which the transforms read.
+ */
+export function remarkFrontmatter(this: Processor) {
+  const parse = this.parser!;
+  this.parser = (source, file) =>
+    parse(
+      source.replace(frontmatterBlock, (head) => head.replace(/[^\n]/g, ' ')),
+      file,
+    );
+}
 
 export type PieceKind = 'footnote' | 'wiki' | 'embed' | 'callout' | 'break' | 'math' | 'character';
 /** The pieces a note writes itself; the others are read as written (as-written.ts). */
@@ -140,16 +155,7 @@ export function preserveTree(tree: { children: unknown[] }, source: string) {
     const end = node.position?.end.offset ?? start;
     // Each block made here keeps its place in the text, so an unchanged one is
     // written back as that text (unchanged.ts).
-    if (frontmatter && start < frontmatter.length)
-      return start === 0
-        ? [
-            {
-              type: 'iroriLiteral',
-              value: frontmatter.trimEnd(),
-              position: { start: { offset: 0 }, end: { offset: frontmatter.trimEnd().length } },
-            },
-          ]
-        : [];
+    if (frontmatter && node.position && start < frontmatter.length) return [];
     const raw = source.slice(start, end);
     // Crepe serializes empty paragraphs as HTML breaks; display document spacing.
     if (/^<br\s*\/?>(?:\s*)$/i.test(raw.trim()))
@@ -162,6 +168,14 @@ export function preserveTree(tree: { children: unknown[] }, source: string) {
       return [node];
     return [{ type: 'iroriLiteral', value: raw, position: node.position }];
   });
+  if (frontmatter) {
+    const value = frontmatter.trimEnd();
+    tree.children.unshift({
+      type: 'iroriLiteral',
+      value,
+      position: { start: { offset: 0 }, end: { offset: value.length } },
+    });
+  }
 }
 
 /**

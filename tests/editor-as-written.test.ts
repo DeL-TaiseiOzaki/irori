@@ -9,6 +9,7 @@ import { readAsWritten, type WrittenNode } from '../src/editor/as-written';
 import {
   preserveTree,
   readPiece,
+  remarkFrontmatter,
   typedPieces,
   writingStyle,
   type Mdast,
@@ -22,7 +23,10 @@ import { keepEnding, noteStyle, writeBreak, writeRoot, writeText } from '../src/
 // again, as an edit inside it writes it; blocks an edit does not touch keep their
 // text (Unchanged, below).
 
-const parser = unified().use(remarkParse).use(remarkGfm, { singleTilde: false });
+const parser = unified()
+  .use(remarkParse)
+  .use(remarkGfm, { singleTilde: false })
+  .use(remarkFrontmatter);
 const decode = (reference: string) =>
   (parser.parse(reference) as unknown as WrittenNode).children?.[0]?.children?.[0]?.value ??
   reference;
@@ -62,6 +66,32 @@ function rewrite(source: string) {
     .stringify({ type: 'root', children: (tree.children as Mdast[]).map(asHtml) } as never);
   return keepEnding(String(written), source);
 }
+
+test('HTML and fences in frontmatter cannot swallow the Markdown below it (#498)', () => {
+  for (const head of [
+    '---\nsummary: |\n  <p>Hello</p>\n---\n',
+    '---\ncode: |\n  ```\n  x\n---\n',
+    '+++\nsummary = """\n~~~\n案📖\n"""\n+++\n',
+  ]) {
+    const body = '## Title ##\n\nBody text with [[link]] and &amp;.\n';
+    const source = head + body;
+    const nodes = read(source).children!;
+    assert.deepEqual(
+      nodes.map((node) => node.type),
+      ['iroriLiteral', 'heading', 'paragraph'],
+    );
+    assert.equal(nodes[0].value, head.trimEnd());
+    assert.equal(nodes[1].position?.start.offset, head.length);
+    assert.deepEqual(nodes[1].data?.iroriWritten, { setext: false, closeAtx: true });
+    assert.deepEqual(pieces(nodes[2]), ['[[link]]', '&amp;']);
+    assert.equal(rewrite(source), head + '\n' + body);
+  }
+  // An opening divider followed by a blank line is still Markdown.
+  assert.deepEqual(
+    read('---\n\nFirst\n\n---\n\nSecond').children!.map((node) => node.type),
+    ['thematicBreak', 'paragraph', 'thematicBreak', 'paragraph'],
+  );
+});
 
 test('A note is written back as written when every block is written again', () => {
   const source = [
@@ -282,6 +312,7 @@ test('The end of a note stays as it was opened (#960)', () => {
 const schema = new Schema({
   nodes: {
     doc: { content: 'block+' },
+    irori_literal: { group: 'block', content: 'text*' },
     paragraph: { group: 'block', content: 'text*' },
     heading: { group: 'block', content: 'text*' },
     bullet_list: { group: 'block', content: 'text*' },
@@ -299,6 +330,24 @@ const serialize = (nodes: Node[]) =>
           : node.textContent,
     )
     .join('\n\n')}\n`;
+
+test('An edit preserves the exact header and adjacent title when the header contains a fence', () => {
+  const head = '---\ncode: |\n  ```\n  sample\n---';
+  const source = head + '\n# Title\n\nBody text\n';
+  const opened = schema.node('doc', null, [
+    block('irori_literal', head),
+    block('heading', 'Title'),
+    block('paragraph', 'Body text'),
+  ]);
+  const ranges = openedBlocks(read(source) as never, opened, source)!;
+  const unchanged = new Unchanged(opened, source, ranges, serialize);
+  const edited = schema.node('doc', null, [
+    opened.child(0),
+    opened.child(1),
+    block('paragraph', 'Body edited'),
+  ]);
+  assert.equal(unchanged.write(edited), source.replace('Body text', 'Body edited'));
+});
 
 test('Blocks an edit did not touch keep their text; edited ones are written again', () => {
   const source = 'Title\n=====\n\nFirst  para\n\n* item\n\n\n\nLast &amp; one';

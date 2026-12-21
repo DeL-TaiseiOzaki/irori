@@ -41,7 +41,7 @@ const commentIcon =
   '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/></svg>';
 import type { NoteAuthorship } from '../domain/knowledge';
 import { EditorView, GutterMarker, gutter, ViewPlugin } from '@codemirror/view';
-import { EditorState, Compartment } from '@codemirror/state';
+import { EditorState, Compartment, Transaction } from '@codemirror/state';
 import { HighlightStyle } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { basicSetup } from 'codemirror';
@@ -198,6 +198,8 @@ export interface EditorSelection {
   line?: number;
 }
 export interface EditorHandle {
+  /** Mirror a save-time metadata change without making it an undo step. */
+  replaceSourceHead(before: string, after: string): void;
   /** Focuses an exact source line while preserving the undo history. */
   focusSourceLine(line: number): boolean;
   getText(): string;
@@ -386,6 +388,28 @@ export function Editor({
     ref,
     () => ({
       getText: () => snapshot.current(),
+      replaceSourceHead: (before, after) => {
+        const view = source.current;
+        if (!view) return;
+        // CodeMirror counts a line break as one position, including in CRLF files.
+        const oldHead = before.replace(/\r\n/g, '\n');
+        const newHead = after.replace(/\r\n/g, '\n');
+        let from = 0,
+          end = 0;
+        while (from < oldHead.length && oldHead[from] === newHead[from]) from++;
+        while (
+          end < Math.min(oldHead.length, newHead.length) - from &&
+          oldHead.at(-1 - end) === newHead.at(-1 - end)
+        )
+          end++;
+        const insert = newHead
+          .slice(from, newHead.length - end)
+          .replace(/\n/g, view.state.lineBreak);
+        view.dispatch({
+          changes: { from, to: oldHead.length - end, insert },
+          annotations: Transaction.addToHistory.of(false),
+        });
+      },
       focusSourceLine: (line) => {
         const view = source.current;
         if (!view || line < 1 || line > view.state.doc.lines) return false;
@@ -410,7 +434,6 @@ export function Editor({
     if (!root.current) return;
     let dead = false;
     let ready = false;
-    let userEdited = false;
     const scroller = root.current.closest<HTMLElement>('.document-scroll');
     const remembered = restorePosition ? readingPositions.get(positionKey, mode) : undefined;
     let top = remembered?.top ?? 0;
@@ -617,27 +640,12 @@ export function Editor({
     const element = document.createElement('div');
     root.current.append(element);
     const encoding = documentEncoding(initial.current);
-    const markEdited = () => {
-      userEdited = true;
-    };
     const writer = markdownWriter<import('@milkdown/kit/prose/model').Node>(
       initial.current,
       encoding.restore,
     );
     const written = (ctx: import('@milkdown/kit/ctx').Ctx) =>
       writer.text(ctx.get(editorViewCtx).state.doc, ctx.get(serializerCtx));
-    const keyboard = (event: KeyboardEvent) => {
-      if (
-        event.key === 'Backspace' ||
-        event.key === 'Delete' ||
-        event.key === 'Enter' ||
-        ((event.ctrlKey || event.metaKey) && ['b', 'i', 'z', 'y'].includes(event.key.toLowerCase()))
-      )
-        markEdited();
-    };
-    const toolbar = (event: PointerEvent) => {
-      if ((event.target as Element).closest('button,[role=menuitem]')) markEdited();
-    };
     // A plain click in an editor puts the cursor in the link's text, so following it
     // takes the modifier a code editor uses for the same gesture. The knowledge base's
     // pages link to each other by relative path, and the host resolves what is there.
@@ -673,10 +681,6 @@ export function Editor({
     };
     element.addEventListener('click', followLink, true);
     element.addEventListener('click', zoom);
-    for (const event of ['beforeinput', 'paste', 'drop'])
-      element.addEventListener(event, markEdited, true);
-    element.addEventListener('keydown', keyboard, true);
-    element.addEventListener('pointerdown', toolbar, true);
     const chrome = editorChrome();
     const crepe = new CrepeBuilder({ root: element, defaultValue: encoding.body })
       .addFeature(cursor)
@@ -724,7 +728,6 @@ export function Editor({
                   'Images cannot be pasted into this note.',
                 ),
               );
-            markEdited();
             return await onUpload(file);
           } catch (error) {
             onError?.(error);
@@ -818,38 +821,39 @@ export function Editor({
           return new Plugin({
             view: () => ({
               update: (view, previous) => {
-                if (ready && !dead && userEdited && !view.state.doc.eq(previous.doc)) {
-                  if (!writer.slow) publish();
-                  else {
-                    clearTimeout(pending);
-                    waiting ||= performance.now();
-                    pending = window.setTimeout(
-                      publish,
-                      performance.now() - waiting > 2000 ? 0 : 300,
-                    );
-                  }
+                // Check the document itself. Keymaps, checkboxes and block controls
+                // can all change it without a corresponding text input event.
+                if (!ready || dead || view.state.doc.eq(previous.doc)) return;
+                if (!writer.slow) publish();
+                else {
+                  clearTimeout(pending);
+                  waiting ||= performance.now();
+                  pending = window.setTimeout(
+                    publish,
+                    performance.now() - waiting > 2000 ? 0 : 300,
+                  );
                 }
-                if (
-                  ready &&
-                  !dead &&
-                  !view.state.doc.eq(previous.doc) &&
-                  richFindKey.getState(view.state)?.query
-                )
-                  foundChanged.current();
+                if (richFindKey.getState(view.state)?.query) foundChanged.current();
               },
               destroy: () => clearTimeout(pending),
             }),
           });
         }),
       );
-    snapshot.current = () => (ready && userEdited ? crepe.editor.action(written) : initial.current);
+    snapshot.current = () => (ready ? crepe.editor.action(written) : initial.current);
     void crepe
       .create()
       .then(() => {
         if (dead) void crepe.destroy();
         else {
+          crepe.editor.action((ctx) => {
+            const view = ctx.get(editorViewCtx);
+            // Let Crepe append its trailing paragraph before recording the opened
+            // document. A later selection or copy must not turn it into an edit.
+            view.dispatch(view.state.tr.setMeta('addToHistory', false));
+            writer.open(view.state.doc);
+          });
           ready = true;
-          crepe.editor.action((ctx) => writer.open(ctx.get(editorViewCtx).state.doc));
           crepe.setReadonly(readOnly);
           if (remembered)
             crepe.editor.action((ctx) => {
@@ -1040,10 +1044,6 @@ export function Editor({
       const wasReady = ready;
       ready = false;
       element.remove();
-      for (const event of ['beforeinput', 'paste', 'drop'])
-        element.removeEventListener(event, markEdited, true);
-      element.removeEventListener('keydown', keyboard, true);
-      element.removeEventListener('pointerdown', toolbar, true);
       element.removeEventListener('click', zoom);
       setZoomed(undefined);
       if (wasReady) void crepe.destroy();

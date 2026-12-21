@@ -1,5 +1,5 @@
 import { $node, $remark } from '@milkdown/kit/utils';
-import { preserveTree, readPiece } from './pieces';
+import { preserveTree, readPiece, remarkFrontmatter } from './pieces';
 import { keepLineEndings, mixedLineEndings } from '../domain/line-diff';
 
 /** Unsupported blocks stay visible and editable as literal text in the document. */
@@ -70,7 +70,11 @@ export const inlinePiece = $node('irori_inline', () => ({
 
 export const preserveBlocks = $remark(
   'irori-preservation',
-  () => () => (tree, file) => preserveTree(tree, String(file)),
+  () =>
+    function () {
+      remarkFrontmatter.call(this);
+      return (tree, file) => preserveTree(tree, String(file));
+    },
 );
 export function documentEncoding(text: string) {
   const bom = text.startsWith('\uFEFF') ? '\uFEFF' : '';
