@@ -433,6 +433,8 @@ export class FileService {
     workPlace?(scopeId: string): Promise<{ path: string; target: string } | undefined>;
     /** The folders and repositories the vault's records connect, linked on this device or not. */
     localDeclarations?(scopeId: string): Promise<unknown[]>;
+    /** Disconnect links under roots that an incoming Git declaration retires. */
+    suspend?(scopeId: string, removedRoots: string[]): Promise<string[]>;
   };
   private spaces: Space[] = [];
   private bindings: { root: string; scopeId: string }[] = [];
@@ -774,6 +776,10 @@ export class FileService {
       const contents = await this.contentsPaths(next);
       if (others.some((other) => contents.some((c) => within(c, other.root))))
         throw Error('A space cannot be registered inside contents (including aliases)');
+      // Remove our links while their old roots are still declared. Folders renamed
+      // on another device stay disconnected until this device reconnects (ADR 024).
+      const removed = s.contents.filter((root) => !next.contents.includes(root));
+      if (removed.length) await this.cloud?.suspend?.(id, removed);
       this.spaces = this.spaces.map((item) => (item.scopeId === id ? next : item));
       this.registrationsChanged();
       return next;

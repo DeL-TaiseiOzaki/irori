@@ -162,6 +162,13 @@ export const otherWorkspace = () =>
 export const notYours = () =>
   t('この会話は別の持ち主のものです。', 'This conversation belongs to someone else.');
 const noConversation = () => t('この会話はありません。', 'This conversation no longer exists.');
+/** A conversation lost its file. Device write errors must still be retried. */
+class LostHistory extends Error {}
+function historyFileError(error: NodeJS.ErrnoException): never {
+  if (['ENOENT', 'ENOTDIR', 'ELOOP', 'EISDIR'].includes(error.code ?? ''))
+    throw new LostHistory(noConversation(), { cause: error });
+  throw error;
+}
 const notQueued = () =>
   t('この指示は送信待ちにありません。', 'This instruction is not in the queue.');
 export const stopBeforeDeleting = () =>
@@ -404,6 +411,8 @@ export class ConversationStore {
   /** Ids given to new conversations that have not had an instruction yet. */
   private reserved = new Map<string, { owner: string; agent: AgentId; workspace?: string }>();
   private buffers = new Map<string, StoredEvent[]>();
+  /** Ignore late output while the run whose history disappeared is stopping. */
+  private lost = new Set<string>();
   /** Conversations whose file is known to end with a newline. */
   private terminated = new Set<string>();
   /**
@@ -422,7 +431,7 @@ export class ConversationStore {
   constructor(
     dataDir: string,
     private device: DeviceIdentity,
-    private onError: (error: unknown) => void = () => {},
+    private onError: (error: unknown, conversationId?: string) => void = () => {},
     folder = dataSessionsFolder(dataDir),
   ) {
     this.folder = folder;
@@ -451,8 +460,8 @@ export class ConversationStore {
   }
   private async checkedFile(id: string) {
     const file = this.file(id);
-    if (!(await fs.lstat(file)).isFile())
-      throw Error(
+    if (!(await fs.lstat(file).catch(historyFileError)).isFile())
+      throw new LostHistory(
         t(
           '会話のファイルが通常のファイルではありません。',
           'The conversation file is not an ordinary file.',
@@ -615,6 +624,7 @@ export class ConversationStore {
    */
   private async writeMeta(meta: ConversationMeta, events?: string) {
     const value = conversationMeta.parse(meta);
+    if (this.lost.has(value.id)) throw new LostHistory(noConversation());
     const kept =
       events === undefined
         ? await this.withEvents(value.id, async (handle, size, start) => {
@@ -623,9 +633,12 @@ export class ConversationStore {
             return rest;
           })
         : Buffer.from(events);
+    // Only a new conversation supplies an empty set of events explicitly. A
+    // metadata update must never recreate a deleted file with just a header.
+    if (kept === undefined) throw new LostHistory(noConversation());
     await writeLocalFile(
       this.file(value.id),
-      Buffer.concat([Buffer.from(sessionHeader(value)), kept ?? Buffer.alloc(0)]),
+      Buffer.concat([Buffer.from(sessionHeader(value)), kept]),
     );
     this.metas.set(value.id, value);
     // The events moved with a first line of another length.
@@ -722,10 +735,12 @@ export class ConversationStore {
     use: (handle: fs.FileHandle, size: number, start: number) => Promise<T>,
   ): Promise<T | undefined> {
     const file = this.file(id);
-    const stat = await ifExists(fs.lstat(file));
+    const stat = await ifExists(fs.lstat(file)).catch(historyFileError);
     if (!stat) return undefined;
-    if (!stat.isFile()) throw Error('The conversation file is not a regular file');
-    const handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    if (!stat.isFile()) throw new LostHistory('The conversation file is not a regular file');
+    const handle = await fs
+      .open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+      .catch(historyFileError);
     try {
       const head = await readHead(handle, stat.size);
       return await use(handle, stat.size, head?.start ?? stat.size);
@@ -797,10 +812,9 @@ export class ConversationStore {
     if (!lines.length) return;
     const file = await this.checkedFile(id);
     let text = lines.map(jsonLine).join('');
-    const handle = await fs.open(
-      file,
-      constants.O_RDWR | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0),
-    );
+    const handle = await fs
+      .open(file, constants.O_RDWR | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0))
+      .catch(historyFileError);
     try {
       if (!this.terminated.has(id)) {
         const { size } = await handle.stat();
@@ -1146,6 +1160,7 @@ export class ConversationStore {
   }
   /** Buffers an event of a run in progress; it is written within 250 ms. */
   event(id: string, event: AgentEvent) {
+    if (this.lost.has(id)) return;
     const line = storedLine(event);
     const buffer = this.buffers.get(id) ?? [];
     if (line.type !== 'text') buffer.push(line);
@@ -1177,6 +1192,14 @@ export class ConversationStore {
     try {
       await this.append(id, lines);
     } catch (error) {
+      if (error instanceof LostHistory) {
+        this.buffers.delete(id);
+        this.terminated.delete(id);
+        this.counted.delete(id);
+        if (this.states.get(id)?.active) this.lost.add(id);
+        this.onError(error, id);
+        throw error;
+      }
       // Kept for the next attempt, ahead of what arrived meanwhile.
       this.buffers.set(id, [...lines, ...(this.buffers.get(id) ?? [])]);
       throw error;
@@ -1186,22 +1209,41 @@ export class ConversationStore {
     clearTimeout(this.timer);
     this.timer = undefined;
     return Promise.all(
-      [...this.buffers.keys()].map((id) => this.queued(id, () => this.drain(id))),
+      [...this.buffers.keys()].map((id) =>
+        this.queued(id, () => this.drain(id)).catch((error) => {
+          if (!(error instanceof LostHistory)) throw error;
+        }),
+      ),
     ).then(() => {});
   }
   /** Writes the run's last events and its end before the end is reported. */
   finish(id: string, event: AgentEvent, vaults: string[] = [], native?: NativePoint) {
     return this.queued(id, async () => {
-      await this.drain(id);
-      await this.append(id, [{ ...storedLine(event), ...(native && { native }) }]);
-      const meta = await this.meta(id);
-      await this.writeMeta({
-        ...meta,
-        updatedAt: this.now(),
-        vaults: [...new Set([...meta.vaults, ...vaults])],
-      });
+      let failure: LostHistory | undefined;
+      try {
+        if (this.lost.has(id)) throw new LostHistory(noConversation());
+        await this.drain(id);
+        await this.append(id, [{ ...storedLine(event), ...(native && { native }) }]);
+        const meta = await this.meta(id);
+        await this.writeMeta({
+          ...meta,
+          updatedAt: this.now(),
+          vaults: [...new Set([...meta.vaults, ...vaults])],
+        });
+      } catch (error) {
+        if (!(error instanceof LostHistory)) throw error;
+        this.lost.delete(id);
+        failure = error;
+      }
+      // Even when the history is gone, release the run and keep queued instructions.
       const state = this.states.get(id);
       if (state?.active) await this.writeState({ ...state, active: undefined });
+      if (failure) {
+        // Do not select a vanished conversation for the next run. Its workspace
+        // must still be known while the person has pending messages to cancel.
+        if (!state?.queued.length) this.metas.delete(id);
+        throw failure;
+      }
     });
   }
   private update(id: string, change: (meta: ConversationMeta) => ConversationMeta) {
@@ -1395,6 +1437,7 @@ export class ConversationStore {
       for (const map of [this.metas, this.damagedMetas, this.damagedStates, this.states])
         map.delete(id);
       this.buffers.delete(id);
+      this.lost.delete(id);
       this.terminated.delete(id);
       this.counted.delete(id);
       this.reserved.delete(id);

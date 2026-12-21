@@ -13,7 +13,13 @@ import {
 import { githubCloneURL, isBranchName, repositoryFolder, type GitBranches } from '../domain/git';
 import type { RepositoryGit } from './repositories';
 import { ownContents, ownLayer, owner, within } from '../domain/scopes';
-import { isMissing, readLocalJson, writeLocalFile, writeLocalJson } from '../host/local-json';
+import {
+  ifPresent,
+  isMissing,
+  readLocalJson,
+  writeLocalFile,
+  writeLocalJson,
+} from '../host/local-json';
 import { draftFile, editableText, hash, readDocument } from '../host/files';
 import { destinationError, namedError } from '../host/file-errors';
 import { copyEntryInto, renameEntry, writeNewEntry } from '../host/entries';
@@ -81,7 +87,7 @@ class FolderMissing extends Error {}
  */
 export type WaitTiming = { first: number; longest: number; nudge: number };
 const waitTiming: WaitTiming = { first: 5_000, longest: 120_000, nudge: 2_000 };
-type Waiting = { scopeId: string; mountId: string; delay: number; tried: number; due: number };
+type Waiting = FolderAttachment & { delay: number; tried: number; due: number };
 type Mounted = {
   attachment: FolderAttachment;
   /** Where the connection appears: `contents/<name>` in its vault. */
@@ -291,24 +297,16 @@ export class CloudService {
     const record = mounted.attachment;
     const binding = await this.localBinding(record.scopeId, record.mountId);
     const target = binding && (await this.localTarget(binding.path).catch(() => undefined));
-    const link = await fs.lstat(mounted.entry).catch(() => undefined);
-    if (
-      target &&
-      target !== mounted.target &&
-      link?.isSymbolicLink() &&
-      link.dev === mounted.link.device &&
-      link.ino === mounted.link.inode
-    )
-      await this.unlink(record, mounted.target);
+    if (target && target !== mounted.target) await this.unlink(record, mounted.target, mounted);
     await this.link(record).catch(() => {});
     return this.mounted.has(key);
   }
   /** Waits for a connection's folder: looks again after a delay that doubles each time, up to a limit. */
-  private wait(key: string, scopeId: string, mountId: string) {
+  private wait(key: string, record: FolderAttachment) {
     const before = this.waiting.get(key);
     const delay = before ? Math.min(before.delay * 2, this.timing.longest) : this.timing.first;
     const now = Date.now();
-    this.waiting.set(key, { scopeId, mountId, delay, tried: now, due: now + delay });
+    this.waiting.set(key, { ...record, delay, tried: now, due: now + delay });
     this.states.set(key, {
       state: 'waiting',
       detail: t(
@@ -361,7 +359,7 @@ export class CloudService {
           () => false,
         ));
       if (binding && !there) {
-        this.wait(key, item.scopeId, item.mountId);
+        if (this.waiting.get(key) === item) this.wait(key, item);
         continue;
       }
       await this.mutate(async () => {
@@ -382,11 +380,23 @@ export class CloudService {
     this.schedule();
     for (const scopeId of linked) this.onLinked?.(scopeId);
   }
-  private async parent(record: Pick<Attachment, 'scopeId' | 'contentsRoot'>, create = false) {
+  private async parent(
+    record: Pick<Attachment, 'scopeId' | 'contentsRoot'>,
+    mode: 'existing' | 'create' | 'cleanup' = 'existing',
+  ) {
     const space = await this.files.get(record.scopeId);
-    if (!space.contents.includes(record.contentsRoot))
+    if (!space.contents.includes(record.contentsRoot)) {
+      // A pull may have removed the root. Cleanup must leave the old path alone.
+      if (mode === 'cleanup') return undefined;
       throw Error('Declared contents root required');
+    }
     let current = space.root;
+    if (mode === 'cleanup') {
+      // The registered vault is a real path. Never follow a replacement alias to its links.
+      const actual = await ifPresent(fs.realpath(current));
+      if (!actual) return undefined;
+      if (path.relative(current, actual) !== '') throw Error('Path alias crosses a space boundary');
+    }
     for (const part of record.contentsRoot.split('/')) {
       if (!part || part === '.' || part === '..' || part.includes('\\'))
         throw Error('Invalid contents root');
@@ -402,7 +412,7 @@ export class CloudService {
         stat = await fs.lstat(current);
       } catch (error) {
         if (!isMissing(error)) throw error;
-        if (!create) return undefined;
+        if (mode !== 'create') return undefined;
         await fs.mkdir(current, { mode: 0o700 });
         stat = await fs.lstat(current);
       }
@@ -964,7 +974,7 @@ export class CloudService {
   }
   /** Whether the link at `entry` leads to `target`. */
   private async pointsTo(entry: string, target: string) {
-    const value = await fs.readlink(entry).catch(() => undefined);
+    const value = await ifPresent(fs.readlink(entry));
     if (value === undefined) return false;
     // Windows reports a junction's target with its \\?\ prefix.
     const normal = (item: string) => {
@@ -1000,7 +1010,7 @@ export class CloudService {
     try {
       const target = await this.localTarget(binding.path);
       const folder = await fs.lstat(target);
-      const entry = path.join((await this.parent(record, true))!, record.name);
+      const entry = path.join((await this.parent(record, 'create'))!, record.name);
       const existing = await fs.lstat(entry).catch((error) => {
         if (!isMissing(error)) throw error;
         return undefined;
@@ -1037,7 +1047,7 @@ export class CloudService {
       this.stopWaiting(key);
     } catch (error) {
       if (made) await fs.unlink(made).catch(() => {});
-      if (error instanceof FolderMissing) return this.wait(key, scopeId, mountId);
+      if (error instanceof FolderMissing) return this.wait(key, record);
       this.stopWaiting(key);
       this.states.set(key, { state: 'error', detail: (error as Error).message });
       throw error;
@@ -1065,18 +1075,25 @@ export class CloudService {
       throw changed();
   }
   /** Removes irori's link to a local folder; anything that replaced it stays. */
-  private async unlink(record: FolderAttachment, target: string) {
-    const entry = path.join((await this.parent(record))!, record.name);
-    const info = await fs.lstat(entry).catch((error) => {
-      if (!isMissing(error)) throw error;
-      return undefined;
-    });
-    if (info?.isSymbolicLink() && (await this.pointsTo(entry, target))) await fs.unlink(entry);
+  private async unlink(record: FolderAttachment, target: string, mounted?: Mounted) {
+    const parent = await this.parent(record, 'cleanup');
+    if (!parent) return;
+    const entry = path.join(parent, record.name);
+    const info = await ifPresent(fs.lstat(entry));
+    if (!info?.isSymbolicLink()) return;
+    if (
+      mounted &&
+      (entry !== mounted.entry ||
+        info.dev !== mounted.link.device ||
+        info.ino !== mounted.link.inode)
+    )
+      return;
+    if (await this.pointsTo(entry, target)) await ifPresent(fs.unlink(entry));
   }
   /** Removes a link a stop without disconnecting left behind, before a rename or removal. */
   private async dropStaleLink(record: FolderAttachment) {
     const binding = await this.localBinding(record.scopeId, record.mountId);
-    if (binding && (await this.parent(record))) await this.unlink(record, binding.path);
+    if (binding) await this.unlink(record, binding.path);
   }
   /**
    * Where a vault's connected folders appear, as paths inside it, for CLI agents to be
@@ -1164,16 +1181,19 @@ export class CloudService {
     return this.mutate(() => this.unmount(scopeId, mountId));
   }
   /**
-   * Disconnects every connected or waiting folder of a vault before its contents
-   * folder is renamed (ADR 024), and returns which they were, for `resume` to link again.
+   * Disconnects connected or waiting folders before a contents rename (ADR 024),
+   * optionally only in roots removed by a pull. Returns their IDs for `resume`.
    */
-  suspend(scopeId: string) {
+  suspend(scopeId: string, removedRoots?: string[]) {
     return this.mutate(async () => {
       const ids = [
         ...[...this.mounted.values()].map((item) => item.attachment),
         ...this.waiting.values(),
       ]
-        .filter((item) => item.scopeId === scopeId)
+        .filter(
+          (item) =>
+            item.scopeId === scopeId && (!removedRoots || removedRoots.includes(item.contentsRoot)),
+        )
         .map((item) => item.mountId);
       for (const mountId of ids) await this.unmount(scopeId, mountId);
       return ids;
@@ -1554,16 +1574,14 @@ export class CloudService {
   private async unmount(scopeId: string, mountId: string) {
     const key = this.key(scopeId, mountId);
     const mounted = this.mounted.get(key);
+    const waiting = this.waiting.get(key);
     if (mounted) {
-      await this.unlink(mounted.attachment, mounted.target);
+      await this.unlink(mounted.attachment, mounted.target, mounted);
       this.mounted.delete(key);
-    } else if (this.waiting.has(key)) {
-      // A link left from before it began to wait goes too, as a disconnect would take it.
+    } else if (waiting) {
+      // A pull may already have changed the on-disk declaration. Only clean up the old link.
+      await this.dropStaleLink(waiting);
       this.stopWaiting(key);
-      const record = (await this.localDeclarations(scopeId)).find(
-        (item) => item.mountId === mountId,
-      );
-      if (record) await this.dropStaleLink(record);
     }
     this.states.set(key, { state: 'disconnected' });
   }
@@ -1808,6 +1826,7 @@ export class CloudService {
         await this.unmount(mounted.attachment.scopeId, mounted.attachment.mountId);
     } catch (error) {
       this.stopping = false;
+      this.schedule();
       throw error;
     }
   }

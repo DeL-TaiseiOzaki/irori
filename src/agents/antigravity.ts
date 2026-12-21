@@ -89,6 +89,9 @@ export async function runAntigravity(ctx: NativeContext) {
     if (value !== own || value === saved) return;
     saved = value;
     saving = saving.then(() => ctx.saveSession(value));
+    // Observe a failed save while the CLI is still running. Awaiting the same
+    // promise after it exits reports the original failure to this run.
+    void saving.catch(() => child.kill());
   };
   let streamed = false;
   let result: Record<string, unknown> | undefined;

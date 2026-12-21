@@ -676,12 +676,13 @@ export class AgentService {
       pruneAntigravityHookFolders(files.dataDir, live),
     ]);
     void pruneCodexRoles(files.dataDir, (id) => this.runs.has(id)).catch(() => {});
-    // An unwritable history is a whole-device fault, so every run stops.
+    // A lost session file stops its own run. Device write failures affect every run.
     this.conversations = new ConversationStore(
       files.dataDir,
       this.device,
-      () => {
+      (_error, conversationId) => {
         for (const run of [...this.runs.values()]) {
+          if (run.ended || (conversationId && run.conversationId !== conversationId)) continue;
           this.publish(run, 'error', historyUnsaved());
           void this.stop(run);
         }
