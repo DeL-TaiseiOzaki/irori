@@ -842,6 +842,10 @@ export class ConversationStore {
           ? { origin: 'hand-off' as const, handedBy: meta.handedBy.conversationId }
           : {}),
       running: !!state?.active,
+      ...(meta.owner.kind === 'irori-agent' &&
+        state?.active && {
+          activeVaultIds: [...(state.active.input.brains ?? [])],
+        }),
       queued: state?.queued.length ?? 0,
     };
   }

@@ -189,7 +189,6 @@ export function AgentColumn({
   onStatus,
   onCreateYou,
   onYouFolderChanged,
-  onStarted,
 }: {
   column: DockColumn;
   /** 1 for the first column; later columns keep their own composer drafts. */
@@ -264,8 +263,6 @@ export function AgentColumn({
   onCreateYou: () => Promise<void>;
   /** The workspace chose another folder for the irori agent, or the default again. */
   onYouFolderChanged: () => void;
-  /** An irori column's run began with these vaults handed to it. */
-  onStarted?: (brains: string[]) => void;
 }) {
   // The column sits behind a memo boundary, so it follows the language itself.
   useLanguage();
@@ -706,7 +703,6 @@ export function AgentColumn({
       } else {
         setQueuePaused(false);
         followConversation.current = true;
-        if (irori) onStarted?.(brains);
         await shared.launch(scopeId, target?.id, () => host.start(input));
       }
       attachments.clear();

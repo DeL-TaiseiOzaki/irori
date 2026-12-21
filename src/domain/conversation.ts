@@ -171,6 +171,8 @@ export interface ConversationSummary {
   /** For a hand-off: the irori agent's conversation that handed it (ADR 069). */
   handedBy?: string;
   running: boolean;
+  /** Vaults handed to the irori agent's current run, independent of queued and earlier turns. */
+  activeVaultIds?: string[];
   queued: number;
 }
 /** A conversation whose metadata could not be read: it can only be deleted. */

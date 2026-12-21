@@ -413,7 +413,6 @@ interface DockActions {
   setEffortChoice: Dispatch<SetStateAction<Record<string, string>>>;
   setAccessChoice: Dispatch<SetStateAction<Record<string, AgentAccess>>>;
   setColumnStatus: Dispatch<SetStateAction<Record<string, { sending: boolean; queued: number }>>>;
-  setHanded: Dispatch<SetStateAction<string[] | undefined>>;
 }
 
 /**
@@ -624,7 +623,6 @@ const DockColumnView = memo(function DockColumnView({
       }
       onCreateYou={act.createYou}
       onYouFolderChanged={act.youFolderChanged}
-      onStarted={act.setHanded}
     />
   );
 });
@@ -1289,7 +1287,6 @@ function App() {
     // A file pointed at is shown once; the screen opened again starts at its instructions.
     if (level !== 'you' && youPointed) setYouPointed(undefined);
   }, [level, you?.state, youPointed]);
-  const yourAiRunning = !!you && runningScopes.includes(you.id);
   // The shared Schema's skills join each vault's own in its composer; its own,
   // retired ones among them, win (ADR 027).
   const sharedSkillRead = useResource(() => host.skills(sharedSchemaId), [you?.state], {
@@ -1412,15 +1409,6 @@ function App() {
       pendingReview.current.placed(false);
   }, [active?.scopeId, columns, vaultAgent]);
   useEffect(() => () => pendingReview.current?.placed(false), []);
-  // The brains handed to your AI's run in progress; unknown after a reload, when
-  // the workspace's brains count as handed.
-  const [handed, setHanded] = useState<string[]>();
-  useEffect(() => {
-    if (!yourAiRunning) setHanded(undefined);
-  }, [yourAiRunning]);
-  function heldByYou(scopeId: string) {
-    return yourAiRunning && (handed ?? workspace?.scopeIds ?? []).includes(scopeId);
-  }
   // Any run in the vault on show holds what irori itself would change there.
   const running = !!active && runningScopes.includes(active.scopeId);
   /** Whether a conversation's run waits for the person's answer. */
@@ -1462,6 +1450,18 @@ function App() {
       refresh: you ? (tabRevisions[you.id] ?? 0) : 0,
     },
   );
+  // Every workspace shares the irori agent's ID. The active turns in this
+  // workspace tell us which vaults to mark, even after switching tabs or windows.
+  const { yourAiRunning, heldByYou } = useMemo(() => {
+    const vaults = new Set<string>();
+    let running = false;
+    for (const row of yourRows.data ?? []) {
+      if (isDamaged(row) || !row.running) continue;
+      running = true;
+      for (const id of row.activeVaultIds ?? []) vaults.add(id);
+    }
+    return { yourAiRunning: running, heldByYou: (id: string) => vaults.has(id) };
+  }, [yourRows.data]);
   useEffect(() => {
     if (!yourKey || !yourRows.data) return;
     // A column of another vault's dock may show the irori agent too.
@@ -3425,7 +3425,6 @@ function App() {
     setEffortChoice,
     setAccessChoice,
     setColumnStatus,
-    setHanded,
   });
   // A reply's paths open on this stage, or the irori agent's files on its screen. The
   // folders they may be in are the workspace's vaults, their connected folders and the
@@ -3786,7 +3785,7 @@ function App() {
           : runningScopes.includes(scopeId) || heldByYou(scopeId)
             ? 'running'
             : 'idle',
-    [waitingScopes, runningScopes, yourAiRunning, handed, workspace?.scopeIds],
+    [waitingScopes, runningScopes, heldByYou],
   );
   const settings = useMemo(
     () => (

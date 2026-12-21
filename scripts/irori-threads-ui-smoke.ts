@@ -160,6 +160,8 @@ try {
   page.on('pageerror', (error) => errors.push(String(error)));
   page.setDefaultTimeout(20000);
   const rail = page.getByRole('navigation', { name: 'vault' });
+  const vaultRing = (name: string) =>
+    rail.getByRole('button', { name: new RegExp('^' + name) }).locator('.rail-ring');
   const open = async (name: string) => {
     await page.locator('.workspace-card').filter({ hasText: name }).click();
     await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
@@ -367,6 +369,7 @@ try {
   expect((await titled(first.id, 'second thread'))?.running).toBe(true);
   await release(youRoot, 'two');
   await expect.poll(async () => (await titled(first.id, 'second thread'))?.running).toBe(false);
+  await expect(vaultRing('Alpha')).toHaveCount(1);
   await tabs.getByRole('tab', { name: /second thread/ }).click();
   await expect(column(1).getByRole('log')).toContainText('reply to second thread hold:two');
   await expect(center(1)).toHaveValue('');
@@ -417,6 +420,9 @@ try {
   await column(1).getByRole('button', { name: '列を追加' }).click();
   await expect(column(2)).toBeVisible();
   await settled(first.id);
+  // Leave a run in First while a second workspace starts and finishes its own.
+  await send(column(1), 'irori agent への指示', 'background hold:firstWorkspace');
+  await expect(vaultRing('Alpha')).toHaveCount(1);
   await goHome();
   await open('Second');
   await expect(column(1)).toBeVisible();
@@ -425,11 +431,20 @@ try {
   await expect(column(1).getByRole('tablist', { name: '開いている会話' })).toHaveCount(0);
   await expect(center(1)).toHaveValue('');
   await expect(center(1).locator('option')).toHaveText(['Workspace', 'Beta · Vault']);
-  await send(column(1), 'irori agent への指示', 'second workspace');
+  await expect(vaultRing('Beta')).toHaveCount(0);
+  await send(column(1), 'irori agent への指示', 'second workspace hold:secondWorkspace');
+  await expect(vaultRing('Beta')).toHaveCount(1);
+  await release(youRoot, 'secondWorkspace');
   await expect(column(1).getByRole('log')).toContainText('reply to second workspace');
   await settled(second.id);
+  await expect(vaultRing('Beta')).toHaveCount(0);
+  await expect(rail.getByRole('button', { name: 'Beta・AI 待機' })).toBeVisible();
   await goHome();
   await open('First');
+  await expect(vaultRing('Alpha')).toHaveCount(1);
+  await release(youRoot, 'firstWorkspace');
+  await settled(first.id);
+  await expect(vaultRing('Alpha')).toHaveCount(0);
   await expect(column(2)).toBeVisible();
   await expect(column(1).getByRole('log')).toContainText('after the stop');
   await expect(column(1).getByRole('log')).not.toContainText('second workspace');
@@ -609,9 +624,15 @@ try {
     [youRoot, 'one'],
     [youRoot, 'two'],
     [youRoot, 'steer'],
+    [youRoot, 'firstWorkspace'],
+    [youRoot, 'secondWorkspace'],
     [roots.Alpha, 'vault'],
     [roots.Alpha, 'vaultsteer'],
   ])
     await release(folder, name);
+  await app
+    .windows()[0]
+    ?.evaluate(() => window.irori.cancel())
+    .catch(() => {});
   await app.close();
 }
