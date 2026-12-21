@@ -150,7 +150,7 @@ npm start
 ## Related projects
 
 - [irori-cli](https://github.com/DeL-TaiseiOzaki/irori-cli): the standalone CLI, stdio MCP server and local packages for calling irori from external tools on the same computer.
-- [irori-templete](https://github.com/DeL-TaiseiOzaki/irori-templete): the recommended template for a vault (knowledge base) used in irori.
+- [irori-template](https://github.com/DeL-TaiseiOzaki/irori-template): the recommended template for a vault (knowledge base) used in irori.
 
 ## License
 

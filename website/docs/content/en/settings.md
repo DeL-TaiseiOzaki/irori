@@ -28,7 +28,7 @@ Type a label in English or Japanese into **Filter settings**. For example, **.en
 
 ## Language, theme, and notes
 
-Under **Language and theme**, select **日本語** or **English**. This changes irori's interface text. It does not translate your notes or AI instructions. Choose the theme from **Match system**, **Hearth**, **Light**, or **Dark**. The start screen's footer also has a language switch, named in the other language: **日本語** or **English**. A new installation starts in English.
+Under **Language and theme**, select **日本語** or **English**. This changes irori's interface text. It does not translate your notes or AI instructions. Choose the theme from **Match system**, **Hearth**, **Light**, or **Dark**. On first launch, the setup guide opens in English and asks you to choose a language. After leaving the guide, you can also switch languages at the foot of the start screen.
 
 Under **Notes**, choose the Markdown font (system, sans-serif, rounded, serif, textbook, or monospace), the text size (14 to 20 px), the line spacing, and the side margins. The sample at the top shows each choice at once. Display changes do not alter the Markdown files.
 

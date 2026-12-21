@@ -24,11 +24,9 @@ source, Japanese IME or the owner's installation behavior.
 
 ## Assistant
 
-The conversation occupies the panel below a compact heading. New-conversation
-intent is a heading action; it starts a fresh native conversation on the next
-send and can be cancelled without losing the composer. Existing display history
-is retained. Session continuation/reset, CLI version and diagnostics live in
-the **会話と接続の設定** menu, which supports keyboard dismissal.
+Use **新しい会話** in the agent panel header to start a conversation.
+The first send starts a fresh CLI session. Existing conversations remain in
+the history.
 
 The composer shows the active KB, the selected note when it belongs to that KB,
 and explicitly added reference sources. Agent selection sits beside sending.

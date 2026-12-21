@@ -36,8 +36,8 @@ The installed app checks for updates shortly after startup and about once an hou
 
 ## First launch
 
-A new installation starts in English. To switch to Japanese, choose **日本語** at the foot of the start screen; **Settings → Language and theme** changes it later.
+The setup guide opens in English on first launch. Choose **English** or **日本語** in **Language**. Next, choose whether to use **Git**. If you use Git, follow **Tools** to prepare it. Then add a **vault**. You can change the language later in **Settings → Language and theme**.
 
-If you [saved your environment on GitHub](settings.md#section-7) from another computer, sign in with `gh`, then choose **Restore from GitHub** on the start screen. It brings back your vaults, workspaces and settings together.
+If you [saved your environment on GitHub](settings.md#section-7) from another computer, choose **Set up later** in the guide. On the start screen, select **Restore from GitHub** and sign in with `gh` if prompted. It brings back your vaults, workspaces and settings together.
 
 Continue with the [quickstart](quickstart.md).

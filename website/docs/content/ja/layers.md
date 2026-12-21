@@ -45,7 +45,7 @@ Schema と Contents のフォルダ以外にある、vault 自身のファイル
 
 フォルダの名前を変えると、irori はフォルダを移し、ノートのリンク・コメント・下書き・接続したフォルダを新しい場所に合わせます。リンクを更新できなかったファイルがあれば、その数が表示されます。名前は vault の `.irori/scope.json` に入るので、その vault を開く人には同じ名前で表示されます。別のコンピューターでの変更を Pull すると、すぐに反映されます。
 
-おすすめの構成は[irori-templete](https://github.com/DeL-TaiseiOzaki/irori-templete)を参照できます。新規 vault を作る操作だけで、そのテンプレート全体がコピーされるわけではありません。
+おすすめの構成は[irori-template](https://github.com/DeL-TaiseiOzaki/irori-template)を参照できます。新規 vault を作る操作だけで、そのテンプレート全体がコピーされるわけではありません。
 
 ## AI が使うもの
 
