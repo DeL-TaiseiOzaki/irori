@@ -19,9 +19,9 @@ Deleting a conversation removes irori's saved copy and the files attached to it;
 
 ## Edit and branch
 
-Point at one of your messages and use the pencil, **この指示を編集してやり直す** (edit and go on from here), to correct a sent message and send it again. Sending hides what followed it, and the conversation goes on from just before it. It is not available while the conversation runs or has queued instructions.
+Point at one of your messages and use the pencil, **Edit this message and go on from it**, to correct a sent message and send it again. Sending hides what followed it, and the conversation goes on from just before it. It is not available while the conversation runs or has queued instructions.
 
-**ここから分岐** (branch from here), beside **完了** at the end of a run, copies the conversation up to there into a new conversation and opens it as a tab. The original stays as it was.
+**Branch from here**, beside **Completed** at the end of a run, copies the conversation up to there into a new conversation and opens it as a tab. The original stays as it was.
 
 Claude Code and Codex branch their own session from that point too. Other CLIs continue in a new session that receives the conversation so far. Files the agent changed are not restored; use Git to undo them if needed.
 
@@ -29,7 +29,7 @@ Claude Code and Codex branch their own session from that point too. Other CLIs c
 
 Each conversation runs one instruction at a time, and several conversations can run at once. Instructions sent during a run wait in that conversation's queue. irori does not coordinate conversations running in the same vault: two that change the same file can overwrite each other.
 
-When an instruction cannot wait, press **今すぐ送る** (send now) beside it in the queue. Claude Code and Codex take it at their next step without stopping the running work. An instruction with attached files, one whose skill, model or other choices differ from the run's, and any instruction on another CLI stop the run and are then sent.
+When an instruction cannot wait, press **Send now** beside it in the queue. Claude Code and Codex take it at their next step without stopping the running work. An instruction with attached files, one whose skill, model or other choices differ from the run's, and any instruction on another CLI stop the run and are then sent.
 
 A failed or stopped run pauses the queue. Sending another instruction continues it, oldest first; **Resume sending** does the same. Instructions survive a restart. A run whose completion could not be confirmed is never automatically repeated.
 

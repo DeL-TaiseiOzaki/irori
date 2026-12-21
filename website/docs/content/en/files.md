@@ -15,9 +15,10 @@ description: Read PDFs, Office documents, images, and code alongside your notes,
 | Images                                                       | Image viewer          |
 | Code and other text files                                    | Editor, highlighted   |
 | Google Docs, Sheets, Slides (`.gdoc`, `.gsheet`, `.gslides`) | Their own application |
-| Archives, media, and other binary files                      | Their own application |
+| MP4, M4V, WebM, MOV | Video player in irori |
+| Archives, audio, and other binary files                      | Their own application |
 
-Office, PDF, and image viewers accept files up to 100 MiB. Rendering may differ from the original application. A spreadsheet shows its sheet tabs in a row along the bottom of the grid.
+Office, PDF, image, and video viewers accept files up to 100 MiB. Rendering may differ from the original application. A spreadsheet shows its sheet tabs in a row along the bottom of the grid.
 
 Code and other text files, such as `.py`, `Makefile`, or `.gitignore`, open in the editor highlighted for their language when they are UTF-8 text up to 2 MiB; otherwise they open in their own application. Google Docs, Sheets, and Slides files hold only the document's ID, so irori opens them in their application; see [Google Drive](drive.md).
 

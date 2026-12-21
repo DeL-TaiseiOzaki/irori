@@ -3,7 +3,8 @@
 Date: 2026-09-23. The owner wants editor conveniences shown or hidden together
 with one button, while ordinary native CLI capabilities remain available.
 
-**コード支援 ON / OFF** sits in the document toolbar. It controls the existing
+**コード支援** is a checkbox in the document’s **…** menu and is also available
+in Settings. It controls the existing
 CodeMirror assistance in source files and fenced code blocks inside Markdown:
 syntax coloring, line numbers, folding controls, active-line emphasis, bracket
 assistance and available language completions. Source files select a language

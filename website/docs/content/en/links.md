@@ -53,6 +53,6 @@ A relation's `to` is `page` for any page, `url` for a URL, or a list of types. A
 
 When the vault agent is on, **vault agent** writes a request into its instruction box to review the declaration against the pages with you. Nothing is sent until you send it.
 
-In a vault built on [irori-templete](https://github.com/DeL-TaiseiOzaki/irori-templete), **Update indexes** (**Create indexes** before any exist) writes each folder's `index.md`: its subfolders, then its pages under their type's heading, each with its description. A folder's own description is kept; other text in an index is replaced. Commit the indexes to share them. A vault agent can update them with `irori index`.
+In a vault built on [irori-template](https://github.com/DeL-TaiseiOzaki/irori-template), **Update indexes** (**Create indexes** before any exist) writes each folder's `index.md`: its subfolders, then its pages under their type's heading, each with its description. A folder's own description is kept; other text in an index is replaced. Commit the indexes to share them. A vault agent can update them with `irori index`.
 
 An `ontology/` folder made by an earlier version of irori is no longer read or written. The view says when one is there, and you can delete it.

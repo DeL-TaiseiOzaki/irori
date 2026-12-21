@@ -166,7 +166,7 @@ npm start
 ## 関連プロジェクト
 
 - [irori-cli](https://github.com/DeL-TaiseiOzaki/irori-cli)：同じ端末の外部ツールや MCP クライアント（Claude Desktop・ChatGPT など）から irori を使うための CLI とローカルパッケージです。
-- [irori-templete](https://github.com/DeL-TaiseiOzaki/irori-templete)：irori で使う vault（知識ベース）のおすすめテンプレートです。
+- [irori-template](https://github.com/DeL-TaiseiOzaki/irori-template)：irori で使う vault（知識ベース）のおすすめテンプレートです。
 
 ## ライセンス
 
