@@ -351,6 +351,10 @@ const columnNumber = (columnId: string) =>
  */
 const slot = (columnId: string, ownerKey: string) =>
   columnNumber(columnId) === 1 ? ownerKey : `${ownerKey}#${columnId}`;
+async function loadRunningRows(scopeId: string, workspaceId?: string) {
+  const rows = await host.agentConversations(scopeId, workspaceId);
+  return rows.filter((row): row is ConversationSummary => !isDamaged(row) && row.running);
+}
 /**
  * Where a dock column keeps the references it sends: under the vault whose columns
  * it is among, since each vault keeps its own (ADR 021 D2), so another vault's
@@ -1441,59 +1445,43 @@ function App() {
   const refreshConversations = useCallback((scopeId: string) => {
     setTabRevisions((all) => ({ ...all, [scopeId]: (all[scopeId] ?? 0) + 1 }));
   }, []);
-  const tabRows = useResource(() => host.agentConversations(active!.scopeId), [active?.scopeId], {
+  function restoreRunningTabs(rows: ConversationSummary[], scopeId: string, workspaceId?: string) {
+    const key = workspaceId ? yourKey : scopeId;
+    if (!key) return;
+    // The first tab slot is shared. Extra columns in any vault may show the irori agent.
+    const docks = workspaceId ? [...yourColumns, ...Object.values(columnSets).flat()] : columns;
+    const open = new Set(docks.flatMap(({ id }) => tabsOf(slot(id, key)).map((tab) => tab.id)));
+    const missing: Tab[] = [];
+    for (const { id, agent, activeRunId } of rows) {
+      if (activeRunId) addRun(activeRunId, scopeId, id, workspaceId);
+      if (!open.has(id)) missing.push({ id, agent });
+    }
+    if (missing.length)
+      setTabs((all) => ({ ...all, [key]: [...openTabs(all, shown, key), ...missing] }));
+  }
+  const tabRows = useResource(() => loadRunningRows(active!.scopeId), [active?.scopeId], {
     enabled: !!active && !startup,
     refresh: active ? (tabRevisions[active.scopeId] ?? 0) : 0,
   });
   useEffect(() => {
-    if (!active || !tabRows.data) return;
-    for (const row of tabRows.data)
-      if (!isDamaged(row) && row.activeRunId) addRun(row.activeRunId, active.scopeId, row.id);
-    const open = tabsOf(active.scopeId);
-    const anywhere = columns.flatMap((column) => tabsOf(slot(column.id, active.scopeId)));
-    const missing = tabRows.data.flatMap((row) =>
-      !isDamaged(row) && row.running && !anywhere.some((tab) => tab.id === row.id)
-        ? [{ id: row.id, agent: row.agent }]
-        : [],
-    );
-    if (missing.length) setTabs((all) => ({ ...all, [active.scopeId]: [...open, ...missing] }));
+    if (active && tabRows.data?.length) restoreRunningTabs(tabRows.data, active.scopeId);
   }, [tabRows.data]);
-  // The same for the irori agent in this workspace: a conversation running without a
-  // tab, from a closed column, a routine or before a reload, gets one in the first column.
+  // Every workspace shares the irori agent's ID. Only this workspace's runs hold its vaults.
   const yourRows = useResource(
-    () => host.agentConversations(you!.id, workspace!.id),
+    () => loadRunningRows(you!.id, workspace!.id),
     [you?.id, workspace?.id],
     {
       enabled: you?.state === 'ready' && !!workspace && !startup,
       refresh: you ? (tabRevisions[you.id] ?? 0) : 0,
     },
   );
-  // Every workspace shares the irori agent's ID. The active turns in this
-  // workspace tell us which vaults to mark, even after switching tabs or windows.
-  const { yourAiRunning, heldByYou } = useMemo(() => {
-    const vaults = new Set<string>();
-    let running = false;
-    for (const row of yourRows.data ?? []) {
-      if (isDamaged(row) || !row.running) continue;
-      running = true;
-      for (const id of row.activeVaultIds ?? []) vaults.add(id);
-    }
-    return { yourAiRunning: running, heldByYou: (id: string) => vaults.has(id) };
+  const heldByYou = useMemo(() => {
+    const held = new Set(yourRows.data?.flatMap((row) => row.activeVaultIds ?? []));
+    return (id: string) => held.has(id);
   }, [yourRows.data]);
   useEffect(() => {
-    if (!yourKey || !you || !workspace || !yourRows.data) return;
-    for (const row of yourRows.data)
-      if (!isDamaged(row) && row.activeRunId) addRun(row.activeRunId, you.id, row.id, workspace.id);
-    // A column of another vault's dock may show the irori agent too.
-    const anywhere = [...yourColumns, ...columns, ...Object.values(columnSets).flat()].flatMap(
-      (column) => tabsOf(slot(column.id, yourKey)),
-    );
-    const missing = yourRows.data.flatMap((row) =>
-      !isDamaged(row) && row.running && !anywhere.some((tab) => tab.id === row.id)
-        ? [{ id: row.id, agent: row.agent }]
-        : [],
-    );
-    if (missing.length) setTabs((all) => ({ ...all, [yourKey]: [...tabsOf(yourKey), ...missing] }));
+    if (you && workspace && yourRows.data?.length)
+      restoreRunningTabs(yourRows.data, you.id, workspace.id);
   }, [yourRows.data, yourColumns]);
   // A Schema setting belongs to its brain; another brain shows its note instead, and
   // without the vault agent there is no Schema to show (ADR 021).
@@ -3606,7 +3594,7 @@ function App() {
         ...(yourKey
           ? yourColumns.flatMap((column) => shown[slot(column.id, yourKey)]?.id ?? [])
           : []),
-        ...(yourRows.data ?? []).flatMap((row) => (!isDamaged(row) && row.running ? [row.id] : [])),
+        ...(yourRows.data ?? []).map((row) => row.id),
       ]),
     ],
     [yourKey, yourColumns, shown, yourRows.data],
@@ -3941,9 +3929,9 @@ function App() {
       const gone = only.workspaces.filter((id) => !elsewhere.some((tab) => tab.id === id));
       const conversations =
         you?.state === 'ready' && runningScopes.includes(you.id) && gone.length
-          ? (await Promise.all(gone.map((id) => host.agentConversations(you.id, id))))
+          ? (await Promise.all(gone.map((id) => loadRunningRows(you.id, id))))
               .flat()
-              .flatMap((row) => (!isDamaged(row) && row.running ? [row.id] : []))
+              .map((row) => row.id)
           : [];
       const shown = !startup && closing.some((tab) => tab.key === shownTab);
       const step: Leaving = { kind: 'close', tabs: closing, scopes, conversations };
@@ -4511,7 +4499,7 @@ function App() {
             onFolderChanged={() => setYouRevision((value) => value + 1)}
             agent={yourChoice.agent}
             spaces={workspaceSpaces}
-            running={yourAiRunning}
+            running={!!yourRows.data?.length}
             revision={scopeRevision(revisions, you.id)}
             onBack={() => goToLevel('overview')}
             onAddSkills={async () => {

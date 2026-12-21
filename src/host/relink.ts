@@ -26,6 +26,12 @@ async function linking(
   }
 }
 
+function countLinks(result: Pick<LinkUpdate, 'notes' | 'links'>, links: number) {
+  if (!links) return;
+  result.notes++;
+  result.links += links;
+}
+
 /** How many links, in how many other notes, a move of `target` would rewrite. */
 export async function referringLinks(
   files: FileService,
@@ -37,24 +43,39 @@ export async function referringLinks(
   const found = await linking(search, scopeId, target, foldCase, 'preview');
   const result = { notes: 0, links: 0, incomplete: found.incomplete };
   for (const note of found.paths) {
-    let links = 0;
     try {
-      links = noteReferenceCount(
+      const links = noteReferenceCount(
         (await files.read(scopeId, note)).text,
         note,
         target,
         foldCase,
         layerRoots(files.get(scopeId)),
       );
+      countLinks(result, links);
     } catch {
       result.incomplete = true;
     }
-    if (links) {
-      result.notes++;
-      result.links += links;
-    }
   }
   return result;
+}
+
+type OnSaved = (before: Document, after: Document) => Promise<void>;
+
+function linkWriter(files: FileService, onSaved?: OnSaved, report?: LinkUpdate) {
+  return async (
+    note: Document,
+    at: string,
+    moved: (path: string) => string | undefined,
+    roots = layerRoots(files.get(note.scopeId)),
+  ) => {
+    if (note.draft && note.draft.text !== note.text) throw Error('Unsaved text');
+    const update = rewriteNoteReferences(note.text, at, note.path, moved, roots);
+    if (report && update.incomplete) report.incomplete = true;
+    if (!update.links) return { doc: note, links: 0 };
+    const doc = await files.save({ ...note, text: update.text }, 'relink');
+    await onSaved?.(note, doc);
+    return { doc, links: update.links };
+  };
 }
 
 /**
@@ -68,7 +89,7 @@ export async function relink(
   search: SearchService,
   doc: Document,
   previous: string,
-  onSaved?: (before: Document, after: Document) => Promise<void>,
+  onSaved?: OnSaved,
 ): Promise<{ doc: Document; links: LinkUpdate }> {
   const from = path.posix.dirname(previous);
   const to = path.posix.dirname(doc.path);
@@ -84,21 +105,7 @@ export async function relink(
     ]),
   );
   const result: LinkUpdate = { self: 0, notes: 0, links: 0, skipped: [], incomplete: false };
-  const write = async (note: Document, at: string, moved: (path: string) => string | undefined) => {
-    if (note.draft && note.draft.text !== note.text) throw Error('Unsaved text');
-    const rewritten = rewriteNoteReferences(
-      note.text,
-      at,
-      note.path,
-      moved,
-      layerRoots(files.get(note.scopeId)),
-    );
-    if (rewritten.incomplete) result.incomplete = true;
-    if (!rewritten.links) return { doc: note, links: 0 };
-    const saved = await files.save({ ...note, text: rewritten.text }, 'relink');
-    await onSaved?.(note, saved);
-    return { doc: saved, links: rewritten.links };
-  };
+  const write = linkWriter(files, onSaved, result);
   try {
     const own = await write(doc, previous, (p) =>
       samePath(p, wanted, foldCase) ? doc.path : (beside.get(key(p)) ?? p),
@@ -116,10 +123,7 @@ export async function relink(
       const { links } = await write(await files.read(doc.scopeId, note), note, (p) =>
         samePath(p, wanted, foldCase) ? doc.path : undefined,
       );
-      if (links) {
-        result.notes++;
-        result.links += links;
-      }
+      countLinks(result, links);
     } catch {
       result.skipped.push(note);
     }
@@ -140,7 +144,7 @@ export async function relinkFolder(
   files: FileService,
   scopeId: string,
   move: LayerMove,
-  onSaved?: (before: Document, after: Document) => Promise<void>,
+  onSaved?: OnSaved,
   /** The move renamed a layer folder, so `sources` may still start from its old name. */
   layerFolder = true,
 ) {
@@ -165,24 +169,18 @@ export async function relinkFolder(
   };
   await visit(space.root, '');
   const result = { notes: 0, links: 0, skipped: [] as string[] };
+  const write = linkWriter(files, onSaved);
   for (const page of pages) {
     try {
-      const note = await files.read(scopeId, page);
-      if (note.draft && note.draft.text !== note.text) throw Error('Unsaved text');
       const at = movedPath(back, page) ?? page;
-      const rewritten = rewriteNoteReferences(
-        note.text,
+      const { links } = await write(
+        await files.read(scopeId, page),
         at,
-        page,
         // A file that moved recomputes every link; another only those to moved files.
         at === page ? (p) => movedPath(move, p) : (p) => movedPath(move, p) ?? p,
         roots,
       );
-      if (!rewritten.links) continue;
-      const saved = await files.save({ ...note, text: rewritten.text }, 'relink');
-      await onSaved?.(note, saved);
-      result.notes++;
-      result.links += rewritten.links;
+      countLinks(result, links);
     } catch {
       result.skipped.push(page);
     }
