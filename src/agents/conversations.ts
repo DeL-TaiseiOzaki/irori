@@ -458,16 +458,18 @@ export class ConversationStore {
     if (!uuidName.test(id)) throw Error('Invalid conversation id');
     return path.join(this.folder, `${id}.jsonl`);
   }
-  private async checkedFile(id: string) {
+  private async openHistory(id: string, flags: number) {
     const file = this.file(id);
-    if (!(await fs.lstat(file).catch(historyFileError)).isFile())
+    const stat = await fs.lstat(file);
+    if (!stat.isFile())
       throw new LostHistory(
         t(
           '会話のファイルが通常のファイルではありません。',
           'The conversation file is not an ordinary file.',
         ),
       );
-    return file;
+    const handle = await fs.open(file, flags | (constants.O_NOFOLLOW ?? 0)).catch(historyFileError);
+    return { handle, size: stat.size };
   }
 
   /** Reads this device's queues and recovers runs an earlier host left unfinished. */
@@ -734,16 +736,12 @@ export class ConversationStore {
     id: string,
     use: (handle: fs.FileHandle, size: number, start: number) => Promise<T>,
   ): Promise<T | undefined> {
-    const file = this.file(id);
-    const stat = await ifExists(fs.lstat(file)).catch(historyFileError);
-    if (!stat) return undefined;
-    if (!stat.isFile()) throw new LostHistory('The conversation file is not a regular file');
-    const handle = await fs
-      .open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
-      .catch(historyFileError);
+    const opened = await ifExists(this.openHistory(id, constants.O_RDONLY)).catch(historyFileError);
+    if (!opened) return undefined;
+    const { handle, size } = opened;
     try {
-      const head = await readHead(handle, stat.size);
-      return await use(handle, stat.size, head?.start ?? stat.size);
+      const head = await readHead(handle, size);
+      return await use(handle, size, head?.start ?? size);
     } finally {
       await handle.close();
     }
@@ -810,11 +808,10 @@ export class ConversationStore {
   }
   private async append(id: string, lines: StoredEvent[]) {
     if (!lines.length) return;
-    const file = await this.checkedFile(id);
     let text = lines.map(jsonLine).join('');
-    const handle = await fs
-      .open(file, constants.O_RDWR | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0))
-      .catch(historyFileError);
+    const { handle } = await this.openHistory(id, constants.O_RDWR | constants.O_APPEND).catch(
+      historyFileError,
+    );
     try {
       if (!this.terminated.has(id)) {
         const { size } = await handle.stat();
