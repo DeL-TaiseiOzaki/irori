@@ -22,6 +22,7 @@ import { BrainTile } from './BrainTile';
 import { IconButton } from './controls';
 import { Icon } from './Icon';
 import { countLabel, sinceWords } from './display';
+import { useLanguage } from './useLanguage';
 import type { BoardStore } from './useSessionBoard';
 import './session-board.css';
 
@@ -64,7 +65,7 @@ function Dot({ state, queued }: { state: SessionState | SubAgent['state']; queue
 
 /** How long the run on show has gone on, or when an ended one last changed. */
 function elapsedWords(item: SessionCard, now: number) {
-  const running = item.state === 'running' || item.state === 'waiting' || item.state === 'queued';
+  const running = item.state === 'running' || item.state === 'waiting';
   const words = sinceWords(running ? (item.startedAt ?? item.changedAt) : item.changedAt, now);
   const fresh = words === t('今', 'now');
   if (running) return fresh ? t('1分未満', 'under a minute') : words;
@@ -108,6 +109,7 @@ export const SessionBoard = memo(function SessionBoard({
   /** Takes the board off the window until it is asked for again. */
   onHide: () => void;
 }) {
+  useLanguage();
   // The idle lane folds away on request, as Orca keeps its idle lane out of the way.
   const [openLane, setOpenLane] = useState(true);
   // Times say "how long ago": they move on once a minute.
@@ -116,7 +118,10 @@ export const SessionBoard = memo(function SessionBoard({
     const timer = setInterval(() => setNow(Date.now()), 60000);
     return () => clearInterval(timer);
   }, []);
-  const all = boardCards(lanes);
+  const shown = sessionLanes
+    .filter((lane) => lanes[lane].length)
+    .map((lane) => ({ lane, cards: boardCards(lanes, lane) }));
+  const all = shown.flatMap(({ cards }) => cards);
   const total = all.length;
   // A card names only what was asked, by whom and on which CLI; pointing at it,
   // or focusing it, shows the rest beside the board.
@@ -131,7 +136,6 @@ export const SessionBoard = memo(function SessionBoard({
     });
   };
   const hideDetail = () => setDetail(undefined);
-  const shown = sessionLanes.filter((lane) => lanes[lane].length);
   const owner = (scopeId: string) =>
     scopeId === youId ? undefined : spaces.find((space) => space.scopeId === scopeId);
 
@@ -143,10 +147,7 @@ export const SessionBoard = memo(function SessionBoard({
         ? item.subAgents
         : [];
     // The run stops with it; a queue waits, kept, for the conversation's next opening.
-    const closeWords =
-      item.state === 'running' || item.state === 'waiting'
-        ? t('停止して閉じる', 'Stop and close')
-        : t('閉じる', 'Close');
+    const closeWords = working ? t('停止して閉じる', 'Stop and close') : t('閉じる', 'Close');
     return (
       <li key={item.id}>
         <div className="session-card-row">
@@ -241,7 +242,7 @@ export const SessionBoard = memo(function SessionBoard({
             <Icon name="agent" size={24} />
           </div>
         )}
-        {shown.map((lane) => {
+        {shown.map(({ lane, cards }) => {
           const folded = lane === 'open' && !openLane;
           return (
             <section key={lane} className={`session-lane ${lane}`} aria-label={laneNames[lane]()}>
@@ -254,7 +255,7 @@ export const SessionBoard = memo(function SessionBoard({
                 ) : (
                   <span>{laneNames[lane]()}</span>
                 )}
-                <Badge variant="neutral" label={countLabel(lanes[lane].length)} />
+                <Badge variant="neutral" label={countLabel(cards.length)} />
               </h3>
               {!folded && <ul>{lanes[lane].map((item) => renderCard(item))}</ul>}
             </section>

@@ -212,9 +212,26 @@ try {
     'Write a note in Product',
   );
   await expect(island.getByRole('list', { name: 'vault への依頼' })).toContainText('許可待ち');
+  // The hand-off is nested under its parent and counts in the same lane.
+  const board = page.locator('.session-board:visible');
+  await expect(board.locator('.session-lane.attention .hand-off')).toHaveCount(1);
+  await expect(board.locator('.session-board-head')).toContainText('2');
+  await expect(board.locator('.session-lane.attention h3')).toContainText('2');
   // The map draws the hand-off, and the brains are held while your AI works.
   await expect(map.locator('.map-pill.hand-off')).toContainText('Write a note in Product');
   await expect(map.getByRole('button', { name: 'Product を開く' })).toHaveClass(/handed/);
+  // Another window removes the waiting hand-off's vault from the workspace, then restores it.
+  const showVaults = (scopeIds: string[]) =>
+    app.evaluate(
+      ({ BrowserWindow }, event) =>
+        BrowserWindow.getAllWindows()[0].webContents.send('irori:event', event),
+      { type: 'vaults', workspace: { ...workspace, scopeIds } },
+    );
+  await showVaults([research.scopeId]);
+  await expect(map.locator('.map-node')).toHaveCount(1);
+  await expect(map.locator('.map-hand-off, .map-pill.hand-off')).toHaveCount(0);
+  await showVaults(workspace.scopeIds);
+  await expect(map.locator('.map-pill.hand-off')).toContainText('Write a note in Product');
   // Its Schema is edited while it runs, as a vault's is during its run (ADR 020 D5).
   await map.getByRole('button', { name: 'irori agent の Schema を開く' }).click();
   await expect(page.getByRole('region', { name: 'Schema の設定' })).toBeVisible();

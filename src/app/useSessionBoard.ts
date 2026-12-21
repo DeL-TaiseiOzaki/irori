@@ -239,8 +239,8 @@ export function useSessionBoard({
     [rows, live, open, seen, closed, ownerKey],
   );
   return useMemo(
-    () => ({ lanes, acknowledge, close, reopen }),
-    [lanes, acknowledge, close, reopen],
+    () => ({ lanes, acknowledge, close, reopen, read }),
+    [lanes, acknowledge, close, reopen, read],
   );
 }
 
@@ -264,6 +264,7 @@ export function boardStore() {
     acknowledge: () => {},
     close: () => {},
     reopen: () => {},
+    read: () => {},
   };
   const listeners = new Set<() => void>();
   return {

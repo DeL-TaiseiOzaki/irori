@@ -206,11 +206,20 @@ try {
 
   // Stopping the second run ends its sub-agent with it.
   await card(page, '二つ目 subagent hold').click();
+  await panel(page).getByLabel('エージェントへの指示').fill('queued follow-up');
+  await panel(page).getByRole('button', { name: '送信待ちに追加' }).click();
+  await expect(panel(page).locator('.message-queue')).toContainText('queued follow-up');
   await panel(page).getByRole('button', { name: '停止', exact: true }).click();
   await expect(
     lane(page, '実行中').locator('.session-card').filter({ hasText: '二つ目' }),
   ).toHaveCount(0);
   await expect(sub.getByRole('img', { name: '実行中' })).toHaveCount(0);
+  // A paused queue still needs the person until the queued instruction is removed.
+  await expect(lane(page, '要対応').locator('.session-card.stopped.current')).toContainText(
+    '二つ目',
+  );
+  await panel(page).getByRole('button', { name: '送信待ち 1 を取消' }).click();
+  await expect(lane(page, '開いている')).toContainText('二つ目');
 
   // A run that asks the person is under 要対応 with its request.
   await panel(page).getByRole('button', { name: '新しい会話', exact: true }).click();
@@ -284,6 +293,24 @@ try {
   const settings = page.getByRole('button', { name: /^設定（/ });
   const sheet = page.getByRole('dialog', { name: '設定', exact: true });
   await settings.click();
+  // The board behind Settings follows language and theme changes immediately.
+  await sheet.getByRole('button', { name: '言語とテーマ', exact: true }).click();
+  await sheet.getByRole('radio', { name: 'ライト', exact: true }).check();
+  await expect(page.locator('.session-lane.open h3 button:visible')).toHaveCSS(
+    'box-shadow',
+    'none',
+  );
+  await sheet.getByRole('radio', { name: 'いろり', exact: true }).check();
+  await sheet.getByRole('radio', { name: 'English', exact: true }).check();
+  await expect(page.locator('.session-board:visible')).toHaveAttribute(
+    'aria-label',
+    'Session board',
+  );
+  await page.getByRole('radio', { name: '日本語', exact: true }).check();
+  await expect(page.locator('.session-board:visible')).toHaveAttribute(
+    'aria-label',
+    'セッションボード',
+  );
   await sheet
     .getByRole('navigation', { name: '設定の項目' })
     .getByRole('button', { name: '画面に出すもの' })

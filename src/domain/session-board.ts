@@ -220,8 +220,9 @@ export function foldSession(
   now: number,
 ): SessionLive {
   const base: SessionLive = live ?? { requests: [], changedAt: now, subAgents: [] };
-  // A person's message begins a run: what the last run showed is over.
-  if (event.role === 'user')
+  if (event.role === 'user') {
+    // "Send now" steers the same run, including any pending requests.
+    if (event.runId === base.runId) return base;
     return {
       runId: event.runId,
       requests: [],
@@ -230,6 +231,7 @@ export function foldSession(
       changedAt: now,
       subAgents: [],
     };
+  }
   if (event.resolved) {
     if (!base.requests.includes(event.resolved)) return base;
     const requests = base.requests.filter((id) => id !== event.resolved);
@@ -386,9 +388,10 @@ function stateOf(row: SessionRow, live: SessionLive | undefined, seen: number | 
   // The host's row may be read before this device saw the run begin or end.
   const running = live ? !!live.runId : row.running;
   if (running) return 'running';
-  if (row.queued) return 'queued';
   const news = !!live?.outcome && (seen === undefined || seen < live.changedAt);
-  if (news && live.outcome === 'failed') return 'failed';
+  // A failed or cancelled run pauses the queue even after its card was seen.
+  if (live?.outcome === 'failed' && (news || row.queued)) return 'failed';
+  if (row.queued) return live?.outcome === 'cancelled' ? 'stopped' : 'queued';
   if (news) return live.outcome === 'completed' ? 'done' : 'stopped';
   return 'idle';
 }
@@ -411,7 +414,7 @@ function card(row: SessionRow, input: BoardInput): SessionCard {
     agent: row.agent,
     title: row.title,
     state,
-    lane: laneOf[state],
+    lane: state === 'stopped' && row.queued ? 'attention' : laneOf[state],
     queued: row.queued,
     request: (row.origin !== 'hand-off' && live?.prompt) || row.title,
     model: row.model,
@@ -446,7 +449,10 @@ export function sessionBoard(input: BoardInput): Record<SessionLane, SessionCard
     if (!shows(item)) continue;
     shown.add(item.id);
     const parent = parentOf.get(item.id);
-    if (parent && !closed(parent)) shown.add(parent);
+    if (parent && !closed(parent)) {
+      shown.add(parent);
+      if (item.lane === 'attention') cards.get(parent)!.lane = 'attention';
+    }
   }
   const lanes = Object.fromEntries(sessionLanes.map((lane) => [lane, []])) as unknown as Record<
     SessionLane,
@@ -465,8 +471,8 @@ export function sessionBoard(input: BoardInput): Record<SessionLane, SessionCard
   return lanes;
 }
 
-/** Every card of the board, hand-offs included, as one list. */
-export function boardCards(lanes: Record<SessionLane, SessionCard[]>) {
+/** Every card of the board or one lane, hand-offs included, as one list. */
+export function boardCards(lanes: Record<SessionLane, SessionCard[]>, only?: SessionLane) {
   const all: SessionCard[] = [];
   const walk = (items: SessionCard[]) => {
     for (const item of items) {
@@ -474,6 +480,6 @@ export function boardCards(lanes: Record<SessionLane, SessionCard[]>) {
       walk(item.children);
     }
   };
-  for (const lane of sessionLanes) walk(lanes[lane]);
+  for (const lane of only ? [only] : sessionLanes) walk(lanes[lane]);
   return all;
 }

@@ -255,11 +255,10 @@ function OverviewMap({
   onEnter: Actions['onEnter'];
 }) {
   const layout = useMemo(() => mapLayout(spaces, { hearth: !!you }), [spaces, !!you]);
-  // The irori agent's hand-offs still under way, from any of its conversations: a line
-  // from the hearth to each vault.
-  const tasks = yourAis.flatMap(openTasks);
-  const working = yourAis.some((ai) => ai.running);
   const ids = spaces.map((space) => space.scopeId);
+  // A vault can leave the workspace while its hand-off is still running.
+  const tasks = yourAis.flatMap(openTasks).filter((task) => ids.includes(task.scopeId));
+  const working = yourAis.some((ai) => ai.running);
   const histories = useResource(
     async () =>
       Object.fromEntries(

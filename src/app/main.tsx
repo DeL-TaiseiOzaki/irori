@@ -3528,6 +3528,7 @@ function App() {
     return made;
   }
   const hidden = level !== 'brain';
+  const [board] = useState(boardStore);
   const dockShared = useMemo<DockShared>(
     () => ({
       infos,
@@ -3556,7 +3557,11 @@ function App() {
       tabRevisions,
       centerChoice,
       setCenterChoice,
-      refreshConversations,
+      refreshConversations: (scopeId) => {
+        refreshConversations(scopeId);
+        // Editing a queue can change its card without a run event.
+        board.get().read(scopeId);
+      },
       hidden,
       paths: pathOpener,
     }),
@@ -3577,6 +3582,7 @@ function App() {
       tabRevisions,
       centerChoice,
       refreshConversations,
+      board,
       hidden,
       pathOpener,
     ],
@@ -3660,7 +3666,6 @@ function App() {
   // with each of their steps; only the board does (`SessionBoardFeed`). The feed is the
   // first child of both the start page and the window, so what the board was told
   // (seen, closed) lasts through a visit to the start page.
-  const [board] = useState(boardStore);
   const boardFeed = (
     <SessionBoardFeed
       store={board}
