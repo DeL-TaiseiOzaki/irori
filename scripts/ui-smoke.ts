@@ -80,6 +80,39 @@ async function choose(theme: string) {
   await openSettings('言語とテーマ');
   await page.getByRole('radio', { name: theme, exact: true }).check();
   await page.keyboard.press('Escape');
+  // Measure resolved colours, including color-mix and translucent thumbs, on
+  // the surfaces where they are used. The stage can differ from the chrome.
+  const ratios = await page.evaluate(() => {
+    const root = getComputedStyle(document.documentElement);
+    const thumb = getComputedStyle(document.body, '::-webkit-scrollbar-thumb').backgroundColor;
+    const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+    const pairs = [
+      ['--field', '--tx-3', 4.5],
+      ['--raised-2', '--tx-3', 4.5],
+      ['--stage-3', '--ink-3', 4.5],
+      ['--bg', '--attn', 3],
+      ['--bg', 'scrollbar', 3],
+    ] as const;
+    return pairs.map(([surface, role, minimum]) => {
+      const [bg, fg] = [surface, role].map((key) => {
+        ctx.fillStyle = key === 'scrollbar' ? thumb : root.getPropertyValue(key).trim();
+        ctx.fillRect(0, 0, 1, 1);
+        const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, (v) => {
+          const c = v / 255;
+          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      });
+      return {
+        surface,
+        role,
+        minimum,
+        ratio: (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05),
+      };
+    });
+  });
+  for (const { surface, role, minimum, ratio } of ratios)
+    expect(ratio, theme + ' ' + role + ' on ' + surface).toBeGreaterThanOrEqual(minimum);
 }
 try {
   await expect(page.getByRole('heading', { name: 'ワークスペースを選択' })).toBeVisible();
