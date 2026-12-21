@@ -109,7 +109,7 @@ export const hostArguments = {
   trashNote: z.tuple([noteRef]),
   trashedNotes: z.tuple([id]),
   restoreNote: z.tuple([id, id]),
-  search: z.tuple([id, searchQuery]),
+  search: z.tuple([id, searchQuery, z.int().positive().optional()]),
   backlinks: z.tuple([id, path]),
   referringLinks: z.tuple([id, path]),
   resolveLink: z.tuple([id, path, linkHref]),

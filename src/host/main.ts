@@ -1978,6 +1978,9 @@ app
         },
         pasteText: () => window.webContents.paste(),
       } satisfies HostHandlers);
+      // Use the actual window for local and forwarded searches, irrespective of the request.
+      const routedSearch = own.search;
+      own.search = (scopeId, query) => routedSearch(scopeId, query, id);
       const dispatch: WindowDispatch = (method, args) =>
         you.inWorkspace(workspace, () => dispatchHost(own, method, args));
       dispatchers.set(window, dispatch);

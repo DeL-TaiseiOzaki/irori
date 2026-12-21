@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { FileService } from '../src/host/files';
 import { SearchService } from '../src/host/search';
 import { SearchIndex } from '../src/host/search-index';
+import { hostArguments } from '../src/domain/host-requests';
 
 function gate() {
   let release!: () => void;
@@ -105,6 +106,35 @@ test('Identical in-flight backlinks share one layer walk', async (t) => {
   const results = await Promise.all([first, ...rest]);
   assert.equal(walks, 1);
   assert.ok(results.every((result) => result.hits.length === 1));
+});
+
+test('Two windows can search the same vault and refresh different backlinks concurrently', async (t) => {
+  const {
+    files,
+    space: { scopeId },
+    write,
+  } = await fixture(t);
+  await write('a.md', 'alpha [b](b.md)');
+  await write('b.md', 'beta [a](a.md)');
+  const service = new SearchService(files);
+  const first = service.search(scopeId, 'alpha', 1);
+  const second = service.search(scopeId, 'beta', 2);
+  const results = await Promise.all([
+    first,
+    second,
+    service.backlinks(scopeId, 'a.md'),
+    service.backlinks(scopeId, 'b.md'),
+  ]);
+  assert.deepEqual(
+    results.map((r) => r.hits.map((hit) => hit.path)),
+    [['a.md'], ['b.md'], ['b.md'], ['a.md']],
+  );
+  assert.deepEqual(hostArguments.search.parse([scopeId, 'alpha', 1]), [scopeId, 'alpha', 1]);
+  assert.equal(hostArguments.search.safeParse([scopeId, 'alpha', 'bad']).success, false);
+  const old = service.search(scopeId, 'alpha', 1);
+  const fresh = service.search(scopeId, 'beta', 1);
+  await assert.rejects(old, /新しい検索/);
+  assert.equal((await fresh).hits[0].path, 'b.md');
 });
 
 test('Backlinks and references do not cancel a user search or collide in a cold index', async (t) => {

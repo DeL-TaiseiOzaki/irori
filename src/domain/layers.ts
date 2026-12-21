@@ -191,8 +191,12 @@ export const layerLabelChanges = perNamedLayer(z.string().max(labelLength).nulla
 
 /** A path moved by a layer folder rename: `from/...` becomes `to/...`, anything else stays. */
 export function renamedPath(p: string, from: string, to: string) {
-  if (p === from) return to;
-  return p.startsWith(from + '/') ? inFolder(to, p.slice(from.length + 1)) : undefined;
+  // Compare the moved prefix in NFC, but keep each descendant's on-disk spelling.
+  // The two spellings of the prefix need not have the same length.
+  const parts = p.split('/');
+  const depth = from.split('/').length;
+  if (parts.slice(0, depth).join('/').normalize('NFC') !== from.normalize('NFC')) return;
+  return parts.length === depth ? to : inFolder(to, parts.slice(depth).join('/'));
 }
 
 /**

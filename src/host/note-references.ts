@@ -1,7 +1,13 @@
-import { isMap, isScalar, isSeq, parseDocument } from 'yaml';
-import { frontmatterBlock } from '../domain/bundle';
-import { linkCount, linksTo, resolveNoteLink, rewriteLinks, samePath } from '../domain/note-links';
-import { t } from '../domain/i18n';
+import { isAlias, isMap, isScalar, isSeq, parseDocument } from 'yaml';
+import { frontmatterSpan } from '../domain/bundle';
+import {
+  linkCount,
+  linksTo,
+  relativeDestination,
+  resolveNoteLink,
+  rewriteLinks,
+  samePath,
+} from '../domain/note-links';
 import { defaultContentsFolder, defaultKnowledgeFolder } from '../domain/layers';
 
 /** The layer folders an OKF `sources` path may start from instead of from its page. */
@@ -11,75 +17,64 @@ type Reference = { start: number; end: number; href: string; rooted: boolean };
 
 /** Read scalar locations, not a reserialised YAML document: comments and unrelated bytes stay. */
 function metadata(text: string, roots: readonly string[]) {
-  const block = frontmatterBlock(text);
-  if (block === undefined) return { body: 0, references: [] as Reference[] };
-  const start =
-    (text.startsWith('\uFEFF') ? 1 : 0) +
-    /^---[^\n]*\n/.exec(text.replace(/^\uFEFF/, ''))![0].length;
-  const close = start + block.length;
-  const body = text.indexOf('\n', close) < 0 ? text.length : text.indexOf('\n', close) + 1;
-  const document = parseDocument(block, { schema: 'failsafe', logLevel: 'silent' });
-  if (document.errors.length)
-    throw Error(t('frontmatter の構文が不正です。', 'Invalid frontmatter syntax.'));
   const references: Reference[] = [];
-  if (!isMap(document.contents)) return { body, references };
+  let incomplete = false;
+  let unsafe = false;
+  const span = frontmatterSpan(text);
+  if (!span) return { body: 0, references, incomplete, unsafe };
+  const { block, start, body } = span;
+  const document = parseDocument(block, { schema: 'failsafe', logLevel: 'silent' });
+  // The delimiters still separate the body even if none of the YAML can be trusted.
+  if (document.errors.length || !isMap(document.contents))
+    return { body, references, incomplete: !!document.errors.length, unsafe };
   for (const [key, field] of [
     ['relations', 'target'],
     ['sources', 'resource'],
   ] as const) {
     const sequence = document.contents.get(key, true);
     if (sequence === undefined) continue;
-    if (!isSeq(sequence))
-      throw Error(
-        t(
-          'frontmatter の関係・出典は配列で指定してください。',
-          'Frontmatter relations and sources must be lists.',
-        ),
-      );
+    if (!isSeq(sequence)) {
+      incomplete = true;
+      unsafe ||= isAlias(sequence);
+      continue;
+    }
     for (const item of sequence.items) {
-      if (!isMap(item))
-        throw Error(
-          t(
-            'frontmatter の関係・出典の参照を確認してください。',
-            'Check the references in the frontmatter relations and sources.',
-          ),
-        );
+      if (!isMap(item)) {
+        incomplete = true;
+        unsafe ||= isAlias(item);
+        continue;
+      }
       const value = item.get(field, true);
       if (value === undefined) continue;
-      if (!isScalar(value) || typeof value.value !== 'string' || !value.range || value.anchor)
-        throw Error(
-          t(
-            'frontmatter の参照には単一行の文字列を指定してください。',
-            'Frontmatter references must be single-line strings.',
-          ),
-        );
+      // Leave unsupported values as written. A known reference that cannot be
+      // rebased safely still blocks moving its own page to another folder.
+      if (
+        !isScalar(value) ||
+        typeof value.value !== 'string' ||
+        !value.range ||
+        value.anchor ||
+        /[\r\n]/.test(block.slice(value.range[0], value.range[1]))
+      ) {
+        incomplete = unsafe = true;
+        continue;
+      }
       const [from, to] = value.range;
-      if (/[\r\n]/.test(block.slice(from, to)))
-        throw Error(
-          t(
-            '複数行の frontmatter 参照は自動更新できません。',
-            'Multi-line frontmatter references cannot be updated automatically.',
-          ),
-        );
       const href = value.value;
       references.push({
         start: start + from,
         end: start + to,
         href,
-        rooted: key === 'sources' && roots.some((root) => href.startsWith(root + '/')),
+        rooted: key === 'sources' && rootedPath(roots, href),
       });
     }
   }
-  return { body, references };
+  return { body, references, incomplete, unsafe };
 }
 
 const origin = (from: string, reference: Reference) => (reference.rooted ? 'index.md' : from);
-function relative(from: string, target: string) {
-  const base = from.split('/').slice(0, -1),
-    parts = target.split('/');
-  let shared = 0;
-  while (shared < base.length && base[shared] === parts[shared]) shared++;
-  return [...base.slice(shared).map(() => '..'), ...parts.slice(shared)].join('/');
+function rootedPath(roots: readonly string[], path: string) {
+  const prefix = path.normalize('NFC');
+  return roots.some((root) => prefix.startsWith(root.normalize('NFC') + '/'));
 }
 
 function scalar(value: string, before: string) {
@@ -117,7 +112,7 @@ export function referencesTo(
   foldCase = false,
   roots = defaultRoots,
 ) {
-  const { body, references } = metadata(text, roots);
+  const { body, references, incomplete } = metadata(text, roots);
   const at = new Set<number>();
   for (const reference of references) {
     const link = resolveNoteLink(origin(from, reference), reference.href);
@@ -129,7 +124,7 @@ export function referencesTo(
   const endings = text.match(/\r\n|\n|\r/g) ?? [];
   let offset = 0,
     lineNumber = 0;
-  return (line: string): RegExpExecArray | null => {
+  const match = (line: string): RegExpExecArray | null => {
     const start = offset;
     offset += line.length + (endings[lineNumber++]?.length ?? 0);
     if (start >= body) return bodyMatch(line);
@@ -141,6 +136,7 @@ export function referencesTo(
     }
     return null;
   };
+  return { match, incomplete };
 }
 
 /** Change only supported reference scalars and body destinations; keep BOM, line endings and comments. */
@@ -151,7 +147,7 @@ export function rewriteNoteReferences(
   moved: (path: string) => string | undefined,
   roots = defaultRoots,
 ) {
-  const { body, references } = metadata(text, roots);
+  const { body, references, incomplete, unsafe } = metadata(text, roots);
   let output = '',
     cursor = 0,
     links = 0;
@@ -166,8 +162,8 @@ export function rewriteNoteReferences(
       ? reference.href.slice(reference.href.indexOf('#'))
       : '';
     // A rooted path stays rooted only while a layer folder still starts it (ADR 035).
-    const rooted = reference.rooted && roots.some((root) => next.startsWith(root + '/'));
-    let value = relative(rooted ? 'index.md' : to, next);
+    const rooted = reference.rooted && rootedPath(roots, next);
+    let value = relativeDestination(rooted ? 'index.md' : to, next, reference.href);
     value = value.replace(/[%#]/g, (char) => '%' + char.charCodeAt(0).toString(16).toUpperCase());
     if (/^[a-z][a-z0-9+.-]*:/i.test(value)) value = './' + value;
     output +=
@@ -180,5 +176,7 @@ export function rewriteNoteReferences(
   return {
     text: output + text.slice(cursor, body) + rewritten.text,
     links: links + rewritten.links,
+    ...(incomplete && { incomplete: true }),
+    ...(unsafe && { unsafe: true }),
   };
 }

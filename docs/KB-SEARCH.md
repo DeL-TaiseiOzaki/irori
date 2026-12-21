@@ -13,10 +13,12 @@ own brain the same way a single-brain result does. It is not a merged index:
 each brain is walked and matched independently, so one brain's limit, error or
 incomplete result is shown inside its own group and does not affect the
 others', and the "files changed" notice covers a change in any searched brain.
-A newer scan of a KB (a search, a backlink count or a move preview) replaces an
-older one of the same KB, which shares its index; scans of different KBs run
-side by side, so one brain's backlink count does not cancel another brain's
-search.
+A new text query replaces the previous query in the same window and KB.
+Other windows keep their own searches, including on an SSH host. Backlink
+counts and move previews can run together for different notes. Identical
+requests for the same target share a scan. A move always scans afresh when
+updating links, even if a preview is still running. The scans share the KB's
+index.
 
 Search is a literal, single-line substring search, ignoring letter case. Queries
 are trimmed and limited to 200 characters; regex punctuation is ordinary text.
@@ -112,8 +114,8 @@ matching yields to the event loop between files. Such a write is not free: a
 1 MiB batch holds the main process for about 80 ms and a single 2 MiB file for
 about 200 ms (measured with the same schema), so while a large knowledge base is
 first indexed, requests to the host wait that long between batches; the window
-itself keeps painting, since it is a separate process. The existing generation
-and deadline checks apply throughout.
+itself keeps painting, since it is a separate process. Cancellation and
+deadline checks apply throughout.
 
 ## Measurements
 
