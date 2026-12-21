@@ -8,6 +8,9 @@
   min-width: 0;
 }
 .agent-folder-path {
+  /* Keep the folder name visible. The inner bdi keeps the path in reading order. */
+  direction: rtl;
+  text-align: left;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;

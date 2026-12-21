@@ -39,7 +39,7 @@ await writeFile(path.join(root, 'second.md'), '# Other note\n');
 await writeFile(path.join(root, 'My Note.md'), '# Spaced note\n');
 const bin = path.join(base, 'bin');
 await mkdir(bin);
-for (const id of ['codex', 'agy'])
+for (const id of ['codex', 'agy', 'claude'])
   await writeFile(
     path.join(bin, id),
     `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run(${JSON.stringify(id)}));\n`,
@@ -79,8 +79,9 @@ try {
     .getByRole('navigation', { name: '設定の項目' })
     .getByRole('button', { name: '共通' })
     .click();
-  // Each fixture CLI answers `--version`.
-  await expect(sheet.getByText(/^codex-cli \d/).first()).toBeVisible();
+  // The CLI rows show the version alone, even when the CLI includes its name.
+  for (const version of ['0.167.0', '1.18.30', '1.4.2'])
+    await expect(sheet.getByText(version, { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
   await page.getByRole('button', { name: '新しい会話', exact: true }).click();

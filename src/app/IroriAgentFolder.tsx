@@ -10,6 +10,11 @@ import './irori-agent-folder.css';
 
 const host = window.irori;
 
+export const iroriAgentFolderLabel = [
+  'irori agent の Schema フォルダ',
+  'irori agent Schema folder',
+] as const;
+
 /** The folder and the setup state can also change in another window of this workspace. */
 export function useAgentFolderRevision(workspaceId: string | null) {
   const [revision, setRevision] = useState(0);
@@ -51,7 +56,7 @@ export function IroriAgentFolderSection({
       onChanged();
     });
   const current = folder.data;
-  const label = t('irori agent の Schema フォルダ', 'irori agent Schema folder');
+  const label = t(...iroriAgentFolderLabel);
   return (
     <section className="agent-folder" aria-label={label}>
       <small>{label}</small>

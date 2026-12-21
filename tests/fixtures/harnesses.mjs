@@ -51,7 +51,7 @@ const reply = '日本語\u2028の応答';
 export function run(kind) {
   if (process.argv.includes('--version')) {
     console.log(
-      kind === 'agy' ? '1.4.2' : kind === 'codex' ? 'codex-cli 0.167.0' : '1.18.30 fixture',
+      kind === 'agy' ? '1.4.2' : kind === 'codex' ? 'codex-cli 0.167.0' : '1.18.30 (Claude Code)',
     );
     return;
   }
