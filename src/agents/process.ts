@@ -23,6 +23,9 @@ export function agentEnv(source = process.env, platform = process.platform): Nod
     if (env[key] !== undefined) env[key] = searchPath(env, platform).join(';');
     return env;
   }
+  // A GUI launch may leave the shell and CLI agents with an ASCII locale.
+  if (!env.LANG && !env.LC_ALL && !env.LC_CTYPE)
+    env.LANG = platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8';
   const extra = [
     path.join(homedir(), '.local', 'bin'),
     path.join(homedir(), '.cargo', 'bin'),

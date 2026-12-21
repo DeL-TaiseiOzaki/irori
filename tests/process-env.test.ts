@@ -2,6 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { agentEnv } from '../src/agents/process';
 
+test('GUI launches without a locale give shells and agents UTF-8', () => {
+  assert.equal(agentEnv({}, 'linux').LANG, 'C.UTF-8');
+  assert.equal(agentEnv({ LANG: '' }, 'darwin').LANG, 'en_US.UTF-8');
+  assert.equal(agentEnv({ LANG: 'ja_JP.UTF-8' }, 'linux').LANG, 'ja_JP.UTF-8');
+  assert.equal(agentEnv({ LC_CTYPE: 'C' }, 'linux').LANG, undefined);
+  assert.equal(agentEnv({ LC_ALL: 'C' }, 'darwin').LANG, undefined);
+  assert.equal(agentEnv({}, 'win32').LANG, undefined);
+});
+
 test('Windows child processes retain native Path spelling and provider configuration', () => {
   const source = {
     Path: 'C:\\Program Files\\Git\\cmd;C:\\Users\\User\\bin',
