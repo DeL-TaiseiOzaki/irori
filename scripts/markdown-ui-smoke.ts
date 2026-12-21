@@ -188,13 +188,30 @@ try {
   await open('tasks');
   await expect(editor.locator('.label-wrapper .checked')).toHaveCount(1);
   expect(await readFile(path.join(root, 'format.md'), 'utf8')).toBe('# A title\n');
-  await editor.getByText('pay bill', { exact: true }).click();
+  // Chromium can deliver Tab before selectionchange. Let ProseMirror receive
+  // the click's new caret position so its keymap acts on the second item.
+  const secondTask = editor.getByText('pay bill', { exact: true });
+  const caret = await secondTask.evaluateHandle((item) => {
+    const controller = new AbortController();
+    document.addEventListener(
+      'selectionchange',
+      () => {
+        if (item.contains(document.getSelection()?.anchorNode ?? null)) controller.abort();
+      },
+      { signal: controller.signal },
+    );
+    return controller.signal;
+  });
+  await secondTask.click();
+  await expect.poll(() => caret.evaluate((signal) => signal.aborted)).toBe(true);
+  await caret.dispose();
   await page.keyboard.press('Tab');
+  await expect(editor.locator('ul ul')).toContainText('pay bill');
   await open('index');
+  await expect(editor.locator('h1')).toHaveText('Visible title');
   await expect.poll(() => readFile(tasks, 'utf8')).toMatch(/\n +- \[ \] pay bill/);
 
   // An index holds its YAML in the editor. Its markup cannot swallow the body (#498).
-  await expect(editor.locator('h1')).toHaveText('Visible title');
   await editor.getByText('Body text', { exact: true }).click();
   await page.keyboard.press('End');
   await page.keyboard.insertText(' edited');
