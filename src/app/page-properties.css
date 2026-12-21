@@ -28,8 +28,8 @@
 .page-properties input:focus,
 .page-properties select:focus,
 .page-properties textarea:focus {
-  outline: none;
-  border-color: var(--rule-2);
+  outline: 2px solid var(--act-ink);
+  outline-offset: -2px;
   background: var(--card);
 }
 .page-properties .properties-title {

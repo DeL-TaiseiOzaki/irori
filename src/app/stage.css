@@ -542,6 +542,14 @@ button.save-state > i {
   --crepe-font-default: inherit;
   --crepe-font-title: inherit;
 }
+/* Crepe uses the outline colour as ink for toolbar icons. Its fill rule also
+   paints the inside of our stroke-only comment icon. */
+.document-editor .milkdown .milkdown-toolbar .toolbar-item {
+  --crepe-color-outline: var(--ink-2);
+}
+.document-editor .milkdown .milkdown-toolbar [data-toolbar-item='comment'] svg {
+  fill: none;
+}
 .document-editor .milkdown .milkdown-list-item-block .label-wrapper .unchecked {
   --crepe-color-outline: var(--ink-2);
 }
@@ -1155,8 +1163,8 @@ button.comment-quote:hover {
   margin: 0;
   padding: 0;
 }
-/* A note's code block is a quiet panel, as in Notion; the language and copy buttons
-   appear on hover. Line numbers follow the note's code assistance. */
+/* Reveal the code tools on hover or when a control has focus. Typing in
+   the code itself leaves the tools out of the way. */
 .document-editor .milkdown .milkdown-code-block {
   --crepe-color-surface: var(--stage-2);
   padding: 12px 16px;
@@ -1171,6 +1179,13 @@ button.comment-quote:hover {
 }
 .document-editor .milkdown .milkdown-code-block .tools .language-button {
   margin-bottom: 0;
+}
+.document-editor .milkdown .milkdown-code-block .tools:focus-within button {
+  opacity: 1;
+}
+.document-editor .milkdown .milkdown-code-block .tools button:focus-visible {
+  outline: 2px solid var(--act-ink);
+  outline-offset: -2px;
 }
 /* A rendered table in a literal block looks as an editable one does. */
 .document-editor .literal-preview table {

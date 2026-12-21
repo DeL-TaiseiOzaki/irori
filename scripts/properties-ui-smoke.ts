@@ -121,6 +121,12 @@ try {
   await expect(properties.getByLabel('状態', { exact: true })).toHaveValue('stable');
   await expect(properties.locator('.properties-chip')).toHaveText(['pricing×']);
   await expect(properties.getByText('x-team')).toBeVisible();
+  // The focus ring stays visible on text fields and drop-downs alike (#725).
+  for (const name of ['タイトル', '状態']) {
+    const field = properties.getByLabel(name, { exact: true });
+    await field.focus();
+    await expect(field).toHaveCSS('outline-width', '2px');
+  }
   // The type requires a file the page does not name yet.
   await expect(properties.locator('.properties-row[data-missing]')).toContainText('ファイル');
   // Opening a page and doing nothing leaves its bytes alone.
@@ -200,6 +206,7 @@ try {
   const raw = properties.getByLabel('frontmatter（YAML）');
   await expect(raw).toHaveValue(/status: draft/);
   await raw.press('ControlOrMeta+End');
+  await expect(raw).toHaveCSS('outline-width', '2px');
   await raw.pressSequentially('\nsensitivity: internal');
   await expect
     .poll(() => onDisk('proposal.md'), { timeout: 10000 })
