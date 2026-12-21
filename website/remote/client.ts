@@ -1,6 +1,7 @@
 import { readPairingFragment, type PairingCode } from '../../src/domain/remote-envelope';
 import { appendConversationEvents, mergeHeldEvents } from '../../src/domain/event-merge';
 import { eventTarget } from '../../src/domain/event-target';
+import { elapsedLabel, pendingLabel, tileInitial } from '../../mobile/src/core/list-labels';
 import { clipStart } from '../../src/domain/clip-text';
 import type {
   RemoteActivity,
@@ -58,15 +59,6 @@ function h<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-function when(iso: string) {
-  const minutes = Math.round((Date.now() - Date.parse(iso)) / 60000);
-  if (minutes < 1) return L('たった今', 'just now');
-  if (minutes < 60) return L(`${minutes} 分前`, `${minutes} min ago`);
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return L(`${hours} 時間前`, `${hours} h ago`);
-  return new Date(iso).toLocaleDateString(language);
-}
-
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 function toast(message: string, kind: 'error' | 'info' = 'error') {
   document.querySelector('.toast')?.remove();
@@ -120,6 +112,7 @@ interface View {
   requests: Map<string, AgentEvent>;
   running: boolean;
   log?: HTMLElement;
+  earlier?: HTMLElement;
   rendered: { key: string; text: string; node: HTMLElement | null }[];
   /** Each tool call's step, by run and call, for the reports that join it later. */
   calls: Map<string, HTMLElement>;
@@ -585,7 +578,7 @@ function showHome() {
                   h(
                     'a',
                     { class: 'row', href: `#/v/${vault.scopeId}` },
-                    h('span', { class: 'tile', 'aria-hidden': 'true' }, vault.name.slice(0, 1)),
+                    h('span', { class: 'tile', 'aria-hidden': 'true' }, tileInitial(vault.name)),
                     h(
                       'span',
                       { class: 'row-main' },
@@ -664,8 +657,8 @@ async function showVault(scopeId: string) {
                         { class: 'row-meta' },
                         [
                           agentLabel(row.agent),
-                          when(row.updatedAt),
-                          row.queued ? L(`待機 ${row.queued}`, `${row.queued} queued`) : '',
+                          elapsedLabel(row.updatedAt, L),
+                          pendingLabel(row.queued, L),
                         ]
                           .filter(Boolean)
                           .join(' · '),
@@ -699,18 +692,20 @@ function composerFor(
     rows: 1,
     placeholder,
     'aria-label': L('エージェントへの指示', 'Instruction to the agent'),
-    enterkeyhint: 'send',
   });
   const button = h(
     'button',
     { class: 'send', type: 'submit', 'aria-label': L('送信', 'Send') },
     h('span', { 'aria-hidden': 'true' }, '↑'),
   );
-  const grow = () => {
+  let sending = false;
+  const update = () => {
+    button.disabled = sending || !field.value.trim();
     field.style.height = 'auto';
     field.style.height = `${Math.min(field.scrollHeight, 180)}px`;
   };
-  field.addEventListener('input', grow);
+  button.disabled = true;
+  field.addEventListener('input', update);
   const form = h(
     'form',
     {
@@ -718,16 +713,17 @@ function composerFor(
       onsubmit: (event: Event) => {
         event.preventDefault();
         const text = field.value;
-        if (!text.trim() || button.disabled) return;
+        if (!text.trim() || sending) return;
+        sending = true;
         button.disabled = true;
         void send(text)
           .then(() => {
-            field.value = '';
-            grow();
+            if (field.value === text) field.value = '';
           })
           .catch((error) => toast(messageOf(error)))
           .finally(() => {
-            button.disabled = false;
+            sending = false;
+            update();
           });
       },
     },
@@ -1110,6 +1106,7 @@ async function showConversation(scopeId: string, conversationId: string) {
       void loadConversation(view);
     }
   });
+  view.earlier = h('p', { class: 'earlier', hidden: true });
   view.log = h('div', { class: 'log', role: 'log', 'aria-label': L('会話', 'Conversation') });
   view.requestBox = h('div', { class: 'requests', hidden: true });
   view.stop = stop;
@@ -1122,6 +1119,7 @@ async function showConversation(scopeId: string, conversationId: string) {
       action: stop,
       footer: h('div', { class: 'dock' }, view.requestBox, form),
     },
+    view.earlier,
     view.log,
   );
   if (view.events.length) paint(view);
@@ -1160,17 +1158,15 @@ async function loadConversation(view: View) {
     }
     const title = data.summary?.title;
     if (title) document.querySelector('header h1')!.textContent = title;
-    if (data.earlier && view.log && !view.log.querySelector('.earlier'))
-      view.log.before(
-        h(
-          'p',
-          { class: 'earlier' },
-          L(
+    if (view.earlier) {
+      view.earlier.hidden = !data.earlier;
+      view.earlier.textContent = data.earlier
+        ? L(
             `それより前の ${data.earlier} 件はパソコンで見られます。`,
             `${data.earlier} earlier events are on the computer.`,
-          ),
-        ),
-      );
+          )
+        : '';
+    }
     view.rendered.forEach((item) => item.node?.remove());
     view.rendered = [];
     view.calls.clear();

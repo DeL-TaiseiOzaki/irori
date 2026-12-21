@@ -9,6 +9,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { L } from '../core/i18n';
+import { tileInitial } from '../core/list-labels';
 import type { Connection } from '../core/session';
 import { usePalette } from './theme';
 
@@ -77,7 +78,9 @@ export function Tile({ text }: { text: string }) {
   const palette = usePalette();
   return (
     <View style={[styles.tile, { backgroundColor: palette.muted }]}>
-      <Text style={[styles.tileText, { color: palette.tx }]}>{text.slice(0, 1).toUpperCase()}</Text>
+      <Text style={[styles.tileText, { color: palette.tx }]}>
+        {tileInitial(text).toUpperCase()}
+      </Text>
     </View>
   );
 }
