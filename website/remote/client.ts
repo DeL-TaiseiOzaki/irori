@@ -197,7 +197,7 @@ function frame(
   ...body: Child[]
 ) {
   const status = state.connected
-    ? { class: 'online', label: L('接続中', 'Connected') }
+    ? { class: 'online', label: L('接続済み', 'Connected') }
     : state.closed === 'off' || state.offline
       ? { class: 'offline', label: L('オフライン', 'Offline') }
       : { class: 'waiting', label: L('再接続中', 'Reconnecting') };

@@ -121,7 +121,7 @@ try {
   await onOff.click();
   await expect(onOff).toBeChecked();
   const relayHost = new URL(relay.origin.replace(/^ws/, 'http')).host;
-  await expect(settings.getByText(`接続中・${relayHost}`)).toBeVisible();
+  await expect(settings.getByText(`接続済み・${relayHost}`)).toBeVisible();
   await expect(section).toContainText('オン');
 
   // A pairing code, as a QR code and as a link for a device without a camera.
@@ -157,7 +157,7 @@ try {
   ).toBe('2');
   await expect(pairing).toHaveCount(0);
   const device = settings.locator('[data-device="検証用 iPhone"]');
-  await expect(device).toContainText('接続中');
+  await expect(device).toContainText('接続済み');
   await expect(section).toContainText('接続 1');
   // The used code is gone: the same link no longer pairs.
   const code = readPairingFragment(new URL(link).hash);

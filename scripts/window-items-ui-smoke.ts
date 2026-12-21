@@ -182,15 +182,17 @@ try {
     'アクセス',
     'モデルと思考量',
     'スキル',
-    '人の行を伝える',
+    '人が書いた行を伝える',
     '列を追加',
     'セッションボード',
     'ブランチ',
     'バージョン',
     'Access',
-    'Model and thinking level',
+    'Model and effort',
+    'thinking level',
+    '人の行を伝える',
     'Skill',
-    "Share the person's lines",
+    'Share human-written lines',
     'Add a column',
     'Session board',
     'Branch',
@@ -203,7 +205,7 @@ try {
   const item = (name: string) => sheet.getByRole('switch', { name, exact: true });
   for (const name of ['アクセス', 'モデルと思考量', 'スキル', 'セッションボード'])
     await expect(item(name)).toBeChecked();
-  for (const name of ['人の行を伝える', '列を追加', 'ブランチ', 'バージョン'])
+  for (const name of ['人が書いた行を伝える', '列を追加', 'ブランチ', 'バージョン'])
     await expect(item(name)).not.toBeChecked();
   await expect(sheet.getByRole('button', { name: '既定に戻す', exact: true })).toBeDisabled();
   await expect(item('ターミナル')).toHaveCount(0);

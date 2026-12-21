@@ -163,7 +163,7 @@ export function ConnectionStatus({ connection }: { connection: Connection }) {
   const palette = usePalette();
   const status =
     connection === 'connected'
-      ? { color: palette.ok, label: L('接続中', 'Connected') }
+      ? { color: palette.ok, label: L('接続済み', 'Connected') }
       : connection === 'off'
         ? { color: palette.tx2, label: L('オフ', 'Off') }
         : { color: palette.pending, label: L('再接続中', 'Reconnecting') };

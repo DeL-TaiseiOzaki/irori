@@ -185,14 +185,14 @@ export function SchemaList({
           key: skill.name,
           label: skill.name,
           title: skill.notice ?? skill.description,
-          badge: skill.notice ? t('要確認', 'Check') : keptIn(skill.path),
+          badge: skill.notice ? t('要確認', 'Needs review') : keptIn(skill.path),
           path: skill.path,
         })),
         ...broken.map((problem) => ({
           key: problem.name,
           label: problem.name,
           title: problem.message,
-          badge: t('要確認', 'Check'),
+          badge: t('要確認', 'Needs review'),
           path: problem.directory,
         })),
         ...skills.retired.map((skill) => ({

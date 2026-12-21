@@ -191,7 +191,7 @@ export async function openDailyNote(
   if (!declaration?.daily)
     throw Error(
       t(
-        'この KB はデイリーノートの場所を宣言していません。',
+        'この KB は日次ノートの場所を宣言していません。',
         'This KB does not declare where daily notes go.',
       ),
     );
