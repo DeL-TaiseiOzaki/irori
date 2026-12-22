@@ -1244,9 +1244,8 @@ export function AgentColumn({
             <strong>{irori ? 'irori agent' : space?.name}</strong>
           </div>
         )}
-        {/* A path in a reply from an SSH host names a file there, which nothing here opens yet. */}
-        <PathOpenerContext.Provider value={remote ? undefined : shared.paths}>
-          <PathBase.Provider value={space?.scopeId ?? you?.id}>
+        <PathOpenerContext.Provider value={shared.paths}>
+          <PathBase.Provider value={scopeId}>
             <AgentLog
               events={events}
               activeRun={shownRunning ? events.at(-1)?.runId : undefined}

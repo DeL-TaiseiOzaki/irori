@@ -222,9 +222,16 @@ weighed and dropped:
      running (its vault host was restarted) is ended in the window with a note.
    - A file attached to an instruction is sent first and kept on the host under
      the id it was staged with here, so the instruction names it unchanged.
-   - Not yet: the vault agent's `irori` command there (its writes need the guards
-     of decision 7's later step), and opening a path a reply from the host
-     names: such a reply's paths are shown as text.
+   - At this step, the vault agent's `irori` command there still waited for the
+     guards of decision 7's later step. Paths in its replies were plain text.
+     *Amended in 0.3.87.* Clicking a file path in that column or its report
+     in irori mode asks the writing vault's host to find it, with the same
+     checks and search limits as [ADR 044](044-where-agents-work.md). Only
+     paths inside that vault come back. Opening the conversation needs no
+     extra login. When the irori agent repeats a path that this device cannot
+     find, an absolute path or one starting with the vault folder can name a
+     single SSH vault in the workspace. If the destination is ambiguous,
+     the person chooses where to look before the path goes to a host.
    - The terminal of such a vault is `ssh -t` to the host, run by this device
      in a terminal of its own (`sshTerminalArgs`), with the same destination
      and port as the connection. On the host it changes to the vault's folder

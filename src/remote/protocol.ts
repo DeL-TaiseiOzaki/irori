@@ -268,6 +268,7 @@ export const hostOperations = {
     id,
   ]),
   checkResults: z.tuple([id, z.array(z.string().max(4096)).max(64)]),
+  locateAgentPath: z.tuple([id, z.string().min(1).max(4096)]),
   openWork: z.tuple([id, id]),
   closeWork: z.tuple([
     id,

@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react';
 import {
   isAbsolute,
   locatePath,
+  namedVaults,
   writtenPath,
   type PathRoot,
   type PathTarget,
@@ -15,6 +16,7 @@ import {
  */
 export interface PathOpener {
   roots: PathRoot[];
+  agentId?: string;
   /** The workspace whose folders the host looks in. */
   workspaceId?: string;
   /** A vault's name, or `irori agent`, for a choice between files. */
@@ -31,7 +33,9 @@ export interface PathLinkTarget {
   /** Known at once for an absolute path in one of the folders. */
   target?: PathTarget;
   /** Every file it may be, the one to open alone when there is one. */
-  find: () => Promise<PathTarget[]>;
+  find: (from?: string) => Promise<PathTarget[]>;
+  /** When a relayed path doesn't say which SSH host, the person can choose. */
+  searchIn: () => PathRoot[];
   open: (target: PathTarget) => void;
   name: (scopeId: string) => string;
 }
@@ -54,7 +58,9 @@ export function usePathTarget(
   if (!opener || !value) return undefined;
   const written = writtenPath(value, kind);
   if (!written) return undefined;
-  const target = isAbsolute(written.path) ? locatePath(written, opener.roots) : undefined;
+  const absolute = isAbsolute(written.path);
+  const writer = absolute && opener.roots.find((root) => root.scopeId === base && root.host);
+  const target = absolute ? locatePath(written, writer ? [writer] : opener.roots) : undefined;
   if (kind === 'code' && isAbsolute(written.path) && !target) return undefined;
   const at = {
     ...(written.line && { line: written.line }),
@@ -63,11 +69,18 @@ export function usePathTarget(
   return {
     written,
     target,
-    find: async () =>
+    searchIn: () => {
+      if (!base || base !== opener.agentId) return [];
+      const remote = opener.roots.filter((root) => root.host);
+      const named = namedVaults(written.path, remote);
+      if (named.length === 1) return []; // The host already checked this one.
+      return named.length || absolute ? named : remote;
+    },
+    find: async (from = base) =>
       (
         await window.irori.locateAgentPath({
           path: written.path,
-          ...(base && { from: base }),
+          ...(from && { from }),
           ...(opener.workspaceId && { workspaceId: opener.workspaceId }),
         })
       ).map((found) => ({ ...found, ...at })),

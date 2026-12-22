@@ -2278,7 +2278,9 @@ function App() {
       if (next) {
         setActive(space);
         show(next, typeof navigation === 'function' ? navigation(next) : navigation, column);
-      } else if (elsewhere === 'reveal') await host.revealEntry(space.scopeId, entry.path);
+      } else if (elsewhere === 'reveal' && space.host)
+        await host.downloadEntry(space.scopeId, entry.path);
+      else if (elsewhere === 'reveal') await host.revealEntry(space.scopeId, entry.path);
       else await host.openExternal(space.scopeId, entry.path);
       return true;
     } catch (e) {
@@ -3450,6 +3452,7 @@ function App() {
   const pathOpener = useMemo<PathOpener>(
     () => ({
       roots: pathRoots.data ?? workspaceSpaces,
+      agentId: you?.id,
       workspaceId: workspace?.id,
       name: (scopeId) =>
         scopeId === you?.id

@@ -2,12 +2,17 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import {
   endsWithWritten,
+  isAbsolute,
+  namedVaults,
+  pathFromRoot,
   pathCandidates,
   type AgentPathQuery,
   type PathRoot,
   type PathTarget,
 } from '../domain/path-links';
 import type { Space, WorkspaceProfile } from '../domain/types';
+import type { FileService } from './files';
+import type { RemoteHosts } from './remote-hosts';
 import type { YourAiService } from './you';
 
 /** How many files a search by name looks at before it stops, and how many it returns. */
@@ -15,50 +20,33 @@ const walkLimit = 20000;
 const matchLimit = 20;
 const skipped = new Set(['.git', 'node_modules']);
 
-/**
- * Finds the file a path in an agent's reply names (ADR 044). The folders are
- * the workspace's vaults, the irori agent's folder for that workspace, and the
- * real places of each connected folder and work folder (ADR 045), which stand
- * for their paths inside the vault. A
- * path is looked for where its writer works first; a name alone, or the tail of
- * a path, is looked for by name when no folder has it as written.
- */
-export class AgentPaths {
+interface PathFiles {
+  list(): Space[];
+  resolve(scopeId: string, rel: string): Promise<string>;
+  cloud?: {
+    linkedFolders?(scopeId: string): { path: string; target: string }[];
+    workPlace?(scopeId: string): Promise<{ path: string; target: string } | undefined>;
+  };
+}
+
+/** Only the desktop has an irori agent folder. */
+interface AgentFolder extends PathRoot {
+  resolve(rel: string): Promise<string>;
+}
+
+/** One machine's roots, connected folders and work folders (ADR 044, 045). */
+class DiskPaths {
   constructor(
-    private deps: {
-      files: {
-        list(): Space[];
-        resolve(scopeId: string, rel: string): Promise<string>;
-        cloud?: {
-          linkedFolders?(scopeId: string): { path: string; target: string }[];
-          workPlace?(scopeId: string): Promise<{ path: string; target: string } | undefined>;
-        };
-      };
-      you: Pick<YourAiService, 'load' | 'rootOf' | 'schemaFolder'>;
-      workspaces: () => Promise<WorkspaceProfile[]>;
-    },
+    private files: PathFiles,
+    private vaults: Space[],
+    private agent?: AgentFolder,
   ) {}
-  private async vaults(workspaceId?: string) {
-    const spaces = this.deps.files.list();
-    if (!workspaceId) return spaces;
-    const profile = (await this.deps.workspaces()).find((item) => item.id === workspaceId);
-    if (!profile) return spaces;
-    return profile.scopeIds.flatMap((id) => spaces.filter((space) => space.scopeId === id));
-  }
-  /** The folders a path in a reply may land in, for a workspace or every vault without one. */
-  async roots(workspaceId?: string): Promise<PathRoot[]> {
-    return (await this.folders(workspaceId)).roots;
-  }
-  /**
-   * The roots, and those a search by name walks: each vault's, the irori agent's,
-   * and a work folder chosen outside its vault, whose files no other walk reaches.
-   */
-  private async folders(workspaceId?: string) {
-    const { id } = await this.deps.you.load();
+
+  async folders() {
     const roots: PathRoot[] = [];
     const searched: PathRoot[] = [];
-    const cloud = this.deps.files.cloud;
-    for (const space of await this.vaults(workspaceId)) {
+    const cloud = this.files.cloud;
+    for (const space of this.vaults) {
       const vault = { scopeId: space.scopeId, root: space.root };
       roots.push(vault);
       searched.push(vault);
@@ -70,21 +58,21 @@ export class AgentPaths {
       roots.push(root);
       if (!work.target.startsWith(`${space.root}${path.sep}`)) searched.push(root);
     }
-    const you = this.deps.you.rootOf(id, workspaceId);
-    if (you) {
-      const root = { scopeId: id, root: await fs.realpath(you).catch(() => you) };
+    if (this.agent) {
+      const { scopeId, root: folder } = this.agent;
+      const root = { scopeId, root: await fs.realpath(folder).catch(() => folder) };
       roots.push(root);
       searched.push(root);
     }
     return { roots, searched };
   }
   /** Whether a file is there, through each folder's own guards. */
-  private async exists(target: PathTarget, workspaceId: string | undefined, you: string) {
+  private async exists(target: PathTarget) {
     try {
       const file =
-        target.scopeId === you
-          ? await (await this.deps.you.schemaFolder(workspaceId)).resolve(target.path)
-          : await this.deps.files.resolve(target.scopeId, target.path);
+        target.scopeId === this.agent?.scopeId
+          ? await this.agent.resolve(target.path)
+          : await this.files.resolve(target.scopeId, target.path);
       return (await fs.stat(file)).isFile();
     } catch {
       return false;
@@ -96,16 +84,22 @@ export class AgentPaths {
    * none is.
    */
   async locate(query: AgentPathQuery): Promise<PathTarget[]> {
-    const { id } = await this.deps.you.load();
-    const { roots, searched: starts } = await this.folders(query.workspaceId);
+    const { roots, searched: starts } = await this.folders();
     for (const target of pathCandidates(query.path, roots, query.from))
-      if (await this.exists(target, query.workspaceId, id)) return [target];
-    if (path.isAbsolute(query.path) || /^[a-z]:[\\/]/i.test(query.path)) return [];
+      if (await this.exists(target)) return [target];
+    if (isAbsolute(query.path)) return [];
+    // Keep a real path like Code/Code/src/app.ts ahead of the shorter spelling.
+    const found: PathTarget[] = [];
+    for (const { scopeId, root } of this.vaults) {
+      const path = pathFromRoot(query.path, root);
+      if (path && (await this.exists({ scopeId, path }))) found.push({ scopeId, path });
+      if (found.length >= matchLimit) break;
+    }
+    if (found.length) return found;
     const order = [
       ...starts.filter((root) => root.scopeId === query.from),
       ...starts.filter((root) => root.scopeId !== query.from),
     ];
-    const found: PathTarget[] = [];
     const tails = [query.path, ...(/^[ab]\/./.test(query.path) ? [query.path.slice(2)] : [])];
     let budget = walkLimit;
     for (const root of order) {
@@ -132,12 +126,84 @@ export class AgentPaths {
               scopeId: root.scopeId,
               path: root.prefix ? `${root.prefix}/${child}` : child,
             };
-            if (await this.exists(target, query.workspaceId, id)) found.push(target);
+            if (await this.exists(target)) found.push(target);
             if (found.length >= matchLimit) break;
           }
         }
       }
     }
     return found;
+  }
+}
+
+/** Run on the vault host. Only names inside the requested vault cross back. */
+export async function locateInVault(files: FileService, scopeId: string, written: string) {
+  const disk = new DiskPaths(files, [files.get(scopeId)]);
+  const found = await disk.locate({ path: written, from: scopeId });
+  return found.map((target) => target.path);
+}
+
+/** Route a clicked path to its writer's machine without walking SSH paths on this device. */
+export class AgentPaths {
+  constructor(
+    private deps: {
+      files: PathFiles;
+      you: Pick<YourAiService, 'load' | 'rootOf' | 'schemaFolder'>;
+      workspaces: () => Promise<WorkspaceProfile[]>;
+      remote?: Pick<RemoteHosts, 'list' | 'locateAgentPath'>;
+    },
+  ) {}
+
+  private async folders(workspaceId?: string) {
+    const { files, you, remote } = this.deps;
+    const { id } = await you.load();
+    const ids = workspaceId
+      ? ((await this.deps.workspaces()).find((item) => item.id === workspaceId)?.scopeIds ?? [])
+      : undefined;
+    const members = (spaces: Space[]) =>
+      ids ? ids.flatMap((id) => spaces.filter((space) => space.scopeId === id)) : spaces;
+    const root = you.rootOf(id, workspaceId);
+    const agent = root
+      ? {
+          scopeId: id,
+          root,
+          resolve: async (rel: string) => (await you.schemaFolder(workspaceId)).resolve(rel),
+        }
+      : undefined;
+    const local = members(files.list());
+    const far = members(remote?.list() ?? []);
+    return { disk: new DiskPaths(files, local, agent), local, far, id };
+  }
+
+  /** Rendering a transcript must not start SSH logins. Use the registered roots. */
+  async roots(workspaceId?: string): Promise<PathRoot[]> {
+    const { disk, far } = await this.folders(workspaceId);
+    return [
+      ...(await disk.folders()).roots,
+      ...far.map(({ scopeId, root, host }) => ({ scopeId, root, host })),
+    ];
+  }
+
+  async locate(query: AgentPathQuery): Promise<PathTarget[]> {
+    const { disk, local, far, id } = await this.folders(query.workspaceId);
+    const { from, path } = query;
+    const remote = this.deps.remote;
+    const there = async (scopeId: string) => {
+      if (!remote) return [];
+      const paths = await remote.locateAgentPath(scopeId, path);
+      return paths.map((path) => ({ scopeId, path }));
+    };
+    // A report and the vault agent's own column both identify the writer. A
+    // missing file there must never open a namesake on the desktop.
+    if (from && from !== id) {
+      if (far.some((space) => space.scopeId === from)) return there(from);
+      if (!local.some((space) => space.scopeId === from)) return [];
+    }
+    const found = await disk.locate(query);
+    if (found.length || !far.length || (from && from !== id)) return found;
+    // The irori agent can repeat a report's absolute or vault-prefixed path.
+    // Don't send a path to an arbitrary host when several could hold it.
+    const matches = namedVaults(path, far);
+    return matches.length === 1 ? there(matches[0].scopeId) : [];
   }
 }
