@@ -255,6 +255,20 @@ try {
   await editor.locator('.callout').scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'test-results/markdown-ui-smoke-callout.png' });
 
+  // The diagram tools reveal themselves without the pointer and retain a focus ring (#724).
+  await page.mouse.move(0, 0);
+  const tools = editor.locator('.milkdown-code-block:has(.preview svg) .tools');
+  const language = tools.locator('.language-button');
+  await expect(language).toHaveCSS('opacity', '0');
+  await language.focus();
+  await expect(language).toHaveCSS('opacity', '1');
+  for (const button of [tools.locator('.copy-button'), tools.locator('.preview-toggle-button')]) {
+    await page.keyboard.press('Tab');
+    await expect(button).toBeFocused();
+    await expect(button).toHaveCSS('opacity', '1');
+    await expect(button).toHaveCSS('outline-width', '2px');
+  }
+
   // The reader's text size and line spacing reach the note; headings follow the size.
   const typography = () =>
     editor.evaluate((root) =>

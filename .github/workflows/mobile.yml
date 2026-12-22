@@ -1,20 +1,28 @@
-name: Verify and build the Android app
+name: Verify mobile compatibility
 
-# The phone app (mobile/, ADR 095) bundles the desktop's remote control protocol
-# from src/domain and src/remote-control, so a change there checks it too.
+# Run the pinned Android client's tests against the desktop under review.
+# APK builds and Play bundles belong to the irori-mobile repository.
 on:
   push:
     branches: [main]
     paths:
-      - 'mobile/**'
       - 'src/domain/**'
       - 'src/remote-control/**'
+      - 'src/host/remote-*.ts'
+      - 'src/app/display.ts'
+      - 'relay/src/room.ts'
+      - 'tests/fixtures/**'
+      - 'package*.json'
       - '.github/workflows/mobile.yml'
   pull_request:
     paths:
-      - 'mobile/**'
       - 'src/domain/**'
       - 'src/remote-control/**'
+      - 'src/host/remote-*.ts'
+      - 'src/app/display.ts'
+      - 'relay/src/room.ts'
+      - 'tests/fixtures/**'
+      - 'package*.json'
       - '.github/workflows/mobile.yml'
   workflow_dispatch:
 
@@ -35,50 +43,13 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          repository: DeL-TaiseiOzaki/irori-mobile
+          ref: 14b0a56a491b953fa020296e3038192dfa50ffd7
+          path: irori-mobile
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: ./irori-mobile/.github/actions/verify
         with:
-          node-version: '24.21.0'
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            mobile/package-lock.json
-      # The desktop's packages give the shared sources their types; nothing of them is run.
-      - run: npm ci --ignore-scripts
-      - run: npm ci
-        working-directory: mobile
-      - run: npm run typecheck
-        working-directory: mobile
-      - run: npm test
-        working-directory: mobile
-
-  android:
-    needs: verify
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
-        with:
-          node-version: '24.21.0'
-          cache: npm
-          cache-dependency-path: mobile/package-lock.json
-      - run: npm ci
-        working-directory: mobile
-      - run: npm run prebuild
-        working-directory: mobile
-      # React Native's Gradle plugin builds with JDK 17, which the runner image carries.
-      # The release build is signed with the debug key the generated project holds:
-      # an APK to install for testing, not one for a store.
-      - run: |
-          export JAVA_HOME="$JAVA_HOME_17_X64"
-          ./gradlew --console=plain assembleRelease -PreactNativeArchitectures=arm64-v8a
-        working-directory: mobile/android
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: irori-android-${{ github.sha }}
-          path: mobile/android/app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: error
-          retention-days: 14
+          desktop-ref: ${{ github.sha }}
+      - name: Bundle the shared protocol for Android
+        working-directory: irori-mobile
+        run: npx expo export --platform android

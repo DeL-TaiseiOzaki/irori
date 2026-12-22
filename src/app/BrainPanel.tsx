@@ -399,37 +399,35 @@ export function Tree({
     entry?.layer === 'schema' && here
       ? { ...here, actions: actions.filter((action) => action !== 'move') }
       : here;
-  const levelMenu = menu && (
-    <ExplorerItems
-      explorer={rowExplorer(menu.entry)}
-      scopeId={space.scopeId}
-      onOpen={
-        menu.entry && !menu.entry.directory && !menu.entry.blocked
-          ? () => onOpen(space, menu.entry!)
-          : undefined
-      }
-      folder={
-        menu.entry
-          ? menu.entry.directory && editable(menu.entry)
-            ? menu.entry.path
-            : undefined
-          : directory
-      }
-      entry={menu.entry && changeable(menu.entry) ? menu.entry : undefined}
-      copied={menu.entry && copyable(menu.entry) ? menu.entry : undefined}
-      cut={!!menu.entry && movable(menu.entry)}
-      path={menu.entry?.path ?? directory}
-      reveal={!space.host}
-      download={!!space.host && !!menu.entry && menu.entry.layer !== 'schema'}
-      onError={onError}
-    />
-  );
+  // The row button and right click offer the same actions. Files take a paste beside
+  // them, but only a folder or its background offers creation.
+  const menuItems = (entry?: Entry) => {
+    const destination = entry ? pasteTarget(entry) : directory;
+    return (
+      <ExplorerItems
+        explorer={rowExplorer(entry)}
+        scopeId={space.scopeId}
+        onOpen={
+          entry && !entry.directory && !entry.blocked ? () => onOpen(space, entry) : undefined
+        }
+        folder={entry && !entry.directory ? undefined : destination}
+        pasteFolder={destination}
+        entry={entry && changeable(entry) ? entry : undefined}
+        copied={entry && copyable(entry) ? entry : undefined}
+        cut={!!entry && movable(entry)}
+        path={entry?.path ?? directory}
+        reveal={!space.host}
+        download={!!space.host && !!entry && entry.layer !== 'schema'}
+        onError={onError}
+      />
+    );
+  };
   const level = (
     <ContextMenu
       triggerAs="div"
       label={t('ファイルの操作', 'File actions')}
       data-tree-menu=""
-      menuContent={levelMenu ?? null}
+      menuContent={menu ? menuItems(menu.entry) : null}
       onOpenChange={(open) => {
         if (!open) setMenu(undefined);
       }}
@@ -611,7 +609,7 @@ export function Tree({
                 >
                   {marks}
                   {/* Notes read as titles; Schema files keep their names, as agents know them. */}
-                  <span className="filename">
+                  <span className="filename" title={entry.name}>
                     {entry.layer === 'schema' ? entry.name : entry.name.replace(/\.md$/, '')}
                   </span>
                   {entry.blocked ? (
@@ -627,23 +625,7 @@ export function Tree({
                   )}
                 </button>
               )}
-              <EntryMenu entry={entry}>
-                <ExplorerItems
-                  explorer={rowExplorer(entry)}
-                  scopeId={space.scopeId}
-                  onOpen={
-                    !entry.directory && !entry.blocked ? () => onOpen(space, entry) : undefined
-                  }
-                  folder={entry.directory && editable(entry) ? entry.path : undefined}
-                  entry={changeable(entry) ? entry : undefined}
-                  copied={copyable(entry) ? entry : undefined}
-                  cut={movable(entry)}
-                  path={entry.path}
-                  reveal={!space.host}
-                  download={!!space.host && entry.layer !== 'schema'}
-                  onError={onError}
-                />
-              </EntryMenu>
+              <EntryMenu entry={entry}>{menuItems(entry)}</EntryMenu>
               {entry.directory && isOpen && !entry.blocked && (
                 <Tree
                   space={space}

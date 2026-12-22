@@ -127,6 +127,11 @@ try {
   await select(page, 'A claim');
   const toolbarComment = page.getByRole('button', { name: '選択箇所にコメント', exact: true });
   await expect(toolbarComment).toBeVisible();
+  // Toolbar marks use the note bar's ink. The speech bubble stays hollow (#732).
+  const barInk = await page.locator('.crumb.layer').evaluate((el) => getComputedStyle(el).color);
+  await expect(page.locator('[data-toolbar-item="bold"] svg')).toHaveCSS('fill', barInk);
+  await expect(toolbarComment.locator('svg')).toHaveCSS('stroke', barInk);
+  await expect(toolbarComment.locator('svg')).toHaveCSS('fill', 'none');
   await toolbarComment.click();
   await expect(popover.locator('.comment-quote.selected')).toHaveText('A claim');
   await expect(popover.getByLabel('新しいコメント')).toBeFocused();

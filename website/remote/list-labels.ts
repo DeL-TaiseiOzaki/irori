@@ -1,4 +1,4 @@
-/** Conversation list labels shared by the Android app and the phone web page. */
+/** Keep phone web page labels consistent with the desktop and irori-mobile. */
 type Translate = (ja: string, en: string) => string;
 
 export function pendingLabel(count: number, translate: Translate) {

@@ -54,7 +54,8 @@
   --hair-3: var(--dark-color-border-emphasized);
   --tx: var(--dark-color-text-primary);
   --tx-2: var(--dark-color-text-secondary);
-  --tx-3: color-mix(in srgb, var(--dark-color-text-secondary) 72%, var(--dark-color-text-disabled));
+  /* Disabled ink would leave readable text below 4.5:1 on hovered rows. */
+  --tx-3: var(--dark-color-text-secondary);
   --solid: var(--dark-color-accent);
   --on-solid: var(--dark-color-on-accent);
 
@@ -99,7 +100,7 @@
   --rule-2: var(--light-color-border-emphasized);
   --ink: var(--light-color-text-primary);
   --ink-2: var(--light-color-text-secondary);
-  --ink-3: var(--light-color-icon-secondary);
+  --ink-3: color-mix(in srgb, var(--light-color-icon-secondary) 75%, var(--ink-2));
   --schema-ink: var(--light-color-text-purple);
   --know-ink: var(--light-color-text-primary);
   --cont-ink: var(--light-color-text-teal);
@@ -169,7 +170,7 @@
   --hair-3: var(--light-color-border-emphasized);
   --tx: var(--light-color-text-primary);
   --tx-2: var(--light-color-text-secondary);
-  --tx-3: var(--light-color-icon-secondary);
+  --tx-3: var(--ink-3);
   --solid: var(--light-color-accent);
   --on-solid: var(--light-color-on-accent);
   --brand: #cf601b;
@@ -177,6 +178,7 @@
   --act-soft: var(--light-color-accent-muted);
   --act-line: color-mix(in srgb, var(--light-color-accent) 40%, transparent);
   --run: var(--light-color-text-secondary);
+  --attn: var(--light-color-text-warning);
   --attn-tx: var(--light-color-text-warning);
   --attn-soft: var(--light-color-warning-muted);
   --attn-line: var(--light-color-border-yellow);
@@ -222,11 +224,7 @@
   --rule-2: var(--dark-color-border-emphasized);
   --ink: var(--dark-color-text-primary);
   --ink-2: var(--dark-color-text-secondary);
-  --ink-3: color-mix(
-    in srgb,
-    var(--dark-color-text-secondary) 72%,
-    var(--dark-color-text-disabled)
-  );
+  --ink-3: var(--tx-3);
   --schema-ink: var(--dark-color-text-purple);
   --know-ink: var(--dark-color-text-primary);
   --cont-ink: var(--dark-color-text-teal);
@@ -431,7 +429,7 @@ body {
   }
 }
 
-/* Thin scrollbars that take the surface's own hairline colour. */
+/* A scrollbar thumb needs more contrast than a hairline, even at rest. */
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
@@ -443,13 +441,16 @@ body {
 ::-webkit-scrollbar-thumb {
   border: 3px solid transparent;
   border-radius: 8px;
-  background: var(--hair-2) padding-box;
+  background: color-mix(in srgb, var(--tx-2) 80%, var(--bg)) padding-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background-color: var(--hair-3);
+  background-color: var(--tx);
 }
 .on-stage ::-webkit-scrollbar-thumb {
-  background-color: var(--rule-2);
+  background-color: color-mix(in srgb, var(--ink-2) 80%, var(--stage));
+}
+.on-stage ::-webkit-scrollbar-thumb:hover {
+  background-color: var(--ink);
 }
 ::-webkit-scrollbar-button {
   display: none;

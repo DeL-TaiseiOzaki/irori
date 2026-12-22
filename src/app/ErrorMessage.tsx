@@ -2,10 +2,14 @@ import { t } from '../domain/i18n';
 
 /**
  * An error's text for display. The host bridge carries `String(error)`, so a host
- * failure arrives as "Error: …" and would read "Error: Error: …" if stringified again.
+ * failure arrives as "Error: …", "ExternalAccessError: …" or
+ * "TypeError [ERR_INVALID_ARG_TYPE]: …". Strip the class/code prefix so the
+ * person sees the message itself, while keeping operational prefixes such as
+ * `CONFLICT:` intact.
  */
+const errorClassPrefix = /^(?:(?:[A-Za-z_$][\w$]*)?(?:Error|Exception)(?: \[[A-Z0-9_-]+\])?: )+/;
 export const errorText = (error: unknown) =>
-  (error instanceof Error ? error.message : String(error)).replace(/^(?:Error: )+/, '');
+  (error instanceof Error ? error.message : String(error)).replace(errorClassPrefix, '');
 
 /**
  * Advice first. A tool's own output, which the host appends after a blank line

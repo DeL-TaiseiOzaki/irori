@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { elapsedLabel, pendingLabel, tileInitial } from '../mobile/src/core/list-labels';
+import { elapsedLabel, pendingLabel, tileInitial } from '../website/remote/list-labels';
 import { currentLanguage, setLanguage, t } from '../src/domain/i18n';
 import { aiStateWords, sinceWords } from '../src/app/display';
 

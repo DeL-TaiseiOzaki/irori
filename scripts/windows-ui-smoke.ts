@@ -140,15 +140,27 @@ try {
 
   // A changed folder for the same workspace reaches an already open settings page.
   await next.getByRole('button', { name: /^設定/ }).click();
-  await next
+  // The agent's Schema is separate from a vault's work folder (ADR 097).
+  const search = next.getByRole('searchbox', { name: '設定を検索' });
+  const agentPart = next
     .getByRole('navigation', { name: '設定の項目' })
-    .getByRole('button', { name: 'irori agent', exact: true })
-    .click();
+    .getByRole('button', { name: 'irori agent', exact: true });
+  await search.fill('作業フォルダ');
+  await expect(agentPart).toHaveCount(0);
+  for (const label of ['irori agent の Schema フォルダ', 'irori agent Schema folder']) {
+    await search.fill(label);
+    await expect(agentPart).toHaveAttribute('aria-current', 'page');
+  }
+  await search.fill('');
   const folder = next.locator('.settings-sheet .agent-folder-path');
   const setup = next
     .locator('.settings-sheet')
     .getByRole('button', { name: '用意する', exact: true });
   await expect(folder).toHaveText(agentA);
+  // Truncate at the start while preserving the path's leading slash and separators.
+  await expect(folder).toHaveCSS('direction', 'rtl');
+  await expect(folder.locator('bdi')).toHaveCSS('direction', 'ltr');
+  await expect(folder).toHaveAttribute('title', agentA);
   const choose = (target: string | null) =>
     page.evaluate(({ id, target }) => window.irori.setIroriAgentFolder(id, target), {
       id: firstProfile.id,
