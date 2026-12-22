@@ -1,22 +1,29 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { noteChangeHunks } from '../domain/line-diff';
 import { t } from '../domain/i18n';
+import { Button } from './controls';
+import { HunkRows } from './NoteChanges';
 
-/** The editor remains available below the two versions throughout a manual merge. */
+/**
+ * Where the disk version and the edit differ, kept in view through a manual merge in
+ * the editor below.
+ */
 export function NoteConflict({
   buffer,
   disk,
   readOnly,
-  onShowDisk,
+  onUseDisk,
   onReplace,
 }: {
   buffer: string;
   disk: string;
   readOnly: boolean;
-  onShowDisk: () => void;
+  onUseDisk: () => void;
   onReplace: () => Promise<boolean>;
 }) {
   const [reviewing, setReviewing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const hunks = useMemo(() => noteChangeHunks(disk, buffer), [disk, buffer]);
   return (
     <div className="conflict" role="alert">
       <strong>
@@ -27,21 +34,36 @@ export function NoteConflict({
             ' Autosave is paused. Merge your changes in the editor below, then save over the disk version.',
           )}
       </strong>
-      <div className="versions">
-        <label>
-          {t('あなたの編集', 'Your edit')}
-          <pre>{buffer}</pre>
-        </label>
-        <label>
-          {t('ディスク版', 'Disk version')}
-          <pre>{disk}</pre>
-        </label>
-      </div>
-      <button disabled={saving} onClick={onShowDisk}>
-        {t('ディスク版を表示', 'Show the disk version')}
-      </button>
+      {hunks?.length !== 0 && (
+        <div className="conflict-changes">
+          <p className="conflict-legend">
+            <span className="removed">- {t('ディスク版', 'Disk version')}</span>{' '}
+            <span className="added">+ {t('あなたの編集', 'Your edit')}</span>
+          </p>
+          {hunks ? (
+            hunks.map((hunk) => (
+              <div key={hunk.line} className="note-hunk">
+                <HunkRows rows={hunk.rows} />
+              </div>
+            ))
+          ) : (
+            <p>
+              {t(
+                '違いが大きいため、詳細を表示できません。',
+                'The versions differ too much to display in detail.',
+              )}
+            </p>
+          )}
+        </div>
+      )}
+      <Button
+        label={t('ディスク版を使う', 'Use the disk version')}
+        disabled={saving}
+        onClick={onUseDisk}
+      />
       {reviewing ? (
-        <button
+        <Button
+          label={t('編集内容で上書き保存', 'Save over the disk version')}
           disabled={saving || readOnly}
           onClick={async () => {
             setSaving(true);
@@ -51,13 +73,13 @@ export function NoteConflict({
               setSaving(false);
             }
           }}
-        >
-          {t('編集内容で上書き保存', 'Save over the disk version')}
-        </button>
+        />
       ) : (
-        <button disabled={readOnly} onClick={() => setReviewing(true)}>
-          {t('編集を維持して手動で統合', 'Keep the edit and merge manually')}
-        </button>
+        <Button
+          label={t('編集を維持して手動で統合', 'Keep the edit and merge manually')}
+          disabled={readOnly}
+          onClick={() => setReviewing(true)}
+        />
       )}
     </div>
   );

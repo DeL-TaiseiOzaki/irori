@@ -220,29 +220,23 @@ button.save-state > i {
 .conflict > strong {
   flex-basis: 100%;
 }
-.versions {
+/* Only the lines that differ, with a little context, as the note's own changes show. */
+.conflict-changes {
   flex-basis: 100%;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-.versions label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-  min-width: 0;
-}
-.versions pre {
   max-height: 180px;
   overflow: auto;
-  margin: 0;
-  padding: 8px;
+  overscroll-behavior: contain;
+  padding: 6px 8px;
   border-radius: var(--radius-element);
   background: var(--card);
   color: var(--ink);
   font: 12px/1.6 var(--font-mono);
-  white-space: pre-wrap;
+}
+.conflict-changes > p {
+  margin: 0;
+}
+.conflict-changes .note-hunk {
+  margin: 4px 0 0;
 }
 
 /* The note. */
@@ -1244,11 +1238,11 @@ button.comment-quote:hover {
   overflow-wrap: anywhere;
   font-family: var(--font-mono);
 }
-.note-hunk .added {
+:is(.note-hunk, .conflict-legend) .added {
   color: var(--add-ink);
   background: var(--add-wash);
 }
-.note-hunk .removed {
+:is(.note-hunk, .conflict-legend) .removed {
   color: var(--del-ink);
   background: var(--del-wash);
 }

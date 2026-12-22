@@ -171,9 +171,20 @@ try {
   await expect(conflict).toContainText('外部でノートが変更されました。');
   await expect(conflict).toContainText('then saved late');
   await expect(banner).toHaveCount(0);
-  await conflict.getByRole('button', { name: 'ディスク版を表示', exact: true }).click();
+  // Only the lines that differ show, the disk's and the edit's.
+  await expect(conflict.locator('.removed', { hasText: 'Changed on disk' })).toHaveCount(1);
+  await expect(conflict.locator('.added', { hasText: 'then saved late' })).toHaveCount(1);
+  await conflict.getByRole('button', { name: 'ディスク版を使う', exact: true }).click();
   await expect(conflict).toHaveCount(0);
   await expect(banner).toHaveCount(0);
+  await expect(rich).toContainText('Changed on disk');
+  // The edit the disk version replaced stays as a draft, which brings the conflict back.
+  const restore = page.getByRole('button', { name: '下書きを復元', exact: true });
+  await restore.click();
+  await expect(rich).toContainText('then saved late');
+  await expect(conflict).toContainText('外部でノートが変更されました。');
+  await conflict.getByRole('button', { name: 'ディスク版を使う', exact: true }).click();
+  await expect(conflict).toHaveCount(0);
   await expect(rich).toContainText('Changed on disk');
   await rich.getByText('Changed on disk', { exact: true }).click();
   await page.keyboard.press('End');

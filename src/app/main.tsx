@@ -1657,6 +1657,20 @@ function App() {
     // The stage's save state shows what this document is; the status bar stays quiet.
     setStatus('');
   }
+  /**
+   * The disk version replaces the edit, which stays as this device's draft, on the
+   * version it was made on: restoring it brings the conflict back.
+   */
+  async function chooseDisk(disk: Document) {
+    const now = current.current;
+    const latest = editor.current?.getText() ?? now.buffer;
+    if (!now.doc || latest === disk.text) return displayDocument(disk);
+    const base =
+      now.doc.hash === disk.hash ? (now.doc.draft?.baseHash ?? now.doc.hash) : now.doc.hash;
+    await host.draft({ ...now.doc, hash: base, text: latest }).catch(report);
+    if (current.current.doc === now.doc)
+      displayDocument({ ...disk, draft: { text: latest, baseHash: base } });
+  }
   /** Leaves the editor empty: the focused column shows the vault's home. */
   function unload() {
     reconciliation.current++;
@@ -4960,7 +4974,7 @@ function App() {
                         buffer={buffer}
                         disk={external.text}
                         readOnly={!!doc?.readOnly || !!external.readOnly}
-                        onShowDisk={() => displayDocument(external)}
+                        onUseDisk={() => void chooseDisk(external)}
                         onReplace={() => save(external)}
                       />
                     )}

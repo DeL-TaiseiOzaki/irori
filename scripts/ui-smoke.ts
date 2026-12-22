@@ -328,9 +328,13 @@ try {
   await page.keyboard.insertText('\n保持する下書き\n');
   await writeFile(path.join(kb, '日本語 note.md'), input + '\nエージェントの別の変更。\n');
   await expect(page.getByText('外部でノートが変更されました。')).toBeVisible();
-  await expect(page.locator('.versions')).toContainText('保持する下書き');
-  await expect(page.locator('.versions')).toContainText('エージェントの別の変更。');
-  await page.getByRole('button', { name: 'ディスク版を表示' }).click();
+  // Only the lines that differ show, the edit's and the disk's.
+  const conflict = page.locator('.conflict');
+  const line = (side: '.added' | '.removed', text: string) =>
+    conflict.locator(side, { hasText: text });
+  await expect(line('.added', '保持する下書き')).toHaveCount(1);
+  await expect(line('.removed', 'エージェントの別の変更。')).toHaveCount(1);
+  await conflict.getByRole('button', { name: 'ディスク版を使う', exact: true }).click();
   await page.getByRole('button', { name: '互換', exact: true }).click();
   await expect(page.locator('.ProseMirror')).toBeVisible();
   await page.locator('.ProseMirror').click();
@@ -448,9 +452,9 @@ try {
         throw Error(`${agent} UI run timed out`);
       }
       if (agent === 'claude') {
-        await expect(page.locator('.versions')).toContainText(marker, { timeout: 10000 });
-        await expect(page.locator('.versions')).toContainText('実行中の下書き');
-        await page.getByRole('button', { name: 'ディスク版を表示' }).click();
+        await expect(conflict).toContainText(marker, { timeout: 10000 });
+        await expect(conflict).toContainText('実行中の下書き');
+        await conflict.getByRole('button', { name: 'ディスク版を使う', exact: true }).click();
       }
       await expect(page.locator('.document-editor')).toContainText(marker, { timeout: 10000 });
       const bytes = await readFile(path.join(kb, '日本語 note.md'), 'utf8');

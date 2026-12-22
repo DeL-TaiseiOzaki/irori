@@ -445,7 +445,7 @@ try {
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.insertText('\nRetain this draft\n');
   await writeFile(path.join(root, 'editing.md'), '# External edit\n');
-  await expect(page.locator('.versions')).toContainText('Retain this draft');
+  await expect(page.locator('.conflict')).toContainText('Retain this draft');
   await launcher.click();
   await query.fill('orbital');
   await submit.click();
@@ -453,7 +453,7 @@ try {
   await expect(results).toHaveCount(0);
   expect(await readFile(path.join(root, 'editing.md'), 'utf8')).toBe('# External edit\n');
   await page.keyboard.press('Escape');
-  await expect(page.locator('.versions')).toContainText('Retain this draft');
+  await expect(page.locator('.conflict')).toContainText('Retain this draft');
   expect(errors).toEqual([]);
   console.log(
     'Search UI passed: saved edits, literal body search, KB/layer isolation, result opening, incomplete/refresh notices, stale query/scope/close responses, retry and conflict guards. No model execution.',
