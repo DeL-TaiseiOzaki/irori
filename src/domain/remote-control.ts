@@ -83,11 +83,14 @@ const answers = z
 /** What a remote client may ask, and the input each takes. Nothing else is accepted. */
 export const remoteInputs = {
   hello: z.object({}).strict(),
-  conversations: z.object({ scopeId: z.uuid() }).strict(),
-  conversation: z.object({ scopeId: z.uuid(), conversationId: z.uuid() }).strict(),
+  conversations: z.object({ scopeId: z.uuid(), workspaceId: z.uuid().optional() }).strict(),
+  conversation: z
+    .object({ scopeId: z.uuid(), conversationId: z.uuid(), workspaceId: z.uuid().optional() })
+    .strict(),
   send: z
     .object({
       scopeId: z.uuid(),
+      workspaceId: z.uuid().optional(),
       /** Absent: a new conversation with `agent`. */
       conversationId: z.uuid().optional(),
       agent: z.enum(agentIds).optional(),
@@ -101,7 +104,9 @@ export const remoteInputs = {
   respond: z
     .object({ requestId: z.uuid(), allow: z.boolean(), answers: answers.optional() })
     .strict(),
-  cancel: z.object({ scopeId: z.uuid(), conversationId: z.uuid() }).strict(),
+  cancel: z
+    .object({ scopeId: z.uuid(), conversationId: z.uuid(), workspaceId: z.uuid().optional() })
+    .strict(),
 } as const;
 export type RemoteOperation = keyof typeof remoteInputs;
 export type RemoteInput<O extends RemoteOperation> = z.infer<(typeof remoteInputs)[O]>;
@@ -171,13 +176,33 @@ export interface RemoteVault {
   workspaces: string[];
 }
 
-/** A run under way and the requests it waits on, across the desktop's vaults. */
+export interface RemoteWorkspace {
+  id: string;
+  name: string;
+  /** Local vaults belonging to this workspace. */
+  scopeIds: string[];
+  iroriAgentReady: boolean;
+}
+
+export interface RemoteIroriAgent {
+  scopeId: string;
+  ready: boolean;
+}
+
+/** A run under way and the requests it waits on, across the desktop's vaults and irori agent. */
 export interface RemoteActivity {
-  runs: { runId: string; scopeId: string; conversationId?: string; agent?: AgentId }[];
+  runs: {
+    runId: string;
+    scopeId: string;
+    workspaceId?: string;
+    conversationId?: string;
+    agent?: AgentId;
+  }[];
   requests: {
     requestId: string;
     runId: string;
     scopeId: string;
+    workspaceId?: string;
     conversationId?: string;
     type: 'permission' | 'question';
     text: string;
@@ -190,6 +215,8 @@ export interface RemoteHello {
   device: { id: string; name: string };
   agents: { id: AgentId; name: string; available: boolean }[];
   vaults: RemoteVault[];
+  workspaces?: RemoteWorkspace[];
+  iroriAgent?: RemoteIroriAgent;
   activity: RemoteActivity;
 }
 
@@ -220,7 +247,7 @@ export type RemoteReply<O extends RemoteOperation = RemoteOperation> =
 /** What the event stream carries. */
 export type RemoteEvent =
   | { type: 'ready'; activity: RemoteActivity }
-  | { type: 'agent'; event: AgentEvent }
+  | { type: 'agent'; event: AgentEvent; workspaceId?: string }
   | { type: 'ping' }
   /** The person revoked this device or turned remote control off; the stream ends. */
   | { type: 'closed'; reason: 'revoked' | 'off' };

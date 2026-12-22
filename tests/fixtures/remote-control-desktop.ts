@@ -47,17 +47,22 @@ export async function fixture(t: TestContext, overrides: Partial<RemoteControlHo
   const root = await mkdtemp(path.join(work, 'case-'));
   const vault = randomUUID(),
     sshVault = randomUUID(),
-    conversationId = randomUUID();
+    workspace = randomUUID(),
+    iroriAgent = randomUUID(),
+    conversationId = randomUUID(),
+    iroriConversationId = randomUUID();
   const calls = {
     start: [] as StartRun[],
     queue: [] as StartRun[],
     next: [] as string[],
+    nextArgs: [] as { scopeId: string; conversationId: string; workspaceId?: string }[],
     respond: [] as unknown[],
     cancel: [] as string[],
     created: [] as string[],
   };
   const state = {
     running: false,
+    iroriAgentReady: true,
     queued: [] as Conversation['queued'],
     access: 'full-access' as Conversation['access'],
   };
@@ -68,12 +73,35 @@ export async function fixture(t: TestContext, overrides: Partial<RemoteControlHo
       { id: 'claude', version: '', available: false, detail: '' },
     ],
     vaults: async () => [{ scopeId: vault, name: 'Fixture vault', workspaces: ['Lab'] }],
+    workspaces: async () => [
+      {
+        id: workspace,
+        name: 'Lab',
+        scopeIds: [vault, sshVault],
+        localScopeIds: [vault],
+        iroriAgentReady: state.iroriAgentReady,
+      },
+    ],
+    iroriAgent: async () => ({ scopeId: iroriAgent, ready: state.iroriAgentReady }),
+    isIroriAgent: (scopeId) => scopeId === iroriAgent,
     isLocalVault: (scopeId) => scopeId === vault,
-    conversations: async (scopeId) =>
-      scopeId === vault ? [summary(conversationId, { running: state.running })] : [],
-    conversation: async (_scopeId, _agent, id) => ({
+    conversations: async (scopeId, workspaceId) => {
+      if (scopeId === vault) return [summary(conversationId, { running: state.running })];
+      if (scopeId === iroriAgent && workspaceId === workspace)
+        return [
+          summary(iroriConversationId, { title: 'Workspace thread', running: state.running }),
+        ];
+      return [];
+    },
+    conversation: async (scopeId, _agent, id, workspaceId) => ({
       id,
-      summary: summary(id, { running: state.running }),
+      summary: summary(id, {
+        title:
+          scopeId === iroriAgent && workspaceId === workspace
+            ? 'Workspace thread'
+            : 'A conversation',
+        running: state.running,
+      }),
       events: Array.from({ length: 320 }, (_, n) => ({
         id: `e${n}`,
         runId: 'r',
@@ -89,9 +117,9 @@ export async function fixture(t: TestContext, overrides: Partial<RemoteControlHo
       session: { state: 'saved' },
       access: state.access,
     }),
-    createConversation: (_scopeId, agent) => {
+    createConversation: (_scopeId, agent, workspaceId) => {
       const id = randomUUID();
-      calls.created.push(`${agent}:${id}`);
+      calls.created.push(`${agent}:${id}${workspaceId ? `@${workspaceId}` : ''}`);
       return id;
     },
     modelFor: async () => ({ model: 'fixed-model' }),
@@ -103,8 +131,9 @@ export async function fixture(t: TestContext, overrides: Partial<RemoteControlHo
       calls.queue.push(input);
       return [];
     },
-    startNextQueued: async (_scopeId, id) => {
+    startNextQueued: async (scopeId, id, workspaceId) => {
       calls.next.push(id);
+      calls.nextArgs.push({ scopeId, conversationId: id, ...(workspaceId && { workspaceId }) });
       return null;
     },
     respond: async (...args) => {
@@ -156,7 +185,10 @@ export async function fixture(t: TestContext, overrides: Partial<RemoteControlHo
     changes,
     vault,
     sshVault,
+    workspace,
+    iroriAgent,
     conversationId,
+    iroriConversationId,
     clock: {
       set: (value: number) => {
         now = value;

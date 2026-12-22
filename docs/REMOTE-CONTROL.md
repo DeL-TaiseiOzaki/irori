@@ -38,14 +38,16 @@ that irori on the computer is not connected.
 
 ## What it covers
 
-- Vaults on this computer, and their vault agent conversations. A vault on an
-  SSH host and the irori agent stay on the computer for now.
+- Vaults on this computer, and their vault agent conversations, plus each
+  workspace's irori agent conversations (when the irori agent is set up). A
+  vault on an SSH host stays on the computer for now.
 - Reading conversations, sending, answering, stopping. There is no file, Git,
   terminal, Schema or settings operation from the phone.
-- A conversation started from the phone runs in the **standard** access with
+- A vault conversation started from the phone runs in the **standard** access with
   the vault's configured model, whatever the computer's default access, so its
-  permission requests reach the phone. An existing conversation keeps its own
-  access, model and thinking level.
+  permission requests reach the phone. An existing vault conversation keeps its
+  own access, model and thinking level. An irori agent conversation runs in full
+  access (ADR 050) for its workspace, with the workspace's vaults handed to it.
 - Nothing arrives while the computer sleeps or irori is closed, and there are
   no push notifications. The relay holds no messages for later.
 
@@ -158,16 +160,17 @@ The clients map the connection's failures to codes of their own: `NETWORK`
 
 | `op` | `input` | `result` |
 | --- | --- | --- |
-| `hello` | `{}` | The desktop's name, version and language; this device; the CLIs; the vaults; the activity (runs and waiting requests). |
-| `conversations` | `{ scopeId }` | `{ rows }`: the vault's conversation summaries. |
-| `conversation` | `{ scopeId, conversationId }` | The latest events, up to 300 and 2 MiB of JSON (details up to 2,000 characters), `earlier` (how many were left out), the active run, waiting requests, the queue and the access. |
-| `send` | `{ scopeId, conversationId?, agent?, prompt }` | `{ conversationId, queued }`. Without `conversationId`, `agent` starts a new conversation. |
+| `hello` | `{}` | The desktop's name, version and language; this device; the CLIs; the vaults; optionally `workspaces` and `iroriAgent`; the activity (runs and waiting requests, with optional `workspaceId`). |
+| `conversations` | `{ scopeId, workspaceId? }` | `{ rows }`: the vault's conversation summaries, or the irori agent's summaries for `workspaceId`. |
+| `conversation` | `{ scopeId, conversationId, workspaceId? }` | The latest events, up to 300 and 2 MiB of JSON (details up to 2,000 characters), `earlier` (how many were left out), the active run, waiting requests, the queue and the access. |
+| `send` | `{ scopeId, workspaceId?, conversationId?, agent?, prompt }` | `{ conversationId, queued }`. Without `conversationId`, `agent` starts a new conversation. For the irori agent, `workspaceId` is required and the run receives the workspace's vaults with full access (ADR 050). |
 | `respond` | `{ requestId, allow, answers? }` | `{}`. `answers` maps a question's id to a string or strings, as the window sends them. |
-| `cancel` | `{ scopeId, conversationId }` | `{}`. |
+| `cancel` | `{ scopeId, conversationId, workspaceId? }` | `{}`. |
 
-`agent` events carry the window's `AgentEvent`. A client merges them into a
-conversation it loaded with `mergeHeldEvents` and `appendConversationEvents`
-from `src/domain/event-merge.ts`, as the page does.
+`agent` events carry the window's `AgentEvent` and an optional `workspaceId`
+for irori agent runs. A client merges them into a conversation it loaded with
+`mergeHeldEvents` and `appendConversationEvents` from
+`src/domain/event-merge.ts`, as the page does.
 
 ## Development
 
