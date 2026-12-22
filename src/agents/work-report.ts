@@ -20,14 +20,41 @@ interface ReportFolders {
   }[];
 }
 
+export interface WorkReportCheck {
+  /** True when the reply links to temporary work or a document that depends on it. */
+  unsafe: boolean;
+  /** True when the reply names an existing non-Schema file in an authorized vault or connected folder. */
+  saved: boolean;
+  /**
+   * True when the reply names an existing non-Schema durable file: either in an
+   * authorized vault/connected folder (`saved`) or in the irori agent's own folder
+   * outside work (such as `records/`, `routines/`, `plans/` or `notes/`).
+   */
+  durable: boolean;
+  /**
+   * True when the reply names a non-Schema destination path inside an authorized
+   * root, SSH vault or irori agent folder (or via a Markdown/HTML link) that cannot be
+   * verified on disk.
+   */
+  missing: boolean;
+}
+
+interface ReportReference {
+  value: string;
+  linked: boolean;
+}
+
+export type PathInput = string | { path: string; linked?: boolean };
+
 const sessionVariable =
   /^(?:\$(?:env:)?IRORI_SESSION_WORK|\$\{IRORI_SESSION_WORK\}|%IRORI_SESSION_WORK%|IRORI_SESSION_WORK)[/\\]/i;
 const document = /\.(?:md|markdown|mdx|html?)$/i;
 const maxBytes = 1024 * 1024;
 
 /** A reply can name files as links, inline code or plain paths. Ignore example code. */
-function* references(text: string, reply: boolean) {
-  for (const { written } of noteDestinations(text)) yield written.replace(/\\([()])/g, '$1');
+function* references(text: string, reply: boolean): Generator<ReportReference> {
+  for (const { written } of noteDestinations(text))
+    yield { value: written.replace(/\\([()])/g, '$1'), linked: true };
 
   let fence = '';
   for (const line of text.split(/\r?\n/)) {
@@ -43,7 +70,7 @@ function* references(text: string, reply: boolean) {
       for (const attr of tag[0].matchAll(
         /\s(?:src|href|poster)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi,
       ))
-        yield attr[1] ?? attr[2] ?? attr[3];
+        yield { value: attr[1] ?? attr[2] ?? attr[3], linked: true };
     }
     // A document's own examples and prose are not dependencies. In a reply
     // a description of temporary material is not itself a delivery.
@@ -61,12 +88,12 @@ function* references(text: string, reply: boolean) {
         sessionVariable.test(value) ||
         (/\.\w+$/.test(value) && (path.isAbsolute(value) || value.startsWith('~/')))
       )
-        yield value;
+        yield { value, linked: false };
     }
     for (const token of plain.split(/[\s"'<>\[\]()「」【】、。：]+/)) {
       const value = token.replace(/[.,;:!?]+$/, '');
       if (writtenPath(value, 'code') || sessionVariable.test(value) || value.startsWith('~/'))
-        yield value;
+        yield { value, linked: false };
     }
   }
 }
@@ -127,17 +154,17 @@ function parse(value: string) {
  * authorized local roots. A bare file name can be relative to scratch or a
  * vault. Prefer the durable file if there are copies in both places.
  */
-async function inspect(text: string, options: ReportFolders) {
+async function inspect(text: string, options: ReportFolders): Promise<WorkReportCheck> {
   const { remote = [], roots, schema } = options;
-  const local: string[] = [];
+  const local = new Map<string, boolean>();
   const requests = new Map<(typeof remote)[number], string[]>();
-  const seen = new Set<string>();
+  const remoteSeen = new Set<string>();
   let sent = 0;
-  for (const value of references(text, true)) {
+  for (const { value, linked } of references(text, true)) {
     const ref = parse(value);
-    if (!ref || seen.has(ref)) continue;
-    seen.add(ref);
-    if (ref.split(/[/\\]/).includes(sessionWorkNamespace)) return { unsafe: true, saved: false };
+    if (!ref) continue;
+    if (ref.split(/[/\\]/).includes(sessionWorkNamespace))
+      return { unsafe: true, saved: false, durable: false, missing: false };
     // Send only unambiguous absolute paths into the named host's own vault.
     // A reply or another vault's file names must never travel with the check.
     const destinations =
@@ -145,25 +172,39 @@ async function inspect(text: string, options: ReportFolders) {
         ? remote.filter((item) => path.posix.normalize(ref).startsWith(item.root + '/'))
         : [];
     if (destinations.length === 1) {
+      const normalized = path.posix.normalize(ref);
+      if (remoteSeen.has(normalized)) continue;
+      remoteSeen.add(normalized);
       const dest = destinations[0];
-      if (++sent <= 64)
-        requests.set(dest, [...(requests.get(dest) ?? []), path.posix.normalize(ref)]);
-    } else local.push(ref);
+      if (++sent <= 64) requests.set(dest, [...(requests.get(dest) ?? []), normalized]);
+    } else {
+      local.set(ref, (local.get(ref) ?? false) || linked);
+    }
   }
-  const result = await inspectPaths(local, options);
+  const result = await inspectPaths(
+    [...local.entries()].map(([ref, linked]) => ({ path: ref, linked })),
+    options,
+  );
   for (const [dest, files] of requests) {
     if (result.unsafe) break;
     const checked = await dest.verify(files);
-    if (checked.unsafe) return { unsafe: true, saved: false };
-    result.saved ||= checked.saved;
+    if (checked.unsafe) return { unsafe: true, saved: false, durable: false, missing: false };
+    if (checked.saved) {
+      result.saved = true;
+      result.durable = true;
+    } else if (
+      files.some((file) => !isSchemaPath(path.posix.relative(dest.root, file).replace(/^\/+/, '')))
+    ) {
+      result.missing = true;
+    }
   }
   return result;
 }
 
 export async function inspectPaths(
-  paths: string[],
+  paths: PathInput[],
   { scratch, schema, roots, workFolders }: ReportFolders,
-) {
+): Promise<WorkReportCheck> {
   const bases = [...new Set([schema, ...roots])];
   const work = [scratch, ...workFolders];
   function isWork(file: string) {
@@ -171,39 +212,41 @@ export async function inspectPaths(
       file.split(/[/\\]/).includes(sessionWorkNamespace) || work.some((dir) => within(dir, file))
     );
   }
-  const unsafe = { unsafe: true, saved: false };
+  const unsafe: WorkReportCheck = { unsafe: true, saved: false, durable: false, missing: false };
   let saved = false;
+  let durable = false;
+  let missing = false;
   let probes = 0;
-  for (const ref of paths) {
+  const hasSeparateSchema = !roots.includes(schema);
+  for (const entry of paths) {
+    const ref = typeof entry === 'string' ? entry : entry.path;
+    const linked = typeof entry === 'string' ? false : !!entry.linked;
     if (sessionVariable.test(ref)) return unsafe;
     const targets = path.isAbsolute(ref)
       ? [path.resolve(ref)]
       : bases.map((base) => path.resolve(base, ref));
     if (targets.some(isWork)) return unsafe;
-    if (
-      !roots.includes(schema) &&
-      path.isAbsolute(ref) &&
-      within(schema, ref) &&
-      !isSchemaPath(path.relative(schema, ref).split(path.sep).join('/'))
-    )
-      return unsafe;
     let found = false;
+    let probedNonSchema = false;
     for (const file of targets) {
       const root = roots.find((dir) => within(dir, file));
+      const base = root ?? (hasSeparateSchema && within(schema, file) ? schema : undefined);
       if (
-        !root ||
+        !base ||
         probes >= 64 ||
-        isSchemaPath(path.relative(root, file).split(path.sep).join('/'))
+        isSchemaPath(path.relative(base, file).split(path.sep).join('/'))
       )
         continue;
+      probedNonSchema = true;
       probes++;
-      const info = await localFile(root, file).catch(() => undefined);
+      const info = await localFile(base, file).catch(() => undefined);
       if (!info) continue;
-      found = saved = true;
+      found = durable = true;
+      if (root) saved = true;
       if (!document.test(file)) continue;
       const content = await readDocument(file, info).catch(() => undefined);
       if (!content) continue;
-      for (const link of references(content, false)) {
+      for (const { value: link } of references(content, false)) {
         const target = parse(link);
         if (
           target &&
@@ -219,8 +262,17 @@ export async function inspectPaths(
       (await localFile(scratch, path.resolve(scratch, ref)).catch(() => undefined))
     )
       return unsafe;
+    if (!found && probedNonSchema && (path.isAbsolute(ref) || linked)) missing = true;
   }
-  return { unsafe: false, saved };
+  return { unsafe: false, saved, durable, missing };
+}
+
+/** Inspects a final reply for temporary work dependencies, durable files and missing targets. */
+export async function inspectWorkReport(
+  text: string,
+  options: ReportFolders,
+): Promise<WorkReportCheck> {
+  return inspect(text, options);
 }
 
 /** True when a final report relies on temporary work. */

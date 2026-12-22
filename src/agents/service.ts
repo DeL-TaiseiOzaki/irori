@@ -1,5 +1,5 @@
 import { checkoutWork } from './remote-work';
-import { checkWorkReport, hasSavedResult } from './work-report';
+import { inspectWorkReport } from './work-report';
 import { SessionWork } from './session-work';
 import { KnowledgeStore } from '../knowledge/store';
 import { within } from '../domain/scopes';
@@ -2073,12 +2073,12 @@ export class AgentService {
       ],
     };
     const reply = run.reply.toString();
-    const rejected = await checkWorkReport(reply, locations).catch(async (error) => {
+    const first = await inspectWorkReport(reply, locations).catch(async (error) => {
       await scratch.protect();
       throw error;
     });
-    if (!rejected) {
-      if (scratch.protected && (await hasSavedResult(reply, locations))) await scratch.unprotect();
+    if (!first.unsafe) {
+      if (scratch.protected && first.durable) await scratch.unprotect();
       return;
     }
     run.correcting = true;
@@ -2088,7 +2088,7 @@ export class AgentService {
       '成果物の永続的な保存先を確認できません。Knowledge または Contents に保存してください。',
       unsafeWorkReport,
     );
-    const session = run.handle ?? run.nativeHandle;
+    const session = run.handle ?? run.nativeHandle ?? run.resumed;
     if (!session || run.cancelled || run.halted) throw Error(failure);
     this.event(
       run,
@@ -2112,9 +2112,12 @@ export class AgentService {
     if (run.cancelled || run.halted) throw Error(failure);
     await this.runCli(run, input, root, prompt, session, undefined, effort);
     if (run.hooks) await this.afterTurn(run, input, root, effort);
-    if (run.cancelled || run.halted || !(await hasSavedResult(run.reply.toString(), locations)))
-      throw Error(failure);
-    await scratch.unprotect();
+    if (run.cancelled || run.halted) throw Error(failure);
+    const corrected = await inspectWorkReport(run.reply.toString(), locations);
+    if (corrected.unsafe || corrected.missing) throw Error(failure);
+    const scratchEntries = await fs.readdir(scratch.path).catch(() => []);
+    if (corrected.durable || !scratchEntries.some((name) => name !== '.gitignore'))
+      await scratch.unprotect();
   }
   private async execute(run: Run, input: StartRun) {
     let outcome: AgentEvent['outcome'] = 'completed';

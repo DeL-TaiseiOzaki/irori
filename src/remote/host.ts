@@ -607,10 +607,11 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     checkResults: async (scopeId, paths) => {
       const { root } = files.get(scopeId);
       const base = (await work.folder(scopeId)).path;
-      return inspectPaths(
+      const { unsafe, saved } = await inspectPaths(
         paths.filter((file) => path.isAbsolute(file) && within(root, file)),
         { scratch: base, workFolders: [base], schema: root, roots: [root] },
       );
+      return { unsafe, saved };
     },
     openWork: (scopeId, conversationId) => hostedWork.open(scopeId, conversationId),
     closeWork: (scopeId, token, files, protect) =>

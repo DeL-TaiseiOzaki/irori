@@ -969,3 +969,175 @@ test(
     }
   },
 );
+
+test(
+  'irori agent on Antigravity allows persistent records links and recovers when a task has no vault deliverable',
+  fixtureOptions,
+  async (t) => {
+    const { base, you } = await yourAi(t);
+    const { id, root } = await you.create();
+    const files = new FileService(path.join(base, 'device'));
+    await files.init();
+    const daily = path.join(root, 'records', 'daily', '2026-12-22.md');
+    const routine = path.join(root, 'routines', 'sync', 'routine.yaml');
+    await mkdir(path.dirname(daily), { recursive: true });
+    await mkdir(path.dirname(routine), { recursive: true });
+    await writeFile(daily, '# Daily\n');
+    await writeFile(routine, 'name: sync\n');
+
+    const bin = path.join(base, 'bin');
+    await mkdir(bin);
+    const missingRecord = path.join(root, 'records', 'daily', 'missing.md');
+    await writeFile(
+      path.join(bin, 'agy'),
+      `#!/usr/bin/env node
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const args = process.argv.slice(2);
+const convIdx = args.indexOf('--conversation');
+const conv = convIdx >= 0 ? args[convIdx + 1] : 'agy-conv-' + process.pid;
+let input = '';
+process.stdin.on('data', (c) => (input += c));
+process.stdin.on('end', () => {
+  const { message } = JSON.parse(input.trim());
+  const text = message.content;
+  const logFile = path.join(process.env.IRORI_SCHEMA_ROOT, 'agy-requests.jsonl');
+  const repair = text.includes('Your report links to temporary work');
+  const modeFile = path.join(process.env.IRORI_SCHEMA_ROOT, 'agy-mode.txt');
+  const mode = fs.readFileSync(modeFile, 'utf8').trim();
+  fs.appendFileSync(logFile, JSON.stringify({ conv, resumed: convIdx >= 0, repair, mode }) + '\\n');
+  let reply = 'OK';
+  if (mode === 'persistent-records') {
+    reply = 'Updated [daily](' + pathToFileURL(${JSON.stringify(daily)}).href + ') via [routine](' + pathToFileURL(${JSON.stringify(routine)}).href + ').';
+  } else if (mode === 'findings-no-files') {
+    reply = repair
+      ? 'No files were created. All repositories are already synchronized.'
+      : 'Checked log \`' + path.join(process.cwd(), 'scratch.log') + '\`.';
+  } else if (mode === 'findings-with-scratch-file') {
+    const tmp = path.join(process.cwd(), 'notes.txt');
+    if (!repair) fs.writeFileSync(tmp, 'scratch');
+    reply = repair
+      ? 'Removed the temporary reference. No deliverable file is needed.'
+      : 'See [notes](' + pathToFileURL(tmp).href + ').';
+  } else if (mode === 'records-after-repair') {
+    const tmp = path.join(process.cwd(), 'tmp.json');
+    if (!repair) fs.writeFileSync(tmp, '{}');
+    reply = repair
+      ? 'Recorded summary in [daily](' + pathToFileURL(${JSON.stringify(daily)}).href + ').'
+      : 'Temporary dump: \`' + tmp + '\`.';
+  } else if (mode === 'still-unsafe') {
+    const tmp = path.join(process.cwd(), 'still.txt');
+    fs.writeFileSync(tmp, 'temp');
+    reply = 'Report: [still](' + pathToFileURL(tmp).href + ').';
+  } else if (mode === 'missing-after-repair') {
+    const tmp = path.join(process.cwd(), 'draft.txt');
+    if (!repair) fs.writeFileSync(tmp, 'draft');
+    reply = repair
+      ? 'Saved to [missing](' + pathToFileURL(${JSON.stringify(missingRecord)}).href + ').'
+      : 'Draft: [draft](' + pathToFileURL(tmp).href + ').';
+  }
+  console.log(JSON.stringify({ event: 'init', conversation_id: conv }));
+  console.log(JSON.stringify({ event: 'step_update', step_update: { conversation_id: conv, step_type: 'agent_response', text_delta: reply } }));
+  console.log(JSON.stringify({ event: 'result', result: { conversation_id: conv, status: 'SUCCESS', response: reply } }));
+});
+`,
+      { mode: 0o700 },
+    );
+    const previous = process.env.PATH;
+    process.env.PATH = bin + path.delimiter + previous;
+    t.after(() => {
+      process.env.PATH = previous;
+    });
+
+    const workspace = crypto.randomUUID();
+    const workBase = await you.workspaceWork(workspace);
+    const runScenario = async (mode: string, conversationId?: string) => {
+      await writeFile(path.join(root, 'agy-mode.txt'), mode);
+      const events: AgentEvent[] = [];
+      let resolve!: () => void;
+      const promise = new Promise<void>((finish) => {
+        resolve = finish;
+      });
+      const service = new AgentService(
+        files,
+        (e) => {
+          events.push(e);
+          if (e.type === 'done') resolve();
+        },
+        undefined,
+        undefined,
+        you,
+      );
+      t.after(() => service.cancel());
+      const convId = conversationId ?? service.createConversation(id, 'antigravity', workspace);
+      await service.startAccepted({
+        scopeId: id,
+        workspace,
+        conversationId: convId,
+        agent: 'antigravity',
+        prompt: `Run scenario ${mode}`,
+      });
+      await promise;
+      const lease = await new SessionWork(files.dataDir).acquire(workBase, convId);
+      const isProtected = lease.protected;
+      await lease.release();
+      return {
+        convId,
+        outcome: events.at(-1)?.outcome,
+        events,
+        protected: isProtected,
+      };
+    };
+
+    const readLog = async () =>
+      (await readFile(path.join(root, 'agy-requests.jsonl'), 'utf8'))
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line));
+
+    // Bug 1: file:// links to persistent files under ~/irori/you succeed in 1 turn without repair.
+    const persistent = await runScenario('persistent-records');
+    assert.equal(persistent.outcome, 'completed', JSON.stringify(persistent.events));
+    assert.equal(persistent.protected, false);
+    assert.equal((await readLog()).length, 1);
+
+    // Resumed Antigravity turn can still trigger same-session repair via run.resumed,
+    // and a findings-only reply with no scratch files succeeds and unprotects.
+    const resumedFindings = await runScenario('findings-no-files', persistent.convId);
+    assert.equal(resumedFindings.outcome, 'completed', JSON.stringify(resumedFindings.events));
+    assert.equal(resumedFindings.protected, false);
+    const logAfterResumed = await readLog();
+    assert.equal(logAfterResumed.length, 3);
+    assert.equal(logAfterResumed[2].repair, true);
+    assert.equal(logAfterResumed[2].resumed, true);
+    assert.equal(logAfterResumed[2].conv, logAfterResumed[0].conv);
+
+    // Bug 2: findings-only correction when scratch still has files succeeds, keeping scratch protected.
+    const findingsWithScratch = await runScenario('findings-with-scratch-file');
+    assert.equal(
+      findingsWithScratch.outcome,
+      'completed',
+      JSON.stringify(findingsWithScratch.events),
+    );
+    assert.equal(findingsWithScratch.protected, true);
+
+    // Bug 2: correction naming an existing persistent file under ~/irori/you/records/ succeeds and unprotects.
+    const recordsAfterRepair = await runScenario('records-after-repair');
+    assert.equal(
+      recordsAfterRepair.outcome,
+      'completed',
+      JSON.stringify(recordsAfterRepair.events),
+    );
+    assert.equal(recordsAfterRepair.protected, false);
+
+    // Safety preserved: remaining temporary link or missing target still fails and protects scratch.
+    const stillUnsafe = await runScenario('still-unsafe');
+    assert.equal(stillUnsafe.outcome, 'failed', JSON.stringify(stillUnsafe.events));
+    assert.equal(stillUnsafe.protected, true);
+
+    const missingAfterRepair = await runScenario('missing-after-repair');
+    assert.equal(missingAfterRepair.outcome, 'failed', JSON.stringify(missingAfterRepair.events));
+    assert.equal(missingAfterRepair.protected, true);
+  },
+);
