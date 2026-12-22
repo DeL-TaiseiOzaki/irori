@@ -162,8 +162,11 @@ try {
   const ais = page.getByRole('complementary', { name: 'vault agent' });
   const productAi = ais.getByRole('group', { name: 'Product agent' });
   // The session board stands after either tab's agents; its key hides it and brings it
-  // back where it is, and a switch of tab leaves it as it was.
-  const sessions = page.getByRole('complementary', { name: 'セッションボード' });
+  // back where it is, and a switch of tab leaves it as it was. It is irori mode's own:
+  // the vault's board still shows for a moment as the vault's page fades out.
+  const sessions = page
+    .locator('.overview-ai-pane')
+    .getByRole('complementary', { name: 'セッションボード' });
   await expect(sessions).toBeVisible();
   await page.keyboard.press('ControlOrMeta+Shift+KeyB');
   await expect(sessions).toHaveCount(0);
