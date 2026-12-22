@@ -434,6 +434,15 @@ try {
   await menuItem('貼り付け').click();
   await expect.poll(() => disk('Knowledge_Base/topics')).toContain('old.md');
   expect(await readFile(path.join(root, 'Knowledge_Base/topics/old.md'), 'utf8')).toBe('# Old\n');
+  // Both menus on a file paste beside it, without offering folder-only actions.
+  await row(knowledge, 'memo.txt').click({ button: 'right' });
+  await expect(menuItem('貼り付け')).toBeVisible();
+  await expect(menuItem('新しいファイル')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await row(knowledge, 'memo.txt の操作').click();
+  await menuItem('貼り付け').click();
+  await expect.poll(() => disk('Knowledge_Base/topics')).toContain('old 2.md');
+  expect(await readFile(path.join(root, 'Knowledge_Base/topics/old 2.md'), 'utf8')).toBe('# Old\n');
   // Files copied in the file manager come in on a paste, as a drop's do. The page
   // stands in for the system's clipboard with the paste event it would send.
   await at(knowledge, 'Knowledge_Base/topics').evaluate((target) => {
@@ -478,6 +487,15 @@ try {
   await panel.getByRole('button', { name: 'エクスプローラーを更新', exact: true }).click();
   for (const name of chain) await row(knowledge, name).click();
   await expect(row(knowledge, 'bottom')).toBeVisible();
+  // A nested row shows its full filename and reveals only its own action.
+  const bottom = row(knowledge, 'bottom');
+  await expect(bottom.locator('.filename')).toHaveAttribute('title', 'bottom.md');
+  await bottom.hover();
+  const action = row(knowledge, 'bottom.md の操作');
+  await expect(action).toHaveCSS('opacity', '1');
+  await expect(row(knowledge, 'level20 の操作')).toHaveCSS('opacity', '0');
+  await action.hover();
+  await expect(action).toHaveCSS('opacity', '1');
   const nameWidth = (name: string) =>
     row(knowledge, name)
       .locator('.filename')
@@ -552,10 +570,11 @@ try {
           "a folder copied from its menu pastes from another folder's menu",
           'a cut row dims and its paste moves it',
           'a file of a connected folder copies into knowledge',
+          'the file row menu and right click offer paste beside the file',
           'files pasted from the system clipboard come in as a drop does',
           'no row holds its menu items before the menu opens',
           'a closed folder left by a drag before it opens stays closed',
-          'a note twenty folders deep still shows its name',
+          'a note twenty folders deep shows its full filename on hover and only its own action',
           'select all marks none of the interface, and the note still selects',
           "a right click in a note shows the platform's text menu, and a row's keeps its own",
         ],

@@ -350,7 +350,8 @@
 .brain-panel .tree-action + .tree-action {
   right: 28px;
 }
-.tree-item:hover > .tree-action,
+.tree-row:hover ~ .tree-action,
+.tree-action:hover,
 .tree-action:focus-visible,
 .tree-action[aria-expanded='true'] {
   opacity: 1;

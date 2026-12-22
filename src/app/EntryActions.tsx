@@ -213,6 +213,7 @@ export function ExplorerItems({
   explorer,
   scopeId,
   folder,
+  pasteFolder,
   entry,
   copied,
   cut = false,
@@ -226,6 +227,8 @@ export function ExplorerItems({
   scopeId: string;
   /** The folder new entries go into, when they may. */
   folder?: string;
+  /** Paste into this folder, including when the row is one of its files. */
+  pasteFolder?: string;
   /** The entry that may be renamed, moved and deleted. */
   entry?: Entry;
   /** The entry that may be copied, and cut when `cut`. */
@@ -281,8 +284,8 @@ export function ExplorerItems({
       ...(copied
         ? [item('copy', 'copy', t('コピー', 'Copy'), () => explorer.clip!(copied, false))]
         : []),
-      ...(folder !== undefined && explorer.clipped && explorer.paste
-        ? [item('paste', 'paste', t('貼り付け', 'Paste'), () => explorer.paste!(folder))]
+      ...(pasteFolder !== undefined && explorer.clipped && explorer.paste
+        ? [item('paste', 'paste', t('貼り付け', 'Paste'), () => explorer.paste!(pasteFolder))]
         : []),
     ],
     [
