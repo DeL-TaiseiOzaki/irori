@@ -96,13 +96,13 @@
   color: var(--tx-3);
   font-weight: 400;
 }
-/* Running is neutral and moves; waiting and review need the person; a success
-   is the normal outcome and takes no colour; a failure is danger. */
+/* Running is neutral and moves; a step waiting for another run is queued, neutral
+   and still; review needs the person; a success is the normal outcome and takes no
+   colour; a failure is danger. */
 .routine-state.running {
   color: var(--tx);
   font-weight: 600;
 }
-.routine-state.waiting,
 .routine-state.review {
   color: var(--attn-tx);
   font-weight: 600;

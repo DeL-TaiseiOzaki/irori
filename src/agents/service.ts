@@ -518,6 +518,8 @@ const historyUnsaved = () =>
     'Could not save the conversation history. Stopping the run.',
   );
 const noReport = () => t('報告がありません。', 'No report.');
+const handOffStopped = () => t('実行は中断されました。', 'The run was stopped.');
+const handOffFailed = () => t('実行は失敗しました。', 'The run failed.');
 /** The irori agent is handed vaults; a note, its lines or materials go to a vault agent. */
 function refuseYourMaterials(input: StartRun) {
   if (input.notePath || input.personLines || input.sources?.length)
@@ -2968,9 +2970,16 @@ export class AgentService {
         this.event(holder, 'status', report || noReport(), delegate('reported'));
         return report || 'The vault agent finished without a report.';
       }
-      const reason =
-        ended.error ?? (ended.outcome === 'cancelled' ? 'The run was stopped.' : 'The run failed.');
-      this.event(holder, 'status', reason, delegate('failed'));
+      // A hand-off the person stopped is stopped, not failed; its log says so in their language.
+      const stopped = ended.outcome === 'cancelled';
+      this.event(
+        holder,
+        'status',
+        ended.error ?? (stopped ? handOffStopped() : handOffFailed()),
+        delegate(stopped ? 'stopped' : 'failed'),
+      );
+      // The irori agent reads its tool's answer in English.
+      const reason = ended.error ?? (stopped ? 'The run was stopped.' : 'The run failed.');
       throw Error(`The ${brain.name} agent did not finish: ${reason}`);
     } finally {
       holder.held?.delete(brain.scopeId);

@@ -211,7 +211,7 @@ try {
   await expect(island.getByRole('list', { name: 'vault への依頼' })).toContainText(
     'Write a note in Product',
   );
-  await expect(island.getByRole('list', { name: 'vault への依頼' })).toContainText('許可待ち');
+  await expect(island.getByRole('list', { name: 'vault への依頼' })).toContainText('要対応');
   // The hand-off is nested under its parent and counts in the same lane.
   const board = page.locator('.session-board:visible');
   await expect(board.locator('.session-lane.attention .hand-off')).toHaveCount(1);

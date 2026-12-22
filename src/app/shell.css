@@ -762,6 +762,13 @@
   border-radius: 50%;
   animation: irori-halo 2.2s ease-out infinite;
 }
+/* A vault whose last run failed: the danger dot, still, until the person deals with it. */
+.rail-dot.failed {
+  background: var(--danger-tx);
+}
+.rail-dot.failed::after {
+  animation: none;
+}
 /* Each slot anchors its label, which is drawn over the panes beside the rail, so a
    scrolled list of vaults does not clip it. */
 .rail-slot {
@@ -830,6 +837,9 @@
 }
 [data-ai='waiting'] .rail-label-state > i {
   background: var(--attn);
+}
+[data-ai='failed'] .rail-label-state > i {
+  background: var(--danger-tx);
 }
 /* A named group of brains: closed, one folder of small tiles; open, a band
    behind its brains with the folder on top. */

@@ -20,9 +20,10 @@ import { Icon } from './Icon';
 import { Button } from './controls';
 import { shortcut } from './shortcuts';
 import { useLanguage } from './useLanguage';
-import { aiStateWords } from './display';
+import { mostPressing, runStateWords, type RunState } from '../domain/run-state';
 
-export type BrainAiState = 'running' | 'waiting' | 'idle';
+/** A dot beside a tile for an agent that needs the person: one waiting, or one whose run failed. */
+const dotted = (state: RunState) => state === 'waiting' || state === 'failed';
 
 /**
  * The workspace's brains in their owner's order, some gathered into named
@@ -60,7 +61,7 @@ export const Rail = memo(function Rail({
   overview: boolean;
   /** The workspace's routines are on show. */
   routines: boolean;
-  aiState: (scopeId: string) => BrainAiState;
+  aiState: (scopeId: string) => RunState;
   /** Another brain cannot be chosen now (a send or a connection is in progress). */
   locked: boolean;
   homeDisabled: boolean;
@@ -135,8 +136,8 @@ export const Rail = memo(function Rail({
           <button
             className="rail-brain"
             aria-label={t(
-              `${space.name}・AI ${aiStateWords(state)}`,
-              `${space.name} · AI ${aiStateWords(state).toLowerCase()}`,
+              `${space.name}・AI ${runStateWords(state)}`,
+              `${space.name} · AI ${runStateWords(state).toLowerCase()}`,
             )}
             aria-current={active ? 'true' : undefined}
             disabled={locked && !active}
@@ -155,13 +156,13 @@ export const Rail = memo(function Rail({
               </span>
             )}
             <BrainTile space={space} size={32} ring={active ? 'active' : 'panel'} />
-            {state === 'waiting' && <span className="rail-dot" aria-hidden="true" />}
+            {dotted(state) && <span className={`rail-dot ${state}`} aria-hidden="true" />}
           </button>
           <span className="rail-label" aria-hidden="true">
             <span className="rail-label-name">{space.name}</span>
             <span className="rail-label-state">
               <i />
-              {aiStateWords(state)}
+              {runStateWords(state)}
             </span>
           </span>
         </div>
@@ -220,12 +221,7 @@ export const Rail = memo(function Rail({
         ).map((item) => {
           if (item.kind === 'vault') return slot(byId.get(item.scopeId)!);
           const members = item.group.scopeIds.map((scopeId) => byId.get(scopeId)!);
-          const states = members.map((space) => aiState(space.scopeId));
-          const state: BrainAiState = states.includes('waiting')
-            ? 'waiting'
-            : states.includes('running')
-              ? 'running'
-              : 'idle';
+          const state = mostPressing(members.map((space) => aiState(space.scopeId)));
           const holdsActive =
             !overview && members.some((space) => space.scopeId === activeId) && !item.group.open;
           const toggle = (
@@ -271,7 +267,7 @@ export const Rail = memo(function Rail({
                           <BrainTile key={space.scopeId} space={space} size={13} />
                         ))}
                       </span>
-                      {state === 'waiting' && <span className="rail-dot" aria-hidden="true" />}
+                      {dotted(state) && <span className={`rail-dot ${state}`} aria-hidden="true" />}
                     </>
                   )}
                 </button>
@@ -280,7 +276,7 @@ export const Rail = memo(function Rail({
                   {!item.group.open && state !== 'idle' && (
                     <span className="rail-label-state">
                       <i />
-                      {aiStateWords(state)}
+                      {runStateWords(state)}
                     </span>
                   )}
                 </span>

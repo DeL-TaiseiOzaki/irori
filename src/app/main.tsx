@@ -89,7 +89,7 @@ import {
   DropdownMenuRadioItem,
 } from '@astryxdesign/core/DropdownMenu';
 import { LiveSessionBoard } from './SessionBoard';
-import { boardStore, SessionBoardFeed, type BoardOwner } from './useSessionBoard';
+import { boardStore, SessionBoardFeed, useOwnerStates, type BoardOwner } from './useSessionBoard';
 import type { SessionCard } from '../domain/session-board';
 import { useWindowItems } from './useWindowItems';
 import {
@@ -247,7 +247,7 @@ import { noteReviewFeedback } from '../../prompts';
 import { Backlinks } from './Backlinks';
 import { NoteChanges } from './NoteChanges';
 import { NoteConflict } from './NoteConflict';
-import { Rail, type BrainAiState } from './Rail';
+import { Rail } from './Rail';
 import { Settings } from './Settings';
 import { SchemaDialog } from './SchemaDialog';
 import { sharedSchemaId } from '../domain/you';
@@ -1255,9 +1255,7 @@ function App() {
   // A run waits for the person while a permission or question is open. Each open
   // request names its run and scopes: a sub-agent's request also holds its brain.
   const openRequests = useRef(new Map<string, { runId: string; scopes: string[] }>());
-  const [openRequestCount, setOpenRequestCount] = useState(0);
   function showWaiting() {
-    setOpenRequestCount(openRequests.current.size);
     const scopes = new Set([...openRequests.current.values()].flatMap((request) => request.scopes));
     setWaitingScopes((all) =>
       all.length === scopes.size && all.every((scopeId) => scopes.has(scopeId)) ? all : [...scopes],
@@ -3539,6 +3537,8 @@ function App() {
   }
   const hidden = level !== 'brain';
   const [board] = useState(boardStore);
+  // What each vault's agent is doing, as its conversations on the board say (ADR 069).
+  const owners = useOwnerStates(board);
   const dockShared = useMemo<DockShared>(
     () => ({
       infos,
@@ -3679,7 +3679,8 @@ function App() {
   const boardFeed = (
     <SessionBoardFeed
       store={board}
-      enabled={boardShown && !startup}
+      // The rail, irori mode and the status bar read it too, shown or not.
+      enabled={!startup}
       owners={boardOwners}
       workspaceId={workspace?.id}
       open={openConversations}
@@ -3805,16 +3806,7 @@ function App() {
     </PaneGroup>
   );
   // What the rail shows of each brain's AI; the same function while nothing changed.
-  const aiState = useMemo(
-    () =>
-      (scopeId: string): BrainAiState =>
-        waitingScopes.includes(scopeId)
-          ? 'waiting'
-          : runningScopes.includes(scopeId) || heldByYou(scopeId)
-            ? 'running'
-            : 'idle',
-    [waitingScopes, runningScopes, heldByYou],
-  );
+  const aiState = useMemo(() => (scopeId: string) => owners[scopeId]?.state ?? 'idle', [owners]);
   const settings = useMemo(
     () => (
       <Settings
@@ -4447,6 +4439,7 @@ function App() {
               accessChoice={accessChoice}
               preferredAccess={agentAccess}
               vaultAgent={vaultAgent}
+              owners={owners}
               onView={setOverviewView}
               onConnect={(space) => showConnections(space)}
               onSend={sendToBrain}
@@ -5431,8 +5424,7 @@ function App() {
       <StatusBar
         space={iroriShown ? undefined : active}
         git={iroriShown ? undefined : gitRead.data}
-        running={runningScopes.length}
-        waiting={openRequestCount}
+        board={board}
         status={status}
         onAi={act.showAi}
       />

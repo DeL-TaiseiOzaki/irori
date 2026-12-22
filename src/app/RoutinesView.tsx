@@ -5,6 +5,7 @@ import type { Space } from '../domain/types';
 import { agentNames } from '../domain/types';
 import type { YourAi } from '../domain/you';
 import { t } from '../domain/i18n';
+import { runStateWords } from '../domain/run-state';
 import {
   iroriStepNotice,
   routineKey,
@@ -42,21 +43,23 @@ type Conversation = NonNullable<RoutineStepRun['conversation']>;
 /** Runs listed under an opened routine; older records stay on the device. */
 const shownRuns = 3;
 
+// A run's and a step's states in the words they have everywhere (`runStateWords`).
 const runWords: Record<RoutineRunState, () => string> = {
-  running: () => t('実行中', 'Running'),
-  succeeded: () => t('成功', 'Succeeded'),
+  running: () => runStateWords('running'),
+  succeeded: () => runStateWords('done'),
   nothing: () => t('対象なし', 'Nothing to do'),
-  failed: () => t('失敗', 'Failed'),
-  stopped: () => t('停止', 'Stopped'),
+  failed: () => runStateWords('failed'),
+  stopped: () => runStateWords('stopped'),
   unknown: () => t('不明', 'Unknown'),
 };
 const stepWords: Record<RoutineStepRun['state'], () => string> = {
   pending: () => t('未実行', 'Not run'),
-  waiting: () => t('待機中', 'Waiting'),
-  running: () => t('実行中', 'Running'),
-  succeeded: () => t('成功', 'Succeeded'),
-  failed: () => t('失敗', 'Failed'),
-  stopped: () => t('停止', 'Stopped'),
+  // Another run holds its agent: it waits to be sent, as an instruction in a queue does.
+  waiting: () => runStateWords('queued'),
+  running: () => runStateWords('running'),
+  succeeded: () => runStateWords('done'),
+  failed: () => runStateWords('failed'),
+  stopped: () => runStateWords('stopped'),
   unknown: () => t('不明', 'Unknown'),
 };
 
@@ -119,8 +122,10 @@ function Step({
         </span>
         {state && (
           <span className={`routine-state ${state}`}>
-            {(state === 'running' || state === 'waiting') && (
+            {state === 'running' ? (
               <Spinner size="md" shade="inherit" aria-hidden className="spin" />
+            ) : (
+              state === 'waiting' && <Icon name="clock" size={12} />
             )}
             {stepWords[state]()}
           </span>
@@ -380,6 +385,8 @@ function RoutineCard({
 }) {
   const running = live?.state === 'running' || (!!routine.running && !live);
   const last = live ?? routine.last;
+  // A run whose step waits for another run says so in its heading too.
+  const queued = running && !!live?.steps.some((step) => step.state === 'waiting');
   // Python is downloaded, which can take a while; the button waits with it.
   const adding = useAction();
   return (
@@ -409,11 +416,15 @@ function RoutineCard({
           </span>
         ) : null}
         {last && (
-          <span className={`routine-state ${last.state}`}>
-            {last.state === 'running' && (
-              <Spinner size="md" shade="inherit" aria-hidden className="spin" />
+          <span className={`routine-state ${queued ? 'waiting' : last.state}`}>
+            {queued ? (
+              <Icon name="clock" size={12} />
+            ) : (
+              last.state === 'running' && (
+                <Spinner size="md" shade="inherit" aria-hidden className="spin" />
+              )
             )}
-            {runWords[last.state]()}
+            {queued ? stepWords.waiting() : runWords[last.state]()}
             <time dateTime={last.startedAt}>{when(last.startedAt)}</time>
           </span>
         )}

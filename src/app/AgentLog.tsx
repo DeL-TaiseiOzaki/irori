@@ -22,6 +22,7 @@ import {
   type RunTask,
 } from '../domain/agent-log';
 import { t } from '../domain/i18n';
+import { outcomeState, runStateWords } from '../domain/run-state';
 import { Icon } from './Icon';
 import { Button } from './controls';
 import { BrainTile } from './BrainTile';
@@ -453,7 +454,12 @@ const Message = memo(function Message({
       {event.type === 'text' ? (
         <StreamingMarkdown text={event.text} live={live} />
       ) : (
-        <span>{event.text}</span>
+        <span>
+          {/* A run's end in the words its state has everywhere, whatever its record says. */}
+          {event.type === 'done' && event.outcome
+            ? runStateWords(outcomeState(event.outcome))
+            : event.text}
+        </span>
       )}
       {action}
     </div>

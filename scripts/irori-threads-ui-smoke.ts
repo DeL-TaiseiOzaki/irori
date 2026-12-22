@@ -371,8 +371,9 @@ try {
   expect((await titled(first.id, 'second thread'))?.running).toBe(true);
   await release(youRoot, 'two');
   await expect.poll(async () => (await titled(first.id, 'second thread'))?.running).toBe(false);
-  await expect(vaultRing('Alpha')).toHaveCount(1);
   await expect(tabMark('First')).toHaveAttribute('data-ai', 'running');
+  // A vault handed to the irori agent is not its own agent at work: no ring (ADR 014 D8).
+  await expect(vaultRing('Alpha')).toHaveCount(0);
   await tabs.getByRole('tab', { name: /second thread/ }).click();
   await expect(column(1).getByRole('log')).toContainText('reply to second thread hold:two');
   await expect(center(1)).toHaveValue('');
@@ -425,7 +426,8 @@ try {
   await settled(first.id);
   // Leave a run in First while a second workspace starts and finishes its own.
   await send(column(1), 'irori agent への指示', 'background hold:firstWorkspace');
-  await expect(vaultRing('Alpha')).toHaveCount(1);
+  await expect(tabMark('First')).toHaveAttribute('data-ai', 'running');
+  await expect(vaultRing('Alpha')).toHaveCount(0);
   await goHome();
   await expect(tabMark('First')).toBeVisible();
   await open('Second');
@@ -439,8 +441,8 @@ try {
   await expect(tabMark('First')).toHaveAttribute('data-ai', 'running');
   await expect(tabMark('Second')).toHaveCount(0);
   await send(column(1), 'irori agent への指示', 'second workspace hold:secondWorkspace');
-  await expect(vaultRing('Beta')).toHaveCount(1);
   await expect(tabMark('Second')).toHaveAttribute('data-ai', 'running');
+  await expect(vaultRing('Beta')).toHaveCount(0);
   await expect(tabMark('First')).toBeVisible();
   await release(youRoot, 'secondWorkspace');
   await expect(column(1).getByRole('log')).toContainText('reply to second workspace');
@@ -460,7 +462,8 @@ try {
   await page.bringToFront();
   await goHome();
   await open('First');
-  await expect(vaultRing('Alpha')).toHaveCount(1);
+  await expect(tabMark('First')).toHaveAttribute('data-ai', 'running');
+  await expect(vaultRing('Alpha')).toHaveCount(0);
   await release(youRoot, 'firstWorkspace');
   await settled(first.id);
   await expect(vaultRing('Alpha')).toHaveCount(0);

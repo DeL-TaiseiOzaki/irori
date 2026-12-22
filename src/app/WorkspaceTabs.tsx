@@ -4,6 +4,7 @@ import { ContextMenu } from '@astryxdesign/core/ContextMenu';
 import { DropdownMenuDivider, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import type { tabActivity, WorkspaceTab } from '../domain/workspace-tabs';
 import { t } from '../domain/i18n';
+import { runStateWords } from '../domain/run-state';
 import { Icon } from './Icon';
 import { useLanguage } from './useLanguage';
 
@@ -289,11 +290,12 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
                     disabled={disabled || away}
                     title={tab.name}
                     aria-label={
-                      ai === 'waiting'
-                        ? t(`${tab.name}・許可待ち`, `${tab.name} · waiting`)
-                        : ai === 'running'
-                          ? t(`${tab.name}・実行中`, `${tab.name} · running`)
-                          : tab.name
+                      ai
+                        ? t(
+                            `${tab.name}・${runStateWords(ai)}`,
+                            `${tab.name} · ${runStateWords(ai).toLowerCase()}`,
+                          )
+                        : tab.name
                     }
                     onPointerDown={(event) => hold(event, tab)}
                     onPointerMove={(event) => follow(event, tab)}

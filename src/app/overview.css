@@ -116,6 +116,14 @@
   background: var(--attn);
   box-shadow: none;
 }
+.ai-state.failed {
+  color: var(--danger-tx);
+  font-weight: 600;
+}
+.ai-state.failed > i {
+  background: var(--danger-tx);
+  box-shadow: none;
+}
 
 /* The map. */
 .map-board {
@@ -326,10 +334,6 @@
 }
 .overview-ai-head strong {
   font-size: 14px;
-}
-.overview-ai-head small {
-  color: var(--tx-3);
-  font-size: 11.5px;
 }
 .overview-orb {
   width: 26px;

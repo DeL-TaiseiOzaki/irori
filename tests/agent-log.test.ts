@@ -129,6 +129,12 @@ test("a run's hand-offs are listed once with their state", () => {
     event({ delegate: { scopeId: 'brain-a', task: 'task-1', state: 'reported' } }),
   ];
   assert.equal(runTasks(reported, 'run', true)[0].state, 'reported');
+  // One the person stopped is stopped, not failed.
+  const stopped = [
+    ...events,
+    event({ delegate: { scopeId: 'brain-a', task: 'task-1', state: 'stopped' } }),
+  ];
+  assert.equal(runTasks(stopped, 'run', true)[0].state, 'stopped');
 });
 
 test('the target of a step is read from its details', () => {

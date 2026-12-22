@@ -9,6 +9,7 @@ import type {
   SourceRef,
 } from '../domain/knowledge';
 import { displayLocale, t } from '../domain/i18n';
+import { outcomeState, runStateWords } from '../domain/run-state';
 import { errorText } from './ErrorMessage';
 import { useAction } from './useAction';
 const host = window.irori;
@@ -159,13 +160,9 @@ export function KnowledgePanel({
               <details key={run.id} id={`run-${run.id}`}>
                 <summary>
                   {new Date(run.createdAt).toLocaleString(displayLocale())} · {run.agent} ·{' '}
-                  {run.outcome === 'completed'
-                    ? t('完了', 'Completed')
-                    : run.outcome === 'cancelled'
-                      ? t('停止', 'Stopped')
-                      : run.outcome === 'failed'
-                        ? t('失敗', 'Failed')
-                        : t('完了記録なし', 'No completion recorded')}
+                  {run.outcome
+                    ? runStateWords(outcomeState(run.outcome))
+                    : t('完了記録なし', 'No completion recorded')}
                 </summary>
                 <small>
                   {t('実行 ID', 'Run ID')}: {run.id}

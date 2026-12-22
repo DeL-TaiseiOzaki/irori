@@ -61,7 +61,8 @@ import { SkillPicker } from './SkillPicker';
 import { errorText } from './ErrorMessage';
 import { hostEvents } from './host-events';
 import { RemoteAgentNote, useHostOf } from './RemoteHosts';
-import { aiStateWords, sendOnEnter } from './display';
+import { sendOnEnter } from './display';
+import { runStateWords } from '../domain/run-state';
 import { useCommandMenu } from './CommandMenu';
 import {
   AttachButton,
@@ -981,7 +982,7 @@ export function AgentColumn({
         {(shownRunning || shownWaiting || queued.length > 0) && (
           <span className={`agent-state ${shownWaiting ? 'waiting' : ''}`} role="status">
             <i />
-            {aiStateWords(
+            {runStateWords(
               shownWaiting ? 'waiting' : shownRunning ? 'running' : 'queued',
               queued.length,
             )}
@@ -1074,7 +1075,7 @@ export function AgentColumn({
                     });
                   }}
                 >
-                  {state && <i role="img" aria-label={aiStateWords(state)} />}
+                  {state && <i role="img" aria-label={runStateWords(state)} />}
                   <span>{title}</span>
                 </button>
                 {!state && (

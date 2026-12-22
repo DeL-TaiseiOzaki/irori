@@ -615,6 +615,9 @@ test(
     );
     assert.equal(productDone.at(-1)?.outcome, 'cancelled');
     assert.equal(events.filter((event) => event.runId === held.runId).at(-1)?.outcome, 'cancelled');
+    // The irori agent's log says the person stopped it, not that it failed.
+    const handed = events.filter((event) => event.runId === held.runId && event.delegate);
+    assert.equal(handed.at(-1)?.delegate?.state, 'stopped');
     assert.equal(service.busy(product.scopeId), false);
   },
 );

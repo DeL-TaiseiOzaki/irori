@@ -322,6 +322,19 @@
   border-left: 2px solid var(--hair-2);
   color: var(--tx-2);
 }
+/* Why a failed run failed, in the danger colour of its dot. */
+.session-detail .session-detail-error {
+  -webkit-line-clamp: 3;
+  color: var(--danger-tx);
+}
+.session-detail-state.waiting {
+  color: var(--attn-tx);
+  font-weight: 600;
+}
+.session-detail-state.failed {
+  color: var(--danger-tx);
+  font-weight: 600;
+}
 .session-detail-meta {
   display: flex;
   align-items: center;

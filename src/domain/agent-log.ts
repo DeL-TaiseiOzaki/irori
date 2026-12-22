@@ -1,6 +1,6 @@
 import type { AgentEvent } from './types';
 import { eventKey } from './conversation';
-import { t } from './i18n';
+import { runStateWords, type RunState } from './run-state';
 
 export { eventTarget } from './event-target';
 
@@ -41,15 +41,15 @@ export function endedRequests(events: AgentEvent[]) {
 }
 
 export type TaskState = 'working' | 'waiting' | 'reported' | 'failed' | 'stopped';
-export function taskStateWords(state: TaskState) {
-  return {
-    working: t('作業中', 'Working'),
-    waiting: t('許可待ち', 'Needs approval'),
-    reported: t('完了', 'Done'),
-    failed: t('失敗', 'Failed'),
-    stopped: t('中断', 'Stopped'),
-  }[state];
-}
+const taskRunState: Record<TaskState, RunState> = {
+  working: 'running',
+  waiting: 'waiting',
+  reported: 'done',
+  failed: 'failed',
+  stopped: 'stopped',
+};
+/** A hand-off's state in the words a run's state has everywhere. */
+export const taskStateWords = (state: TaskState) => runStateWords(taskRunState[state]);
 export interface RunTask {
   id: string;
   scopeId: string;
@@ -74,7 +74,10 @@ export function runTasks(
     const task = tasks.get(delegate.task);
     if (delegate.state === 'started')
       tasks.set(delegate.task, { scopeId: delegate.scopeId, label: event.text, state: 'working' });
-    else if (task && (delegate.state === 'reported' || delegate.state === 'failed'))
+    else if (
+      task &&
+      (delegate.state === 'reported' || delegate.state === 'failed' || delegate.state === 'stopped')
+    )
       task.state = delegate.state;
     else if (
       task &&

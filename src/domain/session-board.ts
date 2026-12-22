@@ -2,6 +2,8 @@ import type { AgentEvent, AgentId, RunOutcome } from './types';
 import type { ConversationSummary } from './conversation';
 import { eventTarget } from './agent-log';
 import { clipStart } from './clip-text';
+import { t } from './i18n';
+import { morePressing, type RunState } from './run-state';
 
 /**
  * The session board (ADR 069): every conversation of the workspace that runs,
@@ -35,6 +37,8 @@ export interface SessionLive {
   replyId?: string;
   /** What the latest open request asks: its questions, or the permission and what it is for. */
   ask?: string;
+  /** The run's latest error, which says why a failed run failed. */
+  error?: string;
   /** How the last run ended; absent while one runs or before any ended. */
   outcome?: RunOutcome;
   /** When its lane last changed: a run began or ended, a request opened or closed. */
@@ -255,7 +259,7 @@ export function foldSession(
   const running: SessionLive =
     base.runId === event.runId
       ? base
-      : { ...base, runId: event.runId, outcome: undefined, changedAt: now };
+      : { ...base, runId: event.runId, outcome: undefined, error: undefined, changedAt: now };
   if (event.type === 'permission' || event.type === 'question') {
     const id = event.requestId ?? `${event.runId}:${event.text}`;
     if (running.requests.includes(id)) return running;
@@ -289,6 +293,8 @@ export function foldSession(
       (running.replyId === event.id && event.id ? (running.reply ?? '') : '') + event.text;
     return { ...running, reply: reply.slice(-replyLimit), replyId: event.id };
   }
+  if (event.type === 'error' && event.text.trim())
+    return { ...running, error: clip(event.text.trim(), 1000) };
   return running;
 }
 
@@ -332,9 +338,22 @@ export function liveFromConversation(
 export const sessionLanes = ['attention', 'working', 'done', 'open'] as const;
 export type SessionLane = (typeof sessionLanes)[number];
 
+/** A lane's name, which the status bar's counts share. */
+export function sessionLaneWords(lane: SessionLane) {
+  switch (lane) {
+    case 'attention':
+      return t('要対応', 'Needs you');
+    case 'working':
+      return t('実行中', 'Working');
+    case 'done':
+      return t('完了', 'Done');
+    case 'open':
+      return t('開いている', 'Open');
+  }
+}
+
 /** What a card's dot says. */
-export type SessionState =
-  'waiting' | 'failed' | 'running' | 'queued' | 'done' | 'stopped' | 'idle';
+export type SessionState = RunState;
 
 /** A conversation as the board lists it: its row, with whose it is. */
 export type SessionRow = ConversationSummary & { scopeId: string };
@@ -348,8 +367,9 @@ export interface SessionCard {
   lane: SessionLane;
   queued: number;
   /**
-   * What was asked: the person's request of the run on show, or a hand-off's
-   * task (its first message also carries irori's words to the vault agent).
+   * What was asked: the person's request of the run on show, a hand-off's task
+   * (its first message also carries irori's words to the vault agent), or the
+   * routine and step a routine's conversation runs (its prompt is the routine's).
    */
   request: string;
   /** The model chosen for it; null for the CLI's own default. */
@@ -360,6 +380,8 @@ export interface SessionCard {
   reply?: string;
   /** What the request it waits on asks. */
   ask?: string;
+  /** Why its last run failed. */
+  error?: string;
   /** Work the irori agent handed to a vault from it. */
   handOff: boolean;
   /** When its lane last changed, for ordering. */
@@ -383,15 +405,21 @@ export interface BoardInput {
   closed?: ReadonlySet<string>;
 }
 
-function stateOf(row: SessionRow, live: SessionLive | undefined, seen: number | undefined) {
+function stateOf(
+  row: SessionRow,
+  live: SessionLive | undefined,
+  seen: number | undefined,
+): SessionState {
   if (live?.requests.length) return 'waiting';
   // The host's row may be read before this device saw the run begin or end.
   const running = live ? !!live.runId : row.running;
   if (running) return 'running';
-  const news = !!live?.outcome && (seen === undefined || seen < live.changedAt);
-  // A failed or cancelled run pauses the queue even after its card was seen.
-  if (live?.outcome === 'failed' && (news || row.queued)) return 'failed';
+  // A failure needs the person until the conversation runs again or is closed,
+  // seen or not (ADR 069 D3); only an ending that went as asked is news once.
+  if (live?.outcome === 'failed') return 'failed';
+  // A cancelled run pauses the queue even after its card was seen.
   if (row.queued) return live?.outcome === 'cancelled' ? 'stopped' : 'queued';
+  const news = !!live?.outcome && (seen === undefined || seen < live.changedAt);
   if (news) return live.outcome === 'completed' ? 'done' : 'stopped';
   return 'idle';
 }
@@ -416,11 +444,12 @@ function card(row: SessionRow, input: BoardInput): SessionCard {
     state,
     lane: state === 'stopped' && row.queued ? 'attention' : laneOf[state],
     queued: row.queued,
-    request: (row.origin !== 'hand-off' && live?.prompt) || row.title,
+    request: (!row.origin && live?.prompt) || row.title,
     model: row.model,
     ...(live?.startedAt && { startedAt: live.startedAt }),
     ...(live?.reply && { reply: live.reply }),
     ...(state === 'waiting' && live?.ask && { ask: live.ask }),
+    ...(state === 'failed' && live?.error && { error: live.error }),
     handOff: row.origin === 'hand-off',
     changedAt: Math.max(live?.changedAt ?? 0, Date.parse(row.updatedAt) || 0),
     children: [],
@@ -482,4 +511,52 @@ export function boardCards(lanes: Record<SessionLane, SessionCard[]>, only?: Ses
   };
   for (const lane of only ? [only] : sessionLanes) walk(lanes[lane]);
   return all;
+}
+
+/** An owner's state on the board, and the conversation that gives it. */
+export interface OwnerState {
+  state: SessionState;
+  conversationId: string;
+  /** Instructions waiting in that conversation. */
+  queued: number;
+}
+
+/**
+ * Each owner's state as its cards on the board have it: the most pressing one,
+ * and of two alike the latest to change. So a vault reads the same on the map,
+ * on the rail and in irori mode as its conversations do on the board. An owner
+ * whose cards are all idle, or who has none, is idle and absent here.
+ */
+export function ownerStates(lanes: Record<SessionLane, SessionCard[]>) {
+  const owners = new Map<string, SessionCard>();
+  for (const item of boardCards(lanes)) {
+    if (item.state === 'idle') continue;
+    const held = owners.get(item.scopeId);
+    if (
+      !held ||
+      morePressing(item.state, held.state) ||
+      (item.state === held.state && item.changedAt > held.changedAt)
+    )
+      owners.set(item.scopeId, item);
+  }
+  return Object.fromEntries(
+    [...owners].map(([scopeId, item]) => [
+      scopeId,
+      { state: item.state, conversationId: item.id, queued: item.queued },
+    ]),
+  ) as Record<string, OwnerState>;
+}
+
+/** Whether two readings of the owners' states say the same. */
+export function sameOwnerStates(a: Record<string, OwnerState>, b: Record<string, OwnerState>) {
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every(
+      (key) =>
+        b[key]?.state === a[key].state &&
+        b[key].conversationId === a[key].conversationId &&
+        b[key].queued === a[key].queued,
+    )
+  );
 }

@@ -4,6 +4,8 @@ import {
   boardCards,
   foldSession,
   liveFromConversation,
+  ownerStates,
+  sameOwnerStates,
   sessionBoard,
   type SessionLive,
   type SessionRow,
@@ -373,14 +375,106 @@ test('The board puts each conversation in its lane and a hand-off under its make
   assert.ok(!boardCards(lanes).some((item) => item.id === 'history' || item.id === 'looked'));
 });
 
-test('A failed or stopped run needs attention until its paused queue is dealt with', () => {
-  for (const outcome of ['failed', 'cancelled'] as const) {
-    const run = fold([event({ role: 'user' }), event({ type: 'done', outcome })]);
-    const input = { live: { a: run }, open: new Set(['a']), seen: { a: 2 } };
-    const lanes = sessionBoard({ ...input, rows: [row('a', { queued: 1 })] });
-    assert.equal(lanes.attention[0]?.state, outcome === 'failed' ? 'failed' : 'stopped');
-    assert.equal(sessionBoard({ ...input, rows: [row('a')] }).open[0]?.state, 'idle');
+test('A stopped run needs attention until its paused queue is dealt with', () => {
+  const run = fold([event({ role: 'user' }), event({ type: 'done', outcome: 'cancelled' })]);
+  const input = { live: { a: run }, open: new Set(['a']), seen: { a: 2 } };
+  const lanes = sessionBoard({ ...input, rows: [row('a', { queued: 1 })] });
+  assert.equal(lanes.attention[0]?.state, 'stopped');
+  assert.equal(sessionBoard({ ...input, rows: [row('a')] }).open[0]?.state, 'idle');
+});
+
+test('A failure needs attention, seen or on show, until it runs again or is closed', () => {
+  const failed = fold([
+    event({ role: 'user', text: 'Update the template' }),
+    event({ type: 'error', text: '  exit 1: the template is locked  ' }),
+    event({ type: 'done', text: '', outcome: 'failed' }),
+  ]);
+  // On show in a column and looked at after it failed (ADR 069 D3).
+  const input = { live: { a: failed }, open: new Set(['a']), seen: { a: 2 } };
+  for (const queued of [0, 1]) {
+    const lanes = sessionBoard({ ...input, rows: [row('a', { queued })] });
+    assert.equal(lanes.attention[0]?.state, 'failed');
+    // Its panel says why.
+    assert.equal(lanes.attention[0]?.error, 'exit 1: the template is locked');
   }
+  // Run again, it works and its old error goes.
+  const again = foldSession(failed, event({ runId: 'next', role: 'user', text: 'Retry' }), 3);
+  const retried = sessionBoard({ ...input, live: { a: again }, rows: [row('a')] });
+  assert.equal(retried.working[0]?.state, 'running');
+  assert.equal(retried.working[0]?.error, undefined);
+  // Closed on the board, it shows no more.
+  const closed = sessionBoard({ ...input, rows: [row('a')], closed: new Set(['a']) });
+  assert.equal(boardCards(closed).length, 0);
+});
+
+test('A routine’s card names its routine, not the prompt the routine wrote', () => {
+  const live = { r: fold([event({ role: 'user', text: 'Read this week’s journal and…' })]) };
+  const title = 'ルーティン: 週次レビュー（ステップ 1）';
+  const lanes = sessionBoard({
+    rows: [row('r', { running: true, origin: 'routine', title })],
+    live,
+    open: new Set(),
+    seen: {},
+  });
+  assert.equal(lanes.working[0]?.request, title);
+});
+
+test('A vault takes the state of its most pressing conversation on the board', () => {
+  const asking = fold([
+    event({ runId: 'a', role: 'user', text: 'Tidy' }),
+    event({ runId: 'a', type: 'permission', text: 'May I?', requestId: 'p' }),
+  ]);
+  const working = fold([event({ runId: 'w', role: 'user', text: 'Hold' })]);
+  const broke = fold([
+    event({ runId: 'b', role: 'user', text: 'x' }),
+    event({ runId: 'b', type: 'done', text: '', outcome: 'failed' }),
+  ]);
+  const early = fold(
+    [
+      event({ runId: 'e', role: 'user', text: 'x' }),
+      event({ runId: 'e', type: 'done', text: '', outcome: 'completed' }),
+    ],
+    undefined,
+    5,
+  );
+  const late = fold(
+    [
+      event({ runId: 'l', role: 'user', text: 'x' }),
+      event({ runId: 'l', type: 'done', text: '', outcome: 'completed' }),
+    ],
+    undefined,
+    9,
+  );
+  const owners = ownerStates(
+    sessionBoard({
+      rows: [
+        row('working', { scopeId: 'p', running: true }),
+        row('asking', { scopeId: 'p' }),
+        row('working-t', { scopeId: 't', running: true }),
+        row('broke', { scopeId: 't' }),
+        row('early', { scopeId: 'd' }),
+        row('late', { scopeId: 'd', updatedAt: '2026-11-21T00:00:00.000Z' }),
+        row('tab', { scopeId: 'i' }),
+      ],
+      live: { asking, working, 'working-t': working, broke, early, late },
+      open: new Set(['tab']),
+      seen: {},
+    }),
+  );
+  // Waiting outranks running; a failure outranks running; of two alike the latest.
+  assert.deepEqual(
+    { ...owners },
+    {
+      p: { state: 'waiting', conversationId: 'asking', queued: 0 },
+      t: { state: 'failed', conversationId: 'broke', queued: 0 },
+      d: { state: 'done', conversationId: 'late', queued: 0 },
+    },
+  );
+  // A vault with only an open, idle conversation is idle: it is not listed.
+  assert.equal(owners.i, undefined);
+  assert.ok(sameOwnerStates(owners, structuredClone(owners)));
+  assert.ok(!sameOwnerStates(owners, { ...owners, d: { ...owners.d, state: 'stopped' } }));
+  assert.ok(!sameOwnerStates(owners, { p: owners.p, t: owners.t }));
 });
 
 test('A waiting hand-off brings its running parent to attention until the answer', () => {

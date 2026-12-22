@@ -101,7 +101,7 @@ try {
   if (!boardBox || !panelBox || boardBox.x <= panelBox.x)
     throw Error('The session board is not right of the agent column');
   await expect(board(page).locator('.session-empty')).toBeVisible();
-  await expect(board(page).getByRole('status').filter({ hasText: '待機中' })).toHaveCount(1);
+  await expect(board(page).getByRole('status').filter({ hasText: '待機' })).toHaveCount(1);
   await panel(page).getByLabel('エージェント', { exact: true }).selectOption('antigravity');
 
   // The fixture lists no models, so the name can be entered by hand.
@@ -280,13 +280,36 @@ try {
   await expect(
     lane(page, '要対応').locator('.session-card').filter({ hasText: '三つ目 dialog' }),
   ).toHaveCount(1);
-  await expect(card(page, '三つ目 dialog').getByRole('img', { name: '許可待ち' })).toHaveCount(1);
+  await expect(card(page, '三つ目 dialog').getByRole('img', { name: '要対応' })).toHaveCount(1);
   await card(page, '三つ目 dialog').hover();
   await expect(page.getByRole('tooltip').locator('.session-detail-ask')).toContainText(
     'Fixture confirmation',
   );
   await page.screenshot({ path: 'test-results/irori-session-board-attention.png' });
   await panel(page).getByRole('button', { name: '停止', exact: true }).click();
+  await expect(lane(page, '要対応')).toHaveCount(0);
+
+  // A failure needs the person until its conversation runs again or is closed, even
+  // while it is on show and after its card was clicked (ADR 069 D3); its panel says why.
+  await panel(page).getByRole('button', { name: '新しい会話', exact: true }).click();
+  await send(page, '五つ目 fail');
+  const failure = lane(page, '要対応').locator('.session-card').filter({ hasText: '五つ目 fail' });
+  await expect(failure.getByRole('img', { name: '失敗' })).toHaveCount(1);
+  await card(page, '五つ目 fail').hover();
+  const failureDetail = page.getByRole('tooltip');
+  await expect(failureDetail.locator('.session-detail-error')).toContainText(
+    'Fixture provider error',
+  );
+  await expect(failureDetail.locator('.session-detail-meta')).toContainText('失敗');
+  await card(page, '五つ目 fail').click();
+  await expect(card(page, '五つ目 fail')).toHaveClass(/current/);
+  await page.waitForTimeout(1000);
+  await expect(failure).toHaveCount(1);
+  const failureRow = board(page)
+    .locator('.session-card-row')
+    .filter({ has: page.locator('.session-card', { hasText: '五つ目 fail' }) });
+  await failureRow.hover();
+  await failureRow.getByRole('button', { name: /^閉じる: / }).click();
   await expect(lane(page, '要対応')).toHaveCount(0);
 
   // The settings take the board off the window, and put it back.

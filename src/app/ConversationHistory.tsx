@@ -3,6 +3,7 @@ import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu'
 import { agentNames } from '../domain/types';
 import { isDamaged, type ConversationRow, type ConversationSummary } from '../domain/conversation';
 import { t } from '../domain/i18n';
+import { runStateWords } from '../domain/run-state';
 import { baseName } from '../domain/paths';
 import { labelText, tabLabels } from '../domain/tab-labels';
 import { shortWhen as when } from './display';
@@ -142,8 +143,8 @@ export function ConversationHistory({
                 row.linkedNote && noteName(row.linkedNote),
                 row.origin === 'routine' && t('ルーティン', 'Routine'),
                 row.origin === 'hand-off' && t('irori agent から', 'From the irori agent'),
-                row.running && t('実行中', 'Running'),
-                row.queued > 0 && t(`送信待ち ${row.queued}`, `${row.queued} pending`),
+                row.running && runStateWords('running'),
+                row.queued > 0 && runStateWords('queued', row.queued),
               ]
                 .filter(Boolean)
                 .join(' · ')}

@@ -2,36 +2,38 @@ import { memo } from 'react';
 import { countLabel } from './display';
 import type { GitStatus } from '../domain/git';
 import type { Space } from '../domain/types';
-import { t } from '../domain/i18n';
+import { sessionLaneWords } from '../domain/session-board';
 import { appVersion } from './branding';
 import { BrainTile } from './BrainTile';
 import { Icon } from './Icon';
 import { useLanguage } from './useLanguage';
+import { useLaneCount, type BoardStore } from './useSessionBoard';
 import { useWindowItems } from './useWindowItems';
 
 /**
- * The current vault and workspace messages, plus agent activity across vaults.
+ * The current vault and workspace messages, plus agent activity across vaults:
+ * the session board's 要対応 and 実行中, counted as its lanes count them.
  * The branch and version are optional (ADR 059).
  * Memoised: it re-renders for its own data, not for every keystroke in the editor.
  */
 export const StatusBar = memo(function StatusBar({
   space,
   git,
-  running,
-  waiting,
+  board,
   status,
   onAi,
 }: {
   space?: Space;
   git?: GitStatus;
-  running: number;
-  waiting: number;
+  board: BoardStore;
   /** The latest message about the workspace, such as a save or a move. */
   status: string;
   onAi: () => void;
 }) {
   useLanguage();
   const shown = useWindowItems();
+  const waiting = useLaneCount(board, 'attention');
+  const running = useLaneCount(board, 'working');
   return (
     <footer className="status-bar chrome">
       {space && (
@@ -54,16 +56,16 @@ export const StatusBar = memo(function StatusBar({
       {(running > 0 || waiting > 0) && (
         <button className="status-item ai-summary" onClick={onAi}>
           <Icon name="agent" size={13} />
-          {running > 0 && (
-            <span className="ai-count">
-              <i className="blink" />
-              {t(`実行中 ${running}`, `${running} running`)}
-            </span>
-          )}
           {waiting > 0 && (
             <span className="ai-count waiting">
               <i />
-              {t(`許可待ち ${waiting}`, `${waiting} needs approval`)}
+              {sessionLaneWords('attention')} {countLabel(waiting)}
+            </span>
+          )}
+          {running > 0 && (
+            <span className="ai-count">
+              <i className="blink" />
+              {sessionLaneWords('working')} {countLabel(running)}
             </span>
           )}
         </button>

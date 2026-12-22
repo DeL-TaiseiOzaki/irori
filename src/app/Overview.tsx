@@ -34,7 +34,9 @@ import { RemoteVaultPlace } from './RemoteHosts';
 import { usePanelLayout } from './usePanelLayout';
 import { Icon } from './Icon';
 import { Button, IconButton, Segmented } from './controls';
-import { aiStateWords, sendOnEnter, type AiState } from './display';
+import { sendOnEnter } from './display';
+import { runStateWords, type RunState } from '../domain/run-state';
+import type { OwnerState } from '../domain/session-board';
 import { useAction } from './useAction';
 import { useDraft } from './useDraft';
 import { usePromptPaste } from './usePromptPaste';
@@ -67,12 +69,11 @@ const idle: BrainAi = {
   error: '',
 };
 
-function aiState(ai: BrainAi): AiState {
-  return openRequest(ai) ? 'waiting' : ai.running ? 'running' : ai.pending ? 'queued' : 'idle';
-}
+/** A vault's agent as its conversations on the session board have it (ADR 069). */
+const stateOf = (owner: OwnerState | undefined): RunState => owner?.state ?? 'idle';
 
-function StateWords({ ai }: { ai: BrainAi }) {
-  const state = aiState(ai);
+function StateWords({ owner }: { owner?: OwnerState }) {
+  const state = stateOf(owner);
   return (
     <span className={`ai-state ${state}`}>
       {state === 'running' ? (
@@ -82,7 +83,7 @@ function StateWords({ ai }: { ai: BrainAi }) {
       ) : (
         <i />
       )}
-      {aiStateWords(state, ai.pending)}
+      {runStateWords(state, owner?.queued)}
     </span>
   );
 }
@@ -122,12 +123,14 @@ interface Actions {
 }
 
 /**
- * A brain's vault agent in a few lines: the request it waits on, the step it is taking,
- * what waits to be sent, or the last thing it was asked.
+ * A brain's vault agent in a few lines, from the conversation that gives its state:
+ * the request it waits on, the step it is taking, what waits to be sent, or the last
+ * thing it was asked.
  */
 function AiCard({
   space,
   ai,
+  owner,
   agent,
   named,
   onEnter,
@@ -137,6 +140,7 @@ function AiCard({
 }: {
   space: Space;
   ai: BrainAi;
+  owner?: OwnerState;
   agent: AgentId;
   /** Names the brain, where the card stands among other brains' cards. */
   named?: boolean;
@@ -147,12 +151,16 @@ function AiCard({
   const { busy, run } = useAction({ onError });
   const act = (action: () => Promise<void>) => void run(action);
   return (
-    <section className={`ai-card ${aiState(ai)}`} role="group" aria-label={`${space.name} agent`}>
+    <section
+      className={`ai-card ${stateOf(owner)}`}
+      role="group"
+      aria-label={`${space.name} agent`}
+    >
       <header>
         {named && <BrainTile space={space} size={22} />}
         <Icon name="agent" size={13} className="ai-card-spark" />
         <span className="ai-card-name">{named ? `${space.name} agent` : agentNames[agent]}</span>
-        <StateWords ai={ai} />
+        <StateWords owner={owner} />
       </header>
       {ai.error ? (
         <p className="ai-card-line error" role="alert">
@@ -238,7 +246,7 @@ const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 function OverviewMap({
   spaces,
-  ais,
+  owners,
   refresh,
   you,
   yourAis,
@@ -246,7 +254,7 @@ function OverviewMap({
   onEnter,
 }: {
   spaces: Space[];
-  ais: Record<string, BrainAi>;
+  owners: Record<string, OwnerState>;
   refresh: number;
   you?: YourAi;
   /** The irori agent's conversations followed here: those on show and those running. */
@@ -363,12 +371,12 @@ function OverviewMap({
         ))}
         {layout.nodes.map((item, index) => {
           const brain = space(item.scopeId);
-          const ai = ais[item.scopeId] ?? idle;
+          const owner = owners[item.scopeId];
           const handed = tasks.some((task) => task.scopeId === item.scopeId);
           return (
             <button
               key={item.scopeId}
-              className={`map-node ${aiState(ai)} ${handed ? 'handed' : ''}`}
+              className={`map-node ${stateOf(owner)} ${handed ? 'handed' : ''}`}
               style={at(item)}
               aria-label={t(`${brain.name} を開く`, `Open ${brain.name}`)}
               aria-describedby={brain.host ? areaId + brain.host.id : undefined}
@@ -384,7 +392,7 @@ function OverviewMap({
               <span className="map-node-body" style={{ animationDelay: `${-index * 1.3}s` }}>
                 <BrainTile space={brain} size={64} />
                 <strong title={brain.name}>{brain.name}</strong>
-                <StateWords ai={ai} />
+                <StateWords owner={owner} />
               </span>
             </button>
           );
@@ -397,6 +405,7 @@ function OverviewMap({
 function BrainColumn({
   space,
   ai,
+  owner,
   agent,
   vaultAgent,
   revisions,
@@ -405,6 +414,7 @@ function BrainColumn({
 }: {
   space: Space;
   ai: BrainAi;
+  owner?: OwnerState;
   agent: AgentId;
   /** The AI and Schema rows show only with the vault agent (ADR 021). */
   vaultAgent: boolean;
@@ -449,7 +459,7 @@ function BrainColumn({
   const open = (entry: Entry) => actions.onEnter(space, { entry });
   const contents = hasLayer(space, 'contents');
   return (
-    <section className={`brain-column ${openRequest(ai) ? 'waiting' : ''}`} aria-label={space.name}>
+    <section className={`brain-column ${stateOf(owner)}`} aria-label={space.name}>
       <header className="column-head">
         <button
           className="column-brain"
@@ -476,7 +486,7 @@ function BrainColumn({
       </header>
       {vaultAgent && (
         <div className="column-cell">
-          <AiCard space={space} ai={ai} agent={agent} {...actions} />
+          <AiCard space={space} ai={ai} owner={owner} agent={agent} {...actions} />
         </div>
       )}
       {vaultAgent && (
@@ -555,6 +565,7 @@ const noLayerNote = () => '—';
 function OverviewColumns({
   spaces,
   ais,
+  owners,
   agentFor,
   vaultAgent,
   revisions,
@@ -563,6 +574,7 @@ function OverviewColumns({
 }: {
   spaces: Space[];
   ais: Record<string, BrainAi>;
+  owners: Record<string, OwnerState>;
   agentFor: (scopeId: string) => AgentId;
   vaultAgent: boolean;
   revisions: ScopeRevisions;
@@ -603,6 +615,7 @@ function OverviewColumns({
           key={space.scopeId}
           space={space}
           ai={ais[space.scopeId] ?? idle}
+          owner={owners[space.scopeId]}
           agent={agentFor(space.scopeId)}
           vaultAgent={vaultAgent}
           revisions={revisions}
@@ -770,6 +783,7 @@ export function Overview({
   accessChoice,
   preferredAccess,
   vaultAgent,
+  owners,
   onView,
   onConnect,
   onSend,
@@ -806,6 +820,8 @@ export function Overview({
   preferredAccess: AgentAccess;
   /** Each vault's own agent is offered (ADR 021); otherwise the irori agent alone. */
   vaultAgent: boolean;
+  /** What each vault's agent is doing, from its conversations on the session board. */
+  owners: Record<string, OwnerState>;
   onView: (view: OverviewView) => void;
   onConnect: (space: Space) => void;
   onSend: (scopeId: string, prompt: string) => Promise<void>;
@@ -878,11 +894,6 @@ export function Overview({
       }
     };
   const localSpaces = useMemo(() => spaces.filter((space) => !space.host), [spaces]);
-  const running = spaces.filter((space) => ais[space.scopeId]?.running).length;
-  const waiting = spaces.filter((space) => {
-    const ai = ais[space.scopeId];
-    return ai && openRequest(ai);
-  }).length;
   const shared = {
     ...actions,
     onResume: reread(actions.onResume),
@@ -920,6 +931,8 @@ export function Overview({
           key={`${space.scopeId}:${agentFor(space.scopeId)}`}
           scopeId={space.scopeId}
           agent={agentFor(space.scopeId)}
+          // The conversation that gives the vault its state; else the host's pick.
+          conversationId={owners[space.scopeId]?.conversationId}
           refresh={acted}
           onChange={(id, ai) => setAis((all) => ({ ...all, [id]: ai }))}
         />
@@ -1082,7 +1095,7 @@ export function Overview({
             ) : view === 'map' ? (
               <OverviewMap
                 spaces={spaces}
-                ais={ais}
+                owners={owners}
                 refresh={anyRevision(revisions)}
                 you={you}
                 yourAis={followed}
@@ -1093,6 +1106,7 @@ export function Overview({
               <OverviewColumns
                 spaces={spaces}
                 ais={ais}
+                owners={owners}
                 agentFor={agentFor}
                 vaultAgent={vaultAgent}
                 revisions={revisions}
@@ -1163,16 +1177,6 @@ export function Overview({
                       </span>
                       <span>
                         <strong>{t('vault agent', 'vault agents')}</strong>
-                        {(running > 0 || waiting > 0) && (
-                          <small>
-                            {[
-                              running && t(`実行中 ${running}`, `${running} running`),
-                              waiting && t(`許可待ち ${waiting}`, `${waiting} need approval`),
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </small>
-                        )}
                       </span>
                       {/* The irori agent's first column holds this button; here it is the head's. */}
                       {!parts.main && (
@@ -1191,6 +1195,7 @@ export function Overview({
                           key={space.scopeId}
                           space={space}
                           ai={ais[space.scopeId] ?? idle}
+                          owner={owners[space.scopeId]}
                           agent={agentFor(space.scopeId)}
                           named
                           {...shared}

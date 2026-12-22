@@ -166,9 +166,10 @@ export interface Question {
 export type AgentAnswers = Record<string, string | string[]>;
 /**
  * Work your AI handed to a brain's sub-agent: which brain, which hand-off (the
- * delegation's tool call), and how far it is.
+ * delegation's tool call), and how far it is. `stopped` is a hand-off the person
+ * stopped; records before it say `failed` for one.
  */
-export const delegateStates = ['started', 'working', 'reported', 'failed'] as const;
+export const delegateStates = ['started', 'working', 'reported', 'failed', 'stopped'] as const;
 export interface Delegate {
   scopeId: string;
   task: string;

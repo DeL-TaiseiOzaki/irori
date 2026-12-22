@@ -1,21 +1,8 @@
 import type { KeyboardEvent } from 'react';
 import { displayLocale, t } from '../domain/i18n';
 
-export type AiState = 'running' | 'waiting' | 'queued' | 'idle';
-
-/** An agent's state in words; a queue names how many sends wait. */
-export function aiStateWords(state: AiState, pending = 0) {
-  switch (state) {
-    case 'running':
-      return t('実行中', 'Running');
-    case 'waiting':
-      return t('許可待ち', 'Needs approval');
-    case 'queued':
-      return t(`送信待ち ${pending}`, `${pending} pending`);
-    case 'idle':
-      return t('待機', 'Idle');
-  }
-}
+/** An agent's state in words, from the one table (`runStateWords`); irori-mobile's checks read it here. */
+export { runStateWords as aiStateWords } from '../domain/run-state';
 
 /**
  * A count as it fits a badge: up to `max` as written, above it `max+`. A count

@@ -1,11 +1,23 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { AgentEvent } from '../domain/types';
 import { isDamaged } from '../domain/conversation';
 import {
+  boardCards,
   foldSession,
   liveFromConversation,
+  ownerStates,
+  sameOwnerStates,
   sessionBoard,
   sessionLanes,
+  type OwnerState,
   type SessionCard,
   type SessionLane,
   type SessionLive,
@@ -256,7 +268,9 @@ const noLanes = Object.fromEntries(sessionLanes.map((lane) => [lane, []])) as un
 /**
  * The board, kept apart from the window's own state: the board follows every
  * run's events about once a frame, and only what shows the board should draw again
- * then, not the whole window. `SessionBoardFeed` fills it; the board reads it.
+ * then, not the whole window. `SessionBoardFeed` fills it; the board reads it, and
+ * every other place that shows what a vault's agent is doing reads its owners'
+ * states, which change only when a state does.
  */
 export function boardStore() {
   let board: Board = {
@@ -266,11 +280,17 @@ export function boardStore() {
     reopen: () => {},
     read: () => {},
   };
+  let owners: Record<string, OwnerState> = {};
   const listeners = new Set<() => void>();
   return {
     get: () => board,
+    owners: () => owners,
     set(next: Board) {
       if (next === board) return;
+      if (next.lanes !== board.lanes) {
+        const read = ownerStates(next.lanes);
+        if (!sameOwnerStates(owners, read)) owners = read;
+      }
       board = next;
       for (const listener of listeners) listener();
     },
@@ -286,6 +306,16 @@ export function boardStore() {
   };
 }
 export type BoardStore = ReturnType<typeof boardStore>;
+
+/** Each owner's state as the board has it (`ownerStates`); idle owners are absent. */
+export function useOwnerStates(store: BoardStore) {
+  return useSyncExternalStore(store.subscribe, store.owners);
+}
+
+/** How many cards a lane holds, hand-offs included, as its heading counts them. */
+export function useLaneCount(store: BoardStore, lane: SessionLane) {
+  return useSyncExternalStore(store.subscribe, () => boardCards(store.get().lanes, lane).length);
+}
 
 /**
  * Follows the board's conversations into `store` (`useSessionBoard`). It draws

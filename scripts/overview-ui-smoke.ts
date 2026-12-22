@@ -103,16 +103,18 @@ try {
   await page.getByLabel('エージェントへの指示').fill('hold');
   await page.getByRole('button', { name: '送信', exact: true }).click();
   await expect(rail.getByRole('button', { name: 'Research・AI 実行中' })).toBeVisible();
-  await expect(rail.getByRole('button', { name: 'Product・AI 許可待ち' })).toBeVisible();
-  await expect(page.locator('.status-bar')).toContainText('実行中 2');
-  await expect(page.locator('.status-bar')).toContainText('許可待ち 1');
+  await expect(rail.getByRole('button', { name: 'Product・AI 要対応' })).toBeVisible();
+  // The status bar counts as the session board's lanes do: a run waiting on the
+  // person needs them and is not also counted as running.
+  await expect(page.locator('.status-bar')).toContainText('要対応 1');
+  await expect(page.locator('.status-bar')).toContainText('実行中 1');
   await expect(page.locator('.status-vault')).toHaveAttribute('title', 'Research');
   // Home stays reachable while an AI runs in any brain: it opens another workspace as a
   // tab, and the AIs of the one left go on.
   const tabs = page.getByRole('navigation', { name: 'ワークスペース' });
   await rail.getByRole('button', { name: 'ワークスペースを選択' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(tabs.getByRole('button', { name: 'Lab・許可待ち' })).toBeVisible();
+  await expect(tabs.getByRole('button', { name: 'Lab・要対応' })).toBeVisible();
   await page.locator('.workspace-card').filter({ hasText: 'Side' }).click();
   await expect(tabs.getByRole('button', { name: /^Side(・|$)/ })).toHaveAttribute(
     'aria-current',
@@ -126,8 +128,8 @@ try {
   await expect(closeLab).toContainText('実行中のエージェントを停止します。');
   await closeLab.getByRole('button', { name: 'キャンセル', exact: true }).click();
   await expect(closeLab).toHaveCount(0);
-  await tabs.getByRole('button', { name: 'Lab・許可待ち' }).click();
-  await expect(rail.getByRole('button', { name: 'Product・AI 許可待ち' })).toBeVisible();
+  await tabs.getByRole('button', { name: 'Lab・要対応' }).click();
+  await expect(rail.getByRole('button', { name: 'Product・AI 要対応' })).toBeVisible();
   await expect(page.locator('.brain-names strong')).toHaveText('Research');
   // Side shares its only vault with Lab, so it closes without stopping anything.
   await tabs.getByRole('button', { name: 'Side を閉じる' }).click();
@@ -150,7 +152,7 @@ try {
   await expect(page.locator('.status-vault')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'vault を追加', exact: true })).toHaveCount(1);
   await expect(rail.getByRole('button', { name: /^vault を検索/ })).toBeVisible();
-  await expect(map.getByRole('button', { name: 'Product を開く' })).toContainText('許可待ち');
+  await expect(map.getByRole('button', { name: 'Product を開く' })).toContainText('要対応');
   await expect(map.getByRole('button', { name: 'Research を開く' })).toContainText('実行中');
   // The map does not group vaults by category.
   await expect(map.locator('.map-group')).toHaveCount(0);
@@ -198,7 +200,8 @@ try {
     })
     .toEqual([0, false, 'completed']);
   expect(await turns(product.scopeId)).toEqual(['dialog', 'second turn']);
-  await expect(productAi).toContainText('待機');
+  // Its run ended out of sight: the card says how, as the session board does.
+  await expect(productAi).toContainText('完了');
 
   // Sending from the Overview queues behind Research's run.
   await ais.getByRole('radio', { name: 'Research', exact: true }).check();

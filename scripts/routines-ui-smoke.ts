@@ -418,7 +418,7 @@ try {
   await expect(collect).not.toContainText('未確認');
   const steps = collect.locator('.routine-step');
   await expect(steps.nth(0)).toContainText('fetch.js');
-  await expect(steps.nth(0)).toContainText('成功');
+  await expect(steps.nth(0)).toContainText('完了');
   await steps.nth(0).getByText('出力', { exact: true }).click();
   await expect(steps.nth(0).locator('pre')).toHaveText('fetched 2\n');
   await collect.getByText('変更 1 件', { exact: true }).click();
@@ -455,7 +455,7 @@ try {
   }
   // A run's time and result are apart, on screen and in its name.
   const chip = collect.locator('.routine-history button').first();
-  await expect(chip).toHaveAccessibleName(/\d 成功$/);
+  await expect(chip).toHaveAccessibleName(/\d 完了$/);
   const [time, result] = await Promise.all([
     chip.locator('time').boundingBox(),
     chip.locator('.routine-state').boundingBox(),
