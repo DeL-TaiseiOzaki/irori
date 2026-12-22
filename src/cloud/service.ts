@@ -62,7 +62,7 @@ function assertCloudPath(rel: string) {
     rel.includes('\\') ||
     rel.split('/').some((part) => !part || part === '.' || part === '..')
   )
-    throw Error('Invalid cloud path');
+    throw Error(t('クラウドのパスが正しくありません。', 'Invalid cloud path'));
 }
 const leavesOwnFiles = () =>
   t(
@@ -388,7 +388,7 @@ export class CloudService {
     if (!space.contents.includes(record.contentsRoot)) {
       // A pull may have removed the root. Cleanup must leave the old path alone.
       if (mode === 'cleanup') return undefined;
-      throw Error('Declared contents root required');
+      throw Error(t('contentsの登録先を指定してください。', 'Declared contents root required'));
     }
     let current = space.root;
     if (mode === 'cleanup') {
@@ -495,7 +495,7 @@ export class CloudService {
       const local = (await this.localDeclarations(scopeId)).find(
         (item) => item.mountId === mountId,
       );
-      if (!local) throw Error('Unknown cloud connection');
+      if (!local) throw Error(t('クラウド接続が見つかりません。', 'Unknown cloud connection'));
       return this.editLocal(local, name);
     });
   }
@@ -888,7 +888,7 @@ export class CloudService {
         );
       const records = await this.localDeclarations(scopeId);
       const record = records.find((item) => item.mountId === mountId);
-      if (!record) throw Error('Unknown cloud connection');
+      if (!record) throw Error(t('クラウド接続が見つかりません。', 'Unknown cloud connection'));
       const target = await this.localTarget(chosen);
       if (record.provider === 'github') await this.repositoryGit().check(target, record.url);
       await this.dropStaleLink(record);
@@ -1175,7 +1175,7 @@ export class CloudService {
   private async mount(scopeId: string, mountId: string) {
     const local = (await this.localDeclarations(scopeId)).find((item) => item.mountId === mountId);
     if (local) return this.link(local);
-    throw Error('Unknown cloud connection');
+    throw Error(t('クラウド接続が見つかりません。', 'Unknown cloud connection'));
   }
   disconnect(scopeId: string, mountId: string) {
     return this.mutate(() => this.unmount(scopeId, mountId));
@@ -1215,7 +1215,7 @@ export class CloudService {
         (item) => item.mountId === mountId,
       );
       if (local) return this.setLocalAccess(local, access);
-      throw Error('Unknown cloud connection');
+      throw Error(t('クラウド接続が見つかりません。', 'Unknown cloud connection'));
     });
   }
   /** The folder a connection is mounted on, for the system file manager. */
@@ -1593,7 +1593,7 @@ export class CloudService {
     // The vault's root, as the folder its own files in Contents go into (ADR 071).
     if (rel === '') {
       const root = await this.own(scopeId, rel);
-      if (!root) throw Error('Invalid cloud path');
+      if (!root) throw Error(t('クラウドのパスが正しくありません。', 'Invalid cloud path'));
       return { mounted: root, filename: root.target };
     }
     assertCloudPath(rel);
