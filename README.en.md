@@ -103,6 +103,7 @@ On first launch a **setup guide** takes you as far as one vault ready to use, al
 
 **Materials**
 - PDF, Word (.docx), PowerPoint (.pptx), spreadsheets such as Excel (.xlsx/.xlsm/.xls/.ods), images and videos (.mp4/.m4v/.webm/.mov) open in the window, without switching apps. They are view only; edit them in their own app.
+- HTML files (.html/.htm/.xhtml) open in a preview drawn as a browser would, and **View** under "…" switches to their source to edit; unsaved edits show in the preview too. The page's scripts run only inside the preview, and it loads images, styles and scripts from the same vault but nothing from the network. A web link in the page opens in the browser when clicked ([ADR 098](docs/decisions/098-html-preview.md)).
 - Connect a folder that Google Drive, Dropbox, Box, iCloud or OneDrive keeps in sync as a vault's Contents. An editable connection can be changed by irori and by agents, and the sync app syncs what they write. A read-only connection is read-only to irori and to file edits by Claude Code and Codex in standard access; full access, shell commands, the terminal and other CLIs can still write there. For Google Drive, use [Google Drive for desktop](https://www.google.com/drive/download/). A folder whose drive gets ready after irori starts connects by itself once it appears.
 
 **Records and tools**

@@ -114,6 +114,7 @@ irori は、Markdown のノートを中心に仕事を進めるための **知�
 **資料**
 
 - PDF・Word（.docx）・PowerPoint（.pptx）・Excel などのスプレッドシート（.xlsx/.xlsm/.xls/.ods）・画像・動画（.mp4/.m4v/.webm/.mov）を、外部アプリに切り替えず画面内で表示します。表示専用で、編集は元のアプリで行います。
+- HTML ファイル（.html/.htm/.xhtml）はブラウザと同じように描画したプレビューで開き、「…」の **表示** でソースに切り替えて編集できます。保存前の編集もプレビューに反映されます。ページのスクリプトはプレビューの中だけで動き、同じ vault の画像・CSS・スクリプトは読み込めますが、ネットワークには接続しません。ページ内の Web リンクはクリックするとブラウザで開きます（[ADR 098](docs/decisions/098-html-preview.md)）。
 - Google Drive・Dropbox・Box・iCloud・OneDrive のアプリが同期するフォルダを、vault の Contents として接続できます。編集を許可した接続は irori からもエージェントからも編集でき、書き込んだ内容は同期アプリがクラウドに同期します。読み取り専用の接続は、irori と、標準アクセスの Claude Code・Codex のファイル編集には読み取り専用ですが、フルアクセス・シェルコマンド・ターミナル・ほかの CLI からは書き込めます。Google Drive は[パソコン版 Google ドライブ](https://www.google.com/drive/download/)を使います。ドライブの準備が irori の起動より遅れても、フォルダが現れると自動で接続します。
 - GitHub のリポジトリも Contents に接続できます。vault には URL だけを記録し、各パソコンでは選んだ場所に irori がクローンします。既定は読み取り専用で、**最新にする** で取り込みます（[ADR 046](docs/decisions/046-github-repositories-in-contents.md)）。
 - Knowledge の見出しとホームの Knowledge カードにある **GitHub リポジトリとブランチ**（ブランチのアイコン）で、その vault に紐づく GitHub リポジトリ（vault 自身・サブモジュール・Contents に接続したもの）とブランチを一覧し、**GitHub で開く** でそのブランチのページを開けます。

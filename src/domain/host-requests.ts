@@ -357,6 +357,9 @@ export const hostArguments = {
   ]),
   readImage: z.tuple([id, path, path]),
   viewerBytes: z.tuple([id, path]),
+  previewBytes: z.tuple([id, path]),
+  htmlPreview: z.tuple([id, path, text, z.string().min(1).max(64)]),
+  closeHtmlPreview: z.tuple([z.string().min(1).max(64)]),
   save: z.tuple([document]),
   draft: z.tuple([document]),
   createNote: z.tuple([

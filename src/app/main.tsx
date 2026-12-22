@@ -166,7 +166,7 @@ import { agentIds } from '../domain/types';
 import { windowTitle } from '../domain/window-frame';
 import type { SkillProblem, SkillSummary, retirementNotice } from '../domain/skills';
 import type { YourAi } from '../domain/you';
-import { opensInIrori, textFilePattern, viewerKind } from '../domain/viewers';
+import { htmlPreviewPattern, opensInIrori, textFilePattern, viewerKind } from '../domain/viewers';
 import { broughtChunkBytes } from '../domain/connections';
 import { broughtFileLimit, broughtFiles, readDropped, TooManyFiles, type Brought } from './dropped';
 const PageEditor = lazy(() =>
@@ -174,6 +174,9 @@ const PageEditor = lazy(() =>
 );
 const CsvPreview = lazy(() =>
   import('./CsvPreview').then((module) => ({ default: module.CsvPreview })),
+);
+const HtmlPreview = lazy(() =>
+  import('./HtmlPreview').then((module) => ({ default: module.HtmlPreview })),
 );
 const FileViewer = lazy(() =>
   import('./FileViewer').then((module) => ({ default: module.FileViewer })),
@@ -830,7 +833,7 @@ function App() {
   // The host's file changes, counted per vault: a change in one leaves the others' views as they are.
   const [revisions, setRevisions] = useState(noRevisions),
     [editorKey, setEditorKey] = useState(0),
-    [mode, setMode] = useState<'rich' | 'source' | 'table'>('rich'),
+    [mode, setMode] = useState<'rich' | 'source' | 'table' | 'preview'>('rich'),
     [external, setExternal] = useState<Document>();
   // Each vault's stage columns and their tabs (ADR 052). The focused column's file on
   // show is `doc`; the other columns show theirs as read.
@@ -1640,9 +1643,11 @@ function App() {
     setMode(
       /\.csv$/i.test(next.path) && !navigation
         ? 'table'
-        : /\.md$/i.test(next.path)
-          ? 'rich'
-          : 'source',
+        : htmlPreviewPattern.test(next.path) && !navigation
+          ? 'preview'
+          : /\.md$/i.test(next.path)
+            ? 'rich'
+            : 'source',
     );
     setEditorKey((k) => k + 1);
     setStages((all) => ({
@@ -4080,7 +4085,7 @@ function App() {
       }
     });
   }
-  function switchView(next: 'rich' | 'source' | 'table') {
+  function switchView(next: 'rich' | 'source' | 'table' | 'preview') {
     setBuffer(editor.current?.getText() ?? buffer);
     if (searchTarget?.sourceLineOnly) setSearchTarget(undefined);
     setMode(next);
@@ -4862,9 +4867,10 @@ function App() {
                                 onClick={() => void save()}
                               />
                             )}
-                            {!doc.viewer && (/\.csv$/i.test(doc.path) || mode !== 'table') && (
-                              <DropdownMenuDivider />
-                            )}
+                            {!doc.viewer &&
+                              (/\.csv$/i.test(doc.path) ||
+                                htmlPreviewPattern.test(doc.path) ||
+                                mode !== 'table') && <DropdownMenuDivider />}
                             {/\.md$/i.test(doc.path) && mode === 'source' && (
                               <DropdownMenuItem
                                 label={t('ノート表示に戻る', 'Return to rendered note')}
@@ -4889,7 +4895,25 @@ function App() {
                                 />
                               </DropdownMenuRadioGroup>
                             )}
-                            {mode !== 'table' && !doc.viewer && (
+                            {htmlPreviewPattern.test(doc.path) && (
+                              <DropdownMenuRadioGroup
+                                label={t('表示', 'View')}
+                                value={mode}
+                                onChange={(value) => switchView(value as 'source' | 'preview')}
+                              >
+                                <DropdownMenuRadioItem
+                                  value="preview"
+                                  icon={<Icon name="file" size={14} />}
+                                  label={t('プレビュー', 'Preview')}
+                                />
+                                <DropdownMenuRadioItem
+                                  value="source"
+                                  icon={<Icon name="code" size={14} />}
+                                  label={t('ソース', 'Source')}
+                                />
+                              </DropdownMenuRadioGroup>
+                            )}
+                            {mode !== 'table' && mode !== 'preview' && !doc.viewer && (
                               <DropdownMenuCheckboxItem
                                 icon={<Icon name="code" size={14} />}
                                 label={t('コード支援', 'Code assistance')}
@@ -5101,6 +5125,18 @@ function App() {
                                       key={editorKey}
                                       text={buffer}
                                       onEdit={doc.readOnly ? undefined : () => switchView('source')}
+                                    />
+                                  ) : mode === 'preview' ? (
+                                    <HtmlPreview
+                                      key={`${doc.scopeId}:${doc.path}`}
+                                      scopeId={doc.scopeId}
+                                      path={doc.path}
+                                      text={buffer}
+                                      onEdit={doc.readOnly ? undefined : () => switchView('source')}
+                                      onExternal={() =>
+                                        void host.openExternal(doc.scopeId, doc.path).catch(report)
+                                      }
+                                      onLink={(url) => void host.openUrl(url).catch(report)}
                                     />
                                   ) : (
                                     <PageEditor

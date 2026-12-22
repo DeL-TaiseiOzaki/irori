@@ -287,6 +287,13 @@ export async function readViewerBytes(filename: string, rel: string) {
   if (stat.size > viewerByteLimit) throw tooLarge();
   return new Uint8Array(await readSettled(filename));
 }
+/** Any file of a vault a page preview refers to, within the viewer's size limit. */
+export async function readPreviewBytes(filename: string) {
+  const stat = await fs.stat(filename);
+  if (!stat.isFile()) throw notAFile();
+  if (stat.size > viewerByteLimit) throw tooLarge();
+  return new Uint8Array(await readSettled(filename));
+}
 const unwatchedNames = new Set([
   '.git',
   'node_modules',
