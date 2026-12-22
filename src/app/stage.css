@@ -470,6 +470,11 @@ button.save-state > i {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A name that starts as another open one does keeps its end when cut. */
+.stage-tab > button:not(:where(.astryx-button))[role='tab'] > .stage-tab-tail {
+  direction: rtl;
+  text-align: left;
+}
 .stage-tab > .stage-tab-close {
   position: relative;
   flex: none;

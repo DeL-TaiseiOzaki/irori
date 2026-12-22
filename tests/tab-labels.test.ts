@@ -51,3 +51,32 @@ test('a label on one line puts the folder that tells it apart before the name (#
     'x.md',
   ]);
 });
+
+test('names that start alike keep their ends when cut, as dated notes do', () => {
+  const tails = (paths: string[]) =>
+    [...tabLabels(paths)].map(([path, label]) => [path, label.tail ?? false]);
+  assert.deepEqual(tails(['journal/2026-12-15.md', 'journal/2026-12-18.md', 'wiki/deep-work.md']), [
+    ['journal/2026-12-15.md', true],
+    ['journal/2026-12-18.md', true],
+    ['wiki/deep-work.md', false],
+  ]);
+  // Starts that part within three characters still tell the names apart.
+  assert.deepEqual(
+    tails(['an-elegant-puzzle.md', 'a-philosophy.md', '会議メモ.md', '会議の記録.md']),
+    [
+      ['an-elegant-puzzle.md', false],
+      ['a-philosophy.md', false],
+      ['会議メモ.md', false],
+      ['会議の記録.md', false],
+    ],
+  );
+  assert.deepEqual(tails(['研究ノート1.md', '研究ノート2.md']), [
+    ['研究ノート1.md', true],
+    ['研究ノート2.md', true],
+  ]);
+  // One name open twice is told apart by its folders, not by its end.
+  assert.deepEqual(tails(['a/index.md', 'b/index.md']), [
+    ['a/index.md', false],
+    ['b/index.md', false],
+  ]);
+});

@@ -29,6 +29,9 @@ await writeFile(
 await writeFile(knowledge('Home', 'beta.md'), '# Beta\n');
 await writeFile(knowledge('Home', 'gamma.md'), '# Gamma\n');
 await writeFile(knowledge('Paper', 'paper.md'), '# Paper\n');
+// More notes than a column's tab strip holds.
+const days = Array.from({ length: 16 }, (_, index) => `2026-12-${index + 10}`);
+for (const day of days) await writeFile(knowledge('Home', `${day}.md`), `# ${day}\n`);
 await new WorkspaceService(files).save('Lab', ids);
 await chooseJapanese(files.dataDir);
 const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
@@ -63,7 +66,7 @@ try {
   await expect(page.locator('.ProseMirror h1')).toHaveText('Alpha');
   await expect(page.locator('.stage-tabs')).toHaveCount(0);
   await openNote('beta');
-  await expect(tabs(page)).toHaveText(['alpha.md', 'beta.md']);
+  await expect(tabs(page)).toHaveText(['alpha', 'beta']);
   await expect(tabs(page).nth(1)).toHaveAttribute('aria-selected', 'true');
   // A tab's name stands on one line with its close button, centred in the tab (#988).
   const middle = (box: { y: number; height: number } | null) => box!.y + box!.height / 2;
@@ -80,14 +83,14 @@ try {
   await split.click();
   await expect(columns).toHaveCount(2);
   await expect(column(2)).toHaveClass(/focused/);
-  await expect(tabs(column(2))).toHaveText(['alpha.md']);
+  await expect(tabs(column(2))).toHaveText(['alpha']);
   await expect(column(1).locator('.ProseMirror h1')).toHaveText('Alpha');
   await expect(column(1).locator('.ProseMirror')).toHaveAttribute('contenteditable', 'false');
 
   // A file opened now goes to the focused column.
   await openNote('gamma');
-  await expect(tabs(column(2))).toHaveText(['alpha.md', 'gamma.md']);
-  await expect(tabs(column(1))).toHaveText(['alpha.md', 'beta.md']);
+  await expect(tabs(column(2))).toHaveText(['alpha', 'gamma']);
+  await expect(tabs(column(1))).toHaveText(['alpha', 'beta']);
   await expect(column(2).locator('.ProseMirror h1')).toHaveText('Gamma');
   await page.screenshot({ path: 'test-results/irori-stage-columns.png' });
 
@@ -120,8 +123,8 @@ try {
     .toBeLessThan(2);
 
   // Closing a tab of the column without the focus leaves the editor where it is.
-  await column(1).getByRole('button', { name: 'alpha.md のタブを閉じる' }).click();
-  await expect(tabs(column(1))).toHaveText(['beta.md']);
+  await column(1).getByRole('button', { name: 'alpha のタブを閉じる' }).click();
+  await expect(tabs(column(1))).toHaveText(['beta']);
   await expect(column(1).locator('.ProseMirror h1')).toHaveText('Beta');
   await expect(column(2)).toHaveClass(/focused/);
 
@@ -185,10 +188,27 @@ try {
   await rail.getByRole('button', { name: /^Paper/ }).click();
   await expect(page.locator('.ProseMirror h1')).toHaveText('Paper');
   await expect(unreadable).toHaveCount(0);
+
+  // Among more tabs than the strip holds, the tab on show stays in its view, whether
+  // the file was opened from the tree or came back on show from it.
+  await rail.getByRole('button', { name: /^Home/ }).click();
+  for (const day of days) await openNote(day);
+  const shownInStrip = () =>
+    page.locator('.stage-tab-list').evaluate((strip) => {
+      const shown = strip.getBoundingClientRect();
+      const tab = strip.querySelector('.stage-tab.current')!.getBoundingClientRect();
+      if (strip.scrollWidth <= strip.clientWidth) return 'no overflow';
+      return tab.left >= shown.left - 1 && tab.right <= shown.right + 1 ? 'in view' : 'out of view';
+    });
+  await expect(page.locator('.ProseMirror h1')).toHaveText(days.at(-1)!);
+  await expect.poll(shownInStrip).toBe('in view');
+  await openNote(days[0]);
+  await expect(page.locator('.ProseMirror h1')).toHaveText(days[0]);
+  await expect.poll(shownInStrip).toBe('in view');
 } finally {
   await app.close();
 }
 expect(errors).toEqual([]);
 console.log(
-  'Stage columns UI passed: files opened as tabs, a column opened beside with the same file, new files went to the focused column, the editor moved to the column clicked after saving, another column showed the saved text at the place its reader had scrolled to, each vault kept its own columns, four was the limit, closing the focused column moved the editor beside it, and a file that could not be read for the moment kept its place.',
+  'Stage columns UI passed: files opened as tabs, a column opened beside with the same file, new files went to the focused column, the editor moved to the column clicked after saving, another column showed the saved text at the place its reader had scrolled to, each vault kept its own columns, four was the limit, closing the focused column moved the editor beside it, a file that could not be read for the moment kept its place, and the tab on show stayed in view among many.',
 );

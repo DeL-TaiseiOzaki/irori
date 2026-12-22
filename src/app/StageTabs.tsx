@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { t } from '../domain/i18n';
 import { tabLabels } from '../domain/tab-labels';
 import { Icon } from './Icon';
@@ -27,15 +28,31 @@ export function StageTabs({
 }) {
   // Two open files with one name show as much of their folders as tells them apart.
   const labels = tabLabels(tabs);
+  // The tab on show comes into the strip's view when it or the tabs change, however
+  // it was opened; a strip the person scrolled stays where it is until then.
+  const list = useRef<HTMLDivElement>(null);
+  const order = tabs.join('\n');
+  useLayoutEffect(() => {
+    const strip = list.current;
+    const tab = strip?.querySelector('.stage-tab.current');
+    if (!strip || !tab) return;
+    const shown = strip.getBoundingClientRect();
+    const box = tab.getBoundingClientRect();
+    if (box.left < shown.left) strip.scrollLeft -= shown.left - box.left;
+    else if (box.right > shown.right) strip.scrollLeft += box.right - shown.right;
+  }, [on, order]);
   return (
     <div className={`stage-tabs${focused ? ' focused' : ''}`}>
       <div
+        ref={list}
         className="stage-tab-list"
         role="tablist"
         aria-label={t('開いているファイル', 'Open files')}
       >
         {tabs.map((path) => {
-          const { name, folder } = labels.get(path)!;
+          const { name: file, folder, tail } = labels.get(path)!;
+          // A note reads by its name, as in the tree and the location bar.
+          const name = file.replace(/\.md$/i, '');
           const current = path === on;
           return (
             <div key={path} className={`stage-tab${current ? ' current' : ''}`}>
@@ -46,7 +63,9 @@ export function StageTabs({
                 disabled={disabled}
                 onClick={() => onShow(path)}
               >
-                <span>{name}</span>
+                <span className={tail ? 'stage-tab-tail' : undefined}>
+                  <bdi dir="ltr">{name}</bdi>
+                </span>
                 {folder && <small className="stage-tab-folder">{folder}</small>}
               </button>
               <button
