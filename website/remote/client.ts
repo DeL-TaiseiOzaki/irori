@@ -1,7 +1,7 @@
 import { readPairingFragment, type PairingCode } from '../../src/domain/remote-envelope';
 import { appendConversationEvents, mergeHeldEvents } from '../../src/domain/event-merge';
 import { eventTarget } from '../../src/domain/event-target';
-import { elapsedLabel, pendingLabel, tileInitial } from '../../mobile/src/core/list-labels';
+import { elapsedLabel, pendingLabel, tileInitial } from './list-labels';
 import { clipStart } from '../../src/domain/clip-text';
 import type {
   RemoteActivity,

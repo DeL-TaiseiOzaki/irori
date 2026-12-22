@@ -21,8 +21,8 @@ irori's relay, so each needs only the internet, on any network.
 
 On Android, the irori app keeps each paired computer, so one phone can control
 several ([ADR 095](decisions/095-an-android-app-that-connects-directly.md),
-[`mobile/`](../mobile/README.md)). It shows the same screens as the page. Its
-Google Play release is described in [`mobile/store/PLAY.md`](../mobile/store/PLAY.md).
+[`irori-mobile`](https://github.com/DeL-TaiseiOzaki/irori-mobile)). It shows the same screens as the page. Its
+Google Play release is described in [the Google Play guide](https://github.com/DeL-TaiseiOzaki/irori-mobile/blob/main/store/PLAY.md).
 
 The phone shows the requests waiting for an answer, the runs under way and the
 vaults of this computer. In a conversation it shows the log as it happens, the
@@ -77,12 +77,15 @@ control off and on gives it a new room, and its devices pair again.
 
 ## Protocol
 
-The page in `website/remote/` and the Android app in `mobile/` are the
+The page in `website/remote/` and the Android app in `irori-mobile/` are the
 clients. They speak protocol version `1` with the same modules:
 `src/domain/remote-envelope.ts` (pure JavaScript, no Node or DOM APIs),
 `src/remote-control/protocol.ts` and the types in
-`src/domain/remote-control.ts`, which `mobile/src/core/shared.ts` imports. A
-change to them is checked against the app as well (`.github/workflows/mobile.yml`).
+`src/domain/remote-control.ts`. The Android app imports these from the sibling
+desktop checkout through [its shared module](https://github.com/DeL-TaiseiOzaki/irori-mobile/blob/main/src/core/shared.ts).
+[Mobile compatibility CI](../.github/workflows/mobile.yml) checks a pinned app
+commit against desktop changes. To run the same checks, follow the
+[mobile setup instructions](https://github.com/DeL-TaiseiOzaki/irori-mobile#develop) with this checkout as `../irori`.
 The desktop's side is `src/host/remote-control.ts` and its connection to the
 relay, `src/host/remote-relay.ts`.
 

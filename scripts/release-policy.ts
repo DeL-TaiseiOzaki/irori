@@ -14,7 +14,7 @@ const notShipped = [
   /^docs\/(?!THIRD_PARTY_NOTICES\.md$)/,
   /^tests\//,
   /^website\//,
-  // The phone app (ADR 095) is built and versioned on its own; the desktop package never holds it.
+  // Keep the old path exempt for the move to irori-mobile and checks of earlier commits.
   /^mobile\//,
   // The remote control relay (a Cloudflare Worker) is deployed on its own, never in the package.
   /^relay\//,
