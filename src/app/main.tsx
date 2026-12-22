@@ -2075,7 +2075,7 @@ function App() {
       (level === 'brain' || level === 'overview' || level === 'routines')
     ) {
       e.preventDefault();
-      showBoard(!currentWindowItems().sessions);
+      toggleBoard();
     }
     // Ctrl/⌘+Shift+E, A and P fold the vault panel, the agents and the page in a vault.
     if (e.shiftKey && !e.altKey && !e.defaultPrevented && !startup && level === 'brain') {
@@ -2752,11 +2752,10 @@ function App() {
   // The stage's columns too (ADR 052).
   const stagePanes = useMemo(() => stageSet.columns.map((column) => column.id), [stageSet.columns]);
   const stageLayout = usePanelLayout('irori-stage-columns', stagePanes);
-  const yourPanes = useMemo(
-    () => [...yourColumns.map((column) => column.id), ...(boardShown ? ['sessions'] : [])],
-    [yourColumns, boardShown],
-  );
-  const yourLayout = usePanelLayout('irori-your-columns', yourPanes, { sessions: boardWidth });
+  // irori mode's session board stands after these columns' group, so a switch of the
+  // island's tab leaves it where it is.
+  const yourPanes = useMemo(() => yourColumns.map((column) => column.id), [yourColumns]);
+  const yourLayout = usePanelLayout('irori-your-columns', yourPanes);
   // The stage folds away beside the dock, so only the agents show (ADR 021).
   const stagePanel = usePanelRef();
   const dockPanel = usePanelRef();
@@ -2841,6 +2840,20 @@ function App() {
   /** Puts the session board on the window or takes it off, as its window item does. */
   function showBoard(on: boolean) {
     void chooseWindowItems({ sessions: on }).catch(report);
+  }
+  /**
+   * The board's key takes it off where it shows, or brings it back there, opening the
+   * agents it stands beside first as Ctrl/⌘+Shift+P does for the page. irori mode's
+   * columns view has no place for it, so the key changes nothing there.
+   */
+  function toggleBoard() {
+    const on = currentWindowItems().sessions;
+    const brain = level === 'brain';
+    if (on && (brain ? panel : yourBeside && yourAgents)) return showBoard(false);
+    if (!brain && !yourBeside) return;
+    if (brain && !panel) openDock();
+    if (!brain && !yourAgents) setYourAgents(true);
+    if (!on) showBoard(true);
   }
   function toggleDock() {
     if (panel) closeDock();
@@ -3801,8 +3814,6 @@ function App() {
           />
         </Pane>,
       ])}
-      {sessionHandle}
-      {sessionPane}
     </PaneGroup>
   );
   // What the rail shows of each brain's AI; the same function while nothing changed.
@@ -4456,7 +4467,15 @@ function App() {
               onToggleAgents={toggleYourAgents}
               island={island}
               onIslandChange={setIsland}
-              yourBoard={boardShown ? { width: boardWidth, minimum: boardMinimum } : undefined}
+              board={
+                boardShown
+                  ? {
+                      width: boardWidth,
+                      minimum: boardMinimum,
+                      panes: [sessionHandle, sessionPane],
+                    }
+                  : undefined
+              }
               yourWatched={yourWatched}
               files={
                 <VaultFiles

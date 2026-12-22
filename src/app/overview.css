@@ -756,9 +756,25 @@ button.column-row:hover {
   border-radius: 0;
   overflow: visible;
 }
-.your-columns > .agent-dock {
+/* Either tab's agents, and the session board after them (ADR 069). */
+.overview-ai > .agent-dock {
   flex: 1;
   min-height: 0;
+}
+.overview-agents {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.overview-agents > .agent-dock,
+.vault-agents-list {
+  flex: 1;
+  min-height: 0;
+}
+.vault-agents-list {
+  display: flex;
+  flex-direction: column;
 }
 
 /* The files view (ADR 068): a vault's trees, and the file read on paper beside them,

@@ -798,7 +798,7 @@ export function Overview({
   onToggleAgents,
   island,
   onIslandChange,
-  yourBoard,
+  board,
   yourWatched,
   files,
   onAskYou,
@@ -842,8 +842,8 @@ export function Overview({
   onToggleAgents: () => void;
   island: 'you' | 'brains';
   onIslandChange: (island: 'you' | 'brains') => void;
-  /** The session board after the irori agent's columns, when shown (ADR 069). */
-  yourBoard?: { width: number; minimum: number };
+  /** The session board after either tab's agents, as its handle and pane (ADR 069). */
+  board?: { width: number; minimum: number; panes: ReactNode };
   /** The irori agent's conversations the map follows: those on show and those running. */
   yourWatched: string[];
   /** The files view: a vault's trees and the file read beside the columns (ADR 068). */
@@ -874,7 +874,12 @@ export function Overview({
     if (added > 0 && width) aiPane.current?.resize(width + 340 * added);
   }, [yourColumnCount]);
   // The session board coming or going widens or narrows the island by its width.
-  const boardWidth = yourBoard?.width ?? 0;
+  const boardWidth = board?.width ?? 0;
+  const boardOn = !!board;
+  const islandPanes = useMemo(() => ['agents', ...(boardOn ? ['sessions'] : [])], [boardOn]);
+  const islandLayout = usePanelLayout('irori-overview-island', islandPanes, {
+    sessions: boardWidth,
+  });
   const shownBoard = useRef(boardWidth);
   useEffect(() => {
     const change = boardWidth - shownBoard.current;
@@ -1127,94 +1132,88 @@ export function Overview({
               className="overview-ai-pane"
               panelRef={aiPane}
               defaultSize={360 + boardWidth}
-              minSize={300 + (island === 'you' ? (yourBoard?.minimum ?? 0) : 0)}
+              minSize={300 + (board?.minimum ?? 0)}
             >
-              {island === 'you' ? (
-                // Each column is the irori agent's own landmark; this one holds them.
-                <div className="overview-ai your-columns chrome">
-                  {vaultAgent && (
-                    <Segmented
-                      className="overview-island-tabs"
-                      layout="fill"
-                      label={
-                        routines
-                          ? t('ルーティンの AI', 'Routine agents')
-                          : t('irori mode の AI', 'AIs in irori mode')
-                      }
-                      value={island}
-                      onValueChange={onIslandChange}
-                      options={[
-                        { value: 'you', label: t('irori agent', 'irori agent') },
-                        { value: 'brains', label: t('vault agent', 'vault agents') },
-                      ]}
-                    />
-                  )}
-                  {yourDock}
-                </div>
-              ) : (
-                <aside className="overview-ai chrome" aria-label={t('vault agent', 'vault agents')}>
-                  {vaultAgent && (
-                    <Segmented
-                      className="overview-island-tabs"
-                      layout="fill"
-                      label={
-                        routines
-                          ? t('ルーティンの AI', 'Routine agents')
-                          : t('irori mode の AI', 'AIs in irori mode')
-                      }
-                      value={island}
-                      onValueChange={onIslandChange}
-                      options={[
-                        { value: 'you', label: t('irori agent', 'irori agent') },
-                        { value: 'brains', label: t('vault agent', 'vault agents') },
-                      ]}
-                    />
-                  )}
-                  <>
-                    <header className="overview-ai-head">
-                      <span className="overview-orb" aria-hidden="true">
-                        <Icon name="agent" size={15} strokeWidth={2.1} />
-                      </span>
-                      <span>
-                        <strong>{t('vault agent', 'vault agents')}</strong>
-                      </span>
-                      {/* The irori agent's first column holds this button; here it is the head's. */}
-                      {!parts.main && (
-                        <IconButton
-                          className="overview-ai-main"
-                          aria-pressed
-                          label={mainLabel}
-                          icon={<Icon name="stageShow" size={16} />}
-                          onClick={onToggleMain}
+              {/* Each irori agent column, and the vault agents' list, is a landmark of its own.
+                  The session board stands after either, the same board through a switch. */}
+              <div
+                className={
+                  island === 'you' ? 'overview-ai your-columns chrome' : 'overview-ai chrome'
+                }
+              >
+                {vaultAgent && (
+                  <Segmented
+                    className="overview-island-tabs"
+                    layout="fill"
+                    label={
+                      routines
+                        ? t('ルーティンの AI', 'Routine agents')
+                        : t('irori mode の AI', 'AIs in irori mode')
+                    }
+                    value={island}
+                    onValueChange={onIslandChange}
+                    options={[
+                      { value: 'you', label: t('irori agent', 'irori agent') },
+                      { value: 'brains', label: t('vault agent', 'vault agents') },
+                    ]}
+                  />
+                )}
+                <PaneGroup className="agent-dock" orientation="horizontal" {...islandLayout}>
+                  <Pane id="agents" className="overview-agents" minSize={280}>
+                    {island === 'you' ? (
+                      yourDock
+                    ) : (
+                      <aside
+                        className="vault-agents-list"
+                        aria-label={t('vault agent', 'vault agents')}
+                      >
+                        <header className="overview-ai-head">
+                          <span className="overview-orb" aria-hidden="true">
+                            <Icon name="agent" size={15} strokeWidth={2.1} />
+                          </span>
+                          <span>
+                            <strong>{t('vault agent', 'vault agents')}</strong>
+                          </span>
+                          {/* The irori agent's first column holds this button; here it is the head's. */}
+                          {!parts.main && (
+                            <IconButton
+                              className="overview-ai-main"
+                              aria-pressed
+                              label={mainLabel}
+                              icon={<Icon name="stageShow" size={16} />}
+                              onClick={onToggleMain}
+                            />
+                          )}
+                        </header>
+                        <div className="overview-ai-list">
+                          {spaces.map((space) => (
+                            <AiCard
+                              key={space.scopeId}
+                              space={space}
+                              ai={ais[space.scopeId] ?? idle}
+                              owner={owners[space.scopeId]}
+                              agent={agentFor(space.scopeId)}
+                              named
+                              {...shared}
+                            />
+                          ))}
+                        </div>
+                        <OverviewComposer
+                          workspaceId={workspace.id}
+                          // A vault on an SSH host takes work through the irori agent (ADR 061).
+                          spaces={localSpaces}
+                          ais={ais}
+                          agentFor={agentFor}
+                          accessChoice={accessChoice}
+                          preferredAccess={preferredAccess}
+                          onSend={reread(onSend)}
                         />
-                      )}
-                    </header>
-                    <div className="overview-ai-list">
-                      {spaces.map((space) => (
-                        <AiCard
-                          key={space.scopeId}
-                          space={space}
-                          ai={ais[space.scopeId] ?? idle}
-                          owner={owners[space.scopeId]}
-                          agent={agentFor(space.scopeId)}
-                          named
-                          {...shared}
-                        />
-                      ))}
-                    </div>
-                    <OverviewComposer
-                      workspaceId={workspace.id}
-                      // A vault on an SSH host takes work through the irori agent (ADR 061).
-                      spaces={localSpaces}
-                      ais={ais}
-                      agentFor={agentFor}
-                      accessChoice={accessChoice}
-                      preferredAccess={preferredAccess}
-                      onSend={reread(onSend)}
-                    />
-                  </>
-                </aside>
-              )}
+                      </aside>
+                    )}
+                  </Pane>
+                  {board?.panes}
+                </PaneGroup>
+              </div>
             </Pane>
           </>
         )}

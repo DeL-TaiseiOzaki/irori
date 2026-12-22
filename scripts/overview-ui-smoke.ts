@@ -161,6 +161,20 @@ try {
   await page.getByRole('radio', { name: 'vault agent', exact: true }).click();
   const ais = page.getByRole('complementary', { name: 'vault agent' });
   const productAi = ais.getByRole('group', { name: 'Product agent' });
+  // The session board stands after either tab's agents; its key hides it and brings it
+  // back where it is, and a switch of tab leaves it as it was.
+  const sessions = page.getByRole('complementary', { name: 'セッションボード' });
+  await expect(sessions).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+Shift+KeyB');
+  await expect(sessions).toHaveCount(0);
+  await page.getByRole('radio', { name: 'irori agent', exact: true }).click();
+  await expect(sessions).toHaveCount(0);
+  await page.getByRole('radio', { name: 'vault agent', exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+Shift+KeyB');
+  await expect(sessions).toBeVisible();
+  await page.getByRole('radio', { name: 'irori agent', exact: true }).click();
+  await expect(sessions).toBeVisible();
+  await page.getByRole('radio', { name: 'vault agent', exact: true }).click();
   await page.screenshot({ path: 'test-results/irori-overview-map.png' });
   // A narrow window keeps the header on one line: labels give way to icons, not to wrapping.
   const header = page.locator('.overview-header');
