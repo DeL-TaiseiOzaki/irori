@@ -262,6 +262,10 @@ try {
   expect('layers' in (await scope())).toBe(false);
   for (const index of [0, 1, 2]) await expect(lamps.nth(index)).toHaveClass('on');
   for (const name of ['Schema', 'Knowledge', 'Contents']) await expect(section(name)).toBeVisible();
+  // Nothing is connected now: Contents keeps only its heading, its height going to Knowledge.
+  await expect(
+    section('Contents').getByRole('button', { name: 'Contents', exact: true }),
+  ).toHaveAttribute('aria-expanded', 'false');
   // With both, the vault's own files are Knowledge until chosen otherwise.
   await expect(
     section('Knowledge').getByRole('button', { name: 'scripts', exact: true }),
@@ -288,7 +292,7 @@ try {
   await sheet.getByRole('button', { name: 'キャンセル', exact: true }).click();
   expect(errors).toEqual([]);
   console.log(
-    'Vault layers UI passed: all three by default, Schema and Contents as a Container with its lamps, its connected folder heading Contents as in a Vault, the vault’s own files in Contents below it taking new folders and drops at its root, its home creating a plain file and its menu offering no ontology or deleted notes, Schema and Knowledge with no cloud connection offered, all three again with nothing moved, and the vault’s own files in Contents beside its Knowledge folder.',
+    'Vault layers UI passed: all three by default, Schema and Contents as a Container with its lamps, its connected folder heading Contents as in a Vault, the vault’s own files in Contents below it taking new folders and drops at its root, its home creating a plain file and its menu offering no ontology or deleted notes, Schema and Knowledge with no cloud connection offered, all three again with nothing moved and the empty Contents folded to its heading, and the vault’s own files in Contents beside its Knowledge folder, opening it again.',
   );
 } finally {
   await app.close();

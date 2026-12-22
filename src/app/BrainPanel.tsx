@@ -745,6 +745,12 @@ function NoLayers() {
 }
 // A folded section keeps its heading line.
 const headingHeight = 30;
+/** The vault's contents folders among its top-level entries. */
+function contentsFolders(space: Space, roots?: Listing) {
+  return (roots?.entries ?? []).filter(
+    (entry) => entry.layer === 'contents' && space.contents.includes(entry.path),
+  );
+}
 
 /**
  * A vault's Contents, as every vault shows it: what is connected sits directly
@@ -774,9 +780,7 @@ function ContentsTrees({
   onError?: (reason: unknown) => void;
 }) {
   const ownFiles = ownLayer(space) === 'contents';
-  const folders = (roots?.entries ?? []).filter(
-    (entry) => entry.layer === 'contents' && space.contents.includes(entry.path),
-  );
+  const folders = contentsFolders(space, roots);
   const reachable = folders.filter((root) => !root.blocked).map((root) => root.path);
   // Above the vault's own files, what is connected is read here, so that the
   // section shows its empty mark once, and only when it has nothing at all.
@@ -1071,6 +1075,47 @@ export const BrainPanel = memo(function BrainPanel({
     panelIds,
     Object.fromEntries(shown.map(({ layer, defaultSize }) => [layer, defaultSize])),
   );
+  // Until the person sizes the sections or folds Contents themselves, a Contents with
+  // nothing connected keeps only its heading and Knowledge takes the height. Folded
+  // with nothing in it, it opens when something is connected there. Where the vault's
+  // own files are Contents (ADR 071), it stays open as Knowledge does.
+  const [folding, setFolding] = useState<'auto' | 'person'>();
+  const seen = useRef<{ scopeId: string; empty: boolean }>(undefined);
+  const hiddenFiles = useHiddenFiles();
+  const sized = layout.defaultLayout !== undefined;
+  const connectedOnly = ownLayer(space) !== 'contents';
+  const folders = contentsFolders(space, roots);
+  const reachable = folders.filter((root) => !root.blocked).map((root) => root.path);
+  const watch =
+    panelIds.includes('contents') &&
+    folding !== 'person' &&
+    (!sized || folding === 'auto' || folded.includes('contents'));
+  const connected = useResource(
+    () => Promise.all(reachable.map((folder) => host.entries(space.scopeId, folder))),
+    [space.scopeId, reachable.join('\n')],
+    { enabled: watch && connectedOnly && reachable.length > 0, refresh: revision },
+  );
+  const empty =
+    !watch || !roots || roots.error
+      ? undefined
+      : !connectedOnly || folders.some((root) => root.blocked)
+        ? false
+        : reachable.length
+          ? connected.data?.every((entries) => !shownEntries(entries, hiddenFiles, space).length)
+          : true;
+  useEffect(() => {
+    const contents = refs.contents.current;
+    if (empty === undefined || !contents) return;
+    const arrived = !empty && seen.current?.scopeId === space.scopeId && seen.current.empty;
+    seen.current = { scopeId: space.scopeId, empty };
+    if (empty && !sized && !contents.isCollapsed()) {
+      contents.collapse();
+      setFolding('auto');
+    } else if (!empty && (folding === 'auto' || arrived)) {
+      contents.expand();
+      setFolding(undefined);
+    }
+  }, [empty, panelIds]);
   const category = categoryName(space.category);
   const actions: Record<Layer, ReactNode> = {
     schema: (
@@ -1332,6 +1377,7 @@ export const BrainPanel = memo(function BrainPanel({
                         aria-expanded={open}
                         onClick={() => {
                           const handle = refs[layer].current;
+                          if (layer === 'contents') setFolding('person');
                           if (open) handle?.collapse();
                           else handle?.expand();
                         }}
