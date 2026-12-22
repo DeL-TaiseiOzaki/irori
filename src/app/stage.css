@@ -184,9 +184,6 @@ button.save-state > i {
   margin: 0 0 8px;
   line-height: 1.6;
 }
-.note-info small {
-  color: var(--ink-3);
-}
 
 /* Banners under the crumb bar. */
 .stage .hint {

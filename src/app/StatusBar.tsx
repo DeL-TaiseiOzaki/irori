@@ -48,7 +48,7 @@ export const StatusBar = memo(function StatusBar({
           {!!git.behind && <span className="mono">↓{countLabel(git.behind)}</span>}
         </span>
       )}
-      <span className="status-message" role="status">
+      <span className="status-message" role="status" title={status || undefined}>
         {status}
       </span>
       {(running > 0 || waiting > 0) && (

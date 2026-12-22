@@ -93,6 +93,14 @@
   align-items: center;
   gap: 6px;
 }
+/* An update check's answer takes a row above the footer's buttons, which stay put. */
+.start-footer .update-notice {
+  display: contents;
+}
+.start-footer :is(.update-notice-result, .update-notice-error) {
+  order: -1;
+  flex-basis: 100%;
+}
 
 .start-main {
   display: flex;

@@ -776,7 +776,6 @@ function App() {
   const fileTargets = useRef(0);
   const [trashOpen, setTrashOpen] = useState(false);
   const [searchTarget, setSearchTarget] = useState<Navigation>();
-  const [searchNotice, setSearchNotice] = useState('');
   const [changesOpen, setChangesOpen] = useState(false);
   // One file's opening snapshot survives that file's automatic saves.
   const openingText = useRef('');
@@ -1600,26 +1599,25 @@ function App() {
     const from = current.current.doc;
     const space = spaces.find((item) => item.scopeId === from?.scopeId);
     if (!from || !space) return;
-    setSearchNotice('');
     try {
       const target = await host.resolveLink(space.scopeId, from.path, href);
       if (target.kind === 'external') await host.openUrl(target.url);
       else if (target.kind === 'file')
         await open(space, fileEntry(target.path, classify(space, target.path), target.note));
-      // The note stays open, so the answer belongs beside it rather than in the
-      // status line the window shows only when nothing is open.
+      // The note stays open; the answer is the status bar's, in view wherever the
+      // page is scrolled, until the next save or note.
       else if (target.kind === 'missing')
-        setSearchNotice(
+        setStatus(
           t(
             `リンク先のファイルがまだありません: ${target.path}`,
             `The linked file doesn’t exist yet: ${target.path}`,
           ),
         );
       else if (target.kind === 'anchor')
-        setSearchNotice(
+        setStatus(
           t('このノート内の見出しへのリンクです。', 'This links to a heading in this note.'),
         );
-      else setSearchNotice(target.reason);
+      else setStatus(target.reason);
     } catch (error) {
       report(error);
     }
@@ -1636,7 +1634,6 @@ function App() {
     clearNoteError();
     current.current = { doc: next, buffer: next.text, external: undefined };
     setSearchTarget(navigation);
-    setSearchNotice('');
     setDoc(next);
     setBuffer(next.text);
     setExternal(undefined);
@@ -4791,7 +4788,6 @@ function App() {
                                 )}
                               </p>
                             )}
-                            <small>{status}</small>
                           </NoteInfo>
                         )}
                         {onNote && doc && (
@@ -4949,11 +4945,6 @@ function App() {
                         )}
                       </div>
                     </header>
-                    {!doc && status && (
-                      <p className="hint" role="status">
-                        {status}
-                      </p>
-                    )}
                     {noteWarning && (!doc || view === 'home') && (
                       <div className="error" role="alert">
                         {noteWarning}
@@ -5103,11 +5094,6 @@ function App() {
                                 hidden={view !== 'note'}
                                 data-note={JSON.stringify([doc.scopeId, doc.path])}
                               >
-                                {searchNotice && (
-                                  <p className="hint" role="status">
-                                    {searchNotice}
-                                  </p>
-                                )}
                                 <Suspense
                                   fallback={
                                     <p className="hint">
@@ -5177,7 +5163,7 @@ function App() {
                                       }
                                       onSearchResult={(found) => {
                                         if (searchTarget)
-                                          setSearchNotice(navigationNotice(searchTarget, found));
+                                          setStatus(navigationNotice(searchTarget, found));
                                       }}
                                       onUpload={
                                         doc.readOnly

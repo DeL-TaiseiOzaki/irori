@@ -92,7 +92,8 @@ try {
   await editor
     .getByRole('link', { name: 'まだ無いページ' })
     .click({ modifiers: ['ControlOrMeta'] });
-  const notice = page.locator('p.hint[role="status"]');
+  // The answer is in the status bar, in view wherever the page is scrolled.
+  const notice = page.getByRole('contentinfo').getByRole('status');
   await expect(notice).toContainText('リンク先のファイルがまだありません');
   await expect(notice).toContainText('planned.md');
   await expect(editor).toContainText('出発点');
