@@ -21,8 +21,10 @@ export interface PathRoot {
   scopeId: string;
   root: string;
   prefix?: string;
+  /** The SSH host recorded for this vault. No login is needed to render a reply. */
+  host?: { id: string; name: string };
 }
-/** A path from an agent's reply, to be found on this device (ADR 044). */
+/** A path from an agent's reply, to be found on the device holding the file (ADR 044, 061). */
 export interface AgentPathQuery {
   /** As written, line and column taken off. */
   path: string;
@@ -193,6 +195,23 @@ export function locatePath(
     ...(written.line && { line: written.line }),
     ...(written.column && { column: written.column }),
   };
+}
+
+/** A report can include the vault folder itself, e.g. Code/src/app.ts. */
+export function pathFromRoot(written: string, root: string) {
+  const folder = root.replaceAll('\\', '/').replace(/\/+$/, '').split('/').at(-1);
+  const parts = written.replace(/^(?:\.\/)+/, '').split('/');
+  if (!folder || parts.shift() !== folder || parts.some((part) => !part || part === '..')) return;
+  return parts.join('/');
+}
+
+/** A relayed path only identifies an SSH vault if one registered folder matches. */
+export function namedVaults(written: string, vaults: PathRoot[]) {
+  return vaults.filter((vault) =>
+    isAbsolute(written)
+      ? locatePath({ path: written }, [vault])
+      : pathFromRoot(written, vault.root),
+  );
 }
 
 /**

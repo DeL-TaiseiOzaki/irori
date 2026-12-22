@@ -155,6 +155,14 @@ test("a path in a reply is found where its writer works, then in the workspace's
   assert.deepEqual(await locate('wiki/only-team.md', id), [
     { scopeId: team.scopeId, path: 'wiki/only-team.md' },
   ]);
+  // The irori agent can include the vault folder in a path it relays.
+  assert.deepEqual(await locate('./Team/wiki/only-team.md', id), [
+    { scopeId: team.scopeId, path: 'wiki/only-team.md' },
+  ]);
+  await write(lab.root, 'Team/wiki/only-team.md');
+  assert.deepEqual(await locate('Team/wiki/only-team.md', lab.scopeId), [
+    { scopeId: lab.scopeId, path: 'Team/wiki/only-team.md' },
+  ]);
   // The writer's own vault first.
   assert.deepEqual(await locate('plans/today.md', lab.scopeId), [
     { scopeId: lab.scopeId, path: 'plans/today.md' },

@@ -1,7 +1,7 @@
 import { createContext, memo, useContext, useState, type ReactNode } from 'react';
 import { t } from '../domain/i18n';
 import { webAddress } from '../domain/links';
-import type { PathTarget } from '../domain/path-links';
+import type { PathRoot, PathTarget } from '../domain/path-links';
 import Markdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { isAbsolute, writtenPath } from '../domain/path-links';
@@ -28,9 +28,38 @@ function PathLink({
   children: ReactNode;
 }) {
   const [choices, setChoices] = useState<PathTarget[]>([]);
+  const [vaults, setVaults] = useState<PathRoot[]>([]);
   const [finding, setFinding] = useState(false);
   const { written } = link;
   const where = (target: PathTarget) => `${link.name(target.scopeId)}: ${target.path}`;
+  async function find(from?: string) {
+    if (finding) return;
+    onError('');
+    setFinding(true);
+    setChoices([]);
+    setVaults([]);
+    try {
+      const found = await link.find(from);
+      if (found.length === 1) return link.open(found[0]);
+      if (found.length) return setChoices(found);
+      // A path the irori agent relays may have lost the vault's name. Send
+      // it only to the host the person chooses, never to every SSH host.
+      const candidates = from ? [] : link.searchIn();
+      if (candidates.length) return setVaults(candidates);
+      onError(
+        isAbsolute(written.path)
+          ? t(
+              `${written.path} が見つかりません。irori が開くのは vault とその接続先・作業フォルダ、irori agent のフォルダの中のファイルです。`,
+              `${written.path} was not found. irori opens files inside the vaults, their connected and work folders, and the irori agent's folder.`,
+            )
+          : t(`${written.path} が見つかりません。`, `${written.path} was not found.`),
+      );
+    } catch (error) {
+      onError(error);
+    } finally {
+      setFinding(false);
+    }
+  }
   return (
     <>
       <button
@@ -44,29 +73,31 @@ function PathLink({
               : written.path
         }
         aria-busy={finding || undefined}
-        onClick={() => {
-          setFinding(true);
-          setChoices([]);
-          void link
-            .find()
-            .then((found) => {
-              if (found.length === 1) link.open(found[0]);
-              else if (found.length > 1) setChoices(found);
-              else if (isAbsolute(written.path))
-                onError(
-                  t(
-                    `${written.path} が見つかりません。irori が開くのは vault とその接続先・作業フォルダ、irori agent のフォルダの中のファイルです。`,
-                    `${written.path} was not found. irori opens files inside the vaults, their connected and work folders, and the irori agent's folder.`,
-                  ),
-                );
-              else
-                onError(t(`${written.path} が見つかりません。`, `${written.path} was not found.`));
-            }, onError)
-            .finally(() => setFinding(false));
-        }}
+        onClick={() => void find()}
       >
         <InLink.Provider value={true}>{children}</InLink.Provider>
       </button>
+      {vaults.length > 0 && (
+        <span
+          className="path-choices"
+          role="group"
+          aria-label={t('SSH ホストで探す', 'Search on an SSH host')}
+        >
+          {vaults.map(({ scopeId, host }) => {
+            const name = `${link.name(scopeId)} (${host?.name})`;
+            return (
+              <button
+                key={scopeId}
+                type="button"
+                className="message-link path-link"
+                onClick={() => void find(scopeId)}
+              >
+                {t(`${name} で探す`, `Search in ${name}`)}
+              </button>
+            );
+          })}
+        </span>
+      )}
       {choices.length > 0 && (
         <span className="path-choices" role="group" aria-label={t('開くファイル', 'File to open')}>
           {choices.map((choice) => (

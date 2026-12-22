@@ -9,6 +9,7 @@ import { t } from '../domain/i18n';
 import { classify, ownContents, within } from '../domain/scopes';
 import { gitScope } from '../domain/git';
 import { FileService, watcherIgnored } from '../host/files';
+import { locateInVault } from '../host/agent-paths';
 import { SearchService } from '../host/search';
 import { BundleService } from '../host/bundle';
 import { ImageService, imageType } from '../host/images';
@@ -602,6 +603,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
       );
       return definition?.description ? { description: definition.description } : {};
     },
+    locateAgentPath: (scopeId, written) => locateInVault(files, scopeId, written),
     checkResults: async (scopeId, paths) => {
       const { root } = files.get(scopeId);
       const base = (await work.folder(scopeId)).path;
