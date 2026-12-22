@@ -6,7 +6,7 @@ import type { VaultSettingsPart } from './BrainSettings';
 import { BrainTile } from './BrainTile';
 import { UpdateNotice, updateWaiting, useUpdateState } from './UpdateNotice';
 import { AccountSection, RestoreEnvironment } from './AccountSync';
-import { IroriAgentFolderSection } from './IroriAgentFolder';
+import { IroriAgentFolderSection, iroriAgentFolderLabel } from './IroriAgentFolder';
 import { RemoteHostsSettings, useRemoteHosts } from './RemoteHosts';
 import { ExternalConnectionsSettings } from './ExternalConnections';
 import { RemoteControlSettings, remoteControlSummary, useRemoteControl } from './RemoteControl';
@@ -73,6 +73,9 @@ import {
 } from '../domain/window-items';
 
 const host = window.irori;
+
+// The row already names the CLI. Preserve build suffixes and unfamiliar version formats.
+const cliVersionLabel = (version: string) => version.replace(/^codex-cli | \(Claude Code\)$/, '');
 
 // Labels are functions so that they are read in the language of each render.
 const themeLabels: Record<Theme, () => string> = {
@@ -1128,7 +1131,9 @@ export function Settings({
                 key={cli.id}
                 label={agentNames[cli.id]}
                 description={
-                  cli.available ? <span className="mono">{cli.version}</span> : undefined
+                  cli.available ? (
+                    <span className="mono">{cliVersionLabel(cli.version)}</span>
+                  ) : undefined
                 }
               >
                 <Aside>{cli.available ? t('使えます', 'Ready') : t('未検出', 'Not found')}</Aside>
@@ -1382,6 +1387,7 @@ const searchLabels = (): Record<PartId, readonly string[]> => ({
     'Standard',
   ],
   'irori-agent': [
+    ...iroriAgentFolderLabel,
     'Schema フォルダ',
     'Schema folder',
     'irori agent を用意する',
@@ -1453,7 +1459,7 @@ const partKeywords: Record<PartId, string> = {
     'what the window shows toolbar status column session board branch skill model access thinking level 人の行を伝える 表示 画面に出すもの ツールバー セッション',
   agents:
     'cli access permission shared schema 権限 確認 共通 新しい会話のアクセス access of a new conversation',
-  'irori-agent': 'workspace folder schema setup ワークスペース 全体 作業フォルダ',
+  'irori-agent': 'workspace folder schema setup ワークスペース 全体',
   'vault-agent':
     'schema skills instructions vault スキル 指示 既定のモデル 思考量 effort thinking level',
   routines: 'routines node uv automation run ルーティン 自動化 定期実行 スクリプト 実行環境',
