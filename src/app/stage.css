@@ -582,8 +582,15 @@ button.save-state > i {
   font-weight: 700;
   font-feature-settings: 'palt';
 }
-.document-editor .milkdown .ProseMirror h3 {
+/* Below h2 each level is smaller or the same, down to the text's own size. */
+.document-editor .milkdown .ProseMirror :is(h3, h4, h5, h6) {
+  font-size: 1em;
+  line-height: 1.5;
+  font-weight: 700;
   font-feature-settings: 'palt';
+}
+.document-editor .milkdown .ProseMirror h3 {
+  font-size: 1.125em;
 }
 .document-editor .milkdown .ProseMirror a {
   color: var(--ink);
