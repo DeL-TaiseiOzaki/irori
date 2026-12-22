@@ -14,6 +14,11 @@ uses the same code and is not built yet.
 
 ## Use it
 
+Use Android 0.2.0 or later with desktop 0.3.70 or later. The original
+0.1.0 Play build asks for Tailscale and rejects the desktop's new relay QR
+code, even when you paste the link. Update the app, then show a fresh code.
+You can also scan it with the phone's own camera to pair in a browser.
+
 1. In irori on the computer, open **Settings → Agents → Remote control** and
    turn remote control on.
 2. Press **Pair** there. In the app, press **Scan the QR code** and point the
