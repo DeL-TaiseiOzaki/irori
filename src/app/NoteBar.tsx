@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
 import { Popover } from '@astryxdesign/core/Popover';
 import { treeSection, type SchemaView } from '../domain/hidden-entries';
@@ -15,7 +15,7 @@ const layerIcons: Record<Layer, IconName> = {
   contents: 'cloud',
 };
 
-export type Crumb = { icon?: IconName; label: string; className?: string };
+export type Crumb = { icon?: IconName; label: string; className?: string; title?: string };
 
 /** A file's place as crumbs: its layer, then its folders; the layer's own root is not repeated. */
 export function fileCrumbs(
@@ -58,8 +58,46 @@ export function Crumbs({
   /** Shows the brain's home from its crumb. */
   onBrain?: () => void;
 }) {
+  const trail = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const nav = trail.current!;
+    const observer = new ResizeObserver(() => setWidth(nav.clientWidth));
+    observer.observe(nav);
+    return () => observer.disconnect();
+  }, []);
+  // Folders that do not fit fold, from the top, into one ellipsis that names them: no
+  // folder is cut to a letter, and the name keeps room for eight characters.
+  const first = items.findIndex((item) => item.className === 'folder');
+  const folders = items.filter((item) => item.className === 'folder').length;
+  const key = [width, here, ...items.map((item) => item.label)].join('\n');
+  const [fold, setFold] = useState({ key, count: 0 });
+  const count = fold.key === key ? fold.count : 0;
+  useLayoutEffect(() => {
+    const nav = trail.current!;
+    const name = nav.querySelector<HTMLElement>('.crumb.here .crumb-label');
+    const room = name
+      ? Math.min(name.scrollWidth, 8 * parseFloat(getComputedStyle(name).fontSize))
+      : 0;
+    if (count < folders && (nav.scrollWidth > nav.clientWidth || (name?.clientWidth ?? 0) < room))
+      setFold({ key, count: count + 1 });
+  }, [key, count, folders]);
+  const shown = count
+    ? [
+        ...items.slice(0, first),
+        {
+          label: '…',
+          className: 'folder',
+          title: items
+            .slice(first, first + count)
+            .map((item) => item.label)
+            .join(' / '),
+        },
+        ...items.slice(first + count),
+      ]
+    : items;
   return (
-    <nav className="crumbs" aria-label={t('場所', 'Location')}>
+    <nav ref={trail} className="crumbs" aria-label={t('場所', 'Location')}>
       {space &&
         (onBrain ? (
           <button className="crumb brain" title={space.name} onClick={onBrain}>
@@ -72,15 +110,19 @@ export function Crumbs({
             <span className="crumb-label">{space.name}</span>
           </span>
         ))}
-      {items.map((item, index) => (
-        <span key={index} className={`crumb ${item.className ?? ''}`}>
+      {shown.map((item, index) => (
+        <span
+          key={index}
+          className={`crumb ${item.className ?? ''}`}
+          title={item.title ?? item.label}
+        >
           {(space || index > 0) && <Icon name="chevron" size={12} className="crumb-separator" />}
           {item.icon && <Icon name={item.icon} size={14} strokeWidth={1.9} />}
           <span className="crumb-label">{item.label}</span>
         </span>
       ))}
       {here && (
-        <strong className="crumb here" aria-current="page">
+        <strong className="crumb here" aria-current="page" title={here}>
           <Icon name="chevron" size={12} className="crumb-separator" />
           {hereIcon && <Icon name={hereIcon} size={14} strokeWidth={1.9} />}
           <span className="crumb-label">{here}</span>

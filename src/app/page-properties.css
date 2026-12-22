@@ -22,6 +22,7 @@
   min-width: 0;
 }
 .page-properties input:hover:not([readonly]),
+.page-properties :is(.properties-title, .properties-description):hover:not([readonly]),
 .page-properties select:hover:not(:disabled) {
   background: var(--stage-2);
 }
@@ -32,9 +33,15 @@
   outline-offset: -2px;
   background: var(--card);
 }
-.page-properties .properties-title {
+/* The title and the description wrap like the heading and text they are. */
+.page-properties :is(.properties-title, .properties-description) {
   display: block;
   width: 100%;
+  field-sizing: content;
+  resize: none;
+  overflow: hidden;
+}
+.page-properties .properties-title {
   margin-left: -7px;
   font-family: var(--markdown-font, var(--font-ui));
   font-size: 32px;
@@ -43,8 +50,6 @@
   letter-spacing: 0.01em;
 }
 .page-properties .properties-description {
-  display: block;
-  width: 100%;
   margin: 2px 0 14px -7px;
   font-size: 15px;
   color: var(--ink-2);

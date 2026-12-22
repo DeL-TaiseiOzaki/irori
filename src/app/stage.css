@@ -75,11 +75,8 @@
   gap: 6px;
   flex: none;
 }
-/* Folders give way first, then the name, each ending in an ellipsis. */
-.crumb.folder {
-  flex: 0 100 auto;
-  min-width: 24px;
-}
+/* Folders stay whole, those that do not fit folding into one ellipsis (Crumbs);
+   the name gives way, ending in an ellipsis. */
 .crumb.here {
   flex: 0 1 auto;
   min-width: 40px;

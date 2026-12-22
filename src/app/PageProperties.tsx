@@ -412,7 +412,7 @@ export function PageProperties({
   );
 }
 
-/** One line of text, committed as it is typed. */
+/** One line of text, wrapped to show all of it and committed as it is typed. */
 function TextField({
   className,
   label: name,
@@ -430,15 +430,21 @@ function TextField({
   placeholder: string;
   onCommit: (value: string) => void;
 }) {
+  // A line break is not part of the value, as in a one-line field.
+  const oneLine = (text: string) => text.replace(/[\r\n]/g, '');
   return (
-    <input
+    <textarea
       className={className}
       aria-label={name}
       data-missing={missing || undefined}
-      value={display(value)}
+      rows={1}
+      value={oneLine(display(value))}
       placeholder={placeholder}
       readOnly={readOnly}
-      onChange={(event) => onCommit(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault();
+      }}
+      onChange={(event) => onCommit(oneLine(event.target.value))}
     />
   );
 }
