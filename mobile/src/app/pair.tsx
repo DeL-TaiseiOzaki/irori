@@ -30,8 +30,10 @@ export default function Pair() {
   const [busy, setBusy] = useState(false);
   const lastScan = useRef('');
 
-  const read = (text: string, fromCamera: boolean) => {
-    const found = readPairingLink(text);
+  const read = (text: string, fromCamera: boolean, raw?: string) => {
+    // On Android, Expo's data is ML Kit's display text. The pairing code is
+    // in the URL fragment, so prefer the original QR payload when available.
+    const found = (raw && readPairingLink(raw)) || readPairingLink(text);
     if (found) return setLink(found);
     // The camera reports the same code many times a second: say it once.
     if (fromCamera && lastScan.current === text) return;
@@ -109,7 +111,7 @@ export default function Pair() {
             style={StyleSheet.absoluteFill}
             facing="back"
             barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-            onBarcodeScanned={({ data }) => read(data, true)}
+            onBarcodeScanned={({ data, raw }) => read(data, true, raw)}
           />
         </View>
       ) : permission && !permission.canAskAgain ? (
