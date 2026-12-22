@@ -959,6 +959,15 @@ export interface HostAPI {
   readImage(scopeId: string, note: string, url: string): Promise<string>;
   /** The bytes of a file a viewer shows (PDF, Office, image), in a KB. */
   viewerBytes(scopeId: string, path: string): Promise<Uint8Array>;
+  /** The bytes of any file in a vault, read for a page preview's images, styles and scripts. */
+  previewBytes(scopeId: string, path: string): Promise<Uint8Array>;
+  /**
+   * Shows `text`, a web page at `path`, in a sandboxed preview frame; returns the address to
+   * load. `slot` names the preview in this window, and a later call for it replaces its text.
+   */
+  htmlPreview(scopeId: string, path: string, text: string, slot: string): Promise<string>;
+  /** Forgets a preview `htmlPreview` made, once it is no longer shown. */
+  closeHtmlPreview(slot: string): Promise<void>;
   save(doc: Document): Promise<Document>;
   draft(doc: Document): Promise<void>;
   /** A new note; with `type`, a page of that declared type with its frontmatter (ADR 015 D6). */

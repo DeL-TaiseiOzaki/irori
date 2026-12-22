@@ -26,6 +26,18 @@ await writeFile(
   path.join(root, 'materials', 'hello.py'),
   'def hello():\n    return "こんにちは"\n',
 );
+// A web page with a script, a relative image and a stylesheet, and one that tries the network.
+await writeFile(
+  path.join(root, 'materials', 'report.html'),
+  `<!DOCTYPE html><html><head><link rel="stylesheet" href="report.css"></head><body>
+<h1 id="title">売上レポート</h1><img id="chart" src="picture.png" alt="chart">
+<a id="web" href="https://example.com/">web</a><p id="net">waiting</p>
+<script>document.getElementById('title').dataset.ran = 'yes';
+document.getElementById('title').textContent += ' (script ran)';
+fetch('https://example.com/').then(() => { document.getElementById('net').textContent = 'reached'; },
+() => { document.getElementById('net').textContent = 'blocked'; });</script></body></html>`,
+);
+await writeFile(path.join(root, 'materials', 'report.css'), 'h1 { color: rgb(200, 0, 0); }');
 await writeFile(path.join(root, 'materials', 'blob.dat'), Buffer.from([0xff, 0xfe, 0x00, 0x81]));
 const files = new FileService(path.join(base, 'device'));
 await files.init();
@@ -217,6 +229,50 @@ try {
   await expect(code.locator('span', { hasText: /^def$/ })).toHaveCount(1);
   await page.screenshot({ path: 'test-results/irori-code-file.png' });
   // Bytes that are not text go to their application, without an error.
+  // A web page opens drawn in its sandboxed frame: its script runs, its relative image and
+  // stylesheet load from the vault, the network does not answer, and a link click only asks
+  // the window. Its source opens to edit, and the edit is drawn without saving.
+  await page.getByRole('button', { name: 'report.html', exact: true }).click();
+  const preview = page.locator('.html-preview');
+  await expect(preview.locator('.viewer-bar')).toContainText('HTML');
+  const frame = page.frameLocator('.html-preview-frame');
+  await expect(frame.locator('#title')).toHaveText('売上レポート (script ran)');
+  await expect(frame.locator('#title')).toHaveCSS('color', 'rgb(200, 0, 0)');
+  await expect
+    .poll(() => frame.locator('#chart').evaluate((image: HTMLImageElement) => image.naturalWidth))
+    .toBe(120);
+  await expect(frame.locator('#net')).toHaveText('blocked');
+  expect(
+    await page.locator('.html-preview-frame').evaluate((element: HTMLIFrameElement) => {
+      try {
+        return String(element.contentWindow!.document);
+      } catch {
+        return 'isolated';
+      }
+    }),
+  ).toBe('isolated');
+  await app.evaluate(({ shell }) => {
+    (globalThis as unknown as { opened: string[] }).opened = [];
+    shell.openExternal = (async (url: string) => {
+      (globalThis as unknown as { opened: string[] }).opened.push(url);
+    }) as never;
+  });
+  await frame.locator('#web').click();
+  await expect
+    .poll(() => app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened))
+    .toEqual(['https://example.com/']);
+  await expect(frame.locator('#title')).toHaveText('売上レポート (script ran)');
+  await preview.getByRole('button', { name: 'ソースを編集' }).click();
+  await expect(page.locator('#editor-main .cm-content')).toContainText('売上レポート');
+  await page.locator('#editor-main .cm-content').click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type('<p id="added">追記</p>');
+  await page.getByRole('button', { name: 'その他', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'プレビュー', exact: true }).click();
+  await expect(frame.locator('#added')).toHaveText('追記');
+  await page.screenshot({ path: 'test-results/irori-viewer-html.png' });
+  await page.getByRole('button', { name: 'hello.py', exact: true }).click();
+  await expect(code).toContainText('def hello():');
   await page.getByRole('button', { name: 'blob.dat', exact: true }).click();
   await expect(code).toContainText('def hello():');
   await expect(page.getByRole('alert')).toHaveCount(0);
@@ -284,7 +340,7 @@ try {
   expect(alerts).toEqual([]);
   expect(errors).toEqual([]);
   console.log(
-    'Viewers UI passed: Japanese PDF with a bundled CMap and its text layer, zoom, Word pages and links, slides (a template title at its master size, an outlined box left unfilled), a Python file in the editor, sheet values, merges, paging, sheet tabs kept along the lower edge of the grid, a rewritten PDF and workbook kept at the page and sheet on show, an image reloaded after a change, a video played in place, and no script or unsafe link carried into the page. No provider calls.',
+    'Viewers UI passed: Japanese PDF with a bundled CMap and its text layer, zoom, Word pages and links, slides (a template title at its master size, an outlined box left unfilled), a Python file in the editor, a web page drawn with its script, stylesheet and image but no network, its link handed to the browser and its unsaved edit drawn, sheet values, merges, paging, sheet tabs kept along the lower edge of the grid, a rewritten PDF and workbook kept at the page and sheet on show, an image reloaded after a change, a video played in place, and no script or unsafe link carried into the page. No provider calls.',
   );
 } finally {
   await app.close();

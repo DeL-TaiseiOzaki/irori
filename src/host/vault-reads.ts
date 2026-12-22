@@ -7,7 +7,7 @@ import type { FileService } from './files';
 import type { ImageService } from './images';
 import type { SearchService } from './search';
 import type { WorkFolders } from './work-folders';
-import { readViewerBytes } from './files';
+import { readPreviewBytes, readViewerBytes } from './files';
 import { readNoteComments } from './comments';
 import { resolveLink } from './links';
 import { readNoteSettings } from './notes';
@@ -47,6 +47,7 @@ export function vaultReads({
     read: (...args) => files.read(...args),
     readImage: (...args) => images.read(...args),
     viewerBytes: async (id, rel) => readViewerBytes(await files.resolve(id, rel), rel),
+    previewBytes: async (id, rel) => readPreviewBytes(await files.resolve(id, rel)),
     trashedNotes: (id) => files.trashedNotes(id),
     search: (...args) => search.search(...args),
     backlinks: (...args) => search.backlinks(...args),

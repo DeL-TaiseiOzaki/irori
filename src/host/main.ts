@@ -6,6 +6,7 @@ import {
   ipcMain,
   Menu,
   nativeTheme,
+  protocol,
   safeStorage,
   screen,
   session,
@@ -33,6 +34,8 @@ import { attachTextMenu } from './context-menu';
 import { FileService, watcherIgnored, watchRegistrationChanges } from './files';
 import { resolveWithin, safeRelativeParts } from './path-guard';
 import { vaultReads } from './vault-reads';
+import { HtmlPreviews } from './html-preview';
+import { previewScheme } from '../domain/viewers';
 import { RemoteHosts } from './remote-hosts';
 import { readSshConfigHosts } from './ssh-config';
 import { shippedPayload, sshLauncher, sshTerminalArgs } from './remote-payload';
@@ -158,6 +161,11 @@ if (squirrelStartup) app.quit();
 if (process.env.IRORI_DATA_DIR) app.setPath('userData', path.resolve(process.env.IRORI_DATA_DIR));
 const ownsDeviceData = !squirrelStartup && app.requestSingleInstanceLock();
 if (!ownsDeviceData) app.quit();
+// A page preview's frame loads through its own scheme (ADR 098): a standard, secure one, so
+// its relative addresses resolve as on the web and its scripts run as on an https page.
+protocol.registerSchemesAsPrivileged([
+  { scheme: previewScheme, privileges: { standard: true, secure: true, supportFetchAPI: true } },
+]);
 app.on('second-instance', () => {
   const window = [...windows].at(-1);
   if (window?.isMinimized()) window.restore();
@@ -1602,7 +1610,9 @@ app
       | 'movedTab'
       | 'dragTab'
       | 'showMenu'
-      | 'pasteText';
+      | 'pasteText'
+      | 'htmlPreview'
+      | 'closeHtmlPreview';
     /**
      * For a vault on an SSH host (ADR 061), what this device answers itself. Its
      * reads go to its host (`forwardedReads`), and anything else waits for a later
@@ -1818,7 +1828,8 @@ app
     // What this device serves for a vault on an SSH host through its own handler: its
     // terminal is `ssh` started here (ADR 061).
     // A download is written here, read from wherever the vault is.
-    const servedHere = new Set(['openTerminal', 'downloadEntry']);
+    // A page preview is served here; the files it refers to are read there (ADR 098).
+    const servedHere = new Set(['openTerminal', 'downloadEntry', 'htmlPreview']);
     /** `local` with each operation that names a vault on an SSH host answered for that vault. */
     function onHosts(local: HostHandlers): HostHandlers {
       const route = (method: string, handler: (...args: unknown[]) => unknown) => {
@@ -1884,6 +1895,17 @@ app
     }
     /** Each window has its own active workspace and terminals (ADR 044, 051). */
     type WindowDispatch = (method: unknown, args: unknown[]) => unknown;
+    /** The page previews' frames, served by `irori-preview:` (ADR 098). */
+    const htmlPreviews = new HtmlPreviews();
+    protocol.handle(previewScheme, (request) =>
+      htmlPreviews.respond(request.url, async (owner, scopeId, file) => {
+        const window = [...windows].find(
+          (open) => !open.isDestroyed() && open.webContents.id === owner,
+        );
+        if (!window) throw Error('The preview has no window');
+        return (await dispatchFor(window)('previewBytes', [scopeId, file])) as Uint8Array;
+      }),
+    );
     const dispatchers = new WeakMap<BrowserWindow, WindowDispatch>();
     function dispatchFor(window: BrowserWindow) {
       const existing = dispatchers.get(window);
@@ -1977,6 +1999,9 @@ app
           Menu.getApplicationMenu()?.popup({ window, x, y });
         },
         pasteText: () => window.webContents.paste(),
+        htmlPreview: (scopeId, file, text, slot) =>
+          htmlPreviews.show(id, scopeId, file, text, slot),
+        closeHtmlPreview: (slot) => htmlPreviews.close(id, slot),
       } satisfies HostHandlers);
       // Use the actual window for local and forwarded searches, irrespective of the request.
       const routedSearch = own.search;
@@ -2291,11 +2316,21 @@ app
             .then((share) => share.stop())
             .catch((error) => console.warn('Window sessions could not be stopped', String(error)));
         tabs.forget(id);
+        htmlPreviews.forget(id);
         hover(window);
       };
       window.webContents.on('render-process-gone', stopRendererSessions);
-      window.webContents.on('did-start-loading', stopRendererSessions);
+      // Only the window's own page loading again counts: a page preview's frame loads too.
+      window.webContents.on('did-start-navigation', (details) => {
+        if (details.isMainFrame && !details.isSameDocument) stopRendererSessions();
+      });
       window.webContents.on('will-navigate', (event) => event.preventDefault());
+      // A page preview's frame stays on its own pages; its web links open in the browser
+      // through the window instead (ADR 098), and nothing else may navigate a frame.
+      window.webContents.on('will-frame-navigate', (event) => {
+        if (!event.isMainFrame && !event.url.startsWith(`${previewScheme}://`))
+          event.preventDefault();
+      });
       attachTextMenu(window.webContents);
       window.webContents.session.setPermissionRequestHandler((_wc, _permission, callback) =>
         callback(false),
@@ -2317,6 +2352,7 @@ app
         // A question this window was showing is shown by another.
         if ([...askedIn.values()].includes(window)) emit({ type: 'hosts' });
         tabs.forget(id);
+        htmlPreviews.forget(id);
         hover(window);
         if (fronts.includes(window)) fronts.splice(fronts.indexOf(window), 1);
         for (const [from, over] of hovering) if (over === window) hovering.delete(from);

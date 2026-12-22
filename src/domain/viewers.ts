@@ -18,6 +18,15 @@ export function viewerKind(path: string): ViewerKind | undefined {
   return kinds.find(([pattern]) => pattern.test(path))?.[1];
 }
 
+/**
+ * Web pages that open as text in the editor and can also be drawn: the preview shows
+ * them in a sandboxed frame, without network access, next to their source.
+ */
+export const htmlPreviewPattern = /\.(html?|xhtml)$/i;
+
+/** The scheme a page preview and the files it refers to are read through (ADR 098). */
+export const previewScheme = 'irori-preview';
+
 /** Large enough for scanned PDFs and image-heavy decks, small enough to hold in memory. */
 export const viewerByteLimit = 100 * 1024 * 1024;
 

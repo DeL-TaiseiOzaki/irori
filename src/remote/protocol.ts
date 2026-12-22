@@ -21,6 +21,7 @@ export const forwardedReads = [
   'read',
   'readImage',
   'viewerBytes',
+  'previewBytes',
   'trashedNotes',
   'search',
   'backlinks',
