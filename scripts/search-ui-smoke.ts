@@ -36,6 +36,12 @@ await writeFile(
   path.join(root, 'navigation.md'),
   '# Navigation\n\nWaypoint first\n\nWaypoint second\n\n**ambig**uous [other](ambiguous)\n',
 );
+// A hit in a list item far down the page: each item, a frame after it is drawn, puts
+// back the selection the editor had then.
+await writeFile(
+  path.join(root, 'list.md'),
+  `# List\n\n${Array.from({ length: 60 }, (_, index) => `- 項目 ${index + 1}\n`).join('')}- 深い所の LISTMARK\n`,
+);
 await writeFile(path.join(root, 'line-endings.txt'), 'First\r\n\r\nCRLFMatch\r\n');
 await writeFile(path.join(root, 'cr-line-endings.txt'), 'First\r\rCRMatch\r');
 await writeFile(path.join(root, 'orbital-filename.md'), '# Filename only\n');
@@ -158,6 +164,26 @@ try {
   await expect
     .poll(() => page.evaluate(() => window.getSelection()?.anchorNode?.parentElement?.textContent))
     .toBe('Waypoint second');
+  await launcher.click();
+  await query.fill('LISTMARK');
+  await submit.click();
+  await results.getByRole('option').click();
+  await expect(page.getByText('63 行目の一致箇所を選択しました。', { exact: true })).toBeVisible();
+  // The match stays selected once the list's items are drawn, and the page shows it.
+  const listMark = () =>
+    page.evaluate(async () => {
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const selection = getSelection();
+      if (selection?.toString() !== 'LISTMARK') return 'not selected';
+      const scroller = document.querySelector('#editor-main .document-scroll')!;
+      const shown = scroller.getBoundingClientRect();
+      const mark = selection.getRangeAt(0).getBoundingClientRect();
+      return scroller.scrollTop > 0 && mark.top >= shown.top && mark.bottom <= shown.bottom
+        ? 'in view'
+        : 'out of view';
+    });
+  await expect.poll(listMark).toBe('in view');
+  await expect(editor).toBeFocused();
   await launcher.click();
   await query.fill('ambiguous');
   await submit.click();

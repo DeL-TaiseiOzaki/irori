@@ -439,6 +439,7 @@ export function Editor({
     let top = remembered?.top ?? 0;
     let left = remembered?.left ?? 0;
     let frame = 0;
+    let settle = 0;
     let cancelled = false;
     // Until the saved place is applied (or a navigation or input takes over), the
     // viewport is not the reader's: an empty editor clamps it near the top.
@@ -855,19 +856,52 @@ export function Editor({
           });
           ready = true;
           crepe.setReadonly(readOnly);
-          if (remembered)
+          // A passage the person goes to: the editor takes the focus first, so the page
+          // shows the selection, and the passage comes to the middle of the page as the
+          // find bar brings an occurrence.
+          const select = (view: RichView, from: number, to: number) => {
+            view.focus();
+            view.dispatch(
+              view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)),
+            );
+            if (!scroller) return void view.dispatch(view.state.tr.scrollIntoView());
+            const at = view.coordsAtPos(from);
+            const box = scroller.getBoundingClientRect();
+            scroller.scrollTop += (at.top + at.bottom) / 2 - (box.top + box.height / 2);
+          };
+          const target = navigation.current.searchTarget;
+          if (target) {
+            cancelRestore();
+            if (scroller) scroller.scrollTop = 0;
+          }
+          // A frame after Crepe draws a list item, the item puts back the selection the
+          // editor had then, its start; a selection made on opening waits for that frame.
+          settle = requestAnimationFrame(() => {
+            if (dead) return;
             crepe.editor.action((ctx) => {
               const view = ctx.get(editorViewCtx);
-              const max = view.state.doc.content.size;
-              view.dispatch(
-                view.state.tr.setSelection(
-                  TextSelection.between(
-                    view.state.doc.resolve(positionOffset(remembered.anchor, max)),
-                    view.state.doc.resolve(positionOffset(remembered.head, max)),
+              if (target) {
+                const match = richMatch(
+                  view.state.doc,
+                  initial.current,
+                  target,
+                  ctx.get(remarkCtx).parse(initial.current),
+                );
+                if (match) select(view, match.from, match.to);
+                navigation.current.onSearchResult?.(!!match);
+              } else if (remembered && !cancelled) {
+                const max = view.state.doc.content.size;
+                view.dispatch(
+                  view.state.tr.setSelection(
+                    TextSelection.between(
+                      view.state.doc.resolve(positionOffset(remembered.anchor, max)),
+                      view.state.doc.resolve(positionOffset(remembered.head, max)),
+                    ),
                   ),
-                ),
-              );
+                );
+              }
             });
+          });
           restoreScroll();
           const markdown = () => snapshot.current().replace(/\r\n/g, '\n');
           selecting.current = () =>
@@ -901,12 +935,7 @@ export function Editor({
                   ? written.indexOf(nearest(source, written, line)!)
                   : 0;
               const { from, to } = shown[index];
-              view.dispatch(
-                view.state.tr
-                  .setSelection(TextSelection.create(view.state.doc, from, to))
-                  .scrollIntoView(),
-              );
-              view.focus();
+              select(view, from, to);
               return true;
             });
           // A code block draws itself with CodeMirror, which takes its marks from here:
@@ -993,29 +1022,6 @@ export function Editor({
               }),
           };
           foundChanged.current();
-          const target = navigation.current.searchTarget;
-          if (target) {
-            cancelRestore();
-            if (scroller) scroller.scrollTop = 0;
-            const found = crepe.editor.action((ctx) => {
-              const view = ctx.get(editorViewCtx);
-              const match = richMatch(
-                view.state.doc,
-                initial.current,
-                target,
-                ctx.get(remarkCtx).parse(initial.current),
-              );
-              if (!match) return false;
-              view.dispatch(
-                view.state.tr
-                  .setSelection(TextSelection.create(view.state.doc, match.from, match.to))
-                  .scrollIntoView(),
-              );
-              view.focus();
-              return true;
-            });
-            navigation.current.onSearchResult?.(found);
-          }
         }
       })
       .catch((error) => {
@@ -1035,6 +1041,7 @@ export function Editor({
           });
         });
       cleanPosition();
+      cancelAnimationFrame(settle);
       dead = true;
       selecting.current = () => undefined;
       revealing.current = () => false;
