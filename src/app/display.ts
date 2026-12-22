@@ -27,11 +27,15 @@ export function countLabel(count: number, max = 99) {
   return whole > max ? `${max}+` : String(whole);
 }
 
-/** A time to the minute, without the year, in irori's language; a broken time is a dash. */
+/**
+ * A time to the minute in irori's language, with its year only when that is not this
+ * one; a broken time is a dash.
+ */
 export function shortWhen(iso: string) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
   return date.toLocaleString(displayLocale(), {
+    year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
     month: 'numeric',
     day: 'numeric',
     hour: '2-digit',

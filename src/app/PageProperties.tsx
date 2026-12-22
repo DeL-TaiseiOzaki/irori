@@ -14,6 +14,8 @@ import {
   type YamlValue,
 } from '../domain/properties';
 import { relationTarget, relationsFrom } from '../domain/ontology';
+import { agentIds, agentNames } from '../domain/types';
+import { shortWhen } from './display';
 import { linkTo } from '../domain/note-links';
 import { useChoice } from './useChoice';
 import { choosePropertiesFolded, currentPropertiesFolded } from './device-settings';
@@ -97,6 +99,29 @@ function display(value: YamlValue | undefined): string {
   const named = entry.title ?? entry.target ?? entry.resource ?? entry.id;
   if (named !== undefined) return [entry.rel, named].filter(Boolean).map(display).join(' → ');
   return JSON.stringify(value);
+}
+
+type Stamped = { [key: string]: YamlValue };
+const isStamp = (value: YamlValue | undefined): value is Stamped =>
+  !!value && typeof value === 'object' && !Array.isArray(value) && ('by' in value || 'at' in value);
+
+/**
+ * Who changed or checked a page, and when: a person by name, an agent
+ * (`<producer>/<version>`) by its name and mark, the time short. The value as
+ * written stays in the title.
+ */
+function Stamp({ value }: { value: Stamped }) {
+  const by = typeof value.by === 'string' ? value.by : undefined;
+  const producer = by?.match(/^([^\s/:]+)\/[^\s/]+$/)?.[1];
+  const agent = agentIds.find((id) => id === producer);
+  const name = producer ? (agent ? agentNames[agent] : producer) : by?.replace(/^human:/, '');
+  const at = typeof value.at === 'string' ? shortWhen(value.at) : undefined;
+  return (
+    <span className="properties-stamp" title={display(value)}>
+      {producer && <Icon name="agent" size={12} />}
+      {[name, at].filter(Boolean).join(' · ')}
+    </span>
+  );
 }
 
 /**
@@ -519,9 +544,13 @@ function Value({
   if (kind === 'actor-time')
     return (
       <span className="properties-static">
-        {isEmptyValue(value) && definition?.auto === 'last-change'
-          ? t('未記録', 'Not recorded')
-          : display(value)}
+        {isEmptyValue(value) && definition?.auto === 'last-change' ? (
+          t('未記録', 'Not recorded')
+        ) : isStamp(value) ? (
+          <Stamp value={value} />
+        ) : (
+          display(value)
+        )}
       </span>
     );
   if (
@@ -543,7 +572,7 @@ function Value({
   return items.length ? (
     <ul className="properties-list">
       {items.map((item, index) => (
-        <li key={index}>{display(item)}</li>
+        <li key={index}>{isStamp(item) ? <Stamp value={item} /> : display(item)}</li>
       ))}
     </ul>
   ) : (

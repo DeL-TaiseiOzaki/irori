@@ -76,7 +76,7 @@ await writeFile(
 );
 await writeFile(
   path.join(root, 'Knowledge_Base', 'wiki', 'claim.md'),
-  '---\ntype: concept\ntitle: Claim\ndescription: One claim.\nsources:\n  - { id: s, resource: https://example.com/s }\n---\n\n# Claim\n',
+  '---\ntype: concept\ntitle: Claim\ndescription: One claim.\ngenerated: { by: codex/0.154.0, at: 2025-03-04T10:00:00+09:00 }\nsources:\n  - { id: s, resource: https://example.com/s }\n---\n\n# Claim\n',
 );
 await writeFile(path.join(root, 'broken.md'), '---\ntitle: [unclosed\n---\n# 壊れた frontmatter\n');
 
@@ -237,7 +237,10 @@ try {
   expect(saved).toContain('type: artifact                       # required\n');
   expect(saved).toContain('x-team: keep me\n');
   expect(saved.endsWith(proposalBody)).toBe(true);
-  await expect(properties.getByText('human:properties.person')).toBeVisible();
+  // The stamp reads as the person's name and a short time; the value as written is its title.
+  const stamp = properties.getByText(/^properties\.person · /);
+  await expect(stamp).toHaveText(/^properties\.person · \d{1,2}\/\d{1,2} \d\d:\d\d$/);
+  await expect(stamp).toHaveAttribute('title', /^human:properties\.person · \d{4}-\d\d-\d\dT/);
 
   // The raw view is the same YAML, and an edit there is kept as typed.
   await properties.getByRole('button', { name: 'YAML で編集' }).click();
@@ -259,6 +262,11 @@ try {
   await page.getByRole('button', { name: 'wiki', exact: true }).click();
   await page.getByRole('button', { name: 'claim', exact: true }).click();
   await expect(properties.getByLabel('タイトル')).toHaveValue('Claim');
+  // An agent's stamp reads by its name after the agent mark, an earlier year's time with the year.
+  const agentStamp = properties.getByText(/^Codex · /);
+  await expect(agentStamp).toHaveText(/^Codex · 2025\/3\/\d{1,2} \d\d:\d\d$/);
+  await expect(agentStamp.locator('svg')).toHaveCount(1);
+  await expect(agentStamp).toHaveAttribute('title', 'codex/0.154.0 · 2025-03-04T10:00:00+09:00');
   await properties.getByLabel('プロパティを追加').selectOption({ label: '関係' });
   await properties.getByRole('button', { name: '＋ 関係を追加' }).click();
   const relation = properties.locator('.properties-relation');

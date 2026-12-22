@@ -18,6 +18,12 @@ test('a count that is not one shows as nothing', () => {
   assert.equal(countLabel(2.7), '2');
 });
 
+test('a time names its year only when that is not this one', () => {
+  const year = new Date().getFullYear();
+  assert.doesNotMatch(shortWhen(new Date(year, 0, 2, 9, 30).toISOString()), new RegExp(`${year}`));
+  assert.match(shortWhen(new Date(year - 1, 0, 2, 9, 30).toISOString()), new RegExp(`${year - 1}`));
+});
+
 test('a broken time shows as a dash', () => {
   assert.equal(shortWhen('not a date'), '—');
   assert.equal(shortWhen(''), '—');
