@@ -1,10 +1,17 @@
 # ADR 095 — An Android app that connects directly
 
-Date: 2026-12-18. Status: implemented in `mobile/`. Decisions 2 and 4 (a
+Date: 2026-12-18. Status: implemented. Decisions 2 and 4 (a
 direct connection over Tailscale, cleartext traffic) are superseded by
 [ADR 096](096-remote-control-through-a-relay.md): the app reaches the computer
 through irori's relay over TLS.
 Builds on [ADR 092](092-remote-control.md).
+
+**Repository update, 2026-12-22.** The app, Android builds and Play listing
+moved from `mobile/` to [irori-mobile](https://github.com/DeL-TaiseiOzaki/irori-mobile).
+The paths below describe the original layout. The app now imports the same
+modules from the sibling `irori/` checkout. Its integration tests run against
+the desktop in both repositories. The Play workflow now requires an explicit
+versionCode because its run numbers restarted.
 
 ## Context
 
@@ -73,7 +80,7 @@ network or through Orca's relay, with a separate push service.
    (`mobile/plugins/with-upload-signing.js`) and refuses a bundle signed by
    anything else; the versionCode is its run number unless given.
    `mobile/store/` holds the listing, its graphics and the answers Play
-   Console asks for ([PLAY.md](../../mobile/store/PLAY.md)); the privacy policy
+   Console asks for ([PLAY.md](https://github.com/DeL-TaiseiOzaki/irori-mobile/blob/main/store/PLAY.md)); the privacy policy
    is a page of the website. The developer account, the upload key and every
    submission are the owner's.
 

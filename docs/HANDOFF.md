@@ -57,10 +57,11 @@ requests are on GitHub and are not listed here.
   Cloudflare Worker in `relay/` that the owner deploys with the **Relay**
   workflow to `relay.irori-ai.com` (first deployed 2026-12-21), and the browser
   page is served at `irori-ai.com/remote/`. The native client is an Expo app in
-  `mobile/` ([ADR 095](decisions/095-an-android-app-that-connects-directly.md)),
-  Android first. Google Play release is prepared in
-  [`mobile/store/PLAY.md`](../mobile/store/PLAY.md); the owner has the Play
-  Console app and the upload key. Waiting for the owner: trying a phone
+  [irori-mobile](https://github.com/DeL-TaiseiOzaki/irori-mobile)
+  ([ADR 095](decisions/095-an-android-app-that-connects-directly.md)), Android
+  first. Before the next [Google Play build](https://github.com/DeL-TaiseiOzaki/irori-mobile/blob/main/store/PLAY.md),
+  the owner needs to set the existing upload key secrets in irori-mobile and
+  supply a versionCode above all previous uploads. Waiting for the owner: trying a phone
   through the deployed relay, a Play upload of an app built for the relay, the
   Workers Paid plan before public release, iOS, and setting the irori-ai.com
   records that GitHub Pages serves back to DNS only (they came into
