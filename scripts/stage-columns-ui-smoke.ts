@@ -78,6 +78,17 @@ try {
   expect(Math.abs(name - middle(await current.boundingBox()))).toBeLessThan(1.5);
   await tabs(page).first().click();
   await expect(page.locator('.ProseMirror h1')).toHaveText('Alpha');
+  // The vault's home stands in for the note: no tab or tree row is marked as on show,
+  // and the note's tab brings the note back with its marks.
+  await page.locator('.crumbs').getByRole('button').first().click();
+  await expect(page.locator('.crumbs')).toContainText('ホーム');
+  await expect(tabs(page)).toHaveText(['alpha', 'beta']);
+  await expect(page.getByRole('tab', { selected: true })).toHaveCount(0);
+  await expect(tree.locator('[aria-current="page"]')).toHaveCount(0);
+  await tabs(page).first().click();
+  await expect(page.locator('.ProseMirror h1')).toHaveText('Alpha');
+  await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
+  await expect(tree.locator('[aria-current="page"]')).toHaveText('alpha');
 
   // A column opens beside with the same file and takes the focus.
   await split.click();
@@ -210,5 +221,5 @@ try {
 }
 expect(errors).toEqual([]);
 console.log(
-  'Stage columns UI passed: files opened as tabs, a column opened beside with the same file, new files went to the focused column, the editor moved to the column clicked after saving, another column showed the saved text at the place its reader had scrolled to, each vault kept its own columns, four was the limit, closing the focused column moved the editor beside it, a file that could not be read for the moment kept its place, and the tab on show stayed in view among many.',
+  'Stage columns UI passed: files opened as tabs, none marked on show while the vault home stood in for the note, a column opened beside with the same file, new files went to the focused column, the editor moved to the column clicked after saving, another column showed the saved text at the place its reader had scrolled to, each vault kept its own columns, four was the limit, closing the focused column moved the editor beside it, a file that could not be read for the moment kept its place, and the tab on show stayed in view among many.',
 );

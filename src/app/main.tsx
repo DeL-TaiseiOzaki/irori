@@ -4205,7 +4205,8 @@ function App() {
   // the stage leave out of sight.
   // The stage's columns (ADR 052): the focused one holds the editor and the vault's
   // home, the others show their files as read, and a click there moves the editor.
-  const editingPath = doc && doc.scopeId === active?.scopeId ? doc.path : undefined;
+  // While the home stands in for the note, no tab is on show.
+  const editingPath = onNote && doc.scopeId === active?.scopeId ? doc.path : undefined;
   function stageTabsOf(column: StageColumn, many: boolean) {
     const mine = column.id === stageSet.focus;
     if (!many && column.tabs.length < 2) return null;
@@ -4588,7 +4589,7 @@ function App() {
                     filesDisabled={gitBusy}
                     changesDisabled={connecting || gitBusy}
                     changes={gitRead.data?.available ? gitRead.data.changes.length : undefined}
-                    selected={doc}
+                    selected={onNote ? doc : undefined}
                     revision={revision}
                     locked={connecting || gitBusy}
                     held={brainHeld}
