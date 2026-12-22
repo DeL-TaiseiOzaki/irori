@@ -217,8 +217,13 @@ try {
   await expect(board.locator('.session-lane.attention .hand-off')).toHaveCount(1);
   await expect(board.locator('.session-board-head')).toContainText('2');
   await expect(board.locator('.session-lane.attention h3')).toContainText('2');
-  // The map draws the hand-off, and the brains are held while your AI works.
+  // The map draws the hand-off, and the brains are held while your AI works. A label the
+  // pill cuts short is read whole on hover.
   await expect(map.locator('.map-pill.hand-off')).toContainText('Write a note in Product');
+  await expect(map.locator('.map-pill.hand-off')).toHaveAttribute(
+    'title',
+    /Write a note in Product/,
+  );
   await expect(map.getByRole('button', { name: 'Product を開く' })).toHaveClass(/handed/);
   // Another window removes the waiting hand-off's vault from the workspace, then restores it.
   const showVaults = (scopeIds: string[]) =>

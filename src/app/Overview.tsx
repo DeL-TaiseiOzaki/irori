@@ -352,16 +352,22 @@ function OverviewMap({
             })}
         </svg>
         {layout.hearth &&
-          tasks.map((task) => (
-            <span
-              key={task.id}
-              className={`map-pill hand-off ${task.state}`}
-              style={at(curve(layout.hearth!, node(task.scopeId)).label)}
-            >
-              <Icon name="arrow" size={11} strokeWidth={2.4} />
-              {task.label}
-            </span>
-          ))}
+          tasks.map((task) => {
+            const { label } = curve(layout.hearth!, node(task.scopeId));
+            // Twice the way from the hearth's centre to the pill's, in the map's width.
+            const room = `${(200 * (label.x - layout.hearth!.x)) / board.width}%`;
+            return (
+              <span
+                key={task.id}
+                className={`map-pill hand-off ${task.state}`}
+                style={{ ...at(label), '--room': room } as CSSProperties}
+                title={task.label}
+              >
+                <Icon name="arrow" size={11} strokeWidth={2.4} />
+                <span className="map-pill-text">{task.label}</span>
+              </span>
+            );
+          })}
         {layout.hearth && you && (
           <button
             className={`map-hearth ${working ? 'working' : ''}`}
@@ -386,9 +392,10 @@ function OverviewMap({
             key={`${link.from}>${link.to}`}
             className="map-pill"
             style={at(curve(node(link.from), node(link.to)).label)}
+            title={link.path}
           >
             <BrainTile space={space(link.from)} size={14} />
-            {noteLabel(link.path)}
+            <span className="map-pill-text">{noteLabel(link.path)}</span>
           </span>
         ))}
         {layout.nodes.map((item, index) => {

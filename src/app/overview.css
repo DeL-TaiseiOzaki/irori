@@ -204,8 +204,13 @@
   font-weight: var(--font-weight-medium);
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
   transform: translate(-50%, -50%);
+}
+/* A long label gives way to an ellipsis; the pill's title holds all of it. */
+.map-pill-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 /* A node is no wider than the closest the map sets two vaults apart, so a long
    name gives way to an ellipsis instead of running over its neighbours. */
@@ -735,7 +740,12 @@ button.column-row:hover {
 .map-spark {
   fill: var(--tx);
 }
+/* On a narrow map a line's middle comes close to the hearth, and the pill
+   gives way to it: --room is twice the way from the hearth's centre to the
+   pill's, and the hearth with a gap takes 96 px of it. Even so, the pill
+   keeps its arrow, a letter and the ellipsis. */
 .map-pill.hand-off {
+  max-width: min(180px, max(64px, calc(var(--room) - 96px)));
   gap: 5px;
   padding: 3px 10px 3px 8px;
   background: var(--raised-2);
