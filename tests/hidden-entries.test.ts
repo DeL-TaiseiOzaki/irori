@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isHiddenEntry, shownEntries, treeSection } from '../src/domain/hidden-entries';
+import { classify } from '../src/domain/scopes';
 
 const entry = (path: string, extra: { connection?: boolean } = {}) => ({
   path,
@@ -52,4 +53,27 @@ test('a project dotfile is listed once with the own tree until Schema shows its 
   assert.equal(treeSection(vault, 'schema', 'AGENTS.md', 'settings'), 'schema');
   assert.equal(treeSection(vault, 'schema', '.irori/scope.json', 'off'), 'schema');
   assert.equal(treeSection(vault, 'contents', 'drive/.env', 'off'), 'contents');
+});
+
+test('agent folders and their files stay in Schema in every explorer view', () => {
+  const vault = { contents: ['contents'] };
+  const container = { ...vault, layers: ['contents' as const] };
+  for (const space of [container, vault]) {
+    for (const view of ['settings', 'off', 'files'] as const) {
+      for (const path of [
+        '.claude',
+        '.claude/rules/style.md',
+        '.codex',
+        '.codex/config.toml',
+        '.codex\\config.toml',
+        '.agents',
+        '.agents/skills/check/SKILL.md',
+      ]) {
+        assert.equal(treeSection(space, classify(space, path), path, view), 'schema', path);
+      }
+      const connected = 'contents/repo/.codex/config.toml';
+      assert.equal(treeSection(space, classify(space, connected), connected, view), 'contents');
+    }
+  }
+  assert.equal(treeSection(container, 'schema', '.claude-backup', 'settings'), 'contents');
 });

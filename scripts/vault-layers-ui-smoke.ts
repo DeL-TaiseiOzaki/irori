@@ -21,6 +21,9 @@ await new SettingsService(files.dataDir).save({ vaultAgent: true });
 const root = path.join(base, 'Dev');
 await mkdir(path.join(root, 'Knowledge_Base'), { recursive: true });
 await mkdir(path.join(root, 'scripts'), { recursive: true });
+const agentFolders = ['.agents', '.claude', '.codex'];
+for (const name of agentFolders) await mkdir(path.join(root, name));
+await writeFile(path.join(root, '.codex', 'config.toml'), '# Dev settings\n');
 await writeFile(path.join(root, 'AGENTS.md'), '# Dev\n\nBuild with the scripts.\n');
 await writeFile(path.join(root, 'Knowledge_Base', 'note.md'), '# Note\n');
 await writeFile(path.join(root, 'scripts', 'build.sh'), 'echo build\n');
@@ -120,6 +123,20 @@ try {
   await expect(section('Schema').getByRole('group', { name: 'Schema の指示' })).toContainText(
     'AGENTS.md',
   );
+  // The agent folders belong to Schema even while the section shows its settings.
+  const schema = section('Schema');
+  const showFiles = schema.getByRole('button', { name: 'ファイルとして表示', exact: true });
+  for (const name of agentFolders)
+    await expect(contents.getByRole('button', { name, exact: true })).toHaveCount(0);
+  await showFiles.click();
+  for (const name of agentFolders)
+    await expect(schema.getByRole('button', { name, exact: true })).toBeVisible();
+  await schema.getByRole('button', { name: '.codex', exact: true }).click();
+  await schema.getByRole('button', { name: 'config.toml', exact: true }).click();
+  await expect(page.locator('.crumbs .layer')).toHaveText('Schema');
+  await showFiles.click();
+  await expect(page.locator('.crumbs .layer')).toHaveText('Schema');
+  await panel.locator('.brain-home-link').click();
   await expect(page.locator('.home-card.contents')).toBeVisible();
   // A Contents-only vault can create files at its root without showing Knowledge.
   await expect(page.getByRole('button', { name: 'Knowledge に新規作成', exact: true })).toHaveCount(

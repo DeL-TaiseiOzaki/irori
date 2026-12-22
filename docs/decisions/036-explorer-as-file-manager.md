@@ -47,7 +47,10 @@ Explorer or Finder does. Until 0.2.1:
    Schema to files moves their rows there. With the vault agent off, the
    ordinary tree also shows loose instruction files. The location bar follows
    the tree. File operations and indexing still use the underlying layer.
-   The tree leaves `.git` out and keeps `.irori` in Schema.
+   The tree leaves `.git` out and keeps `.irori` in Schema. From 0.3.89 the
+   top-level agent folders `.agents`, `.claude` and `.codex` and their files
+   also stay in Schema, including when the explorer shows Schema settings or
+   hides the section. A connected repository keeps its own folders in Contents.
 3. **Never replace.** A new file or folder refuses a name its folder holds in
    any case or normalization. A file brought in instead takes the first free
    `name 2.ext`, as Finder keeps both; so does a brought-in folder. Up to 2,000
