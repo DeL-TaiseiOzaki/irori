@@ -566,7 +566,8 @@ try {
   await last('Ask', 'succeeded');
   await expect(ask.locator('.routine-step')).toContainText('vault agent');
   await ask.getByText('報告', { exact: true }).click();
-  await expect(ask.locator('.routine-output pre')).toHaveText('日本語 の応答');
+  // An agent's report is drawn as its conversation draws a reply, not as a program's output.
+  await expect(ask.locator('.routine-report .message-markdown')).toHaveText('日本語 の応答');
   const run = (
     await page.evaluate(
       ([owner]) => window.irori.routineRuns({ owner, folder: 'ask' }),

@@ -256,6 +256,12 @@ test('A run’s events give its request, its asks, its sub-agents and its end', 
     4,
   );
   assert.equal(live.reply, 'All tidy.');
+  // A long reply keeps its end, from the start of a line.
+  const lines = Array.from({ length: 60 }, (_, index) => `Step ${index + 1} of the work`);
+  assert.equal(
+    fold([event({ type: 'text', id: 'long', text: lines.join('\n') })], live, 4).reply,
+    lines.slice(-30).join('\n'),
+  );
   assert.equal(live.runId, undefined);
   assert.equal(live.outcome, 'completed');
   assert.equal(live.changedAt, 4);

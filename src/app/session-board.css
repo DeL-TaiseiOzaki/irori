@@ -317,7 +317,12 @@
   flex: none;
   margin-top: 2px;
 }
-.session-detail-reply {
+/* The end of the last reply (ADR 069): its last lines, whole, rather than its first. */
+.session-detail .session-detail-reply {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: 6lh;
   padding-left: 8px;
   border-left: 2px solid var(--hair-2);
   color: var(--tx-2);

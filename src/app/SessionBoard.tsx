@@ -20,6 +20,7 @@ import {
   type SubAgent,
 } from '../domain/session-board';
 import { runStateWords } from '../domain/run-state';
+import { plainMarkdown } from '../domain/markdown-text';
 import { BrainTile } from './BrainTile';
 import { IconButton } from './controls';
 import { Icon } from './Icon';
@@ -256,7 +257,7 @@ export const SessionBoard = memo(function SessionBoard({
             )}
             {shownDetail.error && <p className="session-detail-error">{shownDetail.error}</p>}
             {shownDetail.reply && (
-              <p className="session-detail-reply">{shownDetail.reply.trim()}</p>
+              <p className="session-detail-reply">{plainMarkdown(shownDetail.reply)}</p>
             )}
             <p className="session-detail-meta">
               <span>

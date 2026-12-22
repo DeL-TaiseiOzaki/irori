@@ -36,7 +36,7 @@ const host = window.irori;
 const RenderedMarkdown = lazy(() =>
   import('./AgentMarkdown').then((m) => ({ default: m.AgentMarkdown })),
 );
-function AgentMarkdown({ text }: { text: string }) {
+export function AgentMarkdown({ text }: { text: string }) {
   return (
     <Suspense fallback={<span>{text}</span>}>
       <RenderedMarkdown text={text} />

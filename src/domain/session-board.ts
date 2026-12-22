@@ -1,7 +1,7 @@
 import type { AgentEvent, AgentId, RunOutcome } from './types';
 import type { ConversationSummary } from './conversation';
 import { eventTarget } from './agent-log';
-import { clipStart } from './clip-text';
+import { clipStart, lastLines } from './clip-text';
 import { t } from './i18n';
 import { morePressing, type RunState } from './run-state';
 
@@ -32,7 +32,7 @@ export interface SessionLive {
   prompt?: string;
   /** When this device saw the run begin; absent for a run it read already going. */
   startedAt?: number;
-  /** The end of the newest reply. */
+  /** The end of the newest reply, cut where a line (or else a word) starts. */
   reply?: string;
   replyId?: string;
   /** What the latest open request asks: its questions, or the permission and what it is for. */
@@ -291,7 +291,7 @@ export function foldSession(
   if (event.type === 'text') {
     const reply =
       (running.replyId === event.id && event.id ? (running.reply ?? '') : '') + event.text;
-    return { ...running, reply: reply.slice(-replyLimit), replyId: event.id };
+    return { ...running, reply: lastLines(reply, replyLimit), replyId: event.id };
   }
   if (event.type === 'error' && event.text.trim())
     return { ...running, error: clip(event.text.trim(), 1000) };

@@ -21,7 +21,7 @@ import {
   type RoutineStepRun,
   type RunRoutine,
 } from '../domain/routines';
-import { AgentRequest } from './AgentLog';
+import { AgentMarkdown, AgentRequest } from './AgentLog';
 import { RoutineEditor, type EditorTarget } from './RoutineEditor';
 import { SecretDialog, SecretsDialog } from './RoutineKeys';
 import { BrainTile } from './BrainTile';
@@ -143,10 +143,25 @@ function Step({
       {record?.output && (
         <details className="routine-output">
           <summary>{kind === 'agent' ? t('報告', 'Report') : t('出力', 'Output')}</summary>
-          <pre tabIndex={0}>
-            {record.truncated ? '…\n' : ''}
-            {record.output}
-          </pre>
+          {/* An agent's report reads as its conversation shows it, from a whole line where
+              its start was cut; a program's output stays as it printed. */}
+          {kind === 'agent' ? (
+            <div className="routine-report" tabIndex={0}>
+              {record.truncated && '…'}
+              <AgentMarkdown
+                text={
+                  record.truncated
+                    ? record.output.slice(record.output.indexOf('\n') + 1)
+                    : record.output
+                }
+              />
+            </div>
+          ) : (
+            <pre tabIndex={0}>
+              {record.truncated ? '…\n' : ''}
+              {record.output}
+            </pre>
+          )}
         </details>
       )}
     </li>

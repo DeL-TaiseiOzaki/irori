@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clipEnd, clipStart } from '../src/domain/clip-text';
+import { clipEnd, clipStart, lastLines } from '../src/domain/clip-text';
 
 const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
@@ -25,4 +25,19 @@ test('text is cut between characters, never inside an emoji', () => {
     assert.ok(clipStart(text, limit).length <= limit);
     assert.ok(clipEnd(text, limit).length <= limit);
   }
+});
+
+test('the end of a text starts at a line, or else at a word', () => {
+  const text = 'first line\nsecond line\nthird line';
+  // Within the limit, all of it.
+  assert.equal(lastLines(text, 100), text);
+  // The end begins at the first whole line inside it, never partway through one.
+  assert.equal(lastLines(text, 25), 'second line\nthird line');
+  assert.equal(lastLines(text, 21), 'third line');
+  // A cut just at a line's start keeps that line.
+  assert.equal(lastLines(text, 22), 'second line\nthird line');
+  // One long line is cut between words, and else between characters.
+  assert.equal(lastLines('one two three four', 12), 'three four');
+  assert.equal(lastLines('日本語の長い一行の文', 4), '一行の文');
+  assert.equal(lastLines('ab🎉cd', 3), 'cd');
 });
