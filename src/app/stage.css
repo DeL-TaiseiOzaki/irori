@@ -1068,7 +1068,7 @@ button.comment-quote:hover {
 }
 .document-editor
   .callout:is([class*='warning'], [class*='caution'], [class*='attention'], [class*='important']) {
-  --callout-line: var(--attn);
+  --callout-line: var(--attn-ink);
   --callout-mark: var(--attn-ink);
 }
 .document-editor .callout:is([class*='danger'], [class*='error'], [class*='bug'], [class*='fail']) {
