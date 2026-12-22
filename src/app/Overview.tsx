@@ -3,6 +3,7 @@ import { Spinner } from '@astryxdesign/core/Spinner';
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -21,7 +22,14 @@ import type { AgentAccess, AgentId, Entry, Space, WorkspaceProfile } from '../do
 import { agentNames } from '../domain/types';
 import { agentAccessLabel, conversationAccess } from '../domain/agent-access';
 import { categoryIcon, categoryName } from '../domain/brains';
-import { board, mapLayout, noteLabel, referenceLinks, type MapHostArea } from '../domain/overview';
+import {
+  board,
+  mapLayout,
+  mapRowSize,
+  noteLabel,
+  referenceLinks,
+  type MapHostArea,
+} from '../domain/overview';
 import { t } from '../domain/i18n';
 import { clipEnd } from '../domain/clip-text';
 import { promptLimit } from '../domain/conversation';
@@ -262,7 +270,20 @@ function OverviewMap({
   onShowYou: () => void;
   onEnter: Actions['onEnter'];
 }) {
-  const layout = useMemo(() => mapLayout(spaces, { hearth: !!you }), [spaces, !!you]);
+  const hearth = !!you;
+  // A row takes as many vaults as the map's width keeps apart; a narrow map takes more rows.
+  const canvas = useRef<HTMLDivElement>(null);
+  const [rowSize, setRowSize] = useState<number>();
+  useLayoutEffect(() => {
+    const element = canvas.current;
+    if (!element) return;
+    const fit = () => setRowSize(mapRowSize(element.clientWidth, { hearth }));
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [hearth]);
+  const layout = useMemo(() => mapLayout(spaces, { hearth, rowSize }), [spaces, hearth, rowSize]);
   const ids = spaces.map((space) => space.scopeId);
   // A vault can leave the workspace while its hand-off is still running.
   const tasks = yourAis.flatMap(openTasks).filter((task) => ids.includes(task.scopeId));
@@ -288,6 +309,7 @@ function OverviewMap({
   return (
     <section className="map-board" aria-label={t('vault マッピング', 'Vault mapping')}>
       <div
+        ref={canvas}
         className="map-canvas"
         // Many rows make the map taller and scroll, rather than pile up.
         style={{ minHeight: Math.max(420, Math.ceil((rowPixels * board.height) / layout.rowStep)) }}

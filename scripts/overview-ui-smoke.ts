@@ -192,6 +192,8 @@ try {
       width,
     );
     await expect.poll(fits).toBe(true);
+    // The map fits its frame: its vaults take more rows rather than run off its side.
+    await expect.poll(() => map.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   }
   await expect(page.locator('.overview-sub')).toBeHidden();
   await expect(page.getByRole('button', { name: /^vault を検索/ })).toBeVisible();

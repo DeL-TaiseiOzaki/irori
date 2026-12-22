@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   board,
   mapLayout,
+  mapRowSize,
   noteLabel,
   referenceLinks,
   type MapHostArea,
@@ -64,6 +65,36 @@ test('many vaults wrap into rows of four in order', () => {
     );
     for (const node of layout.nodes) assert.ok(node.y > 0 && node.y < board.height);
   }
+});
+
+test('a narrow map takes fewer vaults to a row, so their names stay clear of each other', () => {
+  // The map's width in pixels: a wide window's, the default window's beside the irori
+  // agent and the board, and the narrowest window's.
+  assert.equal(mapRowSize(1200, { hearth: true }), 4);
+  assert.equal(mapRowSize(720, { hearth: true }), 3);
+  assert.equal(mapRowSize(720), 4);
+  assert.equal(mapRowSize(560, { hearth: true }), 2);
+  assert.equal(mapRowSize(355, { hearth: true }), 1);
+  assert.equal(mapRowSize(0, { hearth: true }), 1);
+  const spaces = [{ scopeId: ids.a }, { scopeId: ids.b }, { scopeId: ids.c }];
+  for (const hearth of [false, true])
+    for (const width of [264, 355, 560, 720, 1200]) {
+      const rowSize = mapRowSize(width, { hearth });
+      const layout = mapLayout(spaces, { hearth, rowSize });
+      const rows = [...new Set(layout.nodes.map((node) => node.y))];
+      assert.equal(rows.length, Math.ceil(spaces.length / rowSize));
+      // Two vaults of a row stand far enough apart on screen for their names.
+      for (const row of rows) {
+        const xs = layout.nodes.filter((node) => node.y === row).map((node) => node.x);
+        for (const [index, x] of xs.slice(1).entries())
+          assert.ok(((x - xs[index]) * width) / board.width >= 112, `${width}px`);
+      }
+      for (const node of layout.nodes) {
+        assert.ok(node.x > 0 && node.x < board.width);
+        assert.ok(node.y > 0 && node.y < board.height);
+        if (layout.hearth) assert.ok(node.x > layout.hearth.x + 150);
+      }
+    }
 });
 
 const inside = (node: { x: number; y: number }, area: MapHostArea) =>
