@@ -1,7 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cp, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FileService } from '../src/host/files';
@@ -34,6 +34,8 @@ import { broughtChunkBytes } from '../src/domain/connections';
 import { copiedPiece, copiedTree, writeCopy } from '../src/host/copy-across';
 import { sshTerminalArgs } from '../src/host/remote-payload';
 import { AgentSetup } from '../src/host/agent-setup';
+import { AgentPaths } from '../src/host/agent-paths';
+import { YourAiService } from '../src/host/you';
 import { posixOnly, farHost, hub, until } from './fixtures/remote-hosts';
 
 test('bytes cross as base64 and come back as bytes', () => {
@@ -77,6 +79,58 @@ test('the irori agent is told where a vault on an SSH host is and how to reach i
     /SSH host/,
   );
 });
+
+test(
+  'reply paths in irori mode reach the vault that wrote the report on SSH',
+  posixOnly,
+  async (t) => {
+    const far = await farHost(t);
+    const { remote, host, files, dataDir } = await hub(t, far);
+    const vault = await remote.register(host.id, far.code, 'Code');
+    const here = path.join(far.base, 'Here');
+    await mkdir(path.join(here, 'notes'), { recursive: true });
+    await writeFile(path.join(here, 'notes/train.md'), '# Local copy');
+    await writeFile(path.join(here, 'notes/here.md'), '# Local only');
+    const local = await files.register(here, 'Here');
+    const you = new YourAiService(dataDir, far.base);
+    const { id } = await you.load();
+    const workspaces = new WorkspaceService(files);
+    workspaces.elsewhere = (scopeId) => remote.has(scopeId);
+    const both = await workspaces.save('Both', [local.scopeId, vault.scopeId]);
+    const alone = await workspaces.save('Here', [local.scopeId]);
+    const paths = new AgentPaths({ files, you, remote, workspaces: () => workspaces.list() });
+    const locate = (path: string, from = vault.scopeId, workspaceId = both.id) =>
+      paths.locate({ path, from, workspaceId });
+    const file = 'notes/train.md';
+    const absolute = path.join(vault.root, file);
+    const there = [{ scopeId: vault.scopeId, path: file }];
+    // The final reply can repeat an absolute path from a report. Inline code needs a root too.
+    assert.deepEqual(await locate(absolute, id), there);
+    assert.deepEqual(await locate('Code/notes/train.md', id), there);
+    assert.ok((await paths.roots(both.id)).some((root) => root.scopeId === vault.scopeId));
+    assert.deepEqual(await locate(file), there);
+    assert.deepEqual(await locate('train.md'), there);
+    assert.deepEqual(await locate(absolute), there);
+    assert.deepEqual(await locate(file, local.scopeId), [{ scopeId: local.scopeId, path: file }]);
+    assert.deepEqual(await locate('notes/here.md'), []);
+    // A name copied without its vault cannot identify an SSH host.
+    assert.deepEqual(await locate('train.md', id, alone.id), [
+      { scopeId: local.scopeId, path: file },
+    ]);
+    await writeFile(path.join(vault.root, 'notes/there.md'), '# Only there');
+    assert.deepEqual(await locate('notes/there.md', id), []);
+    assert.deepEqual(await locate('notes/there.md', vault.scopeId), [
+      { scopeId: vault.scopeId, path: 'notes/there.md' },
+    ]);
+    assert.deepEqual(await locate(absolute, id, alone.id), []);
+    assert.deepEqual(await locate(file, vault.scopeId, alone.id), []);
+    assert.deepEqual(await locate(absolute, id, 'missing'), []);
+    assert.deepEqual(await locate('notes'), []);
+    await symlink(here, path.join(vault.root, 'escape'));
+    assert.deepEqual(await locate('escape/notes/train.md'), []);
+    assert.deepEqual(await locate(path.join(here, file)), []);
+  },
+);
 
 test(
   'a vault on a host is installed for, registered, read and searched from this device',

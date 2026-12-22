@@ -792,6 +792,9 @@ export class RemoteHosts implements RemoteVaults {
   read(scopeId: string, file: string): Promise<Document> {
     return this.forward(scopeId, 'read', [scopeId, file]);
   }
+  locateAgentPath(scopeId: string, written: string): Promise<string[]> {
+    return this.request(scopeId, 'locateAgentPath', [scopeId, written]);
+  }
   search(scopeId: string, query: string): Promise<KnowledgeSearch> {
     return this.forward(scopeId, 'search', [scopeId, query]);
   }

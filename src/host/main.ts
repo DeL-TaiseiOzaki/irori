@@ -516,7 +516,7 @@ app
     }
     // Where each vault's agents keep their scratch, rather than the system's temporary folder.
     const work = new WorkFolders(files);
-    const agentPaths = new AgentPaths({ files, you, workspaces: () => workspaces.list() });
+    const agentPaths = new AgentPaths({ files, you, remote, workspaces: () => workspaces.list() });
     agents.startWorkCleanup();
     agents.describeWorkFolder = async (scopeId) => (await work.folder(scopeId)).path;
     agents.workspaceContains = async (workspaceId, scopeId) =>

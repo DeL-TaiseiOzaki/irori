@@ -99,7 +99,10 @@ await writeFile(path.join(local, 'Knowledge_Base', 'here.md'), '# Here\n');
 const home = await files.register(local, 'Home', 'personal');
 await new WorkspaceService(files).save('Lab', [home.scopeId]);
 // The vault agent's column is where its agent would be asked.
-await new SettingsService(files.dataDir).save({ vaultAgent: true });
+await new SettingsService(files.dataDir).save({
+  vaultAgent: true,
+  yourAi: { agent: 'antigravity', models: {} },
+});
 await chooseJapanese(files.dataDir);
 const env = {
   ...process.env,
@@ -478,13 +481,11 @@ try {
   await expect(column.getByRole('note')).toContainText('Lab server');
   await expect(column.getByRole('note')).toHaveAttribute('title', /Lab server/);
   await column.getByLabel('エージェント', { exact: true }).selectOption('antigravity');
-  await column
-    .getByLabel('エージェントへの指示')
-    .fill('run: echo from-the-column > made-there.txt');
+  const instruction =
+    "run: echo from-the-column > made-there.txt && echo '[Labels](contents/datasets/labels.md#L1)'";
+  await column.getByLabel('エージェントへの指示').fill(instruction);
   await column.getByRole('button', { name: '送信', exact: true }).click();
-  await expect(column.locator('.message.user')).toHaveText([
-    'run: echo from-the-column > made-there.txt',
-  ]);
+  await expect(column.locator('.message.user')).toHaveText([instruction]);
   await expect
     .poll(() => readFile(path.join(notes, 'made-there.txt'), 'utf8').catch(() => ''), {
       timeout: 30_000,
@@ -493,6 +494,9 @@ try {
   await expect(column.getByRole('button', { name: '停止', exact: true })).toHaveCount(0, {
     timeout: 30_000,
   });
+  // A relative path from the remote agent opens through that vault's connection.
+  await column.locator('.path-link').filter({ hasText: 'Labels' }).click();
+  await expect(editor).toContainText('Kept on the host beside the vault.');
   // The conversation is listed from its host.
   await column.getByRole('button', { name: '履歴', exact: true }).click();
   await expect(column.locator('.history-row')).toHaveCount(1);
@@ -545,6 +549,29 @@ try {
   expect(remoteBox.y).toBeGreaterThanOrEqual(bounds.y);
   expect(remoteBox.y + remoteBox.height).toBeLessThanOrEqual(bounds.y + bounds.height);
   await page.screenshot({ path: 'test-results/remote-hosts-mapping.png' });
+
+  // The irori agent repeats an absolute path from the host in a Markdown link.
+  const island = page.getByRole('complementary', { name: 'irori agent', exact: true });
+  await island.getByRole('button', { name: 'irori agent を用意する' }).click();
+  await writeFile(path.join(notes, 'data.bin'), 'remote data');
+  await island
+    .getByLabel('irori agent への指示')
+    .fill(
+      `run: echo '[Remote file](${pathToFileURL(welcomeFile).href}#L3) [Labels](contents/datasets/labels.md) [Data](notes/data.bin)'`,
+    );
+  await island.getByRole('button', { name: '送信', exact: true }).click();
+  await island.locator('.path-link').filter({ hasText: 'Remote file' }).click();
+  const reading = page.getByRole('region', { name: 'ファイル', exact: true });
+  await expect(reading.locator('.ProseMirror')).toContainText('This note lives on the SSH host.');
+  await expect(island).toBeVisible();
+  // Without a vault name, choose the host before sending it the relative path.
+  await island.locator('.path-link').filter({ hasText: 'Labels' }).click();
+  await island.getByRole('button', { name: 'Remote notes (Lab server) で探す' }).click();
+  await expect(reading.locator('.ProseMirror')).toContainText('Kept on the host beside the vault.');
+  await island.locator('.path-link').filter({ hasText: 'Data' }).click();
+  await expect
+    .poll(() => readFile(path.join(downloads, 'data.bin'), 'utf8').catch(() => ''))
+    .toBe('remote data');
 } catch (error) {
   await (await app.firstWindow()).screenshot({ path: 'test-results/remote-hosts-failure.png' });
   throw error;

@@ -416,6 +416,7 @@ try {
   // Codex writes every file it names as a link to its absolute path, in `<…>` when it has spaces.
   await pathLinks.filter({ hasText: 'My Note.md' }).click();
   await expect(page.locator('.ProseMirror')).toContainText('Spaced note');
+  await expect(page.locator('.message-link-error')).toHaveCount(0);
   // A file outside every folder is the host's to refuse, in words and not as a web address.
   await pathLinks.filter({ hasText: 'outside.md' }).click();
   await expect(page.locator('.message-link-error')).toHaveText(
