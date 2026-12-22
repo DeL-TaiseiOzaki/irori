@@ -591,7 +591,7 @@ try {
   assert.equal(savedConversation.events.length, 0); // No native prompt has been submitted.
   await restored
     .getByLabel('送信待ち', { exact: true })
-    .getByRole('button', { name: /を削除$/ })
+    .getByRole('button', { name: '送信待ち 1 を取消', exact: true })
     .click();
   await expect(restored.getByLabel('送信待ち', { exact: true })).toHaveCount(0);
   await application.close();

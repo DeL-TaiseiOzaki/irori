@@ -88,7 +88,8 @@ try {
   await page.getByLabel('エージェントへの指示').fill('取り消す指示');
   await page.getByRole('button', { name: '送信待ちに追加', exact: true }).click();
   await expect(inHistory).toContainText('送信待ち 1');
-  await page.getByRole('button', { name: /送信待ち .* を削除/ }).click();
+  await expect(page.getByRole('button', { name: '送信待ち 1 を今すぐ送る' })).toBeVisible();
+  await page.getByRole('button', { name: '送信待ち 1 を取消' }).click();
   await expect(inHistory).not.toContainText('送信待ち');
   await historyButton.click();
   await page.getByLabel('エージェントへの指示').fill('second turn');

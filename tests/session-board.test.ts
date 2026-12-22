@@ -226,6 +226,8 @@ test('A run’s events give its request, its asks, its sub-agents and its end', 
   // A permission's ask carries what it would do; a question's, what it asks.
   assert.equal(live.ask, 'Allow Bash?\nls -la');
   assert.equal(live.changedAt, 2);
+  // "Send now" adds words to this same run while its permission is still open.
+  assert.deepEqual(foldSession(live, event({ role: 'user', text: 'Also check links' }), 3), live);
   assert.equal(
     foldSession(
       live,
@@ -369,6 +371,28 @@ test('The board puts each conversation in its lane and a hand-off under its make
   assert.equal(maker.children[0].request, 'handed');
   assert.equal(boardCards(lanes).length, 8);
   assert.ok(!boardCards(lanes).some((item) => item.id === 'history' || item.id === 'looked'));
+});
+
+test('A failed or stopped run needs attention until its paused queue is dealt with', () => {
+  for (const outcome of ['failed', 'cancelled'] as const) {
+    const run = fold([event({ role: 'user' }), event({ type: 'done', outcome })]);
+    const input = { live: { a: run }, open: new Set(['a']), seen: { a: 2 } };
+    const lanes = sessionBoard({ ...input, rows: [row('a', { queued: 1 })] });
+    assert.equal(lanes.attention[0]?.state, outcome === 'failed' ? 'failed' : 'stopped');
+    assert.equal(sessionBoard({ ...input, rows: [row('a')] }).open[0]?.state, 'idle');
+  }
+});
+
+test('A waiting hand-off brings its running parent to attention until the answer', () => {
+  const asking = event({ type: 'question', requestId: 'q' });
+  const rows = [row('parent', { running: true }), row('child', { handedBy: 'parent' })];
+  const input = { rows, open: new Set<string>(), seen: {}, live: { child: fold([asking]) } };
+  const lanes = sessionBoard(input);
+  assert.equal(lanes.attention[0]?.state, 'running');
+  assert.equal(lanes.attention[0]?.children[0].state, 'waiting');
+  assert.equal(lanes.working.length, 0);
+  input.live.child = foldSession(input.live.child, event({ resolved: 'q' }), 2);
+  assert.equal(sessionBoard(input).working[0]?.id, 'parent');
 });
 
 test('A hand-off that waits brings the conversation that made it, even when idle', () => {

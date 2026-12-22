@@ -1,3 +1,5 @@
+import { promptLimit } from '../src/domain/conversation';
+
 /**
  * The task the irori agent hands a vault agent.
  */
@@ -12,7 +14,7 @@
  * Channel: the request text; the run's words go back as the command's output.
  */
 export function handedTask(task: string, definition?: { file: string; instructions: string }) {
-  return [
+  const prompt = [
     'irori: the irori agent handed you this task. Finish with a short report: what you did, and every file you created or changed, as paths inside this vault.',
     ...(definition
       ? [
@@ -21,4 +23,9 @@ export function handedTask(task: string, definition?: { file: string; instructio
       : []),
     task,
   ].join('\n\n');
+  if (prompt.length > promptLimit)
+    throw Error(
+      `The task and hand-off instructions${definition ? ` (including ${definition.file})` : ''} exceed the ${promptLimit}-character limit by ${prompt.length - promptLimit}.`,
+    );
+  return prompt;
 }

@@ -105,7 +105,8 @@ skill. Choosing one and sending prepends its instructions to the request, states
 that they come from this KB's schema layer at a named path, and leaves the
 user's own words last. The prompt tells every harness to resolve relative paths
 in those instructions from that skill's package directory. The conversation
-records which skill ran.
+records which skill ran. Once the request is sent or queued, the selector
+returns to なし. A failed send keeps the selection for a retry.
 
 The selector is one of the window's items
 ([ADR 059](decisions/059-the-window-shows-the-work.md)): on from the start, and

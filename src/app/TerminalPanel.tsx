@@ -74,8 +74,11 @@ export default function TerminalPanel({
 
   useEffect(() => {
     let disposed = false;
-    let current: TerminalSession | undefined;
-    const early: TerminalEvent[] = [];
+    let early: TerminalEvent[] | undefined = [];
+    // The shell can exit while a resize or output acknowledgement is in flight.
+    const reportLive = (error: unknown) => {
+      if (!disposed && session.current) report(error);
+    };
     const term = new Terminal({
       fontFamily: "'Geist Mono', 'Cascadia Mono', Menlo, Consolas, monospace",
       fontSize: 13,
@@ -111,10 +114,11 @@ export default function TerminalPanel({
     });
     // xterm handles escape sequences and paste. No terminal output enters HTML or URL handlers.
     const receive = (event: TerminalEvent) => {
-      if (!current || event.id !== current.id || disposed) return;
+      if (disposed || event.id !== session.current?.id) return;
       if (event.type === 'data') {
         term.write(event.data, () => {
-          if (!disposed) void host.acknowledgeTerminal(event.id, event.data.length).catch(report);
+          if (session.current?.id === event.id)
+            void host.acknowledgeTerminal(event.id, event.data.length).catch(reportLive);
         });
       } else {
         setRunning(false);
@@ -126,7 +130,7 @@ export default function TerminalPanel({
     };
     const unsubscribe = hostEvents.onEvent((message) => {
       if (message.type !== 'terminal') return;
-      if (!current) early.push(message.event);
+      if (early) early.push(message.event);
       else receive(message.event);
     });
     const input = term.onData((data) => {
@@ -135,7 +139,8 @@ export default function TerminalPanel({
     const resize = () => {
       if (disposed || !container.current?.clientWidth) return;
       fit.fit();
-      if (current) void host.resizeTerminal(current.id, term.cols, term.rows).catch(report);
+      if (session.current)
+        void host.resizeTerminal(session.current.id, term.cols, term.rows).catch(reportLive);
     };
     const observer = new ResizeObserver(resize);
     observer.observe(container.current!);
@@ -155,14 +160,15 @@ export default function TerminalPanel({
         throw Error(t('使用できるシェルが見つかりません。', 'No usable shell was found.'));
       setSelected(shell.id);
       fit.fit();
-      current = await host.openTerminal(space.scopeId, shell.id, term.cols, term.rows);
+      const current = await host.openTerminal(space.scopeId, shell.id, term.cols, term.rows);
       if (disposed) {
         await host.closeTerminal(current.id);
         return;
       }
       session.current = current;
       setRunning(true);
-      early.splice(0).forEach(receive);
+      early.forEach(receive);
+      early = undefined;
       term.focus();
     })()
       .catch((error) => {
@@ -180,8 +186,8 @@ export default function TerminalPanel({
       input.dispose();
       terminal.current = undefined;
       term.dispose();
+      if (session.current) void host.closeTerminal(session.current.id).catch(report);
       session.current = undefined;
-      if (current) void host.closeTerminal(current.id);
     };
     // A shell selection takes effect only on the explicit Open action after exit.
   }, [space.scopeId, generation]);

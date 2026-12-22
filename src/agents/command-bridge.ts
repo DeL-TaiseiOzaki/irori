@@ -31,6 +31,7 @@ export async function loopbackServer(
   const token = randomBytes(24).toString('hex');
   const server = http.createServer((request, response) => {
     let body = '';
+    request.setEncoding('utf8');
     request.on('data', (chunk) => {
       body = (body + chunk).slice(0, limit);
     });
