@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { checkWorkReport, hasSavedResult } from '../src/agents/work-report';
+import { checkWorkReport, hasSavedResult, inspectWorkReport } from '../src/agents/work-report';
 
 async function fixture(t: TestContext) {
   const dir = await mkdtemp(path.join(tmpdir(), 'irori report '));
@@ -24,6 +24,7 @@ async function fixture(t: TestContext) {
     schema,
     unsafe: (text: string) => checkWorkReport(text, options),
     saved: (text: string) => hasSavedResult(text, options),
+    inspect: (text: string) => inspectWorkReport(text, options),
   };
 }
 
@@ -82,9 +83,10 @@ test('Check direct Markdown and HTML dependencies relative to the reported docum
 });
 
 test('A corrected report must name a durable file in an authorized root', async (t) => {
-  const { dir, root, schema, scratch, unsafe, saved } = await fixture(t);
+  const { dir, root, schema, scratch, unsafe, saved, inspect } = await fixture(t);
   await writeFile(path.join(schema, 'draft.md'), '# Draft');
-  assert.equal(await unsafe('[report](<' + path.join(schema, 'draft.md') + '>)'), true);
+  assert.equal(await unsafe('[report](<' + path.join(schema, 'draft.md') + '>)'), false);
+  assert.equal(await saved('[report](<' + path.join(schema, 'draft.md') + '>)'), false);
   await writeFile(path.join(root, 'AGENTS.md'), '# Schema');
   await writeFile(path.join(scratch, 'report.pdf'), '');
   await writeFile(path.join(root, 'report.pdf'), '');
@@ -97,6 +99,9 @@ test('A corrected report must name a durable file in an authorized root', async 
     '[work](contents/work/abc.txt)',
   ])
     assert.equal(await saved(reply), false, reply);
+  assert.equal((await inspect('[Missing](missing.md)')).missing, true);
+  assert.equal((await inspect('`work-report.ts` checked, no changes.')).missing, false);
+  assert.equal((await inspect('[Schema](AGENTS.md)')).missing, false);
   const outer = path.join(dir, 'other');
   await mkdir(outer);
   await writeFile(path.join(outer, 'data.md'), '[private](../Lab/contents/work/private.pdf)');
@@ -105,6 +110,61 @@ test('A corrected report must name a durable file in an authorized root', async 
   await symlink(outer, path.join(root, 'alias'), process.platform === 'win32' ? 'junction' : 'dir');
   assert.equal(await unsafe('[Linked](alias/data.md)'), false);
   assert.equal(await saved('[Linked](alias/data.md)'), false);
+  assert.equal((await inspect('[Linked](alias/data.md)')).missing, true);
+});
+
+test('Persistent files in the irori agent folder are durable, while temporary links stay unsafe', async (t) => {
+  const { schema, scratch, inspect } = await fixture(t);
+  const daily = path.join(schema, 'records', 'daily', '2026-12-22.md');
+  const latest = path.join(schema, 'records', 'code-sync', 'runs', 'latest.json');
+  const routine = path.join(schema, 'routines', 'sync', 'routine.yaml');
+  const plan = path.join(schema, 'plans', 'roadmap.md');
+  await mkdir(path.dirname(daily), { recursive: true });
+  await mkdir(path.dirname(latest), { recursive: true });
+  await mkdir(path.dirname(routine), { recursive: true });
+  await mkdir(path.dirname(plan), { recursive: true });
+  await writeFile(daily, '# Daily record\n');
+  await writeFile(latest, '{"ok":true}\n');
+  await writeFile(routine, 'name: sync\n');
+  await writeFile(plan, '# Plan\n');
+
+  for (const file of [daily, latest, routine, plan]) {
+    const asUrl = await inspect(`[file](${pathToFileURL(file).href})`);
+    assert.deepEqual(asUrl, { unsafe: false, saved: false, durable: true, missing: false }, file);
+    const asAbs = await inspect(`Updated \`${file}\``);
+    assert.deepEqual(asAbs, { unsafe: false, saved: false, durable: true, missing: false }, file);
+  }
+
+  // A nonexistent absolute path inside the irori agent folder is flagged as missing.
+  const missingRecord = path.join(schema, 'records', 'daily', 'missing.md');
+  assert.deepEqual(await inspect(`[missing](${pathToFileURL(missingRecord).href})`), {
+    unsafe: false,
+    saved: false,
+    durable: false,
+    missing: true,
+  });
+
+  // A persistent document in the irori agent folder that links directly into temporary work stays unsafe.
+  await writeFile(daily, `[chart](${pathToFileURL(path.join(scratch, 'chart.png')).href})\n`);
+  assert.equal((await inspect(`[daily](${pathToFileURL(daily).href})`)).unsafe, true);
+
+  // Temporary work inside or beside the irori agent folder remains unsafe.
+  const nestedWork = path.join(schema, 'work');
+  const nestedScratch = path.join(nestedWork, '.irori-sessions', 'abc');
+  await mkdir(nestedScratch, { recursive: true });
+  const tempFile = path.join(nestedScratch, 'out.md');
+  await writeFile(tempFile, 'temp');
+  assert.equal(
+    (
+      await inspectWorkReport(`[temp](${pathToFileURL(tempFile).href})`, {
+        schema,
+        scratch: nestedScratch,
+        roots: [],
+        workFolders: [nestedWork],
+      })
+    ).unsafe,
+    true,
+  );
 });
 
 test('Only absolute paths inside one handed SSH vault go back to that host', async (t) => {
