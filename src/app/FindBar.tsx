@@ -191,7 +191,7 @@ export function FindScope({
 
   // The keys are taken before an editor sees them, so the source view's own search
   // panel never opens over the file. They act only while the file is on show and
-  // nothing modal is over it; the terminal keeps Ctrl+F for the shell.
+  // nothing modal is over it. The terminal and agent columns keep their own keys.
   const keys = useRef<(event: KeyboardEvent) => void>(() => {});
   keys.current = (event) => {
     if (
@@ -200,7 +200,10 @@ export function FindScope({
     )
       return;
     const target = event.target as Element | null;
-    if (target?.closest?.('.terminal-panel, dialog') || document.querySelector('dialog[open]'))
+    if (
+      target?.closest?.('.terminal-panel, .agent-panel, dialog') ||
+      document.querySelector('dialog[open]')
+    )
       return;
     const command = mac() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
     const letter = event.key.toLowerCase();

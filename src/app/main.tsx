@@ -2011,6 +2011,8 @@ function App() {
   // The shortcuts read the latest render's state; the listener itself is added once.
   const onKey = useRef<(e: KeyboardEvent) => void>(() => {});
   onKey.current = (e: KeyboardEvent) => {
+    // Let a modal handle its own keys without changing the workspace behind it.
+    if ((!e.metaKey && !e.ctrlKey) || document.querySelector('dialog[open]')) return;
     // Ctrl+` opens and closes the terminal, from inside it too.
     if (e.ctrlKey && e.key === '`' && !startup) {
       e.preventDefault();
@@ -2020,7 +2022,6 @@ function App() {
     if ((e.target as HTMLElement).closest('.terminal-panel')) return;
     // New file beside the document, or in the vault's own files from home.
     if (
-      (e.metaKey || e.ctrlKey) &&
       e.code === 'KeyN' &&
       !e.shiftKey &&
       !e.altKey &&
@@ -2030,8 +2031,7 @@ function App() {
       level === 'brain' &&
       active &&
       !gitBusy &&
-      !connecting &&
-      !document.querySelector('dialog[open]')
+      !connecting
     ) {
       e.preventDefault();
       const beside =
@@ -2047,17 +2047,16 @@ function App() {
       act.createIn(active, directory, 'file');
       return;
     }
-    if ((e.metaKey || e.ctrlKey) && e.key === 's') {
+    if (e.key === 's') {
       e.preventDefault();
       void save();
     }
-    if ((e.metaKey || e.ctrlKey) && e.key === 'k' && !startup && !searchOpen) {
+    if (e.key === 'k' && !startup && !searchOpen) {
       e.preventDefault();
       openSearch();
     }
     // Ctrl/⌘+Shift+B takes the session board off the window or brings it back.
     if (
-      (e.metaKey || e.ctrlKey) &&
       e.shiftKey &&
       !e.altKey &&
       !e.defaultPrevented &&
@@ -2070,14 +2069,7 @@ function App() {
       showBoard(!currentWindowItems().sessions);
     }
     // Ctrl/⌘+Shift+E, A and P fold the vault panel, the agents and the page in a vault.
-    if (
-      (e.metaKey || e.ctrlKey) &&
-      e.shiftKey &&
-      !e.altKey &&
-      !e.defaultPrevented &&
-      !startup &&
-      level === 'brain'
-    ) {
+    if (e.shiftKey && !e.altKey && !e.defaultPrevented && !startup && level === 'brain') {
       const fold = { KeyE: toggleBrain, KeyA: toggleDock, KeyP: togglePage }[e.code];
       if (fold) {
         e.preventDefault();
@@ -2086,7 +2078,6 @@ function App() {
     }
     // And Ctrl/⌘+Shift+A and P the agents and the main part beside them in irori mode.
     if (
-      (e.metaKey || e.ctrlKey) &&
       e.shiftKey &&
       !e.altKey &&
       !e.defaultPrevented &&

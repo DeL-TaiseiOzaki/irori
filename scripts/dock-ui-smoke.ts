@@ -179,8 +179,36 @@ try {
   // Closing a later column keeps the first; the second column's draft stays on the device.
   await columns.nth(1).getByRole('button', { name: 'この列を閉じる' }).click();
   await expect(columns).toHaveCount(1);
-  // A narrow workspace gives the page the tree's width without restarting the agent.
+  // The note's find shortcuts leave a composer draft and its focus alone (#807).
   await first.fill('縮小中の下書き');
+  for (const key of ['ControlOrMeta+f', 'ControlOrMeta+g', 'F3']) {
+    await page.keyboard.press(key);
+    await expect(page.locator('.find-bar')).toBeHidden();
+    await expect(first).toBeFocused();
+  }
+
+  // Settings owns the keyboard. Workspace keys cannot change the layout or
+  // stack a search dialog on top of it (#801).
+  await page.keyboard.press('ControlOrMeta+,');
+  const settings = page.getByRole('dialog', { name: '設定', exact: true });
+  await expect(settings).toBeVisible();
+  for (const key of ['KeyE', 'KeyA', 'KeyP', 'KeyB'])
+    await page.keyboard.press(`ControlOrMeta+Shift+${key}`);
+  await page.keyboard.press('Control+Backquote');
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(page.locator('dialog[open]')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(settings).toBeHidden();
+  await expect(page.getByRole('button', { name: 'ツリー', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(agents).toHaveAttribute('aria-pressed', 'true');
+  await expect(showPage).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.session-board')).toBeVisible();
+  await expect(page.locator('.terminal-panel')).toHaveCount(0);
+
+  // A narrow workspace gives the page the tree's width without restarting the agent.
   const composer = await first.elementHandle();
   const resizeWindow = (w: number) =>
     app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setSize(w, 900), w);
