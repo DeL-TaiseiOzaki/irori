@@ -772,7 +772,7 @@ export function Startup({
                 void save();
               }}
             >
-              <label className="start-name">
+              <label className="start-name field-frame">
                 <span>{t('名前', 'Name')}</span>
                 <input
                   aria-label={t('ワークスペース名', 'Workspace name')}

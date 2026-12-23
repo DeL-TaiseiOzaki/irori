@@ -1534,7 +1534,7 @@ function SettingsSheet({
         <div className="settings-side-head">
           <h2>{t('設定', 'Settings')}</h2>
         </div>
-        <label className="settings-filter">
+        <label className="settings-filter field-frame">
           <Icon name="search" size={14} />
           <input
             type="search"

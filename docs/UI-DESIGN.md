@@ -38,7 +38,8 @@ hold, but their values are Astryx's.
   - A running mark is an `aria-hidden` `Spinner` beside its words, and an
     empty page is `EmptyState`.
   - Native fields take Astryx's input look from `style.css`; do not style a
-    field's border, radius or focus ring in a component.
+    field's border, radius or focus ring in a component. A field framed with
+    its icon or tools sits bare in a `field-frame`, which draws the one ring.
 - **Overlays** (0.3.7).
   - Menus are `DropdownMenu` with `DropdownMenuItem` and their groups, radios
     and checkbox. A trigger is given through `renderTrigger`.

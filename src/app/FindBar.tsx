@@ -247,7 +247,7 @@ export function FindScope({
       >
         {open && (
           <>
-            <div className="find-field">
+            <div className="find-field field-frame">
               <Icon name="search" size={14} className="find-icon" />
               <input
                 ref={input}

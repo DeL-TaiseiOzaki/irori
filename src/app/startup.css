@@ -371,13 +371,7 @@
 .start-name input {
   flex: 1;
   min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
   font-size: 14px;
-}
-.start-name input:focus-visible {
-  outline: 0;
 }
 .start .start-submit {
   display: inline-flex;

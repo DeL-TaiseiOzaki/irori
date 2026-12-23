@@ -1056,9 +1056,6 @@
 }
 .composer textarea {
   resize: none;
-  border: 0;
-  outline: 0;
-  background: transparent;
   padding: 4px 3px 2px;
   width: 100%;
   min-height: 56px;

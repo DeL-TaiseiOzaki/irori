@@ -716,7 +716,7 @@ function OverviewComposer({
   }
   return (
     <form
-      className="overview-composer"
+      className="overview-composer field-frame"
       onSubmit={(event) => {
         event.preventDefault();
         void send();

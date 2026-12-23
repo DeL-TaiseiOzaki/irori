@@ -1121,6 +1121,7 @@ label:focus-within > .file-button {
   font-weight: 650;
 }
 .settings-filter {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -1137,12 +1138,8 @@ label:focus-within > .file-button {
 .settings-filter > input {
   flex: 1;
   min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
   color: var(--tx);
   font-size: 12.5px;
-  outline: none;
 }
 .settings-filter > input::-webkit-search-cancel-button {
   display: none;

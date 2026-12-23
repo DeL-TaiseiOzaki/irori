@@ -1364,7 +1364,7 @@ export function AgentColumn({
           </div>
         )}
         <div
-          className="composer-box"
+          className="composer-box field-frame"
           // Files are taken only while the attach button is on: otherwise a drag is refused (#986).
           onDragOver={ready && !sending ? attachments.onDragOver : undefined}
           onDrop={ready && !sending ? attachments.onDrop : undefined}

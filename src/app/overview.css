@@ -433,15 +433,9 @@
   resize: none;
   min-height: 54px;
   padding: 4px 2px;
-  border: 0;
-  background: none;
-  box-shadow: none;
   color: var(--tx);
   font: inherit;
   font-size: 13px;
-}
-.overview-composer textarea:focus {
-  outline: none;
 }
 .overview-composer > footer {
   display: flex;

@@ -292,12 +292,7 @@ button.save-state > i {
   min-width: 40px;
   height: 28px;
   padding: 0 4px;
-  border: 0;
-  background: none;
   font-size: 13px;
-}
-.find-field input:focus-visible {
-  outline: none;
 }
 .find-field input.missing {
   color: var(--danger);
