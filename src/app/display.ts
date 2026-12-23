@@ -42,14 +42,15 @@ export function sinceWords(at: number, now = Date.now()) {
 }
 
 /** Sends on Enter; Shift+Enter breaks the line, and Enter that ends IME composition only confirms it. */
-export const sendOnEnter = (send: () => void) => (event: KeyboardEvent<HTMLTextAreaElement>) => {
-  if (
-    event.key === 'Enter' &&
-    !event.shiftKey &&
-    !event.nativeEvent.isComposing &&
-    event.keyCode !== 229
-  ) {
-    event.preventDefault();
-    send();
-  }
-};
+export const sendOnEnter =
+  (send: () => void) => (event: KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>) => {
+    if (
+      event.key === 'Enter' &&
+      !event.shiftKey &&
+      !event.nativeEvent.isComposing &&
+      event.keyCode !== 229
+    ) {
+      event.preventDefault();
+      send();
+    }
+  };

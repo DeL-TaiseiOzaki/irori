@@ -126,8 +126,9 @@ try {
       await expect(page.locator('.ProseMirror')).toContainText('Other note');
     }
     await page.locator('.request').getByRole('button', { name: '拒否', exact: true }).click();
+    // Enter in a one-line answer answers it.
     await page.getByLabel('Fixture answer', { exact: true }).fill('Choice');
-    await page.getByRole('button', { name: '回答する', exact: true }).click();
+    await page.getByLabel('Fixture answer', { exact: true }).press('Enter');
     await expect(page.locator('.message.done').last()).toContainText('完了');
     if (agent === 'codex') {
       await expect(page.locator('.message.done')).toHaveCount(2);

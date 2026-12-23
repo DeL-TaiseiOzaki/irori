@@ -25,6 +25,7 @@ import { t } from '../domain/i18n';
 import { outcomeState, runStateWords } from '../domain/run-state';
 import { Icon } from './Icon';
 import { Button } from './controls';
+import { sendOnEnter } from './display';
 import { BrainTile } from './BrainTile';
 import { useLanguage } from './useLanguage';
 import { PathBase } from './path-links';
@@ -100,6 +101,7 @@ function QuestionField({
   draft,
   onChange,
   onPick,
+  onSubmit,
 }: {
   question: Question;
   /** Shown when the request asks more than one question. */
@@ -108,6 +110,8 @@ function QuestionField({
   onChange: (draft: Draft) => void;
   /** A single choice was picked: the request may be answered at once. */
   onPick?: (label: string) => void;
+  /** Enter in a one-line answer: as the answer button. */
+  onSubmit: () => void;
 }) {
   const options = q.options ?? [];
   const preview = options.find((o) => o.preview && draft.chosen.includes(o.label))?.preview;
@@ -134,6 +138,7 @@ function QuestionField({
         type={q.secret ? 'password' : 'text'}
         autoComplete="off"
         onChange={(e) => onChange({ ...draft, own: e.target.value })}
+        onKeyDown={sendOnEnter(onSubmit)}
       />
     );
   };
@@ -255,6 +260,7 @@ export function AgentRequest({
     );
   const target = eventTarget(event.details);
   const answers = questions ? draftAnswers(questions, drafts) : undefined;
+  const answerable = !!questions && questionsAnswered(questions, answers!);
   // One question with one choice to make is answered by making it, as in Claude Code.
   const quick =
     questions?.length === 1 &&
@@ -290,6 +296,9 @@ export function AgentRequest({
           draft={drafts[q.id] ?? emptyDraft}
           onChange={(draft) => setDrafts((all) => ({ ...all, [q.id]: draft }))}
           onPick={quick ? (label) => void reply(true, { [q.id]: label }) : undefined}
+          onSubmit={() => {
+            if (answerable) void reply(true, answers);
+          }}
         />
       ))}
       <details className="request-details">
@@ -306,7 +315,7 @@ export function AgentRequest({
           <Button
             variant="primary"
             label={questions ? t('回答する', 'Answer') : t('今回のみ許可', 'Allow this time')}
-            disabled={sending || (!!questions && !questionsAnswered(questions, answers!))}
+            disabled={sending || (!!questions && !answerable)}
             onClick={() => void reply(true, answers)}
           />
         )}
