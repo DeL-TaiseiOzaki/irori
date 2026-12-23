@@ -1,5 +1,13 @@
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { t } from '../domain/i18n';
 import { agentIds, agentNames, type AgentId } from '../domain/types';
 import { agentAccessOptions } from '../domain/agent-access';
@@ -14,6 +22,7 @@ import {
 import {
   agentDraft,
   draftFromYaml,
+  formProblems,
   parseRoutine,
   routineSteps,
   runDraft,
@@ -37,6 +46,13 @@ const host = window.irori;
 export type EditorTarget =
   | { kind: 'create'; owners: { id: string; name: string; kind: Routine['owner'] }[] }
   | { kind: 'edit'; ref: RoutineRef; name: string; owner: Routine['owner']; path?: string };
+
+/** What stops the routine at one of the form's fields: its attributes, and the words beside it. */
+type FieldCheck = {
+  attributes: { 'aria-invalid'?: true; 'aria-describedby'?: string };
+  onBlur: () => void;
+  note: ReactNode;
+};
 
 /** One of a few choices as pressed buttons. */
 function Choice<T extends string>({
@@ -152,17 +168,20 @@ function RunFields({
   step,
   files,
   secrets,
+  check,
   onChange,
   onEnterSecret,
 }: {
   step: RunDraft;
   files: string[];
   secrets?: SecretList;
+  check: (key: string) => FieldCheck;
   onChange: (step: RunDraft) => void;
   onEnterSecret: (name: string) => void;
 }) {
   const options = useId();
   const mode = step.file !== undefined ? 'file' : 'command';
+  const run = check('run');
   return (
     <>
       <div className="routine-draft-run">
@@ -189,6 +208,8 @@ function RunFields({
             spellCheck={false}
             value={step.command ?? ''}
             onChange={(event) => onChange({ ...step, command: event.target.value })}
+            onBlur={run.onBlur}
+            {...run.attributes}
           />
         ) : (
           <>
@@ -200,6 +221,8 @@ function RunFields({
               spellCheck={false}
               value={step.file ?? ''}
               onChange={(event) => onChange({ ...step, file: event.target.value })}
+              onBlur={run.onBlur}
+              {...run.attributes}
             />
             <datalist id={options}>
               {files.map((file) => (
@@ -209,12 +232,14 @@ function RunFields({
           </>
         )}
       </div>
+      {run.note}
       <StepSecrets
         names={step.secrets}
         list={secrets}
         onChange={(names) => onChange({ ...step, secrets: names })}
         onEnter={onEnterSecret}
       />
+      {check('secrets').note}
     </>
   );
 }
@@ -223,13 +248,20 @@ function AgentFields({
   step,
   owner,
   vaults,
+  check,
   onChange,
 }: {
   step: AgentDraft;
   owner: Routine['owner'];
   vaults: string[];
+  check: (key: string) => FieldCheck;
   onChange: (step: AgentDraft) => void;
 }) {
+  const prompt = check('prompt');
+  const handedTo = check('vaults');
+  const cli = check('cli');
+  const access = check('access');
+  const model = check('model');
   const accesses = step.cli ? agentAccessOptions(step.cli) : (['default', 'full-access'] as const);
   const handed = step.vaults === undefined ? 'none' : step.vaults === 'all' ? 'all' : 'some';
   const named = Array.isArray(step.vaults) ? step.vaults : [];
@@ -237,18 +269,22 @@ function AgentFields({
   return (
     <>
       <textarea
-        aria-label={t('プロンプト', 'Prompt')}
-        placeholder={t('エージェントへの指示', 'What the agent does')}
+        aria-label={t('エージェントへの指示', 'Instruction to the agent')}
+        placeholder={t('エージェントへの指示', 'Instruction to the agent')}
         rows={4}
         value={step.prompt}
         onChange={(event) => onChange({ ...step, prompt: event.target.value })}
+        onBlur={prompt.onBlur}
+        {...prompt.attributes}
       />
+      {prompt.note}
       <div className="routine-draft-options">
         {owner === 'irori' && (
           <label>
             {t('渡す vault', 'Vaults')}
             <select
               value={handed}
+              {...handedTo.attributes}
               onChange={(event) => {
                 const next = event.target.value;
                 onChange({
@@ -270,6 +306,7 @@ function AgentFields({
             {t('アクセス', 'Access')}
             <select
               value={step.access}
+              {...access.attributes}
               onChange={(event) =>
                 onChange({ ...step, access: event.target.value as AgentDraft['access'] })
               }
@@ -286,6 +323,7 @@ function AgentFields({
           CLI
           <select
             value={step.cli ?? ''}
+            {...cli.attributes}
             onChange={(event) => {
               const cli = (event.target.value || undefined) as AgentId | undefined;
               // A CLI without full access takes the standard mode.
@@ -310,10 +348,15 @@ function AgentFields({
               spellCheck={false}
               value={step.model ?? ''}
               onChange={(event) => onChange({ ...step, model: event.target.value || undefined })}
+              onBlur={model.onBlur}
+              {...model.attributes}
             />
           </label>
         )}
       </div>
+      {access.note}
+      {cli.note}
+      {model.note}
       {owner === 'irori' && <p className="routine-access">{iroriStepNotice()}</p>}
       {handed === 'some' && (
         <div className="routine-draft-vaults" role="group" aria-label={t('渡す vault', 'Vaults')}>
@@ -333,6 +376,7 @@ function AgentFields({
           ))}
         </div>
       )}
+      {handedTo.note}
     </>
   );
 }
@@ -345,6 +389,7 @@ function StepCard({
   vaults,
   files,
   secrets,
+  check,
   onChange,
   onMove,
   onRemove,
@@ -357,6 +402,8 @@ function StepCard({
   vaults: string[];
   files: string[];
   secrets?: SecretList;
+  /** A field of this step by its key in `routine.yaml`, or the step as a whole by none. */
+  check: (key?: string) => FieldCheck;
   onChange: (step: StepDraft) => void;
   onMove: (by: -1 | 1) => void;
   onRemove: () => void;
@@ -409,12 +456,14 @@ function StepCard({
           step={step}
           files={files}
           secrets={secrets}
+          check={check}
           onChange={onChange}
           onEnterSecret={onEnterSecret}
         />
       ) : (
-        <AgentFields step={step} owner={owner} vaults={vaults} onChange={onChange} />
+        <AgentFields step={step} owner={owner} vaults={vaults} check={check} onChange={onChange} />
       )}
+      {check().note}
     </li>
   );
 }
@@ -487,15 +536,49 @@ export function RoutineEditor({
     () => (view === 'form' && draft ? yamlFromDraft(draft, kind, base || undefined) : (text ?? '')),
     [view, draft, kind, base, text],
   );
-  const parsed = useMemo(() => parseRoutine(current, kind, view === 'form'), [current, kind, view]);
-  // What stops the routine is said once there is something to judge: a routine being edited,
-  // or a new one once it is no longer as it opened.
+  const parsed = useMemo(() => parseRoutine(current, kind), [current, kind]);
+  const problems = useMemo(
+    () => (view === 'form' ? formProblems(current, kind) : {}),
+    [current, kind, view],
+  );
+  // What stops the routine is said once there is something to judge: in a routine being
+  // edited, and after 作成; in the form, beside a field the person has left, and in the text,
+  // below it once it is no longer as it opened.
+  const [revealed, setRevealed] = useState(!!editing);
+  const [left, setLeft] = useState<string[]>([]);
   const [opened, setOpened] = useState<string>();
   if (view && opened === undefined) setOpened(current);
   const problem =
-    'problem' in parsed && (editing || (opened !== undefined && current !== opened))
+    view === 'yaml' &&
+    'problem' in parsed &&
+    (revealed || (opened !== undefined && current !== opened))
       ? parsed.problem
       : undefined;
+  const noteId = useId();
+  const check = (key: string): FieldCheck => {
+    const text = revealed || left.includes(key) ? problems[key] : undefined;
+    const id = `${noteId}${key}`;
+    return {
+      attributes: text ? { 'aria-invalid': true, 'aria-describedby': id } : {},
+      onBlur: () => setLeft((all) => (all.includes(key) ? all : [...all, key])),
+      note: text && (
+        <p id={id} className="routine-editor-problem">
+          {text}
+        </p>
+      ),
+    };
+  };
+  const nameCheck = check('name');
+  const stepsCheck = check('steps');
+  const formElement = useRef<HTMLFormElement>(null);
+  // 作成 says what still stops a new routine and goes to the first field it names; pressed
+  // again, it makes the routine as it is, as a save does. One without a name cannot be made.
+  const [asked, setAsked] = useState(0);
+  useEffect(() => {
+    if (!asked) return;
+    const first = formElement.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    (first ?? (problems.steps ? addStep.current : undefined))?.focus();
+  }, [asked]);
   // What a save reported stands until the person changes the routine.
   useEffect(() => setError(''), [current]);
   const name = view === 'form' ? (draft?.name.trim() ?? '') : nameIn(current);
@@ -553,11 +636,16 @@ export function RoutineEditor({
   return (
     <Dialog label={label} busy={busy} onClose={onClose}>
       <form
+        ref={formElement}
         className="modal routine-editor"
         aria-label={label}
         onSubmit={(event) => {
           event.preventDefault();
           if (!view || (editing && !read)) return;
+          if (!editing && (!name || (!revealed && 'problem' in parsed))) {
+            setRevealed(true);
+            return setAsked((value) => value + 1);
+          }
           void run(save);
         }}
       >
@@ -571,6 +659,8 @@ export function RoutineEditor({
               autoFocus
               value={draft.name}
               onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+              onBlur={nameCheck.onBlur}
+              {...nameCheck.attributes}
             />
           ) : (
             <h2>{name || label}</h2>
@@ -588,6 +678,7 @@ export function RoutineEditor({
             />
           )}
         </header>
+        {nameCheck.note}
         {target.kind === 'create' ? (
           target.owners.length > 1 && (
             <label className="routine-editor-owner">
@@ -644,6 +735,7 @@ export function RoutineEditor({
                   vaults={vaults}
                   files={loaded?.files ?? []}
                   secrets={secrets}
+                  check={(key) => check(key ? `${index}.${key}` : `${index}`)}
                   onChange={(next) => setSteps(steps.map((item, i) => (i === index ? next : item)))}
                   onMove={(by) => {
                     const next = [...steps];
@@ -698,6 +790,7 @@ export function RoutineEditor({
                 onClick={() => setSteps([...steps, runDraft()])}
               />
             </div>
+            {stepsCheck.note}
           </>
         )}
         {view === 'yaml' &&
@@ -719,6 +812,7 @@ export function RoutineEditor({
             value={text ?? ''}
             disabled={busy}
             onChange={(event) => setText(event.target.value)}
+            {...(problem && !error && { 'aria-invalid': true, 'aria-describedby': noteId })}
           />
         )}
         {error ? (
@@ -726,7 +820,11 @@ export function RoutineEditor({
             {error}
           </p>
         ) : (
-          problem && <p className="routine-editor-problem">{problem}</p>
+          problem && (
+            <p id={noteId} className="routine-editor-problem">
+              {problem}
+            </p>
+          )
         )}
         <div className="actions">
           {editing && (
@@ -764,7 +862,7 @@ export function RoutineEditor({
             variant="primary"
             size="md"
             label={editing ? t('保存', 'Save') : t('作成', 'Create')}
-            disabled={busy || !view || (editing ? !read : !name || !owner)}
+            disabled={busy || !view || (editing ? !read : !owner)}
           />
         </div>
       </form>

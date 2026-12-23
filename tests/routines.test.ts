@@ -38,6 +38,7 @@ import { AgentSetup } from '../src/host/agent-setup';
 import {
   agentDraft,
   draftFromYaml,
+  formProblems,
   joinCommand,
   runDraft,
   splitCommand,
@@ -153,32 +154,46 @@ steps:
   assert.match(problem('name: ""\nsteps: [{run: a.js}]\n'), /name がありません/);
 });
 
-test('the form says what stops a routine in the words of its fields', () => {
-  const said = (text: string, owner: 'irori' | 'vault' = 'irori') => {
-    const result = parseRoutine(text, owner, true);
-    assert.ok('problem' in result, `accepted: ${text}`);
-    return result.problem;
-  };
+test('the form says what stops a routine beside each field, in its words', () => {
   const agent = (fields: string) =>
     `name: A\nsteps:\n  - agent: irori\n${fields}    access: full-access\n    prompt: go\n`;
-  assert.equal(said(agent('').replace('name: A', 'name: ""')), '名前がありません。');
-  assert.equal(said('name: A\nsteps: []\n'), 'ステップを追加してください。');
-  assert.equal(
-    said(agent('').replace('prompt: go', 'prompt: ""')),
-    'ステップ 1 のプロンプトがありません。',
+  assert.deepEqual(formProblems(agent(''), 'irori'), {});
+  assert.deepEqual(formProblems(agent('').replace('name: A', 'name: ""'), 'irori'), {
+    name: '名前がありません。',
+  });
+  assert.deepEqual(formProblems('name: A\nsteps: []\n', 'irori'), {
+    steps: 'ステップを追加してください。',
+  });
+  assert.deepEqual(formProblems(agent('    vaults: []\n'), 'irori'), {
+    '0.vaults': '渡す vault を選んでください。',
+  });
+  assert.deepEqual(
+    formProblems(agent('    vaults: []\n').replace('prompt: go', 'prompt: ""'), 'irori'),
+    {
+      '0.vaults': '渡す vault を選んでください。',
+      '0.prompt': 'エージェントへの指示がありません。',
+    },
   );
-  assert.equal(said(agent('    vaults: []\n')), 'ステップ 1 で渡す vault を選んでください。');
-  assert.equal(
-    said('name: A\nsteps: [{run: []}]\n', 'vault'),
-    'ステップ 1 のコマンドがありません。',
+  // Every field says its own, the name and each step at once.
+  assert.deepEqual(
+    formProblems(
+      'name: ""\nsteps:\n  - agent: irori\n    access: full-access\n    prompt: ""\n  - run: []\n  - run: ../outside.js\n  - run: ""\n',
+      'irori',
+    ),
+    {
+      name: '名前がありません。',
+      '0.prompt': 'エージェントへの指示がありません。',
+      '1.run': 'コマンドがありません。',
+      '2.run': 'ファイルが正しくありません。',
+      '3.run': 'ファイルがありません。',
+    },
   );
-  assert.equal(
-    said('name: A\nsteps: [{run: ""}]\n', 'vault'),
-    'ステップ 1 のファイルがありません。',
-  );
-  assert.equal(
-    said('name: A\nsteps: [{run: ../outside.js}]\n', 'vault'),
-    'ステップ 1 のファイルが正しくありません。',
+  // What no field holds is said for the step as a whole.
+  assert.deepEqual(
+    formProblems('name: A\nsteps: [{agent: vault, access: default, prompt: go}]\n', 'irori'),
+    {
+      '0': 'ステップ 1: irori agent のルーティンでは agent: irori を使います。',
+    },
   );
   // The text keeps the words it is written in.
   assert.deepEqual(parseRoutine('name: A\nsteps: [{run: ""}]\n', 'vault'), {
@@ -187,12 +202,15 @@ test('the form says what stops a routine in the words of its fields', () => {
   });
   setLanguage('en');
   try {
-    assert.equal(
-      said(agent('').replace('prompt: go', 'prompt: ""')),
-      "Step 1's prompt is missing.",
-    );
-    assert.equal(said(agent('    vaults: []\n')), 'Choose the vaults for step 1.');
-    assert.equal(said(agent('').replace('name: A', 'name: ""')), 'The name is missing.');
+    assert.deepEqual(formProblems(agent('').replace('prompt: go', 'prompt: ""'), 'irori'), {
+      '0.prompt': 'The instruction to the agent is missing.',
+    });
+    assert.deepEqual(formProblems(agent('    vaults: []\n'), 'irori'), {
+      '0.vaults': 'Choose the vaults.',
+    });
+    assert.deepEqual(formProblems(agent('').replace('name: A', 'name: ""'), 'irori'), {
+      name: 'The name is missing.',
+    });
   } finally {
     setLanguage('ja');
   }

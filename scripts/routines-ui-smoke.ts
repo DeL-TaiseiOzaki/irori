@@ -232,9 +232,20 @@ try {
   await first.getByRole('combobox', { name: 'CLI', exact: true }).selectOption('codex');
   await expect(first).toContainText(fullAccess);
   await first.getByRole('combobox', { name: 'CLI', exact: true }).selectOption('');
-  // In the form, a problem names the field as the form does.
-  await expect(create).toContainText('ステップ 1 のプロンプトがありません。');
-  await expect(create.getByRole('button', { name: '作成', exact: true })).toBeEnabled();
+  // In the form, a field left empty says so beside it, in the words it shows.
+  await expect(create).not.toContainText('ありません');
+  const firstInstruction = first.getByRole('textbox', { name: 'エージェントへの指示' });
+  await firstInstruction.focus();
+  await firstInstruction.blur();
+  await expect(firstInstruction).toHaveAttribute('aria-invalid', 'true');
+  await expect(firstInstruction).toHaveAccessibleDescription('エージェントへの指示がありません。');
+  // 作成 says what stops the routine and goes to the first field; without a name it makes none.
+  const routineName = create.getByRole('textbox', { name: '名前' });
+  await routineName.fill('');
+  await create.getByRole('button', { name: '作成', exact: true }).click();
+  await expect(routineName).toBeFocused();
+  await expect(routineName).toHaveAccessibleDescription('名前がありません。');
+  await routineName.fill('Daily mail');
   await create
     .getByRole('group', { name: 'ステップを追加' })
     .getByRole('button', { name: 'プログラム', exact: true })
@@ -260,7 +271,7 @@ try {
   await expect(second.getByRole('button', { name: 'ステップ 2を削除' })).toBeFocused();
   await second.getByRole('button', { name: 'ステップ 2を上へ' }).click();
   await expect(first.getByRole('textbox', { name: 'コマンド' })).toHaveValue('git --version');
-  await second.getByRole('textbox', { name: 'プロンプト' }).fill('Sort the mail.');
+  await second.getByRole('textbox', { name: 'エージェントへの指示' }).fill('Sort the mail.');
   await expect(create).not.toContainText('がありません');
   await page.screenshot({ path: 'test-results/routines-new.png' });
   // The same routine as text, and back to the form.
@@ -626,7 +637,7 @@ try {
   await expect(page.getByRole('complementary', { name: 'irori agent' })).toBeVisible();
   expect(errors).toEqual([]);
   console.log(
-    'Routines UI passed: invalid routine with its reason, a routine made from the form and edited as a form and as text, the irori agent asked, a routine deleted from its editor, JavaScript added from the row and switched in the settings, the review before the first run and the difference after a change, steps with output and changed files, history, the nothing-to-do gate, 停止, a secret entered from its row and from the editor, hidden, written back, listed with its routines, added by name and deleted, an agent step whose request was answered in the step and whose conversation opened in its vault, a step held by another run queued in its row after the page was left and stopped there, and an irori agent routine. Protocol fixture only.',
+    'Routines UI passed: invalid routine with its reason, a routine made from the form, its empty fields named beside them and 作成 going to the first, and edited as a form and as text, the irori agent asked, a routine deleted from its editor, JavaScript added from the row and switched in the settings, the review before the first run and the difference after a change, steps with output and changed files, history, the nothing-to-do gate, 停止, a secret entered from its row and from the editor, hidden, written back, listed with its routines, added by name and deleted, an agent step whose request was answered in the step and whose conversation opened in its vault, a step held by another run queued in its row after the page was left and stopped there, and an irori agent routine. Protocol fixture only.',
   );
 } finally {
   // A routine or run left by a failure would hold the window open behind a confirmation.

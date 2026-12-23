@@ -61,59 +61,60 @@ const routineFile = z
   })
   .strict();
 
-/** What the editor's form calls a key of a step; `run` is a file when it is a string. */
-function fieldName(key: string, input: unknown) {
+/**
+ * What the editor's form calls a key of a step, in Japanese and English; `run` is a file
+ * when it is a string.
+ */
+function fieldName(key: string, input: unknown): [string, string] {
   if (key === 'run')
-    return typeof input === 'string' ? t('ファイル', 'file') : t('コマンド', 'command');
+    return typeof input === 'string' ? ['ファイル', 'file'] : ['コマンド', 'command'];
   const names: Record<string, [string, string]> = {
-    prompt: ['プロンプト', 'prompt'],
+    prompt: ['エージェントへの指示', 'instruction to the agent'],
     vaults: ['渡す vault', 'vaults'],
     access: ['アクセス', 'access'],
     cli: ['CLI', 'CLI'],
     model: ['モデル', 'model'],
-    secrets: ['シークレット', 'secret'],
+    secrets: ['シークレット', 'secrets'],
   };
-  return names[key] ? t(...names[key]) : key;
+  return names[key] ?? [key, key];
 }
 
-/** A validation failure in the words of the editor's form, which shows the keys as fields. */
-function fieldText(issue: z.core.$ZodIssue, step?: number) {
+/** A validation failure as the editor's form says it beside its field, in the field's words. */
+function fieldText(issue: z.core.$ZodIssue) {
   const key = String(issue.path[0] ?? '');
   const { input } = issue;
   const empty =
     input === undefined ||
     (typeof input === 'string' && !input.trim()) ||
     (Array.isArray(input) && !input.length);
-  if (step === undefined) {
-    if (key === 'steps')
-      return empty
-        ? t('ステップを追加してください。', 'Add a step.')
-        : t(
-            `ステップは ${routineSteps} 個までです。`,
-            `A routine has up to ${routineSteps} steps.`,
-          );
+  if (key === 'steps')
+    return empty
+      ? t('ステップを追加してください。', 'Add a step.')
+      : t(`ステップは ${routineSteps} 個までです。`, `A routine has up to ${routineSteps} steps.`);
+  if (key === 'name')
     return empty
       ? t('名前がありません。', 'The name is missing.')
       : t('名前が正しくありません。', 'The name is not valid.');
-  }
-  if (key === 'vaults' && empty)
-    return t(
-      `ステップ ${step} で渡す vault を選んでください。`,
-      `Choose the vaults for step ${step}.`,
-    );
-  const field = fieldName(key, input);
+  if (key === 'vaults' && empty) return t('渡す vault を選んでください。', 'Choose the vaults.');
+  const [ja, en] = fieldName(key, input);
   // A word in Latin letters is set off from the Japanese around it, as irori writes.
-  const ja = /[A-Za-z]$/.test(field) ? `${field} ` : field;
+  const field = /[A-Za-z]$/.test(ja) ? `${ja} ` : ja;
+  const be = en.endsWith('s') ? 'are' : 'is';
   return empty
-    ? t(`ステップ ${step} の${ja}がありません。`, `Step ${step}'s ${field} is missing.`)
-    : t(`ステップ ${step} の${ja}が正しくありません。`, `Step ${step}'s ${field} is not valid.`);
+    ? t(`${field}がありません。`, `The ${en} ${be} missing.`)
+    : t(`${field}が正しくありません。`, `The ${en} ${be} not valid.`);
 }
 
-/** A validation failure as one sentence; `step` counts from 1, and `form` uses the form's words. */
-function issueText(issues: z.core.$ZodIssue[], step?: number, form = false) {
-  // A misspelt key also leaves the real one missing; naming the unknown one says why.
-  const issue = issues.find((item) => item.code === 'unrecognized_keys') ?? issues[0];
-  if (form && issue.code !== 'unrecognized_keys') return fieldText(issue, step);
+/**
+ * The issue a sentence is about: a misspelt key also leaves the real one missing, and
+ * naming the unknown one says why.
+ */
+const firstIssue = (issues: z.core.$ZodIssue[]) =>
+  issues.find((item) => item.code === 'unrecognized_keys') ?? issues[0];
+
+/** A validation failure as one sentence in the text's own keys; `step` counts from 1. */
+function issueText(issues: z.core.$ZodIssue[], step?: number) {
+  const issue = firstIssue(issues);
   const key = issue.path.map(String).join('.');
   const where =
     step === undefined
@@ -148,16 +149,8 @@ function issueText(issues: z.core.$ZodIssue[], step?: number, form = false) {
   return t(`${where} が正しくありません。`, `${where} is not valid.`);
 }
 
-/**
- * Reads `routine.yaml` (ADR 016 D2). A routine in the irori agent's folder
- * instructs the irori agent; one in a vault instructs that vault's agent.
- * `form` says a problem of a key in the editor form's words for it.
- */
-export function parseRoutine(
-  text: string,
-  owner: Routine['owner'],
-  form = false,
-): { name: string; steps: RoutineStep[] } | { problem: string; name?: string } {
+/** What a `routine.yaml` holds, or why it cannot be read. */
+function readText(text: string): { value: unknown } | { problem: string } {
   const document = parseDocument(text, { uniqueKeys: true });
   if (document.errors.length) {
     const line = document.errors[0].linePos?.[0].line;
@@ -170,68 +163,116 @@ export function parseRoutine(
         : t('routine.yaml を読めません。', 'routine.yaml cannot be read.'),
     };
   }
-  let value: unknown;
   try {
-    value = document.toJS({ maxAliasCount: 50 });
+    return { value: document.toJS({ maxAliasCount: 50 }) };
   } catch {
     return { problem: t('routine.yaml を読めません。', 'routine.yaml cannot be read.') };
   }
-  const top = routineFile.safeParse(value, { reportInput: true });
-  if (!top.success) return { problem: issueText(top.error.issues, undefined, form) };
+}
+
+/**
+ * One step read strictly; `n` counts from 1. Its first problem is said in the text's
+ * keys; with `form`, each of its fields' problems also as the form says it beside the field.
+ */
+function readStep(
+  raw: unknown,
+  n: number,
+  owner: Routine['owner'],
+  form = false,
+): { step: RoutineStep } | { problem: string; fields?: Record<string, string> } {
+  const failed = (issues: z.core.$ZodIssue[]) => {
+    const fields: Record<string, string> = {};
+    if (form && !issues.some((issue) => issue.code === 'unrecognized_keys'))
+      for (const issue of issues) fields[String(issue.path[0] ?? '')] ??= fieldText(issue);
+    return { problem: issueText(issues, n), fields };
+  };
+  const fields = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : undefined;
+  if (!fields || Object.hasOwn(fields, 'run') === Object.hasOwn(fields, 'agent'))
+    return {
+      problem: t(
+        `ステップ ${n} には run か agent のどちらかを書きます。`,
+        `Step ${n} needs either run or agent.`,
+      ),
+    };
+  if (Object.hasOwn(fields, 'run')) {
+    const step = runStep.safeParse(fields, { reportInput: true });
+    return step.success ? { step: { kind: 'run', ...step.data } } : failed(step.error.issues);
+  }
+  const step = agentStep.safeParse(fields, { reportInput: true });
+  if (!step.success) return failed(step.error.issues);
+  const { agent, vaults, cli } = step.data;
+  if (agent !== (owner === 'irori' ? 'irori' : 'vault'))
+    return {
+      problem:
+        owner === 'irori'
+          ? t(
+              `ステップ ${n}: irori agent のルーティンでは agent: irori を使います。`,
+              `Step ${n}: an irori agent routine uses agent: irori.`,
+            )
+          : t(
+              `ステップ ${n}: vault のルーティンでは agent: vault を使います。`,
+              `Step ${n}: a vault's routine uses agent: vault.`,
+            ),
+    };
+  if (vaults && agent !== 'irori')
+    return {
+      problem: t(
+        `ステップ ${n}: vaults は agent: irori に書きます。`,
+        `Step ${n}: vaults belongs to agent: irori.`,
+      ),
+    };
+  const access = routineAccess(owner, step.data.access);
+  if (cli)
+    try {
+      requireAgentAccess(cli, access);
+    } catch (error) {
+      return { problem: t(`ステップ ${n}: `, `Step ${n}: `) + (error as Error).message };
+    }
+  return { step: { kind: 'agent', ...step.data, access } };
+}
+
+/**
+ * Reads `routine.yaml` (ADR 016 D2). A routine in the irori agent's folder
+ * instructs the irori agent; one in a vault instructs that vault's agent.
+ */
+export function parseRoutine(
+  text: string,
+  owner: Routine['owner'],
+): { name: string; steps: RoutineStep[] } | { problem: string; name?: string } {
+  const read = readText(text);
+  if ('problem' in read) return read;
+  const top = routineFile.safeParse(read.value, { reportInput: true });
+  if (!top.success) return { problem: issueText(top.error.issues) };
   const { name } = top.data;
   const steps: RoutineStep[] = [];
   for (const [index, raw] of top.data.steps.entries()) {
-    const n = index + 1;
-    const fields = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : undefined;
-    if (!fields || Object.hasOwn(fields, 'run') === Object.hasOwn(fields, 'agent'))
-      return {
-        name,
-        problem: t(
-          `ステップ ${n} には run か agent のどちらかを書きます。`,
-          `Step ${n} needs either run or agent.`,
-        ),
-      };
-    if (Object.hasOwn(fields, 'run')) {
-      const step = runStep.safeParse(fields, { reportInput: true });
-      if (!step.success) return { name, problem: issueText(step.error.issues, n, form) };
-      steps.push({ kind: 'run', ...step.data });
-      continue;
-    }
-    const step = agentStep.safeParse(fields, { reportInput: true });
-    if (!step.success) return { name, problem: issueText(step.error.issues, n, form) };
-    const { agent, vaults, cli } = step.data;
-    if (agent !== (owner === 'irori' ? 'irori' : 'vault'))
-      return {
-        name,
-        problem:
-          owner === 'irori'
-            ? t(
-                `ステップ ${n}: irori agent のルーティンでは agent: irori を使います。`,
-                `Step ${n}: an irori agent routine uses agent: irori.`,
-              )
-            : t(
-                `ステップ ${n}: vault のルーティンでは agent: vault を使います。`,
-                `Step ${n}: a vault's routine uses agent: vault.`,
-              ),
-      };
-    if (vaults && agent !== 'irori')
-      return {
-        name,
-        problem: t(
-          `ステップ ${n}: vaults は agent: irori に書きます。`,
-          `Step ${n}: vaults belongs to agent: irori.`,
-        ),
-      };
-    const access = routineAccess(owner, step.data.access);
-    if (cli)
-      try {
-        requireAgentAccess(cli, access);
-      } catch (error) {
-        return { name, problem: t(`ステップ ${n}: `, `Step ${n}: `) + (error as Error).message };
-      }
-    steps.push({ kind: 'agent', ...step.data, access });
+    const step = readStep(raw, index + 1, owner);
+    if ('problem' in step) return { name, problem: step.problem };
+    steps.push(step.step);
   }
   return { name, steps };
+}
+
+/**
+ * What stops a routine, as the editor's form says it beside each field: by `name`,
+ * `steps`, a step's `<index>.<key>`, or `<index>` for a step as a whole, counting from 0.
+ */
+export function formProblems(text: string, owner: Routine['owner']): Record<string, string> {
+  const read = readText(text);
+  if ('problem' in read) return { '': read.problem };
+  const problems: Record<string, string> = {};
+  const top = routineFile.safeParse(read.value, { reportInput: true });
+  for (const issue of top.success ? [] : top.error.issues)
+    problems[String(issue.path[0] ?? '')] ??= fieldText(issue);
+  const { steps } = (read.value ?? {}) as { steps?: unknown };
+  for (const [index, raw] of (Array.isArray(steps) ? steps : []).entries()) {
+    const step = readStep(raw, index + 1, owner, true);
+    if (!('problem' in step)) continue;
+    const fields = Object.entries(step.fields ?? {});
+    if (!fields.length) problems[`${index}`] = step.problem;
+    for (const [key, text] of fields) problems[`${index}.${key}`] = text;
+  }
+  return problems;
 }
 
 /** A `run` step as the editor holds it: a file of the folder, or a command line. */
