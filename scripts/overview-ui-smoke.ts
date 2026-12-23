@@ -455,6 +455,30 @@ try {
   expect(menuWidth).toBeLessThanOrEqual(Math.max(320, (await picker.boundingBox())!.width) + 1);
   await page.screenshot({ path: 'test-results/irori-overview-long-picker.png' });
   await page.keyboard.press('Escape');
+
+  // When the vault shows another conversation than the one its card tells of, irori mode's
+  // composer speaks for the one a send enters, and the card's button opens the card's own.
+  await rail.getByRole('button', { name: /^Product/ }).click();
+  const productAgents = page
+    .locator('.focused-lane .lane-header')
+    .getByRole('button', { name: 'エージェント', exact: true });
+  if ((await productAgents.getAttribute('aria-pressed')) === 'false') await productAgents.click();
+  const productPanel = page.getByRole('complementary', { name: 'Product agent', exact: true });
+  await productPanel.getByLabel('エージェントへの指示').fill('hold');
+  await productPanel.getByRole('button', { name: '送信', exact: true }).click();
+  await expect.poll(async () => !!(await conversation(product.scopeId)).activeRunId).toBe(true);
+  await productPanel.getByRole('button', { name: '新しい会話', exact: true }).click();
+  await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
+  await page.getByRole('radio', { name: 'vault agent', exact: true }).click();
+  await ais.getByRole('radio', { name: 'Product', exact: true }).check();
+  await expect(productAi).toContainText('実行中');
+  await expect(ais.getByRole('button', { name: '送信', exact: true })).toBeVisible();
+  await productAi.getByRole('button', { name: '停止', exact: true }).click();
+  await productAi.getByRole('button', { name: 'vault agent', exact: true }).click();
+  await expect(productPanel.getByRole('tab', { selected: true })).toHaveAttribute(
+    'title',
+    /^dialog/,
+  );
   expect(errors).toEqual([]);
   console.log(
     'Overview UI passed: two brains running at once, switching during a run, a request answered after a switch and from the Overview, a background queue, stop/resume, sending and queueing from the Overview, map and columns, all-brains search read in the irori mode files view, its trees and editing in the vault. Protocol fixture only.',

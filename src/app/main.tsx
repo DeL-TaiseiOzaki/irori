@@ -252,7 +252,7 @@ import { Rail } from './Rail';
 import { Settings } from './Settings';
 import { SchemaDialog } from './SchemaDialog';
 import { sharedSchemaId } from '../domain/you';
-import { Overview, type OverviewView } from './Overview';
+import { Overview, type OverviewView, type SendTarget } from './Overview';
 import { VaultFiles, type OverviewFile } from './VaultFiles';
 import { YourAiScreen } from './YourAiScreen';
 import { useAgentFolderRevision } from './IroriAgentFolder';
@@ -2327,17 +2327,22 @@ function App() {
       draining.current.delete(key);
     }
   }
+  /** The conversation a send from irori mode enters: the brain's on show, or the host's pick for its CLI. */
+  function sendTarget(scopeId: string): SendTarget {
+    const target = shown[scopeId];
+    return { id: target?.id, agent: target?.agent ?? agentFor(scopeId) };
+  }
   /** Sends to a brain's vault agent from the Overview, or queues behind its run or its waiting queue. */
   async function sendToBrain(scopeId: string, message: string) {
     if (!(await save()))
       throw Error(
         t('編集中のノートを保存できませんでした。', 'Could not save the note being edited.'),
       );
-    // The brain's conversation on show, or the host's pick for its CLI.
-    const target = shown[scopeId];
-    const agentId = target?.agent ?? agentFor(scopeId);
-    const value = await host.agentConversation(scopeId, agentId, target?.id);
-    const conversationId = value.summary?.agent === agentId || target ? value.id : undefined;
+    const target = sendTarget(scopeId);
+    const agentId = target.agent;
+    const value = await host.agentConversation(scopeId, agentId, target.id);
+    // The host's pick of another CLI is not this send's: it begins a new conversation.
+    const conversationId = value.summary?.agent === agentId || target.id ? value.id : undefined;
     const input = {
       scopeId,
       agent: agentId,
@@ -3708,7 +3713,7 @@ function App() {
     />
   );
   /** Shows a card's conversation in a column, going where its owner's columns are. */
-  function openSession(card: SessionCard) {
+  function openSession(card: Pick<SessionCard, 'id' | 'scopeId' | 'agent'>) {
     board.acknowledge(card.id);
     if (you && card.scopeId === you.id) {
       void showOwnerConversation(card.scopeId, card.id, card.agent)
@@ -4466,6 +4471,10 @@ function App() {
               onView={setOverviewView}
               onConnect={(space) => showConnections(space)}
               onSend={sendToBrain}
+              sendsTo={sendTarget}
+              onOpen={(space, id, next) =>
+                act.openSession({ id, scopeId: space.scopeId, agent: next })
+              }
               onResume={resumeQueue}
               onStop={(scopeId, conversationId) => host.cancel(scopeId, conversationId)}
               you={you}

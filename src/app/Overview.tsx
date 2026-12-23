@@ -124,6 +124,8 @@ interface Actions {
     space: Space,
     options?: { ai?: boolean; entry?: Entry; origin?: { x: number; y: number } },
   ) => void;
+  /** Shows one of a vault's conversations in its column, as its card on the board does. */
+  onOpen: (space: Space, conversationId: string, agent: AgentId) => void;
   onResume: (scopeId: string) => Promise<void>;
   /** Stops the run of the conversation the card follows; the brain's others go on. */
   onStop: (scopeId: string, conversationId?: string) => Promise<void>;
@@ -142,6 +144,7 @@ function AiCard({
   agent,
   named,
   onEnter,
+  onOpen,
   onResume,
   onStop,
   onError,
@@ -214,7 +217,10 @@ function AiCard({
             <Button
               label={agentWord(space)}
               icon={<Icon name="agent" size={13} />}
-              onClick={() => onEnter(space, { ai: true })}
+              // The conversation the card tells of, not another one the vault has on show.
+              onClick={() =>
+                ai.id ? onOpen(space, ai.id, ai.agent ?? agent) : onEnter(space, { ai: true })
+              }
             />
           </div>
         </>
@@ -659,20 +665,80 @@ function OverviewColumns({
 // The vault each workspace's composer sends to, for as long as the window is open (#893).
 const composerTargets = new Map<string, string>();
 
+/**
+ * The composer's foot: the CLI and access a send runs with, and whether it goes now or
+ * waits, as the conversation it enters has them (`sendsTo`), whichever one the vault's
+ * card tells of.
+ */
+function SendFooter({
+  scopeId,
+  into,
+  accessChoice,
+  preferredAccess,
+  disabled,
+}: {
+  scopeId: string;
+  into: SendTarget;
+  accessChoice: Record<string, AgentAccess>;
+  preferredAccess: AgentAccess;
+  disabled: boolean;
+}) {
+  const read = useBrainAi(scopeId, into.agent, 0, into.id);
+  // With none on show, the host's pick takes the send only when it is of the send's CLI;
+  // otherwise the send begins a new conversation.
+  const entered = read.id && (into.id || read.agent === into.agent) ? read : undefined;
+  // A send waits behind the run or the queue of the conversation it goes to.
+  const behind = !!entered && (entered.running || entered.queued.length > 0);
+  return (
+    <footer>
+      <small>
+        {read.ready && (
+          <>
+            <Icon name="agent" size={12} />
+            {agentNames[into.agent]} ·{' '}
+            {agentAccessLabel(
+              into.agent,
+              conversationAccess(
+                into.agent,
+                entered?.id ? accessChoice[entered.id] : undefined,
+                entered?.access,
+                preferredAccess,
+              ),
+            )}
+          </>
+        )}
+      </small>
+      <IconButton
+        type="submit"
+        variant="primary"
+        disabled={disabled}
+        label={behind ? t('送信待ちに追加', 'Add to queue') : t('送信', 'Send')}
+        icon={<Icon name={behind ? 'clock' : 'up'} size={15} strokeWidth={2.2} />}
+      />
+    </footer>
+  );
+}
+
+/** The conversation a send to a vault enters: the one on show, else the host's pick of `agent`. */
+export interface SendTarget {
+  id?: string;
+  agent: AgentId;
+}
+
 /** Sends one instruction to the chosen brain's vault agent, or queues it behind the run in progress. */
 function OverviewComposer({
   workspaceId,
   spaces,
-  ais,
   agentFor,
+  sendsTo,
   accessChoice,
   preferredAccess,
   onSend,
 }: {
   workspaceId: string;
   spaces: Space[];
-  ais: Record<string, BrainAi>;
   agentFor: (scopeId: string) => AgentId;
+  sendsTo: (scopeId: string) => SendTarget;
   accessChoice: Record<string, AgentAccess>;
   preferredAccess: AgentAccess;
   onSend: (scopeId: string, prompt: string) => Promise<void>;
@@ -690,9 +756,7 @@ function OverviewComposer({
   const text = draft.text;
   const paste = usePromptPaste(text, space?.scopeId);
   if (!space) return null;
-  const ai = ais[space.scopeId] ?? idle;
-  // A send waits behind the run or the queue of the conversation it goes to.
-  const behind = ai.running || ai.queued.length > 0;
+  const into = sendsTo(space.scopeId);
   function choose(scopeId: string) {
     composerTargets.set(workspaceId, scopeId);
     setTarget(scopeId);
@@ -770,29 +834,15 @@ function OverviewComposer({
           </button>
         </p>
       )}
-      <footer>
-        <small>
-          <Icon name="agent" size={12} />
-          {/* A send from here keeps the conversation's own access (main.tsx's quick send). */}
-          {agentNames[agentFor(space.scopeId)]} ·{' '}
-          {agentAccessLabel(
-            agentFor(space.scopeId),
-            conversationAccess(
-              agentFor(space.scopeId),
-              ai.id ? accessChoice[ai.id] : undefined,
-              ai.access,
-              preferredAccess,
-            ),
-          )}
-        </small>
-        <IconButton
-          type="submit"
-          variant="primary"
-          disabled={!text.trim() || sending || !draft.ready || !!draft.error}
-          label={behind ? t('送信待ちに追加', 'Add to queue') : t('送信', 'Send')}
-          icon={<Icon name={behind ? 'clock' : 'up'} size={15} strokeWidth={2.2} />}
-        />
-      </footer>
+      <SendFooter
+        // Another vault or conversation is read afresh, never shown with the last one's access.
+        key={`${space.scopeId}:${into.agent}:${into.id ?? ''}`}
+        scopeId={space.scopeId}
+        into={into}
+        accessChoice={accessChoice}
+        preferredAccess={preferredAccess}
+        disabled={!text.trim() || sending || !draft.ready || !!draft.error}
+      />
     </form>
   );
 }
@@ -816,6 +866,7 @@ export function Overview({
   onView,
   onConnect,
   onSend,
+  sendsTo,
   you,
   onShowYou,
   yourDock,
@@ -854,6 +905,8 @@ export function Overview({
   onView: (view: OverviewView) => void;
   onConnect: (space: Space) => void;
   onSend: (scopeId: string, prompt: string) => Promise<void>;
+  /** The conversation `onSend` enters for a vault. */
+  sendsTo: (scopeId: string) => SendTarget;
   /** Your AI, once its record is read; `state` says whether its folder is set up. */
   you?: YourAi;
   /** The zoom into a brain (from `origin`), or back from one. */
@@ -1231,8 +1284,8 @@ export function Overview({
                           workspaceId={workspace.id}
                           // A vault on an SSH host takes work through the irori agent (ADR 061).
                           spaces={localSpaces}
-                          ais={ais}
                           agentFor={agentFor}
+                          sendsTo={sendsTo}
                           accessChoice={accessChoice}
                           preferredAccess={preferredAccess}
                           onSend={reread(onSend)}
