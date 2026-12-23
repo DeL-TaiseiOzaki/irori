@@ -220,6 +220,16 @@
   line-height: 1.6;
   color: var(--ink-2);
 }
+/* In the settings the part is on graphite, in its text roles. */
+.settings-body :is(.remote-note, .remote-config h5) {
+  color: var(--tx-2);
+}
+.settings-body :is(.remote-choice-host small, .remote-config h5 small, .remote-config-action) {
+  color: var(--tx-3);
+}
+.settings-body .remote-config .remote-choice-host:hover:not(:disabled) .remote-config-action {
+  color: var(--tx);
+}
 .modal .remote-host-form {
   margin-top: 8px;
 }
