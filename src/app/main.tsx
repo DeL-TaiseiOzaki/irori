@@ -5039,8 +5039,8 @@ function App() {
                           if (!target)
                             throw Error(
                               t(
-                                'このスペースはワークスペースにありません。',
-                                "This space isn't in the workspace.",
+                                'この vault はワークスペースにありません。',
+                                "This vault isn't in the workspace.",
                               ),
                             );
                           const opened = await open(target, entry);

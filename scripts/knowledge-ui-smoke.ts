@@ -103,7 +103,7 @@ try {
     .click();
   await expect(preview).toContainText('Earlier source');
   await expect(preview).toContainText('現在の場所に見つかりません');
-  await preview.getByLabel('同じスペース内の移動先').fill('移動先.md');
+  await preview.getByLabel('同じ vault 内の移動先').fill('移動先.md');
   await preview.getByRole('button', { name: 'この移動先に再接続' }).click();
   await expect(panel.getByRole('alert')).toContainText('版が一致しません');
   await search().fill(second.id);
@@ -111,7 +111,7 @@ try {
   await panel.locator('details').getByRole('button', { name: '保持版を見る', exact: true }).click();
   await expect(preview).toContainText('Latest source');
   await expect(preview.getByRole('button', { name: '現在のファイルを開く' })).toBeDisabled();
-  await preview.getByLabel('同じスペース内の移動先').fill('移動先.md');
+  await preview.getByLabel('同じ vault 内の移動先').fill('移動先.md');
   await preview.getByRole('button', { name: 'この移動先に再接続' }).click();
   await expect(panel.getByRole('status')).toContainText('再接続しました');
   await expect(preview).toContainText('登録先: 移動先.md');

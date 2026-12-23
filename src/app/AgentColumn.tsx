@@ -1391,7 +1391,7 @@ export function AgentColumn({
             ) : (
               <span className="context-chip">
                 {space ? <BrainTile space={space} size={16} /> : <Icon name="folder" size={12} />}
-                {space?.name ?? t('スペース未選択', 'No space selected')}
+                {space?.name ?? t('vault 未選択', 'No vault selected')}
               </span>
             )}
             {noteInContext && (

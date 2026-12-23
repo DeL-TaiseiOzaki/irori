@@ -289,7 +289,7 @@ export function KnowledgePanel({
                   }}
                 >
                   <label>
-                    {t('同じスペース内の移動先', 'New location within the same space')}
+                    {t('同じ vault 内の移動先', 'New location within the same vault')}
                     <input
                       value={destination}
                       disabled={busy}
