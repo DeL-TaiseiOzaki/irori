@@ -224,11 +224,17 @@ try {
   await expect(page.locator('.brain-names strong')).toHaveText('Research');
   await page.getByRole('button', { name: 'vault のメニュー', exact: true }).click();
   await page.getByRole('menuitem', { name: 'vault の設定', exact: true }).click();
-  await page
+  const takeOff = page
     .getByRole('dialog', { name: 'vault の設定' })
-    .getByRole('button', { name: '一覧から外す', exact: true })
-    .click();
+    .getByRole('button', { name: '一覧から外す', exact: true });
+  await takeOff.click();
   const removal = page.getByRole('dialog', { name: 'Research を一覧から外す' });
+  // It asks over the sheet: cancelled, it leaves the sheet on the button that asked.
+  await expect(removal.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(removal).toHaveCount(0);
+  await expect(takeOff).toBeFocused();
+  await takeOff.click();
   // It starts on the answer that keeps everything, and its button says what happens:
   // the vault leaves the list, and its folder goes to the trash only when asked.
   await expect(removal.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();

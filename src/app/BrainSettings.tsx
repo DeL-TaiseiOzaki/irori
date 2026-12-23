@@ -473,17 +473,8 @@ export function BrainSettings({
       onSaved(next, renamed);
     });
   }
-  if (removing && onRemoved)
-    return (
-      <RemoveVault
-        space={space}
-        beforeRemove={beforeRename}
-        onRemoved={onRemoved}
-        onClose={() => setRemoving(false)}
-      />
-    );
   const others = spaces.filter((item) => item.scopeId !== space.scopeId).slice(0, 3);
-  return (
+  const sheet = (
     <Dialog
       label={t(`${kindWord(space)} の設定`, `${kindWord(space)} settings`)}
       className="modal-dialog brain-sheet-dialog"
@@ -801,6 +792,21 @@ export function BrainSettings({
         </footer>
       </form>
     </Dialog>
+  );
+  // The removal asks over the sheet, which stays as it was: cancelling returns to the
+  // button that asked, and the sheet still returns to what opened it.
+  return (
+    <>
+      {sheet}
+      {removing && onRemoved && (
+        <RemoveVault
+          space={space}
+          beforeRemove={beforeRename}
+          onRemoved={onRemoved}
+          onClose={() => setRemoving(false)}
+        />
+      )}
+    </>
   );
 }
 
