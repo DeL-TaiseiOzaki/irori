@@ -61,10 +61,16 @@
   flex-wrap: wrap;
   align-items: flex-start;
   gap: 4px;
-  /* The first button's words line up with the column above, and so does an answer's. */
-  margin-left: calc(-1 * var(--spacing-3));
   font-size: 12.5px;
   color: var(--tx-2);
+}
+/* The first button's words line up with the column above, as an answer's do; the rule
+   keeps to the column. A button pushed to the far end stays there. */
+:where(
+  .start-footer > .astryx-button,
+  .start-footer > .update-notice > .astryx-button
+):first-child {
+  margin-left: calc(-1 * var(--spacing-3));
 }
 /* The footer's buttons are quiet: the secondary text until one is pointed at. */
 .start-footer > .astryx-button,
@@ -82,7 +88,7 @@
 .start-footer :is(.update-notice-result, .update-notice-error) {
   order: -1;
   flex-basis: 100%;
-  padding-inline: var(--spacing-3);
+  padding-inline: 0;
 }
 
 .start-main {
