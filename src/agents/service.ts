@@ -3523,7 +3523,8 @@ export class AgentService {
         )}`,
         asked.join('\n'),
         undefined,
-        { target: asked.join(' · ') || undefined },
+        // One grant a line, each whole on the card.
+        { target: asked.join('\n') || undefined },
       );
       result = { permissions: reply.allow ? p.permissions : {}, scope: 'turn' };
     } else if (m.method === 'mcpServer/elicitation/request') {

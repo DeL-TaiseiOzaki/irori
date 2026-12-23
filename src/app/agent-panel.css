@@ -571,15 +571,15 @@
 .request-title > .ui-icon {
   color: var(--attn);
 }
+/* What is decided on, whole: a long command wraps rather than lose its end. */
 .request-target {
   padding: var(--spacing-2) var(--spacing-3);
   border-radius: var(--radius-element);
   background: var(--field);
   color: var(--tx-2);
   font: 11.5px/1.5 var(--font-mono);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .request-details > summary {
   width: fit-content;

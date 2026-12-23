@@ -302,12 +302,21 @@ export function AgentRequest({
         {decisionWords(decision)}
         {about && (
           <span className={questions || decision === 'answered' ? undefined : 'mono'} title={about}>
-            {about}
+            {/* Its lines, as an access request lists what it grants, stay one line here. */}
+            {about.replaceAll('\n', ' · ')}
           </span>
         )}
       </div>
     );
   }
+  // What the details hold beyond the target the card shows whole: a command's folder, a
+  // patch, the call's other fields. Nothing, when they only repeat it.
+  const more =
+    event.details && event.details !== target
+      ? target && event.details.startsWith(`${target}\n`)
+        ? event.details.slice(target.length + 1)
+        : event.details
+      : undefined;
   const answers = questions ? draftAnswers(questions, drafts) : undefined;
   const answerable = !!questions && questionsAnswered(questions, answers!);
   // One question with one choice to make is answered by making it, as in Claude Code.
@@ -350,7 +359,7 @@ export function AgentRequest({
           }}
         />
       ))}
-      {event.details && event.details !== target && (
+      {more && (
         <details
           className="request-details"
           // Opened, the details push the buttons down: they stay where they can be pressed.
@@ -359,7 +368,7 @@ export function AgentRequest({
           }}
         >
           <summary>{t('操作の詳細', 'Operation details')}</summary>
-          <pre>{event.details}</pre>
+          <pre>{more}</pre>
         </details>
       )}
       <div className="request-actions" ref={actions}>
