@@ -374,21 +374,8 @@
   margin: 0 12px 12px;
   padding: 10px 10px 8px;
   border-radius: var(--radius-element);
-  border: 1px solid var(--hair-2);
   background: var(--composer);
-  box-shadow: var(--composer-shadow);
-  transition:
-    border-color var(--quick) ease,
-    box-shadow var(--medium) ease;
-}
-.overview-composer:hover {
-  border-color: var(--hair-3);
-}
-.overview-composer:focus-within {
-  border-color: var(--act-line);
-  box-shadow:
-    0 0 0 3px var(--act-soft),
-    var(--composer-shadow);
+  --frame-lift: var(--composer-shadow);
 }
 .overview-targets {
   display: flex;

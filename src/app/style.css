@@ -228,7 +228,8 @@ body {
     box-shadow: inset 0 0 0 2px var(--act-soft);
   }
   /* A field set in a frame with its icon or tools (`field-frame`) is bare: the frame
-     draws the one border and ring. */
+     draws the one border and ring, a field's own on any surface. A lifted frame (an
+     instruction box) keeps its shadow, `--frame-lift`, under them. */
   :where(.field-frame) > :where(input, textarea),
   :where(.field-frame) > :where(input, textarea):hover:not(:focus, :disabled),
   :where(.field-frame) > :where(input, textarea):focus {
@@ -237,6 +238,24 @@ body {
     border: 0;
     background: none;
     box-shadow: none;
+  }
+  :where(.field-frame) {
+    border: var(--border-width) solid var(--color-border-emphasized);
+    box-shadow: var(--frame-lift, 0 0 transparent);
+    transition:
+      border-color var(--duration-fast) var(--ease-standard),
+      box-shadow var(--duration-fast) var(--ease-standard);
+  }
+  :where(.field-frame):hover:not(:focus-within) {
+    box-shadow:
+      inset 0 0 0 2px color-mix(in srgb, var(--color-border-emphasized) 30%, transparent),
+      var(--frame-lift, 0 0 transparent);
+  }
+  :where(.field-frame):focus-within {
+    border-color: var(--focus);
+    box-shadow:
+      inset 0 0 0 2px var(--color-accent-muted),
+      var(--frame-lift, 0 0 transparent);
   }
   :where(.chrome) ::placeholder {
     color: var(--tx-3);
