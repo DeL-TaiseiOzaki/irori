@@ -73,6 +73,8 @@ import {
 } from './Attachments';
 
 const host = window.irori;
+/** The keys that scroll what was last clicked, when nothing has the focus. */
+const scrollKeys = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 
 /** Whose conversations a dock column shows: the vault on show's agent, or the irori agent. */
 export type ColumnOwner = 'vault' | 'irori';
@@ -472,6 +474,44 @@ export function AgentColumn({
       grown.disconnect();
     };
   }, []);
+  // When the person last scrolled the log themselves (a wheel, a touch, a key, the focus moved
+  // in it) or holds it (the scrollbar, a selection): only that takes it off its end. A log
+  // hidden, read again or resized moves as well.
+  const scrolledAt = useRef(-Infinity);
+  useEffect(() => {
+    const log = conversation.current;
+    if (!log) return;
+    const now = () => {
+      scrolledAt.current = performance.now();
+    };
+    const hold = () => {
+      scrolledAt.current = Infinity;
+    };
+    const release = () => {
+      if (scrolledAt.current === Infinity) scrolledAt.current = -Infinity;
+    };
+    // Keys scroll it from within, or from the page once it was clicked.
+    const key = (event: KeyboardEvent) => {
+      if (
+        log.contains(event.target as Node) ||
+        (event.target === document.body && scrollKeys.has(event.key))
+      )
+        now();
+    };
+    const moved = ['wheel', 'touchmove', 'focusin'] as const;
+    for (const type of moved) log.addEventListener(type, now, { passive: true });
+    log.addEventListener('pointerdown', hold);
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
+    document.addEventListener('keydown', key);
+    return () => {
+      for (const type of moved) log.removeEventListener(type, now);
+      log.removeEventListener('pointerdown', hold);
+      window.removeEventListener('pointerup', release, true);
+      window.removeEventListener('pointercancel', release, true);
+      document.removeEventListener('keydown', key);
+    };
+  }, []);
   useEffect(() => {
     if (target) return shared.display(target.id);
   }, [target?.id]);
@@ -506,6 +546,7 @@ export function AgentColumn({
   }, [shared.hidden]);
 
   // The conversation on show: read it, and follow its events.
+  const readKey = useRef<string>(undefined);
   useEffect(() => {
     let current = true;
     // The snapshot is on its way: events are held until it lands.
@@ -540,18 +581,26 @@ export function AgentColumn({
     const shown = () => {
       if (!document.hidden) flush();
     };
-    view.current = [];
     pending.current = [];
-    setEvents([]);
-    setQueued([]);
-    setEditing(undefined);
-    setSavedAccess(undefined);
-    setSavedRun(undefined);
-    setQueuePaused(true);
-    setResumeWanted(false);
-    setConversationReady(false);
     setConversationError('');
-    setOmitted({ earlier: 0, damaged: 0 });
+    // Read again (back from irori mode or the routines, or retried), the conversation stays
+    // on show as it is until the new reading replaces it. Another one opens at its end.
+    const key = scopeId && ready && target ? `${scopeId}\n${target.id}\n${workspaceId}` : undefined;
+    const again = !!key && readKey.current === key;
+    readKey.current = key;
+    if (!again) {
+      view.current = [];
+      setEvents([]);
+      setQueued([]);
+      setEditing(undefined);
+      setSavedAccess(undefined);
+      setSavedRun(undefined);
+      setQueuePaused(true);
+      setResumeWanted(false);
+      setConversationReady(false);
+      setOmitted({ earlier: 0, damaged: 0 });
+      followConversation.current = true;
+    }
     if (scopeId && ready)
       void (async () => {
         if (!target) {
@@ -593,7 +642,9 @@ export function AgentColumn({
         setOmitted({ earlier: value.earlier + dropped, damaged: value.damaged });
         setConversationReady(true);
       })().catch((error) => {
-        if (current) setConversationError(errorText(error));
+        if (!current) return;
+        setConversationReady(false);
+        setConversationError(errorText(error));
       });
     if (!target)
       return () => {
@@ -1256,8 +1307,10 @@ export function AgentColumn({
         ref={conversation}
         onScroll={() => {
           const element = conversation.current!;
-          followConversation.current =
-            element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+          const atEnd = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+          // At its end on show it follows; only the person's own scrolling leaves it.
+          if (atEnd ? element.clientHeight > 0 : performance.now() - scrolledAt.current < 1000)
+            followConversation.current = atEnd;
         }}
       >
         {/* Before anything is said: who this agent is, in one sentence. Not part of the log. */}
