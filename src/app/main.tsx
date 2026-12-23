@@ -12,6 +12,7 @@ import {
   noLayer,
 } from '../domain/layers';
 import { noteFolder, noteProblems, notesDeclarationFile } from '../domain/notes';
+import { noteNotSaved } from '../domain/note-operations';
 import { useDraft, flushDrafts, swapDrafts } from './useDraft';
 import { composerDraft } from '../domain/drafts';
 import {
@@ -1602,7 +1603,7 @@ function App() {
   function openDaily() {
     if (!active || lacksLayer(active, 'Knowledge_Base')) return;
     const scopeId = active.scopeId;
-    void save()
+    void saveFirst()
       .then(async (saved) => {
         if (!saved) return;
         show(await host.dailyNote(scopeId));
@@ -1728,7 +1729,7 @@ function App() {
     const chosen = opening.current;
     const typed = editor.current?.getText() ?? current.current.buffer;
     // What was typed meanwhile is in the file before the draft stands over it.
-    if (typed !== current.current.doc?.text && !(await save())) return;
+    if (typed !== current.current.doc?.text && !(await saveFirst())) return;
     const { doc, external } = current.current;
     if (!doc?.draft || external || chosen !== opening.current) return;
     const { text, baseHash, earlier } = doc.draft;
@@ -1788,7 +1789,7 @@ function App() {
         await host.saveWorkspace(latest.name, [...latest.scopeIds, space.scopeId], latest.id),
       );
     // An unsaved note keeps the stage; the new vault waits in the rail.
-    if (!(await save())) return;
+    if (!(await saveFirst())) return;
     setActive(space);
     setDoc(undefined);
     setBuffer('');
@@ -2020,6 +2021,18 @@ function App() {
     };
     requestAnimationFrame(step);
   }
+  /**
+   * Saves the note on show before what the person asked for goes on. One that cannot be
+   * saved keeps its place and says so, again each time: why its save or draft failed, or
+   * that it was not saved, as in a conflict.
+   */
+  async function saveFirst() {
+    if (await save()) return true;
+    const failed = noteError.current;
+    if (failed?.from === 'save' || failed?.from === 'draft') reportNote(failed.text, failed.from);
+    else reportNote(noteNotSaved(), 'save');
+    return false;
+  }
   async function save(reviewed?: Document): Promise<boolean> {
     if (saving.current) {
       if (reviewed) return false;
@@ -2211,7 +2224,7 @@ function App() {
     // it does not hold the window (#878).
     // A note still being read for the vault left behind does not come on show after this.
     opening.current++;
-    if (!(await save())) return false;
+    if (!(await saveFirst())) return false;
     // Another brain's vault agent keeps running and its queue keeps going; only a send
     // in flight or a connection being prepared holds the brain on show.
     if (sending || connecting) return false;
@@ -2279,7 +2292,7 @@ function App() {
       setView('note');
       return;
     }
-    if (!(await save())) return;
+    if (!(await saveFirst())) return;
     if (!target) {
       unload();
       changeStage((set) => focusStage(set, columnId));
@@ -2297,7 +2310,7 @@ function App() {
     if (!active) return;
     const space = active;
     const held = columnId === stageSet.focus && editing(path);
-    if (held && !(await save())) return;
+    if (held && !(await saveFirst())) return;
     const next = closeStageTabOf(stageSet, columnId, path);
     changeStage((set) => closeStageTabOf(set, columnId, path));
     if (!held) return;
@@ -2315,7 +2328,7 @@ function App() {
     const space = active;
     const next = closeStageColumnOf(stageSet, columnId);
     const held = columnId === stageSet.focus;
-    if (held && !(await save())) return;
+    if (held && !(await saveFirst())) return;
     changeStage((set) => closeStageColumnOf(set, columnId));
     if (!held) return;
     const after = focused(next).on;
@@ -2334,7 +2347,7 @@ function App() {
   }
   /** Opens the file on show in a new column beside, which takes the focus. */
   async function splitStage() {
-    if (!active || stageSet.columns.length >= stageColumnLimit || !(await save())) return;
+    if (!active || stageSet.columns.length >= stageColumnLimit || !(await saveFirst())) return;
     setSearchTarget(undefined);
     changeStage(splitStageOf);
   }
@@ -2361,7 +2374,7 @@ function App() {
         setStatus(entry.blocked);
         return false;
       }
-      if (!(await save())) return false;
+      if (!(await saveFirst())) return false;
       if (sending && space.scopeId !== active?.scopeId) {
         setError(t('送信中は vault を切り替えられません。', "Can't switch vaults while sending."));
         return false;
@@ -2377,7 +2390,7 @@ function App() {
         : undefined;
       if (superseded()) return true;
       // What was typed into the note on show while this one was read is saved before it goes.
-      if (next && !(await save())) return false;
+      if (next && !(await saveFirst())) return false;
       if (superseded()) return true;
       if (next) {
         setActive(space);
@@ -2426,10 +2439,7 @@ function App() {
   }
   /** Sends to a brain's vault agent from the Overview, or queues behind its run or its waiting queue. */
   async function sendToBrain(scopeId: string, message: string) {
-    if (!(await save()))
-      throw Error(
-        t('編集中のノートを保存できませんでした。', 'Could not save the note being edited.'),
-      );
+    if (!(await save())) throw Error(noteNotSaved());
     const target = sendTarget(scopeId);
     const agentId = target.agent;
     const value = await host.agentConversation(scopeId, agentId, target.id);
@@ -2612,7 +2622,7 @@ function App() {
     const from = spaces.find((space) => space.scopeId === fromScopeId);
     if (!from || gitBusy || fromScopeId === to.scopeId) return;
     try {
-      if (!(await save())) return;
+      if (!(await saveFirst())) return;
       const { links, incomplete } = await host.vaultMoveLinks(fromScopeId, entry.path);
       const move = { from, entry, to, directory, links, incomplete };
       if (links || incomplete) setVaultMove(move);
@@ -2973,7 +2983,7 @@ function App() {
     if (!pane) return;
     if (pane.isCollapsed()) pane.expand();
     else
-      void save().then((saved) => {
+      void saveFirst().then((saved) => {
         if (saved) pane.collapse();
       });
   }
@@ -3088,7 +3098,7 @@ function App() {
   /** The lane header and keyboard both keep at least one of page and agents open. */
   function togglePage() {
     if (panel) return toggleStage();
-    void save().then((saved) => {
+    void saveFirst().then((saved) => {
       if (!saved) return;
       hideStageOnOpen.current = true;
       openDock();
@@ -3229,7 +3239,7 @@ function App() {
         scopeId,
         t('vault を一覧から外しました。', 'Took the vault off the list.'),
       ).catch(report),
-    save,
+    saveFirst,
     launch,
     addRun,
     resetRequests,
@@ -3277,7 +3287,7 @@ function App() {
         setBrainMode('files');
         setGitReview(false);
       } else
-        void save().then((saved) => {
+        void saveFirst().then((saved) => {
           if (!saved) return;
           if (autoFoldFiles) setFilesLayout('reopened');
           else brainPanel.current?.expand();
@@ -3324,7 +3334,7 @@ function App() {
       if (active && !lacksLayer(active, 'contents')) showConnections(active);
     },
     openTrash: () => {
-      void save().then((saved) => {
+      void saveFirst().then((saved) => {
         if (saved) setTrashOpen(true);
       });
     },
@@ -3509,7 +3519,7 @@ function App() {
       if (!active) return;
       const scopeId = active.scopeId;
       // The note being edited is saved first, as before the graph or materials.
-      void save().then((saved) => {
+      void saveFirst().then((saved) => {
         if (!saved) return;
         setSchemaTarget({ ...target, scopeId });
         showPage('schema');
@@ -3525,7 +3535,7 @@ function App() {
         report(t('接続の準備中は Git を操作できません。', "Can't operate Git while connecting."));
         return false;
       }
-      return save();
+      return saveFirst();
     },
     gitChanged: () => {
       bump(active?.scopeId);
@@ -3679,7 +3689,7 @@ function App() {
       conversationWaiting,
       board,
       draining,
-      save: act.save,
+      saveFirst: act.saveFirst,
       launch: act.launch,
       addRun: act.addRun,
       resetRequests: act.resetRequests,
@@ -4095,7 +4105,7 @@ function App() {
   async function joinAway(tab: WorkspaceTab, at: { x: number; y: number }) {
     if (!startup && tab.key === shownTab) {
       try {
-        if (!(await save())) return report(t('ノートが未保存です。', 'The note is unsaved.'));
+        if (!(await saveFirst())) return;
         // This window closes: its drafts are saved first, and one that cannot be says so.
         await flushDrafts();
       } catch (error) {
@@ -4138,11 +4148,7 @@ function App() {
         step.kind === 'close' ? step.tabs : step.kind === 'move' ? [step.tab] : undefined;
       const shown = !startup && (!leaving || leaving.some((tab) => tab.key === shownTab));
       if (shown) {
-        if (!(await save())) {
-          setLeaving(undefined);
-          report(t('ノートが未保存です。', 'The note is unsaved.'));
-          return;
-        }
+        if (!(await saveFirst())) return setLeaving(undefined);
         // A tab that stays in this window keeps a draft that cannot be saved, with its
         // error where it is written; only a tab leaving the window waits for its drafts (#878).
         try {
@@ -4209,7 +4215,7 @@ function App() {
     setEditorKey((key) => key + 1);
   }
   function openMaterials() {
-    void save().then((saved) => {
+    void saveFirst().then((saved) => {
       if (saved) showPage('records');
     });
   }
@@ -5634,7 +5640,7 @@ function App() {
           space={active}
           spaces={workspaceSpaces}
           onClose={() => setBrainSettings(false)}
-          beforeRename={save}
+          beforeRename={saveFirst}
           running={brainHeld}
           onRemoved={(trashed) => {
             setBrainSettings(false);
@@ -5844,8 +5850,7 @@ function App() {
               e.preventDefault();
               if ((newNoteScope || cloudNoteTarget) && !creatingNote && !waitingForNotes) {
                 void createNote(async () => {
-                  if (!(await save()))
-                    throw Error(t('現在のノートが未保存です。', 'The current note is unsaved.'));
+                  if (!(await save())) throw Error(noteNotSaved());
                   const d = await (cloudNoteTarget
                     ? host.createCloudNote(
                         cloudNoteTarget.scopeId,

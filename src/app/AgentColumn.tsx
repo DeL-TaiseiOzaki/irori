@@ -45,6 +45,7 @@ import { baseName } from '../domain/paths';
 import { useDraft } from './useDraft';
 import { usePromptPaste } from './usePromptPaste';
 import { composerDraft } from '../domain/drafts';
+import { noteNotSaved } from '../domain/note-operations';
 import { useLanguage } from './useLanguage';
 import { useResource } from './useResource';
 import { useWindowItems } from './useWindowItems';
@@ -117,7 +118,8 @@ export interface DockShared {
   board: BoardStore;
   /** Conversations whose next queued instruction is on its way, shared by every column. */
   draining: RefObject<Set<string>>;
-  save: () => Promise<boolean>;
+  /** Saves the note on show, or says that it could not. */
+  saveFirst: () => Promise<boolean>;
   launch: (
     scopeId: string,
     conversationId: string | undefined,
@@ -768,7 +770,7 @@ export function AgentColumn({
     try {
       if (!(await composer.flush())) return;
       const draftRevision = composer.snapshot().record?.revision;
-      if (!(await shared.save())) return;
+      if (!(await shared.saveFirst())) return;
       // A handed task, edited, goes again with irori's words before it, as the CLI heard it first.
       const input = request(editing?.preamble ? editing.preamble + message : message);
       // Pin even the implicit default across views until the first summary arrives.
@@ -869,7 +871,7 @@ export function AgentColumn({
     draining.current.add(conversationId);
     setSending(true);
     try {
-      if (!(await shared.save())) return;
+      if (!(await shared.saveFirst())) return;
       followConversation.current = true;
       let steered = false;
       await shared.launch(scopeId, conversationId, async () => {
@@ -914,7 +916,7 @@ export function AgentColumn({
     draining.current.add(conversationId);
     setSending(true);
     void (async () => {
-      if (!(await shared.save())) {
+      if (!(await shared.saveFirst())) {
         setQueuePaused(true);
         return;
       }
@@ -1364,14 +1366,9 @@ export function AgentColumn({
             if (
               doc?.scopeId === source.scopeId &&
               doc.path === source.path &&
-              !(await shared.save())
+              !(await shared.saveFirst())
             )
-              throw Error(
-                t(
-                  '編集中のノートを保存できませんでした。',
-                  'Could not save the note you were editing.',
-                ),
-              );
+              throw Error(noteNotSaved());
             onSources((all) =>
               all.length >= 20 ||
               all.some((ref) => ref.scopeId === source.scopeId && ref.path === source.path)

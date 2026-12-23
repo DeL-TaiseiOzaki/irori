@@ -258,6 +258,19 @@ try {
   await page.keyboard.press('Enter');
   await page.waitForTimeout(1000);
   expect(await readFile(third, 'utf8')).toBe('# New from disk\n');
+  // Every way out of a note that cannot be saved leaves it on show, in the same words.
+  for (const way of [
+    page.getByRole('tab', { name: 'other', exact: true }),
+    page.getByRole('button', { name: 'third のタブを閉じる', exact: true }),
+    page.locator('.brain-panel').getByRole('button', { name: 'other', exact: true }),
+    page.getByRole('button', { name: '横に並べて開く', exact: true }),
+  ]) {
+    await way.click();
+    await expect(banner).toContainText('編集中のノートを保存できませんでした。');
+    await banner.getByRole('button', { name: '閉じる', exact: true }).click();
+    await expect(banner).toHaveCount(0);
+    await expect(rich).toContainText('Changed on disk locally');
+  }
   await rich.getByText('Changed on disk locally', { exact: true }).click();
   await page.keyboard.press('End');
   await page.keyboard.insertText(' + New from disk');
@@ -311,7 +324,7 @@ try {
     '# Changed on disk locally + New from disk and closed\n',
   );
   console.log(
-    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, a slow save shown as saving, a save error cleared by the next save, a conflict shown once, its merge button pressed twice without overwriting, a restored draft still in conflict after a restart, and the last edit saved when the window closes.',
+    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, a slow save shown as saving, a save error cleared by the next save, a conflict shown once, its merge button pressed twice without overwriting, every way out of it refused in words, a restored draft still in conflict after a restart, and the last edit saved when the window closes.',
   );
 } finally {
   if (!closed) await app.close();

@@ -7,6 +7,7 @@ import { Button, IconButton } from './controls';
 import { Icon } from './Icon';
 import { BrainTile } from './BrainTile';
 import { t } from '../domain/i18n';
+import { noteNotSaved } from '../domain/note-operations';
 import { errorText } from './ErrorMessage';
 import { hostEvents } from './host-events';
 
@@ -114,10 +115,7 @@ export function SearchPanel({
     try {
       const saved = await beforeSearch();
       if (request.current !== id) return;
-      if (!saved)
-        throw Error(
-          t('編集中のノートを保存できませんでした。', 'Could not save the note you were editing.'),
-        );
+      if (!saved) throw Error(noteNotSaved());
       if (allBrains) {
         // Every brain at once: each KB has its own index, and one brain's
         // failure stays inside its own group.
