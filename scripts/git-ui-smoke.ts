@@ -498,8 +498,13 @@ try {
   await panel.getByRole('button', { name: '更新', exact: true }).click();
   const lockNotice = panel.getByRole('region', { name: 'Git のロックファイル' });
   await expect(lockNotice).toContainText('中断された Git 操作');
-  await lockNotice.getByRole('button', { name: 'ロックファイルを削除…', exact: true }).click();
+  const askRemoval = lockNotice.getByRole('button', { name: 'ロックファイルを削除…', exact: true });
+  await askRemoval.click();
   await expect(lockNotice).toContainText('リポジトリが壊れる');
+  // Going back keeps the lock and returns to the button that asked.
+  await lockNotice.getByRole('button', { name: '戻る', exact: true }).click();
+  await expect(askRemoval).toBeFocused();
+  await askRemoval.click();
   await lockNotice.getByRole('button', { name: 'ロックファイルを削除', exact: true }).click();
   await expect(lockNotice).toHaveCount(0);
   await expect(readFile(lockFile)).rejects.toMatchObject({ code: 'ENOENT' });

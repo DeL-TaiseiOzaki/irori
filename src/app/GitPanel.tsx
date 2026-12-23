@@ -1,7 +1,7 @@
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { countLabel, shortWhen } from './display';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { kindWord, knowledgeFolder } from '../domain/layers';
 import { useEffect, useRef, useState } from 'react';
 import type { Space } from '../domain/types';
@@ -246,6 +246,7 @@ function RepositoryPanel({
   const [publishing, setPublishing] = useState(false),
     [switching, setSwitching] = useState(false),
     [removingLock, setRemovingLock] = useState(false);
+  const lockAsk = useRef<HTMLButtonElement>(null);
   const [history, setHistory] = useState<GitCommit[]>([]),
     [more, setMore] = useState(false),
     [commit, setCommit] = useState<GitCommit>(),
@@ -879,7 +880,12 @@ function RepositoryPanel({
                   label={t('戻る', 'Back')}
                   disabled={busy}
                   autoFocus
-                  onClick={() => setRemovingLock(false)}
+                  onClick={(event) => {
+                    // Back where it was asked: the focus returns to the button that asked,
+                    // ringed when a key, not the pointer, answered (a key's click has no detail).
+                    flushSync(() => setRemovingLock(false));
+                    lockAsk.current?.focus({ focusVisible: event.detail === 0 });
+                  }}
                 />
                 <Button
                   variant="primary"
@@ -899,7 +905,12 @@ function RepositoryPanel({
               </div>
             </>
           ) : (
-            <button type="button" disabled={busy} onClick={() => setRemovingLock(true)}>
+            <button
+              ref={lockAsk}
+              type="button"
+              disabled={busy}
+              onClick={() => setRemovingLock(true)}
+            >
               {t('ロックファイルを削除…', 'Remove the lock file…')}
             </button>
           )}
