@@ -12,10 +12,16 @@ import {
   remarkFrontmatter,
   typedPieces,
   writingStyle,
-  type Mdast,
 } from '../src/editor/pieces';
 import { Unchanged, openedBlocks } from '../src/editor/unchanged';
-import { keepEnding, noteStyle, writeBreak, writeRoot, writeText } from '../src/editor/writing';
+import {
+  keepEnding,
+  noteStyle,
+  writeBareUrl,
+  writeBreak,
+  writeRoot,
+  writeText,
+} from '../src/editor/writing';
 
 // The rich editor's reading and writing of Markdown below its document: what
 // readAsWritten keeps of how a note is written, and what the writer configured as
@@ -49,21 +55,30 @@ function pieces(tree: WrittenNode) {
 }
 
 /** The note written again, every block as an edit inside it writes it. */
-function rewrite(source: string) {
-  const tree = read(source);
-  const asHtml = (node: Mdast): Mdast =>
+const rewrite = (source: string) => write(read(source).children!, source);
+
+/** Blocks as the editor hands them to the writer, in the style of the note they stand in. */
+function write(blocks: WrittenNode[], source: string) {
+  const asEdited = (node: WrittenNode): WrittenNode =>
     node.type === 'iroriInline' || node.type === 'iroriLiteral'
       ? { type: 'html', value: node.value }
-      : { ...node, children: node.children?.map(asHtml) };
+      : node.data?.iroriBare
+        ? { type: 'bareUrl', value: node.children![0].value, url: node.url }
+        : { ...node, children: node.children?.map(asEdited) };
   const { breaks, definitions, ...style } = noteStyle(source);
   const written = unified()
     .use(remarkStringify, {
       ...writingStyle(source),
       ...style,
-      handlers: { root: writeRoot, text: writeText(definitions), break: writeBreak(breaks) },
+      handlers: {
+        root: writeRoot,
+        text: writeText(definitions),
+        break: writeBreak(breaks),
+        bareUrl: writeBareUrl((markdown) => parser.parse(markdown) as unknown as WrittenNode),
+      },
     } as never)
     .use(remarkGfm, { singleTilde: false })
-    .stringify({ type: 'root', children: (tree.children as Mdast[]).map(asHtml) } as never);
+    .stringify({ type: 'root', children: blocks.map(asEdited) } as never);
   return keepEnding(String(written), source);
 }
 
@@ -241,6 +256,47 @@ test('References, definitions, `<br>`, math and escapes are read as written', ()
   assert.deepEqual(
     [...'cost $5 and $10, then $a*b$ and $x$.'.matchAll(typedPieces)].map((match) => match[0]),
     ['$a*b$', '$x$'],
+  );
+});
+
+test('A URL that stood bare stays so where it still reads as the same link', () => {
+  const source = [
+    'See https://example.com/a, (https://example.com/b) and **https://example.com/c**!',
+    '',
+    '一行目',
+    'https://example.com/d',
+    'www.example.com と me@example.com、「https://example.com/e 」',
+    '',
+    '| 名 | 先 |',
+    '| - | - |',
+    '| 甲 | https://example.com/f |',
+  ].join('\n');
+  assert.equal(rewrite(source).replace(/ +\|/g, ' |').replace(/-+ \|/g, '- |'), source);
+  for (const [before, url, after, written] of [
+    ['', 'https://example.com', ' を見る', 'https://example.com を見る'],
+    ['', 'https://example.com', 'を見る', '<https://example.com>を見る'],
+    ['これは', 'https://example.com', '', 'これはhttps://example.com'],
+    ['a', 'https://example.com', '', 'a<https://example.com>'],
+    ['', 'https://example.com', '. 次', 'https://example.com. 次'],
+    ['', 'https://example.com', '.次', '<https://example.com>.次'],
+    ['', 'www.example.com', 'を見る', '[www.example.com](http://www.example.com)を見る'],
+    ['連絡は', 'me@example.com', 'まで', '連絡はme@example.comまで'],
+  ]) {
+    const [paragraph] = read(url).children!;
+    const text = (value: string) => (value ? [{ type: 'text', value }] : []);
+    const children = [...text(before), ...paragraph.children!, ...text(after)];
+    assert.equal(write([{ type: 'paragraph', children }], ''), `${written}\n`);
+    // Read again, the words beside it are not in it, and it is still a link.
+    const [again] = read(written).children!;
+    const link = again.children!.find((node) => node.type === 'link');
+    assert.equal(link?.children![0].value, url);
+  }
+  // Bold right after it stays bold: its markers are not read as part of the URL.
+  const [paragraph] = read('https://example.com').children!;
+  const strong = { type: 'strong', children: [{ type: 'text', value: '太字' }] };
+  assert.equal(
+    write([{ ...paragraph, children: [...paragraph.children!, strong] }], ''),
+    '<https://example.com>**太字**\n',
   );
 });
 

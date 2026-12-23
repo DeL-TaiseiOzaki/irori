@@ -1,4 +1,4 @@
-import type { WrittenStyle } from './as-written';
+import type { WrittenNode, WrittenStyle } from './as-written';
 
 /*
  * How the rich editor writes text back to Markdown. remark-stringify escapes every
@@ -23,6 +23,7 @@ export interface WriterState {
   unsafe: Unsafe[];
   stack: string[];
   safe: (value: string, config: WriterInfo & { encode?: string[] }) => string;
+  handle: (node: WriterNode, parent: unknown, state: WriterState, info: WriterInfo) => string;
   options: object;
   handlers: object;
   containerFlow(parent: never, info: never): string;
@@ -34,6 +35,8 @@ export interface WriterInfo {
 }
 export type WriterNode = {
   type: string;
+  value?: string;
+  url?: string;
   checked?: boolean | null;
   children?: WriterNode[];
   data?: { iroriWritten?: WrittenStyle; iroriWithin?: string };
@@ -171,6 +174,41 @@ export function writeBreak(style: 'backslash' | 'spaces') {
       )
         return /[ \t]/.test(info.before) ? '' : ' ';
     return style === 'spaces' ? '  \n' : '\\\n';
+  };
+}
+
+/** Whether a text has a link from one offset to another. */
+const linkAt = (node: WrittenNode, from: number, to: number): boolean =>
+  (node.type === 'link' &&
+    node.position?.start?.offset === from &&
+    node.position.end?.offset === to) ||
+  !!node.children?.some((child) => linkAt(child, from, to));
+
+/**
+ * Writes a URL that stood bare so again, unless the words against it, up to a space,
+ * would be read into it or keep it from being a link (`parse` tells): then as any other
+ * link, `<https://…>`.
+ */
+export function writeBareUrl(parse: (markdown: string) => WrittenNode) {
+  return (node: WriterNode, parent: WriterNode, state: WriterState, info: WriterInfo) => {
+    const url = node.value!;
+    const before = info.before.trim();
+    const following = parent.children!.slice(parent.children!.indexOf(node) + 1);
+    let after = '';
+    while (following.length && !/\s/.test(after)) {
+      const next = following.shift()!;
+      after += ['text', 'break', 'html'].includes(next.type)
+        ? state.handle(next, parent, state, { ...info, before: url.slice(-1), after: '' })
+        : 'x'; // Bold, code or another link: its markers would be read as part of the URL.
+    }
+    after = after.split(/\s/, 1)[0];
+    if (
+      (!before && !after) ||
+      linkAt(parse(before + url + after), before.length, before.length + url.length)
+    )
+      return url;
+    const children = [{ type: 'text', value: url }];
+    return state.handle({ type: 'link', url: node.url, children }, parent, state, info);
   };
 }
 

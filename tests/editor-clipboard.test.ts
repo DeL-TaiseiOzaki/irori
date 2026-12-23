@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Schema, type Node } from '@milkdown/kit/prose/model';
 import { EditorState, TextSelection } from '@milkdown/kit/prose/state';
 import { copiedSlice, linkPasted } from '../src/editor/clipboard';
-import { linkTyped, typedLink } from '../src/editor/link-typing';
+import { linkEdges, linkTyped, typedLink } from '../src/editor/link-typing';
 
 /** The shape of the note editor's schema that copying and linking depend on. */
 const schema = new Schema({
@@ -109,4 +109,34 @@ test('Typing the Markdown link syntax makes a link', () => {
   assert.equal(after.child(1).marks[0].attrs.href, 'First%20note.md');
   // The next letter typed is no longer part of the link.
   assert.deepEqual(tr.storedMarks, []);
+});
+
+test('What is written at a link’s end is not its name, but an edit of the name goes on', () => {
+  const link = schema.marks.link.create({ href: 'a.md' });
+  const note = doc(paragraph.create(null, [schema.text('see '), schema.text('note', [link])]));
+  const [start, end] = [5, 9];
+  const opened = EditorState.create({ doc: note, plugins: [linkEdges(link.type)] });
+  const select = (state: EditorState, from: number, to = from) =>
+    state.apply(state.tr.setSelection(TextSelection.create(state.doc, from, to)));
+  const type = (state: EditorState, text: string) =>
+    [...text].reduce((typed, letter) => typed.apply(typed.tr.insertText(letter)), state);
+  const says = (state: EditorState) =>
+    state.doc.firstChild!.children.map(({ text, marks }) => (marks.length ? `[${text}]` : text));
+  const atEnd = select(opened, end);
+  assert.deepEqual(says(type(atEnd, ' it')), ['see ', '[note]', ' it']);
+  assert.deepEqual(says(type(select(opened, end - 1), 'x')), ['see ', '[notxe]']);
+  // An arrow key brings the link along from inside; a further one steps into it.
+  const from = select(opened, end - 1);
+  const arrow = from.tr.setSelection(TextSelection.create(note, end)).setStoredMarks([link]);
+  assert.deepEqual(says(type(from.apply(arrow), 's')), ['see ', '[note]', 's']);
+  const into = atEnd.apply(atEnd.tr.setStoredMarks([link]));
+  assert.deepEqual(says(type(into, 's')), ['see ', '[notes]']);
+  // Correcting its last letter, or writing over all of it, is still the name.
+  const cut = atEnd.apply(atEnd.tr.delete(end - 1, end));
+  assert.deepEqual(says(type(cut, 'es')), ['see ', '[notes]']);
+  assert.deepEqual(says(type(select(opened, start, end), 'page')), ['see ', '[page]']);
+  // What stood after it is not: a letter written there after a deletion is plain.
+  const after = type(atEnd, ' it');
+  const back = select(after, end, end + 3);
+  assert.deepEqual(says(type(back.apply(back.tr.deleteSelection()), 's')), ['see ', '[note]', 's']);
 });

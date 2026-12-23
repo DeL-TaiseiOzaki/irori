@@ -1,8 +1,8 @@
 import { linkSchema } from '@milkdown/kit/preset/commonmark';
 import { InputRule } from '@milkdown/kit/prose/inputrules';
-import type { MarkType } from '@milkdown/kit/prose/model';
-import type { EditorState } from '@milkdown/kit/prose/state';
-import { $inputRule } from '@milkdown/kit/utils';
+import type { MarkType, Node } from '@milkdown/kit/prose/model';
+import { Plugin, type EditorState, type TextSelection } from '@milkdown/kit/prose/state';
+import { $inputRule, $prose } from '@milkdown/kit/utils';
 
 /**
  * A Markdown link as typed, `[text](target)`, up to its closing parenthesis. Not
@@ -27,15 +27,40 @@ export function linkTyped(
 }
 
 /**
+ * A caret that comes to a link's edge stands outside the link: what is written there is
+ * not its name. An edit of the name goes on with it, and so does an arrow key's step into
+ * the link, which moves nothing.
+ */
+export const linkEdges = (type: MarkType) =>
+  new Plugin({
+    appendTransaction: (transactions, before, state) => {
+      const { $cursor } = state.selection as TextSelection;
+      const link = $cursor && type.isInSet(state.storedMarks ?? $cursor.marks());
+      const linked = (node: Node | null) => !!link && !!node && link.isInSet(node.marks);
+      if (!link || (linked($cursor.nodeBefore) && linked($cursor.nodeAfter))) return null;
+      // An input method's own steps through what it is composing.
+      if (transactions.some((tr) => tr.getMeta('composition'))) return null;
+      const { $from, empty } = before.selection;
+      const goesOn = state.doc.eq(before.doc)
+        ? state.selection.eq(before.selection)
+        : linked($from.nodeAfter) || (empty && linked($from.nodeBefore));
+      return goesOn ? null : state.tr.removeStoredMark(link);
+    },
+  });
+
+/**
  * Typing the link syntax the docs teach makes a link, as `**bold**` makes bold;
  * otherwise the note would save it as escaped text. Backspace right after it, or
  * undo, gives the typed text back.
  */
-export const linkTyping = $inputRule(
-  (ctx) =>
-    new InputRule(
-      typedLink,
-      (state, match, start, end) => linkTyped(state, match, start, end, linkSchema.type(ctx)),
-      { inCodeMark: false },
-    ),
-);
+export const linkTyping = [
+  $inputRule(
+    (ctx) =>
+      new InputRule(
+        typedLink,
+        (state, match, start, end) => linkTyped(state, match, start, end, linkSchema.type(ctx)),
+        { inCodeMark: false },
+      ),
+  ),
+  $prose((ctx) => linkEdges(linkSchema.type(ctx))),
+];

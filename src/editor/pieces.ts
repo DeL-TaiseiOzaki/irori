@@ -22,8 +22,9 @@ const writtenPieces = new RegExp(
   `${inlinePieces.source}|(?<=^[ \\t]*(?:>[ \\t]?)+)${calloutMarker.source}`,
   'gm',
 );
-/** What only literal text carries through unchanged. */
-const literalSyntax = /\[\[|^>\s*\[!|^\s*<|^\s*:::|\$\$|\{[%{]|\[\^[^\]]{1,256}\]/m;
+/** What only literal text carries through unchanged; `<https://…>` is a link, not HTML. */
+const literalSyntax =
+  /\[\[|^>\s*\[!|^\s*<(?![A-Za-z][A-Za-z+.-]+:[^\s<>]*>)|^\s*:::|\$\$|\{[%{]|\[\^[^\]]{1,256}\]/m;
 /** Frontmatter at a note's start; an opening `---` followed by a blank line is a divider. */
 const frontmatterBlock = /^(?:---\n(?![ \t]*\n)[\s\S]*?\n---|\+\+\+\n[\s\S]*?\n\+\+\+)(?:\n|$)/;
 

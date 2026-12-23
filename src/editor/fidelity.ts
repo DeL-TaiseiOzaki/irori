@@ -38,7 +38,7 @@ import {
 } from './as-written';
 import { writingStyle } from './pieces';
 import { Unchanged, openedBlocks } from './unchanged';
-import { keepEnding, noteStyle, writeBreak, writeRoot, writeText } from './writing';
+import { keepEnding, noteStyle, writeBareUrl, writeBreak, writeRoot, writeText } from './writing';
 
 /*
  * The rich editor's reading and writing of Markdown, configured so that what an
@@ -183,7 +183,7 @@ const writtenLink = linkSchema.extendSchema((previous) => (ctx) => {
           node.marks.length === 1 &&
           [text, `http://${text}`, `mailto:${text}`].includes(href)
         ) {
-          state.addNode('html', undefined, text);
+          state.addNode('bareUrl', undefined, text, { url: href });
           return true;
         }
         if (stillSays(reference, href, title))
@@ -426,7 +426,11 @@ export function noteWriting(text: string) {
       ctx.update(remarkStringifyOptionsCtx, (defaults) => {
         const { handlers, ...rest } = defaults;
         Object.assign(options, rest);
-        Object.assign(options.handlers, handlers, { root: writeRoot });
+        const parse = (markdown: string) => ctx.get(remarkCtx).parse(markdown) as WrittenNode;
+        Object.assign(options.handlers, handlers, {
+          root: writeRoot,
+          bareUrl: writeBareUrl(parse),
+        });
         followStyle();
         return options;
       });
