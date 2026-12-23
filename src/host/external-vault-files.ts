@@ -12,6 +12,7 @@ import {
   type ExternalVaultDetails,
 } from '../domain/external-access';
 import { hasLayer, knowledgeFolder, shownFolder, vaultLayers } from '../domain/layers';
+import { unsavedDraft } from '../domain/note-drafts';
 import { classify, inContentsFolder, ownLayer } from '../domain/scopes';
 import type { Document } from '../domain/types';
 import { binaryFilePattern, viewerKind } from '../domain/viewers';
@@ -66,7 +67,7 @@ export function externalVaultFiles(options: {
       hash: doc.hash,
       layer,
       readOnly: layer !== 'Knowledge_Base' || !/\.md$/i.test(doc.path),
-      hasDraft: !!doc.draft && doc.draft.text !== doc.text,
+      hasDraft: !!unsavedDraft(doc.draft, doc.text),
     };
   };
   const safe = async <T>(operation: () => Promise<T>): Promise<T> => {

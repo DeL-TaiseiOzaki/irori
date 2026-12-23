@@ -18,6 +18,7 @@ import {
   openDailyNote,
   readNoteSettings,
   readNotesDeclaration,
+  renameInNotesDeclaration,
   saveNoteSettings,
 } from '../src/host/notes';
 
@@ -153,6 +154,21 @@ test('Settings only write a validated note declaration, protecting drafts, exist
     /JSON/,
   );
   assert.equal(await readFile(filename, 'utf8'), '{ invalid');
+});
+
+test('Following a renamed knowledge folder leaves the draft of the declaration as it is', async (t) => {
+  const { files, id, declare } = await fixture(t);
+  await declare({ schemaVersion: 1, newNoteDirectory: 'Knowledge_Base/Inbox' });
+  const doc = await files.read(id, notesDeclarationFile);
+  const draft = { text: '{ "schemaVersion": 1, ', baseHash: doc.hash };
+  await files.draft({ ...doc, text: draft.text });
+  assert.equal(
+    await renameInNotesDeclaration(files, id, { from: 'Knowledge_Base', to: 'wiki' }),
+    true,
+  );
+  const followed = await files.read(id, notesDeclarationFile);
+  assert.equal(JSON.parse(followed.text).newNoteDirectory, 'wiki/Inbox');
+  assert.deepEqual(followed.draft, draft);
 });
 
 test('An alias at the declaration cannot redirect a settings write', async (t) => {

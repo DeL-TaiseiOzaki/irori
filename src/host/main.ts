@@ -1489,12 +1489,12 @@ app
       saveSpaceIcon: (scopeId, bytes) =>
         changeFiles(() => files.saveIcon(scopeId, bytes, imageType(bytes))),
       saveImage: (...args) => changeFiles(() => images.save(...args)),
-      save: (doc) =>
+      save: (doc, waiting) =>
         changeFiles(async () => {
           // The bytes this save replaces: only the lines it introduces are the
           // person's, since the file already carried the rest.
           const before = await files.read(doc.scopeId, doc.path).catch(() => undefined);
-          const saved = await files.save(doc);
+          const saved = await files.save(doc, 'editor', waiting);
           // The save does not wait on it: the store orders its own reads, so the
           // editor's next request sees this observation either way.
           // A connected folder's file is outside the KB's Git history: no authorship record.
@@ -1504,7 +1504,7 @@ app
               .catch(() => {});
           return saved;
         }),
-      draft: (doc) => files.draft(doc),
+      draft: (doc, waiting) => files.draft(doc, waiting),
       createNote: (id, name, directory, type) =>
         changeFiles(async () => {
           const folder = directory ?? (await noteDirectory(files, id));

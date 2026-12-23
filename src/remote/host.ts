@@ -361,18 +361,18 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
         return changeVault(scopeId, organizing(), () => edits.trashSchemaEntry(scopeId, target));
       return changeVault(scopeId, organizing(), () => edits.trashKnowledgeEntry(scopeId, target));
     },
-    save: (doc) =>
+    save: (doc, waiting) =>
       changeFiles(async () => {
         // As on the person's device: only the lines a save introduces are the person's.
         const before = await files.read(doc.scopeId, doc.path).catch(() => undefined);
-        const saved = await files.save(doc);
+        const saved = await files.save(doc, 'editor', waiting);
         if (before?.hash === doc.hash && !saved.cloud)
           void authorship
             .observe({ scopeId: saved.scopeId, path: saved.path }, saved.text, before.text)
             .catch(() => {});
         return saved;
       }),
-    draft: (doc) => files.draft(doc),
+    draft: (doc, waiting) => files.draft(doc, waiting),
     saveImage: (scopeId, note, bytes) => changeFiles(() => images.save(scopeId, note, bytes)),
   } satisfies Pick<HostHandlers, ForwardedContents>;
   const notes = {

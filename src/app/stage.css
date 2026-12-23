@@ -187,6 +187,11 @@ button.save-state > i {
   margin: 0;
   padding: 8px 24px;
 }
+.draft-hint {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
 .hint button:not(:where(.astryx-button)),
 .error button:not(:where(.astryx-button)) {
   margin-left: 8px;

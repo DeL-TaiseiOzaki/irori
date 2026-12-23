@@ -3,6 +3,7 @@ import { reachedAsWritten, type FileService } from './files';
 import { ifPresent, issueSummary, parseJsonText } from './local-json';
 import type { Document } from '../domain/types';
 import { classify } from '../domain/scopes';
+import { unsavedDraft } from '../domain/note-drafts';
 import {
   dailyNotePath,
   dateTokens,
@@ -165,7 +166,8 @@ export async function renameInNotesDeclaration(
     if (raw.daily.template !== undefined) raw.daily.template = carry(raw.daily.template);
   }
   if (!changed) return false;
-  await files.save({ ...doc, text: JSON.stringify(raw, null, 2) + '\n' });
+  const text = JSON.stringify(raw, null, 2) + '\n';
+  await files.save({ ...doc, text }, 'editor', unsavedDraft(doc.draft, doc.text));
   return true;
 }
 

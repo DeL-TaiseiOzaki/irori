@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, writeFile, symlink, rm, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
-import { FileService, hash } from '../src/host/files';
+import { FileService, draftFile, hash } from '../src/host/files';
 import { textFileByteLimit } from '../src/domain/viewers';
 import { classify, owner } from '../src/domain/scopes';
 import type { Space } from '../src/domain/types';
@@ -193,4 +193,77 @@ test('An edit undone to the text it was made on leaves no draft; one on another 
   // The edit the disk version replaced is kept on the version it was made on.
   await files.draft({ ...shown, hash: hash('# Undone\n'), text: shown.text });
   assert.equal((await files.read(space.scopeId, note.path)).draft?.text, shown.text);
+});
+
+test('A draft set aside outlives later edits, saves and a restart until it is let go', async (t) => {
+  const { base, files } = await fixture(t);
+  const space = await add(base, files, 'draft KB');
+  const note = await files.createNote(space.scopeId, 'aside');
+  const aside = { text: `${note.text}Written before.\n`, baseHash: note.hash };
+  await writeFile(path.join(space.root, note.path), '# Changed outside\n');
+  const disk = await files.read(space.scopeId, note.path);
+  const kept = async (service = files) => (await service.read(space.scopeId, note.path)).draft;
+  // The disk version is on show, and the edit it replaced waits.
+  await files.draft(disk, aside);
+  assert.deepEqual(await kept(), aside);
+  // What is typed next is kept beside it, and leaves it there once saved or undone.
+  const typing = { text: `${disk.text}Typed.\n`, baseHash: disk.hash };
+  await files.draft({ ...disk, text: typing.text }, aside);
+  assert.deepEqual(await kept(), { ...typing, earlier: aside });
+  await files.draft(disk, aside);
+  assert.deepEqual(await kept(), aside);
+  const saved = await files.save({ ...disk, text: typing.text }, 'editor', aside);
+  assert.equal(await readFile(path.join(space.root, note.path), 'utf8'), typing.text);
+  assert.deepEqual(saved.draft, aside);
+  const restart = new FileService(files.dataDir);
+  await restart.init();
+  assert.deepEqual(await kept(restart), aside);
+  await files.draft(saved);
+  assert.equal(await kept(), undefined);
+});
+
+test('A refused save keeps the words over the drafts that wait', async (t) => {
+  const { base, files } = await fixture(t);
+  const space = await add(base, files, 'draft KB');
+  const note = await files.createNote(space.scopeId, 'refused');
+  const aside = { text: 'Written before.\n', baseHash: hash('An earlier version\n') };
+  await writeFile(path.join(space.root, note.path), '# Changed outside\n');
+  await assert.rejects(files.save({ ...note, text: 'Typed.\n' }, 'editor', aside), /CONFLICT/);
+  assert.deepEqual((await files.read(space.scopeId, note.path)).draft, {
+    text: 'Typed.\n',
+    baseHash: note.hash,
+    earlier: aside,
+  });
+});
+
+test('A draft that waits under one the file already holds still refuses changes from outside the editor', async (t) => {
+  const { base, files } = await fixture(t);
+  const space = await add(base, files, 'draft KB');
+  const note = await files.createNote(space.scopeId, 'waiting');
+  const doc = await files.read(space.scopeId, note.path);
+  const waiting = { text: 'Written before.\n', baseHash: hash('An earlier version\n') };
+  // As a stop between writing the file and its draft leaves it.
+  await writeFile(
+    draftFile(files.dataDir, space.scopeId, note.path),
+    JSON.stringify({ text: doc.text, baseHash: hash('before the save'), earlier: waiting }),
+  );
+  await assert.rejects(files.save({ ...doc, text: 'Relinked\n' }, 'relink'), /Unsaved text/);
+  await assert.rejects(files.moveNote(doc, 'Knowledge_Base/Notes/moved.md'), /下書き/);
+  await assert.rejects(files.trashNote(doc), /下書き/);
+  await assert.rejects(
+    files.writeExternalNote(space.scopeId, note.path, 'Outside\n', doc.hash, async () => {}),
+    /下書き/,
+  );
+  const after = await files.read(space.scopeId, note.path);
+  assert.equal(after.text, doc.text);
+  assert.deepEqual(after.draft?.earlier, waiting);
+});
+
+test('A draft stored before drafts could wait beside it opens as it did', async (t) => {
+  const { base, files } = await fixture(t);
+  const space = await add(base, files, 'draft KB');
+  const note = await files.createNote(space.scopeId, 'older');
+  const stored = { text: 'Written in an older irori.\n', baseHash: note.hash };
+  await writeFile(draftFile(files.dataDir, space.scopeId, note.path), JSON.stringify(stored));
+  assert.deepEqual((await files.read(space.scopeId, note.path)).draft, stored);
 });

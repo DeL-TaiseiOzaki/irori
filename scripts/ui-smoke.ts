@@ -358,7 +358,42 @@ try {
   await expect(line('.added', '保持する下書き')).toHaveCount(1);
   await expect(line('.added', 'エージェントの別の変更。')).toHaveCount(1);
   await expect(line('.removed', 'エージェントの別の変更。')).toHaveCount(0);
-  await conflict.getByRole('button', { name: 'ディスク版を使う', exact: true }).click();
+  const useDisk = conflict.getByRole('button', { name: 'ディスク版を使う', exact: true });
+  await useDisk.click();
+  // The edit the disk version replaced waits until the person takes it or throws it away:
+  // what is typed and saved next leaves it there, and so do another note and back.
+  const restore = page.getByRole('button', { name: '下書きを復元', exact: true });
+  const onDisk = () => readFile(path.join(kb, '日本語 note.md'), 'utf8');
+  await expect(conflict).toHaveCount(0);
+  await expect(editor).toContainText('エージェントの別の変更。');
+  await editor.getByText('エージェントの別の変更。', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText('続けて書く。');
+  await expect.poll(onDisk).toBe(`${input}\nエージェントの別の変更。続けて書く。\n`);
+  await expect(restore).toBeVisible();
+  await page.getByRole('button', { name: '互換', exact: true }).click();
+  await expect(restore).toHaveCount(0);
+  await page.getByRole('button', { name: '日本語 note', exact: true }).click();
+  // Restored, it is settled with the version on disk; the hint is not offered meanwhile.
+  await restore.click();
+  await expect(line('.added', '保持する下書き')).toHaveCount(1);
+  await expect(line('.removed', 'エージェントの別の変更。続けて書く。')).toHaveCount(1);
+  await expect(restore).toHaveCount(0);
+  await useDisk.click();
+  await expect(editor).toContainText('続けて書く。');
+  await page.getByRole('button', { name: '下書きを破棄', exact: true }).click();
+  await expect(restore).toHaveCount(0);
+  // An edit already undone when the disk version is chosen leaves nothing to restore.
+  await editor.getByText('エージェントの別の変更。続けて書く。', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText('取り消す文。');
+  await writeFile(path.join(kb, '日本語 note.md'), input + '\nエージェントの三つめの変更。\n');
+  await expect(conflict).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(editor).not.toContainText('取り消す文。');
+  await useDisk.click();
+  await expect(editor).toContainText('エージェントの三つめの変更。');
+  await expect(restore).toHaveCount(0);
   await page.getByRole('button', { name: '互換', exact: true }).click();
   await expect(page.locator('.ProseMirror')).toBeVisible();
   await page.locator('.ProseMirror').click();
@@ -515,6 +550,7 @@ try {
       'edited BOM/CRLF/frontmatter preservation',
       'clean external refresh',
       'dirty conflict',
+      'an edit set aside waiting through typing, saving and another note until restored or discarded',
     ],
     rootTestSandboxDisabled: process.platform === 'linux' && process.getuid?.() === 0,
   };

@@ -20,19 +20,32 @@ await writeFile(path.join(root, 'third.md'), '# Third note\n');
 await chooseJapanese(files.dataDir);
 const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
-const app = await electron.launch({
-  args: [
-    ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
-    '.',
-  ],
-  env,
-});
-let closed = false;
-try {
-  const page = await app.firstWindow();
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(String(error)));
+const errors: string[] = [];
+const launch = () =>
+  electron.launch({
+    args: [
+      ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+      '.',
+    ],
+    env,
+  });
+const firstPage = async () => {
+  const window = await app.firstWindow();
+  window.on('pageerror', (error) => errors.push(String(error)));
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
+  return window;
+};
+/** Closes the window as the person does, which leaves irori. */
+const closeWindow = async () => {
+  const exited = app.waitForEvent('close');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  await exited;
+  closed = true;
+};
+let closed = false;
+let app = await launch();
+try {
+  let page = await firstPage();
   await page.getByRole('checkbox', { name: /Review notes/ }).check();
   await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
   const open = (name: string) =>
@@ -254,22 +267,43 @@ try {
   await replace.click();
   await expect(conflict).toHaveCount(0);
   await expect(saveState).toHaveText('保存済み');
-  expect(await readFile(third, 'utf8')).toBe('# Changed on disk locally + New from disk\n');
-  await rich.getByText('Changed on disk locally + New from disk', { exact: true }).click();
+  const merged = '# Changed on disk locally + New from disk\n';
+  expect(await readFile(third, 'utf8')).toBe(merged);
+  // A draft restored over another version keeps the one it was written on when the window
+  // closes too: after a restart the two are still to be settled, not saved over the disk's.
+  await restore.click();
+  await expect(conflict).toContainText('then saved late');
+  await closeWindow();
+  app = await launch();
+  closed = false;
+  page = await firstPage();
+  await page.locator('.workspace-card').click();
+  await open('third');
+  await page.getByRole('button', { name: '下書きを復元', exact: true }).click();
+  const unsettled = page.locator('.conflict[role="alert"]');
+  await expect(unsettled).toContainText('then saved late');
+  await page.waitForTimeout(1500); // Past the autosave interval.
+  expect(await readFile(third, 'utf8')).toBe(merged);
+  await unsettled.getByRole('button', { name: 'ディスク版を使う', exact: true }).click();
+  const discard = page.getByRole('button', { name: '下書きを破棄', exact: true });
+  await discard.click();
+  await expect(discard).toHaveCount(0);
+  await expect.poll(() => draftOf('third.md')).toBeUndefined();
+  await page
+    .locator('.ProseMirror')
+    .getByText('Changed on disk locally + New from disk', { exact: true })
+    .click();
   await page.keyboard.press('End');
   expect(errors).toEqual([]);
   // Closing the window at once after typing saves the note's last words to its file,
   // well within the second autosave waits (#890).
   await page.keyboard.insertText(' and closed');
-  const exited = app.waitForEvent('close');
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
-  await exited;
-  closed = true;
+  await closeWindow();
   expect(await readFile(path.join(root, 'third.md'), 'utf8')).toBe(
     '# Changed on disk locally + New from disk and closed\n',
   );
   console.log(
-    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, a slow save shown as saving, a save error cleared by the next save, a conflict shown once, and the last edit saved when the window closes.',
+    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, a slow save shown as saving, a save error cleared by the next save, a conflict shown once, a restored draft still in conflict after a restart, and the last edit saved when the window closes.',
   );
 } finally {
   if (!closed) await app.close();

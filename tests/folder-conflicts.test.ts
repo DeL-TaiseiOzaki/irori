@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { hash } from '../src/host/files';
+import { draftFile, hash } from '../src/host/files';
 import { connectedFixture, connectionRoot } from './fixtures/cloud';
 
 const rel = `${connectionRoot}/Folder/note.md`;
@@ -69,4 +69,15 @@ test('A disconnected folder is not written, and the draft waits for it to connec
   // The draft stays for when the folder is connected again.
   await cloud.connect(space.scopeId, connection.mountId);
   assert.equal((await files.read(space.scopeId, rel)).draft?.text, 'Edited offline');
+});
+
+test('A draft set aside stays beside a connected file, and one that cannot be read does not close it', async (t) => {
+  const { files, space, opened } = await editable(t);
+  const aside = { text: 'Set aside', baseHash: hash('An earlier version') };
+  const saved = await files.save({ ...opened, text: '# Remote\n\nTyped\n' }, 'editor', aside);
+  assert.deepEqual(saved.draft, aside);
+  await writeFile(draftFile(files.dataDir, space.scopeId, rel), '{"text": 1}');
+  const reopened = await files.read(space.scopeId, rel);
+  assert.equal(reopened.text, saved.text);
+  assert.equal(reopened.draft, undefined);
 });

@@ -14,6 +14,13 @@ import {
 import { noteFolder, noteProblems, notesDeclarationFile } from '../domain/notes';
 import { useDraft, flushDrafts, swapDrafts } from './useDraft';
 import { composerDraft } from '../domain/drafts';
+import {
+  draftCount,
+  keptDraft,
+  sameDraft,
+  unsavedDraft,
+  type NoteDraft,
+} from '../domain/note-drafts';
 import { swapAttachments } from './Attachments';
 import { stripIndexAt, WorkspaceTabs } from './WorkspaceTabs';
 import { TitleBar } from './TitleBar';
@@ -782,8 +789,6 @@ function App() {
   const [changesOpen, setChangesOpen] = useState(false);
   // One file's opening snapshot survives that file's automatic saves.
   const openingText = useRef('');
-  // The version a draft restored over another one was put on: the edit did not start from it.
-  const restoredOn = useRef<string>(undefined);
 
   // The references each dock column sends with its next instruction, by `sourcesAt`.
   const [sources, setSources] = useState<Record<string, SourceRef[]>>({});
@@ -842,7 +847,9 @@ function App() {
   const [revisions, setRevisions] = useState(noRevisions),
     [editorKey, setEditorKey] = useState(0),
     [mode, setMode] = useState<'rich' | 'source' | 'table' | 'preview'>('rich'),
-    [external, setExternal] = useState<Document>();
+    [external, setExternal] = useState<Document>(),
+    // The version a restored draft was written on, while it stands over another one.
+    [writtenOn, setWrittenOn] = useState<string>();
   // Each vault's stage columns and their tabs (ADR 052). The focused column's file on
   // show is `doc`; the other columns show theirs as read.
   const [stages, setStages] = useState<Record<string, StageSet>>({});
@@ -1528,8 +1535,8 @@ function App() {
   const personLineCount = authorship?.lines.filter(Boolean).length ?? 0;
   const editor = useRef<PageEditorHandle>(null);
   const findInFile = useRef<FindScopeHandle>(null);
-  const current = useRef({ doc, buffer, external });
-  current.current = { doc, buffer, external };
+  const current = useRef({ doc, buffer, external, writtenOn });
+  current.current = { doc, buffer, external, writtenOn };
   const saving = useRef<Promise<boolean> | undefined>(undefined);
   // The save state shows a save in progress, which `saving` alone does not render.
   const [saveRunning, setSaveRunning] = useState(false);
@@ -1540,15 +1547,16 @@ function App() {
   const opening = useRef(0);
   const dirty = !!doc && buffer !== doc.text;
   const report = useCallback((e: unknown) => setError(shownError(e)), []);
-  // The error a save or a read of the open note, or an open that failed, showed goes with
-  // the note: the same operation succeeding, or another note on show, takes it away.
-  // Other errors stay until closed.
-  const noteError = useRef<{ text: string; from: 'save' | 'read' | 'open' }>(undefined);
-  function reportNote(e: unknown, from: 'save' | 'read' | 'open') {
+  // The error a save, a draft or a read of the open note, or an open that failed, showed
+  // goes with the note: the same operation succeeding, or another note on show, takes it
+  // away. Other errors stay until closed.
+  type NoteError = 'save' | 'draft' | 'read' | 'open';
+  const noteError = useRef<{ text: string; from: NoteError }>(undefined);
+  function reportNote(e: unknown, from: NoteError) {
     noteError.current = { text: shownError(e), from };
     report(e);
   }
-  function clearNoteError(from?: 'save' | 'read') {
+  function clearNoteError(from?: NoteError) {
     const shown = noteError.current;
     if (!shown || (from && shown.from !== from)) return;
     noteError.current = undefined;
@@ -1632,19 +1640,10 @@ function App() {
   /** Start a fresh review when a document is opened, even when revisiting its path. */
   function load(next: Document, navigation?: Navigation, column?: string) {
     openingText.current = next.text;
+    kept.current = { draft: next.draft, done: Promise.resolve() };
     setChangesOpen(false);
-    displayDocument(next, navigation, column);
-  }
-  /** Refreshing the open file on a disk change keeps its original review baseline. */
-  function displayDocument(next: Document, navigation?: Navigation, column?: string) {
-    reconciliation.current++;
-    clearNoteError();
-    restoredOn.current = undefined;
-    current.current = { doc: next, buffer: next.text, external: undefined };
+    showVersion({ ...next, draft: unsavedDraft(next.draft, next.text) });
     setSearchTarget(navigation);
-    setDoc(next);
-    setBuffer(next.text);
-    setExternal(undefined);
     setMode(
       /\.csv$/i.test(next.path) && !navigation
         ? 'table'
@@ -1654,27 +1653,96 @@ function App() {
             ? 'rich'
             : 'source',
     );
-    setEditorKey((k) => k + 1);
     setStages((all) => ({
       ...all,
       [next.scopeId]: place(all[next.scopeId] ?? firstStage, next.path, column),
     }));
+  }
+  /**
+   * Shows a version of the open note, which keeps its original review baseline: with the
+   * version's own words, or with a draft's written on another one (`base`), which leaves
+   * the two to be settled as any conflict.
+   */
+  function showVersion(version: Document, words = version.text, base?: string) {
+    const conflict = base === undefined ? undefined : version;
+    reconciliation.current++;
+    clearNoteError();
+    current.current = { doc: version, buffer: words, external: conflict, writtenOn: base };
+    setSearchTarget(undefined);
+    setDoc(version);
+    setBuffer(words);
+    setExternal(conflict);
+    setWrittenOn(base);
+    setEditorKey((k) => k + 1);
     // The stage's save state shows what this document is; the status bar stays quiet.
     setStatus('');
   }
+  // What this device was last asked to keep of the note on show beside its file, and when
+  // it has; undefined when that is not known.
+  const kept = useRef<{ draft: NoteDraft | undefined; done: Promise<void> }>(undefined);
+  /** Stores on this device what the note's file does not hold: `words`, over the drafts that wait. */
+  function storeDraft(words = current.current.buffer): Promise<void> {
+    const { doc, writtenOn } = current.current;
+    if (!doc) return Promise.resolve();
+    const draft = keptDraft(doc, words, writtenOn);
+    if (kept.current && sameDraft(draft, kept.current.draft)) return kept.current.done;
+    const hash = words === doc.text ? doc.hash : (writtenOn ?? doc.hash);
+    const asked = { draft, done: host.draft({ ...doc, text: words, hash }, doc.draft) };
+    kept.current = asked;
+    // What could not be stored is asked for again with the next change.
+    asked.done.catch(() => {
+      if (kept.current === asked) kept.current = undefined;
+    });
+    return asked.done;
+  }
+  /** Stores them as above; says so and is false when this device refuses. */
+  async function keepDraft(words?: string) {
+    try {
+      await storeDraft(words);
+      clearNoteError('draft');
+      return true;
+    } catch (error) {
+      const why = shownError(error);
+      reportNote(
+        t(`下書きを保存できませんでした。${why}`, `Could not save the draft. ${why}`),
+        'draft',
+      );
+      return false;
+    }
+  }
   /**
-   * The disk version replaces the edit, which stays as this device's draft, on the
-   * version it was made on: restoring it brings the conflict back.
+   * The disk version replaces the edit, which waits as a draft on the version it was
+   * written on until the person restores or discards it.
    */
-  async function chooseDisk(disk: Document) {
-    const now = current.current;
-    const latest = editor.current?.getText() ?? now.buffer;
-    if (!now.doc || latest === disk.text) return displayDocument(disk);
-    const base =
-      now.doc.hash === disk.hash ? (now.doc.draft?.baseHash ?? now.doc.hash) : now.doc.hash;
-    await host.draft({ ...now.doc, hash: base, text: latest }).catch(report);
-    if (current.current.doc === now.doc)
-      displayDocument({ ...disk, draft: { text: latest, baseHash: base } });
+  function chooseDisk(disk: Document) {
+    const { doc, buffer, writtenOn } = current.current;
+    if (!doc) return;
+    const edit = keptDraft(doc, editor.current?.getText() ?? buffer, writtenOn);
+    showVersion({ ...disk, draft: unsavedDraft(edit, disk.text) });
+    void keepDraft();
+    // The file may have changed again since that version was read.
+    void reconcile();
+  }
+  /** Puts the last draft that waits back in the editor; over another version than its own it is a conflict. */
+  async function restoreDraft() {
+    const chosen = opening.current;
+    const typed = editor.current?.getText() ?? current.current.buffer;
+    // What was typed meanwhile is in the file before the draft stands over it.
+    if (typed !== current.current.doc?.text && !(await save())) return;
+    const { doc, external } = current.current;
+    if (!doc?.draft || external || chosen !== opening.current) return;
+    const { text, baseHash, earlier } = doc.draft;
+    showVersion({ ...doc, draft: earlier }, text, baseHash === doc.hash ? undefined : baseHash);
+    if (mode === 'table' || mode === 'preview') setMode('source');
+    void reconcile();
+  }
+  function discardDraft() {
+    const { doc } = current.current;
+    if (!doc?.draft) return;
+    const next = { ...doc, draft: doc.draft.earlier };
+    current.current = { ...current.current, doc: next };
+    setDoc(next);
+    void keepDraft(editor.current?.getText());
   }
   /** Leaves the editor empty: the focused column shows the vault's home. */
   function unload() {
@@ -1683,10 +1751,11 @@ function App() {
     clearNoteError();
     openingText.current = '';
     setChangesOpen(false);
-    current.current = { doc: undefined, buffer: '', external: undefined };
+    current.current = { doc: undefined, buffer: '', external: undefined, writtenOn: undefined };
     setDoc(undefined);
     setBuffer('');
     setExternal(undefined);
+    setWrittenOn(undefined);
   }
   /** An explicit destination in the tree also opens a folded page. */
   function showPage(next: typeof view) {
@@ -1766,6 +1835,8 @@ function App() {
     if (!now.doc) return;
     try {
       const disk = await host.read(now.doc.scopeId, now.doc.path);
+      // A save begun meanwhile may be what this read found.
+      if (saving.current && generation === reconciliation.current) return reconcile();
       if (
         generation !== reconciliation.current ||
         organizing.current ||
@@ -1775,12 +1846,13 @@ function App() {
       )
         return;
       clearNoteError('read');
-      if (disk.hash !== (now.external ?? now.doc).hash) {
-        const latest = editor.current?.getText() ?? current.current.buffer;
-        if (now.external || latest !== now.doc.text) {
+      const { doc, buffer, external } = current.current;
+      if (disk.hash !== (external ?? doc).hash) {
+        const latest = editor.current?.getText() ?? buffer;
+        if (external || latest !== doc.text) {
           setBuffer(latest);
           setExternal(disk);
-        } else displayDocument(disk);
+        } else showVersion({ ...disk, draft: unsavedDraft(doc.draft, disk.text) });
       }
     } catch (e) {
       if (
@@ -1871,25 +1943,18 @@ function App() {
   }, []);
   // The edit stays on this device until it is saved; an edit undone to the saved text
   // takes back the draft it left.
-  const drafted = useRef<Document>(undefined);
   useEffect(() => {
-    if (!doc || (!dirty && drafted.current !== doc)) return;
-    const timer = setTimeout(() => {
-      drafted.current = dirty ? doc : undefined;
-      void host.draft({ ...doc, text: buffer }).catch(report);
-    }, 250);
+    const timer = setTimeout(() => void keepDraft(), 250);
     return () => clearTimeout(timer);
-  }, [doc, buffer, dirty]);
+  }, [doc, buffer]);
   // The latest render's save, for the window's close below.
   const saveNow = useRef(save);
   saveNow.current = save;
   useEffect(() => {
     window.iroriFlushDraft = async () => {
       await flushDrafts();
-      const c = current.current;
       // The editor's text is read through `getText()`, which hands over what was just typed.
-      const latest = editor.current?.getText() ?? c.buffer;
-      if (c.doc && latest !== c.doc.text) await host.draft({ ...c.doc, text: latest });
+      await storeDraft(editor.current?.getText());
       // Closing the window or quitting saves the note, as opening another one does; the
       // draft above keeps the text on this device when the save cannot be made (a
       // conflict, a folder that refuses it) or does not finish in time.
@@ -1967,27 +2032,43 @@ function App() {
     // Autosave, navigation and window close stay blocked until the write succeeds.
     if (now.external !== reviewed || reviewed?.readOnly) return false;
     const base = reviewed ?? now.doc;
+    const waiting = now.doc.draft;
     let text = editor.current?.getText() ?? now.buffer;
-    if (!reviewed && text === base.text) return true;
+    if (!reviewed && text === base.text) {
+      // An edit undone just before leaves no draft; one that waits must be on this device
+      // before another note takes its place.
+      const stored = keepDraft(text);
+      return !waiting || stored;
+    }
     // A knowledge page names the person as its last change (ADR 015).
     if (text !== base.text) text = editor.current?.stamp?.() ?? text;
     const operation = (async () => {
       try {
-        const saved = await host.save({ ...base, text });
+        kept.current = { draft: waiting, done: Promise.resolve() };
+        const saved = await host.save({ ...base, text }, waiting);
         if (
           current.current.doc?.scopeId === saved.scopeId &&
           current.current.doc?.path === saved.path
         ) {
           const latest = editor.current?.getText() ?? current.current.buffer;
-          current.current = { doc: saved, buffer: latest, external: undefined };
-          if (reviewed) setExternal(undefined);
-          setDoc(saved);
+          const next = { ...saved, draft: unsavedDraft(current.current.doc.draft, saved.text) };
+          current.current = {
+            doc: next,
+            buffer: latest,
+            external: undefined,
+            writtenOn: undefined,
+          };
+          setExternal(undefined);
+          setWrittenOn(undefined);
+          setDoc(next);
           setBuffer(latest);
           setStatus('');
           clearNoteError('save');
         }
         return true;
       } catch (e) {
+        // The words stay on this device as the host wrote them, over what waited.
+        kept.current = undefined;
         // A change on disk shows as the conflict bar, which the reread below brings.
         if (!/^CONFLICT:/.test(errorText(e))) reportNote(e, 'save');
         return false;
@@ -2813,6 +2894,7 @@ function App() {
       : undefined;
   // The note's own controls show while the note is what the stage shows.
   const onNote = !!doc && view === 'note';
+  const waitingDrafts = draftCount(doc?.draft);
   /** The passage a jump selected is no longer selected, or no longer on show: its notice goes. */
   function leaveJump() {
     const notice = jumpNotice.current;
@@ -5024,30 +5106,27 @@ function App() {
                         key={external.hash}
                         // The edit started from the note on show, unless it is a draft restored over
                         // another version, whose text is gone.
-                        base={doc && restoredOn.current !== doc.hash ? doc.text : undefined}
+                        base={writtenOn === undefined ? doc?.text : undefined}
                         buffer={buffer}
                         disk={external.text}
                         readOnly={!!doc?.readOnly || !!external.readOnly}
-                        onUseDisk={() => void chooseDisk(external)}
+                        onUseDisk={() => chooseDisk(external)}
                         onReplace={() => save(external)}
                       />
                     )}
-                    {doc?.draft && doc.draft.text !== doc.text && (
-                      <div className="hint">
-                        {t('下書きあり', 'Draft available')}
-                        <button
-                          onClick={() => {
-                            setBuffer(doc.draft!.text);
-                            setMode(/\.md$/i.test(doc.path) ? 'rich' : 'source');
-                            setEditorKey((k) => k + 1);
-                            if (doc.draft!.baseHash !== doc.hash) {
-                              restoredOn.current = doc.hash;
-                              setExternal(doc);
-                            }
-                          }}
-                        >
+                    {waitingDrafts > 0 && !external && (
+                      <div className="hint draft-hint">
+                        {waitingDrafts === 1
+                          ? t('下書きあり', 'Draft available')
+                          : t(`下書き ${waitingDrafts} 件`, `${waitingDrafts} drafts available`)}
+                        <button onClick={() => void restoreDraft()}>
                           {t('下書きを復元', 'Restore draft')}
                         </button>
+                        <IconButton
+                          label={t('下書きを破棄', 'Discard draft')}
+                          icon={<Icon name="close" size={14} />}
+                          onClick={discardDraft}
+                        />
                       </div>
                     )}
                   </div>

@@ -6,6 +6,7 @@ import { sourceDestination, sourceRef, sourceVersion } from './knowledge';
 import { agentEffort, agentModel, startInput } from './conversation';
 import { searchQuery } from './search';
 import { draftKey, draftValue, draftRevision } from './drafts';
+import { noteDraft } from './note-drafts';
 import { noteRef } from './note-operations';
 import { notesDeclaration } from './notes';
 import { externalUrl } from './links';
@@ -360,8 +361,8 @@ export const hostArguments = {
   previewBytes: z.tuple([id, path]),
   htmlPreview: z.tuple([id, path, text, z.string().min(1).max(64)]),
   closeHtmlPreview: z.tuple([z.string().min(1).max(64)]),
-  save: z.tuple([document]),
-  draft: z.tuple([document]),
+  save: z.tuple([document, noteDraft.optional()]),
+  draft: z.tuple([document, noteDraft.optional()]),
   createNote: z.tuple([
     id,
     z.string().max(120),

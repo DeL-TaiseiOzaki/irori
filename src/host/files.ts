@@ -64,6 +64,7 @@ import {
   type NoteRef,
   type TrashedNote,
 } from '../domain/note-operations';
+import { noteDraft, unsavedDraft, type NoteDraft } from '../domain/note-drafts';
 import { defaultNoteDirectory, notesDeclarationFile } from '../domain/notes';
 import {
   defaultKnowledgeFolder,
@@ -138,8 +139,6 @@ const noNamedLayer = () =>
     'vault には Knowledge か Contents のどちらかの層が要ります。',
     'A vault needs the Knowledge layer, the Contents layer or both.',
   );
-/** The unsaved text of a document kept on this device, with the hash it was edited from. */
-const draftRecord = z.object({ text: z.string(), baseHash: z.string() });
 /** One vault this device lists: its folder and its id. */
 const spaceBinding = z.object({ root: z.string(), scopeId: z.uuid() });
 /** A vault's `.irori/scope.json` that holds something other than its declaration. */
@@ -176,6 +175,12 @@ function unavailableProblem(error: unknown): UnavailableVault['problem'] {
   return 'other';
 }
 export const hash = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
+/** A document's text as a draft on the version it was read at, over those that wait. */
+const draftOn = (doc: Document, earlier?: NoteDraft): NoteDraft => ({
+  text: doc.text,
+  baseHash: doc.hash,
+  ...(earlier && { earlier }),
+});
 /** Where the unsaved text of one document is kept on this device. */
 export const draftFile = (dataDir: string, scopeId: string, rel: string) =>
   path.join(dataDir, `draft-${hash(scopeId + '\0' + rel)}.json`);
@@ -1280,18 +1285,19 @@ export class FileService {
     if (draft) doc.draft = draft;
     return doc;
   }
-  private readDraft(doc: Pick<Document, 'scopeId' | 'path'>) {
+  /** What this device keeps of a document beside its file. */
+  readDraft(doc: Pick<Document, 'scopeId' | 'path'>): Promise<NoteDraft | undefined> {
     const rel = doc.path;
     return readRecord(
       this.draftPath(doc),
       undefined,
       (value) => {
-        const parsed = draftRecord.safeParse(value);
+        const parsed = noteDraft.safeParse(value);
         return parsed.success ? { value: parsed.data } : undefined;
       },
       {
-        // The text of a note of up to 2 MiB, with JSON's escapes.
-        limit: 16 * 1024 * 1024,
+        // Texts of up to 2 MiB with JSON's escapes: the last one and those set aside before.
+        limit: 64 * 1024 * 1024,
         about: () => ({
           what: t(`${rel} の下書き`, `the unsaved draft of ${rel}`),
           next: t(
@@ -1305,21 +1311,30 @@ export class FileService {
   private draftPath(doc: Pick<Document, 'scopeId' | 'path'>) {
     return draftFile(this.dataDir, doc.scopeId, doc.path);
   }
-  /** Keeps the editor's text on this device; text back to the version it is on keeps none. */
-  async draft(doc: Document) {
-    return this.queue.run(async () => {
-      if (hash(doc.text) !== doc.hash) return this.writeDraft(doc);
-      this.get(doc.scopeId);
-      pathInside(doc.path);
-      await fs.rm(this.draftPath(doc), { force: true });
-    });
+  /**
+   * Keeps the editor's text on this device, over the drafts that wait to be restored or
+   * discarded (`waiting`); text back to the version it is on leaves only those.
+   */
+  async draft(doc: Document, waiting?: NoteDraft) {
+    return this.queue.run(() =>
+      this.keepDraft(doc, hash(doc.text) === doc.hash ? waiting : draftOn(doc, waiting)),
+    );
   }
-  private async writeDraft(doc: Document) {
+  private async keepDraft(doc: Document, draft: NoteDraft | undefined) {
     this.get(doc.scopeId);
     pathInside(doc.path);
-    await writeLocalJson(this.draftPath(doc), { text: doc.text, baseHash: doc.hash });
+    if (draft) await writeLocalJson(this.draftPath(doc), draft);
+    else await fs.rm(this.draftPath(doc), { force: true });
   }
-  async save(doc: Document, source: 'editor' | 'relink' = 'editor'): Promise<Document> {
+  /**
+   * Writes a document over the version it was read at. Its text is a draft until the file
+   * holds it; the drafts that wait beside it (`waiting`) stay after that too.
+   */
+  async save(
+    doc: Document,
+    source: 'editor' | 'relink' = 'editor',
+    waiting?: NoteDraft,
+  ): Promise<Document> {
     return this.queue.run(async () => {
       editableText(doc.text);
       if (classify(this.get(doc.scopeId), doc.path) === 'contents') {
@@ -1330,18 +1345,17 @@ export class FileService {
           );
         // A Drive file is written in place by the cloud service; the draft stays
         // until the file holds the text.
-        await this.writeDraft(doc);
+        await this.keepDraft(doc, draftOn(doc, waiting));
         await this.cloud.write(doc);
-        await fs.rm(this.draftPath(doc), { force: true });
+        await this.keepDraft(doc, waiting);
         return this.read(doc.scopeId, doc.path);
       }
       // Automatic rewrites must never create a recovery draft or replace one
       // the editor queued between the link scan and this save.
-      if (source === 'editor') await this.writeDraft(doc);
-      else {
-        const draft = await this.readDraft(doc);
-        if (draft && hash(draft.text) !== doc.hash) throw Error('Unsaved text');
-      }
+      if (source === 'editor') await this.keepDraft(doc, draftOn(doc, waiting));
+      else
+        for (let draft = await this.readDraft(doc); draft; draft = draft.earlier)
+          if (hash(draft.text) !== doc.hash) throw Error('Unsaved text');
       const filename = await this.resolve(doc.scopeId, doc.path);
       const before = await fs.readFile(filename);
       const checkHash = (bytes: Buffer, message: string) => {
@@ -1374,7 +1388,7 @@ export class FileService {
           );
         });
       }
-      await fs.rm(this.draftPath(doc), { force: true });
+      await this.keepDraft(doc, waiting);
       return this.read(doc.scopeId, doc.path);
     });
   }
@@ -1432,7 +1446,7 @@ export class FileService {
     const doc = await this.read(ref.scopeId, ref.path);
     if (doc.hash !== ref.hash)
       throw Error(t('CONFLICT: ノートが変更されています。', 'CONFLICT: The note has changed.'));
-    if (doc.draft && doc.draft.text !== doc.text)
+    if (unsavedDraft(doc.draft, doc.text))
       throw Error(t('未保存の下書きがあります。', 'There is an unsaved draft.'));
     return { filename, doc, stat };
   }

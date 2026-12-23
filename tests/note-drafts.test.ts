@@ -1,0 +1,73 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { hostArguments } from '../src/domain/host-requests';
+import {
+  draftCount,
+  keptDraft,
+  noteDraft,
+  sameDraft,
+  unsavedDraft,
+  type NoteDraft,
+} from '../src/domain/note-drafts';
+
+const aside: NoteDraft = { text: 'set aside', baseHash: 'first' };
+const note = { text: 'on disk', hash: 'second', draft: aside };
+
+test('The words being typed are kept over the drafts that wait, and undone words leave those alone', () => {
+  assert.deepEqual(keptDraft(note, 'typing'), {
+    text: 'typing',
+    baseHash: 'second',
+    earlier: aside,
+  });
+  assert.equal(keptDraft(note, note.text), aside);
+  const alone = { text: note.text, hash: note.hash };
+  assert.deepEqual(keptDraft(alone, 'typing'), { text: 'typing', baseHash: 'second' });
+  assert.equal(keptDraft(alone, note.text), undefined);
+});
+
+test('Words restored over another version keep the version they were written on', () => {
+  const restored = { text: note.text, hash: note.hash };
+  assert.deepEqual(keptDraft(restored, aside.text, aside.baseHash), aside);
+  assert.deepEqual(keptDraft(restored, `${aside.text} and more`, aside.baseHash), {
+    text: `${aside.text} and more`,
+    baseHash: aside.baseHash,
+  });
+});
+
+test('Only a draft whose words the file holds is let go, wherever it waits', () => {
+  const list = keptDraft(note, 'typing');
+  assert.deepEqual(unsavedDraft(list, 'another text'), list);
+  assert.deepEqual(unsavedDraft(list, 'typing'), aside);
+  assert.deepEqual(unsavedDraft(list, aside.text), { text: 'typing', baseHash: 'second' });
+  assert.equal(unsavedDraft(aside, aside.text), undefined);
+  assert.equal(unsavedDraft(undefined, aside.text), undefined);
+});
+
+test('Two lists of drafts are the same when each draft is', () => {
+  const list = keptDraft(note, 'typing');
+  assert.equal(sameDraft(list, keptDraft({ ...note, draft: { ...aside } }, 'typing')), true);
+  assert.equal(sameDraft(list, unsavedDraft(list, aside.text)), false);
+  assert.equal(sameDraft(aside, { ...aside, baseHash: 'second' }), false);
+  assert.equal(sameDraft(undefined, undefined), true);
+  assert.equal(sameDraft(aside, undefined), false);
+  assert.deepEqual([undefined, aside, list].map(draftCount), [0, 1, 2]);
+});
+
+test('The host takes the drafts that wait beside a save or a draft, and one stored before they could', () => {
+  const scopeId = '00000000-0000-4000-8000-000000000000';
+  const document = { scopeId, path: 'note.md', text: 'typing', hash: 'a'.repeat(64) };
+  const waiting = keptDraft(note, 'typing');
+  for (const method of ['save', 'draft'] as const) {
+    assert.deepEqual(hostArguments[method].parse([document, waiting])[1], waiting);
+    for (const args of [[document], [document, undefined]])
+      assert.equal(hostArguments[method].parse(args)[1], undefined);
+    assert.equal(
+      hostArguments[method].safeParse([document, { ...aside, earlier: { text: 1 } }]).success,
+      false,
+    );
+  }
+  assert.deepEqual(noteDraft.parse({ text: 'older irori', baseHash: 'first' }), {
+    text: 'older irori',
+    baseHash: 'first',
+  });
+});

@@ -1380,18 +1380,8 @@ export class CloudService {
     await this.vault(scopeId);
     const doc = await readDocument(await this.resolve(scopeId, rel), scopeId, rel);
     const writable = this.writable(scopeId, rel);
-    const draft =
-      writable && !doc.viewer
-        ? await readLocalJson(draftFile(this.files.dataDir, scopeId, rel), null)
-        : null;
-    return {
-      ...doc,
-      readOnly: !writable,
-      cloud: true,
-      ...(draft
-        ? { draft: z.object({ text: z.string(), baseHash: z.string() }).parse(draft) }
-        : {}),
-    };
+    const draft = writable && !doc.viewer ? await this.files.readDraft(doc) : undefined;
+    return { ...doc, readOnly: !writable, cloud: true, ...(draft && { draft }) };
   }
   /** A path inside a verified folder that may be changed, with the folder it lies in. */
   private async editable(scopeId: string, rel: string) {

@@ -136,7 +136,8 @@ export interface Document {
   readOnly?: boolean;
   /** The file is inside a connected folder in contents rather than in the KB's own files. */
   cloud?: boolean;
-  draft?: { text: string; baseHash: string };
+  /** What this device keeps of the note beside its file. */
+  draft?: import('./note-drafts').NoteDraft;
   /** Shown by a viewer rather than edited: `text` is empty and the bytes come from `viewerBytes`. */
   viewer?: import('./viewers').ViewerKind;
 }
@@ -996,9 +997,13 @@ export interface HostAPI {
   htmlPreview(scopeId: string, path: string, text: string, slot: string): Promise<string>;
   /** Forgets a preview `htmlPreview` made, once it is no longer shown. */
   closeHtmlPreview(slot: string): Promise<void>;
-  save(doc: Document): Promise<Document>;
-  /** Keeps `doc.text` on this device as the draft on `doc.hash`; that version's own text drops it. */
-  draft(doc: Document): Promise<void>;
+  /** Saves over `doc.hash`; the drafts that wait beside it (`waiting`) stay on this device. */
+  save(doc: Document, waiting?: import('./note-drafts').NoteDraft): Promise<Document>;
+  /**
+   * Keeps `doc.text` on this device as the draft on `doc.hash`, over the drafts that wait
+   * (`waiting`); that version's own text leaves only those.
+   */
+  draft(doc: Document, waiting?: import('./note-drafts').NoteDraft): Promise<void>;
   /** A new note; with `type`, a page of that declared type with its frontmatter (ADR 015 D6). */
   createNote(scopeId: string, name: string, directory?: string, type?: string): Promise<Document>;
   /** Editable note destinations and the version of `.irori/notes.json`, or null when absent. */
