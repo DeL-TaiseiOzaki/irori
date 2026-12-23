@@ -61,10 +61,59 @@ const routineFile = z
   })
   .strict();
 
-/** A validation failure as one sentence; `step` counts from 1. */
-function issueText(issues: z.core.$ZodIssue[], step?: number) {
+/** What the editor's form calls a key of a step; `run` is a file when it is a string. */
+function fieldName(key: string, input: unknown) {
+  if (key === 'run')
+    return typeof input === 'string' ? t('ファイル', 'file') : t('コマンド', 'command');
+  const names: Record<string, [string, string]> = {
+    prompt: ['プロンプト', 'prompt'],
+    vaults: ['渡す vault', 'vaults'],
+    access: ['アクセス', 'access'],
+    cli: ['CLI', 'CLI'],
+    model: ['モデル', 'model'],
+    secrets: ['シークレット', 'secret'],
+  };
+  return names[key] ? t(...names[key]) : key;
+}
+
+/** A validation failure in the words of the editor's form, which shows the keys as fields. */
+function fieldText(issue: z.core.$ZodIssue, step?: number) {
+  const key = String(issue.path[0] ?? '');
+  const { input } = issue;
+  const empty =
+    input === undefined ||
+    (typeof input === 'string' && !input.trim()) ||
+    (Array.isArray(input) && !input.length);
+  if (step === undefined) {
+    if (key === 'steps')
+      return empty
+        ? t('ステップを追加してください。', 'Add a step.')
+        : t(
+            `ステップは ${routineSteps} 個までです。`,
+            `A routine has up to ${routineSteps} steps.`,
+          );
+    return empty
+      ? t('名前がありません。', 'The name is missing.')
+      : t('名前が正しくありません。', 'The name is not valid.');
+  }
+  if (key === 'vaults' && empty)
+    return t(
+      `ステップ ${step} で渡す vault を選んでください。`,
+      `Choose the vaults for step ${step}.`,
+    );
+  const field = fieldName(key, input);
+  // A word in Latin letters is set off from the Japanese around it, as irori writes.
+  const ja = /[A-Za-z]$/.test(field) ? `${field} ` : field;
+  return empty
+    ? t(`ステップ ${step} の${ja}がありません。`, `Step ${step}'s ${field} is missing.`)
+    : t(`ステップ ${step} の${ja}が正しくありません。`, `Step ${step}'s ${field} is not valid.`);
+}
+
+/** A validation failure as one sentence; `step` counts from 1, and `form` uses the form's words. */
+function issueText(issues: z.core.$ZodIssue[], step?: number, form = false) {
   // A misspelt key also leaves the real one missing; naming the unknown one says why.
   const issue = issues.find((item) => item.code === 'unrecognized_keys') ?? issues[0];
+  if (form && issue.code !== 'unrecognized_keys') return fieldText(issue, step);
   const key = issue.path.map(String).join('.');
   const where =
     step === undefined
@@ -102,10 +151,12 @@ function issueText(issues: z.core.$ZodIssue[], step?: number) {
 /**
  * Reads `routine.yaml` (ADR 016 D2). A routine in the irori agent's folder
  * instructs the irori agent; one in a vault instructs that vault's agent.
+ * `form` says a problem of a key in the editor form's words for it.
  */
 export function parseRoutine(
   text: string,
   owner: Routine['owner'],
+  form = false,
 ): { name: string; steps: RoutineStep[] } | { problem: string; name?: string } {
   const document = parseDocument(text, { uniqueKeys: true });
   if (document.errors.length) {
@@ -126,7 +177,7 @@ export function parseRoutine(
     return { problem: t('routine.yaml を読めません。', 'routine.yaml cannot be read.') };
   }
   const top = routineFile.safeParse(value, { reportInput: true });
-  if (!top.success) return { problem: issueText(top.error.issues) };
+  if (!top.success) return { problem: issueText(top.error.issues, undefined, form) };
   const { name } = top.data;
   const steps: RoutineStep[] = [];
   for (const [index, raw] of top.data.steps.entries()) {
@@ -142,12 +193,12 @@ export function parseRoutine(
       };
     if (Object.hasOwn(fields, 'run')) {
       const step = runStep.safeParse(fields, { reportInput: true });
-      if (!step.success) return { name, problem: issueText(step.error.issues, n) };
+      if (!step.success) return { name, problem: issueText(step.error.issues, n, form) };
       steps.push({ kind: 'run', ...step.data });
       continue;
     }
     const step = agentStep.safeParse(fields, { reportInput: true });
-    if (!step.success) return { name, problem: issueText(step.error.issues, n) };
+    if (!step.success) return { name, problem: issueText(step.error.issues, n, form) };
     const { agent, vaults, cli } = step.data;
     if (agent !== (owner === 'irori' ? 'irori' : 'vault'))
       return {

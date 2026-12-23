@@ -5,7 +5,7 @@ import { hasLayer, inFolder, knowledgeFolder } from '../domain/layers';
 import {
   dailyNotePath,
   defaultNoteDirectoryOf,
-  noteProblems,
+  noteFieldProblems,
   notesDeclarationFile,
   type NotesDeclaration,
 } from '../domain/notes';
@@ -56,7 +56,7 @@ export function useVaultNotes(space: Space, enabled: boolean) {
       ? { path: draft.pattern, template: draft.template || undefined }
       : undefined,
   };
-  const problems = noteProblems(space, dirty || !stored ? fields : stored);
+  const problems = noteFieldProblems(space, dirty || !stored ? fields : stored);
   return {
     invalid: dirty && Object.keys(problems).length > 0,
     save: async () => {

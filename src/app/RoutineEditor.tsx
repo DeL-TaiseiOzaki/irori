@@ -488,8 +488,15 @@ export function RoutineEditor({
     () => (view === 'form' && draft ? yamlFromDraft(draft, kind, base || undefined) : (text ?? '')),
     [view, draft, kind, base, text],
   );
-  const parsed = useMemo(() => parseRoutine(current, kind), [current, kind]);
-  const problem = 'problem' in parsed ? parsed.problem : undefined;
+  const parsed = useMemo(() => parseRoutine(current, kind, view === 'form'), [current, kind, view]);
+  // What stops the routine is said once there is something to judge: a routine being edited,
+  // or a new one once it is no longer as it opened.
+  const [opened, setOpened] = useState<string>();
+  if (view && opened === undefined) setOpened(current);
+  const problem =
+    'problem' in parsed && (editing || (opened !== undefined && current !== opened))
+      ? parsed.problem
+      : undefined;
   // What a save reported stands until the person changes the routine.
   useEffect(() => setError(''), [current]);
   const name = view === 'form' ? (draft?.name.trim() ?? '') : nameIn(current);

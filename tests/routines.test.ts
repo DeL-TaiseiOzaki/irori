@@ -46,6 +46,7 @@ import {
 } from '../src/domain/routine-file';
 import { reversibleStorage, SecretStore } from '../src/host/keystore';
 import { agentAccessLabel } from '../src/domain/agent-access';
+import { setLanguage } from '../src/domain/i18n';
 import {
   lineDiff,
   stepAccessLabel,
@@ -150,6 +151,51 @@ steps:
     /ステップ 1 の prompt がありません/,
   );
   assert.match(problem('name: ""\nsteps: [{run: a.js}]\n'), /name がありません/);
+});
+
+test('the form says what stops a routine in the words of its fields', () => {
+  const said = (text: string, owner: 'irori' | 'vault' = 'irori') => {
+    const result = parseRoutine(text, owner, true);
+    assert.ok('problem' in result, `accepted: ${text}`);
+    return result.problem;
+  };
+  const agent = (fields: string) =>
+    `name: A\nsteps:\n  - agent: irori\n${fields}    access: full-access\n    prompt: go\n`;
+  assert.equal(said(agent('').replace('name: A', 'name: ""')), '名前がありません。');
+  assert.equal(said('name: A\nsteps: []\n'), 'ステップを追加してください。');
+  assert.equal(
+    said(agent('').replace('prompt: go', 'prompt: ""')),
+    'ステップ 1 のプロンプトがありません。',
+  );
+  assert.equal(said(agent('    vaults: []\n')), 'ステップ 1 で渡す vault を選んでください。');
+  assert.equal(
+    said('name: A\nsteps: [{run: []}]\n', 'vault'),
+    'ステップ 1 のコマンドがありません。',
+  );
+  assert.equal(
+    said('name: A\nsteps: [{run: ""}]\n', 'vault'),
+    'ステップ 1 のファイルがありません。',
+  );
+  assert.equal(
+    said('name: A\nsteps: [{run: ../outside.js}]\n', 'vault'),
+    'ステップ 1 のファイルが正しくありません。',
+  );
+  // The text keeps the words it is written in.
+  assert.deepEqual(parseRoutine('name: A\nsteps: [{run: ""}]\n', 'vault'), {
+    name: 'A',
+    problem: 'ステップ 1 の run がありません。',
+  });
+  setLanguage('en');
+  try {
+    assert.equal(
+      said(agent('').replace('prompt: go', 'prompt: ""')),
+      "Step 1's prompt is missing.",
+    );
+    assert.equal(said(agent('    vaults: []\n')), 'Choose the vaults for step 1.');
+    assert.equal(said(agent('').replace('name: A', 'name: ""')), 'The name is missing.');
+  } finally {
+    setLanguage('ja');
+  }
 });
 
 test('the editor reads routine.yaml as a form and writes it back keeping comments', () => {

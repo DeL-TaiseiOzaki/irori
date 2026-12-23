@@ -57,8 +57,11 @@ export function noteFolder(space: Pick<Space, 'knowledge'>, directory?: string) 
   return directory === '.' ? '' : (directory ?? defaultNoteDirectoryOf(space));
 }
 
-/** Checked in the form as well as on the host. A template may live in Schema. */
-export function noteProblems(space: Space, { newNoteDirectory, daily }: NotesDeclaration) {
+/**
+ * Checked in the form as well as on the host, each said for the field it is written in.
+ * A template may live in Schema.
+ */
+export function noteFieldProblems(space: Space, { newNoteDirectory, daily }: NotesDeclaration) {
   const problems: { directory?: string; daily?: string; template?: string } = {};
   const knowledge = (value: string) =>
     classify(space, value) === 'Knowledge_Base' &&
@@ -73,28 +76,38 @@ export function noteProblems(space: Space, { newNoteDirectory, daily }: NotesDec
     (!notesDeclaration.shape.newNoteDirectory.safeParse(newNoteDirectory).success ||
       !knowledge(noteFolder(space, newNoteDirectory)))
   )
-    problems.directory = 'newNoteDirectory — ' + destination;
+    problems.directory = destination;
   if (daily) {
     if (!dailyPath.safeParse(daily.path).success)
       problems.daily = t(
-        'daily.path — {{date}} または {{yyyy}}・{{MM}}・{{dd}} を使って .md ファイルを指定してください。',
-        'daily.path — Specify a .md file using {{date}} or {{yyyy}}, {{MM}} and {{dd}}.',
+        '{{date}} または {{yyyy}}・{{MM}}・{{dd}} を使って .md ファイルを指定してください。',
+        'Specify a .md file using {{date}} or {{yyyy}}, {{MM}} and {{dd}}.',
       );
     else if (
       !knowledge(daily.path) ||
       !knowledge(dailyNotePath({ schemaVersion: 1, daily }, new Date()))
     )
-      problems.daily = 'daily.path — ' + destination;
+      problems.daily = destination;
     if (
       daily.template !== undefined &&
       (!notePath.safeParse(daily.template).success ||
         classify(space, daily.template) === 'contents')
     )
       problems.template = t(
-        'daily.template — contents は使えません。Knowledge か Schema の .md ファイルを指定してください。',
-        'daily.template — Choose a .md file in Knowledge or Schema, outside contents.',
+        'contents は使えません。Knowledge か Schema の .md ファイルを指定してください。',
+        'Choose a .md file in Knowledge or Schema, outside contents.',
       );
   }
+  return problems;
+}
+
+/** The same problems said of the file, where each names its key. */
+export function noteProblems(space: Space, fields: NotesDeclaration) {
+  const { directory, daily, template } = noteFieldProblems(space, fields);
+  const problems: { directory?: string; daily?: string; template?: string } = {};
+  if (directory) problems.directory = 'newNoteDirectory — ' + directory;
+  if (daily) problems.daily = 'daily.path — ' + daily;
+  if (template) problems.template = 'daily.template — ' + template;
   return problems;
 }
 

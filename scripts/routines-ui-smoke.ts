@@ -215,6 +215,8 @@ try {
   await expect(create.getByRole('combobox', { name: '置き場所' })).toHaveValue(
     (await you.load()).id,
   );
+  // Nothing is judged before anything is written.
+  await expect(create).not.toContainText('ありません');
   await create.getByRole('textbox', { name: '名前' }).fill('Daily mail');
   const first = create.getByRole('listitem', { name: 'ステップ 1' });
   await first.getByRole('button', { name: 'ステップ 1を削除' }).press('Enter');
@@ -230,7 +232,8 @@ try {
   await first.getByRole('combobox', { name: 'CLI', exact: true }).selectOption('codex');
   await expect(first).toContainText(fullAccess);
   await first.getByRole('combobox', { name: 'CLI', exact: true }).selectOption('');
-  await expect(create).toContainText('ステップ 1 の prompt がありません。');
+  // In the form, a problem names the field as the form does.
+  await expect(create).toContainText('ステップ 1 のプロンプトがありません。');
   await expect(create.getByRole('button', { name: '作成', exact: true })).toBeEnabled();
   await create
     .getByRole('group', { name: 'ステップを追加' })

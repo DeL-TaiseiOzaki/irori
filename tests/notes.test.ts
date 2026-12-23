@@ -8,6 +8,7 @@ import {
   dailyNotePath,
   dateTokens,
   expandTokens,
+  noteFieldProblems,
   noteProblems,
   notesDeclaration,
   notesDeclarationFile,
@@ -85,6 +86,16 @@ test('A bad daily path leaves the ordinary destination intact and can be correct
   const current = await readNoteSettings(files, id);
   assert.ok(current);
   assert.match(noteProblems(files.get(id), current.fields).daily!, /daily\.path/);
+  // The form says it under the field, where the key would mean nothing.
+  assert.equal(
+    noteFieldProblems(files.get(id), { schemaVersion: 1, newNoteDirectory: '../outside' })
+      .directory,
+    'ナレッジ層の中の場所を vault からの相対パスで指定してください。',
+  );
+  assert.equal(
+    noteProblems(files.get(id), { schemaVersion: 1, newNoteDirectory: '../outside' }).directory,
+    'newNoteDirectory — ナレッジ層の中の場所を vault からの相対パスで指定してください。',
+  );
   assert.equal(await noteDirectory(files, id), 'Knowledge_Base/journal');
   await assert.rejects(openDailyNote(files, id), /daily\.path/);
   const daily = { path: 'Knowledge_Base/{{date}}.md' };
