@@ -245,6 +245,18 @@ body {
     accent-color: var(--solid);
   }
 }
+/* Astryx's off switch is a grey track holding a thumb of the surface's colour, which
+   a raised card hides. Off, the track keeps its fill inside a ring, and the ring and the
+   thumb take a secondary icon's colour: the switch and where its thumb rests read on any
+   surface. On is Astryx's own, and forced colours keep its system colours. */
+@media (forced-colors: none) {
+  .astryx-switch:not([data-checked]) {
+    box-shadow: inset 0 0 0 var(--border-width) var(--color-icon-secondary);
+  }
+  .astryx-switch-thumb:not([data-checked]) {
+    background-color: var(--color-icon-secondary);
+  }
+}
 .ui-icon {
   flex-shrink: 0;
 }
