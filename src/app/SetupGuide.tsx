@@ -23,7 +23,7 @@ import {
   type SetupSource,
 } from '../domain/setup';
 import { languages, t, type Language } from '../domain/i18n';
-import { chooseLanguage, currentLanguageChoice } from './device-settings';
+import { chooseLanguage } from './device-settings';
 import { appIcon, appVersion } from './branding';
 import { Button } from './controls';
 import { ErrorMessage, errorText } from './ErrorMessage';
@@ -80,6 +80,7 @@ export function SetupGuide({
 }) {
   useLanguage();
   const [step, setStep] = useState<Step>('language');
+  const [language, setLanguage] = useState<Language>();
   const [path, setPath] = useState<SetupPath>();
   const [check, setCheck] = useState<SetupCheck>();
   const [checking, setChecking] = useState(0);
@@ -148,7 +149,16 @@ export function SetupGuide({
               </li>
             ))}
           </ol>
-          {step === 'language' && <LanguageStep onNext={() => go('path')} onError={setError} />}
+          {step === 'language' && (
+            <LanguageStep
+              value={language}
+              onChoose={(next) => {
+                setLanguage(next);
+                go('path');
+              }}
+              onError={setError}
+            />
+          )}
           {step === 'path' && (
             <PathStep
               value={path}
@@ -238,14 +248,17 @@ function Choice({
   );
 }
 
+// The language the device starts in is not shown as chosen: pressing a card is the answer
+// that moves on, the one already in use too.
 function LanguageStep({
-  onNext,
+  value,
+  onChoose,
   onError,
 }: {
-  onNext: () => void;
+  value: Language | undefined;
+  onChoose: (language: Language) => void;
   onError: (text: string) => void;
 }) {
-  const current = currentLanguageChoice();
   return (
     <section className="setup-step" aria-labelledby="setup-language">
       <h2 id="setup-language" tabIndex={-1}>
@@ -259,9 +272,12 @@ function LanguageStep({
             lang={language}
             icon={<Icon name="language" size={20} />}
             title={languageNames[language]}
-            selected={current === language}
+            selected={value === language}
             onClick={() => {
-              void chooseLanguage(language).then(onNext, (e) => onError(errorText(e)));
+              void chooseLanguage(language).then(
+                () => onChoose(language),
+                (e) => onError(errorText(e)),
+              );
             }}
           />
         ))}
@@ -576,6 +592,17 @@ function VaultStep({
     setName(undefined);
     setError('');
   }
+  // Opening a folder is chosen with the folder itself; a dialog put aside changes nothing.
+  function chooseFolder() {
+    void host
+      .chooseFolder()
+      .then((value) => {
+        if (!value) return;
+        setFolder(value);
+        chooseSource('folder');
+      })
+      .catch((e) => setError(errorText(e)));
+  }
   async function parentFolder() {
     // The suggested folder is made only now, when something goes into it.
     return chosenParent ?? (await host.prepareSetupFolder());
@@ -687,7 +714,7 @@ function VaultStep({
                   ? t('GitHub にログインすると使えます', 'Sign in to GitHub to use this')
                   : undefined
               }
-              onClick={() => chooseSource(item)}
+              onClick={() => (item === 'folder' ? chooseFolder() : chooseSource(item))}
             >
               <Icon name={sourceIcons[item]} size={16} />
               {sourceLabel[item]()}
@@ -724,40 +751,21 @@ function VaultStep({
         {source === 'folder' && (
           <div className="setup-location">
             <span>{t('フォルダ', 'Folder')}</span>
-            <code title={folder || undefined}>
-              <bdi dir="ltr">{folder || '—'}</bdi>
+            <code title={folder}>
+              <bdi dir="ltr">{folder}</bdi>
             </code>
-            <Button
-              variant={folder ? 'secondary' : 'primary'}
-              icon={<Icon name="folderOpen" size={14} />}
-              label={t('フォルダを選ぶ', 'Choose a folder')}
-              disabled={busy}
-              onClick={() =>
-                void host
-                  .chooseFolder()
-                  .then((value) => {
-                    if (value) {
-                      setFolder(value);
-                      setName(undefined);
-                      setError('');
-                    }
-                  })
-                  .catch((e) => setError(errorText(e)))
-              }
-            />
+            <Button label={t('変更', 'Change')} disabled={busy} onClick={chooseFolder} />
           </div>
         )}
-        {(source !== 'folder' || folder) && (
-          <label className="setup-field">
-            <span>{t('vault の名前', 'Vault name')}</span>
-            <input
-              aria-label={t('vault の名前', 'Vault name')}
-              value={name ?? defaultName}
-              disabled={busy || !!created}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </label>
-        )}
+        <label className="setup-field">
+          <span>{t('vault の名前', 'Vault name')}</span>
+          <input
+            aria-label={t('vault の名前', 'Vault name')}
+            value={name ?? defaultName}
+            disabled={busy || !!created}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
         {source !== 'folder' && location}
         {path === 'git' && source === 'create' && github && (
           <div className="setup-publish">

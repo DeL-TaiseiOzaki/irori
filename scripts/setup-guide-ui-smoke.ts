@@ -65,6 +65,11 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
     // A new device starts in English (ADR 011); the guide's first question is the language.
     await expect(page.getByRole('heading', { name: 'Welcome to irori' })).toBeVisible();
     await expect(page.getByRole('list', { name: 'Setup steps' })).toContainText('Language');
+    // No language is shown as chosen before one is: pressing English is the answer too.
+    await expect(page.getByRole('button', { name: 'English' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
     await shot(page, 'language');
     await page.getByRole('button', { name: '日本語' }).click();
     await expect(page.getByRole('heading', { name: 'Git を使いますか？' })).toBeVisible();
@@ -90,11 +95,12 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
     await shot(page, 'vault-plain');
     // A folder inside a repository is refused; choosing another folder clears the reason.
     // The system folder dialog cannot be driven, so the main process answers it.
-    const choose = (chosen: string) =>
+    // Without a folder it answers as a dialog put aside.
+    const choose = (chosen?: string) =>
       app.evaluate(({ dialog }, chosen) => {
         dialog.showOpenDialog = (async () => ({
-          canceled: false,
-          filePaths: [chosen],
+          canceled: !chosen,
+          filePaths: chosen ? [chosen] : [],
         })) as unknown as typeof dialog.showOpenDialog;
       }, chosen);
     const repository = path.join(base, 'plain', 'repository');
@@ -102,16 +108,23 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
     await mkdir(path.join(repository, 'inner'), { recursive: true });
     await mkdir(loose);
     execFileSync('git', ['init', '-q', repository]);
+    // Opening a folder asks for the folder as it is chosen; a dialog put aside changes nothing.
+    await choose();
     await sources.getByRole('radio', { name: '手元のフォルダを開く' }).click();
+    await expect(sources.getByRole('radio', { name: '新しく作る' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
     await choose(path.join(repository, 'inner'));
-    await page.getByRole('button', { name: 'フォルダを選ぶ' }).click();
+    await sources.getByRole('radio', { name: '手元のフォルダを開く' }).click();
+    await expect(page.getByLabel('vault の名前')).toHaveValue('inner');
     await page.getByRole('button', { name: '登録して始める' }).click();
     // The refusal names the repository the folder is inside (#887).
     await expect(page.getByRole('alert')).toContainText(
       /Git リポジトリ .*plain\/repository の中にあるため、このままでは vault にできません。/,
     );
     await choose(loose);
-    await page.getByRole('button', { name: 'フォルダを選ぶ' }).click();
+    await page.getByRole('button', { name: '変更' }).click();
     await expect(page.getByLabel('vault の名前')).toHaveValue('loose');
     await expect(page.getByRole('alert')).toHaveCount(0);
     await sources.getByRole('radio', { name: '新しく作る' }).click();
