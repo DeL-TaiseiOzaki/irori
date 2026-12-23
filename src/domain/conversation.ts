@@ -251,17 +251,14 @@ export function lastIndex<T>(items: T[], match: (item: T) => boolean) {
 }
 
 /**
- * The saved history with the live requests in place of their status lines, so
- * a waiting run can be answered from any view that opens it.
+ * The saved history with the live requests in it, so a waiting run can be answered
+ * from any view that opens it. A request is saved once it ends; one an earlier version
+ * saved as it was asked is replaced, found by its id.
  */
 export function withRequests(conversation: Conversation) {
   let events = conversation.events;
   for (const request of conversation.requests ?? []) {
-    const index = lastIndex(
-      events,
-      (event) =>
-        event.runId === request.runId && event.type === 'status' && event.text === request.text,
-    );
+    const index = lastIndex(events, (event) => !!event.id && event.id === request.id);
     events =
       index < 0
         ? [...events, request]

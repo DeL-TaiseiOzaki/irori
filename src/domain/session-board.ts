@@ -272,7 +272,7 @@ export function foldSession(
           // A question's own words, or the file or command a permission is for.
           ...(event.questions?.length
             ? event.questions.map((question) => question.title)
-            : [eventTarget(event.details)]),
+            : [event.target ?? eventTarget(event.details)]),
         ]
           .map((part) => part.trim())
           .filter(Boolean)

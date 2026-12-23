@@ -10,8 +10,8 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { AgentAnswers, AgentEvent, Question, Space } from '../domain/types';
-import { questionsAnswered } from '../domain/questions';
+import type { AgentAnswers, AgentEvent, Question, RequestDecision, Space } from '../domain/types';
+import { answerSummary, questionsAnswered } from '../domain/questions';
 import { MessageAttachments } from './Attachments';
 import { agentNames } from '../domain/types';
 import {
@@ -222,44 +222,91 @@ function QuestionField({
   );
 }
 
+/** What was decided about a request, in its closed line. */
+function decisionWords(decision?: RequestDecision) {
+  switch (decision) {
+    case 'allowed':
+      return t('今回のみ許可', 'Allowed this time');
+    case 'denied':
+      return t('拒否', 'Denied');
+    case 'answered':
+      return t('回答済み', 'Answered');
+    case 'declined':
+      return t('回答しなかった', 'Declined');
+    case 'unanswered':
+      return t('未回答', 'Unanswered');
+    // A record from before decisions were kept.
+    default:
+      return t('終了', 'Ended');
+  }
+}
+
 /** A permission or a question from a run, answered here or wherever else it shows. */
 export function AgentRequest({
   event,
   ended,
+  closed,
   brain,
   onError,
 }: {
   event: AgentEvent;
   ended: boolean;
+  /** The event that ended it, or its saved record, saying what was decided. */
+  closed?: AgentEvent;
   /** The brain whose sub-agent asks, when your AI handed work to it. */
   brain?: Space;
   onError: (e: unknown) => void;
 }) {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
-  const [done, setDone] = useState(false);
+  // What the person decided here, shown before the host says it ended.
+  const [done, setDone] = useState<AgentEvent>();
   const [sending, setSending] = useState(false);
   const actions = useRef<HTMLDivElement>(null);
   const questions = event.questions;
+  const target = event.target ?? eventTarget(event.details);
   async function reply(allow: boolean, answers?: AgentAnswers) {
     if (sending) return;
     setSending(true);
     try {
       await host.respond(event.requestId!, allow, answers);
-      setDone(true);
+      const answered = questions && answers && allow ? answerSummary(questions, answers) : '';
+      setDone({
+        ...event,
+        decision: questions ? (allow ? 'answered' : 'declined') : allow ? 'allowed' : 'denied',
+        target: answered || (questions ? undefined : target),
+      });
     } catch (e) {
       onError(e);
     } finally {
       setSending(false);
     }
   }
-  if (done || ended)
+  if (done || ended) {
+    const end = closed ?? done;
+    const decision = end?.decision;
+    // A permission names its file or command; a question, the answer given.
+    const about = end?.target ?? (decision === 'answered' || decision === 'declined' ? '' : target);
     return (
       <div className="request resolved">
-        <Icon name="checkCircle" size={13} />
-        {done ? t('回答済み', 'Answered') : t('終了', 'Ended')}
+        <Icon
+          name={
+            decision === 'allowed' || decision === 'answered'
+              ? 'checkCircle'
+              : decision
+                ? 'close'
+                : 'minus'
+          }
+          size={13}
+        />
+        {decisionWords(decision)}
+        {about && (
+          <span className={questions || decision === 'answered' ? undefined : 'mono'} title={about}>
+            {about}
+          </span>
+        )}
       </div>
     );
-  const target = eventTarget(event.details);
+  }
   const answers = questions ? draftAnswers(questions, drafts) : undefined;
   const answerable = !!questions && questionsAnswered(questions, answers!);
   // One question with one choice to make is answered by making it, as in Claude Code.
@@ -601,6 +648,7 @@ export const AgentLog = memo(function AgentLog({
                 key={item.key}
                 event={item.event}
                 ended={item.ended}
+                closed={item.closed}
                 brain={brainOf(brains, item.event)}
                 onError={onError}
               />

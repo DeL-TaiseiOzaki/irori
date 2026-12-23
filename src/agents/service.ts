@@ -18,9 +18,11 @@ import type {
   Delegate,
   Question,
   QuestionOption,
+  RequestDecision,
   ScopeDeclaration,
   StartRun,
 } from '../domain/types';
+import { eventTarget } from '../domain/event-target';
 import type { EffortLevel, SDKUserMessage, Settings } from '@anthropic-ai/claude-agent-sdk';
 import { promises as fs } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -172,7 +174,7 @@ import {
 } from './delegation';
 import { AttachmentStore } from './attachments';
 import { attachmentImageType, inlineImageByteLimit } from '../domain/attachments';
-import { elicitationContent, elicitationQuestions } from '../domain/questions';
+import { answerSummary, elicitationContent, elicitationQuestions } from '../domain/questions';
 import { clipStart } from '../domain/clip-text';
 type Reply = { allow: boolean; answers?: AgentAnswers };
 /** A file the person attached, as a run hands it to its CLI. */
@@ -445,6 +447,17 @@ type Run = {
   closed: Promise<void>;
   close: () => void;
 };
+/** A request a run waits on, until the person or the run's end answers it. */
+type PendingRequest = {
+  run: Run;
+  /** Known once it is published, which an answer can come during. */
+  event?: AgentEvent;
+  questions?: Question[];
+  target?: string;
+  /** What was decided before its event was known, for `ask` to save with it. */
+  closed?: Partial<AgentEvent>;
+  reply: (reply: Reply) => void;
+};
 const steerable = new Set(steeringAgents);
 /** Whether a run works on a task the irori agent handed its vault, from this device or another. */
 const handed = (run: Run) => run.holder !== undefined || run.handedFrom !== undefined;
@@ -651,10 +664,7 @@ export class AgentService {
       ...this.localFolders(run).map((folder) => ({ root: folder, added: true })),
     ];
   }
-  private requests = new Map<
-    string,
-    { run: Run; event: AgentEvent; reply: (reply: Reply) => void }
-  >();
+  private requests = new Map<string, PendingRequest>();
   // Who else follows a run's events, by run id: a hand-off collecting its report.
   private watchers = new Map<string, (event: AgentEvent) => void>();
   constructor(
@@ -830,7 +840,7 @@ export class AgentService {
     const requests = [
       ...[...this.requests.values()]
         .filter(({ run }) => run.conversationId === id && run.id === value.activeRunId)
-        .map(({ event }) => event),
+        .flatMap(({ event }) => event ?? []),
       // A hand-off's requests show with the irori agent's run that handed it.
       ...(active?.conversationId === id ? (active.forwarded?.values() ?? []) : []),
     ];
@@ -1230,6 +1240,7 @@ export class AgentService {
     this.watchers.get(run.id)?.(shown);
     return event;
   }
+  /** Asks the person. A permission's target is the file or command its details name, unless one is given. */
   private ask(
     run: Run,
     text: string,
@@ -1244,21 +1255,23 @@ export class AgentService {
     run.hooks?.notification(text, questions ? 'elicitation_dialog' : 'permission_prompt');
     const requestId = randomUUID();
     // Claude Code can withdraw one request while the run continues.
-    const withdraw = () => {
-      if (this.requests.has(requestId)) this.respond(requestId, false);
-    };
+    const withdraw = () => this.close(requestId, { allow: false }, 'unanswered');
+    const json = JSON.stringify(details, null, 2);
+    const target = questions ? undefined : extra.target || eventTarget(json) || undefined;
     return new Promise<Reply>((resolve) => {
       // Registered before it is published, since an answer can arrive at once.
-      const pending = { run, event: undefined as unknown as AgentEvent, reply: resolve };
+      const pending: PendingRequest = { run, questions, target, reply: resolve };
       this.requests.set(requestId, pending);
       signal?.addEventListener('abort', withdraw);
       pending.event = this.publish(run, questions ? 'question' : 'permission', text, {
         requestId,
-        details: shownRequest(JSON.stringify(details, null, 2)),
+        details: shownRequest(json),
         questions,
         ...extra,
+        ...(target && { target }),
       });
-      this.record(run, pending.event);
+      // It is saved once it ends, with what was decided (`close`): here, if that was at once.
+      if (pending.closed) this.record(run, { ...pending.event, ...pending.closed });
     }).finally(() => signal?.removeEventListener('abort', withdraw));
   }
   /**
@@ -1277,14 +1290,36 @@ export class AgentService {
     if (!pending && this.remote && this.remoteAsked.has(id))
       return this.remote.respond(id, allow, answers);
     if (!pending) throw Error('This request has already ended');
-    this.requests.delete(id);
-    pending.reply({ allow, answers });
-    this.publish(pending.run, 'status', '', { resolved: id });
+    this.close(
+      id,
+      { allow, answers },
+      pending.questions ? (allow ? 'answered' : 'declined') : allow ? 'allowed' : 'denied',
+    );
   }
-  /** Denies and forgets every request one run is waiting on, leaving other runs' requests alone. */
+  /**
+   * Ends a request: its run hears the reply, the conversation keeps the request with
+   * what was decided about what, and every view stops offering it.
+   */
+  private close(id: string, reply: Reply, decision: RequestDecision) {
+    const pending = this.requests.get(id);
+    if (!pending) return;
+    this.requests.delete(id);
+    pending.reply(reply);
+    const { questions } = pending;
+    const answered =
+      decision === 'answered' && questions && reply.answers
+        ? answerSummary(questions, reply.answers)
+        : '';
+    const target = answered || (questions ? undefined : pending.target);
+    const closed = { decision, ...(target && { target }) };
+    if (pending.event) this.record(pending.run, { ...pending.event, ...closed });
+    else pending.closed = closed;
+    this.publish(pending.run, 'status', '', { resolved: id, ...closed });
+  }
+  /** Ends every request one run is waiting on, unanswered, leaving other runs' requests alone. */
   private denyRequests(run: Run) {
     for (const [id, pending] of [...this.requests])
-      if (pending.run === run) this.respond(id, false);
+      if (pending.run === run) this.close(id, { allow: false }, 'unanswered');
   }
   /** Stops the runs in a space, or that of one of its conversations; with neither, every run. */
   async cancel(scopeId?: string, conversationId?: string) {
@@ -2918,13 +2953,18 @@ export class AgentService {
             requestId: event.requestId,
             details: event.details,
             questions: event.questions,
+            ...(event.target && { target: event.target }),
             ...delegate('working'),
           }),
         );
       } else if (event.type === 'status' && event.resolved) {
         this.remoteAsked.delete(event.resolved);
         holder.forwarded?.delete(event.resolved);
-        this.publish(holder, 'status', '', { resolved: event.resolved });
+        this.publish(holder, 'status', '', {
+          resolved: event.resolved,
+          ...(event.decision && { decision: event.decision }),
+          ...(event.target && { target: event.target }),
+        });
       }
     };
     const given: HandedTask = {

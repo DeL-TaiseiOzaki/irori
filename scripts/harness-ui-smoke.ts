@@ -130,6 +130,11 @@ try {
     await page.getByLabel('Fixture answer', { exact: true }).fill('Choice');
     await page.getByLabel('Fixture answer', { exact: true }).press('Enter');
     await expect(page.locator('.message.done').last()).toContainText('完了');
+    // Closed, a request says what was decided about what.
+    await expect(page.locator('.request.resolved')).toHaveText([
+      /拒否.*rm -rf data/,
+      /回答済み.*Choice/,
+    ]);
     if (agent === 'codex') {
       await expect(page.locator('.message.done')).toHaveCount(2);
       const observations = await page.evaluate(
@@ -316,7 +321,12 @@ try {
         await expect(page.locator('.message.done')).toHaveCount(3);
         await expect(page.locator('.message.user').first()).toHaveText('dialog');
         await expect(page.locator('.conversation')).toContainText('日本語');
-        await expect(page.locator('.request')).toHaveCount(0);
+        // No request is open after a restart, and those that closed still say how.
+        await expect(page.locator('.request:not(.resolved)')).toHaveCount(0);
+        await expect(page.locator('.request.resolved')).toHaveText([
+          /拒否.*rm -rf data/,
+          /回答済み.*Choice/,
+        ]);
         await expect(page.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
         expect((await requests()).length).toBe(3);
         const pending = await page.evaluate(
@@ -341,13 +351,15 @@ try {
       expect((await requests()).length).toBe(4);
       await page.getByLabel('エージェントへの指示').fill('dialog reload');
       await page.getByRole('button', { name: '送信', exact: true }).click();
-      await expect(page.locator('.request')).toBeVisible();
+      await expect(page.locator('.request:not(.resolved)')).toBeVisible();
       await page.reload();
       await page.locator('.workspace-card').filter({ hasText: 'マイワークスペース' }).click();
       await page.getByRole('button', { name: 'エージェント', exact: true }).click();
       await page.getByRole('combobox', { name: 'エージェント', exact: true }).selectOption('codex');
       await expect(page.locator('.message.done')).toHaveCount(5);
-      await expect(page.locator('.request')).toHaveCount(0);
+      // The run ended with its request unanswered, and the request says so.
+      await expect(page.locator('.request:not(.resolved)')).toHaveCount(0);
+      await expect(page.locator('.request.resolved').last()).toHaveText(/未回答.*rm -rf data/);
       await expect(page.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
     }
   }

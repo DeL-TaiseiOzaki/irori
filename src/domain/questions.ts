@@ -14,6 +14,17 @@ export function questionsAnswered(questions: Question[], answers: AgentAnswers) 
   return questions.every((q) => q.optional || answerValues(answers, q.id).length > 0);
 }
 
+/** The answers in one line, as a request's closed line names them; a secret one never shows. */
+export function answerSummary(questions: Question[], answers: AgentAnswers) {
+  return questions
+    .filter((q) => !q.secret)
+    .map((q) => answerValues(answers, q.id).join(', '))
+    .filter(Boolean)
+    .join(' / ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 type Schema = Record<string, unknown>;
 const record = (value: unknown): Schema =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Schema) : {};

@@ -7,6 +7,7 @@ import {
   agentIds,
   agentNames,
   delegateStates,
+  requestDecisions,
   runOutcomes,
   type AgentEvent,
   type AgentId,
@@ -28,6 +29,7 @@ import { readLocalJson, writeLocalFile, writeLocalJson } from '../host/local-jso
 import { SerialQueue } from '../host/serial-queue';
 import type { DeviceIdentity } from '../host/device';
 import { t } from '../domain/i18n';
+import { clipStart } from '../domain/clip-text';
 import { attachmentLimit, attachmentRef, type AttachmentRef } from '../domain/attachments';
 
 const MiB = 1024 * 1024;
@@ -86,6 +88,12 @@ export const storedEvent = z.object({
   native: nativePoint.optional(),
   /** Set aside by a rewind (its id): kept in the file, left out of the view and of copies. */
   aside: z.uuid().optional(),
+  /**
+   * A permission's or a question's record, saved as it ended: what was decided, and
+   * about what (the file or command, or the answer). Older records say neither.
+   */
+  decision: z.enum(requestDecisions).optional(),
+  target: z.string().max(400).optional(),
 });
 export type StoredEvent = z.infer<typeof storedEvent>;
 export type NativePoint = z.infer<typeof nativePoint>;
@@ -249,6 +257,8 @@ export function storedLine(event: AgentEvent, at = new Date().toISOString()): St
     call: event.call,
     result: event.result || undefined,
     attachments: event.attachments?.length ? event.attachments : undefined,
+    decision: event.decision,
+    target: event.target ? clipStart(event.target, 400) : undefined,
   });
 }
 

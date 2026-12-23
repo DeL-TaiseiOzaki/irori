@@ -177,6 +177,19 @@ export interface Delegate {
 }
 export const runOutcomes = ['completed', 'failed', 'cancelled'] as const;
 export type RunOutcome = (typeof runOutcomes)[number];
+/**
+ * How a permission or a question ended: the person allowed or denied it, answered
+ * or declined it, or it went unanswered because its run stopped or ended first,
+ * or the CLI withdrew it.
+ */
+export const requestDecisions = [
+  'allowed',
+  'denied',
+  'answered',
+  'declined',
+  'unanswered',
+] as const;
+export type RequestDecision = (typeof requestDecisions)[number];
 export interface AgentEvent {
   /** Stable across the view and the saved conversation; a streamed reply keeps one. */
   id?: string;
@@ -213,6 +226,13 @@ export interface AgentEvent {
    * view stops offering it. Such an event is shown nowhere and never saved.
    */
   resolved?: string;
+  /** How a request ended: on the event that ends it, and on its saved record. */
+  decision?: RequestDecision;
+  /**
+   * What a request is about, as its closed line names it: the file or command a
+   * permission is for, or the person's answer to a question (never a secret one).
+   */
+  target?: string;
 }
 export interface AgentInfo {
   id: AgentId;

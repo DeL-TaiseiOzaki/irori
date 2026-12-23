@@ -21,21 +21,22 @@ export function requestEnded(events: AgentEvent[], index: number) {
     );
 }
 
-/** Every request of the list that `requestEnded` would call over, found in one pass from the end. */
+/**
+ * Every request of the list that `requestEnded` would call over, found in one pass from
+ * the end, with the event that ended it when one did: it says what was decided.
+ */
 export function endedRequests(events: AgentEvent[]) {
-  const ended = new Set<AgentEvent>();
+  const ended = new Map<AgentEvent, AgentEvent | undefined>();
   const doneRuns = new Set<string>();
-  const resolved = new Set<string>();
+  const resolved = new Map<string, AgentEvent>();
   for (let index = events.length - 1; index >= 0; index--) {
     const event = events[index];
-    if (
-      (event.type === 'permission' || event.type === 'question') &&
-      (doneRuns.has(event.runId) ||
-        (!!event.requestId && resolved.has(`${event.runId}\0${event.requestId}`)))
-    )
-      ended.add(event);
+    if (event.type === 'permission' || event.type === 'question') {
+      const by = event.requestId ? resolved.get(`${event.runId}\0${event.requestId}`) : undefined;
+      if (by || doneRuns.has(event.runId)) ended.set(event, by);
+    }
     if (event.type === 'done') doneRuns.add(event.runId);
-    if (event.resolved) resolved.add(`${event.runId}\0${event.resolved}`);
+    if (event.resolved) resolved.set(`${event.runId}\0${event.resolved}`, event);
   }
   return ended;
 }
@@ -104,7 +105,14 @@ export type LogItem =
   | { kind: 'tasks'; key: string; runId: string; tasks: RunTask[] }
   | { kind: 'report'; key: string; event: AgentEvent }
   | { kind: 'steps'; key: string; steps: LogStep[] }
-  | { kind: 'request'; key: string; event: AgentEvent; ended: boolean }
+  | {
+      kind: 'request';
+      key: string;
+      event: AgentEvent;
+      ended: boolean;
+      /** What ended it: the answer, or the request's saved record, saying what was decided. */
+      closed?: AgentEvent;
+    }
   | { kind: 'message'; key: string; event: AgentEvent };
 
 /**
@@ -196,7 +204,16 @@ export function logItems(
     if (event.type === 'tool') {
       if (!joined.has(event)) steps.push({ key, event, result: results.get(event) });
     } else if (event.type === 'permission' || event.type === 'question')
-      items.push({ kind: 'request', key, event, ended: ended.has(event) });
+      items.push({
+        kind: 'request',
+        key,
+        event,
+        ended: ended.has(event),
+        closed: ended.get(event),
+      });
+    // A request's saved record shows as it closed.
+    else if (event.decision)
+      items.push({ kind: 'request', key, event, ended: true, closed: event });
     else items.push({ kind: 'message', key, event });
   });
   flushSteps();
