@@ -1074,6 +1074,37 @@ label:focus-within > .file-button {
   font-size: 11px;
   line-height: 1.5;
 }
+/* What can be done here is all in sight: a context menu is as tall as its items, up to the
+   window, where Astryx stops a menu at 300 px. A menu of actions opened from a button asks the
+   same of Astryx with menuMaxHeight. */
+.astryx-context-menu {
+  max-height: calc(100dvb - 2 * var(--spacing-4));
+}
+/* The thinking levels are few and short: a row of chips, the chosen one in the focus colour. */
+.run-settings-levels {
+  flex-flow: row wrap;
+  gap: var(--spacing-1);
+  padding: 0 var(--spacing-2) var(--spacing-1);
+}
+.run-settings-levels > .astryx-item {
+  width: auto;
+  padding-block: var(--spacing-1);
+  border-radius: var(--radius-full);
+  box-shadow: inset 0 0 0 var(--border-width) var(--hair-3);
+}
+.run-settings-levels > .astryx-item > .astryx-radio-indicator {
+  display: none;
+}
+/* A level's default, when the CLI says it, beside its name. */
+.run-settings-levels > .astryx-item > :last-child {
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--spacing-1);
+}
+.run-settings-levels > .astryx-item[aria-checked='true'] {
+  background-color: var(--act-soft);
+  box-shadow: inset 0 0 0 var(--border-width) var(--act);
+}
 
 /* The settings (ADR 057): a sheet of their own in Astryx's dialog. The side
    lists the parts in framed groups, each entry with its current value; the part

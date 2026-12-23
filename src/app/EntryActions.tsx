@@ -334,6 +334,8 @@ export function EntryMenu({ entry, children }: { entry: Entry; children: ReactNo
     <DropdownMenu
       placement="below"
       alignment="end"
+      // Every action in sight, as in the row's context menu: only the window bounds the menu.
+      menuMaxHeight={screen.availHeight}
       renderTrigger={(trigger) => (
         <button
           type="button"

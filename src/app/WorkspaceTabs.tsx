@@ -267,11 +267,13 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
                       onClick={() => onClose([tab.key])}
                     />
                     <DropdownMenuItem
+                      icon={<Icon name="closeOthers" size={15} />}
                       label={t('他のタブを閉じる', 'Close other tabs')}
                       isDisabled={disabled || !others.length}
                       onClick={() => onClose(others.map((other) => other.key))}
                     />
                     <DropdownMenuItem
+                      icon={<Icon name="closeRight" size={15} />}
                       label={t('右側のタブを閉じる', 'Close tabs to the right')}
                       isDisabled={disabled || !right.length}
                       onClick={() => onClose(right.map((other) => other.key))}
