@@ -66,10 +66,10 @@ export function Crumbs({
     observer.observe(nav);
     return () => observer.disconnect();
   }, []);
-  // When the trail does not fit, or would cut the name below eight characters, the
-  // rest gives way first, a step at a time: the vault's name (its tile stays), the
-  // names of the crumbs with an icon (the icons stay), the folders from the top into
-  // one ellipsis that names them, and then all that comes before the name.
+  // While the trail does not fit or the name is cut, the rest gives way first, a step
+  // at a time: the vault's name (its tile stays), the names of the crumbs with an icon
+  // (the icons stay), and the folders from the top into one ellipsis that names them.
+  // All that comes before the name goes last, only to keep eight of its characters.
   const first = items.findIndex((item) => item.className === 'folder');
   const folders = items.filter((item) => item.className === 'folder').length;
   const named = items.filter((item) => item.icon).length;
@@ -80,9 +80,11 @@ export function Crumbs({
   useLayoutEffect(() => {
     const nav = trail.current!;
     const name = nav.querySelector<HTMLElement>('.crumb.here .crumb-label');
-    const room = name
-      ? Math.min(name.scrollWidth, 8 * parseFloat(getComputedStyle(name).fontSize))
-      : 0;
+    const room = !name
+      ? 0
+      : level < steps - 1
+        ? name.scrollWidth
+        : Math.min(name.scrollWidth, 8 * parseFloat(getComputedStyle(name).fontSize));
     if (level < steps && (nav.scrollWidth > nav.clientWidth || (name?.clientWidth ?? 0) < room))
       setFit({ key, level: level + 1 });
   }, [key, level, steps]);
