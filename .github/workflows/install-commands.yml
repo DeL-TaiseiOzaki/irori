@@ -97,6 +97,8 @@ jobs:
           if (-not (Get-Process irori -ErrorAction SilentlyContinue)) { throw 'The running irori was closed' }
           'Refused while irori runs'
           Get-ChildItem ([IO.Path]::GetTempPath()) -Filter 'irori-install-*' | ForEach-Object { throw "Left behind: $_" }
+          # The refusal above left its own exit code behind, which the runner would report.
+          exit 0
 
   mac:
     needs: scripts
