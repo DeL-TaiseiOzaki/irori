@@ -47,7 +47,14 @@ export function NoteConflict({
         disabled={saving}
         onClick={onUseDisk}
       />
-      {reviewing ? (
+      {/* Once pressed it stays under the pointer and keeps the focus, and the step it opens
+          comes after it: a second press at the same place overwrites nothing. */}
+      <Button
+        label={t('編集を維持して手動で統合', 'Keep the edit and merge manually')}
+        disabled={readOnly || reviewing}
+        onClick={() => setReviewing(true)}
+      />
+      {reviewing && (
         <Button
           label={t('編集内容で上書き保存', 'Save over the disk version')}
           disabled={saving || readOnly}
@@ -59,12 +66,6 @@ export function NoteConflict({
               setSaving(false);
             }
           }}
-        />
-      ) : (
-        <Button
-          label={t('編集を維持して手動で統合', 'Keep the edit and merge manually')}
-          disabled={readOnly}
-          onClick={() => setReviewing(true)}
         />
       )}
       {shown.length > 0 && (

@@ -206,7 +206,8 @@ button.save-state > i {
   color: var(--del-ink);
   overflow-wrap: anywhere;
 }
-/* What happened and the two ways on from it in one row, then each side's changes. */
+/* What happened and the ways on from it in one row, then each side's changes. The row
+   grows at its end, so a button never moves from under the pointer. */
 .conflict {
   display: flex;
   flex-wrap: wrap;
@@ -217,9 +218,6 @@ button.save-state > i {
   border-radius: var(--radius-container);
   background: var(--warn-wash);
   color: var(--warn-ink);
-}
-.conflict > strong {
-  flex: 1 1 auto;
 }
 /* Only the lines each side changed, as the note's own changes show them. The page
    below keeps the larger share of a small window. */

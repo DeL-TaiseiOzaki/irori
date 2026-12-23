@@ -5118,7 +5118,7 @@ function App() {
                       <div className="hint draft-hint">
                         {waitingDrafts === 1
                           ? t('下書きあり', 'Draft available')
-                          : t(`下書き ${waitingDrafts} 件`, `${waitingDrafts} drafts available`)}
+                          : t(`下書き ${waitingDrafts} 件`, `${waitingDrafts} drafts`)}
                         <button onClick={() => void restoreDraft()}>
                           {t('下書きを復元', 'Restore draft')}
                         </button>

@@ -248,8 +248,16 @@ try {
   await page.keyboard.insertText(' locally');
   await writeFile(third, '# New from disk\n');
   const keep = conflict.getByRole('button', { name: '編集を維持して手動で統合' });
-  await keep.click();
+  // Pressed twice at one place, or with Enter again, it still overwrites nothing.
   await expect(conflict).toContainText('New from disk');
+  const at = (await keep.boundingBox())!;
+  const press = () => page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  await press();
+  await page.waitForTimeout(150);
+  await press();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(1000);
+  expect(await readFile(third, 'utf8')).toBe('# New from disk\n');
   await rich.getByText('Changed on disk locally', { exact: true }).click();
   await page.keyboard.press('End');
   await page.keyboard.insertText(' + New from disk');
@@ -303,7 +311,7 @@ try {
     '# Changed on disk locally + New from disk and closed\n',
   );
   console.log(
-    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, a slow save shown as saving, a save error cleared by the next save, a conflict shown once, a restored draft still in conflict after a restart, and the last edit saved when the window closes.',
+    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, a slow save shown as saving, a save error cleared by the next save, a conflict shown once, its merge button pressed twice without overwriting, a restored draft still in conflict after a restart, and the last edit saved when the window closes.',
   );
 } finally {
   if (!closed) await app.close();
