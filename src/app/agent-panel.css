@@ -128,7 +128,8 @@
   opacity: 1;
 }
 /* The agent's state in words, with a dot: running is neutral and moves,
-   waiting for the person takes the attention colour. */
+   waiting for the person takes the attention colour, a failure the danger
+   colour and stays still. */
 .agent-state {
   display: flex;
   align-items: center;
@@ -154,6 +155,13 @@
 .agent-state.waiting > i {
   background: var(--attn);
   animation: irori-halo 2.2s ease-out infinite;
+}
+.agent-state.failed {
+  color: var(--danger-tx);
+}
+.agent-state.failed > i {
+  background: var(--danger-tx);
+  animation: none;
 }
 .agent-header-space {
   flex: 1;
@@ -256,6 +264,10 @@
 .conversation-tab.waiting > button:not(:where(.astryx-button))[role='tab'] > i {
   background: var(--attn);
   animation: irori-halo 2.2s ease-out infinite;
+}
+.conversation-tab.failed > button:not(:where(.astryx-button))[role='tab'] > i {
+  background: var(--danger-tx);
+  animation: none;
 }
 .conversation-tab > .conversation-tab-close {
   flex: none;

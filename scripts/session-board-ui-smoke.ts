@@ -301,6 +301,10 @@ try {
     'Fixture provider error',
   );
   await expect(failureDetail.locator('.session-detail-meta')).toContainText('失敗');
+  // Its column says so too, in its header and on its tab, with the board's word.
+  const failedTab = panel(page).getByRole('tab', { name: /五つ目 fail/ });
+  await expect(failedTab.getByRole('img', { name: '失敗' })).toHaveCount(1);
+  await expect(panel(page).getByRole('status').filter({ hasText: '失敗' })).toHaveCount(1);
   await card(page, '五つ目 fail').click();
   await expect(card(page, '五つ目 fail')).toHaveClass(/current/);
   await page.waitForTimeout(1000);
@@ -311,6 +315,7 @@ try {
   await failureRow.hover();
   await failureRow.getByRole('button', { name: /^閉じる: / }).click();
   await expect(lane(page, '要対応')).toHaveCount(0);
+  await expect(failedTab.getByRole('img', { name: '失敗' })).toHaveCount(0);
 
   // The settings take the board off the window, and put it back.
   const settings = page.getByRole('button', { name: /^設定（/ });

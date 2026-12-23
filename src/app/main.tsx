@@ -3580,6 +3580,7 @@ function App() {
       external: !!external,
       runningConversations,
       conversationWaiting,
+      board,
       draining,
       save: act.save,
       launch: act.launch,

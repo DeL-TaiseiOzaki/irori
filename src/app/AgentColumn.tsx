@@ -64,6 +64,7 @@ import { RemoteAgentNote, useHostOf } from './RemoteHosts';
 import { sendOnEnter } from './display';
 import { runStateWords } from '../domain/run-state';
 import { useCommandMenu } from './CommandMenu';
+import { useConversationStates, type BoardStore } from './useSessionBoard';
 import {
   AttachButton,
   ComposerAttachments,
@@ -112,6 +113,8 @@ export interface DockShared {
   external: boolean;
   runningConversations: Set<string>;
   conversationWaiting: (id: string) => boolean;
+  /** The session board, whose cards say which conversations failed (ADR 069 D3). */
+  board: BoardStore;
   /** Conversations whose next queued instruction is on its way, shared by every column. */
   draining: RefObject<Set<string>>;
   save: () => Promise<boolean>;
@@ -382,6 +385,17 @@ export function AgentColumn({
   targetNow.current = target;
   const shownRunning = !!target && runningConversations.has(target.id);
   const shownWaiting = !!target && shared.conversationWaiting(target.id);
+  // A failed run stays failed until the conversation runs again or its card is closed.
+  const boardStates = useConversationStates(shared.board);
+  const shownState = shownWaiting
+    ? 'waiting'
+    : shownRunning
+      ? 'running'
+      : target && boardStates[target.id] === 'failed'
+        ? 'failed'
+        : queued.length
+          ? 'queued'
+          : undefined;
   // Nothing has been said in the conversation on show: a new one can take its place.
   const shownBlank = conversationReady && !events.length && !queued.length && !shownRunning;
   // The tabs and open history use the same list. Recheck on opening history too.
@@ -1055,13 +1069,10 @@ export function AgentColumn({
           </select>
           <Icon name="chevronDown" size={12} className="agent-picker-caret" />
         </label>
-        {(shownRunning || shownWaiting || queued.length > 0) && (
-          <span className={`agent-state ${shownWaiting ? 'waiting' : ''}`} role="status">
+        {shownState && (
+          <span className={`agent-state ${shownState}`} role="status">
             <i />
-            {runStateWords(
-              shownWaiting ? 'waiting' : shownRunning ? 'running' : 'queued',
-              queued.length,
-            )}
+            {runStateWords(shownState, queued.length)}
           </span>
         )}
         <span className="agent-header-space" />
@@ -1133,7 +1144,9 @@ export function AgentColumn({
               ? 'waiting'
               : runningConversations.has(tab.id)
                 ? 'running'
-                : '';
+                : boardStates[tab.id] === 'failed'
+                  ? 'failed'
+                  : '';
             const current = tab.id === target?.id;
             return (
               <div key={tab.id} className={`conversation-tab ${current ? 'current' : ''} ${state}`}>
@@ -1154,7 +1167,7 @@ export function AgentColumn({
                   {state && <i role="img" aria-label={runStateWords(state)} />}
                   <span>{title}</span>
                 </button>
-                {!state && (
+                {state !== 'waiting' && state !== 'running' && (
                   <button
                     className="conversation-tab-close"
                     aria-label={t(`${title} のタブを閉じる`, `Close the ${title} tab`)}

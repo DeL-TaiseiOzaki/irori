@@ -22,6 +22,7 @@ import {
   type SessionLane,
   type SessionLive,
   type SessionRow,
+  type SessionState,
 } from '../domain/session-board';
 import { hostEvents } from './host-events';
 
@@ -281,15 +282,26 @@ export function boardStore() {
     read: () => {},
   };
   let owners: Record<string, OwnerState> = {};
+  let conversations: Record<string, SessionState> = {};
   const listeners = new Set<() => void>();
   return {
     get: () => board,
     owners: () => owners,
+    conversations: () => conversations,
     set(next: Board) {
       if (next === board) return;
       if (next.lanes !== board.lanes) {
         const read = ownerStates(next.lanes);
         if (!sameOwnerStates(owners, read)) owners = read;
+        const states = Object.fromEntries(
+          boardCards(next.lanes).map((item) => [item.id, item.state]),
+        );
+        const keys = Object.keys(states);
+        if (
+          keys.length !== Object.keys(conversations).length ||
+          keys.some((id) => conversations[id] !== states[id])
+        )
+          conversations = states;
       }
       board = next;
       for (const listener of listeners) listener();
@@ -310,6 +322,11 @@ export type BoardStore = ReturnType<typeof boardStore>;
 /** Each owner's state as the board has it (`ownerStates`); idle owners are absent. */
 export function useOwnerStates(store: BoardStore) {
   return useSyncExternalStore(store.subscribe, store.owners);
+}
+
+/** Each conversation's state as its card on the board has it; one the board does not show is absent. */
+export function useConversationStates(store: BoardStore) {
+  return useSyncExternalStore(store.subscribe, store.conversations);
 }
 
 /** How many cards a lane holds, hand-offs included, as its heading counts them. */
