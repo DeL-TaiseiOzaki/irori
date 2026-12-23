@@ -77,7 +77,11 @@ try {
   // A new device starts in English (ADR 011).
   await expect(page.getByRole('heading', { name: 'Choose a workspace' })).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.lang)).toBe('en');
-  await expect(page.getByRole('textbox', { name: 'Workspace name' })).toHaveValue('My workspace');
+  // A workspace's name waits for its first vault, and offers the vault's own.
+  const workspaceName = page.getByRole('textbox', { name: 'Workspace name' });
+  await expect(workspaceName).toHaveCount(0);
+  await page.getByRole('checkbox', { name: 'Research', exact: true }).check();
+  await expect(workspaceName).toHaveValue('Research');
   await japaneseLeft(page, 'the startup screen');
   visited.push('startup screen');
 
