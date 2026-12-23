@@ -74,6 +74,14 @@ try {
   await more.click();
   await page.getByRole('menuitem', { name: 'ノート表示に戻る' }).click();
   await expect(rich).toContainText('Paragraph 21. Updated.');
+  // The notice of a line gone to in the source goes with the source view.
+  await review.getByRole('button', { name: 'ソースの 6 行目へ', exact: true }).click();
+  const moved = page.getByText('6 行目に移動しました。', { exact: true });
+  await expect(moved).toBeVisible();
+  await more.click();
+  await page.getByRole('menuitem', { name: 'ノート表示に戻る' }).click();
+  await expect(rich).toContainText('Paragraph 21. Updated.');
+  await expect(moved).toHaveCount(0);
   // A conflict that comes while the person writes leaves the line being written where it
   // is on screen: the bar takes the room above it, not the line.
   const caretTop = () =>

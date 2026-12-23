@@ -161,6 +161,8 @@ try {
   await expect(formatting).toBeHidden();
   await page.keyboard.press('Shift+ArrowRight');
   await expect(formatting).toBeVisible();
+  // The status line said which passage was selected; once it is not, the line goes.
+  await expect(page.getByText('3 行目の一致箇所を選択しました。', { exact: true })).toHaveCount(0);
 
   await launcher.click();
   await query.fill('Waypoint');

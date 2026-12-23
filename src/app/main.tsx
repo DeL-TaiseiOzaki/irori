@@ -777,6 +777,8 @@ function App() {
   const fileTargets = useRef(0);
   const [trashOpen, setTrashOpen] = useState(false);
   const [searchTarget, setSearchTarget] = useState<Navigation>();
+  // The status line saying which passage a search or a link selected, while it still does.
+  const jumpNotice = useRef('');
   const [changesOpen, setChangesOpen] = useState(false);
   // One file's opening snapshot survives that file's automatic saves.
   const openingText = useRef('');
@@ -2811,6 +2813,15 @@ function App() {
       : undefined;
   // The note's own controls show while the note is what the stage shows.
   const onNote = !!doc && view === 'note';
+  /** The passage a jump selected is no longer selected, or no longer on show: its notice goes. */
+  function leaveJump() {
+    const notice = jumpNotice.current;
+    jumpNotice.current = '';
+    if (notice) setStatus((now) => (now === notice ? '' : now));
+  }
+  useEffect(() => {
+    if (!onNote) leaveJump();
+  }, [onNote]);
   /**
    * Opens the dock; with an owner, the first column shows that agent: the first of the
    * vault on show, or of `scopeId`, a vault this render does not show yet.
@@ -4109,6 +4120,8 @@ function App() {
   }
   function switchView(next: 'rich' | 'source' | 'table' | 'preview') {
     setBuffer(editor.current?.getText() ?? buffer);
+    // A jump's selection goes with the view; the next says so again if it selects the target.
+    leaveJump();
     if (searchTarget?.sourceLineOnly) setSearchTarget(undefined);
     setMode(next);
     setEditorKey((key) => key + 1);
@@ -5215,9 +5228,13 @@ function App() {
                                           : undefined
                                       }
                                       onSearchResult={(found) => {
-                                        if (searchTarget)
-                                          setStatus(navigationNotice(searchTarget, found));
+                                        if (!searchTarget) return;
+                                        const notice = navigationNotice(searchTarget, found);
+                                        setStatus(notice);
+                                        // A failure stays until the next thing done.
+                                        jumpNotice.current = found ? notice : '';
                                       }}
+                                      onJumpLeft={leaveJump}
                                       onUpload={
                                         doc.readOnly
                                           ? undefined

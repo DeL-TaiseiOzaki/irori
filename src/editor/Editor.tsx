@@ -308,26 +308,35 @@ const richFind = $prose(
 );
 
 /**
- * Whether the selection is one irori made to show a passage (a jump, a comment's
- * passage, the find bar's occurrence), until the person selects or edits.
+ * Which selection irori made to show a passage (a jump, a comment's passage, the
+ * find bar's occurrence), by its number, until the person selects or edits; 0 for none.
+ * `left` hears when such a selection gives way to another.
  */
-const jumpKey = new PluginKey<boolean>('irori-jump');
-const jumpSelection = $prose(
-  () =>
-    new Plugin<boolean>({
-      key: jumpKey,
-      state: {
-        init: () => false,
-        apply: (transaction, jumped) =>
-          (transaction.getMeta(jumpKey) as boolean | undefined) ??
-          (jumped && !transaction.selectionSet && !transaction.docChanged),
-      },
-      props: {
-        attributes: (state): Record<string, string> =>
-          jumpKey.getState(state) ? { 'data-jumped': '' } : {},
-      },
-    }),
-);
+const jumpKey = new PluginKey<number>('irori-jump');
+let jumps = 0;
+const jumpSelection = (left: () => void) =>
+  $prose(
+    () =>
+      new Plugin<number>({
+        key: jumpKey,
+        state: {
+          init: () => 0,
+          apply: (transaction, jump) =>
+            (transaction.getMeta(jumpKey) as number | undefined) ??
+            (transaction.selectionSet || transaction.docChanged ? 0 : jump),
+        },
+        props: {
+          attributes: (state): Record<string, string> =>
+            jumpKey.getState(state) ? { 'data-jumped': '' } : {},
+        },
+        view: () => ({
+          update: (view, previous) => {
+            const was = jumpKey.getState(previous);
+            if (was && jumpKey.getState(view.state) !== was) left();
+          },
+        }),
+      }),
+  );
 
 const noFinder: Finder = {
   find: () => ({ count: 0, start: 0 }),
@@ -349,6 +358,7 @@ export function Editor({
   restorePosition,
   searchTarget,
   onSearchResult,
+  onJumpLeft,
   authorship,
   onFollowLink,
   onComment,
@@ -369,6 +379,8 @@ export function Editor({
   restorePosition: boolean;
   searchTarget?: SearchTarget;
   onSearchResult?: (found: boolean) => void;
+  /** A selection a jump made (the search target's, a comment's passage) gave way to another. */
+  onJumpLeft?: () => void;
   authorship?: NoteAuthorship;
   onFollowLink?: (href: string) => void;
   /** Starts a comment on the selection, which lies at `rect` in the window. */
@@ -376,8 +388,8 @@ export function Editor({
 }) {
   const [imageErrors, setImageErrors] = useState<string[]>([]);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string }>();
-  const navigation = useRef({ searchTarget, onSearchResult });
-  navigation.current = { searchTarget, onSearchResult };
+  const navigation = useRef({ searchTarget, onSearchResult, onJumpLeft });
+  navigation.current = { searchTarget, onSearchResult, onJumpLeft };
   const authored = useRef(authorship);
   authored.current = authorship;
   const source = useRef<EditorView | null>(null);
@@ -536,6 +548,7 @@ export function Editor({
       // every line keeps its own ending when it is written back.
       const mixed = mixedLineEndings(initial.current);
       const written = (value: string) => (mixed ? keepLineEndings(initial.current, value) : value);
+      let jumped = false;
       const view = new EditorView({
         parent: root.current,
         state: EditorState.create({
@@ -570,6 +583,11 @@ export function Editor({
             EditorView.lineWrapping,
             findMarks,
             EditorView.updateListener.of((update) => {
+              // A selection a jump made gives way to the next selection or edit.
+              if (jumped && (update.selectionSet || update.docChanged)) {
+                jumped = false;
+                navigation.current.onJumpLeft?.();
+              }
               if (!update.docChanged) return;
               change.current(written(update.state.sliceDoc()));
               if (update.state.field(findMarks).query) foundChanged.current();
@@ -606,6 +624,7 @@ export function Editor({
           scrollIntoView: true,
         });
         view.focus();
+        jumped = true;
         return true;
       };
       let found: number[] = [];
@@ -664,6 +683,7 @@ export function Editor({
             scrollIntoView: true,
           });
           view.focus();
+          jumped = true;
         }
         navigation.current.onSearchResult?.(!!match);
       }
@@ -853,7 +873,7 @@ export function Editor({
       .use(calloutView)
       .use(preserveBlocks)
       .use(richFind)
-      .use(jumpSelection)
+      .use(jumpSelection(() => navigation.current.onJumpLeft?.()))
       .use(
         // The debounced Markdown listener can skip a quick save/undo back to its
         // previous value, leaving the saved document and React draft out of sync.
@@ -913,7 +933,7 @@ export function Editor({
             view.dispatch(
               view.state.tr
                 .setSelection(TextSelection.create(view.state.doc, from, to))
-                .setMeta(jumpKey, true),
+                .setMeta(jumpKey, ++jumps),
             );
             if (!scroller) return void view.dispatch(view.state.tr.scrollIntoView());
             const at = view.coordsAtPos(from);
@@ -1065,7 +1085,7 @@ export function Editor({
                 if (range)
                   transaction
                     .setSelection(TextSelection.create(transaction.doc, range.from, range.to))
-                    .setMeta(jumpKey, true);
+                    .setMeta(jumpKey, ++jumps);
                 view.dispatch(transaction);
                 markCodeBlocks(view, false);
                 if (range) view.focus();
