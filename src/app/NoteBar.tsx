@@ -184,6 +184,8 @@ export function NoteMenu({ children }: { children: ReactNode }) {
     <DropdownMenu
       placement="below"
       alignment="end"
+      // Every action in sight, as in the tree's menus: only the window bounds the menu.
+      menuMaxHeight={screen.availHeight}
       renderTrigger={(trigger) => (
         <IconButton {...trigger} label={label} icon={<Icon name="more" size={16} />} />
       )}
