@@ -388,17 +388,23 @@ const Step = memo(function Step({
   event,
   result,
   running,
+  active,
   brain,
 }: {
   event: AgentEvent;
   /** The call's result, when the CLI reported it apart from the call. */
   result?: AgentEvent;
   running: boolean;
+  /** Its run goes on: a step still waiting for its result is being taken. */
+  active: boolean;
   /** The brain a sub-agent's step works in. */
   brain?: Space;
 }) {
   useLanguage();
   const view = useMemo(() => stepView(event, result), [event, result]);
+  // Done once its result came: a step that failed, or that its run ended before, is not.
+  const pending = view.awaits && !result;
+  const taking = running || (pending && active);
   const exit =
     view.exitCode === undefined
       ? ''
@@ -407,9 +413,9 @@ const Step = memo(function Step({
     <details className="step">
       <summary>
         <Icon
-          name={running ? 'loader' : 'checkCircle'}
+          name={taking ? 'loader' : view.failed || pending ? 'close' : 'checkCircle'}
           size={15}
-          className={running ? 'step-icon running' : 'step-icon'}
+          className={taking ? 'step-icon running' : 'step-icon'}
         />
         {brain && <BrainTile space={brain} size={14} className="step-brain" />}
         <span className="step-verb">{view.verb}</span>
@@ -436,11 +442,14 @@ const Step = memo(function Step({
 const Steps = memo(function Steps({
   steps,
   running,
+  active,
   brains,
 }: {
   steps: LogStep[];
   /** The step among these being taken now, if any. */
   running?: AgentEvent;
+  /** Their run goes on. */
+  active: boolean;
   brains: Space[];
 }) {
   return (
@@ -452,6 +461,7 @@ const Steps = memo(function Steps({
           result={result}
           brain={brainOf(brains, event)}
           running={event === running}
+          active={active}
         />
       ))}
     </div>
@@ -646,6 +656,7 @@ export const AgentLog = memo(function AgentLog({
                     ? current
                     : undefined
                 }
+                active={!!activeRun && item.steps[0].event.runId === activeRun}
                 brains={brains}
               />
             );

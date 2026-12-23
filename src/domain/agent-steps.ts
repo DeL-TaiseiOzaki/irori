@@ -96,6 +96,16 @@ const codexTypes = new Set([
   'exitedReviewMode',
   'contextCompaction',
 ]);
+/** The items that Codex reports again once they are done, with how they ended. */
+const codexCompleted = new Set([
+  'commandExecution',
+  'fileChange',
+  'mcpToolCall',
+  'dynamicToolCall',
+  'collabAgentToolCall',
+  'webSearch',
+  'imageView',
+]);
 
 /** The Codex item a step's details hold, as Codex reported it; undefined for another CLI's step. */
 export function codexItem(details?: string): Item | undefined {
@@ -252,6 +262,10 @@ export interface StepView {
   output?: string;
   /** A command's exit code. */
   exitCode?: number;
+  /** It failed, or was declined. */
+  failed: boolean;
+  /** A result is to come: until one does, the step is not done. */
+  awaits: boolean;
 }
 
 /**
@@ -267,14 +281,24 @@ export function stepView(event: AgentEvent, result?: AgentEvent): StepView {
       target: eventTarget(event.details),
       call: event.details,
       output: result?.details,
+      failed: false,
+      awaits: !!event.call && !event.result,
     };
   // A result-only step is its own outcome.
   const ended = result ? codexItem(result.details) : event.result ? item : undefined;
+  const exitCode = typeof ended?.exitCode === 'number' ? ended.exitCode : undefined;
   return {
     verb: codexStepName(item) ?? event.text,
     target: codexTarget(item),
     call: codexCall(item),
     output: ended ? codexOutput(ended) : result?.details,
-    exitCode: typeof ended?.exitCode === 'number' ? ended.exitCode : undefined,
+    exitCode,
+    failed:
+      !!ended &&
+      (ended.status === 'failed' ||
+        ended.status === 'declined' ||
+        (exitCode !== undefined && exitCode !== 0) ||
+        ended.success === false),
+    awaits: !!event.call && !event.result && codexCompleted.has(String(item.type)),
   };
 }

@@ -79,7 +79,9 @@ test('a Codex command reads as its command, its output and its exit code', () =>
   assert.equal(view.call, 'ls old');
   assert.equal(view.output, 'ls: old: No such file\n');
   assert.equal(view.exitCode, 2);
-  // A result a view got cut short is read as far as it came.
+  assert.equal(view.failed, true);
+  assert.equal(view.awaits, true);
+  // Exit code 0 is a success; a result a view got cut short still says how it ended.
   const long = JSON.stringify({
     type: 'commandExecution',
     id: 'c1',
@@ -88,9 +90,11 @@ test('a Codex command reads as its command, its output and its exit code', () =>
     aggregatedOutput: 'x\n'.repeat(20000),
   }).slice(0, 16000);
   const cut = stepView(call, { ...result, details: long });
+  assert.equal(cut.failed, false);
   assert.equal(cut.exitCode, 0);
   assert.match(cut.output!, /^x\nx\n/);
-  // Without its result, a step has no output.
+  // A step whose run ended before its result came awaits one still.
+  assert.equal(stepView(call).awaits, true);
   assert.equal(stepView(call).output, undefined);
 });
 
@@ -106,5 +110,9 @@ test('another CLI step is shown as it came', () => {
     target: 'ls',
     call: call.details,
     output: 'a.md\nb.md',
+    failed: false,
+    awaits: true,
   });
+  // A step without a call id is never waited on.
+  assert.equal(stepView(tool({ text: 'Read', details: '{}' })).awaits, false);
 });
