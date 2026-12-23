@@ -154,6 +154,13 @@ try {
   await expect(page.getByText('3 行目の一致箇所を選択しました。', { exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('ORBITAL');
   await expect(editor).toBeFocused();
+  // The passage is there to be read: the formatting toolbar Crepe keeps for a selection
+  // stays out of the way until the person extends it.
+  const formatting = page.locator('.milkdown-toolbar');
+  await expect(formatting).toHaveAttribute('data-show', 'true');
+  await expect(formatting).toBeHidden();
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(formatting).toBeVisible();
 
   await launcher.click();
   await query.fill('Waypoint');
@@ -184,6 +191,8 @@ try {
     });
   await expect.poll(listMark).toBe('in view');
   await expect(editor).toBeFocused();
+  await expect(formatting).toHaveAttribute('data-show', 'true');
+  await expect(formatting).toBeHidden();
   await launcher.click();
   await query.fill('ambiguous');
   await submit.click();

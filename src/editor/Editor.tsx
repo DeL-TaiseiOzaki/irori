@@ -306,6 +306,28 @@ const richFind = $prose(
     }),
 );
 
+/**
+ * Whether the selection is one irori made to show a passage (a jump, a comment's
+ * passage, the find bar's occurrence), until the person selects or edits.
+ */
+const jumpKey = new PluginKey<boolean>('irori-jump');
+const jumpSelection = $prose(
+  () =>
+    new Plugin<boolean>({
+      key: jumpKey,
+      state: {
+        init: () => false,
+        apply: (transaction, jumped) =>
+          (transaction.getMeta(jumpKey) as boolean | undefined) ??
+          (jumped && !transaction.selectionSet && !transaction.docChanged),
+      },
+      props: {
+        attributes: (state): Record<string, string> =>
+          jumpKey.getState(state) ? { 'data-jumped': '' } : {},
+      },
+    }),
+);
+
 const noFinder: Finder = {
   find: () => ({ count: 0, start: 0 }),
   show: () => {},
@@ -830,6 +852,7 @@ export function Editor({
       .use(calloutView)
       .use(preserveBlocks)
       .use(richFind)
+      .use(jumpSelection)
       .use(
         // The debounced Markdown listener can skip a quick save/undo back to its
         // previous value, leaving the saved document and React draft out of sync.
@@ -887,7 +910,9 @@ export function Editor({
           const select = (view: RichView, from: number, to: number) => {
             view.focus();
             view.dispatch(
-              view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)),
+              view.state.tr
+                .setSelection(TextSelection.create(view.state.doc, from, to))
+                .setMeta(jumpKey, true),
             );
             if (!scroller) return void view.dispatch(view.state.tr.scrollIntoView());
             const at = view.coordsAtPos(from);
@@ -1037,9 +1062,9 @@ export function Editor({
                 const range = select ? last.ranges[last.current] : undefined;
                 const transaction = view.state.tr.setMeta(richFindKey, { query: '' });
                 if (range)
-                  transaction.setSelection(
-                    TextSelection.create(transaction.doc, range.from, range.to),
-                  );
+                  transaction
+                    .setSelection(TextSelection.create(transaction.doc, range.from, range.to))
+                    .setMeta(jumpKey, true);
                 view.dispatch(transaction);
                 markCodeBlocks(view, false);
                 if (range) view.focus();

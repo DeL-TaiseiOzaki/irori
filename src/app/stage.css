@@ -550,6 +550,11 @@ button.save-state > i {
 .document-editor .milkdown .milkdown-toolbar [data-toolbar-item='comment'] svg {
   fill: none;
 }
+/* A passage irori selected to show is there to be read: formatting waits for a
+   selection the person makes, and the lines around the passage stay in sight. */
+.document-editor .milkdown .ProseMirror[data-jumped] ~ .milkdown-toolbar {
+  display: none;
+}
 .document-editor .milkdown .milkdown-list-item-block .label-wrapper .unchecked {
   --crepe-color-outline: var(--ink-2);
 }
