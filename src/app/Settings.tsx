@@ -764,8 +764,9 @@ export function Settings({
         (event.target instanceof Element && event.target.closest('.terminal-panel'))
       )
         return;
-      const modal = document.querySelector('dialog[open]');
-      if (modal && !modal.classList.contains('settings-dialog')) return;
+      // Another dialog, on its own or over the settings, keeps the shortcut.
+      const modals = [...document.querySelectorAll('dialog[open]')];
+      if (modals.some((modal) => !modal.classList.contains('settings-dialog'))) return;
       event.preventDefault();
       if (open) close();
       else show();
@@ -859,12 +860,10 @@ export function Settings({
       {vault && part === 'notes' && !vault.notes ? (
         <Aside>{t('要 Knowledge', 'Needs Knowledge')}</Aside>
       ) : vault ? (
+        // Over the settings, which it returns to when it closes.
         <OpenButton
           name={t(vault.name + ' の設定を開く', 'Open settings for ' + vault.name)}
-          onClick={() => {
-            close();
-            vault.open(part);
-          }}
+          onClick={() => vault.open(part)}
         />
       ) : (
         <Aside>{t('要 vault', 'Needs a vault')}</Aside>

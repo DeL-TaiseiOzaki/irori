@@ -298,17 +298,41 @@ export function BrainSettings({
 }) {
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!initialPart) return;
+    const list = body.current;
+    if (!initialPart || !list) return;
+    const section = () => list.querySelector<HTMLElement>('[data-part="' + initialPart + '"]');
+    // Scroll only the body. Moving the outer dialog hides its header.
+    const place = () => {
+      const target = section();
+      if (target)
+        list.scrollTop +=
+          target.getBoundingClientRect().top - list.getBoundingClientRect().top - 20;
+    };
     // Let the dialog take focus before moving to the requested section.
     const frame = requestAnimationFrame(() => {
-      const list = body.current;
-      const section = list?.querySelector<HTMLElement>('[data-part="' + initialPart + '"]');
-      if (!list || !section) return;
-      section.focus({ preventScroll: true });
-      // Scroll only the body. Moving the outer dialog hides its header.
-      list.scrollTop += section.getBoundingClientRect().top - list.getBoundingClientRect().top - 20;
+      section()?.focus({ preventScroll: true });
+      place();
     });
-    return () => cancelAnimationFrame(frame);
+    // The parts above it are still reading what they show: the section keeps its place as they
+    // grow, until the person moves the body themselves.
+    const grown = new ResizeObserver(place);
+    const watch = () => {
+      for (const child of list.children) grown.observe(child);
+    };
+    const added = new MutationObserver(watch);
+    watch();
+    added.observe(list, { childList: true });
+    const moved = ['wheel', 'pointerdown', 'keydown'];
+    const stop = () => {
+      grown.disconnect();
+      added.disconnect();
+    };
+    for (const type of moved) list.addEventListener(type, stop, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      stop();
+      for (const type of moved) list.removeEventListener(type, stop);
+    };
   }, [initialPart]);
   const current = brainAppearance(space);
   const [name, setName] = useState(space.name);
