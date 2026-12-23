@@ -268,8 +268,11 @@ export type SettingsWorkspace = {
   you?: YourAi;
   /** The workspace's vaults, whose Schema the vault agent page opens. */
   vaults: readonly Space[];
-  /** Opens the Schema dialog on one owner: the shared Schema, the irori agent's or a vault's. */
-  onSchema: (owner: string) => void;
+  /**
+   * Opens the Schema dialog on one owner over the settings: the shared Schema, the irori
+   * agent's or a vault's. `leave` closes the settings, for a file the dialog opens.
+   */
+  onSchema: (owner: string, leave: () => void) => void;
   /** Shows the irori agent's own screen. */
   onIroriAgent: () => void;
   /** Sets the irori agent up in its folder: its starter files and standard skills (ADR 025). */
@@ -786,10 +789,8 @@ export function Settings({
     setPart(id);
   };
   const you = workspace?.you?.state === 'ready' ? workspace.you : undefined;
-  const openSchema = (owner: string) => {
-    close();
-    workspace?.onSchema(owner);
-  };
+  // Over the settings, which it returns to when it closes, as a vault's settings do.
+  const openSchema = (owner: string) => workspace?.onSchema(owner, close);
   const waiting = updateWaiting(updates);
   const list = t('・', ', ');
   const summary = (id: PartId): Summary => {

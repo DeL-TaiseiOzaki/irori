@@ -725,7 +725,7 @@ function App() {
     [connecting, setConnecting] = useState(false);
   // Every Schema from the settings, open on the owner they chose: the shared one,
   // the irori agent's or a vault's (ADR 027).
-  const [schemaOpen, setSchemaOpen] = useState<{ owner: string }>();
+  const [schemaOpen, setSchemaOpen] = useState<{ owner: string; leave: () => void }>();
   const [connectionTarget, setConnectionTarget] = useState<CloudRoot>();
   // The brain panel shows its files or, in place of them, its changes.
   const [brainMode, setBrainMode] = useState<BrainMode>('files');
@@ -3865,7 +3865,7 @@ function App() {
               open: setBrainSettings,
             },
             onResetLanes: active ? act.resetLanes : undefined,
-            onSchema: (owner) => setSchemaOpen({ owner }),
+            onSchema: (owner, leave) => setSchemaOpen({ owner, leave }),
             onIroriAgent: act.showYou,
             onCreateIroriAgent: act.createYou,
             onFolderChanged: act.youFolderChanged,
@@ -5703,6 +5703,8 @@ function App() {
             connecting || (scopeId !== you?.id && scopeId !== sharedSchemaId && gitBusy)
           }
           onOpenFile={(scopeId, file) => {
+            // The file shows on the stage, past the settings the dialog opened over.
+            schemaOpen.leave();
             const target = spaces.find((item) => item.scopeId === scopeId);
             if (target) void open(target, fileEntry(file, 'schema'));
             else if (scopeId === you?.id) {
