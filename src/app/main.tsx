@@ -120,7 +120,7 @@ import {
 } from './device-settings';
 import { useLanguage } from './useLanguage';
 import { useChoice } from './useChoice';
-import { usePanelLayout, usePanelReset } from './usePanelLayout';
+import { usePanelLayout, usePanelReset, usePaneRoom } from './usePanelLayout';
 import { baseName, parentPath } from '../domain/paths';
 import { t } from '../domain/i18n';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
@@ -2714,6 +2714,7 @@ function App() {
   const normalLayouts = useRef(new Map<string, Layout>());
   const filesMin = 220;
   const dockMin = 300 + (boardShown ? boardMinimum : 0);
+  const stageMinimum = filesRequested || lanes.length > 1 ? 200 : 360;
   // Reserve room for the active page after the rail, handles and visible side panes.
   // A second stage column also needs its minimum of 200 px beside the active one.
   const readingBudget = 480 + (stageSet.columns.length - 1) * 200 + filesMin + dockMin + 2;
@@ -2835,15 +2836,9 @@ function App() {
       openDock(owner);
     });
   }
-  // The board coming or going while the dock is open widens or narrows it by as much.
-  const boardBefore = useRef(boardShown);
-  useEffect(() => {
-    const before = boardBefore.current;
-    boardBefore.current = boardShown;
-    const width = dockPanel.current?.getSize().inPixels;
-    if (before === boardShown || !width) return;
-    dockPanel.current?.resize(width + (boardShown ? boardWidth : -boardWidth));
-  }, [boardShown]);
+  // The board coming or going while the dock is open widens or narrows the dock for it, the page
+  // keeping its width.
+  usePaneRoom(dockPanel, boardShown ? boardWidth : 0, stagePanel, stageMinimum);
   function closeDock() {
     stagePanel.current?.expand();
     setPanel(false);
@@ -4682,7 +4677,7 @@ function App() {
               <Pane
                 id="stage"
                 className="stage-pane"
-                minSize={filesRequested || lanes.length > 1 ? 200 : 360}
+                minSize={stageMinimum}
                 panelRef={stagePanel}
                 collapsible={panel}
                 collapsedSize={0}

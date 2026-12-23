@@ -39,7 +39,7 @@ import { anyRevision, scopeRevision, type ScopeRevisions } from '../domain/revis
 import { firstEntries, knowledgeInFolder } from './BrainHome';
 import { BrainTile } from './BrainTile';
 import { RemoteVaultPlace } from './RemoteHosts';
-import { usePanelLayout } from './usePanelLayout';
+import { usePanelLayout, usePaneRoom } from './usePanelLayout';
 import { Icon } from './Icon';
 import { Button, IconButton, Segmented } from './controls';
 import { sendOnEnter } from './display';
@@ -847,6 +847,8 @@ function OverviewComposer({
   );
 }
 
+const mainMinimum = 360;
+
 /**
  * The workspace at a glance: every brain and what its AI is doing, as a map or
  * side by side, with a way to answer, stop, resume and instruct each AI.
@@ -955,20 +957,15 @@ export function Overview({
     const width = aiPane.current?.getSize().inPixels;
     if (added > 0 && width) aiPane.current?.resize(width + 340 * added);
   }, [yourColumnCount]);
-  // The session board coming or going widens or narrows the island by its width.
+  // The session board coming or going widens or narrows the island for it, the map keeping
+  // its width.
   const boardWidth = board?.width ?? 0;
   const boardOn = !!board;
   const islandPanes = useMemo(() => ['agents', ...(boardOn ? ['sessions'] : [])], [boardOn]);
   const islandLayout = usePanelLayout('irori-overview-island', islandPanes, {
     sessions: boardWidth,
   });
-  const shownBoard = useRef(boardWidth);
-  useEffect(() => {
-    const change = boardWidth - shownBoard.current;
-    shownBoard.current = boardWidth;
-    const width = aiPane.current?.getSize().inPixels;
-    if (change && width) aiPane.current?.resize(width + change);
-  }, [boardWidth]);
+  usePaneRoom(aiPane, boardWidth, mainPanel, mainMinimum);
   // What the Overview itself did (a send, a resume) is read back at once.
   const [acted, setActed] = useState(0);
   const reread =
@@ -1041,7 +1038,7 @@ export function Overview({
         <Pane
           id="overview-main"
           className="overview-main"
-          minSize={360}
+          minSize={mainMinimum}
           panelRef={mainPanel}
           collapsible={agentsBeside}
           collapsedSize={0}
