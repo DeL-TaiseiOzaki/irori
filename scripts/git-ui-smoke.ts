@@ -779,10 +779,21 @@ try {
   await expect(failure.locator('pre')).toContainText('missing.git');
   await expect(failure.locator('pre')).not.toContainText('Cloning into');
   await expect(readFile(path.join(base, '取得した KB'))).rejects.toMatchObject({ code: 'ENOENT' });
+  // A URL that is not GitHub's is said under its field, which takes the focus, and goes with
+  // the next change to it; nothing is said at the foot then.
+  const cloneURL = page.getByRole('textbox', { name: 'GitHub リポジトリ URL' });
+  await cloneURL.fill('https://example.invalid/irori-fixture/catalog.git');
+  await page.getByRole('button', { name: 'リポジトリを取得', exact: true }).click();
+  await expect(cloneURL).toHaveAttribute('aria-invalid', 'true');
+  await expect(cloneURL).toHaveAccessibleDescription(
+    'GitHub の HTTPS または SSH のリポジトリ URL を入力してください。',
+  );
+  await expect(cloneURL).toBeFocused();
+  await expect(registration.getByRole('alert')).toHaveCount(1);
   // The same folder name works on the next attempt.
-  await page
-    .getByRole('textbox', { name: 'GitHub リポジトリ URL' })
-    .fill('https://github.com/irori-fixture/catalog.git');
+  await cloneURL.fill('https://github.com/irori-fixture/catalog.git');
+  await expect(cloneURL).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(registration.getByRole('alert')).toHaveCount(0);
   // The repository's branches are offered, the default first and chosen.
   const branch = registration.getByRole('combobox', { name: 'ブランチ', exact: true });
   await expect(branch.locator('option')).toHaveText(['main（既定）', 'drafts']);
@@ -815,6 +826,16 @@ try {
   await creation.getByRole('textbox', { name: '新しいフォルダ名' }).fill('new-vault');
   await creation.getByRole('textbox', { name: 'vault の名前' }).fill('新しい vault');
   await expect(creation.getByRole('button', { name: '作成して開く', exact: true })).toBeEnabled();
+  // A folder that is there already is said under the name, until the name changes.
+  const newFolder = creation.getByRole('textbox', { name: '新しいフォルダ名' });
+  await newFolder.fill('取得した KB');
+  await creation.getByRole('button', { name: '作成して開く', exact: true }).click();
+  await expect(newFolder).toHaveAttribute('aria-invalid', 'true');
+  await expect(newFolder).toHaveAccessibleDescription('同じ名前のフォルダがあります。');
+  await expect(newFolder).toBeFocused();
+  await newFolder.fill('new-vault');
+  await expect(newFolder).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(creation.getByRole('alert')).toHaveCount(0);
   await creation.getByRole('checkbox', { name: 'GitHub にも作成' }).check();
   await expect(creation.getByRole('combobox', { name: 'GitHub アカウント' })).toHaveValue('octo');
   await expect(creation.getByRole('combobox', { name: '公開範囲' })).toHaveValue('private');
@@ -941,6 +962,7 @@ try {
           'editor refresh after source control closes',
           '1024px sidebar bounds',
           'a failed clone folds redacted Git output under one advice line and removes its empty folder',
+          "a URL that is not GitHub's and a folder that exists are said under their fields, which take the focus, until they change",
           'real Git clone with fixture-only URL rewrite and normal scope registration',
           "the clone offers the repository's branches with its default chosen and checks out the one chosen; a repository whose branches cannot be read takes a typed name, refusing one Git could misread",
           'a vault created in the app is a repository on main whose first commit holds only .irori/scope.json and .gitignore',

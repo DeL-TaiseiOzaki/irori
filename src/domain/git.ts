@@ -7,6 +7,42 @@ export function githubCloneURL(url: string) {
   );
 }
 /**
+ * The host's words, in both languages, for a value of the form for a clone or a new vault
+ * that it refuses before doing anything (`GitService.clone` and `newFolder`), by the field
+ * at fault.
+ */
+const refusals = {
+  url: [
+    [
+      'GitHub の HTTPS または SSH のリポジトリ URL を入力してください。',
+      'Enter a GitHub HTTPS or SSH repository URL.',
+    ],
+  ],
+  name: [
+    ['新しいフォルダ名を入力してください。', 'Enter a name for the new folder.'],
+    ['同じ名前のフォルダがあります。', 'A folder with this name already exists.'],
+  ],
+  parent: [
+    ['保存先の親フォルダを選択してください。', 'Select the parent folder to save into.'],
+    ['保存先が登録済みスペースの内側です。', 'The destination is inside a registered space.'],
+    [
+      'クラウド資料の中にはリポジトリを取得できません。',
+      'A repository cannot be cloned inside cloud materials.',
+    ],
+    [
+      'クラウド資料の中には vault を作成できません。',
+      'A vault cannot be created inside cloud materials.',
+    ],
+  ],
+};
+export type RefusedField = keyof typeof refusals;
+/** The field a refusal of that form is about, so that the form says it there; else none. */
+export function refusedField(message: string) {
+  return (Object.keys(refusals) as RefusedField[]).find((field) =>
+    refusals[field].some((words) => words.includes(message)),
+  );
+}
+/**
  * A branch name irori passes to Git: a plain ref name that cannot be read as an
  * option or a revision range.
  */

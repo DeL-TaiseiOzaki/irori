@@ -1,6 +1,6 @@
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Dialog } from './Dialog';
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import type { AgentAccess, Space, UnavailableVault, WorkspaceProfile } from '../domain/types';
 import { unavailableText } from '../domain/unavailable-vaults';
 import { baseName } from '../domain/paths';
@@ -26,7 +26,7 @@ import { SetupGuide } from './SetupGuide';
 import { CloneBranch, cloneBranchReady } from './CloneBranch';
 import { chooseSetupDone, currentSetupDone } from './device-settings';
 import { freeName } from '../domain/workspace-names';
-import { repositoryFolder } from '../domain/git';
+import { refusedField, repositoryFolder, type RefusedField } from '../domain/git';
 import './startup.css';
 const host = window.irori;
 /** Where a new vault comes from: a folder here, a clone, a new folder, or an SSH host's folder (ADR 061). */
@@ -67,7 +67,32 @@ export function RegisterSpace({
     delay: 250,
   });
   const info = repository.data;
-  const issue = error || (creating ? '' : repository.error);
+  // A value the host refused before doing anything is said under its field, which takes the
+  // focus, and goes once that field changes; anything else is said at the foot.
+  const refused = refusedField(error);
+  const issue = (refused ? '' : error) || (creating ? '' : repository.error);
+  const said = useId();
+  useEffect(() => {
+    if (refused)
+      document.querySelector<HTMLElement>(`[aria-describedby="${said}${refused}"]`)?.focus();
+  }, [error]);
+  const marked = (field: RefusedField) =>
+    refused === field ? { 'aria-invalid': true, 'aria-describedby': `${said}${field}` } : {};
+  const refusal = (field: RefusedField) =>
+    refused === field && (
+      <small id={`${said}${field}`} role="alert">
+        {error}
+      </small>
+    );
+  /** The fields changed: what the host said about them goes. */
+  const edited = (...fields: RefusedField[]) => {
+    if (refused && fields.includes(refused)) setError('');
+  };
+  /** A parent folder chosen or written; a folder of that name may be free there. */
+  const parentChanged = (value: string) => {
+    setParent(value);
+    edited('parent', 'name');
+  };
   /** A new vault: made, registered, committed, then published when asked. */
   async function create() {
     const result = await host.createSpace({
@@ -183,9 +208,10 @@ export function RegisterSpace({
                   aria-label={t('保存先の親フォルダ', 'Parent folder to save into')}
                   autoFocus
                   value={parent}
-                  onChange={(e) => setParent(e.target.value)}
+                  onChange={(e) => parentChanged(e.target.value)}
                   disabled={busy || !!created}
                   required
+                  {...marked('parent')}
                 />
                 <Button
                   size="md"
@@ -195,12 +221,13 @@ export function RegisterSpace({
                     void host
                       .chooseFolder()
                       .then((value) => {
-                        if (value) setParent(value);
+                        if (value) parentChanged(value);
                       })
                       .catch((e) => setError(errorText(e)))
                   }
                 />
               </div>
+              {refusal('parent')}
             </label>
             <label>
               {t('新しいフォルダ名', 'New folder name')}
@@ -213,10 +240,13 @@ export function RegisterSpace({
                   if (publish.name === initialPublish(cloneName).name)
                     setPublish({ ...publish, name: initialPublish(next).name });
                   setCloneName(next);
+                  edited('name');
                 }}
                 disabled={busy || !!created}
                 required
+                {...marked('name')}
               />
+              {refusal('name')}
             </label>
           </>
         ) : cloneMode && !folder ? (
@@ -234,15 +264,18 @@ export function RegisterSpace({
                   const next = e.target.value;
                   // The folder takes the repository's name, as `git clone` gives it, unless
                   // another name was written there.
-                  if (!cloneName || cloneName === repositoryFolder(url))
-                    setCloneName(repositoryFolder(next));
+                  const follows = !cloneName || cloneName === repositoryFolder(url);
+                  if (follows) setCloneName(repositoryFolder(next));
                   setUrl(next);
                   setBranch('');
+                  edited('url', ...(follows ? (['name'] as const) : []));
                 }}
                 placeholder="https://github.com/team/knowledge.git"
                 disabled={busy}
                 required
+                {...marked('url')}
               />
+              {refusal('url')}
             </label>
             <CloneBranch url={url.trim()} value={branch} disabled={busy} onChange={setBranch} />
             <label>
@@ -251,9 +284,10 @@ export function RegisterSpace({
                 <PathInput
                   aria-label={t('保存先の親フォルダ', 'Parent folder to save into')}
                   value={parent}
-                  onChange={(e) => setParent(e.target.value)}
+                  onChange={(e) => parentChanged(e.target.value)}
                   disabled={busy}
                   required
+                  {...marked('parent')}
                 />
                 <Button
                   size="md"
@@ -263,22 +297,28 @@ export function RegisterSpace({
                     void host
                       .chooseFolder()
                       .then((value) => {
-                        if (value) setParent(value);
+                        if (value) parentChanged(value);
                       })
                       .catch((e) => setError(errorText(e)))
                   }
                 />
               </div>
+              {refusal('parent')}
             </label>
             <label>
               {t('新しいフォルダ名', 'New folder name')}
               <input
                 aria-label={t('新しいフォルダ名', 'New folder name')}
                 value={cloneName}
-                onChange={(e) => setCloneName(e.target.value)}
+                onChange={(e) => {
+                  setCloneName(e.target.value);
+                  edited('name');
+                }}
                 disabled={busy}
                 required
+                {...marked('name')}
               />
+              {refusal('name')}
             </label>
           </>
         ) : (

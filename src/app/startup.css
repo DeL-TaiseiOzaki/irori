@@ -420,6 +420,13 @@
 .register-space label > .actions {
   margin-top: 7px;
 }
+/* What the host refused is said right under the field it is about. */
+.register-space label > small[role='alert'] {
+  display: block;
+  margin-top: var(--spacing-1-5);
+  font-size: inherit;
+  color: var(--danger);
+}
 .register-space details summary {
   cursor: pointer;
   font-size: 12px;

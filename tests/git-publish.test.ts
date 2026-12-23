@@ -1,14 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, writeFile, readFile, rm, chmod, readdir } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm, chmod, readdir, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { GitService } from '../src/git/service';
 import { GitHubCli } from '../src/git/github';
 import { GitProcess } from '../src/git/process';
-import { suggestRepositoryName, validRepositoryName } from '../src/domain/git';
+import { refusedField, suggestRepositoryName, validRepositoryName } from '../src/domain/git';
+import { setLanguage } from '../src/domain/i18n';
 
 function git(root: string, ...args: string[]) {
   return execFileSync('git', args, {
@@ -113,6 +114,39 @@ test('a new vault is a repository on main whose first commit holds only what iro
     /name|フォルダ名/,
   );
   await assert.rejects(f.service.create({ parent: f.base, folder: '.hidden' }), /name|フォルダ名/);
+});
+
+test('the form for a clone or a new vault can tell which of its fields the host refused', async (t) => {
+  const f = await fixture(t);
+  const { root } = await createVault(f);
+  const refuses = (work: Promise<unknown>, field: ReturnType<typeof refusedField>) =>
+    assert.rejects(work, (error: Error) => refusedField(error.message) === field);
+  await refuses(f.service.create({ parent: f.base, folder: 'New KB' }), 'name');
+  await refuses(f.service.create({ parent: f.base, folder: '../escape' }), 'name');
+  await refuses(f.service.create({ parent: root, folder: 'nested' }), 'parent');
+  await refuses(
+    f.service.create({ parent: path.join(root, '.gitignore'), folder: 'beside' }),
+    'parent',
+  );
+  // A folder of cloud materials, reached from a vault's contents.
+  const drive = path.join(f.base, 'Drive');
+  await mkdir(drive);
+  await mkdir(path.join(root, 'contents'));
+  await symlink(drive, path.join(root, 'contents', 'Drive'));
+  await refuses(f.service.create({ parent: drive, folder: 'inside' }), 'parent');
+  await refuses(
+    f.service.clone({ url: 'https://github.com/octo/kb.git', parent: drive, name: 'inside' }),
+    'parent',
+  );
+  await refuses(
+    f.service.clone({ url: 'https://example.invalid/octo/kb.git', parent: f.base, name: 'kb' }),
+    'url',
+  );
+  // In either language, and nothing else is taken for a field's.
+  setLanguage('en');
+  t.after(() => setLanguage('ja'));
+  await refuses(f.service.create({ parent: f.base, folder: 'New KB' }), 'name');
+  assert.equal(refusedField('Another operation is running.'), undefined);
 });
 
 test('a first commit a hook refuses leaves the vault created and says why', async (t) => {

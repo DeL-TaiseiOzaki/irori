@@ -236,6 +236,23 @@ body {
     border-color: var(--act);
     box-shadow: inset 0 0 0 2px var(--act-soft);
   }
+  /* A field whose value is refused (`aria-invalid`) takes the danger colour for its border,
+     written in or not, as Astryx's do; its ring stays the field's own. */
+  :where(
+    input:not([type='checkbox'], [type='radio'], [type='file'], [type='range'], [type='color']),
+    select,
+    textarea
+  )[aria-invalid='true'] {
+    border-color: var(--danger);
+  }
+  :where(.chrome)
+    :where(
+      input:not([type='checkbox'], [type='radio'], [type='file'], [type='range'], [type='color']),
+      select,
+      textarea
+    )[aria-invalid='true'] {
+    border-color: var(--danger-tx);
+  }
   /* A field set in a frame with its icon or tools (`field-frame`) is bare: the frame
      draws the one border and ring, a field's own on any surface. A lifted frame (an
      instruction box) keeps its shadow, `--frame-lift`, under them. */
