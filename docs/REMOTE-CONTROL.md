@@ -41,7 +41,9 @@ that irori on the computer is not connected.
 - Vaults on this computer, and their vault agent conversations. A vault on an
   SSH host and the irori agent stay on the computer for now.
 - Reading conversations, sending, answering, stopping. There is no file, Git,
-  terminal, Schema or settings operation from the phone.
+  terminal, Schema or settings operation from the phone. The one file it can
+  read is an image that a reply of the conversation shows
+  ([ADR 099](decisions/099-replies-as-a-page.md)).
 - A conversation started from the phone runs in the **standard** access with
   the vault's configured model, whatever the computer's default access, so its
   permission requests reach the phone. An existing conversation keeps its own
@@ -167,6 +169,7 @@ The clients map the connection's failures to codes of their own: `NETWORK`
 | `send` | `{ scopeId, conversationId?, agent?, prompt }` | `{ conversationId, queued }`. Without `conversationId`, `agent` starts a new conversation. |
 | `respond` | `{ requestId, allow, answers? }` | `{}`. `answers` maps a question's id to a string or strings, as the window sends them. |
 | `cancel` | `{ scopeId, conversationId }` | `{}`. |
+| `image` | `{ scopeId, conversationId, src }` | `{ type, data }`: the MIME type and the base64 bytes (at most 1.5 MiB, drawn smaller when the file is larger) of the image a reply shows as `![…](src)`. `NOT_FOUND` when no reply of the conversation shows `src`, or it is not one image file of a vault on this computer that can be sent. From desktop 0.3.92; an older one answers `UNSUPPORTED_OPERATION`. |
 
 `agent` events carry the window's `AgentEvent`. A client merges them into a
 conversation it loaded with `mergeHeldEvents` and `appendConversationEvents`

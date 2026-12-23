@@ -1,17 +1,8 @@
 import { useEffect, useState } from 'react';
 import { t } from '../../domain/i18n';
 import { baseName } from '../../domain/paths';
+import { imageMimeType } from '../../domain/viewers';
 import type { ViewProps } from './common';
-
-const types: [RegExp, string][] = [
-  [/\.png$/i, 'image/png'],
-  [/\.jpe?g$/i, 'image/jpeg'],
-  [/\.gif$/i, 'image/gif'],
-  [/\.webp$/i, 'image/webp'],
-  [/\.svg$/i, 'image/svg+xml'],
-  [/\.bmp$/i, 'image/bmp'],
-  [/\.avif$/i, 'image/avif'],
-];
 
 /**
  * An image, as a data URL: the CSP admits no other source, and an SVG shown through
@@ -28,7 +19,7 @@ export default function ImageView({
   const [failed, setFailed] = useState(false);
   const [natural, setNatural] = useState<{ width: number; height: number }>();
   useEffect(() => {
-    const type = types.find(([pattern]) => pattern.test(path))?.[1] ?? 'application/octet-stream';
+    const type = imageMimeType(path) ?? 'application/octet-stream';
     // The image on show stays until a rewritten file's is read, keeping its size and place.
     setFailed(false);
     const reader = new FileReader();

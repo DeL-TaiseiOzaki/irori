@@ -31,6 +31,8 @@ export const remoteTextLimit = 64 * 1024;
  * it, so a sealed reply stays under the relay's frame limit (4 MiB).
  */
 export const remoteSnapshotBytes = 2 * 1024 * 1024;
+/** Bytes of an image a client receives at most: as base64 it is a snapshot's size. */
+export const remoteImageBytes = 1.5 * 1024 * 1024;
 
 export const remoteDeviceName = z
   .string()
@@ -102,6 +104,10 @@ export const remoteInputs = {
     .object({ requestId: z.uuid(), allow: z.boolean(), answers: answers.optional() })
     .strict(),
   cancel: z.object({ scopeId: z.uuid(), conversationId: z.uuid() }).strict(),
+  /** An image a reply of the conversation shows: `src` as the reply writes it. */
+  image: z
+    .object({ scopeId: z.uuid(), conversationId: z.uuid(), src: z.string().min(1).max(4096) })
+    .strict(),
 } as const;
 export type RemoteOperation = keyof typeof remoteInputs;
 export type RemoteInput<O extends RemoteOperation> = z.infer<(typeof remoteInputs)[O]>;
@@ -205,6 +211,13 @@ export interface RemoteConversation {
   access?: AgentAccess;
 }
 
+export interface RemoteImage {
+  /** Its MIME type. */
+  type: string;
+  /** Its bytes in base64. */
+  data: string;
+}
+
 export interface RemoteResults {
   hello: RemoteHello;
   conversations: { rows: ConversationSummary[] };
@@ -212,6 +225,7 @@ export interface RemoteResults {
   send: { conversationId: string; queued: boolean };
   respond: Record<string, never>;
   cancel: Record<string, never>;
+  image: RemoteImage;
 }
 
 export type RemoteReply<O extends RemoteOperation = RemoteOperation> =

@@ -17,6 +17,8 @@ hand — or leaves undone — work that a library it already ships would do bett
    matters for untrusted model output; two component overrides go further and keep
    a reply from reaching the network or navigating the application — a link shows
    its target instead of following it, and an image becomes its description.
+   *Revised by [ADR 099](099-replies-as-a-page.md) (0.3.92): an image file of a
+   vault is drawn; one on the web is still never requested.*
    `tests/fixtures/harnesses.mjs` gained a Markdown reply so `harness-ui-smoke`
    asserts the structure rather than the characters.
 2. **The editor's own chrome speaks Japanese.** Crepe ships English copy for the

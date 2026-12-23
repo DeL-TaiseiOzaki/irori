@@ -34,6 +34,8 @@ export interface PathLinkTarget {
   target?: PathTarget;
   /** Every file it may be, the one to open alone when there is one. */
   find: (from?: string) => Promise<PathTarget[]>;
+  /** Looking for it may reach an SSH host, which only a press of the person's does. */
+  far: boolean;
   /** When a relayed path doesn't say which SSH host, the person can choose. */
   searchIn: () => PathRoot[];
   open: (target: PathTarget) => void;
@@ -66,15 +68,18 @@ export function usePathTarget(
     ...(written.line && { line: written.line }),
     ...(written.column && { column: written.column }),
   };
+  const hosts = opener.roots.filter((root) => root.host);
   return {
     written,
     target,
+    far:
+      hosts.some((root) => root.scopeId === base) ||
+      (base === opener.agentId && namedVaults(written.path, hosts).length > 0),
     searchIn: () => {
       if (!base || base !== opener.agentId) return [];
-      const remote = opener.roots.filter((root) => root.host);
-      const named = namedVaults(written.path, remote);
+      const named = namedVaults(written.path, hosts);
       if (named.length === 1) return []; // The host already checked this one.
-      return named.length || absolute ? named : remote;
+      return named.length || absolute ? named : hosts;
     },
     find: async (from = base) =>
       (

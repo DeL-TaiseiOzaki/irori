@@ -5,6 +5,7 @@ export * from './irori-agent-starter';
 export * from './remote-vault';
 export * from './vault-agent';
 export * from './vault-intro';
+export * from './reply';
 export * from './note';
 export * from './earlier-conversation';
 export * from './connected-folders';

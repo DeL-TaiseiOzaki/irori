@@ -14,6 +14,7 @@
 import { brainColors, brainGlyphs } from '../src/domain/brains';
 import type { Ontology, OntologyFinding } from '../src/domain/ontology';
 import type { SessionHeader, SessionLine } from '../src/agents/session-files';
+import { replyFormat } from './reply';
 
 /**
  * The irori agent's `irori` command, said on a session's first request that has
@@ -23,6 +24,7 @@ export const iroriCommandPreamble = [
   "irori: the `irori` command is on your PATH. With it you do what the person does in irori to set up vaults, workspaces and routines: `irori list` shows the vaults, their layers, connected folders, the workspaces and the SSH hosts, `irori routines` the routines as irori reads them, `irori sessions` the conversations available in this workspace, and `irori help` gives every form. `irori create`, `clone` and `add` make a vault on this computer, or with `--host` on one of the person's SSH hosts. Your folder's .agents/skills holds the procedures for that work, and irori-guide says what irori can do. A vault you register is handed to you from the next request.",
   "Inside a vault, `irori move` and `irori trash` keep links, comments and records in step where `mv` and `rm` break them; hand such work to the vault's agent, whose own `irori` command does the same.",
   "A routine's secrets go only to its programs, inside irori; you never see them. Never ask the person for a secret's value: they enter it on the routines page.",
+  replyFormat,
 ].join('\n');
 
 /** The line a session that already heard `iroriCommandPreamble` gets instead. */

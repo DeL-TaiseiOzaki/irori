@@ -1,7 +1,7 @@
 import type { MermaidConfig } from 'mermaid';
 import { t } from '../domain/i18n';
 
-/** Mermaid is large, so it loads the first time a note shows a diagram. */
+/** Mermaid is large, so it loads the first time a note or a reply shows a diagram. */
 let loading: Promise<typeof import('mermaid').default> | undefined;
 let diagrams = 0;
 
@@ -18,22 +18,25 @@ function config(): MermaidConfig {
   };
 }
 
+/** A diagram as SVG, drawn once Mermaid has loaded; it fails with what is wrong with `content`. */
+export async function drawDiagram(content: string): Promise<string> {
+  loading ??= import('mermaid').then((module) => module.default);
+  const mermaid = await loading;
+  mermaid.initialize(config());
+  return (await mermaid.render(`irori-mermaid-${++diagrams}`, content)).svg;
+}
+
 /**
- * A fenced `mermaid` block's preview: its diagram as SVG, drawn once Mermaid has
- * loaded, or what is wrong with it. Crepe sanitizes what is handed back.
+ * A fenced `mermaid` block's preview: its diagram, or what is wrong with it. Crepe
+ * sanitizes what is handed back.
  */
 export function mermaidPreview(
   content: string,
   apply: (value: null | string | HTMLElement) => void,
 ): void {
   if (!content.trim()) return apply(null);
-  loading ??= import('mermaid').then((module) => module.default);
-  void loading
-    .then(async (mermaid) => {
-      mermaid.initialize(config());
-      const { svg } = await mermaid.render(`irori-mermaid-${++diagrams}`, content);
-      apply(svg);
-    })
+  void drawDiagram(content)
+    .then(apply)
     .catch((error: unknown) => {
       const problem = document.createElement('p');
       problem.className = 'mermaid-error';
