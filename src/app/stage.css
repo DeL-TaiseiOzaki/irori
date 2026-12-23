@@ -484,6 +484,16 @@ button.save-state > i {
   background: var(--rule);
   color: var(--ink);
 }
+/* The strip scrolls sideways, so it cuts what is drawn outside it: a tab's ring is drawn
+   inside the tab, around its name and its ×. */
+.stage-tab:has(> [role='tab']:focus-visible) {
+  outline: var(--focus-outline-width) solid var(--focus);
+  outline-offset: calc(-1 * var(--focus-outline-width));
+  border-radius: var(--radius-element);
+}
+.stage-tab > button:not(:where(.astryx-button))[role='tab']:focus-visible {
+  outline: none;
+}
 .stage-tabs > .stage-column-close {
   margin: 0 4px 3px;
 }

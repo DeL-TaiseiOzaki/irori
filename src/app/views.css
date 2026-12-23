@@ -33,6 +33,12 @@
   background: var(--stage-2);
   color: var(--ink);
 }
+/* The trail cuts off what overflows it. Where the vault's crumb is a button, the trail makes
+   room for the button's reach to the left and for its focus ring, and takes it straight back. */
+.crumbs:has(> button.crumb) {
+  padding: var(--spacing-1) 0 var(--spacing-1) var(--spacing-2);
+  margin: calc(-1 * var(--spacing-1)) 0 calc(-1 * var(--spacing-1)) calc(-1 * var(--spacing-2));
+}
 .brain-panel .brain-home-link {
   flex: 1;
   min-width: 0;

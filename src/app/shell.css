@@ -198,6 +198,18 @@
   background: var(--raised-2);
   color: var(--tx);
 }
+/* The strip scrolls sideways, so it cuts what is drawn outside it: a tab's ring is drawn
+   inside the tab, around its name and its ×, and the ×'s own ring stays within the strip. */
+.workspace-tab:has(> .workspace-tab-name:focus-visible) {
+  outline: var(--focus-outline-width) solid var(--focus);
+  outline-offset: calc(-1 * var(--focus-outline-width));
+}
+.workspace-tabs button:not(:where(.astryx-button)).workspace-tab-name:focus-visible {
+  outline: none;
+}
+.workspace-tabs button:not(:where(.astryx-button)).workspace-tab-close:focus-visible {
+  outline-offset: 1px;
+}
 /* A tab being dragged, or on its way to a window of its own (ADR 063), fades in its
    place; the drag itself follows the pointer and, out of the strip, says where it goes. */
 .workspace-tab[data-moving] {

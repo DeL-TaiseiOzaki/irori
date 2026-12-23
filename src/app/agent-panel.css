@@ -293,6 +293,16 @@
   background: var(--color-overlay-hover);
   color: var(--tx);
 }
+/* The strip scrolls sideways, so it cuts what is drawn outside it: a tab's ring is drawn
+   inside the tab, around its name and its ×. */
+.conversation-tab:has(> [role='tab']:focus-visible) {
+  outline: var(--focus-outline-width) solid var(--focus);
+  outline-offset: calc(-1 * var(--focus-outline-width));
+  border-radius: var(--radius-element);
+}
+.conversation-tab > button:not(:where(.astryx-button))[role='tab']:focus-visible {
+  outline: none;
+}
 .agent-connection-error {
   margin: var(--spacing-2) var(--spacing-3) 0;
   padding: var(--spacing-3) var(--spacing-4);
