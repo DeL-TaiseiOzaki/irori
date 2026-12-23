@@ -5157,34 +5157,37 @@ function App() {
                         <button onClick={() => setError('')}>{t('閉じる', 'Close')}</button>
                       </div>
                     )}
-                    {external && (
-                      <NoteConflict
-                        key={external.hash}
-                        // The edit started from the note on show, unless it is a draft restored over
-                        // another version, whose text is gone.
-                        base={writtenOn === undefined ? doc?.text : undefined}
-                        buffer={buffer}
-                        disk={external.text}
-                        readOnly={!!doc?.readOnly || !!external.readOnly}
-                        onUseDisk={() => chooseDisk(external)}
-                        onReplace={() => save(external)}
-                      />
-                    )}
-                    {waitingDrafts > 0 && !external && (
-                      <div className="hint draft-hint">
-                        {waitingDrafts === 1
-                          ? t('下書きあり', 'Draft available')
-                          : t(`下書き ${waitingDrafts} 件`, `${waitingDrafts} drafts`)}
-                        <button onClick={() => void restoreDraft()}>
-                          {t('下書きを復元', 'Restore draft')}
-                        </button>
-                        <IconButton
-                          label={t('下書きを破棄', 'Discard draft')}
-                          icon={<Icon name="close" size={14} />}
-                          onClick={discardDraft}
+                    {/* What the note on show asks; behind the home a merge waits at its step. */}
+                    <div hidden={!onNote}>
+                      {external && (
+                        <NoteConflict
+                          key={external.hash}
+                          // The edit started from the note on show, unless it is a draft restored over
+                          // another version, whose text is gone.
+                          base={writtenOn === undefined ? doc?.text : undefined}
+                          buffer={buffer}
+                          disk={external.text}
+                          readOnly={!!doc?.readOnly || !!external.readOnly}
+                          onUseDisk={() => chooseDisk(external)}
+                          onReplace={() => save(external)}
                         />
-                      </div>
-                    )}
+                      )}
+                      {waitingDrafts > 0 && !external && (
+                        <div className="hint draft-hint">
+                          {waitingDrafts === 1
+                            ? t('下書きあり', 'Draft available')
+                            : t(`下書き ${waitingDrafts} 件`, `${waitingDrafts} drafts`)}
+                          <button onClick={() => void restoreDraft()}>
+                            {t('下書きを復元', 'Restore draft')}
+                          </button>
+                          <IconButton
+                            label={t('下書きを破棄', 'Discard draft')}
+                            icon={<Icon name="close" size={14} />}
+                            onClick={discardDraft}
+                          />
+                        </div>
+                      )}
+                    </div>
                   </div>
                   <div className="document-pane">
                     <div className="git-detail-slot" ref={setGitDetailTarget} hidden={!gitReview} />

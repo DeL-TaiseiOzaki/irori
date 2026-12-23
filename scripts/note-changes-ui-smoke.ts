@@ -333,6 +333,12 @@ try {
     await expect(banner).toHaveCount(0);
     await expect(rich).toContainText('Changed on disk locally');
   }
+  // The conflict is the note's: the vault's home does not show it, and the merge goes on after.
+  await home();
+  await expect(rich).toBeHidden();
+  await expect(conflict).toBeHidden();
+  await page.getByRole('tab', { name: 'third', exact: true }).click();
+  await expect(conflict).toContainText('New from disk');
   await rich.getByText('Changed on disk locally', { exact: true }).click();
   await page.keyboard.press('End');
   await page.keyboard.insertText(' + New from disk');
