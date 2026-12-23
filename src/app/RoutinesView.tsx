@@ -62,6 +62,13 @@ const stepWords: Record<RoutineStepRun['state'], () => string> = {
   unknown: () => t('不明', 'Unknown'),
 };
 
+/** A run's state as its heading and the history say it: queued while a step waits to be sent. */
+function runShown(run: Pick<RoutineRun, 'state'> & { steps?: RoutineStepRun[] }) {
+  return run.state === 'running' && run.steps?.some((step) => step.state === 'waiting')
+    ? { name: 'waiting', words: stepWords.waiting() }
+    : { name: run.state, words: runWords[run.state]() };
+}
+
 /** The vaults, CLI and effective access of an agent step. */
 function agentMeta(step: RoutineAgentInfo) {
   const vaults =
@@ -135,7 +142,10 @@ function Step({
           </button>
         )}
       </div>
-      {record?.detail && <p className="routine-step-detail">{record.detail}</p>}
+      {/* What a step waited for stays in its record when it is stopped there. */}
+      {record?.detail && (state === 'waiting' || state === 'failed') && (
+        <p className="routine-step-detail">{record.detail}</p>
+      )}
       {record?.conversation && state === 'running' && (
         <StepRequest conversation={record.conversation} onError={onError} />
       )}
@@ -230,17 +240,20 @@ function RoutineDetail({
       )}
       {history.length > 1 && (
         <div className="routine-history" role="group" aria-label={t('履歴', 'History')}>
-          {history.slice(0, shownRuns).map((run) => (
-            <button
-              key={run.id}
-              aria-pressed={run.id === current?.id}
-              aria-label={`${when(run.startedAt)} ${runWords[run.state]()}`}
-              onClick={() => setPicked(run.id)}
-            >
-              <time dateTime={run.startedAt}>{when(run.startedAt)}</time>
-              <span className={`routine-state ${run.state}`}>{runWords[run.state]()}</span>
-            </button>
-          ))}
+          {history.slice(0, shownRuns).map((run) => {
+            const shown = runShown(run.id === live?.id ? live : run);
+            return (
+              <button
+                key={run.id}
+                aria-pressed={run.id === current?.id}
+                aria-label={`${when(run.startedAt)} ${shown.words}`}
+                onClick={() => setPicked(run.id)}
+              >
+                <time dateTime={run.startedAt}>{when(run.startedAt)}</time>
+                <span className={`routine-state ${shown.name}`}>{shown.words}</span>
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
@@ -402,8 +415,7 @@ function RoutineCard({
 }) {
   const running = live?.state === 'running' || (!!routine.running && !live);
   const last = live ?? routine.last;
-  // A run whose step waits for another run says so in its heading too.
-  const queued = running && !!live?.steps.some((step) => step.state === 'waiting');
+  const shown = last && runShown(last);
   // Python is downloaded, which can take a while; the button waits with it.
   const adding = useAction();
   return (
@@ -432,16 +444,16 @@ function RoutineCard({
             {routine.review === 'changed' ? t('変更あり', 'Changed') : t('未確認', 'Not reviewed')}
           </span>
         ) : null}
-        {last && (
-          <span className={`routine-state ${queued ? 'waiting' : last.state}`}>
-            {queued ? (
+        {last && shown && (
+          <span className={`routine-state ${shown.name}`}>
+            {shown.name === 'waiting' ? (
               <Icon name="clock" size={12} />
             ) : (
-              last.state === 'running' && (
+              shown.name === 'running' && (
                 <Spinner size="md" shade="inherit" aria-hidden className="spin" />
               )
             )}
-            {queued ? stepWords.waiting() : runWords[last.state]()}
+            {shown.words}
             <time dateTime={last.startedAt}>{when(last.startedAt)}</time>
           </span>
         )}
@@ -583,6 +595,19 @@ export function RoutinesView({
       }),
     [],
   );
+  // A run that began before the page opened is read from its record, as its steps are, so
+  // that its heading says what they say before its next event.
+  useEffect(() => {
+    for (const routine of list.data ?? []) {
+      const key = routineKey(routine.ref);
+      const id = routine.running;
+      if (!id || live[key]?.id === id) continue;
+      void host.routineRuns(routine.ref).then((runs) => {
+        const run = runs.find((item) => item.id === id);
+        if (run) setLive((all) => (all[key]?.id === id ? all : { ...all, [key]: run }));
+      }, onError);
+    }
+  }, [list.data]);
   const routines = list.data ?? [];
   async function start(routine: Routine, digest?: string) {
     const key = routineKey(routine.ref);

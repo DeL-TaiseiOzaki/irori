@@ -595,6 +595,26 @@ try {
   await expect(productButton).toHaveAttribute('aria-current', 'true');
   await expect(routinesButton).not.toHaveAttribute('aria-current');
 
+  // A step held by another run in its vault is queued in its row as in its steps, also once
+  // the page is left and opened again; stopped there, it no longer names what it waited for.
+  const productPanel = page.getByRole('complementary', { name: 'Product agent', exact: true });
+  await productPanel.getByLabel('エージェントへの指示').fill('hold');
+  await page.keyboard.press('Enter');
+  await routinesButton.click();
+  await ask.getByRole('button', { name: '実行' }).click();
+  await expect(ask.locator('.routine-step')).toContainText('Product の実行待ち');
+  await last('Ask', 'waiting');
+  await modeButton.click();
+  await routinesButton.click();
+  await last('Ask', 'waiting');
+  await expect(ask.locator('.routine-head')).toContainText('送信待ち');
+  await ask.getByRole('button', { name: '停止' }).click();
+  await last('Ask', 'stopped');
+  await ask.locator('.routine-toggle').click();
+  await expect(ask.locator('.routine-step')).toContainText('中断');
+  await expect(ask.locator('.routine-step')).not.toContainText('実行待ち');
+  await page.evaluate((id) => window.irori.cancel(id), product.scopeId);
+
   // An empty workspace still offers the irori agent's routines.
   await rail.getByRole('button', { name: 'ワークスペースを選択' }).click();
   await page.locator('.workspace-card').filter({ hasText: 'Empty' }).click();
@@ -606,7 +626,7 @@ try {
   await expect(page.getByRole('complementary', { name: 'irori agent' })).toBeVisible();
   expect(errors).toEqual([]);
   console.log(
-    'Routines UI passed: invalid routine with its reason, a routine made from the form and edited as a form and as text, the irori agent asked, a routine deleted from its editor, JavaScript added from the row and switched in the settings, the review before the first run and the difference after a change, steps with output and changed files, history, the nothing-to-do gate, 停止, a secret entered from its row and from the editor, hidden, written back, listed with its routines, added by name and deleted, an agent step whose request was answered in the step and whose conversation opened in its vault, and an irori agent routine. Protocol fixture only.',
+    'Routines UI passed: invalid routine with its reason, a routine made from the form and edited as a form and as text, the irori agent asked, a routine deleted from its editor, JavaScript added from the row and switched in the settings, the review before the first run and the difference after a change, steps with output and changed files, history, the nothing-to-do gate, 停止, a secret entered from its row and from the editor, hidden, written back, listed with its routines, added by name and deleted, an agent step whose request was answered in the step and whose conversation opened in its vault, a step held by another run queued in its row after the page was left and stopped there, and an irori agent routine. Protocol fixture only.',
   );
 } finally {
   // A routine or run left by a failure would hold the window open behind a confirmation.
