@@ -60,6 +60,11 @@ hold, but their values are Astryx's.
     bordered `ClickableCard`.
   - What is pointed at takes `--color-overlay-hover`; what is chosen or on
     show takes `--act-soft`. Space with Astryx's `--spacing-*`, not pixels.
+- **Replies** (0.3.92, [ADR 099](decisions/099-replies-as-a-page.md)). A reply
+  is set as a page: headings by level, formulas, figures of the vault, tables,
+  and code with its language and a copy button (`src/app/reply/`). Sizes are in
+  `em` of the log's text. Code is marked by weight and grey, a patch by the diff
+  colours. The log and the composer keep to 820 px in a wide column.
 - **Website** (0.3.11). The download site and its documentation import the
   neutral theme's fonts and `src/app/astryx-tokens.css`. Their roles map onto
   Astryx's values as the app's do; the documentation keeps the ember as its

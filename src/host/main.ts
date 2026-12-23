@@ -5,6 +5,7 @@ import {
   dialog,
   ipcMain,
   Menu,
+  nativeImage,
   nativeTheme,
   protocol,
   safeStorage,
@@ -32,11 +33,13 @@ import chokidar, { type FSWatcher } from 'chokidar';
 import { dispatchHost, type HostHandlers } from '../domain/host-requests';
 import { webAddress } from '../domain/links';
 import { attachTextMenu } from './context-menu';
-import { FileService, watcherIgnored, watchRegistrationChanges } from './files';
+import { FileService, readViewerBytes, watcherIgnored, watchRegistrationChanges } from './files';
+import { phoneImage, type Redraw } from './phone-image';
 import { resolveWithin, safeRelativeParts } from './path-guard';
 import { vaultReads } from './vault-reads';
 import { HtmlPreviews } from './html-preview';
-import { previewScheme } from '../domain/viewers';
+import { imageMimeType, previewScheme } from '../domain/viewers';
+import { writtenPath } from '../domain/path-links';
 import { RemoteHosts } from './remote-hosts';
 import { readSshConfigHosts } from './ssh-config';
 import { shippedPayload, sshLauncher, sshTerminalArgs } from './remote-payload';
@@ -142,6 +145,15 @@ import { SerialQueue } from './serial-queue';
 const windows = new Set<BrowserWindow>();
 /** The window a dialog belongs to: the one in front, else the newest. */
 const front = () => BrowserWindow.getFocusedWindow() ?? [...windows].at(-1)!;
+/** A PNG or JPEG drawn again with its longest side at most `longest`. */
+const redrawImage: Redraw = (bytes, longest, type) => {
+  const image = nativeImage.createFromBuffer(Buffer.from(bytes));
+  if (image.isEmpty()) return undefined;
+  const { width, height } = image.getSize();
+  const scale = Math.min(1, longest / Math.max(width, height));
+  const drawn = image.resize({ width: Math.max(1, Math.round(width * scale)), quality: 'best' });
+  return type === 'image/jpeg' ? drawn.toJPEG(85) : drawn.toPNG();
+};
 /** Kinds the system runs rather than opens: programs, scripts, installers and shortcuts. */
 const programKinds =
   /\.(exe|com|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|msi|msp|msix|appx|scr|pif|cpl|lnk|url|reg|jar|app|command|terminal|tool|desktop|sh|bash|zsh|scf|library-ms|settingcontent-ms|appref-ms|application|gadget|msc|inf|chm|workflow|action|pkg|mpkg|dmg|deb|rpm|appimage|run)$/i;
@@ -884,6 +896,16 @@ app
           agents.startNextQueued(scopeId, conversationId, canStartAgent),
         respond: (requestId, allow, answers) => agents.respond(requestId, allow, answers),
         cancel: (scopeId, conversationId) => agents.cancel(scopeId, conversationId),
+        // Found as the window finds a path in a reply, among this device's vaults.
+        image: async (scopeId, src) => {
+          const written = writtenPath(src, 'href');
+          if (!written || !imageMimeType(written.path)) return undefined;
+          const found = await agentPaths.locate({ path: written.path, from: scopeId });
+          if (found.length !== 1 || !localVault(found[0].scopeId)) return undefined;
+          const { path: name } = found[0];
+          const file = await files.resolve(found[0].scopeId, name);
+          return phoneImage(await readViewerBytes(file, name), name, redrawImage);
+        },
       },
       {
         ...remoteControlEndpoints(process.env),

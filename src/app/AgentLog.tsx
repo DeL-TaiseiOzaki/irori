@@ -38,10 +38,10 @@ const host = window.irori;
 const RenderedMarkdown = lazy(() =>
   import('./AgentMarkdown').then((m) => ({ default: m.AgentMarkdown })),
 );
-export function AgentMarkdown({ text }: { text: string }) {
+export function AgentMarkdown({ text, live }: { text: string; live?: boolean }) {
   return (
     <Suspense fallback={<span>{text}</span>}>
-      <RenderedMarkdown text={text} />
+      <RenderedMarkdown text={text} live={live} />
     </Suspense>
   );
 }
@@ -66,7 +66,7 @@ function StreamingMarkdown({ text, live }: { text: string; live: boolean }) {
     }, streamingParseInterval);
   }, [text, live]);
   useEffect(() => () => clearTimeout(timer.current), []);
-  return <AgentMarkdown text={live ? shown : text} />;
+  return <AgentMarkdown text={live ? shown : text} live={live} />;
 }
 
 /** What the person chose and wrote for one question, before it is sent. */

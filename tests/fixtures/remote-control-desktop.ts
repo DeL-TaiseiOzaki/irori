@@ -113,6 +113,7 @@ export async function fixture(t: TestContext, overrides: Partial<RemoteControlHo
     cancel: async (_scopeId, id) => {
       calls.cancel.push(id);
     },
+    image: async () => undefined,
     ...overrides,
   };
   const changes = { count: 0 };

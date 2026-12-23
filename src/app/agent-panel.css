@@ -64,6 +64,7 @@
 }
 .agent-panel {
   container-type: inline-size;
+  --log-width: 820px;
 }
 .agent-sparkle {
   position: absolute;
@@ -311,7 +312,8 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 20px 16px 12px;
+  /* In a wide column the log and the composer keep a line one can read, in the middle. */
+  padding: 20px max(16px, (100% - var(--log-width)) / 2) 12px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -815,7 +817,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 0 12px 12px;
+  padding: 0 max(12px, (100% - var(--log-width)) / 2 - 4px) 12px;
 }
 .composer > small {
   font-size: 11px;
@@ -1315,77 +1317,328 @@
   opacity: 1;
 }
 
-/* Replies are Markdown; these keep them compact in a narrow panel. */
-.message-markdown > :first-child {
-  margin-top: 0;
-}
-.message-markdown > :last-child {
-  margin-bottom: 0;
+/* Replies are Markdown, set as a page: headings step down in size, blocks stand apart. */
+.message-markdown {
+  --reply-gap: 0.75em;
 }
 .message-markdown p,
 .message-markdown ul,
 .message-markdown ol,
 .message-markdown blockquote,
-.message-markdown pre,
-.message-markdown table {
-  margin: 0 0 8px;
+.message-markdown .reply-code,
+.message-markdown .reply-table {
+  margin: 0 0 var(--reply-gap);
 }
 .message-markdown h1,
 .message-markdown h2,
 .message-markdown h3,
+.message-markdown h4,
+.message-markdown h5,
+.message-markdown h6 {
+  margin: 1.5em 0 0.5em;
+  font-weight: 650;
+  line-height: 1.4;
+  font-feature-settings: 'palt';
+  text-wrap: pretty;
+}
+.message-markdown h1 {
+  font-size: 1.55em;
+  margin-top: 1.2em;
+}
+.message-markdown h2 {
+  font-size: 1.3em;
+}
+.message-markdown h3 {
+  font-size: 1.14em;
+}
 .message-markdown h4 {
-  margin: 12px 0 6px;
-  font-size: 13.5px;
-  line-height: 1.6;
+  font-size: 1em;
+}
+.message-markdown h5,
+.message-markdown h6 {
+  font-size: 0.93em;
+  color: var(--tx-2);
+}
+/* A heading right under another belongs to it. */
+.message-markdown :is(h1, h2, h3, h4, h5) + :is(h2, h3, h4, h5, h6) {
+  margin-top: 0.6em;
+}
+.message-markdown strong {
+  font-weight: 650;
 }
 .message-markdown ul,
 .message-markdown ol {
-  padding-left: 20px;
+  padding-left: 1.6em;
 }
 .message-markdown li {
-  margin-bottom: 3px;
+  margin-bottom: 0.25em;
+  padding-left: 0.15em;
+}
+.message-markdown li > :is(ul, ol) {
+  margin: 0.25em 0 0;
+}
+.message-markdown .task-list-item > :is(ul, ol) {
+  margin-left: 1.4em;
 }
 .message-markdown li::marker {
   color: var(--tx-3);
+  font-variant-numeric: tabular-nums;
+}
+.message-markdown .contains-task-list {
+  padding-left: 0.2em;
+  list-style: none;
+}
+.message-markdown .task-list-item input {
+  width: 13px;
+  height: 13px;
+  margin: 0 0.55em 0 0;
+  vertical-align: -0.12em;
+  accent-color: var(--solid);
 }
 .message-markdown blockquote {
-  padding-left: 10px;
-  border-left: 2px solid var(--hair-2);
+  padding-left: 0.95em;
+  border-left: 3px solid var(--hair-2);
   color: var(--tx-2);
+}
+.message-markdown :is(li, blockquote) > :last-child {
+  margin-bottom: 0;
 }
 .message-markdown code {
   font-family: var(--font-mono);
-  font-size: 11.5px;
-  padding: 1px 4px;
+  font-size: 0.86em;
+  padding: 0.12em 0.35em;
   border-radius: var(--radius-inner);
   background: var(--raised);
 }
-.message-markdown pre {
-  padding: 9px 11px;
-  overflow-x: auto;
+/* A block of code: its language and the copy button, then the code. */
+.reply-code {
+  position: relative;
   border-radius: var(--radius-element);
   background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+.reply-code-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 30px;
+  padding: 0 4px 0 12px;
+  color: var(--tx-3);
+  font-size: 11.5px;
+  line-height: 1;
+}
+.reply-code-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Code of no named language has no bar: its button comes with the pointer. */
+.reply-code.unnamed > .reply-code-bar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 0 4px;
+  opacity: 0;
+}
+.reply-code.unnamed:is(:hover, :focus-within) > .reply-code-bar {
+  opacity: 1;
+}
+.agent-panel .reply-code-bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: var(--radius-inner);
+  background: none;
+  box-shadow: none;
+  color: var(--tx-3);
+  font-size: 11.5px;
+}
+.agent-panel .reply-code.unnamed .reply-code-bar button {
+  background: var(--panel);
+}
+.agent-panel .reply-code-bar button:hover {
+  background: var(--raised-2);
+  color: var(--tx);
+}
+.message-markdown pre {
+  margin: 0;
+  padding: 2px 12px 11px;
+  overflow-x: auto;
+  line-height: 1.6;
+}
+.message-markdown .unnamed > pre {
+  padding-top: 11px;
 }
 .message-markdown pre code {
   padding: 0;
   background: none;
+  font-size: 12px;
   white-space: pre;
 }
-.message-markdown table {
-  border-collapse: collapse;
-  display: block;
-  overflow-x: auto;
+/* Marked by weight and grey, as the editor's source is: a hue would read as a state. */
+.reply-code .tok-comment {
+  color: var(--tx-3);
+  font-style: italic;
 }
-.message-markdown th,
-.message-markdown td {
-  padding: 4px 8px;
-  border: 1px solid var(--hair-2);
+.reply-code :is(.tok-keyword, .tok-heading, .tok-strong) {
+  font-weight: 650;
+}
+.reply-code :is(.tok-string, .tok-string2, .tok-meta, .tok-propertyName) {
+  color: var(--tx-2);
+}
+.reply-code :is(.tok-typeName, .tok-className, .tok-emphasis) {
+  font-style: italic;
+}
+.reply-code :is(.tok-punctuation, .tok-operator) {
+  color: var(--tx-2);
+}
+.message-markdown .reply-code .patch {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+}
+.reply-code .patch > span {
+  display: block;
+}
+.reply-code .patch-add {
+  background: var(--color-success-muted);
+  color: var(--color-text-success);
+}
+.reply-code .patch-del {
+  background: var(--color-error-muted);
+  color: var(--color-text-error);
+}
+.reply-code .patch-file {
+  font-weight: 650;
+}
+.reply-code .patch-hunk {
+  color: var(--tx-3);
+}
+/* A table wider than the column scrolls by itself. */
+.reply-table {
+  overflow-x: auto;
+  border-radius: var(--radius-element);
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+}
+.reply-table table {
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95em;
+  line-height: 1.6;
+}
+.reply-table :is(th, td) {
+  padding: 6px 12px;
+  border: 0 solid var(--hair-2);
   text-align: left;
+  vertical-align: top;
+  overflow-wrap: normal;
+}
+.reply-table :is(th, td) + :is(th, td) {
+  border-left-width: 1px;
+}
+.reply-table tbody tr > * {
+  border-top-width: 1px;
+}
+.reply-table th {
+  background: var(--raised);
+  font-weight: 600;
 }
 .message-markdown hr {
   border: 0;
   border-top: 1px solid var(--hair-2);
-  margin: 10px 0;
+  margin: 1.6em 0;
+}
+/* Formulas: KaTeX's own 1.21 times the text is too large beside Japanese. */
+.reply-math .katex {
+  font-size: 1.1em;
+  line-height: 1.2;
+}
+.reply-math.apart {
+  display: block;
+  margin: 0.4em 0;
+  padding: 0.35em 0;
+  overflow: auto hidden;
+}
+.reply-math.apart .katex {
+  font-size: 1.16em;
+}
+.reply-math.apart .katex-display {
+  margin: 0;
+}
+.message-markdown .reply-math-source {
+  background: none;
+  padding: 0;
+  color: var(--tx-2);
+  white-space: pre-wrap;
+}
+/* A figure stands on the page's own colour, so dark lines on no background can be seen. */
+.reply-image {
+  display: block;
+  margin: 0.3em 0;
+}
+.agent-panel .reply-image > button {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border-radius: var(--radius-element);
+  background: none;
+  box-shadow: none;
+  cursor: zoom-in;
+}
+.reply-image img {
+  display: block;
+  max-width: 100%;
+  border-radius: var(--radius-element);
+  background: var(--stage);
+  box-shadow: 0 0 0 1px var(--hair);
+  max-height: 460px;
+}
+.reply-image-wait {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 140px;
+  border-radius: var(--radius-element);
+  background: var(--raised);
+  color: var(--tx-3);
+  font-size: 11.5px;
+}
+.reply-image-caption {
+  display: block;
+  margin-top: 5px;
+  color: var(--tx-3);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.reply-code:has(> .reply-diagram) {
+  background: var(--stage);
+}
+.reply-diagram {
+  padding: 4px 12px 14px;
+  overflow-x: auto;
+}
+.reply-diagram img {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+}
+.message-markdown .reply-diagram-wait {
+  margin: 0;
+  padding: 24px 12px 32px;
+  color: var(--tx-3);
+  font-size: 11.5px;
+  text-align: center;
+}
+.message-markdown > :first-child {
+  margin-top: 0;
+}
+.message-markdown > :last-child {
+  margin-bottom: 0;
 }
 /* A reply opens its links through the host, which allows only web addresses. */
 .message-link {

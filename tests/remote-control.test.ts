@@ -492,6 +492,53 @@ test('requests are answered only while they wait, and events reach paired stream
   client.close();
 });
 
+test('a paired phone sees the images a conversation’s replies show, and no other file', async (t) => {
+  const asked: string[] = [];
+  const reply = (text: string, extra: Partial<AgentEvent> = {}): AgentEvent => ({
+    runId: 'r',
+    type: 'text',
+    text,
+    ...extra,
+  });
+  const other = randomUUID();
+  const setup = await fixture(t, {
+    conversation: async (_scopeId, _agent, id) => ({
+      id,
+      summary: summary(id),
+      events: [
+        reply('Look at ![mine](private.png)', { role: 'user' }),
+        reply('See ![Loss](figures/loss.png) and ![b](<my figure.png>).'),
+        reply('![far](far.png)', { delegate: { scopeId: other } as AgentEvent['delegate'] }),
+      ],
+      queued: [],
+      pending: 0,
+      earlier: 0,
+      damaged: 0,
+      session: { state: 'saved' },
+    }),
+    image: async (_scopeId, src) => {
+      asked.push(src);
+      return src === 'my figure.png' ? undefined : { type: 'image/png', data: 'AAAA' };
+    },
+  });
+  await setup.enable();
+  const client = await setup.paired();
+  const at = { scopeId: setup.vault, conversationId: setup.conversationId };
+  const see = (src: string) => client.call('image', { ...at, src });
+  assert.deepEqual(await see('figures/loss.png'), { type: 'image/png', data: 'AAAA' });
+  // Read again when asked again: nothing of it is kept.
+  await see('figures/loss.png');
+  // The person's own words, a file no reply names, one that cannot be sent, and one whose
+  // writer's vault is not on this computer.
+  for (const src of ['private.png', 'secret.png', 'my figure.png', 'far.png'])
+    await assert.rejects(see(src), code('NOT_FOUND'));
+  assert.deepEqual(asked, ['figures/loss.png', 'figures/loss.png', 'my figure.png']);
+  await assert.rejects(
+    client.call('image', { ...at, scopeId: setup.sshVault, src: 'figures/loss.png' }),
+    code('NOT_FOUND'),
+  );
+});
+
 test('turned off or closed, the desktop is offline to its devices until it returns', async (t) => {
   const lab = await fixture(t);
   await lab.enable();

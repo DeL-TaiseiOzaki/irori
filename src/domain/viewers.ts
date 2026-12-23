@@ -18,6 +18,20 @@ export function viewerKind(path: string): ViewerKind | undefined {
   return kinds.find(([pattern]) => pattern.test(path))?.[1];
 }
 
+const imageTypes: [RegExp, string][] = [
+  [/\.png$/i, 'image/png'],
+  [/\.jpe?g$/i, 'image/jpeg'],
+  [/\.gif$/i, 'image/gif'],
+  [/\.webp$/i, 'image/webp'],
+  [/\.svg$/i, 'image/svg+xml'],
+  [/\.bmp$/i, 'image/bmp'],
+  [/\.avif$/i, 'image/avif'],
+];
+/** The type an image file's name gives it, for one the image viewer shows. */
+export function imageMimeType(path: string): string | undefined {
+  return imageTypes.find(([pattern]) => pattern.test(path))?.[1];
+}
+
 /**
  * Web pages that open as text in the editor and can also be drawn: the preview shows
  * them in a sandboxed frame, without network access, next to their source.

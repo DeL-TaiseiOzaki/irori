@@ -449,15 +449,28 @@ export function AgentColumn({
     if (followConversation.current && conversation.current)
       conversation.current.scrollTop = conversation.current.scrollHeight;
   }, [events]);
-  // Followed, the end stays in view also when the conversation itself grows shorter: an
-  // instruction waits to be sent below it, or the window is resized.
+  // Followed, the end stays in view while the newest items grow after their text has come (a
+  // figure is read, a formula or a diagram drawn), and also when the conversation itself grows
+  // shorter: an instruction waits to be sent below it, or the window is resized.
   useEffect(() => {
-    const element = conversation.current!;
-    const observer = new ResizeObserver(() => {
-      if (followConversation.current) element.scrollTop = element.scrollHeight;
+    const log = conversation.current;
+    if (!log) return;
+    const grown = new ResizeObserver(() => {
+      if (followConversation.current) log.scrollTop = log.scrollHeight;
     });
-    observer.observe(element);
-    return () => observer.disconnect();
+    const watch = () => {
+      grown.disconnect();
+      grown.observe(log);
+      // Only the newest items grow; the ones above them are done.
+      for (const item of [...log.children].slice(-4)) grown.observe(item);
+    };
+    watch();
+    const added = new MutationObserver(watch);
+    added.observe(log, { childList: true });
+    return () => {
+      added.disconnect();
+      grown.disconnect();
+    };
   }, []);
   useEffect(() => {
     if (target) return shared.display(target.id);

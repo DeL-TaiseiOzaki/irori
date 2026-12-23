@@ -41,6 +41,7 @@ import {
   type RemoteControlStatus,
   type RemoteConversation,
   type RemoteEvent,
+  type RemoteImage,
   type RemoteOperation,
   type RemotePaired,
   type RemotePairing,
@@ -58,6 +59,7 @@ import {
   type AgentInfo,
   type StartRun,
 } from '../domain/types';
+import { replyImages } from '../domain/reply-images';
 import type { SocketFactory } from '../remote-control/protocol';
 import {
   entryName,
@@ -71,8 +73,9 @@ import { SerialQueue } from './serial-queue';
 
 /**
  * What remote control reaches of the desktop: the same AgentService the window
- * uses, for this device's own vaults. Nothing here reads or writes files, Schema
- * or settings, or chooses a conversation's access.
+ * uses, for this device's own vaults. Nothing here writes a file, reads one but
+ * the images a reply shows, reaches Schema or settings, or chooses a
+ * conversation's access.
  */
 export interface RemoteControlHost {
   desktop(): { name: string; version: string; language: 'ja' | 'en' };
@@ -90,6 +93,11 @@ export interface RemoteControlHost {
   startNextQueued(scopeId: string, conversationId: string): Promise<string | null>;
   respond(requestId: string, allow: boolean, answers?: AgentAnswers): void | Promise<void>;
   cancel(scopeId: string, conversationId: string): Promise<void>;
+  /**
+   * The image file `src` names in a reply of this vault's agent, sized for a phone;
+   * undefined when no one file of a vault here is meant, or it cannot be sent.
+   */
+  image(scopeId: string, src: string): Promise<RemoteImage | undefined>;
 }
 
 export interface RemoteControlOptions {
@@ -676,6 +684,8 @@ export class RemoteControlService {
       }
       return seal(key, JSON.stringify(reply), remoteLabels.reply(device.id, call.id));
     })();
+    // An image acts on nothing, so asked again it is read again rather than held here.
+    if (call.op === 'image') return body;
     kept.set(call.id, { at: now, body });
     while (kept.size > replyCacheLimit) kept.delete(kept.keys().next().value!);
     return body;
@@ -800,7 +810,33 @@ export class RemoteControlService {
         await this.host.cancel(scopeId, conversationId);
         return {};
       }
+      case 'image':
+        return this.image(remoteInputs.image.parse(value));
     }
+  }
+
+  /** An image of a reply: only one the conversation shows, read where its writer works. */
+  private async image(input: z.infer<typeof remoteInputs.image>): Promise<RemoteImage> {
+    const row = await this.row(input.scopeId, input.conversationId);
+    const { events } = await this.host.conversation(input.scopeId, row.agent, row.id);
+    const reply = events.find(
+      (event) =>
+        event.type === 'text' &&
+        event.role !== 'user' &&
+        replyImages(event.text).includes(input.src),
+    );
+    const writer = reply?.delegate?.scopeId ?? input.scopeId;
+    const image =
+      reply && this.host.isLocalVault(writer)
+        ? await this.host.image(writer, input.src)
+        : undefined;
+    return (
+      image ??
+      problem(
+        'NOT_FOUND',
+        t('この画像はスマートフォンに表示できません。', "This image can't be shown on the phone."),
+      )
+    );
   }
 
   private async row(scopeId: string, conversationId: string) {

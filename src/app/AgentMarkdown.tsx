@@ -1,17 +1,30 @@
-import { createContext, memo, useContext, useState, type ReactNode } from 'react';
+import { createContext, memo, useContext, useMemo, useState, type ReactNode } from 'react';
 import { t } from '../domain/i18n';
 import { webAddress } from '../domain/links';
 import type { PathRoot, PathTarget } from '../domain/path-links';
-import Markdown, { defaultUrlTransform, type Components } from 'react-markdown';
+import Markdown, { defaultUrlTransform, type Components, type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { isAbsolute, writtenPath } from '../domain/path-links';
+import {
+  mathParts,
+  takeMath,
+  withMathSource,
+  type ReplyMath as Formula,
+} from '../domain/reply-math';
 import { errorText } from './ErrorMessage';
 import { usePathTarget, type PathLinkTarget } from './path-links';
+import { CodeBlock } from './reply/CodeBlock';
+import { ReplyImage } from './reply/ReplyImage';
+import { ReplyMath } from './reply/ReplyMath';
 
 const host = window.irori;
 
+type HastElement = NonNullable<ExtraProps['node']>;
+
 /** Inline code inside a link is part of that link, not a second one. */
 const InLink = createContext(false);
+/** Whether the reply is still arriving, so its last block may be half of one. */
+const Live = createContext(false);
 
 /**
  * A path the reply names, opened on the stage as the explorer would open it.
@@ -182,15 +195,105 @@ function Code({
   );
 }
 
+/** A fenced or indented block of code, from the text its element holds. */
+function Block({ node, children }: { node?: HastElement; children?: ReactNode }) {
+  const live = useContext(Live);
+  const code = node?.children[0];
+  const text = code?.type === 'element' ? code.children[0] : undefined;
+  if (code?.type !== 'element' || (text && text.type !== 'text')) return <pre>{children}</pre>;
+  const named = code.properties.className;
+  return (
+    <CodeBlock
+      code={(text?.value ?? '').replace(/\n$/, '')}
+      info={String((Array.isArray(named) && named[0]) || '').replace(/^language-/, '')}
+      live={live}
+    />
+  );
+}
+
+/**
+ * An image the reply shows. A file of the workspace's vaults is drawn where it
+ * stands. An address on the web is only linked: drawing it would let a reply,
+ * or a page the agent read, send a request from this device (ADR 004).
+ */
+function Image({
+  src = '',
+  alt = '',
+  onError,
+}: {
+  src?: string;
+  alt?: string;
+  onError: (error: unknown) => void;
+}) {
+  const inLink = useContext(InLink);
+  const path = usePathTarget(src, 'href');
+  const words = <span className="message-image">{alt || src}</span>;
+  if (path)
+    return (
+      <ReplyImage key={path.written.path} link={path} alt={alt} plain={inLink}>
+        {inLink ? (
+          words
+        ) : (
+          <PathLink link={path} onError={onError}>
+            {words}
+          </PathLink>
+        )}
+      </ReplyImage>
+    );
+  if (inLink) return words;
+  return (
+    <Link href={src} onError={onError}>
+      {words}
+    </Link>
+  );
+}
+
+/** A node of the reply's syntax tree, as far as placing its formulas needs. */
+interface TreeNode {
+  type: string;
+  value?: string;
+  url?: string;
+  title?: string | null;
+  alt?: string | null;
+  children?: TreeNode[];
+  data?: Record<string, unknown>;
+}
+
+/** Puts each formula where its mark stands; a mark in code or an address is written out again. */
+function placeMath(node: TreeNode, math: Formula[]) {
+  for (const key of ['url', 'title', 'alt'] as const) {
+    const value = node[key];
+    if (value) node[key] = withMathSource(value, math);
+  }
+  if (node.type !== 'text' && node.value) node.value = withMathSource(node.value, math);
+  node.children = node.children?.flatMap((child): TreeNode[] => {
+    if (child.type !== 'text') {
+      placeMath(child, math);
+      return [child];
+    }
+    return mathParts(child.value!, math).map((part) =>
+      typeof part === 'string'
+        ? { type: 'text', value: part }
+        : {
+            type: 'replyMath',
+            data: {
+              hName: 'reply-math',
+              hProperties: { tex: part.tex, source: part.source, apart: part.display ? 'yes' : '' },
+            },
+          },
+    );
+  });
+}
+
 // Assistant replies are Markdown, and they are untrusted text. react-markdown
 // builds React elements and never injects raw HTML. The overrides keep what is
 // left under control: a link is handed to the host, which opens ordinary web
 // addresses in the user's browser and refuses every other scheme, and an image
-// becomes its description rather than a request the reply gets to make. A link
-// or inline code naming a file of a vault in the workspace opens that file on
-// the stage, as Claude Code and Codex do in VS Code.
+// is a file the host reads from a vault, never a request the reply gets to make.
+// A link or inline code naming a file of a vault in the workspace opens that file
+// on the stage, as Claude Code and Codex do in VS Code.
 function markdownComponents(onError: (error: unknown) => void): Components {
-  return {
+  const components = {
     a: ({ href, children }) => (
       <Link href={href} onError={onError}>
         {children}
@@ -201,23 +304,56 @@ function markdownComponents(onError: (error: unknown) => void): Components {
         {children}
       </Code>
     ),
-    img: ({ alt, src }) => <span className="message-image">{alt || String(src ?? '')}</span>,
-  };
+    pre: Block,
+    img: ({ alt, src }) => (
+      <Image alt={alt} src={typeof src === 'string' ? src : ''} onError={onError} />
+    ),
+    table: ({ children }) => (
+      <div className="reply-table">
+        <table>{children}</table>
+      </div>
+    ),
+    'reply-math': ({ tex, source, apart }: { tex: string; source: string; apart?: string }) => (
+      <ReplyMath tex={tex} source={source} display={!!apart} />
+    ),
+  } satisfies Components & Record<'reply-math', unknown>;
+  return components as Components;
 }
 
-/** A file's path (`C:\x.md`, `file:///x.md`) reaches the link as written; anything else is sanitised. */
+/** A file's path (`C:\x.md`, `file:///x.md`) reaches the link or the image as written; anything else is sanitised. */
 function urlTransform(url: string, key: string) {
-  return key === 'href' && writtenPath(url, 'href') ? url : defaultUrlTransform(url);
+  return (key === 'href' || key === 'src') && writtenPath(url, 'href')
+    ? url
+    : defaultUrlTransform(url);
 }
 
-export const AgentMarkdown = memo(function AgentMarkdown({ text }: { text: string }) {
+/** An agent's reply. `live`: it is still arriving. */
+export const AgentMarkdown = memo(function AgentMarkdown({
+  text,
+  live = false,
+}: {
+  text: string;
+  live?: boolean;
+}) {
   const [error, setError] = useState('');
   const [components] = useState(() => markdownComponents((value) => setError(errorText(value))));
+  const reply = useMemo(() => {
+    const { text: marked, math } = takeMath(text, live);
+    return {
+      marked,
+      plugins: [
+        remarkGfm,
+        ...(math.length ? [() => (tree: TreeNode) => placeMath(tree, math)] : []),
+      ],
+    };
+  }, [text, live]);
   return (
     <div className="message-markdown">
-      <Markdown remarkPlugins={[remarkGfm]} components={components} urlTransform={urlTransform}>
-        {text}
-      </Markdown>
+      <Live.Provider value={live}>
+        <Markdown remarkPlugins={reply.plugins} components={components} urlTransform={urlTransform}>
+          {reply.marked}
+        </Markdown>
+      </Live.Provider>
       {error && (
         <p className="message-link-error" role="alert">
           {error}
