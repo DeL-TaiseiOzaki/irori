@@ -346,7 +346,7 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   await expect(page.getByRole('checkbox')).toHaveCount(2);
   for (const box of await page.getByRole('checkbox').all()) await box.check();
-  await page.getByRole('button', { name: '選択したスペースを開く' }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
   await page
     .getByRole('region', { name: 'Knowledge', exact: true })
     .getByRole('button', { name: 'memo', exact: true })
@@ -603,7 +603,7 @@ try {
   page = await app.firstWindow();
   page.on('pageerror', (error) => errors.push(String(error)));
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
-  await page.locator('.workspace-card').filter({ hasText: 'マイワークスペース' }).click();
+  await page.locator('.workspace-card').filter({ hasText: '個人KB・チームKB' }).click();
   await page
     .getByRole('region', { name: 'Knowledge', exact: true })
     .getByRole('button', { name: 'memo', exact: true })
@@ -740,7 +740,7 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   await page.getByRole('button', { name: 'vault を追加', exact: true }).click();
   await page.getByRole('radio', { name: 'GitHub から取得', exact: true }).click();
-  const registration = page.getByRole('form', { name: 'スペース登録' });
+  const registration = page.getByRole('form', { name: 'vault を追加' });
   // Nothing to preview yet, so no empty panel sits under the form.
   await expect(registration.locator('.repository-preview')).toBeHidden();
   await page
@@ -791,7 +791,7 @@ try {
     'h_0123456789abcd 1',
   );
   await page.getByRole('button', { name: '登録して開く', exact: true }).click();
-  await expect(page.getByRole('form', { name: 'スペース登録' })).toHaveCount(0);
+  await expect(page.getByRole('form', { name: 'vault を追加' })).toHaveCount(0);
   expect(JSON.parse(await readFile(path.join(files.dataDir, 'spaces.json'), 'utf8'))).toHaveLength(
     3,
   );
@@ -799,11 +799,11 @@ try {
   // A vault made in the app, published in the same step. GitHub refuses the
   // first name; the vault stays created and is published from Source control.
   await page.getByRole('button', { name: 'vault を追加', exact: true }).click();
-  const creation = page.getByRole('form', { name: 'スペース登録' });
+  const creation = page.getByRole('form', { name: 'vault を追加' });
   await creation.getByRole('radio', { name: '新しく作成', exact: true }).click();
   await creation.getByRole('textbox', { name: '保存先の親フォルダ' }).fill(base);
   await creation.getByRole('textbox', { name: '新しいフォルダ名' }).fill('new-vault');
-  await creation.getByRole('textbox', { name: 'スペース名' }).fill('新しい vault');
+  await creation.getByRole('textbox', { name: 'vault の名前' }).fill('新しい vault');
   await expect(creation.getByRole('button', { name: '作成して開く', exact: true })).toBeEnabled();
   await creation.getByRole('checkbox', { name: 'GitHub にも作成' }).check();
   await expect(creation.getByRole('combobox', { name: 'GitHub アカウント' })).toHaveValue('octo');
@@ -826,7 +826,7 @@ try {
   expect(git(created, 'symbolic-ref', '--short', 'HEAD')).toBe('main');
   expect(git(created, 'remote')).toBe('');
   await creation.getByRole('button', { name: '開く', exact: true }).click();
-  await expect(page.getByRole('form', { name: 'スペース登録' })).toHaveCount(0);
+  await expect(page.getByRole('form', { name: 'vault を追加' })).toHaveCount(0);
   await page
     .getByRole('radiogroup', { name: 'vault の表示' })
     .getByRole('radio', { name: /^変更/ })
@@ -862,12 +862,12 @@ try {
   await writeFile(path.join(plain, 'note.md'), '# Plain\n\nWritten before Git\n');
   await page.getByRole('button', { name: 'vault を追加', exact: true }).click();
   await page.getByRole('textbox', { name: 'KBフォルダ', exact: true }).fill(plain);
-  await expect(page.getByRole('form', { name: 'スペース登録' })).toContainText(
+  await expect(page.getByRole('form', { name: 'vault を追加' })).toContainText(
     'ローカルのKBフォルダ',
   );
-  await page.getByRole('textbox', { name: 'スペース名' }).fill('Plain');
+  await page.getByRole('textbox', { name: 'vault の名前' }).fill('Plain');
   await page.getByRole('button', { name: '登録して開く', exact: true }).click();
-  await expect(page.getByRole('form', { name: 'スペース登録' })).toHaveCount(0);
+  await expect(page.getByRole('form', { name: 'vault を追加' })).toHaveCount(0);
   await page
     .getByRole('radiogroup', { name: 'vault の表示' })
     .getByRole('radio', { name: /^変更/ })

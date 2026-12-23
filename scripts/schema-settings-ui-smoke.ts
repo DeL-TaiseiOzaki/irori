@@ -56,7 +56,7 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /Schema KB/ }).check();
-  await page.getByRole('button', { name: '選択したスペースを開く' }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
   const schema = page.locator('.brain-panel').getByRole('region', { name: 'Schema', exact: true });
   const group = (name: string) =>
     schema.getByRole('group', { name: `Schema の${name}`, exact: true });

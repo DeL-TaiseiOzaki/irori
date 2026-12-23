@@ -94,7 +94,7 @@ try {
   page.setDefaultTimeout(20000);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   await page.getByRole('checkbox', { name: /リモート検証/ }).check();
-  await page.getByRole('button', { name: '選択したスペースを開く' }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
 
   // The part is found by what a person would call it, and starts off.
   await page.getByRole('button', { name: /^設定（/ }).click();

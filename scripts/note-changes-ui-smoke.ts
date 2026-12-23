@@ -34,7 +34,7 @@ try {
   page.on('pageerror', (error) => errors.push(String(error)));
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   await page.getByRole('checkbox', { name: /Review notes/ }).check();
-  await page.getByRole('button', { name: '選択したスペースを開く', exact: true }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
   const open = (name: string) =>
     page.locator('.brain-panel').getByRole('button', { name, exact: true }).click();
   const more = page.getByRole('button', { name: 'その他', exact: true });

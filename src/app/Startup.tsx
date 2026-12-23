@@ -1,7 +1,7 @@
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Dialog } from './Dialog';
 import { ArrowFillButton } from './obsidian/ArrowFillButton';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import type { AgentAccess, Space, UnavailableVault, WorkspaceProfile } from '../domain/types';
 import { unavailableText } from '../domain/unavailable-vaults';
 import { baseName } from '../domain/paths';
@@ -26,6 +26,7 @@ import type { RemoteHost } from '../domain/remote-hosts';
 import { SetupGuide } from './SetupGuide';
 import { CloneBranch, cloneBranchReady } from './CloneBranch';
 import { chooseSetupDone, currentSetupDone } from './device-settings';
+import { freeName } from '../domain/workspace-names';
 import './startup.css';
 const host = window.irori;
 /** Where a new vault comes from: a folder here, a clone, a new folder, or an SSH host's folder (ADR 061). */
@@ -34,10 +35,13 @@ export function RegisterSpace({
   onRegistered,
   onCancel,
   mode = 'folder',
+  opens = true,
 }: {
   onRegistered: (space: Space) => void;
   onCancel: () => void;
   mode?: RegisterMode;
+  /** Whether the vault opens once it is added; otherwise it joins the vaults being combined. */
+  opens?: boolean;
 }) {
   const [folder, setFolder] = useState(''),
     [name, setName] = useState('');
@@ -137,8 +141,8 @@ export function RegisterSpace({
     );
   if (way === 'ssh')
     return (
-      <Dialog label={t('スペース登録', 'Register space')} onClose={onCancel}>
-        <div className="modal register-space" aria-label={t('スペース登録', 'Register space')}>
+      <Dialog label={t('vault を追加', 'Add a vault')} onClose={onCancel}>
+        <div className="modal register-space" aria-label={t('vault を追加', 'Add a vault')}>
           <h2>{t('vault を追加', 'Add a vault')}</h2>
           {ways}
           <RemoteHostChoice onChoose={setRemote} />
@@ -151,10 +155,10 @@ export function RegisterSpace({
       </Dialog>
     );
   return (
-    <Dialog label={t('スペース登録', 'Register space')} busy={busy} onClose={onCancel}>
+    <Dialog label={t('vault を追加', 'Add a vault')} busy={busy} onClose={onCancel}>
       <form
         className="modal register-space"
-        aria-label={t('スペース登録', 'Register space')}
+        aria-label={t('vault を追加', 'Add a vault')}
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
@@ -167,11 +171,9 @@ export function RegisterSpace({
             <label>
               {t('保存先の親フォルダ', 'Parent folder to save into')}
               <div className="actions">
-                <input
+                <PathInput
                   aria-label={t('保存先の親フォルダ', 'Parent folder to save into')}
-                  ref={(input) => {
-                    if (input) input.autofocus = true;
-                  }}
+                  autoFocus
                   value={parent}
                   onChange={(e) => setParent(e.target.value)}
                   disabled={busy || !!created}
@@ -234,7 +236,7 @@ export function RegisterSpace({
             <label>
               {t('保存先の親フォルダ', 'Parent folder to save into')}
               <div className="actions">
-                <input
+                <PathInput
                   aria-label={t('保存先の親フォルダ', 'Parent folder to save into')}
                   value={parent}
                   onChange={(e) => setParent(e.target.value)}
@@ -272,12 +274,9 @@ export function RegisterSpace({
           <label>
             {t('KBフォルダ', 'KB folder')}
             <div className="actions">
-              <input
+              <PathInput
                 aria-label={t('KBフォルダ', 'KB folder')}
-                // Set native autofocus before showModal; React's autoFocus runs while hidden.
-                ref={(input) => {
-                  if (input) input.autofocus = true;
-                }}
+                autoFocus
                 value={folder}
                 disabled={busy}
                 required
@@ -336,9 +335,9 @@ export function RegisterSpace({
         {(!cloneMode || folder) && (
           <>
             <label>
-              {t('スペース名', 'Space name')}
+              {t('vault の名前', 'Vault name')}
               <input
-                aria-label={t('スペース名', 'Space name')}
+                aria-label={t('vault の名前', 'Vault name')}
                 value={name}
                 placeholder={creating ? cloneName : undefined}
                 required={!creating}
@@ -400,14 +399,20 @@ export function RegisterSpace({
             }
           >
             {created
-              ? t('開く', 'Open')
+              ? opens
+                ? t('開く', 'Open')
+                : t('追加', 'Add')
               : creating
                 ? publishing
                   ? t('作成して公開', 'Create and publish')
-                  : t('作成して開く', 'Create and open')
+                  : opens
+                    ? t('作成して開く', 'Create and open')
+                    : t('作成', 'Create')
                 : cloneMode && !folder
                   ? t('リポジトリを取得', 'Clone repository')
-                  : t('登録して開く', 'Register and open')}
+                  : opens
+                    ? t('登録して開く', 'Register and open')
+                    : t('登録', 'Register')}
           </ArrowFillButton>
         </div>
       </form>
@@ -444,14 +449,21 @@ export function Startup({
   const [missing, setMissing] = useState<UnavailableVault[]>([]);
   const readMissing = () =>
     host.unavailableVaults().then(setMissing, (e: unknown) => setError(errorText(e)));
-  // Undefined until edited, so the suggested name follows a language change.
+  // Undefined until edited, so the suggested name follows the vaults ticked and the language.
   const [edited, setName] = useState<string>(),
     [adding, setAdding] = useState<RegisterMode>(),
     [restoring, setRestoring] = useState(false),
     [removing, setRemoving] = useState<Space>();
   const { busy, error, setError, run } = useAction();
   const [editing, setEditing] = useState<string>();
-  const name = edited ?? t('マイワークスペース', 'My workspace');
+  // Why the name and its button could not save: shown under them, gone with the next change.
+  const [issue, setIssue] = useState<{ text: string; name?: boolean }>();
+  const taken = profiles.filter((profile) => profile.id !== editing).map((item) => item.name);
+  const ticked = selected.flatMap((id) => spaces.filter((space) => space.scopeId === id));
+  // The vaults' own names, numbered when a workspace has them already.
+  const name =
+    edited ??
+    (ticked.length ? freeName(ticked.map((space) => space.name).join(t('・', ' · ')), taken) : '');
   // The first-run guide (ADR 080), decided once the device's vaults and workspaces are
   // read: a device that never had either shows it until it is finished or put aside.
   // A device that has had one is past its first run, however it got there. Undecided
@@ -475,11 +487,31 @@ export function Startup({
       });
   }, []);
   async function save() {
+    if (taken.includes(name.trim()))
+      return setIssue({
+        text: t('同じ名前のワークスペースがあります。', 'A workspace with the same name exists.'),
+        name: true,
+      });
+    // A workspace edited to hold only vaults this device lacks is saved, not opened empty.
+    const opens = ticked.length > 0;
     await run(async () => {
-      const saved = await host.saveWorkspace(name, selected, editing);
-      setProfiles(await host.workspaces());
-      onOpen(saved);
+      try {
+        const saved = await host.saveWorkspace(name, selected, editing);
+        setProfiles(await host.workspaces());
+        if (opens) return onOpen(saved);
+        setEditing(undefined);
+        setSelected([]);
+        setName(undefined);
+      } catch (reason) {
+        setIssue({ text: errorText(reason) });
+      }
     });
+  }
+  /** Saves a workspace of one vault, under a name no workspace has yet. */
+  async function workspaceOf(space: Space, base: string) {
+    await refresh();
+    const names = (await host.workspaces()).map((profile) => profile.name);
+    return host.saveWorkspace(freeName(base, names), [space.scopeId]);
   }
   async function remove(profile: WorkspaceProfile) {
     await run(async () => {
@@ -510,8 +542,10 @@ export function Startup({
     const found = listed(scopeId);
     return found ? baseName(found.root) : t('この端末にない vault', 'A vault not on this device');
   };
-  const toggle = (id: string, on: boolean) =>
+  const toggle = (id: string, on: boolean) => {
     setSelected((value) => (on ? [...value, id] : value.filter((item) => item !== id)));
+    setIssue(undefined);
+  };
   const inTab = (id: string) => open.some((tab) => tab.id === id),
     vaultInTab = (scopeId: string) => open.some((tab) => tab.scopeIds.includes(scopeId));
   const unavailable = profiles
@@ -519,16 +553,15 @@ export function Startup({
     ?.scopeIds.filter((id) => !spaces.some((space) => space.scopeId === id));
   // A first launch has nothing to open or combine: adding a vault comes first.
   const firstRun = !spaces.length && !profiles.length;
+  // A vault added while vaults are being combined joins them; otherwise it opens.
+  const addOpens = !editing && !selected.length;
   function closeGuide() {
     if (!currentSetupDone()) void chooseSetupDone(true).catch((e) => setError(errorText(e)));
     setGuide(false);
   }
   /** The guide's vault is ready: a workspace of it opens, as the start screen would make it. */
   async function guideFinished(space: Space) {
-    await refresh();
-    const saved = await host.saveWorkspace(t('マイワークスペース', 'My workspace'), [
-      space.scopeId,
-    ]);
+    const saved = await workspaceOf(space, t('マイワークスペース', 'My workspace'));
     if (!currentSetupDone()) await chooseSetupDone(true).catch(() => {});
     onOpen(saved);
   }
@@ -657,6 +690,7 @@ export function Startup({
                         setName(profile.name);
                         setSelected(profile.scopeIds);
                         setError('');
+                        setIssue(undefined);
                       }}
                     />
                     <IconButton
@@ -678,135 +712,141 @@ export function Startup({
           ) : (
             <p className="start-note">—</p>
           )}
-          <section
-            aria-labelledby="start-combine"
-            className={profiles.length && !editing ? 'start-secondary' : undefined}
-          >
-            <h3 id="start-combine">
-              {editing
-                ? t('ワークスペースを編集', 'Edit workspace')
-                : t('vault を選んで組み合わせる', 'Combine vaults')}
-            </h3>
-            <div className="start-library">
-              {unavailable?.map((id) => {
-                const found = listed(id);
-                const why = found
-                  ? unavailableText(found.problem, found.root)
-                  : t(
-                      'この端末には登録されていません。フォルダを開くと戻ります。',
-                      'Not registered on this device. Open its folder to bring it back.',
-                    );
-                return (
-                  <label key={id} className="start-chip unavailable" title={why}>
-                    <Check
-                      checked={selected.includes(id)}
-                      disabled={busy}
-                      onChange={(on) => toggle(id, on)}
-                    />
-                    <span>
-                      {missingName(id)}
-                      <small>{why}</small>
-                    </span>
-                    {found && (
+          {(editing || spaces.length > 0) && (
+            <section aria-labelledby="start-combine">
+              <h3 id="start-combine">
+                {editing
+                  ? t('ワークスペースを編集', 'Edit workspace')
+                  : t('vault を選んで組み合わせる', 'Combine vaults')}
+              </h3>
+              <div className="start-library">
+                {unavailable?.map((id) => {
+                  const found = listed(id);
+                  const why = found
+                    ? unavailableText(found.problem, found.root)
+                    : t(
+                        'この端末には登録されていません。フォルダを開くと戻ります。',
+                        'Not registered on this device. Open its folder to bring it back.',
+                      );
+                  // The label holds only the checkbox and its name; the chip's tools sit beside it.
+                  return (
+                    <div key={id} className="start-chip unavailable" title={why}>
+                      <label>
+                        <Check
+                          checked={selected.includes(id)}
+                          disabled={busy}
+                          onChange={(on) => toggle(id, on)}
+                        />
+                        <span>
+                          {missingName(id)}
+                          <small>{why}</small>
+                        </span>
+                      </label>
+                      {found && (
+                        <IconButton
+                          className="start-chip-action"
+                          disabled={busy}
+                          title={t('もう一度開く', 'Try again')}
+                          label={t(
+                            `${missingName(id)} をもう一度開く`,
+                            `Try ${missingName(id)} again`,
+                          )}
+                          icon={<Icon name="refresh" size={14} />}
+                          onClick={() => void retry(found)}
+                        />
+                      )}
                       <IconButton
                         className="start-chip-action"
                         disabled={busy}
-                        title={t('もう一度開く', 'Try again')}
+                        title={t('フォルダの場所を選ぶ', 'Choose where the folder is')}
                         label={t(
-                          `${missingName(id)} をもう一度開く`,
-                          `Try ${missingName(id)} again`,
+                          `${missingName(id)} のフォルダの場所を選ぶ`,
+                          `Choose where ${missingName(id)} is`,
                         )}
-                        icon={<Icon name="refresh" size={14} />}
-                        onClick={(event) => {
-                          event.preventDefault();
-                          void retry(found);
-                        }}
+                        icon={<Icon name="folderOpen" size={14} />}
+                        onClick={() => setAdding('folder')}
                       />
-                    )}
+                    </div>
+                  );
+                })}
+                {spaces.map((space) => (
+                  <div key={space.scopeId} className="start-chip" title={space.root}>
+                    <label>
+                      <Check
+                        checked={selected.includes(space.scopeId)}
+                        disabled={busy}
+                        onChange={(on) => toggle(space.scopeId, on)}
+                      />
+                      <BrainTile space={space} size={24} />
+                      <span>{space.name}</span>
+                    </label>
                     <IconButton
-                      className="start-chip-action"
+                      className="start-chip-remove"
+                      disabled={busy || vaultInTab(space.scopeId)}
+                      title={t(`${kindWord(space)} を削除`, `Remove ${kindWord(space)}`)}
+                      label={t(`${space.name} を削除`, `Remove ${space.name}`)}
+                      icon={<Icon name="trash" size={14} />}
+                      onClick={() => setRemoving(space)}
+                    />
+                  </div>
+                ))}
+                {!spaces.length && !unavailable?.length && <p className="start-note">—</p>}
+              </div>
+              {/* A workspace is made of vaults: its name and button wait for the first one. */}
+              {(editing || selected.length > 0) && (
+                <form
+                  className="start-create"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void save();
+                  }}
+                >
+                  <label className="start-name field-frame">
+                    <span>{t('名前', 'Name')}</span>
+                    <input
+                      aria-label={t('ワークスペース名', 'Workspace name')}
+                      placeholder={t('ワークスペース名', 'Workspace name')}
+                      value={name}
+                      required
                       disabled={busy}
-                      title={t('フォルダの場所を選ぶ', 'Choose where the folder is')}
-                      label={t(
-                        `${missingName(id)} のフォルダの場所を選ぶ`,
-                        `Choose where ${missingName(id)} is`,
-                      )}
-                      icon={<Icon name="folderOpen" size={14} />}
-                      onClick={(event) => {
-                        event.preventDefault();
-                        setAdding('folder');
+                      aria-invalid={issue?.name || undefined}
+                      aria-describedby={issue ? 'start-issue' : undefined}
+                      onChange={(e) => {
+                        setName(e.target.value);
+                        setIssue(undefined);
                       }}
                     />
                   </label>
-                );
-              })}
-              {spaces.map((space) => (
-                <label key={space.scopeId} className="start-chip" title={space.root}>
-                  <Check
-                    checked={selected.includes(space.scopeId)}
-                    disabled={busy}
-                    onChange={(on) => toggle(space.scopeId, on)}
-                  />
-                  <BrainTile space={space} size={24} />
-                  <span>{space.name}</span>
-                  <IconButton
-                    className="start-chip-remove"
-                    disabled={busy || vaultInTab(space.scopeId)}
-                    title={t(`${kindWord(space)} を削除`, `Remove ${kindWord(space)}`)}
-                    label={t(`${space.name} を削除`, `Remove ${space.name}`)}
-                    icon={<Icon name="trash" size={14} />}
-                    onClick={(event) => {
-                      // The chip is a label: the click must not tick its checkbox.
-                      event.preventDefault();
-                      setRemoving(space);
-                    }}
-                  />
-                </label>
-              ))}
-              {!spaces.length && !unavailable?.length && <p className="start-note">—</p>}
-            </div>
-            <form
-              className="start-create"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void save();
-              }}
-            >
-              <label className="start-name field-frame">
-                <span>{t('名前', 'Name')}</span>
-                <input
-                  aria-label={t('ワークスペース名', 'Workspace name')}
-                  placeholder={t('ワークスペース名', 'Workspace name')}
-                  value={name}
-                  required
-                  disabled={busy}
-                  onChange={(e) => setName(e.target.value)}
-                />
-              </label>
-              <ArrowFillButton type="submit" disabled={busy}>
-                {editing
-                  ? spaces.some((space) => selected.includes(space.scopeId))
-                    ? t('変更を保存して開く', 'Save changes and open')
-                    : t('変更を保存', 'Save changes')
-                  : selected.length
-                    ? t('選択したスペースを開く', 'Open the selected spaces')
-                    : t('ワークスペースを作成', 'Create workspace')}
-              </ArrowFillButton>
-              {editing && (
-                <Button
-                  size="md"
-                  variant="ghost"
-                  disabled={busy}
-                  label={t('編集をキャンセル', 'Cancel editing')}
-                  onClick={() => {
-                    setEditing(undefined);
-                    setSelected([]);
-                    setName(undefined);
-                  }}
-                />
+                  <ArrowFillButton type="submit" disabled={busy || !selected.length}>
+                    {editing
+                      ? ticked.length
+                        ? t('変更を保存して開く', 'Save changes and open')
+                        : t('変更を保存', 'Save changes')
+                      : t('ワークスペースを作成', 'Create workspace')}
+                  </ArrowFillButton>
+                  {editing && (
+                    <Button
+                      size="md"
+                      variant="ghost"
+                      disabled={busy}
+                      label={t('編集をキャンセル', 'Cancel editing')}
+                      onClick={() => {
+                        setEditing(undefined);
+                        setSelected([]);
+                        setName(undefined);
+                        setIssue(undefined);
+                      }}
+                    />
+                  )}
+                  {issue && (
+                    <p id="start-issue" role="alert">
+                      {issue.text}
+                    </p>
+                  )}
+                </form>
               )}
-            </form>
-          </section>
+            </section>
+          )}
           {!firstRun && addVault}
           {error && <p role="alert">{error}</p>}
         </main>
@@ -846,11 +886,14 @@ export function Startup({
         <RegisterSpace
           mode={adding}
           onCancel={() => setAdding(undefined)}
+          opens={addOpens}
           onRegistered={(space) => {
+            setAdding(undefined);
+            // On its own, a vault added here opens at once, in a workspace named after it.
+            if (addOpens) return void run(async () => onOpen(await workspaceOf(space, space.name)));
             setSelected((value) =>
               value.includes(space.scopeId) ? value : [...value, space.scopeId],
             );
-            setAdding(undefined);
             void refresh()
               .then(readMissing)
               .catch((e) => setError(errorText(e)));
@@ -881,5 +924,27 @@ function Check({
       />
       <Icon name="check" size={12} strokeWidth={3} />
     </span>
+  );
+}
+
+/**
+ * A folder's path in a field. Set from outside, such as by the folder dialog, it shows
+ * its end, the folder's own name (ADR 053 D5); `autoFocus` is the native one, set
+ * before the dialog is shown, which React's would miss.
+ */
+function PathInput({ autoFocus, ...props }: ComponentProps<'input'>) {
+  const field = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    const input = field.current;
+    if (input && input !== document.activeElement) input.scrollLeft = input.scrollWidth;
+  }, [props.value]);
+  return (
+    <input
+      {...props}
+      ref={(input) => {
+        field.current = input;
+        if (input && autoFocus) input.autofocus = true;
+      }}
+    />
   );
 }

@@ -71,7 +71,7 @@ try {
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /検索対象KB/ }).check();
   await page.getByRole('checkbox', { name: /参照KB/ }).check();
-  await page.getByRole('button', { name: '選択したスペースを開く', exact: true }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
   await page.getByRole('button', { name: 'editing', exact: true }).click();
   const editor = page.locator('.ProseMirror');
   await expect(editor).toContainText('Editing');

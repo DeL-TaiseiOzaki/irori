@@ -109,7 +109,7 @@ try {
   await page.getByRole('checkbox', { name: /プロパティのKB/ }).check();
   await page.getByRole('checkbox', { name: /宣言のないKB/ }).check();
   await page.getByLabel('ワークスペース名').fill('Properties workspace');
-  await page.getByRole('button', { name: '選択したスペースを開く', exact: true }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
 
   // The page opens with its properties above the body, not a YAML block.
   await page.getByRole('button', { name: 'proposal', exact: true }).click();

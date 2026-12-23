@@ -293,7 +293,7 @@ try {
   await chooser.getByRole('listitem').filter({ hasText: 'notes' }).click();
   await expect(chooser.getByRole('textbox', { name: 'ホストのフォルダのパス' })).toHaveValue(notes);
   await expect(chooser).toContainText('.irori/scope.json');
-  await chooser.getByRole('textbox', { name: 'スペース名' }).fill('Remote notes');
+  await chooser.getByRole('textbox', { name: 'vault の名前' }).fill('Remote notes');
   await page.screenshot({ path: 'test-results/remote-hosts-folder.png' });
   await chooser.getByRole('button', { name: 'vault にする' }).click();
   await expect(chooser).toHaveCount(0);
@@ -628,7 +628,7 @@ try {
 
   // Where vaults are added, an SSH host is a source beside a folder, a clone and a new one.
   await rail(page).getByRole('button', { name: 'vault を追加' }).click();
-  const register = page.getByRole('dialog', { name: 'スペース登録' });
+  const register = page.getByRole('dialog', { name: 'vault を追加' });
   await register.getByRole('radio', { name: 'SSH ホスト', exact: true }).click();
   await register.getByRole('button', { name: /^Lab server/ }).click();
   const again = page.getByRole('dialog', { name: 'Lab server のフォルダを vault にする' });
@@ -654,7 +654,7 @@ try {
     register.getByRole('list', { name: 'SSH ホスト' }).getByRole('button', { name: /^lab-gpu/ }),
   ).toContainText('接続済み');
   await page
-    .getByRole('dialog', { name: 'スペース登録' })
+    .getByRole('dialog', { name: 'vault を追加' })
     .getByRole('button', { name: 'キャンセル' })
     .click();
   await expect(page.getByRole('dialog')).toHaveCount(0);

@@ -77,7 +77,7 @@ try {
   page.on('pageerror', (error) => errors.push(String(error)));
   await expect(page.getByRole('checkbox')).toHaveCount(4);
   for (const checkbox of await page.getByRole('checkbox').all()) await checkbox.check();
-  await page.getByRole('button', { name: '選択したスペースを開く' }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
   // The rail holds the workspace's brains in order; the panel shows one brain.
   const rail = page.getByRole('navigation', { name: 'vault' });
   const brain = (name: string) => rail.getByRole('button', { name: new RegExp(`^${name}・AI`) });

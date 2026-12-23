@@ -96,7 +96,7 @@ try {
   page.on('pageerror', (error) => errors.push(String(error)));
   for (const name of ['スキル検証', '素のKB'])
     await page.getByRole('checkbox', { name: new RegExp(name) }).check();
-  await page.getByRole('button', { name: '選択したスペースを開く' }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
   // The reach view names home-relative directories only, never the machine path.
   // The vault's home offers the check; the composer has no button for it (ADR 059).
   await page.getByRole('button', { name: '到達確認' }).click();

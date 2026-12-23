@@ -257,12 +257,12 @@
 }
 .setup-location {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px 10px;
   font-size: 12.5px;
   color: var(--tx-2);
 }
+/* A long path gives way at its start: the folder's own name stays in sight. */
 .setup-location code {
   min-width: 0;
   padding: 5px 8px;
@@ -271,7 +271,14 @@
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--tx);
-  overflow-wrap: anywhere;
+  direction: rtl;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.setup-location > :not(code) {
+  flex: none;
 }
 .setup-publish {
   display: flex;

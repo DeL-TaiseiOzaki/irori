@@ -54,7 +54,7 @@ try {
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
   await page.getByRole('checkbox', { name: /端末のKB/ }).check();
-  await page.getByRole('button', { name: '選択したスペースを開く' }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
   const vaultToggle = page.getByRole('button', { name: '端末のKB のターミナル', exact: true });
   await expect(vaultToggle).toHaveAttribute('aria-pressed', 'false');
   await vaultToggle.click();

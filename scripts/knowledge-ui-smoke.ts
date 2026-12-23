@@ -63,7 +63,7 @@ try {
   // Keep the other scope outside this workspace until after the guarded navigation test.
   await page.getByRole('checkbox', { name: /記録のKB/ }).check();
   await page.getByLabel('ワークスペース名').fill('Record workspace');
-  await page.getByRole('button', { name: '選択したスペースを開く', exact: true }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
   await page.getByRole('button', { name: 'editing', exact: true }).click();
   const editor = page.locator('.ProseMirror');
   await expect(editor).toContainText('Editing');

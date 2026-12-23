@@ -660,14 +660,6 @@ button.save-state > i {
   padding: 0;
   color: var(--ink-3);
 }
-.welcome-actions {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin: 18px 0 8px;
-}
 
 /* The terminal: a drawer at its lane's foot, or irori mode's at the window's. */
 .drawer-handle {

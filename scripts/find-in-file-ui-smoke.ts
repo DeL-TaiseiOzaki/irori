@@ -80,7 +80,7 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /検索のKB/ }).check();
-  await page.getByRole('button', { name: '選択したスペースを開く', exact: true }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
   const bar = page.getByRole('search', { name: 'ファイル内検索' });
   const field = bar.getByRole('textbox', { name: 'ファイル内を検索' });
   const count = bar.getByRole('status');

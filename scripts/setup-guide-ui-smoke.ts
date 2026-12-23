@@ -142,6 +142,20 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
     const page = await open(app);
     await expect(page.getByRole('heading', { name: 'ワークスペースを選択' })).toBeVisible();
     await expect(page.locator('.workspace-card')).toContainText('マイワークスペース');
+    // Combining proposes the vaults' own name, which no workspace has; a name that is
+    // taken marks the field and says why under it, until the name changes.
+    await page.getByRole('checkbox', { name: 'マイノート', exact: true }).check();
+    const name = page.getByRole('textbox', { name: 'ワークスペース名' });
+    await expect(name).toHaveValue('マイノート');
+    await name.fill('マイワークスペース');
+    await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
+    await expect(name).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('.start-create').getByRole('alert')).toHaveText(
+      '同じ名前のワークスペースがあります。',
+    );
+    await name.fill('マイワークスペース 2');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(name).not.toHaveAttribute('aria-invalid');
   } finally {
     await app.close();
   }

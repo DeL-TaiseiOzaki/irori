@@ -253,19 +253,28 @@
 .start-chip {
   display: flex;
   align-items: center;
-  gap: 8px;
   min-height: 36px;
   max-width: 100%;
-  padding: 0 var(--spacing-2);
+  padding-right: var(--spacing-1);
   border-radius: var(--radius-element);
   box-shadow: inset 0 0 0 var(--border-width) var(--hair-3);
   color: var(--tx);
   font-size: 13px;
   font-weight: var(--font-weight-medium);
-  cursor: pointer;
   transition:
     background-color var(--duration-fast) var(--ease-standard),
     box-shadow var(--duration-fast) var(--ease-standard);
+}
+/* The checkbox and the vault's name: the chip ticks anywhere but on its tools. */
+.start-chip > label {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  align-self: stretch;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 var(--spacing-2);
+  cursor: pointer;
 }
 .start-chip:hover {
   background: var(--color-overlay-hover);
@@ -275,14 +284,13 @@
   color: var(--tx);
   box-shadow: inset 0 0 0 1.5px var(--act);
 }
-.start-chip > span:last-of-type {
+.start-chip > label > span:last-of-type {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 /* Removing a vault from the library, shown on the chip being pointed at. */
 .start .start-chip-remove {
   flex: none;
-  margin-right: calc(-1 * var(--spacing-1));
   opacity: 0;
 }
 .start-chip:hover .start-chip-remove,
@@ -299,6 +307,7 @@
   box-shadow: none;
   border: 1px dashed var(--hair-3);
   padding-block: 6px;
+  padding-right: var(--spacing-2);
 }
 /* Why the vault could not be opened, in words rather than an id. */
 .start-chip.unavailable small {
@@ -308,6 +317,9 @@
 /* What can be done for a vault whose folder could not be opened stays in sight. */
 .start .start-chip-action {
   flex: none;
+}
+.start .start-chip-action + .start-chip-action {
+  margin-left: var(--spacing-2);
 }
 .start-check {
   position: relative;
@@ -362,6 +374,13 @@
 }
 .start-name:focus-within {
   box-shadow: inset 0 0 0 1px var(--hair-3);
+}
+/* A name that cannot be saved: the field says so, and why sits under the row. */
+.start-name:has(input[aria-invalid='true']) {
+  box-shadow: inset 0 0 0 1px var(--danger-line);
+}
+.start-create [role='alert'] {
+  flex-basis: 100%;
 }
 .start-name > span {
   font-size: 12px;

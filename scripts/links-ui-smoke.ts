@@ -48,7 +48,7 @@ try {
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /リンクのKB/ }).check();
   await page.getByLabel('ワークスペース名').fill('Link workspace');
-  await page.getByRole('button', { name: '選択したスペースを開く', exact: true }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
   await page.getByRole('button', { name: 'topic', exact: true }).click();
   const editor = page.locator('.ProseMirror');
   await expect(editor).toContainText('出発点');

@@ -68,7 +68,7 @@ try {
   let page = await app.firstWindow();
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /ハーネス検証/ }).check();
-  await page.getByRole('button', { name: '選択したスペースを開く' }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
   await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   // A CLI's version is in the settings, not on the conversation (ADR 059).
   await expect(page.getByRole('button', { name: '会話と接続', exact: true })).toHaveCount(0);
@@ -310,7 +310,7 @@ try {
         app = await launch();
         page = await app.firstWindow();
         page.on('pageerror', (error) => errors.push(String(error)));
-        await page.locator('.workspace-card').filter({ hasText: 'マイワークスペース' }).click();
+        await page.locator('.workspace-card').filter({ hasText: 'ハーネス検証' }).click();
         await page.getByRole('button', { name: 'エージェント', exact: true }).click();
         await page
           .getByRole('combobox', { name: 'エージェント', exact: true })
@@ -353,7 +353,7 @@ try {
       await page.getByRole('button', { name: '送信', exact: true }).click();
       await expect(page.locator('.request:not(.resolved)')).toBeVisible();
       await page.reload();
-      await page.locator('.workspace-card').filter({ hasText: 'マイワークスペース' }).click();
+      await page.locator('.workspace-card').filter({ hasText: 'ハーネス検証' }).click();
       await page.getByRole('button', { name: 'エージェント', exact: true }).click();
       await page.getByRole('combobox', { name: 'エージェント', exact: true }).selectOption('codex');
       await expect(page.locator('.message.done')).toHaveCount(5);
@@ -381,7 +381,7 @@ try {
   app = await launch();
   page = await app.firstWindow();
   page.on('pageerror', (error) => errors.push(String(error)));
-  await page.locator('.workspace-card').filter({ hasText: 'マイワークスペース' }).click();
+  await page.locator('.workspace-card').filter({ hasText: 'ハーネス検証' }).click();
   // The record outlives the process that observed it, and a note with such lines
   // offers to hand them to the agent, off until the person asks.
   await page.getByRole('button', { name: 'note', exact: true }).click();

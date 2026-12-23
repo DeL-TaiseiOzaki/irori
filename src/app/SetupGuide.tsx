@@ -632,10 +632,13 @@ function VaultStep({
             !!folderName &&
             !!vaultName
           : !!folder && !!vaultName);
+  const where = folderName ? joinPath(parent, folderName) : parent;
   const location = (
     <div className="setup-location">
       <span>{t('保存先', 'Saved in')}</span>
-      <code title={parent}>{folderName ? joinPath(parent, folderName) : parent}</code>
+      <code title={where}>
+        <bdi dir="ltr">{where}</bdi>
+      </code>
       <Button
         label={t('変更', 'Change')}
         disabled={busy || !!created}
@@ -721,7 +724,9 @@ function VaultStep({
         {source === 'folder' && (
           <div className="setup-location">
             <span>{t('フォルダ', 'Folder')}</span>
-            <code title={folder}>{folder || '—'}</code>
+            <code title={folder || undefined}>
+              <bdi dir="ltr">{folder || '—'}</bdi>
+            </code>
             <Button
               variant={folder ? 'secondary' : 'primary'}
               icon={<Icon name="folderOpen" size={14} />}

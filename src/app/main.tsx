@@ -5261,15 +5261,6 @@ function App() {
                                   width="64"
                                   height="64"
                                 />
-                                <div className="welcome-actions">
-                                  <Button
-                                    variant="secondary"
-                                    size="md"
-                                    label={t('KBフォルダを開く', 'Open a KB folder')}
-                                    icon={<Icon name="folder" size={15} />}
-                                    onClick={() => setAdd(true)}
-                                  />
-                                </div>
                               </div>
                             )
                           )}

@@ -944,9 +944,9 @@ export function RemoteFolderDialog({
               </strong>
             </p>
             <label>
-              {t('スペース名', 'Space name')}
+              {t('vault の名前', 'Vault name')}
               <input
-                aria-label={t('スペース名', 'Space name')}
+                aria-label={t('vault の名前', 'Vault name')}
                 value={name}
                 placeholder={fallback}
                 disabled={busy}

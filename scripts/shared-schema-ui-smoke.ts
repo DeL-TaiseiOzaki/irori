@@ -46,7 +46,7 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /Shared KB/ }).check();
-  await page.getByRole('button', { name: '選択したスペースを開く' }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
   // The start screen has settings of its own, which go with it as the workspace opens.
   await expect(page.getByRole('navigation', { name: 'vault' })).toContainText('Shared KB');
 

@@ -124,15 +124,14 @@ try {
     // window, the dock and the installers.
     .toBe(256);
   const startupMs = Date.now() - launchStart;
-  const createWorkspace = page.getByRole('button', { name: 'ワークスペースを作成', exact: true });
-  await createWorkspace.hover();
-  await expect(createWorkspace.locator('.obsidian-arrow-fill-btn__arrow')).toHaveCSS(
-    'transform',
-    'matrix(1, 0, 0, 1, 2, 0)',
+  // A first launch has no vault to combine: nothing offers to make an empty workspace.
+  await expect(page.getByRole('button', { name: 'ワークスペースを作成', exact: true })).toHaveCount(
+    0,
   );
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/obsidian-startup.png', fullPage: true });
   await page.getByRole('button', { name: 'KBフォルダを開く' }).click();
-  const registration = page.getByRole('dialog', { name: 'スペース登録' });
+  const registration = page.getByRole('dialog', { name: 'vault を追加' });
   await expect(registration).toBeVisible();
   await expect.poll(() => registration.evaluate((element) => element.matches(':modal'))).toBe(true);
   await expect(registration.getByLabel('KBフォルダ', { exact: true })).toBeFocused();
@@ -170,7 +169,7 @@ try {
   await expect(page.getByRole('button', { name: 'KBフォルダを開く' })).toBeFocused();
   await page.getByRole('button', { name: 'KBフォルダを開く' }).click();
   await page.getByLabel('KBフォルダ', { exact: true }).fill(kb);
-  await page.getByLabel('スペース名', { exact: true }).fill('プロダクト');
+  await page.getByLabel('vault の名前', { exact: true }).fill('プロダクト');
   // A new vault has all three layers unless chosen otherwise, and no category is asked (ADR 072).
   const layerChoice = page.getByRole('group', { name: 'この vault が持つ層' });
   await expect(layerChoice.getByRole('checkbox', { name: 'Knowledge' })).toBeChecked();
@@ -180,10 +179,18 @@ try {
   await expect(layerChoice.locator('.layer-icon.Knowledge_Base')).toHaveCSS('color', paperInk);
   await expect(layerChoice.getByRole('checkbox', { name: 'Contents' })).toBeChecked();
   await expect(page.getByText('分類', { exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: '登録して開く' }).click();
-  await page.getByRole('button', { name: '選択したスペースを開く' }).click();
-  // The workspace opens on the first brain's home.
+  const register = registration.getByRole('button', { name: '登録して開く' });
+  await register.hover();
+  await expect(register.locator('.obsidian-arrow-fill-btn__arrow')).toHaveCSS(
+    'transform',
+    'matrix(1, 0, 0, 1, 2, 0)',
+  );
+  await register.click();
+  // The button keeps its word: the vault opens at once, in a workspace of its name.
   await expect(page.getByRole('button', { name: '新規作成', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('navigation', { name: 'ワークスペース' }).getByText('プロダクト'),
+  ).toBeVisible();
   await page.screenshot({ path: 'test-results/obsidian-workspace-hearth.png', fullPage: true });
   await choose('ダーク');
   await page.screenshot({
@@ -548,7 +555,7 @@ if (process.env.IRORI_UI_REAL_AGENTS !== '1') {
       await expect
         .poll(() => window.evaluate(() => document.documentElement.dataset.markdownFont))
         .toBe('textbook');
-      await window.locator('.workspace-card').filter({ hasText: 'マイワークスペース' }).click();
+      await window.locator('.workspace-card').filter({ hasText: 'プロダクト' }).click();
       await expect
         .poll(() =>
           window

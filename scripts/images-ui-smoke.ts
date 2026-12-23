@@ -87,7 +87,7 @@ try {
   const page = await app.firstWindow();
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox').first().check();
-  await page.getByRole('button', { name: '選択したスペースを開く' }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
   const editor = page.locator('.ProseMirror');
   const shown = (locator: ReturnType<typeof editor.locator>) =>
     locator.evaluateAll((images) =>
