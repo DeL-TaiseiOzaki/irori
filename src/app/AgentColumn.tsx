@@ -449,6 +449,16 @@ export function AgentColumn({
     if (followConversation.current && conversation.current)
       conversation.current.scrollTop = conversation.current.scrollHeight;
   }, [events]);
+  // Followed, the end stays in view also when the conversation itself grows shorter: an
+  // instruction waits to be sent below it, or the window is resized.
+  useEffect(() => {
+    const element = conversation.current!;
+    const observer = new ResizeObserver(() => {
+      if (followConversation.current) element.scrollTop = element.scrollHeight;
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   useEffect(() => {
     if (target) return shared.display(target.id);
   }, [target?.id]);

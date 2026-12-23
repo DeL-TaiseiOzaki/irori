@@ -238,6 +238,7 @@ export function AgentRequest({
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [done, setDone] = useState(false);
   const [sending, setSending] = useState(false);
+  const actions = useRef<HTMLDivElement>(null);
   const questions = event.questions;
   async function reply(allow: boolean, answers?: AgentAnswers) {
     if (sending) return;
@@ -301,11 +302,17 @@ export function AgentRequest({
           }}
         />
       ))}
-      <details className="request-details">
+      <details
+        className="request-details"
+        // Opened, the details push the buttons down: they stay where they can be pressed.
+        onToggle={(e) => {
+          if (e.currentTarget.open) actions.current?.scrollIntoView({ block: 'nearest' });
+        }}
+      >
         <summary>{t('操作の詳細', 'Operation details')}</summary>
         <pre>{event.details}</pre>
       </details>
-      <div className="request-actions">
+      <div className="request-actions" ref={actions}>
         <Button
           label={questions ? t('回答しない', 'Decline') : t('拒否', 'Deny')}
           disabled={sending}

@@ -592,6 +592,8 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--spacing-2);
+  /* Brought into view, the buttons keep the card's edge below them. */
+  scroll-margin-bottom: var(--spacing-3);
 }
 .request.resolved {
   flex-direction: row;
