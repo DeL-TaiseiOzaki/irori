@@ -322,18 +322,6 @@ body {
 .blink {
   animation: irori-blink 1.4s ease-in-out infinite;
 }
-/* The startup intro and the sidebar are both on the dark navigation surface in either
-   theme, so the recovery trigger takes the navigation colors, not the page's surface. */
-.cloud-recovery-trigger {
-  background: var(--nav-raised);
-  border-color: var(--nav-border);
-  color: inherit;
-  font-size: 13px;
-}
-.cloud-recovery-trigger:hover {
-  background: var(--nav-hover);
-  border-color: var(--nav-border-hover);
-}
 /* Document surface. */
 .skip-to-editor {
   position: fixed;

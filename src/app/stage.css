@@ -637,21 +637,6 @@ button.save-state > i {
   object-fit: contain;
   border-radius: var(--radius-container);
 }
-.welcome h1 {
-  margin: 26px 0 0;
-  font-size: 28px;
-  font-weight: 700;
-  font-feature-settings: 'palt';
-}
-.welcome p {
-  color: var(--ink-2);
-  line-height: 1.9;
-  font-size: 13.5px;
-}
-.welcome .hint {
-  padding: 0;
-  color: var(--ink-3);
-}
 
 /* The terminal: a drawer at its lane's foot, or irori mode's at the window's. */
 .drawer-handle {
