@@ -746,6 +746,8 @@ try {
   await page
     .getByRole('textbox', { name: 'GitHub リポジトリ URL' })
     .fill('https://github.com/irori-fixture/missing.git');
+  // The folder takes the repository's name, as `git clone` gives it, until it is edited.
+  await expect(page.getByRole('textbox', { name: '新しいフォルダ名' })).toHaveValue('missing');
   await page.getByRole('textbox', { name: '保存先の親フォルダ' }).fill(base);
   await page.getByRole('textbox', { name: '新しいフォルダ名' }).fill('取得した KB');
   // A repository whose branches cannot be read takes a typed branch name instead.

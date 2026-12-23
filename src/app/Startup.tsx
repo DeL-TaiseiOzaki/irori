@@ -27,6 +27,7 @@ import { SetupGuide } from './SetupGuide';
 import { CloneBranch, cloneBranchReady } from './CloneBranch';
 import { chooseSetupDone, currentSetupDone } from './device-settings';
 import { freeName } from '../domain/workspace-names';
+import { repositoryFolder } from '../domain/git';
 import './startup.css';
 const host = window.irori;
 /** Where a new vault comes from: a folder here, a clone, a new folder, or an SSH host's folder (ADR 061). */
@@ -224,7 +225,12 @@ export function RegisterSpace({
                 }}
                 value={url}
                 onChange={(e) => {
-                  setUrl(e.target.value);
+                  const next = e.target.value;
+                  // The folder takes the repository's name, as `git clone` gives it, unless
+                  // another name was written there.
+                  if (!cloneName || cloneName === repositoryFolder(url))
+                    setCloneName(repositoryFolder(next));
+                  setUrl(next);
                   setBranch('');
                 }}
                 placeholder="https://github.com/team/knowledge.git"
