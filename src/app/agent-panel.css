@@ -1065,13 +1065,16 @@
   line-height: 1.6;
   color: var(--tx);
 }
+/* The tools and the run controls share a row while both fit, the model's name giving way
+   first; otherwise the run controls take a row of their own. */
 .composer-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
 }
 .composer-selects {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
@@ -1188,8 +1191,10 @@
   color: var(--tx);
 }
 .composer-send {
-  flex: 0 1 auto;
+  flex: 1 1 min-content;
   min-width: 0;
+  max-width: max-content;
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1230,10 +1235,16 @@
   align-items: center;
   gap: 6px;
 }
+/* The name breaks anywhere, so the controls need no room for it before they wrap, and shows
+   one line of it. */
 .composer-settings-model > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .composer-settings-model > i {
   flex: none;
