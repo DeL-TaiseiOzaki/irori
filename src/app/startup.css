@@ -10,10 +10,8 @@
   color: var(--tx);
   color-scheme: var(--chrome-scheme);
 }
-.start h1,
-.start h2,
-.start h3,
-.start p {
+/* The screen's own headings and paragraphs; a dialog opened from it keeps a dialog's. */
+.start :where(h1, h2, h3, p):not(dialog *) {
   margin: 0;
 }
 .start-column {

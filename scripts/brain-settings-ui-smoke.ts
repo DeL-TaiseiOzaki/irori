@@ -295,9 +295,20 @@ try {
   await expect(page.locator('.start-chip').filter({ hasText: 'Research' })).toHaveCount(1);
   // The card's vault list carries the whole list for when it is cut short.
   await expect(away.locator('.start-members')).toHaveAttribute('title', 'Research');
+  // A workspace's registration goes only once asked, and a stray key keeps it; its vault stays.
+  await away.getByRole('button', { name: 'Away の登録を削除', exact: true }).click();
+  const forget = page.getByRole('dialog', { name: 'Away の登録を削除' });
+  await expect(forget.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(forget).toHaveCount(0);
+  await expect(away).toHaveCount(1);
+  await away.getByRole('button', { name: 'Away の登録を削除', exact: true }).click();
+  await forget.getByRole('button', { name: '削除', exact: true }).click();
+  await expect(away).toHaveCount(0);
+  await expect(page.locator('.start-chip').filter({ hasText: 'Research' })).toHaveCount(1);
   expect(errors).toEqual([]);
   console.log(
-    'Brain settings UI passed: name, no category, a category of its own, a preset typed in English, symbol, colour, letters with their limit, cancel, layer name and folder, the vault root as Knowledge folder, image icon, restart, removal, removal from the start screen, a vault whose folder is away.',
+    'Brain settings UI passed: name, no category, a category of its own, a preset typed in English, symbol, colour, letters with their limit, cancel, layer name and folder, the vault root as Knowledge folder, image icon, restart, removal, removal from the start screen, a vault whose folder is away, a workspace removed only once asked.',
   );
 } finally {
   await app.close();

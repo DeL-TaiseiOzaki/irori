@@ -453,7 +453,9 @@ export function Startup({
   const [edited, setName] = useState<string>(),
     [adding, setAdding] = useState<RegisterMode>(),
     [restoring, setRestoring] = useState(false),
-    [removing, setRemoving] = useState<Space>();
+    [removing, setRemoving] = useState<Space>(),
+    // The workspace whose registration is asked to go, until the person answers.
+    [dropping, setDropping] = useState<WorkspaceProfile>();
   const { busy, error, setError, run } = useAction();
   const [editing, setEditing] = useState<string>();
   // Why the name and its button could not save: shown under them, gone with the next change.
@@ -513,12 +515,15 @@ export function Startup({
     const names = (await host.workspaces()).map((profile) => profile.name);
     return host.saveWorkspace(freeName(base, names), [space.scopeId]);
   }
-  async function remove(profile: WorkspaceProfile) {
-    await run(async () => {
-      await host.removeWorkspace(profile.id);
-      setProfiles(await host.workspaces());
-      if (editing === profile.id) setEditing(undefined);
-    });
+  /** A workspace's registration is gone: the list and the form let it go. */
+  async function removed(profile: WorkspaceProfile) {
+    setDropping(undefined);
+    setProfiles(await host.workspaces());
+    if (editing === profile.id) {
+      setEditing(undefined);
+      setSelected([]);
+      setName(undefined);
+    }
   }
   async function restored() {
     await onRestored();
@@ -703,7 +708,7 @@ export function Startup({
                         `Remove ${profile.name} registration`,
                       )}
                       icon={<Icon name="trash" />}
-                      onClick={() => void remove(profile)}
+                      onClick={() => setDropping(profile)}
                     />
                   </div>
                 );
@@ -874,6 +879,13 @@ export function Startup({
       {restoring && (
         <RestoreEnvironment onClose={() => setRestoring(false)} onRestored={restored} />
       )}
+      {dropping && (
+        <RemoveWorkspace
+          profile={dropping}
+          onClose={() => setDropping(undefined)}
+          onRemoved={() => void removed(dropping).catch((e) => setError(errorText(e)))}
+        />
+      )}
       {removing && (
         <RemoveVault
           space={removing}
@@ -908,6 +920,59 @@ export function Startup({
         />
       )}
     </div>
+  );
+}
+
+/**
+ * Asks before a workspace's registration goes, as a vault's removal does: only making it
+ * again brings it back. Its vaults and their notes are untouched.
+ */
+function RemoveWorkspace({
+  profile,
+  onClose,
+  onRemoved,
+}: {
+  profile: WorkspaceProfile;
+  onClose: () => void;
+  onRemoved: () => void;
+}) {
+  const { busy, error, run } = useAction();
+  const label = t(`${profile.name} の登録を削除`, `Remove ${profile.name} registration`);
+  return (
+    <Dialog label={label} busy={busy} onClose={onClose}>
+      <form
+        className="modal"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void run(async () => {
+            await host.removeWorkspace(profile.id);
+            onRemoved();
+          });
+        }}
+      >
+        <h2>{label}</h2>
+        <p>{t('vault とノートはそのまま残ります。', 'Its vaults and notes stay as they are.')}</p>
+        {error && <ErrorMessage text={error} />}
+        <div className="actions">
+          <Button
+            variant="ghost"
+            size="md"
+            label={t('キャンセル', 'Cancel')}
+            disabled={busy}
+            // The answer that keeps everything is the one a stray key gives.
+            data-autofocus
+            onClick={onClose}
+          />
+          <Button
+            type="submit"
+            variant="primary"
+            size="md"
+            label={t('削除', 'Remove')}
+            disabled={busy}
+          />
+        </div>
+      </form>
+    </Dialog>
   );
 }
 
