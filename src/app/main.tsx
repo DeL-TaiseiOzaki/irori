@@ -5687,7 +5687,10 @@ function App() {
             );
             if (!target)
               throw Error(
-                t('この KB はワークスペースにありません。', "This KB isn't in the workspace."),
+                t(
+                  'この vault はワークスペースにありません。',
+                  "This vault isn't in the workspace.",
+                ),
               );
             // A file found by its name (line 0) opens at its top.
             const navigation = hit.line
