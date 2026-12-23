@@ -78,9 +78,10 @@ const sourceTheme = EditorView.theme({
   '&': { color: 'var(--ink)', backgroundColor: 'var(--paper)' },
   '.cm-content': { caretColor: 'var(--ink)' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--ink)' },
-  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
-    backgroundColor: 'var(--surface-selected)',
-  },
+  // A selection is the focus role, as on the rendered page. The focused editor's rule is
+  // as specific as CodeMirror's default, which would win otherwise.
+  '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection':
+    { backgroundColor: 'color-mix(in srgb, var(--act-ink) 45%, transparent)' },
   '.cm-activeLine': { backgroundColor: 'var(--surface-sunken)' },
   '.cm-gutters': {
     color: 'var(--ink-faint)',

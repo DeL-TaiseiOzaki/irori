@@ -569,6 +569,10 @@ button.save-state > i {
   line-height: 1.9;
   letter-spacing: 0.02em;
   color: var(--ink);
+  /* What is selected in the page (text, a node, table cells) is where the person is:
+     the focus role, as the find bar's occurrence, in every theme. Crepe's menus and
+     handles beside the page keep the grey above. */
+  --crepe-color-selected: color-mix(in srgb, var(--act-ink) 45%, transparent);
 }
 /* Crepe sets a paragraph's own line height; the reader's spacing replaces it. */
 .document-editor .milkdown .ProseMirror p {
@@ -1094,7 +1098,7 @@ button.comment-quote:hover {
 }
 .document-editor [data-irori-inline].ProseMirror-selectednode {
   outline: none;
-  background: var(--stage-3);
+  background: var(--crepe-color-selected);
 }
 /* A callout is a quote that opens with a marker; its first line is its title. */
 .document-editor .milkdown .ProseMirror blockquote.callout {
