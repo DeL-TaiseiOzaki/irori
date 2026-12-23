@@ -817,13 +817,20 @@ export function Startup({
                       }}
                     />
                   </label>
-                  <ArrowFillButton type="submit" disabled={busy || !selected.length}>
-                    {editing
-                      ? ticked.length
-                        ? t('変更を保存して開く', 'Save changes and open')
-                        : t('変更を保存', 'Save changes')
-                      : t('ワークスペースを作成', 'Create workspace')}
-                  </ArrowFillButton>
+                  <Button
+                    type="submit"
+                    size="md"
+                    // With a workspace to open, making another is the second thing (ADR 053 D4).
+                    variant={editing || !profiles.length ? 'primary' : 'secondary'}
+                    disabled={busy || !selected.length}
+                    label={
+                      editing
+                        ? ticked.length
+                          ? t('変更を保存して開く', 'Save changes and open')
+                          : t('変更を保存', 'Save changes')
+                        : t('ワークスペースを作成', 'Create workspace')
+                    }
+                  />
                   {editing && (
                     <Button
                       size="md"
