@@ -90,6 +90,8 @@ const sourceTheme = EditorView.theme({
   // as specific as CodeMirror's default, which would win otherwise.
   '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection':
     { backgroundColor: 'color-mix(in srgb, var(--act-ink) 45%, transparent)' },
+  // Every selected word is ink: a grey of the syntax would sink into that colour.
+  '.cm-content ::selection': { color: 'var(--ink)' },
   '.cm-activeLine': { backgroundColor: 'var(--surface-sunken)' },
   '.cm-gutters': {
     color: 'var(--ink-faint)',

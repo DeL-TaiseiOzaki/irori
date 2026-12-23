@@ -591,6 +591,10 @@ button.save-state > i {
      handles beside the page keep the grey above. */
   --crepe-color-selected: color-mix(in srgb, var(--act-ink) 45%, transparent);
 }
+/* Every selected word is ink: a grey, as a footnote's, would sink into that colour. */
+.document-editor .milkdown .ProseMirror ::selection {
+  color: var(--ink);
+}
 /* Crepe sets a paragraph's own line height; the reader's spacing replaces it. */
 .document-editor .milkdown .ProseMirror p {
   line-height: var(--markdown-line);
