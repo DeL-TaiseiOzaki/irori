@@ -4906,6 +4906,7 @@ function App() {
                                 mode !== 'table') && <DropdownMenuDivider />}
                             {/\.md$/i.test(doc.path) && mode === 'source' && (
                               <DropdownMenuItem
+                                icon={<Icon name="file" size={14} />}
                                 label={t('ノート表示に戻る', 'Return to rendered note')}
                                 onClick={() => switchView('rich')}
                               />
