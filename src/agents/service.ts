@@ -2959,6 +2959,7 @@ export class AgentService {
           details: event.details,
           call: event.call,
           result: event.result,
+          outcome: event.outcome,
           ...delegate('working'),
         });
       // The vault agent's requests are answered where the irori agent's are; the
@@ -3950,6 +3951,8 @@ export class AgentService {
                 typeof block.content === 'string' ? block.content : JSON.stringify(block.content),
               call: block.tool_use_id,
               result: true,
+              // The tool failed or was refused, as Claude Code marks it.
+              ...(block.is_error === true && { outcome: 'failed' as const }),
             });
           }
         if (msg.type === 'result') {

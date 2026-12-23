@@ -116,3 +116,20 @@ test('another CLI step is shown as it came', () => {
   // A step without a call id is never waited on.
   assert.equal(stepView(tool({ text: 'Read', details: '{}' })).awaits, false);
 });
+
+test('a step whose result the CLI marked failed is failed, whichever CLI took it', () => {
+  const call = tool({ text: 'Bash', call: 'c3', details: JSON.stringify({ command: 'ls old' }) });
+  const result = tool({ text: 'Bash の結果', call: 'c3', result: true, details: 'ls: old: none' });
+  assert.equal(stepView(call, { ...result, outcome: 'failed' }).failed, true);
+  assert.equal(stepView(call, result).failed, false);
+  // A step that came only as its result, as the Antigravity CLI reports a refused command.
+  const refused = tool({
+    text: 'run_command',
+    call: 'step-2',
+    result: true,
+    outcome: 'failed',
+    details: JSON.stringify({ name: 'run_command', error: { message: 'denied' } }),
+  });
+  assert.equal(stepView(refused).failed, true);
+  assert.equal(stepView({ ...refused, outcome: undefined }).failed, false);
+});

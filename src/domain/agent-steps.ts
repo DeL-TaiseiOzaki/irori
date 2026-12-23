@@ -271,9 +271,12 @@ export interface StepView {
 /**
  * A step and its result as the log shows them. Another CLI's are shown as they came;
  * a Codex item, also from records made before its steps were named, reads as Claude
- * Code's would, with its command, output and exit code as text.
+ * Code's would, with its command, output and exit code as text. A step failed when its
+ * result says so: the CLI's error (`outcome`), or, for Codex, how the item ended.
  */
 export function stepView(event: AgentEvent, result?: AgentEvent): StepView {
+  // A result-only step is its own outcome.
+  const end = result ?? (event.result ? event : undefined);
   const item = codexItem(event.details);
   if (!item)
     return {
@@ -281,11 +284,10 @@ export function stepView(event: AgentEvent, result?: AgentEvent): StepView {
       target: eventTarget(event.details),
       call: event.details,
       output: result?.details,
-      failed: false,
+      failed: end?.outcome === 'failed',
       awaits: !!event.call && !event.result,
     };
-  // A result-only step is its own outcome.
-  const ended = result ? codexItem(result.details) : event.result ? item : undefined;
+  const ended = end && codexItem(end.details);
   const exitCode = typeof ended?.exitCode === 'number' ? ended.exitCode : undefined;
   return {
     verb: codexStepName(item) ?? event.text,
@@ -294,11 +296,12 @@ export function stepView(event: AgentEvent, result?: AgentEvent): StepView {
     output: ended ? codexOutput(ended) : result?.details,
     exitCode,
     failed:
-      !!ended &&
-      (ended.status === 'failed' ||
-        ended.status === 'declined' ||
-        (exitCode !== undefined && exitCode !== 0) ||
-        ended.success === false),
+      end?.outcome === 'failed' ||
+      (!!ended &&
+        (ended.status === 'failed' ||
+          ended.status === 'declined' ||
+          (exitCode !== undefined && exitCode !== 0) ||
+          ended.success === false)),
     awaits: !!event.call && !event.result && codexCompleted.has(String(item.type)),
   };
 }

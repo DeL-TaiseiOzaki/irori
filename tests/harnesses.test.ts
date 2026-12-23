@@ -636,6 +636,19 @@ test(
       resumed.events.some((e) => e.type === 'status' && e.text.includes('RunCommand')),
       'what it was not allowed to do is said',
     );
+    // The command it was not allowed to run is a failed step, the file it read is not,
+    // and the saved conversation keeps which one failed.
+    const ended = (events: AgentEvent[]) =>
+      events.filter((e) => e.type === 'tool' && e.result).map((e) => [e.text, e.outcome]);
+    assert.deepEqual(ended(resumed.events), [
+      ['view_file', undefined],
+      ['run_command', 'failed'],
+    ]);
+    const kept = (await resumed.service.conversation(space.scopeId, 'antigravity')).events;
+    assert.deepEqual(
+      ended(kept.filter((e) => e.runId === resumed.events[0].runId)),
+      ended(resumed.events),
+    );
 
     // A sub-agent's launch is a call naming the sub-agents, though it has no `tool_info`.
     const launched = (

@@ -204,6 +204,7 @@ export interface AgentEvent {
   requestId?: string;
   questions?: Question[];
   details?: string;
+  /** How a run ended, on its `done`; `failed` on a tool's result that failed. */
   outcome?: RunOutcome;
   /** Set on your AI's events that belong to a brain's sub-agent. */
   delegate?: Delegate;

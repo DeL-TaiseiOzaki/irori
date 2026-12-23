@@ -128,6 +128,8 @@ export async function runAntigravity(ctx: NativeContext) {
           details: JSON.stringify(tool),
           call: typeof step.step_index === 'number' ? `step-${step.step_index}` : undefined,
           result: step.state !== 'ACTIVE' || undefined,
+          // A step that ended in an error, such as a command the CLI was not allowed to run.
+          ...((step.state === 'ERROR' || !!tool.error) && { outcome: 'failed' as const }),
         });
       }
       // A `subagent` step launches the sub-agents it names (`invoke_subagent`,
@@ -139,6 +141,7 @@ export async function runAntigravity(ctx: NativeContext) {
           details: JSON.stringify(launched),
           call: typeof step.step_index === 'number' ? `step-${step.step_index}` : undefined,
           result: step.state !== 'ACTIVE' || undefined,
+          ...(step.state === 'ERROR' && { outcome: 'failed' as const }),
         });
     }
     const final = record(event.result);
