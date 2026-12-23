@@ -196,7 +196,11 @@ body {
     user-select: text;
   }
   /* The graphite chrome: the rail, the brain panel, the AI panel, the status bar
-     and the menus that open from them. */
+     and the menus that open from them. It keeps the chrome's scheme on paper too, as
+     in a sheet whose side is chrome, so Astryx's controls and scrollbars there match. */
+  :where(.chrome) {
+    color-scheme: var(--chrome-scheme);
+  }
   :where(.chrome) :where(button):not(:where(.astryx-item button)) {
     background: var(--raised);
     color: var(--tx);

@@ -5,9 +5,7 @@
 }
 .schema-dialog-body {
   display: flex;
-  gap: 1px;
   height: 100%;
-  background: var(--hair);
 }
 .schema-owners,
 .schema-dialog-list,
@@ -19,6 +17,7 @@
   min-height: 0;
   overflow: auto;
   padding: 10px 8px;
+  border-right: 1px solid var(--hair);
   background: var(--panel);
   color: var(--tx);
 }
