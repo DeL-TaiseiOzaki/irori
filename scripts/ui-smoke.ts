@@ -345,6 +345,9 @@ try {
   await expect(editor).toHaveAttribute('data-lifecycle', 'original');
   await writeFile(path.join(kb, '日本語 note.md'), input + '\n外部の変更を反映しました。\n');
   await expect(page.locator('.document-editor')).toContainText('外部の変更を反映しました。');
+  // It came into the editor that is there, which still has the focus.
+  await expect(editor).toHaveAttribute('data-lifecycle', 'original');
+  await expect(editor).toBeFocused();
   await page.locator('.ProseMirror').click();
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.insertText('\n保持する下書き\n');
@@ -366,6 +369,7 @@ try {
   const onDisk = () => readFile(path.join(kb, '日本語 note.md'), 'utf8');
   await expect(conflict).toHaveCount(0);
   await expect(editor).toContainText('エージェントの別の変更。');
+  await expect(editor).toBeFocused();
   await editor.getByText('エージェントの別の変更。', { exact: true }).click();
   await page.keyboard.press('End');
   await page.keyboard.insertText('続けて書く。');

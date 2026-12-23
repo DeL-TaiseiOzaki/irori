@@ -79,7 +79,8 @@ function sparseChanges(a: string[], b: string[]): Row[] | null {
   return null;
 }
 
-function compareLines(a: string[], b: string[], sparse = false): Row[] {
+/** Two lists of lines as one stream of kept, removed and added ones. */
+export function compareLines(a: string[], b: string[], sparse = false): Row[] {
   let start = 0;
   while (start < a.length && start < b.length && a[start] === b[start]) start++;
   let endA = a.length;

@@ -1,4 +1,4 @@
-import { _electron as electron, expect } from '@playwright/test';
+import { _electron as electron, expect, type Locator } from '@playwright/test';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -17,6 +17,11 @@ const filename = path.join(root, 'review.md');
 await writeFile(filename, original);
 await writeFile(path.join(root, 'other.md'), '# Other note\n');
 await writeFile(path.join(root, 'third.md'), '# Third note\n');
+const agentNote = path.join(root, 'agent.md');
+await writeFile(
+  agentNote,
+  Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1}.\n`).join('\n'),
+);
 await chooseJapanese(files.dataDir);
 const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
@@ -58,6 +63,11 @@ try {
     await page.keyboard.press('Escape');
     await expect(review).toBeVisible();
   };
+  const home = () =>
+    page
+      .getByRole('navigation', { name: '場所' })
+      .getByRole('button', { name: 'Review notes', exact: true })
+      .click();
   await open('review');
   const rich = page.locator('.ProseMirror');
   // Edit distinct rendered paragraphs, then let autosave reach the real file.
@@ -116,6 +126,9 @@ try {
   await writing.getByRole('button', { name: '編集内容で上書き保存' }).click();
   await expect(writing).toHaveCount(0);
   await expect.poll(() => readFile(filename, 'utf8')).toContain('Paragraph 21. Updated. Again.');
+  // Once it is answered the text has the focus back, and the line is still where it was.
+  await expect(rich).toBeFocused();
+  await expect.poll(async () => Math.abs((await caretTop()) - written)).toBeLessThanOrEqual(1);
   // A tool editing the open file on disk should appear alongside the person's changes.
   const saved = await readFile(filename, 'utf8');
   await writeFile(filename, saved.replace('Paragraph 11.', 'External revision.'));
@@ -138,6 +151,55 @@ try {
   await open('review');
   await showReview();
   await expect(review).toContainText('変更はありません。');
+  // What an agent writes to a saved note comes in around the cursor, in the page and in the
+  // source: the line being written keeps its place, the next words land in it and on disk,
+  // undo takes back only them, and the agent's lines stay in the agent's own style.
+  const agents = () => readFile(agentNote, 'utf8');
+  const beside = async (view: Locator, line: string, before: string, lines: string) => {
+    await view.getByText(line, { exact: true }).click();
+    await page.keyboard.press('End');
+    await page.keyboard.insertText(' Saved.');
+    await expect.poll(agents).toContain(`${line} Saved.\n`);
+    const at = await caretTop();
+    const theirs = (await agents()).replace(before, `${lines}\n\n${before}`);
+    await writeFile(agentNote, theirs);
+    await expect(view).toContainText(lines.split('\n').at(-1)!.replace(/^\* /, ''));
+    await expect(view).toBeFocused();
+    await expect.poll(async () => Math.abs((await caretTop()) - at)).toBeLessThanOrEqual(1);
+    await page.keyboard.insertText(' Next.');
+    await expect.poll(agents).toBe(theirs.replace(`${line} Saved.`, `${line} Saved. Next.`));
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(agents).toBe(theirs);
+  };
+  await open('agent');
+  await beside(rich, 'Paragraph 40.', 'Paragraph 30.', '***\n\n* By the agent\n* in its style');
+  // While an input method holds text open, the version waits for its end.
+  const ime = await page.context().newCDPSession(page);
+  await ime.send('Input.imeSetComposition', { text: 'か', selectionStart: 1, selectionEnd: 1 });
+  await expect.poll(agents).toContain('Paragraph 40. Saved.か\n');
+  await writeFile(agentNote, `${await agents()}\nWritten meanwhile.\n`);
+  await page.waitForTimeout(600);
+  await expect(rich).not.toContainText('Written meanwhile.');
+  await ime.send('Input.insertText', { text: 'か' });
+  await expect(rich).toContainText('Written meanwhile.');
+  await expect(writing).toHaveCount(0);
+  // Behind the vault's home no line is on show to keep: the page comes back where it was left.
+  const scrolled = () => page.locator('.document-scroll').evaluate((view) => view.scrollTop);
+  const left = await scrolled();
+  await home();
+  await expect(rich).toBeHidden();
+  await writeFile(agentNote, `Written at home.\n\n${await agents()}`);
+  await expect(rich).toContainText('Written at home.');
+  await page.getByRole('tab', { name: 'agent', exact: true }).click();
+  await expect(rich).toBeVisible();
+  await expect.poll(scrolled).toBe(left);
+  await showReview();
+  await review
+    .getByRole('button', { name: /^ソースの \d+ 行目へ$/ })
+    .first()
+    .click();
+  await expect(source).toBeFocused();
+  await beside(source, 'Paragraph 10.', 'Paragraph 6.', 'In the source.');
   // A note still being read when another is chosen does not come on show over it
   // later, and what is typed into the newer one meanwhile reaches its file (#876).
   await open('other');

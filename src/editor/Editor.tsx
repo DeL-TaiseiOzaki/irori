@@ -11,7 +11,7 @@ import { placeholder } from '@milkdown/crepe/feature/placeholder';
 import { table } from '@milkdown/crepe/feature/table';
 import { toolbar as toolbarFeature } from '@milkdown/crepe/feature/toolbar';
 import { languages } from '@codemirror/language-data';
-import { serializerCtx, editorViewCtx, remarkCtx } from '@milkdown/kit/core';
+import { serializerCtx, editorViewCtx, parserCtx, remarkCtx } from '@milkdown/kit/core';
 import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
 import { Decoration, DecorationSet, type EditorView as RichView } from '@milkdown/kit/prose/view';
 import {
@@ -26,7 +26,8 @@ import {
 import { $prose } from '@milkdown/kit/utils';
 import { inlinePiece, literalBlock, preserveBlocks, documentEncoding } from './preservation';
 import { calloutView, pieceTyping } from './piece-editing';
-import { asWritten, configureWriting } from './fidelity';
+import { noteWriting } from './fidelity';
+import { takeVersion } from './take-version';
 import { mermaidPreview } from './mermaid';
 import { embedView, imageAlt, imageOnEmptyLine } from './images';
 import { clipboardOptions } from './clipboard';
@@ -41,7 +42,13 @@ const commentIcon =
   '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/></svg>';
 import type { NoteAuthorship } from '../domain/knowledge';
 import { EditorView, GutterMarker, gutter, ViewPlugin } from '@codemirror/view';
-import { EditorState, Compartment, Transaction } from '@codemirror/state';
+import {
+  EditorSelection as SourceSelection,
+  EditorState,
+  Compartment,
+  Text,
+  Transaction,
+} from '@codemirror/state';
 import { HighlightStyle } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { basicSetup } from 'codemirror';
@@ -53,6 +60,7 @@ import { findAll } from '../domain/find';
 import { findMarks, setFind } from './find';
 import { positionOffset, readingPositions } from './positions';
 import { keepLineEndings, mixedLineEndings } from '../domain/line-diff';
+import { textChanges } from '../domain/text-changes';
 // Crepe's own entry point and its combined stylesheet are flattened bundles that
 // import KaTeX and its fonts unconditionally, so `features: { Latex: false }` —
 // a runtime flag read after bundling — never removed them. Composing the builder
@@ -208,6 +216,14 @@ export interface EditorSelection {
 export interface EditorHandle {
   /** Mirror a save-time metadata change without making it an undo step. */
   replaceSourceHead(before: string, after: string): void;
+  /**
+   * Puts another version of the note in this editor, outside the undo history: the
+   * cursor, the focus and the page stay where they are. `beside` changes what shows
+   * above the text with it. False when the editor is to be made again instead.
+   */
+  take(text: string, beside?: () => void): boolean;
+  /** Gives the focus to the text, at its cursor; false while it is not drawn yet. */
+  focus(): boolean;
   /** Focuses an exact source line while preserving the undo history. */
   focusSourceLine(line: number): boolean;
   getText(): string;
@@ -216,6 +232,16 @@ export interface EditorHandle {
   /** Selects a quoted passage, nearest the line when it occurs more than once; false when absent. */
   reveal(quote: string, line?: number): boolean;
 }
+
+/** The line break a file uses; undefined for one that mixes them, whose lines keep their own. */
+const lineBreakOf = (text: string) =>
+  mixedLineEndings(text)
+    ? undefined
+    : (['\r\n', '\n', '\r'].find((lineBreak) => text.includes(lineBreak)) ?? '\n');
+const lineBreaks = (text: string) => {
+  const lineBreak = lineBreakOf(text);
+  return lineBreak ? EditorState.lineSeparator.of(lineBreak) : [];
+};
 
 /** A piece reads as the text it stands for, so a quote matches the source; another inline leaf as one mark. */
 const leafText = (node: import('@milkdown/kit/prose/model').Node) =>
@@ -410,6 +436,8 @@ export function Editor({
   resolveImageRef.current = resolveImage;
   const initial = useRef(text);
   const snapshot = useRef(() => initial.current);
+  const taking = useRef<EditorHandle['take']>(() => false);
+  const focusing = useRef<() => boolean>(() => false);
   const selecting = useRef<() => EditorSelection | undefined>(() => undefined);
   const revealing = useRef<(quote: string, line?: number) => boolean>(() => false);
   // The find bar reaches the view on show through a stable finder.
@@ -430,6 +458,8 @@ export function Editor({
     ref,
     () => ({
       getText: () => snapshot.current(),
+      take: (text, beside) => taking.current(text, beside),
+      focus: () => focusing.current(),
       replaceSourceHead: (before, after) => {
         const view = source.current;
         if (!view) return;
@@ -486,15 +516,27 @@ export function Editor({
     // Until the saved place is applied (or a navigation or input takes over), the
     // viewport is not the reader's: an empty editor clamps it near the top.
     let applied = !positionKey;
+    // The line that stays where it is in the view while another version of the note takes
+    // this one's place, and while what that version brought is drawn.
+    let held: { line: () => number | undefined; top: number } | undefined;
     const cancelRestore = () => {
       cancelled = true;
       cancelAnimationFrame(frame);
+      held = undefined;
+      away = false;
     };
     const editing = root.current;
+    // The view as `keepPlace` last saw it, without a height behind the vault's home, and
+    // whether the page is still to come back from there to where it was left.
+    let seen = scroller?.getBoundingClientRect();
+    let away = false;
     const onScroll = () => {
       // Once this editor has left the page, its scroller clamps to what remains, and
-      // React may clean the effect up only after that scroll is reported.
+      // React may clean the effect up only after that scroll is reported. A view that has
+      // just grown clamps to the page's end too, and `keep` counts from where it was.
       if (!scroller || !editing.isConnected || !(applied || cancelled)) return;
+      const { height } = scroller.getBoundingClientRect();
+      if (!height || height !== seen!.height) return;
       top = scroller.scrollTop;
       left = scroller.scrollLeft;
     };
@@ -520,22 +562,81 @@ export function Editor({
         }
       });
     };
+    /** Not a number while the note is not on show, so nothing is held. */
+    const topInView = (line: () => number | undefined) => {
+      const view = dead ? undefined : scroller?.getBoundingClientRect();
+      const top = view?.height ? line() : undefined;
+      return top === undefined ? NaN : top - view!.top;
+    };
+    const hold = () => {
+      const moved = held && topInView(held.line) - held.top;
+      if (!moved) return;
+      scroller!.scrollTop += moved;
+      top = scroller!.scrollTop;
+    };
     // While the person writes, what comes or goes above the page (a conflict, an error)
     // leaves the page where it is on screen, so the line being written stays in sight; a
     // line the new room covers comes down to the top of the view.
-    let viewTop = scroller?.getBoundingClientRect().top ?? 0;
-    const keepPlace = new ResizeObserver(() => {
+    const keep = () => {
       if (!scroller) return;
       const view = scroller.getBoundingClientRect();
-      const moved = view.top - viewTop;
-      viewTop = view.top;
-      if (!moved || !editing.contains(document.activeElement)) return;
-      scroller.scrollTop += moved;
+      const moved = view.height && seen!.height ? view.top - seen!.top : 0;
+      seen = view;
+      if (!view.height) {
+        away = true;
+        return;
+      }
+      if (away) {
+        away = false;
+        scroller.scrollTop = top;
+        scroller.scrollLeft = left;
+      }
+      if (!moved || !editing.contains(document.activeElement)) {
+        onScroll();
+        return hold();
+      }
+      // A view that has grown past the end of the page was scrolled back to it.
+      const atEnd = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
+      scroller.scrollTop = Math.max(scroller.scrollTop, atEnd ? top : 0) + moved;
+      if (held) held.top -= moved;
+      hold();
       const selection = getSelection();
       const caret = selection?.rangeCount ? selection.getRangeAt(0).getClientRects()[0] : undefined;
       if (caret && caret.top < view.top) scroller.scrollTop -= view.top - caret.top;
-    });
-    if (scroller) keepPlace.observe(scroller);
+      if (held) held.top = topInView(held.line);
+    };
+    const keepPlace = new ResizeObserver(keep);
+    if (scroller) for (const element of [scroller, editing]) keepPlace.observe(element);
+    // What the editor holds changes without the person having written.
+    let quiet = false;
+    /**
+     * Puts another version in, with `line` where it was in the view: the cursor's line or,
+     * with the cursor out of sight, the one at the top.
+     */
+    const holdPlace = (line: () => number | undefined, change: () => void) => {
+      const place = { line, top: topInView(line) };
+      quiet = true;
+      try {
+        change();
+      } finally {
+        quiet = false;
+      }
+      held = place;
+      hold();
+      // A code block brings its cursor into view a frame after its text changed. An image
+      // takes its room when it has loaded, and `keepPlace` sees it.
+      requestAnimationFrame(keep);
+    };
+    const inSight = (top: number | undefined) => {
+      if (!scroller || top === undefined) return false;
+      const view = scroller.getBoundingClientRect();
+      return top >= view.top && top <= view.bottom;
+    };
+    /** Just inside the top of what is on show, where the text's lines begin. */
+    const topOfSight = (text: HTMLElement) => {
+      const { left } = text.getBoundingClientRect();
+      return { left: left + 1, top: (scroller?.getBoundingClientRect().top ?? 0) + 1 };
+    };
     const cleanPosition = () => {
       keepPlace.disconnect();
       cancelRestore();
@@ -546,8 +647,9 @@ export function Editor({
     if (mode === 'source') {
       // A file that mixes CRLF and LF shows each of its line breaks as one, and
       // every line keeps its own ending when it is written back.
-      const mixed = mixedLineEndings(initial.current);
+      let mixed = mixedLineEndings(initial.current);
       const written = (value: string) => (mixed ? keepLineEndings(initial.current, value) : value);
+      const endings = new Compartment();
       let jumped = false;
       const view = new EditorView({
         parent: root.current,
@@ -556,17 +658,7 @@ export function Editor({
           extensions: [
             EditorState.readOnly.of(readOnly),
             EditorView.editable.of(!readOnly),
-            mixed
-              ? []
-              : EditorState.lineSeparator.of(
-                  initial.current.includes('\r\n')
-                    ? '\r\n'
-                    : initial.current.includes('\n')
-                      ? '\n'
-                      : initial.current.includes('\r')
-                        ? '\r'
-                        : '\n',
-                ),
+            endings.of(lineBreaks(initial.current)),
             sourceTheme,
             gutter({
               class: 'cm-authorship',
@@ -589,7 +681,7 @@ export function Editor({
                 navigation.current.onJumpLeft?.();
               }
               if (!update.docChanged) return;
-              change.current(written(update.state.sliceDoc()));
+              if (!quiet) change.current(written(update.state.sliceDoc()));
               if (update.state.field(findMarks).query) foundChanged.current();
             }),
           ],
@@ -605,6 +697,47 @@ export function Editor({
         });
       restoreScroll(view.scrollDOM);
       snapshot.current = () => written(view.state.sliceDoc());
+      focusing.current = () => {
+        view.focus();
+        return true;
+      };
+      taking.current = (text, beside) => {
+        const next = text.split(lineBreakOf(text) ?? /\r\n?|\n/).join('\n');
+        const changes = view.state.changes(
+          textChanges(view.state.doc.toString(), next).map(({ insert, ...range }) => ({
+            ...range,
+            insert: Text.of(insert.split('\n')),
+          })),
+        );
+        // After the words before it, or at the start of a line before those after it.
+        const moved = (at: number) => {
+          const line = view.state.doc.lineAt(at);
+          return changes.mapPos(at, at > line.from || !line.length ? -1 : 1);
+        };
+        const { ranges, main, mainIndex } = view.state.selection;
+        let at = main.head;
+        const line = () => view.coordsAtPos(Math.min(at, view.state.doc.length))?.top;
+        if (!inSight(line())) {
+          const { left, top } = topOfSight(view.contentDOM);
+          at = view.posAtCoords({ x: left, y: top }, false);
+        }
+        holdPlace(line, () => {
+          beside?.();
+          at = moved(at);
+          initial.current = text;
+          mixed = mixedLineEndings(text);
+          view.dispatch({
+            changes,
+            selection: SourceSelection.create(
+              ranges.map(({ anchor, head }) => SourceSelection.range(moved(anchor), moved(head))),
+              mainIndex,
+            ),
+            effects: endings.reconfigure(lineBreaks(text)),
+            annotations: Transaction.addToHistory.of(false),
+          });
+        });
+        return true;
+      };
       selecting.current = () => {
         const { from, to } = view.state.selection.main;
         if (from === to) return undefined;
@@ -697,7 +830,10 @@ export function Editor({
           innerLeft: view.scrollDOM.scrollLeft,
         });
         cleanPosition();
+        dead = true;
         source.current = null;
+        taking.current = () => false;
+        focusing.current = () => false;
         selecting.current = () => undefined;
         revealing.current = () => false;
         finding.current = noFinder;
@@ -707,11 +843,14 @@ export function Editor({
     // Give each asynchronous Crepe lifecycle its own root (including React cleanup).
     const element = document.createElement('div');
     root.current.append(element);
-    const encoding = documentEncoding(initial.current);
-    const writer = markdownWriter<import('@milkdown/kit/prose/model').Node>(
-      initial.current,
-      encoding.restore,
-    );
+    type Doc = import('@milkdown/kit/prose/model').Node;
+    let encoding = documentEncoding(initial.current);
+    let writer = markdownWriter<Doc>(initial.current, encoding.restore);
+    const writing = noteWriting(encoding.body);
+    // The document as the note was opened, or as another version of it was taken in.
+    let opened: Doc | undefined;
+    // The selection a version was taken in with, for the frame after.
+    let placed: import('@milkdown/kit/prose/state').Selection | undefined;
     const written = (ctx: import('@milkdown/kit/ctx').Ctx) =>
       writer.text(ctx.get(editorViewCtx).state.doc, ctx.get(serializerCtx));
     // A plain click in an editor puts the cursor in the link's text, so following it
@@ -826,7 +965,7 @@ export function Editor({
       .config((ctx) => {
         // An edit writes the note as the note already does: lists, dividers,
         // headings, fences and escapes only where Markdown needs them.
-        configureWriting(ctx, encoding.body);
+        writing.configure(ctx);
         ctx.update(codeBlockConfig.key, (config) => ({
           ...config,
           // Crepe installs basicSetup unconditionally. Move that bundle into a
@@ -862,7 +1001,7 @@ export function Editor({
       .use(literalBlock)
       .use(inlinePiece)
       .use(imageAlt)
-      .use(asWritten(encoding.body))
+      .use(writing.plugins)
       .use(imageOnEmptyLine)
       .use(embedView(() => resolveImageRef.current))
       .use(literalView)
@@ -889,11 +1028,19 @@ export function Editor({
             if (ready && !dead) change.current(written(ctx));
           };
           return new Plugin({
+            // Crepe's list item, a frame after it is drawn, puts back the selection of that
+            // moment. One drawn for a version taken in leaves the cursor of who writes on.
+            filterTransaction: (tr, state) =>
+              !placed ||
+              tr.docChanged ||
+              !tr.selectionSet ||
+              !tr.selection.eq(placed) ||
+              state.selection.eq(placed),
             view: () => ({
               update: (view, previous) => {
                 // Check the document itself. Keymaps, checkboxes and block controls
                 // can all change it without a corresponding text input event.
-                if (!ready || dead || view.state.doc.eq(previous.doc)) return;
+                if (!ready || dead || quiet || view.state.doc.eq(previous.doc)) return;
                 if (!writer.slow) publish();
                 else {
                   clearTimeout(pending);
@@ -922,6 +1069,7 @@ export function Editor({
             // document. A later selection or copy must not turn it into an edit.
             view.dispatch(view.state.tr.setMeta('addToHistory', false));
             writer.open(view.state.doc);
+            opened = view.state.doc;
           });
           ready = true;
           crepe.setReadonly(readOnly);
@@ -974,6 +1122,71 @@ export function Editor({
             });
           });
           restoreScroll();
+          focusing.current = () => {
+            crepe.editor.action((ctx) => ctx.get(editorViewCtx).focus());
+            return true;
+          };
+          taking.current = (text, beside) => {
+            try {
+              crepe.editor.action((ctx) => {
+                const view = ctx.get(editorViewCtx);
+                // The line to hold: the cursor's, which a code block being written in draws
+                // itself, or with the cursor out of sight the one at the top.
+                const code = [...codeBlocks.current].find((block) => block.hasFocus);
+                let at: number | undefined = view.state.selection.head;
+                const topAt = () =>
+                  at === undefined
+                    ? undefined
+                    : view.coordsAtPos(Math.min(at, view.state.doc.content.size)).top;
+                const topInCode = () => {
+                  const { parentOffset } = view.state.selection.$head;
+                  return code!.dom.isConnected
+                    ? code!.coordsAtPos(Math.min(parentOffset, code!.state.doc.length))?.top
+                    : undefined;
+                };
+                const cursor = inSight(code ? topInCode() : topAt());
+                if (!cursor) at = view.posAtCoords(topOfSight(view.dom))?.pos;
+                const line = code && cursor ? topInCode : topAt;
+                const now = written(ctx);
+                if (text === now) return holdPlace(line, () => beside?.());
+                const parse = ctx.get(parserCtx);
+                const version = documentEncoding(text);
+                const next = parse(version.body);
+                const file =
+                  view.state.doc === opened ? undefined : parse(documentEncoding(now).body);
+                const transaction = takeVersion(view.state, next, file);
+                holdPlace(line, () => {
+                  beside?.();
+                  const focused = element.contains(document.activeElement);
+                  view.dispatch(transaction);
+                  const { selection } = view.state;
+                  placed = selection;
+                  requestAnimationFrame(() => (placed = undefined));
+                  if (cursor) at = selection.head;
+                  else if (at !== undefined) at = transaction.mapping.map(at);
+                  if (code?.hasFocus)
+                    code.dispatch({
+                      selection: {
+                        anchor: selection.$anchor.parentOffset,
+                        head: selection.$head.parentOffset,
+                      },
+                    });
+                  // What was being written in is gone: the text around it takes the focus.
+                  else if (focused && !element.contains(document.activeElement)) view.focus();
+                });
+                initial.current = text;
+                encoding = version;
+                writer = markdownWriter<Doc>(text, version.restore);
+                opened = view.state.doc;
+                writer.open(opened);
+                writing.reopen(version.body, opened, next.childCount);
+                if (richFindKey.getState(view.state)?.query) foundChanged.current();
+              });
+              return true;
+            } catch {
+              return false;
+            }
+          };
           const markdown = () => snapshot.current().replace(/\r\n/g, '\n');
           selecting.current = () =>
             crepe.editor.action((ctx) => {
@@ -1114,6 +1327,8 @@ export function Editor({
       cleanPosition();
       cancelAnimationFrame(settle);
       dead = true;
+      taking.current = () => false;
+      focusing.current = () => false;
       selecting.current = () => undefined;
       revealing.current = () => false;
       finding.current = noFinder;

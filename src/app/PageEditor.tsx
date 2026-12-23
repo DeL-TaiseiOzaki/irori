@@ -6,6 +6,7 @@ import {
   type ComponentProps,
   type Ref,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { Editor, type EditorHandle } from '../editor/Editor';
 import {
   blankLinesAfterHead,
@@ -17,12 +18,21 @@ import {
 import { PageProperties } from './PageProperties';
 import { baseName } from '../domain/paths';
 
-export interface PageEditorHandle extends Omit<EditorHandle, 'replaceSourceHead'> {
+export interface PageEditorHandle extends Omit<EditorHandle, 'replaceSourceHead' | 'take'> {
+  /** Puts another version of the file in the editor that is there, as `EditorHandle.take`. */
+  take(text: string): boolean;
   /**
    * Names the person as the last to change the page, in the editor's own text,
    * and returns the text to save. Undefined when nothing is to be stamped.
    */
   stamp?(): string | undefined;
+}
+
+/** A page's frontmatter and body; the blank lines between stay with the first, as they are. */
+function pageParts(text: string) {
+  const whole = splitPage(text);
+  const gap = blankLinesAfterHead(whole);
+  return { ...whole, head: whole.head + gap, body: whole.body.slice(gap.length), gap };
 }
 
 /**
@@ -54,23 +64,18 @@ export function PageEditor({
 }) {
   const inner = useRef<EditorHandle>(null);
   // Split once: only the first text is used, and a long page is not split on every keystroke.
-  const [initialPage] = useState(() => {
-    const whole = splitPage(text);
-    // The blank lines after the frontmatter stay with it, as the person left them.
-    const gap = blankLinesAfterHead(whole);
-    return { ...whole, head: whole.head + gap, body: whole.body.slice(gap.length), gap };
-  });
+  const [initialPage] = useState(() => pageParts(text));
   const initial = useRef(initialPage);
-  // A BOM before a page without frontmatter stays with the body; no head is added there.
-  const split = page && mode === 'rich' && !(initial.current.bom && !initial.current.head);
+  const splits = ({ bom, head }: typeof initialPage) => page && mode === 'rich' && !(bom && !head);
+  const split = splits(initial.current);
   const head = useRef(split ? initial.current.head : '');
   const [yaml, setYaml] = useState(split ? initial.current.yaml : undefined);
   const declared = useRef(properties);
   declared.current = properties;
   const change = useRef(onChange);
   change.current = onChange;
-  const headLines = head.current.split('\n').length - 1;
-  const inHead = !!searchTarget && split && searchTarget.line <= headLines;
+  const headLines = () => head.current.split('\n').length - 1;
+  const inHead = !!searchTarget && split && searchTarget.line <= headLines();
 
   const whole = () => {
     const body = inner.current?.getText() ?? (split ? initial.current.body : text);
@@ -90,11 +95,25 @@ export function PageEditor({
       // Lines count from the top of the file; in the rich view the editor holds only the body.
       selection: () => {
         const selected = inner.current?.selection();
-        return selected?.line ? { ...selected, line: selected.line + headLines } : selected;
+        return selected?.line ? { ...selected, line: selected.line + headLines() } : selected;
       },
       reveal: (quote, line) =>
-        inner.current?.reveal(quote, line && line > headLines ? line - headLines : undefined) ??
+        inner.current?.reveal(quote, line && line > headLines() ? line - headLines() : undefined) ??
         false,
+      focus: () => inner.current?.focus() ?? false,
+      take: (text) => {
+        if (!inner.current) return false;
+        const parts = pageParts(text);
+        // A BOM before a page without frontmatter stays with the body; no head is added there.
+        if (splits(parts) !== split) return false;
+        if (!split) return inner.current.take(text);
+        return inner.current.take(parts.body, () => {
+          initial.current = parts;
+          head.current = parts.head;
+          // Drawn with the text, so the line being read keeps its place under the properties.
+          flushSync(() => setYaml(parts.yaml));
+        });
+      },
       stamp: () => {
         const current = declared.current;
         if (!page || readOnly || !current?.declaration || !current.actor) return undefined;
@@ -113,7 +132,7 @@ export function PageEditor({
         return after;
       },
     }),
-    [page, mode, readOnly, split, headLines],
+    [page, mode, readOnly, split],
   );
   // A search hit inside the frontmatter is on show in the properties above.
   useEffect(() => {
@@ -132,7 +151,7 @@ export function PageEditor({
       restorePosition={!searchTarget}
       searchTarget={
         split && searchTarget && !inHead
-          ? { ...searchTarget, line: searchTarget.line - headLines }
+          ? { ...searchTarget, line: searchTarget.line - headLines() }
           : inHead
             ? undefined
             : searchTarget

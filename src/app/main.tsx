@@ -850,7 +850,9 @@ function App() {
     [mode, setMode] = useState<'rich' | 'source' | 'table' | 'preview'>('rich'),
     [external, setExternal] = useState<Document>(),
     // The version a restored draft was written on, while it stands over another one.
-    [writtenOn, setWrittenOn] = useState<string>();
+    [writtenOn, setWrittenOn] = useState<string>(),
+    // Counts the versions of notes shown: one from outside comes into the editor that is there.
+    [versions, setVersions] = useState(0);
   // Each vault's stage columns and their tabs (ADR 052). The focused column's file on
   // show is `doc`; the other columns show theirs as read.
   const [stages, setStages] = useState<Record<string, StageSet>>({});
@@ -1074,7 +1076,7 @@ function App() {
   // again whenever a note is loaded so an edited declaration takes effect.
   const propertiesRead = useResource(() => host.pageProperties(doc!.scopeId), [doc?.scopeId], {
     enabled: !!doc && !doc.cloud,
-    refresh: editorKey,
+    refresh: versions,
   });
   // The brain's top level, shared by its three sections and the vault agent's Schema line.
   const rootsRead = useResource(() => host.entries(active!.scopeId, ''), [active?.scopeId], {
@@ -1643,6 +1645,7 @@ function App() {
     openingText.current = next.text;
     kept.current = { draft: next.draft, done: Promise.resolve() };
     setChangesOpen(false);
+    remakeEditor();
     showVersion({ ...next, draft: unsavedDraft(next.draft, next.text) });
     setSearchTarget(navigation);
     setMode(
@@ -1659,12 +1662,19 @@ function App() {
       [next.scopeId]: place(all[next.scopeId] ?? firstStage, next.path, column),
     }));
   }
+  /** The next render draws the editor anew; the one on show answers for its note no more. */
+  function remakeEditor() {
+    editor.current = null;
+    setEditorKey((k) => k + 1);
+  }
   /**
    * Shows a version of the open note, which keeps its original review baseline: with the
    * version's own words, or with a draft's written on another one (`base`), which leaves
-   * the two to be settled as any conflict.
+   * the two to be settled as any conflict. The editor on show takes the words where it
+   * is, so the person writes on from the same place.
    */
   function showVersion(version: Document, words = version.text, base?: string) {
+    if (editor.current && !editor.current.take(words)) remakeEditor();
     const conflict = base === undefined ? undefined : version;
     reconciliation.current++;
     clearNoteError();
@@ -1674,7 +1684,7 @@ function App() {
     setBuffer(words);
     setExternal(conflict);
     setWrittenOn(base);
-    setEditorKey((k) => k + 1);
+    setVersions((count) => count + 1);
     // The stage's save state shows what this document is; the status bar stays quiet.
     setStatus('');
   }
@@ -1720,6 +1730,7 @@ function App() {
     if (!doc) return;
     const edit = keptDraft(doc, editor.current?.getText() ?? buffer, writtenOn);
     showVersion({ ...disk, draft: unsavedDraft(edit, disk.text) });
+    backToText();
     void keepDraft();
     // The file may have changed again since that version was read.
     void reconcile();
@@ -1735,6 +1746,7 @@ function App() {
     const { text, baseHash, earlier } = doc.draft;
     showVersion({ ...doc, draft: earlier }, text, baseHash === doc.hash ? undefined : baseHash);
     if (mode === 'table' || mode === 'preview') setMode('source');
+    else backToText();
     void reconcile();
   }
   function discardDraft() {
@@ -1743,7 +1755,17 @@ function App() {
     const next = { ...doc, draft: doc.draft.earlier };
     current.current = { ...current.current, doc: next };
     setDoc(next);
+    if (!next.draft) backToText();
     void keepDraft(editor.current?.getText());
+  }
+  /**
+   * The bar over the note goes away once it is answered: the text takes the focus the
+   * bar had, and the line at its cursor stays where it is on the screen.
+   */
+  function backToText() {
+    const held = document.activeElement;
+    if (!held || held === document.body || held.closest('.conflict, .draft-hint'))
+      editor.current?.focus();
   }
   /** Leaves the editor empty: the focused column shows the vault's home. */
   function unload() {
@@ -1827,7 +1849,24 @@ function App() {
     // A restore may have cloned the irori agent's folder or written its files.
     setYouRevision((value) => value + 1);
   }
-  async function reconcile() {
+  // The field in the note where an IME's text stands open.
+  const composed = useRef<Element>(undefined);
+  useEffect(() => {
+    const track = (event: CompositionEvent) => {
+      const field = event.target as Element;
+      composed.current =
+        event.type === 'compositionstart' && field.closest('.document-scroll') ? field : undefined;
+    };
+    window.addEventListener('compositionstart', track, true);
+    window.addEventListener('compositionend', track, true);
+    return () => {
+      window.removeEventListener('compositionstart', track, true);
+      window.removeEventListener('compositionend', track, true);
+    };
+  }, []);
+  const composing = () => !!composed.current?.contains(document.activeElement);
+  /** Takes in the version of the note on show that is on disk; `seen` is the one the last read found. */
+  async function reconcile(seen?: string): Promise<false | undefined> {
     const generation = ++reconciliation.current;
     if (organizing.current) return;
     if (saving.current) await saving.current;
@@ -1849,6 +1888,16 @@ function App() {
       clearNoteError('read');
       const { doc, buffer, external } = current.current;
       if (disk.hash !== (external ?? doc).hash) {
+        // An empty file is most likely one being written, and a change around the text an
+        // IME holds open would break it off: the version is read again a moment later.
+        if ((!disk.text && disk.hash !== seen) || composing()) {
+          let open: boolean;
+          do {
+            open = composing();
+            await new Promise((done) => setTimeout(done, disk.text ? 50 : 300));
+          } while (open);
+          return generation === reconciliation.current ? reconcile(disk.hash) : undefined;
+        }
         const latest = editor.current?.getText() ?? buffer;
         if (external || latest !== doc.text) {
           setBuffer(latest);
@@ -2071,6 +2120,7 @@ function App() {
             external: undefined,
             writtenOn: undefined,
           };
+          if (reviewed) backToText();
           setExternal(undefined);
           setWrittenOn(undefined);
           setDoc(next);
