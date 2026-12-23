@@ -45,7 +45,19 @@ Get the installer from the **[download site](https://del-taiseiozaki.github.io/i
 | **Windows 11** (x64) | Installer `.exe` |
 | **macOS** (Apple silicon) | Disk image `.dmg` |
 
-- irori is a **testing preview** without a distribution signature.
+To install without a security prompt, run one line instead. It fetches the same file and installs it only if its SHA-256 matches.
+
+```powershell
+# Windows (PowerShell)
+irm https://irori-ai.com/install.ps1 | iex
+```
+
+```sh
+# Mac (Terminal)
+curl -fsSL https://irori-ai.com/install.sh | sh
+```
+
+- irori is a **testing preview** without a distribution signature, so the system asks about a browser download.
   - Windows warns that the publisher cannot be verified.
   - macOS blocks the first launch. Open **System Settings → Privacy & Security** and press **Open Anyway** once.
 - Once installed, irori tells you when a new version is out. Press **Update and restart** to update.

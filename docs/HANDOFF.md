@@ -11,6 +11,11 @@ requests are on GitHub and are not listed here.
 
 ## For the owner
 
+- **Signing** (asked 2026-12-24): the install commands avoid the security prompt;
+  the browser download still meets it. Waiting for the owner: joining the Apple
+  Developer Program for the Mac, and whether Windows goes through the Microsoft
+  Store. [DISTRIBUTION](DISTRIBUTION.md#installing-without-a-security-prompt)
+  compares the routes.
 - **Merged branches stay on GitHub.** The repository holds over a hundred
   branches, most of them merged; agents here may not delete a branch there. The
   repository setting **Automatically delete head branches** would remove each

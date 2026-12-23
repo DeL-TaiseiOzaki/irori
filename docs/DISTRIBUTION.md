@@ -147,6 +147,43 @@ unchanged.
 An installation older than 0.1.29 cannot update itself; its next version has to
 be installed once from the website.
 
+## Installing without a security prompt
+
+On 2026-12-24 the owner asked that installing irori on Windows and Mac no longer
+meet a security prompt. Two things raise it: the package has no distribution
+signature, and a browser marks what it downloads (`Zone.Identifier` on Windows,
+`com.apple.quarantine` on the Mac). SmartScreen and Gatekeeper act on marked files.
+
+**Now: install commands.** The download page, the guide and the READMEs offer:
+
+```sh
+irm https://irori-ai.com/install.ps1 | iex       # Windows, in PowerShell
+curl -fsSL https://irori-ai.com/install.sh | sh  # Mac, in Terminal
+```
+
+Neither `irm` nor `curl` adds the mark, as with in-app updates. `website/install.ts`
+writes both scripts into every website build from `website/releases.json`, so
+they name the release the page offers and the SHA-256 GitHub lists for it, and
+install nothing that does not match. They refuse to run over an open irori and,
+on the Mac, keep the installed copy when anything fails. They remove no mark and
+change no system setting. **Try the install commands** (`install-commands.yml`)
+runs both on real Windows and Mac runners against the published preview. Windows
+Smart App Control checks unmarked files too and can still block an unsigned irori.
+
+**Still prompting: the browser download.** What would end it, as checked on
+2026-12-24:
+
+| Platform | Route | Effect | Needs from the owner |
+| --- | --- | --- | --- |
+| Mac | Developer ID and notarization | The block goes; macOS still asks once whether to open an app from the internet | [Apple Developer Program](https://developer.apple.com/jp/support/enrollment/), USD 99 a year, open to an individual |
+| Windows | Microsoft Store, as MSIX | [No SmartScreen prompt](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options); the Store signs it | A free developer account. irori needs an MSIX package, updates through the Store, and a check that CLIs it starts still reach the real `AppData` |
+| Windows | A code signing certificate, OV or EV | Names the publisher, but [SmartScreen still warns](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) until reputation builds: "several weeks and hundreds of clean installs" | An annual certificate |
+| Windows | Azure Artifact Signing | As a certificate | [Organizations in Japan qualify; individuals there do not](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart) |
+| Windows | SignPath Foundation, free for open source | As a certificate | Its [terms](https://signpath.org/terms) exclude proprietary components, and irori ships the Claude Agent SDK, which is not open source |
+
+Developer ID signing also has to restore the hardened runtime
+([PACKAGING](PACKAGING.md)), and gives the Mac one identity across versions.
+
 ## Owner-authorized Mac testing preview
 
 Assets: [Mac and Windows testing prerelease 0.1.5](https://github.com/DeL-TaiseiOzaki/irori/releases/tag/v0.1.5-preview.2), recorded in [0.1.5 preview.2 notes](releases/0.1.5-preview.2.md).

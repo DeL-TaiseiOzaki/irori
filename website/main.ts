@@ -5,11 +5,15 @@ const platforms = [
     id: 'windows-x64',
     title: 'Windows',
     detail: 'Windows 11 · x64',
+    terminal: 'PowerShell',
+    command: 'irm https://irori-ai.com/install.ps1 | iex',
   },
   {
     id: 'macos-arm64',
     title: 'macOS',
     detail: 'Apple silicon',
+    terminal: 'Terminal',
+    command: 'curl -fsSL https://irori-ai.com/install.sh | sh',
   },
 ] as const;
 type PlatformId = (typeof platforms)[number]['id'];
@@ -68,6 +72,39 @@ for (const platform of platforms) {
   }
   container.append(card);
 }
+
+// The commands install the same files without a browser download, which is what Windows and
+// macOS stop while irori has no distribution signature (website/install.ts).
+const commands = document.querySelector<HTMLUListElement>('#install-commands')!;
+for (const platform of platforms) {
+  if (!release.downloads[platform.id]) continue;
+  const row = document.createElement('li');
+  row.dataset.platform = platform.id;
+  const label = document.createElement('span');
+  label.className = 'install-label';
+  label.textContent = `${platform.title} · ${platform.terminal}`;
+  const command = document.createElement('code');
+  command.textContent = platform.command;
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'button small ghost';
+  copy.textContent = 'Copy';
+  copy.setAttribute('aria-label', `Copy the ${platform.title} command`);
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(platform.command);
+      copy.textContent = 'Copied';
+    } catch {
+      // Without clipboard access the command is selected, ready for the keyboard.
+      getSelection()?.selectAllChildren(command);
+      copy.textContent = 'Selected';
+    }
+    setTimeout(() => (copy.textContent = 'Copy'), 2000);
+  });
+  row.append(label, command, copy);
+  commands.append(row);
+}
+document.querySelector<HTMLElement>('#install')!.hidden = !commands.children.length;
 
 if (release.version && Object.values(release.downloads).some(Boolean)) {
   document.querySelector('#release-status')!.textContent =

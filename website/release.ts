@@ -14,6 +14,8 @@ function isPlainHttps(value: string) {
 const artifact = z.object({
   url: z.string().url().refine(isPlainHttps, 'Installer URLs must use HTTPS without credentials'),
   size: z.string().min(1),
+  // The install commands check the file they download against this (website/install.ts).
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
 });
 export const releaseSchema = z
   .object({
@@ -48,4 +50,5 @@ export const releaseSchema = z
       ),
     'Installer extension must match its platform',
   );
+export type Release = z.infer<typeof releaseSchema>;
 export const release = releaseSchema.parse(data);

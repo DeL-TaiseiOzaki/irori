@@ -14,19 +14,37 @@ Windows ARM と Intel Mac の配布版はありません。Linux では[ソー�
 
 ## Windows に入れる
 
+PowerShell で次の1行を実行します。警告は出ず、インストールが終わると irori が開きます。
+
+```powershell
+irm https://irori-ai.com/install.ps1 | iex
+```
+
+ブラウザから入れることもできます。
+
 1. [ダウンロードサイト](https://irori-ai.com/#download)で Windows 版を入手します。
 2. `.exe` を開き、インストールを進めます。
 3. スタートメニューから irori を開きます。
 
-現在の検証版は未署名です。SmartScreen が表示された場合は、配布元を確認して **詳細情報 → 実行** を選びます。
+現在の検証版は未署名のため、ブラウザから入れると SmartScreen が表示されることがあります。その場合は、配布元を確認して **詳細情報 → 実行** を選びます。Windows の**スマート アプリ コントロール**がオンのパソコンでは、どちらの方法でも止められることがあります。
 
 ## Mac に入れる
+
+ターミナルで次の1行を実行します。警告は出ず、Applications に入った irori が開きます。
+
+```sh
+curl -fsSL https://irori-ai.com/install.sh | sh
+```
+
+ブラウザから入れることもできます。
 
 1. [ダウンロードサイト](https://irori-ai.com/#download)で Apple Silicon 版を入手します。
 2. `.dmg` を開き、irori を **Applications** に移します。
 3. Applications から irori を開きます。
 
 初回の起動が止められた場合は、**システム設定 → プライバシーとセキュリティ → このまま開く** を選びます。
+
+どちらのコマンドも、ダウンロードサイトと同じファイルを取得し、公開時の SHA-256 と一致したときだけインストールします。
 
 ## Git と AI を準備する
 

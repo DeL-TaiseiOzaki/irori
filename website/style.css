@@ -481,6 +481,52 @@ section {
   font-size: 13px;
   color: var(--tx-2);
 }
+.install {
+  max-width: 740px;
+  margin: 52px auto 0;
+  text-align: center;
+}
+.install h3 {
+  font-size: 20px;
+  font-weight: var(--font-weight-semibold);
+}
+.install p {
+  margin: 10px 0 0;
+  font-size: 14px;
+  color: var(--tx-2);
+}
+.install ul {
+  list-style: none;
+  margin: 20px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.install li {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 10px 10px 16px;
+  border: var(--border-width) solid var(--hair);
+  border-radius: var(--radius-container);
+  background: var(--bg);
+  text-align: left;
+}
+.install-label {
+  font-size: 14px;
+  color: var(--tx-2);
+}
+.install code {
+  overflow-x: auto;
+  padding: 0;
+  background: none;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.install .button {
+  min-width: 84px;
+}
 .release-links {
   display: flex;
   flex-wrap: wrap;
@@ -665,6 +711,13 @@ details p {
   .steps,
   .downloads {
     grid-template-columns: 1fr;
+  }
+  .install li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .install code {
+    grid-column: 1 / -1;
+    grid-row: 2;
   }
   .download-section {
     margin-top: 100px;
