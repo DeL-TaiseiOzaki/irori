@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { StageView } from './StageView';
 import { Crumbs } from './NoteBar';
-import type { Document, Space } from '../domain/types';
+import { agentNames, type Document, type Space } from '../domain/types';
 import type {
   KnowledgeHistory,
   SourceVersion,
@@ -87,7 +87,7 @@ export function KnowledgePanel({
   );
   const visibleRuns = history.runs.filter(
     (run) =>
-      matches(run.id, run.agent) ||
+      matches(run.id, run.agent, agentNames[run.agent]) ||
       run.sources.some(matchesSource) ||
       visibleArtifacts.some((item) => item.runId === run.id),
   );
@@ -159,7 +159,8 @@ export function KnowledgePanel({
             {visibleRuns.map((run) => (
               <details key={run.id} id={`run-${run.id}`}>
                 <summary>
-                  {new Date(run.createdAt).toLocaleString(displayLocale())} · {run.agent} ·{' '}
+                  {new Date(run.createdAt).toLocaleString(displayLocale())} ·{' '}
+                  {agentNames[run.agent]} ·{' '}
                   {run.outcome
                     ? runStateWords(outcomeState(run.outcome))
                     : t('完了記録なし', 'No completion recorded')}
