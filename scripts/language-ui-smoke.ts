@@ -76,9 +76,10 @@ async function chooseLanguage(page: Page, name: string, trigger: RegExp) {
     .getByRole('button', { name: /^(言語とテーマ|Language and theme)$/ })
     .click();
   await page.getByRole('radio', { name, exact: true }).check();
+  // The theme's tile shows a short name, and keeps the full one as its tooltip (ADR 055).
   if (name === 'English')
     await expect(
-      page.locator('.settings-tile').filter({ hasText: 'Match system' }),
+      page.locator('.settings-choices.theme .settings-tile').filter({ hasText: /^System$/ }),
     ).toHaveAttribute('title', 'Match system');
   await page.keyboard.press('Escape');
 }

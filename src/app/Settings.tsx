@@ -88,7 +88,7 @@ const themeLabels: Record<Theme, () => string> = {
 
 /** What a theme's choice shows; its name stays the full label, kept as its tooltip. */
 const themeChoiceLabels: Partial<Record<Theme, () => string>> = {
-  system: () => t('システム', 'Match system'),
+  system: () => t('システム', 'System'),
 };
 
 const fontLabels: Record<MarkdownFont, () => string> = {
