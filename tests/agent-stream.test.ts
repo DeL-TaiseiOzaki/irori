@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { AgentService, itemStart, ownCodexNotice } from '../src/agents/service';
+import { AgentService, itemEnd, itemStart, ownCodexNotice } from '../src/agents/service';
 import { FileService } from '../src/host/files';
 import type { AgentEvent } from '../src/domain/types';
 
@@ -77,8 +77,10 @@ test(
     assert.equal(new Set(second.map((event) => event.id)).size, 1);
     assert.equal(first.map((event) => event.text).join(''), expected('first'));
     assert.equal(second.map((event) => event.text).join(''), expected('second'));
-    // The started item is stored without the diff its completion carries.
+    // The started item is stored without the diff its completion carries, named as
+    // Claude Code names its tool of the same kind.
     assert.equal(tools[0].call, 'change-1');
+    assert.equal(tools[0].text, 'Edit');
     assert.doesNotMatch(tools[0].details!, /diff/);
     assert.match(tools[0].details!, /"path":"note.md"/);
     assert.match(tools[1].details!, /\+new/);
@@ -130,6 +132,26 @@ test('What item/started keeps of an item: everything but its output and diffs', 
     }),
     { type: 'mcpToolCall', id: 'm', server: 's', tool: 't', arguments: { a: 1 } },
   );
+});
+
+test('What item/completed keeps of an item: all of it, its outputs last', () => {
+  const kept = itemEnd({
+    type: 'commandExecution',
+    id: 'c',
+    command: 'ls',
+    aggregatedOutput: 'files',
+    exitCode: 2,
+    status: 'failed',
+  });
+  assert.deepEqual(Object.keys(kept), [
+    'type',
+    'id',
+    'command',
+    'exitCode',
+    'status',
+    'aggregatedOutput',
+  ]);
+  assert.equal(kept.aggregatedOutput, 'files');
 });
 
 // A stand-in whose turn ends while it still runs, and that writes more words as it

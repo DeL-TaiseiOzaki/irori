@@ -12,6 +12,7 @@ import {
 } from 'react';
 import type { AgentAnswers, AgentEvent, Question, RequestDecision, Space } from '../domain/types';
 import { answerSummary, questionsAnswered } from '../domain/questions';
+import { stepView } from '../domain/agent-steps';
 import { MessageAttachments } from './Attachments';
 import { agentNames } from '../domain/types';
 import {
@@ -349,16 +350,18 @@ export function AgentRequest({
           }}
         />
       ))}
-      <details
-        className="request-details"
-        // Opened, the details push the buttons down: they stay where they can be pressed.
-        onToggle={(e) => {
-          if (e.currentTarget.open) actions.current?.scrollIntoView({ block: 'nearest' });
-        }}
-      >
-        <summary>{t('操作の詳細', 'Operation details')}</summary>
-        <pre>{event.details}</pre>
-      </details>
+      {event.details && event.details !== target && (
+        <details
+          className="request-details"
+          // Opened, the details push the buttons down: they stay where they can be pressed.
+          onToggle={(e) => {
+            if (e.currentTarget.open) actions.current?.scrollIntoView({ block: 'nearest' });
+          }}
+        >
+          <summary>{t('操作の詳細', 'Operation details')}</summary>
+          <pre>{event.details}</pre>
+        </details>
+      )}
       <div className="request-actions" ref={actions}>
         <Button
           label={questions ? t('回答しない', 'Decline') : t('拒否', 'Deny')}
@@ -395,7 +398,11 @@ const Step = memo(function Step({
   brain?: Space;
 }) {
   useLanguage();
-  const target = useMemo(() => eventTarget(event.details), [event.details]);
+  const view = useMemo(() => stepView(event, result), [event, result]);
+  const exit =
+    view.exitCode === undefined
+      ? ''
+      : t(` · 終了コード ${view.exitCode}`, ` · exit code ${view.exitCode}`);
   return (
     <details className="step">
       <summary>
@@ -405,21 +412,21 @@ const Step = memo(function Step({
           className={running ? 'step-icon running' : 'step-icon'}
         />
         {brain && <BrainTile space={brain} size={14} className="step-brain" />}
-        <span className="step-verb">{event.text}</span>
-        {target && <span className="step-target">{target}</span>}
+        <span className="step-verb">{view.verb}</span>
+        {view.target && <span className="step-target">{view.target}</span>}
       </summary>
-      <pre>{event.details}</pre>
-      {result && (
+      {view.call && <pre>{view.call}</pre>}
+      {(result || view.output !== undefined || exit) && (
         <>
           <small className="step-result">
-            {result.cut
+            {result?.cut
               ? t(
-                  `結果（保存は先頭 1 MiB / ${(result.cut / 1048576).toFixed(1)} MiB）`,
-                  `Result (first 1 MiB of ${(result.cut / 1048576).toFixed(1)} MiB kept)`,
+                  `結果（保存は先頭 1 MiB / ${(result.cut / 1048576).toFixed(1)} MiB）${exit}`,
+                  `Result (first 1 MiB of ${(result.cut / 1048576).toFixed(1)} MiB kept)${exit}`,
                 )
-              : t('結果', 'Result')}
+              : t(`結果${exit}`, `Result${exit}`)}
           </small>
-          <pre>{result.details}</pre>
+          {view.output && <pre>{view.output}</pre>}
         </>
       )}
     </details>

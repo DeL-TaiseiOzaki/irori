@@ -34,7 +34,7 @@ import { t } from '../domain/i18n';
 import { clipEnd } from '../domain/clip-text';
 import { promptLimit } from '../domain/conversation';
 import { AgentRequest } from './AgentLog';
-import { eventTarget } from '../domain/agent-log';
+import { stepView } from '../domain/agent-steps';
 import { anyRevision, scopeRevision, type ScopeRevisions } from '../domain/revisions';
 import { firstEntries, knowledgeInFolder } from './BrainHome';
 import { BrainTile } from './BrainTile';
@@ -155,6 +155,8 @@ function AiCard({
 } & Actions) {
   const request = openRequest(ai);
   const step = currentStep(ai);
+  // A step in the words the log gives it, whichever CLI or version reported it.
+  const view = step?.type === 'tool' ? stepView(step) : undefined;
   const last = lastRun(ai);
   const { busy, run } = useAction({ onError });
   const act = (action: () => Promise<void>) => void run(action);
@@ -179,10 +181,8 @@ function AiCard({
       ) : ai.running ? (
         <>
           <p className="ai-card-line shimmer">
-            {step ? clipEnd(step.text, 160) : t('準備しています…', 'Getting ready…')}
-            {step && eventTarget(step.details) && (
-              <span className="mono">{eventTarget(step.details)}</span>
-            )}
+            {step ? clipEnd(view?.verb ?? step.text, 160) : t('準備しています…', 'Getting ready…')}
+            {view?.target && <span className="mono">{view.target}</span>}
           </p>
           <div className="ai-card-actions">
             <Button

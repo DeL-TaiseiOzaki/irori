@@ -102,10 +102,11 @@ test(
     const { root, files, space, run, threads } = await codex(t);
     const first = await run();
     assert.equal(first.events.at(-1)?.outcome, 'completed');
-    // The command's output is kept as the result of its call.
+    // The command's output is kept as the result of its call, named as Claude Code's would be.
     const result = first.events.find((e) => e.type === 'tool' && e.result);
     assert.equal(result?.call, 'item-1');
     assert.match(result?.details ?? '', /aggregatedOutput/);
+    assert.equal(first.events.find((e) => e.type === 'tool' && !e.result)?.text, 'Bash');
     const second = await run();
     assert.equal(second.conversationId, first.conversationId, 'the latest conversation goes on');
     // A turn repeats nothing the composer already shows (session, CLI, access, model).

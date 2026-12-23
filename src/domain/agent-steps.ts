@@ -1,0 +1,280 @@
+// Kept apart from agent-log, like event-target, so other views can read a step without zod.
+import { eventTarget } from './event-target';
+import { t } from './i18n';
+import type { AgentEvent } from './types';
+
+type Item = Record<string, unknown>;
+const isItem = (value: unknown): value is Item =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
+const items = (value: unknown) => (Array.isArray(value) ? value.filter(isItem) : []);
+
+/**
+ * JSON that a view may have been given cut short, since a view gets the first part of
+ * a step's details: the whole value, or what came of an object, closed at the cut. A
+ * string cut short keeps what came of it, and a key cut short is left out.
+ */
+export function cutJson(json: string): unknown {
+  try {
+    return JSON.parse(json);
+  } catch {
+    if (!json.trimStart().startsWith('{')) return undefined;
+  }
+  const open: string[] = [];
+  const closers = () =>
+    open
+      .map((bracket) => (bracket === '{' ? '}' : ']'))
+      .reverse()
+      .join('');
+  // Where the text could end with its objects and arrays closed: after a value or an opener.
+  let safe = 0;
+  let safeClosers = '';
+  const mark = (at: number) => {
+    safe = at;
+    safeClosers = closers();
+  };
+  let inString = false;
+  let isKey = false;
+  let expectKey = false;
+  for (let index = 0; index < json.length; index++) {
+    const char = json[index];
+    if (inString) {
+      if (char === '\\') index++;
+      else if (char === '"') {
+        inString = false;
+        if (!isKey) mark(index + 1);
+      }
+      continue;
+    }
+    if (char === '"') {
+      inString = true;
+      isKey = expectKey && open.at(-1) === '{';
+    } else if (char === '{' || char === '[') {
+      open.push(char);
+      expectKey = char === '{';
+      mark(index + 1);
+    } else if (char === '}' || char === ']') {
+      open.pop();
+      expectKey = false;
+      mark(index + 1);
+    } else if (char === ',') {
+      mark(index);
+      expectKey = open.at(-1) === '{';
+    } else if (char === ':') expectKey = false;
+  }
+  const tries = [json.slice(0, safe) + safeClosers];
+  if (inString && !isKey) {
+    // A string value cut short: what came of it, without half an escape.
+    const head = json.replace(/\\u[0-9a-fA-F]{0,3}$/, '');
+    const slashes = /\\*$/.exec(head)![0].length;
+    tries.unshift(head.slice(0, head.length - (slashes % 2)) + '"' + closers());
+  }
+  for (const attempt of tries)
+    try {
+      return JSON.parse(attempt);
+    } catch {
+      // The next way of closing it.
+    }
+  return undefined;
+}
+
+/** The items a Codex turn reports, by the type its app server gives them. */
+const codexTypes = new Set([
+  'userMessage',
+  'agentMessage',
+  'plan',
+  'reasoning',
+  'commandExecution',
+  'fileChange',
+  'mcpToolCall',
+  'dynamicToolCall',
+  'collabAgentToolCall',
+  'subAgentActivity',
+  'webSearch',
+  'imageView',
+  'enteredReviewMode',
+  'exitedReviewMode',
+  'contextCompaction',
+]);
+
+/** The Codex item a step's details hold, as Codex reported it; undefined for another CLI's step. */
+export function codexItem(details?: string): Item | undefined {
+  if (!details) return undefined;
+  const value = cutJson(details);
+  return isItem(value) &&
+    typeof value.type === 'string' &&
+    codexTypes.has(value.type) &&
+    typeof value.id === 'string'
+    ? value
+    : undefined;
+}
+
+const kindOf = (change: Item) =>
+  text(change.kind) ?? (isItem(change.kind) ? text(change.kind.type) : undefined);
+const commandOf = (item: Item) =>
+  text(item.command) ??
+  (Array.isArray(item.command) ? item.command.map(String).join(' ') : undefined);
+
+/**
+ * A Codex item named as Claude Code names its tool of the same kind, so that steps read
+ * alike whichever CLI took them; undefined for a kind irori does not know.
+ */
+export function codexStepName(item: Item): string | undefined {
+  switch (item.type) {
+    case 'commandExecution':
+      return 'Bash';
+    case 'fileChange': {
+      const changes = items(item.changes);
+      return changes.length && changes.every((change) => kindOf(change) === 'add')
+        ? 'Write'
+        : 'Edit';
+    }
+    case 'mcpToolCall': {
+      const server = text(item.server);
+      const tool = text(item.tool);
+      return server && tool ? `mcp__${server}__${tool}` : tool;
+    }
+    case 'dynamicToolCall':
+      return text(item.tool);
+    case 'webSearch':
+      return 'WebSearch';
+    case 'imageView':
+      return 'Read';
+    case 'collabAgentToolCall':
+    case 'subAgentActivity':
+      return 'Agent';
+    case 'plan':
+      return t('計画', 'Plan');
+    case 'contextCompaction':
+      return t('コンテキストの圧縮', 'Context compaction');
+  }
+  return undefined;
+}
+
+function firstLine(value: unknown) {
+  return text(value)
+    ?.split('\n')
+    .map((line) => line.trim())
+    .find(Boolean);
+}
+const pretty = (value: unknown) =>
+  value === undefined || (isItem(value) && !Object.keys(value).length)
+    ? undefined
+    : JSON.stringify(value, null, 2);
+
+/** What a Codex item is about, as a step's target names it. */
+function codexTarget(item: Item) {
+  switch (item.type) {
+    case 'commandExecution':
+      return commandOf(item) ?? '';
+    case 'fileChange':
+      return text(items(item.changes)[0]?.path) ?? '';
+    case 'mcpToolCall':
+    case 'dynamicToolCall':
+      return item.arguments === undefined ? '' : eventTarget(JSON.stringify(item.arguments));
+    case 'webSearch':
+      return text(item.query) ?? '';
+    case 'imageView':
+      return text(item.path) ?? '';
+    case 'collabAgentToolCall':
+      return firstLine(item.prompt) ?? '';
+    case 'subAgentActivity':
+      return text(item.agentPath)?.split('/').pop() ?? '';
+  }
+  return '';
+}
+
+/** A Codex call in words: the command, the files, the query, or what it was given. */
+function codexCall(item: Item) {
+  switch (item.type) {
+    case 'commandExecution':
+      return commandOf(item);
+    case 'fileChange':
+      return (
+        items(item.changes)
+          .map((change) => text(change.path))
+          .filter(Boolean)
+          .join('\n') || undefined
+      );
+    case 'mcpToolCall':
+    case 'dynamicToolCall':
+      return pretty(item.arguments);
+    case 'webSearch':
+      return text(item.query);
+    case 'imageView':
+      return text(item.path);
+    case 'collabAgentToolCall':
+      return text(item.prompt);
+    case 'plan':
+      return text(item.text);
+  }
+  const { id: _id, type: _type, status: _status, ...rest } = item;
+  return pretty(rest);
+}
+
+const contentText = (value: unknown) =>
+  items(value)
+    .map((part) => text(part.text))
+    .filter(Boolean)
+    .join('\n');
+
+/** What a Codex call gave back, in words: a command's output, the diffs, a tool's answer. */
+function codexOutput(item: Item) {
+  switch (item.type) {
+    case 'commandExecution':
+      return text(item.aggregatedOutput) ?? text(item.formattedOutput);
+    case 'fileChange':
+      return (
+        items(item.changes)
+          .filter((change) => text(change.diff))
+          .map((change) => `${text(change.path) ?? ''}\n${text(change.diff)}`)
+          .join('\n\n') || undefined
+      );
+    case 'mcpToolCall': {
+      if (isItem(item.error)) return text(item.error.message);
+      const result = isItem(item.result) ? item.result : {};
+      return contentText(result.content) || pretty(result.structuredContent);
+    }
+    case 'dynamicToolCall':
+      return contentText(item.contentItems) || undefined;
+  }
+  return undefined;
+}
+
+/** A step as the log shows it: named, and opened, its call and what came back. */
+export interface StepView {
+  verb: string;
+  /** The file, command or query it is about. */
+  target: string;
+  /** The call, as text. */
+  call?: string;
+  /** What came back, as text. */
+  output?: string;
+  /** A command's exit code. */
+  exitCode?: number;
+}
+
+/**
+ * A step and its result as the log shows them. Another CLI's are shown as they came;
+ * a Codex item, also from records made before its steps were named, reads as Claude
+ * Code's would, with its command, output and exit code as text.
+ */
+export function stepView(event: AgentEvent, result?: AgentEvent): StepView {
+  const item = codexItem(event.details);
+  if (!item)
+    return {
+      verb: event.text,
+      target: eventTarget(event.details),
+      call: event.details,
+      output: result?.details,
+    };
+  // A result-only step is its own outcome.
+  const ended = result ? codexItem(result.details) : event.result ? item : undefined;
+  return {
+    verb: codexStepName(item) ?? event.text,
+    target: codexTarget(item),
+    call: codexCall(item),
+    output: ended ? codexOutput(ended) : result?.details,
+    exitCode: typeof ended?.exitCode === 'number' ? ended.exitCode : undefined,
+  };
+}

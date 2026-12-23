@@ -22,7 +22,9 @@ import type {
   ScopeDeclaration,
   StartRun,
 } from '../domain/types';
+import { codexStepName } from '../domain/agent-steps';
 import { eventTarget } from '../domain/event-target';
+import { patchFiles } from './tool-names';
 import type { EffortLevel, SDKUserMessage, Settings } from '@anthropic-ai/claude-agent-sdk';
 import { promises as fs } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -575,6 +577,18 @@ export function itemStart(item: Record<string, unknown>) {
       change && typeof change === 'object' ? without(change, ['diff']) : change,
     );
   return rest;
+}
+/**
+ * What `item/completed` keeps of a Codex item: all of it, its outputs last, so that a
+ * view given the first part of a long one still reads its status and exit code.
+ */
+export function itemEnd(item: Record<string, unknown>) {
+  const outputs = ['error', 'changes', 'aggregatedOutput', 'formattedOutput', 'output', 'result'];
+  const entries = Object.entries(item);
+  return Object.fromEntries([
+    ...entries.filter(([key]) => !outputs.includes(key)),
+    ...entries.filter(([key]) => outputs.includes(key)),
+  ]);
 }
 /** One option of a CLI's question, whichever of its spellings it came in. */
 export function questionOption(option: unknown): QuestionOption {
@@ -1240,7 +1254,10 @@ export class AgentService {
     this.watchers.get(run.id)?.(shown);
     return event;
   }
-  /** Asks the person. A permission's target is the file or command its details name, unless one is given. */
+  /**
+   * Asks the person. `details` are shown as they are when text, and as JSON otherwise;
+   * a permission's target is the file or command they name, unless one is given.
+   */
   private ask(
     run: Run,
     text: string,
@@ -1256,7 +1273,8 @@ export class AgentService {
     const requestId = randomUUID();
     // Claude Code can withdraw one request while the run continues.
     const withdraw = () => this.close(requestId, { allow: false }, 'unanswered');
-    const json = JSON.stringify(details, null, 2);
+    const json = typeof details === 'string' ? undefined : JSON.stringify(details, null, 2);
+    const shown = typeof details === 'string' ? details : json;
     const target = questions ? undefined : extra.target || eventTarget(json) || undefined;
     return new Promise<Reply>((resolve) => {
       // Registered before it is published, since an answer can arrive at once.
@@ -1265,7 +1283,7 @@ export class AgentService {
       signal?.addEventListener('abort', withdraw);
       pending.event = this.publish(run, questions ? 'question' : 'permission', text, {
         requestId,
-        details: shownRequest(json),
+        ...(shown && { details: shownRequest(shown) }),
         questions,
         ...extra,
         ...(target && { target }),
@@ -2692,7 +2710,7 @@ export class AgentService {
       run.reject(e);
       if (!run.cancelled) {
         outcome = 'failed';
-        this.event(run, 'error', String(e));
+        this.event(run, 'error', (e instanceof Error && e.message) || String(e));
         // A resume that failed before the agent did anything is reported, and this
         // device's handle is set aside: the next instruction starts a new session.
         // A request irori did not send, or one stopped before it went, leaves the session be.
@@ -3222,32 +3240,35 @@ export class AgentService {
           if (typeof p.item.review === 'string') this.event(run, 'text', p.item.review);
           return;
         }
+        // A step is named as Claude Code names its tool of the same kind. Its thinking
+        // is no step, as Claude Code's is not.
+        const item = p.item && typeof p.item === 'object' ? p.item : undefined;
+        const name = item ? (codexStepName(item) ?? item.type ?? 'tool') : 'tool';
         if (
           m.method === 'item/started' &&
-          !['agentMessage', 'userMessage', 'enteredReviewMode', 'exitedReviewMode'].includes(
-            p.item?.type,
-          )
+          ![
+            'agentMessage',
+            'userMessage',
+            'reasoning',
+            'enteredReviewMode',
+            'exitedReviewMode',
+          ].includes(item?.type)
         )
-          this.event(run, 'tool', p.item?.type ?? 'tool', {
-            details: JSON.stringify(
-              p.item && typeof p.item === 'object' ? itemStart(p.item) : p.item,
-            ),
-            call: p.item?.id,
+          this.event(run, 'tool', name, {
+            details: JSON.stringify(item ? itemStart(item) : p.item),
+            call: item?.id,
           });
         // A finished item carries its output: a command's, a tool's, the files changed.
         if (
           m.method === 'item/completed' &&
-          p.item &&
-          !['agentMessage', 'userMessage', 'reasoning'].includes(p.item.type)
+          item &&
+          !['agentMessage', 'userMessage', 'reasoning', 'enteredReviewMode'].includes(item.type)
         )
-          this.event(
-            run,
-            'tool',
-            p.item.type === 'fileChange'
-              ? t('ファイルを変更しました', 'Changed files')
-              : t(`${p.item.type} の結果`, `${p.item.type} result`),
-            { details: JSON.stringify(p.item), call: p.item.id, result: true },
-          );
+          this.event(run, 'tool', t(`${name} の結果`, `${name} result`), {
+            details: JSON.stringify(itemEnd(item)),
+            call: item.id,
+            result: true,
+          });
         if (m.method === 'error') this.event(run, 'error', p.error?.message ?? JSON.stringify(p));
         // A compaction may have taken what the thread heard (ADR 058).
         if (m.method === 'thread/compacted') {
@@ -3414,15 +3435,30 @@ export class AgentService {
       m.method === 'item/commandExecution/requestApproval' ||
       m.method === 'item/fileChange/requestApproval'
     ) {
+      const change = m.method === 'item/fileChange/requestApproval';
+      const patch = change ? patchOf(run.fileChanges?.get(String(p.itemId))) : undefined;
+      const command =
+        typeof p.command === 'string'
+          ? p.command
+          : Array.isArray(p.command)
+            ? p.command.map(String).join(' ')
+            : '';
+      // What the person decides on, as text: the command and its folder, or the patch.
+      const details = change
+        ? patch
+        : [command, typeof p.cwd === 'string' && t(`フォルダ: ${p.cwd}`, `Folder: ${p.cwd}`)]
+            .filter(Boolean)
+            .join('\n');
       // The Schema's PermissionRequest hooks may answer before the person (ADR 058).
       const reply =
         (await this.permissionHooks(
           run,
-          m.method === 'item/fileChange/requestApproval' ? 'apply_patch' : 'Bash',
-          m.method === 'item/fileChange/requestApproval'
-            ? { command: patchOf(run.fileChanges?.get(String(p.itemId))) }
-            : { command: typeof p.command === 'string' ? p.command : '' },
-        )) ?? (await this.ask(run, p.reason ?? t('実行の許可', 'Allow this action'), p));
+          change ? 'apply_patch' : 'Bash',
+          change ? { command: patch } : { command: typeof p.command === 'string' ? p.command : '' },
+        )) ??
+        (await this.ask(run, p.reason ?? t('実行の許可', 'Allow this action'), details, undefined, {
+          target: (change ? patchFiles(patch)[0] : command) || undefined,
+        }));
       result = { decision: reply.allow ? 'accept' : 'decline' };
     } else if (m.method === 'item/tool/requestUserInput') {
       const questions: Question[] = p.questions.map((q: any) => ({
@@ -3434,10 +3470,11 @@ export class AgentService {
           : { other: true }),
         ...(q.isSecret === true && { secret: true }),
       }));
+      // The questions are the card; their protocol has nothing more to show.
       const reply = await this.ask(
         run,
         t('エージェントからの質問', 'Question from the agent'),
-        p,
+        undefined,
         questions,
       );
       result = {
