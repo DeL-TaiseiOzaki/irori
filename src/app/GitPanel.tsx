@@ -874,9 +874,13 @@ function RepositoryPanel({
                 )}
               </p>
               <div className="actions">
-                <button type="button" disabled={busy} onClick={() => setRemovingLock(false)}>
-                  {t('戻る', 'Back')}
-                </button>
+                {/* The question takes the focus from the button that asked it, on its safe answer. */}
+                <Button
+                  label={t('戻る', 'Back')}
+                  disabled={busy}
+                  autoFocus
+                  onClick={() => setRemovingLock(false)}
+                />
                 <Button
                   variant="primary"
                   label={t('ロックファイルを削除', 'Remove the lock file')}

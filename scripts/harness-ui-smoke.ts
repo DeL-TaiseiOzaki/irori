@@ -180,7 +180,7 @@ try {
       ).toBeVisible();
       await expect(settings.getByRole('textbox', { name: 'Contents のフォルダ' })).toBeDisabled();
       await expect(
-        settings.getByRole('button', { name: 'vault を削除', exact: true }),
+        settings.getByRole('button', { name: '一覧から外す', exact: true }),
       ).toBeDisabled();
       await settings.getByRole('textbox', { name: '名前' }).fill('ハーネス検証 実行中');
       await settings.getByRole('button', { name: '保存', exact: true }).click();

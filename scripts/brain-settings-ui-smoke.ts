@@ -226,17 +226,24 @@ try {
   await page.getByRole('menuitem', { name: 'vault の設定', exact: true }).click();
   await page
     .getByRole('dialog', { name: 'vault の設定' })
-    .getByRole('button', { name: 'vault を削除', exact: true })
+    .getByRole('button', { name: '一覧から外す', exact: true })
     .click();
-  const removal = page.getByRole('dialog', { name: 'Research を削除' });
-  await expect(removal.getByRole('checkbox', { name: 'フォルダもゴミ箱に移す' })).not.toBeChecked();
+  const removal = page.getByRole('dialog', { name: 'Research を一覧から外す' });
+  // It starts on the answer that keeps everything, and its button says what happens:
+  // the vault leaves the list, and its folder goes to the trash only when asked.
+  await expect(removal.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
+  const trashToo = removal.getByRole('checkbox', { name: 'フォルダもゴミ箱に移す' });
+  await expect(trashToo).not.toBeChecked();
+  await trashToo.check();
+  await expect(removal.getByRole('button', { name: 'ゴミ箱に移す', exact: true })).toBeVisible();
+  await trashToo.uncheck();
   // It says what leaves and what stays: the folder, and irori's records of the vault.
   await expect(removal).toContainText('すべてのワークスペースから外します');
   await expect(removal).toContainText('そのまま残り');
   await expect(removal).toContainText('irori のデータフォルダに残ります');
   await page.waitForTimeout(300);
   await page.screenshot({ path: 'test-results/irori-remove-vault.png' });
-  await removal.getByRole('button', { name: '削除', exact: true }).click();
+  await removal.getByRole('button', { name: '一覧から外す', exact: true }).click();
   await expect(removal).toHaveCount(0);
   await expect(railAgain.getByRole('button', { name: /^Research・AI/ })).toHaveCount(0);
   await expect(page.locator('.brain-names')).toHaveText('Product Labチーム');
@@ -255,13 +262,13 @@ try {
   page.on('pageerror', (error) => errors.push(String(error)));
   const chip = page.locator('.start-chip').filter({ hasText: 'Product Lab' });
   await chip.hover();
-  await chip.getByRole('button', { name: 'Product Lab を削除', exact: true }).click();
-  const startRemoval = page.getByRole('dialog', { name: 'Product Lab を削除' });
+  await chip.getByRole('button', { name: 'Product Lab を一覧から外す', exact: true }).click();
+  const startRemoval = page.getByRole('dialog', { name: 'Product Lab を一覧から外す' });
   await expect(startRemoval).toBeVisible();
   await expect(chip.getByRole('checkbox')).not.toBeChecked();
   await page.waitForTimeout(300);
   await page.screenshot({ path: 'test-results/irori-start-remove-vault.png' });
-  await startRemoval.getByRole('button', { name: '削除', exact: true }).click();
+  await startRemoval.getByRole('button', { name: '一覧から外す', exact: true }).click();
   await expect(startRemoval).toHaveCount(0);
   await expect(page.locator('.start-chip')).toHaveCount(0);
   expect(JSON.parse(await readFile(path.join(files.dataDir, 'spaces.json'), 'utf8'))).toEqual([]);

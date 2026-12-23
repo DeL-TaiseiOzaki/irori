@@ -160,7 +160,8 @@ export function RemoveVault({
   beforeRemove,
 }: {
   space: Space;
-  onRemoved: () => void;
+  /** `trashed` when its folder went to the trash too. */
+  onRemoved: (trashed: boolean) => void;
   onClose: () => void;
   beforeRemove?: () => Promise<boolean>;
 }) {
@@ -168,14 +169,14 @@ export function RemoveVault({
   const { busy, error, run } = useAction();
   // A vault on an SSH host only leaves this device's list; its folder there is never touched.
   const remote = space.host;
-  const label = remote
-    ? t(`${space.name} を一覧から外す`, `Take ${space.name} off the list`)
-    : t(`${space.name} を削除`, `Remove ${space.name}`);
+  // What happens unless the folder is asked to go too: the vault leaves the list.
+  const label = t(`${space.name} を一覧から外す`, `Take ${space.name} off the list`);
+  const trashed = !remote && trash;
   async function remove() {
     await run(async () => {
       if (beforeRemove && !(await beforeRemove())) return;
-      await host.removeSpace(space.scopeId, !remote && trash);
-      onRemoved();
+      await host.removeSpace(space.scopeId, trashed);
+      onRemoved(trashed);
     });
   }
   return (
@@ -201,13 +202,22 @@ export function RemoveVault({
         <p className="hint mono">{space.root}</p>
         {error && <p role="alert">{error}</p>}
         <div className="actions">
-          <button type="button" disabled={busy} onClick={onClose}>
-            {t('キャンセル', 'Cancel')}
-          </button>
+          <Button
+            variant="ghost"
+            size="md"
+            label={t('キャンセル', 'Cancel')}
+            disabled={busy}
+            // The answer that keeps everything is the one a stray key gives.
+            data-autofocus
+            onClick={onClose}
+          />
           <Button
             type="submit"
             variant="primary"
-            label={remote ? t('一覧から外す', 'Take off the list') : t('削除', 'Remove')}
+            size="md"
+            label={
+              trashed ? t('ゴミ箱に移す', 'Move to trash') : t('一覧から外す', 'Take off the list')
+            }
             disabled={busy}
           />
         </div>
@@ -279,7 +289,7 @@ export function BrainSettings({
   /** Saves the open note before a folder it may be in moves; false stops the save. */
   beforeRename?: () => Promise<boolean>;
   /** The vault left irori; without it, the sheet offers no removal. */
-  onRemoved?: () => void;
+  onRemoved?: (trashed: boolean) => void;
   /**
    * A run works in the vault: its name, look and layer names change, but its layer
    * folders and the vault itself stay where the run finds them (ADR 020 D5).
@@ -734,11 +744,7 @@ export function BrainSettings({
               className="danger"
               variant="ghost"
               size="md"
-              label={
-                space.host
-                  ? t('一覧から外す', 'Take off the list')
-                  : t(`${kindWord(space)} を削除`, `Remove ${kindWord(space)}`)
-              }
+              label={t('一覧から外す', 'Take off the list')}
               icon={<Icon name={space.host ? 'close' : 'trash'} size={14} />}
               disabled={saving || running}
               onClick={() => setRemoving(true)}

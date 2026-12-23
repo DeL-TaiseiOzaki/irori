@@ -5508,16 +5508,19 @@ function App() {
           onClose={() => setBrainSettings(false)}
           beforeRename={save}
           running={brainHeld}
-          onRemoved={() => {
+          onRemoved={(trashed) => {
             setBrainSettings(false);
             void vaultRemoved(
               active.scopeId,
-              active.host
+              trashed
                 ? t(
+                    `${kindWord(active)} を一覧から外し、フォルダをゴミ箱に移しました。`,
+                    `Took the ${kindWord(active)} off the list and moved its folder to the trash.`,
+                  )
+                : t(
                     `${kindWord(active)} を一覧から外しました。`,
                     `Took the ${kindWord(active)} off the list.`,
-                  )
-                : t(`${kindWord(active)} を削除しました。`, `Removed the ${kindWord(active)}.`),
+                  ),
             ).catch(report);
           }}
           onSaved={(next, renamed) => {

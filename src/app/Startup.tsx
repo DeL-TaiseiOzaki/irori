@@ -788,8 +788,11 @@ export function Startup({
                     <IconButton
                       className="start-chip-remove"
                       disabled={busy || vaultInTab(space.scopeId)}
-                      title={t(`${kindWord(space)} を削除`, `Remove ${kindWord(space)}`)}
-                      label={t(`${space.name} を削除`, `Remove ${space.name}`)}
+                      title={t(
+                        `${kindWord(space)} を一覧から外す`,
+                        `Take the ${kindWord(space)} off the list`,
+                      )}
+                      label={t(`${space.name} を一覧から外す`, `Take ${space.name} off the list`)}
                       icon={<Icon name="trash" size={14} />}
                       onClick={() => setRemoving(space)}
                     />
