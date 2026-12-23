@@ -51,9 +51,6 @@
 .start-main .setup-step h2 {
   margin-bottom: 0;
 }
-.setup-step h2:focus {
-  outline: none;
-}
 .setup-lead {
   font-size: 13px;
   line-height: 1.7;

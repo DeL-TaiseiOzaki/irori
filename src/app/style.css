@@ -117,6 +117,11 @@ body {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
+  /* A part of a view the app moves focus to (tabindex -1), so that a screen reader starts
+     there, is not a control: it draws no ring, the browser's included. */
+  :where([tabindex^='-']:not(button, input, textarea, select, a, summary)):focus-visible {
+    outline: none;
+  }
   /* Fields take Astryx's input look (ADR 076, stage 2b): its emphasized border on its
      surface, an accent border with its muted ring while written in, a faint ring under
      the pointer, half opacity when disabled. irori keeps its own labels around them. */
