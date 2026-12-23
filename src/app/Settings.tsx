@@ -821,7 +821,7 @@ export function Settings({
       case 'irori-agent':
         return { text: '' };
       case 'external-tools':
-        return { text: t('CLI・MCP の接続と仕事', 'CLI and MCP connections and jobs') };
+        return { text: t('CLI・MCP の接続', 'CLI and MCP connections') };
       case 'remote-control':
         return remoteControlSummary(remoteControl);
       case 'vault-agent':
