@@ -590,6 +590,30 @@ export function itemEnd(item: Record<string, unknown>) {
     ...entries.filter(([key]) => outputs.includes(key)),
   ]);
 }
+/**
+ * What a Codex access request asks for, a line each: the folders to write and to read,
+ * and the network. Anything else it asks for is shown as it came, since allowing it
+ * grants that too.
+ */
+export function codexAccess(permissions: unknown) {
+  const record = (value: unknown): Record<string, unknown> =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  const paths = (value: unknown) => (Array.isArray(value) ? value.map(String) : []);
+  const { fileSystem, network, ...rest } = record(permissions);
+  const { read, write, ...files } = record(fileSystem);
+  const { enabled, ...net } = record(network);
+  const more = Object.entries({ ...rest, fileSystem: files, network: net }).filter(
+    ([, value]) => value != null && (typeof value !== 'object' || Object.keys(value).length),
+  );
+  return [
+    ...paths(write).map((folder) => t(`書き込み: ${folder}`, `Write: ${folder}`)),
+    ...paths(read).map((folder) => t(`読み取り: ${folder}`, `Read: ${folder}`)),
+    ...(enabled === true ? [t('ネットワーク', 'Network')] : []),
+    ...more.map(([key, value]) => `${key}: ${JSON.stringify(value)}`),
+  ];
+}
 /** One option of a CLI's question, whichever of its spellings it came in. */
 export function questionOption(option: unknown): QuestionOption {
   if (typeof option === 'string') return { label: option };
@@ -3490,13 +3514,16 @@ export class AgentService {
       };
     } else if (m.method === 'item/permissions/requestApproval') {
       // Codex grants this for the rest of the turn, which the card says with what it grants.
+      const asked = codexAccess(p.permissions);
       const reply = await this.ask(
         run,
-        `${p.reason ?? t('追加アクセスの許可', 'Allow additional access')}\n${t(
-          '許可すると、この依頼が終わるまで有効です',
-          'If allowed, it lasts until this request ends',
-        )}: ${JSON.stringify(p.permissions ?? {}).slice(0, 2000)}`,
-        p,
+        `${p.reason ?? t('追加アクセスの許可', 'Allow additional access')}${t(
+          '（この依頼の間）',
+          ' (for this request)',
+        )}`,
+        asked.join('\n'),
+        undefined,
+        { target: asked.join(' · ') || undefined },
       );
       result = { permissions: reply.allow ? p.permissions : {}, scope: 'turn' };
     } else if (m.method === 'mcpServer/elicitation/request') {
