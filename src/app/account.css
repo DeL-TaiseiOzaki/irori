@@ -64,7 +64,10 @@
   gap: 10px;
   font-size: 12px;
 }
+/* A long path gives way at its start: the folder's own name stays in sight. */
 .restore-parent code {
+  direction: rtl;
+  text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

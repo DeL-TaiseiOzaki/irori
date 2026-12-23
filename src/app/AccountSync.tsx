@@ -547,7 +547,9 @@ export function RestoreEnvironment({
             )}
             <div className="restore-parent">
               <span>{t('取得先', 'Clone into')}</span>
-              <code title={parent ?? state.parent}>{parent ?? state.parent}</code>
+              <code title={parent ?? state.parent}>
+                <bdi dir="ltr">{parent ?? state.parent}</bdi>
+              </code>
               <Button
                 label={t('変更', 'Change')}
                 disabled={busy}
