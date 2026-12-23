@@ -137,6 +137,7 @@ export function NoteInfo({ label, children }: { label: string; children: ReactNo
   return (
     <Popover
       label={label}
+      closeButtonLabel={t('閉じる', 'Close')}
       placement="below"
       alignment="end"
       width={320}

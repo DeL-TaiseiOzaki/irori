@@ -4,6 +4,7 @@ import { classify, isPropertyPage } from '../domain/scopes';
 import {
   agentWord,
   hasLayer,
+  kindName,
   kindWord,
   knowledgeFolder,
   layerFolder,
@@ -4799,7 +4800,9 @@ function App() {
                             <dl>
                               <dt>{t('場所', 'Location')}</dt>
                               <dd className="mono">{doc.path}</dd>
-                              <dt>Brain</dt>
+                              <dt>
+                                {docSpace ? kindName(docSpace) : t('ワークスペース', 'Workspace')}
+                              </dt>
                               <dd>{docSpace?.name ?? workspace?.name}</dd>
                               {docLayer && (
                                 <>

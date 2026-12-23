@@ -353,6 +353,9 @@ try {
     .click();
   await page.getByRole('button', { name: /^ノートの情報/ }).click();
   await expect(page.locator('.note-info')).toContainText('人が書いた行 1');
+  await expect(
+    page.getByRole('dialog', { name: 'ノートの情報' }).getByRole('button', { name: '閉じる' }),
+  ).toHaveCount(1);
   await page.keyboard.press('Escape');
   await page.locator('.ProseMirror').click();
   await page.keyboard.press('ControlOrMeta+End');

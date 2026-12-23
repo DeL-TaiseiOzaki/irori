@@ -1,4 +1,9 @@
-import { _electron as electron, expect, type Page } from '@playwright/test';
+import {
+  _electron as electron,
+  expect,
+  type ElectronApplication,
+  type Page,
+} from '@playwright/test';
 import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
@@ -54,6 +59,15 @@ async function japaneseLeft(page: Page, where: string) {
   });
   expect(found, `Japanese interface text left on ${where}`).toEqual([]);
 }
+
+/** The labels of the host's menu bar and of its menus. */
+const menuLabels = (app: ElectronApplication) =>
+  app.evaluate(({ Menu }) =>
+    (Menu.getApplicationMenu()?.items ?? []).flatMap((item) => [
+      item.label,
+      ...(item.submenu?.items ?? []).map((entry) => entry.label),
+    ]),
+  );
 
 async function chooseLanguage(page: Page, name: string, trigger: RegExp) {
   await page.getByRole('button', { name: trigger }).click();
@@ -190,6 +204,8 @@ try {
     ),
   );
   expect(hostMessage).toContain('Only http or https links');
+  // Its menu bar too, rebuilt when the language changed.
+  expect(await menuLabels(app)).toEqual(expect.arrayContaining(['Edit', 'Select All']));
   visited.push('host message');
   await page.screenshot({ path: 'test-results/irori-english.png' });
   expect(
@@ -212,6 +228,8 @@ try {
   await chooseLanguage(page, '日本語', /^Settings \(/);
   await expect(page.getByRole('button', { name: 'エージェント', exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.lang)).toBe('ja');
+  await expect.poll(() => menuLabels(app)).toEqual(expect.arrayContaining(['編集', 'すべて選択']));
+  expect(await menuLabels(app)).not.toContain('Select All');
 } finally {
   await app.close();
 }

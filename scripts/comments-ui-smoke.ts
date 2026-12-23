@@ -127,6 +127,8 @@ try {
   await select(page, 'A claim');
   const toolbarComment = page.getByRole('button', { name: '選択箇所にコメント', exact: true });
   await expect(toolbarComment).toBeVisible();
+  // The marks beside it are named in the interface's language too.
+  await expect(page.getByRole('button', { name: '太字', exact: true })).toBeVisible();
   // Toolbar marks use the note bar's ink. The speech bubble stays hollow (#732).
   const barInk = await page.locator('.crumb.layer').evaluate((el) => getComputedStyle(el).color);
   await expect(page.locator('[data-toolbar-item="bold"] svg')).toHaveCSS('fill', barInk);

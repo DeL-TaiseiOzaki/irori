@@ -129,6 +129,13 @@ const sourceHighlight = HighlightStyle.define([
 function editorChrome() {
   return {
     placeholder: { text: t('本文を入力…', 'Type here…') },
+    toolbar: {
+      boldLabel: t('太字', 'Bold'),
+      italicLabel: t('斜体', 'Italic'),
+      strikethroughLabel: t('取り消し線', 'Strikethrough'),
+      codeLabel: t('コード', 'Inline code'),
+      linkLabel: t('リンク', 'Link'),
+    },
     linkTooltip: {
       inputPlaceholder: t('リンク先を貼り付け…', 'Paste a link…'),
       editButton: t('編集', 'Edit'),
@@ -687,6 +694,7 @@ export function Editor({
       .addFeature(cursor)
       .addFeature(listItem)
       .addFeature(toolbarFeature, {
+        ...chrome.toolbar,
         // A comment starts where the passage is selected, beside bold and links.
         buildToolbar: (builder) => {
           if (!commenting.current) return;

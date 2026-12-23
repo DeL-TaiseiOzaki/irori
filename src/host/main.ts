@@ -14,6 +14,7 @@ import {
   type BrowserWindowConstructorOptions,
 } from 'electron';
 import { currentLanguage, setLanguage, t } from '../domain/i18n';
+import { roleItem, roleMenus, type MenuRole } from '../domain/app-menu';
 import squirrelStartup from 'electron-squirrel-startup';
 import path from 'node:path';
 import {
@@ -2438,9 +2439,11 @@ app
         click: () => void createWindow().loaded.catch((error) => console.error(error)),
       };
       const mac = process.platform === 'darwin';
+      const role = (name: MenuRole) => roleItem(name, app.name, process.platform);
+      const menus = roleMenus(app.name, process.platform);
       // macOS keeps Settings… in the app menu, under About, with ⌘, beside it.
       const appMenu = [
-        { role: 'about' as const },
+        role('about'),
         { type: 'separator' as const },
         {
           label: t('設定…', 'Settings…'),
@@ -2448,28 +2451,24 @@ app
           click: () => emit({ type: 'openSettings' }, front()),
         },
         { type: 'separator' as const },
-        { role: 'services' as const },
+        role('services'),
         { type: 'separator' as const },
-        { role: 'hide' as const },
-        { role: 'hideOthers' as const },
-        { role: 'unhide' as const },
+        role('hide'),
+        role('hideOthers'),
+        role('unhide'),
         { type: 'separator' as const },
-        { role: 'quit' as const },
+        role('quit'),
       ];
       Menu.setApplicationMenu(
         Menu.buildFromTemplate([
           ...(mac ? [{ label: app.name, submenu: appMenu }] : []),
           {
             label: t('ファイル', 'File'),
-            submenu: [
-              newWindow,
-              { type: 'separator' },
-              mac ? { role: 'close' as const } : { role: 'quit' as const },
-            ],
+            submenu: [newWindow, { type: 'separator' }, mac ? role('close') : role('quit')],
           },
-          { role: 'editMenu', label: t('編集', 'Edit') },
-          { role: 'viewMenu', label: t('表示', 'View') },
-          { role: 'windowMenu', label: t('ウィンドウ', 'Window') },
+          { role: 'editMenu', label: t('編集', 'Edit'), submenu: menus.edit },
+          { role: 'viewMenu', label: t('表示', 'View'), submenu: menus.view },
+          { role: 'windowMenu', label: t('ウィンドウ', 'Window'), submenu: menus.window },
         ]),
       );
       app.dock?.setMenu(Menu.buildFromTemplate([newWindow]));
