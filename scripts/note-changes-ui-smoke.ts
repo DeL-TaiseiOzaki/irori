@@ -10,7 +10,7 @@ const root = path.join(base, 'Notes');
 await mkdir(root);
 const files = new FileService(path.join(base, 'device'));
 await files.init();
-await files.register(root, 'Review notes', 'personal');
+const space = await files.register(root, 'Review notes', 'personal');
 const paragraphs = Array.from({ length: 22 }, (_, i) => `Paragraph ${i + 1}.`);
 const original = '---\ntitle: Review\n---\n' + paragraphs.join('\n\n') + '\n';
 const filename = path.join(root, 'review.md');
@@ -106,6 +106,14 @@ try {
   await expect(hunks.nth(1)).toContainText('+ External revision.');
   await open('other');
   await expect(rich).toContainText('Other note');
+  // An edit undone before it is saved takes back the draft it left on this device.
+  const draftOf = async (name: string) => (await files.read(space.scopeId, name)).draft?.text;
+  await rich.getByText('Other note', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText('!');
+  await expect.poll(() => draftOf('other.md')).toBe('# Other note!\n');
+  await page.keyboard.press('Backspace');
+  await expect.poll(() => draftOf('other.md')).toBeUndefined();
   await open('review');
   await showReview();
   await expect(review).toContainText('変更はありません。');

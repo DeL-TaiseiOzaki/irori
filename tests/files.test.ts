@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, writeFile, symlink, rm, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
-import { FileService } from '../src/host/files';
+import { FileService, hash } from '../src/host/files';
 import { textFileByteLimit } from '../src/domain/viewers';
 import { classify, owner } from '../src/domain/scopes';
 import type { Space } from '../src/domain/types';
@@ -177,4 +177,20 @@ test('Queued recovery writes cannot replace the final shutdown snapshot with an 
   );
   await files.save({ ...note, text: 'saved snapshot' });
   assert.equal((await files.read(space.scopeId, note.path)).draft, undefined);
+});
+
+test('An edit undone to the text it was made on leaves no draft; one on another version stays', async (t) => {
+  const { base, files } = await fixture(t);
+  const space = await add(base, files, 'draft KB');
+  const note = await files.createNote(space.scopeId, 'undone');
+  // A BOM and CRLF line ends are the version's own text too.
+  await writeFile(path.join(space.root, note.path), '\ufeff# Undone\r\n\r\nText.\r\n');
+  const shown = await files.read(space.scopeId, note.path);
+  await files.draft({ ...shown, text: `${shown.text}x` });
+  assert.equal((await files.read(space.scopeId, note.path)).draft?.text, `${shown.text}x`);
+  await files.draft(shown);
+  assert.equal((await files.read(space.scopeId, note.path)).draft, undefined);
+  // The edit the disk version replaced is kept on the version it was made on.
+  await files.draft({ ...shown, hash: hash('# Undone\n'), text: shown.text });
+  assert.equal((await files.read(space.scopeId, note.path)).draft?.text, shown.text);
 });

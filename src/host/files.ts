@@ -1305,8 +1305,14 @@ export class FileService {
   private draftPath(doc: Pick<Document, 'scopeId' | 'path'>) {
     return draftFile(this.dataDir, doc.scopeId, doc.path);
   }
+  /** Keeps the editor's text on this device; text back to the version it is on keeps none. */
   async draft(doc: Document) {
-    return this.queue.run(() => this.writeDraft(doc));
+    return this.queue.run(async () => {
+      if (hash(doc.text) !== doc.hash) return this.writeDraft(doc);
+      this.get(doc.scopeId);
+      pathInside(doc.path);
+      await fs.rm(this.draftPath(doc), { force: true });
+    });
   }
   private async writeDraft(doc: Document) {
     this.get(doc.scopeId);

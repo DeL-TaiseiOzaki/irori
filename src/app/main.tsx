@@ -1867,9 +1867,15 @@ function App() {
       }
     });
   }, []);
+  // The edit stays on this device until it is saved; an edit undone to the saved text
+  // takes back the draft it left.
+  const drafted = useRef<Document>(undefined);
   useEffect(() => {
-    if (!doc || !dirty) return;
-    const timer = setTimeout(() => void host.draft({ ...doc, text: buffer }).catch(report), 250);
+    if (!doc || (!dirty && drafted.current !== doc)) return;
+    const timer = setTimeout(() => {
+      drafted.current = dirty ? doc : undefined;
+      void host.draft({ ...doc, text: buffer }).catch(report);
+    }, 250);
     return () => clearTimeout(timer);
   }, [doc, buffer, dirty]);
   // The latest render's save, for the window's close below.
