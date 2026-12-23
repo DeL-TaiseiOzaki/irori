@@ -5,7 +5,7 @@ import { t } from '../domain/i18n';
 import { Dialog } from './Dialog';
 import { ErrorMessage, errorText } from './ErrorMessage';
 import { Icon } from './Icon';
-import { ArrowFillButton } from './obsidian/ArrowFillButton';
+import { Button } from './controls';
 import { useAction } from './useAction';
 
 const host = window.irori;
@@ -251,12 +251,20 @@ function AuthorDialog({
         {failed && <ErrorMessage text={failed} />}
         {error && <ErrorMessage text={error} />}
         <div className="actions">
-          <button type="button" disabled={busy} onClick={onCancel}>
-            {t('キャンセル', 'Cancel')}
-          </button>
-          <ArrowFillButton type="submit" disabled={busy || !valid}>
-            {t('保存', 'Save')}
-          </ArrowFillButton>
+          <Button
+            variant="ghost"
+            size="md"
+            label={t('キャンセル', 'Cancel')}
+            disabled={busy}
+            onClick={onCancel}
+          />
+          <Button
+            type="submit"
+            variant="primary"
+            size="md"
+            label={t('保存', 'Save')}
+            disabled={busy || !valid}
+          />
         </div>
       </form>
     </Dialog>

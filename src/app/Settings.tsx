@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Switch } from '@astryxdesign/core/Switch';
 import { Dialog } from './Dialog';
+import { Button } from './controls';
 import { Icon, type IconName } from './Icon';
 import type { VaultSettingsPart } from './BrainSettings';
 import { BrainTile } from './BrainTile';
@@ -458,16 +459,13 @@ function OpenButton({
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      className="settings-open"
+    <Button
+      label={t('開く', 'Open')}
       aria-label={name}
+      endIcon={<Icon name="chevron" size={14} />}
       disabled={disabled}
       onClick={onClick}
-    >
-      {t('開く', 'Open')}
-      <Icon name="chevron" size={14} />
-    </button>
+    />
   );
 }
 
@@ -660,10 +658,13 @@ export function LanguageSwitch({ onError }: { onError: (error: unknown) => void 
   const [language, choose] = useChoice<Language>(currentLanguageChoice, chooseLanguage, onError);
   const other = languages.find((option) => option !== language) ?? 'ja';
   return (
-    <button type="button" className="language-switch" lang={other} onClick={() => choose(other)}>
-      <Icon name="language" size={14} />
-      {languageLabels[other]}
-    </button>
+    <Button
+      variant="ghost"
+      lang={other}
+      icon={<Icon name="language" size={14} />}
+      label={languageLabels[other]}
+      onClick={() => choose(other)}
+    />
   );
 }
 
@@ -992,14 +993,11 @@ export function Settings({
             'Restore default panel widths, section heights and terminal height in every window on this device.',
           )}
         >
-          <button
-            className="settings-action"
-            type="button"
+          <Button
+            label={t(...labels.layout.resetSizes)}
             disabled={reset.busy}
             onClick={() => resetLayout('panels')}
-          >
-            {t(...labels.layout.resetSizes)}
-          </button>
+          />
         </Row>
         <Row
           label={t(...labels.layout.lanes)}
@@ -1009,14 +1007,11 @@ export function Settings({
           )}
         >
           {workspace?.onResetLanes ? (
-            <button
-              className="settings-action"
-              type="button"
+            <Button
+              label={t(...labels.layout.resetLanes)}
               disabled={reset.busy}
               onClick={() => resetLayout('lanes')}
-            >
-              {t(...labels.layout.resetLanes)}
-            </button>
+            />
           ) : (
             needsWorkspace
           )}
@@ -1037,22 +1032,16 @@ export function Settings({
         <Group>
           <Row label={t('表示項目', 'Controls')}>
             <span className="settings-row-actions">
-              <button
-                type="button"
-                className="settings-action"
+              <Button
+                label={t('既定に戻す', 'Back to default')}
                 disabled={windowItems.every((item) => items[item] === windowItemDefaults[item])}
                 onClick={() => chooseItems(windowItemDefaults)}
-              >
-                {t('既定に戻す', 'Back to default')}
-              </button>
-              <button
-                type="button"
-                className="settings-action"
+              />
+              <Button
+                label={t('すべて出す', 'Show all')}
                 disabled={itemsShown === windowItems.length}
                 onClick={() => chooseItems(everyWindowItem(true))}
-              >
-                {t('すべて出す', 'Show all')}
-              </button>
+              />
             </span>
           </Row>
         </Group>
@@ -1172,14 +1161,11 @@ export function Settings({
                   {t('irori agent を用意する', 'Set up the irori agent')}
                 </span>
               </div>
-              <button
-                type="button"
-                className="settings-open"
+              <Button
+                label={setup.busy ? t('用意しています…', 'Setting up…') : t('用意する', 'Set up')}
                 disabled={setup.busy}
                 onClick={() => void setup.run(workspace.onCreateIroriAgent)}
-              >
-                {setup.busy ? t('用意しています…', 'Setting up…') : t('用意する', 'Set up')}
-              </button>
+              />
             </div>
             {setup.error && <ErrorMessage text={setup.error} />}
           </div>
@@ -1311,21 +1297,31 @@ export function Settings({
   const current = shownParts.find((item) => item.id === part) ?? shownParts[0];
   return (
     <>
-      <button
-        type="button"
-        className={start ? 'start-settings' : 'rail-button settings-trigger'}
-        aria-label={label}
-        aria-haspopup="dialog"
-        // In the rail, the slot's label is the hint, as for the rail's other buttons.
-        title={start ? `${label} · ${shortcut(',')}` : undefined}
-        onClick={show}
-      >
-        <Icon name="sliders" size={start ? 14 : 18} />
-        {start && t('設定', 'Settings')}
-        {!start && waiting && (
-          <span className="rail-badge" aria-label={t('更新あり', 'Update available')} />
-        )}
-      </button>
+      {start ? (
+        <Button
+          variant="ghost"
+          icon={<Icon name="sliders" size={14} />}
+          label={t('設定', 'Settings')}
+          aria-label={label}
+          aria-haspopup="dialog"
+          title={`${label} · ${shortcut(',')}`}
+          onClick={show}
+        />
+      ) : (
+        <button
+          type="button"
+          className="rail-button settings-trigger"
+          aria-label={label}
+          aria-haspopup="dialog"
+          // In the rail, the slot's label is the hint, as for the rail's other buttons.
+          onClick={show}
+        >
+          <Icon name="sliders" size={18} />
+          {waiting && (
+            <span className="rail-badge" aria-label={t('更新あり', 'Update available')} />
+          )}
+        </button>
+      )}
       {open && (
         <Dialog
           label={t('設定', 'Settings')}

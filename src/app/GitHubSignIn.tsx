@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { GitHubDeviceCode, GitHubSignIn as SignedIn } from '../domain/git';
 import { t } from '../domain/i18n';
+import { Button } from './controls';
 import { ErrorMessage, errorText } from './ErrorMessage';
 import { Icon } from './Icon';
 import './account.css';
@@ -96,14 +97,16 @@ export function GitHubSignIn({
           )}
         </p>
         <div className="account-actions">
-          <button type="button" onClick={() => void host.openUrl(cliPage).catch(() => {})}>
-            <Icon name="link" size={14} />
-            {t('GitHub CLI を入手', 'Get the GitHub CLI')}
-          </button>
-          <button type="button" onClick={onCheck}>
-            <Icon name="refresh" size={14} />
-            {t('再確認', 'Check again')}
-          </button>
+          <Button
+            icon={<Icon name="link" size={14} />}
+            label={t('GitHub CLI を入手', 'Get the GitHub CLI')}
+            onClick={() => void host.openUrl(cliPage).catch(() => {})}
+          />
+          <Button
+            icon={<Icon name="refresh" size={14} />}
+            label={t('再確認', 'Check again')}
+            onClick={onCheck}
+          />
         </div>
       </div>
     );
@@ -128,18 +131,16 @@ export function GitHubSignIn({
             </p>
           )}
           <div className="account-actions">
-            <button
-              type="button"
+            <Button
+              icon={<Icon name={code.code ? 'copy' : 'link'} size={14} />}
+              label={
+                code.code
+                  ? t('コードをコピーして GitHub を開く', 'Copy the code and open GitHub')
+                  : t('GitHub を開く', 'Open GitHub')
+              }
               onClick={() => void host.openGitHubSignIn().catch((e) => setError(errorText(e)))}
-            >
-              <Icon name={code.code ? 'copy' : 'link'} size={14} />
-              {code.code
-                ? t('コードをコピーして GitHub を開く', 'Copy the code and open GitHub')
-                : t('GitHub を開く', 'Open GitHub')}
-            </button>
-            <button type="button" onClick={cancel}>
-              {t('キャンセル', 'Cancel')}
-            </button>
+            />
+            <Button variant="ghost" label={t('キャンセル', 'Cancel')} onClick={cancel} />
           </div>
           <p role="status" className="account-hint">
             <Icon name="loader" size={13} />
@@ -155,10 +156,12 @@ export function GitHubSignIn({
             )}
           </p>
           <div className="account-actions">
-            <button type="button" disabled={starting} onClick={() => void start()}>
-              <Icon name="user" size={14} />
-              {t('GitHub にログイン', 'Sign in to GitHub')}
-            </button>
+            <Button
+              icon={<Icon name="user" size={14} />}
+              label={t('GitHub にログイン', 'Sign in to GitHub')}
+              disabled={starting}
+              onClick={() => void start()}
+            />
           </div>
           {starting && <p role="status">{t('準備しています…', 'Preparing…')}</p>}
         </>

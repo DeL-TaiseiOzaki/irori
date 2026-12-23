@@ -142,11 +142,14 @@ export function HostForm({
   remote,
   onSaved,
   onCancel,
+  size = 'sm',
 }: {
   /** The host being changed; a new one without. */
   remote?: RemoteHost;
   onSaved: (remote: RemoteHost) => void;
   onCancel?: () => void;
+  /** `md` where the form is a dialog's content and its buttons the dialog's. */
+  size?: 'sm' | 'md';
 }) {
   const [name, setName] = useState(remote?.name ?? ''),
     [destination, setDestination] = useState(remote?.destination ?? ''),
@@ -234,13 +237,18 @@ export function HostForm({
       {error && <ErrorMessage text={error} />}
       <div className="remote-actions">
         {onCancel && (
-          <button type="button" disabled={busy} onClick={onCancel}>
-            {t('キャンセル', 'Cancel')}
-          </button>
+          <Button
+            variant="ghost"
+            size={size}
+            label={t('キャンセル', 'Cancel')}
+            disabled={busy}
+            onClick={onCancel}
+          />
         )}
         <Button
           type="submit"
           variant="primary"
+          size={size}
           disabled={busy}
           label={
             busy ? t('保存しています…', 'Saving…') : remote ? t('保存', 'Save') : t('追加', 'Add')
@@ -493,18 +501,19 @@ function SshQuestion({
         )}
         {error && <ErrorMessage text={error} />}
         <div className="remote-actions">
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="md"
+            label={t('キャンセル', 'Cancel')}
             disabled={stopped}
             autoFocus={question.kind !== 'secret'}
             onClick={() => answer(null)}
-          >
-            {t('キャンセル', 'Cancel')}
-          </button>
+          />
           {question.kind !== 'notice' && (
             <Button
               type="submit"
               variant="primary"
+              size="md"
               disabled={stopped}
               label={question.kind === 'confirm' ? t('続ける', 'Continue') : t('送信', 'Send')}
             />
@@ -576,10 +585,11 @@ export function RemoteHostsSettings({
             {adding ? (
               <HostForm onSaved={() => setAdding(false)} onCancel={() => setAdding(false)} />
             ) : (
-              <button type="button" className="settings-action" onClick={() => setAdding(true)}>
-                <Icon name="plus" size={14} />
-                {t('接続先を入力して追加', 'Add one by its destination')}
-              </button>
+              <Button
+                icon={<Icon name="plus" size={14} />}
+                label={t('接続先を入力して追加', 'Add one by its destination')}
+                onClick={() => setAdding(true)}
+              />
             )}
           </div>
         </div>
@@ -635,33 +645,24 @@ function HostRow({
         </span>
         <span className="settings-row-actions">
           {remote.state !== 'connected' && (
-            <button
-              type="button"
-              className="settings-action"
+            <Button
+              label={t('接続', 'Connect')}
               disabled={connecting}
               onClick={() => void connection.connect()}
-            >
-              {t('接続', 'Connect')}
-            </button>
+            />
           )}
-          <button
-            type="button"
-            className="settings-action"
+          <Button
+            label={t('編集', 'Edit')}
             aria-label={t(`${remote.name} を編集`, `Edit ${remote.name}`)}
             disabled={editing}
             onClick={() => setEditing(true)}
-          >
-            {t('編集', 'Edit')}
-          </button>
-          <button
-            type="button"
-            className="settings-action"
+          />
+          <Button
+            label={t('削除', 'Remove')}
             aria-label={t(`${remote.name} を削除`, `Remove ${remote.name}`)}
             disabled={removal.busy}
             onClick={() => void removal.run(() => host.removeRemoteHost(remote.id))}
-          >
-            {t('削除', 'Remove')}
-          </button>
+          />
         </span>
       </div>
       {connection.error && <ErrorMessage text={connection.error} />}
@@ -685,9 +686,8 @@ function HostRow({
                 <bdi>{vault.root}</bdi>
               </small>
             </span>
-            <button
-              type="button"
-              className="settings-action"
+            <Button
+              label={t('一覧から外す', 'Take off the list')}
               aria-label={t(`${vault.name} を一覧から外す`, `Take ${vault.name} off the list`)}
               disabled={unlisting.busy}
               onClick={() =>
@@ -696,22 +696,18 @@ function HostRow({
                   onVaultRemoved?.(vault.scopeId);
                 })
               }
-            >
-              {t('一覧から外す', 'Take off the list')}
-            </button>
+            />
           </li>
         ))}
       </ul>
       {unlisting.error && <ErrorMessage text={unlisting.error} />}
-      <button
-        type="button"
-        className="settings-action remote-add-vault"
+      <Button
+        className="remote-add-vault"
+        icon={<Icon name="plus" size={14} />}
+        label={t('vault を追加', 'Add vault')}
         aria-label={t(`${remote.name} に vault を追加`, `Add a vault on ${remote.name}`)}
         onClick={onAddVault}
-      >
-        <Icon name="plus" size={14} />
-        {t('vault を追加', 'Add vault')}
-      </button>
+      />
     </section>
   );
 }
@@ -720,7 +716,14 @@ function HostRow({
  * Choosing an SSH host to add a vault from, where vaults are added: a host
  * known already, or one added here first.
  */
-export function RemoteHostChoice({ onChoose }: { onChoose: (remote: RemoteHost) => void }) {
+export function RemoteHostChoice({
+  onChoose,
+  actions,
+}: {
+  onChoose: (remote: RemoteHost) => void;
+  /** The dialog's own buttons, in sight while no host is being written in. */
+  actions?: ReactNode;
+}) {
   const { hosts, error } = useRemoteHosts();
   const [adding, setAdding] = useState(false);
   if (!hosts) return <p role="status">{error ?? t('読み込み中…', 'Loading…')}</p>;
@@ -749,6 +752,7 @@ export function RemoteHostChoice({ onChoose }: { onChoose: (remote: RemoteHost) 
         <>
           <p className="remote-note">{sshHostsDisclosure()}</p>
           <HostForm
+            size="md"
             onSaved={(remote) => {
               setAdding(false);
               onChoose(remote);
@@ -757,10 +761,14 @@ export function RemoteHostChoice({ onChoose }: { onChoose: (remote: RemoteHost) 
           />
         </>
       ) : (
-        <button type="button" className="remote-choice-add" onClick={() => setAdding(true)}>
-          <Icon name="plus" size={14} />
-          {t('接続先を入力して追加', 'Add one by its destination')}
-        </button>
+        <>
+          <Button
+            icon={<Icon name="plus" size={14} />}
+            label={t('接続先を入力して追加', 'Add one by its destination')}
+            onClick={() => setAdding(true)}
+          />
+          {actions}
+        </>
       )}
     </div>
   );
@@ -829,9 +837,7 @@ function HostFolderList({
             goTyped();
           }}
         />
-        <button type="button" disabled={busy} onClick={goTyped}>
-          {t('移動', 'Go')}
-        </button>
+        <Button size="md" label={t('移動', 'Go')} disabled={busy} onClick={goTyped} />
       </div>
       {pathProblem && <p role="alert">{pathProblem}</p>}
       <div
@@ -842,15 +848,13 @@ function HostFolderList({
         {listing.error ? (
           <div className="remote-folder-problem">
             <ErrorMessage text={listing.error} />
-            <button
-              type="button"
+            <Button
+              label={t('再試行', 'Retry')}
               onClick={() => {
                 reach();
                 setRetry((value) => value + 1);
               }}
-            >
-              {t('再試行', 'Retry')}
-            </button>
+            />
           </div>
         ) : !shown ? (
           <p className="hint" role="status">
@@ -932,7 +936,8 @@ export function RemoteFolderDialog({
         <p className="remote-destination-line">
           <Icon name="server" size={14} />
           <span className="mono">{destinationOf(remote)}</span>
-          <HostStateLine remote={remote} />
+          {/* Until the host connects, the folder list says how it goes, or why it could not. */}
+          {remote.state === 'connected' && <HostStateLine remote={remote} />}
         </p>
         <HostFolderList hostId={chosen.id} busy={busy} onShown={setShown} />
         {shown && (
@@ -966,12 +971,17 @@ export function RemoteFolderDialog({
         {error && <ErrorMessage text={error} />}
         {busy && <p role="status">{t('登録しています…', 'Registering…')}</p>}
         <div className="actions">
-          <button type="button" disabled={busy} onClick={onCancel}>
-            {t('キャンセル', 'Cancel')}
-          </button>
+          <Button
+            variant="ghost"
+            size="md"
+            label={t('キャンセル', 'Cancel')}
+            disabled={busy}
+            onClick={onCancel}
+          />
           <Button
             type="submit"
             variant="primary"
+            size="md"
             disabled={busy || !shown}
             label={t('vault にする', 'Make it a vault')}
           />
@@ -1021,12 +1031,11 @@ export function HostFolderDialog({
           </p>
         )}
         <div className="actions">
-          <button type="button" onClick={onCancel}>
-            {t('キャンセル', 'Cancel')}
-          </button>
+          <Button variant="ghost" size="md" label={t('キャンセル', 'Cancel')} onClick={onCancel} />
           <Button
             type="submit"
             variant="primary"
+            size="md"
             disabled={!shown}
             label={t('このフォルダを選ぶ', 'Choose this folder')}
           />

@@ -31,7 +31,6 @@ import { GitHubSignIn } from './GitHubSignIn';
 import { initialPublish, PublishFields, publishReady } from './GitHubPublish';
 import { Icon, type IconName } from './Icon';
 import { LayerChoice } from './LayerChoice';
-import { ArrowFillButton } from './obsidian/ArrowFillButton';
 import { CloneBranch, cloneBranchReady } from './CloneBranch';
 import { useAction } from './useAction';
 import { useLanguage } from './useLanguage';
@@ -517,15 +516,15 @@ function ToolsStep({
             {t('コミットの作成者を保存すると、次へ進めます。', 'Save the commit author to go on.')}
           </p>
         )}
-        <ArrowFillButton
+        <Button
           ref={next}
-          type="button"
+          variant="primary"
+          size="md"
+          label={t('次へ', 'Next')}
           disabled={!nextReady}
           aria-describedby={git && author && !authorSet ? 'setup-next-reason' : undefined}
           onClick={onNext}
-        >
-          {t('次へ', 'Next')}
-        </ArrowFillButton>
+        />
       </div>
     </section>
   );
@@ -801,15 +800,21 @@ function VaultStep({
           </p>
         )}
         <div className="setup-next">
-          <ArrowFillButton type="submit" disabled={!ready}>
-            {created
-              ? t('このまま開く', 'Open it as it is')
-              : source === 'clone'
-                ? t('取得して始める', 'Clone and start')
-                : source === 'folder'
-                  ? t('登録して始める', 'Register and start')
-                  : t('作成して始める', 'Create and start')}
-          </ArrowFillButton>
+          <Button
+            type="submit"
+            variant="primary"
+            size="md"
+            disabled={!ready}
+            label={
+              created
+                ? t('このまま開く', 'Open it as it is')
+                : source === 'clone'
+                  ? t('取得して始める', 'Clone and start')
+                  : source === 'folder'
+                    ? t('登録して始める', 'Register and start')
+                    : t('作成して始める', 'Create and start')
+            }
+          />
         </div>
       </form>
     </section>

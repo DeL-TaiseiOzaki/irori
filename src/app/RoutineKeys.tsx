@@ -92,12 +92,17 @@ export function SecretDialog({
           </p>
         )}
         <div className="actions">
-          <button type="button" disabled={busy} onClick={onClose}>
-            {t('キャンセル', 'Cancel')}
-          </button>
+          <Button
+            variant="ghost"
+            size="md"
+            label={t('キャンセル', 'Cancel')}
+            disabled={busy}
+            onClick={onClose}
+          />
           <Button
             type="submit"
             variant="primary"
+            size="md"
             label={t('保存', 'Save')}
             disabled={busy || value.trim().length < 8 || !validSecretName(name)}
           />
@@ -200,13 +205,14 @@ export function SecretsDialog({
         )}
         <div className="actions">
           <Button
+            size="md"
             label={t('追加', 'Add')}
             icon={<Icon name="plus" size={13} />}
             disabled={!available}
             onClick={() => onEnter()}
           />
           <span className="routine-space" />
-          <button onClick={onClose}>{t('閉じる', 'Close')}</button>
+          <Button variant="ghost" size="md" label={t('閉じる', 'Close')} onClick={onClose} />
         </div>
       </div>
     </Dialog>,

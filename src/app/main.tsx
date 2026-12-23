@@ -4168,12 +4168,17 @@ function App() {
               : t('ターミナルを閉じます。', 'The terminals close.')}
         </p>
         <div className="actions">
-          <button type="button" disabled={goingHome} onClick={() => setLeaving(undefined)}>
-            {t('キャンセル', 'Cancel')}
-          </button>
+          <Button
+            variant="ghost"
+            size="md"
+            label={t('キャンセル', 'Cancel')}
+            disabled={goingHome}
+            onClick={() => setLeaving(undefined)}
+          />
           <Button
             type="submit"
             variant="primary"
+            size="md"
             label={
               leaving.kind === 'close'
                 ? stopping
@@ -5475,10 +5480,13 @@ function App() {
                   )}
             </p>
             <div className="actions">
-              <button type="button" onClick={() => setVaultMove(undefined)}>
-                {t('キャンセル', 'Cancel')}
-              </button>
-              <Button type="submit" variant="primary" label={t('移動', 'Move')} />
+              <Button
+                variant="ghost"
+                size="md"
+                label={t('キャンセル', 'Cancel')}
+                onClick={() => setVaultMove(undefined)}
+              />
+              <Button type="submit" variant="primary" size="md" label={t('移動', 'Move')} />
             </div>
           </form>
         </Dialog>
@@ -5800,12 +5808,17 @@ function App() {
               </p>
             )}
             <div className="actions">
-              <button type="button" disabled={creatingNote} onClick={closeNewNote}>
-                {t('キャンセル', 'Cancel')}
-              </button>
+              <Button
+                variant="ghost"
+                size="md"
+                label={t('キャンセル', 'Cancel')}
+                disabled={creatingNote}
+                onClick={closeNewNote}
+              />
               <Button
                 type="submit"
                 variant="primary"
+                size="md"
                 label={t('作成', 'Create')}
                 disabled={creatingNote || waitingForNotes}
               />

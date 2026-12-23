@@ -2,6 +2,10 @@
 
 Date: 2026-09-22. Status: accepted for the first adoption.
 
+Both components have since given way to Astryx's ([ADR 076](076-astryx-design-system.md)):
+Magnet Tabs to its segmented control in 0.3.6, and Arrow Fill Button to its primary
+`Button` on 2026-12-23, so no ObsidianUI source remains in irori.
+
 ## Context
 
 The owner requested ObsidianUI in irori. Its [installation guide](https://www.obsidianui.dev/docs/installation)

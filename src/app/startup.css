@@ -62,34 +62,19 @@
   flex-wrap: wrap;
   align-items: flex-start;
   gap: 4px;
-  margin-left: -10px;
+  /* The first button's words line up with the column above, and so does an answer's. */
+  margin-left: calc(-1 * var(--spacing-3));
   font-size: 12.5px;
   color: var(--tx-2);
 }
-.start-footer .update-notice > button:not(:where(.astryx-button)),
-.start-footer .cloud-recovery-trigger,
-.start-footer .language-switch,
-.start-footer .start-settings {
-  height: 30px;
-  padding: 0 10px;
-  border-radius: var(--radius-element);
-  background: none;
-  box-shadow: none;
+/* The footer's buttons are quiet: the secondary text until one is pointed at. */
+.start-footer > .astryx-button,
+.start-footer .update-notice > .astryx-button {
   color: var(--tx-2);
-  font-size: 12.5px;
 }
-.start-footer .update-notice > button:not(:where(.astryx-button)):hover:not(:disabled),
-.start-footer .cloud-recovery-trigger:hover,
-.start-footer .language-switch:hover,
-.start-footer .start-settings:hover {
-  background: var(--raised);
+.start-footer > .astryx-button:hover:not([aria-disabled='true']),
+.start-footer .update-notice > .astryx-button:hover:not([aria-disabled='true']) {
   color: var(--tx);
-}
-.start-footer .language-switch,
-.start-footer .start-settings {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
 }
 /* An update check's answer takes a row above the footer's buttons, which stay put. */
 .start-footer .update-notice {
@@ -98,6 +83,7 @@
 .start-footer :is(.update-notice-result, .update-notice-error) {
   order: -1;
   flex-basis: 100%;
+  padding-inline: var(--spacing-3);
 }
 
 .start-main {
@@ -439,25 +425,6 @@
   cursor: pointer;
   font-size: 12px;
   color: var(--ink-2);
-}
-.register-space .register-submit {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 34px;
-  padding: 0 14px;
-  border-radius: var(--radius-element);
-  background: var(--ink-solid);
-  color: var(--on-ink-solid);
-  box-shadow: none;
-  font-weight: 600;
-  transition:
-    background-color 120ms ease,
-    filter 120ms ease;
-}
-.register-space .register-submit:hover:not(:disabled) {
-  background: var(--ink-solid);
-  filter: brightness(1.12);
 }
 .modal .github-publish {
   border: 0;

@@ -1,7 +1,7 @@
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { useEffect, useRef, useState } from 'react';
 import { Dialog } from './Dialog';
-import { ArrowFillButton } from './obsidian/ArrowFillButton';
+import { Button } from './controls';
 import { ErrorMessage, errorText } from './ErrorMessage';
 import { useAction } from './useAction';
 import { Icon } from './Icon';
@@ -165,10 +165,12 @@ function GitAuthorFields({ refresh }: { refresh: number }) {
             />
           </label>
           <div className="account-actions">
-            <button type="submit" disabled={busy || !changed || !valid}>
-              <Icon name="check" size={14} />
-              {t('作成者を保存', 'Save author')}
-            </button>
+            <Button
+              type="submit"
+              icon={<Icon name="check" size={14} />}
+              label={t('作成者を保存', 'Save author')}
+              disabled={busy || !changed || !valid}
+            />
           </div>
           {saved && <p role="status">{t('作成者を保存しました。', 'Author saved.')}</p>}
           {error && <ErrorMessage text={error} />}
@@ -289,15 +291,19 @@ export function AccountSection({
             </p>
           )}
           <div className="account-actions">
-            <button type="button" disabled={busy || shortPassphrase} onClick={() => void save()}>
-              <Icon name="cloudUp" size={14} />
-              {t('環境を保存', 'Save environment')}
-            </button>
+            <Button
+              icon={<Icon name="cloudUp" size={14} />}
+              label={t('環境を保存', 'Save environment')}
+              disabled={busy || shortPassphrase}
+              onClick={() => void save()}
+            />
             {state.saved && (
-              <button type="button" disabled={busy} onClick={onRestore}>
-                <Icon name="download" size={14} />
-                {t('復元', 'Restore')}
-              </button>
+              <Button
+                icon={<Icon name="download" size={14} />}
+                label={t('復元', 'Restore')}
+                disabled={busy}
+                onClick={onRestore}
+              />
             )}
           </div>
           {busy && <p role="status">{t('保存しています…', 'Saving…')}</p>}
@@ -317,10 +323,11 @@ export function AccountSection({
       ) : error ? (
         <>
           <ErrorMessage text={error} />
-          <button type="button" onClick={load}>
-            <Icon name="refresh" size={14} />
-            {t('再確認', 'Check again')}
-          </button>
+          <Button
+            icon={<Icon name="refresh" size={14} />}
+            label={t('再確認', 'Check again')}
+            onClick={load}
+          />
         </>
       ) : (
         <p role="status">{t('確認しています…', 'Checking…')}</p>
@@ -541,9 +548,11 @@ export function RestoreEnvironment({
             <div className="restore-parent">
               <span>{t('取得先', 'Clone into')}</span>
               <code title={parent ?? state.parent}>{parent ?? state.parent}</code>
-              <button type="button" disabled={busy} onClick={() => void chooseParent()}>
-                {t('変更', 'Change')}
-              </button>
+              <Button
+                label={t('変更', 'Change')}
+                disabled={busy}
+                onClick={() => void chooseParent()}
+              />
             </div>
           </>
         ) : error && unavailable ? (
@@ -558,9 +567,7 @@ export function RestoreEnvironment({
         ) : error ? (
           <>
             <ErrorMessage text={error} />
-            <button type="button" onClick={load}>
-              {t('再確認', 'Check again')}
-            </button>
+            <Button label={t('再確認', 'Check again')} onClick={load} />
           </>
         ) : (
           <p role="status">{t('確認しています…', 'Checking…')}</p>
@@ -570,20 +577,25 @@ export function RestoreEnvironment({
         {busy && !result && <p role="status">{t('復元しています…', 'Restoring…')}</p>}
         <div className="actions">
           {result ? (
-            <ArrowFillButton type="submit">{t('閉じる', 'Close')}</ArrowFillButton>
+            <Button type="submit" variant="primary" size="md" label={t('閉じる', 'Close')} />
           ) : (
             <>
-              <button type="button" disabled={busy} onClick={onClose}>
-                {t('キャンセル', 'Cancel')}
-              </button>
-              <ArrowFillButton
+              <Button
+                variant="ghost"
+                size="md"
+                label={t('キャンセル', 'Cancel')}
+                disabled={busy}
+                onClick={onClose}
+              />
+              <Button
                 type="submit"
+                variant="primary"
+                size="md"
+                label={t('復元', 'Restore')}
                 disabled={
                   busy || !saved || (needsPassphrase && passphrase.length < passphraseLength.min)
                 }
-              >
-                {t('復元', 'Restore')}
-              </ArrowFillButton>
+              />
             </>
           )}
         </div>

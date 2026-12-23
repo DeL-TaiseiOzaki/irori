@@ -725,9 +725,12 @@ export function RoutineEditor({
         <div className="actions">
           {editing && (
             <>
-              <button
-                type="button"
+              <Button
                 className="danger"
+                variant="ghost"
+                size="md"
+                icon={<Icon name="trash" size={13} />}
+                label={removing ? t('削除する', 'Delete it') : t('削除', 'Delete')}
                 disabled={busy}
                 onClick={() => {
                   if (!removing) return setRemoving(true);
@@ -738,20 +741,22 @@ export function RoutineEditor({
                   }).finally(() => setRemoving(false));
                 }}
                 onBlur={() => setRemoving(false)}
-              >
-                <Icon name="trash" size={13} />
-                {removing ? t('削除する', 'Delete it') : t('削除', 'Delete')}
-              </button>
+              />
               <span className="routine-space" />
             </>
           )}
-          <button type="button" disabled={busy} onClick={onClose}>
-            {/* After a save that still cannot run, the file is written: closing keeps it. */}
-            {version ? t('閉じる', 'Close') : t('キャンセル', 'Cancel')}
-          </button>
+          {/* After a save that still cannot run, the file is written: closing keeps it. */}
+          <Button
+            variant="ghost"
+            size="md"
+            label={version ? t('閉じる', 'Close') : t('キャンセル', 'Cancel')}
+            disabled={busy}
+            onClick={onClose}
+          />
           <Button
             type="submit"
             variant="primary"
+            size="md"
             label={editing ? t('保存', 'Save') : t('作成', 'Create')}
             disabled={busy || !view || (editing ? !read : !name || !owner)}
           />

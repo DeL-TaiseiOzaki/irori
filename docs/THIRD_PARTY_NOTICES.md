@@ -10,7 +10,6 @@ Two kinds of package ship. The packages the host process loads at run time trave
 | xterm.js and FitAddon | MIT, bundled |
 | fflate | MIT, development-only ZIP extraction; package LICENSE |
 | React / React DOM, lucide-react, react-error-boundary, react-resizable-panels, react-markdown and remark-gfm with their remark, micromark, mdast and hast dependencies | MIT, bundled |
-| ObsidianUI Arrow Fill Button | Adapted source in `src/app/obsidian/`; full MIT notice below |
 | Geist Mono variable font 1.7.2 (from the `geist` npm package) | SIL Open Font License 1.1; the woff2 file and `OFL.txt` are in `src/app/fonts/`. It is bundled into the renderer's `dist/assets/` and the download website; full notice below |
 | Astryx (`@astryxdesign/core`, `@astryxdesign/theme-neutral`) 0.7.17, with StyleX's runtime (`@stylexjs/stylex`) and `intl-messageformat` | MIT, bundled: core's components and `astryx.css`, the neutral theme's `fonts.css`. Its token values are also copied into `src/app/astryx-tokens.css` by `scripts/astryx-tokens.ts`; full Astryx notice below |
 | Figtree (from `@astryxdesign/theme-neutral`) | SIL Open Font License 1.1; the neutral theme's eight latin and latin-ext woff2 files are bundled into `dist/assets/` and the download website; full notice below |
@@ -59,40 +58,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 irori is MIT licensed; see [LICENSE](../LICENSE). Electron Forge and its makers are development tools; their package licenses remain installed with the build dependencies. `electron-squirrel-startup` is MIT licensed and ships as a runtime dependency with its notices. The package smoke emits an inventory of actual packaged dependencies and asserts that no Claude SDK native binary package is among them, that only the packages the built host requires — and what they depend on — are packaged, and that `dist/third-party-notices.txt` is present and names every other production dependency at its installed version. The only native binary irori redistributes is node-pty's native code for the target platform; the rclone binary was retired with the in-app Google Drive sign-in (2026-10-02). Native-binary redistribution review, signing and provider-distribution review remain release gates.
-
-## ObsidianUI MIT notice (adapted renderer components)
-
-Arrow Fill Button was retrieved from the official
-[Arrow Fill Button registry](https://www.obsidianui.dev/r/arrow-fill-button.json)
-on 2026-09-22. Magnet Tabs, retrieved then from its
-[registry](https://www.obsidianui.dev/r/magnet-tabs.json), was replaced by
-Astryx's segmented control in 0.3.6 ([ADR 076](decisions/076-astryx-design-system.md)). Upstream repository:
-[ObsidianUI at 21d9198](https://gitlab.com/Atharvsinh-codez/ObsidianUI/-/tree/21d9198d14fd663f809cbea9fe124efc9576c003).
-The adaptations preserve the visual mechanisms and use irori's tokens,
-Base UI keyboard behavior and native button semantics. See
-[ADR 007](decisions/007-obsidian-ui.md).
-
-MIT License
-
-Copyright (c) 2026 ObsidianUI
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 
 ## Astryx MIT notice (design tokens and theme fonts stylesheet)
 

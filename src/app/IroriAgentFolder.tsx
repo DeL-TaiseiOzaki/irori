@@ -76,7 +76,6 @@ export function IroriAgentFolderSection({
       <div className="agent-folder-actions">
         <Button
           type="button"
-          size="md"
           label={t('開く', 'Open')}
           icon={<Icon name="folder" size={15} />}
           disabled={busy || !current}
@@ -84,7 +83,6 @@ export function IroriAgentFolderSection({
         />
         <Button
           type="button"
-          size="md"
           label={t('フォルダを選ぶ', 'Choose a folder')}
           disabled={busy}
           onClick={() =>
@@ -97,7 +95,6 @@ export function IroriAgentFolderSection({
         {current?.chosen && (
           <Button
             type="button"
-            size="md"
             label={t('既定に戻す', 'Use the default')}
             disabled={busy}
             onClick={() => void change(() => host.setIroriAgentFolder(workspaceId, null))}

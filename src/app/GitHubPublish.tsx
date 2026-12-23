@@ -4,7 +4,7 @@ import { t } from '../domain/i18n';
 import { Dialog } from './Dialog';
 import { ErrorMessage } from './ErrorMessage';
 import { useAction } from './useAction';
-import { ArrowFillButton } from './obsidian/ArrowFillButton';
+import { Button } from './controls';
 import { useResource } from './useResource';
 import { GitHubSignIn, useGitHubUnavailable } from './GitHubSignIn';
 const host = window.irori;
@@ -144,12 +144,20 @@ export function PublishDialog({
         {error && <ErrorMessage text={error} />}
         {busy && <p role="status">{t('GitHub に公開しています…', 'Publishing to GitHub…')}</p>}
         <div className="actions">
-          <button type="button" disabled={busy} onClick={onCancel}>
-            {t('キャンセル', 'Cancel')}
-          </button>
-          <ArrowFillButton type="submit" disabled={busy || !publishReady(value)}>
-            {t('作成して送信', 'Create and send')}
-          </ArrowFillButton>
+          <Button
+            variant="ghost"
+            size="md"
+            label={t('キャンセル', 'Cancel')}
+            disabled={busy}
+            onClick={onCancel}
+          />
+          <Button
+            type="submit"
+            variant="primary"
+            size="md"
+            label={t('作成して送信', 'Create and send')}
+            disabled={busy || !publishReady(value)}
+          />
         </div>
       </form>
     </Dialog>

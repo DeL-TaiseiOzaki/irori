@@ -366,10 +366,20 @@ function ConfirmDelete({
         <p>{detail}</p>
         {error && <p role="alert">{error}</p>}
         <div className="actions">
-          <button type="button" disabled={busy} onClick={onClose}>
-            {t('キャンセル', 'Cancel')}
-          </button>
-          <Button type="submit" variant="primary" label={t('削除する', 'Delete')} disabled={busy} />
+          <Button
+            variant="ghost"
+            size="md"
+            label={t('キャンセル', 'Cancel')}
+            disabled={busy}
+            onClick={onClose}
+          />
+          <Button
+            type="submit"
+            variant="primary"
+            size="md"
+            label={t('削除する', 'Delete')}
+            disabled={busy}
+          />
         </div>
       </form>
     </Dialog>

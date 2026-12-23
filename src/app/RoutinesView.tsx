@@ -355,11 +355,16 @@ function ReviewDialog({
           )}
         </div>
         <div className="actions">
-          <button disabled={busy} onClick={onCancel}>
-            {t('キャンセル', 'Cancel')}
-          </button>
+          <Button
+            variant="ghost"
+            size="md"
+            label={t('キャンセル', 'Cancel')}
+            disabled={busy}
+            onClick={onCancel}
+          />
           <Button
             variant="primary"
+            size="md"
             label={t('確認して実行', 'Confirm and run')}
             disabled={busy || !data || !!data.problem}
             onClick={() => void run(() => onConfirm(data!.digest))}

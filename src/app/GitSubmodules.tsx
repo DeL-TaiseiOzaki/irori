@@ -6,7 +6,6 @@ import { ErrorMessage } from './ErrorMessage';
 import { useAction } from './useAction';
 import { Icon } from './Icon';
 import { Button } from './controls';
-import { ArrowFillButton } from './obsidian/ArrowFillButton';
 
 /** Chooses which of the vault's repositories the Changes view shows (ADR 022). */
 export function RepositoryPicker({
@@ -131,12 +130,20 @@ export function AddSubmoduleDialog({
         {error && <ErrorMessage text={error} />}
         {busy && <p role="status">{t('取得しています…', 'Fetching…')}</p>}
         <div className="actions">
-          <button type="button" disabled={busy} onClick={onCancel}>
-            {t('キャンセル', 'Cancel')}
-          </button>
-          <ArrowFillButton type="submit" disabled={busy || !value.url.trim() || !value.path.trim()}>
-            {t('追加', 'Add')}
-          </ArrowFillButton>
+          <Button
+            variant="ghost"
+            size="md"
+            label={t('キャンセル', 'Cancel')}
+            disabled={busy}
+            onClick={onCancel}
+          />
+          <Button
+            type="submit"
+            variant="primary"
+            size="md"
+            label={t('追加', 'Add')}
+            disabled={busy || !value.url.trim() || !value.path.trim()}
+          />
         </div>
       </form>
     </Dialog>

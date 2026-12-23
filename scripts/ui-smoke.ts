@@ -149,7 +149,7 @@ try {
   await expect(registration.getByLabel('GitHub リポジトリ URL')).toBeVisible();
   // The OS setting takes effect while the dialog is already mounted.
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(registration.locator('.obsidian-arrow-fill-btn__arrow')).toHaveCSS(
+  await expect(registration.locator('button[type="submit"]')).toHaveCSS(
     'transition-duration',
     '0s',
   );
@@ -180,11 +180,26 @@ try {
   await expect(layerChoice.getByRole('checkbox', { name: 'Contents' })).toBeChecked();
   await expect(page.getByText('分類', { exact: true })).toHaveCount(0);
   const register = registration.getByRole('button', { name: '登録して開く' });
-  await register.hover();
-  await expect(register.locator('.obsidian-arrow-fill-btn__arrow')).toHaveCSS(
-    'transform',
-    'matrix(1, 0, 0, 1, 2, 0)',
+  // On the dialog's paper the primary is ink, as Astryx's primary is on any paper.
+  const luminance = (colour: string) => {
+    const [r, g, b] = colour
+      .match(/[\d.]+/g)!
+      .slice(0, 3)
+      .map((value) => {
+        const c = Number(value) / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [fill, paper] = await Promise.all(
+    [register, registration].map(async (part) =>
+      luminance(await part.evaluate((element) => getComputedStyle(element).backgroundColor)),
+    ),
   );
+  expect(
+    (Math.max(fill, paper) + 0.05) / (Math.min(fill, paper) + 0.05),
+    'the primary against the dialog',
+  ).toBeGreaterThan(3);
   await register.click();
   // The button keeps its word: the vault opens at once, in a workspace of its name.
   await expect(page.getByRole('button', { name: '新規作成', exact: true })).toBeVisible();
@@ -489,7 +504,7 @@ try {
     processTreeSamples: samples,
     checks: [
       'folder registration',
-      'Obsidian controls: keyboard switching, selected-value retention, native initial focus, disabled submit, live reduced motion and light/dark themes',
+      'dialog controls: keyboard switching, selected-value retention, native initial focus, disabled submit, an ink primary on paper, live reduced motion and light/dark themes',
       'rich Markdown table',
       'rich Japanese edit/save',
       'no-op bytes',

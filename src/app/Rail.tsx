@@ -370,12 +370,16 @@ export const Rail = memo(function Rail({
               onChange={(event) => setNaming({ ...naming, name: event.target.value })}
             />
             <div className="actions">
-              <button type="button" onClick={() => setNaming(undefined)}>
-                {t('キャンセル', 'Cancel')}
-              </button>
+              <Button
+                variant="ghost"
+                size="md"
+                label={t('キャンセル', 'Cancel')}
+                onClick={() => setNaming(undefined)}
+              />
               <Button
                 type="submit"
                 variant="primary"
+                size="md"
                 label={naming.groupId ? t('変更', 'Rename') : t('作成', 'Create')}
               />
             </div>

@@ -1,6 +1,5 @@
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Dialog } from './Dialog';
-import { ArrowFillButton } from './obsidian/ArrowFillButton';
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import type { AgentAccess, Space, UnavailableVault, WorkspaceProfile } from '../domain/types';
 import { unavailableText } from '../domain/unavailable-vaults';
@@ -146,12 +145,20 @@ export function RegisterSpace({
         <div className="modal register-space" aria-label={t('vault を追加', 'Add a vault')}>
           <h2>{t('vault を追加', 'Add a vault')}</h2>
           {ways}
-          <RemoteHostChoice onChoose={setRemote} />
-          <div className="actions">
-            <button type="button" onClick={onCancel}>
-              {t('キャンセル', 'Cancel')}
-            </button>
-          </div>
+          {/* While a host is written in, the form's own Cancel is the one in sight. */}
+          <RemoteHostChoice
+            onChoose={setRemote}
+            actions={
+              <div className="actions">
+                <Button
+                  variant="ghost"
+                  size="md"
+                  label={t('キャンセル', 'Cancel')}
+                  onClick={onCancel}
+                />
+              </div>
+            }
+          />
         </div>
       </Dialog>
     );
@@ -180,8 +187,9 @@ export function RegisterSpace({
                   disabled={busy || !!created}
                   required
                 />
-                <button
-                  type="button"
+                <Button
+                  size="md"
+                  label={t('選択', 'Choose')}
                   disabled={busy || !!created}
                   onClick={() =>
                     void host
@@ -191,9 +199,7 @@ export function RegisterSpace({
                       })
                       .catch((e) => setError(errorText(e)))
                   }
-                >
-                  {t('選択', 'Choose')}
-                </button>
+                />
               </div>
             </label>
             <label>
@@ -249,8 +255,9 @@ export function RegisterSpace({
                   disabled={busy}
                   required
                 />
-                <button
-                  type="button"
+                <Button
+                  size="md"
+                  label={t('選択', 'Choose')}
                   disabled={busy}
                   onClick={() =>
                     void host
@@ -260,9 +267,7 @@ export function RegisterSpace({
                       })
                       .catch((e) => setError(errorText(e)))
                   }
-                >
-                  {t('選択', 'Choose')}
-                </button>
+                />
               </div>
             </label>
             <label>
@@ -288,8 +293,9 @@ export function RegisterSpace({
                 required
                 onChange={(e) => setFolder(e.target.value)}
               />
-              <button
-                type="button"
+              <Button
+                size="md"
+                label={t('選択', 'Choose')}
                 disabled={busy}
                 onClick={() =>
                   void host
@@ -302,9 +308,7 @@ export function RegisterSpace({
                     })
                     .catch((e) => setError(errorText(e)))
                 }
-              >
-                {t('選択', 'Choose')}
-              </button>
+              />
             </div>
           </label>
         )}
@@ -386,15 +390,17 @@ export function RegisterSpace({
         )}
         <div className="actions">
           {/* Once the vault exists, closing the form opens it rather than leaving it unseen. */}
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="md"
+            label={created ? t('閉じる', 'Close') : t('キャンセル', 'Cancel')}
             disabled={busy}
             onClick={() => (created ? onRegistered(created) : onCancel())}
-          >
-            {created ? t('閉じる', 'Close') : t('キャンセル', 'Cancel')}
-          </button>
-          <ArrowFillButton
+          />
+          <Button
             type="submit"
+            variant="primary"
+            size="md"
             disabled={
               busy ||
               (creating
@@ -403,23 +409,24 @@ export function RegisterSpace({
                   ? !cloneBranchReady(branch)
                   : !info || info.kind === 'unavailable')
             }
-          >
-            {created
-              ? opens
-                ? t('開く', 'Open')
-                : t('追加', 'Add')
-              : creating
-                ? publishing
-                  ? t('作成して公開', 'Create and publish')
-                  : opens
-                    ? t('作成して開く', 'Create and open')
-                    : t('作成', 'Create')
-                : cloneMode && !folder
-                  ? t('リポジトリを取得', 'Clone repository')
-                  : opens
-                    ? t('登録して開く', 'Register and open')
-                    : t('登録', 'Register')}
-          </ArrowFillButton>
+            label={
+              created
+                ? opens
+                  ? t('開く', 'Open')
+                  : t('追加', 'Add')
+                : creating
+                  ? publishing
+                    ? t('作成して公開', 'Create and publish')
+                    : opens
+                      ? t('作成して開く', 'Create and open')
+                      : t('作成', 'Create')
+                  : cloneMode && !folder
+                    ? t('リポジトリを取得', 'Clone repository')
+                    : opens
+                      ? t('登録して開く', 'Register and open')
+                      : t('登録', 'Register')
+            }
+          />
         </div>
       </form>
     </Dialog>
@@ -872,7 +879,7 @@ export function Startup({
           {error && <p role="alert">{error}</p>}
         </main>
         <footer className="start-footer">
-          <UpdateNotice host={host} />
+          <UpdateNotice host={host} quiet />
           <LanguageSwitch onError={(e) => setError(errorText(e))} />
           <Settings
             start
