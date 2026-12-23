@@ -223,14 +223,13 @@
   background: var(--solid);
   color: var(--on-solid);
 }
+/* A row's tools show on the row pointed at or edited, or when focused, in their own look:
+   the trash of a workspace open in a tab stays dimmed (ADR 037). */
 .start .start-icon-button {
   flex: none;
-  opacity: 0;
 }
-.start-workspace:hover .start-icon-button,
-.start-workspace[data-editing] .start-icon-button,
-.start .start-icon-button:focus-visible {
-  opacity: 1;
+.start-workspace:not(:hover, [data-editing]) .start-icon-button:not(:focus-visible) {
+  opacity: 0;
 }
 
 /* The library: every registered brain as a selectable chip. */
@@ -277,14 +276,13 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-/* Removing a vault from the library, shown on the chip being pointed at. */
+/* Removing a vault from the library, shown on the chip being pointed at; dimmed while a
+   workspace open in a tab has the vault. */
 .start .start-chip-remove {
   flex: none;
-  opacity: 0;
 }
-.start-chip:hover .start-chip-remove,
-.start .start-chip-remove:focus-visible {
-  opacity: 1;
+.start-chip:not(:hover) .start-chip-remove:not(:focus-visible) {
+  opacity: 0;
 }
 .start-chip small {
   display: block;

@@ -715,7 +715,11 @@ export function Startup({
                       className="start-icon-button"
                       size="md"
                       disabled={busy || inTab(profile.id)}
-                      title={t('登録を削除', 'Remove registration')}
+                      title={
+                        inTab(profile.id)
+                          ? t('タブで開いている間は削除できません', 'Not while it is open in a tab')
+                          : t('登録を削除', 'Remove registration')
+                      }
                       label={t(
                         `${profile.name} の登録を削除`,
                         `Remove ${profile.name} registration`,
@@ -801,10 +805,17 @@ export function Startup({
                     <IconButton
                       className="start-chip-remove"
                       disabled={busy || vaultInTab(space.scopeId)}
-                      title={t(
-                        `${kindWord(space)} を一覧から外す`,
-                        `Take the ${kindWord(space)} off the list`,
-                      )}
+                      title={
+                        vaultInTab(space.scopeId)
+                          ? t(
+                              'タブで開いている間は一覧から外せません',
+                              'Not while it is open in a tab',
+                            )
+                          : t(
+                              `${kindWord(space)} を一覧から外す`,
+                              `Take the ${kindWord(space)} off the list`,
+                            )
+                      }
                       label={t(`${space.name} を一覧から外す`, `Take ${space.name} off the list`)}
                       icon={<Icon name="trash" size={14} />}
                       onClick={() => setRemoving(space)}
