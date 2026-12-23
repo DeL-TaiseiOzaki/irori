@@ -133,3 +133,101 @@ test('a step whose result the CLI marked failed is failed, whichever CLI took it
   assert.equal(stepView(refused).failed, true);
   assert.equal(stepView({ ...refused, outcome: undefined }).failed, false);
 });
+
+test('an Antigravity CLI step reads as Claude Code’s, its call and what came back in words', () => {
+  // As the CLI reports a tool: its `tool_info` when the step starts, again with the output once done.
+  const info = (name: string, parameters: Record<string, unknown>, end?: object) =>
+    JSON.stringify({ name, parameters, ...end });
+  const read = tool({
+    text: 'view_file',
+    call: 'step-1',
+    details: info('view_file', { AbsolutePath: '/vault/note.md' }),
+  });
+  const done = {
+    ...read,
+    result: true,
+    details: info('view_file', { AbsolutePath: '/vault/note.md' }, { output: '1 lines' }),
+  };
+  assert.deepEqual(stepView(read, done), {
+    verb: 'Read',
+    target: '/vault/note.md',
+    call: '/vault/note.md',
+    output: '1 lines',
+    failed: false,
+    awaits: true,
+  });
+  assert.equal(stepView(read).awaits, true);
+  const run = tool({
+    text: 'run_command',
+    call: 'step-2',
+    details: info('run_command', { CommandLine: 'ls wiki' }),
+  });
+  const ran = {
+    ...run,
+    result: true,
+    details: info('run_command', { CommandLine: 'ls wiki' }, { output: 'a.md\nb.md\n' }),
+  };
+  assert.deepEqual(
+    [
+      stepView(run, ran).verb,
+      stepView(run, ran).target,
+      stepView(run, ran).call,
+      stepView(run, ran).output,
+    ],
+    ['Bash', 'ls wiki', 'ls wiki', 'a.md\nb.md\n'],
+  );
+  // A command it was not allowed to run comes only as its result, failed, with the reason.
+  const refused = tool({
+    text: 'run_command',
+    call: 'step-3',
+    result: true,
+    outcome: 'failed',
+    details: info(
+      'run_command',
+      { CommandLine: 'ls' },
+      { error: { type: 'TOOL_ERROR', message: 'user denied permission to run command' } },
+    ),
+  });
+  assert.deepEqual(stepView(refused), {
+    verb: 'Bash',
+    target: 'ls',
+    call: 'ls',
+    output: 'user denied permission to run command',
+    failed: true,
+    awaits: false,
+  });
+  // An edit shows the lines it takes out and puts in; a write, what it writes.
+  const edit = stepView(
+    tool({
+      text: 'replace_file_content',
+      details: info('replace_file_content', {
+        TargetFile: '/vault/a.md',
+        TargetContent: 'old line',
+        ReplacementContent: 'new line\nand another',
+      }),
+    }),
+  );
+  assert.deepEqual(
+    [edit.verb, edit.target, edit.call],
+    ['Edit', '/vault/a.md', '/vault/a.md\n\n- old line\n+ new line\n+ and another'],
+  );
+  const write = stepView(
+    tool({
+      text: 'write_to_file',
+      details: info('write_to_file', { TargetFile: '/vault/b.md', CodeContent: '# B\n' }),
+    }),
+  );
+  assert.deepEqual([write.verb, write.call], ['Write', '/vault/b.md\n\n# B\n']);
+  const search = stepView(
+    tool({ text: 'search_web', details: info('search_web', { query: 'prompt caching' }) }),
+  );
+  assert.deepEqual([search.verb, search.target], ['WebSearch', 'prompt caching']);
+  // A tool without a counterpart keeps its name, and shows what it was given.
+  const other = stepView(
+    tool({ text: 'browser_click', details: info('browser_click', { Selector: '#go' }) }),
+  );
+  assert.deepEqual([other.verb, other.target], ['browser_click', '']);
+  assert.equal(other.call, JSON.stringify({ Selector: '#go' }, null, 2));
+  for (const view of [stepView(read, done), stepView(run, ran), stepView(refused), edit, other])
+    assert.doesNotMatch(`${view.call}\n${view.output}`, /"name"|"parameters"|"output"|"error"/);
+});

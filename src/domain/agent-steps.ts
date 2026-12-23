@@ -1,4 +1,5 @@
 // Kept apart from agent-log, like event-target, so other views can read a step without zod.
+import { hookTool } from '../agents/tool-names';
 import { eventTarget } from './event-target';
 import { t } from './i18n';
 import type { AgentEvent } from './types';
@@ -251,6 +252,48 @@ function codexOutput(item: Item) {
   return undefined;
 }
 
+/**
+ * The tool an Antigravity CLI step reports (`tool_info`: its name and parameters, and once
+ * done its output or error); undefined for another CLI's step.
+ */
+function antigravityInfo(details?: string): Item | undefined {
+  const value = details ? cutJson(details) : undefined;
+  return isItem(value) &&
+    typeof value.name === 'string' &&
+    (isItem(value.parameters) || 'output' in value || isItem(value.error))
+    ? value
+    : undefined;
+}
+
+/**
+ * A call in Claude Code's shape, in words rather than keys: the command, file, pattern or
+ * query it names, then what it writes, an edit as the lines it takes out and puts in.
+ * One that names none of these is shown as given.
+ */
+function callText(input: Item) {
+  const named = [
+    input.command,
+    input.file_path,
+    input.pattern,
+    input.path,
+    input.glob,
+    input.query,
+    input.url,
+  ]
+    .map(text)
+    .filter(Boolean);
+  const lines = (value: unknown, mark: string) =>
+    text(value)
+      ?.split('\n')
+      .map((line) => `${mark} ${line}`) ?? [];
+  const edits = [input, ...items(input.edits)].flatMap((edit) => [
+    ...lines(edit.old_string, '-'),
+    ...lines(edit.new_string, '+'),
+  ]);
+  if (!named.length) return pretty(input);
+  return [named.join('\n'), edits.join('\n'), text(input.content)].filter(Boolean).join('\n\n');
+}
+
 /** A step as the log shows it: named, and opened, its call and what came back. */
 export interface StepView {
   verb: string;
@@ -269,14 +312,30 @@ export interface StepView {
 }
 
 /**
- * A step and its result as the log shows them. Another CLI's are shown as they came;
- * a Codex item, also from records made before its steps were named, reads as Claude
- * Code's would, with its command, output and exit code as text. A step failed when its
- * result says so: the CLI's error (`outcome`), or, for Codex, how the item ended.
+ * A step and its result as the log shows them. A Codex item, also from records made
+ * before its steps were named, reads as Claude Code's would, with its command, output
+ * and exit code as text; so does an Antigravity CLI tool, with its output or error.
+ * Another CLI's are shown as they came. A step failed when its result says so: the
+ * CLI's error (`outcome`), or, for Codex, how the item ended.
  */
 export function stepView(event: AgentEvent, result?: AgentEvent): StepView {
   // A result-only step is its own outcome.
   const end = result ?? (event.result ? event : undefined);
+  const info = antigravityInfo(event.details);
+  if (info) {
+    // Named as Claude Code names its tool of the same kind, as the Schema's hooks hear it.
+    const tool = hookTool('antigravity', String(info.name), info.parameters);
+    const ended = end && antigravityInfo(end.details);
+    const error = ended?.error;
+    return {
+      verb: tool.name,
+      target: eventTarget(JSON.stringify(tool.input)) || (text(tool.input.query) ?? ''),
+      call: callText(tool.input),
+      output: (isItem(error) ? text(error.message) : undefined) ?? text(ended?.output),
+      failed: end?.outcome === 'failed',
+      awaits: !!event.call && !event.result,
+    };
+  }
   const item = codexItem(event.details);
   if (!item)
     return {
