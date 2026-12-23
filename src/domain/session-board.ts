@@ -474,13 +474,16 @@ export function sessionBoard(input: BoardInput): Record<SessionLane, SessionCard
   const shows = (item: SessionCard) =>
     !closed(item.id) && (item.state !== 'idle' || input.open.has(item.id));
   const shown = new Set<string>();
+  // A conversation whose hand-off needs the person stands with it among those that do;
+  // each card keeps its own lane, which the counts read.
+  const raised = new Set<string>();
   for (const item of cards.values()) {
     if (!shows(item)) continue;
     shown.add(item.id);
     const parent = parentOf.get(item.id);
     if (parent && !closed(parent)) {
       shown.add(parent);
-      if (item.lane === 'attention') cards.get(parent)!.lane = 'attention';
+      if (item.lane === 'attention') raised.add(parent);
     }
   }
   const lanes = Object.fromEntries(sessionLanes.map((lane) => [lane, []])) as unknown as Record<
@@ -493,7 +496,7 @@ export function sessionBoard(input: BoardInput): Record<SessionLane, SessionCard
     // A hand-off whose maker was closed stands in its own lane.
     const parent = parentOf.get(id);
     if (parent && shown.has(parent)) cards.get(parent)!.children.push(item);
-    else lanes[item.lane].push(item);
+    else lanes[raised.has(id) ? 'attention' : item.lane].push(item);
   }
   for (const item of cards.values()) item.children.sort(newest);
   for (const lane of sessionLanes) lanes[lane].sort(newest);
@@ -511,6 +514,14 @@ export function boardCards(lanes: Record<SessionLane, SessionCard[]>, only?: Ses
   };
   for (const lane of only ? [only] : sessionLanes) walk(lanes[lane]);
   return all;
+}
+
+/**
+ * How many cards of the board are in a lane by their own state, hand-offs included:
+ * a finished hand-off under a running conversation counts as done, not running.
+ */
+export function laneCount(lanes: Record<SessionLane, SessionCard[]>, lane: SessionLane) {
+  return boardCards(lanes).filter((item) => item.lane === lane).length;
 }
 
 /** An owner's state on the board, and the conversation that gives it. */

@@ -12,6 +12,7 @@ import { agentNames, type Space } from '../domain/types';
 import { t } from '../domain/i18n';
 import {
   boardCards,
+  laneCount,
   sessionLaneWords,
   sessionLanes,
   type SessionCard,
@@ -216,7 +217,7 @@ export const SessionBoard = memo(function SessionBoard({
             <Icon name="agent" size={24} />
           </div>
         )}
-        {shown.map(({ lane, cards }) => {
+        {shown.map(({ lane }) => {
           const folded = lane === 'open' && !openLane;
           return (
             <section
@@ -233,7 +234,7 @@ export const SessionBoard = memo(function SessionBoard({
                 ) : (
                   <span>{sessionLaneWords(lane)}</span>
                 )}
-                <Badge variant="neutral" label={countLabel(cards.length)} />
+                <Badge variant="neutral" label={countLabel(laneCount(lanes, lane))} />
               </h3>
               {!folded && <ul>{lanes[lane].map((item) => renderCard(item))}</ul>}
             </section>

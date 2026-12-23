@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   boardCards,
   foldSession,
+  laneCount,
   liveFromConversation,
   ownerStates,
   sameOwnerStates,
@@ -493,6 +494,47 @@ test('A waiting hand-off brings its running parent to attention until the answer
   assert.equal(lanes.working.length, 0);
   input.live.child = foldSession(input.live.child, event({ resolved: 'q' }), 2);
   assert.equal(sessionBoard(input).working[0]?.id, 'parent');
+});
+
+test('Lanes count each card by its own state, wherever its maker stands', () => {
+  // The irori agent works on; one of its hand-offs finished, the other works, and a
+  // vault's own conversation works beside them.
+  const rows = [
+    row('maker', { scopeId: 'you', running: true }),
+    row('finished', { origin: 'hand-off', handedBy: 'maker' }),
+    row('working', { running: true, origin: 'hand-off', handedBy: 'maker' }),
+    row('own', { running: true }),
+  ];
+  const finished = fold([
+    event({ runId: 'f', role: 'user', text: 'x' }),
+    event({ runId: 'f', type: 'done', text: '', outcome: 'completed' }),
+  ]);
+  const input = { rows, live: { finished }, open: new Set<string>(), seen: {} };
+  const lanes = sessionBoard(input);
+  // Shown under its maker, as ADR 069 D5 places it.
+  assert.deepEqual(
+    lanes.working.map((item) => [item.id, item.children.map((child) => child.id).sort()]).sort(),
+    [
+      ['maker', ['finished', 'working']],
+      ['own', []],
+    ],
+  );
+  assert.equal(lanes.done.length, 0);
+  assert.equal(laneCount(lanes, 'working'), 3);
+  assert.equal(laneCount(lanes, 'done'), 1);
+  // A hand-off that asks brings its maker among those that need the person; the
+  // maker still counts as working.
+  const asking = {
+    ...input,
+    live: { finished, working: fold([event({ type: 'question', requestId: 'q' })]) },
+  };
+  const raised = sessionBoard(asking);
+  assert.deepEqual(
+    raised.attention.map((item) => item.id),
+    ['maker'],
+  );
+  assert.equal(laneCount(raised, 'attention'), 1);
+  assert.equal(laneCount(raised, 'working'), 2);
 });
 
 test('A hand-off that waits brings the conversation that made it, even when idle', () => {

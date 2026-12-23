@@ -12,6 +12,7 @@ import { isDamaged } from '../domain/conversation';
 import {
   boardCards,
   foldSession,
+  laneCount,
   liveFromConversation,
   ownerStates,
   sameOwnerStates,
@@ -329,9 +330,9 @@ export function useConversationStates(store: BoardStore) {
   return useSyncExternalStore(store.subscribe, store.conversations);
 }
 
-/** How many cards a lane holds, hand-offs included, as its heading counts them. */
+/** How many cards are in a lane by their own state, hand-offs included, as its heading counts them. */
 export function useLaneCount(store: BoardStore, lane: SessionLane) {
-  return useSyncExternalStore(store.subscribe, () => boardCards(store.get().lanes, lane).length);
+  return useSyncExternalStore(store.subscribe, () => laneCount(store.get().lanes, lane));
 }
 
 /**
