@@ -201,9 +201,11 @@ button.save-state > i {
   color: var(--del-ink);
   overflow-wrap: anywhere;
 }
+/* What happened and the two ways on from it in one row, then each side's changes. */
 .conflict {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin: 10px 18px 0;
   padding: 12px 14px;
@@ -212,12 +214,13 @@ button.save-state > i {
   color: var(--warn-ink);
 }
 .conflict > strong {
-  flex-basis: 100%;
+  flex: 1 1 auto;
 }
-/* Only the lines that differ, with a little context, as the note's own changes show. */
+/* Only the lines each side changed, as the note's own changes show them. The page
+   below keeps the larger share of a small window. */
 .conflict-changes {
   flex-basis: 100%;
-  max-height: 180px;
+  max-height: min(180px, 20vh);
   overflow: auto;
   overscroll-behavior: contain;
   padding: 6px 8px;
@@ -226,11 +229,18 @@ button.save-state > i {
   color: var(--ink);
   font: 12px/1.6 var(--font-mono);
 }
-.conflict-changes > p {
+.conflict-changes p {
   margin: 0;
 }
+.conflict-changes section + section {
+  margin-top: 6px;
+}
+.conflict-changes .conflict-side {
+  color: var(--ink-3);
+  font: 600 11px/1.6 var(--font-ui);
+}
 .conflict-changes .note-hunk {
-  margin: 4px 0 0;
+  margin: 2px 0 0;
 }
 
 /* The note. */
@@ -1209,11 +1219,11 @@ button.comment-quote:hover {
   overflow-wrap: anywhere;
   font-family: var(--font-mono);
 }
-:is(.note-hunk, .conflict-legend) .added {
+.note-hunk .added {
   color: var(--add-ink);
   background: var(--add-wash);
 }
-:is(.note-hunk, .conflict-legend) .removed {
+.note-hunk .removed {
   color: var(--del-ink);
   background: var(--del-wash);
 }

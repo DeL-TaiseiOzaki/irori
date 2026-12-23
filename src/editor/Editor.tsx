@@ -485,7 +485,24 @@ export function Editor({
         }
       });
     };
+    // While the person writes, what comes or goes above the page (a conflict, an error)
+    // leaves the page where it is on screen, so the line being written stays in sight; a
+    // line the new room covers comes down to the top of the view.
+    let viewTop = scroller?.getBoundingClientRect().top ?? 0;
+    const keepPlace = new ResizeObserver(() => {
+      if (!scroller) return;
+      const view = scroller.getBoundingClientRect();
+      const moved = view.top - viewTop;
+      viewTop = view.top;
+      if (!moved || !editing.contains(document.activeElement)) return;
+      scroller.scrollTop += moved;
+      const selection = getSelection();
+      const caret = selection?.rangeCount ? selection.getRangeAt(0).getClientRects()[0] : undefined;
+      if (caret && caret.top < view.top) scroller.scrollTop -= view.top - caret.top;
+    });
+    if (scroller) keepPlace.observe(scroller);
     const cleanPosition = () => {
+      keepPlace.disconnect();
       cancelRestore();
       scroller?.removeEventListener('scroll', onScroll);
       for (const event of ['pointerdown', 'wheel', 'keydown'])

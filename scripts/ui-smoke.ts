@@ -350,12 +350,14 @@ try {
   await page.keyboard.insertText('\n保持する下書き\n');
   await writeFile(path.join(kb, '日本語 note.md'), input + '\nエージェントの別の変更。\n');
   await expect(page.getByText('外部でノートが変更されました。')).toBeVisible();
-  // Only the lines that differ show, the edit's and the disk's.
+  // Each side shows only its own lines, read from the version the edit started from: the
+  // agent's line is the disk's own addition, not a line the edit removed.
   const conflict = page.locator('.conflict');
   const line = (side: '.added' | '.removed', text: string) =>
     conflict.locator(side, { hasText: text });
   await expect(line('.added', '保持する下書き')).toHaveCount(1);
-  await expect(line('.removed', 'エージェントの別の変更。')).toHaveCount(1);
+  await expect(line('.added', 'エージェントの別の変更。')).toHaveCount(1);
+  await expect(line('.removed', 'エージェントの別の変更。')).toHaveCount(0);
   await conflict.getByRole('button', { name: 'ディスク版を使う', exact: true }).click();
   await page.getByRole('button', { name: '互換', exact: true }).click();
   await expect(page.locator('.ProseMirror')).toBeVisible();

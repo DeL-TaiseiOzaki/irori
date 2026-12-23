@@ -74,6 +74,27 @@ try {
   await more.click();
   await page.getByRole('menuitem', { name: 'ノート表示に戻る' }).click();
   await expect(rich).toContainText('Paragraph 21. Updated.');
+  // A conflict that comes while the person writes leaves the line being written where it
+  // is on screen: the bar takes the room above it, not the line.
+  const caretTop = () =>
+    page.evaluate(() => Math.round(getSelection()!.getRangeAt(0).getClientRects()[0].top));
+  const writingAt = rich.getByText('Paragraph 21. Updated.', { exact: true });
+  await writingAt.evaluate((paragraph) => paragraph.scrollIntoView({ block: 'end' }));
+  await writingAt.click();
+  await page.keyboard.press('End');
+  const written = await caretTop();
+  await page.keyboard.insertText(' Again.');
+  await writeFile(
+    filename,
+    (await readFile(filename, 'utf8')).replace('Paragraph 5.', 'Paragraph 5, outside.'),
+  );
+  const writing = page.locator('.conflict[role="alert"]');
+  await expect(writing).toBeVisible();
+  expect(Math.abs((await caretTop()) - written)).toBeLessThanOrEqual(1);
+  await writing.getByRole('button', { name: '編集を維持して手動で統合' }).click();
+  await writing.getByRole('button', { name: '編集内容で上書き保存' }).click();
+  await expect(writing).toHaveCount(0);
+  await expect.poll(() => readFile(filename, 'utf8')).toContain('Paragraph 21. Updated. Again.');
   // A tool editing the open file on disk should appear alongside the person's changes.
   const saved = await readFile(filename, 'utf8');
   await writeFile(filename, saved.replace('Paragraph 11.', 'External revision.'));
@@ -171,9 +192,14 @@ try {
   await expect(conflict).toContainText('外部でノートが変更されました。');
   await expect(conflict).toContainText('then saved late');
   await expect(banner).toHaveCount(0);
-  // Only the lines that differ show, the disk's and the edit's.
-  await expect(conflict.locator('.removed', { hasText: 'Changed on disk' })).toHaveCount(1);
-  await expect(conflict.locator('.added', { hasText: 'then saved late' })).toHaveCount(1);
+  // Each side shows only its own lines, read from the version the edit started from: the
+  // disk's new line is an addition outside irori, never a line the edit seems to remove.
+  const side = (name: string) => conflict.getByRole('region', { name, exact: true });
+  await expect(side('外部の変更').locator('.added', { hasText: 'Changed on disk' })).toHaveCount(1);
+  await expect(side('あなたの編集').locator('.added', { hasText: 'then saved late' })).toHaveCount(
+    1,
+  );
+  await expect(conflict.locator('.removed', { hasText: 'Changed on disk' })).toHaveCount(0);
   await conflict.getByRole('button', { name: 'ディスク版を使う', exact: true }).click();
   await expect(conflict).toHaveCount(0);
   await expect(banner).toHaveCount(0);

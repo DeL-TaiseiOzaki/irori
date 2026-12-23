@@ -5,16 +5,19 @@ import { Button } from './controls';
 import { HunkRows } from './NoteChanges';
 
 /**
- * Where the disk version and the edit differ, kept in view through a manual merge in
- * the editor below.
+ * What changed on disk and what the edit changed, each from the version the edit
+ * started from (`base`), kept in view through a manual merge in the editor below.
+ * Without that version the bar can only say where the two differ.
  */
 export function NoteConflict({
+  base,
   buffer,
   disk,
   readOnly,
   onUseDisk,
   onReplace,
 }: {
+  base?: string;
   buffer: string;
   disk: string;
   readOnly: boolean;
@@ -23,39 +26,22 @@ export function NoteConflict({
 }) {
   const [reviewing, setReviewing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const hunks = useMemo(() => noteChangeHunks(disk, buffer), [disk, buffer]);
+  const outside = useMemo(
+    () => (base === undefined ? undefined : noteChangeHunks(base, disk, 0)),
+    [base, disk],
+  );
+  const yours = useMemo(() => noteChangeHunks(base ?? disk, buffer, 0), [base, disk, buffer]);
+  const sides =
+    outside === undefined
+      ? [{ label: t('ディスク版との違い', 'Differences from the disk version'), hunks: yours }]
+      : [
+          { label: t('外部の変更', 'Changes outside irori'), hunks: outside },
+          { label: t('あなたの編集', 'Your edit'), hunks: yours },
+        ];
+  const shown = sides.filter((side) => side.hunks?.length !== 0);
   return (
     <div className="conflict" role="alert">
-      <strong>
-        {t('外部でノートが変更されました。', 'The note changed outside irori.')}
-        {reviewing &&
-          t(
-            ' 自動保存を停止しています。下のエディタで統合し、確認後に上書き保存してください。',
-            ' Autosave is paused. Merge your changes in the editor below, then save over the disk version.',
-          )}
-      </strong>
-      {hunks?.length !== 0 && (
-        <div className="conflict-changes">
-          <p className="conflict-legend">
-            <span className="removed">- {t('ディスク版', 'Disk version')}</span>{' '}
-            <span className="added">+ {t('あなたの編集', 'Your edit')}</span>
-          </p>
-          {hunks ? (
-            hunks.map((hunk) => (
-              <div key={hunk.line} className="note-hunk">
-                <HunkRows rows={hunk.rows} />
-              </div>
-            ))
-          ) : (
-            <p>
-              {t(
-                '違いが大きいため、詳細を表示できません。',
-                'The versions differ too much to display in detail.',
-              )}
-            </p>
-          )}
-        </div>
-      )}
+      <strong>{t('外部でノートが変更されました。', 'The note changed outside irori.')}</strong>
       <Button
         label={t('ディスク版を使う', 'Use the disk version')}
         disabled={saving}
@@ -80,6 +66,29 @@ export function NoteConflict({
           disabled={readOnly}
           onClick={() => setReviewing(true)}
         />
+      )}
+      {shown.length > 0 && (
+        <div className="conflict-changes">
+          {shown.map(({ label, hunks }) => (
+            <section key={label} aria-label={label}>
+              <p className="conflict-side">{label}</p>
+              {hunks ? (
+                hunks.map((hunk, index) => (
+                  <div key={index} className="note-hunk">
+                    <HunkRows rows={hunk.rows} />
+                  </div>
+                ))
+              ) : (
+                <p>
+                  {t(
+                    '違いが大きいため、詳細を表示できません。',
+                    'The versions differ too much to display in detail.',
+                  )}
+                </p>
+              )}
+            </section>
+          ))}
+        </div>
       )}
     </div>
   );

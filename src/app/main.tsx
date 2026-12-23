@@ -780,6 +780,8 @@ function App() {
   const [changesOpen, setChangesOpen] = useState(false);
   // One file's opening snapshot survives that file's automatic saves.
   const openingText = useRef('');
+  // The version a draft restored over another one was put on: the edit did not start from it.
+  const restoredOn = useRef<string>(undefined);
 
   // The references each dock column sends with its next instruction, by `sourcesAt`.
   const [sources, setSources] = useState<Record<string, SourceRef[]>>({});
@@ -1635,6 +1637,7 @@ function App() {
   function displayDocument(next: Document, navigation?: Navigation, column?: string) {
     reconciliation.current++;
     clearNoteError();
+    restoredOn.current = undefined;
     current.current = { doc: next, buffer: next.text, external: undefined };
     setSearchTarget(navigation);
     setDoc(next);
@@ -5000,6 +5003,9 @@ function App() {
                     {external && (
                       <NoteConflict
                         key={external.hash}
+                        // The edit started from the note on show, unless it is a draft restored over
+                        // another version, whose text is gone.
+                        base={doc && restoredOn.current !== doc.hash ? doc.text : undefined}
                         buffer={buffer}
                         disk={external.text}
                         readOnly={!!doc?.readOnly || !!external.readOnly}
@@ -5015,7 +5021,10 @@ function App() {
                             setBuffer(doc.draft!.text);
                             setMode(/\.md$/i.test(doc.path) ? 'rich' : 'source');
                             setEditorKey((k) => k + 1);
-                            if (doc.draft!.baseHash !== doc.hash) setExternal(doc);
+                            if (doc.draft!.baseHash !== doc.hash) {
+                              restoredOn.current = doc.hash;
+                              setExternal(doc);
+                            }
                           }}
                         >
                           {t('下書きを復元', 'Restore draft')}
