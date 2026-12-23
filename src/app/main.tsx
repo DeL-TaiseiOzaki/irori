@@ -829,6 +829,10 @@ function App() {
     [active, setActive] = useState<Space>(),
     [doc, setDoc] = useState<Document>(),
     [buffer, setBuffer] = useState('');
+  // The vaults as last read, for a workspace opened right after a vault was added: the
+  // render that asked for it was made before the vault was listed.
+  const spacesNow = useRef(spaces);
+  spacesNow.current = spaces;
   // The host's file changes, counted per vault: a change in one leaves the others' views as they are.
   const [revisions, setRevisions] = useState(noRevisions),
     [editorKey, setEditorKey] = useState(0),
@@ -1692,6 +1696,7 @@ function App() {
   }
   async function refreshSpaces() {
     const list = await host.spaces();
+    spacesNow.current = list;
     setSpaces(list);
     // The brain on show keeps its place but takes its newest declaration.
     setActive((a) => (a && list.find((space) => space.scopeId === a.scopeId)) ?? a ?? list[0]);
@@ -1717,6 +1722,7 @@ function App() {
   async function vaultRemoved(removed: string, notice: string) {
     const [list, profiles] = await Promise.all([host.spaces(), host.workspaces()]);
     const next = profiles.find((profile) => profile.id === workspace?.id);
+    spacesNow.current = list;
     setSpaces(list);
     if (next) setWorkspace(next);
     renewTabs(profiles);
@@ -2438,7 +2444,7 @@ function App() {
     setBrainMode('files');
     setGitReview(false);
     setSources({});
-    const available = spaces.filter((space) => profile.scopeIds.includes(space.scopeId));
+    const available = spacesNow.current.filter((space) => profile.scopeIds.includes(space.scopeId));
     const shown =
       available.find((space) => space.scopeId === (left?.scopeId ?? kept?.focus)) ?? available[0];
     setWorkspaceTabs((all) => openTab(all, tabOf(profile, tabKey), shownTab));
@@ -4632,18 +4638,23 @@ function App() {
                   </BrainPanel>
                 ) : (
                   <section className="brain-panel brain-empty chrome">
-                    <p>
-                      {t(
-                        'このワークスペースに vault がありません。',
-                        'This workspace has no vault yet.',
-                      )}
-                    </p>
-                    <Button
-                      variant="primary"
-                      label={t('vault を追加', 'Add a vault')}
-                      icon={<Icon name="plus" size={14} />}
-                      onClick={() => setAdd(true)}
-                    />
+                    {/* Only a workspace that has no vault says so. */}
+                    {!workspaceSpaces.length && (
+                      <>
+                        <p>
+                          {t(
+                            'このワークスペースに vault がありません。',
+                            'This workspace has no vault yet.',
+                          )}
+                        </p>
+                        <Button
+                          variant="primary"
+                          label={t('vault を追加', 'Add a vault')}
+                          icon={<Icon name="plus" size={14} />}
+                          onClick={() => setAdd(true)}
+                        />
+                      </>
+                    )}
                   </section>
                 )}
               </Pane>
