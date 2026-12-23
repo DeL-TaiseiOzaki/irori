@@ -216,10 +216,15 @@ try {
   await openNote(days[0]);
   await expect(page.locator('.ProseMirror h1')).toHaveText(days[0]);
   await expect.poll(shownInStrip).toBe('in view');
+  // It stays in view when the strip narrows, as when a column opens beside it.
+  await openNote(days.at(-1)!);
+  await expect.poll(shownInStrip).toBe('in view');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 680));
+  await expect.poll(shownInStrip).toBe('in view');
 } finally {
   await app.close();
 }
 expect(errors).toEqual([]);
 console.log(
-  'Stage columns UI passed: files opened as tabs, none marked on show while the vault home stood in for the note, a column opened beside with the same file, new files went to the focused column, the editor moved to the column clicked after saving, another column showed the saved text at the place its reader had scrolled to, each vault kept its own columns, four was the limit, closing the focused column moved the editor beside it, a file that could not be read for the moment kept its place, and the tab on show stayed in view among many.',
+  'Stage columns UI passed: files opened as tabs, none marked on show while the vault home stood in for the note, a column opened beside with the same file, new files went to the focused column, the editor moved to the column clicked after saving, another column showed the saved text at the place its reader had scrolled to, each vault kept its own columns, four was the limit, closing the focused column moved the editor beside it, a file that could not be read for the moment kept its place, and the tab on show stayed in view among many and in a narrower strip.',
 );

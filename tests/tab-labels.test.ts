@@ -80,3 +80,38 @@ test('names that start alike keep their ends when cut, as dated notes do', () =>
     ['b/index.md', false],
   ]);
 });
+
+test('names that part in words give up the words they share, and keep the word that tells them', () => {
+  const told = (paths: string[]) =>
+    [...tabLabels(paths)].map(([path, label]) => [path, label.lead ?? (label.tail ? '…' : null)]);
+  assert.deepEqual(
+    told([
+      'wiki/the-design-of-everyday-things.md',
+      'wiki/the-art-of-doing-science.md',
+      'journal/2026-12-15.md',
+      'journal/2026-12-18.md',
+      '2026年度下期の研究計画.md',
+      'deep-work.md',
+      'deep_learning.md',
+      'plans.md',
+      'planning.md',
+    ]),
+    [
+      ['wiki/the-design-of-everyday-things.md', 'the-'],
+      ['wiki/the-art-of-doing-science.md', 'the-'],
+      ['journal/2026-12-15.md', '…'],
+      ['journal/2026-12-18.md', '…'],
+      // A word that runs on from the shared start keeps the whole name.
+      ['2026年度下期の研究計画.md', null],
+      ['deep-work.md', 'deep-'],
+      ['deep_learning.md', 'deep_'],
+      ['plans.md', null],
+      ['planning.md', null],
+    ],
+  );
+  // A number alone after the shared start keeps the end, as a date does.
+  assert.deepEqual(told(['2026-12-15.md', '2026年度下期の研究計画.md']), [
+    ['2026-12-15.md', '…'],
+    ['2026年度下期の研究計画.md', null],
+  ]);
+});

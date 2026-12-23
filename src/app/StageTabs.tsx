@@ -29,17 +29,25 @@ export function StageTabs({
   // Two open files with one name show as much of their folders as tells them apart.
   const labels = tabLabels(tabs);
   // The tab on show comes into the strip's view when it or the tabs change, however
-  // it was opened; a strip the person scrolled stays where it is until then.
+  // it was opened, and when the strip narrows (a column opening beside it, a smaller
+  // window); a strip the person scrolled stays where it is until then.
   const list = useRef<HTMLDivElement>(null);
   const order = tabs.join('\n');
   useLayoutEffect(() => {
     const strip = list.current;
-    const tab = strip?.querySelector('.stage-tab.current');
-    if (!strip || !tab) return;
-    const shown = strip.getBoundingClientRect();
-    const box = tab.getBoundingClientRect();
-    if (box.left < shown.left) strip.scrollLeft -= shown.left - box.left;
-    else if (box.right > shown.right) strip.scrollLeft += box.right - shown.right;
+    if (!strip) return;
+    const reveal = () => {
+      const tab = strip.querySelector('.stage-tab.current');
+      if (!tab) return;
+      const shown = strip.getBoundingClientRect();
+      const box = tab.getBoundingClientRect();
+      if (box.left < shown.left) strip.scrollLeft -= shown.left - box.left;
+      else if (box.right > shown.right) strip.scrollLeft += box.right - shown.right;
+    };
+    reveal();
+    const resized = new ResizeObserver(reveal);
+    resized.observe(strip);
+    return () => resized.disconnect();
   }, [on, order]);
   return (
     <div className={`stage-tabs${focused ? ' focused' : ''}`}>
@@ -50,7 +58,7 @@ export function StageTabs({
         aria-label={t('開いているファイル', 'Open files')}
       >
         {tabs.map((path) => {
-          const { name: file, folder, tail } = labels.get(path)!;
+          const { name: file, folder, tail, lead } = labels.get(path)!;
           // A note reads by its name, as in the tree and the location bar.
           const name = file.replace(/\.md$/i, '');
           const current = path === on;
@@ -59,13 +67,22 @@ export function StageTabs({
               <button
                 role="tab"
                 aria-selected={current}
+                // The name in two parts still reads as one.
+                aria-label={lead ? [name, folder].filter(Boolean).join(' ') : undefined}
                 title={path}
                 disabled={disabled}
                 onClick={() => onShow(path)}
               >
-                <span className={tail ? 'stage-tab-tail' : undefined}>
-                  <bdi dir="ltr">{name}</bdi>
-                </span>
+                {lead ? (
+                  <span className="stage-tab-name">
+                    <span>{lead}</span>
+                    <span>{name.slice(lead.length)}</span>
+                  </span>
+                ) : (
+                  <span className={tail ? 'stage-tab-tail' : undefined}>
+                    <bdi dir="ltr">{name}</bdi>
+                  </span>
+                )}
                 {folder && <small className="stage-tab-folder">{folder}</small>}
               </button>
               <button

@@ -458,10 +458,24 @@ button.save-state > i {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* A name that starts as another open one does keeps its end when cut. */
+/* A name that parts from another open one only in its numbers keeps its end when cut. */
 .stage-tab > button:not(:where(.astryx-button))[role='tab'] > .stage-tab-tail {
   direction: rtl;
   text-align: left;
+}
+/* A name that shares its first words with another open one gives them up whole when
+   cut: they wrap onto a second line out of sight, and the word that tells it leads. */
+.stage-tab > button:not(:where(.astryx-button))[role='tab'] > .stage-tab-name {
+  display: flex;
+  flex-flow: row-reverse wrap;
+  justify-content: flex-end;
+  height: 1lh;
+}
+.stage-tab-name > :last-child {
+  order: -1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .stage-tab > .stage-tab-close {
   position: relative;
