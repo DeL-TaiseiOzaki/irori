@@ -1266,13 +1266,7 @@ export function Settings({
     account: () => (
       <Group>
         <div className="settings-item">
-          <AccountSection
-            heading={false}
-            onRestore={() => {
-              close();
-              setRestoring(true);
-            }}
-          />
+          <AccountSection heading={false} onRestore={() => setRestoring(true)} />
         </div>
       </Group>
     ),

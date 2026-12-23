@@ -167,6 +167,14 @@ try {
   await expect(phrase).toHaveValue('');
   await expect(account).toContainText('環境を保存：');
   await page.screenshot({ path: 'test-results/irori-account-settings.png' });
+  // Restoring opens over the settings, and closing it goes back to them.
+  await account.getByRole('button', { name: '復元', exact: true }).click();
+  const restoring = page.getByRole('dialog', { name: '環境を復元' });
+  await expect(restoring).toBeVisible();
+  await expect(page.getByRole('dialog', { name: '設定' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(restoring).toHaveCount(0);
+  await expect(account.getByRole('button', { name: '復元', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await page.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
   await page.getByRole('button', { name: /^設定/ }).click();
