@@ -304,7 +304,20 @@ try {
   await notes.getByLabel('新規ノートの既定フォルダ').fill('Knowledge_Base/inbox');
   await expect(saveSettings).toBeDisabled();
   await pattern.fill('Knowledge_Base/journal/{{yyyy}}/{{date}}.md');
-  await notes.getByLabel('テンプレート（任意）').fill('.irori/templates/daily.md');
+  // A template outside the vault is told the rule it breaks, in view while it is typed at
+  // the foot of the sheet.
+  const template = notes.getByLabel('テンプレート（任意）');
+  await template.evaluate((input) => {
+    const body = input.closest('.brain-sheet-body')!;
+    body.scrollTop += input.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom;
+  });
+  await template.focus();
+  await page.keyboard.type('../tmpl.md');
+  await expect(notes.getByRole('alert')).toHaveText(
+    'Knowledge か Schema の .md ファイルを vault からの相対パスで指定してください。',
+  );
+  await expect(notes.getByRole('alert')).toBeInViewport();
+  await template.fill('.irori/templates/daily.md');
   const preview = dateTokens(new Date());
   await expect(notes).toContainText(`Knowledge_Base/journal/${preview.yyyy}/${preview.date}.md`);
   await saveSettings.click();

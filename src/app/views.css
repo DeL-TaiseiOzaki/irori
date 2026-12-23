@@ -1228,6 +1228,8 @@ button.home-row:hover {
 .brain-sheet-work small[role='alert'] {
   font-size: 12px;
   color: var(--del-ink);
+  /* Brought into view above the sheet's foot with room to spare (VaultNotes). */
+  scroll-margin-bottom: var(--spacing-3);
 }
 .brain-sheet-notes .note-location {
   display: grid;

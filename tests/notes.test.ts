@@ -90,11 +90,11 @@ test('A bad daily path leaves the ordinary destination intact and can be correct
   assert.equal(
     noteFieldProblems(files.get(id), { schemaVersion: 1, newNoteDirectory: '../outside' })
       .directory,
-    'ナレッジ層の中の場所を vault からの相対パスで指定してください。',
+    'Knowledge の中の場所を vault からの相対パスで指定してください。',
   );
   assert.equal(
     noteProblems(files.get(id), { schemaVersion: 1, newNoteDirectory: '../outside' }).directory,
-    'newNoteDirectory — ナレッジ層の中の場所を vault からの相対パスで指定してください。',
+    'newNoteDirectory — Knowledge の中の場所を vault からの相対パスで指定してください。',
   );
   assert.equal(await noteDirectory(files, id), 'Knowledge_Base/journal');
   await assert.rejects(openDailyNote(files, id), /daily\.path/);
@@ -211,6 +211,56 @@ test("Today's note is created once from the template at the declared path and re
   assert.equal((await openDailyNote(files, id, at)).text, '# 2026-09-17\n\n');
 });
 
+test('Each notes field names the rule its value breaks, in the layer names of the vault', async (t) => {
+  const { files, id } = await fixture(t);
+  const space = files.get(id);
+  const problems = (path: string, template?: string) =>
+    noteFieldProblems(space, { schemaVersion: 1, daily: { path, template } });
+  const destination = 'Knowledge の中の場所を vault からの相対パスで指定してください。';
+  // A path that leaves the vault or starts at the root says so, whatever its date tokens.
+  for (const path of ['../daily/{{date}}.md', '/etc/{{date}}.md', 'contents/{{date}}.md'])
+    assert.equal(problems(path).daily, destination, path);
+  // The date tokens and .md are asked for only when they are what is missing.
+  for (const path of [
+    'Knowledge_Base/today.md',
+    'Knowledge_Base/{{date}}',
+    'Knowledge_Base/{{typo}}/{{date}}.md',
+  ])
+    assert.equal(
+      problems(path).daily,
+      '{{date}} または {{yyyy}}・{{MM}}・{{dd}} を使って .md ファイルを指定してください。',
+      path,
+    );
+  const daily = 'Knowledge_Base/{{date}}.md';
+  assert.deepEqual(problems(daily), {});
+  // A template outside the vault, absolute or not Markdown is told the whole rule;
+  // contents is named only when it is in contents.
+  for (const template of ['../../tmpl.md', '../tmpl.md', '/etc/passwd', 'Knowledge_Base/daily.txt'])
+    assert.equal(
+      problems(daily, template).template,
+      'Knowledge か Schema の .md ファイルを vault からの相対パスで指定してください。',
+      template,
+    );
+  assert.equal(
+    problems(daily, 'contents/tmpl.md').template,
+    'Contents は使えません。Knowledge か Schema の .md ファイルを指定してください。',
+  );
+  assert.equal(problems(daily, '.irori/templates/daily.md').template, undefined);
+  // The vault's own names for its layers, as its settings show them.
+  const named = { ...space, labels: { Knowledge_Base: 'Wiki', contents: 'Sources' } };
+  assert.deepEqual(
+    noteFieldProblems(named, {
+      schemaVersion: 1,
+      newNoteDirectory: '../outside',
+      daily: { path: daily, template: 'contents/tmpl.md' },
+    }),
+    {
+      directory: 'Wiki の中の場所を vault からの相対パスで指定してください。',
+      template: 'Sources は使えません。Wiki か Schema の .md ファイルを指定してください。',
+    },
+  );
+});
+
 test("Declared locations stay inside this KB's knowledge layer, and a template must be a real file of this KB", async (t) => {
   const { files, id, root, base, declare } = await fixture(t);
   for (const declaration of [
@@ -220,7 +270,7 @@ test("Declared locations stay inside this KB's knowledge layer, and a template m
     { schemaVersion: 1, daily: { path: 'contents/{{date}}.md' } },
   ]) {
     await declare(declaration);
-    await assert.rejects(readNotesDeclaration(files, id), /ナレッジ層/);
+    await assert.rejects(readNotesDeclaration(files, id), /Knowledge の中の場所/);
   }
   await mkdir(path.join(root, 'contents'));
   await writeFile(path.join(root, 'contents/daily.md'), '# x\n');
@@ -228,7 +278,7 @@ test("Declared locations stay inside this KB's knowledge layer, and a template m
     schemaVersion: 1,
     daily: { path: 'Knowledge_Base/{{date}}.md', template: 'contents/daily.md' },
   });
-  await assert.rejects(openDailyNote(files, id), /contents/);
+  await assert.rejects(openDailyNote(files, id), /Contents は使えません/);
   const outside = path.join(base, 'outside.md');
   await writeFile(outside, '# outside\n');
   await symlink(outside, path.join(root, 'linked.md'));

@@ -1,5 +1,5 @@
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-import { useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { t } from '../domain/i18n';
 import { hasLayer, inFolder, knowledgeFolder } from '../domain/layers';
 import {
@@ -21,6 +21,23 @@ export const vaultNoteLabels = {
   template: ['テンプレート（任意）', 'Template (optional)'],
 } as const;
 
+/**
+ * What is wrong with a field, under it and read with it. While that field is typed in, the
+ * words come into view: under the sheet's foot only a disabled 保存 would say anything.
+ */
+function Problem({ id, text }: { id: string; text: string }) {
+  const said = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (document.activeElement?.getAttribute('aria-describedby') === id)
+      said.current?.scrollIntoView({ block: 'nearest' });
+  }, [id, text]);
+  return (
+    <small ref={said} id={id} role="alert">
+      {text}
+    </small>
+  );
+}
+
 interface Draft {
   directory: string;
   enabled: boolean;
@@ -35,6 +52,7 @@ export function useVaultNotes(space: Space, enabled: boolean) {
     enabled: hasLayer(space, 'Knowledge_Base'),
   });
   const [edited, setEdited] = useState<Draft>();
+  const id = useId();
   const stored = read.data?.fields;
   const initial: Draft = {
     directory: stored?.newNoteDirectory ?? '',
@@ -57,6 +75,7 @@ export function useVaultNotes(space: Space, enabled: boolean) {
       : undefined,
   };
   const problems = noteFieldProblems(space, dirty || !stored ? fields : stored);
+  const said = (field: keyof typeof problems) => `${id}-${field}`;
   return {
     invalid: dirty && Object.keys(problems).length > 0,
     save: async () => {
@@ -94,10 +113,11 @@ export function useVaultNotes(space: Space, enabled: boolean) {
                 maxLength={4096}
                 placeholder={defaultNoteDirectoryOf(space)}
                 aria-invalid={!!problems.directory}
+                aria-describedby={problems.directory && said('directory')}
                 onChange={(event) => setEdited({ ...draft, directory: event.target.value })}
               />
             </label>
-            {problems.directory && <small role="alert">{problems.directory}</small>}
+            {problems.directory && <Problem id={said('directory')} text={problems.directory} />}
             <CheckboxInput
               label={t(...vaultNoteLabels.enabled)}
               value={draft.enabled}
@@ -111,11 +131,12 @@ export function useVaultNotes(space: Space, enabled: boolean) {
                     value={draft.pattern}
                     maxLength={4096}
                     aria-invalid={!!problems.daily}
+                    aria-describedby={problems.daily && said('daily')}
                     onChange={(event) => setEdited({ ...draft, pattern: event.target.value })}
                   />
                 </label>
                 {problems.daily ? (
-                  <small role="alert">{problems.daily}</small>
+                  <Problem id={said('daily')} text={problems.daily} />
                 ) : (
                   <small aria-live="polite">
                     {t('今日の保存先', 'Today’s path')}{' '}
@@ -129,10 +150,11 @@ export function useVaultNotes(space: Space, enabled: boolean) {
                     maxLength={4096}
                     placeholder=".irori/templates/daily.md"
                     aria-invalid={!!problems.template}
+                    aria-describedby={problems.template && said('template')}
                     onChange={(event) => setEdited({ ...draft, template: event.target.value })}
                   />
                 </label>
-                {problems.template && <small role="alert">{problems.template}</small>}
+                {problems.template && <Problem id={said('template')} text={problems.template} />}
               </>
             )}
           </>
