@@ -66,22 +66,30 @@ export function Crumbs({
     observer.observe(nav);
     return () => observer.disconnect();
   }, []);
-  // Folders that do not fit fold, from the top, into one ellipsis that names them: no
-  // folder is cut to a letter, and the name keeps room for eight characters.
+  // When the trail does not fit, or would cut the name below eight characters, the
+  // rest gives way first, a step at a time: the vault's name (its tile stays), the
+  // names of the crumbs with an icon (the icons stay), the folders from the top into
+  // one ellipsis that names them, and then all that comes before the name.
   const first = items.findIndex((item) => item.className === 'folder');
   const folders = items.filter((item) => item.className === 'folder').length;
-  const key = [width, here, ...items.map((item) => item.label)].join('\n');
-  const [fold, setFold] = useState({ key, count: 0 });
-  const count = fold.key === key ? fold.count : 0;
+  const named = items.filter((item) => item.icon).length;
+  const steps = (space ? 1 : 0) + named + folders + 1;
+  const key = [width, space?.name, here, ...items.map((item) => item.label)].join('\n');
+  const [fit, setFit] = useState({ key, level: 0 });
+  const level = fit.key === key ? fit.level : 0;
   useLayoutEffect(() => {
     const nav = trail.current!;
     const name = nav.querySelector<HTMLElement>('.crumb.here .crumb-label');
     const room = name
       ? Math.min(name.scrollWidth, 8 * parseFloat(getComputedStyle(name).fontSize))
       : 0;
-    if (count < folders && (nav.scrollWidth > nav.clientWidth || (name?.clientWidth ?? 0) < room))
-      setFold({ key, count: count + 1 });
-  }, [key, count, folders]);
+    if (level < steps && (nav.scrollWidth > nav.clientWidth || (name?.clientWidth ?? 0) < room))
+      setFit({ key, level: level + 1 });
+  }, [key, level, steps]);
+  const vaultBare = !!space && level > 0;
+  const bare = Math.max(0, level - (space ? 1 : 0));
+  const count = Math.min(folders, Math.max(0, bare - named));
+  const alone = bare > named + folders;
   const shown = count
     ? [
         ...items.slice(0, first),
@@ -96,34 +104,52 @@ export function Crumbs({
         ...items.slice(first + count),
       ]
     : items;
+  const before = [space?.name, ...items.map((item) => item.label)].filter(Boolean).join(' / ');
+  // A name that gives way still names itself to the pointer and to a screen reader.
+  const label = (text: string, visible: boolean) => (
+    <span className={visible ? 'crumb-label' : 'sr-only'}>{text}</span>
+  );
+  let icons = 0;
   return (
     <nav ref={trail} className="crumbs" aria-label={t('場所', 'Location')}>
-      {space &&
-        (onBrain ? (
-          <button className="crumb brain" title={space.name} onClick={onBrain}>
-            <BrainTile space={space} size={20} ring="stage" />
-            <span className="crumb-label">{space.name}</span>
-          </button>
-        ) : (
-          <span className="crumb brain" title={space.name}>
-            <BrainTile space={space} size={20} ring="stage" />
-            <span className="crumb-label">{space.name}</span>
-          </span>
-        ))}
-      {shown.map((item, index) => (
-        <span
-          key={index}
-          className={`crumb ${item.className ?? ''}`}
-          title={item.title ?? item.label}
-        >
-          {(space || index > 0) && <Icon name="chevron" size={12} className="crumb-separator" />}
-          {item.icon && <Icon name={item.icon} size={14} strokeWidth={1.9} />}
-          <span className="crumb-label">{item.label}</span>
-        </span>
-      ))}
+      {alone ? (
+        <span className="sr-only">{before}</span>
+      ) : (
+        <>
+          {space &&
+            (onBrain ? (
+              <button className="crumb brain" title={space.name} onClick={onBrain}>
+                <BrainTile space={space} size={20} ring="stage" />
+                {label(space.name, !vaultBare)}
+              </button>
+            ) : (
+              <span className="crumb brain" title={space.name}>
+                <BrainTile space={space} size={20} ring="stage" />
+                {label(space.name, !vaultBare)}
+              </span>
+            ))}
+          {shown.map((item, index) => (
+            <span
+              key={index}
+              className={`crumb ${item.className ?? ''}`}
+              title={item.title ?? item.label}
+            >
+              {(space || index > 0) && (
+                <Icon name="chevron" size={12} className="crumb-separator" />
+              )}
+              {item.icon && <Icon name={item.icon} size={14} strokeWidth={1.9} />}
+              {label(item.label, !item.icon || ++icons > bare)}
+            </span>
+          ))}
+        </>
+      )}
       {here && (
-        <strong className="crumb here" aria-current="page" title={here}>
-          <Icon name="chevron" size={12} className="crumb-separator" />
+        <strong
+          className="crumb here"
+          aria-current="page"
+          title={alone ? [before, here].filter(Boolean).join(' / ') : here}
+        >
+          {!alone && <Icon name="chevron" size={12} className="crumb-separator" />}
           {hereIcon && <Icon name={hereIcon} size={14} strokeWidth={1.9} />}
           <span className="crumb-label">{here}</span>
         </strong>

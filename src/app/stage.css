@@ -75,8 +75,8 @@
   gap: 6px;
   flex: none;
 }
-/* Folders stay whole, those that do not fit folding into one ellipsis (Crumbs);
-   the name gives way, ending in an ellipsis. */
+/* Every crumb stays whole: what does not fit gives way a step at a time (Crumbs),
+   and the name is cut, ending in an ellipsis, only when nothing else is left to go. */
 .crumb.here {
   flex: 0 1 auto;
   min-width: 40px;
@@ -86,12 +86,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* A long vault name gives way after the folders, before the file's name. */
 .crumb.brain {
   gap: 8px;
   color: var(--ink-2);
-  flex: 0 10 auto;
-  min-width: 72px;
 }
 .crumb.layer {
   color: var(--ink-2);
