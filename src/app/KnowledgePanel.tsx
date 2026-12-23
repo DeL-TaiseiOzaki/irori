@@ -312,7 +312,8 @@ export function KnowledgePanel({
                 )
                 .map((run) => (
                   <button key={run.id} disabled={busy} onClick={() => revealRun(run.id)}>
-                    {run.agent} · {new Date(run.createdAt).toLocaleString(displayLocale())}{' '}
+                    {agentNames[run.agent]} ·{' '}
+                    {new Date(run.createdAt).toLocaleString(displayLocale())}{' '}
                     {run.sources.some(
                       (source) =>
                         source.id === preview.source.id &&
@@ -360,8 +361,8 @@ export function KnowledgePanel({
                 <option value="">{t('実行を選択', 'Select a run')}</option>
                 {history.runs.map((run) => (
                   <option key={run.id} value={run.id}>
-                    {run.agent} · {new Date(run.createdAt).toLocaleString(displayLocale())} ·{' '}
-                    {run.id.slice(0, 8)}
+                    {agentNames[run.agent]} ·{' '}
+                    {new Date(run.createdAt).toLocaleString(displayLocale())} · {run.id.slice(0, 8)}
                   </option>
                 ))}
               </select>

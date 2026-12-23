@@ -90,6 +90,16 @@ try {
     .filter({ hasText: 'reference.md' })
     .getByRole('button', { name: '場所・記録', exact: true })
     .click();
+  // A run is named by its CLI, as in its record, wherever it is listed.
+  await expect(preview.getByRole('button', { name: /^Codex · / })).toHaveCount(1);
+  const runChoices = await panel
+    .getByRole('combobox', { name: '関連する実行', exact: true })
+    .locator('option')
+    .allInnerTexts();
+  expect(runChoices.slice(1).map((text) => text.split(' · ')[0])).toEqual(
+    expect.arrayContaining(['Codex', 'Claude Code']),
+  );
+  expect(runChoices.slice(1).every((text) => /^(Codex|Claude Code) · /.test(text))).toBe(true);
   await preview.getByRole('button', { name: '現在のファイルを開く', exact: true }).click();
   await expect(panel.getByRole('alert')).toContainText('ワークスペースにありません');
   await search().fill('not-present');
@@ -118,7 +128,7 @@ try {
   await expect(preview).toContainText('別の版');
   await expect(preview).toContainText('この版');
   // A reverse link also clears an active filter, expands and focuses the selected run.
-  await preview.getByRole('button', { name: /codex.*別の版/ }).click();
+  await preview.getByRole('button', { name: /^Codex · .*別の版/ }).click();
   await expect(search()).toHaveValue('');
   await expect(panel.locator(`[id="run-${first.id}"] > summary`)).toBeFocused();
   await preview.getByRole('button', { name: '現在のファイルを開く', exact: true }).click();
