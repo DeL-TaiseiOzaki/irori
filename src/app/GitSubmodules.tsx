@@ -98,35 +98,35 @@ export function AddSubmoduleDialog({
         }}
       >
         <h2>{t('submodule を追加', 'Add a submodule')}</h2>
-        <fieldset disabled={busy}>
-          <label>
-            {t('GitHub のリポジトリ URL', 'GitHub repository URL')}
-            <input
-              aria-label={t('GitHub のリポジトリ URL', 'GitHub repository URL')}
-              value={value.url}
-              onChange={(e) => {
-                const url = e.target.value;
-                // The folder follows the repository's name until it is named by hand.
-                setValue({ url, path: named ? value.path : repositoryFolder(url) });
-              }}
-              placeholder="https://github.com/owner/repository"
-              required
-            />
-          </label>
-          <label>
-            {t('フォルダ', 'Folder')}
-            <input
-              aria-label={t('フォルダ', 'Folder')}
-              value={value.path}
-              onChange={(e) => {
-                setNamed(true);
-                setValue({ ...value, path: e.target.value });
-              }}
-              placeholder="projects/repository"
-              required
-            />
-          </label>
-        </fieldset>
+        <label>
+          {t('GitHub のリポジトリ URL', 'GitHub repository URL')}
+          <input
+            aria-label={t('GitHub のリポジトリ URL', 'GitHub repository URL')}
+            value={value.url}
+            onChange={(e) => {
+              const url = e.target.value;
+              // The folder follows the repository's name until it is named by hand.
+              setValue({ url, path: named ? value.path : repositoryFolder(url) });
+            }}
+            placeholder="https://github.com/owner/repository"
+            disabled={busy}
+            required
+          />
+        </label>
+        <label>
+          {t('フォルダ', 'Folder')}
+          <input
+            aria-label={t('フォルダ', 'Folder')}
+            value={value.path}
+            onChange={(e) => {
+              setNamed(true);
+              setValue({ ...value, path: e.target.value });
+            }}
+            placeholder="projects/repository"
+            disabled={busy}
+            required
+          />
+        </label>
         {error && <ErrorMessage text={error} />}
         {busy && <p role="status">{t('取得しています…', 'Fetching…')}</p>}
         <div className="actions">

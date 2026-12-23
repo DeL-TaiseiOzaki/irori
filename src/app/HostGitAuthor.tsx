@@ -223,31 +223,31 @@ function AuthorDialog({
         <h2>{label}</h2>
         <p>{where}</p>
         {offered && <p role="status">{offeredText}</p>}
-        <fieldset disabled={busy}>
-          <label>
-            {t('名前', 'Name')}
-            <input
-              aria-label={t('名前', 'Name')}
-              value={name}
-              maxLength={200}
-              autoComplete="name"
-              onChange={(e) => setName(e.target.value)}
-              required
-            />
-          </label>
-          <label>
-            {t('メールアドレス', 'Email')}
-            <input
-              aria-label={t('メールアドレス', 'Email')}
-              type="email"
-              value={email}
-              maxLength={254}
-              autoComplete="email"
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-          </label>
-        </fieldset>
+        <label>
+          {t('名前', 'Name')}
+          <input
+            aria-label={t('名前', 'Name')}
+            value={name}
+            maxLength={200}
+            autoComplete="name"
+            onChange={(e) => setName(e.target.value)}
+            disabled={busy}
+            required
+          />
+        </label>
+        <label>
+          {t('メールアドレス', 'Email')}
+          <input
+            aria-label={t('メールアドレス', 'Email')}
+            type="email"
+            value={email}
+            maxLength={254}
+            autoComplete="email"
+            onChange={(e) => setEmail(e.target.value)}
+            disabled={busy}
+            required
+          />
+        </label>
         {failed && <ErrorMessage text={failed} />}
         {error && <ErrorMessage text={error} />}
         <div className="actions">
