@@ -350,7 +350,7 @@ export function AgentColumn({
   const [referencePicker, setReferencePicker] = useState<{ doc?: Document }>();
   // One of the person's messages being edited, to go on from before it (ADR 017 D6),
   // with the draft it replaced in the composer.
-  const [editing, setEditing] = useState<{ eventId: string; draft: string }>();
+  const [editing, setEditing] = useState<{ eventId: string; draft: string; preamble?: string }>();
   const [retry, setRetry] = useState(0);
   // A conversation that could not be read while its vault's host was away is read
   // again once the host connects, as if 再試行 had been pressed. Only that moment
@@ -704,7 +704,8 @@ export function AgentColumn({
       if (!(await composer.flush())) return;
       const draftRevision = composer.snapshot().record?.revision;
       if (!(await shared.save())) return;
-      const input = request(message);
+      // A handed task, edited, goes again with irori's words before it, as the CLI heard it first.
+      const input = request(editing?.preamble ? editing.preamble + message : message);
       // Pin even the implicit default across views until the first summary arrives.
       if (irori && !started) chooseCenter(centerId ?? '');
       // An edited message goes on from before the one it replaces: that one and what
@@ -746,6 +747,7 @@ export function AgentColumn({
     setEditing((current) => ({
       eventId: event.id!,
       draft: current?.draft ?? composer.snapshot().text,
+      preamble: event.preamble,
     }));
     setPrompt(event.text);
     attachments.restore(event.attachments ?? []);

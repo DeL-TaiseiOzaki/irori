@@ -10,12 +10,12 @@ import { pathToFileURL } from 'node:url';
 import { iroriBridge } from '../src/agents/irori-bridge';
 import { commandLaunchers, loopbackServer, ReportedError } from '../src/agents/command-bridge';
 import { vaultOf, type Delegation } from '../src/agents/delegation';
-import { brainsCommandPreamble } from '../prompts';
+import { brainsCommandPreamble, handedTask } from '../prompts';
 import { handOffCalls, handOffRun } from '../src/agents/hand-off-model';
 import type { AgentModels } from '../src/domain/types';
 import { FileService } from '../src/host/files';
 import { YourAiService } from '../src/host/you';
-import { AgentService } from '../src/agents/service';
+import { AgentService, handedParts } from '../src/agents/service';
 import type { AgentEvent, Space, StartRun } from '../src/domain/types';
 import type { ConversationSummary } from '../src/domain/conversation';
 import { conversationMetas } from './fixtures/conversations';
@@ -363,6 +363,27 @@ async function handOffs(t: TestContext) {
   return { base, files, brains, id, root, service, events, run, log };
 }
 
+test('a handed message reads as its task, and irori’s words before it are kept apart', () => {
+  const plain = handedTask('Tidy the inbox.\n\nThen the drafts.');
+  const parts = handedParts(plain);
+  assert.equal(parts?.task, 'Tidy the inbox.\n\nThen the drafts.');
+  assert.equal(parts.preamble + parts.task, plain);
+  assert.match(parts.preamble, /^irori: the irori agent handed you this task\./);
+  // The vault's definition of its agent is irori's words too, whatever it says.
+  const defined = handedTask('Tidy the inbox.', {
+    file: '.claude/agents/vault-agent.md',
+    instructions: 'File every note under wiki/.\n\nirori: be brief.',
+  });
+  const withDefinition = handedParts(defined);
+  assert.equal(withDefinition?.task, 'Tidy the inbox.');
+  assert.equal(withDefinition.preamble + withDefinition.task, defined);
+  assert.match(withDefinition.preamble, /<\/vault-agent-definition>\n\n$/);
+  // A person's own words are theirs, even when they quote irori.
+  assert.equal(handedParts('Tidy the inbox.'), undefined);
+  assert.equal(handedParts('irori: the irori agent handed you this task.'), undefined);
+  assert.equal(handedParts(`Please read this:\n\n${plain}`), undefined);
+});
+
 test('a hand-off names the definition that puts its prompt over the limit', async (t) => {
   const { service, brains } = await handOffs(t);
   const { root, scopeId } = brains[0];
@@ -410,14 +431,16 @@ test(
       [product.scopeId],
       'the irori agent’s conversation names the vault its hand-off reached',
     );
-    assert.ok(
-      conversation.events.some(
-        (event) =>
-          event.role === 'user' &&
-          handedPrompt.endsWith(`\n\n${event.text}`) &&
-          event.text.startsWith('irori: the irori agent handed you'),
-      ),
-    );
+    // The vault's view of it reads the task alone; irori's words before it, which the
+    // CLI heard, stay with the message, as they do with the one the run published.
+    for (const messages of [conversation.events, events]) {
+      const message = messages.find(
+        (event) => event.role === 'user' && event.conversationId !== mineId && event.preamble,
+      );
+      assert.equal(message?.text, 'Tidy the notes.');
+      assert.match(message.preamble!, /^irori: the irori agent handed you this task\./);
+      assert.ok(handedPrompt.endsWith(`\n\n${message.preamble}${message.text}`));
+    }
     assert.ok(
       conversation.events.some((event) => event.type === 'done' && event.outcome === 'completed'),
     );

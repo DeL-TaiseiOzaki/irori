@@ -214,6 +214,12 @@ export interface AgentEvent {
    * irori agent's own end, which follows, may have reached every vault.
    */
   handed?: boolean;
+  /**
+   * On a message that hands a vault agent its task (ADR 050): irori's words before
+   * the task, which the CLI heard and the conversation keeps. `text` is the task
+   * alone, as views show it; a message edited and sent again keeps these words.
+   */
+  preamble?: string;
   /** Files the person attached to this message. */
   attachments?: import('./attachments').AttachmentRef[];
   /** The tool call a `tool` event starts or reports on, as the CLI names it. */

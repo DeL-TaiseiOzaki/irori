@@ -388,11 +388,11 @@ try {
   }, product.scopeId);
   expect(productRun?.title).toBe('Tidy the Product notes.');
   if (!productRun) throw Error('The hand-off has no conversation');
-  expect(
-    productRun.events.some(
-      (event) => event.role === 'user' && event.text.endsWith('Tidy the Product notes.'),
-    ),
-  ).toBe(true);
+  // It reads as the task alone; irori's words before it, which the CLI heard, are kept apart.
+  expect(productRun.events.find((event) => event.role === 'user')).toMatchObject({
+    text: 'Tidy the Product notes.',
+    preamble: expect.stringMatching(/^irori: the irori agent handed you this task\./),
+  });
   expect(productRun.events.at(-1)).toMatchObject({ type: 'done', outcome: 'completed' });
   expect((await otherLog()).find((entry) => entry.type === 'prompt').model).toBe('gpt-other');
   expect((await page.evaluate(() => window.irori.deviceSettings())).yourAi).toEqual({

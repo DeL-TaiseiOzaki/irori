@@ -516,6 +516,30 @@ export function shownRequest(full: string) {
   const room = viewDetails - omitted(full.length).length;
   return full.slice(0, room) + omitted(full.length - room);
 }
+// What `handedTask` says before a task: alone, and with a vault's definition of its agent,
+// cut where the definition's file and words go.
+const handedHead = handedTask('');
+const definedHead = handedTask('', { file: '\0', instructions: '\0' }).split('\0');
+/**
+ * A message that hands a vault agent its task (`handedTask`, ADR 050), in its two
+ * parts: irori's words before the task, which the CLI hears, and the task, which is
+ * all a person reads of it. Undefined for any other message.
+ */
+export function handedParts(message: string): { preamble: string; task: string } | undefined {
+  const [defined, follow, end] = definedHead;
+  let at = -1;
+  if (message.startsWith(defined)) {
+    const words = message.indexOf(follow, defined.length);
+    const close = words < 0 ? -1 : message.indexOf(end, words + follow.length);
+    if (close >= 0) at = close + end.length;
+  } else if (message.startsWith(handedHead)) at = handedHead.length;
+  return at < 0 ? undefined : { preamble: message.slice(0, at), task: message.slice(at) };
+}
+/** A person's message as views show it: a handed task without irori's words before it. */
+function readable(event: AgentEvent): AgentEvent {
+  const parts = event.role === 'user' ? handedParts(event.text) : undefined;
+  return parts ? { ...event, text: parts.task, preamble: parts.preamble } : event;
+}
 const alreadyRunning = () =>
   t(
     'この会話は実行中です。停止するか、送信待ちに追加してください。',
@@ -885,7 +909,7 @@ export class AgentService {
     return {
       id,
       summary: this.conversations.summary(value.meta),
-      events: value.events,
+      events: value.events.map(readable),
       queued: value.queued,
       pending,
       earlier: value.earlier,
@@ -2226,9 +2250,12 @@ export class AgentService {
       );
       run.recorded = true;
       run.accept();
-      this.publish(run, 'status', input.prompt, {
+      // The conversation keeps the whole message the CLI heard; views read the task.
+      const handedOver = handedParts(input.prompt);
+      this.publish(run, 'status', handedOver?.task ?? input.prompt, {
         role: 'user',
         id: eventId,
+        ...(handedOver && { preamble: handedOver.preamble }),
         ...(input.attachments?.length && { attachments: input.attachments }),
       });
       if (run.step) this.event(run, 'status', run.step.notice);
