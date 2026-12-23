@@ -1,7 +1,6 @@
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import type { Space } from '../domain/types';
 import type {
   RemoteFolders,
@@ -384,15 +383,14 @@ export function SshQuestions() {
   }, [remote?.id, asking?.id]);
   if (!shown) return null;
   const label = t(`${shown.remote.name} に接続`, `Connecting to ${shown.remote.name}`);
-  return createPortal(
+  return (
     <SshQuestion
       label={label}
       remote={shown.remote}
       question={shown.question}
       over={asking?.id !== shown.question.id}
       onCancelled={() => setShown(undefined)}
-    />,
-    document.body,
+    />
   );
 }
 
@@ -922,7 +920,7 @@ export function RemoteFolderDialog({
       ),
     );
   }
-  return createPortal(
+  return (
     <Dialog label={label} busy={busy} onClose={onCancel}>
       <form
         className="modal register-space remote-folders"
@@ -987,8 +985,7 @@ export function RemoteFolderDialog({
           />
         </div>
       </form>
-    </Dialog>,
-    document.body,
+    </Dialog>
   );
 }
 
@@ -1010,7 +1007,7 @@ export function HostFolderDialog({
     `${space.host.name} のフォルダを ${space.name} に接続`,
     `Connect a folder on ${space.host.name} to ${space.name}`,
   );
-  return createPortal(
+  return (
     <Dialog label={label} onClose={onCancel}>
       <form
         className="modal register-space remote-folders"
@@ -1041,8 +1038,7 @@ export function HostFolderDialog({
           />
         </div>
       </form>
-    </Dialog>,
-    document.body,
+    </Dialog>
   );
 }
 

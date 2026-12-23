@@ -1,6 +1,5 @@
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { t } from '../domain/i18n';
 import { agentIds, agentNames, type AgentId } from '../domain/types';
 import { agentAccessOptions } from '../domain/agent-access';
@@ -551,7 +550,7 @@ export function RoutineEditor({
     setError(saved.problem);
   }
 
-  return createPortal(
+  return (
     <Dialog label={label} busy={busy} onClose={onClose}>
       <form
         className="modal routine-editor"
@@ -769,7 +768,6 @@ export function RoutineEditor({
           />
         </div>
       </form>
-    </Dialog>,
-    document.body,
+    </Dialog>
   );
 }

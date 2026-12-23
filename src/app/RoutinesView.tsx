@@ -1,6 +1,5 @@
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
 import type { Space } from '../domain/types';
 import { agentNames } from '../domain/types';
 import type { YourAi } from '../domain/you';
@@ -307,8 +306,7 @@ function ReviewDialog({
   const review = useResource(() => host.reviewRoutine(routine.ref), [routineKey(routine.ref)]);
   const { busy, error, run } = useAction();
   const data = review.data;
-  // Rendered at the document's root, like the other sheets, not inside irori mode's chrome.
-  return createPortal(
+  return (
     <Dialog label={t('ルーティンの確認', 'Review the routine')} busy={busy} onClose={onCancel}>
       <div className="modal routine-review">
         <h2>{routine.name}</h2>
@@ -371,8 +369,7 @@ function ReviewDialog({
           />
         </div>
       </div>
-    </Dialog>,
-    document.body,
+    </Dialog>
   );
 }
 

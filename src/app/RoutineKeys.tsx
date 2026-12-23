@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { createPortal } from 'react-dom';
 import { t } from '../domain/i18n';
 import { secretName, unavailableText, type Routine, type SecretList } from '../domain/routines';
 import { Dialog } from './Dialog';
@@ -36,7 +35,7 @@ export function SecretDialog({
   const label = given
     ? t(`シークレット ${given}`, `Secret ${given}`)
     : t('シークレットを追加', 'Add a secret');
-  return createPortal(
+  return (
     <Dialog label={label} busy={busy} onClose={onClose}>
       <form
         className="modal routine-secret-form"
@@ -108,8 +107,7 @@ export function SecretDialog({
           />
         </div>
       </form>
-    </Dialog>,
-    document.body,
+    </Dialog>
   );
 }
 
@@ -149,7 +147,7 @@ export function SecretsDialog({
     routines.filter((routine) => namedBy(routine).has(name)).map((routine) => routine.name);
   const available = list?.available ?? false;
   const label = t('シークレット', 'Secrets');
-  return createPortal(
+  return (
     <Dialog label={label} onClose={onClose}>
       <div className="modal routine-secrets">
         <h2>{label}</h2>
@@ -215,7 +213,6 @@ export function SecretsDialog({
           <Button variant="ghost" size="md" label={t('閉じる', 'Close')} onClick={onClose} />
         </div>
       </div>
-    </Dialog>,
-    document.body,
+    </Dialog>
   );
 }
