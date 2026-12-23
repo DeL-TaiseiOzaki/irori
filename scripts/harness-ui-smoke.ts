@@ -37,6 +37,7 @@ const space = await files.register(root, 'ハーネス検証', 'personal');
 await writeFile(path.join(root, 'note.md'), '# Harness fixture\n');
 await writeFile(path.join(root, 'second.md'), '# Other note\n');
 await writeFile(path.join(root, 'My Note.md'), '# Spaced note\n');
+await writeFile(path.join(root, 'figure.png'), Buffer.from(onePixel, 'base64'));
 const bin = path.join(base, 'bin');
 await mkdir(bin);
 for (const id of ['codex', 'agy', 'claude'])
@@ -426,6 +427,58 @@ try {
   await pathLinks.filter({ hasText: 'note.md' }).first().click();
   await expect(page.locator('.ProseMirror')).toContainText('Harness fixture');
   await page.screenshot({ path: 'test-results/irori-path-links.png' });
+  // A reply is set as a page (ADR 099): headings by level, formulas, a table, a figure of the
+  // vault, marked code and a diagram.
+  await page.getByLabel('エージェントへの指示').fill('typeset');
+  await page.getByRole('button', { name: '送信', exact: true }).click();
+  const typeset = page.locator('.message-markdown').last();
+  await expect(typeset.locator('h1')).toHaveText('学習率の見直し');
+  const sizes = await typeset.evaluate((reply) =>
+    ['h1', 'h2', 'h3', 'h4', 'p'].map((name) =>
+      parseFloat(getComputedStyle(reply.querySelector(name)!).fontSize),
+    ),
+  );
+  expect(sizes[0]).toBeGreaterThan(sizes[1]);
+  expect(sizes[1]).toBeGreaterThan(sizes[2]);
+  expect(sizes[2]).toBeGreaterThan(sizes[3]);
+  expect(sizes[3]).toBeGreaterThanOrEqual(sizes[4]);
+  await expect(typeset.locator('.katex')).toHaveCount(5);
+  await expect(typeset.locator('.reply-math.apart')).toHaveCount(2);
+  await expect(typeset.locator('.reply-math-source')).toHaveCount(0);
+  // A price is no formula.
+  await expect(typeset).toContainText('費用は $5 から $10 です。');
+  await expect(typeset.locator('table .katex')).toHaveCount(1);
+  // The vault's file is drawn; one that is not there and one on the web are only links.
+  const figure = typeset.locator('.reply-image');
+  await expect(figure.locator('img')).toHaveCount(1);
+  await expect(figure.locator('img')).toHaveJSProperty('naturalWidth', 1);
+  await expect(typeset.locator('.message-image')).toHaveText(['ない図', '外部の図']);
+  await expect(typeset.getByRole('link', { name: '外部の図' })).toHaveAttribute(
+    'href',
+    'https://example.com/chart.png',
+  );
+  await expect(typeset.locator('.reply-code .tok-keyword').first()).toHaveText('def');
+  await expect(typeset.locator('.patch-add')).toHaveText('+ lr = 0.001');
+  await expect(typeset.locator('.reply-diagram img')).toHaveCount(1);
+  await expect(typeset.locator('.reply-diagram img')).not.toHaveJSProperty('naturalWidth', 0);
+  // What grew after the reply arrived stays in view.
+  await expect
+    .poll(() =>
+      page
+        .locator('.conversation[role=log]')
+        .evaluate((log) => log.scrollHeight - log.scrollTop - log.clientHeight),
+    )
+    .toBeLessThan(2);
+  await typeset.getByRole('button', { name: 'コードをコピー' }).nth(1).click();
+  await expect(typeset.getByRole('button', { name: 'コピーしました' })).toHaveCount(1);
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(
+    '- lr = 0.01\n+ lr = 0.001',
+  );
+  await page.screenshot({ path: 'test-results/irori-typeset-reply.png' });
+  await figure.getByRole('button').click();
+  await expect(page.locator('.image-view img')).toBeVisible();
+  await page.getByRole('button', { name: 'note', exact: true }).click();
+  await expect(page.locator('.ProseMirror')).toContainText('Harness fixture');
   // Files go with an instruction, picked or pasted as an image; Codex is given the picture as a file.
   await page.locator('.composer input[type=file]').setInputFiles({
     name: '.notes:meeting?.txt',

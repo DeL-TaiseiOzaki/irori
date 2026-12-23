@@ -448,6 +448,26 @@ export function AgentColumn({
     if (followConversation.current && conversation.current)
       conversation.current.scrollTop = conversation.current.scrollHeight;
   }, [events]);
+  // A reply grows after its text has come: a figure is read, a formula or a diagram drawn.
+  useEffect(() => {
+    const log = conversation.current;
+    if (!log) return;
+    const grown = new ResizeObserver(() => {
+      if (followConversation.current) log.scrollTop = log.scrollHeight;
+    });
+    const watch = () => {
+      grown.disconnect();
+      // Only the newest items grow; the ones above them are done.
+      for (const item of [...log.children].slice(-4)) grown.observe(item);
+    };
+    watch();
+    const added = new MutationObserver(watch);
+    added.observe(log, { childList: true });
+    return () => {
+      added.disconnect();
+      grown.disconnect();
+    };
+  }, []);
   useEffect(() => {
     if (target) return shared.display(target.id);
   }, [target?.id]);

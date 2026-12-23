@@ -34,6 +34,71 @@ const markdownReply = () =>
   '[メール](mailto:me@example.com)\n\n' +
   'A name with its line, `second.md:1`, and one that is not there, `missing.md`.\n\n' +
   '```ts\nconst ok = true;\n```\n';
+/**
+ * A reply as a page: every level of heading, formulas in each form an agent writes,
+ * a table, a checklist, a picture of the vault (`figure.png`), one that is not
+ * there, one on the web, code, a patch and a diagram.
+ */
+const pageReply = () =>
+  [
+    '# 学習率の見直し',
+    '',
+    '学習率 $\\eta$ を下げると損失 \\(\\mathcal{L}(\\theta)\\) は**安定**します。費用は $5 から $10 です。',
+    '',
+    '## 更新式',
+    '',
+    '1 ステップの更新は次のとおりです。',
+    '',
+    '$$',
+    '\\theta_{t+1} = \\theta_t - \\eta \\, \\frac{\\hat{m}_t}{\\sqrt{\\hat{v}_t} + \\epsilon}',
+    '$$',
+    '',
+    '\\[ \\hat{m}_t = \\frac{m_t}{1 - \\beta_1^t}, \\qquad \\int_0^1 x^2 \\, dx = \\frac{1}{3} \\]',
+    '',
+    '### 結果',
+    '',
+    '| 設定 | $\\eta$ | 損失 | 備考 |',
+    '| --- | ---: | ---: | --- |',
+    '| 基準 | 0.01 | 0.482 | 発散ぎみ |',
+    '| 提案 | 0.001 | **0.317** | `warmup` あり |',
+    '',
+    '![損失の推移](figure.png)',
+    '',
+    '![ない図](missing.png)',
+    '',
+    '![外部の図](https://example.com/chart.png)',
+    '',
+    '#### 次にすること',
+    '',
+    '- [x] 学習率を下げる',
+    '- [ ] `warmup` を延ばす',
+    '  1. 500 ステップで試す',
+    '  2. 差が小さければ戻す',
+    '',
+    '> 損失は 3 回の平均です。',
+    '',
+    '```python',
+    '# 学習率の予定',
+    'def rate(step: int, warmup: int = 500) -> float:',
+    '    return 0.001 * min(1.0, step / warmup)',
+    '```',
+    '',
+    '```diff',
+    '- lr = 0.01',
+    '+ lr = 0.001',
+    '```',
+    '',
+    '```mermaid',
+    'flowchart LR',
+    '  A[データ] --> B[学習] --> C{収束?}',
+    '  C -->|はい| D[評価]',
+    '  C -->|いいえ| B',
+    '```',
+    '',
+  ].join('\n');
+/** The Markdown reply a request asks for, if it does. */
+const askedReply = (text) =>
+  text.includes('typeset') ? pageReply() : text.includes('markdown') ? markdownReply() : undefined;
 /** The reply every stand-in gives unless the request asks for another. */
 const reply = '日本語\u2028の応答';
 /**
@@ -43,7 +108,8 @@ const reply = '日本語\u2028の応答';
  * - `hold`: work until stopped. `fail`: the provider's error. `crash`: exit mid-turn.
  * - `run: <command>`: run it in a shell, as the CLI's shell tool would, and
  *   answer with what it printed.
- * - `markdown`: a Markdown reply. `subagent` (agy): a sub-agent of the CLI's own.
+ * - `markdown`: a Markdown reply. `typeset`: a long one with formulas, a picture and a
+ *   diagram. `subagent` (agy): a sub-agent of the CLI's own.
  * - `dialog` (Codex): ask a permission, then a question answered in words.
  * - `compact-now` (Codex): compact the session during the turn.
  * - `ordinary request` (agy): append a line to note.md, as an edit would.
@@ -235,7 +301,7 @@ function codex(log) {
       });
       return;
     }
-    complete(text.includes('markdown') ? markdownReply() : undefined);
+    complete(askedReply(text));
   });
 }
 
@@ -385,7 +451,7 @@ async function antigravity(log) {
     });
     return;
   }
-  const text = prompt.includes('markdown') ? markdownReply() : reply;
+  const text = askedReply(prompt) ?? reply;
   if (prompt.includes('denied')) {
     step(2, {
       state: 'ERROR',
@@ -404,7 +470,7 @@ async function antigravity(log) {
     });
     return;
   }
-  if (!prompt.includes('final only') && !prompt.includes('markdown'))
+  if (!prompt.includes('final only') && !askedReply(prompt))
     for (const [index, part] of ['日本語\u2028', 'の応答'].entries())
       step(3, { state: index ? 'DONE' : 'ACTIVE', step_type: 'agent_response', text_delta: part });
   if (prompt.includes('ordinary request'))
