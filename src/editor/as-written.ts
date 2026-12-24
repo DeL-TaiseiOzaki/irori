@@ -299,6 +299,13 @@ function writtenText(parent: WrittenNode, source: string, decode: DecodeReferenc
   });
 }
 
+/** Gives every row of a table as many cells as the longest has: a short one lacks its last. */
+function fillRows(rows: WrittenNode[]) {
+  const width = Math.max(...rows.map((row) => row.children!.length));
+  for (const { children } of rows)
+    while (children!.length < width) children!.push({ type: 'tableCell', children: [] });
+}
+
 /**
  * Reads a parsed note as written. Runs on the tree remark-parse makes, before
  * Milkdown's plugins: definitions become literal blocks, references keep their
@@ -321,6 +328,7 @@ export function readAsWritten(
 
   const visit = (parent: WrittenNode) => {
     if (!parent.children) return;
+    if (parent.type === 'table') fillRows(parent.children);
     const out: WrittenNode[] = [];
     for (const node of parent.children) {
       const at = span(node);

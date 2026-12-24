@@ -296,6 +296,20 @@ test('An empty line in a list, a quote or a footnote is one again, with what is 
     assert.equal(read(`- one\n\n  ${html}\n- two\n`).children![0].type, 'iroriLiteral');
 });
 
+test('A row of a table with fewer cells than the others lacks its last ones', () => {
+  const source = '| a | b | c |\n| - | - | - |\n| 1 | 2 |\n| 3 | 4 |\n| 5 | 6 | 7 |\n';
+  const rows = read(source).children![0].children!;
+  assert.deepEqual(
+    rows.map((row) => row.children!.map((cell) => cell.children?.[0]?.value ?? '')),
+    [
+      ['a', 'b', 'c'],
+      ['1', '2', ''],
+      ['3', '4', ''],
+      ['5', '6', '7'],
+    ],
+  );
+});
+
 test('A URL that stood bare stays so where it still reads as the same link', () => {
   const source = [
     'See https://example.com/a, (https://example.com/b) and **https://example.com/c**!',
