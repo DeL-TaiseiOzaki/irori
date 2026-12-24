@@ -505,7 +505,8 @@
   min-height: 0;
 }
 /* Panes meet on a hairline, which is also the handle: it takes the pointer a
-   few pixels either side and turns into the focus colour when reached. */
+   few pixels either side and turns into the focus colour when reached, edged so
+   that it is seen beside the paper too. So do the layers of a vault's panel. */
 .island-handle {
   position: relative;
   z-index: 5;
@@ -521,16 +522,17 @@
   inset: 0 -4px;
 }
 .island-handle::after {
+  inset: 0 -1px;
+}
+:is(.island-handle, .section-handle)::after {
   content: '';
   position: absolute;
-  inset: 0 -1px;
   background: var(--focus);
+  box-shadow: 0 0 0 1px var(--bg);
   opacity: 0;
   transition: opacity var(--medium) ease;
 }
-.island-handle:hover::after,
-.island-handle[data-separator='active']::after,
-.island-handle:focus-visible::after {
+:is(.island-handle, .section-handle):is(:hover, [data-separator='active'], :focus-visible)::after {
   opacity: 1;
 }
 
