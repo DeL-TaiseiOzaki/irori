@@ -5362,7 +5362,8 @@ function App() {
                                       filename={doc.path}
                                       assistance={editorAssistance}
                                       readOnly={doc.readOnly}
-                                      onChange={setBuffer}
+                                      // One that is on its way out has no say in the next note.
+                                      onChange={(text) => editor.current && setBuffer(text)}
                                       onError={report}
                                       searchTarget={searchTarget}
                                       authorship={authorship}
