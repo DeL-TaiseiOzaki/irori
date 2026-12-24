@@ -489,27 +489,50 @@ try {
   // Pasted HTML: an image keeps only its alt text, a table has no alignment (#963).
   await typeAtEnd('Plain paragraph', '');
   await page.keyboard.press('Enter');
-  await editor.evaluate((root) => {
-    const transfer = new DataTransfer();
-    transfer.setData(
-      'text/html',
+  const paste = (data: Record<string, string>) =>
+    editor.evaluate((root, data) => {
+      const transfer = new DataTransfer();
+      for (const [type, value] of Object.entries(data)) transfer.setData(type, value);
+      root.dispatchEvent(
+        new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer }),
+      );
+    }, data);
+  await paste({
+    'text/html':
       '<p>see <img src="logo.png" alt="pic"> here</p><table><tr><th>h1</th><th>h2</th></tr><tr><td>c</td><td>e</td></tr></table>',
-    );
-    transfer.setData('text/plain', 'see here');
-    root.dispatchEvent(
-      new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer }),
-    );
+    'text/plain': 'see here',
   });
   await expect(editor.locator('img[alt="pic"]')).toHaveCount(1);
   await page.keyboard.press('ControlOrMeta+s');
-  await expect
-    .poll(() => readFile(path.join(root, 'written.md'), 'utf8'))
-    .toBe(
-      edited.replace(
-        'Edited.\n',
-        'Edited.\n\nsee ![pic](logo.png) here\n\n| h1 | h2 |\n| -- | -- |\n| c  | e  |\n',
-      ),
-    );
+  const pasted = (...table: string[]) =>
+    expect
+      .poll(() => readFile(path.join(root, 'written.md'), 'utf8'))
+      .toBe(
+        edited.replace(
+          'Edited.\n',
+          ['Edited.\n', 'see ![pic](logo.png) here\n', ...table, ''].join('\n'),
+        ),
+      );
+  await pasted('| h1 | h2 |', '| -- | -- |', '| c  | e  |');
+  // Text of several lines goes into the cell it is pasted into, and typing goes on after it.
+  const endOf = async (cell: string) => {
+    await editor.locator('th, td').getByText(cell, { exact: true }).click();
+    // The first click on a cell selects what it holds.
+    await expect(editor.locator('.ProseMirror-selectednode')).toHaveText(cell);
+    await page.keyboard.press('End');
+    await expect(editor.locator('.ProseMirror-selectednode')).toHaveCount(0);
+  };
+  await endOf('c');
+  await paste({ 'text/plain': 'one\n\n- two' });
+  await page.keyboard.type('!');
+  await endOf('h2');
+  await paste({ 'text/html': '<p>three</p><p>four</p>', 'text/plain': 'three\n\nfour' });
+  await page.keyboard.press('ControlOrMeta+s');
+  await pasted(
+    '| h1               | h2three<br />four |',
+    '| ---------------- | ----------------- |',
+    '| cone<br />- two! | e                 |',
+  );
   await page.screenshot({ path: 'test-results/markdown-ui-smoke-written.png' });
 
   // Where the page reaches the stage's edges, both parts of the block handle are on it beside
@@ -563,6 +586,7 @@ try {
           'images inside lines, <br>, inline math, escapes and entities show as the page shows them',
           'an edit in a note written elsewhere changes only what it edits, to the end of the file',
           'pasted HTML keeps an image without a title and a table without alignment',
+          'text of several lines pasted into a table cell goes into that cell',
           'both parts of the block handle are on a narrow page, beside their block',
         ],
         errors,

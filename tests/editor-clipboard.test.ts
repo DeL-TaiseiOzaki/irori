@@ -1,9 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Schema, type Node } from '@milkdown/kit/prose/model';
+import { Fragment, Schema, type Node } from '@milkdown/kit/prose/model';
 import { history, undo } from '@milkdown/kit/prose/history';
 import { EditorState, TextSelection, type Transaction } from '@milkdown/kit/prose/state';
-import { copiedSlice, linkPasted } from '../src/editor/clipboard';
+import {
+  brokenLines,
+  cellLines,
+  copiedSlice,
+  isTable,
+  linkPasted,
+  textLines,
+} from '../src/editor/clipboard';
 import { linkEdges, linkTyped, typedLink } from '../src/editor/link-typing';
 
 /** The shape of the note editor's schema that copying and linking depend on. */
@@ -15,7 +22,13 @@ const schema = new Schema({
     bullet_list: { group: 'block', content: 'list_item+' },
     list_item: { content: 'paragraph block*' },
     code_block: { group: 'block', content: 'text*', code: true, marks: '' },
+    hr: { group: 'block' },
+    irori_literal: { group: 'block', attrs: { value: {} } },
+    'image-block': { group: 'block', attrs: { src: {}, alt: {}, caption: {} } },
     text: { group: 'inline' },
+    hardbreak: { group: 'inline', inline: true },
+    image: { group: 'inline', inline: true, attrs: { src: {}, alt: {}, title: {} } },
+    irori_inline: { group: 'inline', inline: true, attrs: { value: {} } },
   },
   marks: {
     link: { attrs: { href: {} }, inclusive: true },
@@ -78,6 +91,60 @@ test('Pasting an address over selected words links them', () => {
     ],
   ] as const)
     assert.equal(linkPasted(state(node, from, to), text, link), null, `${text} ${from}-${to}`);
+});
+
+test('Lines pasted into a table cell stay one paragraph, parted by a line break', () => {
+  const { hardbreak, hr, irori_literal } = schema.nodes;
+  const said = (lines: Fragment[]) =>
+    lines.map((line) => line.textBetween(0, line.size, null, (node) => `[${node.attrs.src}]`));
+  const picture = schema.nodes['image-block'].create({ src: 'a.png', alt: '', caption: 'A' });
+  const pasted = doc(
+    p('first'),
+    p(),
+    bullet_list.create(null, [
+      list_item.create(null, p('second')),
+      list_item.create(null, [p('third'), p('fourth')]),
+    ]),
+    hr.create(),
+    paragraph.create(null, [schema.text('fifth'), hardbreak.create(), schema.text('sixth')]),
+    picture,
+    code_block.create(null, schema.text('a = 1\n\n  b = 2')),
+    irori_literal.create({ value: '<div>\n</div>' }),
+  ).content;
+  assert.deepEqual(said(cellLines(pasted)), [
+    ...['first', 'second', 'third', 'fourth', 'fifth', 'sixth', '[a.png]'],
+    ...['a = 1', '  b = 2', '<div>', '</div>'],
+  ]);
+  assert.deepEqual(said(cellLines(p('one word').content)), ['one word']);
+
+  // Plain text is Markdown a line at a time; a line that would be more than words stays as typed.
+  const link = schema.marks.link.create({ href: 'b' });
+  const parse = (text: string) => {
+    if (text === '![](a.png)') return doc(picture);
+    if (text === '- item') return doc(bullet_list.create(null, list_item.create(null, p('item'))));
+    if (text === '[a](b)') return doc(paragraph.create(null, schema.text('a', [link])));
+    return doc(p(text));
+  };
+  const lines = textLines('one\r\n\r\n- item\n[a](b)\n![](a.png)\n', parse);
+  assert.deepEqual(said(lines), ['one', '- item', 'a', '[a.png]']);
+  assert.deepEqual(lines[2].firstChild!.marks, [link]);
+
+  const cell = paragraph.create(null, brokenLines(lines.slice(0, 3)));
+  cell.check();
+  assert.deepEqual(
+    cell.children.map((node) => node.text ?? node.attrs.value),
+    ['one', '<br />', '- item', '<br />', 'a'],
+  );
+
+  // A copied table is not text of several lines.
+  const cells = '<table><tr><td>a</td><td>b</td></tr></table>';
+  assert.ok(isTable(cells));
+  assert.ok(
+    isTable(`<html><head><style>td {}</style></head><!--StartFragment-->${cells}&nbsp;\n</html>`),
+  );
+  assert.ok(!isTable(`<p>before</p>${cells}`));
+  assert.ok(!isTable('<p>one</p><p>two</p>'));
+  assert.ok(!isTable(''));
 });
 
 test('Typing the Markdown link syntax makes a link', () => {
