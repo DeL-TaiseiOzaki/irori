@@ -279,9 +279,7 @@ try {
   await secretName.fill('FORM_KEY');
   await expect(secretName).not.toHaveAttribute('aria-invalid', 'true');
   await secretName.press('Enter');
-  await expect(second.getByRole('group', { name: 'シークレット' })).toContainText(
-    'FORM_KEY未保存',
-  );
+  await expect(second.getByRole('group', { name: 'シークレット' })).toContainText('FORM_KEY未保存');
   await second.getByRole('button', { name: 'FORM_KEY を外す' }).click();
   await create.getByRole('button', { name: 'プログラム', exact: true }).click();
   const third = create.getByRole('listitem', { name: 'ステップ 3' });
