@@ -1055,6 +1055,11 @@ export function Editor({
             view.dispatch(view.state.tr.setMeta('addToHistory', false));
             writer.open(view.state.doc);
             opened = view.state.doc;
+            // What closes over the page gives the focus back with a plain `focus()`, for which
+            // the browser scrolls to the text's start: the page stays where it is read.
+            const { dom } = view;
+            dom.focus = (options) =>
+              HTMLElement.prototype.focus.call(dom, { preventScroll: true, ...options });
           });
           ready = true;
           crepe.setReadonly(readOnly);

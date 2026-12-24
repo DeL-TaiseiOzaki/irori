@@ -19,6 +19,10 @@ const text =
   'Cited here.[^src] Then more.\n\n[^src]: A source.\n';
 await writeFile(path.join(root, 'topic.md'), text);
 await writeFile(path.join(root, 'other.md'), '# Other\n');
+await writeFile(
+  path.join(root, 'long.md'),
+  Array.from({ length: 60 }, (_, index) => `Passage ${index + 1}.\n`).join('\n'),
+);
 
 const files = new FileService(path.join(base, 'device'));
 await files.init();
@@ -219,9 +223,30 @@ try {
   await page.getByRole('button', { name: 'コメント', exact: true }).click();
   await expect(popover.getByLabel('新しいコメント')).toHaveValue('書きかけのコメント');
 
+  // A comment opened from a passage far down closes with the passage where it was.
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'long', exact: true }).click();
+  const far = editor.getByText('Passage 40.', { exact: true });
+  await far.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+  await select(page, 'Passage 40.');
+  const top = async () => Math.round((await far.boundingBox())!.y);
+  const before = await top();
+  for (const close of [
+    () => page.keyboard.press('Escape'),
+    () => popover.getByRole('button', { name: '閉じる', exact: true }).click(),
+  ]) {
+    await toolbarComment.click();
+    await expect(popover.getByLabel('新しいコメント')).toBeFocused();
+    await close();
+    await expect(popover).toBeHidden();
+    await expect(editor).toBeFocused();
+    await expect.poll(() => page.evaluate(() => getSelection()!.toString())).toBe('Passage 40.');
+    expect(await top()).toBe(before);
+  }
+
   if (errors.length) throw Error(`Renderer errors: ${errors.join('\n')}`);
   console.log(
-    'Comments UI smoke passed: a selection quoted with its file line under frontmatter, the second of two identical paragraphs told apart, a whole-note comment, quotes selecting their passage, a comment from the selection toolbar beside the passage, a passage across a footnote mark quoted as written, an on-disk change shown, resolving down to no file, and an unsent comment kept across a note switch.',
+    'Comments UI smoke passed: a selection quoted with its file line under frontmatter, the second of two identical paragraphs told apart, a whole-note comment, quotes selecting their passage, a comment from the selection toolbar beside the passage, a passage across a footnote mark quoted as written, an on-disk change shown, resolving down to no file, an unsent comment kept across a note switch, and a passage left in its place as its comment closes.',
   );
 } finally {
   await app.close();
