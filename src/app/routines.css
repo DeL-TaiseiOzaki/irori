@@ -245,6 +245,11 @@
   font: 11.5px/1.55 var(--font-mono);
   white-space: pre-wrap;
 }
+/* What a failed program printed last says why it failed: its output opens at its end. */
+.routine-step.failed .routine-output pre {
+  display: flex;
+  flex-direction: column-reverse;
+}
 .routine-report {
   line-height: 1.6;
 }
