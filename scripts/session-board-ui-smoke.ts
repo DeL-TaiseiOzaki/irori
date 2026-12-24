@@ -399,9 +399,51 @@ try {
   await page.waitForTimeout(1500);
   await expect(card(page, '四つ目 hold')).toHaveCount(0);
   await expect(board(page).getByRole('img', { name: '実行中' })).toHaveCount(0);
+  // Among more tabs than its strip holds, the conversation on show keeps its tab in view,
+  // with some of its name to read: a new one, one opened from the board, a narrower window.
+  const shownTab = () =>
+    panel(page)
+      .getByRole('tablist', { name: '開いている会話' })
+      .evaluate((strip) => {
+        const shown = strip.getBoundingClientRect();
+        const tab = strip.querySelector('.conversation-tab.current')!;
+        const name = tab.querySelector('[role="tab"] > span')!;
+        const box = tab.getBoundingClientRect();
+        if (strip.scrollWidth <= strip.clientWidth) return 'no overflow';
+        if (box.left < shown.left - 1 || box.right > shown.right + 1) return 'out of view';
+        return name.clientWidth >= Math.min(name.scrollWidth, 70) ? 'in view' : 'cut short';
+      });
+  const topics = [
+    '添付の一覧を整理する',
+    '添付の一覧を消してよいか確かめる',
+    '週次の下書き',
+    '方針の要約',
+  ];
+  for (const topic of topics) {
+    await panel(page).getByRole('button', { name: '新しい会話', exact: true }).click();
+    await send(page, topic);
+    await expect(lane(page, '開いている')).toContainText(topic);
+  }
+  await expect.poll(shownTab).toBe('in view');
+  await card(page, topics[0]).click();
+  await expect(userMessage(topics[0])).toHaveCount(1);
+  await expect.poll(shownTab).toBe('in view');
+  await panel(page).getByRole('button', { name: '新しい会話', exact: true }).click();
+  await expect(panel(page).getByRole('tab', { name: '新しい会話' })).toHaveCount(1);
+  await expect.poll(shownTab).toBe('in view');
+  const [width, height] = await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0].getSize(),
+  );
+  await card(page, topics[3]).click();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 680));
+  await expect.poll(shownTab).toBe('in view');
+  await app.evaluate(
+    ({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size[0], size[1]),
+    [width, height],
+  );
   // Closing the column's last conversation leaves it an empty one, not that one again.
   const cards = board(page).locator('.session-card-row');
-  for (let left = 8; left > 0 && (await cards.count()) > 0; left--) {
+  for (let left = 12; left > 0 && (await cards.count()) > 0; left--) {
     await cards.first().hover();
     await cards.first().locator('.session-close').click();
   }

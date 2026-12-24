@@ -67,6 +67,7 @@ import { sendOnEnter } from './display';
 import { runStateWords } from '../domain/run-state';
 import { useCommandMenu } from './CommandMenu';
 import { MessageQueue } from './MessageQueue';
+import { useTabInView } from './tab-strip';
 import { useConversationStates, useQueueHeld, type BoardStore } from './useSessionBoard';
 import {
   AttachButton,
@@ -422,6 +423,11 @@ export function AgentColumn({
       refresh: (scopeId ? (shared.tabRevisions[scopeId] ?? 0) : 0) + listRevision,
     },
   );
+  const titleOf = (id: string) => {
+    const row = rows.data?.find((item) => item.id === id);
+    return row && !isDamaged(row) ? row.title : t('新しい会話', 'New conversation');
+  };
+  const strip = useTabInView(ready, target?.id, tabs.map((tab) => titleOf(tab.id)).join('\n'));
   const agentInfo = infos.find((info) => info.id === agent);
   // The CLI that runs: this device's, or for a vault on an SSH host the one there, which its run reports on.
   const cliReady = remote || agentInfo?.available === true;
@@ -1189,13 +1195,13 @@ export function AgentColumn({
       </header>
       {ready && tabs.length > 1 && (
         <div
+          ref={strip}
           className="conversation-tabs"
           role="tablist"
           aria-label={t('開いている会話', 'Open conversations')}
         >
           {tabs.map((tab) => {
-            const row = rows.data?.find((item) => item.id === tab.id);
-            const title = row && !isDamaged(row) ? row.title : t('新しい会話', 'New conversation');
+            const title = titleOf(tab.id);
             const state = shared.conversationWaiting(tab.id)
               ? 'waiting'
               : runningConversations.has(tab.id)

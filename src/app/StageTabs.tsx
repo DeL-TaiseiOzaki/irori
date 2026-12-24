@@ -1,8 +1,8 @@
-import { useLayoutEffect, useRef } from 'react';
 import { t } from '../domain/i18n';
 import { tabLabels } from '../domain/tab-labels';
 import { Icon } from './Icon';
 import { IconButton } from './controls';
+import { useTabInView } from './tab-strip';
 
 /**
  * A stage column's open files (ADR 052), in the agent columns' tab style. The
@@ -28,27 +28,7 @@ export function StageTabs({
 }) {
   // Two open files with one name show as much of their folders as tells them apart.
   const labels = tabLabels(tabs);
-  // The tab on show comes into the strip's view when it or the tabs change, however
-  // it was opened, and when the strip narrows (a column opening beside it, a smaller
-  // window); a strip the person scrolled stays where it is until then.
-  const list = useRef<HTMLDivElement>(null);
-  const order = tabs.join('\n');
-  useLayoutEffect(() => {
-    const strip = list.current;
-    if (!strip) return;
-    const reveal = () => {
-      const tab = strip.querySelector('.stage-tab.current');
-      if (!tab) return;
-      const shown = strip.getBoundingClientRect();
-      const box = tab.getBoundingClientRect();
-      if (box.left < shown.left) strip.scrollLeft -= shown.left - box.left;
-      else if (box.right > shown.right) strip.scrollLeft += box.right - shown.right;
-    };
-    reveal();
-    const resized = new ResizeObserver(reveal);
-    resized.observe(strip);
-    return () => resized.disconnect();
-  }, [on, order]);
+  const list = useTabInView(on, tabs.join('\n'));
   return (
     <div className={`stage-tabs${focused ? ' focused' : ''}`}>
       <div

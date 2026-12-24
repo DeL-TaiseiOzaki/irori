@@ -200,7 +200,8 @@
 .conversation-tab {
   position: relative;
   flex: 0 1 auto;
-  min-width: 72px;
+  /* Some words of its name stay; the rest of the tabs scroll. */
+  min-width: 112px;
   max-width: 180px;
   display: flex;
   align-items: center;
@@ -222,6 +223,7 @@
   color: var(--tx);
 }
 .conversation-tab.current {
+  flex-shrink: 0;
   color: var(--tx);
 }
 .conversation-tab.current::after {
