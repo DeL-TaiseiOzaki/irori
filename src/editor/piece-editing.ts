@@ -80,7 +80,7 @@ export function piecesCoded(state: EditorState, transactions: readonly Transacti
   if (!found.size) return null;
   const tr = state.tr;
   for (const [pos, node] of [...found].sort(([a], [b]) => b - a)) {
-    const text = pieceText(node);
+    const text = pieceText(node, !!state.doc.resolve(pos).node(-1).type.spec.tableRole);
     if (text) tr.replaceWith(pos, pos + node.nodeSize, state.schema.text(text, node.marks));
     // A line break stays one, between two pieces of code.
     else for (const mark of node.marks) if (mark.type.spec.code) tr.removeNodeMark(pos, mark);

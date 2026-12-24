@@ -148,6 +148,7 @@ const schema = new Schema({
     paragraph: { group: 'block', content: 'inline*' },
     heading: { group: 'block', content: 'inline*' },
     code_block: { group: 'block', content: 'text*', marks: '', code: true },
+    table_cell: { group: 'block', content: 'paragraph', tableRole: 'cell' },
     text: { group: 'inline' },
     hardbreak: { group: 'inline', inline: true },
     image: {
@@ -181,6 +182,12 @@ test('Inline code holds the text of the pieces and images it takes in', () => {
   assert.equal(
     coded(line(text('a'), image), line(piece('\\*'), text('b'), piece('[[P\\|n]]'))),
     'doc(paragraph("a", inlineCode("![a cat](cat.png \\"Cat\\")")), paragraph(inlineCode("*b[[P|n]]")))',
+  );
+  // A formula's `\|` is only its `|` in a table cell: written back as it is, it would end the cell.
+  const formula = line(text('a'), piece('$x\\|y$'), text('b'));
+  assert.equal(
+    coded(formula, schema.node('table_cell', null, formula), line(text('c'))),
+    'doc(paragraph("a", inlineCode("$x\\\\|y$b")), table_cell(paragraph(inlineCode("a$x|y$b"))), paragraph(inlineCode("c")))',
   );
   // A line break is none of a code's text: it parts two.
   assert.equal(
