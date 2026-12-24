@@ -125,7 +125,8 @@ rule. Its board is a separate drawer or window; the owner asked for a column.
     needs the person, else in 実行中 while one of them works, else in the
     conversation's own lane (decision 5). A lane's number counts the cards under
     its heading that are in its state; the status bar counts them wherever they
-    stand.
+    stand, and pressed, it opens the conversation it counts, or irori mode when
+    they are of several vaults: 要対応 before 実行中.
   - Where one state stands for a vault (its tile on the rail, the map, irori
     mode's cards and columns), the work in hand goes first: 要対応, 実行中,
     送信待ち, 失敗, 一時停止中, 完了, 中断. A failure or a held queue in another
