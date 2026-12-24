@@ -2,9 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Fragment, Schema, type Node } from '@milkdown/kit/prose/model';
 import { EditorState, NodeSelection, Plugin, TextSelection } from '@milkdown/kit/prose/state';
-import { history, undo } from '@milkdown/kit/prose/history';
+import { closeHistory, history, redo, undo } from '@milkdown/kit/prose/history';
 import { takeEmptyLine } from '../src/editor/images';
 import { asVersion, takeVersion } from '../src/editor/take-version';
+import { ownUndo } from '../src/editor/own-undo';
 import { textChanges, wholeWords } from '../src/domain/text-changes';
 
 // An agent's version of the note on show goes into the document the person writes in:
@@ -81,7 +82,7 @@ const stateOf = (marked: Node) => {
   return EditorState.create({
     doc,
     selection: TextSelection.create(doc, at),
-    plugins: [history()],
+    plugins: [history(), ownUndo()],
   });
 };
 /** The version taken in, checked to be exactly it but for an empty line kept at the end. */
@@ -203,6 +204,140 @@ test('Undo takes back what the person wrote and nothing of the version', () => {
     false,
     'the version is no step of its own',
   );
+});
+
+/** What the person types: letters at the cursor, and an Enter for each line break. */
+function typed(state: EditorState, text: string) {
+  for (const letter of text) {
+    const { $from, from } = state.selection;
+    const inItem = $from.depth > 1 && $from.node(-1).type.name === 'list_item';
+    state = state.apply(
+      letter === '\n' ? state.tr.split(from, inItem ? 2 : 1) : state.tr.insertText(letter),
+    );
+  }
+  return state;
+}
+/** The states an undo (or a redo) goes through, until there is nothing left to take back. */
+function steps(state: EditorState, command = undo) {
+  const states: EditorState[] = [];
+  while (command(state, (tr) => states.push((state = state.apply(tr)))));
+  return states;
+}
+
+test('Undo leaves the words of a version that stand among those the person wrote', () => {
+  const [abc, answer] = [p('abc'), p('ANSWER of the agent')];
+  for (const [start, text, version, undone] of [
+    // An answer on the line that was left open for it, after a space and without one.
+    [doc(p('|')), 'Question: ', doc(p('Question: ANSWER of the agent')), doc(answer)],
+    [
+      doc(p('abc|')),
+      '\nQuestion:',
+      doc(abc, p('Question: ANSWER of the agent')),
+      doc(abc, p(' ANSWER of the agent')),
+    ],
+    [
+      doc(p('abc|')),
+      ' todo ',
+      doc(p('abc todo ANSWER of the agent')),
+      doc(p('abc ANSWER of the agent')),
+    ],
+    // A paragraph between the person's, above it, and several with a list.
+    [doc(p('abc|')), '\none\ntwo', doc(abc, p('one'), answer, p('two')), doc(abc, answer)],
+    [doc(p('abc|')), '\none', doc(abc, answer, p('one')), doc(abc, answer)],
+    [
+      doc(p('abc|')),
+      '\nPlan\nlast',
+      doc(abc, p('Plan'), answer, p('MORE'), ul(li('LIST')), p('last')),
+      doc(abc, answer, p('MORE'), ul(li('LIST'))),
+    ],
+    // An item between the person's, and one under theirs.
+    [
+      doc(ul(li('first|'))),
+      '\none\ntwo',
+      doc(ul(li('first'), li('one'), li('ANSWER'), li('two'))),
+      doc(ul(li('first'), li('ANSWER'))),
+    ],
+    [
+      doc(ul(li('first|'))),
+      '\none',
+      doc(ul(li('first'), li('one', ul(li('ANSWER'))))),
+      doc(ul(li('first', ul(li('ANSWER'))))),
+    ],
+    // Words inside the sentence, a word made another, and words that stood apart.
+    [
+      doc(p('abc|')),
+      ' apples and pears',
+      doc(p('abc apples (ANSWER) and pears')),
+      doc(p('abc (ANSWER)')),
+    ],
+    [doc(p('abc|')), ' I recieve it', doc(p('abc I receive it')), doc(p('abc receive'))],
+    [doc(p('abc| def')), ' one two', doc(p('abc one ANSWER two def')), doc(p('abc ANSWER def'))],
+    [doc(p('abc|')), ' one ', doc(p('abc one ANSWER')), doc(p('abc ANSWER'))],
+    // The rest of a line parted by the person stays below it.
+    [
+      doc(p('abc|def')),
+      '\none\n',
+      doc(abc, p('one'), answer, p('def')),
+      doc(abc, answer, p('def')),
+    ],
+  ] as [Node, string, Node, Node][]) {
+    const written = typed(stateOf(start), text);
+    const state = take(written, version);
+    const taken = state.doc.toString();
+    const back = steps(state);
+    const name = `${JSON.stringify(text)} in ${taken}`;
+    assert.equal(back.at(-1)!.doc.toString(), undone.toString(), name);
+    back.at(-1)!.doc.check();
+    // And doing it again brings back the page as it was.
+    assert.equal(steps(back.at(-1)!, redo).at(-1)!.doc.toString(), taken, name);
+  }
+});
+
+test('Undo puts back no words the version has put back', () => {
+  const cut = (marked: Node) => {
+    const state = selecting(marked).reconfigure({ plugins: [history(), ownUndo()] });
+    return state.apply(state.tr.deleteSelection());
+  };
+  const start = doc(p('abc ‹KEEP ›def'), p('end'));
+  const version = doc(p('abc KEEP def'), p('end, more'));
+  assert.equal(steps(take(cut(start), version)).length, 0);
+  // A paragraph, back in its place or in another.
+  const gone = doc(p('one‹'), p('WHOLE paragraph›'), p('end'));
+  for (const back of [
+    doc(p('one'), p('WHOLE paragraph'), p('end')),
+    doc(p('one'), p('end'), p('WHOLE paragraph')),
+  ])
+    assert.equal(steps(take(cut(gone), back)).length, 0);
+  // Half of what was cut is back: it cannot be told what the rest belongs to.
+  assert.equal(steps(take(cut(doc(p('abc ‹KEEP def› ghi'))), doc(p('abc KEEP ghi')))).length, 0);
+  // Other words in the line are no reason to leave it out.
+  const [back] = steps(take(cut(start), doc(p('abc def, more'), p('end'))));
+  assert.equal(back.doc.toString(), doc(p('abc KEEP def, more'), p('end')).toString());
+});
+
+test('A block that was moved is moved back as it was, or stays with what the version changed in it', () => {
+  const start = doc(p('one'), p('two words|'), p('three'));
+  const moved = (state: EditorState) => {
+    const block = state.doc.child(1);
+    const from = state.doc.child(0).nodeSize;
+    const tr = state.tr.delete(from, from + block.nodeSize);
+    return state.apply(tr.insert(tr.doc.content.size, block));
+  };
+  const after = [p('one'), p('three')];
+  const [back] = steps(take(moved(stateOf(start)), doc(p('one, more'), after[1], p('two words'))));
+  assert.equal(back.doc.toString(), doc(p('one, more'), p('two words'), p('three')).toString());
+  const changed = doc(...after, p('two other words'));
+  assert.equal(steps(take(moved(stateOf(start)), changed)).length, 0);
+});
+
+test('A version chosen in place of what was written ends the undo history', () => {
+  const state = typed(stateOf(doc(p('abc|'), p('def'))), ' mine');
+  const chosen = state.apply(
+    takeVersion(state, doc(p('abc'), p('def, theirs')), undefined, true, 'instead'),
+  );
+  assert.equal(steps(chosen).length, 0);
+  const [back] = steps(typed(chosen, ' x'));
+  assert.equal(back.doc.toString(), chosen.doc.toString());
 });
 
 test('Blocks that say the same stay the same, whatever the editor keeps beside them', () => {

@@ -1,6 +1,7 @@
 import { useImperativeHandle, useRef, useState, type ComponentProps, type Ref } from 'react';
 import { flushSync } from 'react-dom';
 import { Editor, type EditorHandle } from '../editor/Editor';
+import type { VersionTaken } from '../editor/own-undo';
 import {
   blankLinesAfterHead,
   frontmatterHead,
@@ -13,7 +14,7 @@ import { baseName } from '../domain/paths';
 
 export interface PageEditorHandle extends Omit<EditorHandle, 'replaceSourceHead' | 'take'> {
   /** Puts another version of the file in the editor that is there, as `EditorHandle.take`. */
-  take(text: string): boolean;
+  take(text: string, how?: VersionTaken): boolean;
   /**
    * Names the person as the last to change the page, in the editor's own text,
    * and returns the text to save. Undefined when nothing is to be stamped.
@@ -97,13 +98,13 @@ export function PageEditor({
         inner.current?.reveal(quote, line && line > headLines() ? line - headLines() : undefined) ??
         false,
       focus: (atEnd) => headShown.current || (inner.current?.focus(atEnd) ?? false),
-      take: (text) => {
+      take: (text, how) => {
         if (!inner.current) return false;
         const parts = pageParts(text);
         // A BOM before a page without frontmatter stays with the body; no head is added there.
         if (splits(parts) !== split) return false;
-        if (!split) return inner.current.take(text);
-        return inner.current.take(parts.body, () => {
+        if (!split) return inner.current.take(text, how);
+        return inner.current.take(parts.body, how, () => {
           initial.current = parts;
           head.current = parts.head;
           // Drawn with the text, so the line being read keeps its place under the properties.

@@ -6,6 +6,7 @@ import {
   type Transaction,
 } from '@milkdown/kit/prose/state';
 import { changedRuns, linesWithin } from '../domain/text-changes';
+import { versionTaken, type VersionTaken } from './own-undo';
 import { wordsOf } from './unchanged';
 
 /*
@@ -402,13 +403,15 @@ const selected = (doc: Node, { ranges }: Selection) =>
  * show, outside the undo history. `file` is what the document was last written as, read
  * again: a block that says the same there and in `next` stays as the person has it. An
  * empty line `next` does not have stays only for someone who is `writing`, not for a cursor
- * left there: they may have asked for that line to be filled, or taken away.
+ * left there: they may have asked for that line to be filled, or taken away. A version the
+ * person chose `instead` of their own words ends what undo can take back.
  */
 export function takeVersion(
   state: EditorState,
   next: Node,
   file?: Node,
   writing = true,
+  taken: VersionTaken = 'beside',
 ): Transaction {
   const { doc, selection, tr } = state;
   const waiting = blank(doc.lastChild) && !blank(next.lastChild) ? 1 : 0;
@@ -439,21 +442,25 @@ export function takeVersion(
     tr.insert(tr.doc.content.size, doc.type.contentMatch.defaultType!.create());
     return TextSelection.atEnd(tr.doc);
   };
-  let taken: Selection | undefined;
-  if (!(selection instanceof TextSelection)) taken = tr.selection;
+  let placed: Selection | undefined;
+  if (!(selection instanceof TextSelection)) placed = tr.selection;
   else if (!selection.empty) {
     // What the version put beside the selected words is not selected with them.
     const from = place(selection.$from, 1).pos;
     const to = place(selection.$to, -1).pos;
     const [anchor, head] = selection.anchor < selection.head ? [from, to] : [to, from];
-    if (from < to) taken = TextSelection.between(tr.doc.resolve(anchor), tr.doc.resolve(head));
+    if (from < to) placed = TextSelection.between(tr.doc.resolve(anchor), tr.doc.resolve(head));
   }
   // The next letter takes the place of what is selected, so that is never more than it was.
   if (
-    taken?.empty !== selection.empty ||
-    !linesWithin(selected(tr.doc, taken), selected(doc, selection))
+    placed?.empty !== selection.empty ||
+    !linesWithin(selected(tr.doc, placed), selected(doc, selection))
   )
-    taken = cursor();
+    placed = cursor();
   // What the next letter is to be (bold, plain after a link) is still so.
-  return tr.setSelection(taken).setStoredMarks(state.storedMarks).setMeta('addToHistory', false);
+  return tr
+    .setSelection(placed)
+    .setStoredMarks(state.storedMarks)
+    .setMeta('addToHistory', false)
+    .setMeta(versionTaken, taken);
 }

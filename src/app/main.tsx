@@ -229,6 +229,7 @@ const KnowledgePanel = lazyView(() =>
   import('./KnowledgePanel').then((m) => ({ default: m.KnowledgePanel })),
 );
 import type { PageEditorHandle } from './PageEditor';
+import type { VersionTaken } from '../editor/own-undo';
 import { FindScope, type FindScopeHandle } from './FindBar';
 import './layers.css';
 import '@astryxdesign/theme-neutral/fonts.css';
@@ -1693,10 +1694,11 @@ function App() {
    * Shows a version of the open note, which keeps its original review baseline: with the
    * version's own words, or with a draft's written on another one (`base`), which leaves
    * the two to be settled as any conflict. The editor on show takes the words where it
-   * is, so the person writes on from the same place.
+   * is, so the person writes on from the same place; one they chose `instead` of their own
+   * words ends the undo history.
    */
-  function showVersion(version: Document, words = version.text, base?: string) {
-    if (editor.current && !editor.current.take(words)) {
+  function showVersion(version: Document, words = version.text, base?: string, how?: VersionTaken) {
+    if (editor.current && !editor.current.take(words, how)) {
       const writing = document.activeElement?.closest('.document-scroll');
       remakeEditor();
       if (writing) void focusNote();
@@ -1775,7 +1777,8 @@ function App() {
     const { doc, buffer, writtenOn } = current.current;
     if (!doc) return;
     const edit = keptDraft(doc, editor.current?.getText() ?? buffer, writtenOn);
-    showVersion({ ...disk, draft: unsavedDraft(edit, disk.text) });
+    const waiting = unsavedDraft(edit, disk.text);
+    showVersion({ ...disk, draft: waiting }, disk.text, undefined, 'instead');
     backToText();
     void keepDraft();
     // The file may have changed again since that version was read.

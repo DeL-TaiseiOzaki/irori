@@ -34,6 +34,7 @@ import { calloutView, pieceTyping } from './piece-editing';
 import { noteWriting } from './fidelity';
 import { takeSource } from './take-source';
 import { asVersion, takeVersion } from './take-version';
+import { ownUndo, type VersionTaken } from './own-undo';
 import { mermaidPreview } from './mermaid';
 import { embedView, imageAlt, imageOnEmptyLine } from './images';
 import { clipboardOptions } from './clipboard';
@@ -224,9 +225,10 @@ export interface EditorHandle {
   /**
    * Puts another version of the note in this editor, outside the undo history: the
    * cursor, the focus and the page stay where they are. `beside` changes what shows
-   * above the text with it. False when the editor is to be made again instead.
+   * above the text with it. One chosen `instead` of what was written ends the undo
+   * history. False when the editor is to be made again instead.
    */
-  take(text: string, beside?: () => void): boolean;
+  take(text: string, how?: VersionTaken, beside?: () => void): boolean;
   /**
    * Gives the focus to the text unless it has it: at its cursor, which is where it was left
    * or at the start, or at the end. False when it cannot take it, as before it is drawn.
@@ -430,7 +432,7 @@ export function Editor({
     ref,
     () => ({
       getText: () => snapshot.current(),
-      take: (text, beside) => taking.current(text, beside),
+      take: (...version) => taking.current(...version),
       focus: (atEnd) => focusing.current(atEnd),
       replaceSourceHead: (before, after) => {
         const view = source.current;
@@ -612,6 +614,7 @@ export function Editor({
       let mixed = mixedLineEndings(initial.current);
       const written = (value: string) => (mixed ? keepLineEndings(initial.current, value) : value);
       const endings = new Compartment();
+      const editing = new Compartment();
       let jumped = false;
       const view = new EditorView({
         parent: root.current,
@@ -629,7 +632,7 @@ export function Editor({
                   ? personLine
                   : null,
             }),
-            editingCore,
+            editing.of(editingCore),
             assistanceConfig.current.of(
               assistanceExtensions(assistanceEnabled.current, sourceHighlight),
             ),
@@ -670,7 +673,7 @@ export function Editor({
         view.focus();
         return focused();
       };
-      taking.current = (text, beside) => {
+      taking.current = (text, how, beside) => {
         const next = text.split(lineBreakOf(text) ?? /\r\n?|\n/).join('\n');
         const { changes, selection, moved } = takeSource(view.state, next);
         let at = view.state.selection.main.head;
@@ -690,6 +693,10 @@ export function Editor({
             effects: endings.reconfigure(lineBreaks(text)),
             annotations: Transaction.addToHistory.of(false),
           });
+          // The history goes with what holds it.
+          if (how === 'instead')
+            for (const extensions of [[], editingCore])
+              view.dispatch({ effects: editing.reconfigure(extensions) });
         });
         return true;
       };
@@ -991,6 +998,7 @@ export function Editor({
       .use(literalView)
       .use(literalEditing)
       .use(pieceTyping)
+      .use($prose(ownUndo))
       .use(linkTyping)
       .use(tabFocus)
       .config(clipboardOptions)
@@ -1150,7 +1158,7 @@ export function Editor({
             });
           });
           restoreScroll();
-          taking.current = (text, beside) => {
+          taking.current = (text, how, beside) => {
             try {
               crepe.editor.action((ctx) => {
                 const view = ctx.get(editorViewCtx);
@@ -1182,7 +1190,7 @@ export function Editor({
                 const file =
                   view.state.doc === opened ? undefined : parse(documentEncoding(now).body);
                 const focused = element.contains(document.activeElement);
-                const transaction = takeVersion(view.state, next, file, focused);
+                const transaction = takeVersion(view.state, next, file, focused, how);
                 holdPlace(line, () => {
                   beside?.();
                   view.dispatch(transaction);

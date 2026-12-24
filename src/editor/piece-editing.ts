@@ -2,6 +2,7 @@ import { Plugin, PluginKey, TextSelection, type EditorState } from '@milkdown/ki
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import type { Node } from '@milkdown/kit/prose/model';
 import { $prose } from '@milkdown/kit/utils';
+import { undoOf } from './own-undo';
 import { readPiece, typedPieces } from './pieces';
 
 /*
@@ -52,7 +53,7 @@ export const pieceTyping = $prose(
       appendTransaction: (transactions, before, state) => {
         if (!transactions.some((tr) => tr.docChanged || tr.selectionSet)) return null;
         // Undo and redo restore what was there; closing a piece again would undo the undo.
-        if (transactions.some((tr) => tr.getMeta('history$'))) return null;
+        if (transactions.some(undoOf)) return null;
         // The paragraph the cursor was in and the one it is in now: one being left
         // has its pieces closed, one being typed in gains them as they close.
         let left = before.selection.head;
