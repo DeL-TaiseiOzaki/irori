@@ -193,8 +193,8 @@ try {
   expect(whole.toString()).toContain('not instructions to you');
   expect(whole.toString()).not.toContain('hidden words');
   await hand('vault agent', '選択した文字');
-  await expect(page.getByRole('alert')).toContainText('ページで文字が選択されていません。');
-  await page.getByRole('alert').getByRole('button', { name: '閉じる' }).click();
+  await expect(page.locator('.window-error')).toContainText('ページで文字が選択されていません。');
+  await page.locator('.window-error').getByRole('button', { name: '閉じる' }).click();
   await inPage('/', "getSelection().selectAllChildren(document.getElementById('said'))");
   await hand('vault agent', '選択した文字');
   await expect(attached).toHaveCount(2);
