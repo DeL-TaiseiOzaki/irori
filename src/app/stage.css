@@ -443,10 +443,14 @@ button.save-state > i {
   font-weight: 450;
   text-align: left;
 }
-/* The folder that tells two same-named files apart, quieter than the name and
-   the first to give way. */
+/* A tab that needs a second thing to be told from another keeps room for it. */
+.stage-tab:has(.stage-tab-folder, .stage-tab-name) {
+  min-width: 108px;
+}
+/* The folder that tells two same-named files apart, quieter than the name, which
+   gives way first: it is the same in both. */
 .stage-tab-folder {
-  flex: 0 100 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -466,22 +470,40 @@ button.save-state > i {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.stage-tab > button:not(:where(.astryx-button))[role='tab'] > :has(+ .stage-tab-folder) {
+  flex-shrink: 9999;
+  min-width: 1.5em;
+}
 /* A name that parts from another open one only in its numbers keeps its end when cut. */
 .stage-tab > button:not(:where(.astryx-button))[role='tab'] > .stage-tab-tail {
   direction: rtl;
   text-align: left;
 }
 /* A name that shares its first words with another open one gives them up whole when
-   cut: they wrap onto a second line out of sight, and the word that tells it leads. */
+   cut: they wrap onto a second line out of sight, and the word that tells it leads,
+   after an ellipsis that they draw from there in the room they leave on the first. */
 .stage-tab > button:not(:where(.astryx-button))[role='tab'] > .stage-tab-name {
   display: flex;
   flex-flow: row-reverse wrap;
   justify-content: flex-end;
   height: 1lh;
 }
+.stage-tab-name > :first-child {
+  position: relative;
+  margin-right: -1em;
+}
+.stage-tab-name > :first-child::before {
+  content: '…';
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  width: 1em;
+  text-align: right;
+}
 .stage-tab-name > :last-child {
   order: -1;
   min-width: 0;
+  margin-left: 1em;
   overflow: hidden;
   text-overflow: ellipsis;
 }

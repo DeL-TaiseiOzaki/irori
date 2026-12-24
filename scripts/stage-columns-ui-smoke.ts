@@ -32,6 +32,13 @@ await writeFile(knowledge('Paper', 'paper.md'), '# Paper\n');
 // More notes than a column's tab strip holds.
 const days = Array.from({ length: 16 }, (_, index) => `2026-12-${index + 10}`);
 for (const day of days) await writeFile(knowledge('Home', `${day}.md`), `# ${day}\n`);
+// Notes told apart by their folders alone, and by what follows a start they share.
+for (const folder of ['projects', 'reading']) {
+  await mkdir(knowledge('Home', folder));
+  await writeFile(knowledge('Home', `${folder}/overview.md`), `# ${folder}\n`);
+}
+for (const team of ['alpha', 'beta'])
+  await writeFile(knowledge('Home', `meeting-notes-team-${team}.md`), `# Team ${team}\n`);
 await new WorkspaceService(files).save('Lab', ids);
 await chooseJapanese(files.dataDir);
 const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
@@ -229,10 +236,43 @@ try {
   await expect.poll(shownInStrip).toBe('in view');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 680));
   await expect.poll(shownInStrip).toBe('in view');
+  // On that full strip a tab still shows what tells its note from another: the folder of a
+  // name open twice, and the word after the start two names share, which an ellipsis stands for.
+  for (const folder of ['projects', 'reading']) {
+    await openNote(folder);
+    await openNote('overview');
+    await expect(page.locator('.ProseMirror h1')).toHaveText(folder);
+    await openNote(folder);
+  }
+  await openNote('meeting-notes-team-alpha');
+  await openNote('meeting-notes-team-beta');
+  await expect(page.locator('.ProseMirror h1')).toHaveText('Team beta');
+  const cut = (element: Element) => element.scrollWidth > element.clientWidth;
+  const twice = tabs(page).filter({ hasText: 'overview' });
+  await expect(twice).toHaveCount(2);
+  for (const [index, folder] of ['projects', 'reading'].entries()) {
+    await expect(twice.nth(index).locator('.stage-tab-folder')).toHaveText(folder);
+    expect(await twice.nth(index).locator('.stage-tab-folder').evaluate(cut)).toBe(false);
+    expect(await twice.nth(index).locator('span').first().evaluate(cut)).toBe(true);
+  }
+  for (const team of ['alpha', 'beta']) {
+    const parts = page.getByRole('tab', { name: `meeting-notes-team-${team}`, exact: true });
+    expect(
+      await parts.locator('.stage-tab-name').evaluate((name) => {
+        const [start, rest] = [...name.children].map((part) => part.getBoundingClientRect());
+        const line = name.getBoundingClientRect();
+        return {
+          startOut: start.top >= line.bottom - 1,
+          restWhole: name.lastElementChild!.scrollWidth <= name.lastElementChild!.clientWidth,
+          ellipsisRoom: Math.round(rest.left - line.left) > 0,
+        };
+      }),
+    ).toEqual({ startOut: true, restWhole: true, ellipsisRoom: true });
+  }
 } finally {
   await app.close();
 }
 expect(errors).toEqual([]);
 console.log(
-  'Stage columns UI passed: files opened as tabs, none marked on show while the vault home stood in for the note, a column opened beside with the same file, new files went to the focused column, the editor moved to the column clicked after saving, another column showed the saved text at the place its reader had scrolled to, each vault kept its own columns, four was the limit, closing the focused column moved the editor beside it, a file that could not be read for the moment kept its place, and the tab on show stayed in view among many and in a narrower strip.',
+  'Stage columns UI passed: files opened as tabs, none marked on show while the vault home stood in for the note, a column opened beside with the same file, new files went to the focused column, the editor moved to the column clicked after saving, another column showed the saved text at the place its reader had scrolled to, each vault kept its own columns, four was the limit, closing the focused column moved the editor beside it, a file that could not be read for the moment kept its place, and the tab on show stayed in view among many and in a narrower strip, where tabs kept the folder or the word that tells them apart.',
 );
