@@ -89,6 +89,8 @@ export type Tab = { id: string; agent: AgentId };
 /** Words added to a composer, acknowledged after its draft has been saved. */
 export interface ComposerSeed {
   text: string;
+  /** Files to attach with them, as if the person had picked them. */
+  files?: File[];
   placed: (saved: boolean) => void;
 }
 
@@ -484,17 +486,19 @@ export function AgentColumn({
     if (!composer.ready || sending || changingAgent) return;
     placingSeed.current = seed;
     const text = composer.snapshot().text;
-    setPrompt(text ? `${text}\n\n${seed.text}` : seed.text);
-    void composer.flush().then((saved) => {
-      seed.placed(saved);
-      if (saved)
-        requestAnimationFrame(() => {
-          const field = textarea.current;
-          if (!field) return;
-          field.focus();
-          field.setSelectionRange(field.value.length, field.value.length);
-        });
-    });
+    if (seed.text) setPrompt(text ? `${text}\n\n${seed.text}` : seed.text);
+    void Promise.all([composer.flush(), seed.files && attachments.add(seed.files)]).then(
+      ([saved]) => {
+        seed.placed(saved);
+        if (saved)
+          requestAnimationFrame(() => {
+            const field = textarea.current;
+            if (!field) return;
+            field.focus();
+            field.setSelectionRange(field.value.length, field.value.length);
+          });
+      },
+    );
   }, [seed, composer.ready, composer.error, sending, changingAgent]);
   // Back on show, the column takes in what arrived while the islands were hidden.
   useEffect(() => {

@@ -1,0 +1,112 @@
+/* The web pages of the window (ADR 100). */
+.web-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  background: var(--stage);
+  color: var(--ink);
+  container: web-pane / inline-size;
+}
+.web-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 42px;
+  padding: 0 10px;
+  box-shadow: inset 0 -1px 0 var(--rule);
+}
+.web-address {
+  flex: 1;
+  min-width: 80px;
+  margin: 0 6px;
+}
+.web-address input {
+  width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  /* The stage's colours, also where the pane sits in the chrome (irori mode). */
+  background: var(--stage);
+  color: var(--ink);
+  border-color: var(--rule-2);
+}
+.web-address input:focus {
+  border-color: var(--act-ink);
+  box-shadow: inset 0 0 0 2px var(--act-wash);
+}
+.web-address input::placeholder {
+  color: var(--ink-3);
+}
+/* In a narrow pane the address keeps its room: the button keeps its icon and its name. */
+@container web-pane (max-width: 520px) {
+  .web-hand-label {
+    display: none;
+  }
+}
+.web-place {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.web-slot {
+  flex: 1;
+  anchor-name: --web-slot;
+}
+.web-blank {
+  margin: auto;
+  padding: 24px;
+  max-width: 420px;
+  text-align: center;
+  color: var(--ink-2);
+}
+.web-blank p {
+  margin: 0 0 8px;
+}
+.web-blank small {
+  color: var(--ink-3);
+}
+
+/* Drawn over the slot, wherever it is; without one the pages keep a size and stay unseen. */
+.web-layer {
+  position: fixed;
+  z-index: 1;
+  position-anchor: --web-slot;
+  left: anchor(left, 0px);
+  top: anchor(top, 0px);
+  width: anchor-size(width, 1024px);
+  height: anchor-size(height, 768px);
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  border-radius: 0 0 var(--radius-container) var(--radius-container);
+}
+:root:has(.web-slot) .web-layer {
+  visibility: visible;
+}
+.web-page {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}
+/* A page is white as a browser's is, whatever irori's theme. */
+.web-page > webview {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  background: #fff;
+}
+:root:has(.web-slot) .web-page[data-on] {
+  visibility: visible;
+  pointer-events: auto;
+}
+/* A handle being dragged across a page keeps the pointer, and a click beside an open menu
+   closes it: a page takes what is pressed on it without telling the window. */
+:root:has([data-separator='active'], [popover='auto']:popover-open) .web-page[data-on] {
+  pointer-events: none;
+}

@@ -37,6 +37,8 @@ import { phoneImage, type Redraw } from './phone-image';
 import { resolveWithin, safeRelativeParts } from './path-guard';
 import { vaultReads } from './vault-reads';
 import { HtmlPreviews } from './html-preview';
+import { WebPages } from './web-pages';
+import { webPartition } from '../domain/web-pages';
 import { imageMimeType, previewScheme } from '../domain/viewers';
 import { writtenPath } from '../domain/path-links';
 import { RemoteHosts } from './remote-hosts';
@@ -1634,7 +1636,9 @@ app
       | 'showMenu'
       | 'pasteText'
       | 'htmlPreview'
-      | 'closeHtmlPreview';
+      | 'closeHtmlPreview'
+      | 'captureWebPage'
+      | 'clearWebData';
     /**
      * For a vault on an SSH host (ADR 061), what this device answers itself. Its
      * reads go to its host (`forwardedReads`), and anything else waits for a later
@@ -1928,6 +1932,8 @@ app
         return (await dispatchFor(window)('previewBytes', [scopeId, file])) as Uint8Array;
       }),
     );
+    /** The web pages shown in the windows, in their own session (ADR 100). */
+    const webPages = new WebPages(session.fromPartition(webPartition), emit);
     const dispatchers = new WeakMap<BrowserWindow, WindowDispatch>();
     function dispatchFor(window: BrowserWindow) {
       const existing = dispatchers.get(window);
@@ -2024,6 +2030,8 @@ app
         htmlPreview: (scopeId, file, text, slot) =>
           htmlPreviews.show(id, scopeId, file, text, slot),
         closeHtmlPreview: (slot) => htmlPreviews.close(id, slot),
+        captureWebPage: (page, part) => webPages.capture(window, page, part),
+        clearWebData: () => webPages.clear(),
       } satisfies HostHandlers);
       // Use the actual window for local and forwarded searches, irrespective of the request.
       const routedSearch = own.search;
@@ -2314,8 +2322,11 @@ app
           nodeIntegration: false,
           sandbox: true,
           webSecurity: true,
+          // Web pages are shown in `<webview>` elements, each admitted by `WebPages` (ADR 100).
+          webviewTag: true,
         },
       });
+      webPages.serve(window);
       const id = window.webContents.id;
       windows.add(window);
       window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));

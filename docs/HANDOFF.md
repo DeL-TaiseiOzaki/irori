@@ -97,6 +97,10 @@ requests are on GitHub and are not listed here.
   in-process or loopback relay only. The relay runs on Cloudflare since
   2026-12-21, but neither iOS Safari, Android Chrome nor the Android app
   (ADR 095) has reached a desktop through it yet.
+- **Signing in inside web pages** (0.3.93,
+  [ADR 100](decisions/100-web-pages-beside-the-agents.md)): the sign-in pages of
+  Slack, Google and Notion load, but nobody has signed in with an account yet.
+  Google may refuse an embedded browser after the address is entered.
 - **Older gates.** Google consent and real Drive mounts, Japanese IME on an
   installed build, a real `gh` on github.com and real model runs on every CLI
   are tracked in [ACCEPTANCE](ACCEPTANCE.md) and the history. Check whether a
