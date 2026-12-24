@@ -62,3 +62,19 @@ export function textChanges(before: string, after: string): TextChange[] {
   compare(lines(before), lines(after), 0, true);
   return changes;
 }
+
+/**
+ * Whether each line of a text stands in another, in that order: the text then holds nothing
+ * the other did not. The marks and spaces Markdown writes around words do not count.
+ */
+export function linesWithin(text: string, other: string) {
+  const plain = (line: string) => line.replace(/[\s!-/:-@[-`{-~]+/g, '');
+  const whole = plain(other);
+  let from = 0;
+  return text.split('\n').every((line) => {
+    const words = plain(line);
+    const at = whole.indexOf(words, from);
+    from = at + words.length;
+    return at >= 0;
+  });
+}

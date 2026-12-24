@@ -1,6 +1,11 @@
-import type { Node, ResolvedPos } from '@milkdown/kit/prose/model';
-import { TextSelection, type EditorState, type Transaction } from '@milkdown/kit/prose/state';
-import { changedRuns } from '../domain/text-changes';
+import { Fragment, type Node, type ResolvedPos } from '@milkdown/kit/prose/model';
+import {
+  TextSelection,
+  type EditorState,
+  type Selection,
+  type Transaction,
+} from '@milkdown/kit/prose/state';
+import { changedRuns, linesWithin } from '../domain/text-changes';
 import { wordsOf } from './unchanged';
 
 /*
@@ -39,6 +44,9 @@ function ownText(block: Node, keys: string[]) {
   if (!block.type.spec.code) {
     while (from < to && space(keys[from])) from++;
     while (to > from && space(keys[to - 1])) to--;
+  } else if (block.type.name !== 'code_block') {
+    // Nor lines after what is kept as source: the person is about to write there.
+    to -= /\n\s*$/.exec(keys.join(''))?.[0].length ?? 0;
   }
   return { from, to };
 }
@@ -94,20 +102,24 @@ const canBecome = (was: Node, next: Node) =>
       was.type.validContent(next.content) &&
       next.type.validContent(was.content)));
 
-/** Which blocks were edited rather than replaced: the pairs, in order, that keep the most text. */
-function editedPairs(was: readonly Node[], next: readonly Node[]) {
+/** Which texts were edited rather than replaced: the pairs, in order, that keep the most of them. */
+function editedPairs(
+  was: readonly string[],
+  next: readonly string[],
+  can: (i: number, j: number) => boolean = () => true,
+) {
   const pairs: [number, number][] = [];
   // A note written anew has no blocks to follow one by one.
   if (was.length * next.length > 40_000) return pairs;
-  const before = was.map((node) => pairsIn(node.textContent));
-  const after = next.map((node) => pairsIn(node.textContent));
+  const before = was.map(pairsIn);
+  const after = next.map(pairsIn);
   const width = next.length + 1;
   const best = new Float64Array((was.length + 1) * width);
   const together = new Float64Array(best.length);
   for (let i = was.length - 1; i >= 0; i--)
     for (let j = next.length - 1; j >= 0; j--) {
       const at = i * width + j;
-      const like = canBecome(was[i], next[j]) ? likeness(before[i], after[j]) : 0;
+      const like = can(i, j) ? likeness(before[i], after[j]) : 0;
       together[at] = like < alike ? 0 : like + best[at + width + 1];
       best[at] = Math.max(together[at], best[at + width], best[at + 1]);
     }
@@ -178,8 +190,9 @@ function takeBlocks(
   const at = offsets(was);
   for (const run of changedRuns(keys, next.children.map(keyOf)).reverse()) {
     const pairs = editedPairs(
-      was.children.slice(run.from, run.to),
-      next.children.slice(run.start, run.end),
+      was.children.slice(run.from, run.to).map((node) => node.textContent),
+      next.children.slice(run.start, run.end).map((node) => node.textContent),
+      (i, j) => canBecome(was.child(run.from + i), next.child(run.start + j)),
     ).map(([i, j]) => [run.from + i, run.start + j]);
     let { to, end } = run;
     for (const [i, j] of [[run.from - 1, run.start - 1], ...pairs].reverse()) {
@@ -223,39 +236,164 @@ function asFiled(blocks: readonly Node[], file: Node) {
 }
 
 /**
- * Where a place whose words were written anew is now: at those words, in the line that
- * stands there (at `near`) or in another one the version wrote; undefined when they are gone.
+ * A line of text on the page, whose words begin at `start`: after the marks that make it one,
+ * where a list, a quote or a table is kept as source. A table's row has a line for each cell.
  */
-function sameWords($place: ResolvedPos, doc: Node, near: number) {
-  const words = pairsIn($place.parent.textContent);
-  const $near = doc.resolve(near);
-  let found = { block: $near.parent, start: $near.start(), like: 0 };
-  const compare = (block: Node, start: number, least: number) => {
-    const like = words.size ? likeness(words, pairsIn(block.textContent)) : 0;
-    if (like >= least && like > found.like) found = { block, start, like };
+interface Line {
+  from: number;
+  start: number;
+  to: number;
+  words: Node;
+}
+const marks = /^(?:[\s>|]|[-*+] |\d+[.)] |\[[ xX]\] |\[\^[^\]\s]+\]:)*/;
+
+function linesOf(doc: Node) {
+  const lines: Line[] = [];
+  doc.descendants((block, pos) => {
+    if (!block.inlineContent) return true;
+    const source = block.type.spec.code;
+    const text = block.textBetween(0, block.content.size, undefined, (leaf) =>
+      leaf.type.name === 'hardbreak' ? '\n' : '\ufffc',
+    );
+    let from = pos + 1;
+    for (const line of text.split('\n')) {
+      const cells = source && /^\s*\|/.test(line) ? line.split(/(?<!\\)(?=\|)/) : [line];
+      for (const cell of cells) {
+        const to = from + cell.length;
+        const start = from + (source ? marks.exec(cell)![0].length : 0);
+        // A blank line of source is between lines, as the space around a paragraph is.
+        if (!source || start < to)
+          lines.push({ from, start, to, words: block.cut(start - pos - 1, to - pos - 1) });
+        from = to;
+      }
+      from++;
+    }
+    return false;
+  });
+  return lines;
+}
+
+/** Which of `now` stands where line `index` of `was` stood, and those `was` does not have. */
+function alignLines(was: string[], now: string[], index: number) {
+  // An empty line is known by the line before it.
+  const keys = (lines: string[]) => lines.map((line, i) => line || `${lines[i - 1]}\n`);
+  const fresh: number[] = [];
+  let aligned: number | undefined = index;
+  for (const { from, to, start, end } of changedRuns(keys(was), keys(now))) {
+    for (let j = start; j < end; j++) fresh.push(j);
+    if (index >= to) aligned = index + end - to;
+    else if (index >= from) {
+      const pairs = editedPairs(was.slice(from, to), now.slice(start, end));
+      const pair = pairs.find(([i]) => from + i === index);
+      aligned = pair && start + pair[1];
+    }
+  }
+  return { aligned, fresh };
+}
+
+/**
+ * Where a place whose words were written anew is now: at those words, in the line that stands
+ * there (at `near`), in the one that took its line's place, or in another one the version wrote.
+ * Undefined when they are gone. On `side` 1 it goes before the words after it, not after those
+ * before it.
+ */
+function sameWords($place: ResolvedPos, doc: Node, near: number, side: number) {
+  const holds =
+    (pos: number) =>
+    ({ from, to }: Line) =>
+      from <= pos && pos <= to;
+  const was = linesOf($place.doc);
+  const mine = was.findIndex(holds($place.pos));
+  if (mine < 0) return undefined;
+  const now = linesOf(doc);
+  const textOf = ({ words }: Line) =>
+    wordsOf(words)
+      .replace(/^\s*<br *\/?>\s*$/, '')
+      .trim();
+  const [before, after] = [was.map(textOf), now.map(textOf)];
+  const words = pairsIn(before[mine]);
+  let found = { index: -1, like: 0 };
+  const compare = (index: number | undefined, least: number) => {
+    if (index === undefined || index < 0) return;
+    const like = likeness(words, pairsIn(after[index]));
+    if (like >= least && like > found.like) found = { index, like };
   };
-  if ($near.parent.inlineContent) compare($near.parent, $near.start(), alike);
+  compare(now.findIndex(holds(near)), alike);
   if (found.like < same) {
-    // A block that was there before is not the one that is gone, however alike they are.
-    const before = new Set<Node>();
-    $place.doc.descendants((block) => void before.add(block));
-    doc.descendants((block, at) => {
-      if (before.has(block)) return false;
-      if (block.inlineContent) compare(block, at + 1, same);
-      return !block.inlineContent;
-    });
+    const { aligned, fresh } = alignLines(before, after, mine);
+    compare(aligned, alike);
+    // A line that was there before is not the one that is gone, however alike they are.
+    if (words.size) for (const index of fresh) compare(index, same);
   }
   if (!found.like) return undefined;
-  const was = inlineItems($place.parent, false);
-  const now = inlineItems(found.block, false);
-  const index = was.at.findIndex((offset) => offset >= $place.parentOffset);
+  const [old, line] = [was[mine], now[found.index]];
+  const offset = $place.pos - old.start;
+  if (!words.size) return line.start;
+  if (offset < 0) return Math.max(line.from, line.start + offset);
+  const items = inlineItems(old.words, false);
+  const next = inlineItems(line.words, false);
+  const index = items.at.findIndex((at) => at >= offset);
   let moved = index;
-  for (const run of changedRuns(was.keys, now.keys)) {
-    if (run.from >= index) break;
-    moved = run.to <= index ? index + run.end - run.to : run.start;
+  for (const { from, to, start, end } of changedRuns(items.keys, next.keys)) {
+    // What was added right at the place comes after it, but for a place at a line's start.
+    if (from > index || (from === index && (to > index || (index && side < 0)))) break;
+    moved = to <= index ? index + end - to : start;
   }
-  return found.start + now.at[moved];
+  return line.start + next.at[moved];
 }
+
+/** The top-level block an empty line kept for the person was put in, and what it was before. */
+interface KeptLine {
+  index: number;
+  was: Node[];
+}
+const keptLine = 'irori-kept-line';
+
+/**
+ * Puts back the empty line the person is about to write on, which the version does not have:
+ * where it was, or below what took the place of its list. Undefined in a table's row that
+ * still stands, where the cell that took its place is the one to write in.
+ */
+function keepLine(tr: Transaction, $at: ResolvedPos) {
+  let depth = $at.depth;
+  while (depth > 1 && $at.node(depth - 1).childCount === 1) depth--;
+  let line = $at.node(depth);
+  const start = $at.before(depth);
+  const { pos, deletedAcross } = tr.mapping.mapResult(start, -1);
+  let $pos = tr.doc.resolve(deletedAcross ? tr.mapping.map(start, 1) : pos);
+  let inside = $at.pos - start;
+  if (line.type.spec.tableRole && $pos.parent.type.spec.tableRole === 'row') return undefined;
+  if (
+    line.type.spec.tableRole ||
+    !$pos.parent.canReplaceWith($pos.index(), $pos.index(), line.type)
+  ) {
+    line = $at.parent;
+    inside = 1;
+    if ($pos.depth) $pos = tr.doc.resolve($pos.after(1));
+  }
+  const index = $pos.index(0);
+  tr.setMeta(keptLine, { index, was: $pos.depth ? [tr.doc.child(index)] : [] } as KeptLine);
+  tr.insert($pos.pos, line);
+  return $pos.pos + inside;
+}
+
+/** The document on show once a version was taken in, without what only the page has. */
+export function asVersion(transaction: Transaction, doc: Node, next: Node) {
+  const blocks = [...doc.children];
+  const kept: KeptLine | undefined = transaction.getMeta(keptLine);
+  if (kept) blocks.splice(kept.index, 1, ...kept.was);
+  return doc.copy(Fragment.from(blocks.slice(0, next.childCount)));
+}
+
+/** What a selection holds, its images and other pieces by what they are. */
+const selected = (doc: Node, { ranges }: Selection) =>
+  ranges
+    .map(({ $from, $to }) =>
+      doc.textBetween($from.pos, $to.pos, '\n', ({ type, attrs }) =>
+        type.name === 'hardbreak' ? '\n' : JSON.stringify([type.name, attrs]),
+      ),
+    )
+    .join('\n');
 
 /**
  * The transaction that puts another version of the note, `next`, into the document on
@@ -263,27 +401,47 @@ function sameWords($place: ResolvedPos, doc: Node, near: number) {
  * again: a block that says the same there and in `next` stays as the person has it.
  */
 export function takeVersion(state: EditorState, next: Node, file?: Node): Transaction {
-  const { doc } = state;
+  const { doc, selection, tr } = state;
   const waiting = blank(doc.lastChild) && !blank(next.lastChild) ? 1 : 0;
   const blocks = doc.children.slice(0, doc.childCount - waiting);
   const filed = file ? asFiled(blocks, file) : blocks;
-  const { tr } = state;
   takeBlocks(tr, doc, 0, filed.map(keyOf), next, takeWhole);
-  /** Where a place is now: after the words before it, or at the start of a line before those after it. */
-  const place = (at: number) => {
-    const $at = doc.resolve(at);
-    const side = $at.parentOffset || !$at.parent.content.size ? -1 : 1;
-    const { pos, deletedAcross } = tr.mapping.mapResult(at, side);
-    return (deletedAcross ? sameWords($at, tr.doc, pos) : undefined) ?? pos;
+  /** Where a place is now, and whether what is beside it on that side is still there. */
+  const place = ($at: ResolvedPos, side: number) => {
+    const { pos, deletedAcross, deletedBefore, deletedAfter } = tr.mapping.mapResult($at.pos, side);
+    const gone = deletedAcross || (side < 0 ? deletedBefore : deletedAfter);
+    const found = gone ? sameWords($at, tr.doc, pos, side) : pos;
+    // With its words gone, it is at the start of what stands there now.
+    return { pos: found ?? tr.mapping.map($at.pos, -1), gone: found === undefined };
   };
-  const { selection } = state;
-  if (selection instanceof TextSelection)
-    tr.setSelection(
-      TextSelection.between(
-        tr.doc.resolve(place(selection.anchor)),
-        tr.doc.resolve(place(selection.head)),
-      ),
-    );
+  /** A cursor after the words before it, or at the start of a line before those after it. */
+  const cursor = () => {
+    const { $head } = selection;
+    const { size } = $head.parent.content;
+    const { pos, gone } = place($head, $head.parentOffset || !size ? -1 : 1);
+    const kept = gone && !size ? keepLine(tr, $head) : undefined;
+    const at = tr.doc.resolve(kept ?? pos);
+    const found = TextSelection.between(at, at);
+    if (found instanceof TextSelection) return found;
+    // Nothing is left to write in, only an image or the like: a line of its own at the end.
+    tr.insert(tr.doc.content.size, doc.type.contentMatch.defaultType!.create());
+    return TextSelection.atEnd(tr.doc);
+  };
+  let taken: Selection | undefined;
+  if (!(selection instanceof TextSelection)) taken = tr.selection;
+  else if (!selection.empty) {
+    // What the version put beside the selected words is not selected with them.
+    const from = place(selection.$from, 1).pos;
+    const to = place(selection.$to, -1).pos;
+    const [anchor, head] = selection.anchor < selection.head ? [from, to] : [to, from];
+    if (from < to) taken = TextSelection.between(tr.doc.resolve(anchor), tr.doc.resolve(head));
+  }
+  // The next letter takes the place of what is selected, so that is never more than it was.
+  if (
+    taken?.empty !== selection.empty ||
+    !linesWithin(selected(tr.doc, taken), selected(doc, selection))
+  )
+    taken = cursor();
   // What the next letter is to be (bold, plain after a link) is still so.
-  return tr.setStoredMarks(state.storedMarks).setMeta('addToHistory', false);
+  return tr.setSelection(taken).setStoredMarks(state.storedMarks).setMeta('addToHistory', false);
 }

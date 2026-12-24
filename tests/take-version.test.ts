@@ -4,7 +4,7 @@ import { Fragment, Schema, type Node } from '@milkdown/kit/prose/model';
 import { EditorState, NodeSelection, Plugin, TextSelection } from '@milkdown/kit/prose/state';
 import { history, undo } from '@milkdown/kit/prose/history';
 import { takeEmptyLine } from '../src/editor/images';
-import { takeVersion } from '../src/editor/take-version';
+import { asVersion, takeVersion } from '../src/editor/take-version';
 import { textChanges } from '../src/domain/text-changes';
 
 // An agent's version of the note on show goes into the document the person writes in:
@@ -31,6 +31,9 @@ const schema = new Schema({
       attrs: { language: { default: '' } },
     },
     irori_literal: { group: 'block', content: 'text*', marks: '', code: true },
+    table: { group: 'block', content: 'table_row+', tableRole: 'table' },
+    table_row: { content: 'table_cell+', tableRole: 'row' },
+    table_cell: { content: 'paragraph', tableRole: 'cell' },
     image: { group: 'block', atom: true, attrs: { src: {} } },
     'image-block': { group: 'block', atom: true, attrs: { src: {} } },
     text: { group: 'inline' },
@@ -49,6 +52,13 @@ const ul = (...items: Node[]) => schema.node('bullet_list', null, items);
 const quote = (...blocks: Node[]) => schema.node('blockquote', null, blocks);
 const code = (text: string) => schema.node('code_block', { language: 'ts' }, inline([text]));
 const source = (text: string) => schema.node('irori_literal', null, inline([text]));
+const row = (...cells: string[]) =>
+  schema.node(
+    'table_row',
+    null,
+    cells.map((text) => schema.node('table_cell', null, [p(text)])),
+  );
+const table = (...rows: Node[]) => schema.node('table', null, rows);
 const bold = (text: string) => schema.text(text, [schema.mark('strong')]);
 const link = (text: string) => schema.text(text, [schema.mark('link', { href: 'a.md' })]);
 const doc = (...blocks: Node[]) => schema.node('doc', null, blocks);
@@ -208,16 +218,6 @@ test('A selected block stays selected, and what the next letter is to be stays s
   );
 });
 
-test('An image an agent adds beside the empty line the cursor is on leaves the line; a pasted one takes it', () => {
-  const image = schema.node('image-block', { src: 'a.png' });
-  const plugins = [new Plugin({ appendTransaction: takeEmptyLine })];
-  const about = stateOf(doc(p('前。'), p('|'), p('後。'))).reconfigure({ plugins });
-  const added = take(about, doc(p('前。'), p(), image, p('後。')));
-  assert.equal(shown(added), doc(p('前。'), p('|'), image, p('後。')).toString());
-  const pasted = about.apply(about.tr.insert(about.selection.from + 1, image));
-  assert.equal(pasted.doc.toString(), doc(p('前。'), image, p('後。')).toString());
-});
-
 test('Words written on below what is kept as source are taken in once, each block beside its own', () => {
   const below = doc(
     h('実験'),
@@ -230,8 +230,183 @@ test('Words written on below what is kept as source are taken in once, each bloc
   // The note has as many blocks as the file only because of the empty line at its end.
   const version = doc(h('新しい題'), ...words);
   const state = stateOf(below);
-  const taken = take(state, version, doc(h('実験'), ...words));
+  const transaction = takeVersion(state, version, doc(h('実験'), ...words));
+  const taken = state.apply(transaction);
   assert.equal(taken.doc.toString(), doc(...version.children, p()).toString());
+  assert.equal(asVersion(transaction, taken.doc, version).toString(), version.toString());
+});
+
+test('Words written on below what is kept as source keep the cursor, not its last line', () => {
+  for (const [mine, place] of [
+    ['$$\nE\n$$\n\n考察を書く。|', p('考察を書く。|')],
+    ['$$\nE\n$$\n\n考察を|書く。', p('考察を|書く。')],
+    ['$$\nE\n$$\n\n考察を書く。\n\n|続き。', p('|続き。')],
+  ] as [string, Node][]) {
+    const more = mine.includes('続き') ? [p('考察を書く。'), p('続き。')] : [p('考察を書く。')];
+    const after = take(
+      stateOf(doc(source(mine), p('次。'))),
+      doc(source('$$\nE\n$$'), ...more, p('次。')),
+    );
+    assert.ok(shown(after).includes(place.toString()), shown(after));
+  }
+  // On the blank line below it, the line waits for them.
+  const waits = take(
+    stateOf(doc(source('$$\nE\n$$\n\n|'), p('次。'))),
+    doc(source('$$\nF\n$$'), p('次。')),
+  );
+  assert.equal(shown(waits), doc(source('$$\nF\n$$\n\n|'), p('次。')).toString());
+});
+
+test('A list, a quote or a table that is kept as source has the cursor at the same words', () => {
+  for (const [start, version] of [
+    // The same words stand in it more than once, and short ones beside their marks.
+    [
+      ul(li('買う'), li('買う'), li('買う|')),
+      source('- [ ] 買う {{date}}\n- [ ] 買う\n- [ ] 買う|'),
+    ],
+    [ul(li('one'), li('|two')), source('- one $$x$$\n- |two')],
+    [quote(p('one'), p('two|')), source('> one {{date}}\n>\n> two|')],
+    [ul(li('one'), li('|')), source('- one {{date}}\n- |<br />')],
+    // And back.
+    [source('- one {{date}}\n- two|'), ul(li('one'), li('two|'))],
+  ]) {
+    const { doc: next } = cursorIn(doc(h('題'), version, p('後。')));
+    const taken = take(stateOf(doc(h('計画'), start, p('後。'))), next);
+    assert.equal(shown(taken), doc(h('題'), version, p('後。')).toString());
+  }
+  const rows = '| a {{date}} | b | c |\n| - | - | - |\n| 1 | 1 | 1 |';
+  const { $head } = take(
+    stateOf(doc(table(row('a', 'b', 'c'), row('1', '1|', '1')))),
+    doc(source(rows)),
+  ).selection;
+  assert.equal($head.parentOffset, rows.lastIndexOf(' | 1 |'));
+});
+
+/** A document whose selection runs from `‹` to `›`, or the other way round. */
+function selecting(marked: Node, backwards = false) {
+  const at = ['‹', '›'].map((mark) => {
+    let found = -1;
+    marked.descendants((node, pos) => {
+      if (node.isText && node.text!.includes(mark)) found = pos + node.text!.indexOf(mark);
+    });
+    return found;
+  });
+  const start = EditorState.create({ doc: marked });
+  const { doc } = start.apply(start.tr.delete(at[1], at[1] + 1).delete(at[0], at[0] + 1));
+  const [from, to] = [at[0], at[1] - 1];
+  return EditorState.create({
+    doc,
+    selection: backwards
+      ? TextSelection.create(doc, to, from)
+      : TextSelection.create(doc, from, to),
+  });
+}
+
+test('The next letter takes the place of the words selected, or of none', () => {
+  const list = ul(li('one'), li('two'), li('‹three› items'));
+  const [first, second] = [p('一‹つ目の段落。'), p('二つ目の›段落。')];
+  for (const [start, version, held] of [
+    // Written anew, or made source: the words where they are now.
+    [doc(p('‹We› should ask Sato.'), p('後。')), doc(p('Nobody needs to phone.'), p('後。')), ''],
+    [doc(p('We should ask ‹Sato›.'), p('後。')), doc(p('Nobody needs to phone.'), p('後。')), ''],
+    [doc(p('‹We should› ask.')), doc(ul(li('We should ask.'))), 'We should'],
+    [doc(h('題'), list), doc(h('新題'), source('- one {{date}}\n- two\n- three items')), 'three'],
+    // What stands beside them is not selected with them, nor what was put between them.
+    [doc(p('the ‹budget› now')), doc(p('the final budget is now')), 'budget'],
+    [doc(p('ask ‹about the budget› now')), doc(p('ask about the final budget now')), ''],
+    [doc(p('the ‹budget› now')), doc(p('the costs now')), ''],
+    // Over several blocks.
+    [
+      doc(first, second),
+      doc(p('足した段落。'), p('一つ目の段落。'), p('二つ目の段落。')),
+      'つ目の段落。\n二つ目の',
+    ],
+    [doc(first, second), doc(p('一つ目の段落。'), p('足した段落。'), p('二つ目の段落。')), ''],
+    [doc(first, second), doc(p('二つ目の段落。'), p('一つ目の段落。')), ''],
+    [
+      doc(first, p('間。'), second),
+      doc(p('一つ目の段落。'), p('二つ目の段落。')),
+      'つ目の段落。\n二つ目の',
+    ],
+  ] as [Node, Node, string][])
+    for (const backwards of [false, true]) {
+      const state = selecting(start, backwards);
+      const taken = take(state, version);
+      const { from, to, anchor, head } = taken.selection;
+      const name = `${start} -> ${taken.doc} ${from}-${to}`;
+      assert.equal(taken.doc.textBetween(from, to, '\n'), held, name);
+      if (held) assert.equal(anchor > head, backwards, name);
+      assert.ok(taken.selection instanceof TextSelection, name);
+    }
+});
+
+test('An image that takes the place of the selected one is not typed over', () => {
+  const image = (src: string) => schema.node('image-block', { src });
+  const start = doc(p('前。'), image('a.png'), image('b.png'), p('後。'));
+  const state = EditorState.create({ doc: start, selection: NodeSelection.create(start, 4) });
+  for (const version of [
+    doc(p('前。'), image('a2.png'), image('b.png'), p('後。')),
+    doc(p('前。'), image('b.png'), p('後。')),
+  ])
+    assert.ok(take(state, version).selection instanceof TextSelection);
+  // Nothing but an image is left: there is a line to write on after it.
+  const alone = take(stateOf(doc(p('書いている|文。'))), doc(image('a.png')));
+  assert.equal(shown(alone), doc(image('a.png'), p('|')).toString());
+});
+
+test('An image an agent adds beside the empty line the cursor is on leaves the line; a pasted one takes it', () => {
+  const image = schema.node('image-block', { src: 'a.png' });
+  const plugins = [new Plugin({ appendTransaction: takeEmptyLine })];
+  const about = stateOf(doc(p('前。'), p('|'), p('後。'))).reconfigure({ plugins });
+  const added = take(about, doc(p('前。'), p(), image, p('後。')));
+  assert.equal(shown(added), doc(p('前。'), p('|'), image, p('後。')).toString());
+  const pasted = about.apply(about.tr.insert(about.selection.from + 1, image));
+  assert.equal(pasted.doc.toString(), doc(p('前。'), image, p('後。')).toString());
+});
+
+test('The empty line the cursor is on stays when the version does not have it', () => {
+  for (const [start, version, expected] of [
+    [
+      doc(p('前。'), p('|'), h('次の見出し')),
+      doc(p('前。'), h('次の見出し')),
+      doc(p('前。'), p('|'), h('次の見出し')),
+    ],
+    [
+      doc(p('前。'), p('|'), p('後。')),
+      doc(p('前。'), p('足した段落。'), p('後。')),
+      doc(p('前。'), p('|'), p('足した段落。'), p('後。')),
+    ],
+    [
+      doc(ul(li('a'), li('b'), li('|')), p('後。')),
+      doc(ul(li('a'), li('b を直した')), p('後。')),
+      doc(ul(li('a'), li('b を直した'), li('|')), p('後。')),
+    ],
+    [
+      doc(p('前。'), ul(li('|')), p('後。')),
+      doc(p('前。'), p('後。')),
+      doc(p('前。'), ul(li('|')), p('後。')),
+    ],
+    // Its list is gone: a line of its own there.
+    [
+      doc(p('前。'), ul(li('a'), li('|')), p('後。')),
+      doc(p('前。'), source('<b>x</b>'), p('後。')),
+      doc(p('前。'), source('<b>x</b>'), p('|'), p('後。')),
+    ],
+    // A table keeps its columns: in the cell that is there now, or below the table.
+    [doc(table(row('a', '|'))), doc(table(row('a', 'b'))), doc(table(row('a', '|b')))],
+    [
+      doc(table(row('a', 'b'), row('c', '|')), p('後。')),
+      doc(table(row('a', 'b')), p('後。')),
+      doc(table(row('a', 'b')), p('|'), p('後。')),
+    ],
+  ]) {
+    const state = stateOf(start);
+    const transaction = takeVersion(state, version);
+    const taken = state.apply(transaction);
+    assert.equal(shown(taken), expected.toString());
+    // It is the page's only: the note writes from the version as it is in the file.
+    assert.equal(asVersion(transaction, taken.doc, version).toString(), version.toString());
+  }
 });
 
 test('A version taken in again and again adds nothing of its own', () => {
@@ -320,14 +495,16 @@ test('Any version is taken in exactly, with a cursor in a line of text', () => {
     let state = EditorState.create({ doc: start, plugins: [history()] });
     const at = Math.floor(next() * (start.content.size + 1));
     state = state.apply(state.tr.setSelection(TextSelection.near(start.resolve(at))));
-    const taken = take(state, version);
-    const waits = taken.doc.childCount - version.childCount;
-    const last = taken.doc.lastChild!;
-    assert.ok(waits === 0 || (waits === 1 && !last.textContent.trim()), `round ${round}`);
-    const text = asRead(taken.doc.cut(0, taken.doc.content.size - (waits ? last.nodeSize : 0)));
+    const transaction = takeVersion(state, version);
+    const taken = state.apply(transaction);
+    taken.doc.check();
+    // The page has the version, and at most the empty lines someone is about to write on.
+    const text = asRead(asVersion(transaction, taken.doc, version));
     assert.ok(text.eq(version), `round ${round}:\n${text}\n${version}`);
-    if (state.selection instanceof TextSelection && taken.selection instanceof TextSelection)
-      assert.ok(taken.selection.$head.parent.inlineContent, `round ${round}`);
+    const words = (node: Node) => node.textContent.replace(/\s/g, '');
+    assert.equal(words(taken.doc), words(version), `round ${round}`);
+    if (state.selection instanceof TextSelection)
+      assert.ok(taken.selection instanceof TextSelection, `round ${round}`);
   }
 });
 

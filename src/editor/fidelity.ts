@@ -26,7 +26,7 @@ import {
   tableCellSchema,
   tableHeaderSchema,
 } from '@milkdown/kit/preset/gfm';
-import { Fragment, type DOMOutputSpec, type Node, type NodeSpec } from '@milkdown/kit/prose/model';
+import { type DOMOutputSpec, type Node, type NodeSpec } from '@milkdown/kit/prose/model';
 import { Plugin, PluginKey } from '@milkdown/kit/prose/state';
 import {
   SerializerState,
@@ -470,10 +470,10 @@ export function noteWriting(text: string, failed: (error: unknown) => void) {
       capture,
       keepUnchanged,
     ].flat(),
-    /** Another version's text and the document on show with it, whose first `blocks` are the text's. */
-    reopen(text: string, doc: Node, blocks: number) {
+    /** Another version's text, and the document it is on the page. */
+    reopen(text: string, doc: Node) {
       source = text;
-      opened = doc.copy(Fragment.from(doc.children.slice(0, blocks)));
+      opened = doc;
       unchanged = undefined;
       followStyle();
     },

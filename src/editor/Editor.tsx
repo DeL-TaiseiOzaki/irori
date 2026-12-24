@@ -27,7 +27,7 @@ import { $prose } from '@milkdown/kit/utils';
 import { inlinePiece, literalBlock, preserveBlocks, documentEncoding } from './preservation';
 import { calloutView, pieceTyping } from './piece-editing';
 import { noteWriting } from './fidelity';
-import { takeVersion } from './take-version';
+import { asVersion, takeVersion } from './take-version';
 import { mermaidPreview } from './mermaid';
 import { embedView, imageAlt, imageOnEmptyLine } from './images';
 import { clipboardOptions } from './clipboard';
@@ -1220,7 +1220,7 @@ export function Editor({
                 writer = markdownWriter<Doc>(text, version.restore);
                 opened = view.state.doc;
                 writer.open(opened);
-                writing.reopen(version.body, opened, next.childCount);
+                writing.reopen(version.body, asVersion(transaction, opened, next));
                 if (richFindKey.getState(view.state)?.query) foundChanged.current();
               });
               return true;
