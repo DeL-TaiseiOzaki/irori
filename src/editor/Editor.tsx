@@ -12,7 +12,7 @@ import { table } from '@milkdown/crepe/feature/table';
 import { toolbar as toolbarFeature } from '@milkdown/crepe/feature/toolbar';
 import { languages } from '@codemirror/language-data';
 import { serializerCtx, editorViewCtx, parserCtx, remarkCtx } from '@milkdown/kit/core';
-import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
+import { Plugin, PluginKey, Selection, TextSelection } from '@milkdown/kit/prose/state';
 import { Decoration, DecorationSet, type EditorView as RichView } from '@milkdown/kit/prose/view';
 import {
   nearest,
@@ -224,8 +224,11 @@ export interface EditorHandle {
    * above the text with it. False when the editor is to be made again instead.
    */
   take(text: string, beside?: () => void): boolean;
-  /** Gives the focus to the text, at its cursor; false while it is not drawn yet. */
-  focus(): boolean;
+  /**
+   * Gives the focus to the text unless it has it: at its cursor, which is where it was left
+   * or at the start, or at the end. False when it cannot take it, as before it is drawn.
+   */
+  focus(atEnd?: boolean): boolean;
   /** Focuses an exact source line while preserving the undo history. */
   focusSourceLine(line: number): boolean;
   getText(): string;
@@ -439,7 +442,7 @@ export function Editor({
   const initial = useRef(text);
   const snapshot = useRef(() => initial.current);
   const taking = useRef<EditorHandle['take']>(() => false);
-  const focusing = useRef<() => boolean>(() => false);
+  const focusing = useRef<EditorHandle['focus']>(() => false);
   const selecting = useRef<() => EditorSelection | undefined>(() => undefined);
   const revealing = useRef<(quote: string, line?: number) => boolean>(() => false);
   // The find bar reaches the view on show through a stable finder.
@@ -461,7 +464,7 @@ export function Editor({
     () => ({
       getText: () => snapshot.current(),
       take: (text, beside) => taking.current(text, beside),
-      focus: () => focusing.current(),
+      focus: (atEnd) => focusing.current(atEnd),
       replaceSourceHead: (before, after) => {
         const view = source.current;
         if (!view) return;
@@ -577,8 +580,8 @@ export function Editor({
       top = scroller!.scrollTop;
     };
     // While the person writes, what comes or goes above the page (a conflict, an error)
-    // leaves the page where it is on screen, so the line being written stays in sight; a
-    // line the new room covers comes down to the top of the view.
+    // leaves the page where it is on screen, so the line being written stays in sight; if
+    // the new room covers that line, it comes down to the top of the view.
     const keep = () => {
       if (!scroller) return;
       const view = scroller.getBoundingClientRect();
@@ -604,7 +607,8 @@ export function Editor({
       hold();
       const selection = getSelection();
       const caret = selection?.rangeCount ? selection.getRangeAt(0).getClientRects()[0] : undefined;
-      if (caret && caret.top < view.top) scroller.scrollTop -= view.top - caret.top;
+      const covered = caret && caret.top < view.top && caret.top >= view.top - moved;
+      if (covered) scroller.scrollTop -= view.top - caret.top;
       if (held) held.top = topInView(held.line);
     };
     const keepPlace = new ResizeObserver(keep);
@@ -697,11 +701,18 @@ export function Editor({
             head: positionOffset(remembered.head, view.state.doc.length),
           },
         });
+      const restored = remembered && view.state.selection;
       restoreScroll(view.scrollDOM);
       snapshot.current = () => written(view.state.sliceDoc());
-      focusing.current = () => {
+      focusing.current = (atEnd) => {
+        const focused = () => view.dom.contains(document.activeElement);
+        if (focused()) return true;
+        const { doc, selection } = view.state;
+        // Words selected when the note was left are not to be typed over.
+        if (atEnd || selection === restored)
+          view.dispatch({ selection: { anchor: atEnd ? doc.length : selection.main.head } });
         view.focus();
-        return true;
+        return focused();
       };
       taking.current = (text, beside) => {
         const next = text.split(lineBreakOf(text) ?? /\r\n?|\n/).join('\n');
@@ -1101,6 +1112,7 @@ export function Editor({
             if (dead) return;
             crepe.editor.action((ctx) => {
               const view = ctx.get(editorViewCtx);
+              let restored: Selection | undefined;
               if (target) {
                 const match = richMatch(
                   view.state.doc,
@@ -1110,7 +1122,7 @@ export function Editor({
                 );
                 if (match) select(view, match.from, match.to);
                 navigation.current.onSearchResult?.(!!match);
-              } else if (remembered && !cancelled) {
+              } else if (remembered && !element.contains(document.activeElement)) {
                 const max = view.state.doc.content.size;
                 view.dispatch(
                   view.state.tr.setSelection(
@@ -1120,14 +1132,25 @@ export function Editor({
                     ),
                   ),
                 );
+                restored = view.state.selection;
               }
+              focusing.current = (atEnd) => {
+                const focused = () => element.contains(document.activeElement);
+                if (focused()) return true;
+                const { doc, selection, tr } = view.state;
+                // Words selected when the note was left, or an image it begins with, are not
+                // to be typed over.
+                const place = atEnd
+                  ? Selection.findFrom(doc.resolve(doc.content.size), -1, true)
+                  : (selection === restored || !(selection instanceof TextSelection)) &&
+                    Selection.findFrom(selection.$head, 1, true);
+                if (place) view.dispatch(tr.setSelection(place));
+                view.focus();
+                return focused();
+              };
             });
           });
           restoreScroll();
-          focusing.current = () => {
-            crepe.editor.action((ctx) => ctx.get(editorViewCtx).focus());
-            return true;
-          };
           taking.current = (text, beside) => {
             try {
               crepe.editor.action((ctx) => {

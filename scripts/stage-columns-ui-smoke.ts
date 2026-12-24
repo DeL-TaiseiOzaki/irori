@@ -132,6 +132,14 @@ try {
   await expect
     .poll(() => reading.evaluate((element, place) => Math.abs(element.scrollTop - place), place))
     .toBeLessThan(2);
+  // Its tab in either column brings the editor and takes what is typed next, also while
+  // the words before it are still being saved.
+  for (const n of [1, 2]) {
+    await page.keyboard.insertText('And on');
+    await tabs(column(n)).first().click();
+    await expect(column(n)).toHaveClass(/focused/);
+    await expect(column(n).locator('.ProseMirror')).toBeFocused();
+  }
 
   // Closing a tab of the column without the focus leaves the editor where it is.
   await column(1).getByRole('button', { name: 'alpha のタブを閉じる' }).click();

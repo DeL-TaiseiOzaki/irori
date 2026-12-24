@@ -100,7 +100,7 @@ export function PageEditor({
       reveal: (quote, line) =>
         inner.current?.reveal(quote, line && line > headLines() ? line - headLines() : undefined) ??
         false,
-      focus: () => inner.current?.focus() ?? false,
+      focus: (atEnd) => inner.current?.focus(atEnd) ?? false,
       take: (text) => {
         if (!inner.current) return false;
         const parts = pageParts(text);

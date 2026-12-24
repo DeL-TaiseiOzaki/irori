@@ -1674,7 +1674,11 @@ function App() {
    * is, so the person writes on from the same place.
    */
   function showVersion(version: Document, words = version.text, base?: string) {
-    if (editor.current && !editor.current.take(words)) remakeEditor();
+    if (editor.current && !editor.current.take(words)) {
+      const writing = document.activeElement?.closest('.document-scroll');
+      remakeEditor();
+      if (writing) void focusNote();
+    }
     const conflict = base === undefined ? undefined : version;
     reconciliation.current++;
     clearNoteError();
@@ -2025,50 +2029,38 @@ function App() {
     setCloudNoteTarget(undefined);
   }
   /**
-   * A note just created takes what is typed next, at its end. Its editor is drawn after
-   * the dialog closes, and may be drawn again when irori reads the new file back, while
-   * the closed dialog gives the focus back to the button that opened it: until the person
-   * types or points somewhere, or for a few seconds, the editor of that note takes the
-   * focus back whenever it is left on the page or on a button (#889).
+   * The text of the note on show, once it is `opened`, takes what is typed next: where its
+   * cursor was left, or at its start, as soon as it is drawn, unless the person does
+   * something else meanwhile. A note just `created` takes it at its end, and again for a
+   * few seconds: the closed dialog may give the focus back late to the button that opened
+   * it (#889).
    */
-  function focusCreated(created: Document) {
-    const until = performance.now() + 4000;
-    const note = JSON.stringify([created.scopeId, created.path]);
+  async function focusNote(opened?: Promise<unknown>, created = false) {
     let acted = false;
-    const act = () => {
-      acted = true;
+    const act = (event: Event) => {
+      // Letters typed before the text is there go nowhere; the text is wanted all the same.
+      const letter =
+        event instanceof KeyboardEvent &&
+        /^(.|Shift|Process)$/.test(event.key) &&
+        !(event.ctrlKey || event.metaKey || event.altKey);
+      acted ||= !letter;
     };
     window.addEventListener('pointerdown', act, true);
     window.addEventListener('keydown', act, true);
-    const step = () => {
-      const now = current.current.doc;
-      if (
-        acted ||
-        now?.scopeId !== created.scopeId ||
-        now.path !== created.path ||
-        performance.now() > until
-      ) {
-        window.removeEventListener('pointerdown', act, true);
-        window.removeEventListener('keydown', act, true);
-        return;
+    try {
+      if ((await opened) === false) return;
+      const note = current.current.doc;
+      const until = performance.now() + 4000;
+      while (!acted && note && !note.readOnly && performance.now() < until) {
+        const { doc } = current.current;
+        if (doc?.scopeId !== note.scopeId || doc.path !== note.path) return;
+        if (editor.current?.focus(created) && !created) return;
+        await new Promise(requestAnimationFrame);
       }
-      // Only the editor drawn for this note: the one it replaces may still be on show.
-      const field = [
-        ...document.querySelectorAll<HTMLElement>(
-          '#editor-main .document-scroll :is(.ProseMirror, .cm-content)[contenteditable="true"]',
-        ),
-      ].find((element) => element.closest<HTMLElement>('.document-scroll')?.dataset.note === note);
-      // The focus is taken back from the page itself or a button, not from a field.
-      const away = document.activeElement;
-      if (field && (!away || away === document.body || away instanceof HTMLButtonElement)) {
-        field.focus({ preventScroll: true });
-        const selection = getSelection();
-        selection?.selectAllChildren(field);
-        selection?.collapseToEnd();
-      }
-      requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
+    } finally {
+      window.removeEventListener('pointerdown', act, true);
+      window.removeEventListener('keydown', act, true);
+    }
   }
   /**
    * Saves the note on show before what the person asked for goes on. One that cannot be
@@ -2332,7 +2324,8 @@ function App() {
     current.current.doc?.path === path;
   /**
    * Shows a stage column's tab, or what the column shows, and gives the column the
-   * focus: the note on show is saved first, and the editor moves there.
+   * focus: the note on show is saved first, and the editor moves there. False when that
+   * note stays, as it could not be saved, or the file could not be opened.
    */
   async function showStageTab(columnId: string, path?: string) {
     if (!active || gitBusy) return;
@@ -2342,25 +2335,27 @@ function App() {
       setView('note');
       return;
     }
-    if (!(await saveFirst())) return;
+    if (!(await saveFirst())) return false;
     if (!target) {
       unload();
       changeStage((set) => focusStage(set, columnId));
     } else if (editing(target)) {
+      remakeEditor();
       setSearchTarget(undefined);
       changeStage((set) => place(set, target, columnId));
-    } else {
-      await open(space, fileEntry(target, classify(space, target)), undefined, 'reveal', columnId);
-      return;
-    }
+    } else
+      return open(space, fileEntry(target, classify(space, target)), undefined, 'reveal', columnId);
     setView('note');
   }
-  /** Closes a tab; when the editor held it, the column's next tab comes on show. */
+  /**
+   * Closes a tab; when the editor held it, the column's next tab comes on show. False when
+   * its note could not be saved and stays, as for a column.
+   */
   async function closeStageTab(columnId: string, path: string) {
     if (!active) return;
     const space = active;
     const held = columnId === stageSet.focus && editing(path);
-    if (held && !(await saveFirst())) return;
+    if (held && !(await saveFirst())) return false;
     const next = closeStageTabOf(stageSet, columnId, path);
     changeStage((set) => closeStageTabOf(set, columnId, path));
     if (!held) return;
@@ -2378,12 +2373,14 @@ function App() {
     const space = active;
     const next = closeStageColumnOf(stageSet, columnId);
     const held = columnId === stageSet.focus;
-    if (held && !(await saveFirst())) return;
+    if (held && !(await saveFirst())) return false;
     changeStage((set) => closeStageColumnOf(set, columnId));
     if (!held) return;
     const after = focused(next).on;
-    if (editing(after)) setSearchTarget(undefined);
-    else if (
+    if (editing(after)) {
+      remakeEditor();
+      setSearchTarget(undefined);
+    } else if (
       !after ||
       !(await open(
         space,
@@ -4392,9 +4389,9 @@ function App() {
         on={mine ? editingPath : column.on}
         focused={mine}
         disabled={gitBusy || connecting}
-        onShow={(path) => void showStageTab(column.id, path)}
-        onClose={(path) => void closeStageTab(column.id, path)}
-        onCloseColumn={many ? () => void closeStageColumn(column.id) : undefined}
+        onShow={(path) => void focusNote(showStageTab(column.id, path))}
+        onClose={(path) => void focusNote(closeStageTab(column.id, path))}
+        onCloseColumn={many ? () => void focusNote(closeStageColumn(column.id)) : undefined}
       />
     );
   }
@@ -5293,11 +5290,7 @@ function App() {
                                 view !== 'note' || level !== 'brain' || stageHidden || gitReview
                               }
                             >
-                              <div
-                                className="document-scroll"
-                                hidden={view !== 'note'}
-                                data-note={JSON.stringify([doc.scopeId, doc.path])}
-                              >
+                              <div className="document-scroll" hidden={view !== 'note'}>
                                 <Suspense
                                   fallback={
                                     <p className="hint">
@@ -5879,8 +5872,10 @@ function App() {
               setSearchOpen(false);
               return;
             }
-            const opened = await open(target, fileEntry(hit.path, 'Knowledge_Base'), navigation);
-            if (!opened) throw Error(t('ファイルを開けませんでした。', 'Could not open the file.'));
+            const opened = open(target, fileEntry(hit.path, 'Knowledge_Base'), navigation);
+            void focusNote(opened);
+            if (!(await opened))
+              throw Error(t('ファイルを開けませんでした。', 'Could not open the file.'));
             setSearchOpen(false);
           }}
           onClose={() => setSearchOpen(false)}
@@ -5921,7 +5916,7 @@ function App() {
                   show(d);
                   closeNewNote();
                   bump(d.scopeId);
-                  focusCreated(d);
+                  void focusNote(undefined, true);
                 });
               }
             }}
