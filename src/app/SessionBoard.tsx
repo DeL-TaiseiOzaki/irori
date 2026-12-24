@@ -26,6 +26,7 @@ import { BrainTile } from './BrainTile';
 import { IconButton } from './controls';
 import { Icon } from './Icon';
 import { countLabel, sinceWords } from './display';
+import { shortcut } from './shortcuts';
 import { useLanguage } from './useLanguage';
 import type { BoardStore } from './useSessionBoard';
 import './session-board.css';
@@ -204,6 +205,10 @@ export const SessionBoard = memo(function SessionBoard({
         <IconButton
           className="session-board-hide"
           label={t('セッションボードを隠す', 'Hide the session board')}
+          title={t(
+            `セッションボードを隠す（${shortcut('Shift+B')}）`,
+            `Hide the session board (${shortcut('Shift+B')})`,
+          )}
           icon={<Icon name="boardHide" size={15} />}
           onClick={onHide}
         />
