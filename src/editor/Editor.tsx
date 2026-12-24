@@ -27,6 +27,7 @@ import { $prose } from '@milkdown/kit/utils';
 import { inlinePiece, literalBlock, preserveBlocks, documentEncoding } from './preservation';
 import { calloutView, pieceTyping } from './piece-editing';
 import { noteWriting } from './fidelity';
+import { takeSource } from './take-source';
 import { asVersion, takeVersion } from './take-version';
 import { mermaidPreview } from './mermaid';
 import { embedView, imageAlt, imageOnEmptyLine } from './images';
@@ -43,13 +44,7 @@ const commentIcon =
   '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/></svg>';
 import type { NoteAuthorship } from '../domain/knowledge';
 import { EditorView, GutterMarker, gutter, ViewPlugin } from '@codemirror/view';
-import {
-  EditorSelection as SourceSelection,
-  EditorState,
-  Compartment,
-  Text,
-  Transaction,
-} from '@codemirror/state';
+import { EditorState, Compartment, Transaction } from '@codemirror/state';
 import { HighlightStyle } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { basicSetup } from 'codemirror';
@@ -61,7 +56,6 @@ import { findAll } from '../domain/find';
 import { findMarks, setFind } from './find';
 import { positionOffset, readingPositions } from './positions';
 import { keepLineEndings, mixedLineEndings } from '../domain/line-diff';
-import { textChanges } from '../domain/text-changes';
 // Crepe's own entry point and its combined stylesheet are flattened bundles that
 // import KaTeX and its fonts unconditionally, so `features: { Latex: false }` —
 // a runtime flag read after bundling — never removed them. Composing the builder
@@ -717,19 +711,8 @@ export function Editor({
       };
       taking.current = (text, beside) => {
         const next = text.split(lineBreakOf(text) ?? /\r\n?|\n/).join('\n');
-        const changes = view.state.changes(
-          textChanges(view.state.doc.toString(), next).map(({ insert, ...range }) => ({
-            ...range,
-            insert: Text.of(insert.split('\n')),
-          })),
-        );
-        // After the words before it, or at the start of a line before those after it.
-        const moved = (at: number) => {
-          const line = view.state.doc.lineAt(at);
-          return changes.mapPos(at, at > line.from || !line.length ? -1 : 1);
-        };
-        const { ranges, main, mainIndex } = view.state.selection;
-        let at = main.head;
+        const { changes, selection, moved } = takeSource(view.state, next);
+        let at = view.state.selection.main.head;
         const line = () => view.coordsAtPos(Math.min(at, view.state.doc.length))?.top;
         if (!inSight(line())) {
           const { left, top } = topOfSight(view.contentDOM);
@@ -742,10 +725,7 @@ export function Editor({
           mixed = mixedLineEndings(text);
           view.dispatch({
             changes,
-            selection: SourceSelection.create(
-              ranges.map(({ anchor, head }) => SourceSelection.range(moved(anchor), moved(head))),
-              mainIndex,
-            ),
+            selection,
             effects: endings.reconfigure(lineBreaks(text)),
             annotations: Transaction.addToHistory.of(false),
           });

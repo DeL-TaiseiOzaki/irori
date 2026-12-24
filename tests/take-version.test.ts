@@ -5,7 +5,7 @@ import { EditorState, NodeSelection, Plugin, TextSelection } from '@milkdown/kit
 import { history, undo } from '@milkdown/kit/prose/history';
 import { takeEmptyLine } from '../src/editor/images';
 import { asVersion, takeVersion } from '../src/editor/take-version';
-import { textChanges } from '../src/domain/text-changes';
+import { textChanges, wholeWords } from '../src/domain/text-changes';
 
 // An agent's version of the note on show goes into the document the person writes in:
 // here on documents like the rich editor's, and on a source's text.
@@ -527,6 +527,17 @@ test('A text becomes another by changing only what differs', () => {
     { from: 18, to: 18, insert: '、続き' },
     { from: 23, to: 23, insert: '\n' },
   ]);
+  // As the source view takes them in: a line from the first word that differs to the last.
+  const whole = (a: string, b: string) => wholeWords(a, textChanges(a, b));
+  assert.deepEqual(whole(before, after), [
+    { from: 6, to: 6, insert: '足した行。\n' },
+    { from: 12, to: 18, insert: 'いま書いている文、続き' },
+    { from: 23, to: 23, insert: '\n' },
+  ]);
+  assert.deepEqual(whole('See Tuesday.\nI recieve it.\n', 'See Thursday, ok.\nI receive it.\n'), [
+    { from: 4, to: 11, insert: 'Thursday, ok' },
+    { from: 15, to: 22, insert: 'receive' },
+  ]);
   for (const [a, b] of [
     [before, after],
     [after, before],
@@ -535,6 +546,10 @@ test('A text becomes another by changing only what differs', () => {
     ['a\r\nb', 'a\r\nb\r\nc'],
     ['😀い', 'い😀い'],
     ['same', 'same'],
-  ])
+    ['a b\nc d\n', 'a c\n\nc b d'],
+    ['\na', 'b'],
+  ]) {
     assert.equal(apply(a, textChanges(a, b)), b);
+    assert.equal(apply(a, whole(a, b)), b);
+  }
 });

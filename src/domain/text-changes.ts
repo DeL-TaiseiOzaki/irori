@@ -63,6 +63,45 @@ export function textChanges(before: string, after: string): TextChange[] {
   return changes;
 }
 
+/** The words of a text, and each mark or space between them. */
+const wordsOf = (text: string) => text.match(/[\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]/gu) ?? [];
+
+/**
+ * The same changes with those of a line as one, from the first word that differs to the last.
+ * Where two people wrote a line, taking the words of one back then leaves words of the other,
+ * and not the letters that both happen to share.
+ */
+export function wholeWords(text: string, changes: TextChange[]): TextChange[] {
+  const lines: TextChange[] = [];
+  for (const change of changes) {
+    const last = lines.at(-1);
+    const between = text.slice(last?.to ?? 0, change.from);
+    if (!last || between.includes('\n')) lines.push({ ...change });
+    else {
+      last.insert += between + change.insert;
+      last.to = change.to;
+    }
+  }
+  return lines.map(({ from, to, insert }) => {
+    const start = text.slice(0, from).lastIndexOf('\n') + 1;
+    const around = [text.slice(start, from), text.slice(to).split('\n', 1)[0]];
+    const old = wordsOf(around.join(text.slice(from, to)));
+    const next = wordsOf(around.join(insert));
+    const shorter = Math.min(old.length, next.length);
+    let head = 0;
+    while (head < shorter && old[head] === next[head]) head++;
+    let tail = 0;
+    while (tail < shorter - head && old.at(-1 - tail) === next.at(-1 - tail)) tail++;
+    const [before, removed] = [old.slice(0, head), old.slice(head, old.length - tail)];
+    const at = start + before.join('').length;
+    return {
+      from: at,
+      to: at + removed.join('').length,
+      insert: next.slice(head, next.length - tail).join(''),
+    };
+  });
+}
+
 /**
  * Whether each line of a text stands in another, in that order: the text then holds nothing
  * the other did not. The marks and spaces Markdown writes around words do not count.
