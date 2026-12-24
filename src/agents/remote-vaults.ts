@@ -31,6 +31,8 @@ export interface HandedTask {
   chosen?: boolean;
   access: AgentAccess;
   task: string;
+  /** Handed by a run nobody is with, such as a routine's step: this one reads no web page (ADR 101). */
+  unattended?: boolean;
 }
 
 /** How a hand-off ended: the vault agent's words, and why it did not finish when it did not. */

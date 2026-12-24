@@ -656,7 +656,8 @@
 }
 /* Astryx's side navigation: the place on show takes the muted accent. */
 .rail .rail-overview[aria-current],
-.rail .rail-routines[aria-current] {
+.rail .rail-routines[aria-current],
+.rail .rail-web[aria-pressed='true'] {
   background: var(--color-accent-muted);
   color: var(--tx);
 }

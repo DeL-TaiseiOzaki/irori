@@ -51,6 +51,10 @@
         <div class="wrap hero-copy">
           <h1>irori <span class="title-rest">- IDE for Second Brain</span></h1>
           <p class="lead">An IDE for your knowledge bases and contents, local or in the cloud.</p>
+          <div class="hero-install" id="hero-install" hidden>
+            <div id="hero-command"></div>
+            <p>Paste it into <span id="hero-terminal">your terminal</span>. No security prompt.</p>
+          </div>
           <div class="cta">
             <a class="button primary" id="hero-download" href="#download"
               >Download irori <span aria-hidden="true">↓</span></a
@@ -170,6 +174,16 @@
             <h2 id="download-title">Bring irori home.</h2>
             <p id="release-status" role="status">Testing preview for Windows and Mac.</p>
           </div>
+          <section class="install" id="install" aria-labelledby="install-title" hidden>
+            <h3 id="install-title">Install with one command.</h3>
+            <p>
+              Open PowerShell or Terminal, paste the line and press Enter. irori opens when it is
+              done, with no security prompt.
+            </p>
+            <div id="install-commands" class="commands"></div>
+            <h3 class="or">Or download the installer.</h3>
+            <p>The same files. Windows and macOS ask before opening them.</p>
+          </section>
           <div id="downloads" class="downloads" aria-label="Downloads by platform"></div>
           <noscript
             ><p class="noscript">
@@ -187,10 +201,12 @@
           </p>
           <ul class="first-launch">
             <li>Not signed yet — try it with a copy of your notes.</li>
-            <li><b>Windows:</b> if SmartScreen appears, choose More info → Run anyway.</li>
             <li>
-              <b>Mac:</b> first launch, go to System Settings → Privacy &amp; Security → Open
-              Anyway.
+              <b>Windows download:</b> if SmartScreen appears, choose More info → Run anyway.
+            </li>
+            <li>
+              <b>Mac download:</b> first launch, go to System Settings → Privacy &amp; Security →
+              Open Anyway.
             </li>
           </ul>
         </div>

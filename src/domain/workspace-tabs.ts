@@ -99,7 +99,7 @@ export function tabActivity(
 }
 
 export const tabLevels = ['overview', 'routines', 'brain', 'you'] as const;
-export const overviewViews = ['map', 'columns', 'files'] as const;
+export const overviewViews = ['map', 'columns', 'files', 'web'] as const;
 /** Where a tab was left, to come back to (ADR 037 D6). */
 export type TabPlace = {
   level: (typeof tabLevels)[number];

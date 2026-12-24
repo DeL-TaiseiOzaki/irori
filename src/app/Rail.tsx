@@ -59,6 +59,7 @@ export const Rail = memo(function Rail({
   laneIds,
   overview,
   routines,
+  web,
   aiState,
   locked,
   homeDisabled,
@@ -67,6 +68,7 @@ export const Rail = memo(function Rail({
   onHome,
   onOverview,
   onRoutines,
+  onWeb,
   onSelect,
   onDragVault,
   onAdd,
@@ -83,6 +85,8 @@ export const Rail = memo(function Rail({
   overview: boolean;
   /** The workspace's routines are on show. */
   routines: boolean;
+  /** The web pages are on show, in the vault or in irori mode (ADR 100). */
+  web: boolean;
   /** What a vault's agent is doing; one that does nothing has no state. */
   aiState: (scopeId: string) => OwnerState | undefined;
   /** Another brain cannot be chosen now (a send or a connection is in progress). */
@@ -93,6 +97,7 @@ export const Rail = memo(function Rail({
   onHome: () => void;
   onOverview: () => void;
   onRoutines: () => void;
+  onWeb: () => void;
   onSelect: (space: Space) => void;
   /** A vault is dragged out of the rail to open as a lane, or the drag ended. */
   onDragVault?: (scopeId?: string) => void;
@@ -232,6 +237,20 @@ export const Rail = memo(function Rail({
         </button>
         <span className="rail-label" aria-hidden="true">
           {t('ルーティン', 'Routines')}
+        </span>
+      </div>
+      <div className="rail-slot">
+        <button
+          className="rail-button rail-web"
+          aria-label={t('Web ページ', 'Web pages')}
+          aria-pressed={web}
+          disabled={!spaces.length}
+          onClick={onWeb}
+        >
+          <Icon name="web" size={18} />
+        </button>
+        <span className="rail-label" aria-hidden="true">
+          {t('Web ページ', 'Web pages')}
         </span>
       </div>
       <span className="rail-rule" aria-hidden="true" />

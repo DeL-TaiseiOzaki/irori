@@ -40,6 +40,7 @@ import { ReportedError } from './command-bridge';
 import type { HandOff, HandOffResult, HandedTask, RemoteVaults } from './remote-vaults';
 import { handOffCalls, handOffRun, type HandOffRun } from './hand-off-model';
 import type { ModelChoice } from '../domain/agent-effort';
+import { answerPage, type AgentPages } from './web-pages';
 import { isReachCommand, reachVault } from './vault-reach';
 import type { NativeContext } from './adapter';
 import { agentCommand, agentEnv, killTree, knownVersion, launch, version } from './process';
@@ -85,6 +86,8 @@ import {
   selectedNote,
   selectedSources,
   attachedFiles,
+  pageCommandOnly,
+  readablePages,
   earlierConversation,
   sharedSchema,
   sharedSchemaPointer,
@@ -421,6 +424,11 @@ type Run = {
   correcting?: boolean;
   /** The title a new conversation for this run takes instead of its first line. */
   title?: string;
+  /**
+   * Nobody is with it: a routine's step, a job an external tool started, or a task one of
+   * these handed on. It reads no web page (ADR 101).
+   */
+  unattended?: boolean;
   accepted: Promise<void>;
   accept: () => void;
   reject: (error: unknown) => void;
@@ -693,6 +701,8 @@ export class AgentService {
    * ran in, and where the request came from). Without it the command is not offered.
    */
   setup?: (argv: string[], cwd: string, context: SetupContext) => Promise<string>;
+  /** The web pages the person lets agents read. Without it `irori page` is not offered (ADR 101). */
+  pages?: AgentPages;
   /** The folder a vault's agents work in, made first when it is the default. Without it none is named. */
   workFolder?: (scopeId: string) => Promise<string>;
   /** Describe a hand-off without creating work folders in unrelated vaults. */
@@ -1009,8 +1019,9 @@ export class AgentService {
       next.item.id,
     );
   }
-  async startAccepted(input: StartRun, queuedId?: string, title?: string) {
+  async startAccepted(input: StartRun, queuedId?: string, title?: string, unattended = false) {
     const id = this.start(input, queuedId, undefined, undefined, title);
+    this.runs.get(id)!.unattended = unattended;
     await this.runs.get(id)!.accepted;
     return id;
   }
@@ -1228,6 +1239,7 @@ export class AgentService {
       reply: new Tail(reportLimit),
       later: [],
       title,
+      unattended: !!step,
       accepted,
       accept,
       reject,
@@ -2314,6 +2326,12 @@ export class AgentService {
           conversationId: placed.id,
         };
       }
+      // The web pages this agent may read (ADR 101), while the person is there to let it.
+      const pages = this.pages;
+      const reader =
+        pages && !run.unattended
+          ? { scopeId: input.scopeId, ...(input.workspace && { workspace: input.workspace }) }
+          : undefined;
       // Every CLI the irori agent runs on gets the `irori` command for setup work,
       // and hands a vault's work to its vault agent with `irori call` (ADR 050).
       const calls = you && !!input.brains?.length;
@@ -2327,15 +2345,17 @@ export class AgentService {
               : // A handed vault on an SSH host is read, and given a file, through its host (ADR 061).
                 calls && isReachCommand(argv[0])
                 ? reachVault(argv, cwd, run.delegation!, this.remote)
-                : !setup
-                  ? Promise.reject(Error('Only "irori call" is available here.'))
-                  : setup(argv, cwd, {
-                      workspaceId: input.workspace,
-                      handedScopes: input.brains?.length ? input.brains : undefined,
-                      agent: { agent: input.agent, model: input.model, effort: input.effort },
-                      inRoutine: !!run.step,
-                      by: `${agentNames[input.agent]} (irori agent)`,
-                    }),
+                : pages && argv[0] === 'page'
+                  ? answerPage(argv, pages, reader)
+                  : !setup
+                    ? Promise.reject(Error('Only "irori call" is available here.'))
+                    : setup(argv, cwd, {
+                        workspaceId: input.workspace,
+                        handedScopes: input.brains?.length ? input.brains : undefined,
+                        agent: { agent: input.agent, model: input.model, effort: input.effort },
+                        inRoutine: !!run.step,
+                        by: `${agentNames[input.agent]} (irori agent)`,
+                      }),
           agentEnv(),
         );
         run.env = commands.env;
@@ -2348,16 +2368,21 @@ export class AgentService {
             BASH_DEFAULT_TIMEOUT_MS: handOffShellTimeout,
             BASH_MAX_TIMEOUT_MS: handOffShellTimeout,
           };
-      } else if (this.setup) {
-        // A vault agent's command reaches its own vault alone (ADR 031).
+      } else if (this.setup || pages) {
+        // A vault agent's command reaches its own vault alone (ADR 031). On an SSH host it
+        // only reads web pages (ADR 101).
         const setup = this.setup;
         const commands = await iroriBridge(
           this.files.dataDir,
           ({ argv, cwd }) =>
-            setup(argv, cwd, {
-              vault: input.scopeId,
-              by: `${agentNames[input.agent]} (${agentWord(this.files.get(input.scopeId))})`,
-            }),
+            pages && argv[0] === 'page'
+              ? answerPage(argv, pages, reader)
+              : !setup
+                ? Promise.reject(Error(pageCommandOnly))
+                : setup(argv, cwd, {
+                    vault: input.scopeId,
+                    by: `${agentNames[input.agent]} (${agentWord(this.files.get(input.scopeId))})`,
+                  }),
           agentEnv(),
         );
         run.env = commands.env;
@@ -2509,6 +2534,8 @@ export class AgentService {
           ),
         );
       if (run.step) promptParts.push(run.step.preamble);
+      const readable = reader && (await pages!.list(reader).catch(() => []));
+      if (readable?.length) promptParts.push(readablePages(readable));
       if (input.attachments?.length) {
         run.attached = await Promise.all(
           input.attachments.map(async (ref) => ({
@@ -3064,6 +3091,7 @@ export class AgentService {
       // without full access keeps its own settings. A question still reaches the person.
       access: defaultAgentAccess(input.agent, 'full-access'),
       task,
+      ...(holder.unattended && { unattended: true }),
     };
     const label = clipStart(task.trim().split('\n')[0], 120);
     let started: HandOff;
@@ -3147,6 +3175,7 @@ export class AgentService {
     );
     if (!('holder' in from)) this.runs.get(runId)!.handedFrom = from.conversationId ?? '';
     const handOff = this.runs.get(runId)!;
+    handOff.unattended = task.unattended;
     const words = new Tail(reportLimit);
     const errors: string[] = [];
     // Registered before the run's first event, which waits for the next tick.

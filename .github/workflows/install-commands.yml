@@ -1,0 +1,149 @@
+name: Try the install commands
+
+# Runs /install.ps1 and /install.sh (website/install.ts) as a person would, on a real Windows
+# and a real Mac, against the published preview: download, check, install, open. The website is
+# not deployed from here. A pull request runs it when it changes what the commands do.
+on:
+  pull_request:
+    paths:
+      - website/install/**
+      - website/install.ts
+      - website/manifest.ts
+      - website/release.ts
+      - .github/workflows/install-commands.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-commands-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24.21.0'
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - name: Name the published preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: npx tsx website/manifest.ts
+      - run: npm run build:website:app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: install-scripts
+          path: dist-website/install.*
+          if-no-files-found: error
+          retention-days: 1
+
+  windows:
+    needs: scripts
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows PowerShell 5.1, which every Windows has, and PowerShell 7.
+        shell: [powershell, pwsh]
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      IRORI_AUTOMATIC_UPDATE_CHECKS: '0'
+      SHELL_UNDER_TEST: ${{ matrix.shell }}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: install-scripts
+          path: site
+      - name: Install with the command
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          Start-Process python -ArgumentList '-m', 'http.server', '8765', '--bind', '127.0.0.1', '--directory', 'site' -WindowStyle Hidden
+          $url = 'http://127.0.0.1:8765/install.ps1'
+          foreach ($try in 1..30) { try { $null = Invoke-WebRequest $url; break } catch { Start-Sleep 1 } }
+          $command = "irm $url | iex"
+
+          & $env:SHELL_UNDER_TEST -NoProfile -Command $command
+          if ($LASTEXITCODE -ne 0) { throw "The command failed with exit code $LASTEXITCODE" }
+          $root = Join-Path $env:LOCALAPPDATA 'irori'
+          $started = $null
+          foreach ($try in 1..60) {
+            $started = Get-Process irori -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$root\app-*\irori.exe" }
+            if ($started) { break }
+            Start-Sleep 1
+          }
+          if (-not $started) { throw 'irori did not open' }
+          "Opened $($started[0].Path)"
+
+          # SmartScreen judges files carrying this mark, which a browser adds and this does not.
+          $marked = Get-ChildItem $root -Recurse -File | Where-Object { Get-Item -LiteralPath $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue }
+          if ($marked) { throw "Marked as downloaded: $($marked.FullName -join ', ')" }
+          'No installed file carries Zone.Identifier'
+
+          # A running irori is not closed under the person.
+          $output = & $env:SHELL_UNDER_TEST -NoProfile -Command $command 2>&1 | Out-String
+          if ($LASTEXITCODE -eq 0 -or $output -notmatch 'Quit it') { throw "Expected a refusal, got: $output" }
+          if (-not (Get-Process irori -ErrorAction SilentlyContinue)) { throw 'The running irori was closed' }
+          'Refused while irori runs'
+          Get-ChildItem ([IO.Path]::GetTempPath()) -Filter 'irori-install-*' | ForEach-Object { throw "Left behind: $_" }
+          # The refusal above left its own exit code behind, which the runner would report.
+          exit 0
+
+  mac:
+    needs: scripts
+    runs-on: macos-latest
+    timeout-minutes: 15
+    env:
+      IRORI_AUTOMATIC_UPDATE_CHECKS: '0'
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: install-scripts
+          path: site
+      - name: Install with the command
+        run: |
+          set -euo pipefail
+          sw_vers
+          spctl --status || true
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory site >/dev/null 2>&1 &
+          url=http://127.0.0.1:8765/install.sh
+          curl -fsS --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null "$url"
+          app=/Applications/irori.app
+          opened() {
+            for _ in $(seq 60); do
+              pgrep -f "$app/Contents/MacOS/irori" >/dev/null && return 0
+              sleep 1
+            done
+            echo '::error::irori did not open'; return 1
+          }
+
+          curl -fsSL "$url" | sh
+          opened
+          # Gatekeeper asks about files carrying this mark, which a browser adds and curl does not.
+          if xattr -r "$app" | grep com.apple.quarantine; then echo '::error::Marked as downloaded'; exit 1; fi
+          echo 'No installed file carries com.apple.quarantine'
+          codesign --verify --deep --strict "$app"
+
+          if output=$(curl -fsSL "$url" | sh 2>&1); then echo '::error::Installed over a running irori'; exit 1; fi
+          grep 'Quit it' <<< "$output"
+          pkill -f "$app/Contents/MacOS/irori"
+          while pgrep -f "$app/Contents/MacOS/irori" >/dev/null; do sleep 1; done
+
+          # Again over the installed copy.
+          before=$(stat -f %i "$app")
+          curl -fsSL "$url" | sh
+          opened
+          [ "$(stat -f %i "$app")" != "$before" ]
+          [ ! -e /Applications/.irori-install ]
+          pkill -f "$app/Contents/MacOS/irori"

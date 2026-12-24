@@ -15,6 +15,7 @@ export * from './person-lines';
 export * from './comments';
 export * from './sources';
 export * from './attachments';
+export * from './web-page';
 export * from './skill';
 export * from './routine-step';
 export * from './boundaries';

@@ -178,6 +178,7 @@ import type {
   WorkspaceProfile,
   CloudRoot,
 } from '../domain/types';
+import type { PageReader } from '../domain/web-pages';
 import { agentIds } from '../domain/types';
 import { windowTitle } from '../domain/window-frame';
 import type { SkillProblem, SkillSummary, retirementNotice } from '../domain/skills';
@@ -264,6 +265,7 @@ import { Backlinks } from './Backlinks';
 import { NoteChanges } from './NoteChanges';
 import { NoteConflict } from './NoteConflict';
 import { Rail } from './Rail';
+import { WebPagesLayer, WebPane, type Handed } from './WebPane';
 import { Settings } from './Settings';
 import { SchemaDialog } from './SchemaDialog';
 import { sharedSchemaId } from '../domain/you';
@@ -766,8 +768,11 @@ function App() {
   const [gitReview, setGitReview] = useState(false);
   const [gitBusy, setGitBusy] = useState(false);
   const [gitDetailTarget, setGitDetailTarget] = useState<HTMLDivElement | null>(null);
-  // What the stage shows: the note, the brain's home, its graph, its materials or a Schema setting.
-  const [view, setView] = useState<'note' | 'home' | 'graph' | 'records' | 'schema'>('note');
+  // What the stage shows: the note, the brain's home, its graph, its materials, a Schema
+  // setting or the window's web pages (ADR 100).
+  const [view, setView] = useState<'note' | 'home' | 'graph' | 'records' | 'schema' | 'web'>(
+    'note',
+  );
   const [schemaTarget, setSchemaTarget] = useState<SchemaTarget & { scopeId: string }>();
   const [searchOpen, setSearchOpen] = useState(false);
   // The palette opened from the Overview searches every brain.
@@ -3072,7 +3077,7 @@ function App() {
       );
   }
   /** Adds feedback to this vault's first column and waits for the draft acknowledgement. */
-  function draftReview(scopeId: string, text: string): Promise<boolean> {
+  function draftReview(scopeId: string, text: string, files?: File[]): Promise<boolean> {
     if (active?.scopeId !== scopeId || pendingReview.current || connecting || gitBusy)
       return Promise.resolve(false);
     const owner = ownerOf(columns.find((column) => column.id === 'main') ?? firstColumns[0]);
@@ -3081,6 +3086,7 @@ function App() {
         scopeId,
         owner,
         text,
+        files,
         placed: (saved: boolean) => {
           if (pendingReview.current !== seed) return;
           pendingReview.current = undefined;
@@ -3092,6 +3098,34 @@ function App() {
       setReviewSeed(seed);
       openDock(owner);
     });
+  }
+  /**
+   * Puts what was taken from a web page (ADR 100) in the box of the agent beside it: the
+   * vault's first column, or irori mode's. The person writes what it is for and sends it.
+   */
+  function handToAgent({ text = '', files }: Handed): Promise<boolean> {
+    if (level === 'brain') {
+      if (!active) return Promise.resolve(false);
+      const first = columns.find((column) => column.id === 'main') ?? firstColumns[0];
+      if (ownerOf(first) === 'irori' && you?.state !== 'ready') {
+        openDock();
+        return Promise.resolve(false);
+      }
+      return draftReview(active.scopeId, text, files);
+    }
+    setIsland('you');
+    setYourAgents(true);
+    if (you?.state !== 'ready' || yourSeed) return Promise.resolve(false);
+    return new Promise((resolve) =>
+      setYourSeed({
+        text,
+        files,
+        placed: (saved) => {
+          setYourSeed(undefined);
+          resolve(saved);
+        },
+      }),
+    );
   }
   // The board coming or going while the dock is open widens or narrows the dock for it, the page
   // keeping its width.
@@ -3401,6 +3435,16 @@ function App() {
       setWorkspaceTabs((all) => reorderTab(all, tab.key, index)),
     showOverview,
     showRoutines: () => showMain('routines'),
+    // The web pages open where the person is: on the vault's stage, or in irori mode.
+    showWeb: () => {
+      if (level === 'brain' && active) {
+        if (view === 'web' && !stageHidden) setView('note');
+        else showPage('web');
+      } else {
+        setOverviewView('web');
+        showMain('overview');
+      }
+    },
     // The vault on show, chosen again in the rail, folds its panel away or brings it back.
     selectFromRail: (space: Space) => {
       if (level === 'brain' && space.scopeId === active?.scopeId) toggleBrain();
@@ -4612,6 +4656,19 @@ function App() {
     const first = (columnSets[space.scopeId] ?? firstColumns)[0];
     return ownerOf(first) === 'irori' ? 'irori agent' : agentWord(space);
   }
+  /** The irori agent here, as an agent that reads web pages (ADR 101): the workspace's own. */
+  const iroriReader =
+    you?.state === 'ready' && workspace ? { scopeId: you.id, workspace: workspace.id } : undefined;
+  function nameReader({ scopeId, workspace: of }: PageReader) {
+    if (of) {
+      const other = of !== workspace?.id && workspaceTabs.find((item) => item.id === of);
+      return other ? t(`${other.name} の irori agent`, `${other.name} irori agent`) : 'irori agent';
+    }
+    const space = spaces.find((item) => item.scopeId === scopeId);
+    return space
+      ? t(`${space.name} の ${agentWord(space)}`, `${space.name} ${agentWord(space)}`)
+      : 'vault agent';
+  }
   /** A lane's agent columns: its vault's own, taking instructions where they are. */
   function laneDock(space: Space) {
     const laneColumns = columnSets[space.scopeId] ?? firstColumns;
@@ -4663,7 +4720,17 @@ function App() {
       </PaneGroup>
     );
   }
-  const stageTop = !(gitReview || view === 'graph' || view === 'records' || view === 'schema');
+  const stageTop = !(
+    gitReview ||
+    view === 'graph' ||
+    view === 'records' ||
+    view === 'schema' ||
+    view === 'web'
+  );
+  // One place shows the web pages at a time: the vault's stage or irori mode (ADR 100).
+  const webOnStage = level === 'brain' && view === 'web' && !gitReview;
+  const webInIrori = level === 'overview' && overviewView === 'web';
+  const webShown = (webOnStage && !stageHidden) || (webInIrori && !yourMainHidden);
   const errorOnStage = level === 'brain' && !stageHidden && stageTop;
   return (
     <div
@@ -4686,6 +4753,7 @@ function App() {
           laneIds={level === 'brain' && lanes.length > 1 ? lanes : undefined}
           overview={level === 'overview'}
           routines={level === 'routines'}
+          web={webShown}
           aiState={aiState}
           locked={switchLocked || gitBusy}
           homeDisabled={connecting || gitBusy}
@@ -4694,6 +4762,7 @@ function App() {
           onHome={act.leaveWorkspace}
           onOverview={act.showOverview}
           onRoutines={act.showRoutines}
+          onWeb={act.showWeb}
           onSelect={act.selectFromRail}
           onDragVault={level === 'brain' ? setDraggedVault : undefined}
           onAdd={act.openAdd}
@@ -4764,6 +4833,17 @@ function App() {
                   onClose={act.closeOverviewFile}
                   onError={report}
                 />
+              }
+              web={
+                webInIrori && (
+                  <WebPane
+                    agentName="irori agent"
+                    reader={iroriReader}
+                    nameReader={nameReader}
+                    onHand={handToAgent}
+                    onError={report}
+                  />
+                )
               }
               onAskYou={(text) => setYourSeed({ text, placed: () => setYourSeed(undefined) })}
               onShowConversation={(scopeId, id, next) =>
@@ -5343,6 +5423,19 @@ function App() {
                           onClose={() => setView('note')}
                         />
                       )}
+                    {webOnStage && active && (
+                      <WebPane
+                        agentName={laneAgentName(active)}
+                        reader={
+                          ownerOf(columns[0]) === 'irori'
+                            ? iroriReader
+                            : { scopeId: active.scopeId }
+                        }
+                        nameReader={nameReader}
+                        onHand={handToAgent}
+                        onError={report}
+                      />
+                    )}
                     {view === 'graph' && active && !gitReview && (
                       <Suspense
                         fallback={
@@ -5378,12 +5471,7 @@ function App() {
                         />
                       </Suspense>
                     )}
-                    <div
-                      className="note-surface"
-                      hidden={
-                        gitReview || view === 'graph' || view === 'records' || view === 'schema'
-                      }
-                    >
+                    <div className="note-surface" hidden={!stageTop}>
                       {stageColumns(
                         <>
                           {doc && (
@@ -6202,6 +6290,7 @@ void loadDeviceSettings().finally(() => {
     <ErrorBoundary FallbackComponent={AppCrash}>
       <App />
       <SshQuestions />
+      <WebPagesLayer />
     </ErrorBoundary>,
   );
 });

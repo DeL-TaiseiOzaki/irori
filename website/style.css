@@ -402,6 +402,73 @@ section {
 .feature.reverse .feature-copy {
   order: 2;
 }
+/* install commands, in the hero and in the download section */
+.command {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 10px 10px 16px;
+  border: var(--border-width) solid var(--hair);
+  border-radius: var(--radius-container);
+  background: var(--bg);
+  text-align: left;
+}
+.command.detected {
+  border-color: var(--hair-3);
+}
+.command-label {
+  font-size: 14px;
+  color: var(--tx-2);
+}
+.command code {
+  overflow-x: auto;
+  padding: 0;
+  background: none;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.command .button {
+  min-width: 84px;
+}
+.commands {
+  display: grid;
+  gap: 10px;
+  margin-top: 20px;
+}
+.hero-install {
+  width: min(660px, 100%);
+  margin-top: 32px;
+}
+.hero-install p {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--tx-2);
+}
+.hero-install:not([hidden]) + .cta {
+  margin-top: 20px;
+}
+.install {
+  max-width: 740px;
+  margin: 44px auto 0;
+  text-align: center;
+}
+.install h3 {
+  font-size: 20px;
+  font-weight: var(--font-weight-semibold);
+}
+.install h3.or {
+  margin-top: 56px;
+}
+.install p {
+  margin: 10px 0 0;
+  font-size: 14px;
+  color: var(--tx-2);
+}
+.install:not([hidden]) + .downloads {
+  margin-top: 24px;
+}
+
 /* download */
 .download-section {
   margin-top: 140px;
@@ -665,6 +732,15 @@ details p {
   .steps,
   .downloads {
     grid-template-columns: 1fr;
+  }
+  .command {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .command code {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .download-section {
     margin-top: 100px;

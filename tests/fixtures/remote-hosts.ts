@@ -9,6 +9,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FileService } from '../../src/host/files';
 import { RemoteHosts } from '../../src/host/remote-hosts';
+import type { AgentPages } from '../../src/agents/web-pages';
+import { answerPagesQuestion } from '../../src/remote/web-pages';
 import type { RemoteLauncher, RemotePayload } from '../../src/host/remote-link';
 import type { HostEvent } from '../../src/domain/types';
 
@@ -100,7 +102,12 @@ export async function farHost(t: TestContext) {
   return { base, home, code, payload, launcher, logins, network };
 }
 
-export async function hub(t: TestContext, far: Awaited<ReturnType<typeof farHost>>) {
+/** The person's device, with the web pages open there. */
+export async function hub(
+  t: TestContext,
+  far: Awaited<ReturnType<typeof farHost>>,
+  pages: AgentPages = { list: async () => [], read: async () => '' },
+) {
   const dataDir = path.join(far.base, 'device');
   const files = new FileService(dataDir);
   await files.init();
@@ -113,7 +120,12 @@ export async function hub(t: TestContext, far: Awaited<ReturnType<typeof farHost
     language: () => 'en',
     localScopes: () => files.list().map((space) => space.scopeId),
     emit: (event) => events.push(event),
-    ask: async (_host, question) => {
+    ask: async (host, question, params) => {
+      // Of web pages nobody is asked: the device answers by itself.
+      const page = await answerPagesQuestion({ question, params }, pages, (scopeId) =>
+        remote.list().some((vault) => vault.scopeId === scopeId && vault.host.id === host.id),
+      );
+      if (page !== undefined) return page;
       asked.push(question);
       return true;
     },

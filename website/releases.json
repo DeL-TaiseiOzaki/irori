@@ -1,14 +1,16 @@
 {
-  "version": "0.2.5",
-  "notes": "https://github.com/DeL-TaiseiOzaki/irori/releases/tag/v0.2.5-preview.1",
+  "version": "0.3.92",
+  "notes": "https://github.com/DeL-TaiseiOzaki/irori/releases/tag/v0.3.92-preview.1",
   "downloads": {
     "windows-x64": {
-      "url": "https://github.com/DeL-TaiseiOzaki/irori/releases/download/v0.2.5-preview.1/irori-0.2.5-windows-x64-Setup.exe",
-      "size": "168.0 MiB"
+      "url": "https://github.com/DeL-TaiseiOzaki/irori/releases/download/v0.3.92-preview.1/irori-0.3.92-windows-x64-Setup.exe",
+      "size": "172.6 MiB",
+      "sha256": "68548c5fd076555e846c7ae8b2efddd6e4789aa86b4254b95f0e78f2a31e21a8"
     },
     "macos-arm64": {
-      "url": "https://github.com/DeL-TaiseiOzaki/irori/releases/download/v0.2.5-preview.1/irori-0.2.5-macos-arm64.dmg",
-      "size": "135.3 MiB"
+      "url": "https://github.com/DeL-TaiseiOzaki/irori/releases/download/v0.3.92-preview.1/irori-0.3.92-macos-arm64.dmg",
+      "size": "140.4 MiB",
+      "sha256": "3dedcbc02f5adcea53052b14ff76fe58a951e7f220d2e062e5c4b6f8aa1b1c6a"
     }
   }
 }

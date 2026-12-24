@@ -10,6 +10,8 @@ import {
   stat,
   writeFile,
 } from 'node:fs/promises';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -50,6 +52,13 @@ await mkdir(bin);
 // question as its argument and the answer on its output, three tries at the password.
 // Told to ask nothing (BatchMode), or with no such program, it is refused at once.
 const down = path.join(base, 'down');
+// A web page opened in the window, which the vault's agent on the host may read.
+const pages = http.createServer((_request, response) => {
+  response.setHeader('content-type', 'text/html; charset=utf-8');
+  response.end('<!doctype html><title>Plan</title><p>Read from the SSH host.</p>');
+});
+await new Promise<void>((resolve) => pages.listen(0, '127.0.0.1', resolve));
+const site = `http://127.0.0.1:${(pages.address() as AddressInfo).port}`;
 await writeFile(
   path.join(bin, 'ssh'),
   [
@@ -513,6 +522,28 @@ try {
   await column.getByRole('button', { name: '履歴', exact: true }).click();
   await page.screenshot({ path: 'test-results/remote-hosts-vault.png' });
 
+  // It reads a web page open in this window once the person lets it (ADR 101).
+  const web = rail(page).getByRole('button', { name: 'Web ページ', exact: true });
+  const pane = page.getByRole('region', { name: 'Web ページ' });
+  await web.click();
+  const address = pane.getByRole('textbox', { name: 'アドレスまたは検索' });
+  await address.fill(site);
+  await address.press('Enter');
+  await expect(address).toHaveValue(`${site}/`);
+  await pane.getByRole('button', { name: 'vault agent に渡す' }).click();
+  await page.getByRole('menuitem', { name: /^読むことを許可/ }).click();
+  await expect(pane.getByRole('button', { name: 'このページを読めるエージェント' })).toBeVisible();
+  await column
+    .getByLabel('エージェントへの指示')
+    .fill('run: irori page > pages.txt && irori page $(tail -n 1 pages.txt | cut -d" " -f1)');
+  await column.getByRole('button', { name: '送信', exact: true }).click();
+  await expect(column).toContainText('Read from the SSH host.', { timeout: 30_000 });
+  await expect(column.getByRole('button', { name: '停止', exact: true })).toHaveCount(0, {
+    timeout: 30_000,
+  });
+  await web.click();
+  await expect(pane).toHaveCount(0);
+
   // Its terminal is the host's, reached by ssh, in the vault's folder there.
   await page.keyboard.press('Control+Backquote');
   const terminal = page.getByRole('region', { name: 'Remote notes のターミナル' });
@@ -807,6 +838,8 @@ try {
   await (await app.firstWindow()).screenshot({ path: 'test-results/remote-hosts-failure.png' });
   throw error;
 } finally {
+  pages.close();
+  pages.closeAllConnections();
   await app.close();
 }
 

@@ -60,10 +60,18 @@ async function serve(dataDir: string) {
   const host = await createVaultHost({
     dataDir,
     emit,
-    // A question waits for a device: one that attaches later is asked it then.
-    ask: (question) =>
-      new Promise((answer) => {
+    // A question waits for a device, and one that attaches later is asked it then, unless
+    // it is only worth an answer now.
+    ask: (question, within) =>
+      new Promise((resolve) => {
+        if (within !== undefined && !device) return resolve(undefined);
         const number = ++asked;
+        const answer = (value: unknown) => {
+          clearTimeout(timer);
+          questions.delete(number);
+          resolve(value);
+        };
+        const timer = within === undefined ? undefined : setTimeout(answer, within, undefined);
         questions.set(number, { question, answer });
         put(number, question);
       }),
@@ -92,7 +100,6 @@ async function serve(dataDir: string) {
           if ('answer' in frame) {
             if (device !== socket) return;
             questions.get(frame.answer)?.answer(frame.value);
-            questions.delete(frame.answer);
             return;
           }
           if (!('method' in frame)) return;

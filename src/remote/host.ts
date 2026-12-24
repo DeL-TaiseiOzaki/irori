@@ -66,6 +66,7 @@ import {
 import { inspectPaths } from '../agents/work-report';
 import { HostedWork } from './session-work';
 import { trashOnHost } from './trash';
+import { devicePages, type PagesQuestion } from './web-pages';
 
 /** What a vault host asks the person's device: only the person can answer there. */
 export type HostQuestion =
@@ -74,14 +75,18 @@ export type HostQuestion =
   | {
       question: 'confirmPermanentDelete';
       params: { name: string; directory: boolean; reason: string };
-    };
+    }
+  | PagesQuestion;
 
 export interface VaultHostOptions {
   /** Where this host keeps its own records: its vaults, conversations and indexes. */
   dataDir: string;
   emit(event: HostEvent): void;
-  /** Asks the person's device; while none is attached the answer waits. */
-  ask(question: HostQuestion): Promise<unknown>;
+  /**
+   * Asks the person's device; while none is attached the answer waits. With `within`, it is
+   * nothing at once when none is attached, and when none came in that many milliseconds.
+   */
+  ask(question: HostQuestion, within?: number): Promise<unknown>;
 }
 
 /** How long a finished hand-off's report is kept for the device that handed it. */
@@ -134,6 +139,8 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
   );
   agents.approveConfig = async (found) =>
     (await ask({ question: 'approveConfig', params: found })) === true;
+  // The web pages the person lets a vault's agent read are open on that device (ADR 101).
+  agents.pages = devicePages(ask);
   // Changes to Contents made from the window under way, which Git waits for (ADR 084).
   let fileMutations = 0;
   // As on the desktop: a run holds only the Git operations that change its vault's files.

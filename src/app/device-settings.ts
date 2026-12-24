@@ -357,6 +357,15 @@ export function chooseVaultModels(vaultModels: DeviceSettings['vaultModels']) {
   return save({ vaultModels });
 }
 
+/** The web pages this device last had open (ADR 100). */
+export function currentWebTabs() {
+  return current.webTabs;
+}
+
+export function chooseWebTabs(webTabs: DeviceSettings['webTabs']) {
+  return save({ webTabs });
+}
+
 let write: ReturnType<typeof setTimeout> | undefined;
 
 /** Pane sizes as the resizable group writes them, kept on the device. */

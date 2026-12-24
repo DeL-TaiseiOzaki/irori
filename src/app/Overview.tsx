@@ -964,6 +964,7 @@ export function Overview({
   board,
   yourWatched,
   files,
+  web,
   onAskYou,
   onShowConversation,
   routineChoices,
@@ -1017,6 +1018,8 @@ export function Overview({
   yourWatched: string[];
   /** The files view: a vault's trees and the file read beside the columns (ADR 068). */
   files: ReactNode;
+  /** The web view: the window's web pages (ADR 100). */
+  web: ReactNode;
   /** Puts words in the irori agent's first column, for the person to finish. */
   onAskYou: (text: string) => void;
   /** Shows one of an owner's conversations in its panel; `null` lets the host pick. */
@@ -1161,6 +1164,11 @@ export function Overview({
                       label: t('ファイル', 'Files'),
                       icon: <Icon name="folderOpen" size={14} />,
                     },
+                    {
+                      value: 'web',
+                      label: t('Web', 'Web'),
+                      icon: <Icon name="web" size={14} />,
+                    },
                   ]}
                 />
               )}
@@ -1262,6 +1270,8 @@ export function Overview({
               </div>
             ) : view === 'files' ? (
               files
+            ) : view === 'web' ? (
+              web
             ) : view === 'map' ? (
               <OverviewMap
                 spaces={spaces}
