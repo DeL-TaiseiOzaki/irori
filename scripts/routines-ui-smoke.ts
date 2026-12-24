@@ -571,10 +571,19 @@ try {
   await review.getByRole('button', { name: '確認して実行' }).click();
   const request = ask.getByRole('group', { name: '許可の要求' });
   await expect(request).toContainText('Fixture confirmation');
+  // While the step waits for the person, it and the run's heading say so, not 実行中.
+  const asksThePerson = async () => {
+    await last('Ask', 'asks');
+    await expect(ask.locator('.routine-head .routine-state')).toContainText('要対応');
+    await expect(ask.locator('.routine-step .routine-state')).toHaveText('要対応');
+    await expect(ask.locator('.spin')).toHaveCount(0);
+  };
+  await asksThePerson();
   await page.screenshot({ path: 'test-results/routines-request.png' });
   await request.getByRole('button', { name: '今回のみ許可' }).click();
   const question = ask.getByRole('group', { name: 'エージェントからの質問' });
   await expect(question).toContainText('Fixture answer');
+  await asksThePerson();
   await question.getByLabel('Fixture answer').fill('Choice');
   await question.getByRole('button', { name: '回答する' }).click();
   await last('Ask', 'succeeded');

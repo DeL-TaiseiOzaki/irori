@@ -1188,6 +1188,7 @@ export function Overview({
                 spaces={spaces}
                 you={you}
                 revision={scopeRevision(revisions, you?.id)}
+                sessions={sessions}
                 sheet={routineSheet}
                 onCloseSheet={() => setRoutineSheet(undefined)}
                 choices={routineChoices}
