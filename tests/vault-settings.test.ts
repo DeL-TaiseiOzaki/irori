@@ -1,6 +1,9 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
 import {
+  appendFile,
+  chmod,
   lstat,
   mkdir,
   mkdtemp,
@@ -160,6 +163,117 @@ test('A save of a vault’s settings writes all of it, and links follow both fol
   // A folder left as it is moves nothing and is not told of.
   const again = await saveVaultSettings({ files }, id, { folders: { Knowledge_Base: 'wiki' } });
   assert.deepEqual('space' in again && again.renamed, []);
+});
+
+/** A save refused at its last step, after both folders moved, once `meanwhile` has run. */
+async function refusedLate(
+  { files, id }: Awaited<ReturnType<typeof fixture>>,
+  meanwhile: () => Promise<unknown>,
+  expected: string | null = null,
+) {
+  const update = files.update.bind(files);
+  files.update = async (scopeId, change, ...rest) => {
+    if (!change.rootLayer) return update(scopeId, change, ...rest);
+    await meanwhile();
+    throw Error('No space left');
+  };
+  const refusal = await saveVaultSettings({ files }, id, {
+    ...sheet,
+    notes: { ...sheet.notes, expected },
+    folders: { Knowledge_Base: 'wiki', contents: 'materials' },
+    rootLayer: 'contents',
+  }).then(
+    () => assert.fail('saved'),
+    (error: Error) => error.message,
+  );
+  files.update = update;
+  return refusal;
+}
+
+test('A save refused late leaves what was written meanwhile, and names what is not as it was', async (t) => {
+  const vault = await fixture(t);
+  const { files, root, id, write } = vault;
+  await write('.gitignore', '/contents/\n');
+  await write('.irori/notes.json', '{"schemaVersion":1}\n');
+  const expected = (await files.read(id, '.irori/notes.json')).hash;
+  const b = await files.read(id, 'Knowledge_Base/sub/b.md');
+  await files.draft({ ...b, text: 'b, typed first' });
+  const before = await tree(root);
+  const meanwhile = async () => {
+    await write('Knowledge_Base/a.md', 'another a');
+    await write('wiki/new.md', 'new there');
+    await appendFile(path.join(root, '.gitignore'), 'build/\n');
+    await write('.irori/notes.json', '{"schemaVersion":1,"other":true}\n');
+    const scope = JSON.parse(await readFile(path.join(root, '.irori/scope.json'), 'utf8'));
+    await write('.irori/scope.json', JSON.stringify({ ...scope, other: true }));
+    await files.draft({ ...b, text: 'b, typed since' });
+  };
+  const refusal = await refusedLate(vault, meanwhile, expected);
+  assert.match(refusal, /^No space left /);
+  for (const name of ['Knowledge_Base/a 2.md', '.gitignore', '.irori/notes.json'])
+    assert(refusal.includes(name), refusal);
+  const read = (relative: string) => readFile(path.join(root, relative), 'utf8');
+  assert.equal(await read('Knowledge_Base/a.md'), 'another a');
+  assert.match(await read('Knowledge_Base/a 2.md'), /^# A/);
+  assert.equal(await read('Knowledge_Base/new.md'), 'new there');
+  assert.match(await read('.gitignore'), /build/);
+  assert.equal(await read('.irori/notes.json'), '{"schemaVersion":1,"other":true}\n');
+  // The declaration is as it was, with the field another program added.
+  const scope = JSON.parse(Buffer.from(before['.irori/scope.json'], 'base64').toString());
+  assert.deepEqual(JSON.parse(await read('.irori/scope.json')), { ...scope, other: true });
+  assert.equal(files.get(id).name, 'Settings');
+  assert.deepEqual(files.get(id).contents, ['contents']);
+  assert.equal(await read('contents/paper.pdf'), 'paper');
+  // Text not saved yet is with its note, the later over the earlier.
+  assert.equal((await files.read(id, 'Knowledge_Base/a 2.md')).draft?.text, 'typed');
+  const { draft } = await files.read(id, 'Knowledge_Base/sub/b.md');
+  assert.deepEqual([draft?.text, draft?.earlier?.text], ['b, typed since', 'b, typed first']);
+});
+
+test('A folder that cannot go back keeps the name the vault declares, and the rest goes back', async (t) => {
+  const vault = await fixture(t);
+  const { files, root, id } = vault;
+  const before = await tree(root);
+  const refusal = await refusedLate(vault, async () => {
+    const rename = fs.rename.bind(fs);
+    t.mock.method(fs, 'rename', async (from: string, to: string) => {
+      if (path.basename(from) === 'materials')
+        throw Object.assign(Error('EACCES'), { code: 'EACCES', syscall: 'rename' });
+      return rename(from, to);
+    });
+  });
+  t.mock.restoreAll();
+  assert.match(refusal, /materials/);
+  assert.doesNotMatch(refusal, /wiki/);
+  assert.deepEqual(files.get(id).contents, ['materials']);
+  const now = await tree(root);
+  assert.equal(now['materials/paper.pdf'], before['contents/paper.pdf']);
+  assert.equal(now['Knowledge_Base/a.md'], before['Knowledge_Base/a.md']);
+  assert.equal(files.get(id).knowledge, undefined);
+  assert.equal(files.get(id).name, 'Settings');
+  // The declaration on disk says the same.
+  assert.deepEqual((await files.reloadDeclaration(id)).contents, ['materials']);
+});
+
+test('A layer folder’s rename is refused before anything moves, or goes back as a whole', async (t) => {
+  const { files, root, id, write } = await fixture(t);
+  await write('.gitignore', '/contents/\n');
+  const before = await tree(root);
+  const ignore = path.join(root, '.gitignore');
+  const moved = t.mock.method(fs, 'rename');
+  if (process.getuid?.() !== 0) {
+    await chmod(ignore, 0o444);
+    await assert.rejects(files.renameLayerFolder(id, 'contents', 'materials'), /「.gitignore」/);
+    assert.equal(moved.mock.callCount(), 0);
+    await chmod(ignore, 0o644);
+  }
+  t.mock.method(fs, 'appendFile', async () => {
+    throw Object.assign(Error('EIO'), { code: 'EIO', syscall: 'write' });
+  });
+  await assert.rejects(files.renameLayerFolder(id, 'contents', 'materials'), /EIO/);
+  t.mock.restoreAll();
+  assert.deepEqual(await tree(root), before);
+  assert.deepEqual(files.get(id).contents, ['contents']);
 });
 
 test('A refused save links the connected folders again where they were', async (t) => {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { reachedAsWritten, type FileService } from './files';
+import type { Undo } from './put-back';
 import { ifPresent, issueSummary, parseJsonText } from './local-json';
 import type { Document } from '../domain/types';
 import { classify } from '../domain/scopes';
@@ -112,6 +113,17 @@ export async function saveNoteSettings(
   scopeId: string,
   input: NotesDeclaration,
   expected: string | null,
+  done?: Undo[],
+) {
+  const text = await noteSettingsText(files, scopeId, input, expected);
+  await files.writeNotesFile(scopeId, text, expected, done);
+}
+/** The declaration those settings make, or why they cannot be saved. */
+export async function noteSettingsText(
+  files: FileService,
+  scopeId: string,
+  input: NotesDeclaration,
+  expected: string | null,
 ) {
   const space = files.get(scopeId);
   if (!hasLayer(space, 'Knowledge_Base')) throw noLayer(space, 'Knowledge_Base');
@@ -134,7 +146,9 @@ export async function saveNoteSettings(
     path: fields.daily.path,
     template: fields.daily.template,
   };
-  await files.writeNotesFile(scopeId, JSON.stringify(raw, null, 2) + '\n', expected);
+  const text = JSON.stringify(raw, null, 2) + '\n';
+  await files.notesFile(scopeId, text);
+  return text;
 }
 
 /**

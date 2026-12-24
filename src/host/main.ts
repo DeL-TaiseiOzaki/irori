@@ -1458,8 +1458,22 @@ app
       },
       // A run keeps what it was told of the vault, but its folders stay until it ends.
       saveVaultSettings: (scopeId, change) => {
-        const save = () =>
-          saveVaultSettings({ files, cloud, knowledge, authorship }, scopeId, change);
+        const save = async () => {
+          const before = files.get(scopeId);
+          let saved: VaultSettingsSaved | undefined;
+          try {
+            saved = await saveVaultSettings(
+              { files, cloud, knowledge, authorship },
+              scopeId,
+              change,
+            );
+            return saved;
+          } finally {
+            // What a refused save could not put back: the window reads the vaults again.
+            if (!(saved && 'space' in saved) && files.get(scopeId) !== before)
+              emit({ type: 'vaults' });
+          }
+        };
         return change.folders
           ? changeVault(
               scopeId,
@@ -1657,11 +1671,17 @@ app
     const hosted: Partial<HostHandlers> = {
       // Its settings change there; this device's record of it follows (ADR 086).
       saveVaultSettings: async (scopeId, change) => {
-        const saved = await remote.forward<VaultSettingsSaved>(scopeId, 'saveVaultSettings', [
-          scopeId,
-          change,
-        ]);
-        return 'refused' in saved ? saved : { ...saved, space: await remote.reload(scopeId) };
+        const reload = () => remote.reload(scopeId);
+        const saved = await remote
+          .forward<VaultSettingsSaved>(scopeId, 'saveVaultSettings', [scopeId, change])
+          .catch(async (error) => {
+            await reload().catch(() => {});
+            throw error;
+          });
+        if ('space' in saved) return { ...saved, space: await reload() };
+        // What a refused save could not put back is shown as it is there.
+        await reload().catch(() => {});
+        return saved;
       },
       // Its Git runs there, with the host's configuration and credentials (ADR 087). A
       // pulled or merged `.irori/scope.json` is taken in there, and this device's record
