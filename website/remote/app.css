@@ -366,6 +366,7 @@ main {
   color: var(--tx-2);
 }
 .card-text {
+  white-space: pre-line;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -485,6 +486,7 @@ pre {
 .status {
   font-size: 13px;
   color: var(--tx-2);
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .error-line {
@@ -532,6 +534,7 @@ pre {
   background: var(--warn);
 }
 .request-title {
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .request-details summary {
