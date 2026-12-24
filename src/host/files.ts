@@ -797,7 +797,7 @@ export class FileService {
     const others = this.spaces.filter((other) => other.scopeId !== id);
     const contents = await this.contentsPaths(next);
     if (others.some((other) => contents.some((c) => within(c, other.root))))
-      return 'The incoming declaration puts another vault in contents';
+      return vaultInContents().message;
   }
   /**
    * Reads this vault's `.irori/scope.json` again after a pull changed it, so

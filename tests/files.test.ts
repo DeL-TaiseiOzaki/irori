@@ -102,6 +102,22 @@ test('Registering an ancestor cannot retroactively place a registered space unde
     /Contents の中に別の vault|Another vault is inside the Contents/,
   );
 });
+test('A pulled declaration that takes another vault into its contents is refused in the words a registration is', async (t) => {
+  const { base, files } = await fixture(t);
+  const root = path.join(base, 'parent');
+  await mkdir(root);
+  const parent = await files.register(root, 'Parent', 'personal');
+  await mkdir(path.join(root, 'shared'));
+  await add(path.join(root, 'shared'), files, 'child');
+  const meta = JSON.parse(await readFile(path.join(root, '.irori/scope.json'), 'utf8'));
+  assert.match(
+    (await files.incomingDeclarationProblem(
+      parent.scopeId,
+      JSON.stringify({ ...meta, contents: ['shared'] }),
+    ))!,
+    /^(このフォルダの Contents の中に別の vault があります。|Another vault is inside the Contents of this folder\.)$/,
+  );
+});
 test('No-op preserves BOM, CRLF, Japanese, frontmatter and unknown syntax; dirty conflict preserves both versions', async (t) => {
   const { base, files } = await fixture(t);
   const s = await add(base, files, 'my KB');
