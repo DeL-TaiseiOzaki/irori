@@ -20,7 +20,7 @@
 }
 .agent-folder small[role='alert'] {
   font-size: 12px;
-  color: var(--del-ink);
+  color: var(--danger-tx);
 }
 .agent-folder-actions {
   display: flex;

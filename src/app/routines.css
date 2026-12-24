@@ -135,7 +135,7 @@
   overflow-wrap: anywhere;
 }
 .routine-problem {
-  color: var(--del-ink);
+  color: var(--danger-tx);
 }
 .routine-detail {
   display: flex;
@@ -203,7 +203,7 @@
   overflow-wrap: anywhere;
 }
 .routine-step.failed .routine-step-detail {
-  color: var(--del-ink);
+  color: var(--danger-tx);
 }
 .routine-link {
   height: 24px;
@@ -390,7 +390,14 @@
 }
 .routine-access {
   line-height: 1.55;
-  color: var(--tx-2);
+  color: var(--ink-2);
+}
+/* A dialog is paper: what the page also shows on its graphite takes the paper's ink there. */
+.modal .routine-problem {
+  color: var(--del-ink);
+}
+.modal .routine-path {
+  color: var(--ink-2);
 }
 
 /* The editor: the routine's steps as a form, or its routine.yaml. */
