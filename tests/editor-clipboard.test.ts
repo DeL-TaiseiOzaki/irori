@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Schema, type Node } from '@milkdown/kit/prose/model';
-import { EditorState, TextSelection } from '@milkdown/kit/prose/state';
+import { history, undo } from '@milkdown/kit/prose/history';
+import { EditorState, TextSelection, type Transaction } from '@milkdown/kit/prose/state';
 import { copiedSlice, linkPasted } from '../src/editor/clipboard';
 import { linkEdges, linkTyped, typedLink } from '../src/editor/link-typing';
 
@@ -139,4 +140,51 @@ test('What is written at a link’s end is not its name, but an edit of the name
   const after = type(atEnd, ' it');
   const back = select(after, end, end + 3);
   assert.deepEqual(says(type(back.apply(back.tr.deleteSelection()), 's')), ['see ', '[note]', 's']);
+});
+
+test('An address that links to itself opens what it says once it is corrected', () => {
+  const type = schema.marks.link;
+  const edit = (
+    href: string,
+    text: string,
+    change: (state: EditorState, at: number) => Transaction,
+  ) => {
+    const linked = schema.text(text, [type.create({ href })]);
+    const note = doc(paragraph.create(null, [schema.text('see '), linked, schema.text(' now')]));
+    const at = 5 + text.length;
+    const state = EditorState.create({
+      doc: note,
+      selection: TextSelection.create(note, at),
+      plugins: [linkEdges(type), history()],
+    });
+    return state.apply(change(state, at));
+  };
+  const links = (state: EditorState) =>
+    state.doc.children.flatMap(({ children }) =>
+      children.flatMap(({ text, marks }) => (marks.length ? [text, marks[0].attrs.href] : [])),
+    );
+  const [wrong, right] = ['https://example.invalid/reprot', 'https://example.invalid/report'];
+  const typed = (state: EditorState, text: string) =>
+    [...text].reduce((now, letter) => now.apply(now.tr.insertText(letter)), state);
+  // Its last letters, one by one, and undone again.
+  let state = edit(wrong, wrong, (it, at) => it.tr.delete(at - 3, at));
+  state = typed(state, 'ort');
+  assert.deepEqual(links(state), [right, right]);
+  while (undo(state, (tr) => (state = state.apply(tr))));
+  assert.deepEqual(links(state), [wrong, wrong]);
+  // As Markdown links an address written without its scheme.
+  const cut = (it: EditorState, at: number) => it.tr.delete(at - 1, at);
+  assert.deepEqual(links(edit('http://www.example.invalid', 'www.example.invalid', cut)), [
+    'www.example.invali',
+    'http://www.example.invali',
+  ]);
+  // A name of its own, one that is no address any more, and a version from outside.
+  assert.deepEqual(links(edit(wrong, 'Report', cut)), ['Repor', wrong]);
+  const named = (it: EditorState, at: number) => it.tr.insertText('it', 5, at);
+  assert.deepEqual(links(edit(wrong, wrong, named)), ['it', wrong]);
+  const outside = (it: EditorState, at: number) => cut(it, at).setMeta('addToHistory', false);
+  assert.deepEqual(links(edit(wrong, wrong, outside)), [wrong.slice(0, -1), wrong]);
+  // A line broken in it, and joined again.
+  const broken = edit(wrong, wrong, (it, at) => it.tr.split(at - 3));
+  assert.deepEqual(links(broken.apply(broken.tr.join(2 + 4 + wrong.length - 3))), [wrong, wrong]);
 });
