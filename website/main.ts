@@ -35,6 +35,43 @@ const icons: Record<PlatformId, string> = {
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.4 12.6c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.2-2.8.9-3.5.9s-1.8-.8-3-.8C7 7.4 5.6 8.3 4.8 9.7c-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.4 2.9 2.3 1.2 0 1.6-.7 3-.7s1.8.7 3 .7c1.3 0 2.1-1.1 2.8-2.3.9-1.3 1.3-2.6 1.3-2.6s-2.6-1-2.6-3.8zM14.1 5.8c.6-.8 1.1-1.8 1-2.8-.9 0-2 .6-2.7 1.4-.6.7-1.1 1.7-1 2.7 1 .1 2-.5 2.7-1.3z"/></svg>',
 };
 
+// The commands come before the downloads: they install the same files without a browser
+// download, which is what Windows and macOS stop while irori has no distribution signature
+// (website/install.ts).
+function commandRow(platform: (typeof platforms)[number]) {
+  const row = document.createElement('div');
+  row.className = 'command';
+  row.dataset.platform = platform.id;
+  if (platform.id === detected) row.classList.add('detected');
+  const label = document.createElement('span');
+  label.className = 'command-label';
+  label.textContent = `${platform.title} · ${platform.terminal}`;
+  const command = document.createElement('code');
+  command.textContent = platform.command;
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = `button small ${platform.id === detected || !detected ? 'solid' : 'ghost'}`;
+  copy.textContent = 'Copy';
+  copy.setAttribute('aria-label', `Copy the ${platform.title} command`);
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(platform.command);
+      copy.textContent = 'Copied';
+    } catch {
+      // Without clipboard access the command is selected, ready for the keyboard.
+      getSelection()?.selectAllChildren(command);
+      copy.textContent = 'Selected';
+    }
+    setTimeout(() => (copy.textContent = 'Copy'), 2000);
+  });
+  row.append(label, command, copy);
+  return row;
+}
+const commands = document.querySelector<HTMLDivElement>('#install-commands')!;
+for (const platform of platforms)
+  if (release.downloads[platform.id]) commands.append(commandRow(platform));
+document.querySelector<HTMLElement>('#install')!.hidden = !commands.children.length;
+
 const container = document.querySelector<HTMLDivElement>('#downloads')!;
 for (const platform of platforms) {
   const item = release.downloads[platform.id];
@@ -51,7 +88,7 @@ for (const platform of platforms) {
   }
   if (item) {
     const link = document.createElement('a');
-    link.className = `button ${platform.id === detected || !detected ? 'primary' : 'ghost'}`;
+    link.className = 'button ghost';
     link.href = item.url;
     link.textContent = `Download for ${platform.title} ↓`;
     link.setAttribute('aria-label', `Download irori for ${platform.title}, ${platform.detail}`);
@@ -73,39 +110,6 @@ for (const platform of platforms) {
   container.append(card);
 }
 
-// The commands install the same files without a browser download, which is what Windows and
-// macOS stop while irori has no distribution signature (website/install.ts).
-const commands = document.querySelector<HTMLUListElement>('#install-commands')!;
-for (const platform of platforms) {
-  if (!release.downloads[platform.id]) continue;
-  const row = document.createElement('li');
-  row.dataset.platform = platform.id;
-  const label = document.createElement('span');
-  label.className = 'install-label';
-  label.textContent = `${platform.title} · ${platform.terminal}`;
-  const command = document.createElement('code');
-  command.textContent = platform.command;
-  const copy = document.createElement('button');
-  copy.type = 'button';
-  copy.className = 'button small ghost';
-  copy.textContent = 'Copy';
-  copy.setAttribute('aria-label', `Copy the ${platform.title} command`);
-  copy.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(platform.command);
-      copy.textContent = 'Copied';
-    } catch {
-      // Without clipboard access the command is selected, ready for the keyboard.
-      getSelection()?.selectAllChildren(command);
-      copy.textContent = 'Selected';
-    }
-    setTimeout(() => (copy.textContent = 'Copy'), 2000);
-  });
-  row.append(label, command, copy);
-  commands.append(row);
-}
-document.querySelector<HTMLElement>('#install')!.hidden = !commands.children.length;
-
 if (release.version && Object.values(release.downloads).some(Boolean)) {
   document.querySelector('#release-status')!.textContent =
     `v${release.version} · testing preview for Windows and Mac.`;
@@ -119,6 +123,10 @@ if (detected && heroItem) {
   const hero = document.querySelector<HTMLAnchorElement>('#hero-download')!;
   hero.href = heroItem.url;
   hero.textContent = `Download for ${platform.title} ↓`;
+  hero.classList.replace('primary', 'ghost');
+  document.querySelector('#hero-command')!.append(commandRow(platform));
+  document.querySelector('#hero-terminal')!.textContent = platform.terminal;
+  document.querySelector<HTMLElement>('#hero-install')!.hidden = false;
   // The version follows on the same line, so the size and the computer are enough here.
   document.querySelector('#hero-meta')!.textContent = `${heroItem.size} · ${platform.detail}`;
 }
