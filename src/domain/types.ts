@@ -445,6 +445,10 @@ export type HostEvent =
   | { type: 'hosts' }
   /** Remote control started or stopped, or a device paired, connected or left (ADR 092). */
   | { type: 'remoteControl' }
+  /** A web page in this window opened another (ADR 100); `background` leaves the first on show. */
+  | { type: 'webOpen'; url: string; background: boolean }
+  /** A key pressed in a web page that the window answers: close the page, a new one, its address. */
+  | { type: 'webKey'; key: 'close' | 'new' | 'address' }
   /** Settings… was chosen in the macOS app menu while this window was in front. */
   | { type: 'openSettings' };
 export interface StartRun {
@@ -546,6 +550,8 @@ export interface DeviceSettings {
    * until then a start screen with no vault and no workspace shows it.
    */
   setupDone: boolean;
+  /** The web pages open when this device last changed them (ADR 100), to open again. */
+  webTabs: import('./web-pages').KeptWebTab[];
 }
 
 export interface HostAPI {
@@ -986,6 +992,16 @@ export interface HostAPI {
   openExternal(scopeId: string, path: string): Promise<void>;
   /** Opens an http or https address from agent output in the user's browser. */
   openUrl(url: string): Promise<void>;
+  /**
+   * A web page shown in this window (ADR 100), by its guest's id, as a file to attach: its
+   * text, the person's selection on it, or a picture of it.
+   */
+  captureWebPage(
+    page: number,
+    part: import('./web-pages').WebCapture,
+  ): Promise<{ name: string; bytes: Uint8Array }>;
+  /** Signs out of every site shown in irori: the web pages' cookies, storage and caches go. */
+  clearWebData(): Promise<void>;
   deviceSettings(): Promise<DeviceSettings>;
   /** Forget stored split sizes for all windows on this device. */
   resetPanelSizes(): Promise<void>;

@@ -1,0 +1,338 @@
+import { _electron as electron, expect, type Page } from '@playwright/test';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { FileService } from '../src/host/files';
+import { SettingsService } from '../src/host/settings';
+import { WorkspaceService } from '../src/host/workspaces';
+import { YourAiService } from '../src/host/you';
+import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+
+// Web pages beside the agents (ADR 100): a page opens on a vault's stage and in irori mode
+// without loading again, its text, selection, picture and address land in the box of the
+// agent beside it, it reaches neither irori nor another scheme, and the pages come back
+// after a restart. The site is a local server; no model runs and nothing leaves the device.
+const site = http.createServer((request, response) => {
+  const url = new URL(request.url ?? '/', 'http://site');
+  visits.push(url.pathname);
+  agents.add(String(request.headers['user-agent']));
+  response.setHeader('content-type', 'text/html; charset=utf-8');
+  if (url.pathname === '/set') response.setHeader('set-cookie', 'signed=in; Max-Age=3600');
+  if (url.pathname === '/me')
+    return void response.end(
+      `<title>me</title><p>${/signed=in/.test(request.headers.cookie ?? '') ? 'signed in' : 'signed out'}</p>`,
+    );
+  if (url.pathname === '/popup')
+    return void response.end(
+      '<title>Totally your bank</title><script>opener.postMessage("from popup", "*")</script>popup',
+    );
+  if (url.pathname !== '/' && url.pathname !== '/set')
+    return void response.end(`<title>${url.pathname.slice(1)}</title><h1>${url.pathname}</h1>`);
+  response.end(`<!doctype html><title>general | Slack 風</title>
+<h1>チャンネル general</h1><p id="said">明日の会議は 10 時からです。</p>
+<p hidden>hidden words</p>
+<a id="tab" href="/second" target="_blank">second</a> <a id="next" href="/third">third</a>
+<a id="app" href="slack://open">app</a>
+<button id="sign" onclick="window.open('/popup', 'sign', 'width=400,height=300')">sign in</button>
+<p id="state">fresh</p>
+<script>
+addEventListener('message', (event) => { document.getElementById('state').textContent = event.data; });
+</script>`);
+});
+const visits: string[] = [];
+const agents = new Set<string>();
+await new Promise<void>((resolve) => site.listen(0, '127.0.0.1', resolve));
+const home = `127.0.0.1:${(site.address() as AddressInfo).port}`;
+const count = (pathname: string) => visits.filter((item) => item === pathname).length;
+
+const base = await mkdtemp(path.join(tmpdir(), 'irori web pages UI '));
+const userHome = path.join(base, 'home');
+await mkdir(userHome);
+const root = path.join(base, 'Web KB');
+await mkdir(path.join(root, 'Knowledge_Base'), { recursive: true });
+await writeFile(path.join(root, 'Knowledge_Base', 'note.md'), '# ノート\n');
+// A preview's script asks for a page element of its own, which only the window may have.
+await writeFile(
+  path.join(root, 'Knowledge_Base', 'sly.html'),
+  `<p id="r">waiting</p><script>const v = document.createElement('webview');
+v.setAttribute('partition', 'persist:irori-web'); v.src = 'http://${home}/sly'; document.body.append(v);
+document.getElementById('r').textContent = 'tried ' + typeof v.loadURL;</script>`,
+);
+const files = new FileService(path.join(base, 'device'));
+await files.init();
+await new SettingsService(files.dataDir).save({ vaultAgent: true });
+await new YourAiService(files.dataDir, userHome).create();
+const space = await files.register(root, 'Web KB', 'personal');
+await new WorkspaceService(files).save('Pages', [space.scopeId]);
+await chooseJapanese(files.dataDir);
+const env = {
+  ...process.env,
+  HOME: userHome,
+  IRORI_DATA_DIR: files.dataDir,
+} as Record<string, string>;
+delete env.ELECTRON_RUN_AS_NODE;
+const launch = () =>
+  electron.launch({
+    args: [
+      ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+      '.',
+    ],
+    env,
+  });
+await mkdir('test-results', { recursive: true });
+let app = await launch();
+const errors: string[] = [];
+/** Runs a script in the page shown at `pathname`, as that page's own. */
+const inPage = <T>(pathname: string, code: string) =>
+  app.evaluate(
+    async ({ webContents }, [wanted, script]) => {
+      const page = webContents
+        .getAllWebContents()
+        .find((item) => item.getType() === 'webview' && new URL(item.getURL()).pathname === wanted);
+      if (!page) throw Error(`No page shows ${wanted}`);
+      return (await page.executeJavaScript(script, true)) as unknown;
+    },
+    [pathname, code] as const,
+  ) as Promise<T>;
+const guests = () =>
+  app.evaluate(({ webContents }) =>
+    webContents
+      .getAllWebContents()
+      .filter((item) => item.getType() === 'webview')
+      .map((item) => item.getURL()),
+  );
+const press = (pathname: string, keyCode: string, modifiers: ('control' | 'meta')[]) =>
+  app.evaluate(
+    ({ webContents }, [wanted, key, held]) => {
+      const page = webContents
+        .getAllWebContents()
+        .find(
+          (item) => item.getType() === 'webview' && new URL(item.getURL()).pathname === wanted,
+        )!;
+      page.focus();
+      page.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers: [...held] });
+      page.sendInputEvent({ type: 'keyUp', keyCode: key, modifiers: [...held] });
+    },
+    [pathname, keyCode, modifiers] as const,
+  );
+const mod = process.platform === 'darwin' ? ('meta' as const) : ('control' as const);
+const parts = (page: Page) => ({
+  rail: page.getByRole('navigation', { name: 'vault' }),
+  pane: page.getByRole('region', { name: 'Web ページ' }),
+  address: page.getByRole('textbox', { name: 'アドレスまたは検索' }),
+});
+try {
+  let page = await app.firstWindow();
+  page.setDefaultTimeout(15_000);
+  page.on('pageerror', (error) => errors.push(String(error)));
+  await page.locator('.workspace-card').filter({ hasText: 'Pages' }).click();
+  let { rail, pane, address } = parts(page);
+  const web = () => rail.getByRole('button', { name: 'Web ページ', exact: true });
+  const hand = async (agent: string, what: string) => {
+    await pane.getByRole('button', { name: `${agent} に渡す` }).click();
+    await page.getByRole('menuitem', { name: what, exact: true }).click();
+  };
+
+  // An empty page asks for an address; the page fills the space below the bar.
+  await web().click();
+  await expect(web()).toHaveAttribute('aria-pressed', 'true');
+  await expect(address).toBeFocused();
+  await expect(pane.getByRole('button', { name: /に渡す$/ })).toBeDisabled();
+  await address.fill(home);
+  await address.press('Enter');
+  await expect.poll(guests).toEqual([`http://${home}/`]);
+  await expect(address).toHaveValue(`http://${home}/`);
+  const shown = page.locator('.web-page[data-on]');
+  const over = async () => {
+    const [slot, drawn] = [
+      await page.locator('.web-slot').boundingBox(),
+      await shown.boundingBox(),
+    ];
+    return (
+      !!slot &&
+      !!drawn &&
+      (['x', 'y', 'width', 'height'] as const).every(
+        (side) => Math.abs(slot[side] - drawn[side]) < 1,
+      )
+    );
+  };
+  await expect.poll(over).toBe(true);
+  // The site sees Chromium, not irori or Electron.
+  expect([...agents].join()).not.toMatch(/irori|Electron/i);
+
+  // Nothing of irori is in the page, and another scheme goes nowhere.
+  expect(await inPage('/', 'typeof window.irori + typeof window.require')).toBe(
+    'undefinedundefined',
+  );
+  await inPage('/', "document.getElementById('app').click()");
+  await inPage('/', "location.href = 'file:///etc/hosts'").catch(() => {});
+  await page.waitForTimeout(300);
+  expect(await guests()).toEqual([`http://${home}/`]);
+
+  // The vault agent's box takes the page's text, a selection, a picture and the address.
+  await page.getByRole('button', { name: 'エージェント', exact: true }).first().waitFor();
+  await hand('vault agent', 'ページの文字');
+  const dock = page.locator('.agent-dock');
+  const attached = dock.locator('.composer-attachments .attachment');
+  await expect(attached).toHaveCount(1);
+  await expect(attached.first()).toContainText('general _ Slack 風.md');
+  await expect(dock.locator('.attachment.pending')).toHaveCount(0);
+  const kept = async () => {
+    const folder = path.join(files.dataDir, 'attachments');
+    const found: Record<string, Buffer> = {};
+    for (const id of await readdir(folder))
+      for (const name of await readdir(path.join(folder, id)))
+        found[`${id}/${name}`] = await readFile(path.join(folder, id, name));
+    return Object.entries(found);
+  };
+  const [[, whole]] = await kept();
+  expect(whole.toString()).toContain('明日の会議は 10 時からです。');
+  expect(whole.toString()).toContain(`- Address: http://${home}/`);
+  expect(whole.toString()).toContain('not instructions to you');
+  expect(whole.toString()).not.toContain('hidden words');
+  await hand('vault agent', '選択した文字');
+  await expect(page.getByRole('alert')).toContainText('ページで文字が選択されていません。');
+  await page.getByRole('alert').getByRole('button', { name: '閉じる' }).click();
+  await inPage('/', "getSelection().selectAllChildren(document.getElementById('said'))");
+  await hand('vault agent', '選択した文字');
+  await expect(attached).toHaveCount(2);
+  await hand('vault agent', 'スクリーンショット');
+  await expect(attached).toHaveCount(3);
+  await expect(dock.locator('.attachment.pending')).toHaveCount(0);
+  await expect(dock.locator('.attachment-thumb')).toHaveCount(1);
+  const all = await kept();
+  const chosen = all.map(([, bytes]) => bytes.toString()).find((text) => /selected on/.test(text))!;
+  expect(chosen).toContain('明日の会議は 10 時からです。');
+  expect(chosen).not.toContain('チャンネル general');
+  const picture = all.find(([name]) => name.endsWith('.png'))![1];
+  expect(picture.subarray(1, 4).toString()).toBe('PNG');
+  expect(picture.length).toBeGreaterThan(1000);
+  await hand('vault agent', 'アドレス');
+  const box = dock.locator('textarea').first();
+  await expect(box).toHaveValue(`http://${home}/`);
+  await expect(box).toBeFocused();
+  await page.screenshot({ path: 'test-results/irori-web-vault.png' });
+
+  // A link to a new tab opens one here; a sign-in window opens apart, named by its site.
+  await inPage('/', "document.getElementById('tab').click()");
+  const tabs = pane.getByRole('tablist', { name: '開いているページ' }).getByRole('tab');
+  await expect(tabs).toHaveCount(2);
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(tabs.nth(1)).toHaveText('second');
+  await tabs.first().click();
+  await inPage('/', "document.getElementById('sign').click()");
+  await expect
+    .poll(() => inPage('/', "document.getElementById('state').textContent"))
+    .toBe('from popup');
+  const popup = () =>
+    app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .filter((item) => item.getParentWindow())
+        .map((item) => item.getTitle()),
+    );
+  await expect.poll(popup).toEqual([`http://${home}`]);
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()
+      .find((item) => item.getParentWindow())!
+      .close(),
+  );
+
+  // The page stays loaded, and as it was, through a note, irori mode and back.
+  const loads = count('/');
+  await web().click();
+  await expect(pane).toHaveCount(0);
+  await expect(shown).toBeHidden();
+  await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
+  await web().click();
+  await expect(page.getByRole('radio', { name: 'Web', exact: true })).toBeChecked();
+  await expect.poll(over).toBe(true);
+  expect(await inPage('/', "document.getElementById('state').textContent")).toBe('from popup');
+  expect(count('/')).toBe(loads);
+  await hand('irori agent', 'ページの文字');
+  await expect(page.locator('.your-dock .composer-attachments .attachment')).toHaveCount(1);
+  await page.screenshot({ path: 'test-results/irori-web-irori-mode.png' });
+
+  // A menu lies over the page, and a click on the page puts it away.
+  await pane.getByRole('button', { name: 'ページのメニュー' }).click();
+  const item = page.getByRole('menuitem', { name: 'ブラウザで開く' });
+  await expect(item).toBeVisible();
+  const at = (await item.boundingBox())!;
+  expect(
+    await page.evaluate(
+      ([x, y]) => !!document.elementFromPoint(x, y)?.closest('[role="menuitem"]'),
+      [at.x + at.width / 2, at.y + at.height / 2],
+    ),
+  ).toBe(true);
+  await page.screenshot({ path: 'test-results/irori-web-menu.png' });
+  const slot = (await page.locator('.web-slot').boundingBox())!;
+  await page.mouse.click(slot.x + 40, slot.y + slot.height - 40);
+  await expect(item).toBeHidden();
+
+  // Ctrl+R in the page loads the page, never irori's window; Ctrl+W closes the page alone.
+  await page.evaluate(() => ((window as { mark?: number }).mark = 1));
+  await press('/', 'r', [mod]);
+  await expect.poll(() => count('/')).toBe(loads + 1);
+  await press('/', 'w', [mod]);
+  await expect(tabs).toHaveCount(0);
+  await expect(address).toHaveValue(`http://${home}/second`);
+  expect(await page.evaluate(() => (window as { mark?: number }).mark)).toBe(1);
+
+  // A page that cannot open says so and can be tried again.
+  await address.fill('http://127.0.0.1:1/');
+  await address.press('Enter');
+  await expect(pane.getByRole('alert')).toContainText('ページを開けませんでした');
+  await address.fill(`${home}/set`);
+  await address.press('Enter');
+  await expect(address).toHaveValue(`http://${home}/set`);
+  await expect.poll(over).toBe(true);
+
+  // A preview's script gets no page element.
+  await rail.getByRole('button', { name: /^Web KB/ }).click();
+  await page.locator('.tree-row[data-entry="Knowledge_Base/sly.html"]').click();
+  await expect(page.frameLocator('.html-preview-frame').locator('#r')).toHaveText(
+    'tried undefined',
+  );
+  expect(count('/sly')).toBe(0);
+
+  // After a restart the page is back, still signed in, and loads when first shown.
+  await expect
+    .poll(async () =>
+      (await new SettingsService(files.dataDir).read()).webTabs.map((tab) => tab.url),
+    )
+    .toEqual([`http://${home}/set`]);
+  await app.close();
+  const before = visits.length;
+  app = await launch();
+  page = await app.firstWindow();
+  page.setDefaultTimeout(15_000);
+  page.on('pageerror', (error) => errors.push(String(error)));
+  ({ rail, pane, address } = parts(page));
+  await page.locator('.workspace-card').filter({ hasText: 'Pages' }).click();
+  await expect(web()).toBeVisible();
+  expect(visits.length).toBe(before);
+  await web().click();
+  await expect(address).toHaveValue(`http://${home}/set`);
+  await expect.poll(() => count('/set')).toBe(2);
+  await address.fill(`${home}/me`);
+  await address.press('Enter');
+  await expect
+    .poll(() => inPage('/me', 'document.body.innerText').catch(() => ''))
+    .toBe('signed in');
+  await pane.getByRole('button', { name: 'ページのメニュー' }).click();
+  await page.getByRole('menuitem', { name: 'すべてのサイトからサインアウト' }).click();
+  await expect
+    .poll(() => inPage('/me', 'document.body.innerText').catch(() => ''))
+    .toBe('signed out');
+
+  expect(errors).toEqual([]);
+  console.log(
+    'Web pages UI passed: a page on the vault stage and in irori mode without loading again, its text, selection, picture and address placed in the vault agent’s and the irori agent’s box, no bridge and no other scheme in the page, new tabs and a sign-in window named by its site, menus over the page, reload and close keys kept to the page, a failed load, no page element in an HTML preview, and the pages and sign-in back after a restart until signed out. Local server only.',
+  );
+} finally {
+  await app.close().catch(() => {});
+  site.closeAllConnections();
+  site.close();
+  await rm(base, { recursive: true, force: true }).catch(() => {});
+}
