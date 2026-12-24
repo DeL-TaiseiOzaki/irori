@@ -61,9 +61,16 @@ try {
     .getByRole('button', { name: /^二つ目のKB/ })
     .click();
   await expect(shownVault(page)).toHaveAttribute('aria-label', '二つ目のKB');
+  await page.getByRole('button', { name: 'vault のメニュー', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'vault の設定', exact: true }).click();
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  const said = page.locator('.status-message');
+  await expect(said).toHaveText('vault の設定を保存しました。');
   await page.getByRole('button', { name: 'ワークスペースを開く' }).click();
   await page.locator('.workspace-card').filter({ hasText: '書きもの' }).click();
   await expect(tabs(page, '書きもの')).toHaveAttribute('aria-current', 'page');
+  // What was said of a vault is not said beside another workspace's.
+  await expect(said).toHaveText('');
 
   // The menu offers what a browser's does; a window's tabs can all be closed but one.
   await tabs(page, '調べもの').click({ button: 'right' });

@@ -77,8 +77,12 @@ try {
   expect(stored.appearance).toEqual({ icon: { kind: 'glyph', glyph: 'rocket' }, color: 'ai' });
   expect(stored.scopeId).toBe(product.scopeId);
 
-  // A category of the KB's own is typed, kept as written and shown beside the name.
+  // A category of the KB's own is typed, kept as written and shown beside the name. That the
+  // settings were saved is no longer said once they are open again.
+  const said = page.locator('.status-message');
+  await expect(said).toHaveText('vault の設定を保存しました。');
   await open();
+  await expect(said).toHaveText('');
   await category.fill('研究室');
   await sheet.getByRole('button', { name: '保存', exact: true }).click();
   await expect(sheet).toHaveCount(0);

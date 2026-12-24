@@ -1841,11 +1841,12 @@ function App() {
     if (!held || held === document.body || held.closest('.conflict, .draft-hint'))
       editor.current?.focus();
   }
-  /** Leaves the editor empty: the focused column shows the vault's home. */
+  /** Leaves the editor empty: the focused column shows the vault's home, with nothing said yet. */
   function unload() {
     reconciliation.current++;
     opening.current++;
     clearNoteError();
+    setStatus('');
     openingText.current = '';
     setChangesOpen(false);
     current.current = { doc: undefined, buffer: '', external: undefined, writtenOn: undefined };
@@ -2401,7 +2402,6 @@ function App() {
     setActive(space);
     activeNow.current = space.scopeId;
     unload();
-    setStatus('');
     // The vault's stage comes back as it was left.
     void reopenStage(space);
     return true;
@@ -3640,7 +3640,7 @@ function App() {
       });
     },
     openMaterials,
-    openBrainSettings: () => setBrainSettings(true),
+    openBrainSettings: () => openBrainSettings(),
     resetLanes: async () => {
       if (!workspace || !active) return;
       // Keep the focused document and all running sessions. Only the
@@ -4500,6 +4500,11 @@ function App() {
     } finally {
       setGoingHome(false);
     }
+  }
+  /** Opens the vault's settings: what the last save of them said is over. */
+  function openBrainSettings(part: true | VaultSettingsPart = true) {
+    setStatus('');
+    setBrainSettings(part);
   }
   function newNoteIn(space: Space) {
     if (lacksLayer(space, 'Knowledge_Base')) return;
@@ -5439,7 +5444,7 @@ function App() {
                     {noteWarning && (!doc || view === 'home') && (
                       <div className="error" role="alert">
                         {noteWarning}
-                        <button type="button" onClick={() => setBrainSettings('notes')}>
+                        <button type="button" onClick={() => openBrainSettings('notes')}>
                           {t('ノート設定を確認', 'Review note settings')}
                         </button>
                       </div>
