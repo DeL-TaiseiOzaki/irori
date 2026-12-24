@@ -137,7 +137,7 @@ export class Unchanged {
   }
 
   /** Which opened block a block is: the same node, or one written the same way. */
-  private find(node: Node, previous: number) {
+  private find(node: Node, previous: number, last: boolean) {
     const same = this.known.get(node);
     if (same !== undefined) return same;
     if (!this.written) {
@@ -149,8 +149,15 @@ export class Unchanged {
       });
       this.written.delete(undefined);
     }
-    const found = this.written.get(this.alone(node));
+    const text = this.alone(node);
+    const found = this.written.get(text);
     if (!found) return -1;
+    // The empty line the page ends in is no line of spaces from further up, though
+    // both write nothing: it is only the one the note opened with as its last.
+    if (last && !text) {
+      const end = this.opened.childCount - 1;
+      return found.includes(end) ? end : -1;
+    }
     return found.includes(previous + 1) ? previous + 1 : found[0];
   }
 
@@ -158,7 +165,9 @@ export class Unchanged {
     const nodes = childrenOf(doc);
     if (doc.type !== this.opened.type) return writeBlocks(nodes, this.serialize, this.failed);
     const from: number[] = [];
-    for (const node of nodes) from.push(this.find(node, from.at(-1) ?? -1));
+    nodes.forEach((node, index) =>
+      from.push(this.find(node, from.at(-1) ?? -1, index === nodes.length - 1)),
+    );
     // Blocks that now meet when they did not, and could join (a list after a list),
     // are serialized together, so the serializer keeps them apart.
     const adjacent = (index: number) =>

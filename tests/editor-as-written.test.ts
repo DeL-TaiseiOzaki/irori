@@ -513,6 +513,41 @@ test('Blocks an edit did not touch keep their text; edited ones are written agai
   );
 });
 
+test('The empty line a page ends in is not a line of spaces from further up', () => {
+  const empty = (text = '') => (text ? block('paragraph', text) : schema.node('paragraph'));
+  // The editor writes an empty line as `<br />`, a line of spaces as nothing, and
+  // nothing for the empty line it keeps after the last block.
+  const writer = (nodes: Node[]) => serialize(nodes).replace(/^ +$/m, '');
+  const source = 'First.\n\n<br />\n\n- a\n';
+  const page = (first: string, line: Node, item: string, last = empty()) =>
+    schema.node('doc', null, [block('paragraph', first), line, block('bullet_list', item), last]);
+  // The person typed spaces in the empty line the file still has.
+  const opened = page('First.', empty('  '), 'a');
+  const ranges = [{ start: 0, end: 6 }, { start: 8, end: 14 }, { start: 16, end: 19 }, undefined];
+  const unchanged = new Unchanged(opened, source, ranges, writer);
+  assert.equal(unchanged.write(opened), source);
+  assert.equal(
+    unchanged.write(page('First.', opened.child(1), 'ab')),
+    source.replace('- a', '- ab'),
+  );
+  // One more space in that line, and the block before it edited: the line stays, once.
+  assert.equal(
+    unchanged.write(page('First one.', empty('   '), 'a')),
+    source.replace('First.', 'First one.'),
+  );
+  // Taken out, it does not come back at the end.
+  assert.equal(
+    unchanged.write(schema.node('doc', null, [block('bullet_list', 'ab'), empty()])),
+    '- ab\n',
+  );
+  // A file that ends in an empty line keeps it when a letter typed there is taken back.
+  const ended = 'First.\n\n<br />\n';
+  const end = schema.node('doc', null, [block('paragraph', 'First.'), empty()]);
+  const kept = new Unchanged(end, ended, ranges.slice(0, 2), writer);
+  const edited = schema.node('doc', null, [block('paragraph', 'First one.'), empty()]);
+  assert.equal(kept.write(edited), ended.replace('First.', 'First one.'));
+});
+
 test('A block the writer fails on is written as its words, and the note around it as ever', () => {
   const source = 'Title\n=====\n\nFirst para\n\n* item\n';
   const opened = schema.node('doc', null, [
