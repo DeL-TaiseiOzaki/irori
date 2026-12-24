@@ -116,6 +116,17 @@ rule. Its board is a separate drawer or window; the owner asked for a column.
   when it is opened again or a new run of it begins. Which ones are closed is
   not kept across restarts (decision 8). A CLI's sub-agent has no ×: it is a
   step of its parent's run.
+- 2026-12-24: which state a card, a lane and a vault show.
+  - A queue that nothing sends until the person does, after a stop, a failure or
+    a restart, is **一時停止中**, and its conversation stands in 要対応 (decision
+    3), as 失敗 when its run failed. A queue behind a run, or about to follow one
+    that completed, stays 送信待ち in 実行中.
+  - Where one state stands for a vault (its tile on the rail, the map, irori
+    mode's cards and columns), the work in hand goes first: 要対応, 実行中,
+    送信待ち, 失敗, 一時停止中, 完了, 中断. A failure or a held queue in another
+    of its conversations is a second mark beside it, until that conversation
+    runs again or is closed. One mark for several vaults, as a closed group on
+    the rail has, puts what needs the person first: 要対応, 失敗, 一時停止中.
 
 ## Later
 

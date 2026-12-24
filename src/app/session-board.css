@@ -142,6 +142,7 @@
   background: var(--act-soft);
 }
 .session-card.waiting,
+.session-card.paused,
 .session-card.failed {
   border-color: var(--attn-line);
   background: color-mix(in srgb, var(--attn) 7%, var(--raised));
@@ -168,7 +169,8 @@
   border-style: dashed;
   gap: 2px;
 }
-.session-card.sub.waiting {
+.session-card.sub.waiting,
+.session-card.sub.paused {
   border-color: var(--attn-line);
 }
 .session-card.sub.failed {
@@ -232,7 +234,8 @@
 }
 
 /* The state dot: running blinks, neutral; waiting is the attention colour with its
-   halo; a failure is the danger colour; an ended run is hollow; idle is faint. */
+   halo, a held queue the same colour, still; a failure is the danger colour; an ended
+   run is hollow; idle is faint. */
 .session-dot {
   flex: none;
   width: 8px;
@@ -251,6 +254,10 @@
   background: var(--attn);
   opacity: 1;
   animation: irori-halo 2.2s ease-out infinite;
+}
+.session-dot.paused {
+  background: var(--attn);
+  opacity: 1;
 }
 .session-dot.queued {
   background: none;
@@ -332,7 +339,8 @@
   -webkit-line-clamp: 3;
   color: var(--danger-tx);
 }
-.session-detail-state.waiting {
+.session-detail-state.waiting,
+.session-detail-state.paused {
   color: var(--attn-tx);
   font-weight: 600;
 }

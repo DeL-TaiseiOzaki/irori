@@ -65,7 +65,7 @@ import { RemoteAgentNote, useHostOf } from './RemoteHosts';
 import { sendOnEnter } from './display';
 import { runStateWords } from '../domain/run-state';
 import { useCommandMenu } from './CommandMenu';
-import { useConversationStates, type BoardStore } from './useSessionBoard';
+import { useConversationStates, useQueueHeld, type BoardStore } from './useSessionBoard';
 import {
   AttachButton,
   ComposerAttachments,
@@ -389,6 +389,9 @@ export function AgentColumn({
   const shownWaiting = !!target && shared.conversationWaiting(target.id);
   // A failed run stays failed until the conversation runs again or its card is closed.
   const boardStates = useConversationStates(shared.board);
+  const queueHeld = useQueueHeld(shared.board);
+  // Behind a run the queue goes on by itself, however the last one ended.
+  const held = queuePaused && !shownRunning;
   const shownState = shownWaiting
     ? 'waiting'
     : shownRunning
@@ -396,7 +399,9 @@ export function AgentColumn({
       : target && boardStates[target.id] === 'failed'
         ? 'failed'
         : queued.length
-          ? 'queued'
+          ? held
+            ? 'paused'
+            : 'queued'
           : undefined;
   // Nothing has been said in the conversation on show: a new one can take its place.
   const shownBlank = conversationReady && !events.length && !queued.length && !shownRunning;
@@ -654,7 +659,11 @@ export function AgentColumn({
         }
         // Work queued behind the conversation's run goes on when it ends; a queue left
         // without one (after a failure or a restart) waits for the person to resume it.
-        setQueuePaused(!value.activeRunId && !runningNow.current.has(target.id));
+        setQueuePaused(
+          !value.activeRunId &&
+            !runningNow.current.has(target.id) &&
+            !shared.board.flowing().has(target.id),
+        );
         setOmitted({ earlier: value.earlier + dropped, damaged: value.damaged });
         setConversationReady(true);
       })().catch((error) => {
@@ -677,8 +686,9 @@ export function AgentColumn({
         appendConversationEvents(pending.current, [incoming]),
       ).events;
       schedule();
-      // A run that failed or was stopped pauses the queue at once, hidden or not.
-      if (incoming.type === 'done' && incoming.outcome !== 'completed') setQueuePaused(true);
+      // A run that failed or was stopped pauses the queue at once, hidden or not; one that
+      // completed lets it go on, wherever it was started from.
+      if (incoming.type === 'done') setQueuePaused(incoming.outcome !== 'completed');
     });
     return () => {
       current = false;
@@ -915,11 +925,12 @@ export function AgentColumn({
     submitting.current = true;
     draining.current.add(conversationId);
     setSending(true);
+    const pause = () => {
+      setQueuePaused(true);
+      shared.board.hold(conversationId);
+    };
     void (async () => {
-      if (!(await shared.saveFirst())) {
-        setQueuePaused(true);
-        return;
-      }
+      if (!(await shared.saveFirst())) return pause();
       try {
         followConversation.current = true;
         await shared.launch(scopeId, conversationId, () =>
@@ -927,7 +938,7 @@ export function AgentColumn({
         );
         await refreshQueue();
       } catch (error) {
-        setQueuePaused(true);
+        pause();
         report(error);
       }
     })().finally(() => {
@@ -1146,8 +1157,8 @@ export function AgentColumn({
               ? 'waiting'
               : runningConversations.has(tab.id)
                 ? 'running'
-                : boardStates[tab.id] === 'failed'
-                  ? 'failed'
+                : boardStates[tab.id] === 'failed' || boardStates[tab.id] === 'paused'
+                  ? boardStates[tab.id]
                   : '';
             const current = tab.id === target?.id;
             return (
@@ -1300,6 +1311,7 @@ export function AgentColumn({
           onChanged={() => shared.refreshConversations(scopeId)}
           current={target?.id}
           note={!irori && doc?.scopeId === scopeId ? doc.path : undefined}
+          queueHeld={queueHeld}
           onOpen={(row) => {
             setHistoryOpen(false);
             // An empty conversation on show gives way rather than keeping a tab.

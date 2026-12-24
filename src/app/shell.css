@@ -755,7 +755,7 @@
   background: var(--bg);
 }
 /* A vault whose agent waits for the person: the attention dot, the one thing in
-   the shell that breathes. */
+   the shell that breathes. It stands with the arc when another conversation works. */
 .rail-dot {
   position: absolute;
   z-index: 2;
@@ -774,11 +774,12 @@
   border-radius: 50%;
   animation: irori-halo 2.2s ease-out infinite;
 }
-/* A vault whose last run failed: the danger dot, still, until the person deals with it. */
+/* A vault with a queue that is held, or whose last run failed (the danger colour): the
+   dot is still, until the person deals with it. */
 .rail-dot.failed {
   background: var(--danger-tx);
 }
-.rail-dot.failed::after {
+.rail-dot:is(.paused, .failed)::after {
   animation: none;
 }
 /* Each slot anchors its label, which is drawn over the panes beside the rail, so a
@@ -844,13 +845,13 @@
   border-radius: 50%;
   background: var(--tx-3);
 }
-[data-ai='running'] .rail-label-state > i {
+.rail-label-state.running > i {
   background: var(--run);
 }
-[data-ai='waiting'] .rail-label-state > i {
+.rail-label-state:is(.waiting, .paused) > i {
   background: var(--attn);
 }
-[data-ai='failed'] .rail-label-state > i {
+.rail-label-state.failed > i {
   background: var(--danger-tx);
 }
 /* A named group of brains: closed, one folder of small tiles; open, a band

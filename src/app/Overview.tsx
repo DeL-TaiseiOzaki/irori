@@ -44,7 +44,7 @@ import { Icon } from './Icon';
 import { Button, IconButton, Segmented } from './controls';
 import { sendOnEnter } from './display';
 import { runStateWords, type RunState } from '../domain/run-state';
-import type { OwnerState } from '../domain/session-board';
+import type { OwnerState, StateMark } from '../domain/session-board';
 import { useAction } from './useAction';
 import { useDraft } from './useDraft';
 import { usePromptPaste } from './usePromptPaste';
@@ -80,8 +80,7 @@ const idle: BrainAi = {
 /** A vault's agent as its conversations on the session board have it (ADR 069). */
 const stateOf = (owner: OwnerState | undefined): RunState => owner?.state ?? 'idle';
 
-function StateWords({ owner }: { owner?: OwnerState }) {
-  const state = stateOf(owner);
+function StateWord({ state, queued }: StateMark) {
   return (
     <span className={`ai-state ${state}`}>
       {state === 'running' ? (
@@ -91,7 +90,16 @@ function StateWords({ owner }: { owner?: OwnerState }) {
       ) : (
         <i />
       )}
-      {runStateWords(state, owner?.queued)}
+      {runStateWords(state, queued)}
+    </span>
+  );
+}
+/** The vault's state, and beside it what another of its conversations left for the person. */
+function StateWords({ owner }: { owner?: OwnerState }) {
+  return (
+    <span className="ai-states">
+      <StateWord state={stateOf(owner)} queued={owner?.queued ?? 0} />
+      {owner?.also && <StateWord {...owner.also} />}
     </span>
   );
 }
@@ -252,8 +260,8 @@ const areaBox = (area: MapHostArea): CSSProperties => ({
   width: `${(area.width / board.width) * 100}%`,
   height: `${(area.height / board.height) * 100}%`,
 });
-/** The least height a row of the map keeps on screen, so its vaults never overlap. */
-const rowPixels = 140;
+/** The least height a row of the map keeps on screen: vaults with two lines of state never overlap. */
+const rowPixels = 160;
 
 // Sparks travel along hand-offs unless the reader asks for less motion.
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');

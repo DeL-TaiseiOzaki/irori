@@ -24,6 +24,7 @@ export function ConversationHistory({
   onChanged,
   current,
   note,
+  queueHeld,
   onOpen,
   onDeleted,
   onError,
@@ -35,6 +36,8 @@ export function ConversationHistory({
   current?: string;
   /** The note open beside the panel, whose conversations can be listed alone. */
   note?: string;
+  /** Whether a conversation's queue waits for the person, with no run under way. */
+  queueHeld: (id: string) => boolean;
   onOpen: (row: ConversationSummary) => void;
   onDeleted: (id: string) => void;
   onError: (error: unknown) => void;
@@ -144,7 +147,11 @@ export function ConversationHistory({
                 row.origin === 'routine' && t('ルーティン', 'Routine'),
                 row.origin === 'hand-off' && t('irori agent から', 'From the irori agent'),
                 row.running && runStateWords('running'),
-                row.queued > 0 && runStateWords('queued', row.queued),
+                row.queued > 0 &&
+                  runStateWords(
+                    !row.running && queueHeld(row.id) ? 'paused' : 'queued',
+                    row.queued,
+                  ),
               ]
                 .filter(Boolean)
                 .join(' · ')}

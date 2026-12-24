@@ -15,6 +15,7 @@ import {
   laneCount,
   liveFromConversation,
   ownerStates,
+  queueHeld,
   sameOwnerStates,
   sessionBoard,
   sessionLanes,
@@ -228,6 +229,16 @@ export function useSessionBoard({
     [],
   );
   const reopen = useCallback((id: string) => setClosed(without(id)), []);
+  /** The queue of a conversation could not go on after its run, so it waits for the person. */
+  const hold = useCallback(
+    (id: string) =>
+      setLive((all) =>
+        all[id] && !all[id].held
+          ? { ...all, [id]: { ...all[id], held: true, changedAt: Date.now() } }
+          : all,
+      ),
+    [],
+  );
   // One opened again as a tab or in a column shows again. Only an opening counts:
   // a column may still show it for a moment while it is closed.
   const wasOpen = useRef(open);
@@ -252,9 +263,14 @@ export function useSessionBoard({
       }),
     [rows, live, open, seen, closed, ownerKey],
   );
+  // Conversations whose queue goes on by itself, on the board or closed there.
+  const flowing = useMemo<ReadonlySet<string>>(
+    () => new Set(Object.keys(live).filter((id) => !queueHeld(live[id]))),
+    [live],
+  );
   return useMemo(
-    () => ({ lanes, acknowledge, close, reopen, read }),
-    [lanes, acknowledge, close, reopen, read],
+    () => ({ lanes, flowing, acknowledge, close, reopen, hold, read }),
+    [lanes, flowing, acknowledge, close, reopen, hold, read],
   );
 }
 
@@ -277,20 +293,26 @@ const noLanes = Object.fromEntries(sessionLanes.map((lane) => [lane, []])) as un
 export function boardStore() {
   let board: Board = {
     lanes: noLanes,
+    flowing: new Set(),
     acknowledge: () => {},
     close: () => {},
     reopen: () => {},
+    hold: () => {},
     read: () => {},
   };
   let owners: Record<string, OwnerState> = {};
   let conversations: Record<string, SessionState> = {};
+  let flowing = board.flowing;
   const listeners = new Set<() => void>();
   return {
     get: () => board,
     owners: () => owners,
     conversations: () => conversations,
+    flowing: () => flowing,
     set(next: Board) {
       if (next === board) return;
+      if (next.flowing.size !== flowing.size || [...next.flowing].some((id) => !flowing.has(id)))
+        flowing = next.flowing;
       if (next.lanes !== board.lanes) {
         const read = ownerStates(next.lanes);
         if (!sameOwnerStates(owners, read)) owners = read;
@@ -316,6 +338,7 @@ export function boardStore() {
     acknowledge: (id: string) => board.acknowledge(id),
     close: (id: string) => board.close(id),
     reopen: (id: string) => board.reopen(id),
+    hold: (id: string) => board.hold(id),
   };
 }
 export type BoardStore = ReturnType<typeof boardStore>;
@@ -330,7 +353,13 @@ export function useConversationStates(store: BoardStore) {
   return useSyncExternalStore(store.subscribe, store.conversations);
 }
 
-/** How many cards are in a lane by their own state, hand-offs included, as its heading counts them. */
+/** Whether the queue of a conversation with no run under way is held (`queueHeld`). */
+export function useQueueHeld(store: BoardStore) {
+  const flowing = useSyncExternalStore(store.subscribe, store.flowing);
+  return (id: string) => !flowing.has(id);
+}
+
+/** How many cards are in a lane by their own state, hand-offs included, wherever they stand. */
 export function useLaneCount(store: BoardStore, lane: SessionLane) {
   return useSyncExternalStore(store.subscribe, () => laneCount(store.get().lanes, lane));
 }

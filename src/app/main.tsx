@@ -3984,7 +3984,7 @@ function App() {
     </PaneGroup>
   );
   // What the rail shows of each brain's AI; the same function while nothing changed.
-  const aiState = useMemo(() => (scopeId: string) => owners[scopeId]?.state ?? 'idle', [owners]);
+  const aiState = useMemo(() => (scopeId: string) => owners[scopeId], [owners]);
   const settings = useMemo(
     () => (
       <Settings

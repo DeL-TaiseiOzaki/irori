@@ -3,7 +3,7 @@ import type { ConversationSummary } from './conversation';
 import { eventTarget } from './agent-log';
 import { clipStart, lastLines } from './clip-text';
 import { t } from './i18n';
-import { morePressing, type RunState } from './run-state';
+import { vaultRunStates, type RunState } from './run-state';
 
 /**
  * The session board (ADR 069): every conversation of the workspace that runs,
@@ -41,6 +41,8 @@ export interface SessionLive {
   error?: string;
   /** How the last run ended; absent while one runs or before any ended. */
   outcome?: RunOutcome;
+  /** The next queued instruction was to follow that run and could not start. */
+  held?: boolean;
   /** When its lane last changed: a run began or ended, a request opened or closed. */
   changedAt: number;
   subAgents: SubAgent[];
@@ -259,7 +261,14 @@ export function foldSession(
   const running: SessionLive =
     base.runId === event.runId
       ? base
-      : { ...base, runId: event.runId, outcome: undefined, error: undefined, changedAt: now };
+      : {
+          ...base,
+          runId: event.runId,
+          outcome: undefined,
+          held: undefined,
+          error: undefined,
+          changedAt: now,
+        };
   if (event.type === 'permission' || event.type === 'question') {
     const id = event.requestId ?? `${event.runId}:${event.text}`;
     if (running.requests.includes(id)) return running;
@@ -405,6 +414,13 @@ export interface BoardInput {
   closed?: ReadonlySet<string>;
 }
 
+/**
+ * Whether the queue of a conversation with no run under way is held: nothing sends it
+ * until the person does (ADR 020 D2). Its last run was stopped or failed, or none has
+ * run since irori started. Only a run that completed is followed by the next instruction.
+ */
+export const queueHeld = (live?: SessionLive) => live?.outcome !== 'completed' || !!live.held;
+
 function stateOf(
   row: SessionRow,
   live: SessionLive | undefined,
@@ -417,8 +433,7 @@ function stateOf(
   // A failure needs the person until the conversation runs again or is closed,
   // seen or not (ADR 069 D3); only an ending that went as asked is news once.
   if (live?.outcome === 'failed') return 'failed';
-  // A cancelled run pauses the queue even after its card was seen.
-  if (row.queued) return live?.outcome === 'cancelled' ? 'stopped' : 'queued';
+  if (row.queued) return queueHeld(live) ? 'paused' : 'queued';
   const news = !!live?.outcome && (seen === undefined || seen < live.changedAt);
   if (news) return live.outcome === 'completed' ? 'done' : 'stopped';
   return 'idle';
@@ -426,6 +441,7 @@ function stateOf(
 const laneOf: Record<SessionState, SessionLane> = {
   waiting: 'attention',
   failed: 'attention',
+  paused: 'attention',
   running: 'working',
   queued: 'working',
   done: 'done',
@@ -442,7 +458,7 @@ function card(row: SessionRow, input: BoardInput): SessionCard {
     agent: row.agent,
     title: row.title,
     state,
-    lane: state === 'stopped' && row.queued ? 'attention' : laneOf[state],
+    lane: laneOf[state],
     queued: row.queued,
     request: (!row.origin && live?.prompt) || row.title,
     model: row.model,
@@ -524,50 +540,64 @@ export function laneCount(lanes: Record<SessionLane, SessionCard[]>, lane: Sessi
   return boardCards(lanes).filter((item) => item.lane === lane).length;
 }
 
-/** An owner's state on the board, and the conversation that gives it. */
-export interface OwnerState {
+/** A state on show, with how many instructions wait in the conversation that gives it. */
+export interface StateMark {
   state: SessionState;
-  conversationId: string;
-  /** Instructions waiting in that conversation. */
   queued: number;
 }
 
+/** An owner's state on the board, and the conversation that gives it. */
+export interface OwnerState extends StateMark {
+  conversationId: string;
+  /** What another of its conversations left for the person: a failure, or a held queue. */
+  also?: StateMark;
+}
+
 /**
- * Each owner's state as its cards on the board have it: the most pressing one,
- * and of two alike the latest to change. So a vault reads the same on the map,
- * on the rail and in irori mode as its conversations do on the board. An owner
- * whose cards are all idle, or who has none, is idle and absent here.
+ * Each owner's state as its cards on the board have it: the work in hand before what
+ * has ended (`vaultRunStates`), and of two alike the latest to change. So a vault reads
+ * the same on the map, on the rail and in irori mode as its conversations do on the
+ * board. A failure or a held queue behind that state stands beside it, until its
+ * conversation runs again or is closed. An owner whose cards are all idle, or who has
+ * none, is idle and absent here.
  */
 export function ownerStates(lanes: Record<SessionLane, SessionCard[]>) {
-  const owners = new Map<string, SessionCard>();
-  for (const item of boardCards(lanes)) {
-    if (item.state === 'idle') continue;
-    const held = owners.get(item.scopeId);
-    if (
-      !held ||
-      morePressing(item.state, held.state) ||
-      (item.state === held.state && item.changedAt > held.changedAt)
-    )
-      owners.set(item.scopeId, item);
-  }
+  const owners = new Map<string, SessionCard[]>();
+  for (const item of boardCards(lanes))
+    if (item.state !== 'idle')
+      owners.set(item.scopeId, [...(owners.get(item.scopeId) ?? []), item]);
+  const rank = (item: SessionCard) => vaultRunStates.indexOf(item.state);
   return Object.fromEntries(
-    [...owners].map(([scopeId, item]) => [
-      scopeId,
-      { state: item.state, conversationId: item.id, queued: item.queued },
-    ]),
-  ) as Record<string, OwnerState>;
+    [...owners].map(([scopeId, cards]): [string, OwnerState] => {
+      const [first] = cards.sort((a, b) => rank(a) - rank(b) || b.changedAt - a.changedAt);
+      const left = cards.find(
+        ({ state }) => (state === 'failed' || state === 'paused') && state !== first.state,
+      );
+      return [
+        scopeId,
+        {
+          state: first.state,
+          conversationId: first.id,
+          queued: first.queued,
+          ...(left && { also: { state: left.state, queued: left.queued } }),
+        },
+      ];
+    }),
+  );
 }
 
 /** Whether two readings of the owners' states say the same. */
 export function sameOwnerStates(a: Record<string, OwnerState>, b: Record<string, OwnerState>) {
   const keys = Object.keys(a);
+  const same = (one?: StateMark, other?: StateMark) =>
+    one?.state === other?.state && one?.queued === other?.queued;
   return (
     keys.length === Object.keys(b).length &&
     keys.every(
       (key) =>
-        b[key]?.state === a[key].state &&
-        b[key].conversationId === a[key].conversationId &&
-        b[key].queued === a[key].queued,
+        same(a[key], b[key]) &&
+        same(a[key].also, b[key].also) &&
+        a[key].conversationId === b[key].conversationId,
     )
   );
 }

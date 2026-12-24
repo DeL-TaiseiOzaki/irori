@@ -117,10 +117,8 @@ export const SessionBoard = memo(function SessionBoard({
   const renderCard = (item: SessionCard, sub = false) => {
     const space = owner(item.scopeId);
     const working = item.state === 'running' || item.state === 'waiting';
-    const subAgents =
-      working || item.state === 'done' || item.state === 'stopped' || item.state === 'failed'
-        ? item.subAgents
-        : [];
+    // Its last run's sub-agents, while that run is on show or is news.
+    const subAgents = item.state === 'queued' || item.state === 'idle' ? [] : item.subAgents;
     // The run stops with it; a queue waits, kept, for the conversation's next opening.
     const closeWords = working ? t('停止して閉じる', 'Stop and close') : t('閉じる', 'Close');
     return (

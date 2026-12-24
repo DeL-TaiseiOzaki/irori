@@ -89,7 +89,12 @@
   place-items: center;
 }
 
-/* The AI's state as words, with its mark. */
+/* The AI's state as words, with its mark; beside it, what else waits for the person. */
+.ai-states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
 .ai-state {
   display: inline-flex;
   align-items: center;
@@ -108,11 +113,13 @@
   color: var(--tx);
   font-weight: 600;
 }
-.ai-state.waiting {
+.ai-state.waiting,
+.ai-state.paused {
   color: var(--attn-tx);
   font-weight: 600;
 }
-.ai-state.waiting > i {
+.ai-state.waiting > i,
+.ai-state.paused > i {
   background: var(--attn);
   box-shadow: none;
 }
@@ -245,6 +252,9 @@
 .map-node.waiting .brain-tile-ring {
   stroke: var(--attn);
   stroke-width: 2;
+}
+.map-node .ai-states {
+  justify-content: center;
 }
 .map-node strong {
   max-width: 100%;

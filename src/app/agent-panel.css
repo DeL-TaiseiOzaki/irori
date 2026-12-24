@@ -128,8 +128,8 @@
   opacity: 1;
 }
 /* The agent's state in words, with a dot: running is neutral and moves,
-   waiting for the person takes the attention colour, a failure the danger
-   colour and stays still. */
+   waiting for the person takes the attention colour, and so does a held queue,
+   which stays still as a failure in the danger colour does. */
 .agent-state {
   display: flex;
   align-items: center;
@@ -148,13 +148,18 @@
   background: var(--run);
   animation: irori-blink 1.4s ease-in-out infinite;
 }
-.agent-state.waiting {
+.agent-state.waiting,
+.agent-state.paused {
   color: var(--attn-tx);
   font-weight: 600;
 }
 .agent-state.waiting > i {
   background: var(--attn);
   animation: irori-halo 2.2s ease-out infinite;
+}
+.agent-state.paused > i {
+  background: var(--attn);
+  animation: none;
 }
 .agent-state.failed {
   color: var(--danger-tx);
@@ -264,6 +269,10 @@
 .conversation-tab.waiting > button:not(:where(.astryx-button))[role='tab'] > i {
   background: var(--attn);
   animation: irori-halo 2.2s ease-out infinite;
+}
+.conversation-tab.paused > button:not(:where(.astryx-button))[role='tab'] > i {
+  background: var(--attn);
+  animation: none;
 }
 .conversation-tab.failed > button:not(:where(.astryx-button))[role='tab'] > i {
   background: var(--danger-tx);

@@ -6,12 +6,14 @@ import {
   laneCount,
   liveFromConversation,
   ownerStates,
+  queueHeld,
   sameOwnerStates,
   sessionBoard,
   type SessionLive,
   type SessionRow,
 } from '../src/domain/session-board';
-import type { AgentEvent } from '../src/domain/types';
+import { mostPressing } from '../src/domain/run-state';
+import type { AgentEvent, RunOutcome } from '../src/domain/types';
 
 let count = 0;
 const event = (overrides: Partial<AgentEvent>): AgentEvent => ({
@@ -38,6 +40,14 @@ const row = (id: string, overrides: Partial<SessionRow> = {}): SessionRow => ({
   queued: 0,
   ...overrides,
 });
+
+/** A conversation whose last run ended, seen by this window. */
+const ended = (outcome: RunOutcome, now = 1) =>
+  fold(
+    [event({ role: 'user', text: 'x' }), event({ type: 'done', text: '', outcome })],
+    undefined,
+    now,
+  );
 
 const subs = (events: AgentEvent[]) =>
   fold(events).subAgents.map((agent) => [agent.call, agent.label, agent.kind, agent.state]);
@@ -341,6 +351,8 @@ test('The board puts each conversation in its lane and a hand-off under its make
       undefined,
       10,
     ),
+    // Its run completed, so the next instruction is on its way.
+    queued: ended('completed'),
   };
   const lanes = sessionBoard({
     rows: [
@@ -386,8 +398,39 @@ test('A stopped run needs attention until its paused queue is dealt with', () =>
   const run = fold([event({ role: 'user' }), event({ type: 'done', outcome: 'cancelled' })]);
   const input = { live: { a: run }, open: new Set(['a']), seen: { a: 2 } };
   const lanes = sessionBoard({ ...input, rows: [row('a', { queued: 1 })] });
-  assert.equal(lanes.attention[0]?.state, 'stopped');
+  assert.equal(lanes.attention[0]?.state, 'paused');
   assert.equal(sessionBoard({ ...input, rows: [row('a')] }).open[0]?.state, 'idle');
+});
+
+test('A queue is held unless its conversation’s last run completed', () => {
+  const state = (live?: SessionLive, overrides: Partial<SessionRow> = {}) =>
+    boardCards(
+      sessionBoard({
+        rows: [row('a', { queued: 1, ...overrides })],
+        live: live ? { a: live } : {},
+        open: new Set(),
+        seen: {},
+      }),
+    )[0].state;
+  // Nothing sends it after a stop, after irori started again, or when the send after a
+  // completed run could not start; a failure says so itself.
+  assert.equal(state(ended('cancelled')), 'paused');
+  assert.equal(state(undefined), 'paused');
+  assert.equal(state({ ...ended('completed'), held: true }), 'paused');
+  assert.equal(state(ended('failed')), 'failed');
+  assert.ok([undefined, ended('cancelled'), ended('failed')].every(queueHeld));
+  // A completed run is followed by the next instruction; a run in progress goes first.
+  assert.equal(state(ended('completed')), 'queued');
+  assert.ok(!queueHeld(ended('completed')));
+  assert.equal(state(undefined, { running: true }), 'running');
+  // The next run lets the queue go on again.
+  const next = foldSession(
+    { ...ended('cancelled'), held: true },
+    event({ runId: 'next', role: 'user', text: 'Go on' }),
+    2,
+  );
+  assert.equal(state(next), 'running');
+  assert.equal(state(foldSession(next, event({ runId: 'next', type: 'done' }), 3)), 'queued');
 });
 
 test('A failure needs attention, seen or on show, until it runs again or is closed', () => {
@@ -426,62 +469,78 @@ test('A routine’s card names its routine, not the prompt the routine wrote', (
   assert.equal(lanes.working[0]?.request, title);
 });
 
-test('A vault takes the state of its most pressing conversation on the board', () => {
+test('A vault shows the work in hand, and beside it what else waits for the person', () => {
   const asking = fold([
     event({ runId: 'a', role: 'user', text: 'Tidy' }),
     event({ runId: 'a', type: 'permission', text: 'May I?', requestId: 'p' }),
   ]);
   const working = fold([event({ runId: 'w', role: 'user', text: 'Hold' })]);
-  const broke = fold([
-    event({ runId: 'b', role: 'user', text: 'x' }),
-    event({ runId: 'b', type: 'done', text: '', outcome: 'failed' }),
-  ]);
-  const early = fold(
-    [
-      event({ runId: 'e', role: 'user', text: 'x' }),
-      event({ runId: 'e', type: 'done', text: '', outcome: 'completed' }),
-    ],
-    undefined,
-    5,
-  );
-  const late = fold(
-    [
-      event({ runId: 'l', role: 'user', text: 'x' }),
-      event({ runId: 'l', type: 'done', text: '', outcome: 'completed' }),
-    ],
-    undefined,
-    9,
-  );
-  const owners = ownerStates(
-    sessionBoard({
-      rows: [
-        row('working', { scopeId: 'p', running: true }),
-        row('asking', { scopeId: 'p' }),
-        row('working-t', { scopeId: 't', running: true }),
-        row('broke', { scopeId: 't' }),
-        row('early', { scopeId: 'd' }),
-        row('late', { scopeId: 'd', updatedAt: '2026-11-21T00:00:00.000Z' }),
-        row('tab', { scopeId: 'i' }),
-      ],
-      live: { asking, working, 'working-t': working, broke, early, late },
-      open: new Set(['tab']),
-      seen: {},
-    }),
-  );
-  // Waiting outranks running; a failure outranks running; of two alike the latest.
-  assert.deepEqual(
-    { ...owners },
-    {
-      p: { state: 'waiting', conversationId: 'asking', queued: 0 },
-      t: { state: 'failed', conversationId: 'broke', queued: 0 },
-      d: { state: 'done', conversationId: 'late', queued: 0 },
-    },
-  );
+  const live: Record<string, SessionLive> = {
+    asking,
+    working,
+    goes: ended('completed'),
+    broke: ended('failed'),
+    stopped: ended('cancelled'),
+    early: ended('completed', 5),
+    late: ended('completed', 9),
+  };
+  const rows: Record<string, SessionRow> = {
+    asking: row('asking'),
+    working: row('working', { running: true }),
+    goes: row('goes', { queued: 1 }),
+    broke: row('broke'),
+    held: row('held', { queued: 2 }),
+    stopped: row('stopped'),
+    early: row('early'),
+    late: row('late', { updatedAt: '2026-11-21T00:00:00.000Z' }),
+    tab: row('tab'),
+  };
+  const owner = (ids: string[], closed: string[] = []) =>
+    ownerStates(
+      sessionBoard({
+        rows: ids.map((id) => rows[id]),
+        live,
+        open: new Set(['tab']),
+        seen: {},
+        closed: new Set(closed),
+      }),
+    ).vault;
+  const marks = (ids: string[], closed?: string[]) => {
+    const found = owner(ids, closed);
+    return [found?.conversationId, found?.state, found?.also?.state];
+  };
+  // Each before the next: what asks, what works, what is about to be sent, a failure,
+  // a held queue, then what ended; of two alike the latest.
+  const order = ['asking', 'working', 'goes', 'broke', 'held', 'late', 'stopped'];
+  for (const [index, id] of order.entries())
+    assert.equal(owner(order.slice(index).reverse())?.conversationId, id);
+  assert.deepEqual(marks(['early', 'late']), ['late', 'done', undefined]);
+  // A failure or a held queue in another conversation stays beside the first state.
+  assert.deepEqual(marks(['working', 'broke']), ['working', 'running', 'failed']);
+  assert.deepEqual(marks(['working', 'held']), ['working', 'running', 'paused']);
+  assert.deepEqual(owner(['working', 'held'])?.also, { state: 'paused', queued: 2 });
+  assert.deepEqual(marks(['asking', 'held', 'broke']), ['asking', 'waiting', 'failed']);
+  assert.deepEqual(marks(['broke', 'held', 'late']), ['broke', 'failed', 'paused']);
+  assert.deepEqual(marks(['held', 'late']), ['held', 'paused', undefined]);
+  // Work beside work, or an ending beside it, is no second mark.
+  assert.deepEqual(marks(['asking', 'working', 'late']), ['asking', 'waiting', undefined]);
+  // Closed on the board, it is dealt with.
+  assert.deepEqual(marks(['working', 'broke'], ['broke']), ['working', 'running', undefined]);
   // A vault with only an open, idle conversation is idle: it is not listed.
-  assert.equal(owners.i, undefined);
+  assert.equal(owner(['tab']), undefined);
+
+  const owners = { v: owner(['working', 'broke']), w: owner(['late']) };
   assert.ok(sameOwnerStates(owners, structuredClone(owners)));
-  assert.ok(!sameOwnerStates(owners, { ...owners, d: { ...owners.d, state: 'stopped' } }));
-  assert.ok(!sameOwnerStates(owners, { p: owners.p, t: owners.t }));
+  assert.ok(!sameOwnerStates(owners, { ...owners, w: { ...owners.w, state: 'stopped' } }));
+  assert.ok(!sameOwnerStates(owners, { ...owners, v: { ...owners.v, also: undefined } }));
+  assert.ok(!sameOwnerStates(owners, { v: owners.v }));
+});
+
+test('One mark for several vaults says first what needs the person', () => {
+  const order = ['waiting', 'failed', 'paused', 'running', 'queued', 'done', 'stopped'] as const;
+  for (const [index, state] of order.entries())
+    assert.equal(mostPressing(['idle', ...order.slice(index).reverse()]), state);
+  assert.equal(mostPressing([]), 'idle');
 });
 
 test('A waiting hand-off brings its running parent to attention until the answer', () => {
@@ -543,7 +602,7 @@ test('A hand-off that waits brings the conversation that made it, even when idle
       row('maker', { scopeId: 'you' }),
       row('handed', { queued: 1, origin: 'hand-off', handedBy: 'maker' }),
     ],
-    live: {},
+    live: { handed: ended('completed') },
     open: new Set(),
     seen: {},
   });

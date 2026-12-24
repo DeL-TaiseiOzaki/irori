@@ -214,10 +214,11 @@ try {
     lane(page, '実行中').locator('.session-card').filter({ hasText: '二つ目' }),
   ).toHaveCount(0);
   await expect(sub.getByRole('img', { name: '実行中' })).toHaveCount(0);
-  // A paused queue still needs the person until the queued instruction is removed.
-  await expect(lane(page, '要対応').locator('.session-card.stopped.current')).toContainText(
-    '二つ目',
-  );
+  // A held queue needs the person until the queued instruction is removed, and the card
+  // says that it is held, not that its run was stopped.
+  const heldCard = lane(page, '要対応').locator('.session-card.paused.current');
+  await expect(heldCard).toContainText('二つ目');
+  await expect(heldCard.getByRole('img', { name: '一時停止中 1' })).toHaveCount(1);
   await panel(page).getByRole('button', { name: '送信待ち 1 を取消' }).click();
   await expect(lane(page, '開いている')).toContainText('二つ目');
 
