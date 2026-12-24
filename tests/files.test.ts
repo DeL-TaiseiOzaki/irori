@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, symlink, rm, rename } from 'node:fs/promises';
+import fs, { mkdtemp, mkdir, readFile, writeFile, symlink, rm, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService, draftFile, hash } from '../src/host/files';
@@ -181,6 +181,50 @@ test('Save rejects unreadable text before changing bytes or an existing draft', 
   const saved = await files.save({ ...note, text: boundary });
   assert(saved.text === boundary, 'An exact-limit UTF-8 file remains readable');
   assert.equal(saved.draft, undefined);
+});
+
+test('A save answers with what it wrote, also when another program answers at once', async (t) => {
+  const { base, files } = await fixture(t);
+  const space = await add(base, files, 'answered KB');
+  const note = await files.createNote(space.scopeId, 'answered');
+  const filename = path.join(space.root, note.path);
+  const outside = '# answered\n\nTyped, tidied by a formatter.\n';
+  const replaced = t.mock.method(fs, 'rename', async (from: string, to: string) => {
+    await rename(from, to);
+    if (to === filename) await writeFile(filename, outside);
+  });
+  const text = '# answered\n\nTyped.  \n';
+  const saved = await files.save({ ...note, text });
+  replaced.mock.restore();
+  const written = { scopeId: space.scopeId, path: note.path, text, hash: hash(text) };
+  assert.deepEqual(saved, written);
+  assert.equal(await readFile(filename, 'utf8'), outside);
+  // What the other program wrote is an outside version: the next save is refused, not written over it.
+  await assert.rejects(files.save({ ...saved, text: `${text}More.\n` }), /CONFLICT/);
+  assert.equal(await readFile(filename, 'utf8'), outside);
+});
+
+test('A note reads as its own save left it, whatever its bytes', async (t) => {
+  const { base, files } = await fixture(t);
+  const space = await add(base, files, 'bytes KB');
+  let note = await files.createNote(space.scopeId, 'bytes');
+  for (const text of [
+    '\ufeff# Mark\n',
+    '# Windows\r\n\r\nText.\r\n',
+    '# Mixed\r\n\nText.\rOld.\n',
+    'No last line end',
+    '',
+  ]) {
+    const saved = await files.save({ ...note, text });
+    assert.deepEqual(saved, { ...note, text, hash: hash(text) });
+    assert.deepEqual(await files.read(space.scopeId, note.path), saved);
+    note = saved;
+  }
+  // Half of an emoji is no text a file can hold. The save says what it was given, so the
+  // editor's words are saved, and the version is the file's.
+  const saved = await files.save({ ...note, text: 'Half \ud83d.\n' });
+  assert.equal(saved.text, 'Half \ud83d.\n');
+  assert.equal((await files.read(space.scopeId, note.path)).hash, saved.hash);
 });
 
 test('Queued recovery writes cannot replace the final shutdown snapshot with an older draft', async (t) => {

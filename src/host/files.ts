@@ -1388,10 +1388,11 @@ export class FileService {
    * beyond what the sender says it `known`ly kept before are another window's, and stay.
    */
   async draft(doc: Document, waiting?: NoteDraft, known?: NoteDraft[]) {
-    return this.queue.run(() =>
+    await this.queue.run(() =>
       this.keepDraft(doc, hash(doc.text) === doc.hash ? waiting : draftOn(doc, waiting), known),
     );
   }
+  /** What is kept is returned: `draft`, over another window's. */
   private async keepDraft(doc: Document, draft: NoteDraft | undefined, known?: NoteDraft[]) {
     this.get(doc.scopeId);
     pathInside(doc.path);
@@ -1399,6 +1400,7 @@ export class FileService {
     const { scopeId, path } = doc;
     if (kept) await writeLocalJson(this.draftPath(doc), { ...kept, scopeId, path });
     else await fs.rm(this.draftPath(doc), { force: true });
+    return kept;
   }
   /** The draft kept for a file goes with it to its new path, here or in another vault. */
   private async moveDraft(id: string, from: string, to: string, toId = id) {
@@ -1430,7 +1432,8 @@ export class FileService {
   /**
    * Writes a document over the version it was read at. Its text is a draft until the file
    * holds it; the drafts that wait beside it (`waiting`) stay after that too, and so do
-   * another window's, as in `draft`.
+   * another window's, as in `draft`. The answer is the version it wrote: one another
+   * program wrote since is an outside version, which the next look at the file finds.
    */
   async save(
     doc: Document,
@@ -1441,7 +1444,11 @@ export class FileService {
     return this.queue.run(async () => {
       editableText(doc.text);
       const words = draftOn(doc, waiting);
-      const saved = () => this.keepDraft(doc, waiting, known && [...known, words]);
+      const saved = async (): Promise<Document> => {
+        const draft = await this.keepDraft(doc, waiting, known && [...known, words]);
+        const { scopeId, path, text } = doc;
+        return { scopeId, path, text, hash: hash(text), ...(draft && { draft }) };
+      };
       if (classify(this.get(doc.scopeId), doc.path) === 'contents') {
         if (source === 'relink') throw readOnlyNote(false);
         if (!this.cloud?.write)
@@ -1452,8 +1459,7 @@ export class FileService {
         // until the file holds the text.
         await this.keepDraft(doc, words, known);
         await this.cloud.write(doc);
-        await saved();
-        return this.read(doc.scopeId, doc.path);
+        return { ...(await saved()), readOnly: false, cloud: true };
       }
       // Automatic rewrites must never create a recovery draft or replace one
       // the editor queued between the link scan and this save.
@@ -1493,8 +1499,7 @@ export class FileService {
           );
         });
       }
-      await saved();
-      return this.read(doc.scopeId, doc.path);
+      return saved();
     });
   }
   private noteLocation(id: string, rel: string, directory = false) {
