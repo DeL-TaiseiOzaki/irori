@@ -243,3 +243,34 @@ test('an Antigravity CLI step reads as Claude Code’s, its call and what came b
   for (const view of [stepView(read, done), stepView(run, ran), stepView(refused), edit, other])
     assert.doesNotMatch(`${view.call}\n${view.output}`, /"name"|"parameters"|"output"|"error"/);
 });
+
+test('a call is read as the CLI that made it means it, whatever keys its input has', () => {
+  // A Claude Code call of an MCP tool that takes `name` and `parameters`, or `type` and `id`.
+  const hub = JSON.stringify({ name: 'search', parameters: { q: 'x' } });
+  const plan = JSON.stringify({ type: 'plan', id: 'p1', text: 'later' });
+  for (const [text, details] of [
+    ['mcp__hub__call_tool', hub],
+    ['mcp__hub__plan', plan],
+  ]) {
+    const call = tool({ agent: 'claude', text, call: 'toolu_01', details });
+    assert.deepEqual([stepView(call).verb, stepView(call).call], [text, details]);
+    // Handed to a vault's Claude Code by an irori agent on another CLI, whose name its log has.
+    const delegate = { scopeId: 'v', task: 't', state: 'working' as const };
+    for (const agent of ['codex', 'antigravity', 'claude'] as const)
+      assert.equal(stepView({ ...call, agent, delegate }).verb, text);
+  }
+  // The CLIs whose shapes these are read as before, under their own name or in a hand-off's log.
+  const ran = JSON.stringify({ type: 'commandExecution', id: 'c1', command: 'ls' });
+  const listed = JSON.stringify({ name: 'run_command', parameters: { CommandLine: 'ls' } });
+  for (const [agent, call, details] of [
+    ['codex', 'c1', ran],
+    ['antigravity', 'step-3', listed],
+  ] as const) {
+    const event = tool({ agent, call, details });
+    assert.deepEqual([stepView(event).verb, stepView(event).target], ['Bash', 'ls']);
+    const delegate = { scopeId: 'v', task: 't', state: 'working' as const };
+    assert.equal(stepView({ ...event, agent: 'claude', delegate }).verb, 'Bash');
+    // A record from before calls were told apart by their ids.
+    assert.equal(stepView({ ...event, call: undefined }).verb, 'Bash');
+  }
+});

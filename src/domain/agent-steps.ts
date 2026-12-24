@@ -2,7 +2,7 @@
 import { hookTool } from '../agents/tool-names';
 import { eventTarget } from './event-target';
 import { t } from './i18n';
-import type { AgentEvent } from './types';
+import type { AgentEvent, AgentId } from './types';
 
 type Item = Record<string, unknown>;
 const isItem = (value: unknown): value is Item =>
@@ -324,6 +324,17 @@ export interface StepView {
 }
 
 /**
+ * Whether a step can be this CLI's, so that another CLI's call whose input happens to have
+ * the same keys is not read as its own. The log of a hand-off names the irori agent's CLI,
+ * not the vault agent's: there `own` says whether the call's id is as this CLI makes them.
+ */
+const isFrom = (
+  { agent, delegate, call }: AgentEvent,
+  cli: AgentId,
+  own: (id: string) => boolean,
+) => (agent && !delegate ? agent === cli : !call || own(call));
+
+/**
  * A step and its result as the log shows them. A Codex item, also from records made
  * before its steps were named, reads as Claude Code's would, with its command, output
  * and exit code as text; so does an Antigravity CLI tool, with its output or error.
@@ -333,7 +344,8 @@ export interface StepView {
 export function stepView(event: AgentEvent, result?: AgentEvent): StepView {
   // A result-only step is its own outcome.
   const end = result ?? (event.result ? event : undefined);
-  const info = antigravityInfo(event.details);
+  const antigravity = isFrom(event, 'antigravity', (id) => /^step-\d+$/.test(id));
+  const info = antigravity ? antigravityInfo(event.details) : undefined;
   if (info) {
     // Named as Claude Code names its tool of the same kind, as the Schema's hooks hear it.
     const tool = hookTool('antigravity', String(info.name), info.parameters);
@@ -348,7 +360,8 @@ export function stepView(event: AgentEvent, result?: AgentEvent): StepView {
       awaits: !!event.call && !event.result,
     };
   }
-  const item = codexItem(event.details);
+  const reported = codexItem(event.details);
+  const item = isFrom(event, 'codex', (id) => id === reported?.id) ? reported : undefined;
   if (!item)
     return {
       verb: event.text,
