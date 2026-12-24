@@ -204,15 +204,24 @@ test(
       events.find((e) => e.runId === holding && e.type === 'done')?.outcome,
       'cancelled',
     );
+    // What waits behind a stopped run does not follow it: only the person lets it go on.
+    const following = (id: string) =>
+      service.startNextQueued(space.scopeId, id, undefined, undefined, true);
+    assert.equal(await following(first), null);
     const resumed = await service.startNextQueued(space.scopeId, first);
     assert.ok(resumed);
     await ended(resumed);
+    // Behind a run that completed it goes on by itself.
+    await service.queueMessage({ ...input, prompt: 'in turn', conversationId: first });
+    const followed = await following(first);
+    assert.ok(followed);
+    await ended(followed);
     assert.equal(service.busy(space.scopeId), false);
     const words = async (id: string) =>
       (await service.conversation(space.scopeId, 'antigravity', id)).events
         .filter((event) => event.role === 'user')
         .map((event) => event.text);
-    assert.deepEqual(await words(first), ['hold', 'afterwards']);
+    assert.deepEqual(await words(first), ['hold', 'afterwards', 'in turn']);
     assert.deepEqual(await words(second), ['beside it', 'second again']);
   },
 );

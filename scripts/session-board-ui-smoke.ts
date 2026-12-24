@@ -219,6 +219,31 @@ try {
   const heldCard = lane(page, '要対応').locator('.session-card.paused.current');
   await expect(heldCard).toContainText('二つ目');
   await expect(heldCard.getByRole('img', { name: '一時停止中 1' })).toHaveCount(1);
+  // It stays held when the person comes to it from a run with a queue of its own, by the
+  // board or as the neighbour of that run closed there, which takes its card with it.
+  const waits = panel(page).locator('.message-queue');
+  const heldStill = async () => {
+    await expect(waits).toContainText('一時停止中 1');
+    await page.waitForTimeout(1000);
+    await expect(waits).toContainText('queued follow-up');
+    await expect(panel(page).locator('.message.user')).toHaveCount(1);
+    await expect(heldCard).toHaveAccessibleName(/一時停止中 1$/);
+  };
+  await panel(page).getByRole('button', { name: '新しい会話', exact: true }).click();
+  await send(page, '隣の実行 hold');
+  await expect(card(page, '隣の実行').getByRole('img', { name: '実行中' })).toHaveCount(1);
+  await panel(page).getByLabel('エージェントへの指示').fill('behind the run');
+  await panel(page).getByRole('button', { name: '送信待ちに追加' }).click();
+  await expect(waits).toContainText('behind the run');
+  await card(page, '二つ目').first().click();
+  await heldStill();
+  await card(page, '隣の実行').click();
+  await expect(waits).toContainText('behind the run');
+  await board(page)
+    .getByRole('button', { name: /^停止して閉じる: 隣の実行/ })
+    .click();
+  await heldStill();
+  await expect(card(page, '隣の実行')).toHaveCount(0);
   await panel(page).getByRole('button', { name: '送信待ち 1 を取消' }).click();
   await expect(lane(page, '開いている')).toContainText('二つ目');
 

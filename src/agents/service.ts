@@ -687,6 +687,8 @@ export class AgentService {
   private readonly foldersPruned: Promise<unknown>;
   // Conversations an instruction is being sent to now, so one goes at a time.
   private sendingNow = new Set<string>();
+  /** Conversations whose last run here completed: only their queue goes on by itself. */
+  private completed = new Set<string>();
   private device: DeviceIdentity;
   private conversations: ConversationStore;
   /** Files the person attaches to instructions. */
@@ -995,17 +997,22 @@ export class AgentService {
   }
   /**
    * Starts the oldest queued instruction of one of the owner's conversations
-   * that is not running: of `conversationId` alone when it is given.
+   * that is not running: of `conversationId` alone when it is given. When it only
+   * `follows` a run, that run completed: a queue nobody let go on stays held.
    */
   async startNextQueued(
     scopeId: string,
     conversationId?: string,
     canStart = () => {},
     workspace?: string,
+    follows = false,
   ) {
     const next = await this.conversations.nextQueued(
       scopeId,
-      (id) => (!conversationId || id === conversationId) && !this.conversationRun(id),
+      (id) =>
+        (!conversationId || id === conversationId) &&
+        !this.conversationRun(id) &&
+        (!follows || this.completed.has(id)),
       // A named conversation's queue is its own, in whichever workspace it is kept.
       conversationId
         ? this.conversations.workspaceOf(conversationId)
@@ -2922,6 +2929,10 @@ export class AgentService {
         }
       }
       this.runs.delete(run.id);
+      if (run.conversationId) {
+        if (done.outcome === 'completed') this.completed.add(run.conversationId);
+        else this.completed.delete(run.conversationId);
+      }
       for (const [scopeId, holders] of this.delegated)
         if (holders.delete(run.id) && !holders.size) this.delegated.delete(scopeId);
       this.publish(run, 'done', done.text, {

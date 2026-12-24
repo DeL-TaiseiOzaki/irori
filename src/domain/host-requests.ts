@@ -401,7 +401,7 @@ export const hostArguments = {
   deleteConversation: z.tuple([id]),
   queueAgentMessage: z.tuple([startInput]),
   removeQueuedMessage: z.tuple([id, id]),
-  startNextQueued: z.tuple([id, id.optional(), id.optional()]),
+  startNextQueued: z.tuple([id, id.optional(), id.optional(), z.boolean().optional()]),
   sendQueuedNow: z.tuple([id, id, id, id.optional()]),
   rewindConversation: z.tuple([id, id, id, id.optional()]),
   forkConversation: z.tuple([id, id, id, id.optional()]),

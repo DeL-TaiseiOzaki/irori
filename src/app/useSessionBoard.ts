@@ -269,8 +269,8 @@ export function useSessionBoard({
     [live],
   );
   return useMemo(
-    () => ({ lanes, flowing, acknowledge, close, reopen, hold, read }),
-    [lanes, flowing, acknowledge, close, reopen, hold, read],
+    () => ({ lanes, flowing, closed, acknowledge, close, reopen, hold, read }),
+    [lanes, flowing, closed, acknowledge, close, reopen, hold, read],
   );
 }
 
@@ -294,6 +294,7 @@ export function boardStore() {
   let board: Board = {
     lanes: noLanes,
     flowing: new Set(),
+    closed: new Set(),
     acknowledge: () => {},
     close: () => {},
     reopen: () => {},
@@ -309,6 +310,8 @@ export function boardStore() {
     owners: () => owners,
     conversations: () => conversations,
     flowing: () => flowing,
+    /** Whether the person closed a conversation on the board, and nothing brought it back. */
+    closed: (id: string) => board.closed.has(id),
     set(next: Board) {
       if (next === board) return;
       if (next.flowing.size !== flowing.size || [...next.flowing].some((id) => !flowing.has(id)))

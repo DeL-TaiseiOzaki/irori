@@ -1496,7 +1496,8 @@ function App() {
     const missing: Tab[] = [];
     for (const { id, agent, activeRunId } of rows) {
       if (activeRunId) addRun(activeRunId, scopeId, id, workspaceId);
-      if (!open.has(id)) missing.push({ id, agent });
+      // One the person closed on the board stays closed while its run is stopping.
+      if (!open.has(id) && !board.closed(id)) missing.push({ id, agent });
     }
     if (missing.length)
       setTabs((all) => ({ ...all, [key]: [...openTabs(all, shown, key), ...missing] }));
@@ -2051,7 +2052,7 @@ function App() {
           incoming.outcome === 'completed' &&
           !displayed.current.has(incoming.conversationId)
         )
-          void sendNextQueuedNow.current(incoming.scopeId, incoming.conversationId);
+          void sendNextQueuedNow.current(incoming.scopeId, incoming.conversationId, true);
       }
     });
   }, []);
@@ -2538,7 +2539,7 @@ function App() {
    * Overview, or the Overview lets its queue go on. The conversation on show sends
    * its own queue from its column. A queue that cannot go on waits for the person.
    */
-  async function sendNextQueued(scopeId: string, conversationId: string) {
+  async function sendNextQueued(scopeId: string, conversationId: string, follows = false) {
     if (draining.current.has(conversationId)) return;
     draining.current.add(conversationId);
     try {
@@ -2547,7 +2548,7 @@ function App() {
       if ((open.doc?.scopeId === scopeId && open.external) || !(await save()))
         return board.hold(conversationId);
       await launch(scopeId, conversationId, () =>
-        host.startNextQueued(scopeId, conversationId, workspace?.id),
+        host.startNextQueued(scopeId, conversationId, workspace?.id, follows),
       );
     } catch (error) {
       board.hold(conversationId);

@@ -1568,8 +1568,8 @@ app
       deleteConversation: (id) => agents.deleteConversation(id),
       queueAgentMessage: (input) => agents.queueMessage(input),
       removeQueuedMessage: (...args) => agents.removeQueued(...args),
-      startNextQueued: (scopeId, conversationId, workspaceId) =>
-        agents.startNextQueued(scopeId, conversationId, canStartAgent, workspaceId),
+      startNextQueued: (scopeId, conversationId, workspaceId, follows) =>
+        agents.startNextQueued(scopeId, conversationId, canStartAgent, workspaceId, follows),
       sendQueuedNow: (scopeId, conversationId, queuedId, workspaceId) =>
         agents.sendNow(scopeId, conversationId, queuedId, canStartAgent, workspaceId),
       rewindConversation: (...args) => agents.rewind(...args),

@@ -1134,12 +1134,15 @@ export interface HostAPI {
   /**
    * Starts the oldest queued instruction of one of the owner's conversations that
    * is not running, or of the named conversation alone. Each conversation's queue
-   * waits only for its own run; null when nothing could start.
+   * waits only for its own run; null when nothing could start. `follows` says that
+   * nobody asked for it: it starts only behind a run that completed here, so a queue
+   * that waits for the person stays (ADR 020 D2).
    */
   startNextQueued(
     scopeId: string,
     conversationId?: string,
     workspaceId?: string,
+    follows?: boolean,
   ): Promise<string | null>;
   /**
    * Sends one queued instruction now (ADR 056): into the conversation's run in

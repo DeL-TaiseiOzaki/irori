@@ -26,6 +26,13 @@ import {
 import type { SourceRef } from '../domain/knowledge';
 import type { YourAi } from '../domain/you';
 import {
+  changeReading,
+  queueGoesOn,
+  readingOf,
+  unread,
+  type ReadingChange,
+} from '../domain/conversation-reading';
+import {
   appendConversationEvents,
   hasUnseen,
   isDamaged,
@@ -34,7 +41,6 @@ import {
   steeringAgents,
   trimConversation,
   withRequests,
-  type ConversationSummary,
   type QueuedMessage,
 } from '../domain/conversation';
 import { agentAccessLabel, agentAccessOptions, conversationAccess } from '../domain/agent-access';
@@ -337,17 +343,17 @@ export function AgentColumn({
   const [setupError, setSetupError] = useState('');
   useEffect(() => setSetupError(''), [you?.root]);
   const submitting = useRef(false);
-  const [events, setEvents] = useState<AgentEvent[]>([]);
-  // The conversation's own queue: it waits for that conversation's run alone.
-  const [queued, setQueued] = useState<QueuedMessage[]>([]);
-  // The access the conversation's last run used, as the host keeps it.
-  const [savedAccess, setSavedAccess] = useState<AgentAccess>();
+  // What was read of the conversation on show. Everything here that shows it or acts on it goes
+  // through these two, which name the conversation.
+  const of = [scopeId, ready, target?.id, workspaceId].join('\n');
+  const [latest, setReading] = useState(unread);
+  const reading = readingOf(latest, of);
+  const change = (of: string, update: ReadingChange) =>
+    setReading((all) => changeReading(all, of, update));
+  const { events, queued, omitted, editing, access: savedAccess, run: savedRun } = reading;
   // Every send keeps the conversation's own access, unless the person changes it;
   // the irori agent's is always full access (ADR 050 decision 2, amended).
   const access = conversationAccess(agent, accessChoice, savedAccess, preferredAccess, irori);
-  // The conversation's last run as the host keeps it: null before its first
-  // instruction, undefined while it is read.
-  const [savedRun, setSavedRun] = useState<ConversationSummary | null>();
   const last = (value?: string | null) =>
     savedRun === undefined ? undefined : { begun: !!savedRun, value };
   // Its model and level are its own, as its access is: what the person chose for
@@ -355,19 +361,8 @@ export function AgentColumn({
   const model = conversationRun(modelChoice, last(savedRun?.model), startWith.model) || undefined;
   const effort =
     conversationRun(effortChoice, last(savedRun?.effort), startWith.effort) || undefined;
-  const [queuePaused, setQueuePaused] = useState(false);
-  // A send to a paused queue, after 停止 or a failure, lets it go on once no run is
-  // under way, even when the stopped run is still ending (ADR 034).
-  const [resumeWanted, setResumeWanted] = useState(false);
-  const [conversationReady, setConversationReady] = useState(false);
-  const [conversationError, setConversationError] = useState('');
-  // Events kept in the conversation but not sent to the view, and lines that could not be read.
-  const [omitted, setOmitted] = useState({ earlier: 0, damaged: 0 });
   const [historyOpen, setHistoryOpen] = useState(false);
   const [referencePicker, setReferencePicker] = useState<{ doc?: Document }>();
-  // One of the person's messages being edited, to go on from before it (ADR 017 D6),
-  // with the draft it replaced in the composer.
-  const [editing, setEditing] = useState<{ eventId: string; draft: string; preamble?: string }>();
   const [retry, setRetry] = useState(0);
   // A conversation that could not be read while its vault's host was away is read
   // again once the host connects, as if 再試行 had been pressed. Only that moment
@@ -378,11 +373,9 @@ export function AgentColumn({
   useEffect(() => {
     const cameBack = hostConnected && !hostWasConnected.current;
     hostWasConnected.current = hostConnected;
-    if (cameBack && conversationError) setRetry((value) => value + 1);
-  }, [hostConnected, conversationError]);
-  // The events on show, as the effect below alone changes them, and those that
-  // arrived since they were last shown. The log takes a batch per frame.
-  const view = useRef<AgentEvent[]>([]);
+    if (cameBack && reading.error) setRetry((value) => value + 1);
+  }, [hostConnected, reading.error]);
+  // The events that arrived since the log last took them in, a batch per frame.
   const pending = useRef<AgentEvent[]>([]);
   const flushPending = useRef<() => void>(() => {});
   const hiddenNow = useRef(shared.hidden);
@@ -393,15 +386,13 @@ export function AgentColumn({
   const [noteOmitted, setNoteOmitted] = useState('');
   const runningNow = useRef(runningConversations);
   runningNow.current = runningConversations;
-  const targetNow = useRef(target);
-  targetNow.current = target;
   const shownRunning = !!target && runningConversations.has(target.id);
   const shownWaiting = !!target && shared.conversationWaiting(target.id);
   // A failed run stays failed until the conversation runs again or its card is closed.
   const boardStates = useConversationStates(shared.board);
   const queueHeld = useQueueHeld(shared.board);
   // Behind a run the queue goes on by itself, however the last one ended.
-  const held = queuePaused && !shownRunning;
+  const held = reading.held && !reading.resumed && !shownRunning;
   const shownState = shownWaiting
     ? 'waiting'
     : shownRunning
@@ -414,7 +405,7 @@ export function AgentColumn({
             : 'queued'
           : undefined;
   // Nothing has been said in the conversation on show: a new one can take its place.
-  const shownBlank = conversationReady && !events.length && !queued.length && !shownRunning;
+  const shownBlank = reading.ready && !events.length && !queued.length && !shownRunning;
   // The tabs and open history use the same list. Recheck on opening history too.
   const [listRevision, setListRevision] = useState(0);
   const rows = useResource(
@@ -584,35 +575,29 @@ export function AgentColumn({
   }, [shared.hidden]);
 
   // The conversation on show: read it, and follow its events.
-  const readKey = useRef<string>(undefined);
   useEffect(() => {
     let current = true;
     // The snapshot is on its way: events are held until it lands.
-    let reading = true;
+    let awaited = true;
     let frame: number | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const show = (next: AgentEvent[], dropped: number) => {
-      view.current = next;
-      setEvents(next);
-      if (dropped) setOmitted((value) => ({ ...value, earlier: value.earlier + dropped }));
-    };
     const flush = () => {
       if (frame !== undefined) cancelAnimationFrame(frame);
       clearTimeout(timer);
       frame = timer = undefined;
-      if (!current || reading || !pending.current.length) return;
+      if (!current || awaited || !pending.current.length) return;
       const batch = pending.current;
       pending.current = [];
-      const { events: next, dropped } = trimConversation(
-        appendConversationEvents(view.current, batch),
-      );
-      show(next, dropped);
+      change(of, ({ events, omitted }) => {
+        const { events: next, dropped } = trimConversation(appendConversationEvents(events, batch));
+        return { events: next, omitted: { ...omitted, earlier: omitted.earlier + dropped } };
+      });
     };
     // One state update per frame while the log is on show; nothing while the islands or
     // the window are hidden, where the batch waits to be taken in on return. A window
     // without frames (throttled in the background) still shows the batch within a moment.
     const schedule = () => {
-      if (frame !== undefined || reading || hiddenNow.current || document.hidden) return;
+      if (frame !== undefined || awaited || hiddenNow.current || document.hidden) return;
       frame = requestAnimationFrame(flush);
       timer = setTimeout(flush, 250);
     };
@@ -620,23 +605,11 @@ export function AgentColumn({
       if (!document.hidden) flush();
     };
     pending.current = [];
-    setConversationError('');
     // Read again (back from irori mode or the routines, or retried), the conversation stays
     // on show as it is until the new reading replaces it. Another one opens at its end.
-    const key = scopeId && ready && target ? `${scopeId}\n${target.id}\n${workspaceId}` : undefined;
-    const again = !!key && readKey.current === key;
-    readKey.current = key;
-    if (!again) {
-      view.current = [];
-      setEvents([]);
-      setQueued([]);
-      setEditing(undefined);
-      setSavedAccess(undefined);
-      setSavedRun(undefined);
-      setQueuePaused(true);
-      setResumeWanted(false);
-      setConversationReady(false);
-      setOmitted({ earlier: 0, damaged: 0 });
+    if (latest.of === of) change(of, { error: '' });
+    else {
+      setReading({ ...unread, of });
       followConversation.current = true;
     }
     if (scopeId && ready)
@@ -656,17 +629,28 @@ export function AgentColumn({
         // Events held while the snapshot was read join it, less what it already holds:
         // the host reads the history and then its native record before replying, so
         // some of them are in the snapshot and some arrived after its history was read.
-        const held = pending.current;
+        const arrived = pending.current;
         pending.current = [];
-        reading = false;
+        awaited = false;
         const { events: next, dropped } = trimConversation(
-          mergeHeldEvents(withRequests(value), held),
+          mergeHeldEvents(withRequests(value), arrived),
         );
-        view.current = next;
-        setEvents(next);
-        setQueued(value.queued);
-        setSavedAccess(value.access);
-        setSavedRun(value.summary ?? null);
+        const ended = arrived.filter((event) => event.type === 'done').at(-1);
+        change(of, {
+          ready: true,
+          events: next,
+          omitted: { earlier: value.earlier + dropped, damaged: value.damaged },
+          queued: value.queued,
+          access: value.access,
+          run: value.summary ?? null,
+          // Work queued behind the conversation's run goes on when it ends; a queue left
+          // without one (after a failure or a restart) waits for the person to resume it.
+          held: ended
+            ? ended.outcome !== 'completed'
+            : !value.activeRunId &&
+              !runningNow.current.has(target.id) &&
+              !shared.board.flowing().has(target.id),
+        });
         // One not begun keeps what it starts with now, whatever is chosen elsewhere later.
         if (!value.summary) onUnbegun(target.id);
         // Only the conversation holding the run knows the requests it waits on.
@@ -674,19 +658,8 @@ export function AgentColumn({
           shared.addRun(value.activeRunId, scopeId, target.id);
           shared.resetRequests(scopeId, value.activeRunId, value.requests);
         }
-        // Work queued behind the conversation's run goes on when it ends; a queue left
-        // without one (after a failure or a restart) waits for the person to resume it.
-        setQueuePaused(
-          !value.activeRunId &&
-            !runningNow.current.has(target.id) &&
-            !shared.board.flowing().has(target.id),
-        );
-        setOmitted({ earlier: value.earlier + dropped, damaged: value.damaged });
-        setConversationReady(true);
       })().catch((error) => {
-        if (!current) return;
-        setConversationReady(false);
-        setConversationError(errorText(error));
+        if (current) change(of, { ready: false, error: errorText(error) });
       });
     if (!target)
       return () => {
@@ -705,7 +678,7 @@ export function AgentColumn({
       schedule();
       // A run that failed or was stopped pauses the queue at once, hidden or not; one that
       // completed lets it go on, wherever it was started from.
-      if (incoming.type === 'done') setQueuePaused(incoming.outcome !== 'completed');
+      if (incoming.type === 'done') change(of, { held: incoming.outcome !== 'completed' });
     });
     return () => {
       current = false;
@@ -715,25 +688,25 @@ export function AgentColumn({
       document.removeEventListener('visibilitychange', shown);
       flushPending.current = () => {};
     };
-  }, [scopeId, ready, target?.id, workspaceId, shared.reload, retry]);
+  }, [of, shared.reload, retry]);
 
   /** Reads the queue again after a queued instruction started, leaving the log as it is. */
   async function refreshQueue() {
     if (!scopeId || !target) return;
-    const id = target.id;
-    const value = await host.agentConversation(scopeId, target.agent, id, workspaceId);
-    if (targetNow.current?.id === id) setQueued(value.queued);
+    const value = await host.agentConversation(scopeId, target.agent, target.id, workspaceId);
+    change(of, { queued: value.queued });
+    return value;
   }
   // The Overview changed this owner's queues.
   useEffect(() => {
     const signal = shared.queueSignal;
-    if (!signal.n || signal.scopeId !== scopeId || !conversationReady) return;
+    if (!signal.n || signal.scopeId !== scopeId || !reading.ready) return;
     void refreshQueue().catch(report);
   }, [shared.queueSignal.n]);
 
   /** Leaves a conversation's queue waiting until the person lets it go on. */
   function hold(conversationId: string) {
-    if (targetNow.current?.id === conversationId) setQueuePaused(true);
+    change(of, { held: true, resumed: false });
     shared.board.hold(conversationId);
   }
   /**
@@ -792,7 +765,7 @@ export function AgentColumn({
     !!scopeId &&
     ready &&
     !changingAgent &&
-    conversationReady &&
+    reading.ready &&
     composer.ready &&
     !composer.error &&
     !sending &&
@@ -812,7 +785,7 @@ export function AgentColumn({
       const draftRevision = composer.snapshot().record?.revision;
       if (!(await shared.saveFirst())) return;
       // Behind a run that goes on, the queue goes on by itself; otherwise this send lets it.
-      const resumes = queuePaused || !shownRunning;
+      const resumes = reading.held || !shownRunning;
       if (resumes && target) await onlyShown(target);
       // A handed task, edited, goes again with irori's words before it, as the CLI heard it first.
       const input = request(editing?.preamble ? editing.preamble + message : message);
@@ -822,29 +795,27 @@ export function AgentColumn({
       // followed leave the view, kept in the history (ADR 017 D6).
       if (editing && target) {
         await host.rewindConversation(scopeId, target.id, editing.eventId, workspaceId);
-        const at = view.current.findIndex((event) => event.id === editing.eventId);
-        if (at >= 0) {
-          view.current = view.current.slice(0, at);
-          setEvents(view.current);
-        }
-        setEditing(undefined);
+        change(of, ({ events }) => {
+          const at = events.findIndex((event) => event.id === editing.eventId);
+          return { editing: undefined, ...(at >= 0 && { events: events.slice(0, at) }) };
+        });
       }
       // Behind this conversation's run or its queue; its other conversations run beside it
       // (ADR 020). A queue left by a stop or a failure goes on with this send (ADR 034).
       if (shownRunning || queued.length) {
         const waiting = await host.queueAgentMessage(input);
-        setQueued(waiting);
-        shared.refreshConversations(scopeId);
         // One added just before this one was holds them both: the queue shows them.
-        if (resumes && !hasUnseen(waiting.slice(0, -1), queued)) setResumeWanted(true);
+        const goesOn = resumes && !hasUnseen(waiting.slice(0, -1), queued);
+        change(of, { queued: waiting, ...(goesOn && { resumed: true }) });
+        shared.refreshConversations(scopeId);
       } else {
-        setQueuePaused(false);
+        change(of, { held: false });
         followConversation.current = true;
         await shared
           .launch(scopeId, target?.id, () => host.start(input))
           .catch((error) => {
             // Refused, as when another window queued one just before: what waits stays held.
-            if (targetNow.current?.id === target?.id) setQueuePaused(true);
+            change(of, { held: true });
             throw error;
           });
       }
@@ -862,11 +833,8 @@ export function AgentColumn({
   /** Puts one of the person's messages back in the composer, to edit and send again. */
   function editMessage(event: AgentEvent) {
     if (!target || shownRunning || queued.length || sending) return;
-    setEditing((current) => ({
-      eventId: event.id!,
-      draft: current?.draft ?? composer.snapshot().text,
-      preamble: event.preamble,
-    }));
+    const draft = editing?.draft ?? composer.snapshot().text;
+    change(of, { editing: { eventId: event.id!, draft, preamble: event.preamble } });
     setPrompt(event.text);
     attachments.restore(event.attachments ?? []);
     requestAnimationFrame(() => {
@@ -880,7 +848,7 @@ export function AgentColumn({
     if (!editing) return;
     setPrompt(editing.draft);
     attachments.clear();
-    setEditing(undefined);
+    change(of, { editing: undefined });
   }
   /** Copies the conversation through the end of a run into a new one, opened beside it as a tab. */
   async function forkAt(event: AgentEvent) {
@@ -928,13 +896,13 @@ export function AgentColumn({
       let steered = false;
       await shared.launch(scopeId, conversationId, async () => {
         const sent = await host.sendQueuedNow(scopeId, conversationId, item.id, workspaceId);
-        if (targetNow.current?.id === conversationId) setQueued(sent.queued);
+        change(of, { queued: sent.queued });
         shared.refreshConversations(scopeId);
         steered = sent.steered;
         return sent.runId;
       });
       // The stop it took has paused the queue; a send lets the queue go on (ADR 034).
-      if (!steered && targetNow.current?.id === conversationId) setQueuePaused(false);
+      if (!steered) change(of, { held: false });
     } catch (error) {
       report(error);
     } finally {
@@ -950,7 +918,7 @@ export function AgentColumn({
     setSending(true);
     try {
       await onlyShown(target);
-      if (targetNow.current?.id === target.id) setQueuePaused(false);
+      change(of, { resumed: true });
     } catch (error) {
       report(error);
     } finally {
@@ -958,22 +926,15 @@ export function AgentColumn({
       setSending(false);
     }
   }
-  useEffect(() => {
-    if (!resumeWanted || shownRunning || !conversationReady) return;
-    setResumeWanted(false);
-    setQueuePaused(false);
-  }, [resumeWanted, shownRunning, conversationReady]);
+  const goesOn = queueGoesOn(reading, shownRunning);
   useEffect(() => {
     if (
+      !goesOn ||
       !scopeId ||
       !target ||
-      !conversationReady ||
-      shownRunning ||
       sending ||
       gitBusy ||
-      queuePaused ||
       shared.external ||
-      !queued.length ||
       submitting.current ||
       draining.current.has(target.id)
     )
@@ -986,10 +947,13 @@ export function AgentColumn({
       if (!(await shared.saveFirst())) return hold(conversationId);
       try {
         followConversation.current = true;
-        await shared.launch(scopeId, conversationId, () =>
-          host.startNextQueued(scopeId, conversationId),
+        change(of, { held: false, resumed: false });
+        const runId = await shared.launch(scopeId, conversationId, () =>
+          host.startNextQueued(scopeId, conversationId, workspaceId, goesOn === 'follows'),
         );
-        await refreshQueue();
+        const value = await refreshQueue();
+        // Nothing started, and no other window did: it waits for the person.
+        if (!runId && !value?.activeRunId) hold(conversationId);
       } catch (error) {
         hold(conversationId);
         report(error);
@@ -999,15 +963,7 @@ export function AgentColumn({
       draining.current.delete(conversationId);
       setSending(false);
     });
-  }, [
-    conversationReady,
-    shownRunning,
-    sending,
-    queued.length,
-    queuePaused,
-    shared.external,
-    gitBusy,
-  ]);
+  }, [of, goesOn, sending, shared.external, gitBusy]);
 
   const kind = irori ? 'irori agent' : vaultAgentName;
   // Each irori agent column is named apart, so its landmark is its own.
@@ -1106,7 +1062,7 @@ export function AgentColumn({
           <select
             aria-label={t('エージェント', 'Agent')}
             value={pendingAgent ?? agent}
-            disabled={sending || changingAgent || gitBusy || !conversationReady}
+            disabled={sending || changingAgent || gitBusy || !reading.ready}
             onChange={async (e) => {
               const next = e.target.value as AgentId;
               if (next === agent) return;
@@ -1248,7 +1204,7 @@ export function AgentColumn({
           })}
         </div>
       )}
-      {irori && ready && conversationReady && (
+      {irori && ready && reading.ready && (
         <label
           className="agent-picker work-center"
           title={
@@ -1287,7 +1243,7 @@ export function AgentColumn({
           {!centerLocked && <Icon name="chevronDown" size={12} className="agent-picker-caret" />}
         </label>
       )}
-      {irori && ready && conversationReady && center?.host && !centerLocked && (
+      {irori && ready && reading.ready && center?.host && !centerLocked && (
         <p className="hint">
           {t(
             `実行後にこの会話の作業ファイルを SSH ホスト「${center.host.name}」に同期します。`,
@@ -1337,11 +1293,10 @@ export function AgentColumn({
           )}
         </p>
       )}
-      {ready && !conversationReady && (
+      {ready && !reading.ready && (
         <div className="hint" role="status">
-          {conversationError ||
-            t('保存した会話を読み込んでいます…', 'Loading the saved conversation…')}
-          {conversationError && (
+          {reading.error || t('保存した会話を読み込んでいます…', 'Loading the saved conversation…')}
+          {reading.error && (
             <button onClick={() => setRetry((value) => value + 1)}>{t('再試行', 'Retry')}</button>
           )}
         </div>
@@ -1463,14 +1418,14 @@ export function AgentColumn({
           items={queued}
           held={held}
           busy={sending}
-          sendNowBlocked={gitBusy || shared.external || !conversationReady || !cliReady}
+          sendNowBlocked={gitBusy || shared.external || !reading.ready || !cliReady}
           onSendNow={(item) => void sendNow(item)}
           onCancel={(item) => {
             setSending(true);
             void host
               .removeQueuedMessage(target!.id, item.id)
               .then((remaining) => {
-                if (targetNow.current?.id === target?.id) setQueued(remaining);
+                change(of, { queued: remaining });
                 if (scopeId) shared.refreshConversations(scopeId);
               })
               .catch(report)
@@ -1653,7 +1608,7 @@ export function AgentColumn({
                 show={{ model: shown.model, access: shown.access || access === 'full-access' }}
                 disabled={sending || gitBusy}
                 // Chosen for the conversation on show, so not while another is coming.
-                accessDisabled={shownRunning || sending || gitBusy || !conversationReady}
+                accessDisabled={shownRunning || sending || gitBusy || !reading.ready}
                 // A running turn keeps the access it started with; the choice applies after it.
                 accessNote={
                   shownRunning
@@ -1674,7 +1629,7 @@ export function AgentColumn({
                   label={t('停止', 'Stop')}
                   icon={<span className="stop-mark" />}
                   onClick={() => {
-                    setQueuePaused(true);
+                    change(of, { held: true, resumed: false });
                     // This conversation's run alone; the owner's others go on.
                     void host.cancel(scopeId!, target?.id).catch(report);
                   }}
