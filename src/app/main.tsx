@@ -19,6 +19,7 @@ import {
   draftCount,
   keptDraft,
   sameDraft,
+  stillStored,
   unsavedDraft,
   type NoteDraft,
 } from '../domain/note-drafts';
@@ -315,6 +316,22 @@ type Leaving =
   | { kind: 'switch'; tab: WorkspaceTab }
   | { kind: 'close'; tabs: WorkspaceTab[]; scopes: string[]; conversations: string[] }
   | { kind: 'move'; tab: WorkspaceTab; at?: { x: number; y: number } };
+/**
+ * What this device was asked to keep of a note beside its file: a `draft`, or none. Until it
+ * has, or when it refused, it may hold any of `known`; what else it holds is another window's.
+ */
+type KeptDraft = {
+  draft: NoteDraft | undefined;
+  known: NoteDraft[];
+  done: Promise<unknown>;
+  state: 'asked' | 'stored' | 'refused';
+};
+const keptAs = (draft?: NoteDraft): KeptDraft => ({
+  draft,
+  known: draft ? [draft] : [],
+  done: Promise.resolve(),
+  state: 'stored',
+});
 /** A run in progress: its space, and its conversation once the host has placed it. */
 type LiveRun = { scopeId: string; conversationId?: string; workspaceId?: string };
 /** The AI chosen for each brain; a brain not chosen yet starts with the last choice. */
@@ -1640,7 +1657,7 @@ function App() {
   /** Start a fresh review when a document is opened, even when revisiting its path. */
   function load(next: Document, navigation?: Navigation, column?: string) {
     openingText.current = next.text;
-    kept.current = { draft: next.draft, done: Promise.resolve() };
+    kept.current = keptAs(next.draft);
     setChangesOpen(false);
     remakeEditor();
     showVersion({ ...next, draft: unsavedDraft(next.draft, next.text) });
@@ -1689,23 +1706,43 @@ function App() {
     // The stage's save state shows what this document is; the status bar stays quiet.
     setStatus('');
   }
-  // What this device was last asked to keep of the note on show beside its file, and when
-  // it has; undefined when that is not known.
-  const kept = useRef<{ draft: NoteDraft | undefined; done: Promise<void> }>(undefined);
+  // What was last asked for the note on show.
+  const kept = useRef<KeptDraft>(keptAs());
+  /** Asks the host to keep `draft`; it holds `words` until it has, and after a refusal. */
+  function keep<T>(
+    draft: NoteDraft | undefined,
+    words: NoteDraft | undefined,
+    send: (known: NoteDraft[]) => Promise<T>,
+  ) {
+    const { state, known: before, draft: refused } = kept.current;
+    const known = state === 'refused' ? before.filter((it) => it !== refused) : before;
+    const done = send(known);
+    const asked: KeptDraft = { ...keptAs(draft), done, state: 'asked' };
+    asked.known = words ? [...known, words] : known;
+    kept.current = asked;
+    done.then(
+      () => Object.assign(asked, keptAs(draft), { done }),
+      () => {
+        // It may hold the words all the same, in place of what was asked for since.
+        const last = kept.current;
+        last.state = 'refused';
+        if (words && last !== asked) last.known.push(words);
+      },
+    );
+    return done;
+  }
   /** Stores on this device what the note's file does not hold: `words`, over the drafts that wait. */
-  function storeDraft(words = current.current.buffer): Promise<void> {
+  function storeDraft(words = current.current.buffer): Promise<unknown> {
     const { doc, writtenOn } = current.current;
     if (!doc) return Promise.resolve();
     const draft = keptDraft(doc, words, writtenOn);
-    if (kept.current && sameDraft(draft, kept.current.draft)) return kept.current.done;
-    const hash = words === doc.text ? doc.hash : (writtenOn ?? doc.hash);
-    const asked = { draft, done: host.draft({ ...doc, text: words, hash }, doc.draft) };
-    kept.current = asked;
     // What could not be stored is asked for again with the next change.
-    asked.done.catch(() => {
-      if (kept.current === asked) kept.current = undefined;
-    });
-    return asked.done;
+    if (kept.current.state !== 'refused' && sameDraft(draft, kept.current.draft))
+      return kept.current.done;
+    const hash = words === doc.text ? doc.hash : (writtenOn ?? doc.hash);
+    return keep(draft, draft, (known) =>
+      host.draft({ ...doc, text: words, hash }, doc.draft, known),
+    );
   }
   /** Stores them as above; says so and is false when this device refuses. */
   async function keepDraft(words?: string) {
@@ -1875,6 +1912,8 @@ function App() {
     const now = current.current;
     if (!now.doc) return;
     try {
+      const { state } = kept.current;
+      const asked = state === 'stored' && kept.current;
       const disk = await host.read(now.doc.scopeId, now.doc.path);
       // A save begun meanwhile may be what this read found.
       if (saving.current && generation === reconciliation.current) return reconcile();
@@ -1903,7 +1942,14 @@ function App() {
         if (external || latest !== doc.text) {
           setBuffer(latest);
           setExternal(disk);
-        } else showVersion({ ...disk, draft: unsavedDraft(doc.draft, disk.text) });
+        } else {
+          // What was stored and is no longer was settled in another window.
+          const settled = asked === kept.current && !disk.readOnly;
+          // A note that could not be written may have come without the drafts it has.
+          const stored = doc.readOnly ? disk.draft : stillStored(doc.draft, disk.draft);
+          const waiting = settled ? stored : doc.draft;
+          showVersion({ ...disk, draft: unsavedDraft(waiting, disk.text) });
+        }
       }
     } catch (e) {
       if (
@@ -2103,10 +2149,12 @@ function App() {
     }
     // A knowledge page names the person as its last change (ADR 015).
     if (text !== base.text) text = editor.current?.stamp?.() ?? text;
+    const words = keptDraft({ ...base, draft: waiting }, text);
     const operation = (async () => {
       try {
-        kept.current = { draft: waiting, done: Promise.resolve() };
-        const saved = await host.save({ ...base, text }, waiting);
+        const saved = await keep(waiting, words, (known) =>
+          host.save({ ...base, text }, waiting, known),
+        );
         if (
           current.current.doc?.scopeId === saved.scopeId &&
           current.current.doc?.path === saved.path
@@ -2129,9 +2177,7 @@ function App() {
         }
         return true;
       } catch (e) {
-        // The words stay on this device as the host wrote them, over what waited.
-        kept.current = undefined;
-        // What was typed since that save began goes over them again.
+        // What was typed since that save began goes over its words again.
         void keepDraft(editor.current?.getText());
         // A change on disk shows as the conflict bar, which the reread below brings.
         if (!/^CONFLICT:/.test(errorText(e))) reportNote(e, 'save');

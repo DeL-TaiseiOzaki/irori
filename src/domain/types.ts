@@ -998,12 +998,22 @@ export interface HostAPI {
   /** Forgets a preview `htmlPreview` made, once it is no longer shown. */
   closeHtmlPreview(slot: string): Promise<void>;
   /** Saves over `doc.hash`; the drafts that wait beside it (`waiting`) stay on this device. */
-  save(doc: Document, waiting?: import('./note-drafts').NoteDraft): Promise<Document>;
+  save(
+    doc: Document,
+    waiting?: import('./note-drafts').NoteDraft,
+    known?: import('./note-drafts').NoteDraft[],
+  ): Promise<Document>;
   /**
    * Keeps `doc.text` on this device as the draft on `doc.hash`, over the drafts that wait
-   * (`waiting`); that version's own text leaves only those.
+   * (`waiting`); that version's own text leaves only those. They take the place of all that
+   * this window kept of the note before (`known`): what is stored beyond it is another
+   * window's, and stays, as it does over a save.
    */
-  draft(doc: Document, waiting?: import('./note-drafts').NoteDraft): Promise<void>;
+  draft(
+    doc: Document,
+    waiting?: import('./note-drafts').NoteDraft,
+    known?: import('./note-drafts').NoteDraft[],
+  ): Promise<void>;
   /** A new note; with `type`, a page of that declared type with its frontmatter (ADR 015 D6). */
   createNote(scopeId: string, name: string, directory?: string, type?: string): Promise<Document>;
   /** Editable note destinations and the version of `.irori/notes.json`, or null when absent. */

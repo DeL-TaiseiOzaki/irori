@@ -222,6 +222,39 @@ test('A draft set aside outlives later edits, saves and a restart until it is le
   assert.equal(await kept(), undefined);
 });
 
+test('What another window keeps of the same note stays until that window lets it go', async (t) => {
+  const { base, files } = await fixture(t);
+  const space = await add(base, files, 'draft KB');
+  const note = await files.createNote(space.scopeId, 'windows');
+  const kept = async () => (await files.read(space.scopeId, note.path)).draft;
+  const aside = { text: 'Set aside in one.\n', baseHash: hash('An earlier version\n') };
+  await files.draft(note, aside, []);
+  // The other window, which knows nothing of it, types, goes on typing and saves.
+  const typing = (text: string) => ({ text: `${note.text}${text}`, baseHash: note.hash });
+  const half = typing('Ty');
+  await files.draft({ ...note, text: half.text }, undefined, []);
+  assert.deepEqual(await kept(), { ...half, earlier: aside });
+  const whole = typing('Typed.\n');
+  await files.draft({ ...note, text: whole.text }, undefined, [half]);
+  assert.deepEqual(await kept(), { ...whole, earlier: aside });
+  const saved = await files.save({ ...note, text: whole.text }, 'editor', undefined, [whole]);
+  assert.deepEqual(saved.draft, aside);
+  // A save that is refused keeps its words over both.
+  await writeFile(path.join(space.root, note.path), '# Changed outside\n');
+  const refused = { text: 'Typed on.\n', baseHash: saved.hash };
+  await assert.rejects(
+    files.save({ ...saved, text: refused.text }, 'editor', undefined, []),
+    /CONFLICT/,
+  );
+  assert.deepEqual(await kept(), { ...refused, earlier: aside });
+  // Each window gives up its own.
+  const disk = await files.read(space.scopeId, note.path);
+  await files.draft(disk, undefined, [aside]);
+  assert.deepEqual(await kept(), refused);
+  await files.draft(disk, undefined, [refused]);
+  assert.equal(await kept(), undefined);
+});
+
 test('A refused save keeps the words over the drafts that wait', async (t) => {
   const { base, files } = await fixture(t);
   const space = await add(base, files, 'draft KB');

@@ -64,7 +64,7 @@ import {
   type NoteRef,
   type TrashedNote,
 } from '../domain/note-operations';
-import { noteDraft, unsavedDraft, type NoteDraft } from '../domain/note-drafts';
+import { noteDraft, overOthers, unsavedDraft, type NoteDraft } from '../domain/note-drafts';
 import { defaultNoteDirectory, notesDeclarationFile } from '../domain/notes';
 import {
   defaultKnowledgeFolder,
@@ -1313,30 +1313,36 @@ export class FileService {
   }
   /**
    * Keeps the editor's text on this device, over the drafts that wait to be restored or
-   * discarded (`waiting`); text back to the version it is on leaves only those.
+   * discarded (`waiting`); text back to the version it is on leaves only those. Drafts
+   * beyond what the sender says it `known`ly kept before are another window's, and stay.
    */
-  async draft(doc: Document, waiting?: NoteDraft) {
+  async draft(doc: Document, waiting?: NoteDraft, known?: NoteDraft[]) {
     return this.queue.run(() =>
-      this.keepDraft(doc, hash(doc.text) === doc.hash ? waiting : draftOn(doc, waiting)),
+      this.keepDraft(doc, hash(doc.text) === doc.hash ? waiting : draftOn(doc, waiting), known),
     );
   }
-  private async keepDraft(doc: Document, draft: NoteDraft | undefined) {
+  private async keepDraft(doc: Document, draft: NoteDraft | undefined, known?: NoteDraft[]) {
     this.get(doc.scopeId);
     pathInside(doc.path);
-    if (draft) await writeLocalJson(this.draftPath(doc), draft);
+    const kept = known ? overOthers(draft, await this.readDraft(doc), known) : draft;
+    if (kept) await writeLocalJson(this.draftPath(doc), kept);
     else await fs.rm(this.draftPath(doc), { force: true });
   }
   /**
    * Writes a document over the version it was read at. Its text is a draft until the file
-   * holds it; the drafts that wait beside it (`waiting`) stay after that too.
+   * holds it; the drafts that wait beside it (`waiting`) stay after that too, and so do
+   * another window's, as in `draft`.
    */
   async save(
     doc: Document,
     source: 'editor' | 'relink' = 'editor',
     waiting?: NoteDraft,
+    known?: NoteDraft[],
   ): Promise<Document> {
     return this.queue.run(async () => {
       editableText(doc.text);
+      const words = draftOn(doc, waiting);
+      const saved = () => this.keepDraft(doc, waiting, known && [...known, words]);
       if (classify(this.get(doc.scopeId), doc.path) === 'contents') {
         if (source === 'relink') throw readOnlyNote(false);
         if (!this.cloud?.write)
@@ -1345,14 +1351,14 @@ export class FileService {
           );
         // A Drive file is written in place by the cloud service; the draft stays
         // until the file holds the text.
-        await this.keepDraft(doc, draftOn(doc, waiting));
+        await this.keepDraft(doc, words, known);
         await this.cloud.write(doc);
-        await this.keepDraft(doc, waiting);
+        await saved();
         return this.read(doc.scopeId, doc.path);
       }
       // Automatic rewrites must never create a recovery draft or replace one
       // the editor queued between the link scan and this save.
-      if (source === 'editor') await this.keepDraft(doc, draftOn(doc, waiting));
+      if (source === 'editor') await this.keepDraft(doc, words, known);
       else
         for (let draft = await this.readDraft(doc); draft; draft = draft.earlier)
           if (hash(draft.text) !== doc.hash) throw Error('Unsaved text');
@@ -1388,7 +1394,7 @@ export class FileService {
           );
         });
       }
-      await this.keepDraft(doc, waiting);
+      await saved();
       return this.read(doc.scopeId, doc.path);
     });
   }

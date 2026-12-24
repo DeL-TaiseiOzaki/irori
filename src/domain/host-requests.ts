@@ -361,8 +361,8 @@ export const hostArguments = {
   previewBytes: z.tuple([id, path]),
   htmlPreview: z.tuple([id, path, text, z.string().min(1).max(64)]),
   closeHtmlPreview: z.tuple([z.string().min(1).max(64)]),
-  save: z.tuple([document, noteDraft.optional()]),
-  draft: z.tuple([document, noteDraft.optional()]),
+  save: z.tuple([document, noteDraft.optional(), z.array(noteDraft).optional()]),
+  draft: z.tuple([document, noteDraft.optional(), z.array(noteDraft).optional()]),
   createNote: z.tuple([
     id,
     z.string().max(120),

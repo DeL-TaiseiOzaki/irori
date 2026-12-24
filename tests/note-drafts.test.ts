@@ -5,7 +5,9 @@ import {
   draftCount,
   keptDraft,
   noteDraft,
+  overOthers,
   sameDraft,
+  stillStored,
   unsavedDraft,
   type NoteDraft,
 } from '../src/domain/note-drafts';
@@ -53,6 +55,29 @@ test('Two lists of drafts are the same when each draft is', () => {
   assert.deepEqual([undefined, aside, list].map(draftCount), [0, 1, 2]);
 });
 
+test('What another window keeps of the note stays under what this one keeps, and what it knew of goes', () => {
+  const other: NoteDraft = { text: 'in another window', baseHash: 'first' };
+  const typed: NoteDraft = { text: 'typ', baseHash: 'second' };
+  const stored = { ...typed, earlier: { ...aside, earlier: other } };
+  const typing = keptDraft(note, 'typing');
+  assert.deepEqual(overOthers(typing, stored, [typed]), {
+    ...typing,
+    earlier: { ...aside, earlier: other },
+  });
+  assert.deepEqual(overOthers(undefined, stored, [{ ...typed, earlier: aside }]), other);
+  assert.deepEqual(overOthers(undefined, stored, []), stored);
+  assert.equal(overOthers(undefined, undefined, [typed]), undefined);
+  // The same words on another version are another draft.
+  assert.deepEqual(overOthers(aside, { ...aside, baseHash: 'second' }, []), {
+    ...aside,
+    earlier: { ...aside, baseHash: 'second' },
+  });
+  // One that another window settled no longer waits in this one.
+  assert.deepEqual(stillStored({ ...other, earlier: aside }, stored), { ...other, earlier: aside });
+  assert.deepEqual(stillStored({ ...other, earlier: aside }, other), other);
+  assert.equal(stillStored(aside, undefined), undefined);
+});
+
 test('The host takes the drafts that wait beside a save or a draft, and one stored before they could', () => {
   const scopeId = '00000000-0000-4000-8000-000000000000';
   const document = { scopeId, path: 'note.md', text: 'typing', hash: 'a'.repeat(64) };
@@ -65,6 +90,7 @@ test('The host takes the drafts that wait beside a save or a draft, and one stor
       hostArguments[method].safeParse([document, { ...aside, earlier: { text: 1 } }]).success,
       false,
     );
+    assert.deepEqual(hostArguments[method].parse([document, undefined, [aside]])[2], [aside]);
   }
   assert.deepEqual(noteDraft.parse({ text: 'older irori', baseHash: 'first' }), {
     text: 'older irori',
