@@ -110,7 +110,7 @@ test('a Codex command reads as its command, its output and its exit code', () =>
   assert.equal(stepView(call).output, undefined);
 });
 
-test('another CLI step is shown as it came', () => {
+test('a Claude Code step says its call in words, and one irori does not know is shown as it came', () => {
   const call = tool({
     text: 'Bash',
     call: 'c2',
@@ -120,11 +120,60 @@ test('another CLI step is shown as it came', () => {
   assert.deepEqual(stepView(call, result), {
     verb: 'Bash',
     target: 'ls',
-    call: call.details,
+    call: 'ls\n\nList',
     output: 'a.md\nb.md',
     failed: false,
     awaits: true,
   });
+  /** A call as its row and its opened step show it. */
+  const shown = (input: object, details = JSON.stringify(input)) => {
+    const { target, path, call } = stepView(tool({ agent: 'claude', details }));
+    return [target, !!path, call];
+  };
+  assert.deepEqual(shown({ file_path: '/v/a.md', offset: 10, limit: 5 }), [
+    '/v/a.md',
+    true,
+    '/v/a.md\n\noffset: 10\nlimit: 5',
+  ]);
+  assert.deepEqual(shown({ file_path: '/v/a.md', old_string: 'a', new_string: 'b\nc' }), [
+    '/v/a.md',
+    true,
+    '/v/a.md\n\n- a\n+ b\n+ c',
+  ]);
+  // What it looks for tells a search apart, before the folder it looks in.
+  assert.deepEqual(shown({ pattern: 'cache', path: '/v/wiki', output_mode: 'content' }), [
+    'cache',
+    false,
+    'cache\n/v/wiki\n\noutput_mode: content',
+  ]);
+  assert.deepEqual(shown({ query: 'prompt caching' }), ['prompt caching', false, 'prompt caching']);
+  assert.deepEqual(
+    shown({
+      description: 'Find links',
+      prompt: 'Read wiki/.\nList them.',
+      subagent_type: 'Explore',
+    }),
+    ['Find links', false, 'Find links\n\nRead wiki/.\nList them.\n\nsubagent_type: Explore'],
+  );
+  const [doing, , list] = shown({
+    todos: [
+      { content: 'Read', status: 'completed', activeForm: 'Reading' },
+      { content: 'Write', status: 'in_progress', activeForm: 'Writing the note' },
+      { content: 'Check', status: 'pending', activeForm: 'Checking' },
+    ],
+  });
+  assert.equal(doing, 'Writing the note');
+  assert.match(String(list), /^(完了|Done): Read\n(作業中|Doing): Write\n(これから|To do): Check$/);
+  // An input that names nothing irori knows, or holds more than these words can say.
+  for (const input of [{ skill: 'review' }, { path: 'a.md', data: { rows: [1] } }, {}])
+    assert.equal(shown(input)[2], JSON.stringify(input));
+  // A long write a view got the first part of still names its file.
+  const long = JSON.stringify({ file_path: '/v/b.md', content: 'x'.repeat(20000) }).slice(0, 16000);
+  assert.deepEqual(shown({}, long).slice(0, 2), ['/v/b.md', true]);
+  assert.match(String(shown({}, long)[2]), /^\/v\/b\.md\n\nxxx/);
+  // Known by its result alone, a step has no call to put in words.
+  const alone = tool({ result: true, details: '{"path":"a.md"}' });
+  assert.equal(stepView(alone).call, '{"path":"a.md"}');
   // A step without a call id is never waited on.
   assert.equal(stepView(tool({ text: 'Read', details: '{}' })).awaits, false);
 });
@@ -163,6 +212,7 @@ test('an Antigravity CLI step reads as Claude Code’s, its call and what came b
   assert.deepEqual(stepView(read, done), {
     verb: 'Read',
     target: '/vault/note.md',
+    path: true,
     call: '/vault/note.md',
     output: '1 lines',
     failed: false,
@@ -234,6 +284,30 @@ test('an Antigravity CLI step reads as Claude Code’s, its call and what came b
     tool({ text: 'search_web', details: info('search_web', { query: 'prompt caching' }) }),
   );
   assert.deepEqual([search.verb, search.target], ['WebSearch', 'prompt caching']);
+  // The sub-agents it launches, which it reports without a tool's name: their roles, or the
+  // first line of what they are asked, and opened, that as text.
+  const launch = stepView(
+    tool({
+      agent: 'antigravity',
+      text: 'invoke_subagent',
+      call: 'step-4',
+      details: JSON.stringify({
+        subagents: [
+          { type_name: 'research', role: 'Note Reader', initial_prompt: 'Read note.md.\nReport.' },
+          { type_name: 'general', initial_prompt: 'Check the links\nand report' },
+        ],
+      }),
+    }),
+  );
+  assert.deepEqual(
+    [launch.verb, launch.target, launch.call],
+    [
+      'Task',
+      'Note Reader · Check the links',
+      'Note Reader\n\nRead note.md.\nReport.\n\nsubagent_type: research\n\n' +
+        'Check the links\nand report\n\nsubagent_type: general',
+    ],
+  );
   // A tool without a counterpart keeps its name, and shows what it was given.
   const other = stepView(
     tool({ text: 'browser_click', details: info('browser_click', { Selector: '#go' }) }),

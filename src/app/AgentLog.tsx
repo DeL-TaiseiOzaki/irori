@@ -13,6 +13,8 @@ import {
 import type { AgentAnswers, AgentEvent, Question, RequestDecision, Space } from '../domain/types';
 import { answerSummary, questionsAnswered } from '../domain/questions';
 import { stepView } from '../domain/agent-steps';
+import { cutJson, inputTarget } from '../domain/event-target';
+import { pathsInside } from '../domain/path-links';
 import { MessageAttachments } from './Attachments';
 import { agentNames } from '../domain/types';
 import {
@@ -29,7 +31,7 @@ import { Button } from './controls';
 import { sendOnEnter } from './display';
 import { BrainTile } from './BrainTile';
 import { useLanguage } from './useLanguage';
-import { PathBase } from './path-links';
+import { PathBase, useBaseFolder } from './path-links';
 
 const host = window.irori;
 // A reply is Markdown, but its renderer is the heaviest thing a session that
@@ -243,14 +245,14 @@ function decisionWords(decision?: RequestDecision) {
 }
 
 /**
- * The lines of a list a request is about, the files of a patch or what an access request
- * grants; undefined for a command, which its folder or its other fields follow.
+ * Whether a request is about its files or its grants, a line each, rather than a command,
+ * which its folder or its other fields follow in the details.
  */
-function listLines({ details }: AgentEvent, about: string) {
-  return about.includes('\n') && (details === about || details?.startsWith(`${about}\n\n`))
-    ? about.split('\n').map((line, index) => <span key={index}>{line}</span>)
-    : undefined;
-}
+const isList = ({ details }: AgentEvent, about: string) =>
+  details === about || !!details?.startsWith(`${about}\n\n`);
+/** Several files or grants, a line each. */
+const listLines = (about: string) =>
+  about.split('\n').map((line, index) => <span key={index}>{line}</span>);
 
 /** A permission or a question from a run, answered here or wherever else it shows. */
 export function AgentRequest({
@@ -275,6 +277,7 @@ export function AgentRequest({
   const actions = useRef<HTMLDivElement>(null);
   const questions = event.questions;
   const target = event.target ?? eventTarget(event.details);
+  const base = useBaseFolder();
   async function reply(allow: boolean, answers?: AgentAnswers) {
     if (sending) return;
     setSending(true);
@@ -297,7 +300,10 @@ export function AgentRequest({
     const decision = end?.decision;
     // A permission names its file or command; a question, the answer given.
     const about = end?.target ?? (decision === 'answered' || decision === 'declined' ? '' : target);
-    const list = listLines(event, about);
+    const files = isList(event, about) || inputTarget(cutJson(event.details ?? '')).path;
+    // Its files as the steps name them; a command of several lines stays one line here.
+    const words = files ? pathsInside(about, brain?.root ?? base) : about.replaceAll('\n', ' · ');
+    const list = files && about.includes('\n');
     return (
       <div className="request resolved">
         <Icon
@@ -314,12 +320,13 @@ export function AgentRequest({
         {about && (
           <span
             className={
-              list ? 'mono request-list' : questions || decision === 'answered' ? undefined : 'mono'
+              questions || decision === 'answered'
+                ? undefined
+                : `mono ${list ? 'request-list' : files ? 'path' : ''}`
             }
             title={about}
           >
-            {/* A command of several lines stays one line here. */}
-            {list ?? about.replaceAll('\n', ' · ')}
+            {list ? listLines(words) : files ? <bdi dir="ltr">{words}</bdi> : words}
           </span>
         )}
       </div>
@@ -333,7 +340,7 @@ export function AgentRequest({
         ? event.details.slice(target.length + 1).trimStart()
         : event.details
       : undefined;
-  const list = target ? listLines(event, target) : undefined;
+  const list = target.includes('\n') && isList(event, target);
   const answers = questions ? draftAnswers(questions, drafts) : undefined;
   const answerable = !!questions && questionsAnswered(questions, answers!);
   // One question with one choice to make is answered by making it, as in Claude Code.
@@ -363,7 +370,9 @@ export function AgentRequest({
         {event.text}
       </strong>
       {target && (
-        <div className={`request-target ${list ? 'request-list' : ''}`}>{list ?? target}</div>
+        <div className={`request-target ${list ? 'request-list' : ''}`}>
+          {list ? listLines(target) : target}
+        </div>
       )}
       {questions?.map((q, index) => (
         <QuestionField
@@ -429,7 +438,11 @@ const Step = memo(function Step({
   brain?: Space;
 }) {
   useLanguage();
+  const base = useBaseFolder();
   const view = useMemo(() => stepView(event, result), [event, result]);
+  const target = view.path ? pathsInside(view.target, brain?.root ?? base) : view.target;
+  // Cut, one path keeps its end, the file's name; several keep the first.
+  const one = view.path && !target.includes(' · ');
   // Done once its result came: a step that failed, or that its run ended before, is not.
   const pending = view.awaits && !result;
   const taking = running || (pending && active);
@@ -447,7 +460,11 @@ const Step = memo(function Step({
         />
         {brain && <BrainTile space={brain} size={14} className="step-brain" />}
         <span className="step-verb">{view.verb}</span>
-        {view.target && <span className="step-target">{view.target}</span>}
+        {view.target && (
+          <span className={`step-target ${one ? 'path' : ''}`} title={view.target}>
+            {one ? <bdi dir="ltr">{target}</bdi> : target}
+          </span>
+        )}
       </summary>
       {view.call && <pre>{view.call}</pre>}
       {(result || view.output !== undefined || exit) && (

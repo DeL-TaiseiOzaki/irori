@@ -99,6 +99,10 @@ try {
       await page.getByLabel('エージェントへの指示').fill('ordinary request');
       await page.getByRole('button', { name: '送信', exact: true }).click();
       await expect(page.locator('.message.done').last()).toContainText('完了');
+      // A step names its file as the vault does, with its whole path on hover.
+      const step = page.locator('.step', { hasText: 'Read' }).last().locator('.step-target');
+      await expect(step).toHaveText('note.md');
+      await expect(step).toHaveAttribute('title', path.join(root, 'note.md'));
       continue;
     }
     await page.getByLabel('エージェントへの指示').fill('dialog');

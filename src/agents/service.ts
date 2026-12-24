@@ -23,7 +23,7 @@ import type {
   StartRun,
 } from '../domain/types';
 import { changeDiffs, changedFiles, codexStepName } from '../domain/agent-steps';
-import { eventTarget } from '../domain/event-target';
+import { askedTarget } from '../domain/event-target';
 import type { EffortLevel, SDKUserMessage, Settings } from '@anthropic-ai/claude-agent-sdk';
 import { promises as fs } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -1339,7 +1339,7 @@ export class AgentService {
     const withdraw = () => this.close(requestId, { allow: false }, 'unanswered');
     const json = typeof details === 'string' ? undefined : JSON.stringify(details, null, 2);
     const shown = typeof details === 'string' ? details : json;
-    const target = questions ? undefined : extra.target || eventTarget(json) || undefined;
+    const target = questions ? undefined : extra.target || askedTarget(json) || undefined;
     return new Promise<Reply>((resolve) => {
       // Registered before it is published, since an answer can arrive at once.
       const pending: PendingRequest = { run, questions, target, reply: resolve };

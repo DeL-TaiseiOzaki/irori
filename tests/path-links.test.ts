@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { endsWithWritten, locatePath, pathCandidates, writtenPath } from '../src/domain/path-links';
+import {
+  endsWithWritten,
+  locatePath,
+  pathCandidates,
+  pathsInside,
+  writtenPath,
+} from '../src/domain/path-links';
 import { lineTarget, sourceMatch } from '../src/editor/search-navigation';
 
 const roots = [
@@ -227,4 +233,20 @@ test('a name, or the tail of a path, matches a file whose path ends with it', ()
   assert.equal(endsWithWritten('topic.md', './topic.md'), true);
   assert.equal(endsWithWritten('wiki/my-topic.md', 'topic.md'), false);
   assert.equal(endsWithWritten('wiki/topic.md', '../topic.md'), false);
+});
+
+test("a target's paths read from their vault's folder, and any other stays whole", () => {
+  const root = '/home/me/vaults/notes';
+  assert.equal(pathsInside(`${root}/wiki/a.md`, root), 'wiki/a.md');
+  assert.equal(pathsInside(`${root}/wiki/a.md`), `${root}/wiki/a.md`);
+  // A folder whose name only starts alike is another one.
+  assert.equal(
+    pathsInside('/home/me/vaults/notes-work/a.md', root),
+    '/home/me/vaults/notes-work/a.md',
+  );
+  assert.equal(pathsInside('C:\\Users\\me\\Vault\\a.md', 'C:\\Users\\me\\Vault'), 'a.md');
+  assert.equal(
+    pathsInside(`${root}/a.md\nDelete: ${root}/b: c.md\nMove: ${root}/d.md → /srv/d.md`, root),
+    'a.md\nDelete: b: c.md\nMove: d.md → /srv/d.md',
+  );
 });

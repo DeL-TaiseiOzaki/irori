@@ -1,83 +1,15 @@
 // Kept apart from agent-log, like event-target, so other views can read a step without zod.
 import { hookTool } from '../agents/tool-names';
-import { eventTarget } from './event-target';
+import { cutJson, inputTarget, type Target } from './event-target';
 import { t } from './i18n';
 import type { AgentEvent, AgentId } from './types';
 
+export { cutJson };
 type Item = Record<string, unknown>;
 const isItem = (value: unknown): value is Item =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
 const items = (value: unknown) => (Array.isArray(value) ? value.filter(isItem) : []);
-
-/**
- * JSON that a view may have been given cut short, since a view gets the first part of
- * a step's details: the whole value, or what came of an object, closed at the cut. A
- * string cut short keeps what came of it, and a key cut short is left out.
- */
-export function cutJson(json: string): unknown {
-  try {
-    return JSON.parse(json);
-  } catch {
-    if (!json.trimStart().startsWith('{')) return undefined;
-  }
-  const open: string[] = [];
-  const closers = () =>
-    open
-      .map((bracket) => (bracket === '{' ? '}' : ']'))
-      .reverse()
-      .join('');
-  // Where the text could end with its objects and arrays closed: after a value or an opener.
-  let safe = 0;
-  let safeClosers = '';
-  const mark = (at: number) => {
-    safe = at;
-    safeClosers = closers();
-  };
-  let inString = false;
-  let isKey = false;
-  let expectKey = false;
-  for (let index = 0; index < json.length; index++) {
-    const char = json[index];
-    if (inString) {
-      if (char === '\\') index++;
-      else if (char === '"') {
-        inString = false;
-        if (!isKey) mark(index + 1);
-      }
-      continue;
-    }
-    if (char === '"') {
-      inString = true;
-      isKey = expectKey && open.at(-1) === '{';
-    } else if (char === '{' || char === '[') {
-      open.push(char);
-      expectKey = char === '{';
-      mark(index + 1);
-    } else if (char === '}' || char === ']') {
-      open.pop();
-      expectKey = false;
-      mark(index + 1);
-    } else if (char === ',') {
-      mark(index);
-      expectKey = open.at(-1) === '{';
-    } else if (char === ':') expectKey = false;
-  }
-  const tries = [json.slice(0, safe) + safeClosers];
-  if (inString && !isKey) {
-    // A string value cut short: what came of it, without half an escape.
-    const head = json.replace(/\\u[0-9a-fA-F]{0,3}$/, '');
-    const slashes = /\\*$/.exec(head)![0].length;
-    tries.unshift(head.slice(0, head.length - (slashes % 2)) + '"' + closers());
-  }
-  for (const attempt of tries)
-    try {
-      return JSON.parse(attempt);
-    } catch {
-      // The next way of closing it.
-    }
-  return undefined;
-}
 
 /** The items a Codex turn reports, by the type its app server gives them. */
 const codexTypes = new Set([
@@ -123,6 +55,8 @@ export function codexItem(details?: string): Item | undefined {
 const kindOf = (change: Item) =>
   text(change.kind) ?? (isItem(change.kind) ? text(change.kind.type) : undefined);
 
+const movedTo = (change: Item) => (isItem(change.kind) ? text(change.kind.move_path) : undefined);
+
 /**
  * What a Codex change does to a file, as a line: its path, and, when it is not a plain
  * edit, what happens to it. A move names both places, and a kind irori does not know
@@ -130,7 +64,7 @@ const kindOf = (change: Item) =>
  */
 function changeLine(change: Item) {
   const path = text(change.path) ?? JSON.stringify(change);
-  const to = isItem(change.kind) ? text(change.kind.move_path) : undefined;
+  const to = movedTo(change);
   if (to) return t(`移動: ${path} → ${to}`, `Move: ${path} → ${to}`);
   const kind = kindOf(change);
   if (kind === 'add') return t(`作成: ${path}`, `Create: ${path}`);
@@ -196,25 +130,31 @@ const pretty = (value: unknown) =>
     : JSON.stringify(value, null, 2);
 
 /** What a Codex item is about, as a step's target names it. */
-function codexTarget(item: Item) {
+function codexTarget(item: Item): Target {
   switch (item.type) {
     case 'commandExecution':
-      return commandOf(item) ?? '';
+      return { text: commandOf(item) ?? '' };
     case 'fileChange':
-      return text(items(item.changes)[0]?.path) ?? '';
+      return {
+        text: items(item.changes)
+          .map((change) => [text(change.path), movedTo(change)].filter(Boolean).join(' → '))
+          .filter(Boolean)
+          .join(' · '),
+        path: true,
+      };
     case 'mcpToolCall':
     case 'dynamicToolCall':
-      return item.arguments === undefined ? '' : eventTarget(JSON.stringify(item.arguments));
+      return inputTarget(item.arguments);
     case 'webSearch':
-      return text(item.query) ?? '';
+      return { text: text(item.query) ?? '' };
     case 'imageView':
-      return text(item.path) ?? '';
+      return { text: text(item.path) ?? '', path: true };
     case 'collabAgentToolCall':
-      return firstLine(item.prompt) ?? '';
+      return { text: firstLine(item.prompt) ?? '' };
     case 'subAgentActivity':
-      return text(item.agentPath)?.split('/').pop() ?? '';
+      return { text: text(item.agentPath)?.split('/').pop() ?? '' };
   }
-  return '';
+  return { text: '' };
 }
 
 /** A Codex call in words: the command, the files, the query, or what it was given. */
@@ -277,33 +217,71 @@ function antigravityInfo(details?: string): Item | undefined {
     : undefined;
 }
 
+/** The items of a to-do list as a line each, with how far each is. */
+function todoLines(value: unknown) {
+  const words = (status: unknown) =>
+    status === 'completed'
+      ? t('完了', 'Done')
+      : status === 'in_progress'
+        ? t('作業中', 'Doing')
+        : t('これから', 'To do');
+  return items(value).map((todo) => `${words(todo.status)}: ${text(todo.content) ?? ''}`);
+}
+
 /**
  * A call in Claude Code's shape, in words rather than keys: the command, file, pattern or
- * query it names, then what it writes, an edit as the lines it takes out and puts in.
- * One that names none of these is shown as given.
+ * query it names, then what it writes or asks, an edit as the lines it takes out and puts
+ * in, and what else it sets. One that names none of these, or gives what these words would
+ * leave out, is undefined: it is shown as given.
  */
-function callText(input: Item) {
+function callText(input: Item): string | undefined {
+  const rest = { ...input };
+  const take = (key: string) => {
+    const value = text(rest[key]);
+    if (value !== undefined) delete rest[key];
+    return value;
+  };
   const named = [
-    input.command,
-    input.file_path,
-    input.pattern,
-    input.path,
-    input.glob,
-    input.query,
-    input.url,
+    'command',
+    'file_path',
+    'filePath',
+    'notebook_path',
+    'pattern',
+    'path',
+    'glob',
+    'query',
+    'url',
   ]
-    .map(text)
+    .map(take)
     .filter(Boolean);
-  const lines = (value: unknown, mark: string) =>
-    text(value)
-      ?.split('\n')
-      .map((line) => `${mark} ${line}`) ?? [];
-  const edits = [input, ...items(input.edits)].flatMap((edit) => [
-    ...lines(edit.old_string, '-'),
-    ...lines(edit.new_string, '+'),
-  ]);
-  if (!named.length) return pretty(input);
-  return [named.join('\n'), edits.join('\n'), text(input.content)].filter(Boolean).join('\n\n');
+  const prompt = take('prompt');
+  const todos = todoLines(rest.todos);
+  if (!named.length && !prompt && !todos.length) return undefined;
+  delete rest.todos;
+  const lines = (value: string | undefined, mark: string) =>
+    value ? value.split('\n').map((line) => `${mark} ${line}`) : [];
+  const edits = [
+    ...lines(take('old_string'), '-'),
+    ...lines(take('new_string'), '+'),
+    ...items(rest.edits).flatMap((edit) => [
+      ...lines(text(edit.old_string), '-'),
+      ...lines(text(edit.new_string), '+'),
+    ]),
+  ];
+  if (edits.length) delete rest.edits;
+  const parts = [
+    named.join('\n'),
+    take('description'),
+    prompt,
+    todos.join('\n'),
+    edits.join('\n'),
+    take('content') ?? take('new_source'),
+  ];
+  const others = Object.entries(rest).filter(([, value]) => value != null);
+  if (others.some(([, value]) => [value].flat().some((each) => typeof each === 'object')))
+    return undefined;
+  const set = others.map(([key, value]) => `${key}: ${[value].flat().join(', ')}`);
+  return [...parts, set.join('\n')].filter(Boolean).join('\n\n');
 }
 
 /** A step as the log shows it: named, and opened, its call and what came back. */
@@ -311,6 +289,8 @@ export interface StepView {
   verb: string;
   /** The file, command or query it is about. */
   target: string;
+  /** The target is a file's or a folder's path, or several. */
+  path?: true;
   /** The call, as text. */
   call?: string;
   /** What came back, as text. */
@@ -323,6 +303,8 @@ export interface StepView {
   awaits: boolean;
 }
 
+const about = ({ text: target, path }: Target) => ({ target, ...(target && path && { path }) });
+
 /**
  * Whether a step can be this CLI's, so that another CLI's call whose input happens to have
  * the same keys is not read as its own. The log of a hand-off names the irori agent's CLI,
@@ -334,17 +316,44 @@ const isFrom = (
   own: (id: string) => boolean,
 ) => (agent && !delegate ? agent === cli : !call || own(call));
 
+/** The sub-agents an Antigravity CLI step launches, each as Claude Code's `Task` input. */
+const launchedTasks = (details?: string) => {
+  const value = details ? cutJson(details) : undefined;
+  return items(isItem(value) ? value.subagents : undefined).map(
+    ({ role, initial_prompt, type_name, ...rest }): Item => ({
+      description: role,
+      prompt: initial_prompt,
+      subagent_type: type_name,
+      ...rest,
+    }),
+  );
+};
+
 /**
  * A step and its result as the log shows them. A Codex item, also from records made
  * before its steps were named, reads as Claude Code's would, with its command, output
- * and exit code as text; so does an Antigravity CLI tool, with its output or error.
- * Another CLI's are shown as they came. A step failed when its result says so: the
+ * and exit code as text; so does an Antigravity CLI tool, with its output or error, and a
+ * Claude Code tool irori knows. Any other is shown as it came. A step failed when its result says so: the
  * CLI's error (`outcome`), or, for Codex, how the item ended.
  */
 export function stepView(event: AgentEvent, result?: AgentEvent): StepView {
   // A result-only step is its own outcome.
   const end = result ?? (event.result ? event : undefined);
   const antigravity = isFrom(event, 'antigravity', (id) => /^step-\d+$/.test(id));
+  // Launching sub-agents, which it reports without the tool's name; its result is the
+  // same again, since what they find comes later, as the conversation's own words.
+  const tasks = antigravity && event.text === 'invoke_subagent' ? launchedTasks(event.details) : [];
+  if (tasks.length)
+    return {
+      verb: 'Task',
+      target: tasks
+        .map((task) => firstLine(task.description) ?? firstLine(task.prompt))
+        .filter(Boolean)
+        .join(' · '),
+      call: tasks.map((task) => callText(task) ?? pretty(task)).join('\n\n'),
+      failed: end?.outcome === 'failed',
+      awaits: !!event.call && !event.result,
+    };
   const info = antigravity ? antigravityInfo(event.details) : undefined;
   if (info) {
     // Named as Claude Code names its tool of the same kind, as the Schema's hooks hear it.
@@ -353,8 +362,8 @@ export function stepView(event: AgentEvent, result?: AgentEvent): StepView {
     const error = ended?.error;
     return {
       verb: tool.name,
-      target: eventTarget(JSON.stringify(tool.input)) || (text(tool.input.query) ?? ''),
-      call: callText(tool.input),
+      ...about(inputTarget(tool.input)),
+      call: callText(tool.input) ?? pretty(tool.input),
       output: (isItem(error) ? text(error.message) : undefined) ?? text(ended?.output),
       failed: end?.outcome === 'failed',
       awaits: !!event.call && !event.result,
@@ -362,20 +371,23 @@ export function stepView(event: AgentEvent, result?: AgentEvent): StepView {
   }
   const reported = codexItem(event.details);
   const item = isFrom(event, 'codex', (id) => id === reported?.id) ? reported : undefined;
-  if (!item)
+  if (!item) {
+    // A step known by its result alone has that for its details, and not a call.
+    const value = event.details && !event.result ? cutJson(event.details) : undefined;
     return {
       verb: event.text,
-      target: eventTarget(event.details),
-      call: event.details,
+      ...about(inputTarget(value)),
+      call: (isItem(value) && callText(value)) || event.details,
       output: result?.details,
       failed: end?.outcome === 'failed',
       awaits: !!event.call && !event.result,
     };
+  }
   const ended = end && codexItem(end.details);
   const exitCode = typeof ended?.exitCode === 'number' ? ended.exitCode : undefined;
   return {
     verb: codexStepName(item) ?? event.text,
-    target: codexTarget(item),
+    ...about(codexTarget(item)),
     call: codexCall(item),
     output: ended ? codexOutput(ended) : result?.details,
     exitCode,

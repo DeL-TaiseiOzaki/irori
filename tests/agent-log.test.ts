@@ -7,6 +7,7 @@ import {
   requestEnded,
   runTasks,
 } from '../src/domain/agent-log';
+import { askedTarget } from '../src/domain/event-target';
 import type { AgentEvent } from '../src/domain/types';
 
 let count = 0;
@@ -140,6 +141,11 @@ test("a run's hand-offs are listed once with their state", () => {
 test('the target of a step is read from its details', () => {
   assert.equal(eventTarget(JSON.stringify({ input: { file_path: 'notes/a.md' } })), 'notes/a.md');
   assert.equal(eventTarget(JSON.stringify({ command: 'ls' })), 'ls');
+  // A step names what a search looks for; a permission, the folder it reads too.
+  const search = JSON.stringify({ pattern: 'cache', path: '/srv/private' });
+  assert.equal(eventTarget(search), 'cache');
+  assert.equal(askedTarget(search), 'cache\n/srv/private');
+  assert.equal(askedTarget(JSON.stringify({ file_path: 'notes/a.md' })), 'notes/a.md');
   assert.equal(eventTarget('not json'), '');
   assert.equal(eventTarget(undefined), '');
 });

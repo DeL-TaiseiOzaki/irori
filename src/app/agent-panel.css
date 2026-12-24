@@ -553,6 +553,12 @@
   letter-spacing: 0;
   color: var(--tx-3);
 }
+/* A path loses its start where it is cut: its end names the file. */
+.step-target.path,
+.request.resolved > .path {
+  direction: rtl;
+  text-align: left;
+}
 .step > pre,
 .request-details > pre {
   max-height: 220px;

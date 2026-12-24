@@ -36,6 +36,7 @@ import { clipEnd } from '../domain/clip-text';
 import { promptLimit, type QueuedMessage } from '../domain/conversation';
 import { AgentRequest } from './AgentLog';
 import { stepView } from '../domain/agent-steps';
+import { pathsInside } from '../domain/path-links';
 import { anyRevision, scopeRevision, type ScopeRevisions } from '../domain/revisions';
 import { firstEntries, knowledgeInFolder } from './BrainHome';
 import { BrainTile } from './BrainTile';
@@ -202,7 +203,11 @@ function AiCard({
         <>
           <p className="ai-card-line shimmer">
             {step ? clipEnd(view?.verb ?? step.text, 160) : t('準備しています…', 'Getting ready…')}
-            {view?.target && <span className="mono">{view.target}</span>}
+            {view?.target && (
+              <span className="mono" title={view.target}>
+                {view.path ? pathsInside(view.target, space.root) : view.target}
+              </span>
+            )}
           </p>
           <div className="ai-card-actions">
             <Button
