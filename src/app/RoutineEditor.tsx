@@ -586,6 +586,7 @@ export function RoutineEditor({
 
   function show(next: 'form' | 'yaml') {
     setUnfit('');
+    fields.changed('');
     if (next === 'yaml') setText(current);
     else {
       const back = draftFromYaml(current);
