@@ -1,8 +1,17 @@
 import { useState } from 'react';
-import { repositoryFolder, type AddSubmodule, type GitSubmodule } from '../domain/git';
+import {
+  githubCloneURL,
+  missingValue,
+  refusedField,
+  repositoryFolder,
+  submoduleFolderProblem,
+  type AddSubmodule,
+  type GitSubmodule,
+} from '../domain/git';
 import { t } from '../domain/i18n';
 import { Dialog } from './Dialog';
-import { ErrorMessage } from './ErrorMessage';
+import { ErrorMessage, errorText } from './ErrorMessage';
+import { useFieldProblems } from './FieldProblem';
 import { useAction } from './useAction';
 import { Icon } from './Icon';
 import { Button } from './controls';
@@ -81,11 +90,25 @@ export function AddSubmoduleDialog({
 }) {
   const [value, setValue] = useState<AddSubmodule>({ url: '', path: '' }),
     [named, setNamed] = useState(false);
-  const { busy, error, run } = useAction();
+  const { busy, error, setError, run } = useAction({
+    onError(reason) {
+      const text = errorText(reason),
+        field = refusedField(text);
+      if (field === 'url' || field === 'name') fields.refuse(field, text);
+      else setError(text);
+    },
+  });
+  const url = value.url.trim(),
+    path = value.path.trim().replace(/^\/+|\/+$/g, '');
+  const fields = useFieldProblems(
+    { url: githubCloneURL(url) ? '' : missingValue('url'), name: submoduleFolderProblem(path) },
+    { busy },
+  );
+  const urlCheck = fields.check('url'),
+    folderCheck = fields.check('name');
   async function submit() {
-    await run(() =>
-      add({ url: value.url.trim(), path: value.path.trim().replace(/^\/+|\/+$/g, '') }),
-    );
+    setError('');
+    if (fields.pass()) await run(() => add({ url, path }));
   }
   return (
     <Dialog label={t('submodule を追加', 'Add a submodule')} busy={busy} onClose={onCancel}>
@@ -107,11 +130,14 @@ export function AddSubmoduleDialog({
               const url = e.target.value;
               // The folder follows the repository's name until it is named by hand.
               setValue({ url, path: named ? value.path : repositoryFolder(url) });
+              if (!named) fields.changed('name');
             }}
             placeholder="https://github.com/owner/repository"
+            spellCheck={false}
             disabled={busy}
-            required
+            {...urlCheck.attributes}
           />
+          {urlCheck.note}
         </label>
         <label>
           {t('フォルダ', 'Folder')}
@@ -123,9 +149,11 @@ export function AddSubmoduleDialog({
               setValue({ ...value, path: e.target.value });
             }}
             placeholder="projects/repository"
+            spellCheck={false}
             disabled={busy}
-            required
+            {...folderCheck.attributes}
           />
+          {folderCheck.note}
         </label>
         {error && <ErrorMessage text={error} />}
         {busy && <p role="status">{t('取得しています…', 'Fetching…')}</p>}
@@ -142,7 +170,7 @@ export function AddSubmoduleDialog({
             variant="primary"
             size="md"
             label={t('追加', 'Add')}
-            disabled={busy || !value.url.trim() || !value.path.trim()}
+            disabled={busy}
           />
         </div>
       </form>

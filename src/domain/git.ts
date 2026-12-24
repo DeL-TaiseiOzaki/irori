@@ -1,4 +1,5 @@
 import { t } from './i18n';
+import { relativePath } from './knowledge';
 
 /** A GitHub repository over HTTPS or SSH, the only remotes irori clones from. */
 export function githubCloneURL(url: string) {
@@ -9,9 +10,10 @@ export function githubCloneURL(url: string) {
   );
 }
 /**
- * The words for a value of the form that adds a vault, in both languages, by the field at
- * fault: first for a value still to be given, then what the host refuses before doing
- * anything (`GitService.clone` and `newFolder`, `FileService.register`, `GitHubCli.create`).
+ * The words for a value of the forms that add a vault or a submodule, in both languages, by
+ * the field at fault: first for a value still to be given, then what the host refuses before
+ * doing anything (`GitService.clone`, `newFolder` and `addSubmodule`, `FileService.register`,
+ * `GitHubCli.create`).
  */
 const refusals = {
   folder: [
@@ -43,6 +45,11 @@ const refusals = {
   name: [
     ['新しいフォルダ名を入力してください。', 'Enter a name for the new folder.'],
     ['同じ名前のフォルダがあります。', 'A folder with this name already exists.'],
+    [
+      'submodule は Knowledge のフォルダに置いてください。',
+      'Put a submodule in a Knowledge folder.',
+    ],
+    ['クラウド資料は Git の対象にできません。', 'Cloud materials cannot be a Git target.'],
   ],
   parent: [
     ['保存先の親フォルダを選択してください。', 'Select the parent folder to save into.'],
@@ -321,6 +328,16 @@ export interface AddSubmodule {
   /** The new folder, from the vault's root. */
   path: string;
 }
+/** What to say of a submodule's folder that is not one of the vault's Knowledge. */
+export const submoduleFolderProblem = (path: string) =>
+  !path
+    ? missingValue('name')
+    : !relativePath(path) || path.startsWith('.') || path.split('/')[0] === 'schema'
+      ? t(
+          'submodule は Knowledge のフォルダに置いてください。',
+          'Put a submodule in a Knowledge folder.',
+        )
+      : '';
 /** A folder name suggested from a repository URL: its last segment without `.git`. */
 export function repositoryFolder(url: string) {
   const name = /[/:]([\w.-]+?)(?:\.git)?\/?$/.exec(url.trim())?.[1] ?? '';

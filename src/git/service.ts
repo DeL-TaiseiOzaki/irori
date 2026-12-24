@@ -36,6 +36,7 @@ import {
   gitScope,
   isBranchName,
   missingValue,
+  submoduleFolderProblem,
   validFolderName,
 } from '../domain/git';
 import { authorMissing, GitError, GitMissingError, GitProcess } from './process';
@@ -1650,14 +1651,10 @@ export class GitService {
     if (!this.submoduleRemotes.accepts(input.url)) throw cloneURLRequired();
     return this.mutate(id, async (s) => {
       const p = input.path.replace(/\/+$/, '');
-      await this.safePath(s, p);
-      if (p.split('/')[0].startsWith('.') || p.split('/')[0] === 'schema')
-        throw Error(
-          t(
-            'submodule は Knowledge のフォルダに置いてください。',
-            'Put a submodule in a Knowledge folder.',
-          ),
-        );
+      // A folder already there is told as one, below.
+      await this.safePath(s, p, new Set([p]));
+      const misplaced = submoduleFolderProblem(p);
+      if (misplaced) throw Error(misplaced);
       try {
         await fs.lstat(path.join(s.root, p));
         throw Error(t('同じ名前のフォルダがあります。', 'A folder with this name already exists.'));
