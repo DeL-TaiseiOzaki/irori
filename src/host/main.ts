@@ -58,6 +58,7 @@ import { SettingsService, type SettingsWrite } from './settings';
 import { SearchService } from './search';
 import { knowledgeEdits } from './knowledge-edits';
 import { renameLayerFolder } from './layer-folders';
+import { saveVaultSettings } from './vault-settings';
 import { appendUpload, discardUpload, isNewRootSchemaFile, writeNewEntry } from './entries';
 import { broughtChunkBytes, entryNameError } from '../domain/connections';
 import {
@@ -76,7 +77,7 @@ import { friendlyFsError } from './fs-errors';
 import { UpdateService } from './updates';
 import { platformInstaller } from './update-installers';
 import { version as appVersion } from '../../package.json';
-import { ImageService, imageType } from './images';
+import { ImageService } from './images';
 import { KnowledgeStore } from '../knowledge/store';
 import { AgentService } from '../agents/service';
 import { YourAiService } from './you';
@@ -102,7 +103,7 @@ import { GitHubSignInService } from './github-sign-in';
 import { gitScope, type GitStatus } from '../domain/git';
 import { isAppDocument } from './trust';
 import { BundleService } from './bundle';
-import { noteDirectory, openDailyNote, saveNoteSettings } from './notes';
+import { noteDirectory, openDailyNote } from './notes';
 import { createTypedNote } from './properties';
 import { addNoteComment, removeNoteComment, resolveNoteComment } from './comments';
 import { readFolderSkills, readSkills } from './skills';
@@ -126,7 +127,7 @@ import {
   type DeviceSettings,
   type Entry,
   type HostEvent,
-  type LayerFolderRename,
+  type VaultSettingsSaved,
   type Space,
   type StartRun,
 } from '../domain/types';
@@ -1444,16 +1445,27 @@ app
         if (input.git === false) return { space };
         return { space, notice: await git.firstCommit(space.scopeId) };
       },
-      // A vault's name, category, look and layer names: a run keeps what it was told.
-      updateSpace: async (scopeId, change) => {
-        if (cloud.busy || git.busy)
-          throw Error(
-            t(
-              'Git 操作・接続が終わってから vault の設定を変えてください。',
-              "Change the vault's settings after the Git operation and connection finish.",
-            ),
-          );
-        return changeFiles(() => files.update(scopeId, change));
+      // A run keeps what it was told of the vault, but its folders stay until it ends.
+      saveVaultSettings: (scopeId, change) => {
+        const save = () =>
+          saveVaultSettings({ files, cloud, knowledge, authorship }, scopeId, change);
+        return change.folders
+          ? changeVault(
+              scopeId,
+              t(
+                '実行と接続の準備が終わってからフォルダ名を変えてください。',
+                'Wait for runs and connection setup to finish before renaming the folder.',
+              ),
+              save,
+            )
+          : addToVault(
+              scopeId,
+              t(
+                'Git 操作・接続が終わってから vault の設定を変えてください。',
+                "Change the vault's settings after the Git operation and connection finish.",
+              ),
+              save,
+            );
       },
       removeSpace: async (scopeId, trash) => {
         if (agents.busy(scopeId) || cloud.busy || git.busy || routines.busy)
@@ -1477,17 +1489,6 @@ app
           ),
         );
       },
-      renameLayerFolder: (scopeId, layer, name) =>
-        changeVault(
-          scopeId,
-          t(
-            '実行と接続の準備が終わってからフォルダ名を変えてください。',
-            'Wait for runs and connection setup to finish before renaming the folder.',
-          ),
-          () => renameLayerFolder({ files, cloud, knowledge, authorship }, scopeId, layer, name),
-        ),
-      saveSpaceIcon: (scopeId, bytes) =>
-        changeFiles(() => files.saveIcon(scopeId, bytes, imageType(bytes))),
       saveImage: (...args) => changeFiles(() => images.save(...args)),
       save: (doc, waiting, known) =>
         changeFiles(async () => {
@@ -1513,8 +1514,6 @@ app
             : files.createNote(id, name, folder);
         }),
       dailyNote: (id) => changeFiles(() => openDailyNote(files, id)),
-      saveNoteSettings: (id, fields, expected) =>
-        changeSchema(id, () => saveNoteSettings(files, id, fields, expected)),
       openExternal: async (...args) => {
         const filename = await files.resolve(...args);
         await openFile(filename);
@@ -1643,17 +1642,12 @@ app
      */
     const hosted: Partial<HostHandlers> = {
       // Its settings change there; this device's record of it follows (ADR 086).
-      updateSpace: async (scopeId, change) => {
-        await remote.forward(scopeId, 'updateSpace', [scopeId, change]);
-        return remote.reload(scopeId);
-      },
-      renameLayerFolder: async (scopeId, layer, name) => {
-        const done = await remote.forward<LayerFolderRename>(scopeId, 'renameLayerFolder', [
+      saveVaultSettings: async (scopeId, change) => {
+        const saved = await remote.forward<VaultSettingsSaved>(scopeId, 'saveVaultSettings', [
           scopeId,
-          layer,
-          name,
+          change,
         ]);
-        return { ...done, space: await remote.reload(scopeId) };
+        return 'refused' in saved ? saved : { ...saved, space: await remote.reload(scopeId) };
       },
       // Its Git runs there, with the host's configuration and credentials (ADR 087). A
       // pulled or merged `.irori/scope.json` is taken in there, and this device's record

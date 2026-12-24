@@ -66,6 +66,21 @@ export interface LayerFolderRename {
   skipped: string[];
   notice?: string;
 }
+export type RenamedLayer = LayerFolderRename & { layer: import('./layers').NamedLayer };
+/** What a save of the vault's settings sheet changes; what it leaves out stays as it is. */
+export interface VaultSettingsChange extends SpaceChange {
+  /** The bytes of the image chosen as the icon, in place of the look's own. */
+  icon?: Uint8Array;
+  /** The Knowledge and Contents folders that take another name; `.` for the vault's root. */
+  folders?: Partial<Record<import('./layers').NamedLayer, string>>;
+  /** `.irori/notes.json`, checked against the version the sheet read. */
+  notes?: { fields: import('./notes').NotesDeclaration; expected: string | null };
+}
+/** A value of the sheet only the host can judge: the daily notes' template, or a layer's folder. */
+export type VaultSettingsField = 'template' | import('./layers').NamedLayer;
+/** All of it was saved, with the folders renamed in order; or, one field refused, none of it. */
+export type VaultSettingsSaved =
+  { space: Space; renamed: RenamedLayer[] } | { refused: string; field: VaultSettingsField };
 export interface Space extends ScopeDeclaration {
   root: string;
   /**
@@ -922,19 +937,11 @@ export interface HostAPI {
    * its folder goes to the system trash; otherwise the folder stays as it is.
    */
   removeSpace(scopeId: string, trash: boolean): Promise<void>;
-  /** Changes a brain's name, category or look in its `.irori/scope.json`. */
-  updateSpace(scopeId: string, change: SpaceChange): Promise<Space>;
   /**
-   * Renames the vault's knowledge or contents folder on disk and in its
-   * declaration, carrying the links, comments and records that name its paths.
+   * Saves a vault's settings, whole or not at all: its name, look and layers, the places of
+   * its notes, and its layers' folders, whose links, comments and records follow a rename.
    */
-  renameLayerFolder(
-    scopeId: string,
-    layer: import('./layers').NamedLayer,
-    name: string,
-  ): Promise<LayerFolderRename>;
-  /** Keeps an image in the brain's `.irori/` as its icon and returns its path. */
-  saveSpaceIcon(scopeId: string, bytes: Uint8Array): Promise<string>;
+  saveVaultSettings(scopeId: string, change: VaultSettingsChange): Promise<VaultSettingsSaved>;
   entries(scopeId: string, directory: string): Promise<Entry[]>;
   read(scopeId: string, path: string): Promise<Document>;
   /** The declared types and relations applied to the pages now, and whether an OKF bundle's folder indexes match them (ADR 060, 028). Writes nothing. */
@@ -1018,11 +1025,6 @@ export interface HostAPI {
   createNote(scopeId: string, name: string, directory?: string, type?: string): Promise<Document>;
   /** Editable note destinations and the version of `.irori/notes.json`, or null when absent. */
   notesDeclaration(scopeId: string): Promise<import('./notes').NoteSettings | null>;
-  saveNoteSettings(
-    scopeId: string,
-    settings: import('./notes').NotesDeclaration,
-    expected: string | null,
-  ): Promise<void>;
   /** The KB's declared page properties (`.property/property.json`) and the person's actor id. */
   pageProperties(scopeId: string): Promise<import('./properties').PageProperties>;
   /** Opens today's note at the declared path, creating it from the template on first use. */

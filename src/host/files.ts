@@ -9,6 +9,7 @@ import writeFileAtomic from 'write-file-atomic';
 import type { FSWatcher } from 'chokidar';
 import {
   entryName,
+  ifPresent,
   isMissing,
   issueSummary,
   jsonProblem,
@@ -317,6 +318,14 @@ const unwatchedNames = new Set([
 
 /** Files that only keep a folder or its look, which go with a knowledge folder emptied into the root. */
 const placeholders = ['.DS_Store', '.gitkeep'];
+/** A layer folder's rename, done: the files that moved, by their previous paths, and the way back. */
+interface MovedLayer {
+  space: Space;
+  previous: string;
+  files: string[];
+  entries?: string[];
+  undo: () => Promise<void>;
+}
 
 /**
  * The vault's own `.git` entries that a commit, a checkout or a staging made
@@ -808,18 +817,51 @@ export class FileService {
     });
   }
   /**
+   * What a save of a vault's settings writes beside its folders, as it is now: the
+   * declarations, the icon, the connection records and `.gitignore`. Returns the way back
+   * to it, for a save refused part way (`saveVaultSettings`).
+   */
+  async keepSettings(id: string): Promise<() => Promise<void>> {
+    const read = async () => {
+      const space = this.get(id);
+      const folder = path.dirname(await this.metadata(space.root));
+      const icons = (await fs.readdir(folder)).filter((name) =>
+        iconImagePath.test(`.irori/${name}`),
+      );
+      const kept = new Map<string, Buffer | undefined>();
+      for (const filename of [
+        ...['scope.json', 'notes.json', 'local-folders.json', 'repositories.json', ...icons].map(
+          (name) => path.join(folder, name),
+        ),
+        path.join(space.root, '.gitignore'),
+      ])
+        kept.set(filename, await ifPresent(fs.readFile(filename)));
+      return { space, kept };
+    };
+    const before = await this.queue.run(read);
+    return () =>
+      this.queue.run(async () => {
+        const now = await read();
+        for (const filename of new Set([...before.kept.keys(), ...now.kept.keys()])) {
+          const was = before.kept.get(filename);
+          const is = now.kept.get(filename);
+          if (was && !is?.equals(was)) await writeFileAtomic(filename, was);
+          else if (is && !was) await fs.rm(filename, { force: true });
+        }
+        this.spaces = this.spaces.map((item) => (item.scopeId === id ? before.space : item));
+        this.registrationsChanged();
+      });
+  }
+  /**
    * Renames the knowledge or contents folder (ADR 024). A folder that exists moves
    * to the new name, which must be free; one not there yet changes only in the
    * declaration, so a KB can name a folder it already has. The connection records
    * that name the contents folder follow it, and so do the kept drafts of the
    * files in the folder. Returns the knowledge files that moved, by their previous
-   * paths; links, comments and device records are the caller's to carry.
+   * paths; links, comments and device records are the caller's to carry. `undo` moves
+   * the files and their drafts back; the declarations are `keepSettings`'s to put back.
    */
-  async renameLayerFolder(
-    id: string,
-    layer: NamedLayer,
-    name: string,
-  ): Promise<{ space: Space; previous: string; files: string[]; entries?: string[] }> {
+  async renameLayerFolder(id: string, layer: NamedLayer, name: string): Promise<MovedLayer> {
     return this.queue.run(async () => {
       const atRoot = layer === 'Knowledge_Base' && (name === rootKnowledgeFolder || name === '');
       const problem = atRoot ? undefined : layerFolderProblem(name);
@@ -840,7 +882,7 @@ export class FileService {
       // A contents folder declared inside another folder keeps its place.
       const parent = layer === 'contents' ? path.posix.dirname(previous) : '.';
       const next = parent === '.' ? name : `${parent}/${name}`;
-      if (next === previous) return { space: s, previous, files: [] as string[] };
+      if (next === previous) return { space: s, previous, files: [], undo: async () => {} };
       const overlaps = (a: string, b: string) =>
         a === b || a.startsWith(b + '/') || b.startsWith(a + '/');
       const others =
@@ -902,7 +944,13 @@ export class FileService {
       const move = { from: previous, to: next };
       for (const file of moved) await this.moveDraft(id, file, movedPath(move, file)!);
       if (layer === 'contents') await this.moveDrafts(id, previous, next);
-      return { space, previous, files: moved };
+      const undo = () =>
+        this.queue.run(async () => {
+          if (before) await fs.rename(to, from);
+          for (const file of moved) await this.moveDraft(id, movedPath(move, file)!, file);
+          if (layer === 'contents') await this.moveDrafts(id, next, previous);
+        });
+      return { space, previous, files: moved, undo };
     });
   }
   /**
@@ -915,8 +963,9 @@ export class FileService {
    * and the declaration change together or not at all; links and other records
    * are the caller's to carry, by the entries returned.
    */
-  private async moveKnowledgeRoot(s: Space, previous: string, next: string) {
-    if (next === previous) return { space: s, previous, files: [] as string[], entries: [] };
+  private async moveKnowledgeRoot(s: Space, previous: string, next: string): Promise<MovedLayer> {
+    if (next === previous)
+      return { space: s, previous, files: [], entries: [], undo: async () => {} };
     const id = s.scopeId;
     const meta = await this.metadata(s.root);
     const original = await fs.readFile(meta, 'utf8');
@@ -1001,8 +1050,10 @@ export class FileService {
       else if (at?.isFile()) moved.push(from(entry));
     }
     const done: string[] = [];
+    const cleared = new Map<string, Buffer>();
     const undo = async () => {
       if (emptied) await fs.mkdir(path.join(s.root, emptied), { recursive: true }).catch(() => {});
+      for (const [filename, bytes] of cleared) await fs.writeFile(filename, bytes).catch(() => {});
       for (const entry of done.reverse())
         await fs
           .rename(path.join(s.root, to(entry)), path.join(s.root, from(entry)))
@@ -1016,8 +1067,12 @@ export class FileService {
         done.push(entry);
       }
       if (emptied) {
-        for (const placeholder of placeholders)
-          await fs.rm(path.join(s.root, emptied, placeholder), { force: true });
+        for (const placeholder of placeholders) {
+          const filename = path.join(s.root, emptied, placeholder);
+          const bytes = await ifPresent(fs.readFile(filename));
+          if (bytes) cleared.set(filename, bytes);
+          await fs.rm(filename, { force: true });
+        }
         await fs.rmdir(path.join(s.root, emptied));
       }
       await writeFileAtomic(meta, JSON.stringify(raw, null, 2) + '\n');
@@ -1030,7 +1085,17 @@ export class FileService {
     this.spaces = this.spaces.map((item) => (item.scopeId === id ? space : item));
     this.registrationsChanged();
     for (const file of moved) await this.moveDraft(id, file, movedPath(move, file)!);
-    return { space, previous, files: moved, entries };
+    return {
+      space,
+      previous,
+      files: moved,
+      entries,
+      undo: () =>
+        this.queue.run(async () => {
+          await undo();
+          for (const file of moved) await this.moveDraft(id, movedPath(move, file)!, file);
+        }),
+    };
   }
   /**
    * Declares a folder the vault already has as contents beside its contents

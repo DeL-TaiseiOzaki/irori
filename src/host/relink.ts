@@ -146,12 +146,12 @@ export async function relinkFolder(
   scopeId: string,
   move: LayerMove,
   onSaved?: OnSaved,
-  /** The move renamed a layer folder, so `sources` may still start from its old name. */
-  layerFolder = true,
+  /** Names layer folders had until now, which a `sources` path may still start from. */
+  former: readonly string[] = [move.from],
 ) {
   const space = files.get(scopeId);
   // A `sources` path written from the old folder name still counts as rooted.
-  const roots = [...layerRoots(space), ...(layerFolder ? [move.from] : [])].filter(Boolean);
+  const roots = [...layerRoots(space), ...former].filter(Boolean);
   const back = reversedMove(move);
   const pages: string[] = [];
   const visit = async (directory: string, prefix: string) => {

@@ -138,10 +138,12 @@ test('A layer folder name must be free, ordinary and not another layer’s', asy
   );
   assert.equal('knowledge' in (await meta()), false);
   assert.deepEqual((await meta()).contents, ['contents']);
-  assert.throws(() => hostArguments.renameLayerFolder.parse([id, 'schema', 'x']));
-  assert.throws(() => hostArguments.renameLayerFolder.parse([id, 'contents', '../out']));
+  const folders = (names: object) => () =>
+    hostArguments.saveVaultSettings.parse([id, { folders: names }]);
+  assert.throws(folders({ schema: 'x' }));
+  assert.throws(folders({ contents: '../out' }));
   assert.throws(() =>
-    hostArguments.updateSpace.parse([id, { labels: { Knowledge_Base: 'x'.repeat(41) } }]),
+    hostArguments.saveVaultSettings.parse([id, { labels: { Knowledge_Base: 'x'.repeat(41) } }]),
   );
 });
 

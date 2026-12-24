@@ -348,6 +348,10 @@ export function chooseYourAi(yourAi: DeviceSettings['yourAi']) {
   return save({ yourAi });
 }
 
+export function currentVaultModels() {
+  return current.vaultModels;
+}
+
 /** Only the rows edited in the vault sheet or the current conversation. */
 export function chooseVaultModels(vaultModels: DeviceSettings['vaultModels']) {
   return save({ vaultModels });

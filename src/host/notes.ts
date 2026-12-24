@@ -91,6 +91,21 @@ export async function readNotesDeclaration(
   return fields;
 }
 
+/** Refuses a template that daily notes could not be made from. */
+export async function checkTemplate(files: FileService, scopeId: string, template: string) {
+  try {
+    await ownFile(files, scopeId, template);
+    await files.read(scopeId, template);
+  } catch {
+    throw Error(
+      t(
+        `テンプレート「${template}」を読み込めません。vault 内にある通常の .md ファイルを指定してください。`,
+        `Cannot read the template “${template}”. Choose an existing .md file in the vault without aliases.`,
+      ),
+    );
+  }
+}
+
 /** Edit only the known keys, using the version the settings sheet was opened with. */
 export async function saveNoteSettings(
   files: FileService,
@@ -103,20 +118,7 @@ export async function saveNoteSettings(
   const fields = notesDeclaration.parse(input);
   const problem = Object.values(noteProblems(space, fields))[0];
   if (problem) throw Error(problem);
-  const template = fields.daily?.template;
-  if (template) {
-    try {
-      await ownFile(files, scopeId, template);
-      await files.read(scopeId, template);
-    } catch {
-      throw Error(
-        t(
-          `テンプレート「${template}」を読み込めません。vault 内にある通常の .md ファイルを指定してください。`,
-          `Cannot read the template “${template}”. Choose an existing .md file in the vault without aliases.`,
-        ),
-      );
-    }
-  }
+  if (fields.daily?.template) await checkTemplate(files, scopeId, fields.daily.template);
   const doc = await ifPresent(files.read(scopeId, notesDeclarationFile));
   if ((doc?.hash ?? null) !== expected)
     throw Error(

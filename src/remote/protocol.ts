@@ -155,12 +155,9 @@ export const isForwardedKnowledge = (method: string): method is ForwardedKnowled
  * window keeps its record of such a vault up to date after a change.
  */
 export const forwardedSettings = [
-  'saveNoteSettings',
   'writeSchemaFile',
   'moveSkill',
-  'updateSpace',
-  'renameLayerFolder',
-  'saveSpaceIcon',
+  'saveVaultSettings',
 ] as const satisfies readonly (keyof HostHandlers)[];
 export type ForwardedSettings = (typeof forwardedSettings)[number];
 export const isForwardedSettings = (method: string): method is ForwardedSettings =>

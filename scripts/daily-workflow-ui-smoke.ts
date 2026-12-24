@@ -302,10 +302,13 @@ try {
   await expect(pattern).toHaveCount(0);
   await enabled.check();
   await notes.getByLabel('新規ノートの既定フォルダ').fill('Knowledge_Base/inbox');
-  await expect(saveSettings).toBeDisabled();
+  await saveSettings.click();
+  await expect(pattern).toBeFocused();
+  await expect(notes.getByRole('alert')).toContainText('{{date}}');
   await pattern.fill('Knowledge_Base/journal/{{yyyy}}/{{date}}.md');
-  // A template outside the vault is told the rule it breaks, in view while it is typed at
-  // the foot of the sheet.
+  await expect(notes.getByRole('alert')).toHaveCount(0);
+  // A template outside the vault is told the rule it breaks once it is typed, in view though
+  // the field is at the foot of the sheet.
   const template = notes.getByLabel('テンプレート（任意）');
   await template.evaluate((input) => {
     const body = input.closest('.brain-sheet-body')!;
@@ -313,6 +316,8 @@ try {
   });
   await template.focus();
   await page.keyboard.type('../tmpl.md');
+  await expect(notes.getByRole('alert')).toHaveCount(0);
+  await saveSettings.click();
   await expect(notes.getByRole('alert')).toHaveText(
     'Knowledge か Schema の .md ファイルを vault からの相対パスで指定してください。',
   );

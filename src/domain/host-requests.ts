@@ -319,7 +319,7 @@ export const hostArguments = {
     }),
   ]),
   removeSpace: z.tuple([id, z.boolean()]),
-  updateSpace: z.tuple([
+  saveVaultSettings: z.tuple([
     id,
     z
       .object({
@@ -329,14 +329,24 @@ export const hostArguments = {
         labels: layerLabelChanges.nullable().optional(),
         layers: layerSelection.nullable().optional(),
         rootLayer: z.literal('contents').nullable().optional(),
+        icon: z
+          .instanceof(Uint8Array)
+          .refine((value) => value.length <= 2 * 1024 * 1024)
+          .optional(),
+        // Only the knowledge folder may be the root `.`; the host refuses it for contents.
+        folders: z
+          .object({
+            Knowledge_Base: knowledgeFolderName.optional(),
+            contents: knowledgeFolderName.optional(),
+          })
+          .strict()
+          .optional(),
+        notes: z
+          .object({ fields: notesDeclaration, expected: version.nullable() })
+          .strict()
+          .optional(),
       })
       .strict(),
-  ]),
-  // Only the knowledge folder may be the root `.`; the host refuses it for contents.
-  renameLayerFolder: z.tuple([id, z.enum(['Knowledge_Base', 'contents']), knowledgeFolderName]),
-  saveSpaceIcon: z.tuple([
-    id,
-    z.instanceof(Uint8Array).refine((value) => value.length <= 2 * 1024 * 1024),
   ]),
   entries: z.tuple([id, path]),
   read: z.tuple([id, path]),
@@ -372,7 +382,6 @@ export const hostArguments = {
     z.string().min(1).max(200).optional(),
   ]),
   notesDeclaration: z.tuple([id]),
-  saveNoteSettings: z.tuple([id, notesDeclaration, version.nullable()]),
   pageProperties: z.tuple([id]),
   dailyNote: z.tuple([id]),
   openExternal: z.tuple([id, path]),

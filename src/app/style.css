@@ -456,6 +456,25 @@ body {
 .modal [role='alert'] {
   overflow-wrap: anywhere;
 }
+/* What is wrong with a field, under it (`FieldProblem.tsx`). It comes into view clear of a
+   form's foot. */
+.field-problem {
+  display: block;
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  scroll-margin-block: var(--spacing-3);
+}
+:where(.chrome) .field-problem {
+  color: var(--danger-tx);
+}
+/* A form whose labels hold their field has no gap of its own between them. */
+.modal label > .field-problem,
+.modal label + .field-problem {
+  margin-top: var(--spacing-1-5);
+}
 .modal .entry-error {
   color: var(--danger-on-nav);
   border: 1px solid currentColor;

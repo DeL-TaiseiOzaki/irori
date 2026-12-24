@@ -1,5 +1,5 @@
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { t } from '../domain/i18n';
 import { hasLayer, inFolder, knowledgeFolder } from '../domain/layers';
 import {
@@ -9,7 +9,8 @@ import {
   notesDeclarationFile,
   type NotesDeclaration,
 } from '../domain/notes';
-import type { Space } from '../domain/types';
+import type { Space, VaultSettingsChange } from '../domain/types';
+import type { FieldCheck } from './FieldProblem';
 import { useResource } from './useResource';
 
 const host = window.irori;
@@ -21,22 +22,7 @@ export const vaultNoteLabels = {
   template: ['テンプレート（任意）', 'Template (optional)'],
 } as const;
 
-/**
- * What is wrong with a field, under it and read with it. While that field is typed in, the
- * words come into view: under the sheet's foot only a disabled 保存 would say anything.
- */
-function Problem({ id, text }: { id: string; text: string }) {
-  const said = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    if (document.activeElement?.getAttribute('aria-describedby') === id)
-      said.current?.scrollIntoView({ block: 'nearest' });
-  }, [id, text]);
-  return (
-    <small ref={said} id={id} role="alert">
-      {text}
-    </small>
-  );
-}
+export type NoteField = keyof ReturnType<typeof noteFieldProblems>;
 
 interface Draft {
   directory: string;
@@ -52,7 +38,6 @@ export function useVaultNotes(space: Space, enabled: boolean) {
     enabled: hasLayer(space, 'Knowledge_Base'),
   });
   const [edited, setEdited] = useState<Draft>();
-  const id = useId();
   const stored = read.data?.fields;
   const initial: Draft = {
     directory: stored?.newNoteDirectory ?? '',
@@ -75,91 +60,94 @@ export function useVaultNotes(space: Space, enabled: boolean) {
       : undefined,
   };
   const problems = noteFieldProblems(space, dirty || !stored ? fields : stored);
-  const said = (field: keyof typeof problems) => `${id}-${field}`;
+  const change: VaultSettingsChange['notes'] = dirty
+    ? { fields, expected: read.data?.hash ?? null }
+    : undefined;
   return {
-    invalid: dirty && Object.keys(problems).length > 0,
-    save: async () => {
-      if (dirty) await host.saveNoteSettings(space.scopeId, fields, read.data?.hash ?? null);
-    },
-    section: visible && (
-      <section
-        data-part="notes"
-        tabIndex={-1}
-        className="brain-sheet-work brain-sheet-notes"
-        aria-label={t('ノート', 'Notes')}
-      >
-        <div className="brain-sheet-row">
-          <h3>{t('ノート', 'Notes')}</h3>
-          <span className="brain-sheet-path mono">{notesDeclarationFile}</span>
-        </div>
-        {read.error ? (
-          <small role="alert">
-            {notesDeclarationFile} — {read.error}
-          </small>
-        ) : read.loading ? (
-          <small>{t('読み込み中…', 'Loading…')}</small>
-        ) : (
-          <>
-            <small>
-              {t(
-                'vault 内で共有します。vault のルートからのパスを指定してください。',
-                'Shared with the vault. Use paths from its root.',
-              )}
+    problems,
+    /** What the sheet saves with the rest, when the person changed it. */
+    change,
+    /** Whether the declaration is read: a value it holds wrong is said from the start. */
+    read: !!read.data,
+    section: (check: (field: NoteField) => FieldCheck) =>
+      visible && (
+        <section
+          data-part="notes"
+          tabIndex={-1}
+          className="brain-sheet-work brain-sheet-notes"
+          aria-label={t('ノート', 'Notes')}
+        >
+          <div className="brain-sheet-row">
+            <h3>{t('ノート', 'Notes')}</h3>
+            <span className="brain-sheet-path mono">{notesDeclarationFile}</span>
+          </div>
+          {read.error ? (
+            <small role="alert">
+              {notesDeclarationFile} — {read.error}
             </small>
-            <label className="note-location">
-              {t(...vaultNoteLabels.directory)}
-              <input
-                value={draft.directory}
-                maxLength={4096}
-                placeholder={defaultNoteDirectoryOf(space)}
-                aria-invalid={!!problems.directory}
-                aria-describedby={problems.directory && said('directory')}
-                onChange={(event) => setEdited({ ...draft, directory: event.target.value })}
-              />
-            </label>
-            {problems.directory && <Problem id={said('directory')} text={problems.directory} />}
-            <CheckboxInput
-              label={t(...vaultNoteLabels.enabled)}
-              value={draft.enabled}
-              onChange={(value) => setEdited({ ...draft, enabled: value })}
-            />
-            {draft.enabled && (
-              <>
-                <label className="note-location">
-                  {t(...vaultNoteLabels.pattern)}
-                  <input
-                    value={draft.pattern}
-                    maxLength={4096}
-                    aria-invalid={!!problems.daily}
-                    aria-describedby={problems.daily && said('daily')}
-                    onChange={(event) => setEdited({ ...draft, pattern: event.target.value })}
-                  />
-                </label>
-                {problems.daily ? (
-                  <Problem id={said('daily')} text={problems.daily} />
-                ) : (
-                  <small aria-live="polite">
-                    {t('今日の保存先', 'Today’s path')}{' '}
-                    <bdi className="mono">{dailyNotePath(fields, new Date())}</bdi>
-                  </small>
+          ) : read.loading ? (
+            <small>{t('読み込み中…', 'Loading…')}</small>
+          ) : (
+            <>
+              <small>
+                {t(
+                  'vault 内で共有します。vault のルートからのパスを指定してください。',
+                  'Shared with the vault. Use paths from its root.',
                 )}
-                <label className="note-location">
-                  {t(...vaultNoteLabels.template)}
-                  <input
-                    value={draft.template}
-                    maxLength={4096}
-                    placeholder=".irori/templates/daily.md"
-                    aria-invalid={!!problems.template}
-                    aria-describedby={problems.template && said('template')}
-                    onChange={(event) => setEdited({ ...draft, template: event.target.value })}
-                  />
-                </label>
-                {problems.template && <Problem id={said('template')} text={problems.template} />}
-              </>
-            )}
-          </>
-        )}
-      </section>
-    ),
+              </small>
+              <label className="note-location">
+                {t(...vaultNoteLabels.directory)}
+                <input
+                  value={draft.directory}
+                  maxLength={4096}
+                  placeholder={defaultNoteDirectoryOf(space)}
+                  spellCheck={false}
+                  onChange={(event) => setEdited({ ...draft, directory: event.target.value })}
+                  {...check('directory').attributes}
+                />
+              </label>
+              {check('directory').note}
+              <CheckboxInput
+                label={t(...vaultNoteLabels.enabled)}
+                value={draft.enabled}
+                onChange={(value) => setEdited({ ...draft, enabled: value })}
+              />
+              {draft.enabled && (
+                <>
+                  <label className="note-location">
+                    {t(...vaultNoteLabels.pattern)}
+                    <input
+                      value={draft.pattern}
+                      maxLength={4096}
+                      spellCheck={false}
+                      onChange={(event) => setEdited({ ...draft, pattern: event.target.value })}
+                      {...check('daily').attributes}
+                    />
+                  </label>
+                  {check('daily').note}
+                  {!problems.daily && (
+                    <small aria-live="polite">
+                      {t('今日の保存先', 'Today’s path')}{' '}
+                      <bdi className="mono">{dailyNotePath(fields, new Date())}</bdi>
+                    </small>
+                  )}
+                  <label className="note-location">
+                    {t(...vaultNoteLabels.template)}
+                    <input
+                      value={draft.template}
+                      maxLength={4096}
+                      placeholder=".irori/templates/daily.md"
+                      spellCheck={false}
+                      onChange={(event) => setEdited({ ...draft, template: event.target.value })}
+                      {...check('template').attributes}
+                    />
+                  </label>
+                  {check('template').note}
+                </>
+              )}
+            </>
+          )}
+        </section>
+      ),
   };
 }

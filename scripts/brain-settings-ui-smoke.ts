@@ -93,14 +93,24 @@ try {
   await expect(page.locator('.brain-names')).toHaveText('Product Labチーム');
   expect((await scope()).category).toBe('team');
 
-  // Letters: two at most, and the sheet says so before saving.
+  // Letters: two at most. The sheet says so under them, not while they are typed but once
+  // saving is pressed, and saves nothing; it is gone as soon as they are right.
   await open();
   await sheet.getByRole('radio', { name: '文字', exact: true }).check();
   const letters = sheet.getByRole('textbox', { name: '表示する文字' });
   await letters.fill('ABC');
-  await expect(sheet.getByRole('alert')).toContainText('1〜2 文字');
-  await expect(sheet.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
+  await expect(sheet.getByRole('alert')).toHaveCount(0);
+  await sheet.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(sheet.getByRole('alert')).toHaveText('1〜2 文字にしてください。');
+  await expect(sheet.getByRole('alert')).toBeInViewport();
+  await expect(letters).toBeFocused();
+  await expect(letters).toHaveAccessibleDescription('1〜2 文字にしてください。');
+  expect((await scope()).appearance).toEqual({
+    icon: { kind: 'glyph', glyph: 'rocket' },
+    color: 'ai',
+  });
   await letters.fill('PL');
+  await expect(sheet.getByRole('alert')).toHaveCount(0);
   await sheet.getByRole('button', { name: '保存', exact: true }).click();
   await expect(sheet).toHaveCount(0);
   await expect(rail.locator('.rail-brain .brain-tile').first()).toHaveText('PL');
@@ -120,10 +130,55 @@ try {
   await sheet.getByRole('textbox', { name: 'Knowledge の表示名' }).fill('知識');
   const contentsFolder = sheet.getByRole('textbox', { name: 'Contents のフォルダ' });
   await contentsFolder.fill('.hidden');
+  await contentsFolder.press('Tab');
   await expect(sheet.getByRole('alert')).toBeVisible();
-  await expect(save).toBeDisabled();
+  await expect(contentsFolder).toHaveAttribute('aria-invalid', 'true');
   await contentsFolder.fill('contents');
+  await expect(sheet.getByRole('alert')).toHaveCount(0);
+
+  // What only the host can refuse stands under its field too, in view at a small window, and
+  // a refused save writes nothing: not the name, nor the notes, nor the folder before it.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 680));
+  await mkdir(path.join(roots[0], 'contents'), { recursive: true });
+  await mkdir(path.join(roots[0], 'taken'));
+  const untouched = JSON.stringify(await scope());
+  const nothingWritten = async () => {
+    expect(JSON.stringify(await scope())).toBe(untouched);
+    expect((await readdir(roots[0])).includes('Knowledge_Base')).toBe(true);
+    expect((await readdir(path.join(roots[0], '.irori'))).includes('notes.json')).toBe(false);
+  };
   await sheet.getByRole('textbox', { name: 'Knowledge のフォルダ' }).fill('wiki');
+  await contentsFolder.fill('taken');
+  await sheet.getByRole('checkbox', { name: '日次ノートを使う' }).check();
+  await save.click();
+  const refusal = sheet.getByRole('alert');
+  await expect(refusal).toHaveText('同じ名前のファイルまたはフォルダが既にあります。');
+  await expect(refusal).toBeInViewport();
+  await expect(contentsFolder).toBeFocused();
+  await nothingWritten();
+  await contentsFolder.fill('contents');
+  await expect(refusal).toHaveCount(0);
+  const template = sheet.getByRole('textbox', { name: 'テンプレート（任意）' });
+  await template.fill('.irori/none.md');
+  await save.click();
+  await expect(refusal).toContainText('テンプレート「.irori/none.md」を読み込めません');
+  await expect(refusal).toBeInViewport();
+  await expect(template).toBeFocused();
+  await nothingWritten();
+  await template.fill('');
+  await expect(refusal).toHaveCount(0);
+  // One that is no field's stands beside the button that asked, until something changes.
+  await writeFile(path.join(roots[0], '.irori', 'notes.json'), '{"schemaVersion":1}\n');
+  await save.click();
+  await expect(sheet.locator('.brain-sheet-footer').getByRole('alert')).toHaveText(
+    'ノート設定が変更されました。設定を開き直してください。',
+  );
+  expect(JSON.stringify(await scope())).toBe(untouched);
+  await sheet.getByRole('checkbox', { name: '日次ノートを使う' }).uncheck();
+  await expect(refusal).toHaveCount(0);
+  await rm(path.join(roots[0], '.irori', 'notes.json'));
+  await rm(path.join(roots[0], 'taken'), { recursive: true });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   await page.screenshot({ path: 'test-results/irori-brain-settings-layers.png' });
   await save.click();
   await expect(sheet).toHaveCount(0);
