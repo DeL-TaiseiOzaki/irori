@@ -58,6 +58,7 @@ export function openedBlocks(tree: { children: Positioned[] }, doc: Node, source
   for (let index = 0; index < blocks.length; index++)
     if (!becomes[blocks[index].type]?.includes(doc.child(index).type.name)) return undefined;
   const known = blocks.map(rangeOf);
+  let written = 0;
   return known.map((range, index) => {
     if (!range) {
       // A block a plugin made without a position (an image alone on its line) is
@@ -70,16 +71,36 @@ export function openedBlocks(tree: { children: Positioned[] }, doc: Node, source
       const end = to - (text.length - text.trimEnd().length);
       range = end > start ? { start, end } : undefined;
     }
-    return range && plausible(doc.child(index), source.slice(range.start, range.end))
-      ? range
-      : undefined;
+    if (!range) return undefined;
+    // The tree begins a block after its indentation, which the lines below it go by.
+    const indent = /[ \t]*$/.exec(source.slice(written, range.start))![0].length;
+    const start = Math.max(written, range.start - indent);
+    if (start >= range.end || !plausible(doc.child(index), source.slice(start, range.end)))
+      return undefined;
+    written = range.end;
+    return { start, end: range.end };
   });
 }
 
-/** Blocks whose neighbour after them can join them when the text between changes. */
+/** Blocks that take in what stands indented below them. */
 const open = new Set(['bullet_list', 'ordered_list', 'footnote_definition']);
-const joins = (before: Node, after: Node) =>
+const mayJoin = (before: Node, after: Node) =>
   open.has(before.type.name) && (open.has(after.type.name) || after.type.name === 'code_block');
+const isList = (node: Node) => /_list$/.test(node.type.name);
+/** Far enough in to be in the list item above; one space is not. */
+const inItem = /^(?: {2}| ?\t)/;
+const markerOf = (text: string) => {
+  const [, bullet, number] = /^[ \t]*(?:([-*+])|\d+([.)]))/.exec(text) ?? [];
+  return bullet ?? number;
+};
+/** Whether the text of a block set below another's would be read as a part of that one. */
+function runsOn(above: string | undefined, below: string | undefined, before: Node, after: Node) {
+  if (below === undefined) return true;
+  if (!isList(before)) return /^(?: {4}| {0,3}\t)/.test(below);
+  if (inItem.test(below)) return true;
+  if (before.type !== after.type) return false;
+  return above === undefined || markerOf(above) === markerOf(below);
+}
 
 /** Serializes top-level blocks together, as the editor writes a document of them. */
 type Serialize = (nodes: Node[]) => string;
@@ -168,45 +189,57 @@ export class Unchanged {
     nodes.forEach((node, index) =>
       from.push(this.find(node, from.at(-1) ?? -1, index === nodes.length - 1)),
     );
-    // Blocks that now meet when they did not, and could join (a list after a list),
-    // are serialized together, so the serializer keeps them apart.
+    // Blocks that now meet when they did not, and would be read as one (a list after a
+    // list), are serialized together, so the serializer keeps them apart.
     const adjacent = (index: number) =>
       from[index - 1] >= 0 && from[index] >= 0 && from[index] === from[index - 1] + 1;
+    /** A block's text; not known for a list whose marker the list above it decides. */
+    const textOf = (index: number) => {
+      const range = this.blocks[from[index]];
+      if (range) return this.source.slice(range.start, range.end);
+      const follows = index > 0 && from[index - 1] < 0 && isList(nodes[index - 1]);
+      return follows && isList(nodes[index]) ? undefined : this.alone(nodes[index]);
+    };
     for (let changed = true; changed;) {
       changed = false;
       for (let index = 1; index < nodes.length; index++)
         if (
           (from[index - 1] >= 0 || from[index] >= 0) &&
           !adjacent(index) &&
-          joins(nodes[index - 1], nodes[index])
+          mayJoin(nodes[index - 1], nodes[index]) &&
+          runsOn(textOf(index - 1), textOf(index), nodes[index - 1], nodes[index])
         ) {
           from[index - 1] = from[index] = -1;
           changed = true;
         }
     }
-    const parts: Array<{ text: string; from: number }> = [];
+    const parts: Array<{ text: string; from: number; nodes: Node[] }> = [];
     for (let index = 0; index < nodes.length;) {
+      let end = index + 1;
+      let text: string;
       if (from[index] >= 0) {
         const range = this.blocks[from[index]]!;
-        parts.push({ text: this.source.slice(range.start, range.end), from: from[index] });
-        index++;
-        continue;
+        text = this.source.slice(range.start, range.end);
+      } else {
+        while (end < nodes.length && from[end] < 0) end++;
+        text = writeBlocks(nodes.slice(index, end), this.serialize, this.failed);
       }
-      let end = index;
-      while (end < nodes.length && from[end] < 0) end++;
-      const text = writeBlocks(nodes.slice(index, end), this.serialize, this.failed);
-      parts.push({ text, from: -1 });
+      if (text) parts.push({ text, from: from[index], nodes: nodes.slice(index, end) });
       index = end;
     }
     let out = '';
-    let last: { text: string; from: number } | undefined;
+    let last: (typeof parts)[number] | undefined;
     for (const part of parts) {
-      if (!part.text) continue;
       if (!last) {
         if (part.from === 0) out = this.source.slice(0, this.blocks[0]!.start);
       } else if (last.from >= 0 && part.from === last.from + 1)
         out += this.source.slice(this.blocks[last.from]!.end, this.blocks[part.from]!.start);
-      else out += '\n\n';
+      else {
+        out += '\n\n';
+        // Below a list it was not below before, an indented block would be in its last item.
+        if (isList(last.nodes[last.nodes.length - 1]) && inItem.test(part.text))
+          part.text = part.text.trimStart();
+      }
       out += part.text;
       last = part;
     }

@@ -423,6 +423,7 @@ const schema = new Schema({
     paragraph: { group: 'block', content: 'text*' },
     heading: { group: 'block', content: 'text*' },
     bullet_list: { group: 'block', content: 'text*' },
+    ordered_list: { group: 'block', content: 'text*' },
     text: {},
   },
 });
@@ -434,7 +435,9 @@ const serialize = (nodes: Node[]) =>
         ? `# ${node.textContent}`
         : node.type.name === 'bullet_list'
           ? `- ${node.textContent}`
-          : node.textContent,
+          : node.type.name === 'ordered_list'
+            ? `1. ${node.textContent}`
+            : node.textContent,
     )
     .join('\n\n')}\n`;
 
@@ -485,7 +488,7 @@ test('Blocks an edit did not touch keep their text; edited ones are written agai
     keepEnding(unchanged.write(edited), source),
     'Title\n=====\n\nFirst para edited\n\n* item\n\n\n\nLast &amp; one',
   );
-  // A block moved keeps its text; a new list after a list is written with it.
+  // A block moved keeps its text, and so does a list above a new one with another marker.
   const moved = schema.node('doc', null, [
     opened.child(3),
     opened.child(0),
@@ -494,7 +497,7 @@ test('Blocks an edit did not touch keep their text; edited ones are written agai
   ]);
   assert.equal(
     keepEnding(unchanged.write(moved), source),
-    'Last &amp; one\n\nTitle\n=====\n\n- item\n\n- new',
+    'Last &amp; one\n\nTitle\n=====\n\n* item\n\n- new',
   );
   // A block that does not say what stands there has no place, in any script.
   const paired = schema.node('doc', null, [
@@ -511,6 +514,88 @@ test('Blocks an edit did not touch keep their text; edited ones are written agai
     openedBlocks({ children: tree.children.slice(1) } as never, opened, source),
     undefined,
   );
+});
+
+/** The text of `source` after its blocks were changed on the page. */
+function edited(source: string, types: string[], change: (blocks: Node[]) => Node[]) {
+  const tree = read(source);
+  const opened = schema.node(
+    'doc',
+    null,
+    types.map((type, index) => {
+      const { start, end } = tree.children![index].position!;
+      const words = source.slice(start.offset, end.offset).match(/\p{L}+/gu)!;
+      return block(type, words.join(' '));
+    }),
+  );
+  const blocks: Node[] = [];
+  opened.forEach((node) => blocks.push(node));
+  const places = openedBlocks(tree as never, opened, source)!;
+  const unchanged = new Unchanged(opened, source, places, serialize);
+  return keepEnding(unchanged.write(schema.node('doc', null, change(blocks))), source);
+}
+const replaced = (at: number, type: string, text: string) => (blocks: Node[]) =>
+  blocks.map((node, index) => (index === at ? block(type, text) : node));
+
+test('A block below one that was edited keeps the indentation its lines go by', () => {
+  // Without it on the first line, the items after the first would be in the first.
+  const lists = 'Intro.\n\n  - one\n  - two\n\n   1. three\n   2. four\n';
+  const types = ['paragraph', 'bullet_list', 'ordered_list'];
+  assert.equal(
+    edited(lists, types, replaced(0, 'paragraph', 'Intro. X')),
+    lists.replace('Intro.', 'Intro. X'),
+  );
+  const quote = 'Intro.\n\n  Second\n  line.\n\nLast.\n';
+  const paragraphs = ['paragraph', 'paragraph', 'paragraph'];
+  assert.equal(
+    edited(quote, paragraphs, ([, second, last]) => [last, second]),
+    'Last.\n\n  Second\n  line.\n',
+  );
+  // Below a line that became a list it would put the block in the list.
+  assert.equal(
+    edited(quote, paragraphs, replaced(0, 'bullet_list', 'Intro.')),
+    '- Intro.\n\nSecond\n  line.\n\nLast.\n',
+  );
+});
+
+test('A list beside an edited one keeps its text where the two do not run together', () => {
+  const source = '- one\n\n*  two\n*  three\n\n1. four\n';
+  const types = ['bullet_list', 'bullet_list', 'ordered_list'];
+  assert.equal(
+    edited(source, types, replaced(0, 'bullet_list', 'one X')),
+    source.replace('one', 'one X'),
+  );
+  // Both are written again where the same marker would make them one.
+  assert.equal(
+    edited(source, types, replaced(1, 'bullet_list', 'two X')),
+    '- one\n\n- two X\n\n1. four\n',
+  );
+});
+
+test('Each byte of a note belongs to one block, also below a link definition', () => {
+  // The parser says that such a heading begins with the definitions above it.
+  for (const definitions of [
+    '[ref]: https://example.com',
+    '[a]: https://example.com/a\n[b]: https://example.com/b',
+  ])
+    for (const title of ['Title\n=====', '  Title\n  ---', 'Two\nlines\n===']) {
+      const source = `${definitions}\n${title}\n\nWords.\n`;
+      const types = ['irori_literal', 'heading', 'paragraph'];
+      const text = edited(source, types, replaced(2, 'paragraph', 'Words X.'));
+      assert.equal(text, source.replace('Words.', 'Words X.'));
+    }
+  // The heading is no piece of raw Markdown for what the definition above it holds.
+  const tree = read('[ref]: https://example.com/$$a\nTitle\n=====\n');
+  assert.deepEqual(
+    tree.children!.map(({ type }) => type),
+    ['iroriLiteral', 'heading'],
+  );
+});
+
+test('Indented code that comes to stand below a list is fenced, not a part of the list', () => {
+  const [, code] = read('Text.\n\n    x = 1\n').children!;
+  const [list] = read('- item\n').children!;
+  assert.equal(write([list, code], ''), '- item\n\n```\nx = 1\n```\n');
 });
 
 test('The empty line a page ends in is not a line of spaces from further up', () => {

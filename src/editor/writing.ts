@@ -242,6 +242,11 @@ function asWritten(handle: Handle): Handle {
     const style = node.data?.iroriWritten;
     if (!style) return handle(node, parent, state, info);
     const { fenceLength, checked, ...options } = style;
+    // Indented code right below a list or a footnote would be a part of it.
+    const siblings = (parent as WriterNode | undefined)?.children;
+    const above = siblings?.[siblings.indexOf(node) - 1]?.type;
+    if (options.fences === false && (above === 'list' || above === 'footnoteDefinition'))
+      options.fences = true;
     const current = state.options as Record<string, unknown>;
     const saved = Object.keys(options).map((key) => [key, current[key]] as const);
     Object.assign(current, options);

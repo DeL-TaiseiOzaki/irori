@@ -336,6 +336,12 @@ export function readAsWritten(
     const out: WrittenNode[] = [];
     for (const node of parent.children) {
       const at = span(node);
+      const above = out.length ? span(out[out.length - 1]) : undefined;
+      if (at && above && at.start < above.end) {
+        // An underlined heading right below definitions is said to begin with them.
+        at.start = above.end + /^\s*/.exec(source.slice(above.end, at.end))![0].length;
+        node.position = { start: { offset: at.start }, end: { offset: at.end } };
+      }
       if (node.type === 'definition') {
         // Consecutive definitions at the top level are one literal block, as written.
         const previous = out.at(-1);
