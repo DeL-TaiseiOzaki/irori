@@ -456,6 +456,16 @@ test('Blocks an edit did not touch keep their text; edited ones are written agai
     keepEnding(unchanged.write(moved), source),
     'Last &amp; one\n\nTitle\n=====\n\n- item\n\n- new',
   );
+  // A block that does not say what stands there has no place, in any script.
+  const paired = schema.node('doc', null, [
+    block('paragraph', '次の段落。'),
+    block('paragraph', '最後の段落。'),
+  ]);
+  const shifted = '考察を書く。\n\n最後の段落。\n';
+  assert.deepEqual(openedBlocks(parser.parse(shifted) as never, paired, shifted), [
+    undefined,
+    { start: 8, end: 14 },
+  ]);
   // A tree that does not line up with the document is not used.
   assert.equal(
     openedBlocks({ children: tree.children.slice(1) } as never, opened, source),

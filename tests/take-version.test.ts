@@ -30,12 +30,13 @@ const schema = new Schema({
       code: true,
       attrs: { language: { default: '' } },
     },
+    irori_literal: { group: 'block', content: 'text*', marks: '', code: true },
     image: { group: 'block', atom: true, attrs: { src: {} } },
     'image-block': { group: 'block', atom: true, attrs: { src: {} } },
     text: { group: 'inline' },
     piece: { group: 'inline', inline: true, atom: true, attrs: { value: {} } },
   },
-  marks: { strong: {}, link: { attrs: { href: {} }, inclusive: false } },
+  marks: { strong: {}, inlineCode: {}, link: { attrs: { href: {} }, inclusive: false } },
 });
 
 type Inline = string | Node;
@@ -47,6 +48,7 @@ const li = (text: string, ...more: Node[]) => schema.node('list_item', null, [p(
 const ul = (...items: Node[]) => schema.node('bullet_list', null, items);
 const quote = (...blocks: Node[]) => schema.node('blockquote', null, blocks);
 const code = (text: string) => schema.node('code_block', { language: 'ts' }, inline([text]));
+const source = (text: string) => schema.node('irori_literal', null, inline([text]));
 const bold = (text: string) => schema.text(text, [schema.mark('strong')]);
 const link = (text: string) => schema.text(text, [schema.mark('link', { href: 'a.md' })]);
 const doc = (...blocks: Node[]) => schema.node('doc', null, blocks);
@@ -214,6 +216,30 @@ test('An image an agent adds beside the empty line the cursor is on leaves the l
   assert.equal(shown(added), doc(p('前。'), p('|'), image, p('後。')).toString());
   const pasted = about.apply(about.tr.insert(about.selection.from + 1, image));
   assert.equal(pasted.doc.toString(), doc(p('前。'), image, p('後。')).toString());
+});
+
+test('Words written on below what is kept as source are taken in once, each block beside its own', () => {
+  const below = doc(
+    h('実験'),
+    source('$$\nE\n$$\n\n考察を書く。'),
+    p('次の段落。'),
+    p('最後。'),
+    p('|'),
+  );
+  const words = [source('$$\nE\n$$'), p('考察を書く。'), p('次の段落。'), p('最後。')];
+  // The note has as many blocks as the file only because of the empty line at its end.
+  const version = doc(h('新しい題'), ...words);
+  const state = stateOf(below);
+  const taken = take(state, version, doc(h('実験'), ...words));
+  assert.equal(taken.doc.toString(), doc(...version.children, p()).toString());
+});
+
+test('A version taken in again and again adds nothing of its own', () => {
+  const mark = schema.text('$ ', [schema.mark('inlineCode')]);
+  let state = stateOf(doc(p('始まりは|', mark), p(bold(' '))));
+  for (const words of ['行頭は', '印は'])
+    state = take(state, doc(p(words, mark), p('****')), state.doc);
+  assert.equal(state.doc.toString(), doc(p('印は', mark), p('****')).toString());
 });
 
 /** The same sequence each run (mulberry32). */

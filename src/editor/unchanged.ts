@@ -31,7 +31,7 @@ const becomes: Record<string, string[]> = {
 
 /** Whether a block's letters and digits appear, in order, in the text it is said to come from. */
 function plausible(node: Node, text: string) {
-  const letters = node.textContent.match(/[A-Za-z0-9]/g)?.slice(0, 32) ?? [];
+  const letters = node.textContent.match(/[\p{L}\p{N}]/gu)?.slice(0, 32) ?? [];
   let at = 0;
   for (const letter of letters) {
     at = text.indexOf(letter, at) + 1;
@@ -85,7 +85,7 @@ const joins = (before: Node, after: Node) =>
 type Serialize = (nodes: Node[]) => string;
 
 /** A block's words, line by line, with an image or a piece as the text it stands for. */
-function wordsOf(block: Node) {
+export function wordsOf(block: Node) {
   const leaf = ({ attrs }: Node) =>
     String(attrs.value ?? (attrs.src ? `![${attrs.alt ?? ''}](${attrs.src})` : '\n'));
   return block.isLeaf ? leaf(block) : block.textBetween(0, block.content.size, '\n', leaf);

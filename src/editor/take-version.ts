@@ -1,6 +1,7 @@
 import type { Node, ResolvedPos } from '@milkdown/kit/prose/model';
 import { TextSelection, type EditorState, type Transaction } from '@milkdown/kit/prose/state';
 import { changedRuns } from '../domain/text-changes';
+import { wordsOf } from './unchanged';
 
 /*
  * An agent, or another application, writes to the note on show. What it wrote goes
@@ -31,7 +32,8 @@ function inlineItems(block: Node, marked: boolean) {
 
 /** Where a line's own text begins and ends: Markdown keeps no space around it. */
 function ownText(block: Node, keys: string[]) {
-  const space = (key: string) => key[0] === ' ' || key[0] === '\t';
+  // A space in inline code, or in another mark, is part of what the line says.
+  const space = (key: string) => key === ' ' || key === '\t';
   let from = 0;
   let to = keys.length;
   if (!block.type.spec.code) {
@@ -195,8 +197,30 @@ function takeBlocks(
 /** An empty line at the end is only in the editor: the person is about to write there. */
 const blank = (node: Node | null | undefined) =>
   node?.type.name === 'paragraph' &&
-  node.content.size === node.textContent.length &&
-  !node.textContent.trim();
+  node.children.every((child) => child.isText && !child.marks.length && !child.text!.trim());
+
+/** What a block is and says, to find it in the file again, however it is escaped or spaced there. */
+const says = (block: Node) => block.type.name + wordsOf(block).replace(/<br *\/?>|[\s\\]+/g, '');
+
+/**
+ * The page's blocks as the file has them (`file`, read again), each beside the block that
+ * says the same there: one the file reads as something else, or as two, stands for itself.
+ */
+function asFiled(blocks: readonly Node[], file: Node) {
+  const filed = [...blocks];
+  let shift = 0;
+  let next = 0;
+  const pairTo = (end: number) => {
+    for (; next < end; next++) filed[next] = file.child(next + shift);
+  };
+  for (const { from, to, start, end } of changedRuns(blocks.map(says), file.children.map(says))) {
+    pairTo(from);
+    next = to;
+    shift += end - start - (to - from);
+  }
+  pairTo(blocks.length);
+  return filed;
+}
 
 /**
  * Where a place whose words were written anew is now: at those words, in the line that
@@ -242,21 +266,9 @@ export function takeVersion(state: EditorState, next: Node, file?: Node): Transa
   const { doc } = state;
   const waiting = blank(doc.lastChild) && !blank(next.lastChild) ? 1 : 0;
   const blocks = doc.children.slice(0, doc.childCount - waiting);
-  const written =
-    file &&
-    (file.childCount === blocks.length || file.childCount === doc.childCount) &&
-    blocks.every((block, index) => block.type === file.child(index).type)
-      ? file.children
-      : blocks;
+  const filed = file ? asFiled(blocks, file) : blocks;
   const { tr } = state;
-  takeBlocks(
-    tr,
-    doc,
-    0,
-    blocks.map((_block, index) => keyOf(written[index])),
-    next,
-    takeWhole,
-  );
+  takeBlocks(tr, doc, 0, filed.map(keyOf), next, takeWhole);
   /** Where a place is now: after the words before it, or at the start of a line before those after it. */
   const place = (at: number) => {
     const $at = doc.resolve(at);
