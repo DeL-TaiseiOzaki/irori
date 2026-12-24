@@ -636,6 +636,16 @@ try {
       return [queue.clientHeight <= innerHeight * 0.3, list.scrollHeight > list.clientHeight];
     }),
   ).toEqual([true, true]);
+  // They fade while more are below, in their own column alone: not over irori mode, which hides it.
+  const fade = () =>
+    page
+      .locator('.agent-panel .message-queue-list')
+      .evaluate((list) => getComputedStyle(list, '::after').visibility);
+  await expect.poll(fade).toBe('visible');
+  await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
+  await expect.poll(fade).toBe('hidden');
+  await rail.getByRole('button', { name: /^Product/ }).click();
+  await expect.poll(fade).toBe('visible');
   await columnQueue.locator('.message-queue-list').evaluate((list) => (list.scrollTop = 1e4));
   await expect(columnQueue.getByText('一時停止中 6')).toBeInViewport({ ratio: 1 });
   await expect(columnQueue.getByRole('button', { name: '送信を再開' })).toBeInViewport({

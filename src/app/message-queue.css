@@ -56,7 +56,8 @@
 }
 @container scroll-state(scrollable: bottom) {
   .message-queue-list::after {
-    visibility: visible;
+    /* As its column is: `visible` would show it through a hidden one. */
+    visibility: inherit;
   }
 }
 /* An instruction has the row to itself, which tells it from the others; how it runs and
