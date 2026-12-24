@@ -2087,16 +2087,17 @@ function App() {
       return save();
     }
     const now = current.current;
-    if (!now.doc || now.doc.readOnly) return true;
+    if (!now.doc) return true;
+    const waiting = now.doc.draft;
+    // A draft that waits must be on this device before another note takes its place.
+    if (now.doc.readOnly) return !waiting || keepDraft();
     // Only the explicit merge action supplies the version the person reviewed.
     // Autosave, navigation and window close stay blocked until the write succeeds.
     if (now.external !== reviewed || reviewed?.readOnly) return false;
     const base = reviewed ?? now.doc;
-    const waiting = now.doc.draft;
     let text = editor.current?.getText() ?? now.buffer;
     if (!reviewed && text === base.text) {
-      // An edit undone just before leaves no draft; one that waits must be on this device
-      // before another note takes its place.
+      // An edit undone just before leaves no draft; those that wait are kept as above.
       const stored = keepDraft(text);
       return !waiting || stored;
     }
@@ -2130,6 +2131,8 @@ function App() {
       } catch (e) {
         // The words stay on this device as the host wrote them, over what waited.
         kept.current = undefined;
+        // What was typed since that save began goes over them again.
+        void keepDraft(editor.current?.getText());
         // A change on disk shows as the conflict bar, which the reread below brings.
         if (!/^CONFLICT:/.test(errorText(e))) reportNote(e, 'save');
         return false;
