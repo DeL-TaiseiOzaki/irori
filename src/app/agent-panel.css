@@ -1530,6 +1530,13 @@
   text-align: left;
   vertical-align: top;
   overflow-wrap: normal;
+  /* A heading and a few words of Japanese stay whole, as an English word does. */
+  word-break: keep-all;
+}
+/* A sentence of it breaks, in a column wide enough to read. */
+.reply-table td.long {
+  min-width: 11em;
+  word-break: normal;
 }
 .reply-table :is(th, td) + :is(th, td) {
   border-left-width: 1px;
