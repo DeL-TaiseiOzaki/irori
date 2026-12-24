@@ -37,6 +37,7 @@ import { PythonRuntime, uvVersion } from '../src/host/python-runtime';
 import { AgentSetup } from '../src/host/agent-setup';
 import {
   agentDraft,
+  createsRoutine,
   draftFromYaml,
   formProblems,
   joinCommand,
@@ -214,6 +215,27 @@ test('the form says what stops a routine beside each field, in its words', () =>
   } finally {
     setLanguage('ja');
   }
+});
+
+test('作成 makes an unfinished routine only as the person has seen it', () => {
+  const both = { name: '名前がありません。', '0.prompt': 'エージェントへの指示がありません。' };
+  const prompt = { '0.prompt': 'エージェントへの指示がありません。' };
+  const made = (values: Partial<Parameters<typeof createsRoutine>[0]>) =>
+    createsRoutine({ name: 'A', problems: {}, pressed: true, ...values });
+  // Nothing stops it: made by the button and by Enter in a field.
+  assert.equal(made({}), true);
+  assert.equal(made({ pressed: false }), true);
+  // The first press shows what is missing; the next one with nothing changed makes it.
+  assert.equal(made({ problems: prompt }), false);
+  assert.equal(made({ problems: prompt, shown: prompt }), true);
+  // The name just written leaves another problem than those shown: it is shown on its own.
+  assert.equal(made({ problems: prompt, shown: both }), false);
+  // A problem that came since is shown too.
+  assert.equal(made({ problems: { '1.run': 'コマンドがありません。' }, shown: prompt }), false);
+  // Enter in a field never makes one while something is missing.
+  assert.equal(made({ problems: prompt, shown: prompt, pressed: false }), false);
+  // One without a name is never made.
+  assert.equal(made({ name: '', problems: both, shown: both }), false);
 });
 
 test('the editor reads routine.yaml as a form and writes it back keeping comments', () => {

@@ -212,12 +212,15 @@ try {
   // A new routine is made from a form of its steps, which says what still stops it.
   await page.getByRole('button', { name: '新しいルーティン', exact: true }).click();
   const create = page.getByRole('dialog', { name: '新しいルーティン' });
-  await expect(create.getByRole('combobox', { name: '置き場所' })).toHaveValue(
-    (await you.load()).id,
-  );
-  // Nothing is judged before anything is written.
+  const routineName = create.getByRole('textbox', { name: '名前' });
+  const location = create.getByRole('combobox', { name: '置き場所' });
+  await expect(location).toHaveValue((await you.load()).id);
+  // Nothing is judged before anything is written, nor when the person leaves the name's field,
+  // where the dialog had put them, for another one.
+  await expect(routineName).toBeFocused();
+  await location.focus();
   await expect(create).not.toContainText('ありません');
-  await create.getByRole('textbox', { name: '名前' }).fill('Daily mail');
+  await routineName.fill('Daily mail');
   const first = create.getByRole('listitem', { name: 'ステップ 1' });
   await first.getByRole('button', { name: 'ステップ 1を削除' }).press('Enter');
   const addAgent = create
@@ -240,12 +243,17 @@ try {
   await expect(firstInstruction).toHaveAttribute('aria-invalid', 'true');
   await expect(firstInstruction).toHaveAccessibleDescription('エージェントへの指示がありません。');
   // 作成 says what stops the routine and goes to the first field; without a name it makes none.
-  const routineName = create.getByRole('textbox', { name: '名前' });
   await routineName.fill('');
   await create.getByRole('button', { name: '作成', exact: true }).click();
   await expect(routineName).toBeFocused();
   await expect(routineName).toHaveAccessibleDescription('名前がありません。');
+  // Enter there, once it is named, goes to what is still missing and makes no routine.
   await routineName.fill('Daily mail');
+  await routineName.press('Enter');
+  await expect(firstInstruction).toBeFocused();
+  await routineName.press('Enter');
+  await expect(firstInstruction).toBeFocused();
+  expect(existsSync(path.join(youRoot, 'routines', 'Daily mail'))).toBe(false);
   await create
     .getByRole('group', { name: 'ステップを追加' })
     .getByRole('button', { name: 'プログラム', exact: true })
@@ -282,7 +290,6 @@ try {
   );
   await views.getByRole('radio', { name: 'フォーム', exact: true }).click();
   // The irori agent's fixed access is not inherited by a vault.
-  const location = create.getByRole('combobox', { name: '置き場所' });
   await location.selectOption(product.scopeId);
   await expect(second.getByRole('combobox', { name: 'アクセス' })).toHaveValue('default');
   await expect(second).not.toContainText(fullAccess);

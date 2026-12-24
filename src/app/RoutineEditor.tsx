@@ -21,6 +21,7 @@ import {
 } from '../domain/routines';
 import {
   agentDraft,
+  createsRoutine,
   draftFromYaml,
   formProblems,
   parseRoutine,
@@ -537,26 +538,25 @@ export function RoutineEditor({
     [view, draft, kind, base, text],
   );
   const parsed = useMemo(() => parseRoutine(current, kind), [current, kind]);
-  const problems = useMemo(
-    () => (view === 'form' ? formProblems(current, kind) : {}),
-    [current, kind, view],
-  );
-  // What stops the routine is said once there is something to judge: in a routine being
-  // edited, and after 作成; in the form, beside a field the person has left, and in the text,
+  // What stops the routine: in the form by field, in the text as one line.
+  const problems = useMemo((): Record<string, string> => {
+    if (view === 'form') return formProblems(current, kind);
+    return 'problem' in parsed ? { '': parsed.problem } : {};
+  }, [current, kind, view, parsed]);
+  // It is said once there is something to judge: in a routine being edited, and after 作成,
+  // which showed these; in the form, beside a field the person has left, and in the text,
   // below it once it is no longer as it opened.
-  const [revealed, setRevealed] = useState(!!editing);
+  const [shown, setShown] = useState<Record<string, string> | undefined>(editing && {});
   const [left, setLeft] = useState<string[]>([]);
   const [opened, setOpened] = useState<string>();
   if (view && opened === undefined) setOpened(current);
   const problem =
-    view === 'yaml' &&
-    'problem' in parsed &&
-    (revealed || (opened !== undefined && current !== opened))
-      ? parsed.problem
+    view === 'yaml' && (shown || (opened !== undefined && current !== opened))
+      ? problems['']
       : undefined;
   const noteId = useId();
   const check = (key: string): FieldCheck => {
-    const text = revealed || left.includes(key) ? problems[key] : undefined;
+    const text = shown || left.includes(key) ? problems[key] : undefined;
     const id = `${noteId}${key}`;
     return {
       attributes: text ? { 'aria-invalid': true, 'aria-describedby': id } : {},
@@ -571,8 +571,10 @@ export function RoutineEditor({
   const nameCheck = check('name');
   const stepsCheck = check('steps');
   const formElement = useRef<HTMLFormElement>(null);
+  // The dialog puts the person in the name's field: going elsewhere first is not leaving it empty.
+  const placed = useRef(true);
   // 作成 says what still stops a new routine and goes to the first field it names; pressed
-  // again, it makes the routine as it is, as a save does. One without a name cannot be made.
+  // again with nothing else to say, it makes the routine as it is, as a save does.
   const [asked, setAsked] = useState(0);
   useEffect(() => {
     if (!asked) return;
@@ -610,6 +612,7 @@ export function RoutineEditor({
     if ('problem' in back) return setUnfit(back.problem);
     setBase(current);
     setDraft(back.draft);
+    placed.current = true;
     setView('form');
   }
 
@@ -642,8 +645,11 @@ export function RoutineEditor({
         onSubmit={(event) => {
           event.preventDefault();
           if (!view || (editing && !read)) return;
-          if (!editing && (!name || (!revealed && 'problem' in parsed))) {
-            setRevealed(true);
+          // Enter in a field submits from there; a press of 作成 has the focus on the button.
+          const { submitter } = event.nativeEvent as SubmitEvent;
+          const pressed = submitter === document.activeElement;
+          if (!editing && !createsRoutine({ name, problems, shown, pressed })) {
+            setShown(problems);
             return setAsked((value) => value + 1);
           }
           void run(save);
@@ -658,8 +664,14 @@ export function RoutineEditor({
               maxLength={120}
               autoFocus
               value={draft.name}
-              onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-              onBlur={nameCheck.onBlur}
+              onChange={(event) => {
+                placed.current = false;
+                setDraft({ ...draft, name: event.target.value });
+              }}
+              onBlur={() => {
+                if (!placed.current) nameCheck.onBlur();
+                placed.current = false;
+              }}
               {...nameCheck.attributes}
             />
           ) : (

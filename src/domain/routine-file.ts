@@ -275,6 +275,29 @@ export function formProblems(text: string, owner: Routine['owner']): Record<stri
   return problems;
 }
 
+/**
+ * Whether 作成 makes a new routine as it stands. One that still cannot run (`problems`) is made
+ * only as the person has seen it: the button is `pressed` while its problems are the very ones it
+ * showed last time (`shown`). Enter in a field, or a problem not shown yet, shows them instead;
+ * and without a name there is no folder to make.
+ */
+export function createsRoutine({
+  name,
+  problems,
+  shown,
+  pressed,
+}: {
+  name: string;
+  problems: Record<string, string>;
+  shown?: Record<string, string>;
+  pressed: boolean;
+}) {
+  if (!name) return false;
+  return (
+    !Object.keys(problems).length || (pressed && JSON.stringify(problems) === JSON.stringify(shown))
+  );
+}
+
 /** A `run` step as the editor holds it: a file of the folder, or a command line. */
 export type RunDraft = {
   kind: 'run';
