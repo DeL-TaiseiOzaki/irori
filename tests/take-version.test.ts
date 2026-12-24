@@ -409,6 +409,18 @@ test('The empty line the cursor is on stays when the version does not have it', 
   }
 });
 
+test('An empty line where a cursor was only left is as the version has it', () => {
+  for (const [start, version] of [
+    [doc(h('|'), p('本文。')), doc(h('今週の計画'), p('本文。'))],
+    [doc(p('前。'), ul(li('a'), li('|'))), doc(p('前。'), ul(li('a'), li('b')))],
+    [doc(p('前。'), code('|'), p('後。')), doc(p('前。'), p('後。'))],
+  ]) {
+    const state = stateOf(start);
+    const taken = state.apply(takeVersion(state, version, undefined, false));
+    assert.equal(taken.doc.toString(), version.toString());
+  }
+});
+
 test('A version taken in again and again adds nothing of its own', () => {
   const mark = schema.text('$ ', [schema.mark('inlineCode')]);
   let state = stateOf(doc(p('始まりは|', mark), p(bold(' '))));

@@ -1178,10 +1178,10 @@ export function Editor({
                 const next = parse(version.body);
                 const file =
                   view.state.doc === opened ? undefined : parse(documentEncoding(now).body);
-                const transaction = takeVersion(view.state, next, file);
+                const focused = element.contains(document.activeElement);
+                const transaction = takeVersion(view.state, next, file, focused);
                 holdPlace(line, () => {
                   beside?.();
-                  const focused = element.contains(document.activeElement);
                   view.dispatch(transaction);
                   const { selection } = view.state;
                   placed = selection;

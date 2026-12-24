@@ -398,9 +398,16 @@ const selected = (doc: Node, { ranges }: Selection) =>
 /**
  * The transaction that puts another version of the note, `next`, into the document on
  * show, outside the undo history. `file` is what the document was last written as, read
- * again: a block that says the same there and in `next` stays as the person has it.
+ * again: a block that says the same there and in `next` stays as the person has it. An
+ * empty line `next` does not have stays only for someone who is `writing`, not for a cursor
+ * left there: they may have asked for that line to be filled, or taken away.
  */
-export function takeVersion(state: EditorState, next: Node, file?: Node): Transaction {
+export function takeVersion(
+  state: EditorState,
+  next: Node,
+  file?: Node,
+  writing = true,
+): Transaction {
   const { doc, selection, tr } = state;
   const waiting = blank(doc.lastChild) && !blank(next.lastChild) ? 1 : 0;
   const blocks = doc.children.slice(0, doc.childCount - waiting);
@@ -419,7 +426,7 @@ export function takeVersion(state: EditorState, next: Node, file?: Node): Transa
     const { $head } = selection;
     const { size } = $head.parent.content;
     const { pos, gone } = place($head, $head.parentOffset || !size ? -1 : 1);
-    const kept = gone && !size ? keepLine(tr, $head) : undefined;
+    const kept = writing && gone && !size ? keepLine(tr, $head) : undefined;
     const at = tr.doc.resolve(kept ?? pos);
     const found = TextSelection.between(at, at);
     if (found instanceof TextSelection) return found;
