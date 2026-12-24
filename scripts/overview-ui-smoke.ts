@@ -110,6 +110,15 @@ try {
   await expect(page.locator('.status-bar')).toContainText('要対応 1');
   await expect(page.locator('.status-bar')).toContainText('実行中 1');
   await expect(page.locator('.status-vault')).toHaveAttribute('title', 'Research');
+  // Pressed, it opens what it counts: the request, though its vault is not the one on show.
+  await page
+    .locator('.status-bar')
+    .getByRole('button', { name: /要対応 1/ })
+    .click();
+  await expect(page.locator('.brain-names strong')).toHaveText('Product');
+  await expect(page.locator('.request')).toContainText('Fixture confirmation');
+  await rail.getByRole('button', { name: /^Research・AI/ }).click();
+  await expect(page.locator('.brain-names strong')).toHaveText('Research');
   // Home stays reachable while an AI runs in any brain: it opens another workspace as a
   // tab, and the AIs of the one left go on.
   const tabs = page.getByRole('navigation', { name: 'ワークスペース' });

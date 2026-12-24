@@ -106,7 +106,7 @@ import {
 } from '@astryxdesign/core/DropdownMenu';
 import { LiveSessionBoard } from './SessionBoard';
 import { boardStore, SessionBoardFeed, useOwnerStates, type BoardOwner } from './useSessionBoard';
-import type { SessionCard } from '../domain/session-board';
+import { boardCards, type SessionCard } from '../domain/session-board';
 import { useWindowItems } from './useWindowItems';
 import {
   applyLanguage,
@@ -3324,8 +3324,6 @@ function App() {
       scopeId,
     );
   }
-  // Another brain's vault agent is running or waiting: the AI summary leads to the Overview.
-  const othersActive = runningScopes.some((id) => id !== active?.scopeId);
   function showOverview() {
     if (!workspaceSpaces.length) return;
     showMain('overview');
@@ -3689,12 +3687,15 @@ function App() {
     },
     setGitReview,
     setGitBusy,
+    // To what the status bar counts: what needs the person, or else what runs. One owner's
+    // conversation opens, the one on screen if it is one of them; several owners' are in irori mode.
     showAi: () => {
-      if (othersActive) showOverview();
-      else {
-        goToLevel('brain');
-        openDock();
-      }
+      const cards = boardCards(board.get().lanes);
+      const needing = cards.filter((card) => card.lane === 'attention');
+      const counted = needing.length ? needing : cards.filter((card) => card.lane === 'working');
+      if (counted.some((card) => card.scopeId !== counted[0].scopeId)) return showOverview();
+      const card = counted.find((item) => onScreen.includes(item.id)) ?? counted[0];
+      if (card) openSession(card);
     },
     toggleYourMain,
     hideBoard: () => showBoard(false),
