@@ -1714,6 +1714,14 @@
   background: var(--attn);
   box-shadow: none;
 }
+.task-state.failed {
+  color: var(--danger-tx);
+  font-weight: 600;
+}
+.task-state.failed > i {
+  background: var(--danger-tx);
+  box-shadow: none;
+}
 .message.report {
   margin-left: 6px;
   padding: 2px 0 2px 12px;
