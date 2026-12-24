@@ -157,7 +157,7 @@
 }
 .start-workspace[data-editing] .workspace-card {
   background: var(--act-soft);
-  --stack-ring: var(--bg);
+  --stack-ring: var(--act-soft);
 }
 .start-stack {
   display: flex;
