@@ -621,6 +621,9 @@ button.home-row:hover {
 }
 
 /* Materials and outputs. */
+.records-search {
+  display: flex;
+}
 .records-search input {
   width: 260px;
   height: 34px;
@@ -663,7 +666,7 @@ button.home-row:hover {
   font-weight: 700;
   overflow-wrap: anywhere;
 }
-.records-view label {
+.records-layout label {
   display: flex;
   flex-direction: column;
   gap: 6px;
