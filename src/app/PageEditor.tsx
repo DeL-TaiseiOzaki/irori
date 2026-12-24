@@ -136,7 +136,7 @@ export function PageEditor({
   );
   // A search hit inside the frontmatter is on show in the properties above.
   useEffect(() => {
-    if (inHead) onSearchResult?.(true);
+    if (inHead) onSearchResult?.('selected');
   }, []);
 
   const editor = (

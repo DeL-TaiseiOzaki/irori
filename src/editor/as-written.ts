@@ -164,7 +164,11 @@ type Part = { from: number; to: number; at: number; text?: string; piece?: strin
  * are pieces, and the markers that start a quote's or list's next line are source
  * only. Undefined when the two do not line up.
  */
-function align(value: string, written: string, decode: DecodeReference) {
+export function align(
+  value: string,
+  written: string,
+  decode: DecodeReference = (reference) => reference,
+) {
   const parts: Part[] = [];
   let i = 0;
   let j = 0;

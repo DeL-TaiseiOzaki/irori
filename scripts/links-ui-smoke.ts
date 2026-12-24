@@ -127,11 +127,11 @@ try {
   const late = backlinks.getByRole('button', { name: /late\.md/ });
   await expect(late).toContainText('3 行目');
 
-  // A formatted label is not on screen as written: the note opens and the notice says so.
+  // A formatted label is not on screen as written: the note opens at the link's paragraph.
   await late.click();
   await expect(backlinks).toBeHidden();
   await expect(editor).toContainText('遅れて書いたページ');
-  await expect(notice).toHaveText('リンクを特定できませんでした。');
+  await expect(notice).toHaveText('3 行目に移動しました。');
 
   // A plain label is selected in the note that carries it.
   await page.getByRole('button', { name: 'arrival', exact: true }).click();

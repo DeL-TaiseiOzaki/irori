@@ -1,4 +1,5 @@
 import type { Node } from '@milkdown/kit/prose/model';
+import { align } from './as-written';
 
 export interface SearchTarget {
   query: string;
@@ -9,6 +10,11 @@ export interface SearchTarget {
   /** Jump to the start of a current source line, including an empty line. */
   sourceLineOnly?: boolean;
 }
+/** How a target is on show: its words selected, or only the passage they are in. */
+export type SearchShown = 'selected' | 'reached';
+export const shownAs = (range: { from: number; to: number }): SearchShown =>
+  range.from === range.to ? 'reached' : 'selected';
+
 export interface SourceNode {
   type: string;
   value?: string;
@@ -45,41 +51,161 @@ export function sourceMatch(text: string, target: SearchTarget) {
   return { from, to: from + target.query.length };
 }
 
-export function richMatch(doc: Node, source: string, target: SearchTarget, ast: SourceNode) {
+/** A piece reads as the text it stands for, so a quote matches the source; another inline leaf as one mark. */
+export const leafText = (node: Node) =>
+  node.type.name === 'irori_inline' ? String(node.attrs.value) : '\ufffc';
+
+/** Where each occurrence of `text` stands in the textblock whose text starts at `start`. */
+function rangesIn(
+  textblock: Node,
+  start: number,
+  text: string,
+  positions: (shown: string, text: string) => number[],
+) {
+  let shown = '';
+  const starts: number[] = [];
+  const ends: number[] = [];
+  textblock.forEach((child, offset) => {
+    const at = start + offset;
+    const value = child.isText ? child.text! : leafText(child);
+    for (let index = 0; index < value.length; index++) {
+      // A leaf's characters all stand for the leaf.
+      starts.push(child.isText ? at + index : at);
+      ends.push(child.isText ? at + index + 1 : at + child.nodeSize);
+    }
+    shown += value;
+  });
+  return positions(shown, text).map((offset) => ({
+    from: starts[offset],
+    to: ends[offset + text.length - 1],
+  }));
+}
+
+/**
+ * Where each occurrence of `text` stands in a rendered document's textblocks, read as
+ * above; `positions` finds it in a textblock's text (exactly as written, by default).
+ */
+export function renderedRanges(
+  doc: Node,
+  text: string,
+  positions: (shown: string, text: string) => number[] = positionsOf,
+) {
+  const found: { from: number; to: number }[] = [];
+  doc.descendants((node, pos) => {
+    if (node.isTextblock) found.push(...rangesIn(node, pos + 1, text, positions));
+    return !node.isTextblock;
+  });
+  return found;
+}
+
+const spanOf = ({ position }: SourceNode) => {
+  const start = position?.start.offset;
+  const end = position?.end.offset;
+  return start === undefined || end === undefined ? undefined : { start, end };
+};
+
+/**
+ * The block of the page that shows a place in the source, down to its paragraph, and
+ * where that block stands in the source. `read` is the tree the page was made from, so
+ * the blocks of the two are the same, level by level.
+ */
+function blockAt(doc: Node, read: SourceNode, offset: number) {
+  let node = doc;
+  let pos = -1;
+  let from = read;
+  while (!node.isTextblock && node.childCount) {
+    // A cell's text stands in a paragraph of the page's own.
+    const blocks = from.type === 'tableCell' ? [] : (from.children ?? []);
+    let index = 0;
+    let end = 0;
+    blocks.forEach((block, at) => {
+      // One made without a place (an image alone on its line) follows the one before it.
+      const span = spanOf(block) ?? { start: end, end };
+      if (span.start <= offset) index = at;
+      end = span.end;
+    });
+    from = blocks[index] ?? from;
+    // A list item that begins with no paragraph has an empty one before it on the page.
+    if (node.type.name === 'list_item') index += node.childCount - blocks.length;
+    index = Math.min(index, node.childCount - 1);
+    pos++;
+    for (let before = 0; before < index; before++) pos += node.child(before).nodeSize;
+    node = node.child(index);
+  }
+  return { node, pos, span: spanOf(from) };
+}
+
+/** What a node of the parsed source puts on the page as it is written, and where it is written. */
+function shownRuns(node: SourceNode, source: string): { text: string; from: number }[] {
+  const span = spanOf(node);
+  if (!span) return [];
+  const { start } = span;
+  const written = source.slice(start, span.end);
+  if (node.type === 'footnoteReference') return [{ text: written, from: start }];
+  const { value } = node;
+  if (value === undefined) return [];
+  // Escapes and the marks that start a quote's or a list's next line are not the text's.
+  if (node.type === 'text')
+    return (align(value, written) ?? []).flatMap(({ text, from }) =>
+      text === undefined ? [] : [{ text, from: start + from }],
+    );
+  if (node.type === 'inlineCode')
+    return written.includes(value) ? [{ text: value, from: start + written.indexOf(value) }] : [];
+  if (node.type !== 'code') return [];
+  // A line in a quote or a list has its marks before the code.
+  const lines = written.split('\n');
+  const fence = /^[ \t]*(?:```|~~~)/.test(written) ? 1 : 0;
+  let end = start - 1;
+  const ends = lines.map((line) => (end += line.length + 1)).slice(fence);
+  return value
+    .split('\n')
+    .flatMap((text, index) =>
+      lines[fence + index]?.endsWith(text) ? [{ text, from: ends[index] - text.length }] : [],
+    );
+}
+
+/**
+ * The words of a search target on the page; or, where the page does not show them or
+ * they cannot be told from others in their paragraph, that paragraph's start alone.
+ * `parsed` is the source's Markdown tree, and `read` the one the page was made from.
+ */
+export function richMatch(
+  doc: Node,
+  source: string,
+  target: SearchTarget,
+  parsed: SourceNode,
+  read: SourceNode,
+) {
   const match = sourceMatch(source, target);
   if (!match) return null;
-  const visibleSource: number[] = [];
-  function collect(node: SourceNode) {
-    const start = node.position?.start.offset;
-    const end = node.position?.end.offset;
-    // Only source spans proven to be ordinary displayed text are navigable.
-    // Destinations, entities, generated text and metadata cannot stand in for them.
-    if (
-      node.type === 'text' &&
-      start !== undefined &&
-      end !== undefined &&
-      source.slice(start, end) === node.value
-    )
-      for (const offset of occurrences(node.value!, target.query))
-        visibleSource.push(start + offset);
-    for (const child of node.children ?? []) collect(child);
-  }
-  collect(ast);
-  const index = visibleSource.indexOf(match.from);
-  if (index === -1) return null;
-  const matches: { from: number; to: number }[] = [];
-  doc.descendants((node, pos) => {
-    if (!node.isTextblock) return true;
-    // Joining text across inline marks also finds phrases containing bold/italic spans.
-    const text = node.textBetween(0, node.content.size, '', '\ufffc');
-    for (const offset of occurrences(text, target.query))
-      matches.push({ from: pos + 1 + offset, to: pos + 1 + offset + target.query.length });
-    return false;
-  });
-  // Markdown punctuation, destinations and hidden metadata are not always visible.
-  // Select only when source and rendered occurrences have an unambiguous ordering.
-  if (visibleSource.length !== matches.length) return null;
-  return matches[index] ?? null;
+  const { node, pos, span } = blockAt(doc, read, match.from);
+  const start = node.isTextblock ? pos + 1 : pos;
+  const passage = { from: start, to: start };
+  if (!span || !node.isTextblock) return passage;
+  const visible: number[] = [];
+  const show = (text: string, from: number) => {
+    for (const offset of occurrences(text, target.query)) visible.push(from + offset);
+  };
+  const block = source.slice(span.start, span.end);
+  // Only what is proven to be on the page counts: a link's destination, an entity and
+  // metadata are not, and cannot stand in for the words that are.
+  const collect = (part: SourceNode) => {
+    const at = spanOf(part);
+    if (at && (at.end <= span.start || at.start >= span.end)) return;
+    for (const { text, from } of shownRuns(part, source)) show(text, from);
+    part.children?.forEach(collect);
+  };
+  if (node.textContent === block) show(block, span.start);
+  else collect(parsed);
+  const shown = rangesIn(node, start, target.query, occurrences);
+  // The first of the line's that is on the page, unless the caller knows which it is.
+  const line = source.indexOf('\n', match.from);
+  const index = visible.findIndex((at) =>
+    target.column === undefined
+      ? at >= match.from && (line === -1 || at < line)
+      : at === match.from,
+  );
+  return index === -1 || visible.length !== shown.length ? passage : shown[index];
 }
 
 /** The first line of a quote that has text, trimmed: what a rendered view and its source share. */

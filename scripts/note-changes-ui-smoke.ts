@@ -209,11 +209,24 @@ try {
   await expect(rich).toBeVisible();
   await expect.poll(scrolled).toBe(left);
   await showReview();
-  await review
-    .getByRole('button', { name: /^ソースの \d+ 行目へ$/ })
-    .first()
-    .click();
-  await expect(source).toBeFocused();
+  // A line far down comes into view, both when the source opens for it and when it is
+  // gone to again in the open source.
+  const far = review.getByRole('button', { name: /^ソースの \d+ 行目へ$/ }).last();
+  const line = (await far.textContent())!.match(/\d+/)![0];
+  const onLine = () =>
+    page.evaluate(() => {
+      const shown = document.querySelector('#editor-main .document-scroll')!;
+      const box = shown.getBoundingClientRect();
+      const at = document.querySelector('.cm-activeLine')!.getBoundingClientRect();
+      return shown.scrollTop > 0 && at.top >= box.top && at.bottom <= box.bottom;
+    });
+  for (let press = 0; press < 2; press++) {
+    await far.click();
+    await expect(source).toBeFocused();
+    await expect(page.getByText(`${line} 行目に移動しました。`, { exact: true })).toBeVisible();
+    await expect.poll(onLine).toBe(true);
+    await page.locator('#editor-main .document-scroll').evaluate((view) => view.scrollTo(0, 0));
+  }
   await beside(source, 'Paragraph 10.', 'Paragraph 6.', 'In the source.');
   // A note still being read when another is chosen does not come on show over it
   // later, and what is typed into the newer one meanwhile reaches its file (#876).

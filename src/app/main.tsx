@@ -69,7 +69,7 @@ import {
   type EntrySpace,
   type Explorer,
 } from './EntryActions';
-import { lineTarget, type SearchTarget } from '../editor/search-navigation';
+import { lineTarget, type SearchShown, type SearchTarget } from '../editor/search-navigation';
 import type { PreviewTarget } from './StagePreview';
 import type { PathTarget } from '../domain/path-links';
 import type { PathOpener } from './path-links';
@@ -303,19 +303,16 @@ const closingSaveLimit = 10_000;
  * path in an agent's reply at a whole line; the notice says which.
  */
 type Navigation = SearchTarget & { link?: boolean; pointed?: boolean };
-function navigationNotice(target: Navigation, found: boolean) {
-  if (target.sourceLineOnly && found)
-    return t(`${target.line} 行目に移動しました。`, `Moved to line ${target.line}.`);
+function navigationNotice(target: Navigation, shown: SearchShown | undefined) {
+  const { line } = target;
+  if (shown === 'reached') return t(`${line} 行目に移動しました。`, `Moved to line ${line}.`);
   if (target.pointed)
-    return found
-      ? t(`${target.line} 行目を選択しました。`, `Selected line ${target.line}.`)
-      : t(`${target.line} 行目を特定できませんでした。`, `Could not locate line ${target.line}.`);
+    return shown
+      ? t(`${line} 行目を選択しました。`, `Selected line ${line}.`)
+      : t(`${line} 行目を特定できませんでした。`, `Could not locate line ${line}.`);
   const what = t(target.link ? 'リンク' : '一致箇所', target.link ? 'link' : 'matching text');
-  if (found)
-    return t(
-      `${target.line} 行目の${what}を選択しました。`,
-      `Selected the ${what} on line ${target.line}.`,
-    );
+  if (shown)
+    return t(`${line} 行目の${what}を選択しました。`, `Selected the ${what} on line ${line}.`);
   return t(`${what}を特定できませんでした。`, `Could not locate the ${what}.`);
 }
 /** What leaving the workspace on show, closing tabs or moving one out waits on the person for. */
@@ -3055,6 +3052,13 @@ function App() {
   // The note's own controls show while the note is what the stage shows.
   const onNote = !!doc && view === 'note';
   const waitingDrafts = draftCount(doc?.draft);
+  /** Says how the place a person went to is on show. */
+  function sayJump(target: Navigation, shown: SearchShown | undefined) {
+    const notice = navigationNotice(target, shown);
+    setStatus(notice);
+    // A failure stays until the next thing done.
+    jumpNotice.current = shown ? notice : '';
+  }
   /** The passage a jump selected is no longer selected, or no longer on show: its notice goes. */
   function leaveJump() {
     const notice = jumpNotice.current;
@@ -5550,13 +5554,9 @@ function App() {
                                               }))
                                           : undefined
                                       }
-                                      onSearchResult={(found) => {
-                                        if (!searchTarget) return;
-                                        const notice = navigationNotice(searchTarget, found);
-                                        setStatus(notice);
-                                        // A failure stays until the next thing done.
-                                        jumpNotice.current = found ? notice : '';
-                                      }}
+                                      onSearchResult={(shown) =>
+                                        searchTarget && sayJump(searchTarget, shown)
+                                      }
                                       onJumpLeft={leaveJump}
                                       onUpload={
                                         doc.readOnly
@@ -5581,18 +5581,18 @@ function App() {
                                   current={buffer}
                                   onClose={() => setChangesOpen(false)}
                                   onLine={(line) => {
-                                    if (mode === 'source') {
-                                      editor.current?.focusSourceLine(line);
-                                      return;
-                                    }
-                                    switchView('source');
-                                    setSearchTarget({
+                                    const target: Navigation = {
                                       line,
                                       query: '',
                                       preview: '',
                                       sourceLineOnly: true,
                                       pointed: true,
-                                    });
+                                    };
+                                    if (mode !== 'source') {
+                                      switchView('source');
+                                      setSearchTarget(target);
+                                    } else if (editor.current?.focusSourceLine(line))
+                                      sayJump(target, 'reached');
                                   }}
                                 />
                               )}

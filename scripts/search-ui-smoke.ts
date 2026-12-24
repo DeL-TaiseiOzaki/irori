@@ -42,6 +42,10 @@ await writeFile(
   path.join(root, 'list.md'),
   `# List\n\n${Array.from({ length: 60 }, (_, index) => `- 項目 ${index + 1}\n`).join('')}- 深い所の LISTMARK\n`,
 );
+await writeFile(
+  path.join(root, 'wrapped.md'),
+  `# Wrapped\n\n${Array.from({ length: 30 }, (_, index) => `Line ${index + 1}.\n\n`).join('')}> The first FOLDMARK word,\n> and the second FOLDMARK one.\n\n- An item that goes on\n  to its own FOLDMARK word.\n\nBefore it.\n\n\`\`\`mermaid\ngraph TD; A-->FOLDMARK\n\`\`\`\n\n${Array.from({ length: 30 }, (_, index) => `After ${index + 1}.\n\n`).join('')}`,
+);
 await writeFile(path.join(root, 'line-endings.txt'), 'First\r\n\r\nCRLFMatch\r\n');
 await writeFile(path.join(root, 'cr-line-endings.txt'), 'First\r\rCRMatch\r');
 await writeFile(path.join(root, 'orbital-filename.md'), '# Filename only\n');
@@ -199,7 +203,44 @@ try {
   await query.fill('ambiguous');
   await submit.click();
   await results.getByRole('option').click();
-  await expect(page.getByText(/一致箇所を特定できませんでした/)).toBeVisible();
+  // The word is only the link's destination: its paragraph is what there is to go to.
+  await expect(page.getByText('7 行目に移動しました。', { exact: true })).toBeVisible();
+  await page.keyboard.type('Here: ');
+  await expect
+    .poll(() => readFile(path.join(root, 'navigation.md'), 'utf8'))
+    .toContain('\n**Here: ambig**uous [other](ambiguous)\n');
+  // Every result of a word that hard-wrapped quotes and items hold lands on its own line;
+  // one inside a diagram's code, which is not on show, on the diagram.
+  const passage = () =>
+    page.evaluate(() => {
+      const scroller = document.querySelector('#editor-main .document-scroll')!;
+      const shown = scroller.getBoundingClientRect();
+      const diagram = document.querySelector('.milkdown-code-block');
+      const selection = getSelection()!;
+      const place = selection.toString()
+        ? selection.getRangeAt(0).getBoundingClientRect()
+        : diagram!.getBoundingClientRect();
+      return `${place.top >= shown.top && place.bottom <= shown.bottom ? 'in view' : 'out of view'}: ${selection}`;
+    });
+  for (const [index, notice] of [
+    '63 行目の一致箇所を選択しました。',
+    '64 行目の一致箇所を選択しました。',
+    '67 行目の一致箇所を選択しました。',
+    '72 行目に移動しました。',
+  ].entries()) {
+    await launcher.click();
+    await query.fill('FOLDMARK');
+    await submit.click();
+    await expect(results.locator('li')).toHaveCount(4);
+    await results.getByRole('option').nth(index).click();
+    await expect(page.getByText(notice, { exact: true })).toBeVisible();
+    await expect.poll(passage).toBe(`in view: ${index < 3 ? 'FOLDMARK' : ''}`);
+  }
+  // What is typed on such a diagram goes beside it, not into its code.
+  await page.keyboard.type('Beside');
+  await expect
+    .poll(() => readFile(path.join(root, 'wrapped.md'), 'utf8'))
+    .toContain('Before it.Beside\n\n```mermaid\ngraph TD; A-->FOLDMARK\n```\n');
   await launcher.click();
   await query.fill('CRLFMatch');
   await submit.click();

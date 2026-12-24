@@ -15,12 +15,16 @@ import { serializerCtx, editorViewCtx, parserCtx, remarkCtx } from '@milkdown/ki
 import { Plugin, PluginKey, Selection, TextSelection } from '@milkdown/kit/prose/state';
 import { Decoration, DecorationSet, type EditorView as RichView } from '@milkdown/kit/prose/view';
 import {
+  leafText,
   nearest,
   positionsOf,
   quoteHead,
+  renderedRanges,
   richMatch,
+  shownAs,
   sourceLineOf,
   sourceMatch,
+  type SearchShown,
   type SearchTarget,
 } from './search-navigation';
 import { $prose } from '@milkdown/kit/utils';
@@ -243,42 +247,6 @@ const lineBreaks = (text: string) => {
   return lineBreak ? EditorState.lineSeparator.of(lineBreak) : [];
 };
 
-/** A piece reads as the text it stands for, so a quote matches the source; another inline leaf as one mark. */
-const leafText = (node: import('@milkdown/kit/prose/model').Node) =>
-  node.type.name === 'irori_inline' ? String(node.attrs.value) : '\ufffc';
-
-/**
- * Where each occurrence of `text` stands in a rendered document's textblocks, read as
- * above; `positions` finds it in a textblock's text (exactly as written, by default).
- */
-function renderedRanges(
-  doc: import('@milkdown/kit/prose/model').Node,
-  text: string,
-  positions: (shown: string, text: string) => number[] = positionsOf,
-) {
-  const found: { from: number; to: number }[] = [];
-  doc.descendants((node, pos) => {
-    if (!node.isTextblock) return true;
-    let shown = '';
-    const starts: number[] = [];
-    const ends: number[] = [];
-    node.forEach((child, offset) => {
-      const at = pos + 1 + offset;
-      const value = child.isText ? child.text! : leafText(child);
-      for (let index = 0; index < value.length; index++) {
-        // A leaf's characters all stand for the leaf.
-        starts.push(child.isText ? at + index : at);
-        ends.push(child.isText ? at + index + 1 : at + child.nodeSize);
-      }
-      shown += value;
-    });
-    for (const offset of positions(shown, text))
-      found.push({ from: starts[offset], to: ends[offset + text.length - 1] });
-    return false;
-  });
-  return found;
-}
-
 /** The find bar's occurrences in the rich view, and which is current (-1 for none). */
 interface RichFind {
   query: string;
@@ -404,7 +372,7 @@ export function Editor({
   /** Explicit navigation (including a properties hit) takes precedence. */
   restorePosition: boolean;
   searchTarget?: SearchTarget;
-  onSearchResult?: (found: boolean) => void;
+  onSearchResult?: (shown: SearchShown | undefined) => void;
   /** A selection a jump made (the search target's, a comment's passage) gave way to another. */
   onJumpLeft?: () => void;
   authorship?: NoteAuthorship;
@@ -419,7 +387,6 @@ export function Editor({
   const authored = useRef(authorship);
   authored.current = authorship;
   const source = useRef<EditorView | null>(null);
-  const cancelPositionRestore = useRef(() => {});
   const assistanceConfig = useRef(new Compartment());
   const languageConfig = useRef(new Compartment());
   const assistanceEnabled = useRef(assistance);
@@ -440,6 +407,7 @@ export function Editor({
   const focusing = useRef<EditorHandle['focus']>(() => false);
   const selecting = useRef<() => EditorSelection | undefined>(() => undefined);
   const revealing = useRef<(quote: string, line?: number) => boolean>(() => false);
+  const reaching = useRef<(line: number) => boolean>(() => false);
   // The find bar reaches the view on show through a stable finder.
   const finding = useRef<Finder>(noFinder);
   const finder = useMemo<Finder>(
@@ -482,17 +450,7 @@ export function Editor({
           annotations: Transaction.addToHistory.of(false),
         });
       },
-      focusSourceLine: (line) => {
-        const view = source.current;
-        if (!view || line < 1 || line > view.state.doc.lines) return false;
-        cancelPositionRestore.current();
-        view.dispatch({
-          selection: { anchor: view.state.doc.line(line).from },
-          scrollIntoView: true,
-        });
-        view.focus();
-        return true;
-      },
+      focusSourceLine: (line) => reaching.current(line),
       selection: () => selecting.current(),
       reveal: (quote, line) => revealing.current(quote, line),
     }),
@@ -540,7 +498,6 @@ export function Editor({
       top = scroller.scrollTop;
       left = scroller.scrollLeft;
     };
-    cancelPositionRestore.current = cancelRestore;
     scroller?.addEventListener('scroll', onScroll);
     for (const event of ['pointerdown', 'wheel', 'keydown'])
       scroller?.addEventListener(event, cancelRestore, { capture: true, passive: true });
@@ -745,14 +702,27 @@ export function Editor({
         const exact = nearest(text, positionsOf(text, whole), line);
         const from = exact ?? nearest(text, positionsOf(text, head), line);
         if (from === undefined) return false;
+        select(from, from + (exact === undefined ? head : whole).length);
+        return true;
+      };
+      reaching.current = (line) => {
+        if (line < 1 || line > view.state.doc.lines) return false;
+        const { from } = view.state.doc.line(line);
+        select(from, from);
+        return true;
+      };
+      /** Selects a passage and brings it to the middle, as the find bar does an occurrence. */
+      const select = (from: number, to: number) => {
         cancelRestore();
         view.dispatch({
-          selection: { anchor: from, head: from + (exact === undefined ? head : whole).length },
-          scrollIntoView: true,
+          selection: { anchor: from, head: to },
+          effects: EditorView.scrollIntoView(from, { y: 'center' }),
         });
+        // Asking for a place scrolls now: a view just made is set up further, and that
+        // would take the place of a scroll that waits.
+        view.coordsAtPos(from);
         view.focus();
         jumped = true;
-        return true;
       };
       let found: number[] = [];
       finding.current = {
@@ -804,15 +774,8 @@ export function Editor({
         // CodeMirror positions count a line separator as one character, even
         // when sliceDoc preserves the original CRLF encoding on disk.
         const match = sourceMatch(view.state.doc.toString(), navigation.current.searchTarget);
-        if (match) {
-          view.dispatch({
-            selection: { anchor: match.from, head: match.to },
-            scrollIntoView: true,
-          });
-          view.focus();
-          jumped = true;
-        }
-        navigation.current.onSearchResult?.(!!match);
+        if (match) select(match.from, match.to);
+        navigation.current.onSearchResult?.(match ? shownAs(match) : undefined);
       }
       return () => {
         readingPositions.set(positionKey, mode, {
@@ -830,6 +793,7 @@ export function Editor({
         focusing.current = () => false;
         selecting.current = () => undefined;
         revealing.current = () => false;
+        reaching.current = () => false;
         finding.current = noFinder;
         view.destroy();
       };
@@ -1085,17 +1049,35 @@ export function Editor({
           // A passage the person goes to: the editor takes the focus first, so the page
           // shows the selection, and the passage comes to the middle of the page as the
           // find bar brings an occurrence.
-          const select = (view: RichView, from: number, to: number) => {
+          const select = (view: RichView, from: number, to: number): SearchShown => {
+            const { doc } = view.state;
+            const put = (selection: Selection) =>
+              view.dispatch(view.state.tr.setSelection(selection).setMeta(jumpKey, ++jumps));
             view.focus();
-            view.dispatch(
-              view.state.tr
-                .setSelection(TextSelection.create(view.state.doc, from, to))
-                .setMeta(jumpKey, ++jumps),
-            );
-            if (!scroller) return void view.dispatch(view.state.tr.scrollIntoView());
-            const at = view.coordsAtPos(from);
-            const box = scroller.getBoundingClientRect();
-            scroller.scrollTop += (at.top + at.bottom) / 2 - (box.top + box.height / 2);
+            put(TextSelection.between(doc.resolve(from), doc.resolve(to)));
+            const $from = doc.resolve(from);
+            const drawn = $from.parent.type.spec.code && view.nodeDOM($from.before());
+            const code =
+              drawn && [...codeBlocks.current].find((block) => drawn.contains(block.dom));
+            if (code && code.dom.checkVisibility()) {
+              const at = from - $from.start();
+              code.dispatch({ effects: EditorView.scrollIntoView(at, { y: 'center' }) });
+              code.coordsAtPos(at);
+              return shownAs({ from, to });
+            }
+            if (code) {
+              // A diagram stands in for its code: the words are not on show, but it is, and
+              // what is typed goes beside it.
+              from = to = $from.before();
+              put(Selection.findFrom(doc.resolve(from), -1, true) ?? Selection.atEnd(doc));
+            }
+            if (!scroller) view.dispatch(view.state.tr.scrollIntoView());
+            else {
+              const at = view.coordsAtPos(from);
+              const box = scroller.getBoundingClientRect();
+              scroller.scrollTop += (at.top + at.bottom) / 2 - (box.top + box.height / 2);
+            }
+            return shownAs({ from, to });
           };
           const target = navigation.current.searchTarget;
           if (target) {
@@ -1110,14 +1092,18 @@ export function Editor({
               const view = ctx.get(editorViewCtx);
               let restored: Selection | undefined;
               if (target) {
+                const remark = ctx.get(remarkCtx);
+                const { body } = encoding;
                 const match = richMatch(
                   view.state.doc,
-                  initial.current,
+                  body,
                   target,
-                  ctx.get(remarkCtx).parse(initial.current),
+                  remark.parse(body),
+                  remark.runSync(remark.parse(body), body),
                 );
-                if (match) select(view, match.from, match.to);
-                navigation.current.onSearchResult?.(!!match);
+                navigation.current.onSearchResult?.(
+                  match ? select(view, match.from, match.to) : undefined,
+                );
               } else if (remembered && !element.contains(document.activeElement)) {
                 const max = view.state.doc.content.size;
                 view.dispatch(
