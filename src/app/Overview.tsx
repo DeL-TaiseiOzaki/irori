@@ -30,6 +30,7 @@ import {
   referenceLinks,
   type MapHostArea,
 } from '../domain/overview';
+import { linePath, mapLine, placeLabels, type LabelPlace } from '../domain/overview-map';
 import { t } from '../domain/i18n';
 import { clipEnd } from '../domain/clip-text';
 import { promptLimit, type QueuedMessage } from '../domain/conversation';
@@ -245,23 +246,14 @@ function AiCard({
   );
 }
 
-function curve(from: { x: number; y: number }, to: { x: number; y: number }) {
-  const mid = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
-  const control = { x: mid.x - dy * 0.18, y: mid.y + dx * 0.18 };
-  return {
-    d: `M ${from.x} ${from.y} Q ${control.x} ${control.y} ${to.x} ${to.y}`,
-    // The curve's own middle, where its label sits.
-    label: {
-      x: (from.x + 2 * control.x + to.x) / 4,
-      y: (from.y + 2 * control.y + to.y) / 4,
-    },
-  };
-}
 const at = (point: { x: number; y: number }): CSSProperties => ({
   left: `${(point.x / board.width) * 100}%`,
   top: `${(point.y / board.height) * 100}%`,
+});
+const labelAt = ({ x, y, width }: LabelPlace): CSSProperties => ({
+  left: x,
+  top: y,
+  maxWidth: width,
 });
 const areaBox = (area: MapHostArea): CSSProperties => ({
   ...at(area),
@@ -293,18 +285,19 @@ function OverviewMap({
   onEnter: Actions['onEnter'];
 }) {
   const hearth = !!you;
-  // A row takes as many vaults as the map's width keeps apart; a narrow map takes more rows.
   const canvas = useRef<HTMLDivElement>(null);
-  const [rowSize, setRowSize] = useState<number>();
+  const [size, setSize] = useState<{ width: number; height: number }>();
   useLayoutEffect(() => {
     const element = canvas.current;
     if (!element) return;
-    const fit = () => setRowSize(mapRowSize(element.clientWidth, { hearth }));
+    const fit = () => setSize({ width: element.clientWidth, height: element.clientHeight });
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [hearth]);
+  }, []);
+  // A row takes as many vaults as the map's width keeps apart; a narrow map takes more rows.
+  const rowSize = size && mapRowSize(size.width, { hearth });
   const layout = useMemo(() => mapLayout(spaces, { hearth, rowSize }), [spaces, hearth, rowSize]);
   const ids = spaces.map((space) => space.scopeId);
   // A vault can leave the workspace while its hand-off is still running.
@@ -328,6 +321,40 @@ function OverviewMap({
   const space = (id: string) => spaces.find((item) => item.scopeId === id)!;
   // A vault on an SSH host is described by its host's area, read with its name.
   const areaId = `${useId()}-host-`;
+  // A row's hand-offs come from the hearth outwards: the label beside a vault is its own.
+  const handOffs = layout.nodes.flatMap((item) =>
+    tasks
+      .filter((task) => layout.hearth && task.scopeId === item.scopeId)
+      .map((task) => ({ ...task, line: mapLine(layout.hearth!, item) })),
+  );
+  const reads = links.map((link) => ({
+    ...link,
+    id: `${link.from}>${link.to}`,
+    line: mapLine(node(link.from), node(link.to)),
+  }));
+  // Names and states take the room they need, so the labels' places are read from the map as drawn.
+  const [places, setPlaces] = useState<Record<string, LabelPlace>>({});
+  useLayoutEffect(() => {
+    const element = canvas.current;
+    if (!element) return;
+    const map = element.getBoundingClientRect();
+    const { clientWidth: width, clientHeight: height } = element;
+    // On the way into or out of a vault the map is drawn larger or smaller than it is.
+    const zoom = map.width / width || 1;
+    const marks = [
+      ...element.querySelectorAll('.map-node-body > *, .map-hearth > *, .map-host-name'),
+    ].map((mark) => {
+      const box = mark.getBoundingClientRect();
+      return {
+        left: (box.left - map.left) / zoom,
+        top: (box.top - map.top) / zoom,
+        right: (box.right - map.left) / zoom,
+        bottom: (box.bottom - map.top) / zoom,
+      };
+    });
+    const next = placeLabels([...handOffs, ...reads], { width, height }, marks);
+    setPlaces((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next));
+  });
   return (
     <section className="map-board" aria-label={t('vault マッピング', 'Vault mapping')}>
       <div
@@ -350,46 +377,42 @@ function OverviewMap({
           preserveAspectRatio="none"
           aria-hidden="true"
         >
-          {links.map((link) => (
+          {reads.map((read) => (
             <path
-              key={`${link.from}>${link.to}`}
+              key={read.id}
               className="map-reference"
-              d={curve(node(link.from), node(link.to)).d}
+              d={linePath(read.line)}
               vectorEffect="non-scaling-stroke"
             />
           ))}
-          {layout.hearth &&
-            tasks.map((task) => {
-              const d = curve(layout.hearth!, node(task.scopeId)).d;
-              return (
-                <g key={task.id} className={`map-hand-off ${task.state}`}>
-                  <path d={d} vectorEffect="non-scaling-stroke" />
-                  {!reducedMotion.matches && (
-                    <circle r="4" className="map-spark">
-                      <animateMotion dur="2.6s" repeatCount="indefinite" path={d} />
-                    </circle>
-                  )}
-                </g>
-              );
-            })}
-        </svg>
-        {layout.hearth &&
-          tasks.map((task) => {
-            const { label } = curve(layout.hearth!, node(task.scopeId));
-            // Twice the way from the hearth's centre to the pill's, in the map's width.
-            const room = `${(200 * (label.x - layout.hearth!.x)) / board.width}%`;
+          {handOffs.map((task) => {
+            const d = linePath(task.line);
             return (
+              <g key={task.id} className={`map-hand-off ${task.state}`}>
+                <path d={d} vectorEffect="non-scaling-stroke" />
+                {!reducedMotion.matches && (
+                  <circle r="4" className="map-spark">
+                    <animateMotion dur="2.6s" repeatCount="indefinite" path={d} />
+                  </circle>
+                )}
+              </g>
+            );
+          })}
+        </svg>
+        {handOffs.map(
+          (task) =>
+            places[task.id] && (
               <span
                 key={task.id}
                 className={`map-pill hand-off ${task.state}`}
-                style={{ ...at(label), '--room': room } as CSSProperties}
+                style={labelAt(places[task.id])}
                 title={task.label}
               >
                 <Icon name="arrow" size={11} strokeWidth={2.4} />
                 <span className="map-pill-text">{task.label}</span>
               </span>
-            );
-          })}
+            ),
+        )}
         {layout.hearth && you && (
           <button
             className={`map-hearth ${working ? 'working' : ''}`}
@@ -409,17 +432,20 @@ function OverviewMap({
             )}
           </button>
         )}
-        {links.map((link) => (
-          <span
-            key={`${link.from}>${link.to}`}
-            className="map-pill"
-            style={at(curve(node(link.from), node(link.to)).label)}
-            title={link.path}
-          >
-            <BrainTile space={space(link.from)} size={14} />
-            <span className="map-pill-text">{noteLabel(link.path)}</span>
-          </span>
-        ))}
+        {reads.map(
+          (read) =>
+            places[read.id] && (
+              <span
+                key={read.id}
+                className="map-pill"
+                style={labelAt(places[read.id])}
+                title={read.path}
+              >
+                <BrainTile space={space(read.from)} size={14} />
+                <span className="map-pill-text">{noteLabel(read.path)}</span>
+              </span>
+            ),
+        )}
         {layout.nodes.map((item, index) => {
           const brain = space(item.scopeId);
           const owner = owners[item.scopeId];

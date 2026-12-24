@@ -235,6 +235,36 @@ try {
   await showVaults([research.scopeId]);
   await expect(map.locator('.map-node')).toHaveCount(1);
   await expect(map.locator('.map-hand-off, .map-pill.hand-off')).toHaveCount(0);
+  // Behind the other vault of a row its line runs past that one, and its label covers no part of
+  // either. The row holds both once the session board is hidden.
+  await page.keyboard.press('ControlOrMeta+Shift+KeyB');
+  await showVaults([research.scopeId, product.scopeId]);
+  await expect(map.locator('.map-hand-off')).toHaveCount(1);
+  const boxes = (selector: string) =>
+    map.locator(selector).evaluateAll((items) =>
+      items.map((item) => {
+        const { left, top, right, bottom } = item.getBoundingClientRect();
+        return { left, top, right, bottom, text: item.textContent };
+      }),
+    );
+  const covered = async () => {
+    const marks = await boxes('.map-node-body > *, .map-hearth > *');
+    return (await boxes('.map-pill')).flatMap((pill) =>
+      marks
+        .filter(
+          (mark) =>
+            pill.left < mark.right &&
+            mark.left < pill.right &&
+            pill.top < mark.bottom &&
+            mark.top < pill.bottom,
+        )
+        .map((mark) => mark.text),
+    );
+  };
+  const rows = async () => new Set((await boxes('.map-node')).map(({ top }) => Math.round(top)));
+  await expect.poll(async () => (await rows()).size).toBe(1);
+  await expect.poll(covered).toEqual([]);
+  await page.keyboard.press('ControlOrMeta+Shift+KeyB');
   await showVaults(workspace.scopeIds);
   await expect(map.locator('.map-pill.hand-off')).toContainText('Write a note in Product');
   // Its Schema is edited while it runs, as a vault's is during its run (ADR 020 D5).
