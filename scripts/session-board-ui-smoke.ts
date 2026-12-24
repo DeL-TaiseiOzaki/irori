@@ -307,6 +307,20 @@ try {
     lane(page, '要対応').locator('.session-card').filter({ hasText: '三つ目 dialog' }),
   ).toHaveCount(1);
   await expect(card(page, '三つ目 dialog').getByRole('img', { name: '要対応' })).toHaveCount(1);
+  // The history says it as the tab and the card do.
+  const inHistory = async (title: string, words: string) => {
+    const toggle = panel(page).getByRole('button', { name: '履歴', exact: true });
+    await toggle.click();
+    await expect(
+      panel(page)
+        .getByRole('region', { name: '履歴' })
+        .locator('.history-row')
+        .filter({ hasText: title })
+        .locator('small'),
+    ).toHaveText(new RegExp(` · ${words}$`));
+    await toggle.click();
+  };
+  await inHistory('三つ目 dialog', '要対応');
   await card(page, '三つ目 dialog').hover();
   await expect(page.getByRole('tooltip').locator('.session-detail-ask')).toContainText(
     'Fixture confirmation',
@@ -331,6 +345,7 @@ try {
   const failedTab = panel(page).getByRole('tab', { name: /五つ目 fail/ });
   await expect(failedTab.getByRole('img', { name: '失敗' })).toHaveCount(1);
   await expect(panel(page).getByRole('status').filter({ hasText: '失敗' })).toHaveCount(1);
+  await inHistory('五つ目 fail', '失敗');
   await card(page, '五つ目 fail').click();
   await expect(card(page, '五つ目 fail')).toHaveClass(/current/);
   await page.waitForTimeout(1000);

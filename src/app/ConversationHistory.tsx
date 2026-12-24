@@ -3,7 +3,7 @@ import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu'
 import { agentNames } from '../domain/types';
 import { isDamaged, type ConversationRow, type ConversationSummary } from '../domain/conversation';
 import { t } from '../domain/i18n';
-import { runStateWords } from '../domain/run-state';
+import { runStateWords, type RunState } from '../domain/run-state';
 import { baseName } from '../domain/paths';
 import { labelText, tabLabels } from '../domain/tab-labels';
 import { shortWhen as when } from './display';
@@ -24,6 +24,7 @@ export function ConversationHistory({
   onChanged,
   current,
   note,
+  stateOf,
   queueHeld,
   onOpen,
   onDeleted,
@@ -36,6 +37,8 @@ export function ConversationHistory({
   current?: string;
   /** The note open beside the panel, whose conversations can be listed alone. */
   note?: string;
+  /** A conversation's state, as its tab shows it. */
+  stateOf: (id: string) => RunState | undefined;
   /** Whether a conversation's queue waits for the person, with no run under way. */
   queueHeld: (id: string) => boolean;
   onOpen: (row: ConversationSummary) => void;
@@ -87,8 +90,11 @@ export function ConversationHistory({
       const key = (!isDamaged(row) && row.linkedNote) || '';
       groups.set(key, [...(groups.get(key) ?? []), row]);
     }
-  const item = (row: ConversationRow) =>
-    isDamaged(row) ? (
+  const item = (row: ConversationRow) => {
+    // The row may be read before this window hears of the run.
+    const state = stateOf(row.id) ?? (!isDamaged(row) && row.running ? 'running' : undefined);
+    const going = state === 'waiting' || state === 'running';
+    return isDamaged(row) ? (
       <li key={row.id} className="history-row damaged">
         <span className="history-open">
           <span className="history-title">{t('読み込めない会話', 'Unreadable conversation')}</span>
@@ -146,12 +152,9 @@ export function ConversationHistory({
                 row.linkedNote && noteName(row.linkedNote),
                 row.origin === 'routine' && t('ルーティン', 'Routine'),
                 row.origin === 'hand-off' && t('irori agent から', 'From the irori agent'),
-                row.running && runStateWords('running'),
+                state && state !== 'paused' && runStateWords(state),
                 row.queued > 0 &&
-                  runStateWords(
-                    !row.running && queueHeld(row.id) ? 'paused' : 'queued',
-                    row.queued,
-                  ),
+                  runStateWords(!going && queueHeld(row.id) ? 'paused' : 'queued', row.queued),
               ]
                 .filter(Boolean)
                 .join(' · ')}
@@ -196,6 +199,7 @@ export function ConversationHistory({
         {deleting === row.id && confirmation(row.id)}
       </li>
     );
+  };
   function cancelDeletion(element: HTMLElement) {
     setDeleting(undefined);
     element

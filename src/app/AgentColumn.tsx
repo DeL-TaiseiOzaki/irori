@@ -70,7 +70,7 @@ import { errorText } from './ErrorMessage';
 import { hostEvents } from './host-events';
 import { RemoteAgentNote, useHostOf } from './RemoteHosts';
 import { sendOnEnter } from './display';
-import { runStateWords } from '../domain/run-state';
+import { runStateWords, type RunState } from '../domain/run-state';
 import { useCommandMenu } from './CommandMenu';
 import { MessageQueue } from './MessageQueue';
 import { useTabInView } from './tab-strip';
@@ -380,6 +380,15 @@ export function AgentColumn({
   // A failed run stays failed until the conversation runs again or its card is closed.
   const boardStates = useConversationStates(shared.board);
   const queueHeld = useQueueHeld(shared.board);
+  /** A conversation's state, as its tab and its row in the history show it. */
+  const stateOf = (id: string): RunState | undefined =>
+    shared.conversationWaiting(id)
+      ? 'waiting'
+      : runningConversations.has(id)
+        ? 'running'
+        : boardStates[id] === 'failed' || boardStates[id] === 'paused'
+          ? boardStates[id]
+          : undefined;
   // Behind a run the queue goes on by itself, however the last one ended.
   const held = reading.held && !reading.resumed && !shownRunning;
   const shownState = shownWaiting
@@ -1151,16 +1160,13 @@ export function AgentColumn({
         >
           {tabs.map((tab) => {
             const title = titleOf(tab.id);
-            const state = shared.conversationWaiting(tab.id)
-              ? 'waiting'
-              : runningConversations.has(tab.id)
-                ? 'running'
-                : boardStates[tab.id] === 'failed' || boardStates[tab.id] === 'paused'
-                  ? boardStates[tab.id]
-                  : '';
+            const state = stateOf(tab.id);
             const current = tab.id === target?.id;
             return (
-              <div key={tab.id} className={`conversation-tab ${current ? 'current' : ''} ${state}`}>
+              <div
+                key={tab.id}
+                className={`conversation-tab ${current ? 'current' : ''} ${state ?? ''}`}
+              >
                 <button
                   role="tab"
                   aria-selected={current}
@@ -1308,6 +1314,7 @@ export function AgentColumn({
           onChanged={() => shared.refreshConversations(scopeId)}
           current={target?.id}
           note={!irori && doc?.scopeId === scopeId ? doc.path : undefined}
+          stateOf={stateOf}
           queueHeld={queueHeld}
           onOpen={(row) => {
             setHistoryOpen(false);
