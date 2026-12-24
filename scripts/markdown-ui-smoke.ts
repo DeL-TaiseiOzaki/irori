@@ -67,6 +67,11 @@ await writeFile(path.join(root, 'format.md'), 'A title\n');
 const index = path.join(root, 'index.md');
 const header = '---\nsummary: |\n  <p>Hello</p>\n  ```\n---\n';
 await writeFile(index, header + '# Visible title\n\nBody text\n');
+// A paragraph and a list item that go on in a second line.
+await writeFile(
+  path.join(root, 'blocks.md'),
+  'A paragraph whose words\ngo on in a second line.\n\n- An item whose words\n  go on in a second line.\n',
+);
 // A long note, whose Markdown is slow to write.
 const long = Array.from({ length: 2000 }, (_, n) => `Paragraph ${n + 1} of a long log.\n`).join(
   '\n',
@@ -499,6 +504,37 @@ try {
     );
   await page.screenshot({ path: 'test-results/markdown-ui-smoke-written.png' });
 
+  // Where the page reaches the stage's edges, both parts of the block handle are on it beside
+  // the block, also with the pointer on the end of one of its lines, and nothing widens it.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 680));
+  await page.getByRole('button', { name: 'blocks', exact: true }).click();
+  for (const block of [editor.locator('p').first(), editor.locator('li').first()]) {
+    await expect(block).toContainText('go on in a second line.');
+    const lineEnd = (await block.locator('[data-type="hardbreak"]').boundingBox())!;
+    for (const x of [lineEnd.x + 30, lineEnd.x + 1]) {
+      await page.mouse.move(x + 4, lineEnd.y + 8);
+      await page.mouse.move(x, lineEnd.y + 10);
+      await expect
+        .poll(() =>
+          block.evaluate((element) => {
+            const page = element.closest('.document-scroll')!;
+            const left = page.getBoundingClientRect().left;
+            const beside = element.getBoundingClientRect().left;
+            const parts = [...page.querySelectorAll('.milkdown-block-handle .operation-item')];
+            return {
+              parts: parts.map((part) => {
+                const { x, y, right, width, height } = part.getBoundingClientRect();
+                const at = document.elementFromPoint(x + width / 2, y + height / 2);
+                return x >= left - 1 && right <= beside + 1 && part.contains(at);
+              }),
+              wider: page.scrollWidth - page.clientWidth,
+            };
+          }),
+        )
+        .toEqual({ parts: [true, true], wider: 0 });
+    }
+  }
+
   expect(errors).toEqual([]);
   await writeFile(
     'test-results/markdown-ui-smoke.json',
@@ -519,6 +555,7 @@ try {
           'images inside lines, <br>, inline math, escapes and entities show as the page shows them',
           'an edit in a note written elsewhere changes only what it edits, to the end of the file',
           'pasted HTML keeps an image without a title and a table without alignment',
+          'both parts of the block handle are on a narrow page, beside their block',
         ],
         errors,
       },

@@ -3,6 +3,7 @@ import { CrepeBuilder } from '@milkdown/crepe/builder';
 import { blockEdit } from '@milkdown/crepe/feature/block-edit';
 import { codeMirror } from '@milkdown/crepe/feature/code-mirror';
 import { codeBlockConfig } from '@milkdown/kit/component/code-block';
+import { blockConfig } from '@milkdown/kit/plugin/block';
 import { cursor } from '@milkdown/crepe/feature/cursor';
 import { imageBlock } from '@milkdown/crepe/feature/image-block';
 import { linkTooltip } from '@milkdown/crepe/feature/link-tooltip';
@@ -168,6 +169,9 @@ function editorChrome() {
         previewOnly ? t('編集', 'Edit') : t('図だけ表示', 'Diagram only'),
     },
     blockEdit: {
+      // The handle is as wide as the text's left padding (stage.css): it stands there, with
+      // no distance and no other side to turn to.
+      blockHandle: { floatingUIOptions: { middleware: [] } },
       textGroup: {
         label: t('テキスト', 'Text'),
         text: { label: t('本文', 'Text') },
@@ -938,6 +942,14 @@ export function Editor({
         // An edit writes the note as the note already does: lists, dividers,
         // headings, fences and escapes only where Markdown needs them.
         writing.configure(ctx);
+        // A line's end or an inline piece is no block: under the pointer, the handle stands
+        // by the block that holds it, an item's by the item.
+        ctx.update(blockConfig.key, ({ filterNodes }) => ({
+          filterNodes: (pos, node) =>
+            filterNodes(pos, node) &&
+            !node.isInline &&
+            !(node.type.name === 'paragraph' && pos.depth && !pos.index()),
+        }));
         ctx.update(codeBlockConfig.key, (config) => ({
           ...config,
           // Crepe installs basicSetup unconditionally. Move that bundle into a

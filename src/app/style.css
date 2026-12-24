@@ -52,8 +52,7 @@
   --markdown-line: 1.9;
 }
 /* A note's page is a reading column unless the reader asks for less room at its
-   sides. The gutter keeps the editor's block handle inside the stage when the
-   page reaches the stage's edges. */
+   sides. The gutter keeps room there when the page reaches the stage's edges. */
 :root {
   --page-width: 696px;
   --page-gutter: 0px;

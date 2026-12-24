@@ -598,6 +598,19 @@ button.save-state > i {
      handles beside the page keep the grey above. */
   --crepe-color-selected: color-mix(in srgb, var(--act-ink) 45%, transparent);
 }
+/* The two parts of the block handle fit in the padding above, so both are on the page and
+   neither widens it where the text reaches its edges. */
+.document-editor .milkdown .milkdown-block-handle {
+  gap: 0;
+}
+.document-editor .milkdown .milkdown-block-handle .operation-item {
+  width: 24px;
+  padding: 6px 2px;
+}
+.document-editor .milkdown .milkdown-block-handle .operation-item svg {
+  width: 20px;
+  height: 20px;
+}
 /* Every selected word is ink: a grey, as a footnote's, would sink into that colour. */
 .document-editor .milkdown .ProseMirror ::selection {
   color: var(--ink);
