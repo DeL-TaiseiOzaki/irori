@@ -165,34 +165,53 @@ function beside(doc: Node, at: number, side: -1 | 1) {
 const copies = (doc: Node, line: string, from = 0, to = doc.content.size) =>
   from < to ? plain(textOf(doc, from, to)).split(line).length - 1 : 0;
 
+/** What is asked of a line while an edit is taken back. */
+interface Asked {
+  /** The page would have fewer of it than before the edit. */
+  short: (line: string) => boolean;
+  /** It stood in the page before this edit or an earlier one. */
+  older: (line: string) => boolean;
+}
+
 /**
  * Whether the version put the words of `text` back itself, at a place or as whole `lines`
  * elsewhere. A line it only moved from another place is `short` now: a copy would be lost.
+ * `line` is the one the words go back into, as it was with them.
  */
 function putBack(
   doc: Node,
   words: Range[],
   text: string,
-  at: number,
-  whole: boolean,
-  short: (line: string) => boolean,
+  at: Range,
+  line: string | undefined,
+  { short, older }: Asked,
 ) {
   const lines = text.split('\n').map(plain).filter(Boolean);
   if (!lines.length) return 'none';
-  const $at = doc.resolve(at);
-  const [start, end] = $at.parent.inlineContent ? [$at.start(), $at.end()] : [at, at];
+  const whole = line === undefined;
+  const $at = doc.resolve(at.to);
+  const [start, end] = $at.parent.inlineContent ? [$at.start(), $at.end()] : [at.to, at.to];
   const written = words.map(({ from, to }) => ({
     text: plain(textOf(doc, from, to)),
-    here: from <= end && to >= start,
+    lines: textOf(doc, from, to).split('\n').map(plain),
+    here: from <= end && to >= Math.min(start, at.from),
+    // On the line above or below.
+    next: from > end ? !plain(textOf(doc, end, from)) : !plain(textOf(doc, to, start)),
   }));
   const here = written.filter((it) => it.here);
+  // Or in the line beside it, as that one was before it was changed.
+  const back = written.flatMap((it) =>
+    it.next ? it.lines.filter((old) => old && older(old)) : [],
+  );
   const holds = (among: typeof written) => (line: string) =>
     among.some((it) => it.text.includes(line));
   const moved = lines.some(short);
-  if (lines.every(holds(here))) return moved ? 'some' : 'all';
+  if (lines.every(holds(here)) || lines.every((it) => back.some((old) => old.includes(it))))
+    return moved ? 'some' : 'all';
   // A word or two can stand elsewhere by chance, and a whole line does not.
   const long = lines.filter((line) => line.length >= (whole ? 3 : 8));
   if (!moved && long.length && long.every(holds(written))) return 'all';
+  if (line && !short(line) && written.some((it) => it.lines.includes(line))) return 'all';
   const halfIn = (some: string, other: string) => {
     const letters = some.replaceAll(' ', '');
     const shared = some.split(' ').filter((word) => other.includes(word));
@@ -200,7 +219,9 @@ function putBack(
   };
   const all = lines.join(' ');
   return long.some((line) => !short(line) && holds(written)(line)) ||
-    here.some((it) => it.text && (halfIn(it.text, all) || halfIn(all, it.text)))
+    [...here.map((it) => it.text), ...back].some(
+      (some) => some && (halfIn(some, all) || halfIn(all, some)),
+    )
     ? 'some'
     : 'none';
 }
@@ -208,7 +229,7 @@ function putBack(
 /**
  * Takes one step of an edit back around the `words` of a version. False, with nothing done, when
  * what the person had taken out has no place of its own to go back to. `was` is the page the
- * step was for, and `short` says of a line that the page would have fewer of it than it had.
+ * step was for.
  */
 function takeBack(
   tr: Transform,
@@ -216,13 +237,19 @@ function takeBack(
   was: Node,
   over: Mapping,
   words: Range[],
-  short: (line: string) => boolean,
+  asked: Asked,
 ) {
   const mapped = step.map(over);
+  if (step instanceof ReplaceAroundStep) {
+    const text = textOf(step.slice.content, 0, step.slice.content.size);
+    const place = { from: over.map(step.from, -1), to: over.map(step.from, 1) };
+    const back = putBack(tr.doc, words, text, place, undefined, asked);
+    if (back !== 'none') return back === 'all';
+    // Nothing is left of what it was around.
+    if (!(mapped instanceof ReplaceAroundStep) || mapped.from >= mapped.to) return !text.trim();
+  }
   if (!(step instanceof ReplaceStep)) {
-    // Nothing of what was wrapped is left: there is no wrapping to take back either.
-    const gone = mapped instanceof ReplaceAroundStep && mapped.from >= mapped.to;
-    if (mapped && !gone) tr.maybeStep(mapped);
+    if (mapped) tr.maybeStep(mapped);
     return true;
   }
   let start = over.mapResult(step.from, 1);
@@ -253,7 +280,11 @@ function takeBack(
   const [wasLeft, wasRight] = [beside(was, step.from, -1), beside(was, step.to, 1)];
   if (text.trim()) {
     const blocks = slice.openStart > 0 || !!slice.content.firstChild?.isBlock;
-    const back = putBack(doc, words, text, from, blocks, short);
+    const [$a, $b] = [was.resolve(step.from), was.resolve(step.to)];
+    const [head, tail] = [textOf(was, $a.start(), $a.pos), textOf(was, $b.pos, $b.end())];
+    const line = blocks ? undefined : plain(head + text + tail);
+    const place = { from: over.map(step.from, -1), to: from };
+    const back = putBack(doc, words, text, place, line, asked);
     if (back === 'all') [slice, text] = [Slice.empty, ''];
     else if (
       back === 'some' ||
@@ -329,7 +360,7 @@ function carry(edits: Transaction[], over: readonly StepMap[], doc: Node, words:
   const size = (all: Range[]) => all.reduce((sum, it) => sum + it.to - it.from, 0);
   const carried: Edit[] = [];
   let kept = words;
-  for (const edit of edits) {
+  for (const [at, edit] of edits.entries()) {
     const first = tr.steps.length;
     let whole = true;
     for (const [index, step] of edit.steps.entries()) {
@@ -345,9 +376,10 @@ function carry(edits: Transaction[], over: readonly StepMap[], doc: Node, words:
         const left = rest.reduce((sum, it) => sum - it, copies(tr.doc, line));
         return left < copies(edit.doc, line);
       };
+      const older = (line: string) => edits.slice(at).some((it) => copies(it.doc, line) > 0);
       const back =
         !movesChanged(edit, index, now, tr.doc) &&
-        takeBack(tr, step, edit.docs[index], now, kept, short);
+        takeBack(tr, step, edit.docs[index], now, kept, { short, older });
       whole &&= back;
       from--;
       const maps = tr.mapping.maps.slice(before);

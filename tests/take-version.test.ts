@@ -322,6 +322,36 @@ test('Undo puts back no words the version has put back', () => {
   assert.equal(back.doc.toString(), doc(p('abc KEEP def, more'), p('end')).toString());
 });
 
+test('Undo puts nothing beside the older form of it that a version brings back', () => {
+  const file = doc(p('alpha one'), p('beta two'), ul(li('gamma three')), h('delta four'));
+  const start = EditorState.create({ doc: file, plugins: [history(), ownUndo()] });
+  const apply = (state: EditorState, tr: Transaction) => state.apply(closeHistory(tr));
+  const endOf = ({ doc }: EditorState, word: string) => {
+    let at = 0;
+    doc.descendants(({ text }, pos) => {
+      if (text?.includes(word)) at = pos + text.indexOf(word) + word.length;
+    });
+    return at;
+  };
+  const cut = (state: EditorState, from: string, to: string) =>
+    apply(state, state.tr.delete(endOf(state, from), endOf(state, to)));
+  const longer = apply(start, start.tr.insertText(' NEW', endOf(start, 'two')));
+  const joined = apply(start, start.tr.join(file.child(0).nodeSize));
+  for (const [name, state] of Object.entries({
+    'a line made longer': cut(longer, 'one', 'NEW'),
+    'a line made shorter': cut(cut(start, 'beta', 'two'), 'one', 'beta'),
+    'a word where two lines were made one': cut(joined, 'alpha', 'one'),
+    'from a line into a list': cut(start, 'beta', 'gamma'),
+  })) {
+    const taken = take(state, doc(...file.children, p('ANSWER')));
+    for (const { doc } of [taken, ...steps(taken)]) {
+      const words = doc.textBetween(0, doc.content.size, ' ').match(/[a-z]+/gi)!;
+      assert.equal(new Set(words).size, words.length, `${name}: ${words.join(' ')}`);
+      assert.ok(words.includes('ANSWER'), name);
+    }
+  }
+});
+
 test('A block that was moved is moved back as it was, or stays with what the version changed in it', () => {
   const start = doc(p('one'), p('two words|'), p('three'));
   const moved = (state: EditorState) => {

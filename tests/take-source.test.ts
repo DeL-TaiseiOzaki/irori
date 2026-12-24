@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { history, undo } from '@codemirror/commands';
-import { EditorSelection, EditorState, Transaction } from '@codemirror/state';
-import { takeSource } from '../src/editor/take-source';
+import { history, isolateHistory, undo, undoDepth } from '@codemirror/commands';
+import { Compartment, EditorSelection, EditorState, Transaction } from '@codemirror/state';
+import { bringsBack, noHistory, takeSource } from '../src/editor/take-source';
 
 /** The source view with `text` in it: ‸ is the cursor, or ‹ › the ends of what is selected. */
 function source(text: string, backwards = false) {
@@ -92,4 +92,47 @@ test('Undo in the source view leaves whole words of a line that two wrote', () =
     while (undo({ state, dispatch: (transaction) => (state = transaction.state) }));
     assert.equal(state.sliceDoc(), `# Plan\n\n${left}`);
   }
+});
+
+test('A version that brings back what the person changed or cut is told from any other', () => {
+  const file = 'alpha one\n\nbeta two words\n\ngamma three\n';
+  const start = EditorState.create({ doc: file, extensions: history() });
+  const put = (state: EditorState, was: string, insert: string) => {
+    const from = state.sliceDoc().indexOf(was);
+    return state.update({
+      changes: { from, to: from + was.length, insert },
+      annotations: isolateHistory.of('full'),
+    }).state;
+  };
+  const cut = put(start, 'beta two words\n\n', '');
+  const changed = put(start, 'two words', 'two other words');
+  let undone = put(start, 'three', 'three and four');
+  undo({ state: undone, dispatch: (transaction) => (undone = transaction.state) });
+  for (const [state, version] of [
+    [cut, `${file}\nANSWER\n`],
+    [cut, 'alpha one\n\nbeta two words, as ANSWER says\n'],
+    [put(put(start, 'words', 'words more'), 'beta two words more\n\n', ''), file],
+    [put(start, 'beta ', ''), file],
+    [changed, file],
+    [undone, file.replace('three', 'three and four')],
+  ] as const)
+    assert.ok(bringsBack(state, version), `${state.sliceDoc()} -> ${version}`);
+  for (const [state, version] of [
+    [start, `${file}\nANSWER\n`],
+    [cut, `${cut.sliceDoc()}\nbeta ANSWER\n`],
+    [changed, changed.sliceDoc().replace('other words', 'other words, ANSWER')],
+    [changed, `ANSWER\n\n${changed.sliceDoc()}`],
+  ] as const)
+    assert.ok(!bringsBack(state, version), `${state.sliceDoc()} -> ${version}`);
+});
+
+test('An undo history ends each time it is asked to, whatever else in the editor holds one', () => {
+  const past = new Compartment();
+  let state = EditorState.create({ extensions: [history(), past.of([]), [history()]] });
+  for (const letter of 'ab') {
+    state = typed(state, letter);
+    state = state.update({ effects: past.reconfigure(noHistory()) }).state;
+    assert.equal(undoDepth(state), 0);
+  }
+  assert.equal(undoDepth(typed(state, 'c')), 1);
 });

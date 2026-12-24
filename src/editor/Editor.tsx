@@ -32,7 +32,7 @@ import { $prose } from '@milkdown/kit/utils';
 import { inlinePiece, literalBlock, preserveBlocks, documentEncoding } from './preservation';
 import { calloutView, pieceTyping } from './piece-editing';
 import { noteWriting } from './fidelity';
-import { takeSource } from './take-source';
+import { bringsBack, noHistory, takeSource } from './take-source';
 import { asVersion, takeVersion } from './take-version';
 import { ownUndo, type VersionTaken } from './own-undo';
 import { mermaidPreview } from './mermaid';
@@ -619,7 +619,7 @@ export function Editor({
       let mixed = mixedLineEndings(initial.current);
       const written = (value: string) => (mixed ? keepLineEndings(initial.current, value) : value);
       const endings = new Compartment();
-      const editing = new Compartment();
+      const past = new Compartment();
       let jumped = false;
       const view = new EditorView({
         parent: root.current,
@@ -637,7 +637,8 @@ export function Editor({
                   ? personLine
                   : null,
             }),
-            editing.of(editingCore),
+            editingCore,
+            past.of([]),
             assistanceConfig.current.of(
               assistanceExtensions(assistanceEnabled.current, sourceHighlight),
             ),
@@ -681,6 +682,7 @@ export function Editor({
       taking.current = (text, how, beside) => {
         const next = text.split(lineBreakOf(text) ?? /\r\n?|\n/).join('\n');
         const { changes, selection, moved } = takeSource(view.state, next);
+        const ends = how === 'instead' || bringsBack(view.state, next);
         let at = view.state.selection.main.head;
         const line = () => view.coordsAtPos(Math.min(at, view.state.doc.length))?.top;
         if (!inSight(line())) {
@@ -698,10 +700,7 @@ export function Editor({
             effects: endings.reconfigure(lineBreaks(text)),
             annotations: Transaction.addToHistory.of(false),
           });
-          // The history goes with what holds it.
-          if (how === 'instead')
-            for (const extensions of [[], editingCore])
-              view.dispatch({ effects: editing.reconfigure(extensions) });
+          if (ends) view.dispatch({ effects: past.reconfigure(noHistory()) });
         });
         return true;
       };

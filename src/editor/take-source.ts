@@ -1,5 +1,47 @@
-import { EditorSelection, Text, type EditorState, type SelectionRange } from '@codemirror/state';
+import { history, historyField, redo, undo } from '@codemirror/commands';
+import {
+  EditorSelection,
+  EditorState,
+  Text,
+  type SelectionRange,
+  type Transaction,
+} from '@codemirror/state';
 import { textChanges, wholeWords, type TextChange } from '../domain/text-changes';
+
+/** The words of each line of a text. */
+const wordsOf = (text: string) =>
+  text.split('\n').map((line) => (line.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).join(' '));
+
+/** An undo history with nothing in it, in place of the one there is. */
+export const noHistory = () =>
+  historyField.init(() => EditorState.create({ extensions: history() }).field(historyField));
+
+/**
+ * Whether a version brings back what the person changed or took out: a line as an undo (or a
+ * redo) would leave it, or words it would put there. They would stand in the text twice.
+ */
+export function bringsBack(state: EditorState, next: string) {
+  const now = new Set(wordsOf(state.doc.toString()));
+  const added = wordsOf(next).filter((line) => line && !now.has(line));
+  let back = false;
+  for (const command of added.length ? [undo, redo] : []) {
+    const past = historyField.init(() => state.field(historyField));
+    let page = EditorState.create({ doc: state.doc, extensions: [past, history()] });
+    const dispatch = (tr: Transaction) => {
+      page = tr.state;
+      tr.changes.iterChanges((_from, _to, start, end, put) => {
+        const lines = page.sliceDoc(page.doc.lineAt(start).from, page.doc.lineAt(end).to);
+        // A word or two can stand elsewhere by chance.
+        const words = wordsOf(put.toString()).filter((it) => it.length >= 8);
+        back ||=
+          wordsOf(lines).some((line) => added.includes(line)) ||
+          words.some((it) => added.some((line) => line.includes(it)));
+      });
+    };
+    while (!back && command({ state: page, dispatch }));
+  }
+  return back;
+}
 
 /**
  * What makes the text of the source view the version `next` of its note, with the cursor and
