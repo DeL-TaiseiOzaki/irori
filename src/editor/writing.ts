@@ -16,6 +16,8 @@ export interface Unsafe {
   atBreak?: boolean | null;
   inConstruct?: string | string[] | null;
   notInConstruct?: string | string[] | null;
+  /** The expression the library makes of a pattern the first time it uses it, and keeps here. */
+  _compiled?: unknown;
 }
 
 /** The part of mdast-util-to-markdown's state the writers here use. */
@@ -118,7 +120,9 @@ const narrowed = [new WeakMap<Unsafe, Unsafe[]>(), new WeakMap<Unsafe, Unsafe[]>
 const narrowedLists = [new WeakMap<Unsafe[], Unsafe[]>(), new WeakMap<Unsafe[], Unsafe[]>()];
 /**
  * remark-stringify's patterns, each narrowed once (patterns keep their compiled
- * form); `brackets` narrows `[` too, for a note without definitions.
+ * form, so one already used is narrowed without it: the expression of the whole
+ * pattern does not fit a narrower one, and the writer fails on it); `brackets`
+ * narrows `[` too, for a note without definitions.
  */
 export function narrowUnsafe(patterns: Unsafe[], brackets = false): Unsafe[] {
   const lists = narrowedLists[Number(brackets)];
@@ -126,7 +130,10 @@ export function narrowUnsafe(patterns: Unsafe[], brackets = false): Unsafe[] {
   if (!list) {
     list = patterns.flatMap((pattern) => {
       let found = narrowed[Number(brackets)].get(pattern);
-      if (!found) narrowed[Number(brackets)].set(pattern, (found = narrow(pattern, brackets)));
+      if (!found) {
+        const { _compiled, ...unused } = pattern;
+        narrowed[Number(brackets)].set(pattern, (found = narrow(unused, brackets)));
+      }
       return found;
     });
     lists.set(patterns, list);

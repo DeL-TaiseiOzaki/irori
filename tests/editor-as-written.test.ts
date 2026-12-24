@@ -82,6 +82,17 @@ function write(blocks: WrittenNode[], source: string) {
   return keepEnding(String(written), source);
 }
 
+// First in the file: what the library makes of its patterns lasts as long as the app does.
+test('A note is written whichever notes were written before it', () => {
+  for (const source of [
+    // Inline code has the library use every pattern it has, before a word is written.
+    '`npm` fills cache_total, ==x==, a<b and 1~2.\n',
+    '`npm` fills #cache_total, a<b and 1~2.\n\n[site]: https://example.invalid/\n',
+    '## `npm` in C#\n\n#tag, [draft] and cache_total\n',
+  ])
+    assert.equal(rewrite(source), source);
+});
+
 test('HTML and fences in frontmatter cannot swallow the Markdown below it (#498)', () => {
   for (const head of [
     '---\nsummary: |\n  <p>Hello</p>\n---\n',
@@ -450,4 +461,32 @@ test('Blocks an edit did not touch keep their text; edited ones are written agai
     openedBlocks({ children: tree.children.slice(1) } as never, opened, source),
     undefined,
   );
+});
+
+test('A block the writer fails on is written as its words, and the note around it as ever', () => {
+  const source = 'Title\n=====\n\nFirst para\n\n* item\n';
+  const opened = schema.node('doc', null, [
+    block('heading', 'Title'),
+    block('paragraph', 'First para'),
+    block('bullet_list', 'item'),
+  ]);
+  const failing = (nodes: Node[]) => {
+    if (nodes.some((node) => node.textContent.includes('para'))) throw Error('no form for it');
+    return serialize(nodes);
+  };
+  const failures: unknown[] = [];
+  const ranges = openedBlocks(parser.parse(source) as never, opened, source)!;
+  const unchanged = new Unchanged(opened, source, ranges, failing, (why) => failures.push(why));
+  // A block nobody touched is not written by it.
+  const added = schema.node('doc', null, [...opened.children, block('paragraph', 'More')]);
+  assert.equal(unchanged.write(added), `${source}\nMore\n`);
+  assert.equal(failures.length, 0);
+  const edited = schema.node('doc', null, [
+    opened.child(0),
+    block('paragraph', 'First para, edited'),
+    block('heading', 'New'),
+    opened.child(2),
+  ]);
+  assert.equal(unchanged.write(edited), 'Title\n=====\n\nFirst para, edited\n\n# New\n\n* item\n');
+  assert.equal(failures.length, 1);
 });

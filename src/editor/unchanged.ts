@@ -81,24 +81,59 @@ const open = new Set(['bullet_list', 'ordered_list', 'footnote_definition']);
 const joins = (before: Node, after: Node) =>
   open.has(before.type.name) && (open.has(after.type.name) || after.type.name === 'code_block');
 
+/** Serializes top-level blocks together, as the editor writes a document of them. */
+type Serialize = (nodes: Node[]) => string;
+
+/** A block's words, line by line, with an image or a piece as the text it stands for. */
+function wordsOf(block: Node) {
+  const leaf = ({ attrs }: Node) =>
+    String(attrs.value ?? (attrs.src ? `![${attrs.alt ?? ''}](${attrs.src})` : '\n'));
+  return block.isLeaf ? leaf(block) : block.textBetween(0, block.content.size, '\n', leaf);
+}
+
+/**
+ * Writes blocks together. One the serializer fails on is written as its words alone, and
+ * `failed` hears why: what a person writes always reaches the note's text.
+ */
+export function writeBlocks(
+  nodes: Node[],
+  serialize: Serialize,
+  failed?: (error: unknown) => void,
+): string {
+  try {
+    return serialize(nodes).replace(/\n+$/, '');
+  } catch (error) {
+    if (nodes.length > 1)
+      return nodes.map((node) => writeBlocks([node], serialize, failed)).join('\n\n');
+    failed?.(error);
+    return wordsOf(nodes[0]).trim();
+  }
+}
+
 /** Writes documents edited from an opened one, keeping the text of blocks still as opened. */
 export class Unchanged {
   private readonly known = new Map<Node, number>();
-  private written?: Map<string, number[]>;
+  private written?: Map<string | undefined, number[]>;
   constructor(
     private readonly opened: Node,
     private readonly source: string,
     private readonly blocks: Array<Range | undefined>,
-    /** Serializes top-level blocks together, as the editor writes a document of them. */
-    private readonly serialize: (nodes: Node[]) => string,
+    private readonly serialize: Serialize,
+    /** Hears why a block is written as its words alone. */
+    private readonly failed?: (error: unknown) => void,
   ) {
     opened.forEach((node, _offset, index) => {
       if (blocks[index] && !this.known.has(node)) this.known.set(node, index);
     });
   }
 
-  private markdown(nodes: Node[]) {
-    return this.serialize(nodes).replace(/\n+$/, '');
+  /** A block written alone, to compare; undefined for one that cannot be. */
+  private alone(node: Node) {
+    try {
+      return this.serialize([node]).replace(/\n+$/, '');
+    } catch {
+      return undefined;
+    }
   }
 
   /** Which opened block a block is: the same node, or one written the same way. */
@@ -109,18 +144,19 @@ export class Unchanged {
       this.written = new Map();
       this.opened.forEach((block, _offset, index) => {
         if (!this.blocks[index]) return;
-        const text = this.markdown([block]);
+        const text = this.alone(block);
         this.written!.set(text, [...(this.written!.get(text) ?? []), index]);
       });
+      this.written.delete(undefined);
     }
-    const found = this.written.get(this.markdown([node]));
+    const found = this.written.get(this.alone(node));
     if (!found) return -1;
     return found.includes(previous + 1) ? previous + 1 : found[0];
   }
 
   write(doc: Node) {
-    if (doc.type !== this.opened.type) return this.serialize([...childrenOf(doc)]);
     const nodes = childrenOf(doc);
+    if (doc.type !== this.opened.type) return writeBlocks(nodes, this.serialize, this.failed);
     const from: number[] = [];
     for (const node of nodes) from.push(this.find(node, from.at(-1) ?? -1));
     // Blocks that now meet when they did not, and could join (a list after a list),
@@ -149,7 +185,8 @@ export class Unchanged {
       }
       let end = index;
       while (end < nodes.length && from[end] < 0) end++;
-      parts.push({ text: this.markdown(nodes.slice(index, end)), from: -1 });
+      const text = writeBlocks(nodes.slice(index, end), this.serialize, this.failed);
+      parts.push({ text, from: -1 });
       index = end;
     }
     let out = '';
@@ -168,7 +205,7 @@ export class Unchanged {
   }
 }
 
-function childrenOf(doc: Node) {
+export function childrenOf(doc: Node) {
   const nodes: Node[] = [];
   doc.forEach((node) => nodes.push(node));
   return nodes;

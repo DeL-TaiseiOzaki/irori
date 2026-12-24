@@ -860,7 +860,21 @@ export function Editor({
     type Doc = import('@milkdown/kit/prose/model').Node;
     let encoding = documentEncoding(initial.current);
     let writer = markdownWriter<Doc>(initial.current, encoding.restore);
-    const writing = noteWriting(encoding.body);
+    let told = false;
+    const writing = noteWriting(encoding.body, (cause) => {
+      // Once for a note, not with each letter.
+      if (told) return;
+      told = true;
+      onError?.(
+        Error(
+          t(
+            '書式の一部を保存できません。その部分は文字だけを保存します。',
+            'Some of the formatting cannot be saved. That part is saved as plain text.',
+          ),
+          { cause },
+        ),
+      );
+    });
     // The document as the note was opened, or as another version of it was taken in.
     let opened: Doc | undefined;
     // The selection a version was taken in with, for the frame after.

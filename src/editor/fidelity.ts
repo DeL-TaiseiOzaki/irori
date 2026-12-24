@@ -28,7 +28,12 @@ import {
 } from '@milkdown/kit/preset/gfm';
 import { Fragment, type DOMOutputSpec, type Node, type NodeSpec } from '@milkdown/kit/prose/model';
 import { Plugin, PluginKey } from '@milkdown/kit/prose/state';
-import type { MarkSchema, NodeSchema, RemarkPlugin } from '@milkdown/kit/transformer';
+import {
+  SerializerState,
+  type MarkSchema,
+  type NodeSchema,
+  type RemarkPlugin,
+} from '@milkdown/kit/transformer';
 import { $prose } from '@milkdown/kit/utils';
 import {
   readAsWritten,
@@ -37,7 +42,7 @@ import {
   type WrittenStyle,
 } from './as-written';
 import { writingStyle } from './pieces';
-import { Unchanged, openedBlocks } from './unchanged';
+import { Unchanged, childrenOf, openedBlocks, writeBlocks } from './unchanged';
 import { keepEnding, noteStyle, writeBareUrl, writeBreak, writeRoot, writeText } from './writing';
 
 /*
@@ -368,9 +373,10 @@ const tableHeaderAlignment = tableHeaderSchema.extendSchema(
 
 /**
  * How the note on show is read and written: from its text as opened, and with `reopen`
- * from another version of it that took that one's place.
+ * from another version of it that took that one's place. `failed` hears why a block that
+ * cannot be written with its formatting is written as its words alone.
  */
-export function noteWriting(text: string) {
+export function noteWriting(text: string, failed: (error: unknown) => void) {
   let source = text;
   let opened: Node | undefined;
   let unchanged: Unchanged | null | undefined;
@@ -402,9 +408,17 @@ export function noteWriting(text: string) {
    */
   const keepUnchanged: MilkdownPlugin = (ctx) => async () => {
     await ctx.wait(SerializerReady);
-    const serialize = ctx.get(serializerCtx);
-    const together = (nodes: Node[]) =>
-      serialize(ctx.get(schemaCtx).topNodeType.create(null, nodes));
+    const schema = ctx.get(schemaCtx);
+    let serialize = ctx.get(serializerCtx);
+    const together = (nodes: Node[]) => {
+      try {
+        return serialize(schema.topNodeType.create(null, nodes));
+      } catch (error) {
+        // One that stopped halfway through a block would write what it had into the next.
+        serialize = SerializerState.create(schema, ctx.get(remarkCtx));
+        throw error;
+      }
+    };
     ctx.set(serializerCtx, (doc) => {
       if (opened && unchanged === undefined) {
         let blocks: ReturnType<typeof openedBlocks>;
@@ -415,9 +429,10 @@ export function noteWriting(text: string) {
         } catch {
           blocks = undefined;
         }
-        unchanged = blocks ? new Unchanged(opened, source, blocks, together) : null;
+        unchanged = blocks ? new Unchanged(opened, source, blocks, together, failed) : null;
       }
-      return keepEnding(unchanged ? unchanged.write(doc) : serialize(doc), source);
+      const written = unchanged?.write(doc) ?? writeBlocks(childrenOf(doc), together, failed);
+      return keepEnding(written, source);
     });
   };
   return {
