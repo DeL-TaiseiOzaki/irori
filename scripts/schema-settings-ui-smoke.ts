@@ -146,6 +146,24 @@ try {
   expect(await read('.claude/rules/tone.md')).toBe('Be brief.\n');
   await stage.getByRole('button', { name: '削除', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: 'ルールを削除' });
+  // Escape answers the question alone, and nothing while Japanese is being composed.
+  await expect(confirm).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(confirm).toHaveCount(0);
+  await expect(stage).toBeVisible();
+  await stage.getByRole('textbox', { name: 'ルール', exact: true }).evaluate((field) => {
+    field.focus();
+    field.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+        isComposing: true,
+      }),
+    );
+  });
+  await expect(stage).toBeVisible();
+  await stage.getByRole('button', { name: '削除', exact: true }).click();
   await confirm.getByRole('button', { name: '削除する', exact: true }).click();
   await expect(group('ルール')).toContainText('まだありません');
   expect(await readdir(path.join(root, '.claude', 'rules'))).toEqual([]);

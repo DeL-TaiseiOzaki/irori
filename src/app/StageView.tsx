@@ -42,6 +42,10 @@ export function StageView({
       tabIndex={-1}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || busy || event.defaultPrevented) return;
+        // A dialog opened from here reports its keys here too, drawn elsewhere: it answers
+        // them itself. While Japanese is composed, Escape is the input method's.
+        if (event.nativeEvent.isComposing || !event.currentTarget.contains(event.target as Node))
+          return;
         event.preventDefault();
         onClose();
       }}
