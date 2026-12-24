@@ -187,17 +187,13 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+/* Sizes only: a field's look and its focus are every field's (style.css). */
 .setup-author input,
 .setup-field input,
 .setup-field select,
 .setup-repositories input {
   height: 32px;
   padding: 0 10px;
-  border: 0;
-  border-radius: var(--radius-element);
-  background: var(--field);
-  box-shadow: inset 0 0 0 1px var(--hair-2);
-  color: var(--tx);
   font-size: 13px;
 }
 .setup-author input {
