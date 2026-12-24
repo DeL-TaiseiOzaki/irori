@@ -51,6 +51,7 @@ import {
   noteStyle,
   writeBareUrl,
   writeBreak,
+  writePiece,
   writeRoot,
   writeText,
 } from './writing';
@@ -473,7 +474,8 @@ export function noteWriting(text: string, failed: (error: unknown) => void) {
         Object.assign(options, rest);
         const parse = (markdown: string) => ctx.get(remarkCtx).parse(markdown) as WrittenNode;
         Object.assign(options.handlers, handlers, {
-          root: writeRoot,
+          root: writeRoot(parse),
+          iroriInline: writePiece,
           bareUrl: writeBareUrl(parse),
         });
         followStyle();

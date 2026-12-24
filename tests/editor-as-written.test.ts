@@ -20,6 +20,7 @@ import {
   noteStyle,
   writeBareUrl,
   writeBreak,
+  writePiece,
   writeRoot,
   writeText,
 } from '../src/editor/writing';
@@ -61,7 +62,7 @@ const rewrite = (source: string) => write(read(source).children!, source);
 /** Blocks as the editor hands them to the writer, in the style of the note they stand in. */
 function write(blocks: WrittenNode[], source: string) {
   const asEdited = (node: WrittenNode): WrittenNode =>
-    node.type === 'iroriInline' || node.type === 'iroriLiteral'
+    node.type === 'iroriLiteral'
       ? { type: 'html', value: node.value }
       : node.data?.iroriBare
         ? { type: 'bareUrl', value: node.children![0].value, url: node.url }
@@ -69,16 +70,18 @@ function write(blocks: WrittenNode[], source: string) {
           ? { ...node, children: [{ type: 'html', value: '<br />' }] }
           : { ...node, children: node.children?.map(asEdited) };
   const { breaks, definitions, ...style } = noteStyle(source);
+  const parse = (markdown: string) => parser.parse(markdown) as unknown as WrittenNode;
   const written = unified()
     .use(remarkStringify, {
       ...writingStyle(source),
       ...style,
       join: [joinEmptyLine],
       handlers: {
-        root: writeRoot,
+        root: writeRoot(parse),
         text: writeText(definitions),
         break: writeBreak(breaks),
-        bareUrl: writeBareUrl((markdown) => parser.parse(markdown) as unknown as WrittenNode),
+        bareUrl: writeBareUrl(parse),
+        iroriInline: writePiece,
       },
     } as never)
     .use(remarkGfm, { singleTilde: false })
@@ -272,6 +275,30 @@ test('References, definitions, `<br>`, math and escapes are read as written', ()
     [...'cost $5 and $10, then $a*b$ and $x$.'.matchAll(typedPieces)].map((match) => match[0]),
     ['$a*b$', '$x$'],
   );
+});
+
+test('A line break right before a piece stays one, however it is written', () => {
+  const inLine = '[[Page]] [[Page|p]] ![[a.png]] $x$ [^1] &nbsp;x \\*x'.split(' ');
+  for (const piece of inLine)
+    for (const broken of ['\\\n', '  \n', '\n'])
+      for (const [first, next] of [
+        ['', ''],
+        ['- ', '  '],
+        ['> ', '> '],
+        ['[^1]: ', '    '],
+        ['**', ''],
+      ]) {
+        const source = `${first}aaa${broken}${next}${piece} z${first === '**' ? '**' : ''}\n`;
+        assert.equal(rewrite(source), source);
+      }
+  assert.equal(rewrite('> aaa\\\n> <u>b</u> c\n'), '> aaa\\\n> <u>b</u> c\n');
+  // One that would open an HTML block there, and end the paragraph, stays in its line.
+  const children = [
+    { type: 'text', value: 'aaa' },
+    { type: 'break' },
+    { type: 'html', value: '<div>' },
+  ];
+  assert.equal(write([{ type: 'paragraph', children }], ''), 'aaa\\ <div>\n');
 });
 
 test('An empty line in a list, a quote or a footnote is one again, with what is under it', () => {

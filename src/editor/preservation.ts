@@ -63,8 +63,7 @@ export const inlinePiece = $node('irori_inline', () => ({
   toMarkdown: {
     match: (node) => node.type.name === 'irori_inline',
     runner: (state, node) => {
-      // HTML is written as it is, unescaped, wherever it stands.
-      state.addNode('html', undefined, String(node.attrs.value));
+      state.addNode('iroriInline', undefined, String(node.attrs.value));
     },
   },
 }));
