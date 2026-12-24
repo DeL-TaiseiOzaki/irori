@@ -402,7 +402,7 @@ try {
   await expect(queue).toContainText('join now');
   await column(1).screenshot({ path: 'test-results/irori-send-now.png' });
   await queue
-    .locator('div')
+    .locator('.message-queue-list > div')
     .filter({ hasText: 'join now' })
     .getByRole('button', { name: /今すぐ送る/ })
     .click();

@@ -342,7 +342,7 @@ try {
         if (cycle === 1) {
           await page
             .getByLabel('送信待ち', { exact: true })
-            .locator('div')
+            .locator('.message-queue-list > div')
             .filter({ hasText: 'discard queued message' })
             .getByRole('button', { name: '送信待ち 2 を取消', exact: true })
             .click();
