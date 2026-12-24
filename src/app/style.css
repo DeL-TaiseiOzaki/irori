@@ -476,7 +476,7 @@ body {
   margin-top: var(--spacing-1-5);
 }
 .modal .entry-error {
-  color: var(--danger-on-nav);
+  color: var(--danger);
   border: 1px solid currentColor;
   border-radius: var(--radius-element);
   padding: 4px 7px;
