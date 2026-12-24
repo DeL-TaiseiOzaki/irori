@@ -9,6 +9,7 @@ import {
 } from '@milkdown/kit/prose/state';
 import {
   Mapping,
+  ReplaceAroundStep,
   ReplaceStep,
   Transform,
   type Step,
@@ -219,7 +220,9 @@ function takeBack(
 ) {
   const mapped = step.map(over);
   if (!(step instanceof ReplaceStep)) {
-    if (mapped) tr.maybeStep(mapped);
+    // Nothing of what was wrapped is left: there is no wrapping to take back either.
+    const gone = mapped instanceof ReplaceAroundStep && mapped.from >= mapped.to;
+    if (mapped && !gone) tr.maybeStep(mapped);
     return true;
   }
   let start = over.mapResult(step.from, 1);
@@ -305,6 +308,16 @@ interface Edit {
   selection: SelectionBookmark;
 }
 
+/** Whether two steps leave as much in the place of what they took out. */
+function sameSize(one: StepMap, other: StepMap) {
+  const [a, b] = [one, other].map((map) => {
+    const sizes: number[] = [];
+    map.forEach((_from, _to, start, end) => sizes.push(end - start));
+    return sizes.join();
+  });
+  return a === b;
+}
+
 /** Carries edits, each undoing (or redoing) the next, over what changed `doc` since: see above. */
 function carry(edits: Transaction[], over: readonly StepMap[], doc: Node, words: Range[]) {
   const mapping = new Mapping();
@@ -338,8 +351,10 @@ function carry(edits: Transaction[], over: readonly StepMap[], doc: Node, words:
       whole &&= back;
       from--;
       const maps = tr.mapping.maps.slice(before);
+      // Words that are back as they were are the ones the edits before this one are in.
+      const again = maps.length > 0 && sameSize(mapping.maps[from].invert(), maps.at(-1)!);
       maps.forEach((map, index) =>
-        mapping.appendMap(map, index === maps.length - 1 ? from : undefined),
+        mapping.appendMap(map, again && index === maps.length - 1 ? from : undefined),
       );
       const moved = new Mapping(maps);
       kept = kept.map((it) => ({ from: moved.map(it.from, 1), to: moved.map(it.to, -1) }));
@@ -445,16 +460,19 @@ export const ownUndo = () =>
       if (!taking) return null;
       const later = transactions.slice(transactions.indexOf(taking) + 1);
       const over = later.flatMap((tr) => tr.mapping.maps);
-      const historyState =
-        (taking.getMeta(versionTaken) as VersionTaken) === 'instead'
-          ? history.spec.state!.init({}, after)
-          : historyBeside(
-              history,
-              before,
-              after,
-              () => wordsTaken(after.doc, taking.mapping.maps, over),
-              transactions.flatMap((tr) => tr.mapping.maps),
-            );
+      let historyState = history.spec.state!.init({}, after);
+      if ((taking.getMeta(versionTaken) as VersionTaken) === 'beside')
+        try {
+          historyState = historyBeside(
+            history,
+            before,
+            after,
+            () => wordsTaken(after.doc, taking.mapping.maps, over),
+            transactions.flatMap((tr) => tr.mapping.maps),
+          );
+        } catch {
+          // The version is taken in whatever becomes of the history, which ends here.
+        }
       return historyState ? after.tr.setMeta('history$', { historyState }) : null;
     },
   });

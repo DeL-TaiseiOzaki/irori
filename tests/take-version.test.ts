@@ -1,7 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Fragment, Schema, type Node } from '@milkdown/kit/prose/model';
-import { EditorState, NodeSelection, Plugin, TextSelection } from '@milkdown/kit/prose/state';
+import { Fragment, Schema, Slice, type Node } from '@milkdown/kit/prose/model';
+import {
+  EditorState,
+  NodeSelection,
+  Plugin,
+  TextSelection,
+  type Transaction,
+} from '@milkdown/kit/prose/state';
+import { ReplaceStep } from '@milkdown/kit/prose/transform';
 import { closeHistory, history, redo, undo } from '@milkdown/kit/prose/history';
 import { takeEmptyLine } from '../src/editor/images';
 import { asVersion, takeVersion } from '../src/editor/take-version';
@@ -348,6 +355,47 @@ test('Undo leaves two blocks with the same words, though a version moved the oth
     const both = doc(ends[0], one, ends[1], two, ends[2]);
     assert.equal(back?.doc.toString(), both.toString());
   }
+});
+
+test('Undo knows what became of a line that a version took out of a list or put back itself', () => {
+  const own = (state: EditorState, tr: Transaction) => state.apply(closeHistory(tr));
+  const [one, two] = [p('one'), p('two')];
+  let state = typed(stateOf(doc(p('one|'), two)), ' mine');
+  const [from, to] = [state.doc.child(0).nodeSize, state.doc.content.size];
+  const line = state.doc.resolve(from + 1).blockRange(state.doc.resolve(to - 1))!;
+  const list = [schema.nodes.bullet_list, schema.nodes.list_item].map((type) => ({ type }));
+  state = own(state, state.tr.wrap(line, list));
+  state = take(take(state, doc(p('one mine'))), doc(p('one mine'), p('ANSWER')));
+  const back = steps(state);
+  assert.deepEqual(
+    back.map((it) => it.doc.toString()),
+    [doc(one, p('ANSWER')).toString()],
+  );
+  // Nothing is taken out of another line for what was typed in the one that is back.
+  const last = p('the last words of the note');
+  state = typed(stateOf(doc(p('KEEP this|'), last)), ' mine');
+  state = own(state, state.tr.replaceWith(0, state.doc.child(0).nodeSize, two));
+  state = take(state, doc(p('KEEP this mine'), two, last));
+  assert.deepEqual(
+    steps(state).map((it) => it.doc.toString()),
+    [doc(p('KEEP this mine'), last).toString()],
+  );
+});
+
+test('A version is taken in though the history cannot be written again', () => {
+  class Odd extends ReplaceStep {
+    override invert(doc: Node) {
+      const { from, to, slice } = super.invert(doc) as ReplaceStep;
+      return new Odd(from, to, slice);
+    }
+    override map(): never {
+      throw new RangeError('no such place');
+    }
+  }
+  const state = stateOf(doc(p('one|')));
+  const tr = state.tr.step(new Odd(4, 4, new Slice(Fragment.from(schema.text(' mine')), 0, 0)));
+  const taken = take(state.apply(tr), doc(p('one mine'), p('ANSWER')));
+  assert.equal(steps(taken).length, 0);
 });
 
 test('A version chosen in place of what was written ends the undo history', () => {
