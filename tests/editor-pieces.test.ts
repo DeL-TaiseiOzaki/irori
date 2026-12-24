@@ -4,9 +4,20 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkStringify from 'remark-stringify';
 import remarkGfm from 'remark-gfm';
+import { deleteSelection, setBlockType } from '@milkdown/kit/prose/commands';
+import { history, redo, undo } from '@milkdown/kit/prose/history';
+import { inputRules, textblockTypeInputRule } from '@milkdown/kit/prose/inputrules';
 import { Schema, type Node } from '@milkdown/kit/prose/model';
-import { EditorState } from '@milkdown/kit/prose/state';
-import { piecesCoded } from '../src/editor/piece-editing';
+import {
+  EditorState,
+  Plugin,
+  TextSelection,
+  type Command,
+  type Transaction,
+} from '@milkdown/kit/prose/state';
+import type { EditorView } from '@milkdown/kit/prose/view';
+import { undoOf } from '../src/editor/own-undo';
+import { linesCoded, piecesCoded } from '../src/editor/piece-editing';
 import {
   preserveTree,
   readPiece,
@@ -130,24 +141,29 @@ test('An edit writes bullets and dividers as the note already does', () => {
   assert.deepEqual(writingStyle('```\n- x\n---\n```\n\nText.\n'), { bullet: '*', rule: '*' });
 });
 
-test('Inline code holds the text of the pieces and images it takes in', () => {
-  const schema = new Schema({
-    nodes: {
-      doc: { content: 'paragraph+' },
-      paragraph: { content: 'inline*' },
-      text: { group: 'inline' },
-      hardbreak: { group: 'inline', inline: true },
-      image: {
-        group: 'inline',
-        inline: true,
-        attrs: { src: {}, alt: { default: '' }, title: { default: '' } },
-      },
-      irori_inline: { group: 'inline', inline: true, attrs: { value: {} } },
+/** Lines with pieces, images and breaks, and what holds only text. */
+const schema = new Schema({
+  nodes: {
+    doc: { content: 'block+' },
+    paragraph: { group: 'block', content: 'inline*' },
+    heading: { group: 'block', content: 'inline*' },
+    code_block: { group: 'block', content: 'text*', marks: '', code: true },
+    text: { group: 'inline' },
+    hardbreak: { group: 'inline', inline: true },
+    image: {
+      group: 'inline',
+      inline: true,
+      attrs: { src: {}, alt: { default: '' }, title: { default: '' } },
     },
-    marks: { strong: {}, inlineCode: { code: true } },
-  });
-  const piece = (value: string) => schema.node('irori_inline', { value });
-  const line = (...content: Node[]) => schema.node('paragraph', null, content);
+    irori_inline: { group: 'inline', inline: true, attrs: { value: {} } },
+  },
+  marks: { strong: {}, inlineCode: { code: true } },
+});
+const piece = (value: string) => schema.node('irori_inline', { value });
+const text = (value: string) => schema.text(value);
+const line = (...content: Node[]) => schema.node('paragraph', null, content);
+
+test('Inline code holds the text of the pieces and images it takes in', () => {
   const coded = (...lines: Node[]) => {
     const state = EditorState.create({ doc: schema.node('doc', null, lines) });
     // From the second character, as a passage chosen in a line or over several.
@@ -156,7 +172,6 @@ test('Inline code holds the text of the pieces and images it takes in', () => {
     const answer = piecesCoded(after, [tr]);
     return (answer ? after.apply(answer) : after).doc.toString();
   };
-  const text = (value: string) => schema.text(value);
   assert.equal(
     coded(line(text('a '), piece('[[Page|its name]]'), text(' b '), piece('$x$'), piece('[^1]'))),
     'doc(paragraph("a", inlineCode(" [[Page|its name]] b $x$[^1]")))',
@@ -176,4 +191,92 @@ test('Inline code holds the text of the pieces and images it takes in', () => {
   const state = EditorState.create({ doc: schema.node('doc', null, [line(piece('$x$'))]) });
   const bold = state.tr.addMark(1, 2, schema.mark('strong'));
   assert.equal(piecesCoded(state.apply(bold), [bold]), null);
+});
+
+test('A line that becomes a code block keeps what its pieces, images and breaks say', () => {
+  const { code_block, hardbreak, heading } = schema.nodes;
+  const strong = [schema.mark('strong')];
+  const answering = new Plugin({
+    appendTransaction: (transactions, before, state) =>
+      transactions.some(undoOf) ? null : linesCoded(state, transactions, before.selection),
+  });
+  const rules = inputRules({ rules: [textblockTypeInputRule(/^```\s$/, code_block)] });
+  /** The page after `change`, with the cursor as a bar; one undo returns the page as it was. */
+  const changed = (blocks: Node[], from: number, to: number, change: Command) => {
+    const doc = schema.node('doc', null, blocks);
+    let state = EditorState.create({
+      doc,
+      selection: TextSelection.create(doc, from, to),
+      plugins: [history(), rules, answering],
+    });
+    const dispatch = (tr: Transaction) => {
+      state = state.apply(tr);
+    };
+    assert.ok(change(state, dispatch));
+    state.doc.check();
+    const said = state.doc;
+    const { anchor, head } = state.selection;
+    const cursor =
+      said.textBetween(0, anchor, '\n\n') + '|' + said.textBetween(anchor, head, '\n\n');
+    assert.ok(undo(state, dispatch));
+    assert.ok(state.doc.eq(doc));
+    assert.ok(redo(state, dispatch));
+    assert.ok(state.doc.eq(said));
+    return { blocks: said.children.map((block) => [block.type.name, block.textContent]), cursor };
+  };
+  const written = [
+    text('see '),
+    piece('[[Page|its name]]'),
+    piece('[^1]'),
+    text(' and '),
+    schema.node('irori_inline', { value: '$x$' }, undefined, strong),
+    schema.node('image', { src: 'cat.png', alt: 'a cat', title: 'Cat' }),
+    hardbreak.create(),
+    piece('\\*'),
+    piece('<br>'),
+    text('end'),
+  ];
+  const said = 'see [[Page|its name]][^1] and $x$![a cat](cat.png "Cat")\n*\nend';
+  const toCode = setBlockType(code_block);
+
+  // The shortcut, with the cursor between the link and the footnote; a heading the same.
+  assert.deepEqual(changed([line(...written)], 6, 6, toCode), {
+    blocks: [['code_block', said]],
+    cursor: 'see [[Page|its name]]|',
+  });
+  assert.deepEqual(changed([heading.create(null, written)], 1, 1, toCode), {
+    blocks: [['code_block', said]],
+    cursor: '|',
+  });
+  // Several lines: each is a code block of its own, and the same passage stays selected.
+  const lines = [line(piece('[[A]]'), text('b')), line(...written), line(text('c'), piece('$y$'))];
+  assert.deepEqual(changed(lines, 1, 28, toCode), {
+    blocks: [
+      ['code_block', '[[A]]b'],
+      ['code_block', said],
+      ['code_block', 'c$y$'],
+    ],
+    cursor: `|[[A]]b\n\n${said}\n\nc$y$`,
+  });
+  // The fence typed before the line: the cursor stays before what the line says.
+  const typed: Command = (state, dispatch) => {
+    const view = { state, dispatch, composing: false } as unknown as EditorView;
+    const { from, to } = state.selection;
+    return !!rules.props.handleTextInput!.call(rules, view, from, to, ' ', () => state.tr);
+  };
+  assert.deepEqual(changed([line(text('```'), piece('[[A]]'), text(' b'))], 4, 4, typed), {
+    blocks: [['code_block', '[[A]] b']],
+    cursor: '|',
+  });
+  // A line joined to the code above it.
+  const joined = changed(
+    [schema.node('code_block', null, text('code')), line(piece('[[A]]'), text(' b'))],
+    7,
+    7,
+    (state, dispatch) => (dispatch?.(state.tr.join(6)), true),
+  );
+  assert.deepEqual(joined, { blocks: [['code_block', 'code[[A]] b']], cursor: 'code|' });
+  // Taking a piece out of a line is still that.
+  const taken = changed([line(text('a'), piece('$x$'))], 2, 3, deleteSelection);
+  assert.deepEqual(taken.blocks, [['paragraph', 'a']]);
 });

@@ -381,6 +381,18 @@ try {
   await page.keyboard.type('-x');
   await editor.getByText('MTD-RLの問題設定と解くべき問い').click();
   await expect(reference.locator('.footnote-mark', { hasText: 'nex-xt' })).toBeVisible();
+  // A code block holds them as their text too, and one undo returns the line.
+  await reference.click();
+  await page.keyboard.press('End');
+  await page.waitForTimeout(600);
+  await page.keyboard.press('ControlOrMeta+Alt+c');
+  const coded = editor.locator('.milkdown-code-block', { hasText: '次は' });
+  await expect(coded.locator('.cm-content')).toContainText(
+    '[^proposed-rq]次は[[計画|次の計画]]へ[^nex-xt][[書式]]と$x$',
+  );
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(coded).toHaveCount(0);
+  await expect(reference.locator('.footnote-mark', { hasText: 'nex-xt' })).toBeVisible();
   // The formula still shows its source while the cursor is in it.
   const formula = editor.locator('.literal-view');
   await formula.locator('.literal-preview').click();
@@ -580,6 +592,7 @@ try {
           "the reader's text size and line spacing reach paragraphs and headings, not a diagram's labels, and go back",
           'typing in a list item and a table cell shows no source; typed links and marks become pieces',
           'a double click opens a piece as its text, Backspace removes it whole; only the formula shows its source',
+          'a line made a code block keeps its pieces as their text, and one undo returns it',
           'the file keeps the text, with the edits',
           'undoing every change puts the file back byte for byte',
           "a long note's edits are saved when typing pauses and before another note opens",

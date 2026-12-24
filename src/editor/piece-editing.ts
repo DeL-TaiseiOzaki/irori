@@ -3,9 +3,10 @@ import {
   PluginKey,
   TextSelection,
   type EditorState,
+  type Selection,
   type Transaction,
 } from '@milkdown/kit/prose/state';
-import { AddMarkStep, Mapping, RemoveMarkStep } from '@milkdown/kit/prose/transform';
+import { AddMarkStep, Mapping, RemoveMarkStep, ReplaceStep } from '@milkdown/kit/prose/transform';
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import type { Node } from '@milkdown/kit/prose/model';
 import { $prose } from '@milkdown/kit/utils';
@@ -87,6 +88,51 @@ export function piecesCoded(state: EditorState, transactions: readonly Transacti
   return tr;
 }
 
+/**
+ * A code block holds text: a line that became one, or became part of one, keeps what its pieces,
+ * images and line breaks stand for. ProseMirror takes each of them out before the line changes,
+ * whatever asked for it. `before` is where the cursor was: it stays on its side of them.
+ */
+export function linesCoded(
+  state: EditorState,
+  transactions: readonly Transaction[],
+  before: Selection,
+) {
+  const maps = transactions.flatMap((tr) => tr.mapping.maps);
+  const lost = transactions
+    .flatMap((tr) => tr.steps.map((step, index) => ({ step, doc: tr.docs[index] })))
+    .flatMap(({ step, doc }, index) => {
+      if (!(step instanceof ReplaceStep) || step.slice.size) return [];
+      const { nodeAfter: node } = doc.resolve(step.from);
+      if (!node?.isInline || node.isText || step.to !== step.from + node.nodeSize) return [];
+      const at = new Mapping(maps.slice(index + 1)).map(step.from);
+      if (!state.doc.resolve(at).parent.type.spec.code) return [];
+      const earlier = new Mapping(maps.slice(0, index));
+      const follows = (pos: number) => earlier.map(pos) >= step.to;
+      return [{ at, text: pieceText(node) ?? '\n', follows }];
+    })
+    // The last one first; those that stood side by side were taken out in that order already.
+    .sort((a, b) => b.at - a.at);
+  if (!lost.length) return null;
+  const tr = state.tr;
+  for (const { at, text } of lost) tr.insert(at, state.schema.text(text));
+  const { selection } = state;
+  if (!(selection instanceof TextSelection)) return tr;
+  const moved = (pos: number, was: number) =>
+    lost.reduce(
+      (to, { at, text, follows }) =>
+        at < pos || (at === pos && follows(was)) ? to + text.length : to,
+      pos,
+    );
+  return tr.setSelection(
+    TextSelection.create(
+      tr.doc,
+      moved(selection.anchor, before.anchor),
+      moved(selection.head, before.head),
+    ),
+  );
+}
+
 const typingKey = new PluginKey('irori-piece-typing');
 export const pieceTyping = $prose(
   () =>
@@ -96,7 +142,8 @@ export const pieceTyping = $prose(
         if (!transactions.some((tr) => tr.docChanged || tr.selectionSet)) return null;
         // Undo and redo restore what was there; closing a piece again would undo the undo.
         if (transactions.some(undoOf)) return null;
-        const coded = piecesCoded(state, transactions);
+        const coded =
+          linesCoded(state, transactions, before.selection) ?? piecesCoded(state, transactions);
         if (coded) return coded;
         // The paragraph the cursor was in and the one it is in now: one being left
         // has its pieces closed, one being typed in gains them as they close. So
