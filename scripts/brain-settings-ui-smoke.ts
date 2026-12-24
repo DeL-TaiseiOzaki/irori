@@ -97,6 +97,29 @@ try {
   await expect(page.locator('.brain-names')).toHaveText('Product Labチーム');
   expect((await scope()).category).toBe('team');
 
+  // A name taken out is said under it when saving is pressed, from wherever the sheet is
+  // scrolled to; Enter in it says the same.
+  await open();
+  const name = sheet.getByRole('textbox', { name: '名前', exact: true });
+  await name.fill('  ');
+  await expect(sheet.getByRole('alert')).toHaveCount(0);
+  await sheet.locator('.brain-sheet-body').evaluate((body) => body.scrollTo(0, body.scrollHeight));
+  for (const press of [
+    () => sheet.getByRole('button', { name: '保存', exact: true }).click(),
+    () => name.press('Enter'),
+  ]) {
+    await press();
+    await expect(sheet.getByRole('alert')).toHaveText('名前を入力してください。');
+    await expect(name).toBeFocused();
+    await expect(name).toBeInViewport();
+    await expect(name).toHaveAccessibleDescription('名前を入力してください。');
+    await name.fill('Product Lab');
+    await expect(sheet.getByRole('alert')).toHaveCount(0);
+    await name.fill('');
+  }
+  await sheet.getByRole('button', { name: 'キャンセル', exact: true }).click();
+  expect((await scope()).name).toBe('Product Lab');
+
   // Letters: two at most. The sheet says so under them, not while they are typed but once
   // saving is pressed, and saves nothing; it is gone as soon as they are right.
   await open();
@@ -234,16 +257,19 @@ try {
   );
   await sheet.getByRole('button', { name: 'キャンセル', exact: true }).click();
 
-  // An image, kept in .irori and shown on the rail.
+  // An image, kept in .irori and shown on the rail; the sheet asks for it until it is chosen.
   await open();
   await sheet.getByRole('radio', { name: '画像', exact: true }).check();
-  await expect(sheet.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
+  await sheet.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(sheet.getByRole('alert')).toContainText('画像を選択してください。');
+  await expect(sheet.getByLabel('アイコンの画像')).toBeFocused();
   await sheet.getByLabel('アイコンの画像').setInputFiles({
     name: 'icon.png',
     mimeType: 'image/png',
     buffer: png,
   });
   await expect(sheet.locator('.brain-sheet-hero img')).toBeVisible();
+  await expect(sheet.getByRole('alert')).toHaveCount(0);
   await sheet.getByRole('button', { name: '保存', exact: true }).click();
   await expect(sheet).toHaveCount(0);
   const image = (await scope()).appearance.icon;

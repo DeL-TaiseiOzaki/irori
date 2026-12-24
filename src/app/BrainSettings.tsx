@@ -388,13 +388,24 @@ export function BrainSettings({
     kind === 'text' && (!text.trim() || graphemes(text.trim()) > 2)
       ? t('1〜2 文字にしてください。', 'Use one or two characters.')
       : '';
-  const imageMissing =
-    kind === 'image' && !picked && !(current.mark.kind === 'image' && !touched.icon);
-  const problems = { text: textProblem, ...folderProblems };
-  const fields = useFieldProblems<'text' | 'image' | NamedLayer | NoteField>(
+  const imageProblem =
+    kind === 'image' && !picked && !(current.mark.kind === 'image' && !touched.icon)
+      ? t(
+          'PNG・JPEG・GIF・WebP の画像を選択してください。',
+          'Choose a PNG, JPEG, GIF or WebP image.',
+        )
+      : '';
+  const problems = {
+    name: name.trim() ? '' : t('名前を入力してください。', 'Enter a name.'),
+    ...folderProblems,
+    text: textProblem,
+    image: imageProblem,
+  };
+  const fields = useFieldProblems<'name' | 'text' | 'image' | NamedLayer | NoteField>(
     { ...problems, ...notes.problems },
     { busy: saving, opened: notes.read ? (Object.keys(notes.problems) as NoteField[]) : undefined },
   );
+  const named = fields.check('name');
   const letters = fields.check('text');
   const chosenImage = fields.check('image');
   const icon: BrainLook['icon'] = !touched.icon
@@ -440,7 +451,7 @@ export function BrainSettings({
   // What the declaration keeps: the choice, where there is one to make.
   const wantsOwn = ownChoice && ownChosen;
   async function save() {
-    if (saving || imageMissing || !name.trim()) return;
+    if (saving) return;
     // What the notes' file holds wrong stops the sheet only once it is edited here.
     if (!fields.pass({ ...problems, ...(notes.change && notes.problems) })) return;
     await run(async () => {
@@ -533,11 +544,13 @@ export function BrainSettings({
               <label>
                 {t('名前', 'Name')}
                 <input
+                  aria-label={t('名前', 'Name')}
                   value={name}
                   maxLength={120}
-                  required
                   onChange={(event) => setName(event.target.value)}
+                  {...named.attributes}
                 />
+                {named.note}
               </label>
               <div className="brain-sheet-row">
                 <span>{t('分類', 'Category')}</span>
@@ -809,7 +822,7 @@ export function BrainSettings({
             size="md"
             label={saving ? t('保存中…', 'Saving…') : t('保存', 'Save')}
             icon={<Icon name="check" size={14} />}
-            disabled={saving || imageMissing || !name.trim()}
+            disabled={saving}
           />
         </footer>
       </form>
