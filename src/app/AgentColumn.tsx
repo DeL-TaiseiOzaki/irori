@@ -27,6 +27,7 @@ import type { SourceRef } from '../domain/knowledge';
 import type { YourAi } from '../domain/you';
 import {
   appendConversationEvents,
+  hasUnseen,
   isDamaged,
   mergeHeldEvents,
   promptLimit,
@@ -135,6 +136,11 @@ export interface DockShared {
   reload: number;
   /** A queue changed outside the column. */
   queueSignal: { n: number; scopeId?: string };
+  /**
+   * Refuses, before a held queue goes on, an instruction in it that the person was not shown
+   * (`refuseUnseen`); every place that shows the queue then reads it again.
+   */
+  onlyShown: (scopeId: string, tab: Tab, shown: readonly QueuedMessage[]) => Promise<void>;
   /** Runs, queue changes and history edits refresh the list for all columns of this owner. */
   tabRevisions: Record<string, number>;
   /** Unsent conversations only. An empty string is an explicit choice of Workspace. */
@@ -715,6 +721,23 @@ export function AgentColumn({
     void refreshQueue().catch(report);
   }, [shared.queueSignal.n]);
 
+  /** Leaves a conversation's queue waiting until the person lets it go on. */
+  function hold(conversationId: string) {
+    if (targetNow.current?.id === conversationId) setQueuePaused(true);
+    shared.board.hold(conversationId);
+  }
+  /**
+   * What the person does here lets the queue go on: one that holds an instruction the column
+   * does not show stays held, now on show, and nothing runs.
+   */
+  async function onlyShown(tab: Tab) {
+    try {
+      await shared.onlyShown(scopeId!, tab, queued);
+    } catch (error) {
+      if (!shownRunning) hold(tab.id);
+      throw error;
+    }
+  }
   function request(message: string) {
     const common = {
       scopeId: scopeId!,
@@ -778,6 +801,9 @@ export function AgentColumn({
       if (!(await composer.flush())) return;
       const draftRevision = composer.snapshot().record?.revision;
       if (!(await shared.saveFirst())) return;
+      // Behind a run that goes on, the queue goes on by itself; otherwise this send lets it.
+      const resumes = queuePaused || !shownRunning;
+      if (resumes && target) await onlyShown(target);
       // A handed task, edited, goes again with irori's words before it, as the CLI heard it first.
       const input = request(editing?.preamble ? editing.preamble + message : message);
       // Pin even the implicit default across views until the first summary arrives.
@@ -796,13 +822,21 @@ export function AgentColumn({
       // Behind this conversation's run or its queue; its other conversations run beside it
       // (ADR 020). A queue left by a stop or a failure goes on with this send (ADR 034).
       if (shownRunning || queued.length) {
-        setQueued(await host.queueAgentMessage(input));
+        const waiting = await host.queueAgentMessage(input);
+        setQueued(waiting);
         shared.refreshConversations(scopeId);
-        if (queuePaused || !shownRunning) setResumeWanted(true);
+        // One added just before this one was holds them both: the queue shows them.
+        if (resumes && !hasUnseen(waiting.slice(0, -1), queued)) setResumeWanted(true);
       } else {
         setQueuePaused(false);
         followConversation.current = true;
-        await shared.launch(scopeId, target?.id, () => host.start(input));
+        await shared
+          .launch(scopeId, target?.id, () => host.start(input))
+          .catch((error) => {
+            // Refused, as when another window queued one just before: what waits stays held.
+            if (targetNow.current?.id === target?.id) setQueuePaused(true);
+            throw error;
+          });
       }
       if ('skill' in input && input.skill) setSkill('');
       attachments.clear();
@@ -879,6 +913,7 @@ export function AgentColumn({
     setSending(true);
     try {
       if (!(await shared.saveFirst())) return;
+      await onlyShown(target);
       followConversation.current = true;
       let steered = false;
       await shared.launch(scopeId, conversationId, async () => {
@@ -895,6 +930,21 @@ export function AgentColumn({
     } finally {
       submitting.current = false;
       draining.current.delete(conversationId);
+      setSending(false);
+    }
+  }
+  /** Lets the held queue go on, when it is the one on show. */
+  async function resume() {
+    if (!scopeId || !target || submitting.current) return;
+    submitting.current = true;
+    setSending(true);
+    try {
+      await onlyShown(target);
+      if (targetNow.current?.id === target.id) setQueuePaused(false);
+    } catch (error) {
+      report(error);
+    } finally {
+      submitting.current = false;
       setSending(false);
     }
   }
@@ -922,12 +972,8 @@ export function AgentColumn({
     submitting.current = true;
     draining.current.add(conversationId);
     setSending(true);
-    const pause = () => {
-      setQueuePaused(true);
-      shared.board.hold(conversationId);
-    };
     void (async () => {
-      if (!(await shared.saveFirst())) return pause();
+      if (!(await shared.saveFirst())) return hold(conversationId);
       try {
         followConversation.current = true;
         await shared.launch(scopeId, conversationId, () =>
@@ -935,7 +981,7 @@ export function AgentColumn({
         );
         await refreshQueue();
       } catch (error) {
-        pause();
+        hold(conversationId);
         report(error);
       }
     })().finally(() => {
@@ -1420,7 +1466,7 @@ export function AgentColumn({
               .catch(report)
               .finally(() => setSending(false));
           }}
-          onResume={() => setQueuePaused(false)}
+          onResume={() => void resume()}
         />
         <div
           className="composer-box field-frame"

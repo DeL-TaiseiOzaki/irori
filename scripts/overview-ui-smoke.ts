@@ -534,20 +534,26 @@ try {
   const add = form.getByRole('button', { name: '送信待ちに追加', exact: true });
   await hold('old instruction');
   await page.screenshot({ path: 'test-results/irori-overview-held.png' });
-  // One that another window added since does not run unseen: the send is refused and shows it.
-  await page.evaluate(async (scopeId) => {
-    const held = (await window.irori.agentConversations(scopeId)).find(
-      (row) => 'queued' in row && row.queued,
+  /** An instruction another window adds to the queue that waits. */
+  const outside = (prompt: string) =>
+    page.evaluate(
+      async ([scopeId, prompt]) => {
+        const held = (await window.irori.agentConversations(scopeId)).find(
+          (row) => 'queued' in row && row.queued,
+        );
+        if (!held || !('agent' in held)) throw Error('No instruction waits');
+        await window.irori.queueAgentMessage({
+          scopeId,
+          agent: held.agent,
+          conversationId: held.id,
+          prompt,
+          access: 'full-access',
+        });
+      },
+      [product.scopeId, prompt],
     );
-    if (!held || !('agent' in held)) throw Error('No instruction waits');
-    await window.irori.queueAgentMessage({
-      scopeId,
-      agent: held.agent,
-      conversationId: held.id,
-      prompt: 'outside instruction',
-      access: 'full-access',
-    });
-  }, product.scopeId);
+  // One that another window added since does not run unseen: the send is refused and shows it.
+  await outside('outside instruction');
   await ais.getByLabel('Product agent への指示').fill('new instruction');
   await add.click();
   await expect(form.getByRole('alert')).toContainText('送信待ちの指示が変わりました。');
@@ -575,6 +581,58 @@ try {
       'danger-full-access: hold before unwanted instruction',
       'workspace-write: only instruction',
     ]);
+  // Nor does one run unseen by 送信を再開, on the card or in the composer, or by any way a
+  // column lets its queue go on: each shows it first, and only then runs what is on show.
+  const changed = page
+    .getByRole('alert')
+    .filter({ hasText: '送信待ちの指示が変わりました。' })
+    .first();
+  await hold('waiting instruction');
+  const still = ['danger-full-access: hold before waiting instruction'];
+  await outside('unseen by the card');
+  await productAi.getByRole('button', { name: '送信を再開', exact: true }).click();
+  await expect(changed).toBeVisible();
+  await expect(productAi).toContainText('unseen by the cardフルアクセス');
+  expect(await ran(1)).toEqual(still);
+  await page.locator('.window-error').getByRole('button', { name: '閉じる' }).click();
+  await outside('unseen by the composer');
+  await waiting.getByRole('button', { name: '送信を再開', exact: true }).click();
+  await expect(form.getByRole('alert')).toContainText('送信待ちの指示が変わりました。');
+  await expect(waiting).toContainText('unseen by the composerフルアクセス');
+  expect(await ran(1)).toEqual(still);
+  await rail.getByRole('button', { name: /^Product/ }).click();
+  const columnQueue = productPanel.locator('.message-queue');
+  await expect(columnQueue).toContainText('一時停止中 3');
+  const closeNotice = () => changed.getByRole('button', { name: '閉じる', exact: true }).click();
+  const ways = {
+    'the resume': () =>
+      columnQueue.getByRole('button', { name: '送信を再開', exact: true }).click(),
+    'the send now': () =>
+      columnQueue.getByRole('button', { name: '送信待ち 1 を今すぐ送る', exact: true }).click(),
+    'the send': () => instruct('column instruction', '送信待ちに追加'),
+  };
+  for (const [index, [way, act]] of Object.entries(ways).entries()) {
+    await outside(`unseen by ${way}`);
+    await act();
+    await expect(changed).toBeVisible();
+    await expect(columnQueue).toContainText(`一時停止中 ${index + 4}`);
+    await expect(columnQueue).toContainText(`unseen by ${way}`);
+    expect(await ran(1)).toEqual(still);
+    await closeNotice();
+  }
+  // The refused words stay in the box, and sent again they run after all that is on show.
+  await expect(productPanel.getByLabel('エージェントへの指示')).toHaveValue('column instruction');
+  await productPanel.getByRole('button', { name: '送信待ちに追加', exact: true }).click();
+  await expect
+    .poll(() => ran(7))
+    .toEqual([
+      'danger-full-access: waiting instruction',
+      'danger-full-access: unseen by the card',
+      'danger-full-access: unseen by the composer',
+      ...Object.keys(ways).map((way) => `danger-full-access: unseen by ${way}`),
+      'workspace-write: column instruction',
+    ]);
+  await expect(columnQueue).toHaveCount(0);
   expect(errors).toEqual([]);
   console.log(
     'Overview UI passed: two brains running at once, switching during a run, a request answered after a switch and from the Overview, a background queue, stop/resume, sending and queueing from the Overview, map and columns, all-brains search read in the irori mode files view, its trees and editing in the vault. Protocol fixture only.',

@@ -4,10 +4,13 @@ import {
   appendConversationEvent,
   appendConversationEvents,
   eventKey,
+  hasUnseen,
   mergeHeldEvents,
+  refuseUnseen,
   trimConversation,
   viewTextLimit,
   viewWindow,
+  type QueuedMessage,
 } from '../src/domain/conversation';
 import type { AgentEvent } from '../src/domain/types';
 
@@ -63,6 +66,23 @@ test('a reply continues only its own fragments', () => {
     ),
     ['a', 'b'],
   );
+});
+
+test('a queue goes on only when every instruction in it was on show', () => {
+  const item = (id: string): QueuedMessage => ({
+    id,
+    prompt: id,
+    queuedAt: '2026-12-24T00:00:00.000Z',
+    access: 'full-access',
+  });
+  const [a, b, c] = ['a', 'b', 'c'].map(item);
+  assert.equal(hasUnseen([a, b], [a, b]), false);
+  // One taken back or sent meanwhile leaves only what was on show.
+  assert.equal(hasUnseen([b], [a, b]), false);
+  assert.doesNotThrow(() => refuseUnseen([b], [a, b]));
+  assert.equal(hasUnseen([a, c], [a, b]), true);
+  assert.equal(hasUnseen([a], []), true);
+  assert.throws(() => refuseUnseen([a, c], [a, b]), /送信待ちの指示が変わりました|have changed/);
 });
 
 test('trimming keeps the newest events and the end of the newest reply', () => {

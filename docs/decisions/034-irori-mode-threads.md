@@ -102,7 +102,10 @@ a send enters as a column does: each instruction in the order it runs, with its
 access and **取消**, and **送信を再開** for a held queue. A send is refused while a
 held queue has an instruction the composer has not shown, as when another window
 added it. The composer had said only the access of the new instruction, and a send
-could first run an older one in full access that the screen did not show.
+could first run an older one in full access that the screen did not show. A
+column's send, **送信を再開** in either place or on the vault's card, and **今すぐ送る**
+hold to the same: nothing runs, the queue is shown as it is now, and the person
+decides again.
 
 ### D4 — Runs at once in the irori agent's folder
 

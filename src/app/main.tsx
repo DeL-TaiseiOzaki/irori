@@ -74,7 +74,13 @@ import type { PreviewTarget } from './StagePreview';
 import type { PathTarget } from '../domain/path-links';
 import type { PathOpener } from './path-links';
 import type { NoteAuthorship, SourceRef } from '../domain/knowledge';
-import { type ConversationSummary, isDamaged, type QueuedMessage } from '../domain/conversation';
+import {
+  type ConversationSummary,
+  hasUnseen,
+  isDamaged,
+  type QueuedMessage,
+  refuseUnseen,
+} from '../domain/conversation';
 import {
   conversationRun,
   vaultModelFor,
@@ -2538,6 +2544,28 @@ function App() {
     board.get().read(scopeId);
     setQueueSignal((signal) => ({ n: signal.n + 1, scopeId }));
   }
+  /** `refuseUnseen`, with every place that shows the queue reading it again. */
+  function showUnseen(
+    scopeId: string,
+    waiting: readonly QueuedMessage[],
+    shown: readonly QueuedMessage[],
+  ) {
+    try {
+      refuseUnseen(waiting, shown);
+    } catch (error) {
+      queueChanged(scopeId);
+      throw error;
+    }
+  }
+  /** Reads a conversation's queue before it goes on, and refuses one the person was not shown. */
+  async function onlyShown(
+    scopeId: string,
+    { id, agent }: { id: string; agent: AgentId },
+    shown: readonly QueuedMessage[],
+  ) {
+    const value = await host.agentConversation(scopeId, agent, id, workspace?.id);
+    showUnseen(scopeId, value.queued, shown);
+  }
   /** The conversation a send from irori mode enters: the brain's on show, or the host's pick for its CLI. */
   function sendTarget(scopeId: string): SendTarget {
     const target = shown[scopeId];
@@ -2583,17 +2611,13 @@ function App() {
       await launch(scopeId, conversationId, () => host.start(input));
       return;
     }
-    if (!running && queued.some((item) => !shown.some((seen) => seen.id === item.id))) {
-      queueChanged(scopeId);
-      throw Error(
-        t(
-          '送信待ちの指示が変わりました。確認してから、もう一度送ってください。',
-          'The pending instructions have changed. Check them, then send again.',
-        ),
-      );
+    if (running) await host.queueAgentMessage(input);
+    else {
+      showUnseen(scopeId, queued, shown);
+      const waiting = await host.queueAgentMessage(input);
+      // One added just before this one was holds them both: the queue shows them.
+      if (!hasUnseen(waiting.slice(0, -1), shown)) await sendNextQueued(scopeId, conversationId);
     }
-    await host.queueAgentMessage(input);
-    if (!running) await sendNextQueued(scopeId, conversationId);
     queueChanged(scopeId);
   }
   /**
@@ -2614,9 +2638,17 @@ function App() {
     chooseYour({ ...yourChoice, agent: next });
     showConversation(yourKey, id, next);
   }
-  /** Lets a conversation's held queue go on from the Overview; the brain's others stay held. */
-  async function resumeQueue(scopeId: string, conversationId: string) {
+  /**
+   * Lets a conversation's held queue go on from the Overview, when it is the one the person
+   * saw there (`shown`); the brain's others stay held.
+   */
+  async function resumeQueue(
+    scopeId: string,
+    conversationId: string,
+    shown: readonly QueuedMessage[],
+  ) {
     if (!(await save())) throw Error(noteNotSaved());
+    await onlyShown(scopeId, { id: conversationId, agent: agentFor(scopeId) }, shown);
     await sendNextQueued(scopeId, conversationId);
     queueChanged(scopeId);
   }
@@ -3353,6 +3385,7 @@ function App() {
         t('vault を一覧から外しました。', 'Took the vault off the list.'),
       ).catch(report),
     saveFirst,
+    onlyShown,
     launch,
     addRun,
     resetRequests,
@@ -3810,6 +3843,7 @@ function App() {
       report: act.report,
       reload,
       queueSignal,
+      onlyShown: act.onlyShown,
       tabRevisions,
       centerChoice,
       setCenterChoice,

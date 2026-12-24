@@ -149,7 +149,8 @@ file.
   A completed run sends its conversation's next; a failed or stopped run pauses
   that queue (**一時停止中**); after a restart queues are paused until
   **送信を再開**, or until the next send to that conversation, which joins the
-  queue and lets it go on, oldest first (ADR 034 D3). A run never
+  queue and lets it go on, oldest first (ADR 034 D3). Neither runs an
+  instruction that the place it was pressed in did not show. A run never
   passes its conversation's waiting queue. `startNextQueued(scopeId,
   conversationId?)` starts the named conversation's next, or the oldest among
   conversations not running.

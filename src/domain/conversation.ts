@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { sourceRef } from './knowledge';
 import { skillName } from './skills';
+import { t } from './i18n';
 import { attachmentLimit, attachmentRef } from './attachments';
 import {
   agentIds,
@@ -208,6 +209,24 @@ export interface Conversation {
    * native session's); absent before its first run.
    */
   access?: AgentAccess;
+}
+
+/** Whether an instruction waits that the person was not shown where they act. */
+export const hasUnseen = (waiting: readonly QueuedMessage[], shown: readonly QueuedMessage[]) =>
+  !waiting.every((item) => shown.some((seen) => seen.id === item.id));
+/**
+ * Refuses to let a queue go on while one does: a send to a held queue, 送信を再開 and
+ * 今すぐ送る all run what waits, oldest first (ADR 034), and another window or a phone may
+ * have added to it.
+ */
+export function refuseUnseen(waiting: readonly QueuedMessage[], shown: readonly QueuedMessage[]) {
+  if (!hasUnseen(waiting, shown)) return;
+  throw Error(
+    t(
+      '送信待ちの指示が変わりました。確認してから、もう一度送ってください。',
+      'The pending instructions have changed. Check them, then send again.',
+    ),
+  );
 }
 
 /** The CLIs whose turn takes words sent while it works, at its next step (ADR 056). */

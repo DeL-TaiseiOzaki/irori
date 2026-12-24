@@ -329,6 +329,8 @@
   z-index: 30;
   max-width: min(560px, calc(100% - 32px));
   margin: 0 0 16px;
+  /* Its colours are a page's, so it brings the page: what it covers does not show through. */
+  background: linear-gradient(var(--danger-surface), var(--danger-surface)) var(--stage);
   box-shadow: var(--label-shadow);
 }
 /* The Overview and the brain on show share one place beside the rail; the

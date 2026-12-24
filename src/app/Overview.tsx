@@ -138,7 +138,12 @@ interface Actions {
   /** Shows one of a vault's conversations in its column, as its card on the board does. */
   onOpen: (space: Space, conversationId: string, agent: AgentId) => void;
   /** Lets the held queue of the conversation the card follows go on; the brain's others stay held. */
-  onResume: (scopeId: string, conversationId: string) => Promise<void>;
+  onResume: (
+    scopeId: string,
+    conversationId: string,
+    /** The instructions shown as waiting there: no other may run with them. */
+    shown: readonly QueuedMessage[],
+  ) => Promise<void>;
   /** Stops the run of the conversation the card follows; the brain's others go on. */
   onStop: (scopeId: string, conversationId?: string) => Promise<void>;
   onError: (error: unknown) => void;
@@ -173,8 +178,6 @@ function AiCard({
   // A step in the words the log gives it, whichever CLI or version reported it.
   const view = step?.type === 'tool' ? stepView(step) : undefined;
   const last = lastRun(ai);
-  // Resuming starts what waits without asking, when any of it was sent in full access.
-  const full = ai.queued.some((item) => item.access === 'full-access');
   const { busy, run } = useAction({ onError });
   const act = (action: () => Promise<void>) => void run(action);
   return (
@@ -212,18 +215,29 @@ function AiCard({
         </>
       ) : ai.queued.length ? (
         <>
-          <p className="ai-card-line queued">
-            <Icon name="clock" size={13} />
-            {ai.queued[0].prompt}
-          </p>
+          {/* Every one of them: 送信を再開 runs them all, each with its own access. */}
+          <ul className="ai-card-queue">
+            {ai.queued.map((item) => (
+              <li key={item.id}>
+                <Icon name="clock" size={13} />
+                <span>
+                  <span className="ai-card-prompt" title={item.prompt}>
+                    {item.prompt}
+                  </span>
+                  {item.access === 'full-access' && (
+                    <AccessWords agent={ai.agent ?? agent} access={item.access} />
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
           {stateOf(owner) !== 'queued' && (
             <div className="ai-card-actions">
               <Button
                 label={t('送信を再開', 'Resume sending')}
                 disabled={busy}
-                onClick={() => act(() => onResume(space.scopeId, ai.id!))}
+                onClick={() => act(() => onResume(space.scopeId, ai.id!, ai.queued))}
               />
-              {full && <AccessWords agent={ai.agent ?? agent} access="full-access" />}
             </div>
           )}
         </>
@@ -841,7 +855,7 @@ function OverviewComposer({
             held={!entered.running && queueHeld(entered.id)}
             busy={sending}
             onCancel={(item) => void run(() => onCancelQueued(space.scopeId, entered.id, item.id))}
-            onResume={() => void run(() => onResume(space.scopeId, entered.id))}
+            onResume={() => void run(() => onResume(space.scopeId, entered.id, queued))}
           />
         )}
         <textarea

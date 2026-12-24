@@ -42,8 +42,8 @@ nothing serializes tabs that work on the same files.
   next instruction, or without a name the oldest among the owner's conversations
   that are not running. **送信を再開** in the Overview resumes every paused queue
   of the hibachi. *(Changed 2026-12-24 with the interface review, for the owner to
-  confirm: it resumes the queue of the conversation the card follows, whose first
-  instruction and access the card shows. The hibachi's other paused queues, which
+  confirm: it resumes the queue of the conversation the card follows, whose
+  instructions and full access the card shows. The hibachi's other paused queues, which
   the card does not show, wait for their own **送信を再開** or a send. Before, one
   press could also run them in full access unseen.)*
 
