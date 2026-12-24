@@ -177,6 +177,7 @@ try {
       name: n === 1 ? 'irori agent' : `irori agent ${n}`,
       exact: true,
     });
+  const box = (panel: Locator) => panel.getByLabel('irori agent への指示', { exact: true });
   const send = async (panel: Locator, label: string, text: string, button = '送信') => {
     await panel.getByLabel(label).fill(text);
     await panel.getByRole('button', { name: button, exact: true }).click();
@@ -424,6 +425,8 @@ try {
   await column(1).getByRole('button', { name: '列を追加' }).click();
   await expect(column(2)).toBeVisible();
   await settled(first.id);
+  // What is written and not sent yet waits in its column, of its workspace.
+  await box(column(2)).fill('Waits in First');
   // Leave a run in First while a second workspace starts and finishes its own.
   await send(column(1), 'irori agent への指示', 'background hold:firstWorkspace');
   await expect(tabMark('First')).toHaveAttribute('data-ai', 'running');
@@ -435,6 +438,7 @@ try {
   await expect(column(2)).toHaveCount(0);
   await expect(column(1).getByRole('log')).not.toContainText('first thread');
   await expect(column(1).getByRole('tablist', { name: '開いている会話' })).toHaveCount(0);
+  await expect(box(column(1))).toHaveValue('');
   await expect(center(1)).toHaveValue('');
   await expect(center(1).locator('option')).toHaveText(['Workspace', 'Beta · Vault']);
   await expect(vaultRing('Beta')).toHaveCount(0);
@@ -471,7 +475,8 @@ try {
   await expect(tabMark('First', observer)).toHaveCount(0);
   await observer.getByRole('button', { name: 'ワークスペースを選択', exact: true }).click();
   await expect(observer.locator('.workspace-card').first()).toBeVisible();
-  await expect(column(2)).toBeVisible();
+  await expect(box(column(2))).toHaveValue('Waits in First');
+  await expect(box(column(1))).toHaveValue('');
   await expect(column(1).getByRole('log')).toContainText('after the stop');
   await expect(column(1).getByRole('log')).not.toContainText('second workspace');
   await expect(center(1)).toHaveValue(ids.Alpha);
@@ -502,11 +507,37 @@ try {
   await settled(first.id);
   await expect(tabMark('First', observer)).toHaveCount(0);
   await observer.close();
+  await expect(box(column(2))).toHaveValue('');
   // The first of two columns closes alone, as a vault's does: the one beside it
-  // takes its place with its conversation.
+  // takes its place with its conversation, and with what it has not sent.
+  await box(column(2)).fill('Not sent yet');
+  await column(2)
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('plan') });
+  const unsent = async () => {
+    await expect(box(column(1))).toHaveValue('Not sent yet');
+    await expect(column(1).getByRole('button', { name: 'plan.txt を外す' })).toBeVisible();
+  };
+  await expect(column(2).getByRole('button', { name: 'plan.txt を外す' })).toBeVisible();
   await column(1).getByRole('button', { name: 'この列を閉じる' }).click();
   await expect(column(2)).toHaveCount(0);
   await expect(column(1).getByRole('log')).toContainText('reply to moves first');
+  await unsent();
+  // The vault agents beside it, the vaults side by side and a vault leave them as they are.
+  const choice = (name: string) => page.getByRole('radio', { name, exact: true });
+  for (const [there, back] of [
+    [choice('vault agent'), choice('irori agent')],
+    [choice('並列'), choice('マッピング')],
+    [
+      rail.getByRole('button', { name: /^Alpha/ }),
+      rail.getByRole('button', { name: 'irori mode', exact: true }),
+    ],
+  ]) {
+    await there.click();
+    await expect(column(1)).toBeHidden();
+    await back.click();
+    await unsent();
+  }
   // The last one hides the agents; the map stays, and they come back from the header.
   const parts = page.getByRole('group', { name: 'irori mode に出すもの' });
   const agents = parts.getByRole('button', { name: 'エージェント', exact: true });
@@ -521,6 +552,7 @@ try {
   await agents.click();
   await expect(column(1)).toBeVisible();
   await expect(column(1).getByRole('log')).toContainText('reply to moves first');
+  await unsent();
   // The main part hides beside the agents; the first column brings it back.
   await expect(column(1).getByRole('button', { name: 'メインを隠す' })).toHaveCount(0);
   await main.click();

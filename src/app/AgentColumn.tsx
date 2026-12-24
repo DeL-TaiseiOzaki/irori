@@ -51,7 +51,7 @@ import { kindName } from '../domain/layers';
 import { baseName } from '../domain/paths';
 import { useDraft } from './useDraft';
 import { usePromptPaste } from './usePromptPaste';
-import { composerDraft } from '../domain/drafts';
+import { composerDraft, iroriDraft } from '../domain/drafts';
 import { noteNotSaved } from '../domain/note-operations';
 import { useLanguage } from './useLanguage';
 import { useResource } from './useResource';
@@ -308,33 +308,22 @@ export function AgentColumn({
     draining,
     report,
   } = shared;
-  // A vault column's draft is kept on the device; the irori agent's lives with the column.
-  const draftKey = !irori && space ? composerDraft(space.scopeId, agent, number) : null;
-  const draft = useDraft(draftKey, space?.root);
-  const [localText, setLocalText] = useState('');
-  const composer = irori
-    ? {
-        text: localText,
-        ready: true,
-        pending: false,
-        error: '',
-        flush: async () => true,
-        clear: async (_revision?: string) => {
-          setLocalText('');
-          return true;
-        },
-        retry: async () => true,
-        snapshot: () => ({ text: localText, record: null as { revision?: string } | null }),
-      }
-    : draft;
+  // The words not sent yet are kept on the device.
+  const draftKey = irori
+    ? you && workspaceId
+      ? iroriDraft(you.id, workspaceId, number > 1 ? column.id : undefined)
+      : null
+    : space
+      ? composerDraft(space.scopeId, agent, number)
+      : null;
+  const composer = useDraft(draftKey, space?.root);
   const prompt = composer.text;
   const paste = usePromptPaste(prompt, `${scopeId}:${agent}:${number}`);
   const [keptDraft, setKeptDraft] = useState<{ from: AgentId; to: AgentId }>();
   useEffect(() => setKeptDraft(undefined), [scopeId, number]);
   function setPrompt(value: string) {
     setKeptDraft(undefined);
-    if (irori) setLocalText(value);
-    else draft.setText(value);
+    composer.setText(value);
   }
   const [sending, setSending] = useState(false);
   const [pendingAgent, setPendingAgent] = useState<AgentId>();

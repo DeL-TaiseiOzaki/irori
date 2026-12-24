@@ -14,7 +14,7 @@ import {
 import { noteFolder, noteProblems, notesDeclarationFile } from '../domain/notes';
 import { noteNotSaved } from '../domain/note-operations';
 import { useDraft, flushDrafts, swapDrafts } from './useDraft';
-import { composerDraft } from '../domain/drafts';
+import { composerDraft, iroriDraft, type DraftKey } from '../domain/drafts';
 import {
   draftCount,
   keptDraft,
@@ -1395,6 +1395,16 @@ function App() {
       ],
     }));
   }
+  /** Two columns exchange the words and files not sent yet, as one takes the other's place. */
+  function swapComposers(first: DraftKey, beside: DraftKey, root?: string) {
+    void swapDrafts(first, beside, root).catch(report);
+    swapAttachments(JSON.stringify(first), JSON.stringify(beside));
+  }
+  /** The same for the irori agent's first column and the one that takes its place. */
+  function swapIroriDrafts(columnId: string) {
+    if (you && workspace)
+      swapComposers(iroriDraft(you.id, workspace.id), iroriDraft(you.id, workspace.id, columnId));
+  }
   /**
    * Closes a column; its conversation's run goes on, and comes back as a tab. The
    * first closes alone too, as a vault's does: the one beside it takes its place
@@ -1416,6 +1426,7 @@ function App() {
         moved ? { ...rest, [yourKey]: moved } : rest,
       );
       setTabs(({ [from]: moved, ...rest }) => ({ ...rest, [yourKey]: moved ?? [] }));
+      swapIroriDrafts(next.id);
     }
     setColumnStatus(({ [next.id]: moved, [yourFirst]: _, ...rest }) =>
       moved ? { ...rest, [yourFirst]: moved } : rest,
@@ -3433,6 +3444,7 @@ function App() {
         moved ? { ...rest, [ownerKey]: moved } : rest,
       );
       setTabs(({ [from]: moved, ...rest }) => ({ ...rest, [ownerKey]: moved ?? [] }));
+      if (ownerKey === yourKey) swapIroriDrafts(next.id);
     }
     setSources(({ [at(next.id)]: moved, [at('main')]: _, ...rest }) =>
       moved ? { ...rest, [at('main')]: moved } : rest,
@@ -3447,8 +3459,7 @@ function App() {
       const [first, beside] = [1, columnNumber(next.id)].map((number) =>
         composerDraft(scopeId, agentId, number),
       );
-      void swapDrafts(first, beside, root).catch(report);
-      swapAttachments(JSON.stringify(first), JSON.stringify(beside));
+      swapComposers(first, beside, root);
     }
     setColumns(
       (all) =>
