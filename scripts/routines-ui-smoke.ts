@@ -241,10 +241,14 @@ try {
   await first.getByRole('combobox', { name: 'CLI', exact: true }).selectOption('codex');
   await expect(first).toContainText(fullAccess);
   await first.getByRole('combobox', { name: 'CLI', exact: true }).selectOption('');
-  // In the form, a field left empty says so beside it, in the words it shows.
-  await expect(create).not.toContainText('ありません');
+  // In the form, a field emptied says so under it once it is left; one passed by does not.
   const firstInstruction = first.getByRole('textbox', { name: 'エージェントへの指示' });
   await firstInstruction.focus();
+  await firstInstruction.blur();
+  await expect(create).not.toContainText('ありません');
+  await firstInstruction.fill('Sort');
+  await firstInstruction.fill('');
+  await expect(create).not.toContainText('ありません');
   await firstInstruction.blur();
   await expect(firstInstruction).toHaveAttribute('aria-invalid', 'true');
   await expect(firstInstruction).toHaveAccessibleDescription('エージェントへの指示がありません。');
@@ -266,6 +270,19 @@ try {
     .click();
   const second = create.getByRole('listitem', { name: 'ステップ 2' });
   await second.getByRole('textbox', { name: 'コマンド' }).fill('git --version');
+  // A name no secret can take says so, and one without a value here is marked in words.
+  const secretName = second.getByRole('combobox', { name: 'シークレットの名前' });
+  await secretName.fill('PATH');
+  await second.getByRole('button', { name: '追加', exact: true }).click();
+  await expect(secretName).toBeFocused();
+  await expect(secretName).toHaveAccessibleDescription('PATH はシークレットの名前に使えません。');
+  await secretName.fill('FORM_KEY');
+  await expect(secretName).not.toHaveAttribute('aria-invalid', 'true');
+  await secretName.press('Enter');
+  await expect(second.getByRole('group', { name: 'シークレット' })).toContainText(
+    'FORM_KEY未保存',
+  );
+  await second.getByRole('button', { name: 'FORM_KEY を外す' }).click();
   await create.getByRole('button', { name: 'プログラム', exact: true }).click();
   const third = create.getByRole('listitem', { name: 'ステップ 3' });
   await third.getByRole('textbox', { name: 'コマンド' }).fill('echo third');

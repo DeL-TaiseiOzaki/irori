@@ -78,6 +78,9 @@ export const secretName = storedSecretName.refine(
   (value) =>
     !reservedPrefixes.some((prefix) => value.startsWith(prefix)) && !reservedNames.includes(value),
 );
+/** What is said of a name no secret can take. */
+export const refusedSecretName = (name: string) =>
+  t(`${name} はシークレットの名前に使えません。`, `${name} cannot name a secret.`);
 /**
  * A secret's value: one line, as an environment variable and a write-back line
  * hold it. Eight characters at least, since every copy of it in a record is hidden.

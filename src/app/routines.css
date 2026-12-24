@@ -562,8 +562,8 @@
   display: inline-flex;
   color: var(--ink-3);
 }
-.routine-chip.missing .mono {
-  color: var(--del-ink);
+.routine-chip-missing {
+  color: var(--danger);
 }
 .routine-chip button:not(:where(.astryx-button)) {
   height: 20px;
@@ -598,12 +598,6 @@
   font-size: 12.5px;
   line-height: 1.55;
   tab-size: 2;
-}
-.routine-editor-problem {
-  margin: 0;
-  color: var(--ink-3);
-  font-size: 12.5px;
-  overflow-wrap: anywhere;
 }
 .modal.routine-editor .actions {
   margin-top: 4px;

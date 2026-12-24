@@ -1,20 +1,14 @@
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../domain/i18n';
 import { agentIds, agentNames, type AgentId } from '../domain/types';
 import { agentAccessOptions } from '../domain/agent-access';
 import {
   iroriStepNotice,
+  refusedSecretName,
   routineKey,
   stepAccessLabel,
+  unavailableText,
   type Routine,
   type RoutineRef,
   type SecretList,
@@ -35,6 +29,7 @@ import {
 } from '../domain/routine-file';
 import { Dialog } from './Dialog';
 import { errorText } from './ErrorMessage';
+import { useFieldProblems, type FieldCheck } from './FieldProblem';
 import { Icon } from './Icon';
 import { Button, IconButton, Segmented } from './controls';
 import { secretInput, validSecretName } from './RoutineKeys';
@@ -47,13 +42,6 @@ const host = window.irori;
 export type EditorTarget =
   | { kind: 'create'; owners: { id: string; name: string; kind: Routine['owner'] }[] }
   | { kind: 'edit'; ref: RoutineRef; name: string; owner: Routine['owner']; path?: string };
-
-/** What stops the routine at one of the form's fields: its attributes, and the words beside it. */
-type FieldCheck = {
-  attributes: { 'aria-invalid'?: true; 'aria-describedby'?: string };
-  onBlur: () => void;
-  note: ReactNode;
-};
 
 /** One of a few choices as pressed buttons. */
 function Choice<T extends string>({
@@ -97,71 +85,91 @@ function StepSecrets({
 }) {
   const [adding, setAdding] = useState('');
   const options = useId();
+  const full = names.length >= 20;
+  const fields = useFieldProblems({
+    name:
+      adding && !validSecretName(adding)
+        ? refusedSecretName(adding)
+        : names.includes(adding)
+          ? t(`${adding} は追加済みです。`, `${adding} is already added.`)
+          : '',
+  });
+  const nameCheck = fields.check('name');
   const add = () => {
-    if (!validSecretName(adding) || names.includes(adding)) return;
+    if (!adding || full || !fields.pass()) return;
     onChange([...names, adding]);
     setAdding('');
   };
   return (
-    <div className="routine-draft-secrets" role="group" aria-label={t('シークレット', 'Secrets')}>
-      <Icon name="lock" size={13} />
-      {names.map((name) => {
-        const kept = list?.names.includes(name);
-        return (
-          <span key={name} className={`routine-chip ${kept ? 'kept' : 'missing'}`}>
-            <span className="mono">{name}</span>
-            {kept ? (
-              <span role="img" aria-label={t('保存済み', 'Stored')} title={t('保存済み', 'Stored')}>
-                <Icon name="check" size={12} />
-              </span>
-            ) : (
-              list?.available && (
+    <>
+      <div className="routine-draft-secrets" role="group" aria-label={t('シークレット', 'Secrets')}>
+        <Icon name="lock" size={13} />
+        {names.map((name) => {
+          const kept = list?.names.includes(name);
+          return (
+            <span key={name} className={kept ? 'routine-chip kept' : 'routine-chip'}>
+              <span className="mono">{name}</span>
+              {kept && (
+                <span
+                  role="img"
+                  aria-label={t('保存済み', 'Stored')}
+                  title={t('保存済み', 'Stored')}
+                >
+                  <Icon name="check" size={12} />
+                </span>
+              )}
+              {kept === false && (
+                <span
+                  className="routine-chip-missing"
+                  title={list?.available ? undefined : unavailableText()}
+                >
+                  {t('未保存', 'Not stored')}
+                </span>
+              )}
+              {kept === false && list?.available && (
                 <button type="button" onClick={() => onEnter(name)}>
                   {t('値を入力', 'Enter value')}
                 </button>
-              )
-            )}
-            <button
-              type="button"
-              className="routine-chip-remove"
-              aria-label={t(`${name} を外す`, `Remove ${name}`)}
-              onClick={() => onChange(names.filter((item) => item !== name))}
-            >
-              <Icon name="close" size={11} />
-            </button>
-          </span>
-        );
-      })}
-      <input
-        className="mono"
-        aria-label={t('シークレットの名前', 'Secret name')}
-        list={options}
-        maxLength={64}
-        placeholder={t('名前を追加', 'Add a name')}
-        autoComplete="off"
-        spellCheck={false}
-        value={adding}
-        onChange={(event) => setAdding(secretInput(event.target.value))}
-        onKeyDown={(event) => {
-          if (event.key !== 'Enter') return;
-          event.preventDefault();
-          add();
-        }}
-      />
-      <datalist id={options}>
-        {list?.names
-          .filter((name) => !names.includes(name))
-          .map((name) => (
-            <option key={name} value={name} />
-          ))}
-      </datalist>
-      <Button
-        type="button"
-        label={t('追加', 'Add')}
-        disabled={!validSecretName(adding) || names.includes(adding) || names.length >= 20}
-        onClick={add}
-      />
-    </div>
+              )}
+              <button
+                type="button"
+                className="routine-chip-remove"
+                aria-label={t(`${name} を外す`, `Remove ${name}`)}
+                onClick={() => onChange(names.filter((item) => item !== name))}
+              >
+                <Icon name="close" size={11} />
+              </button>
+            </span>
+          );
+        })}
+        <input
+          className="mono"
+          aria-label={t('シークレットの名前', 'Secret name')}
+          list={options}
+          maxLength={64}
+          placeholder={t('名前を追加', 'Add a name')}
+          autoComplete="off"
+          spellCheck={false}
+          value={adding}
+          onChange={(event) => setAdding(secretInput(event.target.value))}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            add();
+          }}
+          {...nameCheck.attributes}
+        />
+        <datalist id={options}>
+          {list?.names
+            .filter((name) => !names.includes(name))
+            .map((name) => (
+              <option key={name} value={name} />
+            ))}
+        </datalist>
+        <Button type="button" label={t('追加', 'Add')} disabled={!adding || full} onClick={add} />
+      </div>
+      {nameCheck.note}
+    </>
   );
 }
 
@@ -209,7 +217,6 @@ function RunFields({
             spellCheck={false}
             value={step.command ?? ''}
             onChange={(event) => onChange({ ...step, command: event.target.value })}
-            onBlur={run.onBlur}
             {...run.attributes}
           />
         ) : (
@@ -222,7 +229,6 @@ function RunFields({
               spellCheck={false}
               value={step.file ?? ''}
               onChange={(event) => onChange({ ...step, file: event.target.value })}
-              onBlur={run.onBlur}
               {...run.attributes}
             />
             <datalist id={options}>
@@ -275,7 +281,6 @@ function AgentFields({
         rows={4}
         value={step.prompt}
         onChange={(event) => onChange({ ...step, prompt: event.target.value })}
-        onBlur={prompt.onBlur}
         {...prompt.attributes}
       />
       {prompt.note}
@@ -349,7 +354,6 @@ function AgentFields({
               spellCheck={false}
               value={step.model ?? ''}
               onChange={(event) => onChange({ ...step, model: event.target.value || undefined })}
-              onBlur={model.onBlur}
               {...model.attributes}
             />
           </label>
@@ -538,51 +542,29 @@ export function RoutineEditor({
     [view, draft, kind, base, text],
   );
   const parsed = useMemo(() => parseRoutine(current, kind), [current, kind]);
-  // What stops the routine: in the form by field, in the text as one line.
-  const problems = useMemo((): Record<string, string> => {
+  // What stops the routine: in the form by field, in the text (`''`) as one line.
+  const problemsIn = (view?: 'form' | 'yaml'): Record<string, string> => {
     if (view === 'form') return formProblems(current, kind);
     return 'problem' in parsed ? { '': parsed.problem } : {};
-  }, [current, kind, view, parsed]);
-  // It is said once there is something to judge: in a routine being edited, and after 作成,
-  // which showed these; in the form, beside a field the person has left, and in the text,
-  // below it once it is no longer as it opened.
-  const [shown, setShown] = useState<Record<string, string> | undefined>(editing && {});
-  const [left, setLeft] = useState<string[]>([]);
-  const [opened, setOpened] = useState<string>();
-  if (view && opened === undefined) setOpened(current);
-  const problem =
-    view === 'yaml' && (shown || (opened !== undefined && current !== opened))
-      ? problems['']
-      : undefined;
-  const noteId = useId();
-  const check = (key: string): FieldCheck => {
-    const text = shown || left.includes(key) ? problems[key] : undefined;
-    const id = `${noteId}${key}`;
-    return {
-      attributes: text ? { 'aria-invalid': true, 'aria-describedby': id } : {},
-      onBlur: () => setLeft((all) => (all.includes(key) ? all : [...all, key])),
-      note: text && (
-        <p id={id} className="routine-editor-problem">
-          {text}
-        </p>
-      ),
-    };
   };
+  const problems = useMemo(() => problemsIn(view), [current, kind, view, parsed]);
+  // A routine being edited says what is wrong in its file from the start.
+  const fields = useFieldProblems(problems, {
+    busy,
+    opened: editing && view && Object.keys(problems),
+  });
+  const { check } = fields;
   const nameCheck = check('name');
   const stepsCheck = check('steps');
-  const formElement = useRef<HTMLFormElement>(null);
-  // The dialog puts the person in the name's field: going elsewhere first is not leaving it empty.
-  const placed = useRef(true);
-  // 作成 says what still stops a new routine and goes to the first field it names; pressed
-  // again with nothing else to say, it makes the routine as it is, as a save does.
-  const [asked, setAsked] = useState(0);
-  useEffect(() => {
-    if (!asked) return;
-    const first = formElement.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
-    (first ?? (problems.steps ? addStep.current : undefined))?.focus();
-  }, [asked]);
+  const textCheck = check('');
+  // What 作成 said still stops a new routine; pressed again with nothing else to say, it makes
+  // the routine as it is, as a save does.
+  const [shown, setShown] = useState<Record<string, string>>();
   // What a save reported stands until the person changes the routine.
-  useEffect(() => setError(''), [current]);
+  useEffect(() => {
+    setError('');
+    fields.changed('');
+  }, [current]);
   const name = view === 'form' ? (draft?.name.trim() ?? '') : nameIn(current);
   const read = version ?? loaded?.version;
   const steps = draft?.steps ?? [];
@@ -604,16 +586,19 @@ export function RoutineEditor({
 
   function show(next: 'form' | 'yaml') {
     setUnfit('');
-    if (next === 'yaml') {
-      setText(current);
-      return setView('yaml');
+    if (next === 'yaml') setText(current);
+    else {
+      const back = draftFromYaml(current);
+      if ('problem' in back) {
+        fields.pass();
+        return setUnfit(back.problem);
+      }
+      setBase(current);
+      setDraft(back.draft);
     }
-    const back = draftFromYaml(current);
-    if ('problem' in back) return setUnfit(back.problem);
-    setBase(current);
-    setDraft(back.draft);
-    placed.current = true;
-    setView('form');
+    setView(next);
+    // What one view has said, the other says too.
+    if (editing || shown) fields.pass(problemsIn(next));
   }
 
   async function save() {
@@ -633,13 +618,14 @@ export function RoutineEditor({
       const back = draftFromYaml(current);
       if ('draft' in back) setDraft(back.draft);
     }
-    setError(saved.problem);
+    // The text says it under itself, the form at its fields; else it is said at the foot.
+    if (view === 'yaml') fields.refuse('', saved.problem);
+    else if (fields.pass()) setError(saved.problem);
   }
 
   return (
     <Dialog label={label} busy={busy} onClose={onClose}>
       <form
-        ref={formElement}
         className="modal routine-editor"
         aria-label={label}
         onSubmit={(event) => {
@@ -650,7 +636,8 @@ export function RoutineEditor({
           const pressed = submitter === document.activeElement;
           if (!editing && !createsRoutine({ name, problems, shown, pressed })) {
             setShown(problems);
-            return setAsked((value) => value + 1);
+            fields.pass();
+            return;
           }
           void run(save);
         }}
@@ -664,14 +651,7 @@ export function RoutineEditor({
               maxLength={120}
               autoFocus
               value={draft.name}
-              onChange={(event) => {
-                placed.current = false;
-                setDraft({ ...draft, name: event.target.value });
-              }}
-              onBlur={() => {
-                if (!placed.current) nameCheck.onBlur();
-                placed.current = false;
-              }}
+              onChange={(event) => setDraft({ ...draft, name: event.target.value })}
               {...nameCheck.attributes}
             />
           ) : (
@@ -726,7 +706,7 @@ export function RoutineEditor({
             {source.error}
           </p>
         )}
-        {unfit && (
+        {unfit && !textCheck.note && (
           <p className="routine-problem" role="alert">
             {t('フォームで開けません: ', 'The form cannot open it: ') + unfit}
           </p>
@@ -792,6 +772,7 @@ export function RoutineEditor({
                 icon={<Icon name="plus" size={13} />}
                 disabled={steps.length >= routineSteps}
                 ref={addStep}
+                aria-describedby={stepsCheck.attributes['aria-describedby']}
                 onClick={() => setSteps([...steps, agentDraft()])}
               />
               <Button
@@ -823,20 +804,18 @@ export function RoutineEditor({
             rows={18}
             value={text ?? ''}
             disabled={busy}
-            onChange={(event) => setText(event.target.value)}
-            {...(problem && !error && { 'aria-invalid': true, 'aria-describedby': noteId })}
+            onChange={(event) => {
+              setUnfit('');
+              setText(event.target.value);
+            }}
+            {...textCheck.attributes}
           />
         )}
-        {error ? (
+        {textCheck.note}
+        {error && (
           <p className="routine-problem" role="alert">
             {error}
           </p>
-        ) : (
-          problem && (
-            <p id={noteId} className="routine-editor-problem">
-              {problem}
-            </p>
-          )
         )}
         <div className="actions">
           {editing && (

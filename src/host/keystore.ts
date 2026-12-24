@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { t } from '../domain/i18n';
 import {
+  refusedSecretName,
   secretName,
   secretValue,
   storedSecretName,
@@ -95,8 +96,7 @@ export class SecretStore {
   }
   private seal(name: string, value: string) {
     if (!this.available) throw Error(unavailableText());
-    if (!secretName.safeParse(name).success)
-      throw Error(t(`${name} はシークレットの名前に使えません。`, `${name} cannot name a secret.`));
+    if (!secretName.safeParse(name).success) throw Error(refusedSecretName(name));
     if (!secretValue.safeParse(value).success)
       throw Error(
         t('値は 8〜8192 文字の 1 行です。', 'A value is one line of 8 to 8192 characters.'),
