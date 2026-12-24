@@ -14,6 +14,8 @@ import {
 import {
   attachmentPath,
   claudeSettingsFile,
+  fileExists,
+  fileNameProblem,
   hookEvents,
   instructionsFile,
   readHooks,
@@ -21,6 +23,7 @@ import {
   readSkillText,
   ruleFileName,
   rulesRoot,
+  skillExists,
   writeHooks,
   writeSkillText,
   type HookEntry,
@@ -32,6 +35,7 @@ import { ContextMenu } from '@astryxdesign/core/ContextMenu';
 import { Dialog } from './Dialog';
 import { ExplorerItems } from './EntryActions';
 import { errorText } from './ErrorMessage';
+import { useFieldProblems, type FieldCheck } from './FieldProblem';
 import { Icon, type IconName } from './Icon';
 import { Crumbs } from './NoteBar';
 import { StageView } from './StageView';
@@ -393,7 +397,7 @@ function TextField({
   rows = 16,
   disabled,
   onChange,
-  hint,
+  check,
   labelHidden,
 }: {
   label: string;
@@ -401,7 +405,8 @@ function TextField({
   rows?: number;
   disabled?: boolean;
   onChange: (value: string) => void;
-  hint?: ReactNode;
+  /** What the form says of the text. */
+  check?: FieldCheck;
   /** The label is still the field's accessible name; a crumb already shows it on screen. */
   labelHidden?: boolean;
 }) {
@@ -416,8 +421,9 @@ function TextField({
         spellCheck={false}
         disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
+        {...check?.attributes}
       />
-      {hint && <small>{hint}</small>}
+      {check?.note}
     </label>
   );
 }
@@ -463,13 +469,17 @@ export function SchemaEditor({
     setError('');
     setNotice('');
   }, [target.kind, target.key]);
-  async function run(work: () => Promise<string | void>) {
+  const run: FormProps['run'] = async (work, refused) => {
     await action.run(async () => {
       setNotice('');
-      const done = await work();
-      if (done) setNotice(done);
+      try {
+        const done = await work();
+        if (done) setNotice(done);
+      } catch (reason) {
+        if (!refused?.(errorText(reason))) throw reason;
+      }
     });
-  }
+  };
   const title = target.key
     ? target.kind === 'hook'
       ? data.data?.hooks[Number(target.key)]
@@ -567,7 +577,8 @@ type FormProps = {
   target: SchemaTarget;
   data: SchemaData;
   disabled: boolean;
-  run: (action: () => Promise<string | void>) => Promise<void>;
+  /** `refused` says a refusal at the field it is about, or leaves it to the page's foot. */
+  run: (action: () => Promise<string | void>, refused?: (text: string) => boolean) => Promise<void>;
   onSelect: (target?: SchemaTarget) => void;
   onDelete: (what: string, detail: string, action: () => Promise<void>) => void;
 };
@@ -719,32 +730,44 @@ function InstructionsForm({
   );
 }
 
-function RuleForm({ scopeId, target, disabled, run, onSelect, onDelete }: FormProps) {
+function RuleForm({ scopeId, target, data, disabled, run, onSelect, onDelete }: FormProps) {
   const { doc, setDoc, error } = useSettingFile(scopeId, target.key);
   const [text, setText] = useState<string>();
   const [name, setName] = useState(baseName(target.key ?? ''));
+  const filename = /\.md$/i.test(name.trim()) ? name.trim() : `${name.trim()}.md`;
+  // A rule stays in the rule folder it is in; a new one goes where irori writes them.
+  const where = `${target.key ? parentPath(target.key) : rulesRoot}/${filename}`;
+  const fields = useFieldProblems(
+    {
+      name:
+        fileNameProblem(name, ruleFileName(filename)) ||
+        (where !== target.key && data.settings.rules.includes(where) ? fileExists() : ''),
+    },
+    { busy: disabled },
+  );
   if (doc === undefined) return <Loading error={error} />;
   const value = text ?? doc?.text ?? '';
-  const filename = /\.md$/i.test(name.trim()) ? name.trim() : `${name.trim()}.md`;
-  const valid = ruleFileName(filename);
   const renamed = !!target.key && filename !== baseName(target.key);
+  const nameCheck = fields.check('name');
   return (
     <form
       className="schema-card"
       onSubmit={(event) => {
         event.preventDefault();
-        void run(async () => {
-          // A rule stays in the rule folder it is in; a new one goes where irori writes them.
-          const where = `${target.key ? parentPath(target.key) : rulesRoot}/${filename}`;
-          if (!target.key || renamed) {
-            await host.writeSchemaFile(scopeId, where, value, null);
-            if (target.key) await host.writeSchemaFile(scopeId, target.key, null, doc!.hash);
-            return onSelect({ kind: 'rule', key: where });
-          }
-          setDoc(await host.writeSchemaFile(scopeId, where, value, doc!.hash));
-          setText(undefined);
-          return saved();
-        });
+        if (!fields.pass()) return;
+        void run(
+          async () => {
+            if (!target.key || renamed) {
+              await host.writeSchemaFile(scopeId, where, value, null);
+              if (target.key) await host.writeSchemaFile(scopeId, target.key, null, doc!.hash);
+              return onSelect({ kind: 'rule', key: where });
+            }
+            setDoc(await host.writeSchemaFile(scopeId, where, value, doc!.hash));
+            setText(undefined);
+            return saved();
+          },
+          (text) => text === fileExists() && fields.refuse('name', text),
+        );
       }}
     >
       <label className="schema-field">
@@ -752,11 +775,13 @@ function RuleForm({ scopeId, target, disabled, run, onSelect, onDelete }: FormPr
         <input
           aria-label={t('ファイル名', 'File name')}
           value={name}
+          spellCheck={false}
           disabled={disabled}
-          aria-invalid={!!name && !valid}
           placeholder="writing-style.md"
           onChange={(event) => setName(event.target.value)}
+          {...nameCheck.attributes}
         />
+        {nameCheck.note}
       </label>
       <TextField
         label={t('ルール', 'Rule')}
@@ -783,7 +808,7 @@ function RuleForm({ scopeId, target, disabled, run, onSelect, onDelete }: FormPr
           size="md"
           label={target.key ? t('保存', 'Save') : t('作成', 'Create')}
           icon={<Icon name="check" size={14} />}
-          disabled={disabled || !valid || (!!target.key && text === undefined && !renamed)}
+          disabled={disabled || (!!target.key && text === undefined && !renamed)}
         />
       </Actions>
     </form>
@@ -933,14 +958,37 @@ function SkillForm({ scopeId, target, data, disabled, run, onSelect, onDelete }:
       body: read?.body ?? '',
     });
   }, [doc]);
+  const description = form?.description.trim() ?? '';
+  const nameTaken =
+    form?.name !== target.key && data.skills.skills.some((skill) => skill.name === form?.name);
+  const descriptionLimit = t(
+    `${maxSkillDescription} 文字まで`,
+    `Up to ${maxSkillDescription} characters`,
+  );
+  const fields = useFieldProblems(
+    form
+      ? {
+          name: !skillName.safeParse(form.name).success
+            ? t(
+                '半角小文字・数字・ハイフンで入力してください。',
+                'Use lowercase letters, digits and hyphens.',
+              )
+            : nameTaken
+              ? skillExists(form.name)
+              : '',
+          description: !description
+            ? t('説明を入力してください。', 'Enter a description.')
+            : characters(description) > maxSkillDescription
+              ? descriptionLimit
+              : '',
+          body: form.body.trim() ? '' : t('手順を入力してください。', 'Enter the instructions.'),
+        }
+      : {},
+    { busy: disabled },
+  );
   if (doc === undefined || !form) return <Loading error={error} />;
-  const nameValid = skillName.safeParse(form.name).success;
-  const description = form.description.trim();
-  const valid =
-    nameValid &&
-    !!description &&
-    characters(description) <= maxSkillDescription &&
-    !!form.body.trim();
+  const nameCheck = fields.check('name'),
+    descriptionCheck = fields.check('description');
   const change = (patch: Partial<typeof form>) => setForm({ ...form, ...patch });
   return (
     <>
@@ -948,23 +996,29 @@ function SkillForm({ scopeId, target, data, disabled, run, onSelect, onDelete }:
         className="schema-card"
         onSubmit={(event) => {
           event.preventDefault();
-          void run(async () => {
-            const text = writeSkillText(doc?.text, { ...form, description });
-            if (!target.key) {
-              await host.writeSchemaFile(scopeId, skillPath(undefined, form.name), text, null);
-              return onSelect({ kind: 'skill', key: form.name });
-            }
-            const kept = skillFolder(data.skills, target.key);
-            if (form.name !== target.key) {
-              // A renamed package stays in the skill folder it was in.
-              const renamed = `${parentPath(kept)}/${form.name}/${skillFile}`;
-              await host.moveSkill(scopeId, target.key, form.name);
-              await host.writeSchemaFile(scopeId, renamed, text, doc!.hash);
-              return onSelect({ kind: 'skill', key: form.name });
-            }
-            setDoc(await host.writeSchemaFile(scopeId, `${kept}/${skillFile}`, text, doc!.hash));
-            return saved();
-          });
+          if (!fields.pass()) return;
+          void run(
+            async () => {
+              const text = writeSkillText(doc?.text, { ...form, description });
+              if (!target.key) {
+                await host.writeSchemaFile(scopeId, skillPath(undefined, form.name), text, null);
+                return onSelect({ kind: 'skill', key: form.name });
+              }
+              const kept = skillFolder(data.skills, target.key);
+              if (form.name !== target.key) {
+                // A renamed package stays in the skill folder it was in.
+                const renamed = `${parentPath(kept)}/${form.name}/${skillFile}`;
+                await host.moveSkill(scopeId, target.key, form.name);
+                await host.writeSchemaFile(scopeId, renamed, text, doc!.hash);
+                return onSelect({ kind: 'skill', key: form.name });
+              }
+              setDoc(await host.writeSchemaFile(scopeId, `${kept}/${skillFile}`, text, doc!.hash));
+              return saved();
+            },
+            (text) =>
+              [fileExists(), skillExists(form.name)].includes(text) &&
+              fields.refuse('name', skillExists(form.name)),
+          );
         }}
       >
         <label className="schema-field">
@@ -972,12 +1026,17 @@ function SkillForm({ scopeId, target, data, disabled, run, onSelect, onDelete }:
           <input
             aria-label={t('名前', 'Name')}
             value={form.name}
+            spellCheck={false}
             disabled={disabled}
-            aria-invalid={!!form.name && !nameValid}
             placeholder="weekly-review"
             onChange={(event) => change({ name: event.target.value })}
+            {...nameCheck.attributes}
           />
-          <small>{t('半角小文字・数字・ハイフン', 'Lowercase letters, digits and hyphens')}</small>
+          {nameCheck.note || (
+            <small>
+              {t('半角小文字・数字・ハイフン', 'Lowercase letters, digits and hyphens')}
+            </small>
+          )}
         </label>
         <label className="schema-field">
           <span>{t('説明', 'Description')}</span>
@@ -987,16 +1046,16 @@ function SkillForm({ scopeId, target, data, disabled, run, onSelect, onDelete }:
             disabled={disabled}
             maxLength={maxSkillDescription}
             onChange={(event) => change({ description: event.target.value })}
+            {...descriptionCheck.attributes}
           />
-          <small>
-            {t(`${maxSkillDescription} 文字まで`, `Up to ${maxSkillDescription} characters`)}
-          </small>
+          {descriptionCheck.note || <small>{descriptionLimit}</small>}
         </label>
         <TextField
           label={t('手順', 'Instructions')}
           value={form.body}
           disabled={disabled}
           onChange={(body) => change({ body })}
+          check={fields.check('body')}
         />
         <Actions>
           {target.key && (
@@ -1023,7 +1082,7 @@ function SkillForm({ scopeId, target, data, disabled, run, onSelect, onDelete }:
             size="md"
             label={target.key ? t('保存', 'Save') : t('作成', 'Create')}
             icon={<Icon name="check" size={14} />}
-            disabled={disabled || !valid}
+            disabled={disabled}
           />
         </Actions>
       </form>
@@ -1081,7 +1140,20 @@ function Attachments({
       live = false;
     };
   }, [open, folder]);
-  const valid = attachmentPath(name.trim());
+  const file = name.trim();
+  const fields = useFieldProblems(
+    {
+      name:
+        // The package's own file is one of its names too.
+        files.includes(file) || file === skillFile
+          ? fileExists()
+          : fileNameProblem(name, attachmentPath(file), true),
+      import: '',
+    },
+    { busy: disabled },
+  );
+  const nameCheck = fields.check('name'),
+    importCheck = fields.check('import');
   async function importFile(file: File) {
     if (file.size > 2 * 1024 * 1024)
       throw Error(t('ファイルが 2 MiB を超えています。', 'The file is larger than 2 MiB.'));
@@ -1096,6 +1168,7 @@ function Attachments({
       throw Error(t('テキストファイルだけを添付できます。', 'Only text files can be attached.'));
     setName(file.name);
     setText(value);
+    fields.chosen('name');
   }
   return (
     <section className="schema-card" aria-label={t('添付ファイル', 'Attached files')}>
@@ -1110,6 +1183,7 @@ function Attachments({
             setOpen('');
             setName('');
             setText('');
+            fields.restart();
           }}
         />
       </div>
@@ -1139,12 +1213,15 @@ function Attachments({
           aria-label={t('新しい添付ファイル', 'New attached file')}
           onSubmit={(event) => {
             event.preventDefault();
-            const file = name.trim();
-            void run(async () => {
-              await host.writeSchemaFile(scopeId, `${folder}/${file}`, text, null);
-              setOpen(file);
-              return t(`${file} を追加しました。`, `Added ${file}.`);
-            });
+            if (!fields.pass()) return;
+            void run(
+              async () => {
+                await host.writeSchemaFile(scopeId, `${folder}/${file}`, text, null);
+                setOpen(file);
+                return t(`${file} を追加しました。`, `Added ${file}.`);
+              },
+              (text) => text === fileExists() && fields.refuse('name', text),
+            );
           }}
         >
           <label className="schema-field">
@@ -1153,11 +1230,13 @@ function Attachments({
               aria-label={t('ファイル名', 'File name')}
               className="mono"
               value={name}
+              spellCheck={false}
               disabled={disabled}
-              aria-invalid={!!name && !valid}
               placeholder="scripts/run.py"
               onChange={(event) => setName(event.target.value)}
+              {...nameCheck.attributes}
             />
+            {nameCheck.note}
           </label>
           <label className="schema-import">
             <span className="file-button small">
@@ -1171,11 +1250,17 @@ function Attachments({
               onChange={(event) => {
                 const file = event.target.files?.[0];
                 event.target.value = '';
-                if (file) void importFile(file).catch((reason) => setError(errorText(reason)));
+                fields.changed('import');
+                if (file)
+                  void importFile(file).catch((reason) =>
+                    fields.refuse('import', errorText(reason)),
+                  );
               }}
+              {...importCheck.attributes}
             />
             <small>{t('テキストファイルのみ・2 MiB まで', 'Text files only, up to 2 MiB')}</small>
           </label>
+          {importCheck.note}
           <TextField
             label={t('内容', 'Contents')}
             value={text}
@@ -1183,11 +1268,6 @@ function Attachments({
             disabled={disabled}
             onChange={setText}
           />
-          {error && (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          )}
           <Actions>
             <Button
               type="button"
@@ -1202,7 +1282,7 @@ function Attachments({
               size="md"
               label={t('追加', 'Add')}
               icon={<Icon name="plus" size={14} />}
-              disabled={disabled || !valid}
+              disabled={disabled}
             />
           </Actions>
         </form>

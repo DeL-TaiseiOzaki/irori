@@ -36,10 +36,12 @@
   flex-direction: column;
   gap: 16px;
 }
-.schema-form > .hint,
-.schema-form > .error {
+.schema-form > .hint {
   margin: 0;
   padding: 0;
+}
+.schema-form > .error {
+  margin: 0;
 }
 .schema-card {
   display: flex;
@@ -81,9 +83,6 @@
 .schema-field select {
   height: 34px;
   font-size: 13px;
-}
-.schema-field input[aria-invalid='true'] {
-  border-color: var(--danger);
 }
 .schema-text {
   width: 100%;

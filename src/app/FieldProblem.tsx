@@ -104,6 +104,7 @@ export function useFieldProblems<Field extends string>(
     refuse(field: Field, text: string) {
       setRefused({ field, text });
       seeking.current = true;
+      return true;
     },
     /** A field changed otherwise than by typing in it. */
     changed,

@@ -10,10 +10,12 @@ import { retiredFile, skillFile, skillName, skillsRoot } from '../domain/skills'
 import {
   attachmentPath,
   claudeSettingsFile,
+  fileExists,
   instructionsFile,
   rootInstructionFiles,
   ruleFileName,
   settingKind,
+  skillExists,
   type SchemaSettings,
 } from '../domain/schema-settings';
 import { ownHookFiles, ruleRoots, skillRootOf, skillRoots } from '../domain/schema-sources';
@@ -172,10 +174,7 @@ export class SchemaSettingsService {
         throw Error(t('通常のファイルではありません。', 'This is not an ordinary file.'));
       const current = async () => hash(await fs.readFile(filename));
       if (expected === null) {
-        if (existing || text === null)
-          throw Error(
-            t('同じ名前のファイルが既にあります。', 'A file with the same name already exists.'),
-          );
+        if (existing || text === null) throw Error(fileExists());
         await writeExclusive(filename, text);
         return this.read(scopeId, relative);
       }
@@ -219,9 +218,7 @@ export class SchemaSettingsService {
           },
         )
       )
-        throw Error(
-          t(`${to} という名前のスキルが既にあります。`, `A skill named ${to} already exists.`),
-        );
+        throw Error(skillExists(to));
       await fs.rename(from, destination);
     });
   }

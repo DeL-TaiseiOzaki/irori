@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { skillFile, skillName } from './skills';
 import { ownInstructionFiles, ruleRootOf, skillRootOf } from './schema-sources';
 
@@ -66,6 +67,22 @@ const plain = (part: string) => plainName.test(part) && !/[. ]$/.test(part);
 export function ruleFileName(name: string) {
   return plain(name) && /\.md$/i.test(name) && name.length > 3;
 }
+
+/** What to say of a new file's name that is not `valid`; `folders` when it may name one too. */
+export function fileNameProblem(name: string, valid: boolean, folders = false) {
+  if (!name.trim()) return t('ファイル名を入力してください。', 'Enter a file name.');
+  if (valid) return '';
+  const signs = `\\ ${folders ? '' : '/ '}: * ? " < > |`;
+  return t(
+    `先頭と末尾の「.」と、${signs} は使えません。`,
+    `A name takes no “.” at its start or end, and none of ${signs}`,
+  );
+}
+/** What the host says of a new file or skill whose name is taken. */
+export const fileExists = () =>
+  t('同じ名前のファイルが既にあります。', 'A file with the same name already exists.');
+export const skillExists = (name: string) =>
+  t(`${name} という名前のスキルが既にあります。`, `A skill named ${name} already exists.`);
 
 /** A skill package's own file or folder name (not the package directory). */
 export function attachmentPath(relative: string) {
