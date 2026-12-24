@@ -265,9 +265,16 @@ function asWritten(handle: Handle): Handle {
 const marks = new Set(['emphasis', 'strong', 'delete']);
 /**
  * Puts emphasis that was written inside the emphasis now around it (`iroriWithin`,
- * as-written.ts) back inside: `**_x_**` is not written as `_**x**_`.
+ * as-written.ts) back inside: `**_x_**` is not written as `_**x**_`. Pieces of inline
+ * code side by side are one: their backticks would run together.
  */
 function nestAsWritten(node: WriterNode) {
+  if (node.children?.some(({ type }) => type === 'inlineCode'))
+    node.children = node.children.reduce<WriterNode[]>((out, child) => {
+      const last = out.at(-1);
+      if (last?.type !== 'inlineCode' || child.type !== 'inlineCode') return [...out, child];
+      return [...out.slice(0, -1), { ...last, value: `${last.value}${child.value}` }];
+    }, []);
   node.children?.forEach((child, index) => {
     const inner = child.children?.length === 1 ? child.children[0] : undefined;
     if (

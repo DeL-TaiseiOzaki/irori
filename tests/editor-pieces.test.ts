@@ -4,6 +4,9 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkStringify from 'remark-stringify';
 import remarkGfm from 'remark-gfm';
+import { Schema, type Node } from '@milkdown/kit/prose/model';
+import { EditorState } from '@milkdown/kit/prose/state';
+import { piecesCoded } from '../src/editor/piece-editing';
 import {
   preserveTree,
   readPiece,
@@ -125,4 +128,52 @@ test('An edit writes bullets and dividers as the note already does', () => {
   assert.deepEqual(writingStyle('* one\n\n***\n'), { bullet: '*', rule: '*' });
   // Code is not the note's own writing; a note without either keeps the default.
   assert.deepEqual(writingStyle('```\n- x\n---\n```\n\nText.\n'), { bullet: '*', rule: '*' });
+});
+
+test('Inline code holds the text of the pieces and images it takes in', () => {
+  const schema = new Schema({
+    nodes: {
+      doc: { content: 'paragraph+' },
+      paragraph: { content: 'inline*' },
+      text: { group: 'inline' },
+      hardbreak: { group: 'inline', inline: true },
+      image: {
+        group: 'inline',
+        inline: true,
+        attrs: { src: {}, alt: { default: '' }, title: { default: '' } },
+      },
+      irori_inline: { group: 'inline', inline: true, attrs: { value: {} } },
+    },
+    marks: { strong: {}, inlineCode: { code: true } },
+  });
+  const piece = (value: string) => schema.node('irori_inline', { value });
+  const line = (...content: Node[]) => schema.node('paragraph', null, content);
+  const coded = (...lines: Node[]) => {
+    const state = EditorState.create({ doc: schema.node('doc', null, lines) });
+    // From the second character, as a passage chosen in a line or over several.
+    const tr = state.tr.addMark(2, state.doc.content.size - 1, schema.mark('inlineCode'));
+    const after = state.apply(tr);
+    const answer = piecesCoded(after, [tr]);
+    return (answer ? after.apply(answer) : after).doc.toString();
+  };
+  const text = (value: string) => schema.text(value);
+  assert.equal(
+    coded(line(text('a '), piece('[[Page|its name]]'), text(' b '), piece('$x$'), piece('[^1]'))),
+    'doc(paragraph("a", inlineCode(" [[Page|its name]] b $x$[^1]")))',
+  );
+  // Over two paragraphs, an image, an escaped character and a link of a table cell.
+  const image = schema.node('image', { src: 'cat.png', alt: 'a cat', title: 'Cat' });
+  assert.equal(
+    coded(line(text('a'), image), line(piece('\\*'), text('b'), piece('[[P\\|n]]'))),
+    'doc(paragraph("a", inlineCode("![a cat](cat.png \\"Cat\\")")), paragraph(inlineCode("*b[[P|n]]")))',
+  );
+  // A line break is none of a code's text: it parts two.
+  assert.equal(
+    coded(line(text('ab'), schema.node('hardbreak'), text('c'), piece('<br>'), text('d'))),
+    'doc(paragraph("a", inlineCode("b"), hardbreak, inlineCode("c"), irori_inline, inlineCode("d")))',
+  );
+  // Nothing to answer where the passage holds text alone, or is only made bold.
+  const state = EditorState.create({ doc: schema.node('doc', null, [line(piece('$x$'))]) });
+  const bold = state.tr.addMark(1, 2, schema.mark('strong'));
+  assert.equal(piecesCoded(state.apply(bold), [bold]), null);
 });

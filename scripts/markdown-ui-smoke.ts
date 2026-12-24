@@ -367,6 +367,13 @@ try {
   await expect(reference.locator('.wiki-link', { hasText: '戻す' })).toBeVisible();
   await page.keyboard.press('ControlOrMeta+z');
   await expect(reference).not.toContainText('戻す');
+  // Inline code holds a piece as its text, typed or made code afterwards.
+  await page.keyboard.type('`[[書式]]`と$x$');
+  await expect(reference.locator('code')).toHaveText('[[書式]]');
+  await expect(reference.locator('.math-inline')).toHaveText('$x$');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('ControlOrMeta+e');
+  await expect(reference.locator('code').last()).toHaveText('$x$');
   // A double click opens a piece as its text; leaving it closes it again.
   await reference.locator('.footnote-mark', { hasText: 'next' }).dblclick();
   await expect(reference).toContainText('[^next]');
@@ -388,7 +395,7 @@ try {
       note
         .replace(
           '[^proposed-rq]\n\n## 1.',
-          '[^proposed-rq]次は[[計画|次の計画]]へ[^nex-xt]\n\n## 1.',
+          '[^proposed-rq]次は[[計画|次の計画]]へ[^nex-xt]`[[書式]]`と`$x$`\n\n## 1.',
         )
         .replace('キックオフ。[^proposed-rq]', 'キックオフ。[^proposed-rq]追記')
         .replace(`| ${'[[背景]]'.padEnd(19)} |`, `| ${'[[背景]]も'.padEnd(19)} |`)

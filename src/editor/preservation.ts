@@ -1,3 +1,4 @@
+import type { Node } from '@milkdown/kit/prose/model';
 import { $node, $remark } from '@milkdown/kit/utils';
 import { preserveTree, readPiece, remarkFrontmatter } from './pieces';
 import { keepLineEndings, mixedLineEndings } from '../domain/line-diff';
@@ -67,6 +68,18 @@ export const inlinePiece = $node('irori_inline', () => ({
     },
   },
 }));
+
+/** The text a piece or an image in a line stands for, as inline code shows it; none for a line break. */
+export function pieceText({ attrs }: Node): string | undefined {
+  if (attrs.src !== undefined)
+    return `![${attrs.alt ?? ''}](${attrs.src}${attrs.title ? ` "${attrs.title}"` : ''})`;
+  if (attrs.value === undefined) return undefined;
+  const value = String(attrs.value);
+  const { kind, label } = readPiece(value);
+  if (kind === 'break') return undefined;
+  // A table cell writes the `|` of a wiki link as `\|`.
+  return kind === 'character' ? label : kind === 'math' ? value : value.replace(/\\\|/g, '|');
+}
 
 export const preserveBlocks = $remark(
   'irori-preservation',

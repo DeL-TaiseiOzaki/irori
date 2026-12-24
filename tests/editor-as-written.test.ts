@@ -592,6 +592,13 @@ test('Each byte of a note belongs to one block, also below a link definition', (
   );
 });
 
+test('Inline code in several pieces is written as one', () => {
+  const inlineCode = (value: string) => ({ type: 'inlineCode', value });
+  const children = [inlineCode('see '), inlineCode('[[Page]]'), inlineCode(' there')];
+  const paragraph = { type: 'paragraph', children } as WrittenNode;
+  assert.equal(write([paragraph], ''), '`see [[Page]] there`\n');
+});
+
 test('Indented code that comes to stand below a list is fenced, not a part of the list', () => {
   const [, code] = read('Text.\n\n    x = 1\n').children!;
   const [list] = read('- item\n').children!;

@@ -1,9 +1,17 @@
-import { Plugin, PluginKey, TextSelection, type EditorState } from '@milkdown/kit/prose/state';
+import {
+  Plugin,
+  PluginKey,
+  TextSelection,
+  type EditorState,
+  type Transaction,
+} from '@milkdown/kit/prose/state';
+import { AddMarkStep, Mapping, RemoveMarkStep } from '@milkdown/kit/prose/transform';
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import type { Node } from '@milkdown/kit/prose/model';
 import { $prose } from '@milkdown/kit/utils';
 import { undoOf } from './own-undo';
 import { readPiece, typedPieces } from './pieces';
+import { pieceText } from './preservation';
 
 /*
  * Pieces (pieces.ts) are edited as Notion edits a mention: typed text becomes one
@@ -45,6 +53,40 @@ function piecesTyped(state: EditorState, positions: number[]) {
   return tr;
 }
 
+/** The ranges these transactions made inline code (`AddMarkStep`), or no longer that. */
+function codeRanges(
+  transactions: readonly Transaction[],
+  kind: typeof AddMarkStep | typeof RemoveMarkStep,
+) {
+  const maps = transactions.flatMap((tr) => tr.mapping.maps);
+  return transactions
+    .flatMap((tr) => tr.steps)
+    .flatMap((step, index) => {
+      if (!(step instanceof kind) || !step.mark.type.spec.code) return [];
+      const after = new Mapping(maps.slice(index + 1));
+      return [{ from: after.map(step.from, 1), to: after.map(step.to, -1) }];
+    });
+}
+
+/** Inline code holds text: a piece or an image in what was made code becomes the text it stands for. */
+export function piecesCoded(state: EditorState, transactions: readonly Transaction[]) {
+  const found = new Map<number, Node>();
+  for (const { from, to } of codeRanges(transactions, AddMarkStep))
+    state.doc.nodesBetween(from, to, (node, pos) => {
+      if (node.isInline && !node.isText && node.marks.some((mark) => mark.type.spec.code))
+        found.set(pos, node);
+    });
+  if (!found.size) return null;
+  const tr = state.tr;
+  for (const [pos, node] of [...found].sort(([a], [b]) => b - a)) {
+    const text = pieceText(node);
+    if (text) tr.replaceWith(pos, pos + node.nodeSize, state.schema.text(text, node.marks));
+    // A line break stays one, between two pieces of code.
+    else for (const mark of node.marks) if (mark.type.spec.code) tr.removeNodeMark(pos, mark);
+  }
+  return tr;
+}
+
 const typingKey = new PluginKey('irori-piece-typing');
 export const pieceTyping = $prose(
   () =>
@@ -54,11 +96,19 @@ export const pieceTyping = $prose(
         if (!transactions.some((tr) => tr.docChanged || tr.selectionSet)) return null;
         // Undo and redo restore what was there; closing a piece again would undo the undo.
         if (transactions.some(undoOf)) return null;
+        const coded = piecesCoded(state, transactions);
+        if (coded) return coded;
         // The paragraph the cursor was in and the one it is in now: one being left
-        // has its pieces closed, one being typed in gains them as they close.
+        // has its pieces closed, one being typed in gains them as they close. So
+        // does what is inline code no longer.
         let left = before.selection.head;
         for (const tr of transactions) left = tr.mapping.map(left);
-        return piecesTyped(state, [left, state.selection.head]);
+        const lines = [left, state.selection.head];
+        for (const { from, to } of codeRanges(transactions, RemoveMarkStep))
+          state.doc.nodesBetween(from, to, (node, pos) => {
+            if (node.isTextblock) lines.push(pos + 1);
+          });
+        return piecesTyped(state, lines);
       },
       props: {
         handleDoubleClickOn: (view, _pos, node, nodePos, _event, direct) => {

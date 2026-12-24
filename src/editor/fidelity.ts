@@ -15,6 +15,7 @@ import {
   headingSchema,
   imageAttr,
   imageSchema,
+  inlineCodeSchema,
   linkSchema,
   orderedListSchema,
   strongSchema,
@@ -42,6 +43,7 @@ import {
   type WrittenStyle,
 } from './as-written';
 import { writingStyle } from './pieces';
+import { pieceText } from './preservation';
 import { Unchanged, childrenOf, openedBlocks, writeBlocks } from './unchanged';
 import {
   joinEmptyLine,
@@ -206,6 +208,23 @@ const writtenLink = linkSchema.extendSchema((previous) => (ctx) => {
             referenceType: reference.referenceType,
           });
         else state.withMark(mark, 'link', undefined, { title, url: href });
+      },
+    },
+  };
+});
+
+/** Inline code is written with the text of what it holds, also of a piece that is no text. */
+const writtenCode = inlineCodeSchema.extendSchema((previous) => (ctx) => {
+  const schema = previous(ctx);
+  return {
+    ...schema,
+    toMarkdown: {
+      match: schema.toMarkdown.match,
+      runner: (state, mark, node) => {
+        const text = node.isText ? node.text : pieceText(node);
+        if (!text) return false;
+        state.withMark(mark, 'inlineCode', text);
+        return true;
       },
     },
   };
@@ -468,6 +487,7 @@ export function noteWriting(text: string, failed: (error: unknown) => void) {
       readFirst,
       inlineImage,
       writtenLink,
+      writtenCode,
       codeBlockMeta,
       headingStyle,
       bulletListStyle,
