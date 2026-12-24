@@ -13,10 +13,16 @@ export function takeSource(state: EditorState, next: string) {
     changes.map(({ insert, ...range }) => ({ ...range, insert: Text.of(insert.split('\n')) }));
   // The letters that differ tell where a place is, and the words that do are what undo sees.
   const places = state.changes(changing(letters));
+  const after = places.apply(doc);
   /** After the words before it, or at the start of a line before those after it. */
   const moved = (at: number) => {
     const line = doc.lineAt(at);
-    return places.mapPos(at, at > line.from || !line.length ? -1 : 1);
+    const place = places.mapPos(at, at > line.from || !line.length ? -1 : 1);
+    if (line.length || !after.lineAt(place).length) return place;
+    // An empty line that is gone: the next words are no part of the line that is there.
+    const { number } = after.lineAt(place);
+    const beside = [number - 1, number + 1].filter((it) => it > 0 && it <= after.lines);
+    return beside.map((it) => after.line(it)).find((it) => !it.length)?.from ?? place;
   };
   /** The next letter takes the place of the words selected, and never of the version's own. */
   const kept = ({ from, to, anchor, head }: SelectionRange) => {

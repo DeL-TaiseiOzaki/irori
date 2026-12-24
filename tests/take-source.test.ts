@@ -61,6 +61,16 @@ test('The cursor in the source view stays at its words in a line written anew', 
     assert.equal(typed(take(source(was), next), 'x').sliceDoc(), after);
 });
 
+test('Words begun on an empty line of the source view are not written into the line beside it', () => {
+  for (const [was, next, after] of [
+    ['First.\n\n‸\n\n## Next\n', 'First.\n\n## Next\n', 'First.\nx\n## Next\n'],
+    ['First.\n\n‸\n\nNext\n', 'First, more.\n\nNext\n', 'First, more.\nx\nNext\n'],
+    ['# Plan\n\n‸\n\n\nLast\n', '# Plan\n\nmore\n\nLast\n', '# Plan\nx\nmore\n\nLast\n'],
+    ['First.\n\n‸', 'First.\n', 'First.\nx'],
+  ])
+    assert.equal(typed(take(source(was), next), 'x').sliceDoc(), after);
+});
+
 test('Undo in the source view leaves whole words of a line that two wrote', () => {
   for (const [wrote, rewritten, left] of [
     [
