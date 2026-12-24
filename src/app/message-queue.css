@@ -26,29 +26,36 @@
 .message-queue.held > strong > .ui-icon {
   color: var(--attn-tx);
 }
+/* An instruction has the row to itself, which tells it from the others; how it runs and
+   what can be done with it are under it. */
 .message-queue > div {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  column-gap: var(--spacing-1);
   min-width: 0;
 }
 .message-queue > div > .message-queue-prompt {
+  flex: 0 0 100%;
+  /* The buttons' words end where the instruction may. */
+  padding-right: var(--spacing-1-5);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--tx-2);
+}
+.message-queue > div > .access-words {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--tx-3);
-}
-.message-queue > div > .access-words {
-  flex: none;
   font-size: 11px;
   white-space: nowrap;
 }
 .message-queue button:not(:where(.astryx-button)) {
   flex: none;
-  height: 26px;
-  padding: 0 9px;
+  height: 24px;
+  padding: 0 var(--spacing-1-5);
   border-radius: var(--radius-element);
   background: none;
   box-shadow: none;
