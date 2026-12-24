@@ -762,10 +762,15 @@ try {
   const typedBranch = registration.getByRole('textbox', { name: 'ブランチ', exact: true });
   await expect(typedBranch).toBeVisible();
   await expect(registration.getByRole('note')).toContainText('名前を入力できます');
+  // A name no branch can have is said under it once it is left, not while it is typed.
   await typedBranch.fill('main..drafts');
-  await expect(registration.getByRole('note')).toHaveText('ブランチ名を確認してください。');
-  await expect(page.getByRole('button', { name: 'リポジトリを取得', exact: true })).toBeDisabled();
+  await expect(registration.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: 'リポジトリを取得', exact: true }).click();
+  await expect(typedBranch).toHaveAttribute('aria-invalid', 'true');
+  await expect(typedBranch).toHaveAccessibleDescription('ブランチ名を確認してください。');
+  await expect(typedBranch).toBeFocused();
   await typedBranch.fill('');
+  await expect(registration.getByRole('alert')).toHaveCount(0);
   await page.getByRole('button', { name: 'リポジトリを取得', exact: true }).click();
   // A failed clone gives advice once, folds Git's own output, and leaves no folder behind.
   const failure = registration.getByRole('alert');
@@ -821,8 +826,15 @@ try {
   // first name; the vault stays created and is published from Source control.
   await page.getByRole('button', { name: 'vault を追加', exact: true }).click();
   const creation = page.getByRole('form', { name: 'vault を追加' });
-  await creation.getByRole('radio', { name: '新しく作成', exact: true }).click();
-  await creation.getByRole('textbox', { name: '保存先の親フォルダ' }).fill(base);
+  await page.getByRole('radio', { name: '新しく作成', exact: true }).click();
+  // A parent folder that is not there is said under it, without the system's own words.
+  const parentFolder = creation.getByRole('textbox', { name: '保存先の親フォルダ' });
+  await parentFolder.fill(path.join(base, 'nowhere'));
+  await creation.getByRole('textbox', { name: '新しいフォルダ名' }).fill('new-vault');
+  await creation.getByRole('button', { name: '作成して開く', exact: true }).click();
+  await expect(parentFolder).toHaveAccessibleDescription('保存先の親フォルダを選択してください。');
+  await parentFolder.fill(base);
+  await expect(creation.getByRole('alert')).toHaveCount(0);
   await creation.getByRole('textbox', { name: '新しいフォルダ名' }).fill('new-vault');
   await creation.getByRole('textbox', { name: 'vault の名前' }).fill('新しい vault');
   await expect(creation.getByRole('button', { name: '作成して開く', exact: true })).toBeEnabled();
@@ -841,14 +853,34 @@ try {
   await expect(creation.getByRole('combobox', { name: '公開範囲' })).toHaveValue('private');
   const repositoryName = creation.getByRole('textbox', { name: 'リポジトリ名' });
   await expect(repositoryName).toHaveValue('new-vault');
+  // A name GitHub would not take is said at its field, and nothing is made.
   await repositoryName.fill('bad name');
-  await expect(creation.getByRole('button', { name: '作成して公開', exact: true })).toBeDisabled();
+  await creation.getByRole('button', { name: '作成して公開', exact: true }).click();
+  await expect(repositoryName).toHaveAttribute('aria-invalid', 'true');
+  await expect(repositoryName).toHaveAccessibleDescription(/使える文字は英数字/);
+  await expect(repositoryName).toBeFocused();
+  const created = path.join(base, 'new-vault');
+  await expect(readFile(path.join(created, '.irori/scope.json'))).rejects.toMatchObject({
+    code: 'ENOENT',
+  });
   await repositoryName.fill('taken');
   await creation.getByRole('button', { name: '作成して公開', exact: true }).click();
-  const partial = creation.getByRole('alert');
+  // The vault is made; the name GitHub has already is said at its field, which can be
+  // changed there, and the vault is published again without being made again.
+  const partial = creation.locator('.error-message');
+  await expect(partial).toHaveText('vault は作成しましたが、GitHub への公開は完了していません。');
+  const refusedName = '同じ名前のリポジトリが GitHub にすでにあります。';
+  await expect(repositoryName).toHaveAccessibleDescription(refusedName);
+  await expect(repositoryName).toBeFocused();
+  await expect(newFolder).toBeDisabled();
+  await repositoryName.fill('');
+  await creation.getByRole('button', { name: 'GitHub に公開', exact: true }).click();
+  await expect(repositoryName).toHaveAccessibleDescription('リポジトリ名を入力してください。');
+  await repositoryName.fill('taken');
+  await expect(repositoryName).not.toHaveAttribute('aria-invalid', 'true');
+  await creation.getByRole('button', { name: 'GitHub に公開', exact: true }).click();
+  await expect(repositoryName).toHaveAccessibleDescription(refusedName);
   await expect(partial).toContainText('vault は作成しましたが');
-  await expect(partial).toContainText('同じ名前のリポジトリが GitHub にすでにあります');
-  const created = path.join(base, 'new-vault');
   expect(git(created, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n').sort()).toEqual([
     '.gitignore',
     '.irori/scope.json',
@@ -856,7 +888,7 @@ try {
   expect(git(created, 'log', '-1', '--format=%s')).toBe('vault「新しい vault」を作成');
   expect(git(created, 'symbolic-ref', '--short', 'HEAD')).toBe('main');
   expect(git(created, 'remote')).toBe('');
-  await creation.getByRole('button', { name: '開く', exact: true }).click();
+  await creation.getByRole('button', { name: 'このまま開く', exact: true }).click();
   await expect(page.getByRole('form', { name: 'vault を追加' })).toHaveCount(0);
   await page
     .getByRole('radiogroup', { name: 'vault の表示' })
@@ -892,7 +924,21 @@ try {
   await mkdir(plain);
   await writeFile(path.join(plain, 'note.md'), '# Plain\n\nWritten before Git\n');
   await page.getByRole('button', { name: 'vault を追加', exact: true }).click();
-  await page.getByRole('textbox', { name: 'KBフォルダ', exact: true }).fill(plain);
+  // A folder that is a vault already is said under the field, in the window's language, and
+  // goes with the next change.
+  const kbFolder = page.getByRole('textbox', { name: 'KBフォルダ', exact: true });
+  await kbFolder.fill(created);
+  const vaultName = page.getByRole('textbox', { name: 'vault の名前' });
+  await expect(vaultName).toHaveAttribute('placeholder', 'new-vault');
+  await page.getByRole('button', { name: '登録して開く', exact: true }).click();
+  await expect(kbFolder).toHaveAttribute('aria-invalid', 'true');
+  await expect(kbFolder).toHaveAccessibleDescription('この vault はすでに登録されています。');
+  await expect(kbFolder).toBeFocused();
+  await kbFolder.fill(plain);
+  await expect(kbFolder).not.toHaveAttribute('aria-invalid', 'true');
+  // The name follows the folder until one is typed.
+  await expect(vaultName).toHaveValue('');
+  await expect(vaultName).toHaveAttribute('placeholder', 'plain KB');
   await expect(page.getByRole('form', { name: 'vault を追加' })).toContainText(
     'ローカルのKBフォルダ',
   );
@@ -935,7 +981,7 @@ try {
       'github.com|repo create team-a/plain-KB --public',
     ]),
   );
-  expect((await ghCalls()).filter((call) => call.includes('repo create'))).toHaveLength(3);
+  expect((await ghCalls()).filter((call) => call.includes('repo create'))).toHaveLength(4);
   expect(errors).toEqual([]);
   await writeFile(
     'test-results/git-ui-smoke.json',

@@ -98,7 +98,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 10px 12px;
-  align-items: flex-end;
 }
 .remote-host-form label {
   flex: 1 1 180px;
@@ -117,6 +116,9 @@
 }
 .remote-host-form .error-message {
   flex-basis: 100%;
+}
+.remote-host-form label > .field-problem {
+  margin-top: 0;
 }
 .remote-actions {
   flex-basis: 100%;

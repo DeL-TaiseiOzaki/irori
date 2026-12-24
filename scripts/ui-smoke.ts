@@ -139,8 +139,16 @@ try {
   // move both the focus and the choice.
   const folderMode = registration.getByRole('radio', { name: '既存のフォルダ', exact: true });
   const cloneMode = registration.getByRole('radio', { name: 'GitHub から取得', exact: true });
-  await expect(registration.getByRole('button', { name: '登録して開く' })).toBeDisabled();
-  await folderMode.focus();
+  // Without a folder the button says so under the field, which keeps the focus.
+  const kbField = registration.getByLabel('KBフォルダ', { exact: true });
+  await registration.getByRole('button', { name: '登録して開く' }).click();
+  await expect(kbField).toHaveAttribute('aria-invalid', 'true');
+  await expect(kbField).toHaveAccessibleDescription('フォルダを選択してください。');
+  await expect(kbField).toBeFocused();
+  // Entered from the keyboard, the control shows no hint of its own over what is below it.
+  await page.keyboard.press('Shift+Tab');
+  await expect(folderMode).toBeFocused();
+  await expect(page.locator('[popover]:popover-open')).toHaveCount(0);
   await expect(folderMode).toHaveAttribute('tabindex', '0');
   await expect(folderMode).toBeChecked();
   await page.keyboard.press('ArrowRight');

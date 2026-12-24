@@ -10,6 +10,7 @@ import type {
 } from '../domain/remote-hosts';
 import { remotePath, sshDestination } from '../domain/remote-hosts';
 import { namedLayers, type NamedLayer } from '../domain/layers';
+import { refusedField } from '../domain/git';
 import { baseName } from '../domain/paths';
 import { t } from '../domain/i18n';
 import { Dialog } from './Dialog';
@@ -17,6 +18,7 @@ import { Icon } from './Icon';
 import { Button } from './controls';
 import { ErrorMessage, errorText } from './ErrorMessage';
 import { LayerChoice } from './LayerChoice';
+import { useFieldProblems } from './FieldProblem';
 import { hostEvents } from './host-events';
 import { useAction } from './useAction';
 import { useResource } from './useResource';
@@ -154,26 +156,37 @@ export function HostForm({
     [destination, setDestination] = useState(remote?.destination ?? ''),
     [port, setPort] = useState(remote?.port ? String(remote.port) : '');
   const { busy, error, setError, run } = useAction();
+  const { hosts } = useRemoteHosts();
   const label = remote
     ? t('SSH ホストを編集', 'Edit the SSH host')
     : t('SSH ホストを追加', 'Add an SSH host');
-  function problem() {
-    if (!name.trim()) return t('名前を入力してください。', 'Enter a name.');
-    if (name.trim().length > 60)
-      return t('名前は 60 文字までです。', 'Use 60 characters or fewer.');
-    if (!sshDestination.safeParse(destination).success)
-      return t(
-        '接続先は user@host か、ssh の設定にある Host 名にしてください（空白や記号で始まる名前は使えません）。',
-        'Use user@host or a Host of your ssh configuration, without spaces or a leading symbol.',
-      );
-    const value = Number(port);
-    if (port.trim() && !(Number.isInteger(value) && value >= 1 && value <= 65535))
-      return t('ポートは 1〜65535 の数にしてください。', 'Use a port from 1 to 65535.');
-    return '';
-  }
+  const number = Number(port);
+  const fields = useFieldProblems(
+    {
+      name: !name.trim()
+        ? t('名前を入力してください。', 'Enter a name.')
+        : hosts?.some((item) => item.name === name.trim() && item.id !== remote?.id)
+          ? t('同じ名前の SSH ホストがあります。', 'An SSH host with that name exists.')
+          : '',
+      destination: sshDestination.safeParse(destination).success
+        ? ''
+        : t(
+            'user@host か、ssh の設定にある Host 名にしてください（空白や記号で始まる名前は使えません）。',
+            'Use user@host or a Host of your ssh configuration, without spaces or a leading symbol.',
+          ),
+      port:
+        !port.trim() || (Number.isInteger(number) && number >= 1 && number <= 65535)
+          ? ''
+          : t('1〜65535 の数にしてください。', 'Use a port from 1 to 65535.'),
+    },
+    { busy },
+  );
+  const nameCheck = fields.check('name'),
+    destinationCheck = fields.check('destination'),
+    portCheck = fields.check('port');
   async function submit() {
-    const issue = problem();
-    if (issue) return setError(issue);
+    setError('');
+    if (!fields.pass()) return;
     await run(async () => {
       const saved = await host.saveRemoteHost({
         ...(remote && { id: remote.id }),
@@ -203,7 +216,9 @@ export function HostForm({
           placeholder={t('研究室のサーバー', 'Lab server')}
           disabled={busy}
           onChange={(event) => setName(event.target.value)}
+          {...nameCheck.attributes}
         />
+        {nameCheck.note}
       </label>
       <label>
         <span>{t('接続先', 'Destination')}</span>
@@ -219,7 +234,9 @@ export function HostForm({
           autoCapitalize="off"
           disabled={busy}
           onChange={(event) => setDestination(event.target.value)}
+          {...destinationCheck.attributes}
         />
+        {destinationCheck.note}
       </label>
       <label className="remote-port">
         <span>{t('ポート（省略可）', 'Port (optional)')}</span>
@@ -231,7 +248,9 @@ export function HostForm({
           placeholder="22"
           disabled={busy}
           onChange={(event) => setPort(event.target.value)}
+          {...portCheck.attributes}
         />
+        {portCheck.note}
       </label>
       {error && <ErrorMessage text={error} />}
       <div className="remote-actions">
@@ -780,10 +799,13 @@ export function RemoteHostChoice({
 function HostFolderList({
   hostId,
   busy,
+  refused = '',
   onShown,
 }: {
   hostId: string;
   busy: boolean;
+  /** Why the folder on show cannot be what it was chosen for, until another is. */
+  refused?: string;
   onShown: (shown: RemoteFolders | undefined) => void;
 }) {
   const remote = useRemoteHosts().hosts?.find((item) => item.id === hostId);
@@ -803,20 +825,28 @@ function HostFolderList({
     { refresh: retry },
   );
   const shown: RemoteFolders | undefined = listing.data;
-  const [pathProblem, setPathProblem] = useState('');
+  const path = useFieldProblems(
+    {
+      typed: remotePath.safeParse(typed.trim()).success
+        ? ''
+        : t('/ で始まるパスを入力してください。', 'Enter a path that starts with /.'),
+    },
+    { busy },
+  );
+  const pathCheck = path.check('typed');
+  useEffect(() => {
+    if (refused) path.refuse('typed', refused);
+  }, [refused]);
   useEffect(() => {
     if (shown) setTyped(shown.path);
     onShown(shown);
   }, [shown]);
-  function go(path: string) {
-    setPathProblem('');
-    setFolder(path);
+  function go(folder: string) {
+    path.changed('typed');
+    setFolder(folder);
   }
   function goTyped() {
-    const value = typed.trim();
-    if (remotePath.safeParse(value).success) go(value);
-    else
-      setPathProblem(t('/ で始まるパスを入力してください。', 'Enter a path that starts with /.'));
+    if (path.pass()) go(typed.trim());
   }
   return (
     <>
@@ -834,10 +864,11 @@ function HostFolderList({
             event.preventDefault();
             goTyped();
           }}
+          {...pathCheck.attributes}
         />
         <Button size="md" label={t('移動', 'Go')} disabled={busy} onClick={goTyped} />
       </div>
-      {pathProblem && <p role="alert">{pathProblem}</p>}
+      {pathCheck.note}
       <div
         className="remote-folder-list"
         role="list"
@@ -901,6 +932,7 @@ export function RemoteFolderDialog({
   // The layers a folder that is not a vault yet has as one (ADR 072).
   const [layers, setLayers] = useState<NamedLayer[]>(() => [...namedLayers]);
   const { busy, error, run } = useAction();
+  const refused = refusedField(error) === 'folder';
   const fallback = shown ? baseName(shown.path) || shown.path : '';
   const label = t(
     `${remote.name} のフォルダを vault にする`,
@@ -937,7 +969,12 @@ export function RemoteFolderDialog({
           {/* Until the host connects, the folder list says how it goes, or why it could not. */}
           {remote.state === 'connected' && <HostStateLine remote={remote} />}
         </p>
-        <HostFolderList hostId={chosen.id} busy={busy} onShown={setShown} />
+        <HostFolderList
+          hostId={chosen.id}
+          busy={busy}
+          refused={refused ? error : ''}
+          onShown={setShown}
+        />
         {shown && (
           <>
             <p className="remote-chosen">
@@ -966,7 +1003,7 @@ export function RemoteFolderDialog({
             </p>
           </>
         )}
-        {error && <ErrorMessage text={error} />}
+        {error && !refused && <ErrorMessage text={error} />}
         {busy && <p role="status">{t('登録しています…', 'Registering…')}</p>}
         <div className="actions">
           <Button

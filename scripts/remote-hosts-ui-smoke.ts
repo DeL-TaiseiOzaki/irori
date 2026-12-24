@@ -214,10 +214,20 @@ try {
   await settings.getByRole('button', { name: '接続先を入力して追加' }).click();
   // The destination is checked before anything is saved.
   await settings.getByRole('textbox', { name: 'SSH ホストの名前' }).fill('Lab server');
-  await settings.getByRole('textbox', { name: 'SSH の接続先' }).fill('-oProxyCommand=x');
+  const destination = settings.getByRole('textbox', { name: 'SSH の接続先' });
+  const port = settings.getByRole('textbox', { name: 'SSH のポート' });
+  await destination.fill('-oProxyCommand=x');
+  await port.fill('99999');
   await settings.getByRole('button', { name: '追加', exact: true }).click();
-  await expect(settings.getByRole('alert')).toContainText('user@host');
-  await settings.getByRole('textbox', { name: 'SSH の接続先' }).fill('lab');
+  // Each field says what is wrong with it, under it, until it is right.
+  await expect(destination).toHaveAttribute('aria-invalid', 'true');
+  await expect(destination).toHaveAccessibleDescription(/user@host/);
+  await expect(destination).toBeFocused();
+  await expect(port).toHaveAccessibleDescription('1〜65535 の数にしてください。');
+  await expect(settings.getByRole('alert')).toHaveCount(2);
+  await destination.fill('lab');
+  await port.fill('');
+  await expect(settings.getByRole('alert')).toHaveCount(0);
   await settings.getByRole('button', { name: '追加', exact: true }).click();
   const server = settings.getByRole('region', { name: 'Lab server' });
   await expect(server).toContainText('未接続');
@@ -629,10 +639,34 @@ try {
   // Where vaults are added, an SSH host is a source beside a folder, a clone and a new one.
   await rail(page).getByRole('button', { name: 'vault を追加' }).click();
   const register = page.getByRole('dialog', { name: 'vault を追加' });
-  await register.getByRole('radio', { name: 'SSH ホスト', exact: true }).click();
+  // Reached with the arrow keys, the chosen way keeps the focus as what is under it changes.
+  await register.getByRole('radio', { name: '既存のフォルダ', exact: true }).focus();
+  for (const way of ['GitHub から取得', '新しく作成', 'SSH ホスト']) {
+    await page.keyboard.press('ArrowRight');
+    await expect(register.getByRole('radio', { name: way, exact: true })).toBeFocused();
+    await expect(register.getByRole('radio', { name: way, exact: true })).toBeChecked();
+  }
   await register.getByRole('button', { name: /^Lab server/ }).click();
   const again = page.getByRole('dialog', { name: 'Lab server のフォルダを vault にする' });
   await expect(again.getByRole('listitem').filter({ hasText: 'notes' })).toContainText('vault');
+  // What the host refuses of a folder is said under its path, until another is on show.
+  const inside = path.join(notes, 'contents/inside');
+  await mkdir(inside, { recursive: true });
+  const typed = again.getByRole('textbox', { name: 'ホストのフォルダのパス' });
+  await typed.fill('notes');
+  await typed.press('Enter');
+  await expect(typed).toHaveAccessibleDescription('/ で始まるパスを入力してください。');
+  await typed.fill(inside);
+  await expect(typed).not.toHaveAttribute('aria-invalid', 'true');
+  await typed.press('Enter');
+  await expect(again.locator('.remote-chosen')).toContainText('inside');
+  await again.getByRole('button', { name: 'vault にする' }).click();
+  await expect(typed).toHaveAccessibleDescription(
+    '別の vault の Contents の中にあるフォルダは vault にできません。',
+  );
+  await expect(typed).toBeFocused();
+  await again.getByRole('listitem').filter({ hasText: '上のフォルダへ' }).click();
+  await expect(again.getByRole('alert')).toHaveCount(0);
   await again.getByRole('button', { name: 'キャンセル' }).click();
   // A host of the ssh configuration is chosen by its name alone: it is added, connected
   // and its folders are on show, as with Remote-SSH. It is then a host like the others.

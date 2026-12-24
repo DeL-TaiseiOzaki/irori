@@ -352,11 +352,87 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
   }
 }
 
+// 5. A name that is taken is said at its field: a folder's before the vault is made, a GitHub
+// repository's after, when only the repository's name is left to change.
+{
+  const bin = path.join(base, 'gh-taken');
+  await mkdir(bin);
+  const remotes = path.join(base, 'octo-remotes');
+  await mkdir(remotes);
+  const gh = path.join(bin, 'gh');
+  await writeFile(
+    gh,
+    [
+      '#!/bin/sh',
+      'case "$*" in',
+      '  "api user --jq .login") echo octo ;;',
+      '  "api user/orgs"*) echo "" ;;',
+      '  "api user"*) echo \'{"login":"octo","id":42,"name":"Octo Cat","email":null}\' ;;',
+      '  "config get git_protocol"*) echo https ;;',
+      '  "repo create octo/taken "*) echo \'GraphQL: Name already exists on this account (createRepository)\' >&2; exit 1 ;;',
+      `  "repo create "*) git init --quiet --bare '${remotes}/research.git'; echo "https://github.com/$3" ;;`,
+      '  *) echo "unexpected gh $*" >&2; exit 1 ;;',
+      'esac',
+      '',
+    ].join('\n'),
+  );
+  await chmod(gh, 0o755);
+  const { home, launch } = await device('taken', bin);
+  await writeFile(
+    path.join(home, '.gitconfig'),
+    `[user]\n\tname = Fixture\n\temail = fixture@example.invalid\n[commit]\n\tgpgsign = false\n[url "${remotes}/"]\n\tinsteadOf = https://github.com/octo/\n`,
+  );
+  const vaults = path.join(home, 'irori');
+  await mkdir(path.join(vaults, 'マイノート'), { recursive: true });
+  const app = await launch();
+  try {
+    const page = await open(app);
+    await page.getByRole('button', { name: '日本語' }).click();
+    await page.getByRole('button', { name: /Git を使う/ }).click();
+    await page.getByRole('button', { name: '次へ' }).click();
+    const name = page.getByLabel('vault の名前');
+    const repository = page.getByLabel('リポジトリ名');
+    await expect(repository).toHaveValue('notes');
+    await page.getByRole('button', { name: '作成して始める' }).click();
+    await expect(name).toHaveAttribute('aria-invalid', 'true');
+    await expect(name).toHaveAccessibleDescription('同じ名前のフォルダがあります。');
+    await expect(name).toBeFocused();
+    await name.fill('研究');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await repository.fill('taken');
+    await page.getByRole('button', { name: '作成して始める' }).click();
+    await expect(repository).toHaveAccessibleDescription(
+      '同じ名前のリポジトリが GitHub にすでにあります。',
+    );
+    await expect(repository).toBeFocused();
+    await expect(page.locator('.error-message')).toHaveText(
+      'vault は作成しましたが、GitHub への公開は完了していません。',
+    );
+    // The vault is there: it is not named or made again, and there is no way back to that.
+    await expect(name).toBeDisabled();
+    await expect(page.getByRole('button', { name: '戻る' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'このまま開く' })).toBeEnabled();
+    await shot(page, 'repository-taken');
+    await repository.fill('research');
+    await expect(repository).not.toHaveAttribute('aria-invalid', 'true');
+    await page.getByRole('button', { name: 'GitHub に公開' }).click();
+    await expect(
+      page.getByRole('navigation', { name: 'ワークスペース' }).getByText('マイワークスペース'),
+    ).toBeVisible({ timeout: 15000 });
+    expect((await readdir(vaults)).sort()).toEqual(['マイノート', '研究'].sort());
+    const head = (cwd: string) =>
+      execFileSync('git', ['rev-parse', 'main'], { cwd, encoding: 'utf8' }).trim();
+    expect(head(path.join(remotes, 'research.git'))).toBe(head(path.join(vaults, '研究')));
+  } finally {
+    await app.close();
+  }
+}
+
 expect(errors).toEqual([]);
 await writeFile(
   'test-results/setup-guide-ui-smoke.json',
   JSON.stringify({ screens, errors }, null, 2),
 );
 console.log(
-  "Setup guide UI passed: without Git a vault is made and opened with no typing; with Git the checklist, author, repository list with the chosen repository's branches and a new repository work; putting the guide aside is kept and it opens again on request; a device that has a vault skips it.",
+  "Setup guide UI passed: without Git a vault is made and opened with no typing; with Git the checklist, author, repository list with the chosen repository's branches and a new repository work; putting the guide aside is kept and it opens again on request; a device that has a vault skips it; a name that is taken is said at its field, and a repository's is changed and published from there.",
 );

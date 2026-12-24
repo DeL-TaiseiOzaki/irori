@@ -1,12 +1,16 @@
 import { useEffect } from 'react';
 import { githubCloneURL, isBranchName } from '../domain/git';
 import { t } from '../domain/i18n';
+import type { FieldCheck } from './FieldProblem';
 import { useResource } from './useResource';
 
 const host = window.irori;
 
-/** A branch a clone can take: none, for the one HEAD names, or a plain branch name. */
-export const cloneBranchReady = (branch: string) => !branch.trim() || isBranchName(branch.trim());
+/** What is wrong with a clone's branch: none, for the one HEAD names, or a plain name is right. */
+export const cloneBranchProblem = (branch: string) =>
+  !branch.trim() || isBranchName(branch.trim())
+    ? ''
+    : t('ブランチ名を確認してください。', 'Check the branch name.');
 
 /**
  * The branch a new vault's clone checks out. Once `url` names a GitHub
@@ -16,6 +20,7 @@ export const cloneBranchReady = (branch: string) => !branch.trim() || isBranchNa
 export function CloneBranch({
   url,
   value,
+  check,
   disabled,
   className,
   onChange,
@@ -23,6 +28,8 @@ export function CloneBranch({
   url: string;
   /** `''` for the branch the repository's HEAD names. */
   value: string;
+  /** What the form says of the branch. */
+  check: FieldCheck;
   disabled?: boolean;
   className?: string;
   onChange: (branch: string) => void;
@@ -50,8 +57,8 @@ export function CloneBranch({
             placeholder={head}
             spellCheck={false}
             disabled={disabled}
-            aria-invalid={!cloneBranchReady(value)}
             onChange={(e) => onChange(e.target.value)}
+            {...check.attributes}
           />
         ) : (
           <select
@@ -76,15 +83,14 @@ export function CloneBranch({
               ))}
           </select>
         )}
+        {check.note}
       </label>
-      {remote.error && (
+      {remote.error && !check.note && (
         <p className="muted clone-branch-note" role="note">
-          {cloneBranchReady(value)
-            ? t(
-                'ブランチの一覧を読み込めませんでした。名前を入力できます（空欄なら既定のブランチ）。',
-                'The branches could not be read. Type a name, or leave it empty for the default branch.',
-              )
-            : t('ブランチ名を確認してください。', 'Check the branch name.')}
+          {t(
+            'ブランチの一覧を読み込めませんでした。名前を入力できます（空欄なら既定のブランチ）。',
+            'The branches could not be read. Type a name, or leave it empty for the default branch.',
+          )}
         </p>
       )}
     </>

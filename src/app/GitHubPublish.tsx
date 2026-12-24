@@ -1,17 +1,33 @@
 import { useEffect, useState } from 'react';
-import { suggestRepositoryName, validRepositoryName, type PublishRepository } from '../domain/git';
+import {
+  missingValue,
+  refusedField,
+  suggestRepositoryName,
+  validRepositoryName,
+  type PublishRepository,
+} from '../domain/git';
+import { kindWord } from '../domain/layers';
 import { t } from '../domain/i18n';
+import type { Space } from '../domain/types';
 import { Dialog } from './Dialog';
-import { ErrorMessage } from './ErrorMessage';
+import { ErrorMessage, errorText } from './ErrorMessage';
+import { useFieldProblems, type FieldCheck } from './FieldProblem';
 import { useAction } from './useAction';
 import { Button } from './controls';
 import { useResource } from './useResource';
 import { GitHubSignIn, useGitHubUnavailable } from './GitHubSignIn';
 const host = window.irori;
 
-/** A publication is ready once an account is chosen and the name is one GitHub accepts. */
-export function publishReady(value: PublishRepository) {
-  return !!value.owner && validRepositoryName(value.name);
+/** What is wrong with a repository's name, said under its field; '' for one GitHub accepts. */
+export function repositoryNameProblem(name: string) {
+  return !name.trim()
+    ? missingValue('repository')
+    : validRepositoryName(name)
+      ? ''
+      : t(
+          '使える文字は英数字・「-」「_」「.」（末尾 .git 不可）。',
+          'Use letters, digits, "-", "_" and "." (not ending in .git).',
+        );
 }
 
 export function initialPublish(from: string): PublishRepository {
@@ -24,10 +40,13 @@ export function initialPublish(from: string): PublishRepository {
  */
 export function PublishFields({
   value,
+  name,
   onChange,
   disabled,
 }: {
   value: PublishRepository;
+  /** What the form says of the repository's name. */
+  name: FieldCheck;
   onChange: (value: PublishRepository) => void;
   disabled: boolean;
 }) {
@@ -40,7 +59,6 @@ export function PublishFields({
   useEffect(() => {
     if (account.data && !value.owner) onChange({ ...value, owner: account.data.login });
   }, [account.data]);
-  const nameIssue = value.name && !validRepositoryName(value.name);
   return (
     <fieldset className="github-publish" disabled={disabled}>
       {/* Set only while the account could not be read. */}
@@ -79,18 +97,11 @@ export function PublishFields({
           value={value.name}
           onChange={(e) => onChange({ ...value, name: e.target.value })}
           placeholder="my-knowledge"
-          aria-invalid={!!nameIssue}
-          required
+          spellCheck={false}
+          {...name.attributes}
         />
+        {name.note}
       </label>
-      {nameIssue && (
-        <p className="muted" role="alert">
-          {t(
-            '使える文字は英数字・「-」「_」「.」（末尾 .git 不可）。',
-            'Use letters, digits, "-", "_" and "." (not ending in .git).',
-          )}
-        </p>
-      )}
       <label>
         {t('公開範囲', 'Visibility')}
         <select
@@ -113,6 +124,41 @@ export function PublishFields({
   );
 }
 
+/**
+ * Publishes a vault that was just made, whose form stays when GitHub refuses. What it throws
+ * says that the vault is there; `again`, that the same form can publish it with another name
+ * or a second try, the vault made once.
+ */
+export async function publishNewVault(space: Space, value: PublishRepository) {
+  try {
+    const { version } = await host.gitStatus(space.scopeId);
+    await host.gitPublish(space.scopeId, value, version);
+  } catch (error) {
+    const [advice, ...detail] = errorText(error).split('\n\n');
+    // Once the repository is on GitHub, what is left is to send to it from the vault itself.
+    const status = await host.gitStatus(space.scopeId).catch(() => undefined);
+    throw new VaultUnpublished(space, advice, detail, !!status && !status.remote);
+  }
+}
+export class VaultUnpublished extends Error {
+  /** GitHub has a repository of that name: said at its field. */
+  readonly taken: string;
+  constructor(
+    space: Space,
+    advice: string,
+    detail: string[],
+    readonly again: boolean,
+  ) {
+    const made = t(
+      `${kindWord(space)} は作成しましたが、GitHub への公開は完了していません。`,
+      `The ${kindWord(space)} was created, but publishing to GitHub did not finish.`,
+    );
+    const taken = refusedField(advice) === 'repository' ? advice : '';
+    super(taken ? made : [`${made}\n${advice}`, ...detail].join('\n\n'));
+    this.taken = taken;
+  }
+}
+
 /** Publishes a vault without a remote to a new GitHub repository. */
 export function PublishDialog({
   suggestion,
@@ -125,9 +171,18 @@ export function PublishDialog({
   onCancel: () => void;
 }) {
   const [value, setValue] = useState(() => initialPublish(suggestion));
-  const { busy, error, run } = useAction();
+  const { busy, error, setError, run } = useAction({
+    onError: (reason) => {
+      const text = errorText(reason);
+      const [advice] = text.split('\n\n');
+      if (refusedField(advice) === 'repository') fields.refuse('repository', advice);
+      else setError(text);
+    },
+  });
+  const fields = useFieldProblems({ repository: repositoryNameProblem(value.name) }, { busy });
   async function submit() {
-    await run(() => publish(value));
+    setError('');
+    if (fields.pass()) await run(() => publish(value));
   }
   return (
     <Dialog label={t('GitHub に公開', 'Publish to GitHub')} busy={busy} onClose={onCancel}>
@@ -140,7 +195,12 @@ export function PublishDialog({
         }}
       >
         <h2>{t('リポジトリを作成', 'Create repository')}</h2>
-        <PublishFields value={value} onChange={setValue} disabled={busy} />
+        <PublishFields
+          value={value}
+          name={fields.check('repository')}
+          onChange={setValue}
+          disabled={busy}
+        />
         {error && <ErrorMessage text={error} />}
         {busy && <p role="status">{t('GitHub に公開しています…', 'Publishing to GitHub…')}</p>}
         <div className="actions">
@@ -156,7 +216,7 @@ export function PublishDialog({
             variant="primary"
             size="md"
             label={t('作成して送信', 'Create and send')}
-            disabled={busy || !publishReady(value)}
+            disabled={busy || !value.owner}
           />
         </div>
       </form>

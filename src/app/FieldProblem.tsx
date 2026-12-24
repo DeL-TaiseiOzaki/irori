@@ -20,7 +20,8 @@ export function FieldProblem({ id, text }: { id: string; text: string }) {
   );
 }
 
-type Problems<Field extends string> = Partial<Record<Field, string>>;
+/** `null` while a value is still being checked: nothing is said of it yet. */
+type Problems<Field extends string> = Partial<Record<Field, string | null>>;
 
 /**
  * The one rule for what is wrong with a form's fields. `problems` is what is wrong with each
@@ -52,7 +53,9 @@ export function useFieldProblems<Field extends string>(
     setTold(new Set([...told, ...opened]));
   } else {
     // A value put right is no longer one that was left wrong.
-    const wrong = [...told].filter((field) => problems[field]);
+    const wrong = [...told].filter(
+      (field) => problems[field] !== '' && problems[field] !== undefined,
+    );
     if (wrong.length < told.size) setTold(new Set(wrong));
   }
   // What stops the form takes the focus to its field, with the words in view.
@@ -102,7 +105,18 @@ export function useFieldProblems<Field extends string>(
       setRefused({ field, text });
       seeking.current = true;
     },
-    /** A field changed otherwise than by typing in it: chosen, or emptied. */
+    /** A field changed otherwise than by typing in it. */
     changed,
+    /** A value chosen whole, in the folder dialog say: what is wrong with it is said at once. */
+    chosen(field: Field) {
+      changed(field);
+      setTold((all) => new Set(all).add(field));
+    },
+    /** The form asks for something else: nothing is said until it is answered. */
+    restart() {
+      typed.current.clear();
+      setTold(new Set());
+      setRefused(undefined);
+    },
   };
 }

@@ -142,10 +142,31 @@ test('the form for a clone or a new vault can tell which of its fields the host 
     f.service.clone({ url: 'https://example.invalid/octo/kb.git', parent: f.base, name: 'kb' }),
     'url',
   );
+  // A parent folder that is not there, or that nothing can be written in.
+  await refuses(
+    f.service.create({ parent: path.join(f.base, 'nowhere'), folder: 'inside' }),
+    'parent',
+  );
+  const locked = path.join(f.base, 'Locked');
+  await mkdir(locked, { mode: 0o500 });
+  if (process.getuid?.() !== 0 && process.platform !== 'win32')
+    await assert.rejects(f.service.create({ parent: locked, folder: 'inside' }), (error: Error) => {
+      assert.equal(refusedField(error.message), 'parent');
+      assert.match(error.message, /書き込めません/);
+      return true;
+    });
+  // A folder that is a vault already, or that a vault's contents hold or would hold.
+  await refuses(f.files.register(root, 'Again', 'personal'), 'folder');
+  await refuses(f.files.register(drive, 'Materials', 'personal'), 'folder');
+  const outer = path.join(f.base, 'Outer');
+  await mkdir(path.join(outer, 'contents'), { recursive: true });
+  await symlink(f.base, path.join(outer, 'contents', 'everything'));
+  await refuses(f.files.register(outer, 'Outer', 'personal'), 'folder');
   // In either language, and nothing else is taken for a field's.
   setLanguage('en');
   t.after(() => setLanguage('ja'));
   await refuses(f.service.create({ parent: f.base, folder: 'New KB' }), 'name');
+  await refuses(f.files.register(root, 'Again', 'personal'), 'folder');
   assert.equal(refusedField('Another operation is running.'), undefined);
 });
 

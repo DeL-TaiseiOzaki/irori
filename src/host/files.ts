@@ -85,6 +85,7 @@ import {
   type NamedLayer,
 } from '../domain/layers';
 import { frontmatterBlock } from '../domain/bundle';
+import { missingValue } from '../domain/git';
 import { t } from '../domain/i18n';
 import { unavailableText } from '../domain/unavailable-vaults';
 import {
@@ -163,6 +164,16 @@ function declarationJson(text: string): unknown {
     );
   }
 }
+/** A folder that is a vault already, or that another vault or its contents take in. */
+class VaultOverlap extends Error {}
+/** A vault's own contents, as declared, take in the folder of another vault. */
+const vaultInContents = () =>
+  new VaultOverlap(
+    t(
+      'このフォルダの Contents の中に別の vault があります。',
+      'Another vault is inside the Contents of this folder.',
+    ),
+  );
 /** Why a listed vault's folder could not be opened. */
 function unavailableProblem(error: unknown): UnavailableVault['problem'] {
   const { code, path: where } = error as NodeJS.ErrnoException;
@@ -171,8 +182,7 @@ function unavailableProblem(error: unknown): UnavailableVault['problem'] {
   if (code === 'EACCES' || code === 'EPERM') return 'access';
   if (error instanceof UnreadableDeclaration) return 'unreadable';
   if (error instanceof IdentityChanged) return 'identity';
-  if (error instanceof Error && /already registered|inside contents/.test(error.message))
-    return 'overlap';
+  if (error instanceof VaultOverlap) return 'overlap';
   return 'other';
 }
 export const hash = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
@@ -583,12 +593,17 @@ export class FileService {
     };
     for (const s of this.spaces) {
       if (s.root === candidate.root || s.scopeId === candidate.scopeId)
-        throw Error('This space or identity is already registered');
-      if (
-        (await contentsOf(s)).some((c) => within(c, candidate.root)) ||
-        (await contentsOf(candidate)).some((c) => within(c, s.root))
-      )
-        throw Error('A space cannot be registered inside contents (including aliases)');
+        throw new VaultOverlap(
+          t('この vault はすでに登録されています。', 'This vault is already registered.'),
+        );
+      if ((await contentsOf(s)).some((c) => within(c, candidate.root)))
+        throw new VaultOverlap(
+          t(
+            '別の vault の Contents の中にあるフォルダは vault にできません。',
+            "A folder inside another vault's Contents cannot be a vault.",
+          ),
+        );
+      if ((await contentsOf(candidate)).some((c) => within(c, s.root))) throw vaultInContents();
     }
   }
   /**
@@ -605,7 +620,7 @@ export class FileService {
     return this.queue.run(async () => {
       if (layers && !layers.length) throw Error(noNamedLayer());
       root = await fs.realpath(root);
-      if (!(await fs.stat(root)).isDirectory()) throw Error('Choose a KB directory');
+      if (!(await fs.stat(root)).isDirectory()) throw Error(missingValue('folder'));
       let s: Space;
       let fresh = false;
       try {
@@ -796,7 +811,7 @@ export class FileService {
       const others = this.spaces.filter((other) => other.scopeId !== id);
       const contents = await this.contentsPaths(next);
       if (others.some((other) => contents.some((c) => within(c, other.root))))
-        throw Error('A space cannot be registered inside contents (including aliases)');
+        throw vaultInContents();
       // Remove our links while their old roots are still declared. Folders renamed
       // on another device stay disconnected until this device reconnects (ADR 024).
       const removed = s.contents.filter((root) => !next.contents.includes(root));
@@ -1152,7 +1167,7 @@ export class FileService {
           (other) => other.scopeId !== id && contents.some((c) => within(c, other.root)),
         )
       )
-        throw Error('A space cannot be registered inside contents (including aliases)');
+        throw vaultInContents();
       await writeFileAtomic(meta, JSON.stringify(raw, null, 2) + '\n');
       this.spaces = this.spaces.map((item) => (item.scopeId === id ? space : item));
       this.registrationsChanged();

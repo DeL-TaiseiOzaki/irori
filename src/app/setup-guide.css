@@ -269,6 +269,11 @@
 .setup-location > :not(code) {
   flex: none;
 }
+.setup-place {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1-5);
+}
 .setup-publish {
   display: flex;
   flex-direction: column;
@@ -293,6 +298,9 @@
 }
 .setup-publish .github-publish :is(input, select) {
   margin: 0;
+}
+.setup-publish .github-publish .field-problem {
+  grid-column: 2;
 }
 .setup-more summary {
   cursor: pointer;
