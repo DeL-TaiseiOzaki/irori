@@ -445,9 +445,25 @@ try {
     await expect(notice).toHaveText(line);
     await expect(fold).toHaveAttribute('aria-expanded', open);
   }
-  // The notice goes with the selection, and the properties stay folded for the next page.
+  // The notice goes with the selection: into the text, and out of it into a field.
   await editor.click();
   await expect(notice).toHaveText('');
+  await goTo('ZEBRA', 3);
+  await expect(notice).toHaveText('6 行目の一致箇所を選択しました。');
+  await properties.getByLabel('owner', { exact: true }).click();
+  await expect(notice).toHaveText('');
+  for (const leave of [
+    () => properties.getByLabel('タイトル').click(),
+    () => page.keyboard.press('ControlOrMeta+f'),
+    () => page.keyboard.press('Shift+Tab'),
+  ]) {
+    await goTo('縞', 1);
+    await expect(notice).toHaveText('9 行目の一致箇所を選択しました。');
+    await leave();
+    await expect(notice).toHaveText('');
+    await page.keyboard.press('Escape');
+  }
+  // They stay folded for the next page.
   await page.getByRole('button', { name: 'plain', exact: true }).click();
   await expect(editor).toContainText('宣言のないページ');
   await expect(fold).toHaveAttribute('aria-expanded', 'false');

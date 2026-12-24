@@ -1401,6 +1401,11 @@ export function Editor({
         ref={root}
         data-testid="document-editor"
         data-editor-assistance={assistance ? 'on' : 'off'}
+        // What a jump selected is on show while the focus is here: another field takes it away.
+        // The window losing the focus leaves it on the page.
+        onBlur={({ currentTarget, relatedTarget }) =>
+          !currentTarget.contains(relatedTarget ?? document.activeElement) && onJumpLeft?.()
+        }
       />
       {zoomed && (
         <Dialog
