@@ -38,14 +38,7 @@ Your notes are always ordinary Markdown files in your own folder. The agents use
 
 ## Download
 
-Get the installer from the **[download site](https://del-taiseiozaki.github.io/irori/)**.
-
-| Platform | File |
-| --- | --- |
-| **Windows 11** (x64) | Installer `.exe` |
-| **macOS** (Apple silicon) | Disk image `.dmg` |
-
-To install without a security prompt, run one line instead. It fetches the same file and installs it only if its SHA-256 matches.
+Run one line to install irori without a security prompt and open it. It fetches the published file and installs it only if its SHA-256 matches.
 
 ```powershell
 # Windows (PowerShell)
@@ -56,6 +49,13 @@ irm https://irori-ai.com/install.ps1 | iex
 # Mac (Terminal)
 curl -fsSL https://irori-ai.com/install.sh | sh
 ```
+
+You can also get the same files from the **[download site](https://irori-ai.com/#download)**.
+
+| Platform | File |
+| --- | --- |
+| **Windows 11** (x64) | Installer `.exe` |
+| **macOS** (Apple silicon) | Disk image `.dmg` |
 
 - irori is a **testing preview** without a distribution signature, so the system asks about a browser download.
   - Windows warns that the publisher cannot be verified.

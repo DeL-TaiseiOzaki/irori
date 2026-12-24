@@ -85,6 +85,50 @@ try {
   // The scripts the commands fetch are part of the same build and name the same release.
   for (const [name, source] of Object.entries(installScripts(release)))
     assert.equal(await fetch(`${url}${name}`).then((response) => response.text()), source, name);
+  // The command leads: above the downloads for everyone, and in the hero for the visitor's own
+  // system, whose installer the hero otherwise only links.
+  const top = (selector: string) =>
+    page.locator(selector).evaluate((element) => element.getBoundingClientRect().top);
+  assert((await top('#install-commands')) < (await top('#downloads')));
+  assert.equal(await page.locator('#hero-install').isVisible(), false);
+  const ownAgent = await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0].webContents.getUserAgent(),
+  );
+  const shell = app;
+  const visitAs = async (agent: string) => {
+    await shell.evaluate(({ BrowserWindow }, value) => {
+      BrowserWindow.getAllWindows()[0].webContents.setUserAgent(value);
+    }, agent);
+    await page.goto(url);
+    await page.locator('.download-card').last().waitFor();
+  };
+  for (const [platform, agent, terminal, script] of [
+    ['windows-x64', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'PowerShell', 'install.ps1'],
+    ['macos-arm64', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 'Terminal', 'install.sh'],
+  ] as const) {
+    await visitAs(agent);
+    const hero = page.locator('#hero-install');
+    assert(await hero.isVisible(), platform);
+    assert.equal(await hero.locator('.command').getAttribute('data-platform'), platform);
+    assert((await hero.locator('code').innerText()).includes(`https://irori-ai.com/${script}`));
+    assert.match(await hero.locator('p').innerText(), new RegExp(`into ${terminal}\\.`));
+    assert.equal(
+      await page.locator('#hero-download').getAttribute('href'),
+      release.downloads[platform]!.url,
+    );
+    const copy = hero.getByRole('button', { name: /^Copy the/ });
+    await copy.click();
+    await page.waitForFunction(() =>
+      /^(Copied|Selected)$/.test(document.querySelector('#hero-install button')!.textContent!),
+    );
+    await mkdir('test-results', { recursive: true });
+    await page.screenshot({ path: `test-results/irori-website-${platform}.png` });
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await page.screenshot({ path: `test-results/irori-website-${platform}-mobile.png` });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
+  await visitAs(ownAgent);
   // No platform is detected in the harness, so the hero link stays on the page.
   await page.getByRole('link', { name: 'Download irori', exact: true }).click();
   await page.waitForURL('**/#download');
