@@ -203,7 +203,10 @@ try {
   await mobile.getByRole('button', { name: '送信', exact: true }).click();
   await expect(mobile.locator('.msg.user')).toHaveText(['dialog from the phone']);
   const permission = mobile.getByRole('form', { name: '許可の要求' });
-  await expect(permission).toContainText('Fixture confirmation');
+  // Its words name the command, which installed clients show without the details.
+  await expect(permission.locator('.request-title')).toHaveText(
+    /^Fixture confirmation\s+rm -rf data$/,
+  );
   await expect(mobile.getByRole('button', { name: '停止', exact: true })).toBeVisible();
   await thumbSized(mobile.getByRole('button', { name: '停止', exact: true }));
   await thumbSized(send);

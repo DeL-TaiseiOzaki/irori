@@ -332,9 +332,9 @@ const launchedTasks = (details?: string) => {
 /**
  * A step and its result as the log shows them. A Codex item, also from records made
  * before its steps were named, reads as Claude Code's would, with its command, output
- * and exit code as text; so does an Antigravity CLI tool, with its output or error, and a
- * Claude Code tool irori knows. Any other is shown as it came. A step failed when its result says so: the
- * CLI's error (`outcome`), or, for Codex, how the item ended.
+ * and exit code as text; so does an Antigravity CLI tool, with its output or error, and
+ * a Claude Code tool irori knows. Any other is shown as it came. A step failed when its
+ * result says so: the CLI's error (`outcome`), or, for Codex, how the item ended.
  */
 export function stepView(event: AgentEvent, result?: AgentEvent): StepView {
   // A result-only step is its own outcome.
