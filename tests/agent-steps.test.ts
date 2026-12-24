@@ -41,6 +41,18 @@ test('Codex steps are named as Claude Code names its tools', () => {
     codexStepName({ type: 'fileChange', changes: [{ path: 'a.md', kind: { type: 'add' } }] }),
     'Write',
   );
+  const removed = { path: '/v/a.md', kind: { type: 'delete' }, diff: '# A\n' };
+  const moved = { path: '/v/b.md', kind: { type: 'update', move_path: '/v/old/b.md' }, diff: '' };
+  assert.equal(codexStepName({ type: 'fileChange', changes: [removed] }), 'Delete');
+  // Not only deletions: an edit, which says opened what it did to each file.
+  assert.equal(codexStepName({ type: 'fileChange', changes: [removed, moved] }), 'Edit');
+  const change = (changes: object[]) =>
+    stepView(tool({ details: JSON.stringify({ type: 'fileChange', id: 'f', changes }) }));
+  assert.equal(change([removed]).verb, 'Delete');
+  assert.match(
+    change([removed, moved, { path: '/v/c.md', kind: 'update' }]).call!,
+    /^(削除|Delete): \/v\/a\.md\n(移動|Move): \/v\/b\.md → \/v\/old\/b\.md\n\/v\/c\.md$/,
+  );
   assert.equal(
     codexStepName({ type: 'mcpToolCall', server: 'irori', tool: 'search' }),
     'mcp__irori__search',

@@ -158,10 +158,9 @@ export function codexStepName(item: Item): string | undefined {
     case 'commandExecution':
       return 'Bash';
     case 'fileChange': {
-      const changes = items(item.changes);
-      return changes.length && changes.every((change) => kindOf(change) === 'add')
-        ? 'Write'
-        : 'Edit';
+      const kinds = new Set(items(item.changes).map(kindOf));
+      if (kinds.size > 1) return 'Edit';
+      return kinds.has('add') ? 'Write' : kinds.has('delete') ? 'Delete' : 'Edit';
     }
     case 'mcpToolCall': {
       const server = text(item.server);
