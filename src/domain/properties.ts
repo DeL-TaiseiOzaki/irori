@@ -174,6 +174,19 @@ export function parseProperties(yaml: string | undefined): ParsedProperties {
   }
 }
 
+/** The top-level entry that holds a place in the YAML: its key, and where its value stands. */
+export function propertyAt(yaml: string, offset: number) {
+  const { contents, errors } = read(yaml);
+  if (errors.length || !isMap(contents)) return undefined;
+  for (const pair of contents.items) {
+    const key = pair.key as YamlNode;
+    const [from, to] = ((pair.value as YamlNode | null) ?? key).range!;
+    if (key.range![0] <= offset && offset < to)
+      return { key: String(isScalar(key) ? key.value : key), from, to };
+  }
+  return undefined;
+}
+
 const plainTypes = new Set(['PLAIN', 'QUOTE_DOUBLE', 'QUOTE_SINGLE']);
 
 /** One scalar on one line, in the given quoting style where YAML allows it. */

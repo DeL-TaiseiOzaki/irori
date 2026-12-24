@@ -5531,7 +5531,10 @@ function App() {
                                         !!docSpace &&
                                         isPropertyPage(docSpace, doc.path)
                                       }
-                                      properties={propertiesRead.data}
+                                      properties={
+                                        propertiesRead.data ??
+                                        (propertiesRead.error ? null : undefined)
+                                      }
                                       scopeId={doc.scopeId}
                                       text={buffer}
                                       mode={mode}

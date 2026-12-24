@@ -22,7 +22,7 @@ export interface SourceNode {
   children?: SourceNode[];
 }
 
-function occurrences(text: string, query: string) {
+export function occurrences(text: string, query: string) {
   const found: number[] = [];
   if (!query) return found;
   const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');

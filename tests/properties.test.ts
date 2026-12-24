@@ -8,6 +8,7 @@ import {
   frontmatterHead,
   newPageText,
   parseProperties,
+  propertyAt,
   propertyDeclaration,
   requiredKeys,
   setProperty,
@@ -271,4 +272,22 @@ test('A new page of a type starts with the keys that type requires', () => {
     splitPage(newPageText(declaration, 'journal', 'Day', undefined, at)).yaml,
   );
   assert.deepEqual(unnamed.keys, ['type', 'title', 'description']);
+});
+
+test('A place in the YAML belongs to the entry it stands in, and a comment to none', () => {
+  const yaml =
+    'title: "A plan: v2"   # a note\n# about the tags\ntags:\n  - one\n  - two\nempty:\nby: { id: x, at: 1 }\n';
+  const at = (text: string) => {
+    const found = propertyAt(yaml, yaml.indexOf(text));
+    return found && [found.key, yaml.slice(found.from, found.to).trim()];
+  };
+  assert.deepEqual(at('title'), ['title', '"A plan: v2"']);
+  assert.deepEqual(at('v2'), ['title', '"A plan: v2"']);
+  assert.equal(at('a note'), undefined);
+  assert.equal(at('about the tags'), undefined);
+  assert.deepEqual(at('two'), ['tags', '- one\n  - two']);
+  assert.equal(at('empty')?.[0], 'empty');
+  assert.deepEqual(at('id: x'), ['by', '{ id: x, at: 1 }']);
+  assert.equal(propertyAt('title: [unclosed', 3), undefined);
+  assert.equal(propertyAt('', 0), undefined);
 });

@@ -7,6 +7,11 @@
   color: var(--ink);
   font-family: var(--font-ui);
 }
+/* What is selected here is where the person is, as in the text below. */
+.page-properties ::selection {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--act-ink) 45%, transparent);
+}
 .page-properties + .document-editor {
   padding-top: 0;
 }

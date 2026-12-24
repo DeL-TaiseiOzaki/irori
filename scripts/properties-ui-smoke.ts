@@ -408,9 +408,53 @@ try {
     properties.getByRole('button', { name: `${longTag} を外す`, exact: true }),
   ).toBeInViewport();
 
+  // A search result in the frontmatter is selected in its property, which opens for it when
+  // the properties are folded; a value shown in another form is marked by its name.
+  await writeFile(
+    path.join(plainRoot, 'found.md'),
+    '---\ntitle: 縞の ZEBRA\n# The ZEBRA note\nowner: two ZEBRA words, ZEBRA\ndue: 2026-08-01\ntags: [idea, zebra]\n---\n\n# 縞\n',
+  );
+  await fold.click();
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  const search = page.getByRole('dialog', { name: 'KB内を検索', exact: true });
+  const marked = () =>
+    page.evaluate(() => {
+      const field = document.activeElement;
+      const inField = field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement;
+      return inField
+        ? `${field.getAttribute('aria-label')}: ${field.value.slice(field.selectionStart!, field.selectionEnd!)}`
+        : String(getSelection());
+    });
+  const notice = page.getByRole('contentinfo').getByRole('status');
+  const goTo = async (query: string, index: number) => {
+    await page.keyboard.press('ControlOrMeta+k');
+    await search.getByRole('combobox').fill(query);
+    await page.keyboard.press('Enter');
+    await search.getByRole('option').nth(index).click();
+    await expect(search).toHaveCount(0);
+  };
+  for (const [query, index, selection, line, open] of [
+    ['ZEBRA', 0, 'タイトル: ZEBRA', '2 行目の一致箇所を選択しました。', 'false'],
+    ['ZEBRA', 1, 'frontmatter（YAML）: ZEBRA', '3 行目の一致箇所を選択しました。', 'true'],
+    ['ZEBRA', 2, 'owner: ZEBRA', '4 行目の一致箇所を選択しました。', 'true'],
+    ['ZEBRA', 3, 'zebra', '6 行目の一致箇所を選択しました。', 'true'],
+    ['2026-08', 0, 'due', '5 行目に移動しました。', 'true'],
+  ] as const) {
+    await goTo(query, index);
+    await expect.poll(marked).toBe(selection);
+    await expect(notice).toHaveText(line);
+    await expect(fold).toHaveAttribute('aria-expanded', open);
+  }
+  // The notice goes with the selection, and the properties stay folded for the next page.
+  await editor.click();
+  await expect(notice).toHaveText('');
+  await page.getByRole('button', { name: 'plain', exact: true }).click();
+  await expect(editor).toContainText('宣言のないページ');
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+
   if (errors.length) throw Error(`Renderer errors: ${errors.join('\n')}`);
   console.log(
-    'Properties UI smoke passed: declared properties shown above the body, a select and a tag written in place with the person named as the last change, the raw YAML view, folding kept across pages, a plain index, a relation picked from the declared names and pages, a page given frontmatter, a new page started from a type, a body edit that keeps the blank line under the frontmatter, broken frontmatter left untouched, and tags entered one by one without a declaration.',
+    'Properties UI smoke passed: declared properties shown above the body, a select and a tag written in place with the person named as the last change, the raw YAML view, folding kept across pages, a plain index, a relation picked from the declared names and pages, a page given frontmatter, a new page started from a type, a body edit that keeps the blank line under the frontmatter, broken frontmatter left untouched, tags entered one by one without a declaration, and search results selected in their properties.',
   );
 } finally {
   await app.close();

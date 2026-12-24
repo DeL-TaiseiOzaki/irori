@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useImperativeHandle,
-  useRef,
-  useState,
-  type ComponentProps,
-  type Ref,
-} from 'react';
+import { useImperativeHandle, useRef, useState, type ComponentProps, type Ref } from 'react';
 import { flushSync } from 'react-dom';
 import { Editor, type EditorHandle } from '../editor/Editor';
 import {
@@ -58,6 +51,7 @@ export function PageEditor({
   ref?: Ref<PageEditorHandle>;
   /** Whether this file is a knowledge page that shows properties. */
   page: boolean;
+  /** Undefined while they are read. */
   properties: Declared | null | undefined;
   /** The knowledge base the page is in, for picking what a relation points at. */
   scopeId?: string;
@@ -76,6 +70,8 @@ export function PageEditor({
   change.current = onChange;
   const headLines = () => head.current.split('\n').length - 1;
   const inHead = !!searchTarget && split && searchTarget.line <= headLines();
+  // While the properties show a search result, what is selected there keeps the focus.
+  const headShown = useRef(inHead);
 
   const whole = () => {
     const body = inner.current?.getText() ?? (split ? initial.current.body : text);
@@ -100,7 +96,7 @@ export function PageEditor({
       reveal: (quote, line) =>
         inner.current?.reveal(quote, line && line > headLines() ? line - headLines() : undefined) ??
         false,
-      focus: (atEnd) => inner.current?.focus(atEnd) ?? false,
+      focus: (atEnd) => headShown.current || (inner.current?.focus(atEnd) ?? false),
       take: (text) => {
         if (!inner.current) return false;
         const parts = pageParts(text);
@@ -134,10 +130,6 @@ export function PageEditor({
     }),
     [page, mode, readOnly, split],
   );
-  // A search hit inside the frontmatter is on show in the properties above.
-  useEffect(() => {
-    if (inHead) onSearchResult?.('selected');
-  }, []);
 
   const editor = (
     <Editor
@@ -170,6 +162,16 @@ export function PageEditor({
         scopeId={scopeId}
         path={filename}
         onChange={setHeadYaml}
+        // A result in the frontmatter is shown there; its YAML starts at the second line.
+        searchTarget={inHead ? { ...searchTarget, line: searchTarget.line - 1 } : undefined}
+        onSearchResult={(shown) => {
+          headShown.current = !!shown;
+          onSearchResult?.(shown);
+        }}
+        onJumpLeft={() => {
+          headShown.current = false;
+          rest.onJumpLeft?.();
+        }}
       />
       {editor}
     </>
