@@ -153,7 +153,8 @@ try {
   await expect(review).toContainText('変更はありません。');
   // What an agent writes to a saved note comes in around the cursor, in the page and in the
   // source: the line being written keeps its place, the next words land in it and on disk,
-  // undo takes back only them, and the agent's lines stay in the agent's own style.
+  // undo takes back only what the person typed, and the agent's lines stay in the agent's
+  // own style.
   const agents = () => readFile(agentNote, 'utf8');
   const beside = async (view: Locator, line: string, before: string, lines: string) => {
     await view.getByText(line, { exact: true }).click();
@@ -170,13 +171,15 @@ try {
     await expect.poll(agents).toBe(theirs.replace(`${line} Saved.`, `${line} Saved. Next.`));
     await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(agents).toBe(theirs);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(agents).toBe(theirs.replace(' Saved.', ''));
   };
   await open('agent');
   await beside(rich, 'Paragraph 40.', 'Paragraph 30.', '***\n\n* By the agent\n* in its style');
   // While an input method holds text open, the version waits for its end.
   const ime = await page.context().newCDPSession(page);
   await ime.send('Input.imeSetComposition', { text: 'か', selectionStart: 1, selectionEnd: 1 });
-  await expect.poll(agents).toContain('Paragraph 40. Saved.か\n');
+  await expect.poll(agents).toContain('Paragraph 40.か\n');
   await writeFile(agentNote, `${await agents()}\nWritten meanwhile.\n`);
   await page.waitForTimeout(600);
   await expect(rich).not.toContainText('Written meanwhile.');
