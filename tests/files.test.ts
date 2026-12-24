@@ -76,19 +76,20 @@ test('Ownership precedes classification; nested declared scope and contents alia
     'contents/drive/table.csv',
   ])
     assert.equal(classify(parent, p), 'contents');
+  const insideContents = /Contents の中にあるフォルダは|inside another vault's Contents/;
   const cloud = path.join(base, 'selected folder');
   await mkdir(cloud);
   await mkdir(path.join(parent.root, 'contents'));
   await symlink(cloud, path.join(parent.root, 'contents', 'drive'), 'dir');
-  await assert.rejects(files.register(cloud, 'Cloud', 'team'), /contents/);
+  await assert.rejects(files.register(cloud, 'Cloud', 'team'), insideContents);
   await mkdir(path.join(cloud, 'nested'));
   await assert.rejects(
     files.register(path.join(cloud, 'nested'), 'Cloud nested', 'organization'),
-    /contents/,
+    insideContents,
   );
   const alias = path.join(base, 'alias');
   await symlink(path.join(parent.root, 'contents'), alias, 'dir');
-  await assert.rejects(files.register(alias, 'Alias', 'team'), /contents/);
+  await assert.rejects(files.register(alias, 'Alias', 'team'), insideContents);
   await assert.rejects(files.resolve(parent.scopeId, '../selected folder'), /Path|Invalid|パス/);
 });
 test('Registering an ancestor cannot retroactively place a registered space under contents', async (t) => {
@@ -96,7 +97,10 @@ test('Registering an ancestor cannot retroactively place a registered space unde
   const root = path.join(base, 'parent');
   await mkdir(path.join(root, 'contents'), { recursive: true });
   await add(path.join(root, 'contents'), files, 'child');
-  await assert.rejects(files.register(root, 'Parent', 'personal'), /contents/);
+  await assert.rejects(
+    files.register(root, 'Parent', 'personal'),
+    /Contents の中に別の vault|Another vault is inside the Contents/,
+  );
 });
 test('No-op preserves BOM, CRLF, Japanese, frontmatter and unknown syntax; dirty conflict preserves both versions', async (t) => {
   const { base, files } = await fixture(t);
