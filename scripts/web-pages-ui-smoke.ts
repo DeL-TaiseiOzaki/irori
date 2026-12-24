@@ -326,9 +326,34 @@ try {
     .poll(() => inPage('/me', 'document.body.innerText').catch(() => ''))
     .toBe('signed out');
 
+  // Of more pages than the strip holds, the tab on show is whole in it, however it came up.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
+  await page.getByRole('button', { name: 'エージェント', exact: true }).first().click();
+  await expect(page.locator('.agent-dock')).toBeVisible();
+  const strip = pane.getByRole('tablist', { name: '開いているページ' });
+  const inStrip = () =>
+    strip.evaluate((list) => {
+      const box = list.getBoundingClientRect();
+      const tab = list.querySelector('[aria-selected="true"]')!.parentElement!;
+      const { left, right } = tab.getBoundingClientRect();
+      const place = [...list.children].indexOf(tab) + 1;
+      return `${place}: ${left >= box.left - 1 && right <= box.right + 1 ? 'in view' : 'out of view'}`;
+    });
+  for (let number = 2; number <= 8; number++) {
+    await pane.getByRole('button', { name: '新しいページ', exact: true }).click();
+    await address.fill(`${home}/page-${number}-with-a-long-title`);
+    await address.press('Enter');
+    await expect.poll(inStrip).toBe(`${number}: in view`);
+  }
+  expect(await strip.evaluate((list) => list.scrollWidth > list.clientWidth)).toBe(true);
+  await strip.getByRole('tab').first().click();
+  await expect.poll(inStrip).toBe('1: in view');
+  await strip.getByRole('tab').last().click();
+  await expect.poll(inStrip).toBe('8: in view');
+
   expect(errors).toEqual([]);
   console.log(
-    'Web pages UI passed: a page on the vault stage and in irori mode without loading again, its text, selection, picture and address placed in the vault agent’s and the irori agent’s box, no bridge and no other scheme in the page, new tabs and a sign-in window named by its site, menus over the page, reload and close keys kept to the page, a failed load, no page element in an HTML preview, and the pages and sign-in back after a restart until signed out. Local server only.',
+    'Web pages UI passed: a page on the vault stage and in irori mode without loading again, its text, selection, picture and address placed in the vault agent’s and the irori agent’s box, no bridge and no other scheme in the page, new tabs and a sign-in window named by its site, menus over the page, reload and close keys kept to the page, a failed load, no page element in an HTML preview, and the pages and sign-in back after a restart until signed out, and the tab on show in view among eight. Local server only.',
   );
 } finally {
   await app.close().catch(() => {});
