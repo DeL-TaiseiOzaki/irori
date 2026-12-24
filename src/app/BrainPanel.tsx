@@ -80,7 +80,8 @@ function RenameField({
   entry: Entry;
   layer: Layer;
   rename: (entry: Entry, name: string) => Promise<void>;
-  onDone: () => void;
+  /** Hears the entry's path when the field still has the focus, for its row to take. */
+  onDone: (path?: string) => void;
 }) {
   const note = layer !== 'schema' && !entry.directory && /\.md$/i.test(entry.name);
   const shown = note ? entry.name.replace(/\.md$/i, '') : entry.name;
@@ -103,10 +104,10 @@ function RenameField({
   const typed = value.trim();
   const name = note && !/\.md$/i.test(typed) ? `${typed}.md` : typed;
   const problem = typed && name !== entry.name ? entryNameError(name) : undefined;
-  const finish = () => {
+  const finish = (path = entry.path) => {
     if (done.current) return;
     done.current = true;
-    onDone();
+    onDone(document.activeElement === input.current ? path : undefined);
   };
   async function commit() {
     if (busy || done.current) return;
@@ -115,7 +116,8 @@ function RenameField({
     setBusy(true);
     try {
       await rename(entry, name);
-      finish();
+      const folder = parentPath(entry.path);
+      finish(folder ? `${folder}/${name}` : name);
     } catch (reason) {
       setError(errorText(reason));
       setBusy(false);
@@ -315,6 +317,17 @@ export function Tree({
     entry.directory ? (editable(entry) ? entry.path : undefined) : writable ? directory : undefined;
   // The row whose name is being edited.
   const [renaming, setRenaming] = useState<string>();
+  // The row that takes the focus of its name field, once it is listed.
+  const renamed = useRef<string>(undefined);
+  useEffect(() => {
+    if (!renamed.current) return;
+    const row = tree.current?.querySelector<HTMLElement>(
+      `button[data-entry="${CSS.escape(renamed.current)}"]`,
+    );
+    if (!row) return;
+    renamed.current = undefined;
+    if (document.activeElement === document.body) row.focus();
+  });
   const accepts = (event: DragEvent) => {
     const types = event.dataTransfer.types;
     if (types.includes(entryDrag))
@@ -532,7 +545,10 @@ export function Tree({
                     entry={entry}
                     layer={entry.layer}
                     rename={explorer!.rename!}
-                    onDone={() => setRenaming(undefined)}
+                    onDone={(path) => {
+                      renamed.current = path;
+                      setRenaming(undefined);
+                    }}
                   />
                 </div>
               ) : (
