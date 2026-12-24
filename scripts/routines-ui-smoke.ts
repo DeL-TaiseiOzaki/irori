@@ -210,7 +210,8 @@ try {
   expect(existsSync(path.join(routines, 'broken'))).toBe(false);
 
   // A new routine is made from a form of its steps, which says what still stops it.
-  await page.getByRole('button', { name: '新しいルーティン', exact: true }).click();
+  const newRoutine = page.getByRole('button', { name: '新しいルーティン', exact: true });
+  await newRoutine.click();
   const create = page.getByRole('dialog', { name: '新しいルーティン' });
   const routineName = create.getByRole('textbox', { name: '名前' });
   const location = create.getByRole('combobox', { name: '置き場所' });
@@ -220,6 +221,11 @@ try {
   await expect(routineName).toBeFocused();
   await location.focus();
   await expect(create).not.toContainText('ありません');
+  // Closed, it returns the person to the button that opened it.
+  await page.keyboard.press('Escape');
+  await expect(create).toHaveCount(0);
+  await expect(newRoutine).toBeFocused();
+  await page.keyboard.press('Enter');
   await routineName.fill('Daily mail');
   const first = create.getByRole('listitem', { name: 'ステップ 1' });
   await first.getByRole('button', { name: 'ステップ 1を削除' }).press('Enter');

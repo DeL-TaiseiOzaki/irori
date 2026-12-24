@@ -407,6 +407,11 @@ body {
   max-width: calc(100vw - 48px);
   max-height: calc(100vh - 48px);
 }
+/* React's autoFocus runs before the dialog opens. A field that took the focus then would
+   pass for what opened the dialog, and closing it would have nowhere to return the focus. */
+.modal-dialog:not([open]) {
+  visibility: hidden;
+}
 .modal {
   /* The form inside a dialog: Astryx's surface is under it. */
   color: var(--ink);
