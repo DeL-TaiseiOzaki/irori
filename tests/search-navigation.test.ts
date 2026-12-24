@@ -11,6 +11,7 @@ import {
   nearest,
   positionsOf,
   richMatch,
+  lineIn,
   sourceMatch,
   type SearchTarget,
   type SourceNode,
@@ -123,6 +124,16 @@ test('search navigation spans inline formatting, and only a stale match lands no
   assert.equal(sourceMatch('needle replaced', target), null);
   assert.equal(sourceMatch(source, { ...target, line: 10 }), null);
   assert.equal(land('needle replaced', target), null);
+});
+test('a line of the file is found where the open note has it', () => {
+  const file = '# Added\n\nsame\n\nneedle\n\nsame\n';
+  const open = 'needle\n\nmine\n\nsame\n\nsame\n';
+  assert.equal(lineIn(open, file, 5), 1);
+  // Of lines that read the same, the nearest; a line only the file has keeps its number.
+  assert.equal(lineIn(open, file, 7), 7);
+  assert.equal(lineIn(open, file, 3), 5);
+  assert.equal(lineIn(open, file, 1), 1);
+  assert.equal(lineIn(open, file, 99), 99);
 });
 test('Unicode case folding does not shift source or editor offsets', () => {
   const text = 'İ needle';

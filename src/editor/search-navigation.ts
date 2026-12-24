@@ -51,6 +51,14 @@ export function sourceMatch(text: string, target: SearchTarget) {
   return { from, to: from + target.query.length };
 }
 
+/** Where a line of a file as read stands in `text`, a version of it: the nearest that reads the same. */
+export function lineIn(text: string, file: string, line: number) {
+  const words = file.split('\n')[line - 1];
+  const same = text.split('\n').flatMap((value, index) => (value === words ? [index + 1] : []));
+  same.sort((a, b) => Math.abs(a - line) - Math.abs(b - line));
+  return same[0] ?? line;
+}
+
 /** A piece reads as the text it stands for, so a quote matches the source; another inline leaf as one mark. */
 export const leafText = (node: Node) =>
   node.type.name === 'irori_inline' ? String(node.attrs.value) : '\ufffc';

@@ -69,7 +69,12 @@ import {
   type EntrySpace,
   type Explorer,
 } from './EntryActions';
-import { lineTarget, type SearchShown, type SearchTarget } from '../editor/search-navigation';
+import {
+  lineIn,
+  lineTarget,
+  type SearchShown,
+  type SearchTarget,
+} from '../editor/search-navigation';
 import type { PreviewTarget } from './StagePreview';
 import type { PathTarget } from '../domain/path-links';
 import type { PathOpener } from './path-links';
@@ -304,6 +309,8 @@ const closingSaveLimit = 10_000;
  * path in an agent's reply at a whole line; the notice says which.
  */
 type Navigation = SearchTarget & { link?: boolean; pointed?: boolean };
+/** A place in a file, or how to work it out from the file as read. */
+type Jump = Navigation | ((doc: Document) => Navigation | undefined);
 function navigationNotice(target: Navigation, shown: SearchShown | undefined) {
   const { line } = target;
   if (shown === 'reached') return t(`${line} 行目に移動しました。`, `Moved to line ${line}.`);
@@ -1845,8 +1852,25 @@ function App() {
   function show(next: Document, navigation?: Navigation, column?: string) {
     opening.current++;
     load(next, navigation, column);
+    showNote();
+  }
+  /** Brings the note the editor holds on show, from any other page, with what it asks. */
+  function showNote() {
     goToLevel('brain');
     showPage('note');
+  }
+  /** Goes to a place in that note: in the words the editor has, saved or not. */
+  function jumpInNote(place: Jump) {
+    const { doc, buffer, external } = current.current;
+    if (!doc) return;
+    const text = editor.current?.getText() ?? buffer;
+    // The place was read in the file, whose lines another program may have moved since.
+    const file = external?.text ?? text;
+    const target = typeof place === 'function' ? place({ ...doc, text: file }) : place;
+    setBuffer(text);
+    setMode(modeOf(doc.path, !!target));
+    remakeEditor();
+    setSearchTarget(target && { ...target, line: lineIn(text, file, target.line) });
   }
   async function refreshSpaces() {
     const list = await host.spaces();
@@ -2124,11 +2148,19 @@ function App() {
     }
   }
   /**
-   * Saves the note on show before what the person asked for goes on. One that cannot be
-   * saved keeps its place and says so, again each time: why its save or draft failed, or
-   * that it was not saved, as in a conflict.
+   * Saves the open note before what the person asked for goes on. One that cannot be saved
+   * keeps its place and comes on show, with why and with what it asks.
    */
   async function saveFirst() {
+    const saved = await saveOpen();
+    if (!saved) showNote();
+    return saved;
+  }
+  /**
+   * Saves the open note, and says so again each time it cannot: why its save or draft
+   * failed, or that it was not saved, as in a conflict.
+   */
+  async function saveOpen() {
     let saved: boolean;
     let sent: string | undefined;
     // What is typed while a save runs is saved too: the text may go with the note. A save
@@ -2346,18 +2378,21 @@ function App() {
     // it does not hold the window (#878).
     // A note still being read for the vault left behind does not come on show after this.
     opening.current++;
+    // The vault on show keeps its note, which comes back on show when it waits for an answer.
+    if (active?.scopeId === space.scopeId) {
+      if (current.current.external) showNote();
+      return !sending && !connecting;
+    }
     if (!(await saveFirst())) return false;
     // Another brain's vault agent keeps running and its queue keeps going; only a send
     // in flight or a connection being prepared holds the brain on show.
     if (sending || connecting) return false;
-    if (active?.scopeId !== space.scopeId) {
-      setActive(space);
-      activeNow.current = space.scopeId;
-      unload();
-      setStatus('');
-      // The vault's stage comes back as it was left.
-      void reopenStage(space);
-    }
+    setActive(space);
+    activeNow.current = space.scopeId;
+    unload();
+    setStatus('');
+    // The vault's stage comes back as it was left.
+    void reopenStage(space);
     return true;
   }
   /**
@@ -2397,11 +2432,9 @@ function App() {
     const scopeId = active.scopeId;
     setStages((all) => ({ ...all, [scopeId]: change(all[scopeId] ?? firstStage) }));
   }
-  /** Whether the editor holds this file of the vault on show. */
-  const editing = (path?: string) =>
-    !!path &&
-    current.current.doc?.scopeId === active?.scopeId &&
-    current.current.doc?.path === path;
+  /** Whether the editor holds this file, of the vault on show unless another is named. */
+  const editing = (path?: string, scopeId = active?.scopeId) =>
+    !!path && current.current.doc?.scopeId === scopeId && current.current.doc?.path === path;
   /**
    * Shows a stage column's tab, or what the column shows, and gives the column the
    * focus: the note on show is saved first, and the editor moves there. False when that
@@ -2481,12 +2514,12 @@ function App() {
   /**
    * Shows a file on the stage. One irori cannot show goes to its application,
    * or, for a path an agent's reply named, only to its folder: a reply never
-   * gets to launch a program. `navigation` may be worked out from the file read.
+   * gets to launch a program.
    */
   async function open(
     space: Space,
     entry: Entry,
-    navigation?: Navigation | ((doc: Document) => Navigation | undefined),
+    navigation?: Jump,
     elsewhere: 'launch' | 'reveal' = 'launch',
     column?: string,
   ) {
@@ -2500,6 +2533,18 @@ function App() {
       if (entry.blocked) {
         setStatus(entry.blocked);
         return false;
+      }
+      // The note the editor holds only comes back on show, as by its tab, whatever it waits for.
+      if (!column && editing(entry.path, space.scopeId)) {
+        if (navigation) {
+          await save();
+          await reconcile();
+          if (superseded()) return true;
+          jumpInNote(navigation);
+        } else void reconcile();
+        clearNoteError('open');
+        showNote();
+        return true;
       }
       if (!(await saveFirst())) return false;
       if (sending && space.scopeId !== active?.scopeId) {
@@ -3471,7 +3516,7 @@ function App() {
         scopeId,
         t('vault を一覧から外しました。', 'Took the vault off the list.'),
       ).catch(report),
-    saveFirst,
+    saveOpen,
     onlyShown,
     launch,
     addRun,
@@ -3500,9 +3545,11 @@ function App() {
         showMain('overview');
       }
     },
-    // The vault on show, chosen again in the rail, folds its panel away or brings it back.
+    // The vault on show, chosen again in the rail, folds its panel away or brings it back,
+    // once no note waits behind the page on show.
     selectFromRail: (space: Space) => {
-      if (level === 'brain' && space.scopeId === active?.scopeId) toggleBrain();
+      const here = level === 'brain' && space.scopeId === active?.scopeId;
+      if (here && (onNote || !external)) toggleBrain();
       else void enterBrain(space);
     },
     openAdd: () => setAdd(true),
@@ -3935,7 +3982,7 @@ function App() {
       conversationWaiting,
       board,
       draining,
-      saveFirst: act.saveFirst,
+      saveOpen: act.saveOpen,
       launch: act.launch,
       addRun: act.addRun,
       resetRequests: act.resetRequests,
@@ -4445,12 +4492,12 @@ function App() {
   }
   function newNoteIn(space: Space) {
     if (lacksLayer(space, 'Knowledge_Base')) return;
-    void selectSpace(space).then((selected) => {
-      if (selected) {
-        // Only an explicit folder menu overrides the vault's default destination.
-        setNoteDirectory(undefined);
-        setNewNote(true);
-      }
+    // The new note takes the place of the open one, which is saved before its name is asked for.
+    void saveFirst().then(async (saved) => {
+      if (!saved || !(await selectSpace(space))) return;
+      // Only an explicit folder menu overrides the vault's default destination.
+      setNoteDirectory(undefined);
+      setNewNote(true);
     });
   }
   function switchView(next: 'rich' | 'source' | 'table' | 'preview') {
@@ -6096,7 +6143,8 @@ function App() {
         <SearchPanel
           spaces={spaces.filter((space) => workspace?.scopeIds.includes(space.scopeId))}
           initialScopeId={searchAll ? 'all' : active?.scopeId}
-          beforeSearch={save}
+          // What waits for an answer is not in the file, which is what a search reads.
+          beforeSearch={async () => (await save()) || !!current.current.external}
           onOpen={async (scopeId, hit, query) => {
             const target = spaces.find(
               (space) => space.scopeId === scopeId && workspace?.scopeIds.includes(space.scopeId),

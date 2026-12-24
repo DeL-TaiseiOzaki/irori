@@ -485,7 +485,8 @@ try {
     ipcMain.handle('irori', fixture.original);
   });
 
-  // An unresolved external edit still blocks search's preflight save. The panel
+  // An unresolved external edit does not hold a search, which reads the files. A result in
+  // the open note leads back to it, and selects the words where the edit has them. The panel
   // shows one brain at a time, so the search target's brain is chosen first.
   await page
     .getByRole('navigation', { name: 'vault' })
@@ -496,19 +497,31 @@ try {
   await editor.click();
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.insertText('\nRetain this draft\n');
-  await writeFile(path.join(root, 'editing.md'), '# External edit\n');
-  await expect(page.locator('.conflict')).toContainText('Retain this draft');
+  const externalEdit = '# External edit\n\nOne more line.\n\nAutosaveSearchToken\n';
+  await writeFile(path.join(root, 'editing.md'), externalEdit);
+  const conflict = page.locator('.conflict');
+  await expect(conflict).toContainText('Retain this draft');
+  const goHome = () =>
+    page
+      .getByRole('navigation', { name: '場所' })
+      .getByRole('button', { name: '検索対象KB', exact: true })
+      .click();
+  await goHome();
+  await expect(conflict).toBeHidden();
   await launcher.click();
-  await query.fill('orbital');
+  await query.fill('AutosaveSearchToken');
   await submit.click();
-  await expect(panel.getByRole('alert')).toContainText('編集中のノートを保存できませんでした');
-  await expect(results).toHaveCount(0);
-  expect(await readFile(path.join(root, 'editing.md'), 'utf8')).toBe('# External edit\n');
-  await page.keyboard.press('Escape');
-  await expect(page.locator('.conflict')).toContainText('Retain this draft');
+  await results.getByRole('option', { name: /editing\.md/ }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(conflict).toContainText('Retain this draft');
+  await expect(editor).toContainText('Retain this draft');
+  await expect
+    .poll(() => page.evaluate(() => getSelection()?.toString()))
+    .toBe('AutosaveSearchToken');
+  expect(await readFile(path.join(root, 'editing.md'), 'utf8')).toBe(externalEdit);
   expect(errors).toEqual([]);
   console.log(
-    'Search UI passed: saved edits, literal body search, KB/layer isolation, result opening, incomplete/refresh notices, stale query/scope/close responses, retry and conflict guards. No model execution.',
+    'Search UI passed: saved edits, literal body search, KB/layer isolation, result opening, incomplete/refresh notices, stale query/scope/close responses, retry, and a result in a note that waits on an outside change. No model execution.',
   );
 } finally {
   await app.close();

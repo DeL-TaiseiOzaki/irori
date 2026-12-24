@@ -130,7 +130,7 @@ export interface DockShared {
   /** Conversations whose next queued instruction is on its way, shared by every column. */
   draining: RefObject<Set<string>>;
   /** Saves the note on show, or says that it could not. */
-  saveFirst: () => Promise<boolean>;
+  saveOpen: () => Promise<boolean>;
   launch: (
     scopeId: string,
     conversationId: string | undefined,
@@ -783,7 +783,7 @@ export function AgentColumn({
     try {
       if (!(await composer.flush())) return;
       const draftRevision = composer.snapshot().record?.revision;
-      if (!(await shared.saveFirst())) return;
+      if (!(await shared.saveOpen())) return;
       // Behind a run that goes on, the queue goes on by itself; otherwise this send lets it.
       const resumes = reading.held || !shownRunning;
       if (resumes && target) await onlyShown(target);
@@ -890,7 +890,7 @@ export function AgentColumn({
     draining.current.add(conversationId);
     setSending(true);
     try {
-      if (!(await shared.saveFirst())) return;
+      if (!(await shared.saveOpen())) return;
       await onlyShown(target);
       followConversation.current = true;
       let steered = false;
@@ -944,7 +944,7 @@ export function AgentColumn({
     draining.current.add(conversationId);
     setSending(true);
     void (async () => {
-      if (!(await shared.saveFirst())) return hold(conversationId);
+      if (!(await shared.saveOpen())) return hold(conversationId);
       try {
         followConversation.current = true;
         change(of, { held: false, resumed: false });
@@ -1386,7 +1386,7 @@ export function AgentColumn({
             if (
               doc?.scopeId === source.scopeId &&
               doc.path === source.path &&
-              !(await shared.saveFirst())
+              !(await shared.saveOpen())
             )
               throw Error(noteNotSaved());
             onSources((all) =>

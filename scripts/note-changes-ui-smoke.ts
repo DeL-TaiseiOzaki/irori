@@ -361,12 +361,34 @@ try {
     await expect(banner).toHaveCount(0);
     await expect(rich).toContainText('Changed on disk locally');
   }
-  // The conflict is the note's: the vault's home does not show it, and the merge goes on after.
+  // The conflict is the note's: the vault's home does not show it. The note comes back with
+  // it when it is chosen, by its tab or its row, and when it holds what else is chosen there.
+  const rail = page.getByRole('navigation', { name: 'vault', exact: true });
+  const vault = rail.getByRole('button', { name: /^Review notes/ });
+  const row = (name: string) =>
+    page.locator('.brain-panel').getByRole('button', { name, exact: true });
+  for (const [way, refused] of [
+    [row('third'), false],
+    [vault, false],
+    [row('other'), true],
+    [page.getByRole('tab', { name: 'third', exact: true }), true],
+  ] as const) {
+    await home();
+    await expect(rich).toBeHidden();
+    await expect(conflict).toBeHidden();
+    await way.click();
+    await expect(conflict).toContainText('New from disk');
+    await expect(rich).toContainText('Changed on disk locally');
+    await expect(banner).toHaveCount(refused ? 1 : 0);
+  }
+  await banner.getByRole('button', { name: '閉じる', exact: true }).click();
+  // The same from irori mode, which the vault's tile leaves.
   await home();
-  await expect(rich).toBeHidden();
+  await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
   await expect(conflict).toBeHidden();
-  await page.getByRole('tab', { name: 'third', exact: true }).click();
+  await vault.click();
   await expect(conflict).toContainText('New from disk');
+  await expect(banner).toHaveCount(0);
   await rich.getByText('Changed on disk locally', { exact: true }).click();
   await page.keyboard.press('End');
   await page.keyboard.insertText(' + New from disk');
@@ -433,7 +455,7 @@ try {
     '# Changed on disk locally + New from disk before meanwhile and closed\n',
   );
   console.log(
-    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, a slow save shown as saving, a save error cleared by the next save, a conflict shown once, its merge button pressed twice without overwriting, every way out of it refused in words, words typed during the save before a restore, a restored draft still in conflict after a restart, and the last edit saved when the window closes.',
+    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, a slow save shown as saving, a save error cleared by the next save, a conflict shown once, its merge button pressed twice without overwriting, every way out of it refused in words, the note back on show from the home and irori mode, words typed during the save before a restore, a restored draft still in conflict after a restart, and the last edit saved when the window closes.',
   );
 } finally {
   if (!closed) await app.close();
