@@ -6,6 +6,7 @@ import {
   keptWebTabs,
   webPartition,
   webTabLimit,
+  type PageReader,
   type WebTab,
 } from '../domain/web-pages';
 import { chooseWebTabs, currentWebTabs } from './device-settings';
@@ -18,8 +19,16 @@ export interface WebPageState {
   forward: boolean;
   /** Why the page could not be shown. */
   error: string;
+  /** The agents the person lets read it, as the host has them (ADR 101). */
+  readers: PageReader[];
 }
-const resting: WebPageState = { loading: false, back: false, forward: false, error: '' };
+const resting: WebPageState = {
+  loading: false,
+  back: false,
+  forward: false,
+  error: '',
+  readers: [],
+};
 
 interface WebPagesState {
   tabs: WebTab[];
@@ -115,8 +124,15 @@ export const stopPage = () => shownView()?.stop();
 export function reloadPages() {
   for (const view of views.values()) view.reload();
 }
-/** The guest that shows the page on show, as the host knows it. */
-export const shownPageId = () => shownView()?.getWebContentsId();
+/** The guest that shows a page, as the host knows it; none until it is there. */
+function guestId(view?: WebviewTag) {
+  try {
+    return view?.getWebContentsId();
+  } catch {
+    return undefined;
+  }
+}
+export const shownPageId = () => guestId(shownView());
 
 function patchPage(id: string, patch: Partial<WebPageState>) {
   if (!state.tabs.some((tab) => tab.id === id)) return;
@@ -181,7 +197,10 @@ export function mountPage(id: string, url: string, box: HTMLElement) {
 // What a page asks of the window: another page, or a key the window answers.
 hostEvents.onEvent((event) => {
   if (event.type === 'webOpen') openWebPage(event.url, event.background);
-  else if (event.type === 'webKey') {
+  else if (event.type === 'webReaders') {
+    for (const [id, view] of views)
+      if (guestId(view) === event.page) patchPage(id, { readers: event.readers });
+  } else if (event.type === 'webKey') {
     if (event.key === 'close') {
       if (state.on) closeWebPage(state.on);
     } else if (event.key === 'new') openWebPage();

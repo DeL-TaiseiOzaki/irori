@@ -6,9 +6,12 @@ import {
 } from '@astryxdesign/core/DropdownMenu';
 import { t } from '../domain/i18n';
 import {
+  sameReader,
   webDestination,
+  webSite,
   webTabLimit,
   webTabName,
+  type PageReader,
   type WebCapture,
   type WebTab,
 } from '../domain/web-pages';
@@ -52,14 +55,22 @@ function PageTabs({ tabs, on }: { tabs: WebTab[]; on?: string }) {
         {tabs.map((tab) => {
           const name = webTabName(tab) || t('新しいページ', 'New page');
           const current = tab.id === on;
+          const read = pageState(tab.id).readers.length > 0;
           return (
             <div key={tab.id} className={`stage-tab${current ? ' current' : ''}`}>
               <button
                 role="tab"
                 aria-selected={current}
-                title={tab.url ? `${name}\n${tab.url}` : name}
+                title={[
+                  name,
+                  tab.url,
+                  read && t('エージェントが読めるページです', 'An agent may read this page'),
+                ]
+                  .filter(Boolean)
+                  .join('\n')}
                 onClick={() => showWebPage(tab.id)}
               >
+                {read && <Icon name="eye" size={12} className="web-read" />}
                 <span>{name}</span>
               </button>
               <button
@@ -85,11 +96,17 @@ function PageTabs({ tabs, on }: { tabs: WebTab[]; on?: string }) {
  */
 export function WebPane({
   agentName,
+  reader,
+  nameReader,
   onHand,
   onError,
 }: {
   /** Whom a page is handed to: the agent of the first column beside it. */
   agentName: string;
+  /** That agent, to let it read a page itself (ADR 101); none while it is not ready. */
+  reader?: PageReader;
+  /** What an agent that may read a page is called, also one of another vault. */
+  nameReader: (reader: PageReader) => string;
   /** Places what was taken from the page in that agent's box; false when it could not. */
   onHand: (handed: Handed) => Promise<boolean>;
   onError: (error: unknown) => void;
@@ -136,6 +153,15 @@ export function WebPane({
       setHanding(false);
     }
   }
+  async function allow(who: PageReader, on: boolean) {
+    const id = shownPageId();
+    if (id === undefined) return;
+    try {
+      await host.allowWebPage(id, who, on);
+    } catch (error) {
+      onError(error);
+    }
+  }
   async function signOut() {
     try {
       await host.clearWebData();
@@ -145,6 +171,9 @@ export function WebPane({
     }
   }
   const blank = !tab?.url;
+  const site = tab && webSite(tab.url);
+  const siteName = site?.replace(/^https?:\/\//, '');
+  const allowed = !!reader && page.readers.some((item) => sameReader(item, reader));
   return (
     <section className="web-pane on-stage" aria-label={t('Web ページ', 'Web pages')}>
       {tabs.length > 1 && <PageTabs tabs={tabs} on={on} />}
@@ -204,6 +233,32 @@ export function WebPane({
             }}
           />
         </form>
+        {page.readers.length > 0 && (
+          <DropdownMenu
+            placement="below"
+            alignment="end"
+            renderTrigger={(trigger) => (
+              <IconButton
+                {...trigger}
+                className="web-read"
+                label={t('このページを読めるエージェント', 'Agents that may read this page')}
+                icon={<Icon name="eye" size={16} />}
+              />
+            )}
+          >
+            {page.readers.map((item) => (
+              <DropdownMenuItem
+                key={`${item.scopeId} ${item.workspace ?? ''}`}
+                icon={<Icon name="eyeOff" size={14} />}
+                label={t(
+                  `${nameReader(item)} の許可を取り消す`,
+                  `Stop letting the ${nameReader(item)} read it`,
+                )}
+                onClick={() => void allow(item, false)}
+              />
+            ))}
+          </DropdownMenu>
+        )}
         <IconButton
           label={t('新しいページ', 'New page')}
           icon={<Icon name="plus" size={15} />}
@@ -247,6 +302,25 @@ export function WebPane({
             label={t('アドレス', 'Address')}
             onClick={() => void hand('link')}
           />
+          <DropdownMenuDivider />
+          {allowed ? (
+            <DropdownMenuItem
+              icon={<Icon name="eyeOff" size={14} />}
+              label={t('読む許可を取り消す', 'Stop letting it read this page')}
+              onClick={() => void allow(reader, false)}
+            />
+          ) : (
+            <DropdownMenuItem
+              icon={<Icon name="eye" size={14} />}
+              label={t('読むことを許可', 'Let it read this page')}
+              description={t(
+                `このタブが ${siteName ?? 'このサイト'} にある間、自分で読めます`,
+                `It can read this tab itself while on ${siteName ?? 'this site'}`,
+              )}
+              isDisabled={!reader || !site}
+              onClick={() => reader && void allow(reader, true)}
+            />
+          )}
         </DropdownMenu>
         <DropdownMenu
           placement="below"
@@ -285,8 +359,8 @@ export function WebPane({
             </p>
             <small>
               {t(
-                `サインインはこの端末の irori にだけ残ります。エージェントが読むのは、渡したものだけです。`,
-                'Sign-ins stay in irori on this device. The agent reads only what you hand to it.',
+                'サインインはこの端末の irori にだけ残ります。エージェントが読むのは、渡したものと、読むことを許可したページだけです。',
+                'Sign-ins stay in irori on this device. The agent reads only what you hand to it and the pages you let it read.',
               )}
             </small>
           </div>

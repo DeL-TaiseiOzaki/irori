@@ -55,6 +55,7 @@ import {
   isForwardedSettings,
   isForwardedRead,
 } from '../remote/protocol';
+import { answerPagesQuestion } from '../remote/web-pages';
 import { SettingsService, type SettingsWrite } from './settings';
 import { SearchService } from './search';
 import { knowledgeEdits } from './knowledge-edits';
@@ -292,6 +293,8 @@ app
     };
     // Two windows on one draft show what either saved, not a refusal (#877).
     drafts.onWrite = (key, revision) => emit({ type: 'draft', key, revision });
+    /** The web pages shown in the windows, in their own session (ADR 100). */
+    const webPages = new WebPages(session.fromPartition(webPartition), emit);
     const tabs = new WindowTabs();
     // Tabs dragged out of a window (ADR 063, 064), by the window that takes each: one opened
     // for it once it has loaded, one it was let go on at once, `x` across it. `done` tells
@@ -364,7 +367,11 @@ app
             return false;
           return confirmPermanentDelete({ name, directory, reason }, host.name);
         }
-        return false;
+        // An agent there may read a web page open here (ADR 101).
+        const page = await answerPagesQuestion({ question, params }, webPages, (scopeId) =>
+          remote.list().some((vault) => vault.scopeId === scopeId && vault.host.id === host.id),
+        );
+        return page ?? false;
       },
     });
     await remote.init();
@@ -807,6 +814,8 @@ app
     agents.approveConfig = (found) => approveAgentConfig(found);
     // The irori agent reaches the vaults on SSH hosts that are handed to its request (ADR 061).
     agents.remote = remote;
+    // What the person lets an agent read of the web pages beside it (ADR 101).
+    agents.pages = webPages;
     // An MCP server's link opens only after the person agreed in the request.
     agents.openUrl = async (url) => {
       const address = webAddress(url);
@@ -1638,6 +1647,7 @@ app
       | 'htmlPreview'
       | 'closeHtmlPreview'
       | 'captureWebPage'
+      | 'allowWebPage'
       | 'clearWebData';
     /**
      * For a vault on an SSH host (ADR 061), what this device answers itself. Its
@@ -1932,8 +1942,6 @@ app
         return (await dispatchFor(window)('previewBytes', [scopeId, file])) as Uint8Array;
       }),
     );
-    /** The web pages shown in the windows, in their own session (ADR 100). */
-    const webPages = new WebPages(session.fromPartition(webPartition), emit);
     const dispatchers = new WeakMap<BrowserWindow, WindowDispatch>();
     function dispatchFor(window: BrowserWindow) {
       const existing = dispatchers.get(window);
@@ -2031,6 +2039,8 @@ app
           htmlPreviews.show(id, scopeId, file, text, slot),
         closeHtmlPreview: (slot) => htmlPreviews.close(id, slot),
         captureWebPage: (page, part) => webPages.capture(window, page, part),
+        allowWebPage: async (page, reader, allowed) =>
+          webPages.allow(window, page, reader, allowed),
         clearWebData: () => webPages.clear(),
       } satisfies HostHandlers);
       // Use the actual window for local and forwarded searches, irrespective of the request.

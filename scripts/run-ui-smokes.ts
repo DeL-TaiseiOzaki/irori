@@ -44,6 +44,7 @@ export const uiSmokeGroups = [
     'scripts/your-ai-ui-smoke.ts',
     'scripts/viewers-ui-smoke.ts',
     'scripts/web-pages-ui-smoke.ts',
+    'scripts/web-page-reading-ui-smoke.ts',
   ],
   [
     'scripts/find-in-file-ui-smoke.ts',

@@ -29,7 +29,7 @@ import { broughtChunkBytes } from './connections';
 import { passphraseLength } from './environment';
 import { externalConnectionInput } from './external-access';
 import { remoteControlInput } from './remote-control';
-import { webCaptures } from './web-pages';
+import { pageReader, webCaptures } from './web-pages';
 import { overviewViews, tabLevels } from './workspace-tabs';
 
 const id = z.uuid(),
@@ -104,6 +104,7 @@ export const hostArguments = {
   restartToUpdate: z.tuple([]),
   openUrl: z.tuple([externalUrl]),
   captureWebPage: z.tuple([z.number().int().positive(), z.enum(webCaptures)]),
+  allowWebPage: z.tuple([z.number().int().positive(), pageReader, z.boolean()]),
   clearWebData: z.tuple([]),
   deviceSettings: z.tuple([]),
   saveDeviceSettings: z.tuple([deviceSettingsPatchSchema]),

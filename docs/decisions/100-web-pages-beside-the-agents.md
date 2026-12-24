@@ -30,7 +30,8 @@ clicking and typing in a page, if it proves needed. This is the first.
    instruction ([032](032-chat-attachments-dictation-questions.md)), so every
    CLI and a vault on an SSH host take them; the address goes into the box.
    Nothing is sent until the person sends it, and an agent has no way to read a
-   page that was not handed over.
+   page that was not handed over. Since 0.3.94 it can also read a page the person
+   allowed ([101](101-an-agent-reads-a-page-the-person-allowed.md)).
 3. **A page's words are marked as the page's.** The file says where and when it
    was read and that what follows is material, not instructions
    (`prompts/web-page.ts`). A page can still try to steer an agent; the agent's
@@ -80,6 +81,6 @@ clicking and typing in a page, if it proves needed. This is the first.
 
 ## Later
 
-- `irori page` for a page the person allowed, then acting in a page.
+- Acting in a page. Reading one the person allowed is ADR 101.
 - A page in a stage column beside a note, and in lanes.
 - Opening a reply's web link here instead of in the browser.
