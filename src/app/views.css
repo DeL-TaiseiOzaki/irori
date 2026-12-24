@@ -1296,13 +1296,14 @@ button.home-row:hover {
   gap: 5px;
   padding: 4px 9px;
   border-radius: var(--radius-element);
-  background: var(--raised);
-  box-shadow: inset 0 0 0 1px var(--hair);
+  background: var(--stage-2);
+  box-shadow: inset 0 0 0 1px var(--rule);
   font-size: 11.5px;
   color: var(--ink-2);
 }
 .layer-chip.off {
-  opacity: 0.42;
+  background: none;
+  color: var(--ink-3);
 }
 /* Which layers the vault has (ADR 070); Schema is always one. */
 .layer-choice {
@@ -1326,26 +1327,36 @@ button.home-row:hover {
   padding: 1px 6px;
   border-radius: var(--radius-element);
   background: var(--color-overlay-hover);
-  color: var(--tx);
+  color: var(--ink);
   font-weight: 600;
 }
 /* In a form that makes a vault, the form's own label rule gives way. */
 .modal .layer-choice {
   margin: 15px 0;
 }
-/* Registration and vault settings use the stage palette, even under Hearth. */
-:is(.modal, .brain-sheet) .layer-choice .layer-kind,
-:is(.modal, .brain-sheet) .layer-choice .layer-icon.Knowledge_Base,
-.brain-sheet-layer .layer-icon.Knowledge_Base {
-  color: var(--ink);
+:is(.layer-choice, .brain-sheet-layer) .layer-icon.schema {
+  color: var(--schema-ink);
 }
-.layer-choice .layer-icon.schema {
+:is(.layer-choice, .brain-sheet-layer) .layer-icon.Knowledge_Base {
+  color: var(--know-ink);
+}
+:is(.layer-choice, .brain-sheet-layer) .layer-icon.contents {
+  color: var(--cont-ink);
+}
+/* The guide asks for the layers on the chrome; every other form is paper, in Hearth too. */
+.chrome .layer-choice legend {
+  color: var(--tx-3);
+}
+.chrome .layer-choice .layer-kind {
+  color: var(--tx);
+}
+.chrome .layer-choice .layer-icon.schema {
   color: var(--schema);
 }
-.layer-choice .layer-icon.Knowledge_Base {
+.chrome .layer-choice .layer-icon.Knowledge_Base {
   color: var(--know);
 }
-.layer-choice .layer-icon.contents {
+.chrome .layer-choice .layer-icon.contents {
   color: var(--cont);
 }
 .brain-sheet-layer-grid {
@@ -1370,9 +1381,6 @@ button.home-row:hover {
 }
 .brain-sheet-layer .field-problem {
   grid-column: 3;
-}
-.brain-sheet-layer .layer-icon.contents {
-  color: var(--cont);
 }
 .brain-sheet-colors h3 {
   margin: 0 0 12px;
