@@ -85,6 +85,7 @@ export function Segmented<T extends string>({
   options,
   size = 'sm',
   layout = 'hug',
+  autoFocus = false,
   className,
 }: {
   label: string;
@@ -100,11 +101,19 @@ export function Segmented<T extends string>({
   size?: 'sm' | 'md' | 'lg';
   /** `fill` shares the width out among the options. */
   layout?: 'hug' | 'fill';
+  /** The chosen option takes the focus as its dialog opens, not the first of them. */
+  autoFocus?: boolean;
   className?: string;
 }) {
   return (
     <SegmentedControl
       className={className}
+      // Astryx shows "← → to navigate" as the focus comes in from outside, in English, over
+      // what is below and with the first Escape for itself. Prevented, that focus only
+      // lands on the chosen option, where it was going; the arrow keys go on working.
+      onFocus={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) event.preventDefault();
+      }}
       label={label}
       value={value}
       size={size}
@@ -117,6 +126,10 @@ export function Segmented<T extends string>({
       {options.map((option) => (
         <SegmentedControlItem
           key={option.value}
+          // The native attribute, set before the dialog is shown, which React's would miss.
+          ref={(item) => {
+            if (item) item.autofocus = autoFocus && option.value === value;
+          }}
           value={option.value}
           label={option.label}
           icon={option.icon}
