@@ -32,6 +32,7 @@ import { mermaidPreview } from './mermaid';
 import { embedView, imageAlt, imageOnEmptyLine } from './images';
 import { clipboardOptions } from './clipboard';
 import { linkTyping } from './link-typing';
+import { tabFocus } from './tab-focus';
 import { markdownWriter } from './markdown-writing';
 import { literalEditing, literalView } from './literal-view';
 
@@ -1021,6 +1022,7 @@ export function Editor({
       .use(literalEditing)
       .use(pieceTyping)
       .use(linkTyping)
+      .use(tabFocus)
       .config(clipboardOptions)
       .use(calloutView)
       .use(preserveBlocks)

@@ -255,6 +255,14 @@ try {
   await editor.locator('.callout').scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'test-results/markdown-ui-smoke-callout.png' });
 
+  // After Esc, Tab leaves the note, past the controls among its text, and writes nothing.
+  // Nothing follows the note here, so it comes to the window's first control.
+  await reference.click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: '編集領域へ移動' })).toBeFocused();
+
   // The diagram tools reveal themselves without the pointer and retain a focus ring (#724).
   await page.mouse.move(0, 0);
   const tools = editor.locator('.milkdown-code-block:has(.preview svg) .tools');
