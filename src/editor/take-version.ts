@@ -190,8 +190,8 @@ function takeBlocks(
   const at = offsets(was);
   for (const run of changedRuns(keys, next.children.map(keyOf)).reverse()) {
     const pairs = editedPairs(
-      was.children.slice(run.from, run.to).map((node) => node.textContent),
-      next.children.slice(run.start, run.end).map((node) => node.textContent),
+      was.children.slice(run.from, run.to).map(wordsOf),
+      next.children.slice(run.start, run.end).map(wordsOf),
       (i, j) => canBecome(was.child(run.from + i), next.child(run.start + j)),
     ).map(([i, j]) => [run.from + i, run.start + j]);
     let { to, end } = run;

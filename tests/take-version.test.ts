@@ -378,6 +378,7 @@ test('An image an agent adds beside the empty line the cursor is on leaves the l
 });
 
 test('The empty line the cursor is on stays when the version does not have it', () => {
+  const piece = schema.node('piece', { value: '[[ノート]]' });
   for (const [start, version, expected] of [
     [
       doc(p('前。'), p('|'), h('次の見出し')),
@@ -388,6 +389,12 @@ test('The empty line the cursor is on stays when the version does not have it', 
       doc(p('前。'), p('|'), p('後。')),
       doc(p('前。'), p('足した段落。'), p('後。')),
       doc(p('前。'), p('|'), p('足した段落。'), p('後。')),
+    ],
+    // A line that is only a piece is no empty line that was filled.
+    [
+      doc(p('前。'), p('|'), p('後。')),
+      doc(p('前。'), p(piece), p('後。')),
+      doc(p('前。'), p('|'), p(piece), p('後。')),
     ],
     [
       doc(ul(li('a'), li('b'), li('|')), p('後。')),
