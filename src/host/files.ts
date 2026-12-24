@@ -812,7 +812,7 @@ export class FileService {
    * to the new name, which must be free; one not there yet changes only in the
    * declaration, so a KB can name a folder it already has. The connection records
    * that name the contents folder follow it, and so do the kept drafts of the
-   * knowledge files. Returns the knowledge files that moved, by their previous
+   * files in the folder. Returns the knowledge files that moved, by their previous
    * paths; links, comments and device records are the caller's to carry.
    */
   async renameLayerFolder(
@@ -899,12 +899,9 @@ export class FileService {
       this.spaces = this.spaces.map((item) => (item.scopeId === id ? space : item));
       this.registrationsChanged();
       if (layer === 'contents') await this.ignoreContents(s.root, previous, next);
-      for (const file of moved) {
-        const target = movedPath({ from: previous, to: next }, file)!;
-        await fs
-          .rename(draftFile(this.dataDir, id, file), draftFile(this.dataDir, id, target))
-          .catch(() => {});
-      }
+      const move = { from: previous, to: next };
+      for (const file of moved) await this.moveDraft(id, file, movedPath(move, file)!);
+      if (layer === 'contents') await this.moveDrafts(id, previous, next);
       return { space, previous, files: moved };
     });
   }
@@ -1032,13 +1029,7 @@ export class FileService {
     }
     this.spaces = this.spaces.map((item) => (item.scopeId === id ? space : item));
     this.registrationsChanged();
-    for (const file of moved)
-      await fs
-        .rename(
-          draftFile(this.dataDir, id, file),
-          draftFile(this.dataDir, id, movedPath(move, file)!),
-        )
-        .catch(() => {});
+    for (const file of moved) await this.moveDraft(id, file, movedPath(move, file)!);
     return { space, previous, files: moved, entries };
   }
   /**
@@ -1325,8 +1316,36 @@ export class FileService {
     this.get(doc.scopeId);
     pathInside(doc.path);
     const kept = known ? overOthers(draft, await this.readDraft(doc), known) : draft;
-    if (kept) await writeLocalJson(this.draftPath(doc), kept);
+    const { scopeId, path } = doc;
+    if (kept) await writeLocalJson(this.draftPath(doc), { ...kept, scopeId, path });
     else await fs.rm(this.draftPath(doc), { force: true });
+  }
+  /** The draft kept for a file goes with it to its new path, here or in another vault. */
+  private async moveDraft(id: string, from: string, to: string, toId = id) {
+    const kept = draftFile(this.dataDir, toId, to);
+    try {
+      await fs.rename(draftFile(this.dataDir, id, from), kept);
+      const draft = JSON.parse(await fs.readFile(kept, 'utf8')) as object;
+      await writeLocalJson(kept, { ...draft, scopeId: toId, path: to });
+    } catch {
+      // Most files have none.
+    }
+  }
+  /**
+   * The drafts kept for a file, or for the files in a folder, that moved go with them. They
+   * are found by the place they name: a connected folder may be too large to look through.
+   */
+  async moveDrafts(id: string, from: string, to: string) {
+    await this.moveDraft(id, from, to);
+    for (const name of await fs.readdir(this.dataDir)) {
+      if (!/^draft-[0-9a-f]+\.json$/.test(name)) continue;
+      const { scopeId, path: file }: Partial<Document> = await fs
+        .readFile(path.join(this.dataDir, name), 'utf8')
+        .then(JSON.parse)
+        .catch(() => ({}));
+      const target = file && scopeId === id && movedPath({ from, to }, file);
+      if (target) await this.moveDraft(id, file, target);
+    }
   }
   /**
    * Writes a document over the version it was read at. Its text is a draft until the file
@@ -1655,13 +1674,7 @@ export class FileService {
       await renameEntry(actual, destination);
       // A kept draft follows its file.
       if (from !== to)
-        for (const file of moved)
-          await fs
-            .rename(
-              draftFile(this.dataDir, id, file),
-              draftFile(this.dataDir, id, movedPath({ from, to }, file)!),
-            )
-            .catch(() => {});
+        for (const file of moved) await this.moveDraft(id, file, movedPath({ from, to }, file)!);
       return {
         entry: {
           path: to,
@@ -1731,13 +1744,7 @@ export class FileService {
       await renameEntry(actual, path.join(parent, name));
       // A kept draft follows its file.
       if (from !== to)
-        for (const file of moved)
-          await fs
-            .rename(
-              draftFile(this.dataDir, id, file),
-              draftFile(this.dataDir, id, movedPath({ from, to }, file)!),
-            )
-            .catch(() => {});
+        for (const file of moved) await this.moveDraft(id, file, movedPath({ from, to }, file)!);
       return {
         entry: {
           path: to,
@@ -1837,12 +1844,7 @@ export class FileService {
       }
       // A kept draft follows its file.
       for (const file of moved)
-        await fs
-          .rename(
-            draftFile(this.dataDir, id, file),
-            draftFile(this.dataDir, toId, movedPath({ from, to }, file)!),
-          )
-          .catch(() => {});
+        await this.moveDraft(id, file, movedPath({ from, to }, file)!, toId);
       return {
         entry: {
           path: to,

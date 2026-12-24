@@ -1432,11 +1432,11 @@ export class CloudService {
       const destination = path.join(parent, name);
       // In place, so a sync app sees a rename rather than a new file.
       await renameEntry(actual, destination);
-      if (destination !== actual && info.isFile()) {
-        // A kept draft follows its file. Drafts are found by a hash of the path, so
-        // those of files inside a moved folder stay under their old paths: the open
-        // document is saved before a move, so at most a conflict draft is left behind.
-        await this.moveDraft(scopeId, from, to);
+      if (destination !== actual) {
+        // A kept draft follows its file. One already under the new path belonged to a file
+        // that is gone.
+        await fs.rm(draftFile(this.files.dataDir, scopeId, to), { force: true });
+        await this.files.moveDrafts(scopeId, from, to);
       }
       return {
         path: to,
@@ -1446,14 +1446,6 @@ export class CloudService {
         note: /\.md$/i.test(name),
         writable: true,
       };
-    });
-  }
-  private async moveDraft(scopeId: string, from: string, to: string) {
-    const destination = draftFile(this.files.dataDir, scopeId, to);
-    // A draft already under the new path belonged to a file that is gone.
-    await fs.rm(destination, { force: true });
-    await fs.rename(draftFile(this.files.dataDir, scopeId, from), destination).catch((error) => {
-      if (!isMissing(error)) throw error;
     });
   }
   /**

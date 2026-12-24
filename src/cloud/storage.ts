@@ -9,4 +9,6 @@ export interface CloudStorage {
   resolve(id: string, relative: string): Promise<string>;
   /** What this device keeps of a document beside its file. */
   readDraft(doc: { scopeId: string; path: string }): Promise<NoteDraft | undefined>;
+  /** What it keeps so of a file, or of the files in a folder, that moved goes with them. */
+  moveDrafts(id: string, from: string, to: string): Promise<void>;
 }
