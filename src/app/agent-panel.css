@@ -1654,7 +1654,13 @@
   text-underline-offset: 3px;
   cursor: pointer;
 }
-/* A path the reply names opens on the stage; in inline code it is underlined the same. */
+/* A path the reply names opens on the stage. A button is a block in its line: one that
+   wraps is read from its first line, at the left, where a list's bullet is too. */
+.path-link {
+  baseline-source: first;
+  text-align: start;
+}
+/* In inline code it is underlined the same. */
 .path-link code {
   text-decoration: inherit;
   text-decoration-color: inherit;
