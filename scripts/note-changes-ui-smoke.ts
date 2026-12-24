@@ -186,6 +186,18 @@ try {
   await ime.send('Input.insertText', { text: 'か' });
   await expect(rich).toContainText('Written meanwhile.');
   await expect(writing).toHaveCount(0);
+  // A line of a code block that an agent makes a paragraph of takes the next words with it.
+  await writeFile(agentNote, `${await agents()}\n\`\`\`\nconst longer = 1;\nlet b;\n\`\`\`\n`);
+  await rich.locator('.milkdown-code-block').scrollIntoViewIfNeeded();
+  await rich.locator('.cm-line', { hasText: 'let b;' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Saved.');
+  await expect.poll(agents).toContain('let b; Saved.\n```\n');
+  const unfenced = (await agents()).replace('let b; Saved.\n```\n', '```\n\nlet b; Saved.\n');
+  await writeFile(agentNote, unfenced);
+  await expect(rich.locator('p', { hasText: 'let b; Saved.' })).toBeVisible();
+  await page.keyboard.insertText(' Next.');
+  await expect.poll(agents).toBe(unfenced.replace('let b; Saved.', 'let b; Saved. Next.'));
   // Behind the vault's home no line is on show to keep: the page comes back where it was left.
   const scrolled = () => page.locator('.document-scroll').evaluate((view) => view.scrollTop);
   const left = await scrolled();

@@ -1188,13 +1188,17 @@ export function Editor({
                   requestAnimationFrame(() => (placed = undefined));
                   if (cursor) at = selection.head;
                   else if (at !== undefined) at = transaction.mapping.map(at);
-                  if (code?.hasFocus)
-                    code.dispatch({
-                      selection: {
-                        anchor: selection.$anchor.parentOffset,
-                        head: selection.$head.parentOffset,
-                      },
-                    });
+                  if (code?.hasFocus && selection instanceof TextSelection) {
+                    // With the line written in now in another block, that one takes the focus.
+                    if (view.nodeDOM(selection.$head.before())?.contains(code.dom))
+                      code.dispatch({
+                        selection: {
+                          anchor: selection.$anchor.parentOffset,
+                          head: selection.$head.parentOffset,
+                        },
+                      });
+                    else view.focus();
+                  }
                   // What was being written in is gone: the text around it takes the focus.
                   else if (focused && !element.contains(document.activeElement)) view.focus();
                 });
