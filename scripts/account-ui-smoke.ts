@@ -289,6 +289,20 @@ try {
     .getByRole('button', { name: 'ノートの表示', exact: true })
     .click();
   await expect(page.getByRole('switch', { name: 'コード支援' })).not.toBeChecked();
+  // Restored over the settings, the account page behind reads this device again: it no longer
+  // says that the next save leaves the routine out.
+  await rm(path.join(homeB, 'irori', 'you', 'routines', 'Inbox'), { recursive: true });
+  await restored.getByRole('button', { name: 'アカウント', exact: true }).click();
+  const accountB = page.getByRole('region', { name: 'アカウント' });
+  const leftOut = accountB.getByText('保存時に除外（この端末外）：ルーティン 1 件');
+  await expect(leftOut).toBeVisible();
+  await accountB.getByRole('button', { name: '復元', exact: true }).click();
+  await sheet.getByRole('button', { name: '復元', exact: true }).click();
+  await expect(sheet.getByRole('status')).toContainText('ルーティン 1 件');
+  await sheet.getByRole('button', { name: '閉じる' }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(leftOut).toHaveCount(0);
+  await expect(accountB.getByRole('button', { name: '復元', exact: true })).toBeFocused();
   if (errors.length) throw Error(errors.join('\n'));
   console.log('Account UI smoke passed');
 } finally {

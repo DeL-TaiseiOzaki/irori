@@ -53,11 +53,12 @@ function tookIn({ restored, workspaces, routines, agentFiles, secrets }: Environ
 }
 
 /**
- * The environment on the GitHub account, read once and again on request. When
+ * The environment on the GitHub account, read once and again on request, or
+ * when `revision` changes: what was read stays on show meanwhile. When
  * it cannot be read because the GitHub CLI is signed out or missing, the window
  * offers to sign in instead of the error (ADR 062).
  */
-function useEnvironment() {
+function useEnvironment(revision = 0) {
   const [state, setState] = useState<EnvironmentState>();
   const [error, setError] = useState('');
   const [unavailable, setUnavailable] = useState<'signed-out' | 'missing'>();
@@ -70,7 +71,7 @@ function useEnvironment() {
       setError(errorText(e));
     });
   };
-  useEffect(load, []);
+  useEffect(load, [revision]);
   // An error is worded in the language it was read in: read it again in a new one.
   const language = useLanguage();
   const read = useRef(language);
@@ -186,13 +187,16 @@ function GitAuthorFields({ refresh }: { refresh: number }) {
  */
 export function AccountSection({
   heading = true,
+  revision,
   onRestore,
 }: {
   /** The settings' account page names the part above it already. */
   heading?: boolean;
+  /** Changes when a restore has changed what this device holds. */
+  revision: number;
   onRestore: () => void;
 }) {
-  const { state, setState, error, unavailable, load } = useEnvironment();
+  const { state, setState, error, unavailable, load } = useEnvironment(revision);
   const { busy, error: issue, run } = useAction();
   const [saved, setSaved] = useState(false);
   const [passphrase, setPassphrase] = useState('');

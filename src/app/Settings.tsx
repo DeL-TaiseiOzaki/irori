@@ -706,6 +706,7 @@ export function Settings({
   const updates = useUpdateState(host);
   const [open, setOpen] = useState(false),
     [restoring, setRestoring] = useState(false),
+    [restores, setRestores] = useState(0),
     [activeWindowArea, setActiveWindowArea] = useState<WindowItemArea | null>(null);
   const shownParts = parts;
   const device = useDeviceSettings();
@@ -1267,7 +1268,11 @@ export function Settings({
     account: () => (
       <Group>
         <div className="settings-item">
-          <AccountSection heading={false} onRestore={() => setRestoring(true)} />
+          <AccountSection
+            heading={false}
+            revision={restores}
+            onRestore={() => setRestoring(true)}
+          />
         </div>
       </Group>
     ),
@@ -1337,7 +1342,13 @@ export function Settings({
         </Dialog>
       )}
       {restoring && (
-        <RestoreEnvironment onClose={() => setRestoring(false)} onRestored={onRestored} />
+        <RestoreEnvironment
+          onClose={() => setRestoring(false)}
+          onRestored={() => {
+            setRestores((value) => value + 1);
+            return onRestored();
+          }}
+        />
       )}
     </>
   );
