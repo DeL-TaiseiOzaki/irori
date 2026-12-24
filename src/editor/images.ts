@@ -1,6 +1,6 @@
 import { imageBlockSchema } from '@milkdown/kit/component/image-block';
 import type { Fragment, Node } from '@milkdown/kit/prose/model';
-import { Plugin } from '@milkdown/kit/prose/state';
+import { Plugin, type EditorState, type Transaction } from '@milkdown/kit/prose/state';
 import { $prose, $view } from '@milkdown/kit/utils';
 import { inlinePiece, pieceClass } from './preservation';
 import { readPiece, wikiLink } from './pieces';
@@ -142,41 +142,44 @@ function imagesBySource(doc: Node) {
 
 /**
  * An image pasted or dropped on an empty line takes that line. Milkdown inserts
- * it beside the empty paragraph, which a note would keep as `<br />`.
+ * it beside the empty paragraph, which a note would keep as `<br />`. An image in a
+ * version taken in from outside (take-version.ts) stands where the version has it: a
+ * line beside it is the version's own, or the one the person is about to write on.
  */
-export const imageOnEmptyLine = $prose(
-  () =>
-    new Plugin({
-      appendTransaction: (transactions, before, after) => {
-        const added = transactions.some((tr) =>
-          tr.steps.some((step) =>
-            addsImage((step as { slice?: { content: Fragment } }).slice?.content),
-          ),
-        );
-        if (!added) return null;
-        const earlier = imagesBySource(before.doc);
-        const empty: { from: number; to: number }[] = [];
-        after.doc.descendants((node, pos, parent, index) => {
-          if (node.type.name !== imageBlockName) return true;
-          const left = earlier.get(node.attrs.src) ?? 0;
-          if (left > 0) {
-            earlier.set(node.attrs.src, left - 1);
-            return false;
-          }
-          const blank = (sibling: Node | null | undefined) =>
-            !!sibling && sibling.type.name === 'paragraph' && sibling.content.size === 0;
-          const previous = index > 0 ? parent?.child(index - 1) : undefined;
-          const next =
-            parent && index + 1 < parent.childCount ? parent.child(index + 1) : undefined;
-          if (blank(previous)) empty.push({ from: pos - previous!.nodeSize, to: pos });
-          else if (blank(next))
-            empty.push({ from: pos + node.nodeSize, to: pos + node.nodeSize + next!.nodeSize });
-          return false;
-        });
-        if (!empty.length) return null;
-        const tr = after.tr;
-        for (const range of empty.reverse()) tr.delete(range.from, range.to);
-        return tr;
-      },
-    }),
-);
+export function takeEmptyLine(
+  transactions: readonly Transaction[],
+  before: EditorState,
+  after: EditorState,
+) {
+  const added = transactions.some(
+    (tr) =>
+      tr.getMeta('addToHistory') !== false &&
+      tr.steps.some((step) =>
+        addsImage((step as { slice?: { content: Fragment } }).slice?.content),
+      ),
+  );
+  if (!added) return null;
+  const earlier = imagesBySource(before.doc);
+  const empty: { from: number; to: number }[] = [];
+  after.doc.descendants((node, pos, parent, index) => {
+    if (node.type.name !== imageBlockName) return true;
+    const left = earlier.get(node.attrs.src) ?? 0;
+    if (left > 0) {
+      earlier.set(node.attrs.src, left - 1);
+      return false;
+    }
+    const blank = (sibling: Node | null | undefined) =>
+      !!sibling && sibling.type.name === 'paragraph' && sibling.content.size === 0;
+    const previous = index > 0 ? parent?.child(index - 1) : undefined;
+    const next = parent && index + 1 < parent.childCount ? parent.child(index + 1) : undefined;
+    if (blank(previous)) empty.push({ from: pos - previous!.nodeSize, to: pos });
+    else if (blank(next))
+      empty.push({ from: pos + node.nodeSize, to: pos + node.nodeSize + next!.nodeSize });
+    return false;
+  });
+  if (!empty.length) return null;
+  const tr = after.tr;
+  for (const range of empty.reverse()) tr.delete(range.from, range.to);
+  return tr;
+}
+export const imageOnEmptyLine = $prose(() => new Plugin({ appendTransaction: takeEmptyLine }));

@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Fragment, Schema, type Node } from '@milkdown/kit/prose/model';
-import { EditorState, NodeSelection, TextSelection } from '@milkdown/kit/prose/state';
+import { EditorState, NodeSelection, Plugin, TextSelection } from '@milkdown/kit/prose/state';
 import { history, undo } from '@milkdown/kit/prose/history';
+import { takeEmptyLine } from '../src/editor/images';
 import { takeVersion } from '../src/editor/take-version';
 import { textChanges } from '../src/domain/text-changes';
 
@@ -30,6 +31,7 @@ const schema = new Schema({
       attrs: { language: { default: '' } },
     },
     image: { group: 'block', atom: true, attrs: { src: {} } },
+    'image-block': { group: 'block', atom: true, attrs: { src: {} } },
     text: { group: 'inline' },
     piece: { group: 'inline', inline: true, atom: true, attrs: { value: {} } },
   },
@@ -202,6 +204,16 @@ test('A selected block stays selected, and what the next letter is to be stays s
     typing.storedMarks?.map((mark) => mark.type.name),
     ['strong'],
   );
+});
+
+test('An image an agent adds beside the empty line the cursor is on leaves the line; a pasted one takes it', () => {
+  const image = schema.node('image-block', { src: 'a.png' });
+  const plugins = [new Plugin({ appendTransaction: takeEmptyLine })];
+  const about = stateOf(doc(p('前。'), p('|'), p('後。'))).reconfigure({ plugins });
+  const added = take(about, doc(p('前。'), p(), image, p('後。')));
+  assert.equal(shown(added), doc(p('前。'), p('|'), image, p('後。')).toString());
+  const pasted = about.apply(about.tr.insert(about.selection.from + 1, image));
+  assert.equal(pasted.doc.toString(), doc(p('前。'), image, p('後。')).toString());
 });
 
 /** The same sequence each run (mulberry32). */
