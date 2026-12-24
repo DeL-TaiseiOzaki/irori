@@ -407,6 +407,11 @@ export function Editor({
   commenting.current = onComment;
   const resolveImageRef = useRef(resolveImage);
   resolveImageRef.current = resolveImage;
+  const uploading = useRef(onUpload);
+  uploading.current = onUpload;
+  // A note keeps its editor when it is renamed, and its place goes with the new name.
+  const position = useRef(positionKey);
+  position.current = positionKey;
   const initial = useRef(text);
   const snapshot = useRef(() => initial.current);
   const taking = useRef<EditorHandle['take']>(() => false);
@@ -471,7 +476,7 @@ export function Editor({
     let dead = false;
     let ready = false;
     const scroller = root.current.closest<HTMLElement>('.document-scroll');
-    const remembered = restorePosition ? readingPositions.get(positionKey, mode) : undefined;
+    const remembered = restorePosition ? readingPositions.get(position.current, mode) : undefined;
     let top = remembered?.top ?? 0;
     let left = remembered?.left ?? 0;
     let frame = 0;
@@ -789,7 +794,7 @@ export function Editor({
         navigation.current.onSearchResult?.(match ? shownAs(match) : undefined);
       }
       return () => {
-        readingPositions.set(positionKey, mode, {
+        readingPositions.set(position.current, mode, {
           anchor: view.state.selection.main.anchor,
           head: view.state.selection.main.head,
           top,
@@ -912,14 +917,15 @@ export function Editor({
           try {
             if (readOnly)
               throw Error(t('このノートは読み取り専用です。', 'This note is read-only.'));
-            if (!onUpload)
+            const upload = uploading.current;
+            if (!upload)
               throw Error(
                 t(
                   'このノートには画像を貼り付けられません。',
                   'Images cannot be pasted into this note.',
                 ),
               );
-            return await onUpload(file);
+            return await upload(file);
           } catch (error) {
             onError?.(error);
             return '';
@@ -928,7 +934,7 @@ export function Editor({
         proxyDomURL: async (url) => {
           if (!url) return '';
           try {
-            return (await resolveImage?.(url)) ?? '';
+            return (await resolveImageRef.current?.(url)) ?? '';
           } catch {
             if (!dead)
               setImageErrors((errors) =>
@@ -1354,7 +1360,7 @@ export function Editor({
       if (ready)
         crepe.editor.action((ctx) => {
           const { anchor, head } = ctx.get(editorViewCtx).state.selection;
-          readingPositions.set(positionKey, mode, {
+          readingPositions.set(position.current, mode, {
             anchor,
             head,
             top,
@@ -1380,7 +1386,7 @@ export function Editor({
       setZoomed(undefined);
       if (wasReady) void crepe.destroy();
     };
-  }, [mode, readOnly, positionKey]);
+  }, [mode, readOnly]);
   useEffect(() => {
     const views = source.current ? [source.current] : [...codeBlocks.current];
     for (const view of views)

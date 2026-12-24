@@ -1567,6 +1567,8 @@ function App() {
   // The save state shows a save in progress, which `saving` alone does not render.
   const [saveRunning, setSaveRunning] = useState(false);
   const organizing = useRef(false);
+  // Entries are changing places: the open note may be on its way to another name.
+  const moving = useRef(false);
   const reconciliation = useRef(0);
   // Counts the person's choices of what the stage shows: a read that finishes after a
   // newer choice is dropped rather than shown over it.
@@ -1671,18 +1673,22 @@ function App() {
     remakeEditor();
     showVersion({ ...next, draft: unsavedDraft(next.draft, next.text) });
     setSearchTarget(navigation);
-    setMode(
-      /\.csv$/i.test(next.path) && !navigation
-        ? 'table'
-        : htmlPreviewPattern.test(next.path) && !navigation
-          ? 'preview'
-          : /\.md$/i.test(next.path)
-            ? 'rich'
-            : 'source',
-    );
+    setMode(modeOf(next.path, !!navigation));
+    placeOnStage(next, column);
+  }
+  /** How a file comes on show: as its text when there is a place in it to go to. */
+  const modeOf = (path: string, navigation = false) =>
+    /\.csv$/i.test(path) && !navigation
+      ? 'table'
+      : htmlPreviewPattern.test(path) && !navigation
+        ? 'preview'
+        : /\.md$/i.test(path)
+          ? 'rich'
+          : 'source';
+  function placeOnStage({ scopeId, path }: SourceRef, column?: string) {
     setStages((all) => ({
       ...all,
-      [next.scopeId]: place(all[next.scopeId] ?? firstStage, next.path, column),
+      [scopeId]: place(all[scopeId] ?? firstStage, path, column),
     }));
   }
   /** The next render draws the editor anew; the one on show answers for its note no more. */
@@ -2211,10 +2217,13 @@ function App() {
   }
   useEffect(() => {
     if (!dirty || doc?.readOnly || external || gitBusy) return;
-    const timer = setTimeout(() => {
+    // A note on its way to another name is saved once it has it.
+    const timer = setInterval(() => {
+      if (moving.current) return;
+      clearInterval(timer);
       void save();
     }, 1000);
-    return () => clearTimeout(timer);
+    return () => clearInterval(timer);
   }, [dirty, buffer, doc, external, gitBusy]);
   // A connected folder lies outside the vault's watched files, and a sync app
   // changes it at any time, so its document at rest is read again now and then; the
@@ -2840,14 +2849,17 @@ function App() {
     const open = current.current.doc;
     if (open && under(open)) {
       const next = follow(open);
+      const written = next && !open.readOnly && !open.viewer;
+      if (written) await followNote(open, next);
       const reopened =
         next &&
+        !written &&
         (await host.read(next.scopeId, next.path).catch((error) => {
           report(error);
           return undefined;
         }));
       if (reopened) load(reopened);
-      else {
+      else if (!written) {
         unload();
         // The focused column shows the tab beside the one that left.
         const space = spaces.find((item) => item.scopeId === change.scopeId);
@@ -2875,6 +2887,35 @@ function App() {
     );
   }
   /**
+   * The note being written goes on under its new name: its editor stays, and what was typed
+   * while it moved is kept and saved there. What the move wrote in it, as links that led
+   * from its old place, is read once the change is over, as any version from outside.
+   */
+  async function followNote(from: SourceRef, next: SourceRef) {
+    // A save under the old name is answered first.
+    while (saving.current) await saving.current;
+    const { doc, buffer } = current.current;
+    if (doc?.scopeId !== from.scopeId || doc.path !== from.path) return;
+    const words = editor.current?.getText() ?? buffer;
+    const followed = { ...doc, ...next };
+    const isPage = ({ scopeId, path }: SourceRef) => {
+      const space = spaces.find((item) => item.scopeId === scopeId);
+      return !!space && isPropertyPage(space, path);
+    };
+    // Another kind of file is shown another way.
+    const another = modeOf(next.path) !== modeOf(doc.path);
+    if (another) setMode(modeOf(next.path));
+    if (another || isPage(doc) !== isPage(next)) remakeEditor();
+    current.current = { ...current.current, doc: followed, buffer: words };
+    setDoc(followed);
+    setBuffer(words);
+    placeOnStage(next);
+    // Its drafts too: those this window stored under the old name are not left there.
+    const { known } = kept.current;
+    kept.current = { ...keptAs(), known, state: 'refused' };
+    if (await keepDraft(words)) await host.draft(doc, undefined, known).catch(() => {});
+  }
+  /**
    * Runs a change to the vault's files that the open note must not race: it is
    * saved first, and the change waits while an agent, Git or a connection works.
    * What is only `adding` to the vault does not wait for its agents.
@@ -2886,10 +2927,12 @@ function App() {
       throw Error(t('開いているノートを保存してください。', 'Save the open note first.'));
     reconciliation.current++;
     organizing.current = true;
+    moving.current = !adding;
     try {
       return await operation();
     } finally {
       organizing.current = false;
+      moving.current = false;
       void reconcile();
     }
   }

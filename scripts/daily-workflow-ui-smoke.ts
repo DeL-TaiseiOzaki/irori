@@ -79,7 +79,7 @@ async function launch() {
     const fixture = { modelCalls: 0, updateCalls: 0 };
     (globalThis as unknown as { dailyUiFixture: typeof fixture }).dailyUiFixture = fixture;
     ipcMain.removeHandler('irori');
-    ipcMain.handle('irori', (event, method, ...args) => {
+    ipcMain.handle('irori', async (event, method, ...args) => {
       if (['start', 'startQueuedMessage', 'queueAgentMessage'].includes(method)) {
         fixture.modelCalls++;
         return { ok: false, error: 'Model execution is disabled in this UI fixture.' };
@@ -99,7 +99,10 @@ async function launch() {
             detail: 'No model is executed by this fixture.',
           })),
         };
-      return original(event, method, ...args);
+      const answer = await original(event, method, ...args);
+      // A vault with many links takes a moment to rename a note in.
+      if (method === 'moveEntry') await new Promise((done) => setTimeout(done, 1500));
+      return answer;
     });
   });
   await page.reload();
@@ -492,6 +495,30 @@ try {
   await expect(page.locator('.ProseMirror')).toContainText('今日の記録');
   expect(await readFile(dailyPath, 'utf8')).toContain('# Daily ');
   await expect(page.locator('.stage .error[role="alert"]')).toHaveCount(0);
+  // What is typed while the tree renames the open note goes on in the same editor, and is
+  // saved under the new name; nothing is left under the old one.
+  const knowledge = page.getByRole('region', { name: 'Knowledge', exact: true });
+  const note = page.locator('.ProseMirror');
+  await knowledge.getByRole('button', { name: '作業', exact: true }).click();
+  await expect(note).toContainText('Daily fixture note.');
+  await knowledge.getByRole('button', { name: '作業', exact: true }).focus();
+  await page.keyboard.press('F2');
+  await page.getByRole('textbox', { name: '作業.md の新しい名前' }).fill('改名後');
+  await page.keyboard.press('Enter');
+  await note.getByText('Daily fixture note.').click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText('改名のあいだの言葉');
+  await expect(page.locator('.crumbs')).toContainText('改名後');
+  await page.waitForTimeout(100);
+  await page.keyboard.insertText('と続き');
+  await expect
+    .poll(() => readFile(path.join(root, '改名後.md'), 'utf8'))
+    .toContain('Daily fixture note.改名のあいだの言葉と続き\n');
+  expect(await exists(path.join(root, '作業.md'))).toBe(false);
+  const device = await readdir(files.dataDir);
+  for (const name of device.filter((name) => name.startsWith('draft-')))
+    expect(await readFile(path.join(files.dataDir, name), 'utf8')).not.toContain('改名のあいだ');
+  await expect(page.locator('.stage .error[role="alert"]')).toHaveCount(0);
   // The team KB declares nothing, so it offers no daily note.
   await chooseScope(page, spaces[1]);
   await expect(page.getByRole('button', { name: '今日のノート', exact: true })).toHaveCount(0);
@@ -499,7 +526,7 @@ try {
   expect(errors).toEqual([]);
   await close();
   console.log(
-    "Daily workflow UI smoke passed: composer restart/isolation/empty deletion/write failure and retry, custom note folder, rename, managed-image move, trash/restore, missing-image warning, preserved Markdown, and today's note from the declared template.",
+    "Daily workflow UI smoke passed: composer restart/isolation/empty deletion/write failure and retry, custom note folder, rename, managed-image move, trash/restore, missing-image warning, preserved Markdown, today's note from the declared template, and typing while a note is renamed.",
   );
 } finally {
   await app?.close();
