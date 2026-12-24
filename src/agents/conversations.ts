@@ -93,7 +93,7 @@ export const storedEvent = z.object({
    * about what (the file or command, or the answer). Older records say neither.
    */
   decision: z.enum(requestDecisions).optional(),
-  target: z.string().max(400).optional(),
+  target: z.string().max(viewDetails).optional(),
 });
 export type StoredEvent = z.infer<typeof storedEvent>;
 export type NativePoint = z.infer<typeof nativePoint>;
@@ -258,7 +258,10 @@ export function storedLine(event: AgentEvent, at = new Date().toISOString()): St
     result: event.result || undefined,
     attachments: event.attachments?.length ? event.attachments : undefined,
     decision: event.decision,
-    target: event.target ? clipStart(event.target, 400) : undefined,
+    // What was allowed is kept whole, every file of it; a long answer keeps its start.
+    target: event.target
+      ? clipStart(event.target, event.type === 'question' ? 400 : viewDetails)
+      : undefined,
   });
 }
 

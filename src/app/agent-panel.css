@@ -612,6 +612,15 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* Files or grants, one a line: a line that wraps goes on further in than the next begins. */
+.request-list > span {
+  display: block;
+  padding-left: 2ch;
+  text-indent: -2ch;
+}
+.request-list > span + span {
+  margin-top: var(--spacing-1);
+}
 .request-details > summary {
   width: fit-content;
   font-size: 12px;
@@ -628,7 +637,7 @@
   /* Brought into view, the buttons keep the card's edge below them. */
   scroll-margin-bottom: var(--spacing-3);
 }
-/* Closed, a request is one line: what was decided, about what. */
+/* Closed, a request is one line, or one for each file it was about: what was decided, about what. */
 .request.resolved {
   flex-direction: row;
   align-items: center;
@@ -646,6 +655,16 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.request.resolved:has(> .request-list) {
+  align-items: flex-start;
+}
+.request.resolved:has(> .request-list) > .ui-icon {
+  margin-top: var(--spacing-1);
+}
+.request.resolved > .request-list {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .agent-question {
   margin: 0;

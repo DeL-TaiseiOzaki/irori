@@ -242,6 +242,16 @@ function decisionWords(decision?: RequestDecision) {
   }
 }
 
+/**
+ * The lines of a list a request is about, the files of a patch or what an access request
+ * grants; undefined for a command, which its folder or its other fields follow.
+ */
+function listLines({ details }: AgentEvent, about: string) {
+  return about.includes('\n') && (details === about || details?.startsWith(`${about}\n\n`))
+    ? about.split('\n').map((line, index) => <span key={index}>{line}</span>)
+    : undefined;
+}
+
 /** A permission or a question from a run, answered here or wherever else it shows. */
 export function AgentRequest({
   event,
@@ -287,6 +297,7 @@ export function AgentRequest({
     const decision = end?.decision;
     // A permission names its file or command; a question, the answer given.
     const about = end?.target ?? (decision === 'answered' || decision === 'declined' ? '' : target);
+    const list = listLines(event, about);
     return (
       <div className="request resolved">
         <Icon
@@ -301,9 +312,14 @@ export function AgentRequest({
         />
         {decisionWords(decision)}
         {about && (
-          <span className={questions || decision === 'answered' ? undefined : 'mono'} title={about}>
-            {/* Its lines, as an access request lists what it grants, stay one line here. */}
-            {about.replaceAll('\n', ' · ')}
+          <span
+            className={
+              list ? 'mono request-list' : questions || decision === 'answered' ? undefined : 'mono'
+            }
+            title={about}
+          >
+            {/* A command of several lines stays one line here. */}
+            {list ?? about.replaceAll('\n', ' · ')}
           </span>
         )}
       </div>
@@ -314,9 +330,10 @@ export function AgentRequest({
   const more =
     event.details && event.details !== target
       ? target && event.details.startsWith(`${target}\n`)
-        ? event.details.slice(target.length + 1)
+        ? event.details.slice(target.length + 1).trimStart()
         : event.details
       : undefined;
+  const list = target ? listLines(event, target) : undefined;
   const answers = questions ? draftAnswers(questions, drafts) : undefined;
   const answerable = !!questions && questionsAnswered(questions, answers!);
   // One question with one choice to make is answered by making it, as in Claude Code.
@@ -345,7 +362,9 @@ export function AgentRequest({
         <Icon name={questions ? 'question' : 'shield'} size={16} />
         {event.text}
       </strong>
-      {target && <div className="request-target">{target}</div>}
+      {target && (
+        <div className={`request-target ${list ? 'request-list' : ''}`}>{list ?? target}</div>
+      )}
       {questions?.map((q, index) => (
         <QuestionField
           key={q.id}

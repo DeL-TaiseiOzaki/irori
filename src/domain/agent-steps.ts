@@ -122,6 +122,29 @@ export function codexItem(details?: string): Item | undefined {
 
 const kindOf = (change: Item) =>
   text(change.kind) ?? (isItem(change.kind) ? text(change.kind.type) : undefined);
+
+/**
+ * What a Codex change does to a file, as a line: its path, and, when it is not a plain
+ * edit, what happens to it. A move names both places, and a kind irori does not know
+ * is named as it came.
+ */
+function changeLine(change: Item) {
+  const path = text(change.path) ?? JSON.stringify(change);
+  const to = isItem(change.kind) ? text(change.kind.move_path) : undefined;
+  if (to) return t(`移動: ${path} → ${to}`, `Move: ${path} → ${to}`);
+  const kind = kindOf(change);
+  if (kind === 'add') return t(`作成: ${path}`, `Create: ${path}`);
+  if (kind === 'delete') return t(`削除: ${path}`, `Delete: ${path}`);
+  return kind && kind !== 'update' ? `${kind}: ${path}` : path;
+}
+/** Every file a Codex patch changes, a line each. */
+export const changedFiles = (changes: unknown) => items(changes).map(changeLine).join('\n');
+/** The diffs of a Codex patch, each under the file it changes. */
+export const changeDiffs = (changes: unknown) =>
+  items(changes)
+    .filter((change) => text(change.diff))
+    .map((change) => `${changeLine(change)}\n${text(change.diff)!.trimEnd()}`)
+    .join('\n\n');
 const commandOf = (item: Item) =>
   text(item.command) ??
   (Array.isArray(item.command) ? item.command.map(String).join(' ') : undefined);
@@ -201,12 +224,7 @@ function codexCall(item: Item) {
     case 'commandExecution':
       return commandOf(item);
     case 'fileChange':
-      return (
-        items(item.changes)
-          .map((change) => text(change.path))
-          .filter(Boolean)
-          .join('\n') || undefined
-      );
+      return changedFiles(item.changes) || undefined;
     case 'mcpToolCall':
     case 'dynamicToolCall':
       return pretty(item.arguments);
@@ -235,12 +253,7 @@ function codexOutput(item: Item) {
     case 'commandExecution':
       return text(item.aggregatedOutput) ?? text(item.formattedOutput);
     case 'fileChange':
-      return (
-        items(item.changes)
-          .filter((change) => text(change.diff))
-          .map((change) => `${text(change.path) ?? ''}\n${text(change.diff)}`)
-          .join('\n\n') || undefined
-      );
+      return changeDiffs(item.changes) || undefined;
     case 'mcpToolCall': {
       if (isItem(item.error)) return text(item.error.message);
       const result = isItem(item.result) ? item.result : {};

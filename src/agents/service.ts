@@ -22,9 +22,8 @@ import type {
   ScopeDeclaration,
   StartRun,
 } from '../domain/types';
-import { codexStepName } from '../domain/agent-steps';
+import { changeDiffs, changedFiles, codexStepName } from '../domain/agent-steps';
 import { eventTarget } from '../domain/event-target';
-import { patchFiles } from './tool-names';
 import type { EffortLevel, SDKUserMessage, Settings } from '@anthropic-ai/claude-agent-sdk';
 import { promises as fs } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -303,7 +302,8 @@ const patchOf = (changes: unknown) =>
           : change?.kind?.type === 'delete'
             ? 'Delete'
             : 'Update';
-      return `*** ${kind} File: ${String(change?.path ?? '')}`;
+      const to = change?.kind?.move_path;
+      return `*** ${kind} File: ${String(change?.path ?? '')}${to ? `\n*** Move to: ${to}` : ''}`;
     }),
     '*** End Patch',
   ].join('\n');
@@ -636,6 +636,22 @@ export function codexAccess(permissions: unknown) {
     ...paths(read).map((folder) => t(`読み取り: ${folder}`, `Read: ${folder}`)),
     ...(enabled === true ? [t('ネットワーク', 'Network')] : []),
     ...more.map(([key, value]) => `${key}: ${JSON.stringify(value)}`),
+  ];
+}
+/**
+ * What a Codex command or patch asks to be granted besides itself, a line each as an access
+ * request lists it: allowing the one grants the other.
+ */
+export function codexGrants(asked: Record<string, any>) {
+  const { networkApprovalContext: net, additionalPermissions, grantRoot } = asked;
+  const host = net && (typeof net.host === 'string' ? net.host : JSON.stringify(net));
+  const reach = net?.protocol ? `${host} (${net.protocol})` : host;
+  return [
+    ...(host ? [t(`ネットワーク: ${reach}`, `Network: ${reach}`)] : []),
+    ...codexAccess(additionalPermissions),
+    ...(grantRoot
+      ? [t(`書き込み（セッションの間）: ${grantRoot}`, `Write (for the session): ${grantRoot}`)]
+      : []),
   ];
 }
 /** One option of a CLI's question, whichever of its spellings it came in. */
@@ -3277,6 +3293,10 @@ export class AgentService {
           return;
         }
         const p = m.params ?? {};
+        // The files a change will touch, for the permission it may ask: a sub-agent's too,
+        // since its request is answered here.
+        if (m.method === 'item/started' && p.item?.type === 'fileChange' && p.item.id)
+          (run.fileChanges ??= new Map()).set(String(p.item.id), p.item.changes);
         if (!ownCodexNotice(run, p)) return;
         if (m.method === 'item/agentMessage/delta') this.event(run, 'text', p.delta ?? '');
         // A compaction, automatic or asked for, may have taken irori's words (ADR 058).
@@ -3284,9 +3304,6 @@ export class AgentService {
           run.compacted = true;
           run.hooks?.postCompact(run.command ? 'manual' : 'auto');
         }
-        // The files a change will touch, for the permission it may ask.
-        if (m.method === 'item/started' && p.item?.type === 'fileChange' && p.item.id)
-          (run.fileChanges ??= new Map()).set(String(p.item.id), p.item.changes);
         // A review's findings are its answer, said when it leaves review mode.
         if (m.method === 'item/completed' && p.item?.type === 'exitedReviewMode') {
           if (typeof p.item.review === 'string') this.event(run, 'text', p.item.review);
@@ -3488,29 +3505,38 @@ export class AgentService {
       m.method === 'item/fileChange/requestApproval'
     ) {
       const change = m.method === 'item/fileChange/requestApproval';
-      const patch = change ? patchOf(run.fileChanges?.get(String(p.itemId))) : undefined;
+      const changes = change ? run.fileChanges?.get(String(p.itemId)) : undefined;
       const command =
         typeof p.command === 'string'
           ? p.command
           : Array.isArray(p.command)
             ? p.command.map(String).join(' ')
             : '';
-      // What the person decides on, as text: the command and its folder, or the patch.
-      const details = change
-        ? patch
-        : [command, typeof p.cwd === 'string' && t(`フォルダ: ${p.cwd}`, `Folder: ${p.cwd}`)]
-            .filter(Boolean)
-            .join('\n');
+      // What the person decides on, whole on the card: the command, or every file the patch
+      // changes, and what allowing it grants besides.
+      const target = [change ? changedFiles(changes) : command, ...codexGrants(p)]
+        .filter(Boolean)
+        .join('\n');
+      // The card opens to what is left: the patch, or the command's folder.
+      const more = change
+        ? changeDiffs(changes) && `\n${changeDiffs(changes)}`
+        : typeof p.cwd === 'string' && t(`フォルダ: ${p.cwd}`, `Folder: ${p.cwd}`);
+      const details = [target, more].filter(Boolean).join('\n');
       // The Schema's PermissionRequest hooks may answer before the person (ADR 058).
       const reply =
-        (await this.permissionHooks(
+        (await this.permissionHooks(run, change ? 'apply_patch' : 'Bash', {
+          command: change ? patchOf(changes) : typeof p.command === 'string' ? p.command : '',
+        })) ??
+        (await this.ask(
           run,
-          change ? 'apply_patch' : 'Bash',
-          change ? { command: patch } : { command: typeof p.command === 'string' ? p.command : '' },
-        )) ??
-        (await this.ask(run, p.reason ?? t('実行の許可', 'Allow this action'), details, undefined, {
-          target: (change ? patchFiles(patch)[0] : command) || undefined,
-        }));
+          p.reason ??
+            (change
+              ? t('ファイルの変更の許可', 'Allow this file change')
+              : t('実行の許可', 'Allow this action')),
+          details,
+          undefined,
+          { target: target || undefined },
+        ));
       result = { decision: reply.allow ? 'accept' : 'decline' };
     } else if (m.method === 'item/tool/requestUserInput') {
       const questions: Question[] = p.questions.map((q: any) => ({
