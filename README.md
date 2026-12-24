@@ -104,6 +104,7 @@ curl -fsSL https://irori-ai.com/install.sh | sh
 - 開いているファイルの中の言葉を **Ctrl/⌘+F**（または「…」の **ファイル内を検索**）で探せます。ノート（コードブロックの中も）・コード・CSV の表・PDF・Word・PowerPoint・スプレッドシート（すべてのシート）で使え、大文字と小文字、全角と半角の英数字は区別しません。Enter（または F3）で次、Shift+Enter で前、Esc で閉じます。ノートでは閉じたときに見つけた言葉が選ばれます。
 
 **AI エージェント**
+
 - **外部ツール**: **設定 → エージェント → 外部ツール** で [irori-cli](https://github.com/DeL-TaiseiOzaki/irori-cli) やローカル MCP クライアントの接続を作成します。許可した複数の vault を一つの接続先として、ファイルの閲覧、Knowledge の検索、Markdown ノートの作成・更新ができます。ファイルへのアクセスとエージェントへの仕事の依頼は別々に許可し、同じ画面で結果の確認・接続の失効ができます（[接続方法と範囲](docs/EXTERNAL-TOOLS.md)）。
 - **リモート操作**: **設定 → エージェント → リモート操作** をオンにして QR コードでスマートフォンやタブレットをペアリングすると、そのブラウザから vault agent の会話を見て、指示を送り、許可や質問に答え、実行を止められます。どのネットワークからでも irori のリレーを通じてつながり、やりとりはデバイスごとの鍵で暗号化されてリレーには読めません。[Android 用の irori アプリ](https://github.com/DeL-TaiseiOzaki/irori-mobile)からも使えます。デバイスはいつでも解除できます（[使い方と安全性](docs/REMOTE-CONTROL.md)）。
 
@@ -127,7 +128,7 @@ curl -fsSL https://irori-ai.com/install.sh | sh
 
 - PDF・Word（.docx）・PowerPoint（.pptx）・Excel などのスプレッドシート（.xlsx/.xlsm/.xls/.ods）・画像・動画（.mp4/.m4v/.webm/.mov）を、外部アプリに切り替えず画面内で表示します。表示専用で、編集は元のアプリで行います。
 - HTML ファイル（.html/.htm/.xhtml）はブラウザと同じように描画したプレビューで開き、「…」の **表示** でソースに切り替えて編集できます。保存前の編集もプレビューに反映されます。ページのスクリプトはプレビューの中だけで動き、同じ vault の画像・CSS・スクリプトは読み込めますが、ネットワークには接続しません。ページ内の Web リンクはクリックするとブラウザで開きます（[ADR 098](docs/decisions/098-html-preview.md)）。
-- 左のレールの **Web ページ** で、Slack・メール・Notion などの Web ページをエージェントの横に開けます。**〜 に渡す** を押すと、選択した文字・ページの文字・スクリーンショット・アドレスが、隣の vault agent や irori agent の入力欄に入ります。送るまで何も伝わらず、渡していないページをエージェントが読むことはありません。サインインは普段のブラウザとは別に、この端末の irori に残ります（[ADR 100](docs/decisions/100-web-pages-beside-the-agents.md)）。
+- 左のレールの **Web ページ** で、Slack・メール・Notion などの Web ページをエージェントの横に開けます。**〜 に渡す** を押すと、選択した文字・ページの文字・スクリーンショット・アドレスが、隣の vault agent や irori agent の入力欄に入ります。送るまで何も伝わりません。同じメニューの **読むことを許可** を選ぶと、そのタブが同じサイトにある間、エージェントが `irori page` で自分で読めます（[ADR 101](docs/decisions/101-an-agent-reads-a-page-the-person-allowed.md)）。渡しても許可してもいないページは読めません。サインインは普段のブラウザとは別に、この端末の irori に残ります（[ADR 100](docs/decisions/100-web-pages-beside-the-agents.md)）。
 - Google Drive・Dropbox・Box・iCloud・OneDrive のアプリが同期するフォルダを、vault の Contents として接続できます。編集を許可した接続は irori からもエージェントからも編集でき、書き込んだ内容は同期アプリがクラウドに同期します。読み取り専用の接続は、irori と、標準アクセスの Claude Code・Codex のファイル編集には読み取り専用ですが、フルアクセス・シェルコマンド・ターミナル・ほかの CLI からは書き込めます。Google Drive は[パソコン版 Google ドライブ](https://www.google.com/drive/download/)を使います。ドライブの準備が irori の起動より遅れても、フォルダが現れると自動で接続します。
 - GitHub のリポジトリも Contents に接続できます。vault には URL だけを記録し、各パソコンでは選んだ場所に irori がクローンします。既定は読み取り専用で、**最新にする** で取り込みます（[ADR 046](docs/decisions/046-github-repositories-in-contents.md)）。
 - Knowledge の見出しとホームの Knowledge カードにある **GitHub リポジトリとブランチ**（ブランチのアイコン）で、その vault に紐づく GitHub リポジトリ（vault 自身・サブモジュール・Contents に接続したもの）とブランチを一覧し、**GitHub で開く** でそのブランチのページを開けます。

@@ -41,6 +41,14 @@
 .web-address input::placeholder {
   color: var(--ink-3);
 }
+/* A page an agent may read is marked while it may, in the bar and on its tab. */
+.web-read {
+  flex: none;
+  color: var(--act-ink);
+}
+.web-bar .web-read {
+  background: var(--act-wash);
+}
 /* In a narrow pane the address keeps its room: the button keeps its icon and its name. */
 @container web-pane (max-width: 520px) {
   .web-hand-label {

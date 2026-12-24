@@ -10,6 +10,34 @@ export const webPartition = 'persist:irori-web';
 /** The most pages one window keeps open. */
 export const webTabLimit = 20;
 
+/**
+ * An agent the person lets read a page (ADR 101): a vault's own, named by its vault, or the
+ * irori agent of one workspace. The CLI it runs on makes no difference.
+ */
+export const pageReader = z.object({ scopeId: z.uuid(), workspace: z.uuid().optional() }).strict();
+export type PageReader = z.infer<typeof pageReader>;
+export const sameReader = (a: PageReader, b: PageReader) =>
+  a.scopeId === b.scopeId && a.workspace === b.workspace;
+
+/** A page an agent may read, as `irori page` lists it. */
+export const readablePage = z.object({
+  id: z.number().int().positive(),
+  site: z.string(),
+  url: z.string(),
+  title: z.string(),
+});
+export type ReadablePage = z.infer<typeof readablePage>;
+
+/** The site a page is on, its origin: a permission to read the page holds while it stays there. */
+export function webSite(url: string): string | undefined {
+  try {
+    const { origin } = new URL(url);
+    return /^https?:/.test(origin) ? origin : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** What of a page the person hands to an agent. */
 export const webCaptures = ['text', 'selection', 'image'] as const;
 export type WebCapture = (typeof webCaptures)[number];

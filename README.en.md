@@ -52,9 +52,9 @@ curl -fsSL https://irori-ai.com/install.sh | sh
 
 You can also get the same files from the **[download site](https://irori-ai.com/#download)**.
 
-| Platform | File |
-| --- | --- |
-| **Windows 11** (x64) | Installer `.exe` |
+| Platform                  | File              |
+| ------------------------- | ----------------- |
+| **Windows 11** (x64)      | Installer `.exe`  |
 | **macOS** (Apple silicon) | Disk image `.dmg` |
 
 - irori is a **testing preview** without a distribution signature, so the system asks about a browser download.
@@ -77,6 +77,7 @@ On first launch a **setup guide** takes you as far as one vault ready to use, al
 ## Features
 
 **Vaults and workspaces**
+
 - A vault is organized as **Knowledge** (notes) and **Contents** (materials). Turning the vault agent on (**Settings → Agents → vault agent**) also shows **Schema** (instructions and skills for AI).
 - Each vault chooses the layers it has (**vault settings → Layers**): Schema + Knowledge + Contents for a knowledge base with its materials, Schema + Knowledge for notes alone, Schema + Contents for a workspace for code or other work, whose own files show in Contents (a repository of code is a vault as it is). A layer left out is not shown, and no file moves.
 - Open up to three vaults side by side. Each lane header controls **Files**, **Page**, **Agents** and its own terminal. Narrow lanes show icons with tooltips.
@@ -87,6 +88,7 @@ On first launch a **setup guide** takes you as far as one vault ready to use, al
 - Each vault has its own name, category, icon and colour. The same sheet removes a vault, keeping its folder or moving it to the trash. Either way, the vault's search index, deleted notes, drafts, conversations, captured materials and routine records stay in irori's data folder.
 
 **Notes**
+
 - A what-you-see Markdown editor that saves automatically. Pasted or dropped images go to `_assets/` in the note's folder and show where they were added. Obsidian embeds `![[image.png]]` (`|300` for a width) show too. A click on an image shows it full size.
 - Follow relative links and list the notes that link here (backlinks). Renaming or moving a note rewrites the links to it.
 - **Today's note** opens at a set place, from a set template.
@@ -96,6 +98,7 @@ On first launch a **setup guide** takes you as far as one vault ready to use, al
 - **Ctrl/⌘+F** (or **Find in file** under "…") finds words in the file on show: a note (inside its code blocks too), code, a CSV table, a PDF, Word, PowerPoint and a spreadsheet (every sheet). Case and full-width letters do not matter. Enter (or F3) goes to the next one, Shift+Enter to the previous one and Esc closes the bar; in a note, closing it selects the words found.
 
 **AI agents**
+
 - **External tools**: create a private connection in **Settings → Agents → External tools** for [irori-cli](https://github.com/DeL-TaiseiOzaki/irori-cli) or a local MCP client. Choose local vaults and whether it can request native-agent work; inspect results or revoke the connection there ([setup and scope](docs/EXTERNAL-TOOLS.md)).
 - **Remote control**: turn it on in **Settings → Agents → Remote control** and pair a phone or tablet with a QR code. From its browser, follow vault agent conversations, send instructions, answer permission requests and questions, and stop runs. It connects through irori's relay from any network, every message is encrypted with the device's own key so the relay cannot read it, the [irori app for Android](https://github.com/DeL-TaiseiOzaki/irori-mobile) works the same way, and a device can be removed at any time ([use and security](docs/REMOTE-CONTROL.md)).
 - The AI pane beside the page holds any number of conversations side by side and widens freely. Hide the page to show only the agents.
@@ -114,12 +117,14 @@ On first launch a **setup guide** takes you as far as one vault ready to use, al
 - **Routines**: open **Routines** in the left rail, between irori mode and the vaults, to make a routine in a form, manage secrets, and run a job you defined with one button. A routine is a folder with `routine.yaml` (in the irori agent's `routines/` or a vault's `.irori/routines/`) that lists programs to run and instructions for agents, in order. irori shows its files before the first run and after any change. Secrets are sealed with this user account's operating-system keystore and given only to the program steps that name them. irori does not hand them to agents, but cannot stop a program running as the same user, an agent with a shell in full access included, from reading them ([ROUTINES](docs/ROUTINES.md)).
 
 **Materials**
+
 - PDF, Word (.docx), PowerPoint (.pptx), spreadsheets such as Excel (.xlsx/.xlsm/.xls/.ods), images and videos (.mp4/.m4v/.webm/.mov) open in the window, without switching apps. They are view only; edit them in their own app.
 - HTML files (.html/.htm/.xhtml) open in a preview drawn as a browser would, and **View** under "…" switches to their source to edit; unsaved edits show in the preview too. The page's scripts run only inside the preview, and it loads images, styles and scripts from the same vault but nothing from the network. A web link in the page opens in the browser when clicked ([ADR 098](docs/decisions/098-html-preview.md)).
-- **Web pages** in the left rail opens pages such as Slack, your mail or Notion beside the agents. **Hand to the …** puts the selected text, the page's text, a screenshot or the address in the box of the vault agent or irori agent next to it. Nothing is sent until you send it, and the agent does not read a page you did not hand over. Sign-ins stay in irori on this device, apart from your browser's ([ADR 100](docs/decisions/100-web-pages-beside-the-agents.md)).
+- **Web pages** in the left rail opens pages such as Slack, your mail or Notion beside the agents. **Hand to the …** puts the selected text, the page's text, a screenshot or the address in the box of the vault agent or irori agent next to it. Nothing is sent until you send it. **Let it read this page** in the same menu lets the agent read the page itself with `irori page` while the tab stays on that site ([ADR 101](docs/decisions/101-an-agent-reads-a-page-the-person-allowed.md)). It cannot read a page you neither handed over nor allowed. Sign-ins stay in irori on this device, apart from your browser's ([ADR 100](docs/decisions/100-web-pages-beside-the-agents.md)).
 - Connect a folder that Google Drive, Dropbox, Box, iCloud or OneDrive keeps in sync as a vault's Contents. An editable connection can be changed by irori and by agents, and the sync app syncs what they write. A read-only connection is read-only to irori and to file edits by Claude Code and Codex in standard access; full access, shell commands, the terminal and other CLIs can still write there. For Google Drive, use [Google Drive for desktop](https://www.google.com/drive/download/). A folder whose drive gets ready after irori starts connects by itself once it appears.
 
 **Records and tools**
+
 - The **Changes** tab shows diffs, commits and history. irori never force-overwrites and never stashes on its own.
 - Choose **Terminal** in a lane header to open a shell in that vault's folder at the bottom of the lane. ``Ctrl+` `` toggles the focused lane's terminal. A right click copies, pastes and selects all. On Windows and Linux, Ctrl+C copies the selection (with nothing selected it still interrupts) and Ctrl+V pastes; on macOS, ⌘C and ⌘V.
 - Whether the file lists show hidden files and folders, those whose names begin with a dot such as `.env` and `.gitignore`, is chosen under **Settings → Display → File lists** (shown at first). Turned off, they only leave the lists; the files stay as they are.

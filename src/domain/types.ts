@@ -449,6 +449,8 @@ export type HostEvent =
   | { type: 'webOpen'; url: string; background: boolean }
   /** A key pressed in a web page that the window answers: close the page, a new one, its address. */
   | { type: 'webKey'; key: 'close' | 'new' | 'address' }
+  /** The agents that may read a web page of this window from now on (ADR 101). */
+  | { type: 'webReaders'; page: number; readers: import('./web-pages').PageReader[] }
   /** Settings… was chosen in the macOS app menu while this window was in front. */
   | { type: 'openSettings' };
 export interface StartRun {
@@ -1000,6 +1002,15 @@ export interface HostAPI {
     page: number,
     part: import('./web-pages').WebCapture,
   ): Promise<{ name: string; bytes: Uint8Array }>;
+  /**
+   * Lets an agent read a web page shown in this window with `irori page` (ADR 101), while
+   * the page stays on its site, or takes that back. `webReaders` says who may read it.
+   */
+  allowWebPage(
+    page: number,
+    reader: import('./web-pages').PageReader,
+    allowed: boolean,
+  ): Promise<void>;
   /** Signs out of every site shown in irori: the web pages' cookies, storage and caches go. */
   clearWebData(): Promise<void>;
   deviceSettings(): Promise<DeviceSettings>;

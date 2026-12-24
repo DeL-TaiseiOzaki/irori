@@ -162,6 +162,7 @@ import type {
   WorkspaceProfile,
   CloudRoot,
 } from '../domain/types';
+import type { PageReader } from '../domain/web-pages';
 import { agentIds } from '../domain/types';
 import { windowTitle } from '../domain/window-frame';
 import type { SkillProblem, SkillSummary, retirementNotice } from '../domain/skills';
@@ -4369,6 +4370,19 @@ function App() {
     const first = (columnSets[space.scopeId] ?? firstColumns)[0];
     return ownerOf(first) === 'irori' ? 'irori agent' : agentWord(space);
   }
+  /** The irori agent here, as an agent that reads web pages (ADR 101): the workspace's own. */
+  const iroriReader =
+    you?.state === 'ready' && workspace ? { scopeId: you.id, workspace: workspace.id } : undefined;
+  function nameReader({ scopeId, workspace: of }: PageReader) {
+    if (of) {
+      const other = of !== workspace?.id && workspaceTabs.find((item) => item.id === of);
+      return other ? t(`${other.name} の irori agent`, `${other.name} irori agent`) : 'irori agent';
+    }
+    const space = spaces.find((item) => item.scopeId === scopeId);
+    return space
+      ? t(`${space.name} の ${agentWord(space)}`, `${space.name} ${agentWord(space)}`)
+      : 'vault agent';
+  }
   /** A lane's agent columns: its vault's own, taking instructions where they are. */
   function laneDock(space: Space) {
     const laneColumns = columnSets[space.scopeId] ?? firstColumns;
@@ -4521,7 +4535,13 @@ function App() {
               }
               web={
                 webInIrori && (
-                  <WebPane agentName="irori agent" onHand={handToAgent} onError={report} />
+                  <WebPane
+                    agentName="irori agent"
+                    reader={iroriReader}
+                    nameReader={nameReader}
+                    onHand={handToAgent}
+                    onError={report}
+                  />
                 )
               }
               onAskYou={(text) => setYourSeed({ text, placed: () => setYourSeed(undefined) })}
@@ -5097,6 +5117,12 @@ function App() {
                     {webOnStage && active && (
                       <WebPane
                         agentName={laneAgentName(active)}
+                        reader={
+                          ownerOf(columns[0]) === 'irori'
+                            ? iroriReader
+                            : { scopeId: active.scopeId }
+                        }
+                        nameReader={nameReader}
                         onHand={handToAgent}
                         onError={report}
                       />

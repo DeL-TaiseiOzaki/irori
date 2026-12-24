@@ -51,6 +51,7 @@ export function externalAgentHost(options: {
           },
           undefined,
           externalJobTitle(connection.label, job.id),
+          true,
         );
         return { conversationId, runId };
       }),

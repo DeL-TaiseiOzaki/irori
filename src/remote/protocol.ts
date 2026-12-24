@@ -230,6 +230,7 @@ export const handedTask = z.object({
   chosen: z.boolean().optional(),
   access: z.enum(agentAccessModes),
   task: z.string().min(1).max(32000),
+  unattended: z.boolean().optional(),
 });
 
 /**
