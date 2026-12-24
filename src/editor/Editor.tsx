@@ -1169,7 +1169,10 @@ export function Editor({
                 if (!cursor) at = view.posAtCoords(topOfSight(view.dom))?.pos;
                 const line = code && cursor ? topInCode : topAt;
                 const now = written(ctx);
-                if (text === now) return holdPlace(line, () => beside?.());
+                if (text === now) {
+                  initial.current = text;
+                  return holdPlace(line, () => beside?.());
+                }
                 const parse = ctx.get(parserCtx);
                 const version = documentEncoding(text);
                 const next = parse(version.body);
