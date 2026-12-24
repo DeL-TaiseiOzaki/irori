@@ -577,6 +577,8 @@ button.save-state > i {
 .document-editor .milkdown .ProseMirror[data-jumped] ~ .milkdown-toolbar {
   display: none;
 }
+/* The numbers of an ordered list are read, like the text; bullets may stay light. */
+.document-editor .milkdown ol > .milkdown-list-item-block > li > .label-wrapper,
 .document-editor .milkdown .milkdown-list-item-block .label-wrapper .unchecked {
   --crepe-color-outline: var(--ink-2);
 }
