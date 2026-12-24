@@ -41,6 +41,8 @@ const name = z.string().min(1).max(120),
 const routineText = z.string().max(64 * 1024);
 const broughtChunk = z.instanceof(Uint8Array).refine((value) => value.length <= broughtChunkBytes);
 const document = z.object({ scopeId: id, path, text, hash: version });
+// Left out before another argument, it reaches a vault host as null: that protocol is JSON.
+const waitingDraft = noteDraft.nullish().transform((draft) => draft ?? undefined);
 // A submodule's folder from the vault's root; the host checks it is one.
 const repository = z
   .string()
@@ -361,8 +363,8 @@ export const hostArguments = {
   previewBytes: z.tuple([id, path]),
   htmlPreview: z.tuple([id, path, text, z.string().min(1).max(64)]),
   closeHtmlPreview: z.tuple([z.string().min(1).max(64)]),
-  save: z.tuple([document, noteDraft.optional(), z.array(noteDraft).optional()]),
-  draft: z.tuple([document, noteDraft.optional(), z.array(noteDraft).optional()]),
+  save: z.tuple([document, waitingDraft, z.array(noteDraft).optional()]),
+  draft: z.tuple([document, waitingDraft, z.array(noteDraft).optional()]),
   createNote: z.tuple([
     id,
     z.string().max(120),

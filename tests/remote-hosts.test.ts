@@ -453,6 +453,14 @@ test(
       text: '# Plan\n\nRead [the training note](train.md) first.\n',
     });
     assert.match(await at('notes/Plan.md'), /the training note/);
+    // As the window sends it: no draft waits, and it names those it kept before.
+    const more = { ...saved, text: `${saved.text}\nThen the runs.\n` };
+    await call('draft', more, undefined, []);
+    assert.equal((await remote.read(vault.scopeId, more.path)).draft?.text, more.text);
+    const kept = [{ text: more.text, baseHash: more.hash }];
+    const again = await call<Document>('save', more, undefined, kept);
+    assert.match(await at('notes/Plan.md'), /Then the runs/);
+    assert.equal(again.draft, undefined);
     // A note moved into a folder carries the links into it, rewritten there.
     await call('createEntry', vault.scopeId, 'notes', { kind: 'folder', name: 'runs' });
     const moved = await call<EntryMove>(
