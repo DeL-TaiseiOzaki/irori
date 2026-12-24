@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { installScripts } from '../website/install';
 import { release, releaseSchema } from '../website/release';
 import { checkDocumentation } from './website-docs-smoke';
 
@@ -69,9 +70,21 @@ try {
         assert.equal(await card.locator('button:disabled').count(), 1);
         assert.equal(await card.locator('a').count(), 0);
       }
+      // A command is offered for exactly the platforms that have an installer.
+      const command = page.locator(`#install-commands [data-platform="${platform}"] code`);
+      assert.equal(await command.count(), item ? 1 : 0);
+      if (item)
+        assert.match(await command.innerText(), /https:\/\/irori-ai\.com\/install\.(sh|ps1)/);
     }
+    assert.equal(
+      await page.locator('#install').isVisible(),
+      Object.values(expected.downloads).some(Boolean),
+    );
   }
   await checkDownloads(release);
+  // The scripts the commands fetch are part of the same build and name the same release.
+  for (const [name, source] of Object.entries(installScripts(release)))
+    assert.equal(await fetch(`${url}${name}`).then((response) => response.text()), source, name);
   // No platform is detected in the harness, so the hero link stays on the page.
   await page.getByRole('link', { name: 'Download irori', exact: true }).click();
   await page.waitForURL('**/#download');
@@ -128,8 +141,16 @@ try {
     version: '0.1.0-fixture',
     notes: 'https://example.invalid/irori/releases/tag/v0.1.0-fixture',
     downloads: {
-      'windows-x64': { url: 'https://example.invalid/irori/windows.exe', size: '100 MB' },
-      'macos-arm64': { url: 'https://example.invalid/irori/arm64.dmg', size: '101 MB' },
+      'windows-x64': {
+        url: 'https://example.invalid/irori/windows.exe',
+        size: '100 MB',
+        sha256: 'a'.repeat(64),
+      },
+      'macos-arm64': {
+        url: 'https://example.invalid/irori/arm64.dmg',
+        size: '101 MB',
+        sha256: 'b'.repeat(64),
+      },
     },
   });
   const fixtures = [

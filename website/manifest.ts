@@ -19,6 +19,8 @@ export interface PublishedAsset {
   name: string;
   size: number;
   state: string;
+  /** GitHub's own digest of the uploaded file, as `sha256:<hex>`. */
+  digest?: string | null;
   browser_download_url: string;
 }
 
@@ -33,7 +35,10 @@ export function manifestFor(release: PublishedRelease, assets: PublishedAsset[])
     throw new Error(`${release.tag_name} is not a published prerelease`);
   const installer = (name: string) => {
     const asset = assets.find((item) => item.name === name && item.state === 'uploaded');
-    return asset ? { url: asset.browser_download_url, size: sizeLabel(asset.size) } : null;
+    if (!asset) return null;
+    const sha256 = /^sha256:([0-9a-f]{64})$/.exec(asset.digest ?? '')?.[1];
+    if (!sha256) throw new Error(`GitHub lists no SHA-256 for ${name}`);
+    return { url: asset.browser_download_url, size: sizeLabel(asset.size), sha256 };
   };
   const downloads = {
     'windows-x64': installer(`irori-${version}-windows-x64-Setup.exe`),

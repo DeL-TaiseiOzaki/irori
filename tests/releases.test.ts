@@ -7,10 +7,15 @@ test('download manifests reject unsafe, mismatched and unversioned installers be
     url: string,
     version: string | null = '0.1.0',
     notes: string | null = 'https://example.invalid/releases/tag/v0.1.0',
+    sha256: string | undefined = 'a'.repeat(64),
   ) => ({
     version,
     notes,
-    downloads: { 'windows-x64': { url, size: '100 MB' }, 'macos-arm64': null, 'macos-x64': null },
+    downloads: {
+      'windows-x64': { url, size: '100 MB', sha256 },
+      'macos-arm64': null,
+      'macos-x64': null,
+    },
   });
   assert(releaseSchema.safeParse(manifest('https://example.invalid/windows.exe')).success);
   for (const url of [
@@ -24,6 +29,14 @@ test('download manifests reject unsafe, mismatched and unversioned installers be
     releaseSchema.safeParse(manifest('https://example.invalid/windows.exe', null)).success,
     false,
   );
+  // The install commands check the file against it, so it must be a whole SHA-256.
+  for (const sha256 of ['', 'a'.repeat(63), 'A'.repeat(64)])
+    assert.equal(
+      releaseSchema.safeParse(
+        manifest('https://example.invalid/windows.exe', undefined, undefined, sha256),
+      ).success,
+      false,
+    );
 });
 
 test('a published manifest must name release notes that the page can link safely', () => {

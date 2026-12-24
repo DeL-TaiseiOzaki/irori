@@ -14,19 +14,37 @@ There are no Windows ARM or Intel Mac distributions. On Linux, [run from source]
 
 ## Install on Windows
 
+Run this line in PowerShell. No warning appears, and irori opens once it is installed.
+
+```powershell
+irm https://irori-ai.com/install.ps1 | iex
+```
+
+You can also install from the browser:
+
 1. Get the Windows installer from the [download site](https://irori-ai.com/#download).
 2. Open the `.exe` and follow the installation steps.
 3. Open irori from the Start menu.
 
-The current preview is unsigned. If SmartScreen appears, verify the download source and choose **More info → Run anyway**.
+The current preview is unsigned, so SmartScreen may appear for a browser download. Verify the download source and choose **More info → Run anyway**. On a computer where Windows **Smart App Control** is on, either way may be blocked.
 
 ## Install on Mac
+
+Run this line in Terminal. No warning appears, and irori opens from Applications.
+
+```sh
+curl -fsSL https://irori-ai.com/install.sh | sh
+```
+
+You can also install from the browser:
 
 1. Get the Apple silicon build from the [download site](https://irori-ai.com/#download).
 2. Open the `.dmg` and move irori to **Applications**.
 3. Open irori from Applications.
 
 If macOS blocks the first launch, choose **System Settings → Privacy & Security → Open Anyway**.
+
+Both commands fetch the same files as the download site, and install them only if they match the published SHA-256.
 
 ## Prepare Git and AI
 

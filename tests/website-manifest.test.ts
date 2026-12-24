@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { manifestFor, sizeLabel, type PublishedAsset } from '../website/manifest';
 
 const base = 'https://github.com/DeL-TaiseiOzaki/irori/releases';
@@ -9,11 +10,13 @@ const release = {
   draft: false,
   prerelease: true,
 };
+const digest = (name: string) => createHash('sha256').update(name).digest('hex');
 const asset = (name: string, size: number, state = 'uploaded'): PublishedAsset => ({
   name,
   size,
   state,
   browser_download_url: `${base}/download/v0.2.1-preview.1/${name}`,
+  digest: `sha256:${digest(name)}`,
 });
 // The files v0.2.1-preview.1 was published with.
 const published = [
@@ -31,10 +34,12 @@ test('The generated manifest matches the one written by hand for 0.2.1', () => {
       'windows-x64': {
         url: `${base}/download/v0.2.1-preview.1/irori-0.2.1-windows-x64-Setup.exe`,
         size: '168.0 MiB',
+        sha256: digest('irori-0.2.1-windows-x64-Setup.exe'),
       },
       'macos-arm64': {
         url: `${base}/download/v0.2.1-preview.1/irori-0.2.1-macos-arm64.dmg`,
         size: '135.3 MiB',
+        sha256: digest('irori-0.2.1-macos-arm64.dmg'),
       },
     },
   });
@@ -54,6 +59,11 @@ test('An installer still uploading is not offered, and a release without one fai
       ),
     /no uploaded installer/,
   );
+});
+
+test('An installer whose digest GitHub does not list is refused', () => {
+  const unlisted = published.map((item) => ({ ...item, digest: null }));
+  assert.throws(() => manifestFor(release, unlisted), /no SHA-256/);
 });
 
 test('Only a published preview can be offered', () => {
