@@ -161,6 +161,19 @@ test('A line that is gone leaves the cursor where it was, not in another line mu
   assert.equal(shown(taken), doc(like, p('間の段落。'), p('|後ろの段落。')).toString());
 });
 
+test('A line the version still has keeps the cursor, though its list was made into others', () => {
+  const parts = ul(li('会場を決める'), li('資料を作る'));
+  for (const mine of ['案内を作る|', '|案内を作る'])
+    for (const next of [
+      doc(p('準備'), parts, ul(li(mine))),
+      doc(h('準備'), parts, p(mine)),
+      doc(ul(li('準備'), ...parts.children), p('このあと'), ul(li(mine))),
+    ]) {
+      const taken = take(stateOf(doc(ul(li('準備', parts), li(mine)))), cursorIn(next).doc);
+      assert.equal(shown(taken), next.toString());
+    }
+});
+
 test('A line begun at the end, and a space typed after the words, wait for what is typed next', () => {
   const { at, doc: written } = cursorIn(doc(p('一文目。'), p('|')));
   const state = EditorState.create({ doc: written, selection: TextSelection.create(written, at) });

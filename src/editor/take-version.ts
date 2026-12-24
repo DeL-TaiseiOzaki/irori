@@ -292,12 +292,13 @@ function alignLines(was: string[], now: string[], index: number) {
 }
 
 /**
- * Where a place whose words were written anew is now: at those words, in the line that stands
- * there (at `near`), in the one that took its line's place, or in another one the version wrote.
- * Undefined when they are gone. On `side` 1 it goes before the words after it, not after those
- * before it.
+ * Where a place is now by the words of its line: in the line that stands there (at `near`), in
+ * the one that took its line's place, or in another one the version wrote. The line that says
+ * the very same goes before one that is like it, and is the only one looked for when the place
+ * `stands`. Undefined when the words are gone. On `side` 1 it goes before the words after it,
+ * not after those before it.
  */
-function sameWords($place: ResolvedPos, doc: Node, near: number, side: number) {
+function sameWords($place: ResolvedPos, doc: Node, near: number, side: number, stands: boolean) {
   const holds =
     (pos: number) =>
     ({ from, to }: Line) =>
@@ -318,12 +319,13 @@ function sameWords($place: ResolvedPos, doc: Node, near: number, side: number) {
     const like = likeness(words, pairsIn(after[index]));
     if (like >= least && like > found.like) found = { index, like };
   };
-  compare(now.findIndex(holds(near)), alike);
-  if (found.like < same) {
+  compare(now.findIndex(holds(near)), stands ? 1 : alike);
+  if (found.like < 1) {
+    const exact = stands || found.like >= same;
     const { aligned, fresh } = alignLines(before, after, mine);
-    compare(aligned, alike);
+    compare(aligned, exact ? 1 : alike);
     // A line that was there before is not the one that is gone, however alike they are.
-    if (words.size) for (const index of fresh) compare(index, same);
+    if (words.size) for (const index of fresh) compare(index, exact ? 1 : same);
   }
   if (!found.like) return undefined;
   const [old, line] = [was[mine], now[found.index]];
@@ -417,7 +419,10 @@ export function takeVersion(
   const place = ($at: ResolvedPos, side: number) => {
     const { pos, deletedAcross, deletedBefore, deletedAfter } = tr.mapping.mapResult($at.pos, side);
     const gone = deletedAcross || (side < 0 ? deletedBefore : deletedAfter);
-    const found = gone ? sameWords($at, tr.doc, pos, side) : pos;
+    // Beside the same letters it can still be in another line, when its own is elsewhere.
+    const written = gone || !tr.doc.resolve(pos).parent.eq($at.parent);
+    const words = written ? sameWords($at, tr.doc, pos, side, !gone) : undefined;
+    const found = words ?? (gone ? undefined : pos);
     // With its words gone, it is at the start of what stands there now.
     return { pos: found ?? tr.mapping.map($at.pos, -1), gone: found === undefined };
   };
