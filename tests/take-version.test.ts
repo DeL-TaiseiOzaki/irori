@@ -530,13 +530,16 @@ test('Any version is taken in exactly, with a cursor in a line of text', () => {
     const transaction = takeVersion(state, version);
     const taken = state.apply(transaction);
     taken.doc.check();
-    // The page has the version, and at most the empty lines someone is about to write on.
+    // The page has the version, and at most the empty line someone is about to write on.
+    assert.ok(taken.doc.childCount - version.childCount <= 1, `round ${round}`);
     const text = asRead(asVersion(transaction, taken.doc, version));
     assert.ok(text.eq(version), `round ${round}:\n${text}\n${version}`);
     const words = (node: Node) => node.textContent.replace(/\s/g, '');
     assert.equal(words(taken.doc), words(version), `round ${round}`);
-    if (state.selection instanceof TextSelection)
+    if (state.selection instanceof TextSelection) {
       assert.ok(taken.selection instanceof TextSelection, `round ${round}`);
+      assert.ok(taken.selection.$head.parent.inlineContent, `round ${round}`);
+    }
   }
 });
 
