@@ -22,6 +22,15 @@ await writeFile(
   agentNote,
   Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1}.\n`).join('\n'),
 );
+const wrapped = path.join(root, 'wrapped.md');
+const wide = (i: number) =>
+  `段落 ${i}。${'何段にも折り返して表示される、とても長い一行。'.repeat(12)}`;
+await writeFile(
+  wrapped,
+  [...Array(40).keys(), 'Landmark.', ...Array(10).keys()]
+    .map((i) => (typeof i === 'number' ? wide(i) : i))
+    .join('\n\n') + '\n',
+);
 await chooseJapanese(files.dataDir);
 const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
@@ -151,6 +160,20 @@ try {
   await open('review');
   await showReview();
   await expect(review).toContainText('変更はありません。');
+  // A line far down among long ones is in view at the first press, and stays there while
+  // the lines above it, not drawn until then, take their height.
+  await open('wrapped');
+  await rich.getByText('Landmark.', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Updated.');
+  await expect.poll(() => readFile(wrapped, 'utf8')).toContain('Landmark. Updated.');
+  await showReview();
+  await review.getByRole('button', { name: /^ソースの \d+ 行目へ$/ }).click();
+  await expect(source).toBeFocused();
+  await page.waitForTimeout(300);
+  const reached = page.locator('.cm-activeLine');
+  await expect(reached).toHaveText('Landmark. Updated.');
+  await expect(reached).toBeInViewport({ ratio: 1 });
   // What an agent writes to a saved note comes in around the cursor, in the page and in the
   // source: the line being written keeps its place, the next words land in it and on disk,
   // undo takes back only what the person typed, and the agent's lines stay in the agent's

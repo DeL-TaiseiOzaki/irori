@@ -739,6 +739,10 @@ export function Editor({
         view.coordsAtPos(from);
         view.focus();
         jumped = true;
+        // The lines not drawn before have an estimated height, short by far when they wrap.
+        const line = () =>
+          view.documentTop + view.lineBlockAt(Math.min(from, view.state.doc.length)).top;
+        held = { line, top: topInView(line) };
       };
       let found: number[] = [];
       finding.current = {
