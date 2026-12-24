@@ -2065,11 +2065,20 @@ function App() {
    * that it was not saved, as in a conflict.
    */
   async function saveFirst() {
-    if (await save()) return true;
+    let saved: boolean;
+    // What is typed while a save runs is saved too: the text may go with the note.
+    do saved = await save();
+    while (saved && unsaved());
+    if (saved) return true;
     const failed = noteError.current;
     if (failed?.from === 'save' || failed?.from === 'draft') reportNote(failed.text, failed.from);
     else reportNote(noteNotSaved(), 'save');
     return false;
+  }
+  /** Whether the editor has words that no save has written. */
+  function unsaved() {
+    const { doc } = current.current;
+    return !!doc && !doc.readOnly && !!editor.current && editor.current.getText() !== doc.text;
   }
   async function save(reviewed?: Document): Promise<boolean> {
     if (saving.current) {

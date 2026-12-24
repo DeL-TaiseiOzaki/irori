@@ -359,8 +359,21 @@ try {
   await replace.click();
   await expect(conflict).toHaveCount(0);
   await expect(saveState).toHaveText('保存済み');
-  const merged = '# Changed on disk locally + New from disk\n';
+  expect(await readFile(third, 'utf8')).toBe('# Changed on disk locally + New from disk\n');
+  // Restoring a draft saves the note first; what is typed while that runs reaches the file too.
+  const goOn = async (words: string) => {
+    await rich.getByRole('heading').click();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.insertText(words);
+  };
+  await goOn(' before');
+  await restore.click();
+  await expect(saveState).toHaveText('保存中…');
+  await goOn(' meanwhile');
+  await expect(conflict).toContainText('then saved late');
+  const merged = '# Changed on disk locally + New from disk before meanwhile\n';
   expect(await readFile(third, 'utf8')).toBe(merged);
+  await conflict.getByRole('button', { name: 'ディスク版を使う', exact: true }).click();
   // A draft restored over another version keeps the one it was written on when the window
   // closes too: after a restart the two are still to be settled, not saved over the disk's.
   await restore.click();
@@ -383,19 +396,19 @@ try {
   await expect.poll(() => draftOf('third.md')).toBeUndefined();
   await page
     .locator('.ProseMirror')
-    .getByText('Changed on disk locally + New from disk', { exact: true })
+    .getByText('Changed on disk locally + New from disk before meanwhile', { exact: true })
     .click();
-  await page.keyboard.press('End');
+  await page.keyboard.press('ControlOrMeta+End');
   expect(errors).toEqual([]);
   // Closing the window at once after typing saves the note's last words to its file,
   // well within the second autosave waits (#890).
   await page.keyboard.insertText(' and closed');
   await closeWindow();
   expect(await readFile(path.join(root, 'third.md'), 'utf8')).toBe(
-    '# Changed on disk locally + New from disk and closed\n',
+    '# Changed on disk locally + New from disk before meanwhile and closed\n',
   );
   console.log(
-    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, a slow save shown as saving, a save error cleared by the next save, a conflict shown once, its merge button pressed twice without overwriting, every way out of it refused in words, a restored draft still in conflict after a restart, and the last edit saved when the window closes.',
+    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, a slow save shown as saving, a save error cleared by the next save, a conflict shown once, its merge button pressed twice without overwriting, every way out of it refused in words, words typed during the save before a restore, a restored draft still in conflict after a restart, and the last edit saved when the window closes.',
   );
 } finally {
   if (!closed) await app.close();
