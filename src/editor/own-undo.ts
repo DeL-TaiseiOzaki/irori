@@ -160,8 +160,22 @@ function beside(doc: Node, at: number, side: -1 | 1) {
   return lineOf($at.parent)[$at.parentOffset + (side < 0 ? -1 : 0)];
 }
 
-/** Whether the version put the words of `text` back itself, at a place or as whole `lines` elsewhere. */
-function putBack(doc: Node, words: Range[], text: string, at: number, whole: boolean) {
+/** How often a page, or a part of it, has a line. */
+const copies = (doc: Node, line: string, from = 0, to = doc.content.size) =>
+  from < to ? plain(textOf(doc, from, to)).split(line).length - 1 : 0;
+
+/**
+ * Whether the version put the words of `text` back itself, at a place or as whole `lines`
+ * elsewhere. A line it only moved from another place is `short` now: a copy would be lost.
+ */
+function putBack(
+  doc: Node,
+  words: Range[],
+  text: string,
+  at: number,
+  whole: boolean,
+  short: (line: string) => boolean,
+) {
   const lines = text.split('\n').map(plain).filter(Boolean);
   if (!lines.length) return 'none';
   const $at = doc.resolve(at);
@@ -173,17 +187,18 @@ function putBack(doc: Node, words: Range[], text: string, at: number, whole: boo
   const here = written.filter((it) => it.here);
   const holds = (among: typeof written) => (line: string) =>
     among.some((it) => it.text.includes(line));
-  if (lines.every(holds(here))) return 'all';
+  const moved = lines.some(short);
+  if (lines.every(holds(here))) return moved ? 'some' : 'all';
   // A word or two can stand elsewhere by chance, and a whole line does not.
   const long = lines.filter((line) => line.length >= (whole ? 3 : 8));
-  if (long.length && long.every(holds(written))) return 'all';
+  if (!moved && long.length && long.every(holds(written))) return 'all';
   const halfIn = (some: string, other: string) => {
     const letters = some.replaceAll(' ', '');
     const shared = some.split(' ').filter((word) => other.includes(word));
     return shared.join('').length * 2 >= letters.length;
   };
   const all = lines.join(' ');
-  return long.some(holds(written)) ||
+  return long.some((line) => !short(line) && holds(written)(line)) ||
     here.some((it) => it.text && (halfIn(it.text, all) || halfIn(all, it.text)))
     ? 'some'
     : 'none';
@@ -192,9 +207,16 @@ function putBack(doc: Node, words: Range[], text: string, at: number, whole: boo
 /**
  * Takes one step of an edit back around the `words` of a version. False, with nothing done, when
  * what the person had taken out has no place of its own to go back to. `was` is the page the
- * step was for.
+ * step was for, and `short` says of a line that the page would have fewer of it than it had.
  */
-function takeBack(tr: Transform, step: Step, was: Node, over: Mapping, words: Range[]) {
+function takeBack(
+  tr: Transform,
+  step: Step,
+  was: Node,
+  over: Mapping,
+  words: Range[],
+  short: (line: string) => boolean,
+) {
   const mapped = step.map(over);
   if (!(step instanceof ReplaceStep)) {
     if (mapped) tr.maybeStep(mapped);
@@ -228,7 +250,7 @@ function takeBack(tr: Transform, step: Step, was: Node, over: Mapping, words: Ra
   const [wasLeft, wasRight] = [beside(was, step.from, -1), beside(was, step.to, 1)];
   if (text.trim()) {
     const blocks = slice.openStart > 0 || !!slice.content.firstChild?.isBlock;
-    const back = putBack(doc, words, text, from, blocks);
+    const back = putBack(doc, words, text, from, blocks, short);
     if (back === 'all') [slice, text] = [Slice.empty, ''];
     else if (
       back === 'some' ||
@@ -300,8 +322,19 @@ function carry(edits: Transaction[], over: readonly StepMap[], doc: Node, words:
     for (const [index, step] of edit.steps.entries()) {
       const before = tr.steps.length;
       const now = mapping.slice(from);
+      // What the rest of the edit takes out does not count: it is what was moved here.
+      const short = (line: string) => {
+        const rest = edit.steps.slice(index + 1).map((later, next) => {
+          if (!(later instanceof ReplaceStep)) return 0;
+          const over = mapping.slice(from - 1 - next);
+          return copies(tr.doc, line, over.map(later.from, 1), over.map(later.to, -1));
+        });
+        const left = rest.reduce((sum, it) => sum - it, copies(tr.doc, line));
+        return left < copies(edit.doc, line);
+      };
       const back =
-        !movesChanged(edit, index, now, tr.doc) && takeBack(tr, step, edit.docs[index], now, kept);
+        !movesChanged(edit, index, now, tr.doc) &&
+        takeBack(tr, step, edit.docs[index], now, kept, short);
       whole &&= back;
       from--;
       const maps = tr.mapping.maps.slice(before);

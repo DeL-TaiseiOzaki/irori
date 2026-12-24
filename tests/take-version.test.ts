@@ -330,6 +330,26 @@ test('A block that was moved is moved back as it was, or stays with what the ver
   assert.equal(steps(take(moved(stateOf(start)), changed)).length, 0);
 });
 
+test('Undo leaves two blocks with the same words, though a version moved the other', () => {
+  const [one, two] = [p('the same words'), p(bold('the same words'))];
+  const ends = [p('first'), p('second'), p('last')];
+  const start = EditorState.create({
+    doc: doc(ends[0], ends[1], one, two, ends[2]),
+    plugins: [history(), ownUndo()],
+  });
+  const at = start.doc.content.size - ends[2].nodeSize - two.nodeSize;
+  const cut = () => start.tr.delete(at, at + two.nodeSize);
+  // The person moves one of them or takes it out, and the agent moves the other.
+  for (const [mine, version] of [
+    [cut().insert(at - one.nodeSize, two), doc(ends[0], one, ends[1], two, ends[2])],
+    [cut(), doc(ends[0], one, ends[1], ends[2])],
+  ] as const) {
+    const [back] = steps(take(start.apply(mine), version));
+    const both = doc(ends[0], one, ends[1], two, ends[2]);
+    assert.equal(back?.doc.toString(), both.toString());
+  }
+});
+
 test('A version chosen in place of what was written ends the undo history', () => {
   const state = typed(stateOf(doc(p('abc|'), p('def'))), ' mine');
   const chosen = state.apply(
