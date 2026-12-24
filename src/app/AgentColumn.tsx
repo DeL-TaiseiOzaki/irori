@@ -65,6 +65,7 @@ import { RemoteAgentNote, useHostOf } from './RemoteHosts';
 import { sendOnEnter } from './display';
 import { runStateWords } from '../domain/run-state';
 import { useCommandMenu } from './CommandMenu';
+import { MessageQueue } from './MessageQueue';
 import { useConversationStates, useQueueHeld, type BoardStore } from './useSessionBoard';
 import {
   AttachButton,
@@ -132,8 +133,8 @@ export interface DockShared {
   report: (error: unknown) => void;
   /** Read the conversation again: back from the Overview, which may have changed it. */
   reload: number;
-  /** A queue changed outside the column; `resume` also lets a paused one go on. */
-  queueSignal: { n: number; scopeId?: string; resume: boolean };
+  /** A queue changed outside the column. */
+  queueSignal: { n: number; scopeId?: string };
   /** Runs, queue changes and history edits refresh the list for all columns of this owner. */
   tabRevisions: Record<string, number>;
   /** Unsent conversations only. An empty string is an explicit choice of Workspace. */
@@ -707,15 +708,11 @@ export function AgentColumn({
     const value = await host.agentConversation(scopeId, target.agent, id, workspaceId);
     if (targetNow.current?.id === id) setQueued(value.queued);
   }
-  // The Overview resumed or added to this owner's queues.
+  // The Overview changed this owner's queues.
   useEffect(() => {
     const signal = shared.queueSignal;
     if (!signal.n || signal.scopeId !== scopeId || !conversationReady) return;
-    void refreshQueue()
-      .then(() => {
-        if (signal.resume) setQueuePaused(false);
-      })
-      .catch(report);
+    void refreshQueue().catch(report);
   }, [shared.queueSignal.n]);
 
   function request(message: string) {
@@ -1405,64 +1402,26 @@ export function AgentColumn({
             </button>
           </div>
         )}
-        {queued.length > 0 && (
-          <div className="message-queue" aria-label={t('送信待ち', 'Pending send')}>
-            <strong>
-              <Icon name="clock" size={13} />
-              {t(`送信待ち ${queued.length} 件`, `${queued.length} pending`)}
-            </strong>
-            {queuePaused && <p>{t('一時停止中', 'Paused')}</p>}
-            {queued.map((item, index) => (
-              <div key={item.id}>
-                <span>{item.prompt}</span>
-                <small>{agentAccessLabel(agent, item.access)}</small>
-                <button
-                  className="queue-now"
-                  disabled={
-                    sending || gitBusy || shared.external || !conversationReady || !cliReady
-                  }
-                  aria-label={t(
-                    `送信待ち ${index + 1} を今すぐ送る`,
-                    `Send now, pending instruction ${index + 1}`,
-                  )}
-                  title={t('今すぐ送る', 'Send now')}
-                  onClick={() => void sendNow(item)}
-                >
-                  {t('今すぐ送る', 'Send now')}
-                </button>
-                <button
-                  disabled={sending}
-                  aria-label={t(
-                    `送信待ち ${index + 1} を取消`,
-                    `Cancel pending instruction ${index + 1}`,
-                  )}
-                  onClick={() => {
-                    setSending(true);
-                    void host
-                      .removeQueuedMessage(target!.id, item.id)
-                      .then((remaining) => {
-                        if (targetNow.current?.id === target?.id) setQueued(remaining);
-                        if (scopeId) shared.refreshConversations(scopeId);
-                      })
-                      .catch(report)
-                      .finally(() => setSending(false));
-                  }}
-                >
-                  {t('取消', 'Cancel')}
-                </button>
-              </div>
-            ))}
-            {queuePaused && (
-              <button
-                className="queue-resume"
-                disabled={shownRunning || sending || !conversationReady}
-                onClick={() => setQueuePaused(false)}
-              >
-                {t('送信を再開', 'Resume sending')}
-              </button>
-            )}
-          </div>
-        )}
+        <MessageQueue
+          agent={agent}
+          items={queued}
+          held={held}
+          busy={sending}
+          sendNowBlocked={gitBusy || shared.external || !conversationReady || !cliReady}
+          onSendNow={(item) => void sendNow(item)}
+          onCancel={(item) => {
+            setSending(true);
+            void host
+              .removeQueuedMessage(target!.id, item.id)
+              .then((remaining) => {
+                if (targetNow.current?.id === target?.id) setQueued(remaining);
+                if (scopeId) shared.refreshConversations(scopeId);
+              })
+              .catch(report)
+              .finally(() => setSending(false));
+          }}
+          onResume={() => setQueuePaused(false)}
+        />
         <div
           className="composer-box field-frame"
           // Files are taken only while the attach button is on: otherwise a drag is refused (#986).

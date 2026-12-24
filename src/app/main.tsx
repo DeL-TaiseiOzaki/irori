@@ -73,7 +73,7 @@ import type { PreviewTarget } from './StagePreview';
 import type { PathTarget } from '../domain/path-links';
 import type { PathOpener } from './path-links';
 import type { NoteAuthorship, SourceRef } from '../domain/knowledge';
-import { type Conversation, type ConversationSummary, isDamaged } from '../domain/conversation';
+import { type ConversationSummary, isDamaged, type QueuedMessage } from '../domain/conversation';
 import {
   conversationRun,
   vaultModelFor,
@@ -1181,11 +1181,8 @@ function App() {
       setReload((value) => value + 1);
     shownLevel.current = level;
   }, [level]);
-  // The Overview changed or resumed an owner's queues; the columns showing them read them again.
-  const [queueSignal, setQueueSignal] = useState<DockShared['queueSignal']>({
-    n: 0,
-    resume: false,
-  });
+  // The Overview changed an owner's queues; the columns showing them read them again.
+  const [queueSignal, setQueueSignal] = useState<DockShared['queueSignal']>({ n: 0 });
   // Conversations on show in a column: their queues are the column's to send.
   const displayed = useRef(new Map<string, number>());
   function display(conversationId: string) {
@@ -1197,7 +1194,7 @@ function App() {
       else all.delete(conversationId);
     };
   }
-  // Conversations (or spaces) whose next queued instruction is being sent, so it is sent once.
+  // Conversations whose next queued instruction is being sent, so it is sent once.
   const draining = useRef(new Set<string>());
   const [add, setAdd] = useState(false),
     [noteName, setNoteName] = useState(''),
@@ -2456,42 +2453,53 @@ function App() {
   /**
    * Sends the next queued instruction of a conversation that is not on show: its
    * run ended while the person looked at another conversation, brain or the
-   * Overview. Without a conversation, of the owner's oldest waiting queue. The
-   * conversation on show sends its own queue from the effect above.
+   * Overview, or the Overview lets its queue go on. The conversation on show sends
+   * its own queue from its column. A queue that cannot go on waits for the person.
    */
-  async function sendNextQueued(scopeId: string, conversationId?: string) {
-    const key = conversationId ?? scopeId;
-    // The owner's queues are being resumed one after another: that picks this one up.
-    if (draining.current.has(key) || draining.current.has(scopeId)) return null;
-    draining.current.add(key);
+  async function sendNextQueued(scopeId: string, conversationId: string) {
+    if (draining.current.has(conversationId)) return;
+    draining.current.add(conversationId);
     try {
       const open = current.current;
       // A note of that brain in conflict must be settled before its AI reads it.
-      if (open.doc?.scopeId === scopeId && open.external) return null;
-      if (!(await save())) return null;
-      return await launch(scopeId, conversationId, () =>
+      if ((open.doc?.scopeId === scopeId && open.external) || !(await save()))
+        return board.hold(conversationId);
+      await launch(scopeId, conversationId, () =>
         host.startNextQueued(scopeId, conversationId, workspace?.id),
       );
     } catch (error) {
+      board.hold(conversationId);
       report(error);
-      return null;
     } finally {
-      draining.current.delete(key);
+      draining.current.delete(conversationId);
     }
+  }
+  /** An owner's queues changed outside its columns: they, the history and the board read them again. */
+  function queueChanged(scopeId: string) {
+    refreshConversations(scopeId);
+    board.get().read(scopeId);
+    setQueueSignal((signal) => ({ n: signal.n + 1, scopeId }));
   }
   /** The conversation a send from irori mode enters: the brain's on show, or the host's pick for its CLI. */
   function sendTarget(scopeId: string): SendTarget {
     const target = shown[scopeId];
     return { id: target?.id, agent: target?.agent ?? agentFor(scopeId) };
   }
-  /** Sends to a brain's vault agent from the Overview, or queues behind its run or its waiting queue. */
-  async function sendToBrain(scopeId: string, message: string) {
+  /**
+   * Sends to a brain's vault agent from the Overview, or queues behind the run or the
+   * queue of the conversation it enters. `shown` are the instructions the person saw
+   * waiting there: a held queue goes on with this send, oldest first (ADR 034), so none
+   * may run that the composer did not show.
+   */
+  async function sendToBrain(scopeId: string, message: string, shown: readonly QueuedMessage[]) {
     if (!(await save())) throw Error(noteNotSaved());
     const target = sendTarget(scopeId);
     const agentId = target.agent;
     const value = await host.agentConversation(scopeId, agentId, target.id);
     // The host's pick of another CLI is not this send's: it begins a new conversation.
-    const conversationId = value.summary?.agent === agentId || target.id ? value.id : undefined;
+    const id = target.id || value.summary?.agent === agentId ? value.id : undefined;
+    const entered = id ? value : undefined;
+    const conversationId = id ?? (await host.createConversation(scopeId, agentId));
     const input = {
       scopeId,
       agent: agentId,
@@ -2499,42 +2507,36 @@ function App() {
       // The conversation's own access, as its column shows it; a new one is standard.
       access: conversationAccess(
         agentId,
-        conversationId ? accessChoice[conversationId] : undefined,
-        conversationId ? value.access : undefined,
+        accessChoice[conversationId],
+        entered?.access,
         agentAccess,
       ),
       // And its own model and level; a new one starts with those last chosen.
-      ...runOf(
-        conversationId,
-        value.summary,
-        modelFor(scopeId, agentId),
-        effortFor(scopeId, agentId),
-      ),
+      ...runOf(id, entered?.summary, modelFor(scopeId, agentId), effortFor(scopeId, agentId)),
       prompt: message,
     };
-    if (behind(input.conversationId, value)) {
-      await host.queueAgentMessage(input);
-      refreshConversations(scopeId);
-      // Behind its queue alone, after a stop or a failure: this send lets the queue go
-      // on, oldest first (ADR 034).
-      const stopped = !!input.conversationId && !runs(input.conversationId, value);
-      setQueueSignal((signal) => ({ n: signal.n + 1, scopeId, resume: stopped }));
-      if (stopped) await sendNextQueued(scopeId, input.conversationId);
+    const queued = entered?.queued ?? [];
+    // Its run is under way or on its way.
+    const running =
+      !!entered?.activeRunId ||
+      runningNow.current.has(conversationId) ||
+      draining.current.has(conversationId);
+    if (!running && !queued.length) {
+      await launch(scopeId, conversationId, () => host.start(input));
       return;
     }
-    await launch(scopeId, input.conversationId, () => host.start(input));
-  }
-  /** Whether this conversation's run is under way or on its way. */
-  function runs(conversationId: string | undefined, value: Conversation) {
-    return (
-      !!value.activeRunId ||
-      (!!conversationId &&
-        (runningNow.current.has(conversationId) || draining.current.has(conversationId)))
-    );
-  }
-  /** Whether a send to this conversation waits behind its own run or queue. */
-  function behind(conversationId: string | undefined, value: Conversation) {
-    return runs(conversationId, value) || value.queued.length > 0;
+    if (!running && queued.some((item) => !shown.some((seen) => seen.id === item.id))) {
+      queueChanged(scopeId);
+      throw Error(
+        t(
+          '送信待ちの指示が変わりました。確認してから、もう一度送ってください。',
+          'The pending instructions have changed. Check them, then send again.',
+        ),
+      );
+    }
+    await host.queueAgentMessage(input);
+    if (!running) await sendNextQueued(scopeId, conversationId);
+    queueChanged(scopeId);
   }
   /**
    * Shows an owner's conversation from the Overview or the routines page: a vault's
@@ -2554,10 +2556,16 @@ function App() {
     chooseYour({ ...yourChoice, agent: next });
     showConversation(yourKey, id, next);
   }
-  /** Resumes a brain's queues from the Overview: each conversation's, behind its own run. */
-  async function resumeQueue(scopeId: string) {
-    while (await sendNextQueued(scopeId));
-    setQueueSignal((signal) => ({ n: signal.n + 1, scopeId, resume: true }));
+  /** Lets a conversation's held queue go on from the Overview; the brain's others stay held. */
+  async function resumeQueue(scopeId: string, conversationId: string) {
+    if (!(await save())) throw Error(noteNotSaved());
+    await sendNextQueued(scopeId, conversationId);
+    queueChanged(scopeId);
+  }
+  /** Takes an instruction out of a conversation's queue from the Overview. */
+  async function cancelQueued(scopeId: string, conversationId: string, id: string) {
+    await host.removeQueuedMessage(conversationId, id);
+    queueChanged(scopeId);
   }
   useEffect(() => {
     if (!arriving) return;
@@ -4625,10 +4633,12 @@ function App() {
               onConnect={(space) => showConnections(space)}
               onSend={sendToBrain}
               sendsTo={sendTarget}
+              sessions={board}
               onOpen={(space, id, next) =>
                 act.openSession({ id, scopeId: space.scopeId, agent: next })
               }
               onResume={resumeQueue}
+              onCancelQueued={cancelQueued}
               onStop={(scopeId, conversationId) => host.cancel(scopeId, conversationId)}
               you={you}
               onShowYou={act.showYou}

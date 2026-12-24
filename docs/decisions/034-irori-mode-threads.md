@@ -97,6 +97,13 @@ while the stopped run is still ending. The order of ADR 020 D2 holds: a queued
 instruction still goes before a later one. The queue says **一時停止中** while it
 waits. The same applies to a send from irori mode to a vault's agent.
 
+*Amended 2026-12-24.* irori mode's composer shows what waits in the conversation
+a send enters as a column does: each instruction in the order it runs, with its
+access and **取消**, and **送信を再開** for a held queue. A send is refused while a
+held queue has an instruction the composer has not shown, as when another window
+added it. The composer had said only the access of the new instruction, and a send
+could first run an older one in full access that the screen did not show.
+
 ### D4 — Runs at once in the irori agent's folder
 
 Two threads may start together in a folder that lacks a CLI's definition

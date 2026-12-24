@@ -1,5 +1,5 @@
 import { _electron as electron, expect } from '@playwright/test';
-import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -7,6 +7,7 @@ import { FileService } from '../src/host/files';
 import { WorkspaceService } from '../src/host/workspaces';
 import { SettingsService } from '../src/host/settings';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+import { runSettings } from '../tests/fixtures/run-settings';
 
 // Two brains' AIs run at once: switching brains while one runs, a queue per
 // brain that goes on in the background, and the Overview answering, stopping,
@@ -479,6 +480,90 @@ try {
     'title',
     /^dialog/,
   );
+
+  // An instruction that a stop left waiting runs before the next send (ADR 034 D3), so irori
+  // mode's composer shows it with the access it was given, and can take it back.
+  /** The last requests Product's CLI got, each with the access its run had. */
+  const ran = async (count: number) => {
+    const file = await readFile(path.join(roots[0], 'fixture-requests.jsonl'), 'utf8');
+    const got: string[] = [];
+    let access = '';
+    for (const line of file.trim().split('\n')) {
+      const { method, params, type, message } = JSON.parse(line);
+      if (method === 'thread/start' || method === 'thread/resume') access = params.sandbox;
+      if (type === 'prompt') got.push(`${access}: ${message.split('\n').at(-1)}`);
+    }
+    return got.slice(-count);
+  };
+  const access = runSettings(productPanel);
+  const instruct = async (text: string, button: string) => {
+    await productPanel.getByLabel('エージェントへの指示').fill(text);
+    await productPanel.getByRole('button', { name: button, exact: true }).click();
+  };
+  const form = ais.locator('form.overview-composer');
+  const waiting = form.getByRole('group', { name: '送信待ち', exact: true });
+  /** In a new conversation: an instruction in full access held by a stop, standard access since. */
+  const hold = async (text: string) => {
+    await rail.getByRole('button', { name: /^Product/ }).click();
+    await productPanel.getByRole('button', { name: '新しい会話', exact: true }).click();
+    await access.choose('フルアクセス');
+    await instruct(`hold before ${text}`, '送信');
+    await instruct(text, '送信待ちに追加');
+    await expect(productPanel.locator('.message-queue')).toContainText('送信待ち 1');
+    await productPanel.getByRole('button', { name: '停止', exact: true }).click();
+    await expect(productPanel.locator('.message-queue')).toContainText('一時停止中 1');
+    await access.choose('標準（必要時に承認）');
+    await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
+    await expect(productAi).toContainText('一時停止中 1');
+    await expect(waiting).toContainText('一時停止中 1');
+    await expect(waiting).toContainText(`${text}フルアクセス`);
+    await expect(waiting.getByRole('button', { name: '送信を再開', exact: true })).toBeVisible();
+    await expect(form.locator('footer')).toContainText('標準（必要時に承認）');
+  };
+  const add = form.getByRole('button', { name: '送信待ちに追加', exact: true });
+  await hold('old instruction');
+  await page.screenshot({ path: 'test-results/irori-overview-held.png' });
+  // One that another window added since does not run unseen: the send is refused and shows it.
+  await page.evaluate(async (scopeId) => {
+    const held = (await window.irori.agentConversations(scopeId)).find(
+      (row) => 'queued' in row && row.queued,
+    );
+    if (!held || !('agent' in held)) throw Error('No instruction waits');
+    await window.irori.queueAgentMessage({
+      scopeId,
+      agent: held.agent,
+      conversationId: held.id,
+      prompt: 'outside instruction',
+      access: 'full-access',
+    });
+  }, product.scopeId);
+  await ais.getByLabel('Product agent への指示').fill('new instruction');
+  await add.click();
+  await expect(form.getByRole('alert')).toContainText('送信待ちの指示が変わりました。');
+  await expect(waiting).toContainText('outside instructionフルアクセス');
+  await expect(productAi).toContainText('一時停止中 2');
+  expect(await ran(1)).toEqual(['danger-full-access: hold before old instruction']);
+  await form.getByRole('button', { name: '送信待ち 2 を取消', exact: true }).click();
+  await expect(waiting).toContainText('一時停止中 1');
+  // Sent on, what was shown is what runs, in that order and with that access.
+  await add.click();
+  await expect
+    .poll(() => ran(2))
+    .toEqual(['danger-full-access: old instruction', 'workspace-write: new instruction']);
+  await expect(waiting).toHaveCount(0);
+  await expect(productAi).toContainText('完了');
+  // Taken back there first, it leaves only the new one.
+  await hold('unwanted instruction');
+  await form.getByRole('button', { name: '送信待ち 1 を取消', exact: true }).click();
+  await expect(waiting).toHaveCount(0);
+  await ais.getByLabel('Product agent への指示').fill('only instruction');
+  await form.getByRole('button', { name: '送信', exact: true }).click();
+  await expect
+    .poll(() => ran(2))
+    .toEqual([
+      'danger-full-access: hold before unwanted instruction',
+      'workspace-write: only instruction',
+    ]);
   expect(errors).toEqual([]);
   console.log(
     'Overview UI passed: two brains running at once, switching during a run, a request answered after a switch and from the Overview, a background queue, stop/resume, sending and queueing from the Overview, map and columns, all-brains search read in the irori mode files view, its trees and editing in the vault. Protocol fixture only.',

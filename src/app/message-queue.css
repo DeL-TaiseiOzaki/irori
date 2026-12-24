@@ -1,0 +1,84 @@
+/*
+ * The instructions that wait in a conversation (`MessageQueue`), above the composer that sends
+ * to it: in an agent column and in irori mode.
+ */
+.message-queue {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 6px 8px 11px;
+  border-radius: var(--radius-element);
+  background: var(--raised);
+  font-size: 12px;
+}
+.message-queue > strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--tx);
+  font-weight: 600;
+}
+.message-queue > strong > .ui-icon {
+  color: var(--tx-3);
+}
+/* Held, it waits for the person: the attention colour, as its conversation's mark has it. */
+.message-queue.held > strong,
+.message-queue.held > strong > .ui-icon {
+  color: var(--attn-tx);
+}
+.message-queue > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.message-queue > div > .message-queue-prompt {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--tx-3);
+}
+.message-queue > div > .access-words {
+  flex: none;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.message-queue button:not(:where(.astryx-button)) {
+  flex: none;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--radius-element);
+  background: none;
+  box-shadow: none;
+  color: var(--tx-2);
+  font-size: 12px;
+}
+.message-queue button:not(:where(.astryx-button)):hover:not(:disabled) {
+  background: var(--raised-2);
+}
+/* Sending one now is the queue's own action; cancelling stays quieter. */
+.message-queue > div > .queue-now:not(:where(.astryx-button)) {
+  color: var(--tx);
+  font-weight: 600;
+}
+.message-queue > .queue-resume:not(:where(.astryx-button)) {
+  align-self: flex-start;
+  background: var(--raised-2);
+}
+
+/* The access a send runs with: full access in the attention colour, as a column's settings
+   say it (ADR 059 D5). */
+.access-words {
+  color: var(--tx-3);
+}
+.access-words.full {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  /* On the line of the words beside it, not on its shield's foot. */
+  vertical-align: bottom;
+  color: var(--attn-tx);
+  font-weight: 600;
+}

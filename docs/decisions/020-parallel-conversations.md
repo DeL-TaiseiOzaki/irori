@@ -41,7 +41,10 @@ nothing serializes tabs that work on the same files.
 - `startNextQueued(scopeId, conversationId?)` starts the named conversation's
   next instruction, or without a name the oldest among the owner's conversations
   that are not running. **送信を再開** in the Overview resumes every paused queue
-  of the hibachi.
+  of the hibachi. *(Amended 2026-12-24: it resumes the queue of the conversation
+  the card follows, whose first instruction and access the card shows. The
+  hibachi's other paused queues, which the card does not show, wait for their own
+  **送信を再開** or a send.)*
 
 ### D3 — Stopping is per conversation
 

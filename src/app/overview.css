@@ -316,7 +316,11 @@
 }
 .ai-card-actions {
   display: flex;
+  align-items: center;
   gap: 8px;
+}
+.ai-card-actions > .access-words {
+  font-size: 11.5px;
 }
 .ai-card .request {
   padding: var(--spacing-3);
@@ -433,6 +437,15 @@
   color: var(--tx);
   font: inherit;
   font-size: 13px;
+}
+/* What waits runs before the instruction written below it; a long queue scrolls. */
+.overview-composer > .message-queue {
+  max-height: 30vh;
+  overflow: auto;
+  padding: 4px 2px 8px;
+  border-bottom: 1px solid var(--hair);
+  border-radius: 0;
+  background: none;
 }
 .overview-composer > footer {
   display: flex;
