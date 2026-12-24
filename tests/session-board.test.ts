@@ -9,6 +9,7 @@ import {
   queueHeld,
   sameOwnerStates,
   sessionBoard,
+  sessionLanes,
   type SessionLive,
   type SessionRow,
 } from '../src/domain/session-board';
@@ -607,10 +608,59 @@ test('A hand-off that waits brings the conversation that made it, even when idle
     seen: {},
   });
   assert.deepEqual(
-    lanes.open.map((item) => item.id),
+    lanes.working.map((item) => item.id),
     ['maker'],
   );
-  assert.equal(lanes.open[0].children[0].state, 'queued');
+  assert.equal(lanes.working[0].children[0].state, 'queued');
+});
+
+test('A family stands where its work is, and a heading counts what stands under it', () => {
+  // The irori agent's conversation ended; one of its hand-offs ended too, one works.
+  const rows = [
+    row('maker', { scopeId: 'you' }),
+    row('finished', { origin: 'hand-off', handedBy: 'maker' }),
+    row('working', { running: true, origin: 'hand-off', handedBy: 'maker' }),
+    row('own'),
+  ];
+  const live: Record<string, SessionLive> = {
+    maker: ended('completed'),
+    finished: ended('completed'),
+    own: ended('completed'),
+  };
+  const board = (open: string[], seen: Record<string, number> = {}) =>
+    sessionBoard({ rows, live, open: new Set(open), seen });
+  const standing = (lanes: ReturnType<typeof board>) =>
+    Object.fromEntries(
+      sessionLanes.map((lane) => [
+        lane,
+        [lanes[lane].map((item) => item.id), laneCount(lanes, lane, lane)],
+      ]),
+    );
+  assert.deepEqual(standing(board([])), {
+    attention: [[], 0],
+    working: [['maker'], 1],
+    done: [['own'], 1],
+    open: [[], 0],
+  });
+  // Looked at, the maker is only open; its family still stands with the work.
+  assert.deepEqual(standing(board(['maker'], { maker: 2 })).working, [['maker'], 1]);
+  // Every card is still counted once by its own state, for the status bar.
+  assert.equal(laneCount(board([]), 'done'), 3);
+  // What needs the person goes before what works.
+  live.working = fold([event({ type: 'question', requestId: 'q' })]);
+  rows.push(row('more', { running: true, origin: 'hand-off', handedBy: 'maker' }));
+  assert.deepEqual(standing(board([])), {
+    attention: [['maker'], 1],
+    working: [[], 0],
+    done: [['own'], 1],
+    open: [[], 0],
+  });
+  // Nothing at work or waiting: the family stands where the one that made it does.
+  live.working = ended('cancelled');
+  live.more = ended('completed');
+  rows.splice(2, 1, row('working', { origin: 'hand-off', handedBy: 'maker' }));
+  rows.splice(4, 1, row('more', { origin: 'hand-off', handedBy: 'maker' }));
+  assert.deepEqual(standing(board([])).done, [['maker', 'own'], 5]);
 });
 
 test('A conversation closed on the board shows in no lane, whatever its state', () => {

@@ -121,6 +121,11 @@ rule. Its board is a separate drawer or window; the owner asked for a column.
     a restart, is **一時停止中**, and its conversation stands in 要対応 (decision
     3), as 失敗 when its run failed. A queue behind a run, or about to follow one
     that completed, stays 送信待ち in 実行中.
+  - A conversation and its hand-offs stand together in 要対応 while one of them
+    needs the person, else in 実行中 while one of them works, else in the
+    conversation's own lane (decision 5). A lane's number counts the cards under
+    its heading that are in its state; the status bar counts them wherever they
+    stand.
   - Where one state stands for a vault (its tile on the rail, the map, irori
     mode's cards and columns), the work in hand goes first: 要対応, 実行中,
     送信待ち, 失敗, 一時停止中, 完了, 中断. A failure or a held queue in another

@@ -474,6 +474,15 @@ function card(row: SessionRow, input: BoardInput): SessionCard {
 }
 
 /**
+ * The lane a card stands in with its hand-offs: among those that need the person when
+ * any of them does, else among those at work while any of them is, else its own.
+ */
+function standsIn(item: SessionCard): SessionLane {
+  const family = [item.lane, ...item.children.map(standsIn)];
+  return (['attention', 'working'] as const).find((lane) => family.includes(lane)) ?? item.lane;
+}
+
+/**
  * The board's lanes: each card once, a hand-off under the conversation that
  * made it, newest change first. A conversation shows while it runs, waits, has
  * a queue, ended since the person last looked at it, or is open in a column; a
@@ -490,30 +499,27 @@ export function sessionBoard(input: BoardInput): Record<SessionLane, SessionCard
   const shows = (item: SessionCard) =>
     !closed(item.id) && (item.state !== 'idle' || input.open.has(item.id));
   const shown = new Set<string>();
-  // A conversation whose hand-off needs the person stands with it among those that do;
-  // each card keeps its own lane, which the counts read.
-  const raised = new Set<string>();
   for (const item of cards.values()) {
     if (!shows(item)) continue;
     shown.add(item.id);
     const parent = parentOf.get(item.id);
-    if (parent && !closed(parent)) {
-      shown.add(parent);
-      if (item.lane === 'attention') raised.add(parent);
-    }
+    if (parent && !closed(parent)) shown.add(parent);
   }
   const lanes = Object.fromEntries(sessionLanes.map((lane) => [lane, []])) as unknown as Record<
     SessionLane,
     SessionCard[]
   >;
   const newest = (a: SessionCard, b: SessionCard) => b.changedAt - a.changedAt;
+  const roots: SessionCard[] = [];
   for (const id of shown) {
     const item = cards.get(id)!;
     // A hand-off whose maker was closed stands in its own lane.
     const parent = parentOf.get(id);
     if (parent && shown.has(parent)) cards.get(parent)!.children.push(item);
-    else lanes[raised.has(id) ? 'attention' : item.lane].push(item);
+    else roots.push(item);
   }
+  // The family stands together; each card keeps its own lane, which the counts read.
+  for (const item of roots) lanes[standsIn(item)].push(item);
   for (const item of cards.values()) item.children.sort(newest);
   for (const lane of sessionLanes) lanes[lane].sort(newest);
   return lanes;
@@ -534,10 +540,15 @@ export function boardCards(lanes: Record<SessionLane, SessionCard[]>, only?: Ses
 
 /**
  * How many cards of the board are in a lane by their own state, hand-offs included:
- * a finished hand-off under a running conversation counts as done, not running.
+ * a finished hand-off under a running conversation counts as done, not running. A
+ * lane's heading counts only those that stand under it (`under`), the status bar all.
  */
-export function laneCount(lanes: Record<SessionLane, SessionCard[]>, lane: SessionLane) {
-  return boardCards(lanes).filter((item) => item.lane === lane).length;
+export function laneCount(
+  lanes: Record<SessionLane, SessionCard[]>,
+  lane: SessionLane,
+  under?: SessionLane,
+) {
+  return boardCards(lanes, under).filter((item) => item.lane === lane).length;
 }
 
 /** A state on show, with how many instructions wait in the conversation that gives it. */

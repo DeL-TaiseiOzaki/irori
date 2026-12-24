@@ -232,7 +232,7 @@ export const SessionBoard = memo(function SessionBoard({
                 ) : (
                   <span>{sessionLaneWords(lane)}</span>
                 )}
-                <Badge variant="neutral" label={countLabel(laneCount(lanes, lane))} />
+                <Badge variant="neutral" label={countLabel(laneCount(lanes, lane, lane))} />
               </h3>
               {!folded && <ul>{lanes[lane].map((item) => renderCard(item))}</ul>}
             </section>
