@@ -1056,9 +1056,11 @@ button.home-row:hover {
   font-size: 14px;
   color: var(--ink);
 }
+/* A long path gives way at its start: the folder's own name stays in sight. */
 .brain-sheet-path {
   margin-left: auto;
   max-width: 280px;
+  direction: rtl;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

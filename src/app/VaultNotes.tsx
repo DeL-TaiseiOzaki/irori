@@ -79,7 +79,9 @@ export function useVaultNotes(space: Space, enabled: boolean) {
         >
           <div className="brain-sheet-row">
             <h3>{t('ノート', 'Notes')}</h3>
-            <span className="brain-sheet-path mono">{notesDeclarationFile}</span>
+            <span className="brain-sheet-path mono">
+              <bdi dir="ltr">{notesDeclarationFile}</bdi>
+            </span>
           </div>
           {read.error ? (
             <small role="alert">

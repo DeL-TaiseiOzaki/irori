@@ -549,7 +549,7 @@ export function BrainSettings({
                   onChange={setCategory}
                 />
                 <span className="brain-sheet-path mono" title={space.root}>
-                  {space.root}
+                  <bdi dir="ltr">{space.root}</bdi>
                 </span>
               </div>
             </div>
@@ -855,7 +855,7 @@ function WorkFolderSection({ space }: { space: Space }) {
       <div className="brain-sheet-row">
         <h3>{t('作業フォルダ', 'Work folder')}</h3>
         <span className="brain-sheet-path mono" title={current?.path}>
-          {current?.path ?? ''}
+          <bdi dir="ltr">{current?.path}</bdi>
         </span>
       </div>
       <small>
