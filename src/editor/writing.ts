@@ -184,6 +184,13 @@ export function writeBreak(style: 'backslash' | 'spaces') {
   };
 }
 
+/**
+ * Keeps a blank line after the `<br />` an empty line is written as: what stood right
+ * under it, such as the items under an empty one, would be read as part of the HTML.
+ */
+export const joinEmptyLine = ({ type, children }: WriterNode) =>
+  type === 'paragraph' && children?.length === 1 && children[0].value === '<br />' ? 1 : undefined;
+
 /** Whether a text has a link from one offset to another. */
 const linkAt = (node: WrittenNode, from: number, to: number): boolean =>
   (node.type === 'link' &&

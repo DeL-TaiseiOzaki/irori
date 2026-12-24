@@ -58,6 +58,9 @@ export interface WrittenStyle {
 const blockParents = new Set(['root', 'blockquote', 'listItem', 'footnoteDefinition']);
 /** An HTML line break, as Crepe also writes an empty line. */
 export const htmlBreak = /^<br\s*\/?>$/i;
+/** Whether a `<br />` in `parent` is an empty line: a block of its own, or all of a task or a cell. */
+const isEmptyLine = (parent: WrittenNode) =>
+  blockParents.has(parent.type) || parent.children!.length === 1;
 
 const span = (node: WrittenNode) => {
   const start = node.position?.start.offset;
@@ -360,6 +363,12 @@ export function readAsWritten(
           written.data = { ...node.data, iroriReference: reference };
           visit(written);
           out.push(written);
+          continue;
+        }
+      } else if (node.type === 'html' && node.value === '<br />' && isEmptyLine(parent)) {
+        // Milkdown drops it from a footnote, and reads it as the empty line it is elsewhere.
+        if (blockParents.has(parent.type)) {
+          out.push({ type: 'paragraph', children: [], position: node.position });
           continue;
         }
       } else if (

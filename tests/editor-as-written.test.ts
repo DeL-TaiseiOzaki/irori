@@ -15,6 +15,7 @@ import {
 } from '../src/editor/pieces';
 import { Unchanged, openedBlocks } from '../src/editor/unchanged';
 import {
+  joinEmptyLine,
   keepEnding,
   noteStyle,
   writeBareUrl,
@@ -64,12 +65,15 @@ function write(blocks: WrittenNode[], source: string) {
       ? { type: 'html', value: node.value }
       : node.data?.iroriBare
         ? { type: 'bareUrl', value: node.children![0].value, url: node.url }
-        : { ...node, children: node.children?.map(asEdited) };
+        : node.type === 'paragraph' && !node.children!.length
+          ? { ...node, children: [{ type: 'html', value: '<br />' }] }
+          : { ...node, children: node.children?.map(asEdited) };
   const { breaks, definitions, ...style } = noteStyle(source);
   const written = unified()
     .use(remarkStringify, {
       ...writingStyle(source),
       ...style,
+      join: [joinEmptyLine],
       handlers: {
         root: writeRoot,
         text: writeText(definitions),
@@ -268,6 +272,28 @@ test('References, definitions, `<br>`, math and escapes are read as written', ()
     [...'cost $5 and $10, then $a*b$ and $x$.'.matchAll(typedPieces)].map((match) => match[0]),
     ['$a*b$', '$x$'],
   );
+});
+
+test('An empty line in a list, a quote or a footnote is one again, with what is under it', () => {
+  const isEmpty = (node: WrittenNode) => node.type === 'paragraph' && !node.children!.length;
+  for (const [source, ...at] of [
+    ['- [ ] first\n\n  <br />\n- [ ] second\n', 0, 0, 1],
+    ['1. one\n2. two\n\n   <br />\n', 0, 1, 1],
+    ['- parent\n- <br />\n\n  - child a\n  - child b\n- next\n', 0, 1, 0],
+    ['- parent\n\n  <br />\n\n  - child a\n  - child b\n', 0, 0, 1],
+    ['> quoted\n>\n> <br />\n', 0, 1],
+    ['A mark[^1].\n\n[^1]: The note.\n\n    <br />\n', 1, 1],
+  ] as [string, ...number[]][]) {
+    const line = at.reduce((node, index) => node.children![index], read(source));
+    assert.ok(isEmpty(line), source);
+    assert.equal(rewrite(source), source);
+  }
+  // An empty task and an empty cell hold no `<br>` piece; one a person wrote does.
+  assert.deepEqual(pieces(read('- [ ] <br />\n\n| a |\n| - |\n| <br /> |\n')), []);
+  assert.deepEqual(pieces(read('- [ ] x<br />y\n\n| a |\n| - |\n| <br> |\n')), ['<br />', '<br>']);
+  // HTML of the note's own still keeps its list as it is written.
+  for (const html of ['<br>', '<div>x</div>', '<br />\n  - child'])
+    assert.equal(read(`- one\n\n  ${html}\n- two\n`).children![0].type, 'iroriLiteral');
 });
 
 test('A URL that stood bare stays so where it still reads as the same link', () => {

@@ -43,7 +43,15 @@ import {
 } from './as-written';
 import { writingStyle } from './pieces';
 import { Unchanged, childrenOf, openedBlocks, writeBlocks } from './unchanged';
-import { keepEnding, noteStyle, writeBareUrl, writeBreak, writeRoot, writeText } from './writing';
+import {
+  joinEmptyLine,
+  keepEnding,
+  noteStyle,
+  writeBareUrl,
+  writeBreak,
+  writeRoot,
+  writeText,
+} from './writing';
 
 /*
  * The rich editor's reading and writing of Markdown, configured so that what an
@@ -382,7 +390,10 @@ export function noteWriting(text: string, failed: (error: unknown) => void) {
   let unchanged: Unchanged | null | undefined;
   // remark-stringify reads these each time it writes, so a version that takes the
   // note's place is written in its own style.
-  const options: Record<string, unknown> & { handlers: Record<string, unknown> } = { handlers: {} };
+  const options: Record<string, unknown> & { handlers: Record<string, unknown> } = {
+    handlers: {},
+    join: [joinEmptyLine],
+  };
   const followStyle = () => {
     const { breaks, definitions, ...style } = noteStyle(source);
     Object.assign(options, writingStyle(source), style);
