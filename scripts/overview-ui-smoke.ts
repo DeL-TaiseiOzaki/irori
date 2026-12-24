@@ -629,6 +629,18 @@ try {
     expect(await ran(1)).toEqual(still);
     await closeNotice();
   }
+  // Six leave the conversation its room: they scroll, their state and the resume in view.
+  expect(
+    await columnQueue.evaluate((queue) => {
+      const list = queue.querySelector('.message-queue-list')!;
+      return [queue.clientHeight <= innerHeight * 0.3, list.scrollHeight > list.clientHeight];
+    }),
+  ).toEqual([true, true]);
+  await columnQueue.locator('.message-queue-list').evaluate((list) => (list.scrollTop = 1e4));
+  await expect(columnQueue.getByText('一時停止中 6')).toBeInViewport({ ratio: 1 });
+  await expect(columnQueue.getByRole('button', { name: '送信を再開' })).toBeInViewport({
+    ratio: 1,
+  });
   // The refused words stay in the box, and sent again they run after all that is on show.
   await expect(productPanel.getByLabel('エージェントへの指示')).toHaveValue('column instruction');
   await productPanel.getByRole('button', { name: '送信待ちに追加', exact: true }).click();

@@ -460,14 +460,12 @@
   font: inherit;
   font-size: 13px;
 }
-/* What waits runs before the instruction written below it; a long queue scrolls. */
+/* What waits runs before the instruction written below it. */
 .overview-composer > .message-queue {
-  max-height: 30vh;
-  overflow: auto;
+  --queue-ground: var(--composer);
   padding: 4px 2px 8px;
   border-bottom: 1px solid var(--hair);
   border-radius: 0;
-  background: none;
 }
 .overview-composer > footer {
   display: flex;

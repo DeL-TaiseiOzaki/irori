@@ -56,39 +56,41 @@ export function MessageQueue({
         <Icon name="clock" size={13} />
         {runStateWords(held ? 'paused' : 'queued', items.length)}
       </strong>
-      {items.map((item, index) => (
-        <div key={item.id}>
-          <span className="message-queue-prompt" title={item.prompt}>
-            {item.prompt}
-          </span>
-          <AccessWords agent={agent} access={item.access} />
-          {onSendNow && (
+      <div className="message-queue-list">
+        {items.map((item, index) => (
+          <div key={item.id}>
+            <span className="message-queue-prompt" title={item.prompt}>
+              {item.prompt}
+            </span>
+            <AccessWords agent={agent} access={item.access} />
+            {onSendNow && (
+              <button
+                type="button"
+                className="queue-now"
+                disabled={busy || sendNowBlocked}
+                aria-label={t(
+                  `送信待ち ${index + 1} を今すぐ送る`,
+                  `Send now, pending instruction ${index + 1}`,
+                )}
+                onClick={() => onSendNow(item)}
+              >
+                {t('今すぐ送る', 'Send now')}
+              </button>
+            )}
             <button
               type="button"
-              className="queue-now"
-              disabled={busy || sendNowBlocked}
+              disabled={busy}
               aria-label={t(
-                `送信待ち ${index + 1} を今すぐ送る`,
-                `Send now, pending instruction ${index + 1}`,
+                `送信待ち ${index + 1} を取消`,
+                `Cancel pending instruction ${index + 1}`,
               )}
-              onClick={() => onSendNow(item)}
+              onClick={() => onCancel(item)}
             >
-              {t('今すぐ送る', 'Send now')}
+              {t('取消', 'Cancel')}
             </button>
-          )}
-          <button
-            type="button"
-            disabled={busy}
-            aria-label={t(
-              `送信待ち ${index + 1} を取消`,
-              `Cancel pending instruction ${index + 1}`,
-            )}
-            onClick={() => onCancel(item)}
-          >
-            {t('取消', 'Cancel')}
-          </button>
-        </div>
-      ))}
+          </div>
+        ))}
+      </div>
       {held && (
         <button type="button" className="queue-resume" disabled={busy} onClick={onResume}>
           {t('送信を再開', 'Resume sending')}
