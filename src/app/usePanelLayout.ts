@@ -100,12 +100,13 @@ function sizeOf(pane: PanelImperativeHandle | null) {
 }
 
 /**
- * Widens a pane by the room the session board takes inside it when the board comes, as
- * far as the pane beside it can give without going under its minimum, and narrows it by
- * what that gave when the board goes: what stands on either side keeps its width across
- * a hide and a show. Once the pane's width has changed in between, as by a drag, the
- * board's own room is taken back. Narrowing waits a frame, until the group has taken the
- * pane's smaller minimum; before that it would stop at the old one.
+ * Widens a pane by the room the session board takes inside it when the board comes, as far
+ * as the pane beside it can give without going under its minimum, and narrows it by that room
+ * when the board goes, as far as its own minimum lets it. Either undoes what the other really
+ * gave or took, so what stands on both sides keeps its width across a hide and a show. Once
+ * the pane's width has changed in between, as by a drag, the board's own room counts again.
+ * Narrowing waits a frame, until the group has taken the pane's smaller minimum; before that
+ * it would stop at the old one.
  */
 export function usePaneRoom(
   pane: RefObject<PanelImperativeHandle | null>,
@@ -114,32 +115,33 @@ export function usePaneRoom(
   besideMinimum: number,
 ) {
   const before = useRef(room);
-  const widened = useRef<{ by: number; to: number }>(undefined);
-  // The width a narrowing still waiting for its frame is to give the pane.
-  const due = useRef<number>(undefined);
+  // What the last change gave the pane, or took from it when negative, and the width it left.
+  const last = useRef<{ by: number; to: number }>(undefined);
+  const narrowing = useRef(false);
   useEffect(() => {
     const change = room - before.current;
     before.current = room;
-    const waiting = due.current;
-    due.current = undefined;
-    const handle = pane.current;
-    const size = sizeOf(handle);
-    if (!change || !handle || !size?.inPixels) return;
-    const width = waiting ?? size.inPixels;
+    // The board came back before its going narrowed the pane, which has kept its width.
+    const kept = narrowing.current;
+    narrowing.current = false;
+    const width = sizeOf(pane.current)?.inPixels;
+    if (!change || !width || kept) return;
+    const by = last.current && Math.abs(last.current.to - width) < 2 ? -last.current.by : change;
+    const resize = (to: number) => {
+      const from = sizeOf(pane.current);
+      if (!from) return;
+      pane.current!.resize(to);
+      const left = (pane.current!.getSize().asPercentage / from.asPercentage) * from.inPixels;
+      last.current = { by: left - width, to: left };
+    };
     if (change > 0) {
       const spare = (sizeOf(beside.current)?.inPixels ?? 0) - besideMinimum;
-      handle.resize(width + Math.max(0, Math.min(change, spare)));
-      const to = (handle.getSize().asPercentage / size.asPercentage) * size.inPixels;
-      widened.current = { by: to - width, to };
-      return;
+      return resize(width + Math.max(0, Math.min(by, spare)));
     }
-    const last = widened.current;
-    widened.current = undefined;
-    const target = width - (last && Math.abs(last.to - width) < 2 ? last.by : -change);
-    due.current = target;
+    narrowing.current = true;
     const frame = requestAnimationFrame(() => {
-      due.current = undefined;
-      if (sizeOf(pane.current)) pane.current?.resize(target);
+      narrowing.current = false;
+      resize(width + by);
     });
     return () => cancelAnimationFrame(frame);
   }, [room]);

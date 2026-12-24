@@ -198,6 +198,17 @@ try {
     await expect.poll(fits).toBe(true);
     // The map fits its frame: its vaults take more rows rather than run off its side.
     await expect.poll(() => map.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    // The board hidden and shown again leaves the map as wide as it was, however little of the
+    // board's room the narrow window had given the agents' side.
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThanOrEqual(width);
+    const mapWidth = () => map.evaluate((el) => el.clientWidth);
+    const wide = await mapWidth();
+    await page.keyboard.press('ControlOrMeta+Shift+KeyB');
+    await expect(sessions).toHaveCount(0);
+    await expect.poll(mapWidth).toBeGreaterThan(wide);
+    await page.keyboard.press('ControlOrMeta+Shift+KeyB');
+    await expect(sessions).toBeVisible();
+    await expect.poll(async () => Math.abs((await mapWidth()) - wide)).toBeLessThanOrEqual(1);
   }
   await expect(page.locator('.overview-sub')).toBeHidden();
   await expect(page.getByRole('button', { name: /^vault を検索/ })).toBeVisible();
