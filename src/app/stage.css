@@ -319,6 +319,11 @@ button.save-state > i {
   background: color-mix(in srgb, var(--act-ink) 45%, transparent);
   box-shadow: 0 0 0 1px var(--act-ink);
 }
+/* Ink, as a selected word: a grey would sink into that colour. */
+.find-hit.current,
+.find-hit.current * {
+  color: var(--ink);
+}
 /* A PDF's text layer is on paper whatever the theme. */
 ::highlight(irori-find) {
   background-color: rgba(47, 95, 208, 0.22);

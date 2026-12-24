@@ -227,31 +227,33 @@ export function SearchPanel({
             else void search();
           }}
         >
-          <Icon name="search" size={19} />
-          <input
-            ref={queryInput}
-            type="search"
-            role="combobox"
-            aria-expanded={totalFound > 0}
-            aria-controls={totalFound ? listId : undefined}
-            aria-activedescendant={activeId}
-            onKeyDown={(event) => {
-              if (!totalFound || event.nativeEvent.isComposing || event.keyCode === 229) return;
-              if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-              event.preventDefault();
-              const step = event.key === 'ArrowDown' ? 1 : -1;
-              setChosen((value) => Math.max(0, Math.min(totalFound - 1, value + step)));
-            }}
-            aria-label={t('本文を検索', 'Search body text')}
-            maxLength={200}
-            value={query}
-            disabled={opening}
-            placeholder={t('vault の本文を検索…', "Search the vault's notes…")}
-            onChange={(event) => {
-              invalidate();
-              setQuery(event.target.value);
-            }}
-          />
+          <label className="palette-field field-frame">
+            <Icon name="search" size={19} />
+            <input
+              ref={queryInput}
+              type="search"
+              role="combobox"
+              aria-expanded={totalFound > 0}
+              aria-controls={totalFound ? listId : undefined}
+              aria-activedescendant={activeId}
+              onKeyDown={(event) => {
+                if (!totalFound || event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+                event.preventDefault();
+                const step = event.key === 'ArrowDown' ? 1 : -1;
+                setChosen((value) => Math.max(0, Math.min(totalFound - 1, value + step)));
+              }}
+              aria-label={t('本文を検索', 'Search body text')}
+              maxLength={200}
+              value={query}
+              disabled={opening}
+              placeholder={t('vault の本文を検索…', "Search the vault's notes…")}
+              onChange={(event) => {
+                invalidate();
+                setQuery(event.target.value);
+              }}
+            />
+          </label>
           <Button
             className="palette-submit"
             type="submit"

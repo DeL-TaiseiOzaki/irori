@@ -761,20 +761,26 @@ button.home-row:hover {
   gap: 10px;
   height: 52px;
   padding: 0 14px 0 16px;
-  color: var(--tx-2);
 }
-.palette-query input {
+.palette-field {
   flex: 1;
   min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   height: 36px;
-  padding: 0;
-  border: 0;
-  background: transparent;
+  padding: 0 12px;
+  border-radius: var(--radius-element);
+  background: var(--field);
+  color: var(--tx-3);
+}
+.palette-field > input {
+  flex: 1;
+  min-width: 0;
   font-size: 15px;
   color: var(--tx);
-  outline: none;
 }
-.palette-query input::-webkit-search-cancel-button {
+.palette-field > input::-webkit-search-cancel-button {
   display: none;
 }
 .palette-scopes {
