@@ -8,6 +8,7 @@ import {
   type SkippedFile,
 } from '../domain/search';
 import type { Space } from '../domain/types';
+import { pageName } from '../domain/note-pages';
 import { Item } from '@astryxdesign/core/Item';
 import { Dialog } from './Dialog';
 import { Button, IconButton } from './controls';
@@ -525,7 +526,6 @@ function Hits({
     <ul className="search-results" role="presentation">
       {files.map((file, index) => {
         const slash = file.path.lastIndexOf('/');
-        const title = file.path.slice(slash + 1).replace(/\.md$/i, '');
         const current = index + baseIndex === chosen;
         return (
           <Item
@@ -552,7 +552,7 @@ function Hits({
             }
             label={
               <span className="search-result-path" title={file.path}>
-                <strong>{title}</strong>
+                <strong>{pageName(file)}</strong>
                 {slash > 0 && (
                   <span className="search-result-folder">{file.path.slice(0, slash)}</span>
                 )}

@@ -389,19 +389,19 @@ test('Words apart are all wanted in a note, and a quoted phrase stays together',
   await write('phrase.md', 'the gamma delta of it');
   const search = new SearchService(files);
   const result = await search.search(space.scopeId, 'alpha　beta');
-  // The title that holds a word comes first; a note's words may be split between its
-  // title and its text.
+  // The page titled as the query comes first, then the name that holds a word; a
+  // note's words may be split between its file name and its text.
   assert.deepEqual(
     result.files!.map(({ path, hit, passage }) => [path, hit?.line, passage]),
     [
+      // The front matter is the last place a passage is taken from.
+      ['front.md', 4, 'alpha then'],
       ['beta-plan.md', 1, 'alpha only'],
       // The line that holds the most words, read without its marks.
       ['both.md', 4, 'alpha with beta'],
-      // The front matter is the last place a passage is taken from.
-      ['front.md', 4, 'alpha then'],
     ],
   );
-  assert.equal(result.files![1].hit!.match, 'alpha');
+  assert.equal(result.files![2].hit!.match, 'alpha');
   assert.deepEqual(
     (await search.search(space.scopeId, '"gamma delta"')).files!.map((file) => file.path),
     ['phrase.md'],
@@ -441,6 +441,31 @@ test('A title ranks first, and a file found by its name alone has a row without 
       ['a.md', 'the roadmap is here'],
     ],
   );
+});
+
+test('A page is named and ranked by its title, and still found by its file name', async (t) => {
+  const { files, space, write } = await fixture(t);
+  await write('diary.md', 'the 評価 of today');
+  await write(
+    'long-context-benchmark.md',
+    '---\ntitle: 長文脈モデルの評価ベンチマーク\n---\n# 長文脈モデルの評価ベンチマーク\n\n手順を書く。\n',
+  );
+  await write('yamada-hanako.md', '---\ntitle: 山田花子\n---\n担当は評価。\n');
+  const search = new SearchService(files);
+  const rows = async (query: string) =>
+    (await search.search(space.scopeId, query)).files!.map(({ path, title, passage }) => [
+      path,
+      title,
+      passage,
+    ]);
+  // A heading that only says the page's name again is no passage.
+  assert.deepEqual(await rows('評価'), [
+    ['long-context-benchmark.md', '長文脈モデルの評価ベンチマーク', undefined],
+    ['diary.md', undefined, 'the 評価 of today'],
+    ['yamada-hanako.md', '山田花子', '担当は評価。'],
+  ]);
+  assert.equal((await rows('山田花子'))[0][1], '山田花子');
+  assert.equal((await rows('yamada'))[0][0], 'yamada-hanako.md');
 });
 
 test('A passage reads without the marks of Markdown', () => {
