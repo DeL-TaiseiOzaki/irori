@@ -477,6 +477,7 @@ export const hostArguments = {
       .strict(),
   ]),
   stopRoutine: z.tuple([routineRef]),
+  closeRoutineRun: z.tuple([routineRef, id]),
   routineRuns: z.tuple([routineRef]),
   installPython: z.tuple([]),
   secrets: z.tuple([]),

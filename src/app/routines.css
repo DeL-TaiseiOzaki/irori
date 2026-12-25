@@ -123,6 +123,10 @@
   color: var(--danger-tx);
   font-weight: 600;
 }
+.routine-state.closed {
+  color: var(--tx-2);
+  font-weight: inherit;
+}
 .routine-problem,
 .routine-needs {
   display: flex;

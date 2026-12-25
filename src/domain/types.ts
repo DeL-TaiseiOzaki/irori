@@ -1318,6 +1318,8 @@ export interface HostAPI {
   ): Promise<string>;
   /** Ends the routine's step in progress; later steps do not run. */
   stopRoutine(ref: import('./routines').RoutineRef): Promise<void>;
+  /** Closes a failed run the person saw, which then marks the rail no more. */
+  closeRoutineRun(ref: import('./routines').RoutineRef, id: string): Promise<void>;
   /** The routine's runs kept on this device, newest first. */
   routineRuns(ref: import('./routines').RoutineRef): Promise<import('./routines').RoutineRun[]>;
   /** Downloads uv for `.py` routine steps into irori's data, unless it is there already. */

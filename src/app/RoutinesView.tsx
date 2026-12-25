@@ -431,6 +431,7 @@ function RoutineCard({
   onToggle,
   onRun,
   onStop,
+  onClose,
   onAddRuntime,
   onEnterSecret,
   onEdit,
@@ -445,6 +446,7 @@ function RoutineCard({
   onToggle: () => void;
   onRun: () => void;
   onStop: () => void;
+  onClose: (runId: string) => void;
   onAddRuntime: (runtime: RoutineRuntime) => Promise<unknown>;
   onEnterSecret: (name: string) => void;
   onEdit: () => void;
@@ -454,6 +456,13 @@ function RoutineCard({
   const running = live?.state === 'running' || (!!routine.running && !live);
   const last = live ?? routine.last;
   const shown = last && runShown(last, asks);
+  // An agent step's failure is closed with its conversation's card on the board.
+  const closable =
+    last?.state === 'failed' &&
+    !last.closed &&
+    !('steps' in last
+      ? last.steps.find((step) => step.state === 'failed')?.conversation
+      : last.failedConversation);
   // Python is downloaded, which can take a while; the button waits with it.
   const adding = useAction();
   return (
@@ -488,11 +497,19 @@ function RoutineCard({
           </span>
         ) : null}
         {last && shown && (
-          <span className={`routine-state ${shown.name}`}>
+          <span className={`routine-state ${shown.name}${last.closed ? ' closed' : ''}`}>
             <StateMark name={shown.name} />
             {shown.words}
             <time dateTime={last.startedAt}>{when(last.startedAt)}</time>
           </span>
+        )}
+        {closable && (
+          <IconButton
+            label={t(`${routine.name} の失敗を閉じる`, `Close the failure of ${routine.name}`)}
+            title={t('閉じる', 'Close')}
+            icon={<Icon name="close" size={13} />}
+            onClick={() => onClose(last.id)}
+          />
         )}
         <span className="routine-space" />
         <IconButton
@@ -727,6 +744,7 @@ export function RoutinesView({
                     : setReviewing(routine)
                 }
                 onStop={() => act(routine, () => host.stopRoutine(routine.ref))}
+                onClose={(id) => act(routine, () => host.closeRoutineRun(routine.ref, id))}
                 onAddRuntime={(runtime) =>
                   act(routine, async () => {
                     if (runtime === 'python') await host.installPython();

@@ -1668,6 +1668,7 @@ app
       reviewRoutine: (ref) => routines.review(ref),
       runRoutine: (ref, input) => routines.run(ref, input),
       stopRoutine: (ref) => routines.stop(ref),
+      closeRoutineRun: (ref, id) => routines.close(ref, id),
       routineRuns: (ref) => routines.runs(ref),
       installPython: async () => {
         await python.install();
