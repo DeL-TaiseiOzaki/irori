@@ -479,6 +479,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
   const gitWrites = {
     gitStage: (...args) => changed(gitScope(args[0]), () => git.stage(...args)),
     gitStageMany: (...args) => changed(gitScope(args[0]), () => git.stageMany(...args)),
+    gitDiscard: (...args) => changed(gitScope(args[0]), () => git.discard(...args, trashOnHost)),
     gitCommit: (...args) => changed(gitScope(args[0]), () => git.commit(...args)),
     gitSync: (...args) => changed(gitScope(args[0]), () => git.sync(...args)),
     gitSwitchBranch: (...args) => changed(gitScope(args[0]), () => git.switchBranch(...args)),

@@ -1626,6 +1626,8 @@ function App() {
   // newer choice is dropped rather than shown over it.
   const opening = useRef(0);
   const dirty = !!doc && buffer !== doc.text;
+  const unsavedHere =
+    doc && doc.scopeId === active?.scopeId && (dirty || doc.draft) ? doc.path : undefined;
   const report = useCallback((e: unknown) => setError(shownError(e)), []);
   // The error a save, a draft or a read of the open note, or an open that failed, showed
   // goes with the note: the same operation succeeding, or another note on show, takes it
@@ -4510,10 +4512,11 @@ function App() {
           beforeAction={act.gitBeforeAction}
           onChanged={act.gitChanged}
           held={running || heldHere}
+          unsaved={unsavedHere}
           onDraftReview={(text) => act.draftReview(active.scopeId, text)}
         />
       ),
-    [active, gitDetailTarget, revision, act, language, running, heldHere],
+    [active, gitDetailTarget, revision, act, language, running, heldHere, unsavedHere],
   );
   /** Shows a brain, from the rail or the Overview: its note, or its vault agent. */
   async function enterBrain(

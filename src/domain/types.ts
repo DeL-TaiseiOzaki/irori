@@ -689,6 +689,11 @@ export interface HostAPI {
     staged: boolean,
     version: string,
   ): Promise<GitStatus>;
+  /**
+   * Gives up a file's changes that are not staged: it is as staged or committed again, and a
+   * new file goes to the trash of the vault's machine. Refused over unsaved words.
+   */
+  gitDiscard(target: GitTarget, path: string, version: string): Promise<GitStatus>;
   gitCommit(target: GitTarget, message: string, version: string): Promise<GitStatus>;
   gitSync(target: GitTarget, action: GitSyncAction, version: string): Promise<GitStatus>;
   gitConflict(target: GitTarget, path: string): Promise<GitConflict>;

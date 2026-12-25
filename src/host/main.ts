@@ -1190,6 +1190,10 @@ app
       terminalShells: () => terminals.available(),
       gitStage: (...args) => changed(gitScope(args[0]), () => git.stage(...args)),
       gitStageMany: (...args) => changed(gitScope(args[0]), () => git.stageMany(...args)),
+      gitDiscard: (...args) =>
+        changed(gitScope(args[0]), () =>
+          git.discard(...args, (filename) => shell.trashItem(filename)),
+        ),
       gitCommit: (...args) => changed(gitScope(args[0]), () => git.commit(...args)),
       gitSync: (...args) =>
         changed(gitScope(args[0]), async () => {

@@ -145,6 +145,7 @@ export const hostArguments = {
   gitHistory: z.tuple([target, z.number().int().min(0).max(10000)]),
   gitCommitDiff: z.tuple([target, z.string().regex(/^[a-f0-9]{40,64}$/)]),
   gitStage: z.tuple([target, path, z.boolean(), version]),
+  gitDiscard: z.tuple([target, path, version]),
   gitStageMany: z.tuple([target, z.array(path).min(1).max(4000), z.boolean(), version]),
   gitCommit: z.tuple([target, z.string().min(1).max(10000), version]),
   gitSync: z.tuple([target, z.enum(['fetch', 'pull', 'merge', 'push']), version]),

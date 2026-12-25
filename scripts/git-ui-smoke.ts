@@ -337,6 +337,45 @@ const launch = () =>
     ],
     env,
   });
+/** A change is discarded from its row or its menu, after being asked (ADR 107). */
+async function checkDiscard(app: ElectronApplication, page: Page, root: string) {
+  const panel = page.locator('.git-sidebar, .git-workspace-detail');
+  const refresh = panel.getByRole('button', { name: '更新', exact: true });
+  const committed = await readFile(path.join(root, 'memo.md'), 'utf8');
+  await writeFile(path.join(root, 'memo.md'), 'To be discarded\n');
+  await writeFile(path.join(root, 'thrown.md'), 'A new file\n');
+  await refresh.click();
+  // There is no system trash on every test machine: the request is what is checked.
+  await app.evaluate(({ shell }) => {
+    shell.trashItem = async (filename) => {
+      const fs = process.getBuiltinModule('node:fs/promises');
+      // Out of the repository, as the system's trash is.
+      await fs.rename(filename, filename.replace(/[^/]+\/([^/]+)$/, '$1.trashed'));
+    };
+  });
+  const button = panel.getByRole('button', { name: 'memo.md の変更を破棄', exact: true });
+  await expect(button).toHaveCSS('opacity', '0');
+  await panel.locator('.git-file').filter({ hasText: 'memo.md' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(button).toBeFocused();
+  await expect(button).toHaveCSS('opacity', '1');
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: '変更を破棄' });
+  await expect(dialog).toContainText('memo.md');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  expect(await readFile(path.join(root, 'memo.md'), 'utf8')).toBe('To be discarded\n');
+  await button.click();
+  await dialog.getByRole('button', { name: '破棄', exact: true }).click();
+  await expect(panel.getByRole('status')).toContainText('破棄しました');
+  expect(await readFile(path.join(root, 'memo.md'), 'utf8')).toBe(committed);
+
+  await panel.locator('.git-file').filter({ hasText: 'thrown.md' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '破棄', exact: true }).click();
+  await dialog.getByRole('button', { name: '破棄', exact: true }).click();
+  await expect(panel.locator('.git-file').filter({ hasText: 'thrown.md' })).toHaveCount(0);
+  expect(await readFile(path.join(root, '..', 'thrown.md.trashed'), 'utf8')).toBe('A new file\n');
+}
 let app = await launch();
 const errors: string[] = [];
 await mkdir('test-results', { recursive: true });
@@ -480,6 +519,7 @@ try {
   await rm(path.join(root, 'link.md'));
   await panel.getByRole('button', { name: '更新', exact: true }).click();
   await expect(panel.locator('.git-file').filter({ hasText: 'link.md' })).toHaveCount(0);
+  await checkDiscard(app, page, root);
   // Off a branch, the commit form says why nothing can be committed (#969).
   git(root, 'checkout', '-q', '--detach');
   await writeFile(path.join(root, 'detached.md'), '# Detached\n');
