@@ -76,6 +76,11 @@ import word from 'https://esm.sh/word@1';
 document.getElementById('module').textContent = word;
 </script></body></html>`;
 await writeFile(file('report.html'), report('売上レポート'));
+// No doctype: the root and body fill the frame whatever they hold.
+await writeFile(
+  file('short.html'),
+  '<div id="box" style="height:300px">短いページ</div><script>setTimeout(function(){document.getElementById("box").style.height="40px"},600)</script>',
+);
 await writeFile(
   file('other.html'),
   '<p id="second">二つ目のページ</p><a href="report.html">戻る</a>',
@@ -383,6 +388,20 @@ try {
   await page.getByRole('button', { name: '再読み込み', exact: true }).click();
   await frame.locator('#note').click();
   await expect(page.locator('#editor-main')).toContainText('ページから開くノート');
+
+  // A page says how tall its content is, without a doctype too and when it grows shorter.
+  await page.evaluate(() => {
+    const heights: number[] = [];
+    (window as unknown as { heights: number[] }).heights = heights;
+    addEventListener('message', (event) => {
+      if (event.data?.irori === 'preview-size') heights.push(event.data.height);
+    });
+  });
+  const heights = () => page.evaluate(() => (window as unknown as { heights: number[] }).heights);
+  await page.getByRole('button', { name: 'short.html', exact: true }).click();
+  // The box with the body's margins: 316, then 56.
+  await expect.poll(async () => (await heights()).at(-1)).toBe(56);
+  expect(await heights()).toContain(316);
 
   // Its source opens to edit, and the edit is drawn without saving.
   await page.getByRole('button', { name: 'report.html', exact: true }).click();

@@ -125,7 +125,22 @@ if(library||u.protocol==='http:'||u.protocol==='https:'){e.preventDefault();post
 if(mine&&u.host===own&&u.pathname!==location.pathname&&!/\\.x?html?$/i.test(u.pathname)){e.preventDefault();post({irori:'preview-open',path:u.pathname,proof:proof})}
 });
 addEventListener('keydown',function(e){if(e.key==='Escape'&&e.isTrusted&&!e.defaultPrevented)post({irori:'preview-key',key:'Escape'})});
-new ResizeObserver(function(){post({irori:'preview-size',height:Math.ceil(document.documentElement.getBoundingClientRect().height)})}).observe(document.documentElement);
+var sent,timer,quirks=document.compatMode==='BackCompat';
+// Without a doctype the root and body fill the frame whatever they hold: what the body holds is measured.
+var size=function(){
+var h=document.documentElement.getBoundingClientRect().height,b=document.body;
+if(quirks&&b){var bottom=0,r=document.createRange(),s=getComputedStyle(b);
+for(var n=b.firstChild;n;n=n.nextSibling){
+if(n.nodeType===1){var c=getComputedStyle(n);if(c.position!=='fixed'&&n.getClientRects().length)bottom=Math.max(bottom,n.getBoundingClientRect().bottom+parseFloat(c.marginBottom))}
+else if(n.nodeType===3&&n.data.trim()){r.selectNodeContents(n);bottom=Math.max(bottom,r.getBoundingClientRect().bottom)}}
+h=bottom+scrollY+parseFloat(s.paddingBottom)+parseFloat(s.borderBottomWidth)+parseFloat(s.marginBottom)}
+h=Math.ceil(h);if(h!==sent){sent=h;post({irori:'preview-size',height:h})}};
+var sizes=new ResizeObserver(size);sizes.observe(document.documentElement);
+if(quirks){
+// The root keeps the frame's height there, so a change of what the body holds is followed itself.
+var later=function(){if(!timer)timer=setTimeout(function(){timer=0;var b=document.body;if(b)for(var i=0;i<b.children.length;i++)sizes.observe(b.children[i]);size()},50)};
+new MutationObserver(later).observe(document.documentElement,{subtree:true,childList:true,attributes:true,characterData:true});
+addEventListener('DOMContentLoaded',later);addEventListener('load',later,true)}
 addEventListener('DOMContentLoaded',function(){post({irori:'preview-title',title:document.title})});
 addEventListener('scroll',function(){post({irori:'preview-scrolled',x:scrollX,y:scrollY})},{passive:true});
 var moved=false;['wheel','pointerdown','keydown'].forEach(function(t){addEventListener(t,function(){moved=true},{passive:true})});
