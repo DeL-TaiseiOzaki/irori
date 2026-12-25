@@ -6,25 +6,36 @@ import type { WebContents } from 'electron';
  * of that a moment late, and later still while it is busy with what the person writes: a key
  * pressed in that moment would be the page's. Here each key is looked at before it goes
  * anywhere. One bound for a page goes through when the last one went to the same page, when
- * the person pressed a mouse button or Tab since, or when the window said the page has the
- * keyboard by its own account (a finger, irori's own doing).
+ * the person pressed a mouse button or Tab just before it, or when the window said the page
+ * has the keyboard by its own account (a finger, irori's own doing).
  */
 export class PageTyping {
   /** The page the keys go to, by its preview's token; none while they go to the window. */
   private typing: string | undefined;
-  /** Whether the person did something since that may take the keyboard elsewhere. */
+  /** Whether the person just did something that may take the keyboard elsewhere. */
   private moved = false;
+  /** The last press the window was told of, by the time told with it. */
+  private told = 0;
 
   /** The page the keys go to now, if they go to one. */
   get page() {
     return this.typing;
   }
-  /** A mouse button went down: where it was pressed may have the keyboard. */
-  pressed() {
+  /**
+   * A mouse button went down: where it was pressed may have the keyboard. `told` when the
+   * window is told of this press, by the time told with it.
+   */
+  pressed(told?: number) {
     this.moved = true;
+    if (told !== undefined) this.told = told;
   }
-  /** The window's account: the page that has the keyboard as the person gave it, or none. */
-  said(page: string | undefined) {
+  /**
+   * The window's account: the page that has the keyboard as the person gave it, or none.
+   * `heard` is the last press it had heard of then: an account from before the last press
+   * says nothing of where that press took the keyboard, and the window's next one will.
+   */
+  said(page: string | undefined, heard: number) {
+    if (heard < this.told) return;
     this.typing = page;
     this.moved = false;
   }
@@ -36,10 +47,10 @@ export class PageTyping {
     } else if (page !== this.typing) {
       if (!this.moved) return false;
       this.typing = page;
-      this.moved = false;
     }
-    // Tab takes the keyboard on, into a page or out of one.
-    if (tab) this.moved = true;
+    // Tab takes the keyboard on, into a page or out of one; any other key ends what a press
+    // or Tab allowed, so that it allows one move and no later one.
+    this.moved = tab;
     return true;
   }
   /** Whether a key coming up goes there: not to a page that never had it down. */

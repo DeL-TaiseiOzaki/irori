@@ -290,8 +290,10 @@ export function HtmlFrame({
       // proof that only irori's script in the page holds.
       const pressed = !!proof.current && data.proof === proof.current;
       if (address === current.current.shown && pressed) {
-        // Each with how long ago the person did it; one that does not say did it long ago.
-        const ago = typeof data.late === 'number' && data.late >= 0 ? data.late : Infinity;
+        // Each with when the person did it, by the clock the page and the window share: how
+        // long ago that is counts from now, however long the word was on its way. One that
+        // does not say did it long ago.
+        const ago = typeof data.at === 'number' ? Math.max(0, Date.now() - data.at) : Infinity;
         if (data.irori === 'preview-press') keys.current?.pressed(ago);
         if (data.irori === 'preview-release') keys.current?.released(ago);
         if (data.irori === 'preview-tab') keys.current?.tabbed(ago);

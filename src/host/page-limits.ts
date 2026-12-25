@@ -29,20 +29,23 @@ function pageProcesses() {
   const pages = new Map<number, Drawn>();
   for (const contents of webContents.getAllWebContents()) {
     if (contents.isDestroyed()) continue;
-    for (const frame of contents.mainFrame.framesInSubtree) {
-      // One whose process has ended is still listed, and throws when it is asked anything.
-      if (
-        frame.isDestroyed() ||
-        !frame.url.startsWith(`${previewScheme}://`) ||
-        frame.osProcessId === contents.mainFrame.osProcessId
-      )
-        continue;
-      const url = new URL(frame.url);
-      const drawn = pages.get(frame.osProcessId) ?? { tokens: new Set(), xml: false };
-      drawn.tokens.add(url.hostname);
-      drawn.xml ||= /\.xhtml$/i.test(url.pathname);
-      pages.set(frame.osProcessId, drawn);
-    }
+    for (const frame of contents.mainFrame.framesInSubtree)
+      try {
+        if (
+          frame.isDestroyed() ||
+          !frame.url.startsWith(`${previewScheme}://`) ||
+          frame.osProcessId === contents.mainFrame.osProcessId
+        )
+          continue;
+        const url = new URL(frame.url);
+        const drawn = pages.get(frame.osProcessId) ?? { tokens: new Set(), xml: false };
+        drawn.tokens.add(url.hostname);
+        drawn.xml ||= /\.xhtml$/i.test(url.pathname);
+        pages.set(frame.osProcessId, drawn);
+      } catch {
+        // One whose process has ended is still listed, and throws when it is asked anything:
+        // the others are looked at all the same.
+      }
   }
   return pages;
 }

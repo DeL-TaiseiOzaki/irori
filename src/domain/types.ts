@@ -504,9 +504,10 @@ export type HostEvent =
   | { type: 'mouse'; down: boolean; at: number }
   /**
    * A key was bound for a drawn page that has the keyboard by nothing the person did, and went
-   * nowhere; `typing` is the page the keys went to before, if they went to one (ADR 108).
+   * nowhere; `typing` is the page the keys went to before, if they went to one, and `text`
+   * the letter the key would have written there (ADR 108).
    */
-  | { type: 'keyRefused'; page: string; typing: string | null }
+  | { type: 'keyRefused'; page: string; typing: string | null; text: string | null }
   /** A device draft was saved (#877): a window holding it reads it again. */
   | { type: 'draft'; key: import('./drafts').DraftKey; revision: string }
   /** The serialized device record after a successful write, for every window. */
@@ -1090,9 +1091,10 @@ export interface HostAPI {
   closeHtmlPreview(slot: string): Promise<void>;
   /**
    * The window's account of the keyboard, for the host that lets each key through (ADR 108):
-   * the drawn page that has it as the person gave it, by its preview's token, or none.
+   * the drawn page that has it as the person gave it, by its preview's token, or none; and
+   * the last press the window had heard of (`at` of the `mouse` event) when it gave it.
    */
-  pageKeyboard(page: string | null): Promise<void>;
+  pageKeyboard(page: string | null, heard: number): Promise<void>;
   /**
    * Saves over `doc.hash`, or, without one, makes the file again where there is none; the
    * drafts that wait beside it (`waiting`) stay on this device.

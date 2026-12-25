@@ -216,13 +216,20 @@ var up=top,proof='${proof}',own=location.host,post=function(m){up.postMessage(m,
 // What a press asks is asked for the person only. Their act is an event the browser made and
 // calls theirs, read by what no script of the page can replace or call: these are taken before
 // any of them runs, and this script is strict, so none finds its way to a listener here.
-var now=performance.now.bind(performance),call=Function.prototype.bind.bind(Function.prototype.call);
+var now=performance.now.bind(performance),wall=Date.now,call=Function.prototype.bind.bind(Function.prototype.call);
 var read=function(of,name){return call(Object.getOwnPropertyDescriptor(of.prototype,name).get)};
 var stamp=read(Event,'timeStamp'),target=read(Event,'target'),prevented=read(Event,'defaultPrevented'),key=read(KeyboardEvent,'key'),composing=read(KeyboardEvent,'isComposing');
 var closest=call(Element.prototype.closest),attribute=call(Element.prototype.getAttribute);
+// The field the person was writing in when another page took the keyboard: the browser forgets it,
+// and when irori gives the keyboard back it says so, to write on where they were.
+var field,out=0,into=call(HTMLElement.prototype.focus),write=call(Document.prototype.execCommand);
+addEventListener('focusout',function(e){if(e.isTrusted===true)try{field=target(e);out=now()}catch(_){}},true);
+addEventListener('blur',function(e){if(e.isTrusted===true&&now()-out>50)field=null});
+addEventListener('focusin',function(e){if(e.isTrusted===true)field=null},true);
 // How long ago the person did it, by a clock the page cannot set; nothing for what they did not do.
+// The window is told when, by the clock it shares: a page that keeps the word waiting makes it no newer.
 var ago=function(e){var at;try{at=stamp(e)}catch(_){return}if(e.isTrusted!==true)return;var d=now()-at;return d>0?d:0};
-var tell=function(what){return function(e){var d=ago(e);if(d!==undefined)post({irori:what,proof:proof,late:d})}};
+var tell=function(what){return function(e){var d=ago(e);if(d!==undefined)post({irori:what,proof:proof,at:wall()-d})}};
 addEventListener('pointerdown',tell('preview-press'),true);
 addEventListener('pointerup',tell('preview-release'),true);addEventListener('pointercancel',tell('preview-release'),true);
 var tab=tell('preview-tab');addEventListener('keydown',function(e){if(ago(e)!==undefined&&key(e)==='Tab')tab(e)},true);
@@ -273,7 +280,9 @@ watch.observe(b,{childList:true,subtree:true,characterData:true,attributes:true}
 addEventListener('scroll',function(){post({irori:'preview-scrolled',x:scrollX,y:scrollY})},{passive:true});
 var moved=false;['wheel','pointerdown','keydown'].forEach(function(t){addEventListener(t,function(){moved=true},{passive:true})});
 addEventListener('message',function(e){var d=e.data;if(e.source!==up||!d)return;
-if(d.irori==='preview-ping')return post({irori:'preview-pong'});if(d.irori!=='preview-scroll')return;
+if(d.irori==='preview-ping')return post({irori:'preview-pong'});
+if(d.irori==='preview-field'){try{if(field)into(field,{preventScroll:true});if(typeof d.text==='string'&&d.text)write(document,'insertText',false,d.text)}catch(_){}return}
+if(d.irori!=='preview-scroll')return;
 var tries=0;(function go(){if(moved)return;scrollTo({left:d.x,top:d.y,behavior:'instant'});if(Math.abs(scrollY-d.y)>1&&tries++<20)setTimeout(go,100)})()});
 })()</script>`;
 

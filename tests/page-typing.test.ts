@@ -40,7 +40,7 @@ test('the window says the person left before a key tells', () => {
   assert.equal(typing.down('a', false), true);
   // A press on the window, and its word of it: the page has nothing of that press.
   typing.pressed();
-  typing.said(undefined);
+  typing.said(undefined, 0);
   assert.equal(typing.down('a', false), false);
 });
 
@@ -53,10 +53,41 @@ test('Tab takes the keyboard into a page, and from one page to the next', () => 
   assert.equal(typing.down('a', false), false);
 });
 
+test('a press or Tab allows the next key one move, and no later one', () => {
+  const typing = new PageTyping();
+  typing.pressed();
+  assert.equal(typing.down('a', false), true);
+  // Tab inside the page, from one of its fields to the next, and the person writes on.
+  assert.equal(typing.down('a', true), true);
+  assert.equal(typing.down('a', false), true);
+  assert.equal(typing.down('b', false), false);
+  // A press inside the page being written in, of which the window says nothing.
+  typing.pressed();
+  assert.equal(typing.down('a', false), true);
+  assert.equal(typing.down('b', false), false);
+});
+
+test('an account from before the last press does not undo that press', () => {
+  const typing = new PageTyping();
+  // The window, busy, says "none" of a press on it; the person has pressed a page since.
+  typing.pressed(100);
+  typing.pressed(200);
+  assert.equal(typing.down('a', false), true);
+  typing.said(undefined, 100);
+  assert.equal(typing.down('a', false), true);
+  // Its account of the later press counts.
+  typing.said(undefined, 200);
+  assert.equal(typing.down('a', false), false);
+  // A press it is not told of (no page is drawn) leaves its accounts standing.
+  typing.pressed();
+  typing.said('b', 200);
+  assert.equal(typing.down('b', false), true);
+});
+
 test('a page the window gave the keyboard gets the keys', () => {
   const typing = new PageTyping();
   // A finger, or irori's own doing: the host saw no mouse button.
-  typing.said('a');
+  typing.said('a', 0);
   assert.equal(typing.down('a', false), true);
   assert.equal(typing.down('b', false), false);
 });

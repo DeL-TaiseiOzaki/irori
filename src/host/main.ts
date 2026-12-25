@@ -2178,7 +2178,7 @@ app
           ),
         htmlPreviewWrote: (slot, address) => htmlPreviews.wrote(id, slot, address),
         closeHtmlPreview: (slot) => htmlPreviews.close(id, slot),
-        pageKeyboard: async (page) => typings.get(id)?.said(page ?? undefined),
+        pageKeyboard: async (page, heard) => typings.get(id)?.said(page ?? undefined, heard),
         captureWebPage: (page, part) => webPages.capture(window, page, part),
         allowWebPage: async (page, reader, allowed) =>
           webPages.allow(window, page, reader, allowed),
@@ -2501,10 +2501,12 @@ app
       window.webContents.on('before-mouse-event', (_event, mouse) => {
         const down = mouse.type === 'mouseDown';
         if (!down && mouse.type !== 'mouseUp') return;
-        if (down) typing.pressed();
-        if (down ? !htmlPreviews.any : !buttonTold) return;
+        const tell = down ? htmlPreviews.any : buttonTold;
+        const at = Date.now();
+        if (down) typing.pressed(tell ? at : undefined);
+        if (!tell) return;
         buttonTold = down;
-        emit({ type: 'mouse', down, at: Date.now() }, window);
+        emit({ type: 'mouse', down, at }, window);
       });
       // And each key is looked at before it goes anywhere: one a page would have by taking the
       // keyboard unasked does not go to it. A letter among them is the person's still, and is
@@ -2530,9 +2532,13 @@ app
         if (through) return void (down && write());
         event.preventDefault();
         if (!page || !down) return;
-        if (letter(input) && !letters.length) setTimeout(writeBack, 5);
-        if (letter(input)) letters.push(input.key);
-        emit({ type: 'keyRefused', page, typing: typing.page ?? null }, window);
+        // A key written here is not one a page's own process sees: a letter the person was
+        // writing into another page goes there through the window, with the keyboard.
+        const text = letter(input) ? input.key : null;
+        const typed = typing.page ?? null;
+        if (text && !typed && !letters.length) setTimeout(writeBack, 5);
+        if (text && !typed) letters.push(text);
+        emit({ type: 'keyRefused', page, typing: typed, text: typed ? text : null }, window);
       });
       // A drive or sync app often gets ready while irori is in the background.
       window.on('focus', () => void cloud.retry(undefined, true));
