@@ -60,7 +60,7 @@ const blankLine = /\n[ \t>]*\n/;
 /** Written as TeX rather than as words somebody put in escaped brackets. */
 const readsAsTex = (tex: string) => /[\\^_=+<>/*\d-]/.test(tex) || /^\s*[A-Za-z]\s*$/.test(tex);
 /** `$20 per month and B$`: a price, then words. */
-const readsAsPrice = (tex: string) => /^\d[\d.,]*\s+[^\W\d_]{2,}/.test(tex);
+export const readsAsPrice = (tex: string) => /^\d[\d.,]*\s+[^\W\d_]{2,}/.test(tex);
 
 /**
  * `text` with a mark for each formula, and the formulas in order. With `live`, a

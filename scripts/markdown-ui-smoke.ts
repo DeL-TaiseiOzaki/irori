@@ -8,7 +8,7 @@ import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 // A note as people write it in a knowledge base: footnotes in a paragraph, a list and
 // a table, a Mermaid diagram, wiki links, a callout and a formula. Footnote marks,
 // wiki links and callout markers are pieces of blocks edited as Notion edits them;
-// only the formula shows its source when the cursor enters it. The file keeps every
+// a formula is drawn and shows its TeX when pressed. The file keeps every
 // character. No provider or model process is started.
 const base = await mkdtemp(path.join(tmpdir(), 'irori markdown UI '));
 const root = path.join(base, 'Knowledge');
@@ -55,6 +55,30 @@ const note = [
   '',
 ].join('\n');
 await writeFile(path.join(root, 'problem.md'), note);
+// What a note holds beyond plain Markdown (ADR 103).
+const notion = [
+  '# Blocks',
+  '',
+  '> [!TIP]',
+  '> A tip.',
+  '',
+  '<details>',
+  '<summary>More</summary>',
+  '',
+  'Hidden words.',
+  '',
+  '</details>',
+  '',
+  '$$',
+  'x^2',
+  '$$',
+  '',
+  'Plain words',
+  '',
+  'End line',
+  '',
+].join('\n');
+await writeFile(path.join(root, 'notion.md'), notion);
 // A note the editor writes in another form.
 const numbered = '1) one\n2) two\n\nTitle\n=====\n\nEND\n';
 await writeFile(path.join(root, 'numbered.md'), numbered);
@@ -236,8 +260,9 @@ try {
     'proposed-rq',
   );
   await expect(table.locator('.wiki-link')).toHaveText('背景');
-  // Only the formula is literal text.
-  await expect(editor.locator('.literal-view')).toHaveCount(1);
+  // The formula is drawn; nothing is left as literal text.
+  await expect(editor.locator('.math-block .katex-display')).toBeVisible();
+  await expect(editor.locator('.literal-view')).toHaveCount(0);
   // The definition shows its name before its text.
   const definition = editor.locator('dl[data-type="footnote_definition"]');
   await expect(definition.locator('dd')).toContainText('2026年10月19日の整理案。');
@@ -371,7 +396,7 @@ try {
   // Inline code holds a piece as its text, typed or made code afterwards.
   await page.keyboard.type('`[[書式]]`と$x$');
   await expect(reference.locator('code')).toHaveText('[[書式]]');
-  await expect(reference.locator('.math-inline')).toHaveText('$x$');
+  await expect(reference.locator('.math-inline')).toHaveAttribute('data-irori-inline', '$x$');
   await page.keyboard.press('Shift+ArrowLeft');
   await page.keyboard.press('ControlOrMeta+e');
   await expect(reference.locator('code').last()).toHaveText('$x$');
@@ -395,9 +420,10 @@ try {
   await expect(coded).toHaveCount(0);
   await expect(reference.locator('.footnote-mark', { hasText: 'nex-xt' })).toBeVisible();
   // The formula still shows its source while the cursor is in it.
-  const formula = editor.locator('.literal-view');
-  await formula.locator('.literal-preview').click();
-  await expect(formula.locator('.literal-block')).toContainText('r_t = \\gamma');
+  const formula = editor.locator('.math-block');
+  await formula.locator('.math-preview').click();
+  await expect(formula.locator('.math-source')).toBeVisible();
+  await expect(formula.locator('.math-source')).toContainText('r_t = \\gamma');
   await editor.getByText('MTD-RLの問題設定と解くべき問い').click();
   // What is saved is the text as written, with the edits. (The editor's trailing
   // paragraph after a last block that is not one adds a final line break.)
@@ -459,8 +485,9 @@ try {
   await expect(editor.locator('p', { hasText: 'line one' }).locator('br')).toHaveCount(1);
   // One tilde strikes nothing through (#894).
   await expect(editor.locator('p', { hasText: '会議は' }).locator('del')).toHaveCount(0);
-  // Inline math shows its source; escapes and entities their characters (#895, #949).
-  await expect(editor.locator('.math-inline').first()).toHaveText('$S = \\{1, 2\\}$');
+  // Inline math is drawn; escapes and entities show their characters (#895, #949).
+  await expect(editor.locator('.math-inline').first()).toHaveAttribute('title', '$S = \\{1, 2\\}$');
+  await expect(editor.locator('.math-inline .katex').first()).toBeVisible();
   await expect(editor.locator('p', { hasText: 'price' })).toContainText('price $5 and $10.');
   await expect(editor.locator('p', { hasText: 'Entities' })).toContainText('Entities © & ');
   const ink = await editor.evaluate((element) => getComputedStyle(element).color);
@@ -596,6 +623,57 @@ try {
     }
   }
 
+  // Blocks drawn as blocks: folding writes nothing, each change is only its own lines.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
+  const blocksFile = path.join(root, 'notion.md');
+  const saved = () => readFile(blocksFile, 'utf8');
+  await open('notion');
+  await expect(editor.locator('.callout')).toHaveAttribute('data-callout', 'tip');
+  await expect(editor.locator('.math-block .katex-display')).toBeVisible();
+  const fold = editor.locator('.toggle .fold-toggle');
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await expect(editor.getByText('Hidden words.')).toBeHidden();
+  await fold.click();
+  await expect(editor.getByText('Hidden words.')).toBeVisible();
+  await editor.getByText('Plain words').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Shift+Home');
+  await page.keyboard.press('ControlOrMeta+Shift+H');
+  const marked = notion.replace('Plain words', '==Plain words==');
+  await expect.poll(saved).toBe(marked);
+
+  // The block menu and its keys, each undone by one undo.
+  const plain = editor.locator('p', { hasText: 'Plain words' });
+  await plain.hover();
+  await page.getByRole('button', { name: 'ブロックのメニュー', exact: true }).click();
+  await page.getByRole('menuitem', { name: /複製/ }).click();
+  await expect.poll(saved).toBe(marked.replace('==Plain words==', '$&\n\n$&'));
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(saved).toBe(marked);
+  await plain.click();
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect.poll(saved).toContain('==Plain words==\n\n$$\nx^2\n$$\n\nEnd line');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(saved).toBe(marked);
+
+  // `/` adds a callout, `:` an emoji, and the callout's icon changes its kind.
+  await editor.getByText('End line').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/callout');
+  await expect(page.getByRole('option', { name: 'コールアウト', exact: true })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Watch :smile');
+  await expect(page.getByRole('listbox', { name: '絵文字' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect
+    .poll(saved)
+    .toMatch(/End line\n\n> \[!NOTE\]\n> Watch \p{Extended_Pictographic}\n$/u);
+  await editor.getByRole('button', { name: 'コールアウト: 補足' }).click();
+  await page.getByRole('menuitem', { name: '注意' }).click();
+  await expect.poll(saved).toContain('> [!WARNING]\n> Watch');
+  expect((await saved()).startsWith(marked.trimEnd())).toBe(true);
+
   expect(errors).toEqual([]);
   await writeFile(
     'test-results/markdown-ui-smoke.json',
@@ -619,6 +697,8 @@ try {
           'pasted HTML keeps an image without a title and a table without alignment',
           'text of several lines pasted into a table cell goes into that cell',
           'both parts of the block handle are on a narrow page, beside their block',
+          'callouts, toggles, formulas and highlights drawn; folding writes nothing',
+          'the block menu and its keys, `/` and `:` each change only their own lines',
         ],
         errors,
       },

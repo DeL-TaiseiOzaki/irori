@@ -37,8 +37,9 @@ import { FileService, readViewerBytes, watcherIgnored, watchRegistrationChanges 
 import { phoneImage, type Redraw } from './phone-image';
 import { resolveWithin, safeRelativeParts } from './path-guard';
 import { vaultReads } from './vault-reads';
-import { HtmlPreviews } from './html-preview';
-import { WebPages } from './web-pages';
+import { HtmlPreviews, type PreviewRead } from './html-preview';
+import { LibraryStore } from './page-libraries';
+import { browserAgent, WebPages } from './web-pages';
 import { webPartition } from '../domain/web-pages';
 import { imageMimeType, previewScheme } from '../domain/viewers';
 import { writtenPath } from '../domain/path-links';
@@ -181,8 +182,14 @@ if (!ownsDeviceData) app.quit();
 // A page preview's frame loads through its own scheme (ADR 098): a standard, secure one, so
 // its relative addresses resolve as on the web and its scripts run as on an https page.
 protocol.registerSchemesAsPrivileged([
-  { scheme: previewScheme, privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  {
+    scheme: previewScheme,
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
+  },
 ]);
+// A page's `<link rel="dns-prefetch">` would send a name of its script's making to DNS,
+// past every policy (ADR 105).
+app.commandLine.appendSwitch('blink-settings', 'dnsPrefetchingEnabled=false');
 app.on('second-instance', () => {
   const window = [...windows].at(-1);
   if (window?.isMinimized()) window.restore();
@@ -1660,6 +1667,7 @@ app
       | 'showMenu'
       | 'pasteText'
       | 'htmlPreview'
+      | 'htmlPreviewWrote'
       | 'closeHtmlPreview'
       | 'captureWebPage'
       | 'allowWebPage'
@@ -1947,16 +1955,39 @@ app
     }
     /** Each window has its own active workspace and terminals (ADR 044, 051). */
     type WindowDispatch = (method: unknown, args: unknown[]) => unknown;
-    /** The page previews' frames, served by `irori-preview:` (ADR 098). */
-    const htmlPreviews = new HtmlPreviews();
-    protocol.handle(previewScheme, (request) =>
-      htmlPreviews.respond(request.url, async (owner, scopeId, file) => {
-        const window = [...windows].find(
-          (open) => !open.isDestroyed() && open.webContents.id === owner,
+    /** The page previews' frames, served by `irori-preview:` (ADR 098, 105). */
+    const htmlPreviews = new HtmlPreviews(
+      new LibraryStore(
+        (address, init) => fetch(address, init),
+        () => browserAgent(session.defaultSession.getUserAgent()),
+      ),
+    );
+    const previewRead: PreviewRead = async (owner, scopeId, file) => {
+      const window = [...windows].find(
+        (open) => !open.isDestroyed() && open.webContents.id === owner,
+      );
+      if (!window) throw Error('The preview has no window');
+      // Drawing a page never starts a login: a vault's host is read once connected.
+      if (remote.has(scopeId) && !remote.connected(scopeId)) throw Error('Not connected');
+      return (await dispatchFor(window)('previewBytes', [scopeId, file])) as Uint8Array;
+    };
+    // Which request loads a frame's document is known here, and no page can claim it: what
+    // its own requests carry under this name is taken off.
+    const documentHeader = 'x-irori-document';
+    session.defaultSession.webRequest.onBeforeSendHeaders(
+      { urls: [`${previewScheme}://*/*`] },
+      (details, done) => {
+        const requestHeaders = Object.fromEntries(
+          Object.entries(details.requestHeaders).filter(
+            ([name]) => name.toLowerCase() !== documentHeader,
+          ),
         );
-        if (!window) throw Error('The preview has no window');
-        return (await dispatchFor(window)('previewBytes', [scopeId, file])) as Uint8Array;
-      }),
+        if (details.resourceType === 'subFrame') requestHeaders[documentHeader] = '1';
+        done({ requestHeaders });
+      },
+    );
+    protocol.handle(previewScheme, (request) =>
+      htmlPreviews.respond(request.url, previewRead, request.headers.has(documentHeader)),
     );
     const dispatchers = new WeakMap<BrowserWindow, WindowDispatch>();
     function dispatchFor(window: BrowserWindow) {
@@ -2051,8 +2082,16 @@ app
           Menu.getApplicationMenu()?.popup({ window, x, y });
         },
         pasteText: () => window.webContents.paste(),
-        htmlPreview: (scopeId, file, text, slot) =>
-          htmlPreviews.show(id, scopeId, file, text, slot),
+        htmlPreview: async (scopeId, file, text, slot) =>
+          htmlPreviews.show(
+            id,
+            scopeId,
+            file,
+            text ?? new TextDecoder().decode(await previewRead(id, scopeId, file)),
+            slot,
+            previewRead,
+          ),
+        htmlPreviewWrote: (slot, address) => htmlPreviews.wrote(id, slot, address),
         closeHtmlPreview: (slot) => htmlPreviews.close(id, slot),
         captureWebPage: (page, part) => webPages.capture(window, page, part),
         allowWebPage: async (page, reader, allowed) =>
@@ -2281,15 +2320,21 @@ app
     // The page is a file, so a protocol-relative address in a note's diagram or a
     // document's styles reads as `file://host/...`: on Windows a request to another
     // computer that sends the person's sign-in. irori loads only files of this device.
-    session.defaultSession.webRequest.onBeforeRequest({ urls: ['file://*/*'] }, (request, done) => {
-      let host = '';
-      try {
-        host = new URL(request.url).hostname;
-      } catch {
-        host = 'unreadable';
-      }
-      done({ cancel: host !== '' });
-    });
+    // Nothing in irori's window loads from the network either, a drawn page least of
+    // all: its libraries are fetched by irori itself (ADR 105).
+    session.defaultSession.webRequest.onBeforeRequest(
+      { urls: ['file://*/*', 'http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
+      (request, done) => {
+        let host = 'unreadable';
+        try {
+          const url = new URL(request.url);
+          if (url.protocol === 'file:') host = url.hostname;
+        } catch {
+          // An address that cannot be read is not loaded.
+        }
+        done({ cancel: host !== '' });
+      },
+    );
     /**
      * irori draws its own title bar (ADR 054): the workspace tabs sit in it, and the system's
      * window controls are laid over its far end in the chrome's colours, so the window has no
@@ -2350,8 +2395,12 @@ app
           webSecurity: true,
           // Web pages are shown in `<webview>` elements, each admitted by `WebPages` (ADR 100).
           webviewTag: true,
+          // The preload runs in a drawn page's frames too, to take WebRTC from them (ADR 105).
+          nodeIntegrationInSubFrames: true,
         },
       });
+      // WebRTC is not used by the window; a frame that got at it could send nothing by UDP.
+      window.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
       webPages.serve(window);
       const id = window.webContents.id;
       windows.add(window);

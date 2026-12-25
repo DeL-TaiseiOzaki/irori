@@ -5,8 +5,9 @@ import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import { Schema, type Node } from '@milkdown/kit/prose/model';
 import { EditorState } from '@codemirror/state';
+import { readFormulaBlock } from '../src/domain/formula';
 import { readAsWritten, type WrittenNode } from '../src/editor/as-written';
-import { preserveTree, remarkFrontmatter } from '../src/editor/pieces';
+import { blankMathBlocks, preserveTree, remarkFrontmatter } from '../src/editor/pieces';
 import {
   nearest,
   positionsOf,
@@ -23,9 +24,12 @@ const schema = new Schema({
     paragraph: { group: 'block', content: 'inline*' },
     heading: { group: 'block', content: 'inline*' },
     blockquote: { group: 'block', content: 'block+' },
+    toggle: { group: 'block', content: 'toggle_summary block+' },
+    toggle_summary: { content: 'text*', marks: '' },
     bullet_list: { group: 'block', content: 'list_item+' },
     list_item: { content: 'paragraph block*' },
     code_block: { group: 'block', content: 'text*', marks: '', code: true },
+    math_block: { group: 'block', content: 'text*', marks: '', code: true },
     irori_literal: { group: 'block', content: 'text*', marks: '', code: true },
     table: { group: 'block', content: 'table_row+' },
     table_row: { content: 'table_cell+' },
@@ -48,12 +52,20 @@ const blocks: Record<string, string> = {
   tableRow: 'table_row',
   code: 'code_block',
   iroriLiteral: 'irori_literal',
+  iroriToggle: 'toggle',
+  iroriMath: 'math_block',
 };
 /** A note's trees, and the page the editor shows of it. */
 function open(source: string) {
   const parsed = parser.parse(source) as unknown as SourceNode;
-  const read = parser.runSync(parser.parse(source)) as unknown as WrittenNode;
+  const read = parser.runSync(parser.parse(blankMathBlocks(source))) as unknown as WrittenNode;
   readAsWritten(read, source);
+  // As the editor's Markdown plugins give it: HTML blocks in paragraphs of their own.
+  read.children = read.children!.map((child) =>
+    child.type === 'html'
+      ? { type: 'paragraph', children: [child], position: child.position }
+      : child,
+  );
   preserveTree(read as { children: unknown[] }, source);
   const inline = (nodes: WrittenNode[], marks: string[] = []): Node[] =>
     nodes.flatMap((node) => {
@@ -83,6 +95,15 @@ function open(source: string) {
         schema.node('paragraph', null, inline(node.children!)),
       );
     const type = schema.nodes[blocks[node.type] ?? node.type];
+    if (node.type === 'iroriToggle') {
+      const summary = /<summary>(.*)<\/summary>/.exec(node.value!)![1];
+      return type.create(null, [
+        schema.nodes.toggle_summary.create(null, schema.text(summary)),
+        ...node.children!.map(block),
+      ]);
+    }
+    if (node.type === 'iroriMath')
+      return type.create(null, schema.text(readFormulaBlock(node.value!).tex));
     if (node.value !== undefined)
       return type.create(null, node.value ? schema.text(node.value) : []);
     return type.createAndFill(
@@ -268,4 +289,16 @@ test('a repeated quote in a long document resolves to the requested occurrence',
   assert.equal(nearest(source, positions, 4000), 3999 * 15);
   // Callers may pass candidates in either order.
   assert.equal(nearest(source, positions.reverse(), 4000), 3999 * 15);
+});
+
+test('A result inside a toggle lands on its own block, past the title', () => {
+  const source =
+    '<details>\n<summary>More words</summary>\n\nfirst\n\nhidden words\n\n</details>\n';
+  assert.equal(land(source, { query: 'hidden', line: 6, preview: '' }), '[hidden] words');
+  assert.equal(land(source, { query: 'More', line: 2, preview: '' }), '[More] words');
+});
+
+test('A result in a formula selects its place in the TeX', () => {
+  const source = 'before\n\n$$\nx_{ab} + ab\n$$\n';
+  assert.equal(land(source, { query: 'ab', line: 4, preview: '', column: 9 }), 'x_{ab} + [ab]');
 });

@@ -1,0 +1,56 @@
+/* A web page inside a note (ADR 103): the page alone, its two buttons on hover and focus. */
+.document-editor .page-block {
+  margin: 0;
+  padding: 4px 0;
+}
+.page-block-frame {
+  position: relative;
+  min-height: 40px;
+}
+.page-block .html-frame {
+  border-radius: var(--radius-element);
+}
+/* A page that is not there is one quiet line, with nothing to press. */
+.page-block .html-frame:has(.html-frame-quiet[title]) {
+  height: 40px !important;
+}
+.page-block .html-frame:has(.html-frame-quiet[title]) ~ .page-block-tools {
+  display: none;
+}
+.page-block-tools {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-element);
+  background: var(--stage);
+  box-shadow: var(--shadow-low);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.page-block:hover .page-block-tools,
+.page-block:focus-within .page-block-tools {
+  opacity: 1;
+}
+.page-block figcaption {
+  margin-top: 4px;
+  color: var(--ink-3);
+  font-size: 12px;
+  text-align: center;
+}
+.document-editor .page-block.ProseMirror-selectednode {
+  outline: none;
+}
+.page-block.ProseMirror-selectednode .page-block-frame {
+  border-radius: var(--radius-element);
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-block-tools {
+    transition: none;
+  }
+}

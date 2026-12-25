@@ -21,6 +21,7 @@ import {
   writeBareUrl,
   writeBreak,
   writePiece,
+  writeHighlight,
   writeRoot,
   writeText,
 } from '../src/editor/writing';
@@ -82,6 +83,7 @@ function write(blocks: WrittenNode[], source: string) {
         break: writeBreak(breaks),
         bareUrl: writeBareUrl(parse),
         iroriInline: writePiece,
+        highlight: writeHighlight,
       },
     } as never)
     .use(remarkGfm, { singleTilde: false })
@@ -702,4 +704,31 @@ test('A block the writer fails on is written as its words, and the note around i
   ]);
   assert.equal(unchanged.write(edited), 'Title\n=====\n\nFirst para, edited\n\n# New\n\n* item\n');
   assert.equal(failures.length, 1);
+});
+
+test('`==marked==` words are a highlight, across other formatting, but not a comparison', () => {
+  const marked = (source: string) => {
+    const processor = unified().use(remarkParse).use(remarkGfm);
+    const tree = processor.runSync(processor.parse(source)) as unknown as WrittenNode;
+    readAsWritten(tree, source);
+    const found: string[] = [];
+    const text = (node: WrittenNode): string =>
+      node.value ?? (node.children ?? []).map(text).join('');
+    const walk = (node: WrittenNode) => {
+      if (node.type === 'highlight') found.push(text(node));
+      node.children?.forEach(walk);
+    };
+    walk(tree);
+    return found;
+  };
+  assert.deepEqual(marked('a ==b c== d ==**e** f== **==g==** ==h [[i]]=='), [
+    'b c',
+    'e f',
+    'g',
+    'h [[i]]',
+  ]);
+  assert.deepEqual(
+    marked('a == b == c, ===x===, `==y==`, [[==z==]], <https://a.b/?q==1==>, \\=\\=n==\n'),
+    [],
+  );
 });

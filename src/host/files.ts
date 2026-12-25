@@ -2368,7 +2368,7 @@ export class FileService {
         if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 20 * 1024 * 1024)
           throw Error(t('画像ファイルを確認してください。', 'Check the image file.'));
         const bytes = await fs.readFile(oldFile);
-        if (hash(bytes) !== path.posix.basename(asset).slice(6, 70))
+        if (hash(bytes) !== /-([a-f0-9]{64})\./.exec(asset)?.[1])
           throw Error(t('ノートの画像が変更されています。', "The note's image has changed."));
         await this.noteDirectory(ref.scopeId, path.posix.dirname(newRel), true);
         const newFile = path.join(this.get(ref.scopeId).root, newRel);

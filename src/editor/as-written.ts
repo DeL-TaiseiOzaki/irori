@@ -110,13 +110,17 @@ function styleOf(node: WrittenNode, source: string): WrittenStyle | undefined {
 }
 
 /** Marks one of which can stand directly inside another around the same text. */
-const nesting = new Set(['emphasis', 'strong', 'delete']);
+const nesting = new Set(['emphasis', 'strong', 'delete', 'highlight']);
 
 /** Decodes a named character reference (`&copy;`), as the Markdown parser reads it. */
 export type DecodeReference = (reference: string) => string;
 
-/** Inline math as Pandoc and Obsidian read it: no space inside either `$`, no digit after. */
-export const inlineMath = /(?<![\\$])\$(?![\s$])(?:\\.|[^$\\\n]){0,1000}?(?<=[^\s\\])\$(?![\d$])/g;
+/**
+ * Inline math by the rule replies use (domain/reply-math.ts): no space inside either
+ * `$`, no letter or digit against it outside, so `$HOME/$USER` stays words.
+ */
+export const inlineMath =
+  /(?<![\\$A-Za-z0-9])\$(?![\s$])(?:\\.|[^$\\\n]){0,1000}?(?<=[^\s\\])\$(?![A-Za-z0-9$])/g;
 const escape = /^\\[!-/:-@[-`{-~]/;
 const reference = /^&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|[A-Za-z][A-Za-z0-9]{1,31});/;
 
@@ -303,6 +307,66 @@ function writtenText(parent: WrittenNode, source: string, decode: DecodeReferenc
   });
 }
 
+/**
+ * `==marked==` as Obsidian reads it: no space inside either `==` and no longer run
+ * of `=`. It may hold other formatting, so it is matched across a line's parts; one
+ * inside a `[[link]]` is the link's own.
+ */
+export function markHighlights(parent: WrittenNode) {
+  // The line as text and the places a `==` stands.
+  const parts: Array<WrittenNode | { open: boolean; close: boolean }> = [];
+  const children = parent.children!;
+  children.forEach((child, index) => {
+    if (child.type !== 'text' || !child.value?.includes('==')) return parts.push(child);
+    const value = child.value;
+    const links = [...value.matchAll(/\[\[[^\]]{0,512}\]\]/g)];
+    let from = 0;
+    for (const { index: at } of value.matchAll(/(?<!=)==(?!=)/g)) {
+      if (links.some((link) => at > link.index && at < link.index + link[0].length)) continue;
+      const before = at ? value[at - 1] : index ? 'x' : ' ';
+      const after = value[at + 2] ?? (index < children.length - 1 ? 'x' : ' ');
+      if (at > from) parts.push({ type: 'text', value: value.slice(from, at) });
+      parts.push({ open: !/\s/.test(after), close: !/\s/.test(before) });
+      from = at + 2;
+    }
+    if (from === 0) parts.push(child);
+    else if (from < value.length) parts.push({ type: 'text', value: value.slice(from) });
+  });
+  if (parts.every((part) => 'type' in part)) return;
+  const out: WrittenNode[] = [];
+  const text = (value: string) => {
+    const last = out.at(-1);
+    if (last?.type === 'text') out[out.length - 1] = { type: 'text', value: last.value + value };
+    else out.push({ type: 'text', value });
+  };
+  for (let index = 0; index < parts.length; index++) {
+    const part = parts[index];
+    if ('type' in part) {
+      if (part.type === 'text') text(part.value!);
+      else out.push(part);
+      continue;
+    }
+    const end = part.open
+      ? parts.findIndex((other, at) => at > index + 1 && !('type' in other) && other.close)
+      : -1;
+    if (end < 0) text('==');
+    else {
+      const inside = parts
+        .slice(index + 1, end)
+        .map((other): WrittenNode => ('type' in other ? other : { type: 'text', value: '==' }));
+      const [only] = inside;
+      out.push({ type: 'highlight', children: inside });
+      // Which of two marks around the same text was written outside is kept.
+      if (inside.length === 1 && nesting.has(only.type))
+        only.data = { ...only.data, iroriWithin: 'highlight' };
+      index = end;
+    }
+  }
+  if (nesting.has(parent.type) && out.length === 1 && out[0].type === 'highlight')
+    out[0].data = { ...out[0].data, iroriWithin: parent.type };
+  parent.children = out;
+}
+
 /** Gives every row of a table as many cells as the longest has: a short one lacks its last. */
 function fillRows(rows: WrittenNode[]) {
   const width = Math.max(...rows.map((row) => row.children!.length));
@@ -411,8 +475,12 @@ export function readAsWritten(
     }
     parent.children = out;
     // A bare URL is written from its text, which stays one text.
-    if (out.some((child) => child.type === 'text') && !parent.data?.iroriBare)
+    if (out.some((child) => child.type === 'text') && !parent.data?.iroriBare) {
       writtenText(parent, source, decode);
+      // `<https://…>` is its address, as a bare one is.
+      if (!(parent.type === 'link' && source[parent.position?.start.offset ?? -1] === '<'))
+        markHighlights(parent);
+    }
   };
   visit(tree);
 }

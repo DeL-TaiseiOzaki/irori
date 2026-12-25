@@ -1,0 +1,376 @@
+/*
+ * What a note holds beyond Markdown's plain blocks: callouts, and what folds. Sizes
+ * are in `em` of the note's text, so they follow the reader's size.
+ */
+.document-editor .fold-hidden {
+  display: none !important;
+}
+.document-editor .fold-toggle {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.document-editor .milkdown .fold-toggle:hover {
+  background: var(--color-overlay-hover);
+}
+.document-editor .fold-toggle svg {
+  transition: rotate var(--duration-fast) var(--ease-standard);
+}
+.document-editor .fold-toggle[aria-expanded='true'] svg {
+  rotate: 90deg;
+}
+
+/* A callout: its kind's ground, the kind's icon in its ink, the text beside it. */
+.document-editor [data-callout] {
+  --callout-ground: var(--hue-blue);
+  --callout-ink: var(--hue-blue-ink);
+}
+.document-editor [data-callout='tip'] {
+  --callout-ground: var(--hue-green);
+  --callout-ink: var(--hue-green-ink);
+}
+.document-editor [data-callout='important'] {
+  --callout-ground: var(--hue-purple);
+  --callout-ink: var(--hue-purple-ink);
+}
+.document-editor [data-callout='warning'] {
+  --callout-ground: var(--hue-yellow);
+  --callout-ink: var(--hue-yellow-ink);
+}
+.document-editor [data-callout='caution'] {
+  --callout-ground: var(--hue-red);
+  --callout-ink: var(--hue-red-ink);
+}
+.document-editor .callout-ink {
+  display: grid;
+  color: var(--callout-ink);
+}
+.document-editor .milkdown .ProseMirror blockquote.callout,
+.document-editor .literal-preview .callout {
+  position: relative;
+  margin: 8px 0;
+  padding: 10px 14px 10px 48px;
+  border: 0;
+  border-radius: var(--radius-element);
+  background: var(--callout-ground);
+}
+.document-editor .milkdown .ProseMirror blockquote.callout::before {
+  display: none;
+}
+.document-editor .milkdown .ProseMirror .callout p,
+.document-editor .literal-preview .callout p {
+  margin: 0;
+  padding: 2px 0;
+}
+/* The icon stands on the first line, centred in its height. */
+.document-editor .callout-tools,
+.document-editor .literal-preview .callout > .callout-icon {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  height: calc(var(--markdown-line) * 1em);
+  white-space: normal;
+  user-select: none;
+}
+.document-editor .callout-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: 0 0 0 -2px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: transparent;
+  color: var(--callout-ink);
+}
+/* The editor's stylesheet takes focus rings off everything it holds. */
+.document-editor .milkdown .callout-icon:focus-visible,
+.document-editor .milkdown .fold-toggle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.document-editor button.callout-icon {
+  cursor: pointer;
+}
+.document-editor .milkdown button.callout-icon:hover {
+  background: color-mix(in srgb, var(--callout-ink) 14%, transparent);
+}
+/* A foldable callout's chevron stands at the end of its first line. */
+.document-editor .callout[data-fold] {
+  padding-right: 44px;
+}
+.document-editor .callout-tools .fold-toggle {
+  position: absolute;
+  top: calc((var(--markdown-line) * 1em - 24px) / 2);
+  left: auto;
+  right: 0;
+}
+.document-editor .callout[data-fold] > .callout-tools {
+  right: 10px;
+}
+/* The marker is the callout's ground and icon; its letters are not shown. */
+.document-editor .callout [data-irori-inline].callout-marker,
+.document-editor .callout > p > .callout-marker {
+  display: none;
+}
+.document-editor .callout-title {
+  font-weight: 600;
+}
+/* The soft line break after the title ends its line, with no empty line of its own. */
+.document-editor .callout-break {
+  display: block;
+  height: 0;
+  overflow: hidden;
+}
+/* Not taken out of the page: a cursor after it, on an empty first line, has to stay. */
+.document-editor .callout-break.callout-bare {
+  display: inline;
+  font-size: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .document-editor .fold-toggle svg {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .document-editor .milkdown .ProseMirror blockquote.callout {
+    border: 1px solid CanvasText;
+  }
+}
+
+/* A toggle: its chevron in the margin of its title, what it holds below, in line. */
+.document-editor .toggle {
+  position: relative;
+  margin: 4px 0;
+  padding-left: 28px;
+}
+.document-editor .toggle-tools {
+  position: absolute;
+  top: calc(2px + (var(--markdown-line) * 1em - 24px) / 2);
+  left: 0;
+  white-space: normal;
+  user-select: none;
+}
+.document-editor .toggle-summary {
+  padding: 2px 0;
+}
+/* In place of the editor's placeholder, which would ask for body text. */
+.document-editor .milkdown .toggle-summary:has(> br.ProseMirror-trailingBreak:only-child)::before {
+  content: attr(data-empty);
+  position: absolute;
+  color: var(--ink-3);
+  pointer-events: none;
+}
+
+/* Formulas: drawn; the TeX of the block being edited stands below its drawing. */
+.document-editor .math-drawn {
+  display: inline-block;
+  cursor: pointer;
+}
+.document-editor code.reply-math-source,
+.math-box code.reply-math-source {
+  background: transparent;
+  color: var(--danger);
+}
+.document-editor .math-block {
+  position: relative;
+  margin: 8px 0;
+}
+.document-editor .math-preview {
+  padding: 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-radius: var(--radius-element);
+  text-align: center;
+  white-space: normal;
+  cursor: pointer;
+  user-select: none;
+}
+.document-editor .math-preview .katex-display {
+  margin: 0;
+}
+.document-editor .math-preview:hover,
+.document-editor .math-block.editing > .math-preview {
+  background: var(--stage-2);
+}
+.document-editor .math-empty {
+  color: var(--ink-3);
+}
+/* Kept in the page so the cursor can walk into it; it opens once it has. */
+.document-editor .milkdown .ProseMirror .math-source {
+  height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  opacity: 0;
+}
+.document-editor .milkdown .ProseMirror .math-block.editing > .math-source,
+.document-editor .milkdown .ProseMirror .math-source:has(.find-hit) {
+  height: auto;
+  margin-top: 4px;
+  padding: 8px 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-element);
+  background: var(--card);
+  font: 13px/1.6 var(--font-mono);
+  white-space: pre-wrap;
+  opacity: 1;
+}
+
+/* The box of a formula in a line, in the top layer under it. */
+.math-box {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  width: 320px;
+  margin: 0;
+  padding: var(--spacing-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-container);
+  background: var(--card);
+  box-shadow: var(--pop);
+  color: var(--ink);
+  white-space: normal;
+}
+.math-box textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-element);
+  background: transparent;
+  color: inherit;
+  font: 13px/1.6 var(--font-mono);
+  resize: vertical;
+}
+.math-box textarea:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+}
+.math-box-preview {
+  padding: var(--spacing-2) 0 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  text-align: center;
+}
+.math-box-preview .katex-display {
+  margin: 0;
+}
+
+/* `==marked==` words, on the yellow of a highlighter in either theme. */
+.document-editor .milkdown mark {
+  border-radius: 2px;
+  background: var(--hue-yellow);
+  color: inherit;
+}
+@media (forced-colors: active) {
+  .document-editor .milkdown mark {
+    background: Mark;
+    color: MarkText;
+  }
+}
+
+/* The handle beside a block: two buttons in the margin, drawn as quiet icons. */
+.document-editor .milkdown .milkdown-block-handle .operation-item {
+  display: grid;
+  place-items: center;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.document-editor .milkdown .milkdown-block-handle .operation-item:hover {
+  background: var(--color-overlay-hover);
+}
+.document-editor .milkdown .milkdown-block-handle .operation-item svg {
+  fill: none;
+}
+.document-editor .milkdown .milkdown-block-handle[data-show='false'] {
+  visibility: hidden;
+}
+.block-menu-key {
+  color: var(--ink-3);
+  font: 11.5px var(--font-mono);
+}
+.slash-heading {
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.document-editor .callout-space {
+  font-size: 0;
+}
+
+/* A task done is read as done. */
+.document-editor
+  .milkdown
+  .milkdown-list-item-block
+  li:has(> .label-wrapper .checked)
+  > .children
+  > .content-dom
+  > p:first-child {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+
+/* A table's header row: a quiet ground, its words at the column's side. */
+.document-editor .milkdown .milkdown-table-block th {
+  background: var(--stage-2);
+  text-align: left;
+}
+
+/*
+ * What is selected as a block wears one soft wash over its own ground, its words as
+ * they are. A block that draws a ring instead (a page) has the ring alone.
+ */
+.document-editor .milkdown .ProseMirror {
+  --select-wash: color-mix(in srgb, var(--hue-blue-ink) 12%, transparent);
+}
+.document-editor
+  .milkdown
+  .ProseMirror
+  .ProseMirror-selectednode:not(.callout, .milkdown-code-block) {
+  background-color: transparent;
+}
+.document-editor .milkdown .ProseMirror .ProseMirror-selectednode th,
+.document-editor
+  .milkdown
+  .ProseMirror
+  .milkdown-code-block.selected
+  :is(.cm-editor, .cm-gutters, .cm-activeLine, .cm-activeLineGutter) {
+  background: transparent;
+}
+.document-editor .milkdown .ProseMirror hr.ProseMirror-selectednode {
+  background-color: color-mix(in srgb, var(--crepe-color-outline), transparent 80%);
+}
+.document-editor
+  .milkdown
+  .ProseMirror
+  :is(.ProseMirror-selectednode, .milkdown-code-block.selected):not(
+    .page-block,
+    .milkdown-image-block
+  ) {
+  border-radius: var(--radius-element);
+  outline: none;
+  /* A little past the block too, so its words do not touch the wash's edge. */
+  box-shadow:
+    inset 0 0 0 100vmax var(--select-wash),
+    0 0 0 4px var(--select-wash);
+}
+.document-editor .milkdown .milkdown-image-block.selected > .image-wrapper::before,
+.document-editor .milkdown .milkdown-image-block.selected > .image-edit::before {
+  border-radius: var(--radius-element);
+  background: var(--select-wash);
+}

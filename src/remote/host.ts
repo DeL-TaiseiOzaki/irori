@@ -382,7 +382,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
         return saved;
       }),
     draft: (...args) => files.draft(...args),
-    saveImage: (scopeId, note, bytes) => changeFiles(() => images.save(scopeId, note, bytes)),
+    saveImage: (...args) => changeFiles(() => images.save(...args)),
   } satisfies Pick<HostHandlers, ForwardedContents>;
   const notes = {
     createNote: (id, name, directory, type) =>

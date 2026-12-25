@@ -12,6 +12,10 @@ import {
 import type { Node } from '@milkdown/kit/prose/model';
 import { $prose, $view } from '@milkdown/kit/utils';
 import { literalBlock } from './preservation';
+import { calloutKind, type CalloutKind } from '../domain/callouts';
+import { Icon } from '../app/Icon';
+import { calloutIcon } from './callouts';
+import { calloutName } from './callout-commands';
 import { footnoteMark as footnoteMarkPattern, readPiece, wikiLink } from './pieces';
 
 /*
@@ -59,20 +63,23 @@ function marks(value: string): Mdast[] {
 function remarkLiteral() {
   const visit = (node: Mdast) => {
     if (!node.children) return;
-    // `> [!note] Title` opens a callout; the title line becomes its heading.
+    // `> [!note] Title` opens a callout; a title of its own becomes its heading.
     if (node.type === 'blockquote') {
       const first = node.children[0]?.children?.[0];
       const callout =
         first?.type === 'text' ? /^\[!([\w-]+)\][+-]?[ \t]*([^\n]*)\n?/.exec(first.value!) : null;
       if (callout && first) {
-        const kind = callout[1].toLowerCase();
         first.value = first.value!.slice(callout[0].length);
-        node.data = { hName: 'div', hProperties: { className: ['callout', `callout-${kind}`] } };
-        node.children.unshift({
-          type: 'paragraph',
-          data: { hProperties: { className: ['callout-title'] } },
-          children: [{ type: 'text', value: callout[2] || kind[0].toUpperCase() + kind.slice(1) }],
-        });
+        node.data = {
+          hName: 'div',
+          hProperties: { className: ['callout'], 'data-callout': calloutKind(callout[1]) },
+        };
+        if (callout[2])
+          node.children.unshift({
+            type: 'paragraph',
+            data: { hProperties: { className: ['callout-title'] } },
+            children: [{ type: 'text', value: callout[2] }],
+          });
       }
     }
     // A footnote's definition, `[^name]: text`, shows its name before its text.
@@ -103,6 +110,19 @@ function withoutFootnoteSyntax(text: string) {
 
 // Nothing in a preview leaves the editor: a link is its text, an image its description.
 const components: Components = {
+  div: ({ node: _node, children, ...props }) => {
+    const kind = (props as { 'data-callout'?: CalloutKind })['data-callout'];
+    return (
+      <div {...props}>
+        {kind && (
+          <span className="callout-icon" role="img" aria-label={calloutName(kind)}>
+            <Icon name={calloutIcon(kind)} size={20} />
+          </span>
+        )}
+        {children}
+      </div>
+    );
+  },
   a: ({ children }) => <span className="literal-link">{children}</span>,
   img: ({ alt, src }) => <span className="literal-image">{alt || String(src ?? '')}</span>,
 };

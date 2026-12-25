@@ -8,7 +8,7 @@ import { useResource } from './useResource';
 
 const PageEditor = lazy(() => import('./PageEditor').then((m) => ({ default: m.PageEditor })));
 const CsvPreview = lazy(() => import('./CsvPreview').then((m) => ({ default: m.CsvPreview })));
-const HtmlPreview = lazy(() => import('./HtmlPreview').then((m) => ({ default: m.HtmlPreview })));
+const HtmlFrame = lazy(() => import('./HtmlFrame').then((m) => ({ default: m.HtmlFrame })));
 const FileViewer = lazy(() => import('./FileViewer').then((m) => ({ default: m.FileViewer })));
 
 const host = window.irori;
@@ -69,13 +69,14 @@ export function StagePreview({
         ) : /\.csv$/i.test(path) && !target ? (
           <CsvPreview key={`${doc.scopeId}:${doc.path}`} text={doc.text} />
         ) : htmlPreviewPattern.test(path) && !target ? (
-          <HtmlPreview
+          <HtmlFrame
             key={`${doc.scopeId}:${doc.path}`}
+            shape="fill"
             scopeId={doc.scopeId}
             path={doc.path}
             text={doc.text}
-            onExternal={() => void host.openExternal(doc.scopeId, doc.path).catch(onError)}
-            onLink={(url) => void host.openUrl(url).catch(onError)}
+            version={revision}
+            onError={onError}
           />
         ) : (
           <PageEditor
@@ -95,6 +96,7 @@ export function StagePreview({
             onFollowLink={onFollowLink}
             onError={onError}
             resolveImage={(url) => host.readImage(doc.scopeId, doc.path, url)}
+            vault={{ scopeId: doc.scopeId, version: revision }}
           />
         )}
       </Suspense>

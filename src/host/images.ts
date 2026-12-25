@@ -79,8 +79,9 @@ export class ImageService {
     private files: FileService,
     private cloud?: ImageCloudHooks,
   ) {}
-  save(scopeId: string, note: string, bytes: Uint8Array) {
-    return this.queue.run(() => this.saveBytes(scopeId, note, bytes));
+  /** Keeps a picture, or with `page` a web page's file, in the note's `_assets/`. */
+  save(scopeId: string, note: string, bytes: Uint8Array, page?: 'html' | 'htm' | 'xhtml') {
+    return this.queue.run(() => this.saveBytes(scopeId, note, bytes, page));
   }
   // Every scope is a registered KB; its `contents` layer holds the connected folders.
   private resolvePath(scopeId: string, rel: string) {
@@ -89,8 +90,12 @@ export class ImageService {
   private isDrive(scopeId: string, note: string) {
     return classify(this.files.get(scopeId), note) === 'contents';
   }
-  private async saveBytes(scopeId: string, note: string, bytes: Uint8Array) {
-    const ext = imageType(bytes);
+  private async saveBytes(scopeId: string, note: string, bytes: Uint8Array, page?: string) {
+    if (page && bytes.length > imageLimit)
+      throw Error(
+        t('HTML は 20 MiB 以下にしてください。', 'HTML files must be 20 MiB or smaller.'),
+      );
+    const ext = page ?? imageType(bytes);
     if (!/\.md$/i.test(note))
       throw Error(
         t(
@@ -127,7 +132,7 @@ export class ImageService {
       throw Error(
         t('_assets は通常のフォルダにしてください。', '_assets must be an ordinary folder.'),
       );
-    const name = `image-${hash(Buffer.from(bytes))}.${ext}`;
+    const name = `${page ? 'page' : 'image'}-${hash(Buffer.from(bytes))}.${ext}`;
     const target = path.join(directory, name);
     try {
       const stat = await fs.lstat(target);
