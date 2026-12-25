@@ -38,20 +38,19 @@ export function PageTools({
           },
         ]}
       />
-      {view === 'preview' && (
-        <>
-          <IconButton
-            label={t('再読み込み', 'Reload')}
-            icon={<Icon name="refresh" size={15} />}
-            onClick={onReload}
-          />
-          <IconButton
-            label={t('全画面', 'Full window')}
-            icon={<Icon name="expand" size={15} />}
-            onClick={onFull}
-          />
-        </>
-      )}
+      {/* Kept in place in the source view, so that nothing moves when the view changes. */}
+      <IconButton
+        label={t('再読み込み', 'Reload')}
+        icon={<Icon name="refresh" size={15} />}
+        disabled={view !== 'preview'}
+        onClick={onReload}
+      />
+      <IconButton
+        label={t('全画面', 'Full window')}
+        icon={<Icon name="expand" size={15} />}
+        disabled={view !== 'preview'}
+        onClick={onFull}
+      />
       <IconButton
         label={t('ブラウザで開く', 'Open in the browser')}
         icon={<Icon name="external" size={15} />}
