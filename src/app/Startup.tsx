@@ -37,6 +37,7 @@ import { RemoteFolderDialog, RemoteHostChoice } from './RemoteHosts';
 import type { RemoteHost } from '../domain/remote-hosts';
 import { joinPath, SetupGuide } from './SetupGuide';
 import { useFreeFolder } from './useFreeFolder';
+import { VaultCard } from './VaultCard';
 import { vaultFolderName } from '../domain/setup';
 import { CloneBranch, cloneBranchProblem } from './CloneBranch';
 import { useFieldProblems } from './FieldProblem';
@@ -44,6 +45,7 @@ import { chooseSetupDone, currentLastWorkspace, currentSetupDone } from './devic
 import { freeName } from '../domain/workspace-names';
 import {
   githubCloneURL,
+  githubRepository,
   missingValue,
   refusedField,
   repositoryFolder,
@@ -52,6 +54,15 @@ import {
 } from '../domain/git';
 import './startup.css';
 const host = window.irori;
+/** The vault on this device that is a clone of that GitHub repository already, if one is. */
+async function cloneOf(repository: string) {
+  for (const space of await host.spaces())
+    if (
+      !space.host &&
+      (await host.repositories(space.root)).repository?.toLowerCase() === repository.toLowerCase()
+    )
+      return space;
+}
 /** Where a new vault comes from: a folder here, a clone, a new folder, or an SSH host's folder (ADR 061). */
 type RegisterMode = 'folder' | 'clone' | 'create' | 'ssh';
 export function RegisterSpace({
@@ -59,12 +70,18 @@ export function RegisterSpace({
   onCancel,
   mode = 'folder',
   opens = true,
+  joins = false,
 }: {
   onRegistered: (space: Space) => void;
   onCancel: () => void;
   mode?: RegisterMode;
   /** Whether the vault opens once it is added; otherwise it joins the vaults being combined. */
   opens?: boolean;
+  /**
+   * Whether the form was opened inside a workspace, which a vault irori knows
+   * already joins instead of being refused (ADR 025 D2).
+   */
+  joins?: boolean;
 }) {
   const [folder, setFolder] = useState(''),
     // The name the person gave; without one the vault takes its folder's.
@@ -110,6 +127,10 @@ export function RegisterSpace({
     delay: 250,
   });
   const info = repository.data;
+  // The folder is a vault already, so it keeps its own name and layers.
+  const declared = info?.vault;
+  // It is one irori knows: inside a workspace it only has to join.
+  const known = joins && declared?.registered ? declared.space : undefined;
   const problems: Partial<Record<RefusedField | 'branch', string | null>> = created
     ? again
       ? { repository: repositoryNameProblem(publishValue.name) }
@@ -130,7 +151,7 @@ export function RegisterSpace({
             ? missingValue('folder')
             : !info
               ? null
-              : info.kind === 'unavailable'
+              : info.kind === 'unavailable' && !known
                 ? (info.detail ?? '')
                 : '',
         };
@@ -184,6 +205,10 @@ export function RegisterSpace({
   }
   /** A repository cloned and added as a vault in one step. */
   async function clone() {
+    const repository = joins && githubRepository(url.trim());
+    const mine = repository && (await cloneOf(repository));
+    // Cloned here already: that vault joins the workspace, and nothing is cloned again.
+    if (mine) return onRegistered(mine);
     const to = await destinationFolder();
     const result = await host.gitClone({
       url: url.trim(),
@@ -222,6 +247,7 @@ export function RegisterSpace({
         onRegistered(created);
       } else if (creating) await create();
       else if (cloning) await clone();
+      else if (known) onRegistered(known);
       else
         onRegistered(
           await host.register(folder, name.trim() || folderName(folder), undefined, layers),
@@ -430,6 +456,7 @@ export function RegisterSpace({
               <>
                 <div className="repository-preview" aria-live="polite">
                   {cloneNotice && <p role="alert">{cloneNotice}</p>}
+                  {declared && <VaultCard space={declared.space} listed={declared.registered} />}
                   {inspecting && !repository.error
                     ? t('フォルダを確認しています…', 'Checking the folder…')
                     : info &&
@@ -458,8 +485,12 @@ export function RegisterSpace({
                         </>
                       )}
                 </div>
-                {nameField}
-                {layerChoice}
+                {!declared && (
+                  <>
+                    {nameField}
+                    {layerChoice}
+                  </>
+                )}
               </>
             )}
             {cloning &&
@@ -554,9 +585,11 @@ export function RegisterSpace({
                         ? opens
                           ? t('取得して開く', 'Clone and open')
                           : t('取得', 'Clone')
-                        : opens
-                          ? t('登録して開く', 'Register and open')
-                          : t('登録', 'Register')
+                        : known
+                          ? t('開く', 'Open')
+                          : opens
+                            ? t('登録して開く', 'Register and open')
+                            : t('登録', 'Register')
                 }
               />
             </div>

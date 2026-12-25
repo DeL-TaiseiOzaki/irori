@@ -30,6 +30,7 @@ import type {
   Document,
   Entry,
   NewEntry,
+  RepositoryInfo,
   Space,
   SpaceChange,
   UnavailableVault,
@@ -605,6 +606,13 @@ export class FileService {
         ),
       );
     return { ...parsed.data, root };
+  }
+  /** The vault a folder declares itself to be, if it does, as listed here when it is. */
+  async declared(folder: string): Promise<RepositoryInfo['vault']> {
+    const space = await this.inspect(folder).catch(() => undefined);
+    if (!space) return;
+    const listed = this.spaces.find((s) => s.root === space.root && s.scopeId === space.scopeId);
+    return { space: listed ?? space, registered: !!listed };
   }
   private async contentsPaths(s: Space) {
     const paths: string[] = [];

@@ -482,9 +482,32 @@ try {
   await expect(card).toHaveCount(0);
   await expect(tabs.getByText('Extra', { exact: true })).toHaveCount(0);
   await expect(page.locator('.start-chip').filter({ hasText: 'Extra' })).toHaveCount(1);
+
+  // From inside a workspace, a vault irori knows shows what it is and only has to join
+  // (ADR 025 D2, ADR 072 D2).
+  await page
+    .locator('.start-workspace')
+    .filter({ hasText: 'Lab' })
+    .locator('.workspace-card')
+    .click();
+  await page.getByRole('button', { name: 'vault を追加', exact: true }).first().click();
+  const adding = page.getByRole('dialog', { name: 'vault を追加' });
+  await adding.getByRole('textbox', { name: 'KBフォルダ', exact: true }).fill(extra);
+  await expect(adding.getByRole('group', { name: 'Extra', exact: true })).toBeVisible();
+  await expect(adding.getByRole('textbox', { name: 'vault の名前' })).toHaveCount(0);
+  await adding.getByRole('button', { name: '開く', exact: true }).click();
+  await expect(adding).toHaveCount(0);
+  await expect(page.locator('.brain-names strong')).toHaveText('Extra');
+  expect(
+    await page.evaluate(async () => {
+      const added = (await window.irori.spaces()).find((space) => space.name === 'Extra')!;
+      const lab = (await window.irori.workspaces()).find((profile) => profile.name === 'Lab')!;
+      return lab.scopeIds.includes(added.scopeId);
+    }),
+  ).toBe(true);
   expect(errors).toEqual([]);
   console.log(
-    'Brain settings UI passed: name, no category, a category of its own, a preset typed in English, symbol, colour, letters with their limit, Escape and closing, layer name and folder with its confirmation, the vault root as Knowledge folder, image icon, restart, removal, removal from the start screen, a vault whose folder is away, a workspace removed only once asked.',
+    'Brain settings UI passed: name, no category, a category of its own, a preset typed in English, symbol, colour, letters with their limit, Escape and closing, layer name and folder with its confirmation, the vault root as Knowledge folder, image icon, restart, removal, removal from the start screen, a vault whose folder is away, a workspace removed only once asked, a known vault joining the open workspace.',
   );
 } finally {
   await app.close();

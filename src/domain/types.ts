@@ -308,6 +308,8 @@ export interface RepositoryInfo {
   branch?: string;
   changed?: boolean;
   detail?: string;
+  /** The folder is a vault already: what it declares, and whether this device lists it. */
+  vault?: { space: Space; registered: boolean };
 }
 /** Vaults gathered under a name in the rail; a closed group shows as one folder. */
 export interface VaultGroup {

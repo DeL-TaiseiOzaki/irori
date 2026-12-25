@@ -1372,13 +1372,13 @@ button.home-row:hover {
 .modal .layer-choice {
   margin: 15px 0;
 }
-:is(.layer-choice, .brain-sheet-layer) .layer-icon.schema {
+:is(.layer-choice, .brain-sheet-layer, .vault-card) .layer-icon.schema {
   color: var(--schema-ink);
 }
-:is(.layer-choice, .brain-sheet-layer) .layer-icon.Knowledge_Base {
+:is(.layer-choice, .brain-sheet-layer, .vault-card) .layer-icon.Knowledge_Base {
   color: var(--know-ink);
 }
-:is(.layer-choice, .brain-sheet-layer) .layer-icon.contents {
+:is(.layer-choice, .brain-sheet-layer, .vault-card) .layer-icon.contents {
   color: var(--cont-ink);
 }
 /* The guide asks for the layers on the chrome; every other form is paper, in Hearth too. */

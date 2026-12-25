@@ -6437,6 +6437,7 @@ function App() {
       )}
       {add && (
         <RegisterSpace
+          joins
           onCancel={() => setAdd(false)}
           onRegistered={(space) => {
             setAdd(false);

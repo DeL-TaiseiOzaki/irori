@@ -1266,7 +1266,13 @@ app
       gitOpenRepository: async (id) => {
         await shell.openExternal(await git.repositoryURL(id));
       },
-      repositories: inspectRepository,
+      repositories: async (folder) => {
+        const [repository, vault] = await Promise.all([
+          inspectRepository(folder),
+          files.declared(folder),
+        ]);
+        return vault ? { ...repository, vault } : repository;
+      },
       workspaces: () => workspaces.list(),
       saveWorkspace: (...args) => workspaces.save(...args),
       saveWorkspaceGroups: (...args) => workspaces.saveGroups(...args),

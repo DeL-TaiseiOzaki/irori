@@ -975,12 +975,24 @@ try {
   await mkdir(plain);
   await writeFile(path.join(plain, 'note.md'), '# Plain\n\nWritten before Git\n');
   await page.getByRole('button', { name: 'vault を追加', exact: true }).click();
-  // A folder that is a vault already is said under the field, in the window's language, and
-  // goes with the next change.
+  // A vault irori knows shows its own name in place of the fields, and only has to be opened.
   const kbFolder = page.getByRole('textbox', { name: 'KBフォルダ', exact: true });
   await kbFolder.fill(created);
   const vaultName = page.getByRole('textbox', { name: 'vault の名前' });
-  await expect(vaultName).toHaveAttribute('placeholder', 'new-vault');
+  const adding = page.getByRole('dialog', { name: 'vault を追加' });
+  await expect(adding.locator('.vault-card')).toBeVisible();
+  await expect(vaultName).toHaveCount(0);
+  await expect(adding.getByRole('button', { name: '開く', exact: true })).toBeVisible();
+  // A copy of it elsewhere is refused, said under the field in the window's language, and
+  // that goes with the next change.
+  const copy = path.join(base, 'copy of new-vault');
+  await mkdir(path.join(copy, '.irori'), { recursive: true });
+  await writeFile(
+    path.join(copy, '.irori/scope.json'),
+    await readFile(path.join(created, '.irori/scope.json')),
+  );
+  await kbFolder.fill(copy);
+  await expect(adding.locator('.vault-card')).toBeVisible();
   await page.getByRole('button', { name: '登録して開く', exact: true }).click();
   await expect(kbFolder).toHaveAttribute('aria-invalid', 'true');
   await expect(kbFolder).toHaveAccessibleDescription('この vault はすでに登録されています。');
@@ -1033,6 +1045,20 @@ try {
     ]),
   );
   expect((await ghCalls()).filter((call) => call.includes('repo create'))).toHaveLength(4);
+
+  // Inside a workspace, cloning a repository that is a vault here already only opens that vault
+  // (ADR 025 D2).
+  const listed = () => page.evaluate(async () => (await window.irori.spaces()).length);
+  const before = await listed();
+  await page.getByRole('button', { name: 'vault を追加', exact: true }).click();
+  await adding.getByRole('radio', { name: 'GitHub から取得' }).click();
+  await adding
+    .getByRole('textbox', { name: 'GitHub リポジトリ URL' })
+    .fill('https://github.com/Octo/New-Vault');
+  await adding.getByRole('button', { name: '取得して開く', exact: true }).click();
+  await expect(adding).toHaveCount(0);
+  await expect(page.locator('.brain-names strong')).toHaveText('新しい vault');
+  expect(await listed()).toBe(before);
   expect(errors).toEqual([]);
   await writeFile(
     'test-results/git-ui-smoke.json',
@@ -1065,6 +1091,7 @@ try {
           'a vault created in the app is a repository on main whose first commit holds only .irori/scope.json and .gitignore',
           'a GitHub refusal while creating keeps the vault and its form open, and Source control publishes it afterwards through a fake gh',
           'an ordinary-folder vault starts Git, commits, and publishes to an organization as a public repository',
+          'inside a workspace a known vault shows its card and only opens, by its folder or by its repository URL; a copy of it is refused',
           "a collaborator's h_ line in refs/notes/ai counts for the open note, a commit names the lines typed here as the committer's, and Push carries the ref",
         ],
         errors,

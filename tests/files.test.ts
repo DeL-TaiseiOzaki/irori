@@ -364,3 +364,15 @@ test('A draft stored before drafts could wait beside it opens as it did', async 
   await writeFile(draftFile(files.dataDir, space.scopeId, note.path), JSON.stringify(stored));
   assert.deepEqual((await files.read(space.scopeId, note.path)).draft, stored);
 });
+test('A folder says what vault it declares itself to be, and whether it is listed here', async (t) => {
+  const { base, files } = await fixture(t);
+  const listed = await add(base, files, 'listed');
+  assert.deepEqual(await files.declared(listed.root), { space: listed, registered: true });
+  const elsewhere = new FileService(path.join(base, 'other-device'));
+  await elsewhere.init();
+  assert.deepEqual(await elsewhere.declared(listed.root), { space: listed, registered: false });
+  const plain = path.join(base, 'plain');
+  await mkdir(plain);
+  assert.equal(await files.declared(plain), undefined);
+  assert.equal(await files.declared(path.join(base, 'missing')), undefined);
+});

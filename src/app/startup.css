@@ -410,6 +410,51 @@
   background: var(--stage-2);
   border-radius: var(--radius-element);
 }
+/* A folder that is a vault already: what it declares, above what the folder is. */
+.vault-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, auto) 1fr;
+  align-items: center;
+  gap: 4px 10px;
+  margin-bottom: 8px;
+}
+.vault-card:not(:last-child) {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--hair);
+}
+.vault-card .brain-tile {
+  grid-row: span 2;
+}
+.vault-card strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.vault-card .layer-kind {
+  justify-self: start;
+  padding: 1px 6px;
+  border-radius: var(--radius-element);
+  background: var(--color-overlay-hover);
+  font-size: 12px;
+  font-weight: 600;
+}
+.vault-card ul {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.vault-card li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
 .register-space label .actions {
   flex-wrap: nowrap;
 }
