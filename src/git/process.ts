@@ -223,6 +223,8 @@ type RunOptions = {
   timeout?: number;
   /** How much it may print, in bytes, instead of the default for its kind. */
   limit?: number;
+  /** Stops the operation, with the reason it was aborted with. */
+  signal?: AbortSignal;
 };
 type ProcessSlots = {
   limit: number;
@@ -267,21 +269,30 @@ export class GitProcess {
       }
     }
   }
-  private acquire(slots: ProcessSlots) {
+  private acquire(slots: ProcessSlots, signal?: AbortSignal) {
     if (this.closed) return Promise.reject(Error('Git process is closed'));
     if (slots.running < slots.limit) {
       slots.running++;
       return Promise.resolve();
     }
     return new Promise<void>((resolve, reject) => {
-      slots.waiting.push({ owner: this, resolve, reject });
+      const entry = { owner: this, resolve, reject };
+      slots.waiting.push(entry);
+      // Stopped while it waits, it leaves the line; one that has begun is not in it.
+      signal?.addEventListener('abort', () => {
+        const at = slots.waiting.indexOf(entry);
+        if (at < 0) return;
+        slots.waiting.splice(at, 1);
+        reject(signal.reason);
+      });
     });
   }
   private async once(cwd: string, args: string[], options: RunOptions) {
     const slots = options.network ? GitProcess.network : GitProcess.local;
-    await this.acquire(slots);
+    await this.acquire(slots, options.signal);
     try {
       if (this.closed) throw Error('Git process is closed');
+      options.signal?.throwIfAborted();
       return await this.execute(cwd, args, options);
     } finally {
       const next = slots.waiting.shift();
@@ -342,6 +353,8 @@ export class GitProcess {
         () => stop(Error(t('Git 操作が時間切れになりました。', 'The Git operation timed out.'))),
         options.timeout ?? (options.inspection ? 8000 : options.network ? 90000 : 30000),
       );
+      const aborted = () => stop(options.signal!.reason as Error);
+      options.signal?.addEventListener('abort', aborted, { once: true });
       child.stdout?.on('data', (bytes: Buffer) => {
         size += bytes.length;
         if (size > limit)
@@ -360,6 +373,7 @@ export class GitProcess {
       });
       child.on('close', (code) => {
         clearTimeout(timer);
+        options.signal?.removeEventListener('abort', aborted);
         void (async () => {
           await stopping;
           if (failure) throw failure;

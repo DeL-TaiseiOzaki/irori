@@ -7,6 +7,13 @@ form saves the current editor before starting; a note that waits on an outside
 change is searched as its file is, and a result in it selects the words where the
 open edit has them. Querying another KB does not switch the active agent or editor scope.
 
+Opened again, the panel is as it was left until irori ends or the workspace's vaults
+change: its words, selected so that typing replaces them, and its results, which it
+quietly searches again. A search of one vault opens on the vault on show, with its
+results only when they are that vault's. Searching waits for Enter: a two-character
+word reads every text (see the measurements), and Enter also opens the chosen
+result, so results arriving while someone types would change what it does.
+
 Cross-brain search runs the same per-brain search concurrently against every
 workspace brain and groups the results under each brain's tile, name and hit
 count, in the workspace's brain order; opening a result switches to that hit's
@@ -28,7 +35,9 @@ its text, front matter included, or its file name without `.md`. A note is
 called by its page's name as `[[` and the tree read it: the `title` of its front
 matter, or else that file name. Each word is a literal
 substring of one line, ignoring letter case; regex punctuation is ordinary text,
-and queries are trimmed and limited to 200 characters.
+and queries are trimmed and limited to 200 characters. A word of up to 12 characters
+is also found with one space between two of its kanji or kana: `山田花子` finds
+`山田 花子`.
 
 The window shows one row per file: its title, folder and best passage (the line
 with the most words, never one of the front matter) as plain
@@ -100,12 +109,14 @@ file's size and lands within the filesystem's modification-time resolution of
 the previous one; ext4, APFS and NTFS resolve nanoseconds to 100 ns.
 
 The per-line matcher runs over the stored text of the checked files, those
-whose titles or file names match first. A note's `title` is read from the head
-of its file, once for as long as its size and time stand, and shared with the
-page lists. A file that does not hold every word is passed over
+whose titles or file names match first. A note's `title` is kept in the index from
+when its text was read, and believed only while its row's size and time stand. An
+index an older irori wrote holds none: a search takes those of its candidates from
+the texts already indexed, for at most half its matching budget, and the files left
+rank by their names until a later search. A file that does not hold every word is passed over
 before it is split into lines. For each word of three or more characters the
 trigram index first narrows the candidates to the files holding every trigram of
-the word (or whose name holds it) — a superset, since adjacency is not recorded and case is
+the word, or of one of its spaced forms (or whose name holds it) — a superset, since adjacency is not recorded and case is
 folded — and only those texts are matched. FTS5 folds case with Unicode 6.1
 tables while the matcher uses the runtime's current ones, and 899 of the 2,964
 case pairs the matcher accepts (Georgian Mtavruli, Cherokee and later additions)
@@ -167,6 +178,22 @@ each) on a network file system, median of nine warm requests, before and after
 words and rows: a rare word 207 → 214 ms, a common Japanese word 423 → 434 ms,
 no match 199 → 199 ms, two characters with no match 5.2 → 5.2 s (every text is
 read; the time is the database reads on that file system).
+
+On 2026-12-26, before and after titles moved into the index, on a compute node's
+local disk shared with other jobs. The first search is the first one after irori
+starts, with the files in the system's cache; before, it read the head of every note:
+
+| Request                           | 20,000 notes                | 50,000 notes                              |
+| --------------------------------- | --------------------------- | ----------------------------------------- |
+| First search after a start        | 1.08 s → 0.45 s             | 2.69 s → 1.05 s                           |
+| The same search again             | 0.38 s → 0.40 s             | 0.94 s → 0.89 s                           |
+| Two characters, every text read   | 0.72 s → 0.76 s             | after: 1.88 s                             |
+| Index build                       | 5.8 s → 6.3 s, two requests | 16.6 s in four requests → 14.6 s in three |
+| `山田花子`, spaced forms included | 0.38 s → 0.39 s             | 0.94 s → 0.99 s                           |
+
+The last row compares the search without and with the spaced forms. The first search
+with an index that an older irori wrote took 0.45 s and 1.13 s, and the first one with
+many candidates 0.76 s and 1.70 s, once.
 
 ## Verification and remaining work
 

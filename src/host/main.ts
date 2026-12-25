@@ -1244,6 +1244,7 @@ app
       gitSubmoduleAdd: (...args) => changed(args[0], () => git.addSubmodule(...args)),
       gitSubmoduleInit: (...args) => changed(args[0], () => git.initSubmodules(...args)),
       gitClone: (input) => git.clone(input),
+      gitCancelClone: async (input) => git.cancelClone(input),
       gitRemoteBranches: (url) => git.remoteBranches(url),
       gitSwitchBranch: (...args) =>
         changed(gitScope(args[0]), async () => {

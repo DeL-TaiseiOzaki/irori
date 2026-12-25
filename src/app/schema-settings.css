@@ -20,7 +20,7 @@
   letter-spacing: 0.04em;
   color: var(--tx-3);
 }
-.schema-group-heading > span {
+.schema-group-heading > span:first-child {
   flex: 1;
 }
 .chrome .schema-group .tree-row {
@@ -146,11 +146,8 @@
   background: currentColor;
   opacity: 0.7;
 }
-.schema-group-heading .section-action {
-  position: relative;
-}
-.schema-group-heading .section-action .draft-dot {
-  position: absolute;
-  top: 2px;
-  right: 2px;
+/* One dot, whatever the words beside it look like. */
+.schema-group .draft-dot {
+  background: var(--tx-2);
+  opacity: 1;
 }

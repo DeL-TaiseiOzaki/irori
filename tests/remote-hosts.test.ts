@@ -165,6 +165,11 @@ test(
     assert.ok(events.some((event) => event.type === 'vaults'));
     // The folder now says it is a vault, as one registered on this device would.
     assert.equal((await remote.folders(host.id, path.dirname(far.code))).folders[0].vault, true);
+    // Shown itself, it says what it declares, for the form to show in place of its fields.
+    const itself = await remote.folders(host.id, far.code);
+    assert.equal(itself.vault?.space.name, 'Code');
+    assert.equal(itself.vault?.space.scopeId, vault.scopeId);
+    assert.equal(folders.vault, undefined);
     const entries = await remote.entries(vault.scopeId, '');
     assert.ok(entries.some((entry) => entry.path === 'notes' && entry.directory));
     assert.match((await remote.read(vault.scopeId, 'notes/train.md')).text, /zebrafinch-42/);

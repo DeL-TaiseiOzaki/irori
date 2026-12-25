@@ -5,6 +5,7 @@ import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu'
 import type { CloudConnection, CloudRoot, StrayEntry } from '../domain/types';
 import { mountNameError } from '../domain/connections';
 import { githubCloneURL, githubRepository, isBranchName, repositoryFolder } from '../domain/git';
+import { githubRepositoryURL } from '../domain/irori-command';
 import { useAction } from './useAction';
 import { useResource } from './useResource';
 import { t } from '../domain/i18n';
@@ -176,8 +177,9 @@ export function Connections({
   // it, updating a repository's files and removing unregistered data wait (ADR 042 D2).
   const disabled = busy || running;
   const held = (connection: CloudConnection) => busy || (running && !!connection.linked);
-  const repository = source === 'github' ? githubRepository(url.trim()) : undefined;
-  const validURL = !!repository && githubCloneURL(url.trim());
+  const address = githubRepositoryURL(url.trim());
+  const repository = source === 'github' ? githubRepository(address) : undefined;
+  const validURL = !!repository && githubCloneURL(address);
   const validBranch = !branch.trim() || isBranchName(branch.trim());
   const chosen = localPath && (source === 'github' ? repository : folderName(localPath));
   const invalidName = chosen ? mountNameError(name) : undefined;
@@ -199,7 +201,7 @@ export function Connections({
     if (!folder) return;
     setExisting(clone);
     setLocalPath(folder);
-    setName(repositoryFolder(url.trim()));
+    setName(repositoryFolder(address));
   }
   /** Registers a stray link as a connection and connects it; a link to nowhere takes a chosen folder. */
   async function adopt(stray: StrayEntry) {
@@ -364,7 +366,7 @@ export function Connections({
                     />
                     {localPath && (
                       <span className="mono local-path">
-                        {existing ? localPath : `${localPath}/${repositoryFolder(url.trim())}`}
+                        {existing ? localPath : `${localPath}/${repositoryFolder(address)}`}
                       </span>
                     )}
                   </div>
@@ -386,7 +388,7 @@ export function Connections({
                           ? await clone('', () =>
                               host.addRepository({
                                 scopeId: space.scopeId,
-                                url: url.trim(),
+                                url: address,
                                 ...(branch.trim() && !existing && { branch: branch.trim() }),
                                 folder: localPath,
                                 existing,

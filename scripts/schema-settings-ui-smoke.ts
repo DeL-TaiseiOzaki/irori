@@ -267,7 +267,7 @@ try {
   await schema.getByRole('button', { name: 'ルールを追加', exact: true }).click();
   await ruleName.fill('later');
   await expect(
-    schema.getByRole('button', { name: 'ルールを追加' }).locator('.draft-dot'),
+    schema.locator('.schema-group-heading', { hasText: 'ルール' }).locator('.draft-dot'),
   ).toBeVisible();
   await agents.click();
   await expect(instructions).toHaveValue(typed);

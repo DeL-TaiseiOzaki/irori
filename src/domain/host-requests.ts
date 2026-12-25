@@ -163,6 +163,7 @@ export const hostArguments = {
       branch: z.string().refine(isBranchName).optional(),
     }),
   ]),
+  gitCancelClone: z.tuple([z.object({ parent: path, name })]),
   gitRemoteBranches: z.tuple([z.string().max(2048)]),
   gitBranches: z.tuple([target]),
   gitSwitchBranch: z.tuple([target, z.string().refine(isBranchName), version]),

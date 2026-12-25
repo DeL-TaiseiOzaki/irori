@@ -53,10 +53,10 @@ function headOf(block: string): PageHead {
   };
 }
 
-/** What is already known of the note at `filename`, while its size and time stand. */
-export function knownHead(filename: string, stat: Stats) {
-  const known = remembered.get(filename);
-  if (known && known.size === stat.size && known.mtimeMs === stat.mtimeMs) return known.head;
+/** The title of a note whose text is at hand, as its head read from the file says it. */
+export function titleIn(text: string): string | undefined {
+  const block = text.startsWith('---') ? frontmatterBlock(text.slice(0, most)) : undefined;
+  return block === undefined ? undefined : headOf(block).title;
 }
 
 /** The head of the note at `filename`; nothing of one that cannot be read. */
@@ -64,8 +64,8 @@ export async function pageHead(filename: string, stat?: Stats): Promise<PageHead
   try {
     stat ??= await lstat(filename);
     if (!stat.isFile()) return {};
-    const known = knownHead(filename, stat);
-    if (known) return known;
+    const known = remembered.get(filename);
+    if (known && known.size === stat.size && known.mtimeMs === stat.mtimeMs) return known.head;
     const head = await readHead(filename);
     remembered.set(filename, { size: stat.size, mtimeMs: stat.mtimeMs, head });
     return head;

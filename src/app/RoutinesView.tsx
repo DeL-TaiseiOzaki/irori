@@ -21,7 +21,7 @@ import {
   type RunRoutine,
 } from '../domain/routines';
 import { AgentMarkdown, AgentRequest } from './AgentLog';
-import { RoutineEditor, type EditorTarget } from './RoutineEditor';
+import { RoutineEditor, RoutinePath, type EditorTarget } from './RoutineEditor';
 import { SecretDialog, SecretsDialog } from './RoutineKeys';
 import { BrainTile } from './BrainTile';
 import { Dialog } from './Dialog';
@@ -233,7 +233,7 @@ function RoutineDetail({
   const changed = current?.changes.reduce((sum, item) => sum + item.paths.length, 0) ?? 0;
   return (
     <div className="routine-detail">
-      <p className="routine-path mono">{routine.path}</p>
+      <RoutinePath path={routine.path} />
       <ol className="routine-steps">
         {Array.from({ length: count }, (_, index) => (
           <Step
@@ -366,7 +366,7 @@ function ReviewDialog({
             onClick={onCancel}
           />
         </header>
-        <p className="routine-path mono">{routine.path}</p>
+        <RoutinePath path={routine.path} />
         {data?.agents.some((agent) => agent.agent === 'irori') ? (
           <p className="routine-access">{iroriStepNotice()}</p>
         ) : (

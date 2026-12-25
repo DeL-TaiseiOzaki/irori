@@ -556,9 +556,11 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
         .map((entry) => entry.name)
         .sort((a, b) => a.localeCompare(b));
       const parent = path.dirname(folder);
+      const vault = await files.declared(folder);
       return {
         path: folder,
         ...(parent !== folder && { parent }),
+        ...(vault && { vault }),
         folders: await Promise.all(
           names.slice(0, folderLimit).map(async (name) => {
             const at = path.join(folder, name);

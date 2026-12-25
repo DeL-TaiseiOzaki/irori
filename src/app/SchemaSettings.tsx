@@ -274,6 +274,7 @@ export function SchemaList({
         >
           <div className="schema-group-heading">
             <span>{kinds[group.kind].name()}</span>
+            {drafts.has(group.kind === 'hook' ? hookForm() : formOf(group.kind)) && <DraftDot />}
             <button
               className="section-action"
               aria-label={t(`${kinds[group.kind].one()}を追加`, `Add ${kinds[group.kind].one()}`)}
@@ -282,7 +283,6 @@ export function SchemaList({
               onClick={() => onSelect({ kind: group.kind })}
             >
               <Icon name="plus" size={13} />
-              {drafts.has(group.kind === 'hook' ? hookForm() : formOf(group.kind)) && <DraftDot />}
             </button>
           </div>
           {group.error && (

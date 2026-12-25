@@ -202,14 +202,17 @@ const positional: Record<keyof typeof options, [count: number, words: string]> =
 };
 
 /**
- * A GitHub repository as the person may write it: `owner/name` becomes its
- * HTTPS URL, and anything else is passed on for the host to check.
+ * A GitHub repository as the person may write it: `owner/name` and an address copied without
+ * its `https://` become its HTTPS URL, `github.com:owner/name` its SSH address, and anything
+ * else is passed on for the host to check.
  */
 export function githubRepositoryURL(value: string) {
-  const short = /^([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/([A-Za-z0-9._-]{1,100}?)(?:\.git)?$/.exec(
-    value,
-  );
-  return short ? `https://github.com/${short[1]}/${short[2]}.git` : value;
+  const [, place, owner, name] =
+    /^((?:www\.)?github\.com[/:])?([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/([A-Za-z0-9._-]{1,100}?)(?:\.git)?\/?$/i.exec(
+      value,
+    ) ?? [];
+  if (!name) return value;
+  return `${place?.endsWith(':') ? 'git@github.com:' : 'https://github.com/'}${owner}/${name}.git`;
 }
 
 /** The command's arguments as one command; an error says what is wrong and how to ask. */

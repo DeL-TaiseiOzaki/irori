@@ -378,6 +378,20 @@ try {
   await expect(review.getByRole('region', { name: 'routine.yaml' })).toContainText(
     'access: default',
   );
+  // Its place takes one line, and cut short keeps its end.
+  const place = review.locator('.routine-path');
+  await expect(place).toHaveAttribute('title', path.dirname(dailyYaml));
+  await place.evaluate((line: HTMLElement) => (line.style.maxWidth = '160px'));
+  expect(
+    await place.evaluate((line) => {
+      const [box, text] = [line, line.firstElementChild!].map((el) => el.getBoundingClientRect());
+      return [
+        line.clientHeight < 2 * parseFloat(getComputedStyle(line).fontSize) * 1.4,
+        line.scrollWidth > line.clientWidth,
+        Math.abs(text.right - box.right) <= 1,
+      ];
+    }),
+  ).toEqual([true, true, true]);
   await review.getByRole('button', { name: '閉じる' }).click();
   await expect(review).toHaveCount(0);
   await daily.getByRole('button', { name: 'Daily mail', exact: true }).click();

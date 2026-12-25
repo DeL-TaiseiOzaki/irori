@@ -162,7 +162,11 @@ export function useColumnRow({
     observed.current = undefined;
     if (!element) return;
     const observer = new ResizeObserver(() => {
-      if (!asChosen()) settleSoon();
+      if (asChosen()) return;
+      settleSoon();
+      // The library may measure the row only after this, and until then hold the columns to
+      // the room there was: once it has, they are laid out again.
+      if (!asChosen()) requestAnimationFrame(() => asChosen() || settleSoon());
     });
     observer.observe(element);
     observed.current = { element, observer };

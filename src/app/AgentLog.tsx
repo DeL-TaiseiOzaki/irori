@@ -645,10 +645,13 @@ export const AgentLog = memo(function AgentLog({
   activeRun,
   brains = none,
   actions,
+  editing,
   onError,
   opened,
 }: {
   events: AgentEvent[];
+  /** The message in the composer to be edited, marked here. */
+  editing?: string;
   /** A replaced exchange, opened. */
   opened?: boolean;
   /** The run still in progress, whose latest step is the one being taken. */
@@ -708,7 +711,10 @@ export const AgentLog = memo(function AgentLog({
           case 'user':
             return (
               <Fragment key={item.key}>
-                <div className="message user">
+                <div
+                  className="message user"
+                  data-editing={(!!editing && item.event.id === editing) || undefined}
+                >
                   <MessageAttachments attachments={item.event.attachments} onError={onError} />
                   <span>{item.event.text}</span>
                   {actions?.edit && starts.has(item.event.id!) && (
