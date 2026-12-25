@@ -259,9 +259,11 @@ try {
       .poll(async () => (await seen(page, '.overview-panes')).map((item) => item.column))
       .toEqual(order);
   await yours('page', 'main', 'sessions');
+  // The zoom into irori mode scales everything in it: a place read meanwhile is not where
+  // the pointer would find it.
+  await expect(page.locator('.overview')).not.toHaveClass(/level-return/);
   await page.screenshot({ path: 'test-results/irori-columns-mode-usual.png' });
   const part = page.locator('.overview-panes > [data-column="page"]');
-  // Not its box, which the zoom into irori mode still scales.
   const partRoom = () => part.evaluate((node) => (node as HTMLElement).offsetWidth);
   const partWidth = await partRoom();
   const yourGrip = page.locator('.overview-panes').getByRole('button', {
