@@ -1,0 +1,147 @@
+/*
+ * What a note holds beyond Markdown's plain blocks: callouts, and what folds. Sizes
+ * are in `em` of the note's text, so they follow the reader's size.
+ */
+.document-editor .fold-hidden {
+  display: none !important;
+}
+.document-editor .fold-toggle {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.document-editor .milkdown .fold-toggle:hover {
+  background: var(--color-overlay-hover);
+}
+.document-editor .fold-toggle svg {
+  transition: rotate var(--duration-fast) var(--ease-standard);
+}
+.document-editor .fold-toggle[aria-expanded='true'] svg {
+  rotate: 90deg;
+}
+
+/* A callout: its kind's ground, the kind's icon in its ink, the text beside it. */
+.document-editor [data-callout] {
+  --callout-ground: var(--hue-blue);
+  --callout-ink: var(--hue-blue-ink);
+}
+.document-editor [data-callout='tip'] {
+  --callout-ground: var(--hue-green);
+  --callout-ink: var(--hue-green-ink);
+}
+.document-editor [data-callout='important'] {
+  --callout-ground: var(--hue-purple);
+  --callout-ink: var(--hue-purple-ink);
+}
+.document-editor [data-callout='warning'] {
+  --callout-ground: var(--hue-yellow);
+  --callout-ink: var(--hue-yellow-ink);
+}
+.document-editor [data-callout='caution'] {
+  --callout-ground: var(--hue-red);
+  --callout-ink: var(--hue-red-ink);
+}
+.document-editor .callout-ink {
+  display: grid;
+  color: var(--callout-ink);
+}
+.document-editor .milkdown .ProseMirror blockquote.callout,
+.document-editor .literal-preview .callout {
+  position: relative;
+  margin: 8px 0;
+  padding: 10px 14px 10px 48px;
+  border: 0;
+  border-radius: var(--radius-element);
+  background: var(--callout-ground);
+}
+.document-editor .milkdown .ProseMirror blockquote.callout::before {
+  display: none;
+}
+.document-editor .milkdown .ProseMirror .callout p,
+.document-editor .literal-preview .callout p {
+  margin: 0;
+  padding: 2px 0;
+}
+/* The icon stands on the first line, centred in its height. */
+.document-editor .callout-tools,
+.document-editor .literal-preview .callout > .callout-icon {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  height: calc(var(--markdown-line) * 1em);
+  white-space: normal;
+  user-select: none;
+}
+.document-editor .callout-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: 0 0 0 -2px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: transparent;
+  color: var(--callout-ink);
+}
+/* The editor's stylesheet takes focus rings off everything it holds. */
+.document-editor .milkdown .callout-icon:focus-visible,
+.document-editor .milkdown .fold-toggle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.document-editor button.callout-icon {
+  cursor: pointer;
+}
+.document-editor .milkdown button.callout-icon:hover {
+  background: color-mix(in srgb, var(--callout-ink) 14%, transparent);
+}
+/* A foldable callout's chevron stands at the end of its first line. */
+.document-editor .callout[data-fold] {
+  padding-right: 44px;
+}
+.document-editor .callout-tools .fold-toggle {
+  position: absolute;
+  top: calc((var(--markdown-line) * 1em - 24px) / 2);
+  left: auto;
+  right: 0;
+}
+.document-editor .callout[data-fold] > .callout-tools {
+  right: 10px;
+}
+/* The marker is the callout's ground and icon; its letters are not shown. */
+.document-editor .callout [data-irori-inline].callout-marker,
+.document-editor .callout > p > .callout-marker {
+  display: none;
+}
+.document-editor .callout-title {
+  font-weight: 600;
+}
+/* The soft line break after the title ends its line, with no empty line of its own. */
+.document-editor .callout-break {
+  display: block;
+  height: 0;
+  overflow: hidden;
+}
+.document-editor .callout-break.callout-bare {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .document-editor .fold-toggle svg {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .document-editor .milkdown .ProseMirror blockquote.callout {
+    border: 1px solid CanvasText;
+  }
+}

@@ -30,7 +30,9 @@ import {
 } from './search-navigation';
 import { $prose } from '@milkdown/kit/utils';
 import { inlinePiece, literalBlock, preserveBlocks, documentEncoding } from './preservation';
-import { calloutView, pieceTyping } from './piece-editing';
+import { pieceTyping } from './piece-editing';
+import { folding, unfoldAt } from './folding';
+import { callouts } from './callouts';
 import { noteWriting } from './fidelity';
 import { bringsBack, noHistory, takeSource } from './take-source';
 import { asVersion, takeVersion } from './take-version';
@@ -83,6 +85,7 @@ import '@milkdown/crepe/theme/common/toolbar.css';
 import '@milkdown/crepe/theme/common/table.css';
 import '@milkdown/crepe/theme/frame.css';
 import './suggest.css';
+import './blocks.css';
 // CodeMirror ships a light-only default theme. Expressing the source editor in
 // design tokens instead lets one definition follow the document theme, so the
 // rendered and the source view never disagree about the palette.
@@ -1022,6 +1025,10 @@ export function Editor({
       .use(embedView(() => resolveImageRef.current))
       .use(literalView)
       .use(literalEditing)
+      // Before `callouts`, which draws by what is folded.
+      .use(folding)
+      // Its keys are asked before the editor's own.
+      .use(callouts)
       .use(pieceTyping)
       .use($prose(ownUndo))
       .use(lineBreak)
@@ -1030,7 +1037,6 @@ export function Editor({
       .use($prose(() => emoji.plugin))
       .use(tabFocus)
       .config(clipboardOptions)
-      .use(calloutView)
       .use(preserveBlocks)
       .use(richFind)
       .use(jumpSelection(() => navigation.current.onJumpLeft?.()))
@@ -1124,6 +1130,7 @@ export function Editor({
             const put = (selection: Selection) =>
               view.dispatch(view.state.tr.setSelection(selection).setMeta(jumpKey, ++jumps));
             view.focus();
+            unfoldAt(view, from);
             put(TextSelection.between(doc.resolve(from), doc.resolve(to)));
             const $from = doc.resolve(from);
             const drawn = $from.parent.type.spec.code && view.nodeDOM($from.before());
@@ -1371,6 +1378,8 @@ export function Editor({
               crepe.editor.action((ctx) => {
                 const view = ctx.get(editorViewCtx);
                 view.dispatch(view.state.tr.setMeta(richFindKey, { current: index }));
+                const found = richFindKey.getState(view.state)?.ranges[index];
+                if (scroll && found) unfoldAt(view, found.from);
                 markCodeBlocks(view, scroll);
               }),
             clear: (select) =>

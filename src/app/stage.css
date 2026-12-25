@@ -1110,30 +1110,6 @@ button.comment-quote:hover {
 .document-editor .wiki-embed.missing {
   color: var(--ink-3);
 }
-/* A callout is neutral; only a warning or a danger callout takes the colour
-   that means the same thing everywhere else. */
-.document-editor .callout {
-  --callout-line: var(--rule-2);
-  --callout-mark: var(--ink-2);
-  margin: 12px 0;
-  padding: 10px 14px;
-  border-left: 3px solid var(--callout-line);
-  border-radius: 0 var(--radius-element) var(--radius-element) 0;
-  background: var(--stage-2);
-}
-.document-editor
-  .callout:is([class*='warning'], [class*='caution'], [class*='attention'], [class*='important']) {
-  --callout-line: var(--attn-ink);
-  --callout-mark: var(--attn-ink);
-}
-.document-editor .callout:is([class*='danger'], [class*='error'], [class*='bug'], [class*='fail']) {
-  --callout-line: var(--danger-line);
-  --callout-mark: var(--del-ink);
-}
-.document-editor .callout .callout-title {
-  margin: 0 0 4px;
-  font-weight: 600;
-}
 .document-editor .milkdown .preview svg {
   max-width: 100%;
   height: auto;
@@ -1141,10 +1117,6 @@ button.comment-quote:hover {
 .document-editor .mermaid-error {
   color: var(--danger);
   font-size: 13px;
-}
-.document-editor .milkdown .ProseMirror .callout p {
-  margin: 0;
-  padding: 2px 0;
 }
 /*
  * Pieces (src/editor/pieces.ts): a footnote mark, a wiki link or a callout marker is
@@ -1161,32 +1133,6 @@ button.comment-quote:hover {
 .document-editor [data-irori-inline].ProseMirror-selectednode {
   outline: none;
   background: var(--crepe-color-selected);
-}
-/* A callout is a quote that opens with a marker; its first line is its title. */
-.document-editor .milkdown .ProseMirror blockquote.callout {
-  padding: 10px 14px;
-}
-.document-editor .milkdown .ProseMirror blockquote.callout::before {
-  display: none;
-}
-.document-editor .callout-marker {
-  margin-right: 8px;
-  padding: 1px 6px;
-  border-radius: var(--radius-inner);
-  color: var(--callout-mark, var(--ink-2));
-  background: var(--card);
-  font: 600 0.76em/1.5 var(--font-ui);
-  letter-spacing: 0.01em;
-  vertical-align: 0.08em;
-}
-.document-editor .callout-title {
-  font-weight: 600;
-}
-/* The soft line break after the title ends its line, with no empty line of its own. */
-.document-editor .callout-break {
-  display: block;
-  height: 0;
-  overflow: hidden;
 }
 /* A quote is a thin rule beside its text. */
 .document-editor .milkdown .ProseMirror blockquote:not(.callout) {

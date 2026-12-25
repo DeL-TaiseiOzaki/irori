@@ -110,7 +110,10 @@ function toPieces(node: Mdast, written: string[]): boolean {
         : null;
     if (marker && first) {
       first.value = first.value!.slice(marker[0].length);
-      parent.children[0].children!.unshift({ type: 'iroriInline', value: marker[0] });
+      const line = parent.children[0].children!;
+      // An empty text would take the marker's piece out of the page with it.
+      if (!first.value) line.shift();
+      line.unshift({ type: 'iroriInline', value: marker[0] });
     }
     parent.children = parent.children.flatMap((child) => {
       if (child.type === 'footnoteReference')

@@ -7,7 +7,6 @@ import {
   type Transaction,
 } from '@milkdown/kit/prose/state';
 import { AddMarkStep, Mapping, RemoveMarkStep, ReplaceStep } from '@milkdown/kit/prose/transform';
-import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import type { Node } from '@milkdown/kit/prose/model';
 import { $prose } from '@milkdown/kit/utils';
 import { undoOf } from './own-undo';
@@ -16,9 +15,8 @@ import { pieceText } from './preservation';
 
 /*
  * Pieces (pieces.ts) are edited as Notion edits a mention: typed text becomes one
- * when it closes, a double click opens it as its text again, and a quote whose
- * first piece is a callout marker shows as a callout. Nothing here changes what
- * is saved; a piece is written back as the text it stands for.
+ * when it closes, and a double click opens it as its text again. Nothing here
+ * changes what is saved; a piece is written back as the text it stands for.
  */
 
 /** A paragraph's pieces as typed: text written as a piece becomes one, unless the cursor is inside it. */
@@ -175,48 +173,5 @@ export const pieceTyping = $prose(
           return true;
         },
       },
-    }),
-);
-
-/** A quote whose first piece is a callout marker shows as a callout, its first line as its title. */
-function callouts(doc: Node) {
-  const found: Decoration[] = [];
-  doc.descendants((node, pos) => {
-    if (node.type.name !== 'blockquote') return true;
-    const paragraph = node.firstChild;
-    const marker = paragraph?.firstChild;
-    if (!paragraph || marker?.type.name !== 'irori_inline') return true;
-    const piece = readPiece(String(marker.attrs.value));
-    if (piece.kind !== 'callout') return true;
-    found.push(
-      Decoration.node(pos, pos + node.nodeSize, {
-        class: `callout callout-${piece.label.toLowerCase()}`,
-      }),
-    );
-    // The title runs from the marker to the first line break.
-    const first = pos + 2;
-    let end = first + paragraph.content.size;
-    paragraph.forEach((child, offset) => {
-      if (child.type.name !== 'hardbreak' || first + offset >= end) return;
-      end = first + offset;
-      found.push(Decoration.node(end, end + child.nodeSize, { class: 'callout-break' }));
-    });
-    if (end > first + marker.nodeSize)
-      found.push(Decoration.inline(first + marker.nodeSize, end, { class: 'callout-title' }));
-    return true;
-  });
-  return DecorationSet.create(doc, found);
-}
-
-const calloutKey = new PluginKey<DecorationSet>('irori-callouts');
-export const calloutView = $prose(
-  () =>
-    new Plugin({
-      key: calloutKey,
-      state: {
-        init: (_, state) => callouts(state.doc),
-        apply: (tr, decorations) => (tr.docChanged ? callouts(tr.doc) : decorations),
-      },
-      props: { decorations: (state) => calloutKey.getState(state) },
     }),
 );
