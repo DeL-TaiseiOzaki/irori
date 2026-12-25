@@ -1588,6 +1588,8 @@ function App() {
   const organizing = useRef(false);
   // Entries are changing places: the open note may be on its way to another name.
   const moving = useRef(false);
+  /** The last change to the vault's files, for the next one to wait for. */
+  const organized = useRef<Promise<unknown>>(Promise.resolve());
   const reconciliation = useRef(0);
   // Counts the person's choices of what the stage shows: a read that finishes after a
   // newer choice is dropped rather than shown over it.
@@ -2975,9 +2977,15 @@ function App() {
   /**
    * Runs a change to the vault's files that the open note must not race: it is
    * saved first, and the change waits while an agent, Git or a connection works.
-   * What is only `adding` to the vault does not wait for its agents.
+   * What is only `adding` to the vault does not wait for its agents. One change goes after
+   * another: a second one names the files as the first leaves them.
    */
-  async function organize<T>(operation: () => Promise<T>, adding = false) {
+  function organize<T>(operation: () => Promise<T>, adding = false) {
+    const turn = organized.current.then(() => organizeNow(operation, adding));
+    organized.current = turn.catch(() => {});
+    return turn;
+  }
+  async function organizeNow<T>(operation: () => Promise<T>, adding: boolean) {
     if ((!adding && (running || sending || queuedHere)) || gitBusy || connecting)
       throw Error(t('作業中はファイルを整理できません。', "Can't organize files while busy."));
     if (!(await save()))

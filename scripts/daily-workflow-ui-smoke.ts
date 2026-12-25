@@ -100,8 +100,11 @@ async function launch() {
           })),
         };
       const answer = await original(event, method, ...args);
-      // A vault with many links takes a moment to rename a note in.
-      if (method === 'moveEntry') await new Promise((done) => setTimeout(done, 1500));
+      // A vault with many links takes a moment to rename a note in, and longer the first time.
+      if (method === 'moveEntry')
+        await new Promise((done) =>
+          setTimeout(done, String(args[2]).includes('仮の名') ? 3000 : 1500),
+        );
       return answer;
     });
   });
@@ -503,7 +506,12 @@ try {
   await expect(note).toContainText('Daily fixture note.');
   await knowledge.getByRole('button', { name: '作業', exact: true }).focus();
   await page.keyboard.press('F2');
-  await page.getByRole('textbox', { name: '作業.md の新しい名前' }).fill('改名後');
+  await page.getByRole('textbox', { name: '作業.md の新しい名前' }).fill('仮の名');
+  await page.keyboard.press('Enter');
+  // Renamed again as soon as the tree has the first name, before that rename is through.
+  await knowledge.getByRole('button', { name: '仮の名', exact: true }).focus();
+  await page.keyboard.press('F2');
+  await page.getByRole('textbox', { name: '仮の名.md の新しい名前' }).fill('改名後');
   await page.keyboard.press('Enter');
   await note.getByText('Daily fixture note.').click();
   await page.keyboard.press('End');
@@ -514,7 +522,8 @@ try {
   await expect
     .poll(() => readFile(path.join(root, '改名後.md'), 'utf8'))
     .toContain('Daily fixture note.改名のあいだの言葉と続き\n');
-  expect(await exists(path.join(root, '作業.md'))).toBe(false);
+  for (const former of ['作業.md', '仮の名.md'])
+    expect(await exists(path.join(root, former))).toBe(false);
   const device = await readdir(files.dataDir);
   for (const name of device.filter((name) => name.startsWith('draft-')))
     expect(await readFile(path.join(files.dataDir, name), 'utf8')).not.toContain('改名のあいだ');
@@ -532,7 +541,7 @@ try {
   expect(errors).toEqual([]);
   await close();
   console.log(
-    "Daily workflow UI smoke passed: composer restart/isolation/empty deletion/write failure and retry, custom note folder, rename, managed-image move, trash/restore, missing-image warning, preserved Markdown, today's note from the declared template, and typing while a note is renamed.",
+    "Daily workflow UI smoke passed: composer restart/isolation/empty deletion/write failure and retry, custom note folder, rename, managed-image move, trash/restore, missing-image warning, preserved Markdown, today's note from the declared template, and typing while a note is renamed twice.",
   );
 } finally {
   await app?.close();
