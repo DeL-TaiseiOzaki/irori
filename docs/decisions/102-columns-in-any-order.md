@@ -65,7 +65,9 @@ be read together at all.
   column and which are folded, and lays the whole row out from it whenever a
   column comes, goes, folds or moves: the page takes what is left, or without it
   the web pages and the agents. Dragging a handle is still the library's and is
-  read back as the person's choice.
+  read back as the person's choice. In a row without every column's least width
+  the files fold away by themselves, as they did for a note's reading width, until
+  there is room or the person opens them.
 - **Dragging.** `ColumnDrag` follows the pointer with its own state, so the window
   is not drawn again during a drag. Web pages and frames leave the pointer to it.
 

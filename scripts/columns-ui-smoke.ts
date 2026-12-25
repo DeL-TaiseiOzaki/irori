@@ -189,6 +189,19 @@ try {
   await page.mouse.up();
   await stand(page, 'main', 'page', '2', 'files', 'sessions');
   await page.screenshot({ path: 'test-results/irori-columns-agents.png' });
+  // In a window too narrow for them all, the files fold away rather than squeeze the rest,
+  // and come back with the room.
+  const resize = (width: number) =>
+    app.evaluate(
+      ({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setContentSize(width, 900),
+      width,
+    );
+  await resize(1280);
+  await stand(page, 'main', 'page', '2', 'sessions');
+  for (const [key, least] of Object.entries({ main: 280, page: 360, 2: 280, sessions: 176 }))
+    expect((await room(page, key)).width).toBeGreaterThan(least - 1);
+  await resize(1400);
+  await stand(page, 'main', 'page', '2', 'files', 'sessions');
   // The first closes: the other goes on under its name, where it stands.
   await column(page, '2').getByRole('button', { name: 'この列を閉じる' }).click();
   await stand(page, 'main', 'page', 'files', 'sessions');

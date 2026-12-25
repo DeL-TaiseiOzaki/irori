@@ -2724,14 +2724,20 @@ function App() {
   // What stands beside the page at the least: the agents with their board, and the web pages.
   const besideMin =
     (panel ? 300 + (boardShown ? boardMinimum : 0) : 0) + (webOpen ? webMinimum : 0);
-  // Reserve room for the active page after the rail, handles and visible side panes.
-  // A second stage column also needs its minimum of 200 px beside the active one.
-  const readingBudget = 480 + (stageSet.columns.length - 1) * 200 + filesMin + besideMin + 2;
-  const reading = !startup && level === 'brain' && view === 'note' && !!doc;
-  const readingBesideDock = reading && (panel || webOpen);
+  // Every column's least width with its handles: under that they would all be squeezed.
+  const agentsMin = columns.length * agentMinimum + (boardShown ? boardMinimum : 0);
+  const rowMin =
+    filesMin + stageMin + (webOpen ? webMinimum : 0) + (panel ? agentsMin : 0) + columns.length + 3;
+  // A note is read at 480 px or more after the rail, handles and visible side panes. A second
+  // stage column also needs its minimum of 200 px beside the active one.
+  const readingMin = 480 + (stageSet.columns.length - 1) * 200 + filesMin + besideMin + 2;
+  const reading = view === 'note' && !!doc;
+  // Without this much the tree folds away while anything stands beside the page.
+  const treeBudget = reading ? Math.max(readingMin, rowMin) : rowMin;
+  const besidePage = !startup && level === 'brain' && (panel || webOpen);
   // A distinct ID keeps the automatic fold out of the widths the person chose.
   // Registered panels change configuration without unmounting the tree or agent.
-  const autoFoldFiles = filesLayout === 'auto-folded' && readingBesideDock;
+  const autoFoldFiles = filesLayout === 'auto-folded' && besidePage;
   const filesPaneId = autoFoldFiles ? 'brain-compact' : 'brain';
   // The vault screen's columns in the person's order (ADR 102): every one of them, an agent
   // too, stands anywhere.
@@ -2765,22 +2771,26 @@ function App() {
   const islandElement = row.group.elementRef;
   useEffect(() => {
     const group = islandElement.current;
-    if (!readingBesideDock || !group) {
+    if (!besidePage || !group) {
       setFilesLayout('normal');
       return;
     }
     const observer = new ResizeObserver(([entry]) => {
       const width = entry.contentRect.width;
       if (!width) return;
-      if (width >= readingBudget) {
+      if (width >= treeBudget) {
         setFilesLayout('normal');
-      } else if (!stageHidden && !filesRequested) {
+      } else if (stageHidden) {
+        // The page put away leaves its room to the tree; one the person opened stays theirs.
+        if (width >= rowMin - stageMin)
+          setFilesLayout((now) => (now === 'auto-folded' ? 'normal' : now));
+      } else if (!filesRequested) {
         setFilesLayout('auto-folded');
       }
     });
     observer.observe(group);
     return () => observer.disconnect();
-  }, [readingBesideDock, readingBudget, stageHidden, filesRequested]);
+  }, [besidePage, treeBudget, rowMin, stageMin, stageHidden, filesRequested]);
   // The stage's own columns keep their widths per set of columns (ADR 052).
   const stagePanes = useMemo(() => stageSet.columns.map((column) => column.id), [stageSet.columns]);
   const stageLayout = usePanelLayout('irori-stage-columns', stagePanes);
@@ -2915,9 +2925,8 @@ function App() {
   /** Whether the web pages fit beside the page, once a tree that may fold away has. */
   function webFits() {
     const width = islandElement.current?.clientWidth ?? 0;
-    const agents = panel ? columns.length * agentMinimum + (boardShown ? boardMinimum : 0) : 0;
-    const files = brainHidden || (reading && !filesRequested) ? 0 : filesMin;
-    return width >= files + stageMin + webMinimum + agents;
+    const files = brainHidden || !filesRequested ? 0 : filesMin;
+    return width >= files + stageMin + webMinimum + (panel ? agentsMin : 0);
   }
   // The web pages took the page's place, and give it back when they close.
   const webCovers = useRef(false);
