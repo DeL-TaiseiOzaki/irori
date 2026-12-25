@@ -1119,7 +1119,11 @@ export interface HostAPI {
   pageProperties(scopeId: string): Promise<import('./properties').PageProperties>;
   /** Opens today's note at the declared path, creating it from the template on first use. */
   dailyNote(scopeId: string): Promise<Document>;
-  openExternal(scopeId: string, path: string): Promise<void>;
+  /**
+   * Opens a file in the application the system chooses. It asks first, unless the person
+   * `chose` that with a button that says so. A program is never opened, only shown.
+   */
+  openExternal(scopeId: string, path: string, chose?: boolean): Promise<void>;
   /** Opens an http or https address from agent output in the user's browser. */
   openUrl(url: string): Promise<void>;
   /**
@@ -1253,6 +1257,13 @@ export interface HostAPI {
     prompt: string;
     attachments?: import('./attachments').AttachmentRef[];
   }>;
+  /** Where the files a run changed stand now, for taking its changes back (ADR 105). */
+  runFiles(scopeId: string, runId: string): Promise<import('./run-changes').RunFile[]>;
+  /**
+   * Puts a run's files as they were before it, or as it left them again. A file changed
+   * since is left alone; one that could not be written is named in the error.
+   */
+  putRunFiles(scopeId: string, runId: string, side: import('./run-changes').RunSide): Promise<void>;
   /**
    * A new conversation holding a copy of this one through the end of the run that
    * `eventId` belongs to (ADR 017 D6); answers its id.
@@ -1335,6 +1346,8 @@ export interface HostAPI {
   ): Promise<string>;
   /** Ends the routine's step in progress; later steps do not run. */
   stopRoutine(ref: import('./routines').RoutineRef): Promise<void>;
+  /** Closes a failed run the person saw, which then marks the rail no more. */
+  closeRoutineRun(ref: import('./routines').RoutineRef, id: string): Promise<void>;
   /** The routine's runs kept on this device, newest first. */
   routineRuns(ref: import('./routines').RoutineRef): Promise<import('./routines').RoutineRun[]>;
   /** Downloads uv for `.py` routine steps into irori's data, unless it is there already. */
@@ -1355,8 +1368,8 @@ export interface HostAPI {
   attachmentImage(id: string, scopeId?: string): Promise<Uint8Array | null>;
   /** Whether this device still keeps an attached file. */
   attachmentHere(id: string): Promise<boolean>;
-  /** Opens an attached file in the application the system chooses. */
-  openAttachment(id: string): Promise<void>;
+  /** Opens an attached file in the application the system chooses, asking as `openExternal` does. */
+  openAttachment(id: string, chose?: boolean): Promise<void>;
   /**
    * Starts the operating system's dictation in the focused field: macOS 音声入力,
    * Windows voice typing (Win+H). False where irori cannot start it.

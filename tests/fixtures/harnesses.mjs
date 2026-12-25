@@ -301,7 +301,9 @@ function codex(log) {
       const page = '<!DOCTYPE html><title>結果</title><h1>結果</h1>\n';
       fs.writeFileSync(at('result.html'), page);
       fs.copyFileSync(at('figure.png'), at('plot.png'));
-      for (const name of ['a', 'b', 'c', 'd', 'e']) fs.writeFileSync(at(`${name}.md`), `${name}\n`);
+      fs.mkdirSync(at('sub'), { recursive: true });
+      for (const name of ['a', 'b', 'c', 'd', 'sub/a'])
+        fs.writeFileSync(at(`${name}.md`), `${name}\n`);
       fs.appendFileSync(at('second.md'), '\n足した行\n');
       item({ type: 'fileChange', id: `patch-${turns}` })({
         status: 'completed',

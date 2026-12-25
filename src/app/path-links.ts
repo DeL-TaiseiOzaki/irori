@@ -23,10 +23,22 @@ export interface PathOpener {
   /** A vault's name, or `irori agent`, for a choice between files. */
   name: (scopeId: string) => string;
   open: (target: PathTarget) => void;
+  /** Keeps a page written in a reply as a file of a vault, and opens it there. */
+  keepPage: (page: WrittenPage) => Promise<void>;
+}
+/** A page an agent wrote inside its reply, with whose agent it was and the note it was about. */
+export interface WrittenPage {
+  scopeId: string;
+  title: string;
+  text: string;
+  note?: string;
 }
 export const PathOpenerContext = createContext<PathOpener | undefined>(undefined);
 /** Whose agent wrote the reply: a vault's id or the irori agent's; its relative paths start in that folder. */
 export const PathBase = createContext<string | undefined>(undefined);
+
+/** The note the reply was asked about, in its writer's folder. */
+export const ReplyNote = createContext<string | undefined>(undefined);
 
 /** The folder of the agent whose steps are shown: a vault's, or the irori agent's. */
 export function useBaseFolder() {

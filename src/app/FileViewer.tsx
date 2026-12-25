@@ -88,6 +88,8 @@ export function FileViewer({
           ? steps.find((value) => value > current + 0.001)
           : [...steps].reverse().find((value) => value < current - 0.001)) ?? current,
     );
+  // A picture is its own page, as an HTML file is (ADR 105): its tools float over it.
+  const picture = doc.viewer === 'image';
   const failure = (message: string) => (
     <div className="viewer-failure" role="alert">
       <p>{message}</p>
@@ -99,7 +101,7 @@ export function FileViewer({
       aria-label={t(`${viewerLabel(doc.viewer)} ビューアー`, `${viewerLabel(doc.viewer)} viewer`)}
     >
       <div className="viewer-bar">
-        <span className="viewer-kind">{viewerLabel(doc.viewer)}</span>
+        {!picture && <span className="viewer-kind">{viewerLabel(doc.viewer)}</span>}
         <span className="viewer-info" role="status">
           {info}
         </span>
@@ -120,9 +122,17 @@ export function FileViewer({
             onClick={() => step(1)}
           />
         </span>
-        <button className="viewer-external" onClick={onExternal}>
-          {t('外部アプリで開く', 'Open in an external app')}
-        </button>
+        {picture ? (
+          <IconButton
+            label={t('外部アプリで開く', 'Open in an external app')}
+            icon={<Icon name="external" size={14} />}
+            onClick={onExternal}
+          />
+        ) : (
+          <button className="viewer-external" onClick={onExternal}>
+            {t('外部アプリで開く', 'Open in an external app')}
+          </button>
+        )}
       </div>
       <div ref={body} className={`viewer-body viewer-${doc.viewer}`}>
         {error ? (

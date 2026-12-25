@@ -70,7 +70,7 @@ export function StagePreview({
             key={`${doc.scopeId}:${doc.path}`}
             doc={{ ...doc, viewer: doc.viewer }}
             load={(scopeId, file) => host.viewerBytes(scopeId, file)}
-            onExternal={() => void host.openExternal(doc.scopeId, doc.path).catch(onError)}
+            onExternal={() => void host.openExternal(doc.scopeId, doc.path, true).catch(onError)}
             onLink={(url) => void host.openUrl(url).catch(onError)}
           />
         ) : /\.csv$/i.test(path) && !target ? (

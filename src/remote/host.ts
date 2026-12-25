@@ -249,6 +249,12 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
       agents.rewind(scopeId, conversationId, eventId),
     forkConversation: (scopeId, conversationId, eventId) =>
       agents.fork(scopeId, conversationId, eventId),
+    runFiles: (...args) => agents.runFiles(...args),
+    putRunFiles: (...args) =>
+      changeFiles(async () => {
+        if (cloud.busy) throw Error(busy());
+        await agents.putRunFiles(...args, (scopeId) => emit({ type: 'files', scopeId }));
+      }),
     start: (input) => agents.startAccepted(input),
     // A vault's runs, or one conversation's; never every run here at once.
     cancel: async (scopeId, conversationId) => {

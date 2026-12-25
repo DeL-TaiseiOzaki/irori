@@ -683,6 +683,41 @@ test(
 );
 
 test(
+  'a failed run the person closed stays closed in its record, and only a failed one closes',
+  fixtureOptions,
+  async (t) => {
+    const { routines, routine, listed, start, ended, host, emitted } = await setup(t);
+    const ref = await routine('failing', {
+      'routine.yaml': 'name: Failing\nsteps:\n  - run: fail.js\n',
+      'fail.js': 'process.exit(3);\n',
+    });
+    const failed = await ended(ref, await start(ref));
+    assert.equal(failed.state, 'failed');
+    assert.equal((await listed(ref)).last?.closed, undefined);
+    await routines.close(ref, failed.id);
+    assert.equal((await listed(ref)).last?.closed, true);
+    assert.equal(emitted.at(-1)?.closed, true);
+    // It is still a failed run, and stays closed when irori starts again.
+    const again = new RoutineService(host);
+    await again.init();
+    const [kept] = await again.runs(ref);
+    assert.deepEqual([kept.id, kept.state, kept.closed], [failed.id, 'failed', true]);
+
+    // The next failure is a new one, and a run that went well has nothing to close.
+    const next = await ended(ref, await start(ref));
+    assert.equal((await listed(ref)).last?.closed, undefined);
+    assert.notEqual(next.id, failed.id);
+    const fine = await routine('fine', {
+      'routine.yaml': 'name: Fine\nsteps:\n  - run: fine.js\n',
+      'fine.js': '',
+    });
+    const done = await ended(fine, await start(fine));
+    await routines.close(fine, done.id);
+    assert.equal((await listed(fine)).last?.closed, undefined);
+  },
+);
+
+test(
   'the nothing-to-do gate ends quietly, a failing step stops the run and 停止 ends the step in progress',
   fixtureOptions,
   async (t) => {

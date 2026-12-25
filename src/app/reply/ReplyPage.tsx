@@ -1,11 +1,12 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { t } from '../../domain/i18n';
 import { baseName } from '../../domain/paths';
-import { IconButton, Segmented } from '../controls';
+import { Button, IconButton, Segmented } from '../controls';
+import { Dialog } from '../Dialog';
 import { HtmlFrame } from '../HtmlFrame';
 import { hostEvents } from '../host-events';
 import { Icon } from '../Icon';
-import { PathBase, PathOpenerContext, type PathLinkTarget } from '../path-links';
+import { PathBase, PathOpenerContext, ReplyNote, type PathLinkTarget } from '../path-links';
 import { CodeBlock } from './CodeBlock';
 import { useNear, useShown } from './use-shown';
 import './reply-page.css';
@@ -96,19 +97,17 @@ export function ReplyPage({ link, children }: { link: PathLinkTarget; children: 
 
 /**
  * A block of a reply that is a whole page: the page as a card, opened large over the window,
- * with its code behind ページ / コード.
+ * with its source behind ページ / ソース, and kept as a file of the vault on a press.
  */
 export function PageBlock({ code }: { code: string }) {
   const opener = useContext(PathOpenerContext);
   const base = useContext(PathBase);
   const scopeId = base ?? opener?.agentId;
+  const note = useContext(ReplyNote);
   const [title, setTitle] = useState('');
   const [open, setOpen] = useState(false);
-  const [view, setView] = useState<'page' | 'code'>('page');
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    if (open) dialog.current?.showModal();
-  }, [open]);
+  const [saving, setSaving] = useState(false);
+  const [view, setView] = useState<'page' | 'source'>('page');
   if (!scopeId) return <CodeBlock code={code} info="html" live={false} />;
   const name = title || t('ページ', 'Page');
   const close = () => setOpen(false);
@@ -124,7 +123,7 @@ export function PageBlock({ code }: { code: string }) {
         />
       </Card>
       {open && (
-        <dialog ref={dialog} className="reply-page-large" aria-label={name} onClose={close}>
+        <Dialog label={name} className="modal-dialog reply-page-large" onClose={close}>
           <header>
             <strong>{name}</strong>
             <Segmented
@@ -133,9 +132,24 @@ export function PageBlock({ code }: { code: string }) {
               onValueChange={setView}
               options={[
                 { value: 'page', label: t('ページ', 'Page') },
-                { value: 'code', label: t('コード', 'Code') },
+                { value: 'source', label: t('ソース', 'Source') },
               ]}
             />
+            {opener && (
+              <Button
+                label={t('保存', 'Save')}
+                icon={<Icon name="filePlus" size={14} />}
+                disabled={saving}
+                onClick={() => {
+                  setSaving(true);
+                  // Whether it was kept or not, the stage says so, which lies under the window.
+                  void opener.keepPage({ scopeId, title, text: code, note }).finally(() => {
+                    setSaving(false);
+                    close();
+                  });
+                }}
+              />
+            )}
             <IconButton
               label={t('閉じる', 'Close')}
               title={t('閉じる (Esc)', 'Close (Esc)')}
@@ -161,7 +175,7 @@ export function PageBlock({ code }: { code: string }) {
               <CodeBlock code={code} info="html" live={false} />
             </div>
           )}
-        </dialog>
+        </Dialog>
       )}
     </div>
   );

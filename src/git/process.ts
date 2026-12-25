@@ -221,6 +221,8 @@ type RunOptions = {
   inspection?: boolean;
   /** How long the operation may take, in milliseconds, instead of the default for its kind. */
   timeout?: number;
+  /** How much it may print, in bytes, instead of the default for its kind. */
+  limit?: number;
 };
 type ProcessSlots = {
   limit: number;
@@ -240,6 +242,10 @@ export class GitProcess {
     private githubCli: () => Promise<string | undefined> = () => findGitHubCli(),
   ) {}
   async run(cwd: string, args: string[], options: RunOptions = {}) {
+    return (await this.bytes(cwd, args, options)).toString('utf8');
+  }
+  /** What the operation prints as it is, for a file's content. */
+  async bytes(cwd: string, args: string[], options: RunOptions = {}) {
     // A repository's own configuration that runs programs runs only as the person allowed.
     await gitConfigApprovals()?.check(cwd);
     try {
@@ -320,8 +326,8 @@ export class GitProcess {
       env,
     );
     this.children.add(child);
-    const limit = (options.inspection ? 1 : 4) * 1024 * 1024;
-    return new Promise<string>((resolve, reject) => {
+    const limit = options.limit ?? (options.inspection ? 1 : 4) * 1024 * 1024;
+    return new Promise<Buffer>((resolve, reject) => {
       const chunks: Buffer[] = [];
       let size = 0,
         diagnostic = '',
@@ -361,7 +367,7 @@ export class GitProcess {
             if (noDeveloperTools(args, diagnostic)) throw new GitMissingError(true);
             throw new GitError(code, diagnostic);
           }
-          return Buffer.concat(chunks).toString('utf8');
+          return Buffer.concat(chunks);
         })()
           .finally(() => this.children.delete(child))
           .then(resolve, reject);

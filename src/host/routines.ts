@@ -221,6 +221,7 @@ const runRecord = z.object({
     .max(20),
   changes: z.array(z.object({ scopeId: z.string(), name: z.string(), paths: z.array(z.string()) })),
   detail: z.string().optional(),
+  closed: z.boolean().optional(),
 });
 
 interface Owner {
@@ -561,6 +562,7 @@ export class RoutineService {
             state: last.state,
             startedAt: last.startedAt,
             endedAt: last.endedAt,
+            closed: last.closed,
             failedConversation: last.steps.find((step) => step.state === 'failed')?.conversation
               ?.conversationId,
           },
@@ -857,15 +859,24 @@ export class RoutineService {
     this.records.set(key, runs);
     return runs;
   }
-  private async save(active: Active) {
+  /** Closes a failed run the person saw: its record says so, and every window hears it. */
+  async close(ref: RoutineRef, id: string) {
+    const run = (await this.runs(ref)).find((item) => item.id === id);
+    if (run?.state !== 'failed' || run.closed) return;
+    run.closed = true;
+    await this.write(run);
+  }
+  private async write(run: RoutineRun) {
+    await writeLocalJson(path.join(this.runsDir(routineKey(run.routine)), `${run.id}.json`), {
+      schemaVersion: 1,
+      ...run,
+    });
+    this.host.emit(run);
+  }
+  private save(active: Active) {
     clearTimeout(active.timer);
     active.timer = undefined;
-    const key = routineKey(active.run.routine);
-    await writeLocalJson(path.join(this.runsDir(key), `${active.run.id}.json`), {
-      schemaVersion: 1,
-      ...active.run,
-    });
-    this.host.emit(active.run);
+    return this.write(active.run);
   }
   /** Tells the view about new output now and then, without writing the record each time. */
   private touch(active: Active) {

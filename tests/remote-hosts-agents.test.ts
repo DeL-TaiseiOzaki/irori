@@ -2,11 +2,13 @@
 // (tests/fixtures/remote-hosts.ts stands this machine in for the host).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Conversation, ConversationSummary } from '../src/domain/conversation';
+import type { RunFile } from '../src/domain/run-changes';
 import { AttachmentStore } from '../src/agents/attachments';
 import { posixOnly, farHost, hub, until } from './fixtures/remote-hosts';
 
@@ -104,6 +106,7 @@ test(
       `${id}.jsonl`,
     ]);
     // An instruction waits in the conversation's queue there until the window starts it.
+    execFileSync('git', ['init', '-q'], { cwd: far.code });
     await remote.agent('queueAgentMessage', [
       {
         scopeId: vault.scopeId,
@@ -118,6 +121,17 @@ test(
       (await readFile(path.join(far.code, 'queued.txt'), 'utf8')).trim(),
       'queued-there',
     );
+    // What that run changed is taken back there, and comes again.
+    const stands = async () =>
+      (await remote.agent<RunFile[]>('runFiles', [vault.scopeId, next])).find(
+        (file) => file.path === 'queued.txt',
+      )?.at;
+    assert.equal(await stands(), 'after');
+    await remote.agent('putRunFiles', [vault.scopeId, next, 'before']);
+    assert.equal(await stands(), 'before');
+    assert.ok(!(await readdir(far.code)).includes('queued.txt'));
+    await remote.agent('putRunFiles', [vault.scopeId, next, 'after']);
+    assert.equal(await stands(), 'after');
     // Copied from a message, and gone on from before one, there.
     const message = (
       await remote.agent<Conversation>('agentConversation', [vault.scopeId, 'antigravity', id])

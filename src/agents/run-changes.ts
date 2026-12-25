@@ -20,15 +20,29 @@ export interface WatchedFolder {
   prefix: string;
 }
 
-/** A file's content, kept to compare and to show: its bytes when it is small enough. */
+/** A file's content, kept to compare, to show and to put back: its bytes when it is small enough. */
 interface Content {
   /** As Git names a blob, so that a file and a commit compare. */
   oid: string;
-  text?: string;
+  bytes?: Buffer;
+  /** A link's bytes are its target's path. Neither it nor a submodule is put back. */
+  special?: boolean;
+  executable?: boolean;
+}
+/** One file as a run found it and left it, for taking the run's changes back (ADR 105). */
+export interface RunCopy {
+  scopeId: string;
+  path: string;
+  /** Undefined where there was no file. */
+  before?: { bytes: Buffer; executable?: boolean };
+  /** The sha256 of what the run left, undefined where it left no file. */
+  after?: { hash: string; executable?: boolean };
 }
 interface Repository {
   dir: string;
   top: string;
+  /** When it was looked at, in the milliseconds of a file's times. */
+  at: number;
   head?: string;
   /** What differed from the commit when the run started. */
   dirty: Map<string, Content | undefined>;
@@ -36,8 +50,11 @@ interface Repository {
 
 /** A larger file is told apart by its size and time alone. */
 const textLimit = 512 * 1024;
-/** The text kept of what differed at the start; past it a file is told apart, not shown. */
-const keptText = 32 * 1024 * 1024;
+/** What is kept of what differed at the start; past it a file is told apart, not shown. */
+const keptBytes = 32 * 1024 * 1024;
+/** The largest file a run's change of is taken back, and what the files of one run may hold. */
+export const copyLimit = 5 * 1024 * 1024;
+const copiesLimit = 64 * 1024 * 1024;
 /** How long a run waits for its folders to be read before it starts without them. */
 const openLimit = 3000;
 /** A dirty tree larger than this is not compared: only what the run names is listed. */
@@ -48,8 +65,15 @@ const allDiffRows = 2000;
 const git = new GitProcess();
 const run = (cwd: string, args: string[]) => git.run(cwd, args, { inspection: true });
 
-const textOf = (bytes: Buffer) =>
-  bytes.subarray(0, 8000).includes(0) ? undefined : bytes.toString('utf8');
+const textOf = (content?: Content) =>
+  !content?.bytes || content.bytes.length > textLimit || content.bytes.subarray(0, 8000).includes(0)
+    ? undefined
+    : content.bytes.toString('utf8');
+const sameContent = (a?: Content, b?: Content) =>
+  a?.oid === b?.oid ||
+  !!(a?.bytes && b?.bytes && !a.special === !b.special && a.bytes.equals(b.bytes));
+/** Whether a file's `mode`, as a number or as Git writes it, lets it run. */
+const executable = (mode: number) => (mode & 0o111 ? { executable: true } : {});
 
 /**
  * A file under `root` as it is now. A link is never followed: what a run could point at is
@@ -59,16 +83,17 @@ async function content(root: string, file: string): Promise<Content | undefined>
   const info = await fs.lstat(file).catch(() => undefined);
   if (!info || !within(root, await real(path.dirname(file)))) return undefined;
   if (!info.isFile() && !info.isSymbolicLink()) return undefined;
-  if (info.size > textLimit) return { oid: `${info.size}:${info.mtimeMs}` };
+  if (info.size > textLimit)
+    return { oid: `${info.size}:${info.mtimeMs}`, ...executable(info.mode) };
   const bytes = info.isFile()
     ? await fs.readFile(file, { flag: constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) })
     : Buffer.from(await fs.readlink(file));
   const oid = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
-  return { oid, text: textOf(bytes) };
+  return { oid, bytes, ...(info.isFile() ? executable(info.mode) : { special: true }) };
 }
 
 /** A path as Git and the folders know it, through links, also for a file that is gone. */
-async function real(file: string): Promise<string> {
+export async function real(file: string): Promise<string> {
   try {
     return await fs.realpath(file);
   } catch {
@@ -76,6 +101,10 @@ async function real(file: string): Promise<string> {
     return parent === file ? file : path.join(await real(parent), path.basename(file));
   }
 }
+
+/** When a file was last touched, its name and place included. */
+const changedAt = async (file: string) =>
+  (await fs.lstat(file).catch(() => undefined))?.ctimeMs ?? 0;
 
 /** Git's and irori's own files are not what a run made. */
 const own = (file: string) =>
@@ -106,7 +135,8 @@ const headOf = (dir: string) =>
 async function openRepository(dir: string): Promise<Repository | undefined> {
   try {
     const top = await real((await run(dir, ['rev-parse', '--show-toplevel'])).trim());
-    const repository: Repository = { dir, top, head: await headOf(dir), dirty: new Map() };
+    const at = Date.now();
+    const repository: Repository = { dir, top, at, head: await headOf(dir), dirty: new Map() };
     const paths = await changedPaths(repository);
     if (paths.length > dirtyLimit) return undefined;
     let kept = 0;
@@ -115,8 +145,8 @@ async function openRepository(dir: string): Promise<Repository | undefined> {
       for (const [index, found] of (
         await Promise.all(files.map((file) => content(top, file)))
       ).entries()) {
-        kept += found?.text?.length ?? 0;
-        repository.dirty.set(files[index], kept > keptText && found ? { oid: found.oid } : found);
+        kept += found?.bytes?.length ?? 0;
+        repository.dirty.set(files[index], kept > keptBytes && found ? { oid: found.oid } : found);
       }
     }
     return repository;
@@ -141,19 +171,69 @@ async function openRepositories(folders: WatchedFolder[]) {
   return repositories;
 }
 
-/** A file as a commit held it. */
-async function committed(repository: Repository, head: string | undefined, file: string) {
-  if (!head) return undefined;
-  const name = `${head}:${path.relative(repository.top, file).split(path.sep).join('/')}`;
-  try {
-    const oid = (await run(repository.dir, ['rev-parse', '--verify', '--quiet', name])).trim();
-    const size = Number(await run(repository.dir, ['cat-file', '-s', oid]));
-    if (size > textLimit) return { oid };
-    const text = await run(repository.dir, ['cat-file', 'blob', oid]);
-    return { oid, text: text.includes('\0') ? undefined : text };
-  } catch {
-    return undefined;
+/** How the commit a run started from held `files`, by path; one it did not hold is left out. */
+async function committedEntries(repository: Repository, files: string[]) {
+  const entries = new Map<string, { mode: string; oid: string }>();
+  if (!repository.head) return entries;
+  const paths = files.map((file) => path.relative(repository.top, file).split(path.sep).join('/'));
+  while (paths.length) {
+    // A command line has room for some of a long list.
+    const batch: string[] = [];
+    for (let size = 0; paths.length && (!batch.length || size + paths.at(-1)!.length < 16_000);) {
+      size += paths.at(-1)!.length + 1;
+      batch.push(paths.pop()!);
+    }
+    const args = ['ls-tree', '-z', '--full-tree', repository.head, '--', ...batch];
+    for (const row of (await run(repository.dir, args)).split('\0')) {
+      const [, mode, oid, name] = /^(\d+) \w+ ([0-9a-f]+)\t([\s\S]+)$/.exec(row) ?? [];
+      if (name) entries.set(path.join(repository.top, name), { mode, oid });
+    }
   }
+  return entries;
+}
+
+/** A file as a commit held it, in the form a checkout gives it. */
+async function committed(
+  repository: Repository,
+  file: string,
+  entry: { mode: string; oid: string },
+): Promise<Content> {
+  const { mode, oid } = entry;
+  const plain = mode.startsWith('100');
+  const found = { oid, ...(plain ? executable(parseInt(mode, 8)) : { special: true }) };
+  if (!plain && mode !== '120000') return found;
+  try {
+    const name = path.relative(repository.top, file).split(path.sep).join('/');
+    const bytes = await git.bytes(
+      repository.dir,
+      plain
+        ? // Git LFS would fetch the file over the network: its pointer is told apart below.
+          [
+            ...['-c', 'filter.lfs.smudge=', '-c', 'filter.lfs.process='],
+            ...['-c', 'filter.lfs.required=false'],
+            ...['cat-file', '--filters', `--path=${name}`, oid],
+          ]
+        : ['cat-file', 'blob', oid],
+      { inspection: true, limit: copyLimit },
+    );
+    return bytes.subarray(0, 40).toString().startsWith('version https://git-lfs.github.com/')
+      ? { ...found, special: true }
+      : { ...found, bytes };
+  } catch {
+    return found;
+  }
+}
+
+/**
+ * Whether Git may now list a file it ignored before: a rule went, or one that takes a file
+ * back in came. Such a file looks new and is not.
+ */
+function unignores(before: string, after: string) {
+  const [was, now] = [new Set(textLines(before)), new Set(textLines(after))];
+  return (
+    [...was].some((line) => line.trim() && !line.startsWith('#') && !now.has(line)) ||
+    [...now].some((line) => line.startsWith('!') && !was.has(line))
+  );
 }
 
 /** Each file under the run's temporary folder, which Git ignores, by its size and time. */
@@ -186,6 +266,8 @@ export class RunWatch {
   private others = new Set<string>();
   /** Another run worked in these folders meanwhile. */
   crowded = false;
+  /** The files `changes` listed that can be taken back, as they were and as they are. */
+  copies: RunCopy[] = [];
 
   private constructor(
     readonly folders: WatchedFolder[],
@@ -252,10 +334,13 @@ export class RunWatch {
     return own(file) || this.skipped.some((folder) => within(folder, file));
   }
 
-  private place(file: string): { scopeId: string; path: string } | undefined {
-    const folder = this.folders
+  private folder(file: string): WatchedFolder | undefined {
+    return this.folders
       .filter((item) => within(item.dir, file))
       .sort((a, b) => b.dir.length - a.dir.length)[0];
+  }
+  private place(file: string): { scopeId: string; path: string } | undefined {
+    const folder = this.folder(file);
     if (!folder) return undefined;
     const inner = path.relative(folder.dir, file).split(path.sep).join('/');
     return { scopeId: folder.scopeId, path: folder.prefix ? `${folder.prefix}/${inner}` : inner };
@@ -265,6 +350,8 @@ export class RunWatch {
     await this.resolve();
     const found = new Map<string, RunChange>();
     let rows = 0;
+    /** What each file was, where that is known; undefined for no file. */
+    const was = new Map<string, Content | undefined>();
     const add = (file: string, kind: RunChange['kind'], before?: string, after?: string) => {
       const place = this.place(file);
       if (!place || this.ignored(file)) return;
@@ -290,6 +377,8 @@ export class RunWatch {
     for (const repository of this.repositories) {
       /** What Git lists as differing now, or as committed since the run started. */
       let listedNow: Set<string>;
+      let entries: Awaited<ReturnType<typeof committedEntries>>;
+      let files: Set<string>;
       try {
         listedNow = new Set(await changedPaths(repository));
         const head = await headOf(repository.dir);
@@ -307,28 +396,48 @@ export class RunWatch {
             ])
           ).split('\0'))
             if (name) listedNow.add(path.join(repository.top, name));
+        const named = [...this.named.keys()].filter((file) => within(repository.dir, file));
+        files = new Set([...repository.dirty.keys(), ...listedNow, ...named]);
+        entries = await committedEntries(
+          repository,
+          [...files].filter((file) => !repository.dirty.has(file)),
+        );
       } catch {
         continue;
       }
-      const named = [...this.named.keys()].filter((file) => within(repository.dir, file));
-      for (const file of new Set([...repository.dirty.keys(), ...listedNow, ...named])) {
+      const start = async (file: string) => {
+        if (repository.dirty.has(file)) return repository.dirty.get(file);
+        const entry = entries.get(file);
+        return entry && committed(repository, file, entry);
+      };
+      let rules = false;
+      for (const file of files)
+        if (path.basename(file) === '.gitignore') {
+          const [before, after] = [await start(file), await content(repository.top, file)];
+          if (sameContent(before, after)) continue;
+          rules ||= unignores(textOf(before) ?? '', textOf(after) ?? '');
+        }
+      for (const file of files) {
         if (covered.has(file) || !mine(file)) continue;
         const dirty = repository.dirty.has(file);
-        const before = dirty
-          ? repository.dirty.get(file)
-          : await committed(repository, repository.head, file);
+        const before = await start(file);
         const after = await content(repository.top, file);
         // Ignored by Git and there before: its state at the start is not known.
         if (!before && after && !dirty && !listedNow.has(file)) continue;
         covered.add(file);
-        if (before?.oid === after?.oid) continue;
+        if (sameContent(before, after)) continue;
         const kind = !before ? 'added' : !after ? 'deleted' : 'modified';
+        const [old, now] = [textOf(before), textOf(after)];
         add(
           file,
           kind,
-          before ? before.text : after?.text === undefined ? undefined : '',
-          after ? after.text : before?.text === undefined ? undefined : '',
+          before ? old : now === undefined ? undefined : '',
+          after ? now : old === undefined ? undefined : '',
         );
+        // A file Git ignored at the start and lists now was there: nothing the run touched
+        // has an older time than its start.
+        if (before || dirty || (!rules && (await changedAt(file)) >= repository.at))
+          was.set(file, before);
       }
     }
     if (this.scratch) {
@@ -337,7 +446,8 @@ export class RunWatch {
         if (this.scratch.files.get(file) !== stamp && !covered.has(file)) {
           covered.add(file);
           const added = !this.scratch.files.has(file);
-          const after = added ? (await content(this.scratch.dir, file))?.text : undefined;
+          const after = added ? textOf(await content(this.scratch.dir, file)) : undefined;
+          if (added) was.set(file, undefined);
           add(file, added ? 'added' : 'modified', after === undefined ? undefined : '', after);
         }
     }
@@ -354,8 +464,42 @@ export class RunWatch {
         ...(edit.removed !== undefined && { removed: edit.removed }),
       });
     }
+    // A run that changed more than its list shows is not taken back in part.
+    if (found.size <= runChangeLimit) await this.copy(found, was);
     return [...found.values()]
       .sort((a, b) => a.path.localeCompare(b.path))
       .slice(0, runChangeLimit);
+  }
+
+  /** Copies what can be taken back: what is known whole, and was written by this run alone. */
+  private async copy(found: Map<string, RunChange>, was: Map<string, Content | undefined>) {
+    let size = 0;
+    for (const [file, { scopeId, path: inner }] of found) {
+      const before = was.get(file);
+      // A connected folder's files are not the vault's own.
+      if (!was.has(file) || this.others.has(file) || this.folder(file)?.prefix) continue;
+      if (before && (!before.bytes || before.special)) continue;
+      // Its folder is a link now: what is there is another file.
+      if ((await real(path.dirname(file))) !== path.dirname(file)) continue;
+      const info = await fs.lstat(file).catch(() => undefined);
+      if (info && (!info.isFile() || info.size > copyLimit)) continue;
+      const bytes = info && (await fs.readFile(file).catch(() => undefined));
+      if (info && !bytes) continue;
+      size += before?.bytes?.length ?? 0;
+      if (size > copiesLimit) return;
+      this.copies.push({
+        scopeId,
+        path: inner,
+        ...(before && {
+          before: { bytes: before.bytes!, ...(before.executable && { executable: true }) },
+        }),
+        ...(bytes && {
+          after: {
+            hash: createHash('sha256').update(bytes).digest('hex'),
+            ...executable(info!.mode),
+          },
+        }),
+      });
+    }
   }
 }

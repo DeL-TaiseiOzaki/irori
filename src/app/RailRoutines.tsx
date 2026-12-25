@@ -61,9 +61,10 @@ export function RailRoutines({
       );
     } else if (state === 'failed') {
       // An agent step's failure is also a card on the board: closed there, it is done with.
+      // Any other is closed on the routines page.
       const step = run?.steps.find((item) => item.state === 'failed');
       const id = run ? step?.conversation?.conversationId : last?.failedConversation;
-      failed ||= !id || !closed.has(id);
+      failed ||= id ? !closed.has(id) : !(run ?? last)?.closed;
     }
   }
   const states: RunState[] = [

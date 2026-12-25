@@ -359,7 +359,7 @@ function SentPictures({
           pictures={shown.map((ref) => ({
             src: images[ref.id]!,
             name: ref.name,
-            open: () => void host.openAttachment(ref.id).catch(onError),
+            open: () => void host.openAttachment(ref.id, true).catch(onError),
           }))}
           start={shown.findIndex((ref) => ref.id === large)}
           onClose={() => setLarge(undefined)}
