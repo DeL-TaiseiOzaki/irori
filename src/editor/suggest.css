@@ -1,0 +1,76 @@
+/* The list at the caret (suggest.tsx). It is in the top layer and placed by the caret. */
+.suggest {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  width: 280px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-container);
+  background: var(--card);
+  box-shadow: var(--pop);
+  color: var(--ink);
+  font: 13px/1.4 var(--font-ui);
+  letter-spacing: normal;
+  white-space: normal;
+}
+.suggest-list {
+  box-sizing: border-box;
+  position: relative;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--spacing-1);
+}
+.suggest-list [role='option'] {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  height: 32px;
+  padding: 0 var(--spacing-2);
+  border-radius: var(--radius-element);
+  cursor: default;
+  user-select: none;
+}
+.suggest-list [role='option'][aria-selected='true'] {
+  background: var(--stage-3);
+}
+/* Groups are parted by a hairline, with no heading of their own. */
+.suggest-list [role='option'].suggest-parted {
+  margin-top: 9px;
+}
+.suggest-list [role='option'].suggest-parted::before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  left: var(--spacing-1);
+  right: var(--spacing-1);
+  border-top: 1px solid var(--rule);
+}
+.suggest-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  color: var(--ink-2);
+  font-size: 16px;
+  line-height: 1;
+}
+.suggest-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.suggest-hint {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-3);
+  font: 11.5px var(--font-mono);
+}
