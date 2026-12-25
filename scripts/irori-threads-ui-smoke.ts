@@ -223,20 +223,32 @@ try {
       await expect(log).toContainText(`reply to ${name} ${word}`);
       await idle();
     }
+    const field = panel.getByLabel(label);
+    await field.fill(`${name} not sent yet`);
     const message = log.locator('.message.user').filter({ hasText: `${name} change` });
     await message.hover();
     await message.getByRole('button', { name: 'この指示を編集してやり直す' }).click();
-    const field = panel.getByLabel(label);
     await expect(field).toHaveValue(`${name} change`);
     await expect(panel.locator('.composer-editing')).toBeVisible();
     await panel.screenshot({ path: `test-results/${name}-editing.png` });
     await field.fill(`${name} changed`);
+    // The edit is its conversation's: another one has the words that were in the box before it.
+    await fresh(panel);
+    await expect(field).toHaveValue(`${name} not sent yet`);
+    await expect(panel.locator('.composer-editing')).toHaveCount(0);
+    await panel
+      .getByRole('tablist', { name: '開いている会話' })
+      .getByRole('tab', { name: new RegExp(`${name} keep`) })
+      .click();
+    await expect(panel.locator('.composer-editing')).toBeVisible();
+    await expect(field).toHaveValue(`${name} changed`);
     await panel.getByRole('button', { name: '送信', exact: true }).click();
     await expect(log).toContainText(`reply to ${name} changed`);
     await idle();
     await expect(log).not.toContainText(new RegExp(`reply to ${name} change(?!d)`));
     await expect(log.locator('.message.user')).toHaveText([`${name} keep`, `${name} changed`]);
     await expect(panel.locator('.composer-editing')).toHaveCount(0);
+    await expect(field).toHaveValue(`${name} not sent yet`);
     expect((await told(folder, 'fork')).length).toBe(forks + 1);
     // The first run's end branches into a copy holding it alone.
     const end = log.locator('.message.done').first();

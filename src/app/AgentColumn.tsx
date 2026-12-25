@@ -50,6 +50,7 @@ import { t } from '../domain/i18n';
 import { kindName } from '../domain/layers';
 import { baseName } from '../domain/paths';
 import { useDraft } from './useDraft';
+import { messageEdit, setMessageEdit, useMessageEdit } from './useMessageEdit';
 import { usePromptPaste } from './usePromptPaste';
 import { composerDraft, iroriDraft } from '../domain/drafts';
 import { noteNotSaved } from '../domain/note-operations';
@@ -80,6 +81,7 @@ import {
   ComposerAttachments,
   DictateButton,
   attachedOnly,
+  restoreAttachments,
   useAttachments,
 } from './Attachments';
 
@@ -317,13 +319,17 @@ export function AgentColumn({
       ? composerDraft(space.scopeId, agent, number)
       : null;
   const composer = useDraft(draftKey, space?.root);
-  const prompt = composer.text;
+  // An edit of a sent message stands in the box of its own conversation, before that draft.
+  const editing = useMessageEdit(target?.id);
+  const prompt = editing?.text ?? composer.text;
   const paste = usePromptPaste(prompt, `${scopeId}:${agent}:${number}`);
   const [keptDraft, setKeptDraft] = useState<{ from: AgentId; to: AgentId }>();
   useEffect(() => setKeptDraft(undefined), [scopeId, number]);
   function setPrompt(value: string) {
     setKeptDraft(undefined);
-    composer.setText(value);
+    const edit = messageEdit(target?.id);
+    if (edit) setMessageEdit(target!.id, { ...edit, text: value });
+    else composer.setText(value);
   }
   const [sending, setSending] = useState(false);
   const [pendingAgent, setPendingAgent] = useState<AgentId>();
@@ -339,7 +345,7 @@ export function AgentColumn({
   const reading = readingOf(latest, of);
   const change = (of: string, update: ReadingChange) =>
     setReading((all) => changeReading(all, of, update));
-  const { events, queued, omitted, editing, access: savedAccess, run: savedRun } = reading;
+  const { events, queued, omitted, access: savedAccess, run: savedRun } = reading;
   // Every send keeps the conversation's own access, unless the person changes it;
   // the irori agent's is always full access (ADR 050 decision 2, amended).
   const access = conversationAccess(agent, accessChoice, savedAccess, preferredAccess, irori);
@@ -430,8 +436,12 @@ export function AgentColumn({
   const conversation = useRef<HTMLDivElement>(null);
   const followConversation = useRef(true);
   const textarea = useRef<HTMLTextAreaElement>(null);
-  // Its files stay with its words while the window is open (#944).
-  const attachments = useAttachments(report, draftKey ? JSON.stringify(draftKey) : undefined);
+  // Its files stay with its words while the window is open (#944), and an edit's with the edit.
+  const filesOfEdit = `edit-${target?.id}`;
+  const attachments = useAttachments(
+    report,
+    editing ? filesOfEdit : draftKey ? JSON.stringify(draftKey) : undefined,
+  );
   const commandMenu = useCommandMenu({
     scopeId,
     agentFolder: irori ? you?.root : undefined,
@@ -552,7 +562,7 @@ export function AgentColumn({
     }
     if (!composer.ready || sending || changingAgent) return;
     placingSeed.current = seed;
-    const text = composer.snapshot().text;
+    const text = messageEdit(target?.id)?.text ?? composer.snapshot().text;
     if (seed.text) setPrompt(text ? `${text}\n\n${seed.text}` : seed.text);
     void Promise.all([composer.flush(), seed.files && attachments.add(seed.files)]).then(
       ([saved]) => {
@@ -791,11 +801,12 @@ export function AgentColumn({
       if (irori && !started) chooseCenter(centerId ?? '');
       // An edited message goes on from before the one it replaces: that one and what
       // followed leave the view, kept in the history (ADR 017 D6).
-      if (editing && target) {
+      if (editing?.eventId && target) {
         await host.rewindConversation(scopeId, target.id, editing.eventId, workspaceId);
+        setMessageEdit(target.id, { ...editing, eventId: undefined });
         change(of, ({ events }) => {
           const at = events.findIndex((event) => event.id === editing.eventId);
-          return { editing: undefined, ...(at >= 0 && { events: events.slice(0, at) }) };
+          return at >= 0 ? { events: events.slice(0, at) } : {};
         });
       }
       // Behind this conversation's run or its queue; its other conversations run beside it
@@ -819,7 +830,8 @@ export function AgentColumn({
       }
       if ('skill' in input && input.skill) setSkill('');
       attachments.clear();
-      if (!(await composer.clear(draftRevision)))
+      if (editing && target) setMessageEdit(target.id);
+      else if (!(await composer.clear(draftRevision)))
         report(t('指示は送信済みです。', 'The instruction was sent.'));
     } catch (error) {
       report(error);
@@ -831,10 +843,8 @@ export function AgentColumn({
   /** Puts one of the person's messages back in the composer, to edit and send again. */
   function editMessage(event: AgentEvent) {
     if (!target || shownRunning || queued.length || sending) return;
-    const draft = editing?.draft ?? composer.snapshot().text;
-    change(of, { editing: { eventId: event.id!, draft, preamble: event.preamble } });
-    setPrompt(event.text);
-    attachments.restore(event.attachments ?? []);
+    setMessageEdit(target.id, { text: event.text, eventId: event.id, preamble: event.preamble });
+    restoreAttachments(filesOfEdit, event.attachments);
     requestAnimationFrame(() => {
       const field = textarea.current;
       if (!field) return;
@@ -843,10 +853,8 @@ export function AgentColumn({
     });
   }
   function cancelEdit() {
-    if (!editing) return;
-    setPrompt(editing.draft);
     attachments.clear();
-    change(of, { editing: undefined });
+    setMessageEdit(target!.id);
   }
   /** Copies the conversation through the end of a run into a new one, opened beside it as a tab. */
   async function forkAt(event: AgentEvent) {
@@ -1070,7 +1078,7 @@ export function AgentColumn({
                 await onAgent(next, shownBlank);
                 // Vault drafts and staged files are separate for each CLI.
                 setKeptDraft(
-                  !irori && (prompt || attachments.items.length)
+                  !irori && (composer.text || (!editing && attachments.items.length))
                     ? { from: agent, to: next }
                     : undefined,
                 );

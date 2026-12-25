@@ -21,11 +21,6 @@ export interface Reading {
   access?: AgentAccess;
   /** Its last run as the host keeps it: null before its first instruction, undefined while it is read. */
   run?: ConversationSummary | null;
-  /**
-   * One of the person's messages being edited, to go on from before it (ADR 017 D6), with the
-   * draft it replaced in the composer.
-   */
-  editing?: { eventId: string; draft: string; preamble?: string };
   /** Its last run was stopped or failed, or none has run since irori started (ADR 020 D2). */
   held: boolean;
   /**
