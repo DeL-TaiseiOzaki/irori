@@ -101,10 +101,10 @@ export type VaultApply = ReturnType<typeof useVaultApply>;
 /**
  * Text fields that are saved when they are left or Enter is pressed. What is typed stands
  * in its field until it is saved; Escape takes it back, and closing drops what could not be
- * saved.
+ * saved. `before` is what stood there when the sheet was last closed.
  */
-export function useTypedFields() {
-  const [typed, setTyped] = useState<Record<string, string>>({});
+export function useTypedFields(before: Record<string, string> = {}) {
+  const [typed, setTyped] = useState(before);
   // What was asked to be saved: leaving a field right after Enter does not ask twice.
   const sent = useRef<Record<string, string>>({});
   const drop = (row: string, text?: string) => {

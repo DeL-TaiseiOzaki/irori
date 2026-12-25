@@ -47,6 +47,11 @@ import { useResource } from './useResource';
 import { Button, IconButton } from './controls';
 
 const host = window.irori;
+/**
+ * The layer folders typed or ticked and not moved yet, by vault: they wait for their button
+ * also after the sheet was closed, until irori ends.
+ */
+const waiting = new Map<string, { typed: Record<string, string>; root?: boolean }>();
 type IconKind = 'glyph' | 'text' | 'image';
 
 // Names read at render time, so they follow the interface language.
@@ -328,7 +333,7 @@ export function BrainSettings({
     };
   }, [initialPart]);
   const apply = useVaultApply(space, onSaved, onError);
-  const text = useTypedFields();
+  const text = useTypedFields(waiting.get(space.scopeId)?.typed);
   const current = brainAppearance(space);
   // A choice shows as soon as it is made, and goes back if it could not be saved.
   const [asked, setAsked] = useState<{
@@ -379,7 +384,13 @@ export function BrainSettings({
     contents: text.value('folder:contents', keptFolder.contents),
   };
   // The vault's root as the knowledge folder (ADR 035).
-  const [rootAsked, setRootAsked] = useState<boolean>();
+  const [rootAsked, setRootAsked] = useState(waiting.get(space.scopeId)?.root);
+  useEffect(() => {
+    const typed = Object.fromEntries(
+      Object.entries(text.typed).filter(([row]) => row.startsWith('folder:')),
+    );
+    waiting.set(space.scopeId, { typed, root: rootAsked });
+  }, [space.scopeId, text.typed, rootAsked]);
   const knowledgeAtRoot = rootAsked ?? !knowledgeFolder(space);
   const target = (layer: NamedLayer) =>
     layer === 'Knowledge_Base' && knowledgeAtRoot ? rootKnowledgeFolder : folders[layer].trim();
@@ -607,6 +618,122 @@ export function BrainSettings({
               </div>
             </div>
           </section>
+          <section className="brain-sheet-icons">
+            <div className="brain-sheet-row">
+              <h3>
+                {t('アイコン', 'Icon')}
+                {tick('icon')}
+              </h3>
+              <Segments
+                label={t('アイコンの種類', 'Icon kind')}
+                name="brain-icon-kind"
+                value={kind}
+                options={[
+                  { value: 'glyph', label: t('記号', 'Symbol') },
+                  { value: 'text', label: t('文字', 'Letters') },
+                  { value: 'image', label: t('画像', 'Image') },
+                ]}
+                onChange={chooseKind}
+              />
+            </div>
+            {kind === 'glyph' && (
+              <fieldset className="glyph-grid">
+                <legend className="sr-only">{t('記号', 'Symbol')}</legend>
+                {brainGlyphs.map((value) => {
+                  const Glyph = glyphs[value];
+                  return (
+                    <label key={value} data-checked={value === glyph} title={glyphName(value)}>
+                      <input
+                        type="radio"
+                        name="brain-glyph"
+                        value={value}
+                        aria-label={glyphName(value)}
+                        checked={value === glyph}
+                        onChange={() =>
+                          choose('glyph', value, saveIcon({ kind: 'glyph', glyph: value }))
+                        }
+                      />
+                      <Glyph width={19} height={19} strokeWidth={1.8} aria-hidden="true" />
+                    </label>
+                  );
+                })}
+              </fieldset>
+            )}
+            {kind === 'text' && (
+              <label className="brain-sheet-text">
+                {t('表示する文字', 'Characters to show')}
+                <input
+                  aria-label={t('表示する文字', 'Characters to show')}
+                  maxLength={16}
+                  {...text.field('letters', {
+                    kept: keptLetters,
+                    check: lettered,
+                    enter: () => void fields.pass({ letters: problems.letters }),
+                    commit: (value) =>
+                      !lettersProblem(value) && saveIcon({ kind: 'text', text: value.trim() }),
+                  })}
+                />
+                {lettered.note}
+              </label>
+            )}
+            {kind === 'image' && (
+              <label className="brain-sheet-image">
+                <span className="file-button">
+                  <Icon name="folder" size={15} />
+                  {t('画像を選ぶ', 'Choose an image')}
+                </span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/gif,image/webp"
+                  aria-label={t('アイコンの画像', 'Icon image')}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file)
+                      void pick(file).catch((error) => fields.refuse('image', errorText(error)));
+                  }}
+                  {...chosenImage.attributes}
+                />
+                {chosenImage.note}
+              </label>
+            )}
+            {apply.problem('icon')}
+          </section>
+          <section className="brain-sheet-colors">
+            <h3>
+              {t('色', 'Color')}
+              {tick('color')}
+            </h3>
+            <fieldset className="swatches">
+              <legend className="sr-only">{t('色', 'Color')}</legend>
+              {brainColors.map((value) => (
+                <label key={value} data-checked={value === color}>
+                  <input
+                    type="radio"
+                    name="brain-color"
+                    value={value}
+                    checked={value === color}
+                    onChange={() =>
+                      choose(
+                        'color',
+                        value,
+                        apply.save('color', (now) => ({
+                          appearance: { icon: now.appearance?.icon, color: value },
+                        })),
+                      )
+                    }
+                  />
+                  <span
+                    className="swatch"
+                    style={{ background: `var(--t-${value})`, color: `var(--t-${value}-fg)` }}
+                  >
+                    {value === color && <Icon name="check" size={15} strokeWidth={2.4} />}
+                  </span>
+                  {brainColorName(value)}
+                </label>
+              ))}
+            </fieldset>
+            {apply.problem('color')}
+          </section>
           <section className="brain-sheet-layers">
             <h3>
               {t('層', 'Layers')}
@@ -735,122 +862,6 @@ export function BrainSettings({
           <VaultNotes space={space} enabled={has('Knowledge_Base')} apply={apply} />
           <WorkFolderSection space={space} />
           <VaultAgentDefaults space={space} apply={apply} />
-          <section className="brain-sheet-icons">
-            <div className="brain-sheet-row">
-              <h3>
-                {t('アイコン', 'Icon')}
-                {tick('icon')}
-              </h3>
-              <Segments
-                label={t('アイコンの種類', 'Icon kind')}
-                name="brain-icon-kind"
-                value={kind}
-                options={[
-                  { value: 'glyph', label: t('記号', 'Symbol') },
-                  { value: 'text', label: t('文字', 'Letters') },
-                  { value: 'image', label: t('画像', 'Image') },
-                ]}
-                onChange={chooseKind}
-              />
-            </div>
-            {kind === 'glyph' && (
-              <fieldset className="glyph-grid">
-                <legend className="sr-only">{t('記号', 'Symbol')}</legend>
-                {brainGlyphs.map((value) => {
-                  const Glyph = glyphs[value];
-                  return (
-                    <label key={value} data-checked={value === glyph} title={glyphName(value)}>
-                      <input
-                        type="radio"
-                        name="brain-glyph"
-                        value={value}
-                        aria-label={glyphName(value)}
-                        checked={value === glyph}
-                        onChange={() =>
-                          choose('glyph', value, saveIcon({ kind: 'glyph', glyph: value }))
-                        }
-                      />
-                      <Glyph width={19} height={19} strokeWidth={1.8} aria-hidden="true" />
-                    </label>
-                  );
-                })}
-              </fieldset>
-            )}
-            {kind === 'text' && (
-              <label className="brain-sheet-text">
-                {t('表示する文字', 'Characters to show')}
-                <input
-                  aria-label={t('表示する文字', 'Characters to show')}
-                  maxLength={16}
-                  {...text.field('letters', {
-                    kept: keptLetters,
-                    check: lettered,
-                    enter: () => void fields.pass({ letters: problems.letters }),
-                    commit: (value) =>
-                      !lettersProblem(value) && saveIcon({ kind: 'text', text: value.trim() }),
-                  })}
-                />
-                {lettered.note}
-              </label>
-            )}
-            {kind === 'image' && (
-              <label className="brain-sheet-image">
-                <span className="file-button">
-                  <Icon name="folder" size={15} />
-                  {t('画像を選ぶ', 'Choose an image')}
-                </span>
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/gif,image/webp"
-                  aria-label={t('アイコンの画像', 'Icon image')}
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    if (file)
-                      void pick(file).catch((error) => fields.refuse('image', errorText(error)));
-                  }}
-                  {...chosenImage.attributes}
-                />
-                {chosenImage.note}
-              </label>
-            )}
-            {apply.problem('icon')}
-          </section>
-          <section className="brain-sheet-colors">
-            <h3>
-              {t('色', 'Color')}
-              {tick('color')}
-            </h3>
-            <fieldset className="swatches">
-              <legend className="sr-only">{t('色', 'Color')}</legend>
-              {brainColors.map((value) => (
-                <label key={value} data-checked={value === color}>
-                  <input
-                    type="radio"
-                    name="brain-color"
-                    value={value}
-                    checked={value === color}
-                    onChange={() =>
-                      choose(
-                        'color',
-                        value,
-                        apply.save('color', (now) => ({
-                          appearance: { icon: now.appearance?.icon, color: value },
-                        })),
-                      )
-                    }
-                  />
-                  <span
-                    className="swatch"
-                    style={{ background: `var(--t-${value})`, color: `var(--t-${value}-fg)` }}
-                  >
-                    {value === color && <Icon name="check" size={15} strokeWidth={2.4} />}
-                  </span>
-                  {brainColorName(value)}
-                </label>
-              ))}
-            </fieldset>
-            {apply.problem('color')}
-          </section>
         </div>
         {onRemoved && (
           <footer className="brain-sheet-footer">
@@ -954,7 +965,9 @@ function MoveFolder({
  */
 function WorkFolderSection({ space }: { space: Space }) {
   const [revision, setRevision] = useState(0);
-  const folder = useResource(() => host.workFolder(space.scopeId), [space.scopeId], {
+  // The default one moves with the Contents folder.
+  const contents = layerFolder(space, 'contents');
+  const folder = useResource(() => host.workFolder(space.scopeId), [space.scopeId, contents], {
     refresh: revision,
   });
   const { busy, error, run } = useAction();

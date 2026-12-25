@@ -245,7 +245,6 @@ try {
   await expect(directory).toHaveValue('Knowledge_Base/In');
   await sheet.getByRole('checkbox', { name: '日次ノートを使う' }).uncheck();
   await expect.poll(async () => (await declared()).daily).toBeUndefined();
-  await rm(path.join(roots[0], '.irori', 'notes.json'));
   await rm(path.join(roots[0], 'taken'), { recursive: true });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
 
@@ -258,6 +257,10 @@ try {
   await expect.poll(async () => (await scope()).knowledge).toBe('wiki');
   await expect(moveButton(knowledgeRow)).toHaveCount(0);
   await expect(knowledgeFolder).toHaveValue('wiki');
+  // The notes' own fields follow the move in the open sheet, as the file does.
+  await expect(directory).toHaveValue('wiki/In');
+  expect((await declared()).newNoteDirectory).toBe('wiki/In');
+  await rm(path.join(roots[0], '.irori', 'notes.json'));
   await page.screenshot({ path: 'test-results/irori-brain-settings-layers.png' });
   await close();
   await expect(brain.getByRole('region', { name: '知識', exact: true })).toBeVisible();
@@ -266,6 +269,43 @@ try {
     brain.getByRole('region', { name: '知識', exact: true }).getByText('note', { exact: true }),
   ).toBeVisible();
   expect(await readFile(path.join(roots[0], 'wiki', 'note.md'), 'utf8')).toBe('# Product\n');
+
+  // A folder typed and not moved yet still waits for its button when the sheet is opened again.
+  await open();
+  await contentsFolder.fill('raw');
+  await close();
+  await open();
+  await expect(contentsFolder).toHaveValue('raw');
+  await expect(moveButton()).toBeVisible();
+  expect((await readdir(roots[0])).includes('raw')).toBe(false);
+  await contentsFolder.press('Escape');
+  await expect(contentsFolder).toHaveValue('contents');
+  await close();
+  await open();
+  await expect(contentsFolder).toHaveValue('contents');
+  await close();
+
+  // A change that fails once the sheet is closed is said in the window, with its vault.
+  await app.evaluate(({ ipcMain }) => {
+    type Handler = (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown;
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })
+      ._invokeHandlers;
+    const original = handlers.get('irori')!;
+    handlers.set('irori', async (event, method, ...args) => {
+      if (method !== 'saveVaultSettings') return original(event, method, ...args);
+      handlers.set('irori', original);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      return { ok: false, error: 'Fixture disk is full' };
+    });
+  });
+  await open();
+  await sheet.getByRole('textbox', { name: '名前' }).fill('Never saved');
+  await sheet.getByRole('textbox', { name: '名前' }).press('Enter');
+  await close();
+  const lateFailure = page.getByRole('main').getByRole('alert');
+  await expect(lateFailure).toContainText('Product Lab — Fixture disk is full');
+  expect((await scope()).name).toBe('Product Lab');
+  await lateFailure.getByRole('button', { name: '閉じる' }).click();
 
   // The vault's root as the Knowledge folder: the pages move up beside Schema (ADR 035).
   await open();
