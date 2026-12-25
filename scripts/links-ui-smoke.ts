@@ -320,6 +320,13 @@ try {
   await expect(page.locator('.crumbs')).toContainText('next');
   await expect(editor).toContainText('next');
   await expect.poll(() => readFile(path.join(root, 'ideas', 'next.md'), 'utf8')).toBe('# next\n\n');
+  // The new page is written in at once, from the end of its title.
+  await expect(editor).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('First words');
+  await expect
+    .poll(() => readFile(path.join(root, 'ideas', 'next.md'), 'utf8'))
+    .toBe('# next\n\nFirst words\n\n');
 
   // A relative path is copied as it is read from the note on show.
   if ((await wiki.getAttribute('aria-expanded')) !== 'true') await wiki.click();

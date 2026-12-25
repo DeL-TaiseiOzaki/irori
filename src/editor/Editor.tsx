@@ -44,7 +44,7 @@ import {
 import { $prose } from '@milkdown/kit/utils';
 import { inlinePiece, literalBlock, preserveBlocks, documentEncoding } from './preservation';
 import { pieceTyping } from './piece-editing';
-import { folding, unfoldAt } from './folding';
+import { foldAgain, folding, foldsOf, unfoldAt } from './folding';
 import { callouts } from './callouts';
 import { toggle } from './toggle';
 import { math } from './math';
@@ -117,7 +117,7 @@ import './page-links.css';
 import { shortcut } from '../app/shortcuts';
 import { dropLineIn } from './drop-line';
 import { heldRanges } from './held-range';
-import { tablePress } from './table-press';
+import { tablePress, tableTab } from './table-press';
 import { linkBox, missingPages, pagePicker } from './page-links';
 // CodeMirror ships a light-only default theme. Expressing the source editor in
 // design tokens instead lets one definition follow the document theme, so the
@@ -523,7 +523,9 @@ export function Editor({
     let dead = false;
     let ready = false;
     const scroller = root.current.closest<HTMLElement>('.document-scroll');
-    const remembered = restorePosition ? readingPositions.get(position.current, mode) : undefined;
+    const kept = readingPositions.get(position.current, mode);
+    const folds = kept?.folds;
+    const remembered = restorePosition ? kept : undefined;
     let top = remembered?.top ?? 0;
     let left = remembered?.left ?? 0;
     let frame = 0;
@@ -1132,6 +1134,7 @@ export function Editor({
       .use($prose(() => pagePicker(() => mentioned.current).plugin))
       .use($prose(() => missing.plugin))
       .use(tabFocus)
+      .use(tableTab)
       .config(clipboardOptions)
       .use(preserveBlocks)
       .use(richFind)
@@ -1192,6 +1195,7 @@ export function Editor({
             // Let Crepe append its trailing paragraph before recording the opened
             // document. A later selection or copy must not turn it into an edit.
             view.dispatch(view.state.tr.setMeta('addToHistory', false));
+            if (folds) foldAgain(view, folds);
             writer.open(view.state.doc);
             opened = view.state.doc;
             // What closes over the page gives the focus back with a plain `focus()`, for which
@@ -1301,6 +1305,17 @@ export function Editor({
                   ),
                 );
                 restored = view.state.selection;
+                // A press ends it, also one that selects the same words again: they are a new
+                // selection then, which the toolbar shows itself for.
+                view.dom.addEventListener(
+                  'mousedown',
+                  () => {
+                    const { selection, tr } = view.state;
+                    if (selection === restored && !view.hasFocus())
+                      view.dispatch(tr.setSelection(Selection.near(selection.$head)));
+                  },
+                  { capture: true, once: true },
+                );
               }
               focusing.current = (atEnd) => {
                 const focused = () => element.contains(document.activeElement);
@@ -1516,7 +1531,8 @@ export function Editor({
     return () => {
       if (ready)
         crepe.editor.action((ctx) => {
-          const { anchor, head } = ctx.get(editorViewCtx).state.selection;
+          const { state } = ctx.get(editorViewCtx);
+          const { anchor, head } = state.selection;
           readingPositions.set(position.current, mode, {
             anchor,
             head,
@@ -1524,6 +1540,7 @@ export function Editor({
             left,
             innerTop: 0,
             innerLeft: 0,
+            folds: foldsOf(state),
           });
         });
       cleanPosition();

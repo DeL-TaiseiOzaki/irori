@@ -14,6 +14,7 @@ import { formulaOf, inlineFormula } from '../domain/formula';
 import { t } from '../domain/i18n';
 import { ReplyMath } from '../app/reply/ReplyMath';
 import { goOn } from './block-commands';
+import { PlaceGone } from './block-popup';
 import { flushSelection } from './flush-selection';
 import { holdRange } from './held-range';
 import { mathBlock } from './math-node';
@@ -72,6 +73,12 @@ const blockView = $view(mathBlock, () => (node, view, getPos) => {
     );
   };
   draw(node.textContent);
+  // The drawing above the TeX comes after each letter: the field it pushes down stays in sight.
+  const drawn = new ResizeObserver(() => {
+    if (dom.classList.contains('editing') && view.hasFocus())
+      contentDOM.parentElement!.scrollIntoView({ block: 'nearest' });
+  });
+  drawn.observe(preview);
   preview.addEventListener('mousedown', (event) => {
     event.preventDefault();
     if (view.editable) editBlock(view, getPos()!);
@@ -86,7 +93,10 @@ const blockView = $view(mathBlock, () => (node, view, getPos) => {
     },
     stopEvent: (event) => preview.contains(event.target as globalThis.Node),
     ignoreMutation: (mutation) => preview.contains(mutation.target),
-    destroy: () => queueMicrotask(() => root.unmount()),
+    destroy: () => {
+      drawn.disconnect();
+      queueMicrotask(() => root.unmount());
+    },
   };
 });
 
@@ -105,7 +115,16 @@ const inlineAt = (state: EditorState, pos: number) => {
   return node?.type.name === 'irori_inline' && formulaOf(String(node.attrs.value)) !== undefined;
 };
 
-function Box({ tex, close }: { tex: string; close: (tex: string, refocus: boolean) => void }) {
+function Box({
+  tex,
+  gone,
+  close,
+}: {
+  tex: string;
+  /** The formula is no longer in the note. */
+  gone: boolean;
+  close: (tex: string, key?: string) => void;
+}) {
   const [value, setValue] = useState(tex);
   return (
     <>
@@ -117,15 +136,16 @@ function Box({ tex, close }: { tex: string; close: (tex: string, refocus: boolea
         value={value}
         onFocus={(event) => event.target.setSelectionRange(value.length, value.length)}
         onChange={(event) => setValue(event.target.value)}
-        onBlur={() => close(value, false)}
+        onBlur={() => close(value)}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return;
           if (event.key !== 'Escape' && (event.key !== 'Enter' || event.shiftKey)) return;
           event.preventDefault();
           event.stopPropagation();
-          close(value, true);
+          close(value, event.key);
         }}
       />
+      {gone && <PlaceGone />}
       {value.trim() && (
         <div className="math-box-preview">
           <Formula tex={value} display />
@@ -146,10 +166,15 @@ function openBox(view: EditorView, pos: number) {
   host.setAttribute('aria-label', t('数式', 'Formula'));
   view.dom.parentElement!.append(host);
   host.showPopover();
-  const held = holdRange(view, pos, pos + 1);
-  const place = () => {
+  const held = holdRange(view, pos, pos + 1, () => draw());
+  const formulaAt = () => {
     const now = held.now();
-    const at = now && (view.nodeDOM(now.from) as HTMLElement | null)?.getBoundingClientRect();
+    return now && inlineAt(view.state, now.from) ? now.from : undefined;
+  };
+  const place = () => {
+    const now = formulaAt();
+    const at =
+      now !== undefined && (view.nodeDOM(now) as HTMLElement | null)?.getBoundingClientRect();
     if (!at) return;
     const below = at.bottom + 4;
     const fits = below + host.offsetHeight <= window.innerHeight - 8;
@@ -158,9 +183,13 @@ function openBox(view: EditorView, pos: number) {
   };
   const root = createRoot(host);
   let open = true;
-  const close = (tex: string, refocus: boolean) => {
+  const close = (tex: string, key?: string) => {
     if (!open) return;
+    const pos = formulaAt();
+    // Another program took the formula away: what was typed stays here, until Esc.
+    if (pos === undefined && tex !== value.slice(1, -1) && key !== 'Escape') return;
     open = false;
+    const refocus = !!key;
     window.removeEventListener('scroll', place, true);
     window.removeEventListener('resize', place);
     resized.disconnect();
@@ -168,11 +197,12 @@ function openBox(view: EditorView, pos: number) {
       root.unmount();
       host.remove();
     });
-    const pos = held.now()?.from;
     held.release();
     const { state } = view;
-    // Another version may have taken the formula away meanwhile.
-    if (pos === undefined || !inlineAt(state, pos)) return;
+    if (pos === undefined) {
+      if (refocus) view.focus();
+      return;
+    }
     const inTable = !!state.doc.resolve(pos).node(-1).type.spec.tableRole;
     const next = inlineFormula(tex, inTable);
     const tr = state.tr;
@@ -185,7 +215,9 @@ function openBox(view: EditorView, pos: number) {
     if (tr.docChanged || refocus) view.dispatch(tr);
     if (refocus) view.focus();
   };
-  root.render(<Box tex={value.slice(1, -1)} close={close} />);
+  const draw = () =>
+    root.render(<Box tex={value.slice(1, -1)} gone={formulaAt() === undefined} close={close} />);
+  draw();
   const resized = new ResizeObserver(place);
   resized.observe(host);
   window.addEventListener('scroll', place, true);

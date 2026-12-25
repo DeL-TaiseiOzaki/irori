@@ -1,3 +1,4 @@
+import { closeHistory } from '@milkdown/kit/prose/history';
 import { Fragment, type Node, type ResolvedPos, type Schema } from '@milkdown/kit/prose/model';
 import {
   NodeSelection,
@@ -298,6 +299,31 @@ export function insertBlock(tr: Transaction, node: Node, into: boolean) {
   return tr;
 }
 
+/**
+ * Brings a block just added into sight, and holds it there while it takes its height: a
+ * page, a formula or a diagram is drawn after the editor has scrolled to it. What the
+ * person does next ends it.
+ */
+export function showAdded(view: EditorView, node: Node) {
+  let at = -1;
+  view.state.doc.descendants((child, pos) => {
+    if (child === node) at = pos;
+    return at < 0;
+  });
+  const block = at < 0 ? null : view.nodeDOM(at);
+  if (!(block instanceof HTMLElement)) return;
+  const sizes = new ResizeObserver(() => block.scrollIntoView({ block: 'nearest' }));
+  sizes.observe(block);
+  const events = ['pointerdown', 'wheel', 'keydown'];
+  const end = () => {
+    sizes.disconnect();
+    clearTimeout(timer);
+    for (const event of events) window.removeEventListener(event, end, true);
+  };
+  const timer = setTimeout(end, 4000);
+  for (const event of events) window.addEventListener(event, end, true);
+}
+
 const blank = (node: Node | null) => node?.type.name === 'paragraph' && !node.content.size;
 
 /**
@@ -361,6 +387,8 @@ function findFrom(tr: Transaction, from: number, node: Node) {
   return found;
 }
 
+// Each of these is one undo of its own, however fast it follows another edit.
+
 /** Copies the block at `pos` after itself. */
 export function duplicateBlock(view: EditorView, pos: number) {
   const node = view.state.doc.nodeAt(pos);
@@ -370,7 +398,7 @@ export function duplicateBlock(view: EditorView, pos: number) {
   // The cursor goes to the copy, to the same place in it.
   if (head > pos && head < pos + node.nodeSize)
     tr.setSelection(Selection.near(tr.doc.resolve(head + node.nodeSize)));
-  view.dispatch(tr.scrollIntoView());
+  view.dispatch(closeHistory(tr).scrollIntoView());
 }
 
 /** Whether the block at `pos` can change places with the one `by` it. */
@@ -392,7 +420,7 @@ export function moveBlock(view: EditorView, pos: number, by: -1 | 1) {
   tr.delete(pos, pos + node.nodeSize).insert(to, node);
   const within = selection.head > pos && selection.head < pos + node.nodeSize;
   tr.setSelection(Selection.near(tr.doc.resolve(within ? to + selection.head - pos : to + 1)));
-  view.dispatch(tr.scrollIntoView());
+  view.dispatch(closeHistory(tr).scrollIntoView());
 }
 
 export function deleteBlock(view: EditorView, pos: number) {
@@ -415,7 +443,7 @@ export function deleteBlock(view: EditorView, pos: number) {
     tr.replaceWith(from, to, doc.type.schema.nodes.paragraph.create());
   else tr.delete(from, to);
   tr.setSelection(Selection.near(tr.doc.resolve(Math.min(from, tr.doc.content.size)), -1));
-  view.dispatch(tr.scrollIntoView());
+  view.dispatch(closeHistory(tr).scrollIntoView());
 }
 
 /** `[]` and a space at a line's start make a task, in a list or out of one. */

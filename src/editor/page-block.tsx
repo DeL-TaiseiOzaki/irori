@@ -10,7 +10,7 @@ import { t } from '../domain/i18n';
 import { isPageLink, pageCaption, pageLink, pagePath } from '../domain/page-embed';
 import { baseName } from '../domain/paths';
 import { htmlPreviewPattern } from '../domain/viewers';
-import { insertBlock, isolateLine } from './block-commands';
+import { insertBlock, isolateLine, showAdded } from './block-commands';
 import { suggestions, type Suggestion } from './suggest';
 import './page-block.css';
 
@@ -177,7 +177,7 @@ interface PageFile extends Suggestion {
   path: string;
 }
 
-/** The vault's page files, nearest folders first; a large vault is read only so far. */
+/** The vault's page files, nearest folders first; a large vault is read only so far, not `all`. */
 async function findPages(scopeId: string) {
   const found: string[] = [];
   let folders = [''];
@@ -197,44 +197,49 @@ async function findPages(scopeId: string) {
         found.push(entry.path);
     }
   }
-  return found;
+  return { paths: found, all: !folders.length };
 }
 
+const shownPages = 50;
 /** The list `/` → HTML opens at the caret: the vault's page files, narrowed by typing. */
 export function htmlPicker(store: NoteVaultStore) {
-  let pages: Promise<string[]> | undefined;
+  let pages: ReturnType<typeof findPages> | undefined;
+  /** What the rows leave out, said under them. */
+  let rest: string | undefined;
   const list = suggestions<PageFile>({
     label: t('HTML ファイル', 'HTML files'),
     // Only the menu opens it.
     trigger: /(?!)/,
     items: (query) =>
-      (pages ??= findPages(store.get()?.scopeId ?? '')).then((paths) => {
-        if (!paths.length)
-          return [{ key: '', path: '', name: t('HTML ファイルがありません', 'No HTML files') }];
+      (pages ??= findPages(store.get()?.scopeId ?? '')).then(({ paths, all }) => {
         const wanted = query.toLowerCase();
-        return paths
-          .filter((path) => path.toLowerCase().includes(wanted))
-          .slice(0, 50)
-          .map((path) => ({
-            key: path,
-            path,
-            name: baseName(path),
-            hint: path.split('/').slice(0, -1).join('/'),
-            icon: <Icon name="web" size={16} />,
-          }));
+        const found = paths.filter((path) => path.toLowerCase().includes(wanted));
+        rest = !all
+          ? t('探していないフォルダーがあります', 'Some folders were not searched')
+          : found.length > shownPages
+            ? t(`ほか ${found.length - shownPages} 件`, `${found.length - shownPages} more`)
+            : undefined;
+        if (!paths.length || (!all && !found.length))
+          return [{ key: '', path: '', name: t('HTML ファイルがありません', 'No HTML files') }];
+        return found.slice(0, shownPages).map((path) => ({
+          key: path,
+          path,
+          name: baseName(path),
+          hint: path.split('/').slice(0, -1).join('/'),
+          icon: <Icon name="web" size={16} />,
+        }));
       }),
+    foot: () => rest,
     choose: (file, view, { from, to }) => {
       const tr = view.state.tr.delete(from, to);
       const vault = store.get();
-      if (file.path && vault) {
-        const type = view.state.schema.nodes.page_block;
-        insertBlock(
-          isolateLine(tr),
-          type.create({ src: pageLink(vault.note, file.path), alt: file.name }),
-          false,
-        );
-      }
-      view.dispatch(tr.scrollIntoView());
+      if (!file.path || !vault) return view.dispatch(tr.scrollIntoView());
+      const page = view.state.schema.nodes.page_block.create({
+        src: pageLink(vault.note, file.path),
+        alt: file.name,
+      });
+      view.dispatch(insertBlock(isolateLine(tr), page, false).scrollIntoView());
+      showAdded(view, page);
     },
   });
   return {

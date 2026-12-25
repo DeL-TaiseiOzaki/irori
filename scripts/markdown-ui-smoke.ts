@@ -737,7 +737,6 @@ try {
   // One press in a cell puts the cursor there: what is typed joins the cell's words.
   await editor.getByText('Then', { exact: true }).click();
   await cells.locator('td', { hasText: '4' }).click();
-  await page.keyboard.press('End');
   await page.keyboard.type('5');
   await expect.poll(() => readFile(orderFile, 'utf8')).toContain('| 3 | 45 |');
 

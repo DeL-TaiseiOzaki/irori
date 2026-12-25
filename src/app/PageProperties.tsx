@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useId,
   useImperativeHandle,
   useLayoutEffect,
@@ -266,6 +267,18 @@ export function PageProperties({
   );
   const [problem, setProblem] = useState('');
   const [customName, setCustomName] = useState<string | undefined>();
+  // The property just added, whose value is to be written next.
+  const added = useRef<string>(undefined);
+  useEffect(() => {
+    if (added.current === undefined) return;
+    const row = section.current?.querySelector<HTMLElement>(
+      `[data-property="${CSS.escape(added.current)}"]`,
+    );
+    if (!row) return;
+    added.current = undefined;
+    const field = row.querySelector<HTMLElement>('dd :is(input, select, button)');
+    (field ?? row).focus();
+  });
   const declaration = declared?.declaration ?? null;
   const parsed = useMemo(() => parseProperties(yaml), [yaml]);
   const values = parsed.values;
@@ -393,7 +406,8 @@ export function PageProperties({
   const bare = !showRaw && rowKeys.length === 0;
   const add = (key: string) => {
     setOpened(true);
-    set([key], emptyOf(kindOf(definitions[key], undefined, key)));
+    added.current = key;
+    if (!(key in values)) set([key], emptyOf(kindOf(definitions[key], undefined, key)));
   };
   const adder = !readOnly && !showRaw && (
     <select
@@ -417,7 +431,7 @@ export function PageProperties({
   );
   const addNamed = () => {
     const name = customName!.trim();
-    if (name && !(name in values)) add(name);
+    if (name) add(name);
     setCustomName(undefined);
   };
   const custom = !readOnly && !showRaw && customName !== undefined && (

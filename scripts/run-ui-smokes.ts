@@ -29,6 +29,7 @@ export const uiSmokeGroups = [
     'scripts/search-ui-smoke.ts',
     'scripts/links-ui-smoke.ts',
     'scripts/markdown-ui-smoke.ts',
+    'scripts/note-blocks-ui-smoke.ts',
     'scripts/images-ui-smoke.ts',
     'scripts/updates-ui-smoke.ts',
     'scripts/daily-workflow-ui-smoke.ts',

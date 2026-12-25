@@ -12,6 +12,7 @@ import { linkTo, resolveNoteLink } from '../domain/note-links';
 import { pageName, pageToBe, pickPages } from '../domain/note-pages';
 import { wikiMention, type Mentions } from './page-mentions';
 import { flushSelection } from './flush-selection';
+import { PlaceGone } from './block-popup';
 import { holdRange } from './held-range';
 import { suggestions, type Suggestion } from './suggest';
 
@@ -78,13 +79,17 @@ export const pagePicker = (mentions: () => Mentions | undefined) =>
     },
   });
 
-/** A small card at a place in the text, gone with Escape or a press elsewhere. */
+/**
+ * A small card at a place in the text, gone with Escape, or a press elsewhere unless it
+ * `keeps` what was written in it.
+ */
 function card(
   view: EditorView,
   where: () => number | undefined,
   className: string,
   content: (close: (refocus?: boolean) => void) => ReactNode,
   closed: () => void = () => {},
+  keeps: (host: HTMLElement) => boolean = () => false,
 ) {
   const host = document.createElement('div');
   host.className = `suggest pages ${className}`;
@@ -107,7 +112,7 @@ function card(
     if (refocus) view.focus();
   };
   const outside = (event: Event) => {
-    if (!host.contains(event.target as Node)) close();
+    if (!host.contains(event.target as Node) && !keeps(host)) close();
   };
   // Below the place, or above it where the window has more room there; never past an edge.
   const place = () => {
@@ -126,8 +131,9 @@ function card(
   document.addEventListener('pointerdown', outside, true);
   window.addEventListener('scroll', place, true);
   window.addEventListener('resize', place);
-  root.render(content(close));
-  return { close, stale: () => !view.state.doc.eq(doc) };
+  const draw = () => root.render(content(close));
+  draw();
+  return { close, draw, stale: () => !view.state.doc.eq(doc) };
 }
 
 /** An address or a path typed as it is, which Enter takes before any page. */
@@ -136,10 +142,13 @@ const address = /^([a-z][a-z0-9+.-]*:|[#./]|[^\s/]+\.[a-z]{2,}(\/|$))/i;
 function LinkBox({
   mentions,
   value,
+  gone,
   apply,
   close,
 }: {
   mentions: Mentions | undefined;
+  /** The words it was to link are no longer in the note. */
+  gone: boolean;
   /** Where the link leads already, when one is being changed. */
   value: string;
   apply: (href: string, name: string) => void;
@@ -192,6 +201,7 @@ function LinkBox({
           event.preventDefault();
         }}
       />
+      {gone && <PlaceGone />}
       <div
         ref={list}
         id="link-box-pages"
@@ -236,8 +246,8 @@ export const linkBox = (mentions: () => Mentions | undefined) => (ctx: Ctx) => {
       ctx.update(linkTooltipState.key, (state) => ({ ...state, mode }));
     // The editor's own hover card stands aside meanwhile.
     mode('edit');
-    const held = holdRange(view, from, to);
-    card(
+    const held = holdRange(view, from, to, () => box.draw());
+    const box = card(
       view,
       () => held.now()?.from,
       'link-box',
@@ -245,12 +255,15 @@ export const linkBox = (mentions: () => Mentions | undefined) => (ctx: Ctx) => {
         <LinkBox
           mentions={mentions()}
           value={value}
+          gone={!held.now()}
           close={() => close(true)}
           apply={(href, name) => {
             const now = held.now();
+            // Another program took the words away: what was typed stays here, until Esc.
+            if (!now) return;
             close(true);
             const safe = sanitizeLinkHref(href);
-            if (!now || !safe) return;
+            if (!safe) return;
             const { from, to } = now;
             if (from === to) return insertLink(view, from, to, name, safe);
             const type = linkSchemaOf(view);
@@ -266,6 +279,7 @@ export const linkBox = (mentions: () => Mentions | undefined) => (ctx: Ctx) => {
         held.release();
         mode('preview');
       },
+      (host) => !held.now() && host.querySelector('input')?.value !== value,
     );
   };
   ctx.update(linkTooltipAPI.key, (api) => ({

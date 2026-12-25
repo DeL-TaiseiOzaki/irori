@@ -1,3 +1,5 @@
+import type { Folds } from './folding';
+
 /** Session-only positions: no document text or device paths are written to storage. */
 export interface ReadingPosition {
   anchor: number;
@@ -6,6 +8,7 @@ export interface ReadingPosition {
   left: number;
   innerTop: number;
   innerLeft: number;
+  folds?: Folds;
 }
 
 /** Bound by notes, with separate coordinates for Markdown and its source. */

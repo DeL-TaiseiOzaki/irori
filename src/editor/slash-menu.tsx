@@ -8,7 +8,14 @@ import { $prose } from '@milkdown/kit/utils';
 import { Icon, type IconName } from '../app/Icon';
 import { t } from '../domain/i18n';
 import { matching, slashTrigger, type Matchable } from '../domain/slash-match';
-import { blockPos, insertBlock, isolateLine, turnInto, type TurnKind } from './block-commands';
+import {
+  blockPos,
+  insertBlock,
+  isolateLine,
+  showAdded,
+  turnInto,
+  type TurnKind,
+} from './block-commands';
 import { calloutAt } from './callout-node';
 import { suggestions, type Suggestion } from './suggest';
 
@@ -40,8 +47,11 @@ const turn = (kind: TurnKind) => (view: EditorView) =>
   });
 const insert =
   (make: (view: EditorView, ctx: Ctx) => Parameters<typeof insertBlock>[1], into = true) =>
-  (view: EditorView, ctx: Ctx) =>
-    dispatch(view, (tr) => insertBlock(isolateLine(tr), make(view, ctx), into));
+  (view: EditorView, ctx: Ctx) => {
+    const node = make(view, ctx);
+    dispatch(view, (tr) => insertBlock(isolateLine(tr), node, into));
+    showAdded(view, node);
+  };
 const write = (text: () => string) => (view: EditorView) =>
   dispatch(view, (tr) => tr.insertText(text()));
 

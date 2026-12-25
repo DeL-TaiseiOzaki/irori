@@ -1748,7 +1748,9 @@ function App() {
     try {
       const made = await host.createNote(space.scopeId, name, folder);
       bump(space.scopeId);
-      await open(space, fileEntry(made.path, classify(space, made.path), true));
+      const opened = open(space, fileEntry(made.path, classify(space, made.path), true));
+      void focusNote(opened, true);
+      await opened;
     } catch (error) {
       report(error);
     }

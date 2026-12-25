@@ -1,15 +1,24 @@
 import { createRoot } from 'react-dom/client';
 import { DropdownMenu, type DropdownMenuOption } from '@astryxdesign/core/DropdownMenu';
 import type { EditorView } from '@milkdown/kit/prose/view';
+import { t } from '../domain/i18n';
 
 /*
  * A menu of the app's own, opened over a control inside the page. It is drawn beside
  * the editor, not in it: the editor's stylesheet resets every element it holds.
  */
 
+/** Says in a box over the page that what it would write to is gone: the box keeps its words. */
+export const PlaceGone = () => (
+  <p className="place-gone" role="status">
+    {t('元の場所がなくなりました', 'Its place in the note is gone')}
+  </p>
+);
+
 /**
- * Opens `items` below `anchor`; closing gives the focus back to the text. With
- * `keyboard` the first row takes the focus, otherwise the menu itself.
+ * Opens `items` below `anchor`; closing gives the focus back to the text, and `closed`
+ * hears it, after the row that was pressed. With `keyboard` the first row takes the focus,
+ * otherwise the menu itself.
  */
 export function openMenu(
   view: EditorView,
@@ -17,6 +26,7 @@ export function openMenu(
   label: string,
   items: DropdownMenuOption[],
   keyboard = false,
+  closed: () => void = () => {},
 ) {
   const host = document.createElement('div');
   host.className = 'editor-menu';
@@ -34,6 +44,7 @@ export function openMenu(
         host.contains(at) || at === document.body || !!view.dom.parentElement?.contains(at);
       root.unmount();
       host.remove();
+      closed();
       if (held && view.dom.isConnected) view.focus();
     });
   };
