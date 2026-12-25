@@ -132,7 +132,9 @@ function decorate(view: Parameters<typeof isFolded>[0]) {
       }),
     );
     if (callout.titled)
-      found.push(Decoration.inline(pos + 3, callout.titleEnd, { class: 'callout-title' }));
+      found.push(
+        Decoration.inline(pos + 3 + callout.space, callout.titleEnd, { class: 'callout-title' }),
+      );
     if (callout.space)
       found.push(Decoration.inline(pos + 3, pos + 3 + callout.space, { class: 'callout-space' }));
     if (callout.broken)
