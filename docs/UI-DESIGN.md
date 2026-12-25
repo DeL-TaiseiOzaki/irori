@@ -118,7 +118,9 @@ disagree, this section stands.
   (`--brand`, the mark only), action (`--solid`/`--ink-solid`, one primary
   button per screen), focus (`--focus`, `--act*`), running (`--run*`,
   neutral and moving), attention (`--attn*`), danger (`--danger*`), identity
-  (layers and vault colours) and diff (`--add-*`, `--del-*`, inside diffs).
+  (layers and vault colours), diff (`--add-*`, `--del-*`, inside diffs) and
+  content (`--hue-*` with `-ink`, `--marker`: callouts and highlights inside a
+  note, never irori's own controls).
   A normal outcome takes no colour. Do not add a colour that means two of these.
 - **The agent** is marked by the `agent` icon and has no colour of its own; no
   sparkles, glows, shimmer or canned requests. Only a request waiting for the

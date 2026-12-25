@@ -20,7 +20,8 @@ export const tabFocus = $prose(() => {
               const end = document.createElement('span');
               end.tabIndex = 0;
               view.dom.after(end);
-              end.addEventListener('blur', () => end.remove());
+              // Taken out while the browser is still moving the focus, it can take the focus along.
+              end.addEventListener('blur', () => setTimeout(() => end.remove()));
               end.focus({ preventScroll: true });
             }
             return true;
