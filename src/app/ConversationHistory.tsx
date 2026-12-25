@@ -133,7 +133,8 @@ export function ConversationHistory({
               disabled={busy}
               onChange={(event) => setRenaming({ id: row.id, title: event.target.value })}
               onKeyDown={(event) => {
-                if (event.key === 'Escape') setRenaming(undefined);
+                if (event.key === 'Escape' && !event.nativeEvent.isComposing)
+                  setRenaming(undefined);
               }}
             />
             <Button

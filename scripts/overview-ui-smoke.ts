@@ -279,6 +279,8 @@ try {
     'queued from overview',
   );
   await expect(researchCard.getByRole('button', { name: '会話を開く' })).toBeVisible();
+  // Its state is that conversation's too, and the earlier run's stands beside it.
+  await expect(researchCard.locator('.ai-state')).toHaveText(['完了', '実行中']);
   await page.keyboard.insertText('次の指示');
   await expect(overviewPrompt).toHaveValue('次の指示');
   await overviewPrompt.fill('');
@@ -293,6 +295,14 @@ try {
       access: 'default',
     });
   }, research.scopeId);
+
+  // Once its end was seen, the card tells of the run that goes on.
+  await researchCard.getByRole('button', { name: '会話を開く' }).click();
+  await expect(page.getByRole('complementary', { name: 'Research agent' })).toContainText(
+    'queued from overview',
+  );
+  await page.getByRole('button', { name: 'irori mode', exact: true }).click();
+  await expect(researchCard.locator('.ai-state')).toHaveText('実行中');
 
   // Side by side: stop Research's run, then resume its queue.
   await page.getByRole('radio', { name: '並列', exact: true }).click();
@@ -504,8 +514,8 @@ try {
   await page.screenshot({ path: 'test-results/irori-overview-long-picker.png' });
   await page.keyboard.press('Escape');
 
-  // The card follows the conversation in hand, not the one the vault has on show, and its
-  // button opens that one.
+  // The card follows the run begun last, not what was sent from here before it nor the
+  // conversation the vault has on show: 停止 and 会話を開く are that run's.
   await rail.getByRole('button', { name: /^Product/ }).click();
   const productAgents = page
     .locator('.focused-lane .lane-header')
@@ -525,7 +535,7 @@ try {
   await productAi.getByRole('button', { name: '会話を開く', exact: true }).click();
   await expect(productPanel.getByRole('tab', { selected: true })).toHaveAttribute(
     'title',
-    /^from overview/,
+    /^dialog/,
   );
 
   // What a stop left waiting is not irori mode's composer's to send: its send begins a new
@@ -593,8 +603,9 @@ try {
       'danger-full-access: hold before old instruction',
       'workspace-write: new instruction',
     ]);
-  await expect(productAi).toContainText('一時停止中 1');
-  await expect(productAi).toContainText('old instructionフルアクセス');
+  // The card tells of what was just sent, and what waited before it stands beside its state.
+  await expect(productAi.locator('.ai-state')).toHaveText(['完了', '一時停止中 1']);
+  await expect(productAi.locator('.ai-card-line.last')).toHaveAttribute('title', 'new instruction');
   await rail.getByRole('button', { name: /^Product/ }).click();
   await productPanel.getByRole('button', { name: '送信待ち 1 を取消', exact: true }).click();
   await expect(productPanel.locator('.message-queue')).toHaveCount(0);

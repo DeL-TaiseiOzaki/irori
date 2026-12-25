@@ -615,6 +615,9 @@ try {
   const diff = page.getByRole('dialog', { name: 'second.md の変更' });
   await expect(diff.locator('.added', { hasText: '足した行' })).toBeVisible();
   await page.screenshot({ path: 'test-results/irori-run-diff.png' });
+  await page.keyboard.press('Escape');
+  await expect(diff).toHaveCount(0);
+  await second.click();
   await diff.getByRole('button', { name: 'ファイルを開く' }).click();
   await expect(diff).toHaveCount(0);
   await expect(page.locator('.ProseMirror')).toContainText('足した行');

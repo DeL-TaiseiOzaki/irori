@@ -47,9 +47,9 @@ import { Icon } from './Icon';
 import { Button, IconButton, Segmented } from './controls';
 import { sendOnEnter } from './display';
 import { runStateWords, type RunState } from '../domain/run-state';
-import type { OwnerState, StateMark } from '../domain/session-board';
+import { boardCards, type OwnerState, type StateMark } from '../domain/session-board';
 import { AccessWords } from './MessageQueue';
-import { type BoardStore } from './useSessionBoard';
+import { useConversationStates, type BoardStore } from './useSessionBoard';
 import { useAction } from './useAction';
 import { useDraft } from './useDraft';
 import { usePromptPaste } from './usePromptPaste';
@@ -269,18 +269,7 @@ function AiCard({
           <p className="ai-card-line last" title={last.request}>
             {answer || last.request || '—'}
           </p>
-          <div className="ai-card-actions">
-            {/* It tells of what was sent from here, while another of its runs goes on. */}
-            {owner?.state === 'running' && owner.conversationId !== ai.id && (
-              <Button
-                label={t('停止', 'Stop')}
-                icon={<Icon name="close" size={13} />}
-                disabled={busy}
-                onClick={() => act(() => onStop(space.scopeId, owner.conversationId))}
-              />
-            )}
-            {open}
-          </div>
+          <div className="ai-card-actions">{open}</div>
         </>
       )}
     </section>
@@ -747,11 +736,9 @@ function OverviewColumns({
 
 // The vault each workspace's composer sends to, for as long as the window is open (#893).
 const composerTargets = new Map<string, string>();
-// The conversation last sent to each vault from here: its card tells of it until it is
-// opened (ADR 106).
-const sentFrom = new Map<string, string>();
-/** The states in which a vault's card tells of what waits for the person instead. */
-const needsPerson = new Set<RunState>(['waiting', 'paused', 'failed']);
+// The conversation last sent to each vault from here: its card tells of it until its end
+// was seen or another run began (ADR 106). `begun` once the board has shown it.
+const sentFrom = new Map<string, { id: string; at: number; begun?: boolean }>();
 
 type SendToVault = (scopeId: string, message: string) => Promise<void>;
 
@@ -1022,14 +1009,53 @@ export function Overview({
     };
   const localSpaces = useMemo(() => spaces.filter((space) => !space.host), [spaces]);
   const send = reread(async (scopeId: string, message: string) => {
-    sentFrom.set(scopeId, await onSend(scopeId, message));
+    sentFrom.set(scopeId, { id: await onSend(scopeId, message), at: Date.now() });
   });
+  const states = useConversationStates(sessions);
+  const cardOf = (id?: string) => boardCards(sessions.get().lanes).find((card) => card.id === id);
+  useEffect(() => {
+    for (const [scopeId, sent] of sentFrom) {
+      const state = states[sent.id];
+      if (state && state !== 'idle') sent.begun = true;
+      const owner = owners[scopeId];
+      // Its end was seen, or another run of the vault began after it ended.
+      const seen = state === 'idle' || (!state && sent.begun);
+      const passed =
+        (state === 'done' || state === 'stopped') &&
+        owner?.state === 'running' &&
+        (cardOf(owner.conversationId)?.startedAt ?? 0) > sent.at;
+      if (!seen && !passed) continue;
+      sentFrom.delete(scopeId);
+      setActed((value) => value + 1);
+    }
+  }, [states, owners]);
+  /**
+   * What a vault's card tells of, its state, words and buttons alike: the conversation sent
+   * from here, or the one that gives the vault its state. A request goes before the one
+   * sent, and so does what came to need the person after it.
+   */
+  function toldBy(scopeId: string): OwnerState | undefined {
+    const owner = owners[scopeId];
+    const sent = sentFrom.get(scopeId);
+    if (!sent || owner?.conversationId === sent.id || owner?.state === 'waiting') return owner;
+    const needs = owner?.state === 'failed' || owner?.state === 'paused';
+    if (needs && (cardOf(owner.conversationId)?.changedAt ?? 0) > sent.at) return owner;
+    const state = states[sent.id] ?? 'running';
+    return {
+      state,
+      conversationId: sent.id,
+      queued: cardOf(sent.id)?.queued ?? 0,
+      ...(owner && owner.state !== state && { also: { state: owner.state, queued: owner.queued } }),
+    };
+  }
+  const told = Object.fromEntries(
+    spaces.flatMap(({ scopeId }) => {
+      const state = toldBy(scopeId);
+      return state ? [[scopeId, state]] : [];
+    }),
+  );
   const shared = {
     ...actions,
-    onOpen: (space: Space, conversationId: string, agent: AgentId) => {
-      if (sentFrom.get(space.scopeId) === conversationId) sentFrom.delete(space.scopeId);
-      actions.onOpen(space, conversationId, agent);
-    },
     onResume: reread(actions.onResume),
     onStop: reread(actions.onStop),
   };
@@ -1071,12 +1097,8 @@ export function Overview({
           key={`${space.scopeId}:${agentFor(space.scopeId)}`}
           scopeId={space.scopeId}
           agent={agentFor(space.scopeId)}
-          // The one sent from here, unless another needs the person; else the one that gives
-          // the vault its state, or the host's pick.
-          conversationId={
-            (!needsPerson.has(stateOf(owners[space.scopeId])) && sentFrom.get(space.scopeId)) ||
-            owners[space.scopeId]?.conversationId
-          }
+          // Without one the host picks.
+          conversationId={told[space.scopeId]?.conversationId}
           refresh={acted}
           onChange={(id, ai) => setAis((all) => ({ ...all, [id]: ai }))}
         />
@@ -1265,7 +1287,7 @@ export function Overview({
               <OverviewColumns
                 spaces={spaces}
                 ais={ais}
-                owners={owners}
+                owners={told}
                 agentFor={agentFor}
                 vaultAgent={vaultAgent}
                 revisions={revisions}
@@ -1345,7 +1367,7 @@ export function Overview({
                             key={space.scopeId}
                             space={space}
                             ai={ais[space.scopeId] ?? idle}
-                            owner={owners[space.scopeId]}
+                            owner={told[space.scopeId]}
                             agent={agentFor(space.scopeId)}
                             named
                             {...shared}

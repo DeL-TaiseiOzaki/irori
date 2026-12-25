@@ -118,8 +118,9 @@ const pageScript = (proof: string) => `<script>(function(){
 document.currentScript.remove();
 if(parent!==top)return;
 var up=parent,proof='${proof}',own=location.host,post=function(m){up.postMessage(m,'*')};
-// irori's own scrollbars, in a layer: whatever the page says of its scrollbars wins.
-var bars=new CSSStyleSheet;bars.replaceSync('@layer{::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}::-webkit-scrollbar-thumb{border:3px solid transparent;border-radius:8px;background:rgb(128 128 128/.75) padding-box}}');
+// irori's own scrollbars, in a layer: whatever the page says of its scrollbars wins. Behind the
+// frame's own is nothing of the page, so its track takes the page's colour.
+var bars=new CSSStyleSheet;bars.replaceSync('@layer{::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}body::-webkit-scrollbar-track{background-color:inherit}::-webkit-scrollbar-thumb{border:3px solid transparent;border-radius:8px;background:rgb(128 128 128/.75) padding-box}}');
 document.adoptedStyleSheets=[bars];
 addEventListener('click',function(e){
 var l=e.target instanceof Element&&e.target.closest('a[href],area[href]');if(!l||!e.isTrusted||e.defaultPrevented)return;
@@ -131,7 +132,7 @@ if(library)h='https://'+u.host.slice(0,-own.length-1)+u.pathname+u.search+u.hash
 if(library||u.protocol==='http:'||u.protocol==='https:'){e.preventDefault();post({irori:'preview-link',href:h,proof:proof});return}
 if(mine&&u.host===own&&u.pathname!==location.pathname){e.preventDefault();post({irori:'preview-open',path:u.pathname,proof:proof})}
 });
-addEventListener('keydown',function(e){if(e.key==='Escape'&&e.isTrusted&&!e.defaultPrevented)post({irori:'preview-key',key:'Escape'})});
+addEventListener('keydown',function(e){if(e.key==='Escape'&&e.isTrusted&&!e.isComposing&&!e.defaultPrevented)post({irori:'preview-key',key:'Escape'})});
 var sent,timer,quirks=document.compatMode==='BackCompat';
 // Without a doctype the root and body fill the frame whatever they hold: what the body holds is measured.
 var size=function(){

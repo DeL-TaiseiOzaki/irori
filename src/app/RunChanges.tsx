@@ -57,6 +57,8 @@ function Diff({
       autoFocus
       onClose={onClose}
       onClick={(event) => event.target === dialog.current && onClose()}
+      // Escape closes this alone, not the view it was opened from.
+      onKeyDown={(event) => event.key === 'Escape' && event.stopPropagation()}
     >
       <header>
         <strong title={change.path}>{name}</strong>

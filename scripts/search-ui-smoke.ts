@@ -112,7 +112,11 @@ try {
   await expect(query).toHaveAttribute('aria-expanded', 'true');
   await expect(query).toHaveAttribute('aria-controls', (await list.getAttribute('id'))!);
   await expect(panel.getByRole('status')).toHaveText(/^検索結果 30 件（\d+ ファイルを検索）$/);
-  for (const selector of ['.search-result-path', '.search-result-preview']) {
+  for (const selector of [
+    '.search-result-path strong',
+    '.search-result-folder',
+    '.search-result-preview',
+  ]) {
     const line = options.first().locator(selector);
     await expect(line).toHaveCSS('text-overflow', 'ellipsis');
     await expect

@@ -152,12 +152,14 @@ export function useSessionBoard({
     [context],
   );
 
-  // The runs' events, folded into each conversation's state once per frame.
+  // The runs' events, folded into each conversation's state once per frame: also of those
+  // out of sight, on the start page or in another workspace, whose runs go on.
   useEffect(() => {
-    if (!enabled) return;
     let pending: AgentEvent[] = [];
     let frame: number | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const listens = (scopeId?: string) =>
+      enabled && ownersRef.current.some((owner) => owner.scopeId === scopeId);
     const flush = () => {
       if (frame !== undefined) cancelAnimationFrame(frame);
       clearTimeout(timer);
@@ -168,8 +170,12 @@ export function useSessionBoard({
       const now = Date.now();
       setLive((all) => {
         const next = { ...all };
-        for (const event of batch)
-          next[event.conversationId!] = foldSession(next[event.conversationId!], event, now);
+        for (const event of batch) {
+          const id = event.conversationId!;
+          // Out of sight, a run not seen from its beginning is left to the read below.
+          if (next[id] || event.role === 'user' || listens(event.scopeId))
+            next[id] = foldSession(next[id], event, now);
+        }
         return next;
       });
     };
@@ -179,7 +185,6 @@ export function useSessionBoard({
       if (event.type !== 'agent') return;
       const incoming = event.event;
       if (!incoming.conversationId || !incoming.scopeId) return;
-      if (!ownersRef.current.some((owner) => owner.scopeId === incoming.scopeId)) return;
       pending.push(incoming);
       // A new run brings a conversation closed on the board back.
       if (incoming.role === 'user') setClosed(without(incoming.conversationId));

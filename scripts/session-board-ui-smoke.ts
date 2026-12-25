@@ -234,6 +234,18 @@ try {
     timeout: 20000,
   });
 
+  // A run that ends while the start page is on show has ended when the person comes back.
+  await send(page, '離れている間の依頼\nrun: sleep 2');
+  await expect(card(page, '最初の話題').getByRole('img', { name: '実行中' })).toHaveCount(1);
+  await page.getByRole('button', { name: 'ワークスペースを選択' }).click();
+  await expect(board(page)).toHaveCount(0);
+  await page.waitForTimeout(4000);
+  await page.locator('.workspace-card').filter({ hasText: 'ボード検証' }).click();
+  await expect(card(page, '最初の話題').locator('.session-card-request')).toHaveText(
+    '離れている間の依頼\nrun: sleep 2',
+  );
+  await expect(card(page, '最初の話題').getByRole('img', { name: '実行中' })).toHaveCount(0);
+
   // Stopping the second run ends its sub-agent with it.
   await card(page, '二つ目 subagent hold').click();
   await panel(page).getByLabel('エージェントへの指示').fill('queued follow-up');

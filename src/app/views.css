@@ -66,7 +66,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 32px 40px 48px;
+  padding: 32px clamp(16px, 8%, 40px) 48px;
   display: flex;
   flex-direction: column;
   gap: 28px;
@@ -82,7 +82,7 @@
 }
 .home-title {
   flex: 1;
-  min-width: 220px;
+  min-width: min(220px, 100%);
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -161,6 +161,13 @@
 @container home (max-width: 760px) {
   .home-body {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Beside the tree, the agents and the board in the smallest window. */
+@container home (max-width: 300px) {
+  .home-meta,
+  .home-card > header {
+    flex-wrap: wrap;
   }
 }
 .home-main,
@@ -908,16 +915,21 @@ button.home-row:hover {
   flex-direction: column;
   gap: 2px;
 }
+/* A long title gives way before the folder that tells two alike apart. */
 .search-result-path {
-  display: block;
+  display: flex;
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13px;
 }
+.search-result-path > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .search-result-folder {
+  flex: 0 0 auto;
+  max-width: 40%;
   margin-left: var(--space-2, 8px);
   color: var(--tx-3);
   font-size: 12px;

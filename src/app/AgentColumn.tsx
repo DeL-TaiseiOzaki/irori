@@ -90,10 +90,12 @@ const host = window.irori;
 /** The keys that scroll what was last clicked, when nothing has the focus. */
 const scrollKeys = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 /**
- * The irori agent's conversations begun to take a handed request (irori agent に頼む). Until
- * its first instruction each has a box of its own, so nothing half written goes with it.
+ * The irori agent's conversation begun in each workspace to take a handed request (irori
+ * agent に頼む). Until its first instruction it has a box of its own, so nothing half written
+ * goes with it. The box is the workspace's, not the conversation's: what was added to the
+ * request is there when it is asked again, also after a restart.
  */
-const requests = new Set<string>();
+const requests = new Map<string, string>();
 
 /** Whose conversations a dock column shows: the vault on show's agent, or the irori agent. */
 export type ColumnOwner = 'vault' | 'irori';
@@ -319,19 +321,15 @@ export function AgentColumn({
     report,
   } = shared;
   // The words not sent yet are kept on the device.
-  const forRequest = irori && !!target && requests.has(target.id);
+  const forRequest = irori && !!target && requests.get(workspaceId ?? '') === target.id;
   const [, setRequested] = useState('');
   function takeRequest(id: string) {
-    requests.add(id);
+    requests.set(workspaceId ?? '', id);
     setRequested(id);
   }
   const draftKey = irori
     ? you && workspaceId
-      ? iroriDraft(
-          you.id,
-          workspaceId,
-          forRequest ? `request:${target!.id}` : number > 1 ? column.id : undefined,
-        )
+      ? iroriDraft(you.id, workspaceId, forRequest ? 'request' : number > 1 ? column.id : undefined)
       : null
     : space
       ? composerDraft(space.scopeId, agent, number)
@@ -580,7 +578,7 @@ export function AgentColumn({
   const openingSeed = useRef<ComposerSeed>(undefined);
   useEffect(() => {
     if (forRequest && reading.ready && events.length) {
-      requests.delete(target!.id);
+      requests.delete(workspaceId ?? '');
       setRequested('');
     }
   }, [target?.id, reading.ready, events.length]);
@@ -597,7 +595,7 @@ export function AgentColumn({
       if (openingSeed.current === seed) return;
       openingSeed.current = seed;
       setHistoryOpen(false);
-      const waiting = tabs.find((tab) => requests.has(tab.id));
+      const waiting = tabs.find((tab) => tab.id === requests.get(workspaceId ?? ''));
       if (waiting) onShow(waiting, false);
       else if (target && shownBlank && !prompt.trim()) takeRequest(target.id);
       else
