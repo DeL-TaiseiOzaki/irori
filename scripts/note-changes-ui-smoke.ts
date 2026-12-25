@@ -1,5 +1,5 @@
 import { _electron as electron, expect, type Locator } from '@playwright/test';
-import { mkdtemp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FileService } from '../src/host/files';
@@ -19,6 +19,9 @@ await writeFile(path.join(root, 'other.md'), '# Other note\n');
 await writeFile(path.join(root, 'third.md'), '# Third note\n');
 const lost = path.join(root, 'lost.md');
 await writeFile(lost, '# Lost note\n');
+const locked = path.join(root, 'locked.md');
+await writeFile(locked, '# Locked note\n\n```js\nconst a = 1;\n```\n');
+await chmod(locked, 0o444);
 const agentNote = path.join(root, 'agent.md');
 await writeFile(
   agentNote,
@@ -512,6 +515,24 @@ try {
   await gone().getByRole('button', { name: '編集を破棄して閉じる', exact: true }).click();
   await expect(page.locator('.ProseMirror')).toHaveCount(0);
   expect(await files.readDraft({ scopeId: space.scopeId, path: 'lost.md' })).toBeUndefined();
+  // A protected note that may be written again, or no longer, says so as it is chosen again
+  // and takes words, in its code too, in the editor it has.
+  await open('locked');
+  const state = page.locator('.stage-actions .save-state');
+  await expect(state).toHaveText('読み取り専用');
+  const same = await page.locator('.ProseMirror').elementHandle();
+  await chmod(locked, 0o644);
+  await open('locked');
+  await expect(state).toHaveText('保存済み');
+  await page.locator('.milkdown-code-block .cm-line').click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' // unlocked');
+  await expect.poll(() => readFile(locked, 'utf8')).toContain('const a = 1; // unlocked\n');
+  await expect(state).toHaveText('保存済み');
+  await chmod(locked, 0o444);
+  await open('locked');
+  await expect(state).toHaveText('読み取り専用');
+  expect(await same!.evaluate((element) => element.isConnected)).toBe(true);
   await open('third');
   await page
     .locator('.ProseMirror')
@@ -527,7 +548,7 @@ try {
     '# Changed on disk locally + New from disk before meanwhile and closed\n',
   );
   console.log(
-    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, a slow save shown as saving, a save error cleared by the next save, a conflict shown once, its merge button pressed twice without overwriting, every way out of it refused in words, the note back on show from the home and irori mode, words typed during the save before a restore, a restored draft still in conflict after a restart, a note followed where another program moved it, the words of a deleted one kept over a restart, saved again and given up, and the last edit saved when the window closes.',
+    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, a slow save shown as saving, a save error cleared by the next save, a conflict shown once, its merge button pressed twice without overwriting, every way out of it refused in words, the note back on show from the home and irori mode, words typed during the save before a restore, a restored draft still in conflict after a restart, a note followed where another program moved it, the words of a deleted one kept over a restart, saved again and given up, a protected note written in once it may be, and the last edit saved when the window closes.',
   );
 } finally {
   if (!closed) await app.close();

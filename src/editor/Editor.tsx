@@ -252,6 +252,10 @@ const lineBreaks = (text: string) => {
   const lineBreak = lineBreakOf(text);
   return lineBreak ? EditorState.lineSeparator.of(lineBreak) : [];
 };
+const writableSource = (writable: boolean) => [
+  EditorState.readOnly.of(!writable),
+  EditorView.editable.of(writable),
+];
 
 /** The find bar's occurrences in the rich view, and which is current (-1 for none). */
 interface RichFind {
@@ -395,6 +399,10 @@ export function Editor({
   const source = useRef<EditorView | null>(null);
   const assistanceConfig = useRef(new Compartment());
   const languageConfig = useRef(new Compartment());
+  const writableConfig = useRef(new Compartment());
+  const locked = useRef(readOnly);
+  locked.current = readOnly;
+  const locking = useRef<(readOnly: boolean) => void>(() => {});
   const assistanceEnabled = useRef(assistance);
   assistanceEnabled.current = assistance;
   const codeBlocks = useRef(new Set<EditorView>());
@@ -626,8 +634,7 @@ export function Editor({
         state: EditorState.create({
           doc: initial.current,
           extensions: [
-            EditorState.readOnly.of(readOnly),
-            EditorView.editable.of(!readOnly),
+            writableConfig.current.of(writableSource(!locked.current)),
             endings.of(lineBreaks(initial.current)),
             sourceTheme,
             gutter({
@@ -787,6 +794,10 @@ export function Editor({
         },
       };
       foundChanged.current();
+      locking.current = (readOnly) =>
+        view.dispatch({
+          effects: writableConfig.current.reconfigure(writableSource(!readOnly)),
+        });
       if (navigation.current.searchTarget) {
         cancelRestore();
         if (scroller) scroller.scrollTop = 0;
@@ -814,6 +825,7 @@ export function Editor({
         revealing.current = () => false;
         reaching.current = () => false;
         finding.current = noFinder;
+        locking.current = () => {};
         view.destroy();
       };
     }
@@ -918,7 +930,7 @@ export function Editor({
       .addFeature(imageBlock, {
         onUpload: async (file) => {
           try {
-            if (readOnly)
+            if (locked.current)
               throw Error(t('このノートは読み取り専用です。', 'This note is read-only.'));
             const upload = uploading.current;
             if (!upload)
@@ -1079,7 +1091,24 @@ export function Editor({
               HTMLElement.prototype.focus.call(dom, { preventScroll: true, ...options });
           });
           ready = true;
-          crepe.setReadonly(readOnly);
+          crepe.setReadonly(locked.current);
+          locking.current = (readOnly) => {
+            if (readOnly === crepe.readonly) return;
+            crepe.setReadonly(readOnly);
+            if (readOnly) return;
+            // Code and image blocks drawn while the note could not be written stay locked
+            // until they are drawn again, as views with new constructors are.
+            crepe.editor.action((ctx) => {
+              const view = ctx.get(editorViewCtx);
+              const focused = element.contains(document.activeElement);
+              const draw = Object.entries(view.props.nodeViews ?? {}).map(
+                ([name, make]) =>
+                  [name, (...block: Parameters<typeof make>) => make(...block)] as const,
+              );
+              view.setProps({ nodeViews: Object.fromEntries(draw) });
+              if (focused && !element.contains(document.activeElement)) view.focus();
+            });
+          };
           // A passage the person goes to: the editor takes the focus first, so the page
           // shows the selection, and the passage comes to the middle of the page as the
           // find bar brings an occurrence.
@@ -1380,6 +1409,7 @@ export function Editor({
       selecting.current = () => undefined;
       revealing.current = () => false;
       finding.current = noFinder;
+      locking.current = () => {};
       paintCodeBlocks.current = () => {};
       codeBlocks.current.clear();
       const wasReady = ready;
@@ -1389,7 +1419,9 @@ export function Editor({
       setZoomed(undefined);
       if (wasReady) void crepe.destroy();
     };
-  }, [mode, readOnly]);
+  }, [mode]);
+  // A note that may be written now, or no longer, keeps its editor and the place in it.
+  useEffect(() => locking.current(readOnly), [readOnly]);
   useEffect(() => {
     const views = source.current ? [source.current] : [...codeBlocks.current];
     for (const view of views)
@@ -1417,7 +1449,7 @@ export function Editor({
     return () => {
       current = false;
     };
-  }, [filename, mode, readOnly]);
+  }, [filename, mode]);
   return (
     <>
       {imageErrors.length > 0 && (

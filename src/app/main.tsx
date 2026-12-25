@@ -2062,7 +2062,8 @@ function App() {
       if (generation !== reconciliation.current || organizing.current || !doc || !isOnShow(now.doc))
         return;
       clearNoteError('read');
-      if (disk.hash !== (external ?? doc).hash) {
+      const seenAs = external ?? doc;
+      if (disk.hash !== seenAs.hash || !disk.readOnly !== !seenAs.readOnly) {
         // An empty file is most likely one being written, and a change around the text an
         // IME holds open would break it off: the version is read again a moment later.
         if ((!disk.text && disk.hash !== seen) || composing()) {
