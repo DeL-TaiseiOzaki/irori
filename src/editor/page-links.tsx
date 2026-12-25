@@ -12,6 +12,7 @@ import { linkTo, resolveNoteLink } from '../domain/note-links';
 import { pageName, pageToBe, pickPages } from '../domain/note-pages';
 import { wikiMention, type Mentions } from './page-mentions';
 import { flushSelection } from './flush-selection';
+import { holdRange } from './held-range';
 import { suggestions, type Suggestion } from './suggest';
 
 /*
@@ -77,10 +78,10 @@ export const pagePicker = (mentions: () => Mentions | undefined) =>
     },
   });
 
-/** A small card at a place in the text, gone with Escape, a press elsewhere or an edit. */
+/** A small card at a place in the text, gone with Escape or a press elsewhere. */
 function card(
   view: EditorView,
-  at: number,
+  where: () => number | undefined,
   className: string,
   content: (close: (refocus?: boolean) => void) => ReactNode,
   closed: () => void = () => {},
@@ -110,7 +111,8 @@ function card(
   };
   // Below the place, or above it where the window has more room there; never past an edge.
   const place = () => {
-    if (!open || view.isDestroyed || at > view.state.doc.content.size) return;
+    const at = open && !view.isDestroyed ? where() : undefined;
+    if (at === undefined || at > view.state.doc.content.size) return;
     const anchor = view.coordsAtPos(at);
     const up = innerHeight - anchor.bottom - 14 < host.offsetHeight && anchor.top > innerHeight / 2;
     host.style.left = `${Math.max(8, Math.min(anchor.left - 8, innerWidth - host.offsetWidth - 8))}px`;
@@ -234,9 +236,10 @@ export const linkBox = (mentions: () => Mentions | undefined) => (ctx: Ctx) => {
       ctx.update(linkTooltipState.key, (state) => ({ ...state, mode }));
     // The editor's own hover card stands aside meanwhile.
     mode('edit');
-    const box = card(
+    const held = holdRange(view, from, to);
+    card(
       view,
-      from,
+      () => held.now()?.from,
       'link-box',
       (close) => (
         <LinkBox
@@ -244,10 +247,11 @@ export const linkBox = (mentions: () => Mentions | undefined) => (ctx: Ctx) => {
           value={value}
           close={() => close(true)}
           apply={(href, name) => {
-            const stale = box.stale();
+            const now = held.now();
             close(true);
             const safe = sanitizeLinkHref(href);
-            if (stale || !safe) return;
+            if (!now || !safe) return;
+            const { from, to } = now;
             if (from === to) return insertLink(view, from, to, name, safe);
             const type = linkSchemaOf(view);
             view.dispatch(
@@ -258,7 +262,10 @@ export const linkBox = (mentions: () => Mentions | undefined) => (ctx: Ctx) => {
           }}
         />
       ),
-      () => mode('preview'),
+      () => {
+        held.release();
+        mode('preview');
+      },
     );
   };
   ctx.update(linkTooltipAPI.key, (api) => ({
@@ -302,26 +309,31 @@ export const missingPages = ({
   const offer = (view: EditorView, at: number, path: string, focus: boolean) => {
     shown?.close();
     const name = pageName({ path });
-    shown = card(view, at, 'link-offer', (close) => (
-      <button
-        type="button"
-        autoFocus={focus}
-        aria-label={t(`${name} を作成`, `Create ${name}`)}
-        title={path}
-        onClick={() => {
-          close();
-          create(path);
-        }}
-        onKeyDown={(event) => {
-          if (event.key !== 'Escape' && event.key !== 'Tab') return;
-          event.preventDefault();
-          close(true);
-        }}
-      >
-        <Icon name="plus" size={14} />
-        {t('作成', 'Create')}
-      </button>
-    ));
+    shown = card(
+      view,
+      () => at,
+      'link-offer',
+      (close) => (
+        <button
+          type="button"
+          autoFocus={focus}
+          aria-label={t(`${name} を作成`, `Create ${name}`)}
+          title={path}
+          onClick={() => {
+            close();
+            create(path);
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape' && event.key !== 'Tab') return;
+            event.preventDefault();
+            close(true);
+          }}
+        >
+          <Icon name="plus" size={14} />
+          {t('作成', 'Create')}
+        </button>
+      ),
+    );
   };
   /**
    * Goes where the link at `at` leads, or offers the note that is not there; without

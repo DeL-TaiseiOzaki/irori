@@ -11,6 +11,10 @@
   border-radius: var(--radius-element);
   box-shadow: 0 0 0 1px var(--rule);
 }
+/* A block dragged over a page is the note's to drop. */
+[data-dragging='true'] .page-block iframe {
+  pointer-events: none;
+}
 /* A page that is not there is one quiet line, with nothing to press. */
 .page-block .html-frame:has(.html-frame-quiet[title]) {
   height: 40px !important;

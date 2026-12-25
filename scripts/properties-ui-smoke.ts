@@ -274,6 +274,20 @@ try {
   await expect
     .poll(() => onDisk('proposal.md'), { timeout: 10000 })
     .toContain('sensitivity: internal\n---\n');
+  // A save meanwhile, which stamps the page, leaves the cursor where the person writes.
+  await raw.evaluate((field: HTMLTextAreaElement) => {
+    const at = field.value.indexOf('keep me') + 'keep me'.length;
+    field.setSelectionRange(at, at);
+  });
+  await raw.pressSequentially(' t');
+  await expect.poll(() => onDisk('proposal.md'), { timeout: 10000 }).toContain('x-team: keep me t');
+  await page.waitForTimeout(500);
+  await raw.pressSequentially('oo');
+  await expect
+    .poll(() => onDisk('proposal.md'), { timeout: 10000 })
+    .toContain('x-team: keep me too');
+  for (let left = 4; left; left--) await raw.press('Backspace');
+  await expect.poll(() => onDisk('proposal.md'), { timeout: 10000 }).toContain('x-team: keep me\n');
   await properties.getByRole('button', { name: 'プロパティで編集' }).click();
   await expect(properties.getByLabel('公開範囲', { exact: true })).toHaveValue('internal');
 

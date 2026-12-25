@@ -29,8 +29,9 @@ opening a note must change none of its bytes.
    opens Turn into, Duplicate, Move up, Move down and Delete. `Alt+↑/↓`,
    `Ctrl/⌘+D` and `Ctrl/⌘+/` do the same from the keyboard.
 6. **Writing goes on below a block just added**, and words never take the place of
-   a selected block; only deleting it does. A dragged block never lands in a
-   table, which it would cut in two.
+   a selected block; only deleting it does. A dragged block lands where the line
+   is, never inside a table or code. One press in a table's cell puts the cursor
+   in its words.
 7. **A selected block wears one soft wash.** A web page, which a wash cannot lie
    over, wears a ring.
 8. **A web page in a note is the page**, drawn by the frame replies use (no

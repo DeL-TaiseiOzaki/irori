@@ -561,8 +561,6 @@ try {
   // Text of several lines goes into the cell it is pasted into, and typing goes on after it.
   const endOf = async (cell: string) => {
     await editor.locator('th, td').getByText(cell, { exact: true }).click();
-    // The first click on a cell selects what it holds.
-    await expect(editor.locator('.ProseMirror-selectednode')).toHaveText(cell);
     await page.keyboard.press('End');
     await expect(editor.locator('.ProseMirror-selectednode')).toHaveCount(0);
   };
@@ -721,6 +719,28 @@ try {
     .poll(() => readFile(orderFile, 'utf8'))
     .toBe(after.replace('\n\nMoved', '').replace('Before', '$&\n\nMoved'));
 
+  // Over the table itself it lands where the line is, as over any other block.
+  const cells = editor.locator('.milkdown-table-block');
+  await moved.hover();
+  const held = (await page
+    .getByRole('button', { name: 'ブロックのメニュー', exact: true })
+    .boundingBox())!;
+  const rows = (await cells.locator('tr').last().boundingBox())!;
+  await page.mouse.move(held.x + held.width / 2, held.y + held.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(rows.x + 40, rows.y, { steps: 4 });
+  await page.mouse.move(rows.x + 40, rows.y + rows.height - 6, { steps: 4 });
+  await expect(page.locator('.crepe-drop-cursor')).toBeVisible();
+  await page.mouse.up();
+  await expect.poll(() => readFile(orderFile, 'utf8')).toBe(after);
+
+  // One press in a cell puts the cursor there: what is typed joins the cell's words.
+  await editor.getByText('Then', { exact: true }).click();
+  await cells.locator('td', { hasText: '4' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('5');
+  await expect.poll(() => readFile(orderFile, 'utf8')).toContain('| 3 | 45 |');
+
   expect(errors).toEqual([]);
   await writeFile(
     'test-results/markdown-ui-smoke.json',
@@ -746,7 +766,8 @@ try {
           'both parts of the block handle are on a narrow page, beside their block',
           'callouts, toggles, formulas and highlights drawn; folding writes nothing',
           'writing goes on below a formula and a web page just added',
-          'a block dragged past a table lands beside it',
+          'a block dragged past or over a table lands where the line is, never in it',
+          'one press in a table cell puts the cursor in its words',
           'the block menu and its keys, `/` and `:` each change only their own lines',
         ],
         errors,

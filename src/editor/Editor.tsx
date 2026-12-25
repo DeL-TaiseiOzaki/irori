@@ -116,6 +116,8 @@ import './blocks.css';
 import './page-links.css';
 import { shortcut } from '../app/shortcuts';
 import { dropLineIn } from './drop-line';
+import { heldRanges } from './held-range';
+import { tablePress } from './table-press';
 import { linkBox, missingPages, pagePicker } from './page-links';
 // CodeMirror ships a light-only default theme. Expressing the source editor in
 // design tokens instead lets one definition follow the document theme, so the
@@ -1117,6 +1119,8 @@ export function Editor({
       .use(block)
       // Its keys are asked before the lists' and the text's.
       .use(blockKeys)
+      .use(heldRanges)
+      .use(tablePress)
       .use(taskTyping)
       .use(pieceTyping)
       .use($prose(ownUndo))

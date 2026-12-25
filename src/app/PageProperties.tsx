@@ -1,7 +1,9 @@
 import {
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type KeyboardEvent,
   type ReactNode,
@@ -9,6 +11,7 @@ import {
 } from 'react';
 import { t } from '../domain/i18n';
 import { errorText } from './ErrorMessage';
+import { mergeTexts } from '../domain/merge-text';
 import {
   isEmptyValue,
   localTimestamp,
@@ -153,6 +156,62 @@ function Stamp({ value }: { value: Stamped }) {
       {producer && <Icon name="agent" size={12} />}
       {[name, at].filter(Boolean).join(' · ')}
     </span>
+  );
+}
+
+/** Puts `text` into the field where it differs: the cursor stays by the words it was at. */
+function bringTo(field: HTMLTextAreaElement, text: string) {
+  const old = field.value;
+  if (old === text) return;
+  const least = Math.min(old.length, text.length);
+  let start = 0;
+  while (start < least && old[start] === text[start]) start++;
+  let end = 0;
+  while (end < least - start && old.at(-1 - end) === text.at(-1 - end)) end++;
+  field.setRangeText(text.slice(start, text.length - end), start, old.length - end, 'preserve');
+}
+
+/**
+ * The frontmatter as its text. What a save or another program puts into it meanwhile joins
+ * what is written here, once an input method has ended what it holds open.
+ */
+function RawProperties({
+  yaml,
+  readOnly,
+  onChange,
+}: {
+  yaml: string;
+  readOnly: boolean;
+  onChange: (yaml: string) => void;
+}) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  const [first] = useState(yaml);
+  /** What was there when the input method began. */
+  const began = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    if (began.current === undefined) bringTo(field.current!, yaml);
+  }, [yaml]);
+  const write = () => {
+    const mine = field.current!.value;
+    const base = began.current ?? yaml;
+    began.current = undefined;
+    const both = mergeTexts(`${base}\n`, `${mine}\n`, `${yaml}\n`)?.slice(0, -1) ?? mine;
+    bringTo(field.current!, both);
+    onChange(both);
+  };
+  return (
+    <textarea
+      ref={field}
+      className="properties-raw"
+      aria-label={t('frontmatter（YAML）', 'Frontmatter (YAML)')}
+      spellCheck={false}
+      readOnly={readOnly}
+      defaultValue={first}
+      rows={Math.min(24, Math.max(4, yaml.split('\n').length + 1))}
+      onCompositionStart={() => (began.current = yaml)}
+      onCompositionEnd={write}
+      onChange={() => began.current === undefined && write()}
+    />
   );
 }
 
@@ -463,15 +522,7 @@ export function PageProperties({
       {!bare && !shut && (
         <>
           {showRaw ? (
-            <textarea
-              className="properties-raw"
-              aria-label={t('frontmatter（YAML）', 'Frontmatter (YAML)')}
-              spellCheck={false}
-              readOnly={readOnly}
-              value={yaml}
-              rows={Math.min(24, Math.max(4, yaml.split('\n').length + 1))}
-              onChange={(event) => onChange(event.target.value)}
-            />
+            <RawProperties yaml={yaml} readOnly={readOnly} onChange={onChange} />
           ) : (
             <dl className="properties-rows">
               {rowKeys.map((key) => {

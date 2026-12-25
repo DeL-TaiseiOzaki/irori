@@ -15,6 +15,7 @@ import { t } from '../domain/i18n';
 import { ReplyMath } from '../app/reply/ReplyMath';
 import { goOn } from './block-commands';
 import { flushSelection } from './flush-selection';
+import { holdRange } from './held-range';
 import { mathBlock } from './math-node';
 
 /*
@@ -145,8 +146,10 @@ function openBox(view: EditorView, pos: number) {
   host.setAttribute('aria-label', t('数式', 'Formula'));
   view.dom.parentElement!.append(host);
   host.showPopover();
+  const held = holdRange(view, pos, pos + 1);
   const place = () => {
-    const at = (view.nodeDOM(pos) as HTMLElement | null)?.getBoundingClientRect();
+    const now = held.now();
+    const at = now && (view.nodeDOM(now.from) as HTMLElement | null)?.getBoundingClientRect();
     if (!at) return;
     const below = at.bottom + 4;
     const fits = below + host.offsetHeight <= window.innerHeight - 8;
@@ -165,9 +168,11 @@ function openBox(view: EditorView, pos: number) {
       root.unmount();
       host.remove();
     });
+    const pos = held.now()?.from;
+    held.release();
     const { state } = view;
-    // Another version may have come in meanwhile.
-    if (view.isDestroyed || String(state.doc.nodeAt(pos)?.attrs.value) !== value) return;
+    // Another version may have taken the formula away meanwhile.
+    if (pos === undefined || !inlineAt(state, pos)) return;
     const inTable = !!state.doc.resolve(pos).node(-1).type.spec.tableRole;
     const next = inlineFormula(tex, inTable);
     const tr = state.tr;
