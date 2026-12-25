@@ -177,15 +177,10 @@
   display: inline-block;
   cursor: pointer;
 }
-.document-editor .math-drawn.ProseMirror-selectednode {
-  border-radius: var(--radius-inner);
-  background: var(--stage-3);
-  outline: none;
-}
 .document-editor code.reply-math-source,
 .math-box code.reply-math-source {
   background: transparent;
-  color: var(--danger-tx);
+  color: var(--danger);
 }
 .document-editor .math-block {
   position: relative;
@@ -205,12 +200,8 @@
   margin: 0;
 }
 .document-editor .math-preview:hover,
-.document-editor .math-block.editing > .math-preview,
-.document-editor .math-block.ProseMirror-selectednode > .math-preview {
-  background: var(--stage-3);
-}
-.document-editor .math-block.ProseMirror-selectednode {
-  outline: none;
+.document-editor .math-block.editing > .math-preview {
+  background: var(--stage-2);
 }
 .document-editor .math-empty {
   color: var(--ink-3);
@@ -338,4 +329,48 @@
 .document-editor .milkdown .milkdown-table-block th {
   background: var(--stage-2);
   text-align: left;
+}
+
+/*
+ * What is selected as a block wears one soft wash over its own ground, its words as
+ * they are. A block that draws a ring instead (a page) has the ring alone.
+ */
+.document-editor .milkdown .ProseMirror {
+  --select-wash: color-mix(in srgb, var(--hue-blue-ink) 12%, transparent);
+}
+.document-editor
+  .milkdown
+  .ProseMirror
+  .ProseMirror-selectednode:not(.callout, .milkdown-code-block) {
+  background-color: transparent;
+}
+.document-editor .milkdown .ProseMirror .ProseMirror-selectednode th,
+.document-editor
+  .milkdown
+  .ProseMirror
+  .milkdown-code-block.selected
+  :is(.cm-editor, .cm-gutters, .cm-activeLine, .cm-activeLineGutter) {
+  background: transparent;
+}
+.document-editor .milkdown .ProseMirror hr.ProseMirror-selectednode {
+  background-color: color-mix(in srgb, var(--crepe-color-outline), transparent 80%);
+}
+.document-editor
+  .milkdown
+  .ProseMirror
+  :is(.ProseMirror-selectednode, .milkdown-code-block.selected):not(
+    .page-block,
+    .milkdown-image-block
+  ) {
+  border-radius: var(--radius-element);
+  outline: none;
+  /* A little past the block too, so its words do not touch the wash's edge. */
+  box-shadow:
+    inset 0 0 0 100vmax var(--select-wash),
+    0 0 0 4px var(--select-wash);
+}
+.document-editor .milkdown .milkdown-image-block.selected > .image-wrapper::before,
+.document-editor .milkdown .milkdown-image-block.selected > .image-edit::before {
+  border-radius: var(--radius-element);
+  background: var(--select-wash);
 }

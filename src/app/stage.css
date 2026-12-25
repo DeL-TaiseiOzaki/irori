@@ -1130,10 +1130,6 @@ button.comment-quote:hover {
 .document-editor [data-irori-inline]:hover {
   background: var(--stage-2);
 }
-.document-editor [data-irori-inline].ProseMirror-selectednode {
-  outline: none;
-  background: var(--crepe-color-selected);
-}
 /* A quote is a thin rule beside its text. */
 .document-editor .milkdown .ProseMirror blockquote:not(.callout) {
   padding-left: 18px;
