@@ -21,6 +21,8 @@ export const draftKey = z.discriminatedUnion('kind', [
       column: z.string().min(1).max(64).optional(),
     })
     .strict(),
+  // What is typed in one owner's Schema forms and not yet in its files (ADR 107).
+  z.object({ scopeId: z.uuid(), kind: z.literal('schema') }).strict(),
   z
     .object({
       scopeId: z.uuid(),
@@ -47,6 +49,7 @@ export const draftKey = z.discriminatedUnion('kind', [
 export type DraftKey =
   | { scopeId: string; kind: 'composer'; agent: AgentId; column?: number }
   | { scopeId: string; kind: 'irori-composer'; workspace: string; column?: string }
+  | { scopeId: string; kind: 'schema' }
   | { scopeId: string; kind: 'git-commit'; repository?: string }
   | { scopeId: string; kind: 'git-review'; repository?: string }
   | { scopeId: string; kind: 'git-resolution'; path: string };

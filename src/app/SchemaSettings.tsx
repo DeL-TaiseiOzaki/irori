@@ -41,6 +41,7 @@ import { Crumbs } from './NoteBar';
 import { StageView } from './StageView';
 import { useAction } from './useAction';
 import { useResource } from './useResource';
+import { useSchemaDrafts, type SchemaDrafts, type SchemaWords } from './schema-drafts';
 import { Button } from './controls';
 import './schema-settings.css';
 
@@ -119,6 +120,22 @@ const keptIn = (file: string) => {
   return root && root !== skillsRoot ? root.split('/')[0] : undefined;
 };
 
+/** What names an item's form, for its draft; a hook is the hook, not its place in the list. */
+const formOf = (kind: SchemaKind, key = '') => `${kind}:${key}`;
+const hookForm = (hook?: HookEntry) => formOf('hook', hook ? JSON.stringify(hook) : '');
+/** The file of a skill package, or with no name a new one. */
+const attachmentForm = (folder: string, file = '') => `file:${folder}/${file}`;
+
+/** On what has words that are not in its file. */
+function DraftDot() {
+  const label = t('下書き', 'Draft');
+  return (
+    <span className="draft-dot" title={label}>
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
 /** The Schema section as settings: what the agent reads, grouped by what it is. */
 export function SchemaList({
   scopeId,
@@ -141,6 +158,7 @@ export function SchemaList({
   const data = useResource(() => loadSchema(scopeId), [scopeId], {
     refresh: revision,
   });
+  const drafts = useSchemaDrafts(scopeId);
   if (!data.data)
     return data.error ? (
       <small className="tree-error" role="alert">
@@ -264,6 +282,7 @@ export function SchemaList({
               onClick={() => onSelect({ kind: group.kind })}
             >
               <Icon name="plus" size={13} />
+              {drafts.has(group.kind === 'hook' ? hookForm() : formOf(group.kind)) && <DraftDot />}
             </button>
           </div>
           {group.error && (
@@ -298,6 +317,12 @@ export function SchemaList({
               >
                 <Icon name={kinds[group.kind].icon} size={15} className="tree-icon" />
                 <span className="filename">{item.label}</span>
+                {!item.file &&
+                  drafts.has(
+                    group.kind === 'hook'
+                      ? hookForm(hooks[Number(item.key)])
+                      : formOf(group.kind, item.key),
+                  ) && <DraftDot />}
                 {item.badge && <span className="badge">{item.badge}</span>}
               </button>
             );
@@ -459,6 +484,7 @@ export function SchemaEditor({
   });
   const action = useAction();
   const { busy, error, setError } = action;
+  const drafts = useSchemaDrafts(scopeId);
   const [notice, setNotice] = useState('');
   const [deleting, setDeleting] = useState<{
     what: string;
@@ -495,6 +521,7 @@ export function SchemaEditor({
     common,
     target,
     data: data.data,
+    drafts,
     disabled: locked || busy,
     run,
     onSelect,
@@ -529,7 +556,17 @@ export function SchemaEditor({
             {t('変更できません', 'Locked during Git or connection work')}
           </p>
         )}
-        {!data.data ? (
+        {drafts.error && (
+          <p className="error" role="alert">
+            {drafts.error}{' '}
+            <Button
+              type="button"
+              label={t('再試行', 'Retry')}
+              onClick={() => void drafts.retry()}
+            />
+          </p>
+        )}
+        {!data.data || !drafts.ready ? (
           <p className={data.error ? 'error' : 'hint'} role={data.error ? 'alert' : undefined}>
             {data.error ?? t('読み込み中…', 'Loading…')}
           </p>
@@ -576,6 +613,8 @@ type FormProps = {
   common?: boolean;
   target: SchemaTarget;
   data: SchemaData;
+  /** What is typed in this owner's forms and not yet in its files. */
+  drafts: SchemaDrafts;
   disabled: boolean;
   /** `refused` says a refusal at the field it is about, or leaves it to the page's foot. */
   run: (action: () => Promise<string | void>, refused?: (text: string) => boolean) => Promise<void>;
@@ -585,10 +624,41 @@ type FormProps = {
 
 const saved = () => t('保存しました。', 'Saved.');
 
+/**
+ * A form's words over what its file holds (`file`): what differs is kept as a draft, what
+ * does not is forgotten. `base` is the version of the file as read; words written on another
+ * are saved over that one only, so a file changed meanwhile is never overwritten.
+ */
+function useWords<File extends Record<string, string>>(
+  drafts: SchemaDrafts,
+  form: string,
+  file: File,
+  base?: string,
+) {
+  const words = drafts.of(form);
+  const values: Record<string, string> = { ...file };
+  for (const field in file) values[field] = words?.[field] ?? file[field];
+  const differs = (next: Record<string, string>) =>
+    Object.keys(file).some((field) => next[field] !== file[field]);
+  return {
+    values: values as File,
+    changed: differs(values),
+    /** The version the words were written on: what a save expects. */
+    base: (differs(values) && words?.base) || base,
+    set(patch: Partial<File>) {
+      const next = { ...values, ...patch } as SchemaWords;
+      const on = words ? words.base : base;
+      drafts.keep(form, differs(next as File) ? { ...next, base: on } : undefined);
+    },
+    forget: () => drafts.keep(form),
+  };
+}
+
 /** Reads one file for a form; a missing key means a new file, which starts empty. */
 function useSettingFile(scopeId: string, path?: string) {
   const [doc, setDoc] = useState<Document | null>();
   const [error, setError] = useState('');
+  const [reads, setReads] = useState(0);
   useEffect(() => {
     if (!path) return setDoc(null);
     let live = true;
@@ -599,9 +669,26 @@ function useSettingFile(scopeId: string, path?: string) {
     return () => {
       live = false;
     };
-  }, [scopeId, path]);
-  return { doc, setDoc, error };
+  }, [scopeId, path, reads]);
+  return { doc, setDoc, error, reload: () => setReads((count) => count + 1) };
 }
+
+/** Gives up what was typed, for what the file holds. */
+function RevertButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="md"
+      label={t('元に戻す', 'Revert')}
+      disabled={disabled}
+      onClick={onClick}
+    />
+  );
+}
+
+const changedMeanwhile = () =>
+  Error(t('CONFLICT: ファイルが変更されています。', 'CONFLICT: The file has changed.'));
 
 function Loading({ error }: { error: string }) {
   return (
@@ -636,20 +723,26 @@ function InstructionsForm({
   common,
   target,
   data,
+  drafts,
   disabled,
   run,
   onSelect,
   onDelete,
 }: FormProps) {
-  const { doc, setDoc, error } = useSettingFile(scopeId, target.key);
-  const [text, setText] = useState<string>();
+  const { doc, setDoc, error, reload } = useSettingFile(scopeId, target.key);
   const choices = [
     ...(data.settings.instructions.includes(instructionsFile) ? [] : ['']),
     ...data.settings.folders,
   ];
-  const [folder, setFolder] = useState(choices[0] ?? '');
+  const words = useWords(
+    drafts,
+    formOf('instructions', target.key),
+    { text: doc?.text ?? '', folder: choices[0] ?? '' },
+    doc?.hash,
+  );
   if (doc === undefined) return <Loading error={error} />;
-  const value = text ?? doc?.text ?? '';
+  const value = words.values.text;
+  const folder = choices.includes(words.values.folder) ? words.values.folder : (choices[0] ?? '');
   const where = target.key ?? (folder ? `${folder}/${instructionsFile}` : instructionsFile);
   return (
     <form
@@ -657,10 +750,15 @@ function InstructionsForm({
       onSubmit={(event) => {
         event.preventDefault();
         void run(async () => {
-          const next = await host.writeSchemaFile(scopeId, where, value, doc?.hash ?? null);
+          const next = await host.writeSchemaFile(
+            scopeId,
+            where,
+            value,
+            target.key ? words.base! : null,
+          );
+          words.forget();
           if (!target.key) return onSelect({ kind: 'instructions', key: where });
           setDoc(next);
-          setText(undefined);
           return saved();
         });
       }}
@@ -672,7 +770,7 @@ function InstructionsForm({
             aria-label={t('場所', 'Location')}
             value={folder}
             disabled={disabled || !choices.length}
-            onChange={(event) => setFolder(event.target.value)}
+            onChange={(event) => words.set({ folder: event.target.value })}
           >
             {choices.map((choice) => (
               <option key={choice} value={choice}>
@@ -700,9 +798,18 @@ function InstructionsForm({
         labelHidden
         value={value}
         disabled={disabled}
-        onChange={setText}
+        onChange={(text) => words.set({ text })}
       />
       <Actions>
+        {words.changed && (
+          <RevertButton
+            disabled={disabled}
+            onClick={() => {
+              words.forget();
+              reload();
+            }}
+          />
+        )}
         {/* The irori agent's AGENTS.md marks its folder as set up, so it stays. */}
         {target.key && space && (
           <DeleteButton
@@ -710,6 +817,7 @@ function InstructionsForm({
             onClick={() =>
               onDelete(t('指示', 'the instructions'), target.key!, async () => {
                 await host.writeSchemaFile(scopeId, target.key!, null, doc!.hash);
+                words.forget();
                 onSelect(undefined);
               })
             }
@@ -722,7 +830,7 @@ function InstructionsForm({
           label={target.key ? t('保存', 'Save') : t('作成', 'Create')}
           icon={<Icon name="check" size={14} />}
           disabled={
-            disabled || (!!target.key && text === undefined) || (!target.key && !choices.length)
+            disabled || (!!target.key && !words.changed) || (!target.key && !choices.length)
           }
         />
       </Actions>
@@ -730,10 +838,15 @@ function InstructionsForm({
   );
 }
 
-function RuleForm({ scopeId, target, data, disabled, run, onSelect, onDelete }: FormProps) {
-  const { doc, setDoc, error } = useSettingFile(scopeId, target.key);
-  const [text, setText] = useState<string>();
-  const [name, setName] = useState(baseName(target.key ?? ''));
+function RuleForm({ scopeId, target, data, drafts, disabled, run, onSelect, onDelete }: FormProps) {
+  const { doc, setDoc, error, reload } = useSettingFile(scopeId, target.key);
+  const words = useWords(
+    drafts,
+    formOf('rule', target.key),
+    { name: baseName(target.key ?? ''), text: doc?.text ?? '' },
+    doc?.hash,
+  );
+  const { name, text: value } = words.values;
   const filename = /\.md$/i.test(name.trim()) ? name.trim() : `${name.trim()}.md`;
   // A rule stays in the rule folder it is in; a new one goes where irori writes them.
   const where = `${target.key ? parentPath(target.key) : rulesRoot}/${filename}`;
@@ -746,7 +859,6 @@ function RuleForm({ scopeId, target, data, disabled, run, onSelect, onDelete }: 
     { busy: disabled },
   );
   if (doc === undefined) return <Loading error={error} />;
-  const value = text ?? doc?.text ?? '';
   const renamed = !!target.key && filename !== baseName(target.key);
   const nameCheck = fields.check('name');
   return (
@@ -758,12 +870,16 @@ function RuleForm({ scopeId, target, data, disabled, run, onSelect, onDelete }: 
         void run(
           async () => {
             if (!target.key || renamed) {
+              // Nothing is written under the new name over a file that changed meanwhile.
+              if (target.key && words.base !== doc!.hash) throw changedMeanwhile();
               await host.writeSchemaFile(scopeId, where, value, null);
               if (target.key) await host.writeSchemaFile(scopeId, target.key, null, doc!.hash);
+              words.forget();
               return onSelect({ kind: 'rule', key: where });
             }
-            setDoc(await host.writeSchemaFile(scopeId, where, value, doc!.hash));
-            setText(undefined);
+            const next = await host.writeSchemaFile(scopeId, where, value, words.base!);
+            words.forget();
+            setDoc(next);
             return saved();
           },
           (text) => text === fileExists() && fields.refuse('name', text),
@@ -778,7 +894,7 @@ function RuleForm({ scopeId, target, data, disabled, run, onSelect, onDelete }: 
           spellCheck={false}
           disabled={disabled}
           placeholder="writing-style.md"
-          onChange={(event) => setName(event.target.value)}
+          onChange={(event) => words.set({ name: event.target.value })}
           {...nameCheck.attributes}
         />
         {nameCheck.note}
@@ -788,15 +904,26 @@ function RuleForm({ scopeId, target, data, disabled, run, onSelect, onDelete }: 
         labelHidden
         value={value}
         disabled={disabled}
-        onChange={setText}
+        onChange={(text) => words.set({ text })}
       />
       <Actions>
+        {words.changed && (
+          <RevertButton
+            disabled={disabled}
+            onClick={() => {
+              words.forget();
+              fields.restart();
+              reload();
+            }}
+          />
+        )}
         {target.key && (
           <DeleteButton
             disabled={disabled}
             onClick={() =>
               onDelete(t('ルール', 'the rule'), target.key!, async () => {
                 await host.writeSchemaFile(scopeId, target.key!, null, doc!.hash);
+                words.forget();
                 onSelect(undefined);
               })
             }
@@ -808,19 +935,22 @@ function RuleForm({ scopeId, target, data, disabled, run, onSelect, onDelete }: 
           size="md"
           label={target.key ? t('保存', 'Save') : t('作成', 'Create')}
           icon={<Icon name="check" size={14} />}
-          disabled={disabled || (!!target.key && text === undefined && !renamed)}
+          disabled={disabled || (!!target.key && !words.changed)}
         />
       </Actions>
     </form>
   );
 }
 
-function HookForm({ scopeId, target, data, disabled, run, onSelect, onDelete }: FormProps) {
+function HookForm({ scopeId, target, data, drafts, disabled, run, onSelect, onDelete }: FormProps) {
   const index = target.key === undefined ? undefined : Number(target.key);
   const current = index === undefined ? undefined : data.hooks[index];
-  const [event, setEvent] = useState(current?.event ?? hookEvents[0]);
-  const [matcher, setMatcher] = useState(current?.matcher ?? '');
-  const [command, setCommand] = useState(current?.command ?? '');
+  const words = useWords(drafts, hookForm(current), {
+    event: current?.event ?? hookEvents[0],
+    matcher: current?.matcher ?? '',
+    command: current?.command ?? '',
+  });
+  const { event, matcher, command } = words.values;
   if (index !== undefined && !current) return <Loading error="" />;
   const editable = !current || current.type === 'command';
   const write = async (next: HookEntry[]) => {
@@ -859,6 +989,7 @@ function HookForm({ scopeId, target, data, disabled, run, onSelect, onDelete }: 
           if (index === undefined) next.push(entry);
           else next[index] = entry;
           await write(next);
+          words.forget();
           // A hook's place in the list follows its event, so the saved one is found again.
           const found = writeHooks(undefined, next);
           const at = readHooks(found).findIndex(
@@ -875,7 +1006,7 @@ function HookForm({ scopeId, target, data, disabled, run, onSelect, onDelete }: 
           aria-label={t('タイミング', 'Event')}
           value={event}
           disabled={disabled}
-          onChange={(change) => setEvent(change.target.value)}
+          onChange={(change) => words.set({ event: change.target.value })}
         >
           {[...new Set([...hookEvents, event])].map((name) => (
             <option key={name} value={name}>
@@ -891,7 +1022,7 @@ function HookForm({ scopeId, target, data, disabled, run, onSelect, onDelete }: 
           value={matcher}
           disabled={disabled}
           placeholder="Edit|Write"
-          onChange={(change) => setMatcher(change.target.value)}
+          onChange={(change) => words.set({ matcher: change.target.value })}
         />
       </label>
       {editable ? (
@@ -903,7 +1034,7 @@ function HookForm({ scopeId, target, data, disabled, run, onSelect, onDelete }: 
             value={command}
             disabled={disabled}
             placeholder="npm run format"
-            onChange={(change) => setCommand(change.target.value)}
+            onChange={(change) => words.set({ command: change.target.value })}
           />
         </label>
       ) : (
@@ -915,12 +1046,14 @@ function HookForm({ scopeId, target, data, disabled, run, onSelect, onDelete }: 
         </p>
       )}
       <Actions>
+        {words.changed && <RevertButton disabled={disabled} onClick={words.forget} />}
         {index !== undefined && (
           <DeleteButton
             disabled={disabled}
             onClick={() =>
               onDelete(t('フック', 'the hook'), hookLabel(current!), async () => {
                 await write(data.hooks.filter((_, position) => position !== index));
+                words.forget();
                 onSelect(undefined);
               })
             }
@@ -932,32 +1065,45 @@ function HookForm({ scopeId, target, data, disabled, run, onSelect, onDelete }: 
           size="md"
           label={index === undefined ? t('作成', 'Create') : t('保存', 'Save')}
           icon={<Icon name="check" size={14} />}
-          disabled={disabled || !editable || !command.trim()}
+          disabled={
+            disabled || !editable || !command.trim() || (index !== undefined && !words.changed)
+          }
         />
       </Actions>
     </form>
   );
 }
 
-function SkillForm({ scopeId, target, data, disabled, run, onSelect, onDelete }: FormProps) {
-  const { doc, setDoc, error } = useSettingFile(
+function SkillForm({
+  scopeId,
+  target,
+  data,
+  drafts,
+  disabled,
+  run,
+  onSelect,
+  onDelete,
+}: FormProps) {
+  const { doc, setDoc, error, reload } = useSettingFile(
     scopeId,
     target.key ? skillPath(data.skills, target.key) : undefined,
   );
-  const [form, setForm] = useState<{ name: string; description: string; body: string }>();
-  useEffect(() => {
-    if (doc === undefined || form) return;
-    const read = doc ? readSkillText(doc.text) : undefined;
-    // The host's YAML reading is the authority when the package is valid.
-    const listed = data.skills.skills.find((skill) => skill.name === target.key);
-    setForm({
+  const read = doc ? readSkillText(doc.text) : undefined;
+  // The host's YAML reading is the authority when the package is valid.
+  const listed = data.skills.skills.find((skill) => skill.name === target.key);
+  const words = useWords(
+    drafts,
+    formOf('skill', target.key),
+    {
       name: target.key ?? '',
       // A listed description past the limit is cut; the form edits the whole one.
       description:
         (listed?.notice ? read?.description : listed?.description) ?? read?.description ?? '',
       body: read?.body ?? '',
-    });
-  }, [doc]);
+    },
+    doc?.hash,
+  );
+  const form = doc === undefined ? undefined : words.values;
   const description = form?.description.trim() ?? '';
   const nameTaken =
     form?.name !== target.key && data.skills.skills.some((skill) => skill.name === form?.name);
@@ -986,10 +1132,10 @@ function SkillForm({ scopeId, target, data, disabled, run, onSelect, onDelete }:
       : {},
     { busy: disabled },
   );
-  if (doc === undefined || !form) return <Loading error={error} />;
+  if (!form) return <Loading error={error} />;
   const nameCheck = fields.check('name'),
     descriptionCheck = fields.check('description');
-  const change = (patch: Partial<typeof form>) => setForm({ ...form, ...patch });
+  const change = words.set;
   return (
     <>
       <form
@@ -1002,17 +1148,27 @@ function SkillForm({ scopeId, target, data, disabled, run, onSelect, onDelete }:
               const text = writeSkillText(doc?.text, { ...form, description });
               if (!target.key) {
                 await host.writeSchemaFile(scopeId, skillPath(undefined, form.name), text, null);
+                words.forget();
                 return onSelect({ kind: 'skill', key: form.name });
               }
               const kept = skillFolder(data.skills, target.key);
               if (form.name !== target.key) {
                 // A renamed package stays in the skill folder it was in.
                 const renamed = `${parentPath(kept)}/${form.name}/${skillFile}`;
+                if (words.base !== doc!.hash) throw changedMeanwhile();
                 await host.moveSkill(scopeId, target.key, form.name);
                 await host.writeSchemaFile(scopeId, renamed, text, doc!.hash);
+                words.forget();
                 return onSelect({ kind: 'skill', key: form.name });
               }
-              setDoc(await host.writeSchemaFile(scopeId, `${kept}/${skillFile}`, text, doc!.hash));
+              const next = await host.writeSchemaFile(
+                scopeId,
+                `${kept}/${skillFile}`,
+                text,
+                words.base!,
+              );
+              words.forget();
+              setDoc(next);
               return saved();
             },
             (text) =>
@@ -1058,6 +1214,16 @@ function SkillForm({ scopeId, target, data, disabled, run, onSelect, onDelete }:
           check={fields.check('body')}
         />
         <Actions>
+          {words.changed && (
+            <RevertButton
+              disabled={disabled}
+              onClick={() => {
+                words.forget();
+                fields.restart();
+                reload();
+              }}
+            />
+          )}
           {target.key && (
             <DeleteButton
               disabled={disabled}
@@ -1070,6 +1236,7 @@ function SkillForm({ scopeId, target, data, disabled, run, onSelect, onDelete }:
                   ),
                   async () => {
                     await host.moveSkill(scopeId, target.key!, null);
+                    words.forget();
                     onSelect(undefined);
                   },
                 )
@@ -1091,6 +1258,7 @@ function SkillForm({ scopeId, target, data, disabled, run, onSelect, onDelete }:
           scopeId={scopeId}
           folder={skillFolder(data.skills, target.key)}
           files={data.settings.attachments[target.key] ?? []}
+          drafts={drafts}
           disabled={disabled}
           run={run}
           onDelete={onDelete}
@@ -1105,6 +1273,7 @@ function Attachments({
   scopeId,
   folder,
   files,
+  drafts,
   disabled,
   run,
   onDelete,
@@ -1113,6 +1282,7 @@ function Attachments({
   /** The package's folder, such as `.agents/skills/digest`. */
   folder: string;
   files: string[];
+  drafts: SchemaDrafts;
   disabled: boolean;
   run: FormProps['run'];
   onDelete: FormProps['onDelete'];
@@ -1120,26 +1290,29 @@ function Attachments({
   // The file being edited: an existing one's path, or '' for a new one.
   const [open, setOpen] = useState<string>();
   const [doc, setDoc] = useState<Document>();
-  const [name, setName] = useState('');
-  const [text, setText] = useState('');
   const [error, setError] = useState('');
+  const [reads, setReads] = useState(0);
   useEffect(() => {
     setError('');
     setDoc(undefined);
     if (!open) return;
     let live = true;
     host.readSchemaFile(scopeId, `${folder}/${open}`).then(
-      (value) => {
-        if (!live) return;
-        setDoc(value);
-        setText(value.text);
-      },
+      (value) => live && setDoc(value),
       (reason) => live && setError(errorText(reason)),
     );
     return () => {
       live = false;
     };
-  }, [open, folder]);
+  }, [open, folder, reads]);
+  const added = useWords(drafts, attachmentForm(folder), { name: '', text: '' });
+  const edited = useWords(
+    drafts,
+    attachmentForm(folder, open),
+    { text: doc?.text ?? '' },
+    doc?.hash,
+  );
+  const { name, text } = added.values;
   const file = name.trim();
   const fields = useFieldProblems(
     {
@@ -1166,8 +1339,7 @@ function Attachments({
     }
     if (value.includes('\0'))
       throw Error(t('テキストファイルだけを添付できます。', 'Only text files can be attached.'));
-    setName(file.name);
-    setText(value);
+    added.set({ name: file.name, text: value });
     fields.chosen('name');
   }
   return (
@@ -1178,11 +1350,10 @@ function Attachments({
           type="button"
           label={t('ファイルを追加', 'Add a file')}
           icon={<Icon name="plus" size={13} />}
+          endIcon={drafts.has(attachmentForm(folder)) && <DraftDot />}
           disabled={disabled}
           onClick={() => {
             setOpen('');
-            setName('');
-            setText('');
             fields.restart();
           }}
         />
@@ -1200,6 +1371,7 @@ function Attachments({
                 onClick={() => setOpen(file)}
               >
                 <span className="mono">{file}</span>
+                {drafts.has(attachmentForm(folder, file)) && <DraftDot />}
               </Button>
             </li>
           ))}
@@ -1217,6 +1389,7 @@ function Attachments({
             void run(
               async () => {
                 await host.writeSchemaFile(scopeId, `${folder}/${file}`, text, null);
+                added.forget();
                 setOpen(file);
                 return t(`${file} を追加しました。`, `Added ${file}.`);
               },
@@ -1233,7 +1406,7 @@ function Attachments({
               spellCheck={false}
               disabled={disabled}
               placeholder="scripts/run.py"
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => added.set({ name: event.target.value })}
               {...nameCheck.attributes}
             />
             {nameCheck.note}
@@ -1266,7 +1439,7 @@ function Attachments({
             value={text}
             rows={12}
             disabled={disabled}
-            onChange={setText}
+            onChange={(text) => added.set({ text })}
           />
           <Actions>
             <Button
@@ -1274,7 +1447,11 @@ function Attachments({
               variant="ghost"
               size="md"
               label={t('キャンセル', 'Cancel')}
-              onClick={() => setOpen(undefined)}
+              onClick={() => {
+                // Cancelling the new file is what throws its words away.
+                added.forget();
+                setOpen(undefined);
+              }}
             />
             <Button
               type="submit"
@@ -1294,9 +1471,14 @@ function Attachments({
           onSubmit={(event) => {
             event.preventDefault();
             void run(async () => {
-              setDoc(
-                (await host.writeSchemaFile(scopeId, doc!.path, text, doc!.hash)) ?? undefined,
+              const next = await host.writeSchemaFile(
+                scopeId,
+                doc!.path,
+                edited.values.text,
+                edited.base!,
               );
+              edited.forget();
+              setDoc(next ?? undefined);
               return saved();
             });
           }}
@@ -1307,17 +1489,27 @@ function Attachments({
             <>
               <TextField
                 label={open}
-                value={text}
+                value={edited.values.text}
                 rows={12}
                 disabled={disabled}
-                onChange={setText}
+                onChange={(text) => edited.set({ text })}
               />
               <Actions>
+                {edited.changed && (
+                  <RevertButton
+                    disabled={disabled}
+                    onClick={() => {
+                      edited.forget();
+                      setReads((count) => count + 1);
+                    }}
+                  />
+                )}
                 <DeleteButton
                   disabled={disabled}
                   onClick={() =>
                     onDelete(t('添付ファイル', 'the attached file'), doc.path, async () => {
                       await host.writeSchemaFile(scopeId, doc.path, null, doc.hash);
+                      edited.forget();
                       setOpen(undefined);
                     })
                   }
@@ -1328,7 +1520,7 @@ function Attachments({
                   size="md"
                   label={t('保存', 'Save')}
                   icon={<Icon name="check" size={14} />}
-                  disabled={disabled || text === doc.text}
+                  disabled={disabled || !edited.changed}
                 />
               </Actions>
             </>

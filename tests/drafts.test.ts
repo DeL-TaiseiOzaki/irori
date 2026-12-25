@@ -419,3 +419,20 @@ test('Draft keys compare by their fields, and a first column keeps the key it ha
   );
   assert.equal(sameDraft({ scopeId, kind: 'git-commit' }, { scopeId, kind: 'git-review' }), false);
 });
+
+test('What is typed in a Schema form waits by its owner, a vault or no vault at all', async (t) => {
+  const { files, service, space } = await fixture(t);
+  const agent = randomUUID();
+  const vault: DraftKey = { kind: 'schema', scopeId: space.scopeId };
+  const none: DraftKey = { kind: 'schema', scopeId: agent };
+  await service.write(vault, { text: '{"rule:":{"name":"tone"}}' }, null);
+  await service.write(none, { text: '{"instructions:AGENTS.md":{"text":"依頼"}}' }, null);
+  const restarted = new DraftService(files);
+  assert.equal((await restarted.read(vault))?.text, '{"rule:":{"name":"tone"}}');
+  assert.equal((await restarted.read(none))?.text, '{"instructions:AGENTS.md":{"text":"依頼"}}');
+  // A vault on an SSH host keeps them here, under its host and folder there.
+  restarted.elsewhere = () => 'ssh:host:/srv/notes';
+  assert.equal(await restarted.read(vault), null);
+  assert.ok(sameDraft(vault, draftKey.parse({ ...vault })));
+  assert.ok(!sameDraft(vault, none));
+});
