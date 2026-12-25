@@ -19,6 +19,8 @@
 }
 .agent-panel .run-change,
 .run-change {
+  /* Holds its words for a screen reader, which would else stand outside the column. */
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: flex-start;
