@@ -939,7 +939,6 @@ button.home-row:hover {
 }
 .search-result-preview {
   display: block;
-  padding-left: 22px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

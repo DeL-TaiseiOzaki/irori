@@ -129,6 +129,13 @@ try {
     await expect(selected).toHaveAttribute('id', id);
     await expect(selected).toBeInViewport({ ratio: 0.99 });
   };
+  // The passage starts where the title does: one left edge beside the icon.
+  const left = (selector: string) =>
+    options
+      .first()
+      .locator(selector)
+      .evaluate((element) => element.getBoundingClientRect().left);
+  expect(await left('.search-result-preview')).toBe(await left('.search-result-path'));
   await checkChosen(0);
   await expect(selected).toHaveAccessibleName(/今日の会議では/);
   await query.dispatchEvent('keydown', { key: 'ArrowDown', isComposing: true });

@@ -51,7 +51,10 @@ export interface SearchFile {
   path: string;
   /** The page's own icon, where it has one. */
   icon?: string;
-  /** The best passage's line, to open the file at; absent when only its name matched. */
+  /**
+   * The best passage's line, to open the file at; absent when only its name matched, or
+   * lines that say its title again.
+   */
   hit?: SearchHit;
   /** That passage as plain text, without Markdown's marks. */
   passage?: string;

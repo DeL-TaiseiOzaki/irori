@@ -420,11 +420,22 @@ test('A title ranks first, and a file found by its name alone has a row without 
   await write('notes/old roadmap.md', 'nothing');
   await write('notes/roadmap 2026.md', 'nothing');
   await write('roadmap.md', '# Roadmap\n');
-  const result = await new SearchService(files).search(space.scopeId, 'roadmap');
+  await write('plan.md', '---\ntitle: "Plan"\n---\n# **Plan**\n\nThe plan is here.\n');
+  const search = new SearchService(files);
+  // A line that only says the title again is no passage: the next one in the text is.
+  assert.deepEqual(
+    (await search.search(space.scopeId, 'plan')).files!.map(({ path, hit, passage }) => [
+      path,
+      hit?.line,
+      passage,
+    ]),
+    [['plan.md', 6, 'The plan is here.']],
+  );
+  const result = await search.search(space.scopeId, 'roadmap');
   assert.deepEqual(
     result.files!.map(({ path, passage }) => [path, passage]),
     [
-      ['roadmap.md', 'Roadmap'],
+      ['roadmap.md', undefined],
       ['notes/roadmap 2026.md', undefined],
       ['notes/old roadmap.md', undefined],
       ['a.md', 'the roadmap is here'],

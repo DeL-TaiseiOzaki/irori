@@ -30,7 +30,8 @@ and queries are trimmed and limited to 200 characters.
 
 The window shows one row per file: its title, folder and best passage (the line
 with the most words; the front matter only when the text holds none) as plain
-text without Markdown's marks, the words in bold. A file whose title matches
+text without Markdown's marks, the words in bold. A line that only says the
+title again is never the passage. A file whose title matches
 comes first. Opening a row goes to the passage through the existing editor save,
 workspace-membership and agent-scope guards; a file found by its name alone opens
 at its top. Programs (the command line, agents, external connections) are given

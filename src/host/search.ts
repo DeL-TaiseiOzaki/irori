@@ -45,6 +45,17 @@ type FoundFile = SearchFile & { lineText?: string };
 /** A file's title as a search reads it: its name, a note's without the extension. */
 const titleOf = (name: string) => name.replace(/\.md$/i, '');
 
+/** Whether a line only says the file's title again, as a heading or a `title:` does. */
+function saysTitle(title: string) {
+  const wanted = foldedText(title).toLowerCase();
+  return (line: string) =>
+    foldedText(
+      plainLine(line)
+        .replace(/^title:\s*/, '')
+        .replace(/^(["'])(.*)\1$/, '$2'),
+    ).toLowerCase() === wanted;
+}
+
 /** One word of a text search. */
 interface Word {
   /** The index query that narrows the files to those whose text can hold it. */
@@ -471,8 +482,8 @@ export class SearchService {
           continue;
         }
         // The front matter is the last place a passage is taken from, and a line that
-        // only says the title again gives way to another as good.
-        const title = text ? `# ${titleOf(path.posix.basename(file))}` : '';
+        // only says the title again is none: the row shows the title already.
+        const repeats = text && saysTitle(titleOf(path.posix.basename(file)));
         const front = text && lines[0] === '---' ? lines.indexOf('---', 1) : -1;
         let best = -1;
         let row: FoundFile | undefined;
@@ -498,10 +509,9 @@ export class SearchService {
             else result.incomplete = true;
             break matching;
           }
-          if (text) {
+          if (repeats && !repeats(lines[line])) {
             // The text before the front matter, then the line with the most words, then the first.
-            const score =
-              (line > front ? 1000 : 0) + at.words! * 2 + (lines[line] === title ? 0 : 1);
+            const score = (line > front ? 1000 : 0) + at.words!;
             if (score > best) {
               best = score;
               if (!row) found.push((row = { path: file }));
