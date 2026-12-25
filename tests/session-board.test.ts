@@ -434,6 +434,22 @@ test('A queue is held unless its conversation’s last run completed', () => {
   assert.equal(state(foldSession(next, event({ runId: 'next', type: 'done' }), 3)), 'queued');
 });
 
+test('A failure the host still tells stays after a restart, until a run goes better (ADR 106)', () => {
+  const rows = [
+    row('a', { failed: { error: 'exit 1' } }),
+    row('b', { failed: {}, archived: true }),
+  ];
+  const restarted = sessionBoard({ rows, live: {}, open: new Set(), seen: {} });
+  assert.deepEqual(
+    restarted.attention.map((card) => [card.id, card.state, card.error]),
+    [['a', 'failed', 'exit 1']],
+  );
+  const again = fold([event({ role: 'user', text: 'Retry' }), event({ type: 'done', text: '' })]);
+  const after = sessionBoard({ rows, live: { a: again }, open: new Set(), seen: {} });
+  assert.equal(after.attention.length, 0);
+  assert.equal(after.done[0]?.id, 'a');
+});
+
 test('A failure needs attention, seen or on show, until it runs again or is closed', () => {
   const failed = fold([
     event({ role: 'user', text: 'Update the template' }),

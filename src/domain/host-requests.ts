@@ -401,6 +401,7 @@ export const hostArguments = {
   renameConversation: z.tuple([id, z.string().max(1000)]),
   pinConversation: z.tuple([id, z.boolean()]),
   archiveConversation: z.tuple([id, z.boolean()]),
+  setConversationClosed: z.tuple([id, z.boolean()]),
   deleteConversation: z.tuple([id]),
   queueAgentMessage: z.tuple([startInput]),
   removeQueuedMessage: z.tuple([id, id]),

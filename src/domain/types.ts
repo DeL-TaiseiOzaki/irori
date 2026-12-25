@@ -1145,6 +1145,8 @@ export interface HostAPI {
     conversationId: string,
     archived: boolean,
   ): Promise<import('./conversation').ConversationSummary>;
+  /** Closed on the session board, or brought back; kept across restarts (ADR 106). */
+  setConversationClosed(conversationId: string, closed: boolean): Promise<void>;
   /** Removes irori's copy only; the CLI's own transcript stays where the CLI keeps it. */
   deleteConversation(conversationId: string): Promise<void>;
   queueAgentMessage(input: StartRun): Promise<import('./conversation').QueuedMessage[]>;

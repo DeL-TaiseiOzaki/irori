@@ -177,6 +177,10 @@ export interface ConversationSummary {
   /** Vaults handed to the irori agent's current run, independent of queued and earlier turns. */
   activeVaultIds?: string[];
   queued: number;
+  /** Its last run failed, with what that run last said went wrong (ADR 106). */
+  failed?: { error?: string };
+  /** The person closed it on the session board, and nothing has brought it back (ADR 106). */
+  closed?: true;
 }
 /** A conversation whose metadata could not be read: it can only be deleted. */
 export interface DamagedConversation {

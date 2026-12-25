@@ -78,13 +78,32 @@ async function quit(app: ElectronApplication) {
   if (stuck) throw Error('irori did not quit within 15 s');
 }
 
-const app = await electron.launch({
-  args: [
-    ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
-    '.',
-  ],
-  env,
-});
+const launch = () =>
+  electron.launch({
+    args: [
+      ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+      '.',
+    ],
+    env,
+  });
+/** irori started again, with its workspace open. */
+async function restarted(use: (page: Page) => Promise<void>) {
+  const again = await launch();
+  try {
+    const page = await again.firstWindow();
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.setDefaultTimeout(20000);
+    await page.locator('.workspace-card').filter({ hasText: 'ボード検証' }).click();
+    const agents = page.getByRole('button', { name: 'エージェント', exact: true });
+    await expect(agents).toBeVisible();
+    if ((await agents.getAttribute('aria-pressed')) !== 'true') await agents.click();
+    await expect(board(page)).toBeVisible();
+    await use(page);
+  } finally {
+    await quit(again);
+  }
+}
+const app = await launch();
 try {
   const page = await app.firstWindow();
   page.on('pageerror', (error) => errors.push(String(error)));
@@ -499,6 +518,33 @@ try {
   throw error;
 }
 await quit(app);
+
+// Across restarts what was closed stays closed, and a failure still needs the person
+// until its card is closed (ADR 106).
+await restarted(async (page) => {
+  await page.waitForTimeout(1500);
+  await expect(board(page).locator('.session-card-row')).toHaveCount(0);
+  await send(page, 'また fail');
+  await expect(lane(page, '要対応')).toContainText('また fail');
+});
+await restarted(async (page) => {
+  const row = lane(page, '要対応').locator('.session-card-row');
+  await expect(row).toContainText('また fail');
+  await expect(row.getByRole('img', { name: '失敗' })).toHaveCount(1);
+  await card(page, 'また fail').hover();
+  await expect(page.getByRole('tooltip').locator('.session-detail-error')).toContainText(
+    'Fixture provider error',
+  );
+  await page.screenshot({ path: 'test-results/irori-session-board-restarted.png' });
+  await row.hover();
+  await row.getByRole('button', { name: /^閉じる: / }).click();
+  await expect(lane(page, '要対応')).toHaveCount(0);
+});
+await restarted(async (page) => {
+  await page.waitForTimeout(1500);
+  await expect(board(page).locator('.session-card-row')).toHaveCount(0);
+});
+if (errors.length) throw Error(`Renderer errors:\n${errors.join('\n')}`);
 console.log('Session board UI smoke passed.');
 
 /** Drive the real hooks with delayed host answers, isolated from the application window. */

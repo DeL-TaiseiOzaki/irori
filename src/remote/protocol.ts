@@ -67,6 +67,7 @@ export const forwardedAgent = [
   'renameConversation',
   'pinConversation',
   'archiveConversation',
+  'setConversationClosed',
   'deleteConversation',
   'queueAgentMessage',
   'removeQueuedMessage',
@@ -208,6 +209,7 @@ export const byConversation = [
   'renameConversation',
   'pinConversation',
   'archiveConversation',
+  'setConversationClosed',
   'deleteConversation',
   'removeQueuedMessage',
 ] as const satisfies readonly ForwardedAgent[];

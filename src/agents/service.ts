@@ -877,6 +877,9 @@ export class AgentService {
   pinConversation(id: string, pinned: boolean) {
     return this.conversations.pin(id, pinned);
   }
+  setConversationClosed(id: string, closed: boolean) {
+    return this.conversations.setClosed(id, closed);
+  }
   archiveConversation(id: string, archived: boolean) {
     return this.conversations.archive(id, archived);
   }

@@ -433,8 +433,10 @@ function stateOf(
   const running = live ? !!live.runId : row.running;
   if (running) return 'running';
   // A failure needs the person until the conversation runs again or is closed,
-  // seen or not (ADR 069 D3); only an ending that went as asked is news once.
-  if (live?.outcome === 'failed') return 'failed';
+  // seen or not (ADR 069 D3); only an ending that went as asked is news once. After
+  // a restart the host's row tells it (ADR 106).
+  if (live?.outcome === 'failed' || (!live?.outcome && row.failed && !row.archived))
+    return 'failed';
   if (row.queued) return queueHeld(live) ? 'paused' : 'queued';
   const news = !!live?.outcome && (seen === undefined || seen < live.changedAt);
   if (news) return live.outcome === 'completed' ? 'done' : 'stopped';
@@ -467,7 +469,9 @@ function card(row: SessionRow, input: BoardInput): SessionCard {
     ...(live?.startedAt && { startedAt: live.startedAt }),
     ...(live?.reply && { reply: live.reply }),
     ...(state === 'waiting' && live?.ask && { ask: live.ask }),
-    ...(state === 'failed' && live?.error && { error: live.error }),
+    ...(state === 'failed' && {
+      error: live?.outcome ? live.error : (live?.error ?? row.failed?.error),
+    }),
     handOff: row.origin === 'hand-off',
     changedAt: Math.max(live?.changedAt ?? 0, Date.parse(row.updatedAt) || 0),
     children: [],

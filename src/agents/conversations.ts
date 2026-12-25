@@ -435,6 +435,10 @@ export class ConversationStore {
   private damagedMetas = new Map<string, { owner?: string; reason: string }>();
   private states = new Map<string, DeviceState>();
   private damagedStates = new Map<string, Error>();
+  /** Conversations closed on the board, each marked by an empty `<id>.closed` beside the state. */
+  private closed = new Set<string>();
+  /** How each conversation's last run failed, read from the end of its file once. */
+  private failures = new Map<string, ConversationSummary['failed'] | null>();
   /** Ids given to new conversations that have not had an instruction yet. */
   private reserved = new Map<string, { owner: string; agent: AgentId; workspace?: string }>();
   private buffers = new Map<string, StoredEvent[]>();
@@ -504,6 +508,8 @@ export class ConversationStore {
     this.loaded ??= (async () => {
       const names = (await ifExists(fs.readdir(this.stateDir))) ?? [];
       for (const name of names) {
+        const marked = name.replace(/\.closed$/, '');
+        if (name !== marked && uuidName.test(marked)) this.closed.add(marked);
         const id = name.replace(/\.json$/, '');
         if (!name.endsWith('.json') || !uuidName.test(id)) continue;
         try {
@@ -562,6 +568,60 @@ export class ConversationStore {
     lines.push(storedLine({ runId: active.runId, type: 'error', text: unconfirmedRun() }));
     await this.append(id, lines);
     await this.writeState({ ...state, active: undefined });
+  }
+  private marker(id: string) {
+    return path.join(this.stateDir, `${id}.closed`);
+  }
+  /** Within a conversation's turn: it is on the board again. */
+  private async unclose(id: string) {
+    if (!this.closed.delete(id)) return;
+    await fs.rm(this.marker(id), { force: true });
+  }
+  /**
+   * The person closed a conversation on the board, or brought it back (ADR 106). One
+   * not yet begun has nothing to keep it by.
+   */
+  setClosed(id: string, closed: boolean) {
+    return this.queued(id, async () => {
+      await this.init();
+      if (!closed) return this.unclose(id);
+      if (!(await this.loadMeta(id).catch(() => undefined))) return;
+      await fs.mkdir(this.stateDir, { recursive: true, mode: 0o700 });
+      await fs.writeFile(this.marker(id), '', { mode: 0o600 });
+      this.closed.add(id);
+    });
+  }
+  /** Why the conversation's last run failed; undefined when it did not. */
+  private async failure(id: string) {
+    let known = this.failures.get(id);
+    if (known !== undefined) return known ?? undefined;
+    known = null;
+    let runId: string | undefined;
+    await this.withEvents(id, async (handle, size, start) => {
+      for await (const { line } of linesBackward(handle, start, size)) {
+        let event: StoredEvent;
+        try {
+          event = storedEvent.parse(JSON.parse(line!));
+        } catch {
+          continue;
+        }
+        if (event.aside) continue;
+        if (!runId) {
+          if (event.type === 'done' && event.outcome === 'failed') {
+            known = {};
+            runId = event.runId;
+          } else if (event.type === 'done' || event.role === 'user') break;
+          continue;
+        }
+        if (event.runId !== runId || event.role === 'user') break;
+        if (event.type === 'error' && event.text.trim()) {
+          known = { error: clipStart(event.text.trim(), 1000) };
+          break;
+        }
+      }
+    });
+    this.failures.set(id, known);
+    return known ?? undefined;
   }
   private usable(id: string) {
     const damaged = this.damagedStates.get(id);
@@ -835,6 +895,7 @@ export class ConversationStore {
   }
   private async append(id: string, lines: StoredEvent[]) {
     if (!lines.length) return;
+    this.failures.delete(id);
     let text = lines.map(jsonLine).join('');
     const { handle } = await this.openHistory(id, constants.O_RDWR | constants.O_APPEND).catch(
       historyFileError,
@@ -886,6 +947,7 @@ export class ConversationStore {
           activeVaultIds: [...(state.active.input.brains ?? [])],
         }),
       queued: state?.queued.length ?? 0,
+      ...(this.closed.has(meta.id) && { closed: true as const }),
     };
   }
   /**
@@ -895,12 +957,19 @@ export class ConversationStore {
   async list(owner: string, workspace?: string): Promise<ConversationRow[]> {
     await this.init();
     await this.scan();
-    const rows = [...this.metas.values()]
-      .filter((meta) => meta.owner.id === owner && this.inWorkspace(meta.id, workspace))
-      .map((meta) => this.summary(meta))
-      .sort(
-        (a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt),
-      );
+    const rows: ConversationSummary[] = [];
+    // One after another: a long history is not opened all at once.
+    for (const meta of [...this.metas.values()].filter(
+      (meta) => meta.owner.id === owner && this.inWorkspace(meta.id, workspace),
+    )) {
+      const failed = this.states.get(meta.id)?.active
+        ? undefined
+        : await this.failure(meta.id).catch(() => undefined);
+      rows.push({ ...this.summary(meta), ...(failed && { failed }) });
+    }
+    rows.sort(
+      (a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt),
+    );
     // A folder whose owner cannot be read is listed everywhere, so it can be deleted.
     const damaged = [...this.damagedMetas]
       .filter(([, value]) => !value.owner || value.owner === owner)
@@ -908,13 +977,19 @@ export class ConversationStore {
     return [...rows, ...damaged];
   }
   /** The owner's latest conversation of its own with this CLI: not a routine's or a hand-off's. */
-  async latest(owner: string, agent: AgentId, workspace?: string) {
+  async latest(
+    owner: string,
+    agent: AgentId,
+    workspace?: string,
+    accept: (conversationId: string) => boolean = () => true,
+  ) {
     await this.scan();
     return [...this.metas.values()]
       .filter(
         (meta) =>
           meta.owner.id === owner &&
           this.inWorkspace(meta.id, workspace) &&
+          accept(meta.id) &&
           meta.agent === agent &&
           !meta.archived &&
           !meta.routine &&
@@ -934,9 +1009,11 @@ export class ConversationStore {
         this.inWorkspace(state.conversationId, workspace)
       )
         return state.conversationId;
+    // One closed on the board does not come back to a column by itself (ADR 106).
+    const open = (conversationId: string) => !this.closed.has(conversationId);
     return (
-      this.next(owner, undefined, workspace)?.conversationId ??
-      (await this.latest(owner, agent, workspace))
+      this.next(owner, open, workspace)?.conversationId ??
+      (await this.latest(owner, agent, workspace, open))
     );
   }
   /** The vault conversation that work from one of the irori agent's conversations went to. */
@@ -1053,6 +1130,7 @@ export class ConversationStore {
         );
       const meta = await this.ensure(id, placement, input);
       await this.writeState({ ...this.stateOf(meta), queued });
+      await this.unclose(id);
       if (meta.archived) await this.writeMeta({ ...meta, archived: false });
       return structuredClone(queued);
     });
@@ -1169,6 +1247,7 @@ export class ConversationStore {
             at,
           ),
         ]);
+        await this.unclose(id);
         // The run's model and level are the conversation's own from now on, the
         // CLI's default included: the next run keeps them (ADR 059 D2).
         const { effort: _, ...rest } = meta;
@@ -1372,6 +1451,7 @@ export class ConversationStore {
         },
         text,
       );
+      this.failures.delete(id);
       this.terminated.delete(id);
       return { prompt: message.text, attachments: message.attachments };
     });
@@ -1478,6 +1558,8 @@ export class ConversationStore {
       if (stat?.isDirectory()) await fs.rm(file, { recursive: true, force: true });
       else if (stat) await fs.unlink(file);
       await fs.rm(path.join(this.stateDir, `${id}.json`), { force: true });
+      await this.unclose(id);
+      this.failures.delete(id);
       for (const map of [this.metas, this.damagedMetas, this.damagedStates, this.states])
         map.delete(id);
       this.buffers.delete(id);

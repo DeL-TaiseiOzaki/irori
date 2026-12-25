@@ -1565,6 +1565,7 @@ app
       renameConversation: (...args) => agents.renameConversation(...args),
       pinConversation: (...args) => agents.pinConversation(...args),
       archiveConversation: (...args) => agents.archiveConversation(...args),
+      setConversationClosed: (...args) => agents.setConversationClosed(...args),
       deleteConversation: (id) => agents.deleteConversation(id),
       queueAgentMessage: (input) => agents.queueMessage(input),
       removeQueuedMessage: (...args) => agents.removeQueued(...args),
