@@ -32,8 +32,8 @@ export function movedNotes(files: FileService) {
   };
   /**
    * The one file of the vault that holds the version `hash` of a note and did not before: the
-   * note's own file at another place, or one made since, as by a copy or a Git checkout.
-   * Connected folders are left out: one may be too large to look through.
+   * note's own file at another place, or, where that is nowhere, one made since, as by a copy
+   * or a Git checkout. Connected folders are left out: one may be too large to look through.
    */
   const movedTo = async (id: string, rel: string, hash: string) => {
     const space = files.get(id);
@@ -75,14 +75,15 @@ export function movedNotes(files: FileService) {
     };
     await look('');
     if (left < 0) return;
-    for (const candidates of [moved, made]) {
-      const same: string[] = [];
-      for (const candidate of candidates) {
-        const doc = await files.read(id, candidate).catch(() => undefined);
-        if (doc?.hash === hash && !doc.readOnly && !doc.viewer) same.push(candidate);
-      }
-      if (same.length) return same.length === 1 ? same[0] : undefined;
+    const same: string[] = [];
+    // The note's own file, changed as it moved, is still not another one with its old text.
+    for (const candidate of moved.length ? moved : made) {
+      const doc = await files.read(id, candidate).catch(() => undefined);
+      if (doc?.hash !== hash || doc.readOnly || doc.viewer) continue;
+      // Every empty note has the same text.
+      if (moved.length || doc.text.trim()) same.push(candidate);
     }
+    return same.length === 1 ? same[0] : undefined;
   };
   return {
     read,

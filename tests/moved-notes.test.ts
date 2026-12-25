@@ -67,6 +67,26 @@ test('A note copied and deleted, as by a checkout, is found in its one new file'
   assert.equal(await find(), undefined, 'two files cannot be told apart');
 });
 
+test('A note is not taken for another file with the same text', async (t) => {
+  const { at, notes, scopeId, find } = await fixture(t);
+  await later();
+  // Copied to an archive, then moved and changed: its own file is there, as another version.
+  await copyFile(at('wiki/a.md'), at('wiki/old/a.md'));
+  await rename(at('wiki/a.md'), at('wiki/b.md'));
+  await writeFile(at('wiki/b.md'), `${text}二。\n`);
+  assert.equal(await find(), undefined);
+  // Any empty note has the text of an empty one. Its own file is still found.
+  await writeFile(at('wiki/empty.md'), '');
+  const { hash } = await notes.read(scopeId, 'wiki/empty.md');
+  await later();
+  await writeFile(at('wiki/new.md'), '');
+  await rename(at('wiki/empty.md'), at('wiki/old/empty.md'));
+  assert.equal((await notes.find(scopeId, 'wiki/empty.md', hash)).path, 'wiki/old/empty.md');
+  await rm(at('wiki/old/empty.md'));
+  const gone = await notes.find(scopeId, 'wiki/empty.md', hash);
+  assert.deepEqual([gone.path, gone.hash], ['wiki/empty.md', '']);
+});
+
 test('A deleted note is not looked for where it cannot have moved', async (t) => {
   const { base, root, at, files, scopeId, notes, doc, find } = await fixture(t);
   await later();
