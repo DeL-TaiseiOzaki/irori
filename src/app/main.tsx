@@ -1,3 +1,4 @@
+import { Outline } from './Outline';
 import { Kbd } from '@astryxdesign/core/Kbd';
 import type { SchemaView } from '../domain/hidden-entries';
 import { classify, isPropertyPage } from '../domain/scopes';
@@ -5798,6 +5799,9 @@ function App() {
                               }
                             >
                               <div className="document-scroll" hidden={view !== 'note'}>
+                                {!doc.viewer && mode === 'rich' && (
+                                  <Outline key={`${doc.scopeId}:${doc.path}:${editorKey}`} />
+                                )}
                                 <Suspense
                                   fallback={
                                     <p className="hint">
