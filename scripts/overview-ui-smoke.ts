@@ -85,7 +85,7 @@ try {
   const historyButton = page.getByRole('button', { name: '履歴', exact: true });
   await historyButton.click();
   const inHistory = page.locator('.history-row').filter({ hasText: 'dialog' });
-  await expect(inHistory).toContainText('実行中');
+  await expect(inHistory).toContainText('要対応');
   await page.getByLabel('エージェントへの指示').fill('取り消す指示');
   await page.getByRole('button', { name: '送信待ちに追加', exact: true }).click();
   await expect(inHistory).toContainText('送信待ち 1');
