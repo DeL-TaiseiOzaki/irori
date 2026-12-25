@@ -269,7 +269,18 @@ function AiCard({
           <p className="ai-card-line last" title={last.request}>
             {answer || last.request || '—'}
           </p>
-          <div className="ai-card-actions">{open}</div>
+          <div className="ai-card-actions">
+            {/* It tells of what was sent from here, while another of its runs goes on. */}
+            {owner?.state === 'running' && owner.conversationId !== ai.id && (
+              <Button
+                label={t('停止', 'Stop')}
+                icon={<Icon name="close" size={13} />}
+                disabled={busy}
+                onClick={() => act(() => onStop(space.scopeId, owner.conversationId))}
+              />
+            )}
+            {open}
+          </div>
         </>
       )}
     </section>
@@ -739,6 +750,8 @@ const composerTargets = new Map<string, string>();
 // The conversation last sent to each vault from here: its card tells of it until it is
 // opened (ADR 106).
 const sentFrom = new Map<string, string>();
+/** The states in which a vault's card tells of what waits for the person instead. */
+const needsPerson = new Set<RunState>(['waiting', 'paused', 'failed']);
 
 type SendToVault = (scopeId: string, message: string) => Promise<void>;
 
@@ -1058,10 +1071,10 @@ export function Overview({
           key={`${space.scopeId}:${agentFor(space.scopeId)}`}
           scopeId={space.scopeId}
           agent={agentFor(space.scopeId)}
-          // The one sent from here, unless another waits for the person; else the one that
-          // gives the vault its state, or the host's pick.
+          // The one sent from here, unless another needs the person; else the one that gives
+          // the vault its state, or the host's pick.
           conversationId={
-            (owners[space.scopeId]?.state !== 'waiting' && sentFrom.get(space.scopeId)) ||
+            (!needsPerson.has(stateOf(owners[space.scopeId])) && sentFrom.get(space.scopeId)) ||
             owners[space.scopeId]?.conversationId
           }
           refresh={acted}

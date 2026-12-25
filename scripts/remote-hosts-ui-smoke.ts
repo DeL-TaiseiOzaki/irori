@@ -871,7 +871,7 @@ try {
   await page.getByRole('menuitem', { name: 'vault の設定', exact: true }).click();
   await sheet.getByRole('button', { name: '一覧から外す' }).click();
   const leave = page.getByRole('dialog', { name: 'Remote lab を一覧から外す' });
-  await expect(leave).toContainText('そのまま残ります');
+  await expect(leave).toContainText('フォルダとファイルは残ります');
   await leave.getByRole('button', { name: '一覧から外す' }).click();
   await expect(tile(page, 'Remote lab')).toHaveCount(0);
   await expect(page.locator('.brain-panel').first()).toHaveAttribute('aria-label', 'Home');

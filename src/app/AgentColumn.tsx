@@ -599,7 +599,14 @@ export function AgentColumn({
       const waiting = tabs.find((tab) => requests.has(tab.id));
       if (waiting) onShow(waiting, false);
       else if (target && shownBlank && !prompt.trim()) takeRequest(target.id);
-      else void onNew(false).then((id) => id && takeRequest(id), report);
+      else
+        void onNew(false).then(
+          (id) => id && takeRequest(id),
+          (error) => {
+            report(error);
+            seed.placed(false);
+          },
+        );
       return;
     }
     placingSeed.current = seed;

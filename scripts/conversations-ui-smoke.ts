@@ -494,9 +494,9 @@ try {
     'やり直し前、変更したファイル 1 件',
   );
   await expect(said).not.toContainText('kept.md を書きました。');
-  const top = async () => Math.round((await redone.locator('summary').boundingBox())!.y);
+  const top = async () => Math.round((await redone.locator(':scope > summary').boundingBox())!.y);
   const pressed = await top();
-  await redone.locator('summary').press('Enter');
+  await redone.locator(':scope > summary').press('Enter');
   await expect(redone).toContainText('kept.md を書きました。');
   // The pressed line stays where it was; the end is not followed to.
   await page.waitForTimeout(300);
