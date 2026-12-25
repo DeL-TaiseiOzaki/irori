@@ -301,6 +301,15 @@ test('A line break right before a piece stays one, however it is written', () =>
   assert.equal(write([{ type: 'paragraph', children }], ''), 'aaa\\ <div>\n');
 });
 
+test('Line breaks at the end of a line, which Markdown has not, show no backslash', () => {
+  const line = (type: string) => ({
+    ...{ type, depth: 2 },
+    children: [{ type: 'text', value: 'a' }, { type: 'break' }, { type: 'break' }],
+  });
+  assert.equal(write([line('paragraph')], ''), 'a\n');
+  assert.equal(write([line('heading')], ''), '## a\n');
+});
+
 test('An empty line in a list, a quote or a footnote is one again, with what is under it', () => {
   const isEmpty = (node: WrittenNode) => node.type === 'paragraph' && !node.children!.length;
   for (const [source, ...at] of [

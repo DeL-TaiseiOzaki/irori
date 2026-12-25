@@ -309,9 +309,12 @@ const phrasing = new Set(
 
 /**
  * A tag right after a line break is written as any piece (`writePiece`), unless it opens
- * an HTML block there, which would end the paragraph (`parse` tells).
+ * an HTML block there, which would end the paragraph (`parse` tells). A break that nothing
+ * follows is none in Markdown, which would show its backslash.
  */
 function keepBreaks(node: WriterNode, parse: (markdown: string) => WrittenNode) {
+  if (node.type === 'paragraph' || node.type === 'heading')
+    while (node.children?.at(-1)?.type === 'break') node.children.pop();
   node.children?.forEach((child, index) => {
     const before = node.children![index - 1];
     const broken =

@@ -38,6 +38,7 @@ import { ownUndo, type VersionTaken } from './own-undo';
 import { mermaidPreview } from './mermaid';
 import { embedView, imageAlt, imageOnEmptyLine } from './images';
 import { clipboardOptions } from './clipboard';
+import { lineBreak } from './line-break';
 import { linkTyping } from './link-typing';
 import { tabFocus } from './tab-focus';
 import { markdownWriter } from './markdown-writing';
@@ -1020,6 +1021,7 @@ export function Editor({
       .use(literalEditing)
       .use(pieceTyping)
       .use($prose(ownUndo))
+      .use(lineBreak)
       .use(linkTyping)
       .use(tabFocus)
       .config(clipboardOptions)

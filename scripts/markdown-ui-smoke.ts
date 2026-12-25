@@ -145,6 +145,7 @@ const written = [
   '[unused]: https://example.com/unused',
 ].join('\n');
 await writeFile(path.join(root, 'written.md'), written);
+await writeFile(path.join(root, 'breaks.md'), 'one two three\n');
 await writeFile(
   path.join(root, 'logo.png'),
   Buffer.from(
@@ -539,13 +540,30 @@ try {
   await page.keyboard.type('!');
   await endOf('h2');
   await paste({ 'text/html': '<p>three</p><p>four</p>', 'text/plain': 'three\n\nfour' });
+  // Shift+Enter breaks a line in a cell too.
+  await endOf('e');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('five');
   await page.keyboard.press('ControlOrMeta+s');
   await pasted(
     '| h1               | h2three<br />four |',
     '| ---------------- | ----------------- |',
-    '| cone<br />- two! | e                 |',
+    '| cone<br />- two! | e<br />five       |',
   );
   await page.screenshot({ path: 'test-results/markdown-ui-smoke-written.png' });
+
+  // It takes nothing out of a paragraph that ends with a break, wherever the cursor is.
+  await page.getByRole('button', { name: 'breaks', exact: true }).click();
+  await editor.getByText('one two three').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Shift+Enter');
+  // Back over that break and the last word.
+  for (let letter = 0; letter < ' three/'.length; letter++) await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect
+    .poll(() => readFile(path.join(root, 'breaks.md'), 'utf8'))
+    .toBe('one two\\\nthree\n');
 
   // Where the page reaches the stage's edges, both parts of the block handle are on it beside
   // the block, also with the pointer on the end of one of its lines, and nothing widens it.

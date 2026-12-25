@@ -4,6 +4,7 @@ import { linkSchema } from '@milkdown/kit/preset/commonmark';
 import { Fragment, Slice, type MarkType, type Node } from '@milkdown/kit/prose/model';
 import type { EditorState, Transaction } from '@milkdown/kit/prose/state';
 import { cellAround } from '@milkdown/kit/prose/tables';
+import { cellBreak } from './line-break';
 
 /*
  * What irori changes in Milkdown's clipboard. All are view props, which ProseMirror
@@ -119,7 +120,7 @@ export function brokenLines(lines: Fragment[]): Fragment {
   const [first, ...rest] = lines;
   return rest.reduce((all, line) => {
     const { schema } = all.firstChild!.type;
-    return all.addToEnd(schema.nodes.irori_inline.create({ value: '<br />' })).append(line);
+    return all.addToEnd(cellBreak(schema)).append(line);
   }, first);
 }
 
