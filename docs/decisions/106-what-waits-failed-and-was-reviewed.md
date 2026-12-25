@@ -30,7 +30,9 @@ nobody answers a request but the person or their own hook.
    the person is asked. A deny always settles.
 3. **Rewinding keeps a run that changed files.** It folds to one line,
    「やり直し前」 with the count, read only, and is not sent to the CLI again. A
-   run that changed nothing is set aside as before.
+   run that changed nothing is set aside as before. What it changed is what its
+   end lists ([ADR 105](105-pictures-and-pages-in-the-conversation.md)), or what
+   its edit steps name where nothing was listed.
 4. **A send from irori mode begins a new conversation**, from a vault's card and
    from **irori agent に頼む**. Sending in an open conversation continues it.
    The place says which; no words do.

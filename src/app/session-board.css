@@ -195,7 +195,7 @@
   flex: none;
   color: var(--schema);
 }
-/* The request, in at most two lines; the panel beside the board has the rest. */
+/* The conversation's name, in at most two lines; the panel beside the board has the rest. */
 .session-card-title {
   flex: 1;
   min-width: 0;
@@ -211,6 +211,15 @@
 .session-card-head > .session-dot,
 .session-card-head > .session-owner-mark {
   margin-top: 2px;
+}
+/* What it was asked since it was named: one quiet line under the name. */
+.session-card-request {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--tx-2);
+  font-size: 11px;
+  line-height: 1.35;
 }
 .session-card.idle .session-card-title,
 .session-card.sub-agent .session-card-title {

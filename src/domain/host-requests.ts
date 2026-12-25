@@ -427,6 +427,16 @@ export const hostArguments = {
       })
       .strict(),
   ]),
+  shownFile: z.tuple([
+    z
+      .object({
+        path: path.min(1),
+        from: id.optional(),
+        workspaceId: id.optional(),
+        read: z.boolean().optional(),
+      })
+      .strict(),
+  ]),
   yourAi: z.tuple([]),
   createYourAi: z.tuple([]),
   addYourAiSkills: z.tuple([]),
@@ -471,7 +481,7 @@ export const hostArguments = {
     z.instanceof(Uint8Array).refine((value) => value.length <= attachmentByteLimit),
   ]),
   discardAttachment: z.tuple([id]),
-  attachmentImage: z.tuple([id]),
+  attachmentImage: z.tuple([id, id.optional()]),
   attachmentHere: z.tuple([id]),
   openAttachment: z.tuple([id]),
   dictate: z.tuple([]),

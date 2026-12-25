@@ -1531,6 +1531,7 @@ app
           // person's, since the file already carried the rest.
           const before = await files.read(doc.scopeId, doc.path).catch(() => undefined);
           const saved = await files.save(doc, 'editor', waiting, known);
+          agents.personSaved(saved.scopeId, saved.path);
           // The save does not wait on it: the store orders its own reads, so the
           // editor's next request sees this observation either way.
           // A connected folder's file is outside the KB's Git history: no authorship record.
@@ -1646,7 +1647,9 @@ app
         remote.asks(args[0]) ? remote.respond(...args) : agents.respond(...args),
       stageAttachment: (name, bytes) => agents.attachments.stage(name, bytes),
       discardAttachment: (id) => agents.attachments.discard(id),
-      attachmentImage: (id) => agents.attachments.image(id),
+      attachmentImage: async (id, scopeId) =>
+        (await agents.attachments.image(id)) ??
+        (scopeId && remote.has(scopeId) ? remote.attachmentImage(scopeId, id) : null),
       attachmentHere: (id) => agents.attachments.here(id),
       openAttachment: async (id) => openFile(await agents.attachments.opened(id)),
       // The field to type into has the focus already; the system's dictation types there.
@@ -1669,6 +1672,7 @@ app
       | 'dragTab'
       | 'showMenu'
       | 'pasteText'
+      | 'shownFile'
       | 'htmlPreview'
       | 'htmlPreviewWrote'
       | 'closeHtmlPreview'
@@ -2087,6 +2091,15 @@ app
           Menu.getApplicationMenu()?.popup({ window, x, y });
         },
         pasteText: () => window.webContents.paste(),
+        // A picture or page a reply shows unasked (ADR 105): no login is started for it.
+        shownFile: async ({ read, ...query }) => {
+          const found = await agentPaths.shown(query);
+          if (found.state !== 'found' || !read) return found;
+          // The host was connected when the file was found; the read goes right after.
+          if (remote.has(found.scopeId) && !remote.connected(found.scopeId))
+            return { state: 'none' };
+          return { ...found, bytes: await own.viewerBytes(found.scopeId, found.path) };
+        },
         htmlPreview: async (scopeId, file, text, slot) =>
           htmlPreviews.show(
             id,

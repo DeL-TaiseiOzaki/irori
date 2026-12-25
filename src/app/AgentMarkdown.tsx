@@ -11,11 +11,14 @@ import {
   withMathSource,
   type ReplyMath as Formula,
 } from '../domain/reply-math';
+import { placeShown, wholePage } from '../domain/reply-shown';
+import { htmlPreviewPattern } from '../domain/viewers';
 import { errorText } from './ErrorMessage';
 import { usePathTarget, type PathLinkTarget } from './path-links';
 import { CodeBlock } from './reply/CodeBlock';
 import { ReplyImage } from './reply/ReplyImage';
 import { ReplyMath } from './reply/ReplyMath';
+import { PageBlock, ReplyPage } from './reply/ReplyPage';
 
 const host = window.irori;
 
@@ -202,12 +205,37 @@ function Block({ node, children }: { node?: HastElement; children?: ReactNode })
   const text = code?.type === 'element' ? code.children[0] : undefined;
   if (code?.type !== 'element' || (text && text.type !== 'text')) return <pre>{children}</pre>;
   const named = code.properties.className;
+  const source = (text?.value ?? '').replace(/\n$/, '');
+  const info = String((Array.isArray(named) && named[0]) || '').replace(/^language-/, '');
+  // A block still being written is code; a finished page is drawn.
+  if (!live && /^html?$/i.test(info) && wholePage(source)) return <PageBlock code={source} />;
+  return <CodeBlock code={source} info={info} live={live} />;
+}
+
+/** A picture or page a reply links that is drawn where it is linked, or after its paragraph. */
+function Shown({
+  value,
+  kind,
+  alone,
+  children,
+}: {
+  value: string;
+  kind: 'href' | 'code';
+  /** It stood alone, so `children` is its paragraph, kept when nothing can be drawn. */
+  alone?: string;
+  children?: ReactNode;
+}) {
+  const link = usePathTarget(value, kind);
+  const otherwise = alone ? children : null;
+  if (!link) return otherwise;
+  if (htmlPreviewPattern.test(link.written.path))
+    return <ReplyPage link={link}>{otherwise}</ReplyPage>;
   return (
-    <CodeBlock
-      code={(text?.value ?? '').replace(/\n$/, '')}
-      info={String((Array.isArray(named) && named[0]) || '').replace(/^language-/, '')}
-      live={live}
-    />
+    <div className="reply-shown">
+      <ReplyImage key={link.written.path} link={link} alt="" plain={false}>
+        {otherwise}
+      </ReplyImage>
+    </div>
   );
 }
 
@@ -228,6 +256,14 @@ function Image({
   const inLink = useContext(InLink);
   const path = usePathTarget(src, 'href');
   const words = <span className="message-image">{alt || src}</span>;
+  if (path && !inLink && htmlPreviewPattern.test(path.written.path))
+    return (
+      <ReplyPage link={path}>
+        <PathLink link={path} onError={onError}>
+          {words}
+        </PathLink>
+      </ReplyPage>
+    );
   if (path)
     return (
       <ReplyImage key={path.written.path} link={path} alt={alt} plain={inLink}>
@@ -330,7 +366,8 @@ function markdownComponents(onError: (error: unknown) => void): Components {
     'reply-math': ({ tex, source, apart }: { tex: string; source: string; apart?: string }) => (
       <ReplyMath tex={tex} source={source} display={!!apart} />
     ),
-  } satisfies Components & Record<'reply-math', unknown>;
+    'reply-shown': Shown,
+  } satisfies Components & Record<'reply-math' | 'reply-shown', unknown>;
   return components as Components;
 }
 
@@ -357,6 +394,7 @@ export const AgentMarkdown = memo(function AgentMarkdown({
       marked,
       plugins: [
         remarkGfm,
+        () => (tree: TreeNode) => placeShown(tree),
         ...(math.length ? [() => (tree: TreeNode) => placeMath(tree, math)] : []),
       ],
     };

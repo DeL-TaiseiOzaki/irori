@@ -375,6 +375,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
         // As on the person's device: only the lines a save introduces are the person's.
         const before = await files.read(doc.scopeId, doc.path).catch(() => undefined);
         const saved = await files.save(doc, 'editor', waiting, known);
+        agents.personSaved(saved.scopeId, saved.path);
         if (before?.hash === doc.hash && !saved.cloud)
           void authorship
             .observe({ scopeId: saved.scopeId, path: saved.path }, saved.text, before.text)
@@ -666,6 +667,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     },
     forgetHandOff: (runId) => void forget(runId),
     attach: (ref, bytes) => agents.attachments.keep(ref, bytes),
+    attachmentImage: (id) => agents.attachments.image(id),
     respond: (...args) => agents.respond(...args),
     copyTree: async (scopeId, from) =>
       copiedTree(await files.copySource(scopeId, from), path.posix.basename(from)),

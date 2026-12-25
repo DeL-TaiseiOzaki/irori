@@ -111,6 +111,9 @@ const reply = '日本語\u2028の応答';
  * - `write: <file>` (Codex): change the file, as a patch of the CLI's own would.
  * - `markdown`: a Markdown reply. `typeset`: a long one with formulas, a picture and a
  *   diagram. `subagent` (agy): a sub-agent of the CLI's own.
+ * - `make fixture` (Codex): write a page, a picture and notes, one as a patch of its own.
+ * - `look fixture` (Codex): view the vault's `figure.png`, and take a picture of a tool's own.
+ *   (agy): view the vault's `shot.png`, and a picture beside the vault.
  * - `dialog` (Codex): ask a permission, then a question answered in words.
  * - `compact-now` (Codex): compact the session during the turn.
  * - `ordinary request` (agy): append a line to note.md, as an edit would.
@@ -293,6 +296,28 @@ function codex(log) {
       return complete(`${written} を書きました。`);
     }
     if (text.includes('fail')) return complete('', 'failed');
+    if (text.includes('make fixture')) {
+      const at = (name) => path.join(process.cwd(), name);
+      const page = '<!DOCTYPE html><title>結果</title><h1>結果</h1>\n';
+      fs.writeFileSync(at('result.html'), page);
+      fs.copyFileSync(at('figure.png'), at('plot.png'));
+      for (const name of ['a', 'b', 'c', 'd', 'e']) fs.writeFileSync(at(`${name}.md`), `${name}\n`);
+      fs.appendFileSync(at('second.md'), '\n足した行\n');
+      item({ type: 'fileChange', id: `patch-${turns}` })({
+        status: 'completed',
+        changes: [{ path: at('second.md'), kind: { type: 'update' }, diff: '@@ -1 +1,3 @@\n' }],
+      });
+      return complete('作りました');
+    }
+    if (text.includes('look fixture')) {
+      const file = path.join(process.cwd(), 'figure.png');
+      item({ type: 'imageView', id: `view-${turns}`, path: file })();
+      const shot = { type: 'mcpToolCall', id: `shot-${turns}`, server: 'web', tool: 'screenshot' };
+      const data =
+        'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR4nGP4z8DwHwQZGBgYAGCeBv1vvSLbAAAAAElFTkSuQmCC';
+      item(shot)({ result: { content: [{ type: 'image', data, mimeType: 'image/png' }] } });
+      return complete('見ました');
+    }
     if (text.includes('compact-now'))
       send({
         method: 'item/completed',
@@ -416,6 +441,22 @@ async function antigravity(log) {
       subagent_info: { subagents: [{ ...sub, conversation_id: 'sub-conversation' }] },
     });
   };
+  // Asked for by the request's last words: a preamble may hold other words asked of here.
+  if (prompt.endsWith('look fixture')) {
+    step(1, { state: 'DONE', step_type: 'tool', tool_name: 'view_file', tool_info: tool });
+    const outside = path.join(process.cwd(), '..', 'looked.png');
+    const data =
+      'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR4nGP4z8DwHwQZGBgYAGCeBv1vvSLbAAAAAElFTkSuQmCC';
+    fs.writeFileSync(outside, Buffer.from(data, 'base64'));
+    [path.join(process.cwd(), 'shot.png'), outside].forEach((file, index) => {
+      const viewed = { name: 'view_file', parameters: { AbsolutePath: file } };
+      const value = { step_type: 'tool', tool_name: 'view_file', tool_info: viewed };
+      step(5 + index, { ...value, state: 'ACTIVE' });
+      step(5 + index, { ...value, state: 'DONE' });
+    });
+    result({ status: 'SUCCESS', response: '見ました' });
+    return;
+  }
   if (prompt.includes('hold')) {
     // A sub-agent asked for with it is launched first, and works while the turn does.
     if (prompt.includes('subagent')) launchSubAgent();

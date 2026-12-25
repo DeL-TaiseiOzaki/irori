@@ -2,6 +2,9 @@
 
 Date: 2026-12-22. Status: owner request; implemented for 0.3.90.
 
+> Decisions 1, 3 and 5 are revised by
+> [ADR 105](105-pictures-and-pages-in-the-conversation.md).
+
 ## Context
 
 The owner asked that HTML and similar files be drawn inside irori. Agents often

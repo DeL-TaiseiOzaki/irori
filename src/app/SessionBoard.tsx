@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { agentNames, type Space } from '../domain/types';
+import { conversationTitle } from '../domain/conversation';
 import { t } from '../domain/i18n';
 import {
   boardCards,
@@ -125,6 +126,11 @@ export const SessionBoard = memo(function SessionBoard({
   const renderCard = (item: SessionCard, sub = false) => {
     const space = owner(item.scopeId);
     const working = item.state === 'running' || item.state === 'waiting';
+    // A conversation has one name; what it was asked since says so under it.
+    const latest =
+      item.request !== item.title && conversationTitle(item.request) !== item.title
+        ? item.request
+        : undefined;
     // Its last run's sub-agents, while that run is on show or is news.
     const subAgents = item.state === 'queued' || item.state === 'idle' ? [] : item.subAgents;
     // The run stops with it; a queue waits, kept, for the conversation's next opening.
@@ -134,7 +140,15 @@ export const SessionBoard = memo(function SessionBoard({
         <div className="session-card-row">
           <button
             className={`session-card ${item.state} ${sub ? 'sub hand-off' : ''} ${current.includes(item.id) ? 'current' : ''}`}
-            aria-label={`${item.request} · ${space?.name ?? 'irori agent'} · ${agentNames[item.agent]} · ${stateWords(item.state, item.queued)}`}
+            aria-label={[
+              item.title,
+              latest,
+              space?.name ?? 'irori agent',
+              agentNames[item.agent],
+              stateWords(item.state, item.queued),
+            ]
+              .filter(Boolean)
+              .join(' · ')}
             aria-describedby={detail?.id === item.id ? 'session-detail' : undefined}
             onClick={() => onOpen(item)}
             onMouseEnter={showDetail(item.id)}
@@ -150,9 +164,10 @@ export const SessionBoard = memo(function SessionBoard({
                   <Icon name="agent" size={10} strokeWidth={2.2} />
                 </span>
               )}
-              <span className="session-card-title">{item.request}</span>
+              <span className="session-card-title">{item.title}</span>
               <Dot state={item.state} queued={item.queued} />
             </span>
+            {latest && <span className="session-card-request">{latest}</span>}
             <span className="session-card-foot">{agentNames[item.agent]}</span>
           </button>
           <button

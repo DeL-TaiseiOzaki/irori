@@ -241,6 +241,10 @@ export interface AgentEvent {
   preamble?: string;
   /** Files the person attached to this message. */
   attachments?: import('./attachments').AttachmentRef[];
+  /** The note and references this message was sent about (ADR 105). */
+  about?: import('./conversation').AboutFile[];
+  /** On a run's `done`: the files the run changed (ADR 105). */
+  changes?: import('./run-changes').RunChange[];
   /** The tool call a `tool` event starts or reports on, as the CLI names it. */
   call?: string;
   /** A tool event carrying the call's result rather than the call. */
@@ -1246,6 +1250,13 @@ export interface HostAPI {
   locateAgentPath(
     query: import('./path-links').AgentPathQuery,
   ): Promise<import('./path-links').PathTarget[]>;
+  /**
+   * The one file a reply's picture or page means, with its bytes on `read`. A vault on an
+   * SSH host that is not connected answers `waiting`: nothing here starts a login.
+   */
+  shownFile(
+    query: import('./path-links').AgentPathQuery & { read?: boolean },
+  ): Promise<import('./path-links').ShownFile>;
   /** Your AI's folder and whether it is set up; its runs use `id` as their scope. */
   yourAi(): Promise<import('./you').YourAi>;
   /** Writes the starter into an absent or empty folder; never over existing files. */
@@ -1302,7 +1313,7 @@ export interface HostAPI {
   /** Forgets a kept file that was not sent; one already sent stays with its conversation. */
   discardAttachment(id: string): Promise<void>;
   /** The bytes of an attached image, for its thumbnail; null when this device lacks it. */
-  attachmentImage(id: string): Promise<Uint8Array | null>;
+  attachmentImage(id: string, scopeId?: string): Promise<Uint8Array | null>;
   /** Whether this device still keeps an attached file. */
   attachmentHere(id: string): Promise<boolean>;
   /** Opens an attached file in the application the system chooses. */

@@ -15,6 +15,8 @@ import {
 } from '../domain/types';
 import {
   conversationMeta,
+  aboutFile,
+  messageAbout,
   conversationName,
   conversationTitle,
   messageInput,
@@ -30,8 +32,8 @@ import { SerialQueue } from '../host/serial-queue';
 import type { DeviceIdentity } from '../host/device';
 import { t } from '../domain/i18n';
 import { clipStart } from '../domain/clip-text';
-import { editedFiles } from '../domain/edited-files';
 import { attachmentLimit, attachmentRef, type AttachmentRef } from '../domain/attachments';
+import { changedFiles, runChange, runChangeLimit } from '../domain/run-changes';
 
 const MiB = 1024 * 1024;
 /** A tool's details are kept to their first 1 MiB (ADR 017 D1). */
@@ -81,6 +83,8 @@ export const storedEvent = z.object({
   result: z.literal(true).optional(),
   /** Files the person attached to the message. */
   attachments: z.array(attachmentRef).max(attachmentLimit).optional(),
+  changes: z.array(runChange).max(runChangeLimit).optional(),
+  about: z.array(aboutFile).max(21).optional(),
   /**
    * On a run's end: where its CLI's own session stood, so that a later turn can
    * go on from there (ADR 017 D6). Claude Code's last entry of the turn, Codex's
@@ -196,6 +200,14 @@ export const unconfirmedRun = () =>
     'The previous run did not report its result. This instruction was not sent again.',
   );
 
+/** The files a conversation is found by, with these added: the latest 200. */
+function noted(meta: ConversationMeta, files?: { scopeId: string; path: string }[]) {
+  if (!files?.length) return {};
+  const all = new Map((meta.notes ?? []).map((file) => [`${file.scopeId}/${file.path}`, file]));
+  for (const { scopeId, path } of files) all.set(`${scopeId}/${path}`, { scopeId, path });
+  return { notes: [...all.values()].slice(-200) };
+}
+
 /** A new conversation's metadata: none of it pinned, archived, forked, handed on or resumed yet. */
 export const newMeta = (
   meta: Pick<
@@ -265,6 +277,8 @@ export function storedLine(event: AgentEvent, at = new Date().toISOString()): St
     call: event.call,
     result: event.result || undefined,
     attachments: event.attachments?.length ? event.attachments : undefined,
+    changes: event.changes?.length ? event.changes : undefined,
+    about: event.about,
     decision: event.decision,
     // What was allowed is kept whole, every file of it; a long answer keeps its start.
     target: event.target
@@ -569,6 +583,7 @@ export class ConversationStore {
             role: 'user',
             text: active.input.prompt,
             attachments: active.input.attachments,
+            about: messageAbout({ ...active.input, scopeId: state.owner }),
           },
           active.at,
         ),
@@ -966,6 +981,9 @@ export class ConversationStore {
       createdAt: meta.createdAt,
       updatedAt: meta.updatedAt,
       linkedNote: meta.linkedNote,
+      ...(meta.notes && {
+        notes: meta.notes.flatMap((file) => (file.scopeId === meta.owner.id ? [file.path] : [])),
+      }),
       pinned: meta.pinned,
       archived: meta.archived,
       ...(meta.routine
@@ -1285,6 +1303,7 @@ export class ConversationStore {
               role: 'user',
               text: input.prompt,
               attachments: input.attachments,
+              about: messageAbout(input),
             },
             at,
           ),
@@ -1297,6 +1316,7 @@ export class ConversationStore {
           ...rest,
           updatedAt: at,
           archived: false,
+          ...noted(meta, messageAbout(input)),
           model: input.model ?? null,
           ...(input.effort && { effort: input.effort }),
           access: input.access ?? 'default',
@@ -1379,6 +1399,10 @@ export class ConversationStore {
           ...meta,
           updatedAt: this.now(),
           vaults: [...new Set([...meta.vaults, ...vaults])],
+          ...noted(
+            meta,
+            event.changes?.filter((change) => change.kind !== 'deleted'),
+          ),
         });
       } catch (error) {
         if (!(error instanceof LostHistory)) throw error;
@@ -1468,7 +1492,7 @@ export class ConversationStore {
       for (const { line } of lines.slice(index))
         if (line && !line.aside) runs.set(line.runId, [...(runs.get(line.runId) ?? []), line]);
       const changed = new Map(
-        [...runs].map(([runId, run]) => [runId, { first: run[0], files: editedFiles(run) }]),
+        [...runs].map(([runId, run]) => [runId, { first: run[0], files: changedFiles(run) }]),
       );
       const text = lines
         .map(({ raw, line }, at) => {
@@ -1544,6 +1568,7 @@ export class ConversationStore {
           titleSource: meta.titleSource,
           createdAt: at,
           linkedNote: meta.linkedNote,
+          ...(meta.notes && { notes: meta.notes }),
           vaults: meta.vaults,
           ...(meta.centerId && { centerId: meta.centerId }),
           ...(meta.workspace !== undefined && { workspace: meta.workspace }),

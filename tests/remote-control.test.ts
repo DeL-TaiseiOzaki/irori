@@ -21,7 +21,7 @@ import {
   seal,
   toBase64Url,
 } from '../src/domain/remote-envelope';
-import { remoteSnapshotBytes, type RemoteEvent } from '../src/domain/remote-control';
+import { remoteEventOf, remoteSnapshotBytes, type RemoteEvent } from '../src/domain/remote-control';
 import { pairDevice, RemoteCallError, RemoteClient } from '../src/remote-control/protocol';
 import { replyParts } from '../src/remote-control/rich-text';
 import type { AgentEvent } from '../src/domain/types';
@@ -75,6 +75,18 @@ test("the phone shows a reply's code blocks without blank lines around them", ()
   assert.deepEqual(replyParts('  one\n\ntwo\n'), [{ code: false, text: '  one\n\ntwo' }]);
 });
 
+test('a phone receives the files a run changed without their lines (ADR 105)', () => {
+  const file = { scopeId: randomUUID(), path: 'a.md', kind: 'modified' as const, added: 1 };
+  const event: AgentEvent = {
+    runId: 'run',
+    agent: 'codex',
+    type: 'done',
+    text: '',
+    changes: [{ ...file, diff: [{ kind: '+', text: 'line' }] }],
+  };
+  assert.deepEqual(remoteEventOf(event).changes, [file]);
+  assert.equal(event.changes![0].diff!.length, 1);
+});
 test('seals bind their key and their label, and base64url round-trips every length', () => {
   const key = randomBytes(32);
   const sealed = seal(key, 'こんにちは', 'label a');

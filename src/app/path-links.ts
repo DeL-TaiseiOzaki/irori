@@ -6,6 +6,7 @@ import {
   writtenPath,
   type PathRoot,
   type PathTarget,
+  type ShownFile,
   type WrittenPath,
 } from '../domain/path-links';
 
@@ -43,6 +44,8 @@ export interface PathLinkTarget {
   find: (from?: string) => Promise<PathTarget[]>;
   /** Looking for it may reach an SSH host, which only a press of the person's does. */
   far: boolean;
+  /** The one file, for showing it unasked, with its bytes on `read`: no login is started. */
+  shown: (read: boolean) => Promise<ShownFile>;
   /** When a relayed path doesn't say which SSH host, the person can choose. */
   searchIn: () => PathRoot[];
   open: (target: PathTarget) => void;
@@ -56,21 +59,21 @@ export interface PathLinkTarget {
  * every file it names: the host answers with the folders as they are now, which
  * a run may have added to (its work folder) since the window read them.
  * Inline code naming an absolute path is a path only when one of the folders
- * holds it.
+ * holds it. A file a tool names (`file`) is its path as it stands.
  */
 export function usePathTarget(
   value: string | undefined,
-  kind: 'href' | 'code',
+  kind: 'href' | 'code' | 'file',
 ): PathLinkTarget | undefined {
   const opener = useContext(PathOpenerContext);
   const base = useContext(PathBase);
   if (!opener || !value) return undefined;
-  const written = writtenPath(value, kind);
+  const written = kind === 'file' ? { path: value.replace(/\\/g, '/') } : writtenPath(value, kind);
   if (!written) return undefined;
   const absolute = isAbsolute(written.path);
   const writer = absolute && opener.roots.find((root) => root.scopeId === base && root.host);
   const target = absolute ? locatePath(written, writer ? [writer] : opener.roots) : undefined;
-  if (kind === 'code' && isAbsolute(written.path) && !target) return undefined;
+  if (kind !== 'href' && absolute && !target) return undefined;
   const at = {
     ...(written.line && { line: written.line }),
     ...(written.column && { column: written.column }),
@@ -88,6 +91,13 @@ export function usePathTarget(
       if (named.length === 1) return []; // The host already checked this one.
       return named.length || absolute ? named : hosts;
     },
+    shown: (read) =>
+      window.irori.shownFile({
+        path: written.path,
+        ...(base && { from: base }),
+        ...(opener.workspaceId && { workspaceId: opener.workspaceId }),
+        ...(read && { read }),
+      }),
     find: async (from = base) =>
       (
         await window.irori.locateAgentPath({

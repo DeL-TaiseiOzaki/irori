@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { RunChangeList } from './RunChanges';
 import { StageView } from './StageView';
 import { Crumbs } from './NoteBar';
 import { agentNames, type Document, type Space } from '../domain/types';
@@ -87,7 +88,7 @@ export function KnowledgePanel({
   );
   const visibleRuns = history.runs.filter(
     (run) =>
-      matches(run.id, run.agent, agentNames[run.agent]) ||
+      matches(run.id, run.agent, agentNames[run.agent], run.request ?? '') ||
       run.sources.some(matchesSource) ||
       visibleArtifacts.some((item) => item.runId === run.id),
   );
@@ -159,6 +160,11 @@ export function KnowledgePanel({
             {visibleRuns.map((run) => (
               <details key={run.id} id={`run-${run.id}`}>
                 <summary>
+                  {run.request && (
+                    <>
+                      <b>{run.request}</b> ·{' '}
+                    </>
+                  )}
                   {new Date(run.createdAt).toLocaleString(displayLocale())} ·{' '}
                   {agentNames[run.agent]} ·{' '}
                   {run.outcome
@@ -178,6 +184,16 @@ export function KnowledgePanel({
                     </li>
                   ))}
                 </ul>
+                {run.changes && (
+                  <RunChangeList
+                    changes={run.changes}
+                    onOpen={(change) =>
+                      void onOpen({ scopeId: change.scopeId, path: change.path }).catch((e) =>
+                        setError(errorText(e)),
+                      )
+                    }
+                  />
+                )}
                 {history.artifacts
                   .filter((item) => item.runId === run.id)
                   .map((item) => (

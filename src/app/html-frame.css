@@ -31,8 +31,8 @@
   pointer-events: none;
 }
 .html-frame.still iframe {
-  width: 1000px;
-  height: 625px;
+  width: 800px;
+  height: 500px;
   transform-origin: 0 0;
 }
 .html-frame-quiet {

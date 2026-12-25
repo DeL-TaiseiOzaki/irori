@@ -291,6 +291,8 @@ export const hostOperations = {
     z.instanceof(Uint8Array).refine((bytes) => bytes.byteLength <= attachmentByteLimit),
   ]),
   respond: hostArguments.respond,
+  /** A picture a tool of a run here saw or made (ADR 105). */
+  attachmentImage: z.tuple([id]),
   /**
    * A file or folder of a vault here, as a copy into a vault elsewhere carries it, and
    * a piece of one of its files: the person's device writes the copy (ADR 084).

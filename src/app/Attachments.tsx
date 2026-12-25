@@ -19,6 +19,7 @@ import {
 import { t } from '../domain/i18n';
 import { Icon } from './Icon';
 import { IconButton } from './controls';
+import { Lightbox } from './Lightbox';
 
 const host = window.irori;
 
@@ -291,27 +292,81 @@ export function ComposerAttachments({ attachments }: { attachments: Attachments 
   );
 }
 
-/** An image a message carried, read from irori's data directory when shown. */
-function useAttachmentImage(ref: AttachmentRef) {
-  const [src, setSrc] = useState<string | null>();
-  const image = attachmentImageType(ref.name);
+/**
+ * Images kept in irori's data directory, or on the SSH host of the vault named: null for
+ * one no longer there.
+ */
+export function useAttachmentImages(refs: AttachmentRef[], scopeId?: string) {
+  const [images, setImages] = useState<Record<string, string | null>>({});
+  const key = refs.map((ref) => ref.id).join();
   useEffect(() => {
-    if (!image) return;
     let live = true;
-    void host
-      .attachmentImage(ref.id)
-      .then((bytes) =>
-        bytes ? dataUrl(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: image })) : null,
-      )
-      .then(
-        (value) => live && setSrc(value),
-        () => live && setSrc(null),
-      );
+    for (const ref of refs)
+      void host
+        .attachmentImage(ref.id, scopeId)
+        .then((bytes) =>
+          bytes
+            ? dataUrl(
+                new Blob([bytes as Uint8Array<ArrayBuffer>], {
+                  type: attachmentImageType(ref.name),
+                }),
+              )
+            : null,
+        )
+        .catch(() => null)
+        .then((src) => live && setImages((known) => ({ ...known, [ref.id]: src })));
     return () => {
       live = false;
     };
-  }, [ref.id]);
-  return src;
+  }, [key]);
+  return images;
+}
+
+/** The pictures a message carried, side by side; a press shows one large. */
+function SentPictures({
+  pictures,
+  images,
+  onError,
+}: {
+  pictures: AttachmentRef[];
+  images: Record<string, string | null>;
+  onError: (error: unknown) => void;
+}) {
+  const [large, setLarge] = useState<string>();
+  const shown = pictures.filter((ref) => images[ref.id]);
+  return (
+    <>
+      <ul className="sent-pictures" aria-label={t('添付した画像', 'Attached pictures')}>
+        {pictures.map((ref) => (
+          <li key={ref.id}>
+            {images[ref.id] ? (
+              <button
+                type="button"
+                title={ref.name}
+                aria-label={t(`${ref.name} を大きく表示`, `Show ${ref.name} large`)}
+                onClick={() => setLarge(ref.id)}
+              >
+                <img src={images[ref.id]!} alt={ref.name} />
+              </button>
+            ) : (
+              <span className="sent-picture-wait" />
+            )}
+          </li>
+        ))}
+      </ul>
+      {large && (
+        <Lightbox
+          pictures={shown.map((ref) => ({
+            src: images[ref.id]!,
+            name: ref.name,
+            open: () => void host.openAttachment(ref.id).catch(onError),
+          }))}
+          start={shown.findIndex((ref) => ref.id === large)}
+          onClose={() => setLarge(undefined)}
+        />
+      )}
+    </>
+  );
 }
 
 const SentAttachment = memo(function SentAttachment({
@@ -321,12 +376,9 @@ const SentAttachment = memo(function SentAttachment({
   attachment: AttachmentRef;
   onError: (error: unknown) => void;
 }) {
-  const src = useAttachmentImage(attachment);
-  // Any other file no longer on this device says so too, as a missing image does (#1000).
+  // Any file no longer on this device says so, as a missing image does (#1000).
   const [here, setHere] = useState<boolean>();
-  const image = !!attachmentImageType(attachment.name);
   useEffect(() => {
-    if (image) return;
     let live = true;
     void host.attachmentHere(attachment.id).then(
       (value) => live && setHere(value),
@@ -335,29 +387,22 @@ const SentAttachment = memo(function SentAttachment({
     return () => {
       live = false;
     };
-  }, [attachment.id, image]);
-  const missing = image ? src === null : here === false;
+  }, [attachment.id]);
   return (
-    <li className={`attachment ${src ? 'image' : ''}`}>
+    <li className="attachment">
       <button
         type="button"
         title={attachment.name}
         aria-label={t(`${attachment.name} を開く`, `Open ${attachment.name}`)}
         onClick={() => void host.openAttachment(attachment.id).catch(onError)}
       >
-        {src ? (
-          <img src={src} alt={attachment.name} className="attachment-image" />
-        ) : (
-          <>
-            <Icon name="file" size={14} />
-            <span className="attachment-name">{attachment.name}</span>
-            <small>
-              {missing
-                ? t('この端末にありません', 'Not on this device')
-                : attachmentSize(attachment.size)}
-            </small>
-          </>
-        )}
+        <Icon name="file" size={14} />
+        <span className="attachment-name">{attachment.name}</span>
+        <small>
+          {here === false
+            ? t('この端末にありません', 'Not on this device')
+            : attachmentSize(attachment.size)}
+        </small>
       </button>
     </li>
   );
@@ -371,12 +416,22 @@ export function MessageAttachments({
   attachments?: AttachmentRef[];
   onError: (error: unknown) => void;
 }) {
+  const pictures = (attachments ?? []).filter((ref) => attachmentImageType(ref.name));
+  const images = useAttachmentImages(pictures);
   if (!attachments?.length) return null;
+  // A picture that cannot be read is named as any other file is.
+  const drawn = pictures.filter((ref) => images[ref.id] !== null);
+  const files = attachments.filter((ref) => !drawn.includes(ref));
   return (
-    <ul className="attachment-list" aria-label={t('添付ファイル', 'Attached files')}>
-      {attachments.map((attachment) => (
-        <SentAttachment key={attachment.id} attachment={attachment} onError={onError} />
-      ))}
-    </ul>
+    <>
+      {drawn.length > 0 && <SentPictures pictures={drawn} images={images} onError={onError} />}
+      {files.length > 0 && (
+        <ul className="attachment-list" aria-label={t('添付ファイル', 'Attached files')}>
+          {files.map((attachment) => (
+            <SentAttachment key={attachment.id} attachment={attachment} onError={onError} />
+          ))}
+        </ul>
+      )}
+    </>
   );
 }

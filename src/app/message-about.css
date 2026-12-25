@@ -1,0 +1,39 @@
+/* What a message was about, small under it, on its side (ADR 105). */
+.message-about {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px var(--spacing-1);
+  align-self: flex-end;
+  max-width: 100%;
+  margin: calc(-1 * var(--spacing-1)) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.message-about li {
+  display: flex;
+  min-width: 0;
+}
+.agent-panel .message-about button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-element);
+  background: none;
+  box-shadow: none;
+  color: var(--tx-2);
+  font-size: 11.5px;
+}
+.agent-panel .message-about button:hover:not(:disabled) {
+  background: var(--color-overlay-hover);
+  color: var(--tx-1);
+}
+.message-about span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
