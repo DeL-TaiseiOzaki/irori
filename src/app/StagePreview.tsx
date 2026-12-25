@@ -1,9 +1,10 @@
-import { lazy, Suspense, useId, useRef } from 'react';
+import { lazy, Suspense, useId, useRef, type Ref } from 'react';
 import { isPropertyPage } from '../domain/scopes';
 import { htmlPreviewPattern } from '../domain/viewers';
 import { t } from '../domain/i18n';
 import { lineTarget, type SearchTarget } from '../editor/search-navigation';
 import type { Space } from '../domain/types';
+import type { HtmlFrameHandle } from './HtmlFrame';
 import { useResource } from './useResource';
 
 const PageEditor = lazy(() => import('./PageEditor').then((m) => ({ default: m.PageEditor })));
@@ -29,6 +30,7 @@ export function StagePreview({
   path,
   revision,
   target,
+  page,
   onFollowLink,
   onOpenFile,
   onError,
@@ -37,6 +39,8 @@ export function StagePreview({
   path: string;
   revision: number;
   target?: PreviewTarget;
+  /** A page file's view and frame, where the bar above has a page's tools (ADR 105). */
+  page?: { source: boolean; full: boolean; onLeaveFull: () => void; frame: Ref<HtmlFrameHandle> };
   onFollowLink?: (href: string) => void;
   /** Opens another file of the vault, which a page on show links. */
   onOpenFile: (path: string) => void;
@@ -71,9 +75,12 @@ export function StagePreview({
           />
         ) : /\.csv$/i.test(path) && !target ? (
           <CsvPreview key={`${doc.scopeId}:${doc.path}`} text={doc.text} />
-        ) : htmlPreviewPattern.test(path) && !target ? (
+        ) : htmlPreviewPattern.test(path) && !(page ? page.source : target) ? (
           <HtmlFrame
             key={`${doc.scopeId}:${doc.path}`}
+            ref={page?.frame}
+            full={page?.full}
+            onLeaveFull={page?.onLeaveFull}
             shape="fill"
             scopeId={doc.scopeId}
             path={doc.path}
