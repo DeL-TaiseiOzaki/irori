@@ -142,6 +142,12 @@ var later=function(){if(!timer)timer=setTimeout(function(){timer=0;var b=documen
 new MutationObserver(later).observe(document.documentElement,{subtree:true,childList:true,attributes:true,characterData:true});
 addEventListener('DOMContentLoaded',later);addEventListener('load',later,true)}
 addEventListener('DOMContentLoaded',function(){post({irori:'preview-title',title:document.title})});
+// A page with nothing in its body says so, until its script puts something there.
+addEventListener('load',function(){var b=document.body;if(!b)return;
+var drawn=function(){return [].some.call(b.childNodes,function(n){return n.nodeType===3?!!n.data.trim():n.nodeType===1&&!/^(script|style|link|meta|template|noscript)$/i.test(n.nodeName)})||getComputedStyle(b,'::before').content!=='none'||getComputedStyle(b,'::after').content!=='none'||getComputedStyle(b).backgroundImage!=='none'};
+if(drawn())return;post({irori:'preview-empty',empty:true});
+var watch=new MutationObserver(function(){if(drawn()){watch.disconnect();post({irori:'preview-empty',empty:false})}});
+watch.observe(b,{childList:true,subtree:true,characterData:true})});
 addEventListener('scroll',function(){post({irori:'preview-scrolled',x:scrollX,y:scrollY})},{passive:true});
 var moved=false;['wheel','pointerdown','keydown'].forEach(function(t){addEventListener(t,function(){moved=true},{passive:true})});
 addEventListener('message',function(e){var d=e.data;if(e.source!==up||!d||d.irori!=='preview-scroll')return;

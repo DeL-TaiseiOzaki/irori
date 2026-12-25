@@ -139,6 +139,8 @@ export function HtmlFrame({
   const [scale, setScale] = useState(0);
   const frames = useRef(new Map<string, HTMLIFrameElement>());
   const heights = useRef(new Map<string, number>());
+  const blanks = useRef(new Set<string>());
+  const [blank, setBlank] = useState(false);
   const scrolled = useRef({ x: 0, y: 0 });
   const proof = useRef('');
   const current = useRef({ shown, next, slot });
@@ -199,6 +201,10 @@ export function HtmlFrame({
       if (data.irori === 'preview-size' && typeof data.height === 'number') {
         heights.current.set(address, data.height);
         if (here) setHeight(data.height);
+      } else if (data.irori === 'preview-empty') {
+        if (data.empty === true) blanks.current.add(address);
+        else blanks.current.delete(address);
+        if (here) setBlank(blanks.current.has(address));
       } else if (data.irori === 'preview-title' && typeof data.title === 'string')
         onTitle?.(data.title.slice(0, 200));
       else if (!here) return;
@@ -275,12 +281,13 @@ export function HtmlFrame({
         setShown(address);
         setNext(undefined);
         setHeight(heights.current.get(address));
+        setBlank(blanks.current.has(address));
       }),
     );
   };
   const style: CSSProperties | undefined =
     shape === 'fit' && !full
-      ? { height: Math.min(Math.max(height ?? maxHeight, 24), maxHeight) }
+      ? { height: blank ? 40 : Math.min(Math.max(height ?? maxHeight, 24), maxHeight) }
       : undefined;
   return (
     <div
@@ -313,11 +320,18 @@ export function HtmlFrame({
             />
           ),
       )}
-      {!shown && (
+      {!shown ? (
         <span className="html-frame-quiet" title={failure || undefined}>
-          <Icon name="file" size={14} />
+          <Icon name="web" size={14} />
           {baseName(path)}
         </span>
+      ) : (
+        blank && (
+          <span className="html-frame-quiet empty">
+            <Icon name="web" size={14} />
+            {t('空のページ', 'Empty page')}
+          </span>
+        )
       )}
       {full && (
         <IconButton

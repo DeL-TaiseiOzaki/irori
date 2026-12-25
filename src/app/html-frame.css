@@ -47,6 +47,10 @@
   color: var(--ink-3);
   font-size: 12px;
 }
+/* Over an empty page, which has nothing to press either. */
+.html-frame-quiet.empty {
+  pointer-events: none;
+}
 /* The full window: below the title bar, whose window controls lie over its far end. */
 .html-frame:popover-open {
   position: fixed;

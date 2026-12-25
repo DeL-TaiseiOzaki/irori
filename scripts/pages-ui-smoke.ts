@@ -81,6 +81,7 @@ await writeFile(
   file('short.html'),
   '<div id="box" style="height:300px">短いページ</div><script>setTimeout(function(){document.getElementById("box").style.height="40px"},600)</script>',
 );
+await writeFile(file('empty.html'), '<!doctype html><body><script>/* nothing */</script></body>');
 await writeFile(
   file('other.html'),
   '<p id="second">二つ目のページ</p><a href="report.html">戻る</a>',
@@ -425,6 +426,9 @@ try {
   // The box with the body's margins: 316, then 56.
   await expect.poll(async () => (await heights()).at(-1)).toBe(56);
   expect(await heights()).toContain(316);
+  // A page with nothing to show says so.
+  await page.getByRole('button', { name: 'empty.html', exact: true }).click();
+  await expect(page.locator('.html-frame-quiet')).toHaveText('空のページ');
 
   // Its source opens to edit, and the edit is drawn without saving.
   await page.getByRole('button', { name: 'report.html', exact: true }).click();
