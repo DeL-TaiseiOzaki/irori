@@ -62,7 +62,13 @@ import { SearchService } from './search';
 import { knowledgeEdits } from './knowledge-edits';
 import { renameLayerFolder } from './layer-folders';
 import { saveVaultSettings } from './vault-settings';
-import { appendUpload, discardUpload, isNewRootSchemaFile, writeNewEntry } from './entries';
+import {
+  appendUpload,
+  discardUpload,
+  freeName,
+  isNewRootSchemaFile,
+  writeNewEntry,
+} from './entries';
 import { broughtChunkBytes, entryNameError } from '../domain/connections';
 import {
   copiedPiece,
@@ -1427,6 +1433,8 @@ app
         await mkdir(parent, { recursive: true });
         return parent;
       },
+      // A parent that is not there, or cannot be read, holds nothing: making the folder says so.
+      freeFolder: (parent, name) => freeName(parent, name, true).catch(() => name),
       register: async (root, name, category, layers) => {
         whenSettled(
           t(

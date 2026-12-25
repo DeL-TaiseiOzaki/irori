@@ -44,6 +44,7 @@ import { Icon, type IconName } from './Icon';
 import { LayerChoice } from './LayerChoice';
 import { CloneBranch, cloneBranchProblem } from './CloneBranch';
 import { useAction } from './useAction';
+import { useFreeFolder } from './useFreeFolder';
 import { useLanguage } from './useLanguage';
 import './setup-guide.css';
 
@@ -68,7 +69,7 @@ const stepLabel: Record<Step, () => string> = {
 const languageNames: Record<Language, string> = { ja: '日本語', en: 'English' };
 
 /** A path or a file name joined to a folder with the separator the folder already uses. */
-function joinPath(parent: string, name: string) {
+export function joinPath(parent: string, name: string) {
   const separator = parent.includes('\\') && !parent.includes('/') ? '\\' : '/';
   return parent.endsWith(separator) ? `${parent}${name}` : `${parent}${separator}${name}`;
 }
@@ -600,13 +601,15 @@ function VaultStep({
         ? repositoryFolder(repository)
         : t('マイノート', 'My notes');
   const vaultName = (name ?? defaultName).trim();
-  const folderName = vaultFolderName(source === 'clone' ? repositoryFolder(repository) : vaultName);
+  const base = vaultFolderName(source === 'clone' ? repositoryFolder(repository) : vaultName);
+  const folderName = useFreeFolder(parent, base);
   const withGitHub = path === 'git' && !!github && source === 'create' && publishing;
   // The repository's name follows the vault's until someone edits it; a name GitHub
   // cannot take, such as a Japanese one, gives `notes`.
   const publishValue = publish ?? {
-    ...initialPublish(folderName),
-    name: suggestRepositoryName(folderName) || 'notes',
+    ...initialPublish(base),
+    // Of the name, not of a numbered folder: 「マイノート 2」 would offer `2`.
+    name: suggestRepositoryName(base) || 'notes',
     owner: github,
   };
   const cloneURL = githubRepositoryURL(repository.trim());
@@ -676,7 +679,8 @@ function VaultStep({
       if (source === 'create') {
         const result = await host.createSpace({
           parent: await parentFolder(),
-          folder: folderName,
+          // A folder taken since it was shown gets the next free name (ADR 107).
+          folder: await host.freeFolder(parent, base),
           name: vaultName,
           layers,
           git: path === 'git',
@@ -697,7 +701,7 @@ function VaultStep({
             await host.gitClone({
               url: cloneURL,
               parent: await parentFolder(),
-              name: folderName,
+              name: await host.freeFolder(parent, base),
               ...(branch.trim() && { branch: branch.trim() }),
             })
           ).path;

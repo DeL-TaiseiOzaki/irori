@@ -946,6 +946,8 @@ export interface HostAPI {
   setupCheck(): Promise<import('./setup').SetupCheck>;
   /** Makes the folder new vaults go into by default (`SetupCheck.parent`) and returns it. */
   prepareSetupFolder(): Promise<string>;
+  /** `name`, or the first free name after it, for a new folder in `parent`. */
+  freeFolder(parent: string, name: string): Promise<string>;
   /** Makes a new folder a Git repository and registers it as a vault. */
   createSpace(input: import('./git').CreateSpace): Promise<import('./git').CreatedSpace>;
   /**

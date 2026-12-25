@@ -393,10 +393,8 @@ async function settingsOf(data: string): Promise<Record<string, unknown>> {
     const name = page.getByLabel('vault の名前');
     const repository = page.getByLabel('リポジトリ名');
     await expect(repository).toHaveValue('notes');
-    await page.getByRole('button', { name: '作成して始める' }).click();
-    await expect(name).toHaveAttribute('aria-invalid', 'true');
-    await expect(name).toHaveAccessibleDescription('同じ名前のフォルダがあります。');
-    await expect(name).toBeFocused();
+    // The folder of that name is taken: the next free one is offered (ADR 107).
+    await expect(page.locator('.setup-location code')).toContainText('マイノート 2');
     await name.fill('研究');
     await expect(page.getByRole('alert')).toHaveCount(0);
     await repository.fill('taken');

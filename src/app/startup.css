@@ -425,6 +425,27 @@
   font-size: 12px;
   color: var(--ink-2);
 }
+/* 詳細, with where the vault goes beside it; a long path keeps its end. */
+.register-more summary {
+  white-space: nowrap;
+  overflow: hidden;
+}
+.register-more summary code {
+  display: inline-block;
+  max-width: calc(100% - 5em);
+  margin-left: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  direction: rtl;
+  color: var(--ink-3);
+}
+.register-more[open] summary code {
+  visibility: hidden;
+}
+.register-more[open] summary {
+  margin-bottom: 10px;
+}
 .modal .github-publish {
   border: 0;
   padding: 0 0 0 16px;

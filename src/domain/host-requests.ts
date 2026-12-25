@@ -296,6 +296,7 @@ export const hostArguments = {
   chooseFolder: z.tuple([]),
   setupCheck: z.tuple([]),
   prepareSetupFolder: z.tuple([]),
+  freeFolder: z.tuple([path.min(1), name]),
   workFolder: z.tuple([id]),
   setWorkFolder: z.tuple([id, path.min(1).nullable()]),
   openWorkFolder: z.tuple([id]),

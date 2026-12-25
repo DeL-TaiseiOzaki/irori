@@ -794,6 +794,10 @@ try {
   await page
     .getByRole('textbox', { name: 'GitHub リポジトリ URL' })
     .fill('https://github.com/irori-fixture/missing.git');
+  // The address is all there is to give; the rest is folded, with where it goes beside it.
+  await expect(registration.getByRole('textbox')).toHaveCount(1);
+  await expect(registration.locator('.register-more code')).toContainText('missing');
+  await registration.locator('.register-more > summary').click();
   // The folder takes the repository's name, as `git clone` gives it, until it is edited.
   await expect(page.getByRole('textbox', { name: '新しいフォルダ名' })).toHaveValue('missing');
   await page.getByRole('textbox', { name: '保存先の親フォルダ' }).fill(base);
@@ -805,13 +809,13 @@ try {
   // A name no branch can have is said under it once it is left, not while it is typed.
   await typedBranch.fill('main..drafts');
   await expect(registration.getByRole('alert')).toHaveCount(0);
-  await page.getByRole('button', { name: 'リポジトリを取得', exact: true }).click();
+  await page.getByRole('button', { name: '取得して開く', exact: true }).click();
   await expect(typedBranch).toHaveAttribute('aria-invalid', 'true');
   await expect(typedBranch).toHaveAccessibleDescription('ブランチ名を確認してください。');
   await expect(typedBranch).toBeFocused();
   await typedBranch.fill('');
   await expect(registration.getByRole('alert')).toHaveCount(0);
-  await page.getByRole('button', { name: 'リポジトリを取得', exact: true }).click();
+  await page.getByRole('button', { name: '取得して開く', exact: true }).click();
   // A failed clone gives advice once, folds Git's own output, and leaves no folder behind.
   const failure = registration.getByRole('alert');
   await expect(failure.locator('p')).toHaveText(
@@ -828,7 +832,7 @@ try {
   // the next change to it; nothing is said at the foot then.
   const cloneURL = page.getByRole('textbox', { name: 'GitHub リポジトリ URL' });
   await cloneURL.fill('https://example.invalid/irori-fixture/catalog.git');
-  await page.getByRole('button', { name: 'リポジトリを取得', exact: true }).click();
+  await page.getByRole('button', { name: '取得して開く', exact: true }).click();
   await expect(cloneURL).toHaveAttribute('aria-invalid', 'true');
   await expect(cloneURL).toHaveAccessibleDescription(
     'GitHub の HTTPS または SSH のリポジトリ URL を入力してください。',
@@ -845,19 +849,15 @@ try {
   await expect(branch).toHaveValue('');
   await branch.selectOption('drafts');
   await page.screenshot({ path: 'test-results/irori-clone-branch.png' });
-  await page.getByRole('button', { name: 'リポジトリを取得', exact: true }).click();
-  await expect(page.getByRole('textbox', { name: 'KBフォルダ', exact: true })).toHaveValue(
-    path.join(base, '取得した KB'),
-  );
+  // Cloned and added in one step, as the guide does (ADR 107).
+  await page.getByRole('button', { name: '取得して開く', exact: true }).click();
+  await expect(page.getByRole('form', { name: 'vault を追加' })).toHaveCount(0);
   expect(await readFile(path.join(base, '取得した KB/memo.md'), 'utf8')).toBe('# Catalog\n');
   expect(await readFile(path.join(base, '取得した KB/draft.md'), 'utf8')).toBe('# Draft\n');
   expect(git(path.join(base, '取得した KB'), 'branch', '--show-current')).toBe('drafts');
-  await expect(registration.locator('.repository-preview')).toContainText('drafts');
   expect(git(path.join(base, '取得した KB'), 'notes', '--ref=ai', 'show', catalogCommit)).toContain(
     'h_0123456789abcd 1',
   );
-  await page.getByRole('button', { name: '登録して開く', exact: true }).click();
-  await expect(page.getByRole('form', { name: 'vault を追加' })).toHaveCount(0);
   expect(JSON.parse(await readFile(path.join(files.dataDir, 'spaces.json'), 'utf8'))).toHaveLength(
     3,
   );
@@ -867,6 +867,17 @@ try {
   await page.getByRole('button', { name: 'vault を追加', exact: true }).click();
   const creation = page.getByRole('form', { name: 'vault を追加' });
   await page.getByRole('radio', { name: '新しく作成', exact: true }).click();
+  // One field and one button: the name may be left as offered, and the folder follows it.
+  await expect(creation.getByRole('textbox')).toHaveCount(1);
+  await expect(creation.locator('.register-more code')).toContainText('マイノート');
+  await creation.locator('.register-more > summary').click();
+  await creation.getByRole('textbox', { name: '保存先の親フォルダ' }).fill(base);
+  // A folder that is taken gets the next free name.
+  await creation.getByRole('textbox', { name: 'vault の名前' }).fill('取得した KB');
+  await expect(creation.getByRole('textbox', { name: '新しいフォルダ名' })).toHaveValue(
+    '取得した KB 2',
+  );
+  await creation.getByRole('textbox', { name: 'vault の名前' }).fill('');
   // A parent folder that is not there is said under it, without the system's own words.
   const parentFolder = creation.getByRole('textbox', { name: '保存先の親フォルダ' });
   await parentFolder.fill(path.join(base, 'nowhere'));
