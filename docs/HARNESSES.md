@@ -270,7 +270,9 @@ Hook events irori runs for a CLI other than Claude Code:
 
 - **Around the run, on every such CLI:** SessionStart, UserPromptSubmit, Stop,
   SessionEnd and Notification.
-- **PermissionRequest:** Codex, on the permissions it asks.
+- **PermissionRequest:** Codex, on the permissions it asks. An allow settles
+  only a request for the command or patch itself: one that also asks for the
+  network or folders goes to you. A deny settles either.
 - **PostCompact:** Codex, when irori sees a compaction.
 - **SubagentStart:** Codex (its own hook).
 - **PreToolUse and PostToolUse:** Codex and the Antigravity CLI run them.
