@@ -96,6 +96,13 @@ function asPicture(drawn: string) {
 /** A fenced Mermaid diagram, drawn as a picture: in one, an SVG runs and loads nothing. */
 function Diagram({ code, onFail }: { code: string; onFail: () => void }) {
   const [svg, setSvg] = useState<{ url: string; width?: number }>();
+  // A diagram is a picture in the colours of the theme it was drawn in, so it is drawn again.
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme);
+  useEffect(() => {
+    const watch = new MutationObserver(() => setTheme(document.documentElement.dataset.theme));
+    watch.observe(document.documentElement, { attributeFilter: ['data-theme'] });
+    return () => watch.disconnect();
+  }, []);
   useEffect(() => {
     let live = true;
     drawDiagram(code)
@@ -104,7 +111,7 @@ function Diagram({ code, onFail }: { code: string; onFail: () => void }) {
     return () => {
       live = false;
     };
-  }, [code]);
+  }, [code, theme]);
   return svg ? (
     <div className="reply-diagram">
       <img

@@ -106,7 +106,7 @@ export function openBlockMenu(view: EditorView, pos: number, anchor: DOMRect, ke
     },
   ];
   const label = t('ブロックのメニュー', 'Block menu');
-  openMenu(view, anchor, label, items, keyboard, held.release);
+  openMenu(view, anchor, label, items, keyboard, held.release, held.rect);
 }
 
 /**

@@ -86,6 +86,12 @@ export function holdBlock(view: EditorView, pos: number) {
       const now = blockIn(view.state.doc, held.now());
       if (now !== undefined) run(now);
     },
+    /** Where the block stands on the screen now, for what hangs from it to follow. */
+    rect: () => {
+      const now = blockIn(view.state.doc, held.now());
+      const dom = now === undefined ? null : view.nodeDOM(now);
+      return dom instanceof HTMLElement ? dom.getBoundingClientRect() : undefined;
+    },
     release: held.release,
   };
 }

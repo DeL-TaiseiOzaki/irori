@@ -18,25 +18,50 @@ function config(): MermaidConfig {
   };
 }
 
-/** A diagram as SVG, drawn once Mermaid has loaded; it fails with what is wrong with `content`. */
-export async function drawDiagram(content: string): Promise<string> {
+async function draw(content: string) {
   loading ??= import('mermaid').then((module) => module.default);
   const mermaid = await loading;
   mermaid.initialize(config());
-  return (await mermaid.render(`irori-mermaid-${++diagrams}`, content)).svg;
+  const id = `irori-mermaid-${++diagrams}`;
+  return { id, svg: (await mermaid.render(id, content)).svg };
+}
+
+/** A diagram as SVG, drawn once Mermaid has loaded; it fails with what is wrong with `content`. */
+export async function drawDiagram(content: string): Promise<string> {
+  return (await draw(content)).svg;
+}
+
+type Apply = (value: null | string | HTMLElement) => void;
+
+/** The diagrams notes show, by the id each SVG carries: a change of theme draws them again. */
+const shown = new Map<string, { content: string; apply: Apply }>();
+let watching = false;
+
+const onPage = (id: string) => !!document.getElementById(id);
+
+function remember(id: string, content: string, apply: Apply) {
+  if (shown.size >= 64) for (const old of [...shown.keys()]) if (!onPage(old)) shown.delete(old);
+  shown.set(id, { content, apply });
+  if (watching) return;
+  watching = true;
+  new MutationObserver(() => {
+    const drawn = [...shown];
+    shown.clear();
+    for (const [old, { content, apply }] of drawn) if (onPage(old)) mermaidPreview(content, apply);
+  }).observe(document.documentElement, { attributeFilter: ['data-theme'] });
 }
 
 /**
  * A fenced `mermaid` block's preview: its diagram, or what is wrong with it. Crepe
  * sanitizes what is handed back.
  */
-export function mermaidPreview(
-  content: string,
-  apply: (value: null | string | HTMLElement) => void,
-): void {
+export function mermaidPreview(content: string, apply: Apply): void {
   if (!content.trim()) return apply(null);
-  void drawDiagram(content)
-    .then(apply)
+  void draw(content)
+    .then(({ id, svg }) => {
+      apply(svg);
+      remember(id, content, apply);
+    })
     .catch((error: unknown) => {
       const problem = document.createElement('p');
       problem.className = 'mermaid-error';

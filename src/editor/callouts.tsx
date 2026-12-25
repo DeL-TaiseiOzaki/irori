@@ -83,6 +83,7 @@ function CalloutTools({
             kindMenu(view, held, callout.kind),
             !event.detail,
             held.release,
+            held.rect,
           );
         }}
       >
