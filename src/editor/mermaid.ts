@@ -37,6 +37,9 @@ type Apply = (value: null | string | HTMLElement) => void;
 const shown = new Map<string, { content: string; apply: Apply }>();
 let watching = false;
 
+/** What each block asked for last: a drawing that ends after a later one is not shown. */
+const latest = new WeakMap<Apply, string>();
+
 const onPage = (id: string) => !!document.getElementById(id);
 
 function remember(id: string, content: string, apply: Apply) {
@@ -56,9 +59,14 @@ function remember(id: string, content: string, apply: Apply) {
  * sanitizes what is handed back.
  */
 export function mermaidPreview(content: string, apply: Apply): void {
+  latest.set(apply, content);
   if (!content.trim()) return apply(null);
+  const theme = document.documentElement.dataset.theme;
   void draw(content)
     .then(({ id, svg }) => {
+      // Words written meanwhile have their own drawing; a theme chosen meanwhile needs another.
+      if (latest.get(apply) !== content) return;
+      if (document.documentElement.dataset.theme !== theme) return mermaidPreview(content, apply);
       apply(svg);
       remember(id, content, apply);
     })

@@ -126,7 +126,8 @@ asking a page.
     `sessionStorage`, which a page without an origin cannot have, are given as
     ones that last while the page is shown, so that a page that asks runs; what
     it kept is gone when it is drawn again. Both come from irori's script, so a
-    page written as XML has neither. Forms that send and downloads stay refused.
+    page written as XML has neither, nor has a frame a page writes inline.
+    Forms that send and downloads stay refused.
 
 ## Consequences
 

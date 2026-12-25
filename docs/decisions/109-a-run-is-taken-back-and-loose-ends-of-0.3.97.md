@@ -80,9 +80,9 @@ pages' part is [ADR 108](108-a-page-never-has-the-keyboard-unasked.md).
     moved yet is still there, with its button, when the sheet opens again until
     irori ends; the notes' fields follow a move made while the sheet is open.
     Every word of a routine's request is kept.
-14. **The record of a run keeps its width.** Its list of runs goes above it when
-    the view itself is under 760 px wide, whatever the window's width: beside it,
-    the record had 133 px of a 1280 px window.
+14. **The record of a run keeps its width.** The form beside the records goes
+    below them when the view itself is under 760 px wide, whatever the window's
+    width: beside it, a record had 133 px of a 1280 px window.
 15. **A diagram follows the theme.** A Mermaid diagram in a reply or a note is
     drawn again when the theme changes.
 16. **A routine's failed program step is closed from its card**, as a failed

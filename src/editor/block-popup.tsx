@@ -38,6 +38,8 @@ export function openMenu(
   const first = where();
   const follow = () => {
     if (!open) return;
+    // The note was put away under the menu: nothing closes it then but this.
+    if (!host.isConnected) return close();
     const now = where();
     const at = host.querySelector<HTMLElement>('[data-menu-anchor]');
     if (first && now && at) {

@@ -232,16 +232,17 @@ var ago=function(e){var at;try{at=stamp(e)}catch(_){return}if(e.isTrusted!==true
 var tell=function(what){return function(e){var d=ago(e);if(d!==undefined)post({irori:what,proof:proof,at:wall()-d})}};
 addEventListener('pointerdown',tell('preview-press'),true);
 // Tab is told of when it took the person out of the page, which is known once it is done.
-var later=setTimeout,here=call(Document.prototype.hasFocus);
+var after=setTimeout,here=call(Document.prototype.hasFocus);
 addEventListener('keydown',function(e){var d=ago(e);if(d===undefined||key(e)!=='Tab')return;var at=wall()-d;
-later(function(){if(!here(document))post({irori:'preview-tab',proof:proof,at:at})})},true);
+after(function(){if(!here(document))post({irori:'preview-tab',proof:proof,at:at})})},true);
 // A copy button written for the web as it is now copies as one written the old way does: after
 // the person's press, by the browser's own copy. Reading the clipboard stays refused.
 try{var clip=navigator.clipboard;if(clip)Object.defineProperty(clip,'writeText',{configurable:true,writable:true,value:function(text){return new Promise(function(done,fail){
 var a=document.createElement('textarea'),was=document.activeElement,s=getSelection(),kept=[],from,to;for(var i=0;s&&i<s.rangeCount;i++)kept.push(s.getRangeAt(i));
 try{from=was.selectionStart;to=was.selectionEnd}catch(_){}
 a.value=String(text);a.readOnly=true;a.style.cssText='position:fixed;left:0;top:0;width:1px;height:1px;padding:0;border:0;opacity:0';
-(document.body||document.documentElement).appendChild(a);a.focus({preventScroll:true});a.select();var ok=false;try{ok=document.execCommand('copy')}catch(_){}
+var home;try{home=was&&was.closest&&was.closest('dialog[open]')}catch(_){}
+(home||document.body||document.documentElement).appendChild(a);a.focus({preventScroll:true});a.select();var ok=false;try{ok=document.execCommand('copy')}catch(_){}
 a.remove();try{if(was&&was.focus)was.focus({preventScroll:true});if(typeof from==='number')was.setSelectionRange(from,to);else if(s&&kept.length){s.removeAllRanges();kept.forEach(function(r){s.addRange(r)})}}catch(_){}
 ok?done():fail(new DOMException('Write permission denied.','NotAllowedError'))})}})}catch(_){}
 // A page here has no place of its own to keep things. One that asks for storage is given one that
