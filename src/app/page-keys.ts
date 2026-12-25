@@ -1,119 +1,129 @@
 /**
- * Keeps the keyboard from a drawn page the person is not using (ADR 105, 108). Without a press
- * in it, the window's `BlockingFocusWithoutUserActivation` lets no page take the focus. The
- * browser counts a press for five seconds, also after the person went on to write elsewhere:
- * so what is left of a press is ended as they go, and a page that takes the keyboard by no
- * press the person is just making loses it again at once.
+ * Keeps the keyboard from a drawn page the person is not using (ADR 105, 108). The keyboard is
+ * where the person put it: in the page a press landed on, in the page Tab took them to, or in
+ * the window. A page that has the focus and is not that page took it by itself, and loses it
+ * again at once, to where the person was.
  *
- * Of a press irori hears twice. The host tells the window of every mouse button before any
- * frame has the event: when, not where. The page's own word (irori's script in it) follows the
- * focus by a moment, or by as long as the page chooses to be busy; it says which page it was
- * and how long ago, so it settles whose a press is, and alone tells of a finger or a pen.
- * Neither is the page's to make up or to hold back to its gain: a word that comes after the
- * person went on tells only that the page was late.
+ * Where a press landed is the host's to say: it tells the window of every mouse button before
+ * any frame has the event, with the place, and the window finds what is there. A page's own
+ * word (irori's script in it) tells of a finger or a pen, of which the host tells nothing, and
+ * of Tab leaving it; each with when the person did it, so a word a page kept waiting is of a
+ * press no newer for that. Which page first has the focus after a press decides nothing: one
+ * the person was just in, or one busy since they pressed it, can take the focus at any time.
+ *
+ * The host lets each key through to a page only as the window said (`page-typing.ts`), so the
+ * moment the window is late by is not a page's either.
  */
 import { hostEvents } from './host-events';
 
-const pressHeld = 5000;
-/** How long after a press is over the page may still take the keyboard by it. */
+/** How long after a press a key that still reached the window does not mean the person stayed. */
 const pressOver = 300;
-/** A press on the window comes to it as the host's word and as its own event, this close. */
+/** A word of something done this long before the person went elsewhere is of the same moment. */
 const sameEvent = 50;
-/** How long a press that no page answered may still be some page's, busy since. */
-const unansweredFor = 60_000;
+/**
+ * How long after Tab the page that has the focus is where Tab took the person. Only a page
+ * that holds nothing is asked this, which cannot take the focus by itself: so long enough
+ * for a machine at work.
+ */
+const tabTakes = 1000;
+/** While a page still holds a press, what the browser counts is ended again this often at most. */
+const forgetEvery = 250;
 /** A page that takes the keyboard this often in so short a time is stopped. */
 const grabLimit = 5;
 const grabsWithin = 2000;
+const lookEvery = 50;
+/** How long after a button came up the page it was pressed in has done with the click. */
+const clickOver = 100;
+/** How long after a page's word of a press the keyboard is in it, if the press gave it any. */
+const pressGives = 150;
 
 interface Page {
   stop: () => void;
   /** Whether irori's script is in it, which tells of a press; one written as XML has none. */
   tells: boolean;
-  /** When the person last pressed in it, and whether its word says they still do. */
-  pressed: number;
-  down: boolean;
-  /** When its word of a press or of letting go last came. */
-  heard: number;
-  /** When the pointer was last on one that tells of no press. */
-  over: number;
+  /**
+   * Whether it may hold something the browser still counts as the person's doing though they
+   * went on: it had the keyboard, and has not answered since that count was ended. A page that
+   * keeps its thread busy from a press on keeps the press, and answers nothing.
+   */
+  holds: boolean;
+  /** What it is asked to answer to show its thread is free again. */
+  asked?: string;
   grabs: number[];
-  /** Whether how it came by the keyboard is being looked at. */
-  judged: boolean;
 }
 const pages = new Map<HTMLIFrameElement, Page>();
-/** Until when a press made in some page before the person left it may still count. */
-let until = 0;
-/** When the person last went on to something that is no page. */
-let left = -Infinity;
+/** The page the person put the keyboard in; none while it is in the window. */
+let holder: HTMLIFrameElement | undefined;
+/** When the person last put the keyboard somewhere. */
+let moved = -Infinity;
 /** What had the keyboard in the window before a page has it. */
 let writing: HTMLElement | undefined;
-let inPage = false;
-let tabbed = -Infinity;
 /** A press in the window that is not over yet, and whether it ends what the pages hold. */
 let pressing = false;
 let ending = false;
-/** The page the person is in, and the look that sees another take the keyboard from it. */
-let using: HTMLIFrameElement | undefined;
-let looking: ReturnType<typeof setInterval> | undefined;
-const lookEvery = 50;
-/**
- * The host's word of the last mouse press that was not on the window: when it came, whether
- * the button is still down and when it went up, and the page it proved to be in.
- */
-let told = -Infinity;
-let toldDown = false;
-let toldUp = -Infinity;
-let owner: HTMLIFrameElement | undefined;
-/** The last such press that nothing answered: a page busy then has it when it comes to. */
-let loose = -Infinity;
-/** The window's own last press, and whether it was by a finger or a pen, of which the host tells nothing. */
-let ownPress = -Infinity;
+let forgot = -Infinity;
+/** The last mouse press the host told of, by its clock. */
+let heardPress = 0;
+/** Whether the window's last press was by a finger or a pen, of which the host tells nothing. */
 let touching = false;
-/** When a press was last known to be in a page. */
-let pagePress = -Infinity;
-/** The page the keyboard was last taken back from, should its word of a press still come. */
+/** Tab in the window that may take the person into a page, and Tab that left a page. */
+let tabKey: KeyboardEvent | undefined;
+let tabLeft: { frame: HTMLIFrameElement; at: number } | undefined;
+/** The page the keyboard was last taken back from, should its word of a finger's press still come. */
 let bounced: { frame: HTMLIFrameElement; at: number } | undefined;
+/** A press on a page that is not over yet, after which what another page holds is ended. */
+let leaving = false;
 /** Whether irori itself is moving the focus just now. */
 let giving = false;
-let stopHearing: (() => void) | undefined;
-/**
- * What the host was last told of where the keyboard is, a page's token or none, and whether
- * it may hold something else since: it lets each key through by that (`page-typing.ts`).
- */
-let said: string | null = null;
-let unsure = false;
-/** The last press the host told of, by the time it told with it. */
-let heardPress = 0;
-function say(frame?: HTMLIFrameElement) {
-  let page: string | null = null;
+let looking: ReturnType<typeof setInterval> | undefined;
+let hearing: (() => void) | undefined;
+
+const token = (frame?: HTMLIFrameElement) => {
   try {
-    if (frame) page = new URL(frame.src).hostname;
+    return frame ? new URL(frame.src).hostname : null;
   } catch {
-    // No page then.
+    return null;
   }
-  // That a page has it is said each time: the host lets no key through to one it was not told of.
-  if (!page && !said && !unsure) return;
-  said = page;
-  unsure = false;
-  void window.irori.pageKeyboard(page, heardPress).catch(() => {});
-}
-/** The person is in this page. */
-function use(frame: HTMLIFrameElement) {
-  using = frame;
-  say(frame);
+};
+/**
+ * Tells the host where the keyboard is, as of the last press the window heard of. Not `waits`
+ * when the page pressed has had the press and did not take the keyboard: what the person
+ * writes is not held for it any longer.
+ */
+function say(waits = true) {
+  void window.irori.pageKeyboard(token(holder), heardPress, waits).catch(() => {});
 }
 
 /**
  * Ends what the browser still counts of a press, in every frame of the window: asking for a
- * new window does that, and the window opens none (its handler refuses them all).
+ * new window does that, and the window opens none (its handler refuses them all). A page that
+ * had the keyboard is asked to answer after it: one that does has nothing left of it.
  */
 function forget() {
+  forgot = performance.now();
   try {
     window.open('about:blank', '_blank', 'noopener');
   } catch {
     // A page is then held off as it takes the keyboard, below.
   }
-  for (const page of pages.values()) page.pressed = page.over = -Infinity;
+  for (const [frame, page] of pages) {
+    if (!page.holds || frame === holder) continue;
+    const id = (page.asked = crypto.randomUUID());
+    if (page.tells) frame.contentWindow?.postMessage({ irori: 'preview-ping', id }, '*');
+    // One with none of irori's script answers nothing: the host sees it take a turn.
+    else
+      void window.irori
+        .pageTurn(token(frame) ?? '')
+        .then((free) => free && answered(frame, page, id))
+        .catch(() => {});
+  }
+}
+/** A page answered what it was asked after the browser's count of presses was ended. */
+function answered(frame: HTMLIFrameElement, page: Page, id: unknown) {
+  if (!page.asked || id !== page.asked) return;
+  page.asked = undefined;
+  // With the keyboard again meanwhile, it holds what that gave it.
+  if (frame !== holder) page.holds = false;
 }
 /**
  * The window's own press counts as the pages' does and ends with theirs, and what the person
@@ -126,46 +136,42 @@ function forgetSoon() {
 /** Where a press is for writing: it needs nothing of the press, and the keys come next. */
 const written =
   'textarea, input:not([type]), input[type="text"], input[type="search"], [contenteditable]:not([contenteditable="false"])';
-/** Whether some page may hold a press the browser still counts. */
-function held(now: number, but?: Page) {
-  for (const page of pages.values())
-    if (page !== but && now - Math.max(page.pressed, page.over) < pressHeld) return true;
+/** Whether some page the person is not in may hold what the browser still counts. */
+function held() {
+  for (const [frame, page] of pages) if (page.holds && frame !== holder) return true;
   return false;
 }
-/** The person is in the window now: what a page was pressed for before gives it nothing more. */
-function gone(now: number) {
-  left = now;
-  for (const page of pages.values()) page.down = false;
-  inPage = false;
-  using = undefined;
+
+/** The person put the keyboard in `frame`, or in the window: by a press, by Tab, by writing. */
+function put(frame: HTMLIFrameElement | undefined, at = performance.now()) {
+  moved = at;
+  bounced = undefined;
+  tabLeft = undefined;
+  holder = frame;
+  const page = frame && pages.get(frame);
+  if (page) {
+    // With the keyboard it has what the browser counts: a press, or the keys.
+    page.holds = true;
+    page.asked = undefined;
+  }
+  say();
 }
 
 function leave(event: Event) {
   if (giving) return;
-  const now = performance.now();
-  const page = pages.get(event.target as HTMLIFrameElement);
-  if (page) {
-    // A press on a page just drawn may still come to the window, on its frame.
-    if (event.type === 'pointerdown') page.pressed = page.heard = now;
-    return;
-  }
-  const wasIn = inPage;
+  // A press on a page just drawn may still come to the window, on its frame.
+  if (pages.has(event.target as HTMLIFrameElement)) return;
   if (event.type === 'pointerdown') {
     pressing = true;
-    // When the person pressed, not when the window came to hear of it.
-    ownPress = event.timeStamp;
     touching = (event as PointerEvent).pointerType !== 'mouse';
-    // The host's word of this same press is no page's.
-    if (Math.abs(ownPress - told) < sameEvent) told = -Infinity;
-    gone(ownPress);
-  } else gone(now);
-  if (wasIn || held(now)) {
-    until = now + pressHeld;
+    // When the person pressed, not when the window came to hear of it.
+    put(undefined, event.timeStamp);
+  } else put(undefined);
+  if (held()) {
     if (event.target instanceof Element && event.target.closest(written)) forget();
     else forgetSoon();
   }
   if (event.type === 'focusin') writing = event.target as HTMLElement;
-  say();
 }
 function release() {
   pressing = false;
@@ -177,182 +183,156 @@ function release() {
 /** A key comes to the window only while the person writes in it. */
 function key(event: KeyboardEvent) {
   const now = event.timeStamp;
-  // The host saw this key go to the window, and Tab as what may take the keyboard on.
-  said = null;
-  unsure = event.key === 'Tab';
-  if (event.key === 'Tab') tabbed = now;
-  // A page pressed a while ago that has not taken the keyboard yet takes it no more: the
-  // person went on writing here, and a page that was busy may not pull the keys from under them.
-  if (now - pagePress < pressOver) return;
-  gone(now);
-  if (!held(now)) return;
-  until = now + pressHeld;
+  // Whether it takes the person on is known when the window has done with it.
+  tabKey = event.key === 'Tab' ? event : undefined;
+  // A page just pressed that has not taken the keyboard yet still may: it was busy.
+  if (holder && now - moved < pressOver) return;
+  // The host saw this key go to the window, and needs no word of it.
+  if (holder) put(undefined, now);
+  else moved = now;
+  tabLeft = undefined;
+  if (!held() || now - forgot < forgetEvery) return;
+  forgot = now;
   // After what this key does in the window, which may need the press it counts as.
   setTimeout(forget);
 }
 
-/** The host tells of a mouse button, before the window or any frame has the event. */
-function mouse(down: boolean, sent: number) {
-  // By the clock the two share, and counted from the press as a page's word of it is.
-  const now = performance.now() - Math.max(0, Date.now() - sent);
-  if (!down) {
-    toldDown = false;
-    toldUp = now;
-    // A page that tells of no letting go: what another still holds of a press ends after the click.
-    const page = owner && pages.get(owner);
-    if (page && !page.tells && held(now, page)) setTimeout(forget, sameEvent * 2);
-    return;
-  }
-  touching = false;
-  unsure = true;
+/**
+ * The page a press at this place of the window is on. The pointer's own place tells first:
+ * the place the host gives is the screen's, which not every system tells a program.
+ */
+function pageAt(x: number, y: number) {
+  for (const frame of pages.keys()) if (frame.matches(':hover')) return frame;
+  const found = document.elementFromPoint(x, y);
+  return found instanceof HTMLIFrameElement && pages.has(found) ? found : undefined;
+}
+/**
+ * The host tells of a mouse button going down, before the window or any frame has the event.
+ * On a page, the keyboard is that page's from here: it may take the focus when it comes to,
+ * and no other page has anything by this press. Meanwhile the host holds what the person
+ * writes, so it needs the account at once either way.
+ */
+function mouse(sent: number, x: number, y: number) {
   heardPress = sent;
-  // On the window itself: its own event of it came just now, or comes next.
-  if (Math.abs(now - ownPress) < sameEvent) return say();
-  told = pagePress = now;
-  toldDown = true;
-  owner = undefined;
-  const at = using;
-  setTimeout(() => {
-    if (told !== now || owner) return;
-    // In the page the person is in, which takes no focus anew; or one too busy to answer yet.
-    if (at && document.activeElement === at) owner = at;
-    else loose = now;
-  }, sameEvent);
+  touching = false;
+  leaving = false;
+  const frame = pageAt(x, y);
+  const from = holder;
+  // By the clock the two share, counted from the press.
+  const at = performance.now() - Math.max(0, Date.now() - sent);
+  // Not on a page: in the window, whose own event of it tells the rest, or in a frame of
+  // something else, of which nothing more is heard.
+  if (!frame) return put(undefined, at);
+  put(frame, at);
+  // What the page they left still counts of its own press ends with this one: when this one
+  // is through, since the browser ends them all together, and the page pressed now may need
+  // its own (a button in it that copies).
+  if (from !== frame && held()) leaving = true;
+}
+/** The host tells of that button coming up: the click it makes in a page comes with it. */
+function mouseUp() {
+  if (!leaving) return;
+  leaving = false;
+  setTimeout(() => held() && forget(), clickOver);
 }
 
-/**
- * Gives the keyboard back to a page, and the person to the field they were writing in there;
- * `text` is what they wrote meanwhile, which the host let go nowhere.
- */
+/** Gives the keyboard to a page, and the person back to the field they were writing in there. */
 function inside(frame: HTMLIFrameElement, text?: string) {
   if (!frame.contentWindow) return frame.focus({ preventScroll: true });
   frame.contentWindow.focus();
-  // The browser took the field from the page when the other took the keyboard: irori's script
-  // in the page puts the person back in it, with the letter the host held back meanwhile.
+  // The browser took the field from the page when another took the keyboard: irori's script
+  // in the page puts the person back in it, with what they wrote meanwhile, which the host
+  // let go nowhere.
   frame.contentWindow.postMessage({ irori: 'preview-field', ...(text && { text }) }, '*');
 }
 /**
- * Takes the keyboard from a page: back to the page the person was in (`to`), or to what they
- * were writing in the window. `sure` when the host saw a key bound for the page: what the
- * window holds as active tells nothing then. Having given the keyboard to a page's frame
- * itself, it goes on naming that frame whichever page has the keyboard since.
+ * Takes the keyboard from a page, back to where the person put it. `sure` when the host saw a
+ * key bound for the page: what the window holds as active tells nothing then, since having
+ * given the keyboard to a page's frame itself, it goes on naming that frame whichever page
+ * has the keyboard since.
  */
-function giveBack(frame: HTMLIFrameElement, sure = false, to = using, text?: string) {
+function giveBack(frame: HTMLIFrameElement, sure = false, text?: string) {
   const active = document.activeElement;
   if (!sure && active !== frame) return;
   giving = true;
   try {
     // Straight to the other page: through the window, a key on its way would be the window's.
-    if (to && to !== frame && to.isConnected) {
-      use(to);
-      return inside(to, text);
+    if (holder && holder !== frame && holder.isConnected) {
+      say();
+      return inside(holder, text);
     }
     if (active instanceof HTMLElement) active.blur();
-    inPage = false;
-    using = undefined;
-    unsure = true;
-    say();
     window.focus();
     writing?.focus({ preventScroll: true });
   } finally {
     giving = false;
   }
 }
-/** A page took the keyboard by no press the person is just making in it. */
-function grabbed(frame: HTMLIFrameElement, page: Page, sure = false, to = using, text?: string) {
+/** A page has the keyboard that the person did not put there. */
+function grabbed(frame: HTMLIFrameElement, page: Page, sure = false, text?: string) {
   const now = performance.now();
-  until = now + pressHeld;
   page.grabs = [...page.grabs.filter((at) => now - at < grabsWithin), now];
   bounced = { frame, at: now };
+  // To take it, the page has something the browser still counts.
+  page.holds = true;
   forgetSoon();
   if (page.grabs.length >= grabLimit) page.stop();
-  giveBack(frame, sure, to, text);
-}
-/** The frame of the page a preview's token names. */
-function frameOf(token: string | null) {
-  if (token)
-    for (const frame of pages.keys())
-      try {
-        if (new URL(frame.src).hostname === token) return frame;
-      } catch {
-        // Not that one.
-      }
-  return undefined;
-}
-/**
- * The host let a key bound for a page go nowhere: the page has the keyboard by nothing the
- * person did. It goes back to the page the host last let keys through to, or to the window.
- */
-function refused(token: string, typing: string | null, text: string | null) {
-  const frame = frameOf(token);
-  const page = frame && pages.get(frame);
-  if (page) grabbed(frame, page, true, frameOf(typing), text ?? undefined);
-}
-/** Whether a word of a press made at `made` comes too late: the person pressed elsewhere since. */
-function late(made: number) {
-  return made < left || made < told - sameEvent;
-}
-/**
- * Whether a press in the page is going on or just over, with nothing pressed or written
- * elsewhere since: it gives the keyboard, as anywhere.
- */
-function pressedNow(frame: HTMLIFrameElement, page: Page, now: number) {
-  // The host's word, of a press that is no other page's.
-  if (
-    told > left &&
-    (!owner || owner === frame) &&
-    (toldDown || now - Math.max(told, toldUp) < pressOver)
-  ) {
-    owner = frame;
-    if (loose === told) loose = -Infinity;
-    page.pressed = Math.max(page.pressed, told);
-    return true;
-  }
-  // The page's own, of a press no older than the last the host told of: that one was elsewhere.
-  return (
-    page.pressed >= Math.max(left, told - sameEvent) && (page.down || now - page.heard < pressOver)
-  );
+  giveBack(frame, sure, text);
 }
 
-/** Whether the page that has the keyboard now came by it as a person gives it. */
-function taken(frame: HTMLIFrameElement, page: Page, from?: HTMLIFrameElement) {
+/**
+ * Whether the page that has the focus, and is not where the person put the keyboard, came by
+ * it as a person gives it all the same: by Tab, or by a finger on a page that tells of none.
+ * Never one that may still hold an old press: it can take the focus whenever it likes.
+ */
+function given(frame: HTMLIFrameElement, page: Page) {
   const now = performance.now();
-  // From the window, with nothing left of a press and none still to be answered: by a key,
-  // or irori brings them.
-  if (!from && now > until && !held(now) && now - loose > unansweredFor && !(told > left && !owner))
-    return true;
-  if (now - tabbed < 200 || pressedNow(frame, page, now)) return true;
-  // A finger on one that tells of no press: the host tells of none either.
-  if (!page.tells && touching && frame.matches(':hover')) return true;
-  if (page.judged) return false;
-  page.judged = true;
-  // Not before the browser is through with giving the focus away, or the keys still go to
-  // the page; the page's word of a finger's press, on its way, is here by then too.
-  setTimeout(() => {
-    page.judged = false;
-    if (document.activeElement !== frame) return;
-    if (pressedNow(frame, page, performance.now())) use(frame);
-    else grabbed(frame, page);
-  });
-  return false;
+  if (page.holds) return false;
+  // Tab in the window, which the window did not use itself.
+  if (tabKey && !tabKey.defaultPrevented && now - tabKey.timeStamp < tabTakes) return true;
+  // Tab that left another page.
+  if (tabLeft && tabLeft.frame !== frame && now - tabLeft.at < tabTakes) return true;
+  return !page.tells && touching && frame.matches(':hover');
+}
+/** A page has the focus: it keeps the keyboard if the person put it there. */
+function judge(frame: HTMLIFrameElement, page: Page, sure = false, text?: string) {
+  if (frame !== holder && !given(frame, page)) return grabbed(frame, page, sure, text);
+  tabKey = undefined;
+  if (frame !== holder) {
+    const from = holder;
+    put(frame);
+    if (from) forgetSoon();
+  }
+  // The host held a key back before it knew: it is told again, and the letter goes on.
+  else if (sure) say();
+  if (text) frame.contentWindow?.postMessage({ irori: 'preview-field', text }, '*');
 }
 
 /** While a page has the keyboard: another that takes it tells the window nothing. */
 function look() {
   const frame = document.activeElement as HTMLIFrameElement | null;
   const page = frame && pages.get(frame);
-  if (!page || frame === using) return;
-  if (taken(frame, page, using)) use(frame);
+  if (page && frame !== holder) judge(frame, page);
 }
-
 /** The window loses the focus, to a page when that is what is active in it now. */
 function enter() {
   const frame = document.activeElement as HTMLIFrameElement | null;
   const page = frame && pages.get(frame);
-  if (!page) return;
-  inPage = true;
-  // Back in the page the person is in, as irori gives it back after another took it.
-  if (frame === using || taken(frame, page)) use(frame);
+  if (page) judge(frame, page);
+}
+/** The frame of the page a preview's token names. */
+function frameOf(name: string) {
+  for (const frame of pages.keys()) if (token(frame) === name) return frame;
+  return undefined;
+}
+/**
+ * The host let a key bound for a page go nowhere, since the window had not said the page has
+ * the keyboard. `text` is the letter it would have written.
+ */
+function refused(name: string, text: string | null) {
+  const frame = frameOf(name);
+  const page = frame && pages.get(frame);
+  if (page) judge(frame, page, true, text ?? undefined);
 }
 
 /**
@@ -368,76 +348,60 @@ export function watchPage(frame: HTMLIFrameElement, tells: boolean, stop: () => 
     window.addEventListener('pointercancel', release, true);
     window.addEventListener('keydown', key, true);
     looking = setInterval(look, lookEvery);
-    stopHearing = hostEvents.onEvent((event) => {
-      if (event.type === 'mouse') mouse(event.down, event.at);
-      if (event.type === 'keyRefused') refused(event.page, event.typing, event.text);
+    // Heard from here on, with no page left too: the host waits for the account of a press
+    // that was in some frame.
+    hearing ??= hostEvents.onEvent((event) => {
+      if (event.type === 'mouse') mouse(event.at, event.x, event.y);
+      if (event.type === 'mouseUp') mouseUp();
+      if (event.type === 'keyRefused') refused(event.page, event.text);
     });
   }
-  const page: Page = {
-    stop,
-    tells,
-    pressed: -Infinity,
-    down: false,
-    heard: -Infinity,
-    over: -Infinity,
-    grabs: [],
-    judged: false,
-  };
+  const page: Page = { stop, tells, holds: false, grabs: [] };
   pages.set(frame, page);
-  // One that tells of no press may have had one while the pointer was on it.
-  const over = () => (page.over = performance.now());
-  if (!tells) {
-    frame.addEventListener('mouseenter', over);
-    frame.addEventListener('mouseleave', over);
-  }
-  /** A word that came after the person went on: the page was busy, and has their press only now. */
-  const tooLate = () => {
-    page.down = false;
-    forget();
-    giveBack(frame);
-  };
   return {
-    /** The person pressed in it. */
+    /**
+     * The person pressed in it. Of a mouse the host told first, and where; this tells of a
+     * finger or a pen. A word that comes after the person went on gives nothing: the page was
+     * busy, and has their press only now.
+     */
     pressed: (ago: number) => {
+      if (holder === frame) {
+        // It has had the press now. One that refuses the keyboard with it (a drawing the
+        // person drags in) leaves the person writing where they were: nothing waits for it.
+        setTimeout(() => {
+          if (holder === frame && document.activeElement !== frame) say(false);
+        }, pressGives);
+        return;
+      }
       const now = performance.now();
       const made = now - Math.max(0, ago);
-      if (late(made)) return tooLate();
-      page.pressed = made;
-      page.heard = pagePress = now;
-      page.down = true;
-      if (told > left) owner = frame;
-      if (loose === told) loose = -Infinity;
-      // Taken back a moment ago, before this word of a finger's press was here.
-      if (bounced?.frame === frame && now - bounced.at < pressOver) {
-        page.grabs.pop();
-        inside(frame);
+      if (made < moved - sameEvent) {
+        page.holds = true;
+        forget();
+        return giveBack(frame);
       }
-      bounced = undefined;
-      // The keyboard is the page's once it has the focus, by this press or not at all.
-      if (document.activeElement === frame) use(frame);
+      // Taken back a moment ago, before this word of a finger's press was here.
+      const back = bounced?.frame === frame && now - bounced.at < pressOver;
+      if (back) page.grabs.pop();
+      const others = held() || !!holder;
+      put(frame, made);
+      if (others) forgetSoon();
+      if (back) inside(frame);
     },
-    /** They pressed Tab in it, which may take them to the next page. */
+    /** Tab took them out of it, to the next page or to the window. */
     tabbed: (ago: number) => {
       const now = performance.now();
-      if (late(now - Math.max(0, ago))) return;
-      tabbed = now;
-      unsure = true;
+      if (holder !== frame || now - Math.max(0, ago) < moved - sameEvent) return;
+      tabLeft = { frame, at: now };
+      look();
     },
-    /** They let go: what another page still holds of a press ends here. */
-    released: (ago: number) => {
-      const now = performance.now();
-      if (late(now - Math.max(0, ago))) return tooLate();
-      page.down = false;
-      page.heard = now;
-      if (held(now, page)) forget();
-    },
+    /** It answered what it was asked after the browser's count of presses was ended. */
+    answered: (id: unknown) => answered(frame, page, id),
     leave: () => {
       pages.delete(frame);
-      if (using === frame) using = undefined;
-      if (owner === frame) owner = undefined;
       if (bounced?.frame === frame) bounced = undefined;
-      frame.removeEventListener('mouseenter', over);
-      frame.removeEventListener('mouseleave', over);
+      if (tabLeft?.frame === frame) tabLeft = undefined;
+      if (holder === frame) put(undefined);
       if (pages.size) return;
       window.removeEventListener('blur', enter);
       window.removeEventListener('focusin', leave, true);
@@ -446,10 +410,6 @@ export function watchPage(frame: HTMLIFrameElement, tells: boolean, stop: () => 
       window.removeEventListener('pointercancel', release, true);
       window.removeEventListener('keydown', key, true);
       clearInterval(looking);
-      stopHearing?.();
-      // Keys in the window go unheard from here on.
-      said = null;
-      unsure = true;
     },
   };
 }

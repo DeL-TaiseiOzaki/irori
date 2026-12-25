@@ -41,7 +41,7 @@ import { resolveWithin, safeRelativeParts } from './path-guard';
 import { vaultReads } from './vault-reads';
 import { HtmlPreviews, type PreviewRead } from './html-preview';
 import { endPage, pageDrawn, watchPages } from './page-limits';
-import { PageTyping, letter, pageWithKeys } from './page-typing';
+import { PageTyping, letter, pageTurn, pageWithKeys } from './page-typing';
 import { LibraryStore } from './page-libraries';
 import { browserAgent, WebPages } from './web-pages';
 import { webPartition } from '../domain/web-pages';
@@ -1723,6 +1723,7 @@ app
       | 'htmlPreviewWrote'
       | 'closeHtmlPreview'
       | 'pageKeyboard'
+      | 'pageTurn'
       | 'captureWebPage'
       | 'allowWebPage'
       | 'clearWebData';
@@ -2178,7 +2179,9 @@ app
           ),
         htmlPreviewWrote: (slot, address) => htmlPreviews.wrote(id, slot, address),
         closeHtmlPreview: (slot) => htmlPreviews.close(id, slot),
-        pageKeyboard: async (page, heard) => typings.get(id)?.said(page ?? undefined, heard),
+        pageKeyboard: async (page, heard, waits) =>
+          typings.get(id)?.said(page ?? undefined, heard, waits),
+        pageTurn: (page) => pageTurn(window.webContents, page),
         captureWebPage: (page, part) => webPages.capture(window, page, part),
         allowWebPage: async (page, reader, allowed) =>
           webPages.allow(window, page, reader, allowed),
@@ -2495,50 +2498,101 @@ app
       window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
       // Of a press the window hears from irori first, not from the page it may be in, which
       // can be late with its word as it likes (ADR 108).
-      let buttonTold = false;
       const typing = new PageTyping();
       typings.set(id, typing);
       window.webContents.on('before-mouse-event', (_event, mouse) => {
-        const down = mouse.type === 'mouseDown';
-        if (!down && mouse.type !== 'mouseUp') return;
-        const tell = down ? htmlPreviews.any : buttonTold;
+        if (mouse.type === 'mouseUp' && htmlPreviews.any) emit({ type: 'mouseUp' }, window);
+        if (mouse.type !== 'mouseDown') return;
         const at = Date.now();
-        if (down) typing.pressed(tell ? at : undefined);
-        if (!tell) return;
-        buttonTold = down;
-        emit({ type: 'mouse', down, at }, window);
+        // What was held for the page of the last press stays where the person was.
+        back();
+        if (!htmlPreviews.any) return typing.pressed();
+        // Where in the window, as its own document counts: the event's own place is counted
+        // from the frame it is bound for, so the screen's is taken. The two differ when the
+        // press is bound for a frame inside the window.
+        const { x, y } = window.getContentBounds();
+        const zoom = window.webContents.getZoomFactor() || 1;
+        const inWindow = (on: number | undefined, from: number) =>
+          on === undefined ? undefined : on - from;
+        const [wx, wy] = [inWindow(mouse.globalX, x), inWindow(mouse.globalY, y)];
+        const inside =
+          wx !== undefined &&
+          wy !== undefined &&
+          (Math.abs(mouse.x - wx) > 1 || Math.abs(mouse.y - wy) > 1);
+        typing.pressed(at, inside);
+        emit({ type: 'mouse', at, x: (wx ?? -zoom) / zoom, y: (wy ?? -zoom) / zoom }, window);
       });
-      // And each key is looked at before it goes anywhere: one a page would have by taking the
-      // keyboard unasked does not go to it. A letter among them is the person's still, and is
-      // written where the keyboard goes back to, before the next key.
-      const letters: string[] = [];
+      // And each key is looked at before it goes anywhere: one bound for a page the window did
+      // not say has the keyboard goes nowhere, and the window is told, with the letter it
+      // would have written. The window writes it into a page the keyboard is the person's in;
+      // back in the window itself, the host writes it there, before the next key: by the way
+      // the keys take, so it keeps its place among them.
       const write = () => {
-        for (const letter of letters.splice(0))
+        for (const letter of typing.letters.splice(0))
           window.webContents.sendInputEvent({ type: 'char', keyCode: letter });
       };
-      /** Once the keyboard is back where the keys may go; given up after half a second. */
+      /**
+       * Once the keyboard is back in the window, or in no frame at all (a page stopped as it
+       * took the keyboard leaves none, and the keys go to the window); given up after half a
+       * second.
+       */
       const writeBack = (tries = 0) => {
-        if (!letters.length || window.isDestroyed()) return;
-        const page = pageWithKeys(window.webContents);
-        if (page !== null && typing.up(page)) return write();
+        if (!typing.letters.length || window.isDestroyed()) return;
+        if (!pageWithKeys(window.webContents)) return write();
         if (tries < 100) setTimeout(() => writeBack(tries + 1), 5);
-        else letters.length = 0;
+        else typing.letters.length = 0;
+      };
+      /** What waited for a page is the window's after all. */
+      const back = () => {
+        if (!typing.held.length) return;
+        typing.letters.push(...typing.held.splice(0));
+        writeBack();
+      };
+      // The person pressed a page and writes before it has taken the keyboard, being busy with
+      // the press: those keys wait, and go to the page when it has the keyboard, or stay in
+      // the window when it has not taken it after all.
+      const settle = () => {
+        if (!typing.held.length || window.isDestroyed()) return;
+        const page = pageWithKeys(window.webContents);
+        const to = page === null ? undefined : typing.settle(page, Date.now());
+        if (to === 'page' && page) {
+          emit({ type: 'keyRefused', page, text: typing.held.splice(0).join('') }, window);
+        } else if (to === 'window') back();
+        else setTimeout(settle, 5);
       };
       window.webContents.on('before-input-event', (event, input) => {
         const page = pageWithKeys(window.webContents);
-        if (page === null) return;
-        const down = input.type === 'keyDown';
-        const through = down ? typing.down(page, input.key === 'Tab') : typing.up(page);
-        if (through) return void (down && write());
-        event.preventDefault();
-        if (!page || !down) return;
-        // A key written here is not one a page's own process sees: a letter the person was
-        // writing into another page goes there through the window, with the keyboard.
+        if (page === null) return void (input.type === 'keyDown' && write());
+        if (input.type !== 'keyDown') return void (typing.up(page) || event.preventDefault());
         const text = letter(input) ? input.key : null;
-        const typed = typing.page ?? null;
-        if (text && !typed && !letters.length) setTimeout(writeBack, 5);
-        if (text && !typed) letters.push(text);
-        emit({ type: 'keyRefused', page, typing: typed, text: typed ? text : null }, window);
+        const command = input.control || input.meta || input.alt;
+        const went = typing.down(page, Date.now(), command);
+        if (went === 'held') {
+          event.preventDefault();
+          if (!typing.held.length) setTimeout(settle, 5);
+          return typing.hold(input.key, text);
+        }
+        if (went === 'through') {
+          if (!page) {
+            typing.letters.push(...typing.held.splice(0));
+            return write();
+          }
+          if (!typing.held.length) return;
+          // What was held goes first, and this letter after it by the same way.
+          if (text) event.preventDefault();
+          const held = typing.held.splice(0).join('') + (text ?? '');
+          return emit({ type: 'keyRefused', page, text: held }, window);
+        }
+        event.preventDefault();
+        if (!page) return;
+        if (typing.held.length) {
+          // After letters that wait: it waits with them, to keep its place among them.
+          typing.hold(input.key, text);
+          return emit({ type: 'keyRefused', page, text: null }, window);
+        }
+        if (text && !typing.letters.length) setTimeout(writeBack, 5);
+        if (text) typing.letters.push(text);
+        emit({ type: 'keyRefused', page, text }, window);
       });
       // A drive or sync app often gets ready while irori is in the background.
       window.on('focus', () => void cloud.retry(undefined, true));

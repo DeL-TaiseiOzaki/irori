@@ -231,8 +231,10 @@ addEventListener('focusin',function(e){if(e.isTrusted===true)field=null},true);
 var ago=function(e){var at;try{at=stamp(e)}catch(_){return}if(e.isTrusted!==true)return;var d=now()-at;return d>0?d:0};
 var tell=function(what){return function(e){var d=ago(e);if(d!==undefined)post({irori:what,proof:proof,at:wall()-d})}};
 addEventListener('pointerdown',tell('preview-press'),true);
-addEventListener('pointerup',tell('preview-release'),true);addEventListener('pointercancel',tell('preview-release'),true);
-var tab=tell('preview-tab');addEventListener('keydown',function(e){if(ago(e)!==undefined&&key(e)==='Tab')tab(e)},true);
+// Tab is told of when it took the person out of the page, which is known once it is done.
+var later=setTimeout,here=call(Document.prototype.hasFocus);
+addEventListener('keydown',function(e){var d=ago(e);if(d===undefined||key(e)!=='Tab')return;var at=wall()-d;
+later(function(){if(!here(document))post({irori:'preview-tab',proof:proof,at:at})})},true);
 // A page inside the page tells of its presses and of Tab, and nothing else.
 if(parent!==top)return;
 // irori's own scrollbars, in a layer: what the page says of its scrollbars outside a layer of
@@ -280,7 +282,7 @@ watch.observe(b,{childList:true,subtree:true,characterData:true,attributes:true}
 addEventListener('scroll',function(){post({irori:'preview-scrolled',x:scrollX,y:scrollY})},{passive:true});
 var moved=false;['wheel','pointerdown','keydown'].forEach(function(t){addEventListener(t,function(){moved=true},{passive:true})});
 addEventListener('message',function(e){var d=e.data;if(e.source!==up||!d)return;
-if(d.irori==='preview-ping')return post({irori:'preview-pong'});
+if(d.irori==='preview-ping')return post({irori:'preview-pong',id:d.id});
 if(d.irori==='preview-field'){try{if(field)into(field,{preventScroll:true});if(typeof d.text==='string'&&d.text)write(document,'insertText',false,d.text)}catch(_){}return}
 if(d.irori!=='preview-scroll')return;
 var tries=0;(function go(){if(moved)return;scrollTo({left:d.x,top:d.y,behavior:'instant'});if(Math.abs(scrollY-d.y)>1&&tries++<20)setTimeout(go,100)})()});

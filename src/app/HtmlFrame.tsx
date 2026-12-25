@@ -295,10 +295,10 @@ export function HtmlFrame({
         // does not say did it long ago.
         const ago = typeof data.at === 'number' ? Math.max(0, Date.now() - data.at) : Infinity;
         if (data.irori === 'preview-press') keys.current?.pressed(ago);
-        if (data.irori === 'preview-release') keys.current?.released(ago);
         if (data.irori === 'preview-tab') keys.current?.tabbed(ago);
       }
       if (nested) return;
+      if (data.irori === 'preview-pong') keys.current?.answered(data.id);
       // Whatever it says first tells that it began.
       if (data.irori === 'preview-pong' || !answers.current.get(address)?.begun)
         answers.current.set(address, { begun: true, missed: 0 });

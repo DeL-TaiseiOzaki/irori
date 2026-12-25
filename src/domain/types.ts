@@ -498,16 +498,21 @@ export type HostEvent =
   /** A drawn page's process ended, by the host or by itself: its frame has nothing to show. */
   | { type: 'pageEnded'; token: string }
   /**
-   * A mouse button went down or up in the window, told before the window or any frame in it
-   * has the event, with the host's clock. Only while a page is drawn (ADR 108).
+   * A mouse button went down in the window, told before the window or any frame in it has
+   * the event: when, by the host's clock, and where in the window's own document, by the
+   * place on the screen (-1 where the system tells none). Only while a page is drawn
+   * (ADR 108).
    */
-  | { type: 'mouse'; down: boolean; at: number }
+  | { type: 'mouse'; at: number; x: number; y: number }
+  /** That button came up again, wherever in the window it went down. */
+  | { type: 'mouseUp' }
   /**
-   * A key was bound for a drawn page that has the keyboard by nothing the person did, and went
-   * nowhere; `typing` is the page the keys went to before, if they went to one, and `text`
-   * the letter the key would have written there (ADR 108).
+   * A key bound for a drawn page went nowhere, the window not having said the page has the
+   * keyboard; or what the person wrote waited for the page they pressed, which has the
+   * keyboard now. `text` is what was to be written: for the window to write there, if the
+   * keyboard is the person's in that page (ADR 108).
    */
-  | { type: 'keyRefused'; page: string; typing: string | null; text: string | null }
+  | { type: 'keyRefused'; page: string; text: string | null }
   /** A device draft was saved (#877): a window holding it reads it again. */
   | { type: 'draft'; key: import('./drafts').DraftKey; revision: string }
   /** The serialized device record after a successful write, for every window. */
@@ -1093,8 +1098,16 @@ export interface HostAPI {
    * The window's account of the keyboard, for the host that lets each key through (ADR 108):
    * the drawn page that has it as the person gave it, by its preview's token, or none; and
    * the last press the window had heard of (`at` of the `mouse` event) when it gave it.
+   * `waits` while a page just pressed may still take the keyboard, and what is written
+   * meanwhile waits for it; not once the page has had the press and left the keyboard alone.
    */
-  pageKeyboard(page: string | null, heard: number): Promise<void>;
+  pageKeyboard(page: string | null, heard: number, waits: boolean): Promise<void>;
+  /**
+   * Whether the drawn page a preview's token names takes a turn of its own thread after this
+   * call: so a page that tells the window nothing itself is known not to be kept busy
+   * (ADR 108). False for one still busy after ten seconds, or gone.
+   */
+  pageTurn(page: string): Promise<boolean>;
   /**
    * Saves over `doc.hash`, or, without one, makes the file again where there is none; the
    * drafts that wait beside it (`waiting`) stay on this device.
