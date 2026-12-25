@@ -52,7 +52,7 @@ export function vaultReads({
     lostNotes: (id) => notes.lost(id),
     readImage: (...args) => images.read(...args),
     viewerBytes: async (id, rel) => readViewerBytes(await files.resolve(id, rel), rel),
-    previewBytes: async (id, rel) => readPreviewBytes(await files.resolve(id, rel)),
+    previewBytes: async (id, rel) => readPreviewBytes(await files.resolveOpen(id, rel)),
     trashedNotes: (id) => files.trashedNotes(id),
     search: (...args) => search.search(...args),
     backlinks: (...args) => search.backlinks(...args),

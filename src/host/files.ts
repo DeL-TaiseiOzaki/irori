@@ -1370,6 +1370,18 @@ export class FileService {
       );
     return actual;
   }
+  /**
+   * The same for what a drawn page asks (ADR 105): a link in the vault gives it no hidden
+   * file, such as Git's settings, that it could not have by that file's own name.
+   */
+  async resolveOpen(id: string, rel: string) {
+    const actual = await this.resolve(id, rel);
+    const named = rel.split('/');
+    const parts = path.relative(this.get(id).root, actual).split(path.sep);
+    if (parts[0] !== '..' && parts.some((part) => part.startsWith('.') && !named.includes(part)))
+      throw Error('A hidden file is not shown in a page');
+    return actual;
+  }
   /** A folder's entries; `heads` reads each note's icon with them. */
   async entries(id: string, rel: string, heads = true): Promise<Entry[]> {
     const s = this.get(id);

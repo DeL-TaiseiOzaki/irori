@@ -6,7 +6,7 @@ import { imageMimeType } from '../domain/viewers';
 import { useAttachmentImages } from './Attachments';
 import { Lightbox, type Picture as LargePicture } from './Lightbox';
 import { usePathTarget } from './path-links';
-import { useNear, usePictureUrl, useShown } from './reply/use-shown';
+import { useNear, useShown } from './reply/use-shown';
 import './step-pictures.css';
 
 interface Picture {
@@ -90,8 +90,8 @@ export function FilePicture({ path, name, run }: { path: string; name: string; r
   const place = useRef<HTMLDivElement>(null);
   const near = useNear(place);
   const link = usePathTarget(path, 'file');
-  const found = useShown(link, near, true);
-  const url = usePictureUrl(found, imageMimeType(path));
+  const type = imageMimeType(path);
+  const { found, url } = useShown(link, near && !!type, type);
   if (!link || url === null || found?.state === 'none' || found?.state === 'waiting') return null;
   return (
     <div ref={place}>

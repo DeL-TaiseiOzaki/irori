@@ -23,8 +23,14 @@ const host = window.irori;
 const settle = 300;
 /** How many pages beside the one on the stage run at once. */
 const liveLimit = 6;
-/** What a page may tell the window in a second; one that says more is stopped. */
+/**
+ * What a page may tell the window in a second, and how long that may take to hear, in ms; one
+ * that says more is stopped.
+ */
 const messageLimit = 1000;
+const hearLimit = 200;
+/** An address a page made is on show this long before a press or a key opens it. */
+const readFirst = 800;
 /** How often a page is asked whether it still runs, and how many times it may not answer. */
 const askEvery = 2000;
 const unanswered = 4;
@@ -32,6 +38,8 @@ const unanswered = 4;
 const notBegun = 15;
 /** The width a still is drawn at before it is scaled down to its card. */
 const stillWidth = 800;
+
+const takeKeys = (box: HTMLElement | null) => box?.focus();
 
 interface Framed {
   near: boolean;
@@ -148,7 +156,9 @@ export function HtmlFrame({
   const [scale, setScale] = useState(0);
   const frames = useRef(new Map<string, HTMLIFrameElement>());
   const heights = useRef(new Map<string, number>());
-  const said = useRef({ since: 0, count: 0 });
+  const said = useRef({ since: 0, count: 0, took: 0 });
+  const keys = useRef<ReturnType<typeof watchPage>>(undefined);
+  const askedAt = useRef(0);
   const answers = useRef(new Map<string, { begun: boolean; missed: number }>());
   // Taken away for what it did to the window around it, until the person asks for it again.
   const [stopped, setStopped] = useState(false);
@@ -222,12 +232,18 @@ export function HtmlFrame({
       if (!address) return;
       // Before its words are looked at: a flood of them would fill the window's memory.
       const now = performance.now();
-      if (now - said.current.since > 1000) said.current = { since: now, count: 0 };
-      if (++said.current.count > messageLimit) {
+      const heard = said.current;
+      if (now - heard.since > 1000) Object.assign(heard, { since: now, count: 0, took: 0 });
+      if (++heard.count > messageLimit) {
         stopping.current();
         return;
       }
       const data = (event.data ?? {}) as Record<string, unknown>;
+      heard.took += performance.now() - now;
+      if (heard.took > hearLimit) {
+        stopping.current();
+        return;
+      }
       // Whatever it says first tells that it began.
       if (data.irori === 'preview-pong' || !answers.current.get(address)?.begun)
         answers.current.set(address, { begun: true, missed: 0 });
@@ -235,6 +251,7 @@ export function HtmlFrame({
       // A page's script can post any of these itself. What a press asks for carries the
       // proof that only irori's script in the page holds.
       const pressed = !!proof.current && data.proof === proof.current;
+      if (data.irori === 'preview-press' && pressed && here) keys.current?.pressed();
       if (data.irori === 'preview-size' && Number.isFinite(data.height)) {
         const height = data.height as number;
         heights.current.set(address, height);
@@ -261,7 +278,11 @@ export function HtmlFrame({
         // An address the page's files have whole opens; one its script made is shown first.
         void host
           .htmlPreviewWrote(current.current.slot, href)
-          .then((written) => (written ? host.openUrl(href) : void setAsking(href)))
+          .then((written) => {
+            if (written) return host.openUrl(href);
+            askedAt.current = performance.now();
+            setAsking(href);
+          })
           .catch(onError);
       } else if (data.irori === 'preview-open' && typeof data.path === 'string' && pressed) {
         let target: string;
@@ -280,8 +301,14 @@ export function HtmlFrame({
 
   useEffect(() => {
     const frame = shown && frames.current.get(shown);
-    return frame ? watchPage(frame, () => stopping.current()) : undefined;
-  }, [shown]);
+    if (!frame) return;
+    // irori's script, which tells of a press, is not in one written as XML.
+    keys.current = watchPage(frame, !/\.xhtml$/i.test(path), () => stopping.current());
+    return () => {
+      keys.current?.leave();
+      keys.current = undefined;
+    };
+  }, [shown, path]);
 
   // A page that never comes to rest would keep a processor busy, unseen in a card.
   useEffect(() => {
@@ -417,6 +444,9 @@ export function HtmlFrame({
           className="html-frame-ask"
           role="dialog"
           aria-label={t('リンクを開く', 'Open link')}
+          // The box has the keyboard, not its button: what is being typed opens nothing.
+          ref={takeKeys}
+          tabIndex={-1}
           onKeyDown={(event) => {
             if (event.key !== 'Escape') return;
             event.stopPropagation();
@@ -427,8 +457,9 @@ export function HtmlFrame({
           <Button
             variant="primary"
             label={t('開く', 'Open')}
-            autoFocus
             onClick={() => {
+              // The second press of two meant for the page.
+              if (performance.now() - askedAt.current < readFirst) return;
               setAsking('');
               void host.openUrl(asking).catch(onError);
             }}

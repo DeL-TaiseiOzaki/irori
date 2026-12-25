@@ -4,6 +4,7 @@ import { htmlPreviewPattern, previewScheme } from '../domain/viewers';
 import {
   Characters,
   libraryAddress,
+  type Library,
   libraryHosts,
   libraryOrigin,
   LibraryStore,
@@ -15,10 +16,99 @@ import {
 
 /** How many of the files a page loaded are read again to see whether it changed. */
 const watchedFiles = 64;
+const watchedLength = 8 * 1024 * 1024;
 /** How many of a page's own files are read for the libraries they name, and how long they may be. */
 const scannedFiles = 32;
 const scannedLength = 2 * 1024 * 1024;
 const scannedTotal = 16 * 1024 * 1024;
+
+/**
+ * What one page's requests may take of irori, which answers them on the thread everything
+ * else waits for: how many are made ready at once, how many bytes stand ready for the page to
+ * take, how long the others wait for that, and how many may come in a second.
+ */
+const answeredAtOnce = 4;
+const readyLimit = 512 * 1024 * 1024;
+const patience = 30_000;
+const pieceLength = 1024 * 1024;
+const waitingLimit = 2000;
+const askedLimit = 1000;
+/** What irori made of a page's files is kept while the page is on show, up to this. */
+const madeLimit = 128 * 1024 * 1024;
+
+class Turns {
+  private busy = 0;
+  private ready = 0;
+  private waiting: { go: () => void; gone: boolean }[] = [];
+
+  private get free() {
+    return this.busy < answeredAtOnce && this.ready <= readyLimit;
+  }
+
+  /** Runs `make` in its turn; undefined when the page does not take what stands ready for it. */
+  async run(make: () => Promise<Response>): Promise<Response | undefined> {
+    const until = Date.now() + patience;
+    while (!this.free) {
+      const left = until - Date.now();
+      if (left <= 0 || this.waiting.length >= waitingLimit) return undefined;
+      await new Promise<void>((resolve) => {
+        const turn = {
+          gone: false,
+          go: () => {
+            clearTimeout(timer);
+            resolve();
+          },
+        };
+        const timer = setTimeout(() => {
+          turn.gone = true;
+          resolve();
+        }, left);
+        this.waiting.push(turn);
+      });
+    }
+    this.busy++;
+    try {
+      return await make();
+    } finally {
+      this.busy--;
+      this.next();
+    }
+  }
+  private next() {
+    for (let left = this.free ? answeredAtOnce - this.busy : 0; left && this.waiting.length;) {
+      const turn = this.waiting.shift()!;
+      if (turn.gone) continue;
+      turn.go();
+      left--;
+    }
+  }
+
+  /** Bytes as a body that counts until the page has taken it, or no longer wants it. */
+  body(bytes: Uint8Array<ArrayBuffer>) {
+    let held = true;
+    this.ready += bytes.length;
+    const done = () => {
+      if (!held) return;
+      held = false;
+      this.ready -= bytes.length;
+      this.next();
+    };
+    let sent = 0;
+    return new ReadableStream<Uint8Array>(
+      {
+        pull: (controller) => {
+          if (sent < bytes.length) controller.enqueue(bytes.subarray(sent, (sent += pieceLength)));
+          else {
+            controller.close();
+            done();
+          }
+        },
+        cancel: done,
+      },
+      { highWaterMark: 0 },
+    );
+  }
+}
 
 /** A page on show in a window's preview frame, and where its relative addresses resolve. */
 interface Preview {
@@ -37,6 +127,12 @@ interface Preview {
   files: Map<string, string>;
   /** What the vault's files held when the page on show was served them; '' for one not there. */
   loaded: Map<string, string>;
+  turns: Turns;
+  /** What was made of a file for the page, by its address, and of which bytes. */
+  made: Map<string, { of: unknown; bytes: Uint8Array<ArrayBuffer> }>;
+  asked: { since: number; count: number };
+  /** Ended for asking without rest: it is answered nothing more. */
+  ended: boolean;
 }
 
 /** Reads a file of a vault for the window that owns a preview, wherever that vault is. */
@@ -106,9 +202,10 @@ export function previewPolicy(token: string) {
 
 /**
  * Sent with each drawn page, first: what the frame tells the window about it. A press on a
- * web link or on a file of the vault that is not a page, Escape, the page's height, title and
- * scroll position; that it still runs; and the position to go back to when the page is drawn
- * again. The frame never leaves its own pages: what a message asks the window decides.
+ * web link or on a file of the vault that is not a page, that it was pressed, Escape, the
+ * page's height, title and scroll position; that it still runs; and the position to go back
+ * to when the page is drawn again. The frame never leaves its own pages: what a message asks
+ * the window decides.
  *
  * What a press asks carries the preview's proof, which only this script holds: it takes
  * itself out of the document before any script of the page runs, and speaks only for a
@@ -132,6 +229,7 @@ if(library)h='https://'+u.host.slice(0,-own.length-1)+u.pathname+u.search+u.hash
 if(library||u.protocol==='http:'||u.protocol==='https:'){e.preventDefault();post({irori:'preview-link',href:h,proof:proof});return}
 if(mine&&u.host===own&&u.pathname!==location.pathname){e.preventDefault();post({irori:'preview-open',path:u.pathname,proof:proof})}
 });
+addEventListener('pointerdown',function(e){if(e.isTrusted)post({irori:'preview-press',proof:proof})},true);
 addEventListener('keydown',function(e){if(e.key==='Escape'&&e.isTrusted&&!e.isComposing&&!e.defaultPrevented)post({irori:'preview-key',key:'Escape'})});
 var sent,timer,quirks=document.compatMode==='BackCompat';
 // Without a doctype the root and body fill the frame whatever they hold: what the body holds is measured.
@@ -152,6 +250,8 @@ addEventListener('DOMContentLoaded',later);addEventListener('load',later,true)}
 addEventListener('DOMContentLoaded',function(){post({irori:'preview-title',title:document.title})});
 // A page with nothing in its body says so, until its script puts something there.
 addEventListener('load',function(){var b=document.body;if(!b)return;
+var none='rgba(0, 0, 0, 0)',root=getComputedStyle(document.documentElement).backgroundColor;
+if(root!==none&&getComputedStyle(b).backgroundColor===none)bars.insertRule('@layer{body::-webkit-scrollbar-track{background-color:'+root+'}}',1);
 var drawn=function(){return [].some.call(b.childNodes,function(n){return n.nodeType===3?!!n.data.trim():n.nodeType===1&&!/^(script|style|link|meta|template|noscript)$/i.test(n.nodeName)})||getComputedStyle(b,'::before').content!=='none'||getComputedStyle(b,'::after').content!=='none'||getComputedStyle(b).backgroundImage!=='none'};
 if(drawn())return;post({irori:'preview-empty',empty:true});
 var watch=new MutationObserver(function(){if(drawn()){watch.disconnect();post({irori:'preview-empty',empty:false})}});
@@ -174,6 +274,12 @@ function doctypeEnd(html: string) {
     space.lastIndex = at;
     space.exec(html);
     at = space.lastIndex;
+    // What XML begins with is a comment to HTML, up to the first `>`.
+    if (html.startsWith('<?', at)) {
+      at = html.indexOf('>', at) + 1;
+      if (!at) return 0;
+      continue;
+    }
     if (!html.startsWith('<!--', at)) {
       const doctype = /<!doctype\b[^>]*>/iy;
       doctype.lastIndex = at;
@@ -195,17 +301,32 @@ export function withPageScript(html: string, proof: string) {
   return html.slice(0, end) + pageScript(proof) + html.slice(end);
 }
 
-/** Whether an address stands in a file as written there, whole. */
-function writtenWhole(text: string, address: string) {
-  return [address, address.replaceAll('&', '&amp;')].some((value) => {
-    for (let at = text.indexOf(value); at >= 0; at = text.indexOf(value, at + 1))
-      if (
-        /^(?:[\s"'`(=>\[]|)$/.test(text.charAt(at - 1)) &&
-        /^(?:[\s"'`)<\]]|)$/.test(text.charAt(at + value.length))
-      )
-        return true;
-    return false;
-  });
+/** How long an address may be, and how many letters are compared, to find it in a page's files. */
+const writtenLength = 2048;
+const comparedLimit = 64 * 1024 * 1024;
+
+/**
+ * Whether an address stands in one of the files as written there, whole. Where looking for it
+ * takes too long it does not: the person is then shown it before it opens.
+ */
+function writtenWhole(texts: Iterable<string>, address: string) {
+  if (address.length > writtenLength) return false;
+  const values = [...new Set([address, address.replaceAll('&', '&amp;')])];
+  let compared = 0;
+  for (const text of texts) {
+    const start = /(?<![^\s"'`(=>\[])https?:/gi;
+    for (let found = start.exec(text); found; found = start.exec(text))
+      for (const value of values) {
+        compared += value.length;
+        if (compared > comparedLimit) return false;
+        if (
+          text.startsWith(value, found.index) &&
+          /^(?:[\s"'`)<\]]|)$/.test(text.charAt(found.index + value.length))
+        )
+          return true;
+      }
+  }
+  return false;
 }
 
 /** The vault path a preview address names, or undefined when it names none. */
@@ -265,7 +386,11 @@ const kindOf = (file: string) =>
 export class HtmlPreviews {
   private bySlot = new Map<string, Preview>();
   private byToken = new Map<string, Preview>();
-  constructor(private libraries: LibraryStore) {}
+  constructor(
+    private libraries: LibraryStore,
+    /** Ends the page drawn under a token. */
+    private end: (token: string) => void = () => {},
+  ) {}
 
   /** Whether a window draws a page now. */
   get any() {
@@ -305,6 +430,10 @@ export class HtmlPreviews {
         libraries: new PageLibraries(this.libraries),
         files: new Map(),
         loaded: new Map(),
+        turns: new Turns(),
+        made: new Map(),
+        asked: { since: 0, count: 0 },
+        ended: false,
       };
       this.bySlot.set(key, preview);
       this.byToken.set(preview.token, preview);
@@ -320,6 +449,7 @@ export class HtmlPreviews {
     preview.scanned = undefined;
     preview.files.clear();
     preview.loaded.clear();
+    preview.made.clear();
     return drawn(preview);
   }
 
@@ -334,17 +464,33 @@ export class HtmlPreviews {
   /** A vault file read for a page, remembered so that a change to it can be seen. */
   private async load(preview: Preview, file: string, read: PreviewRead) {
     const bytes = await read(preview.owner, preview.scopeId, file).catch(() => undefined);
-    if (preview.loaded.has(file) || preview.loaded.size < watchedFiles)
+    if (
+      !preview.loaded.has(file) &&
+      preview.loaded.size < watchedFiles &&
+      !(bytes && bytes.length > watchedLength)
+    )
       preview.loaded.set(file, bytes ? digest(bytes) : '');
+    return bytes;
+  }
+
+  /** What `make` makes of a file for the page, made once however often the page asks. */
+  private made(preview: Preview, name: string, of: unknown, make: () => Uint8Array | string) {
+    const held = preview.made.get(name);
+    if (held && held.of === of) return held.bytes;
+    const made = make();
+    const bytes = (
+      typeof made === 'string' ? new TextEncoder().encode(made) : made
+    ) as Uint8Array<ArrayBuffer>;
+    let size = bytes.length;
+    for (const other of preview.made.values()) size += other.bytes.length;
+    if (size <= madeLimit) preview.made.set(name, { of, bytes });
     return bytes;
   }
 
   /** Whether a web address stands in the files of a page on show, rather than being its script's. */
   wrote(owner: number, slot: string, address: string) {
     const preview = this.bySlot.get(`${owner}\0${slot}`);
-    return (
-      !!preview && [preview.text, ...preview.files.values()].some((t) => writtenWhole(t, address))
-    );
+    return !!preview && writtenWhole([preview.text, ...preview.files.values()], address);
   }
 
   close(owner: number, slot: string) {
@@ -418,62 +564,92 @@ export class HtmlPreviews {
     const library = libraryAddress(url);
     const preview = this.byToken.get(library?.token ?? url.hostname);
     const file = previewPath(url.pathname);
-    if (!preview || (!library && !file)) return new Response('Not found', { status: 404 });
-    const headers = {
-      'Content-Security-Policy': previewPolicy(preview.token),
-      'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
-      // The frame's origin is opaque: a module or a `fetch` of its own files asks for this.
-      'Access-Control-Allow-Origin': '*',
-    };
-    const missing = () => new Response('Not found', { status: 404, headers });
-    if (library) {
-      const found = await preview.libraries.serve(library.address);
-      if (!found) return missing();
-      if (found.address !== library.address) {
-        // The frame goes on to where the library is, so that its own imports resolve from there.
-        const to = new URL(found.address);
-        return new Response(null, {
-          status: 302,
-          headers: {
-            ...headers,
-            Location: `${libraryOrigin(to.hostname, preview.token)}${to.pathname}${to.search}`,
-          },
-        });
-      }
-      return new Response(rewrittenBytes(found.bytes, found.type, preview.token), {
-        headers: { ...headers, 'Content-Type': found.type },
+    if (!preview || preview.ended || (!library && !file))
+      return new Response('Not found', { status: 404 });
+    const now = Date.now();
+    if (now - preview.asked.since > 1000) preview.asked = { since: now, count: 0 };
+    if (++preview.asked.count > askedLimit) {
+      preview.ended = true;
+      this.end(preview.token);
+      return new Response('Not found', { status: 404 });
+    }
+    // What comes from the network keeps no turn while it is on its way.
+    const found = library && (await preview.libraries.serve(library.address));
+    const answer = await preview.turns.run(async () =>
+      library
+        ? this.library(preview, library.address, found)
+        : this.answer(preview, file!, read, navigation),
+    );
+    return answer ?? new Response('Too many requests', { status: 503 });
+  }
+
+  private library(preview: Preview, address: string, found: Library | undefined) {
+    const headers = headersFor(preview);
+    if (!found) return new Response('Not found', { status: 404, headers });
+    if (found.address !== address) {
+      // The frame goes on to where the library is, so that its own imports resolve from there.
+      const to = new URL(found.address);
+      return new Response(null, {
+        status: 302,
+        headers: {
+          ...headers,
+          Location: `${libraryOrigin(to.hostname, preview.token)}${to.pathname}${to.search}`,
+        },
       });
     }
-    const type = previewContentType(file!);
-    const kind = kindOf(file!);
-    if (!admitted(preview.path, file!)) return missing();
+    const bytes = this.made(preview, address, found.bytes, () =>
+      rewrittenBytes(found.bytes, found.type, preview.token),
+    );
+    return new Response(preview.turns.body(bytes), {
+      headers: { ...headers, 'Content-Type': found.type },
+    });
+  }
+
+  private async answer(preview: Preview, file: string, read: PreviewRead, navigation: boolean) {
+    const headers = headersFor(preview);
+    const missing = () => new Response('Not found', { status: 404, headers });
+    const type = previewContentType(file);
+    const kind = kindOf(file);
+    if (!admitted(preview.path, file)) return missing();
     try {
       // Whatever is asked first, the libraries are asked for before it is answered.
       await (preview.scanned ??= this.scan(preview, read));
       // The page itself is the one given, which may be the editor's and unsaved.
-      const bytes = file === preview.path ? undefined : await this.load(preview, file!, read);
-      if (file !== preview.path && !bytes) return missing();
-      if (kind === 'html') {
-        const text = bytes ? new TextDecoder().decode(bytes) : preview.text;
+      const loaded = file === preview.path ? undefined : await this.load(preview, file, read);
+      if (file !== preview.path && !loaded) return missing();
+      const answered = (bytes: Uint8Array<ArrayBuffer>, more = headers) =>
+        new Response(preview.turns.body(bytes), { headers: { ...more, 'Content-Type': type } });
+      const own = loaded as Uint8Array<ArrayBuffer>;
+      if (kind !== 'html' && kind !== 'script' && kind !== 'style') return answered(own);
+      const of = loaded ? digest(loaded) : preview.revision;
+      if (kind !== 'html')
+        return answered(
+          this.made(preview, file, of, () => rewrittenBytes(own, type, preview.token)),
+        );
+      // XML takes no script of irori's: its links stay where they are.
+      const drawing = navigation && !/xhtml/.test(type);
+      const page = this.made(preview, drawing ? `${file}\0drawn` : file, of, () => {
+        const text = loaded ? new TextDecoder().decode(loaded) : preview.text;
         const page = rewritten(text, preview.token, true).text;
-        // XML takes no script of irori's: its links stay where they are.
-        if (!navigation || /xhtml/.test(type))
-          return new Response(page, { headers: { ...headers, 'Content-Type': type } });
-        // The drawn page holds the proof: no script, not even its own, may read it as a file.
-        const { 'Access-Control-Allow-Origin': _, ...closed } = headers;
-        return new Response(withPageScript(page, preview.proof), {
-          headers: { ...closed, 'Content-Type': type },
-        });
-      }
-      return new Response(rewrittenBytes(bytes!, type, preview.token), {
-        headers: { ...headers, 'Content-Type': type },
+        return drawing ? withPageScript(page, preview.proof) : page;
       });
+      if (!drawing) return answered(page);
+      // The drawn page holds the proof: no script, not even its own, may read it as a file.
+      const { 'Access-Control-Allow-Origin': _, ...closed } = headers;
+      return answered(page, closed as typeof headers);
     } catch {
       return missing();
     }
   }
 }
+
+const headersFor = (preview: Preview) => ({
+  'Content-Security-Policy': previewPolicy(preview.token),
+  'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
+  // The frame's origin is opaque: a module or a `fetch` of its own files asks for this.
+  'Access-Control-Allow-Origin': '*',
+});
 
 const drawn = (preview: Preview) => ({
   address: `${previewScheme}://${preview.token}/${encodePath(preview.path)}?r=${preview.revision}`,

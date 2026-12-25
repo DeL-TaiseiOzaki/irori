@@ -56,7 +56,7 @@ function useChanges(scopeId?: string) {
 export function ReplyPage({ link, children }: { link: PathLinkTarget; children: ReactNode }) {
   const place = useRef<HTMLDivElement>(null);
   const near = useNear(place);
-  const found = useShown(link, near, false);
+  const { found } = useShown(link, near);
   const version = useChanges(found?.state === 'found' ? found.scopeId : undefined);
   const [title, setTitle] = useState('');
   if (found?.state === 'none') return children;

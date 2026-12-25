@@ -24,11 +24,15 @@ const addressLimit = 400;
  */
 const readLimit = 8 * 1024 * 1024;
 const writtenLimit = 1000;
+/** How many more are pointed at irori's copies unread; a page of nothing else would grow manyfold. */
+const pointedLimit = 20_000;
 const referenceLimit = 1000;
 const tagLimit = 8 * 1024;
 const mapLimit = 256 * 1024;
 const fileLimit = 16 * 1024 * 1024;
 const cacheLimit = 64 * 1024 * 1024;
+/** What one page's libraries may come to; what is asked for after that is not fetched. */
+const pageLimit = 64 * 1024 * 1024;
 const redirectLimit = 5;
 const atOnce = 8;
 
@@ -86,6 +90,7 @@ function writtenIn(text: string, budget: { left: number }): Written[] {
     if (bare && !quoted && !/[(=]$/.test(before)) continue;
     const host = /\/\/([^/:]+)/.exec(match[0])![1].toLowerCase();
     if (budget.left-- <= 0) {
+      if (budget.left < -pointedLimit) break;
       found.push({ start, origin, host });
       continue;
     }
@@ -359,12 +364,14 @@ export class LibraryStore {
     private agent: () => string = () => 'Mozilla/5.0',
   ) {}
 
-  async get(address: string): Promise<Library | undefined> {
+  /** `wanted` is asked again when its turn comes. */
+  async get(address: string, wanted = () => true): Promise<Library | undefined> {
     const known = this.kept.get(address);
     if (known) return known;
     if (this.running >= atOnce) await new Promise<void>((resolve) => this.waiting.push(resolve));
     else this.running++;
     try {
+      if (!wanted()) return undefined;
       const found = await this.download(address);
       if (found) this.keep(address, found);
       return found;
@@ -429,6 +436,7 @@ export class LibraryStore {
  */
 export class PageLibraries {
   private asked = new Map<string, Promise<Library | undefined>>();
+  private size = 0;
   constructor(private store: LibraryStore) {}
 
   /** Asks for what the files of one drawing name, and for what those need in turn. */
@@ -453,8 +461,9 @@ export class PageLibraries {
   }
 
   private async fetch(address: string, characters: Characters) {
-    const library = await this.store.get(address);
+    const library = await this.store.get(address, () => this.size < pageLimit);
     if (!library) return undefined;
+    this.size += library.bytes.length;
     // A redirect's target is served where the frame is sent on to.
     if (library.address !== address && !this.asked.has(library.address))
       this.asked.set(library.address, Promise.resolve(library));

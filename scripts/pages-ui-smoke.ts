@@ -392,7 +392,11 @@ try {
   await page.keyboard.press('Escape');
   await expect(ask).toHaveCount(0);
   expect(await opened()).toHaveLength(1);
+  // A second press meant for the page does not answer it: the address is there to be read.
   await frame.locator('#built').click();
+  await ask.getByRole('button', { name: '開く', exact: true }).click();
+  await page.waitForTimeout(900);
+  expect(await opened()).toHaveLength(1);
   await ask.getByRole('button', { name: '開く', exact: true }).click();
   await expect.poll(opened).toHaveLength(2);
   await expect(ask).toHaveCount(0);
@@ -538,6 +542,30 @@ try {
   await expect(page.getByRole('dialog', { name: 'リンクを開く' })).toHaveCount(0);
   expect(app.windows()).toHaveLength(1);
   expect(await page.evaluate(() => location.protocol)).toBe('file:');
+
+  // A page whose process ends, by itself or for what it took, is offered again. Playwright
+  // takes the window for crashed with it, so the window is asked through the main process.
+  await page.getByRole('button', { name: 'short.html', exact: true }).click();
+  await expect(frame.locator('#box')).toBeVisible();
+  const inWindow = (code: string) =>
+    app.evaluate(
+      ({ BrowserWindow }, script) =>
+        BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(script) as Promise<unknown>,
+      code,
+    );
+  await app.evaluate(({ BrowserWindow }) => {
+    const { mainFrame } = BrowserWindow.getAllWindows()[0].webContents;
+    for (const { url, osProcessId } of mainFrame.framesInSubtree)
+      if (url.startsWith('irori-preview:') && osProcessId !== mainFrame.osProcessId)
+        process.kill(osProcessId);
+  });
+  const offer = `[...document.querySelectorAll('.html-frame button')].find((button) =>
+    button.textContent.includes('もう一度表示'))`;
+  await expect.poll(() => inWindow(`!!${offer}`), { timeout: 20_000 }).toBe(true);
+  await inWindow(`${offer}.click()`);
+  await expect
+    .poll(() => inWindow(`!${offer} && !!document.querySelector('.html-frame iframe')`))
+    .toBe(true);
 
   // So that an empty net log means no attempt, one lookup is made on purpose.
   await app.evaluate(async ({ net }) => {

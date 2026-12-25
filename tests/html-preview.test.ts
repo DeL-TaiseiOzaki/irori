@@ -163,6 +163,9 @@ test("irori's script stands before anything a page can run, and keeps its docume
   assert.equal(at('\ufeff <!-- made --> <!DOCTYPE html><p>b</p>'), 31);
   assert.equal(at('<html><body>b</body></html>'), 0);
   assert.equal(at('<p>fragment</p>'), 0);
+  // What XML begins with is a comment to HTML, up to its first `>`.
+  assert.equal(at('<?xml version="1.0"?>\n<!DOCTYPE html><p>b</p>'), 37);
+  assert.equal(at('<?a><script>a()</script>?><!doctype html>'), 0);
   // A script before the head, or one a parser does not take for part of a comment, is after.
   assert.equal(at('<!doctype html><script>a()</script><head>'), 15);
   for (const sly of [
@@ -171,6 +174,55 @@ test("irori's script stands before anything a page can run, and keeps its docume
     '<!-- x --!><script>a()</script>--><!doctype html>',
   ])
     assert.equal(at(sly), 0, sly);
+});
+
+test('A page is answered a few requests at a time, and ended when it asks without rest', async () => {
+  const ended: string[] = [];
+  const previews = new HtmlPreviews(noLibraries, (token) => ended.push(token));
+  let reading = 0;
+  let most = 0;
+  const read = async () => {
+    most = Math.max(most, ++reading);
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    reading--;
+    return new Uint8Array(3 * 1024 * 1024);
+  };
+  const { address } = await previews.show(1, scope, 'a.html', '<p>x</p>', 'slot', read);
+  const ask = (name: string) => previews.respond(new URL(name, address).href, read);
+  const many = await Promise.all(Array.from({ length: 40 }, (_, n) => ask(`${n}.png`)));
+  assert.ok(most <= 4, String(most));
+  for (const answer of many) {
+    assert.equal(answer.status, 200);
+    assert.equal((await answer.arrayBuffer()).byteLength, 3 * 1024 * 1024);
+  }
+  assert.deepEqual(ended, []);
+  const flood = await Promise.all(Array.from({ length: 1100 }, () => ask('.hidden')));
+  assert.ok(flood.every(({ status }) => status === 404));
+  assert.deepEqual(ended, [new URL(address).hostname]);
+  assert.equal((await ask('1.png')).status, 404, 'it is answered nothing more');
+  // Drawn at the person's word, it is a page like any other again.
+  previews.close(1, 'slot');
+  const { address: again } = await previews.show(1, scope, 'a.html', '<p>x</p>', 'slot', read);
+  assert.equal((await previews.respond(again, read, true)).status, 200);
+});
+
+test('An address is looked for in a page whole, and for no longer than it is worth', async () => {
+  const previews = new HtmlPreviews(noLibraries);
+  const read = async () => new Uint8Array();
+  const wrote = async (text: string, web: string) => {
+    await previews.show(1, scope, 'a.html', text, 'slot', read);
+    return previews.wrote(1, 'slot', web);
+  };
+  const page = '<a href="https://example.com/a?b=1&amp;c=2">x</a> (https://example.com/d)';
+  assert.ok(await wrote(page, 'https://example.com/a?b=1&c=2'));
+  assert.ok(await wrote(page, 'https://example.com/d'));
+  for (const part of ['https://example.com/a', 'https://example.com/a?b=1', 'https://example.com/'])
+    assert.ok(!(await wrote(page, part)), part);
+  const start = performance.now();
+  const long = `https://${'a'.repeat(2000)}`;
+  assert.ok(!(await wrote(`"${long.slice(0, -1)} `.repeat(4000), long)));
+  assert.ok(!(await wrote('"https:'.repeat(1_000_000), `https:${'"https:'.repeat(250)}x`)));
+  assert.ok(performance.now() - start < 5000, String(performance.now() - start));
 });
 
 test('Any file of a vault is read for a preview, within the viewer limit', async (t) => {

@@ -3,8 +3,12 @@ import type { ShownFile } from '../../domain/path-links';
 import { useRemoteHosts } from '../RemoteHosts';
 import type { PathLinkTarget } from '../path-links';
 
-/** A picture larger than this opens on the stage rather than in the conversation. */
-const shownLimit = 20 * 1024 * 1024;
+/** How many pictures are read at once, and how much the window holds of those on show. */
+const readAtOnce = 4;
+const heldLimit = 512 * 1024 * 1024;
+let held = 0;
+let reading = 0;
+const waiting: (() => void)[] = [];
 
 export const dataUrl = (bytes: Uint8Array, type: string) =>
   new Promise<string>((resolve, reject) => {
@@ -13,25 +17,6 @@ export const dataUrl = (bytes: Uint8Array, type: string) =>
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type }));
   });
-
-/** A found file's bytes as a picture to draw; null when it cannot be one here. */
-export function usePictureUrl(shown: ShownFile | undefined, type: string | undefined) {
-  const [url, setUrl] = useState<string | null>();
-  const bytes = shown?.state === 'found' ? shown.bytes : undefined;
-  useEffect(() => {
-    if (!bytes || !type) return;
-    if (bytes.length > shownLimit) return setUrl(null);
-    let live = true;
-    void dataUrl(bytes, type).then(
-      (next) => live && setUrl(next),
-      () => live && setUrl(null),
-    );
-    return () => {
-      live = false;
-    };
-  }, [bytes, type]);
-  return url;
-}
 
 /** Whether an element has come near the part of the log on show. */
 export function useNear(place: RefObject<HTMLElement | null>) {
@@ -48,17 +33,39 @@ export function useNear(place: RefObject<HTMLElement | null>) {
   return near;
 }
 
+/** A picture's file as the address to draw it at; null when it cannot be one here. */
+async function readPicture(link: PathLinkTarget, type: string, live: () => boolean) {
+  if (reading >= readAtOnce) await new Promise<void>((resolve) => waiting.push(resolve));
+  else reading++;
+  try {
+    if (!live()) return undefined;
+    const file = await link.shown(true);
+    if (file.state !== 'found') return { file };
+    const { bytes, ...found } = file;
+    if (!bytes || held + bytes.length > heldLimit) return { file: found, url: null };
+    held += bytes.length;
+    const url = await dataUrl(bytes, type).catch(() => null);
+    return { file: found, url, size: bytes.length };
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else reading--;
+  }
+}
+
 /**
  * The file a picture or page of a reply means, looked for once it comes near the view and
- * again once the SSH host it waits for is connected. Nothing here starts a login.
+ * again once the SSH host it waits for is connected. Nothing here starts a login. With a
+ * `picture`'s type the file is read, and `url` draws it; null when it cannot be drawn here.
  */
-export function useShown(link: PathLinkTarget | undefined, near: boolean, read: boolean) {
-  const [shown, setShown] = useState<ShownFile>();
+export function useShown(link: PathLinkTarget | undefined, near: boolean, picture?: string) {
+  const [shown, setShown] = useState<{ file: ShownFile; url?: string | null }>();
   const [again, setAgain] = useState(0);
   const { hosts } = useRemoteHosts();
+  const file = shown?.file;
   const connected =
-    shown?.state === 'waiting' &&
-    hosts?.find((item) => item.id === shown.hostId)?.state === 'connected';
+    file?.state === 'waiting' &&
+    hosts?.find((item) => item.id === file.hostId)?.state === 'connected';
   useEffect(() => {
     if (connected) setAgain((count) => count + 1);
   }, [connected]);
@@ -66,13 +73,23 @@ export function useShown(link: PathLinkTarget | undefined, near: boolean, read: 
   useEffect(() => {
     if (!near || !link) return;
     let live = true;
-    link.shown(read).then(
-      (found) => live && setShown(found),
-      () => live && setShown({ state: 'none' }),
+    let size = 0;
+    const found = picture
+      ? readPicture(link, picture, () => live)
+      : link.shown(false).then((file) => ({ file }));
+    found.then(
+      (next) => {
+        size = (next && 'size' in next && next.size) || 0;
+        if (live) setShown(next);
+        else held -= size;
+      },
+      () => live && setShown({ file: { state: 'none' } }),
     );
     return () => {
+      // What came is counted only while it is on show.
+      if (live && size) held -= size;
       live = false;
     };
-  }, [near, path, read, again]);
-  return shown;
+  }, [near, path, picture, again]);
+  return { found: file, url: shown?.url };
 }

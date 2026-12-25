@@ -28,6 +28,7 @@ import {
   readFile,
   realpath,
   rm,
+  stat,
 } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import chokidar, { type FSWatcher } from 'chokidar';
@@ -39,12 +40,12 @@ import { phoneImage, type Redraw } from './phone-image';
 import { resolveWithin, safeRelativeParts } from './path-guard';
 import { vaultReads } from './vault-reads';
 import { HtmlPreviews, type PreviewRead } from './html-preview';
-import { watchPageMemory } from './page-memory';
+import { endPage, watchPages } from './page-limits';
 import { LibraryStore } from './page-libraries';
 import { browserAgent, WebPages } from './web-pages';
 import { webPartition } from '../domain/web-pages';
 import { imageMimeType, previewScheme } from '../domain/viewers';
-import { writtenPath } from '../domain/path-links';
+import { shownPictureLimit, writtenPath } from '../domain/path-links';
 import { RemoteHosts } from './remote-hosts';
 import { readSshConfigHosts } from './ssh-config';
 import { shippedPayload, sshLauncher, sshTerminalArgs } from './remote-payload';
@@ -2003,6 +2004,7 @@ app
         (address, init) => fetch(address, init),
         () => browserAgent(session.defaultSession.getUserAgent()),
       ),
+      endPage,
     );
     const previewRead: PreviewRead = async (owner, scopeId, file) => {
       const window = [...windows].find(
@@ -2028,7 +2030,7 @@ app
         done({ requestHeaders });
       },
     );
-    watchPageMemory(() => htmlPreviews.any);
+    watchPages(() => htmlPreviews.any);
     protocol.handle(previewScheme, (request) =>
       htmlPreviews.respond(request.url, previewRead, request.headers.has(documentHeader)),
     );
@@ -2130,9 +2132,14 @@ app
           const found = await agentPaths.shown(query);
           if (found.state !== 'found' || !read) return found;
           // The host was connected when the file was found; the read goes right after.
-          if (remote.has(found.scopeId) && !remote.connected(found.scopeId))
-            return { state: 'none' };
-          return { ...found, bytes: await own.viewerBytes(found.scopeId, found.path) };
+          if (remote.has(found.scopeId)) {
+            if (!remote.connected(found.scopeId)) return { state: 'none' };
+          } else if (
+            (await stat(await files.resolve(found.scopeId, found.path))).size > shownPictureLimit
+          )
+            return found;
+          const bytes = await own.viewerBytes(found.scopeId, found.path);
+          return bytes.length > shownPictureLimit ? found : { ...found, bytes };
         },
         htmlPreview: async (scopeId, file, text, slot) =>
           htmlPreviews.show(

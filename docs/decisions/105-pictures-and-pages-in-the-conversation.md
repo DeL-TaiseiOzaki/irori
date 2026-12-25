@@ -29,7 +29,8 @@ paths, and a page that took a library from a CDN drew as half a page.
    each reached the network past the policy.
 3. **A link opens only for the person's press.** The press carries a proof only
    irori's script in the page holds. An address the page's files have whole
-   opens in the browser; any other is shown first.
+   opens in the browser; any other is shown first, for long enough that a second
+   press or a key meant for the page does not open it.
 4. **A reply shows what it links.** A picture or page linked alone is drawn; a
    page named in a sentence gets a card after its paragraph; a finished
    ```` ```html ```` block that is a whole page gets a card. A picture named in
@@ -58,15 +59,23 @@ paths, and a page that took a library from a CDN drew as half a page.
 9. **A page drawn unasked keeps to itself.** It has the keyboard only after a
    press in it (Chromium's `BlockingFocusWithoutUserActivation`); one that takes
    it back after the person left loses it at once. It never has a hidden file
-   (`.git`, `.env`). irori reads it for libraries in time that grows with its
-   length alone. One that floods the window, does not answer for ten seconds, or
-   holds over 2 GiB is stopped, and a button shows it again.
+   (`.git`, `.env`), by a link in the vault neither. irori reads it for libraries
+   in time that grows with its length alone, answers four of its requests at a
+   time and serves it at most 64 MiB of libraries. One that floods the window or
+   irori with messages or requests, does not answer for ten seconds, holds over
+   2 GiB, or keeps more than one processor and a half busy for twelve seconds is
+   stopped, and a button shows it again (`src/host/page-limits.ts`,
+   `src/app/HtmlFrame.tsx`).
 
 ## Consequences
 
 - A page an injected agent writes can name a library address that carries data
   the agent had, and drawing the page, also unasked in a reply, sends that
   request to one of the listed hosts. What the page's scripts read is not in it.
+- After a press in a page, one that takes the keyboard back may get the first one
+  to three letters typed elsewhere before it is stopped.
+- A page written as XML (`.xhtml`) holds no script of irori's: stopped for what it
+  took, it goes blank, and Reload draws it again.
 - A press on a link can be led by a script to any address the page's files hold.
 - Characters a script brings from elsewhere, such as a data file, may show in the
   system's font where the page's own words use a web font.

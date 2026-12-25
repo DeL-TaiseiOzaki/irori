@@ -139,6 +139,20 @@ test('No-op preserves BOM, CRLF, Japanese, frontmatter and unknown syntax; dirty
   const merged = await files.save({ ...current, text: current.text + '\nMy merged draft\n' });
   assert.equal(merged.draft, undefined);
 });
+test('A link in a vault gives a drawn page no hidden file', async (t) => {
+  const { base, files } = await fixture(t);
+  const { scopeId, root } = await add(base, files, 'Pages');
+  await mkdir(path.join(root, '.git'), { recursive: true });
+  await writeFile(path.join(root, '.git', 'config'), 'token');
+  await writeFile(path.join(root, '.env'), 'token');
+  await writeFile(path.join(root, 'data.json'), '{}');
+  await symlink(path.join(root, '.git'), path.join(root, 'git'), 'dir');
+  await symlink(path.join(root, 'data.json'), path.join(root, 'linked.json'));
+  await symlink(path.join(root, '.env'), path.join(root, 'env.txt'));
+  for (const file of ['git/config', 'env.txt'])
+    await assert.rejects(files.resolveOpen(scopeId, file), /hidden/, file);
+  for (const file of ['data.json', 'linked.json', '.env']) await files.resolveOpen(scopeId, file);
+});
 test('Save rejects a replaced symlink, and note creation does not follow an escaping directory', async (t) => {
   const { base, files } = await fixture(t);
   const s = await add(base, files, 'KB');

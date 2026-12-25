@@ -3,7 +3,7 @@ import { t } from '../../domain/i18n';
 import { baseName } from '../../domain/paths';
 import { imageMimeType } from '../../domain/viewers';
 import type { PathLinkTarget } from '../path-links';
-import { useNear, usePictureUrl, useShown } from './use-shown';
+import { useNear, useShown } from './use-shown';
 
 const host = window.irori;
 
@@ -31,8 +31,7 @@ export function ReplyImage({
   const [failed, setFailed] = useState(false);
   const { path } = link.written;
   const type = imageMimeType(path);
-  const found = useShown(link, near && !!type, true);
-  const url = usePictureUrl(found, type);
+  const { found, url } = useShown(link, near && !!type, type);
   if (!type || failed || url === null || found?.state === 'none') return children;
   const caption = alt && alt !== path && alt !== baseName(path) ? alt : '';
   const image = url && found?.state === 'found' && (
