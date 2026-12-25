@@ -132,9 +132,19 @@ function blockAt(doc: Node, read: SourceNode, offset: number) {
       if (span.start <= offset) index = at;
       end = span.end;
     });
+    // A toggle's title is not among the blocks read inside it.
+    if (node.type.name === 'toggle') {
+      const first = blocks[0] && spanOf(blocks[0]);
+      if (!first || offset < first.start) {
+        pos++;
+        node = node.child(0);
+        break;
+      }
+    }
     from = blocks[index] ?? from;
     // A list item that begins with no paragraph has an empty one before it on the page.
-    if (node.type.name === 'list_item') index += node.childCount - blocks.length;
+    if (node.type.name === 'list_item' || node.type.name === 'toggle')
+      index += node.childCount - blocks.length;
     index = Math.min(index, node.childCount - 1);
     pos++;
     for (let before = 0; before < index; before++) pos += node.child(before).nodeSize;
@@ -189,7 +199,15 @@ export function richMatch(
   const { node, pos, span } = blockAt(doc, read, match.from);
   const start = node.isTextblock ? pos + 1 : pos;
   const passage = { from: start, to: start };
+  // The title is written inside a tag, which the source's tree shows as markup.
+  if (node.type.name === 'toggle_summary')
+    return rangesIn(node, start, target.query, occurrences)[0] ?? passage;
   if (!span || !node.isTextblock) return passage;
+  // A formula's TeX is on the page as it is written; its tree is not the source's.
+  if (node.type.name === 'math_block') {
+    const before = occurrences(source.slice(span.start, match.from), target.query).length;
+    return rangesIn(node, start, target.query, occurrences)[before] ?? passage;
+  }
   const visible: number[] = [];
   const show = (text: string, from: number) => {
     for (const offset of occurrences(text, target.query)) visible.push(from + offset);
