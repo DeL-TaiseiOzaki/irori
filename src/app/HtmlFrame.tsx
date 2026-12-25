@@ -88,12 +88,15 @@ export interface HtmlFrameHandle {
   reload: () => void;
 }
 
+/** How high a page may stand in a note, in px; what is longer scrolls inside. */
+const highest = 640;
+
 /**
  * A web page drawn as a browser would draw it (ADR 098, 105): a page file of a vault, or
  * one given as text, standing at `path` for its relative addresses. Its frame reaches no
  * network; irori serves it the vault's files and the libraries its files name.
  *
- * `fill` takes the room it is given. `fit` is as high as the page, up to `maxHeight`.
+ * `fill` takes the room it is given. `fit` is as high as the page, up to `highest`.
  * `still` is the page's first screen made small, for a card: nothing in it is pressed.
  * The frame is white, as a browser's page is, whatever irori's theme.
  */
@@ -103,7 +106,6 @@ export function HtmlFrame({
   text,
   version,
   shape = 'fit',
-  maxHeight = 480,
   label,
   full = false,
   onLeaveFull,
@@ -119,7 +121,6 @@ export function HtmlFrame({
   /** Changes when the vault's files may have changed: the page is drawn again if its own did. */
   version?: unknown;
   shape?: 'fill' | 'fit' | 'still';
-  maxHeight?: number;
   /** The frame's name; the file's path without one. */
   label?: string;
   /** Over the whole window, until Escape. */
@@ -343,7 +344,7 @@ export function HtmlFrame({
   };
   const style: CSSProperties | undefined =
     shape === 'fit' && !full
-      ? { height: blank ? 40 : Math.min(Math.max(height ?? maxHeight, 24), maxHeight) }
+      ? { height: blank ? 40 : Math.min(Math.max(height ?? highest, 24), highest) }
       : undefined;
   return (
     <div

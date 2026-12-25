@@ -118,6 +118,9 @@ const pageScript = (proof: string) => `<script>(function(){
 document.currentScript.remove();
 if(parent!==top)return;
 var up=parent,proof='${proof}',own=location.host,post=function(m){up.postMessage(m,'*')};
+// irori's own scrollbars, in a layer: whatever the page says of its scrollbars wins.
+var bars=new CSSStyleSheet;bars.replaceSync('@layer{::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}::-webkit-scrollbar-thumb{border:3px solid transparent;border-radius:8px;background:rgb(128 128 128/.75) padding-box}}');
+document.adoptedStyleSheets=[bars];
 addEventListener('click',function(e){
 var l=e.target instanceof Element&&e.target.closest('a[href],area[href]');if(!l||!e.isTrusted||e.defaultPrevented)return;
 var h=l.getAttribute('href')||'';if(h.charAt(0)==='#')return;

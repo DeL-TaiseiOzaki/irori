@@ -124,7 +124,6 @@ function Page({ node, store }: { node: Node; store: NoteVaultStore }) {
               path={path}
               version={vault.version}
               shape="fit"
-              maxHeight={480}
               label={caption || path}
               full={full}
               onLeaveFull={() => setFull(false)}
