@@ -89,6 +89,7 @@ await writeFile(
   path.join(plainRoot, 'plain.md'),
   `---\ntitle: Plain\n${longKey}: soon\n---\n\n# 宣言のないページ\n`,
 );
+await writeFile(path.join(plainRoot, 'only.md'), '---\ntitle: Only\n---');
 
 const files = new FileService(path.join(base, 'device'));
 await files.init();
@@ -368,11 +369,20 @@ try {
     .poll(() => onDisk('Knowledge_Base/wiki/alpha.md'), { timeout: 10000 })
     .toMatch(/\n---\n\n# アルファ!\n$/);
 
-  // Without a declaration, `tags` added by name starts as a list: each word is its own tag.
+  // Words written in a page that ends with its properties begin a line of their own.
   await page
     .getByRole('navigation', { name: 'vault' })
     .getByRole('button', { name: /^宣言のないKB/ })
     .click();
+  await page.getByRole('button', { name: 'only', exact: true }).click();
+  await expect(properties.getByLabel('タイトル')).toHaveValue('Only');
+  await editor.click();
+  await page.keyboard.type('hello');
+  await expect
+    .poll(() => readFile(path.join(plainRoot, 'only.md'), 'utf8'), { timeout: 10000 })
+    .toBe('---\ntitle: Only\n---\nhello\n');
+
+  // Without a declaration, `tags` added by name starts as a list: each word is its own tag.
   await page.getByRole('button', { name: 'plain', exact: true }).click();
   await expect(editor).toContainText('宣言のないページ');
   await expect(properties.getByLabel('タイトル')).toHaveValue('Plain');

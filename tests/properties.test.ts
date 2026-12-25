@@ -6,6 +6,7 @@ import type { Space } from '../src/domain/types';
 import {
   actorFromEmail,
   frontmatterHead,
+  joinPage,
   newPageText,
   parseProperties,
   propertyAt,
@@ -72,11 +73,29 @@ test('A page splits at its frontmatter and joins back to the same bytes', () => 
   ]) {
     const split = splitPage(text);
     assert.equal(split.head + split.body, text);
+    assert.equal(joinPage(split, split.body), text);
   }
   assert.equal(splitPage(page).yaml, templateYaml);
   assert.equal(splitPage('---\n---\nbody\n').yaml, '');
   assert.equal(splitPage('# No frontmatter\n').yaml, undefined);
   assert.equal(splitPage('---\r\na: 1\r\n---\r\nbody').newline, '\r\n');
+});
+
+test('The first words of a page that ends with its properties begin a line of their own', () => {
+  for (const [text, joined] of [
+    ['---\ntitle: x\n---', '---\ntitle: x\n---\nhello\n'],
+    ['---\ntitle: x\n--- ', '---\ntitle: x\n--- \nhello\n'],
+    ['---\r\ntitle: x\r\n---', '---\r\ntitle: x\r\n---\r\nhello\n'],
+    ['---\ntitle: x\n---\n', '---\ntitle: x\n---\nhello\n'],
+    ['', 'hello\n'],
+  ]) {
+    const page = splitPage(text);
+    assert.equal(joinPage(page, 'hello\n'), joined);
+    assert.equal(joinPage(page, ''), text);
+    assert.equal(splitPage(joined).yaml, page.yaml);
+  }
+  // Text that begins with a line break ends the head itself.
+  assert.equal(joinPage(splitPage('---\n---'), '\n'), '---\n---\n');
 });
 
 test('Setting one value rewrites only that value', () => {

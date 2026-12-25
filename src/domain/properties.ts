@@ -126,6 +126,12 @@ export function blankLinesAfterHead(page: SplitPage): string {
   return page.head ? /^(?:[ \t]*\r?\n)*/.exec(page.body)![0] : '';
 }
 
+/** The page of a head and a text: one that ended the file has no line end, and words need it. */
+export function joinPage({ head, newline }: Pick<SplitPage, 'head' | 'newline'>, body: string) {
+  const ended = !head || head.endsWith('\n') || !/^[^\r\n]/.test(body);
+  return ended ? head + body : head + newline + body;
+}
+
 /**
  * The head for `yaml`, in the page's own line endings and BOM. The YAML is kept
  * as given, so a trailing blank line typed into the raw view survives the round

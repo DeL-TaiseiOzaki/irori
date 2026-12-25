@@ -5,6 +5,7 @@ import type { VersionTaken } from '../editor/own-undo';
 import {
   blankLinesAfterHead,
   frontmatterHead,
+  joinPage,
   splitPage,
   stampLastChange,
   type PageProperties as Declared,
@@ -69,14 +70,17 @@ export function PageEditor({
   declared.current = properties;
   const change = useRef(onChange);
   change.current = onChange;
-  const headLines = () => head.current.split('\n').length - 1;
+  const joined = (body: string) =>
+    joinPage({ head: head.current, newline: initial.current.newline }, body);
+  /** The lines of the file above the first word of its body. */
+  const headLines = () => joined('-').split('\n').length - 1;
   const inHead = !!searchTarget && split && searchTarget.line <= headLines();
   // While the properties show a search result, what is selected there keeps the focus.
   const headShown = useRef(inHead);
 
   const whole = () => {
     const body = inner.current?.getText() ?? (split ? initial.current.body : text);
-    return split ? head.current + body : body;
+    return split ? joined(body) : body;
   };
   function setHeadYaml(next: string) {
     head.current =
@@ -140,7 +144,7 @@ export function PageEditor({
       mode={mode}
       filename={filename}
       readOnly={readOnly}
-      onChange={(body) => change.current(split ? head.current + body : body)}
+      onChange={(body) => change.current(split ? joined(body) : body)}
       restorePosition={!searchTarget}
       searchTarget={
         split && searchTarget && !inHead
