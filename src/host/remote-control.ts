@@ -710,9 +710,10 @@ export class RemoteControlService {
       const scopeId = conversationId && this.queuedHere.get(conversationId);
       if (!conversationId || !scopeId) return;
       // Like the window, a queue goes on after a run that completed; a stop or a
-      // failure leaves it waiting for the person's next send (ADR 034).
+      // failure leaves it waiting for the computer, and the phone reads that.
       if (event.outcome !== 'completed') {
         this.queuedHere.delete(conversationId);
+        this.resync();
         return;
       }
       void this.host

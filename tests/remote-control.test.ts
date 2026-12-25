@@ -476,6 +476,37 @@ test('a send into a held queue only joins it: nothing starts, and the phone show
   client.close();
 });
 
+test('a stop or a failure has the phone read again what it queued behind the run', async (t) => {
+  const lab = await fixture(t);
+  await lab.enable();
+  const client = await lab.paired();
+  const events: RemoteEvent[] = [];
+  const stop = new AbortController();
+  const stream = client.events((event) => events.push(event), stop.signal).catch(() => {});
+  await until(() => events.some((event) => event.type === 'ready'), 'the stream');
+  lab.state.running = true;
+  await client.call('send', {
+    scopeId: lab.vault,
+    conversationId: lab.conversationId,
+    prompt: 'Behind the run',
+  });
+  lab.state.running = false;
+  lab.state.queued = [{ id: randomUUID(), prompt: 'left', queuedAt: '2026-12-17T00:00:00.000Z' }];
+  lab.service.onAgentEvent({
+    runId: randomUUID(),
+    scopeId: lab.vault,
+    conversationId: lab.conversationId,
+    type: 'done',
+    text: '',
+    outcome: 'cancelled',
+  });
+  await until(() => events.filter((event) => event.type === 'ready').length === 2, 'a resync');
+  assert.deepEqual(lab.calls.next, []);
+  stop.abort();
+  await stream;
+  client.close();
+});
+
 test('a phone is not sent the runs a rewind replaced', async (t) => {
   const lab = await fixture(t, {
     conversation: async (_scopeId, _agent, id) => ({

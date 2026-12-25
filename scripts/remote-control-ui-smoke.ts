@@ -250,6 +250,25 @@ try {
     'スマホからの回答',
   );
 
+  // A held queue is the computer's to send: the phone's words join it and say so (ADR 106).
+  const sendFromPhone = async (words: string) => {
+    await field.fill(words);
+    await send.click();
+    await expect(field).toHaveValue('');
+  };
+  await sendFromPhone('hold here');
+  await expect(mobile.getByRole('button', { name: '停止', exact: true })).toBeVisible();
+  await sendFromPhone('after the run');
+  await mobile.getByRole('button', { name: '停止', exact: true }).click();
+  await expect(mobile.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  const waiting = mobile.getByText('パソコン待ち', { exact: true });
+  await expect(waiting).toHaveCount(1);
+  await sendFromPhone('into the held queue');
+  await expect(waiting).toHaveCount(2);
+  await expect(mobile.getByRole('log', { name: '会話' })).toContainText('into the held queue');
+  await expect(mobile.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  await mobile.screenshot({ path: path.join(artifacts, 'remote-control-held.png') });
+
   // The conversation is the computer's own: the window lists it with the others.
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'エージェント', exact: true }).click();
