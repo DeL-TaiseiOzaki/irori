@@ -9,7 +9,7 @@
 }
 .page-block .html-frame {
   border-radius: var(--radius-element);
-  box-shadow: 0 0 0 1px var(--hair);
+  box-shadow: 0 0 0 1px var(--rule);
 }
 /* A page that is not there is one quiet line, with nothing to press. */
 .page-block .html-frame:has(.html-frame-quiet[title]) {
