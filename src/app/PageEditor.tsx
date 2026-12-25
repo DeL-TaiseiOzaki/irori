@@ -82,9 +82,11 @@ export function PageEditor({
     const body = inner.current?.getText() ?? (split ? initial.current.body : text);
     return split ? joined(body) : body;
   };
-  function setHeadYaml(next: string) {
+  function setHeadYaml(next: string | undefined) {
     head.current =
-      frontmatterHead(next, initial.current.newline, initial.current.bom) + initial.current.gap;
+      next === undefined
+        ? initial.current.bom
+        : frontmatterHead(next, initial.current.newline, initial.current.bom) + initial.current.gap;
     setYaml(next);
     change.current(whole());
   }

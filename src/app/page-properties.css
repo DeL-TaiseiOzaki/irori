@@ -7,6 +7,56 @@
   color: var(--ink);
   font-family: var(--font-ui);
 }
+/* A page's icon stands above its title (ADR 104). The offer of one takes the room
+   above the title, so the title never moves for it. */
+.page-icon {
+  position: relative;
+  display: flex;
+  margin: 0 0 4px -4px;
+}
+.page-properties .page-icon-button,
+.page-icon > span[role='img'] {
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-element);
+  background: transparent;
+  box-shadow: none;
+  font-family: var(--font-emoji);
+  font-size: 44px;
+  line-height: 56px;
+}
+.page-properties .page-icon-button {
+  cursor: pointer;
+}
+.page-properties .page-icon-button:hover {
+  background: var(--stage-2);
+}
+.page-icon.none {
+  height: 0;
+  margin: 0;
+}
+.page-icon.none > .page-icon-slot {
+  position: absolute;
+  bottom: 2px;
+  left: -2px;
+}
+.page-properties .page-icon.none .page-icon-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px;
+  color: var(--ink-3);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  line-height: 1.4;
+  white-space: nowrap;
+  opacity: 0;
+}
+.page-properties:hover .page-icon.none .page-icon-button,
+.page-properties .page-icon.none .page-icon-button:is(:focus-visible, [aria-expanded='true']) {
+  opacity: 1;
+}
+
 /* What is selected here is where the person is, as in the text below. */
 .page-properties ::selection {
   color: var(--ink);

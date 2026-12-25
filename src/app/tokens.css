@@ -340,6 +340,8 @@
     'Noto Sans JP', 'Noto Sans CJK JP', 'Hiragino Sans', 'Yu Gothic UI', Meiryo, 'Figtree',
     sans-serif;
   --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* a note's emoji, in the platform's own colour font */
+  --font-emoji: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
   --font-family-body: var(--font-ui);
   --font-family-heading: var(--font-ui);
   --font-family-code: var(--font-mono);

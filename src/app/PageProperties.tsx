@@ -22,6 +22,8 @@ import { choosePropertiesFolded, currentPropertiesFolded } from './device-settin
 import { Icon } from './Icon';
 import { useResource } from './useResource';
 import { usePropertyResult } from './property-result';
+import { PageIcon } from './PageIcon';
+import { pageIcon, withIcon } from '../domain/page-icon';
 import type { SearchShown, SearchTarget } from '../editor/search-navigation';
 import './page-properties.css';
 
@@ -151,7 +153,8 @@ export function PageProperties({
   /** The knowledge base and the page's path in it, for picking a relation's target. */
   scopeId?: string;
   path?: string;
-  onChange: (yaml: string) => void;
+  /** Undefined takes the frontmatter away, once nothing is left of it. */
+  onChange: (yaml: string | undefined) => void;
   /** A search result in the YAML, by its line there. */
   searchTarget?: SearchTarget;
   onSearchResult?: (shown: SearchShown | undefined) => void;
@@ -178,6 +181,24 @@ export function PageProperties({
   const declaration = declared?.declaration ?? null;
   const parsed = useMemo(() => parseProperties(yaml), [yaml]);
   const values = parsed.values;
+  const icon = pageIcon(values.icon);
+  // Other words in the key are the person's own: they show as a row, and no icon goes over them.
+  const iconable = !parsed.error && (!!icon || isEmptyValue(values.icon));
+  const iconHead = iconable && (
+    <PageIcon
+      icon={icon}
+      readOnly={readOnly}
+      onChange={(next) => {
+        try {
+          const changed = withIcon(yaml ?? '', next);
+          setProblem('');
+          onChange(changed.trim() ? changed : undefined);
+        } catch (error) {
+          setProblem(errorText(error));
+        }
+      }}
+    />
+  );
 
   function set(path: string[], value: YamlValue | undefined) {
     try {
@@ -203,6 +224,7 @@ export function PageProperties({
   if (yaml === undefined)
     return (
       <section className="page-properties empty" aria-label={t('プロパティ', 'Properties')}>
+        {iconHead}
         {declared?.problem && <p className="properties-hint">{declared.problem}</p>}
         {!readOnly && (
           <button
@@ -243,10 +265,10 @@ export function PageProperties({
       ...required,
     ]),
   ]
-    .filter((key) => !heading.has(key))
+    .filter((key) => !heading.has(key) && !(key === 'icon' && iconable))
     .sort((a, b) => (a === 'type' ? -1 : b === 'type' ? 1 : 0));
   const addable = Object.keys(definitions).filter(
-    (key) => !(key in values) && !required.has(key) && !heading.has(key),
+    (key) => !(key in values) && !required.has(key) && !heading.has(key) && key !== 'icon',
   );
   const auto = Object.entries(definitions).filter(([, item]) => item.auto === 'last-change');
   const titled = 'title' in values || 'title' in definitions || required.has('title');
@@ -260,6 +282,7 @@ export function PageProperties({
       className="page-properties"
       aria-label={t('プロパティ', 'Properties')}
     >
+      {iconHead}
       {declared?.problem && <p className="properties-hint">{declared.problem}</p>}
       {auto.length > 0 && !declared?.actor && !readOnly && (
         <p className="properties-hint">
