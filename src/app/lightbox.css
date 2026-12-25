@@ -29,7 +29,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  /* Room for the arrows, which stand at the window's edges. */
+  padding: 0 44px;
 }
 .lightbox img {
   min-width: 0;
@@ -59,6 +60,16 @@
   flex: none;
   color: #fff;
 }
+/* Where they are whatever the picture's width, so that pressing on goes on. */
 .lightbox-stage > button {
+  position: fixed;
+  top: 50%;
+  translate: 0 -50%;
   background: rgb(255 255 255 / 12%);
+}
+.lightbox-stage > button:first-child {
+  left: 12px;
+}
+.lightbox-stage > button:last-child {
+  right: 12px;
 }
