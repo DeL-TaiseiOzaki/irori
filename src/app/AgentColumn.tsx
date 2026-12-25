@@ -107,6 +107,8 @@ export interface ComposerSeed {
   text: string;
   /** Files to attach with them, as if the person had picked them. */
   files?: File[];
+  /** In a new conversation, begun as the 新しい会話 button begins one. */
+  fresh?: boolean;
   placed: (saved: boolean) => void;
 }
 
@@ -560,10 +562,20 @@ export function AgentColumn({
       seed.placed(false);
       return;
     }
-    if (!composer.ready || sending || changingAgent) return;
+    if (!composer.ready || sending || changingAgent || (seed.fresh && !reading.ready)) return;
     placingSeed.current = seed;
-    const text = messageEdit(target?.id)?.text ?? composer.snapshot().text;
-    if (seed.text) setPrompt(text ? `${text}\n\n${seed.text}` : seed.text);
+    if (seed.fresh) {
+      setHistoryOpen(false);
+      void onNew(shownBlank).catch(report);
+    }
+    // An edit of an earlier message stays with the conversation it was in.
+    const edit = seed.fresh ? undefined : messageEdit(target?.id);
+    const text = edit?.text ?? composer.snapshot().text;
+    if (seed.text) {
+      const next = text ? `${text}\n\n${seed.text}` : seed.text;
+      if (seed.fresh) composer.setText(next);
+      else setPrompt(next);
+    }
     void Promise.all([composer.flush(), seed.files && attachments.add(seed.files)]).then(
       ([saved]) => {
         seed.placed(saved);
@@ -576,7 +588,7 @@ export function AgentColumn({
           });
       },
     );
-  }, [seed, composer.ready, composer.error, sending, changingAgent]);
+  }, [seed, composer.ready, composer.error, sending, changingAgent, reading.ready]);
   // Back on show, the column takes in what arrived while the islands were hidden.
   useEffect(() => {
     if (!shared.hidden) flushPending.current();

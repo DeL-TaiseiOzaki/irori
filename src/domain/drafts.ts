@@ -11,6 +11,8 @@ export const draftKey = z.discriminatedUnion('kind', [
       agent: z.enum(agentIds),
       /** A column after the first in the agent dock keeps a draft of its own. */
       column: z.number().int().min(2).max(64).optional(),
+      /** irori mode's composer, which begins a new conversation (ADR 106). */
+      fresh: z.literal(true).optional(),
     })
     .strict(),
   z
@@ -45,7 +47,7 @@ export const draftKey = z.discriminatedUnion('kind', [
     .strict(),
 ]);
 export type DraftKey =
-  | { scopeId: string; kind: 'composer'; agent: AgentId; column?: number }
+  | { scopeId: string; kind: 'composer'; agent: AgentId; column?: number; fresh?: true }
   | { scopeId: string; kind: 'irori-composer'; workspace: string; column?: string }
   | { scopeId: string; kind: 'git-commit'; repository?: string }
   | { scopeId: string; kind: 'git-review'; repository?: string }
@@ -56,6 +58,13 @@ export const composerDraft = (scopeId: string, agent: AgentId, column = 1): Draf
   kind: 'composer',
   agent,
   ...(column > 1 ? { column } : {}),
+});
+/** irori mode's composer draft for a vault: its words begin a new conversation (ADR 106). */
+export const newConversationDraft = (scopeId: string, agent: AgentId): DraftKey => ({
+  scopeId,
+  kind: 'composer',
+  agent,
+  fresh: true,
 });
 /**
  * An irori agent column's composer draft: its workspace's, whichever CLI the column runs. The
@@ -74,6 +83,7 @@ export function sameDraft(a: DraftKey, b: DraftKey) {
     key.scopeId,
     key.kind,
     key.kind === 'composer' ? key.agent : '',
+    key.kind === 'composer' && !!key.fresh,
     key.kind === 'composer' || key.kind === 'irori-composer' ? (key.column ?? 1) : '',
     key.kind === 'irori-composer' ? key.workspace : '',
     key.kind === 'git-commit' || key.kind === 'git-review' ? (key.repository ?? '') : '',

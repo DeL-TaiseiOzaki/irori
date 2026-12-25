@@ -433,6 +433,19 @@ try {
   await tabs.getByRole('tab', { name: /first thread/ }).click();
   await expect(column(1).getByRole('log')).toContainText('after the stop');
 
+  // 「irori agent に頼む」 on the routines page begins a conversation for the request (ADR 106).
+  const vaultRail = page.getByRole('navigation', { name: 'vault' });
+  await vaultRail.getByRole('button', { name: /^ルーティン/ }).click();
+  await page.getByRole('button', { name: 'irori agent に頼む', exact: true }).click();
+  await expect(box(column(1))).toHaveValue('ルーティンを作って：');
+  await expect(box(column(1))).toBeFocused();
+  await expect(tabs.getByRole('tab', { selected: true })).toHaveAccessibleName('新しい会話');
+  await expect(column(1).locator('.message.user')).toHaveCount(0);
+  await box(column(1)).fill('');
+  await vaultRail.getByRole('button', { name: 'irori mode', exact: true }).click();
+  await tabs.getByRole('tab', { name: /first thread/ }).click();
+  await expect(column(1).getByRole('log')).toContainText('after the stop');
+
   // Each workspace keeps its own threads and columns.
   await column(1).getByRole('button', { name: '列を追加' }).click();
   await expect(column(2)).toBeVisible();

@@ -284,7 +284,7 @@ import { WebPagesLayer, WebPane, type Handed } from './WebPane';
 import { Settings } from './Settings';
 import { SchemaDialog } from './SchemaDialog';
 import { sharedSchemaId } from '../domain/you';
-import { Overview, type OverviewView, type SendTarget } from './Overview';
+import { Overview, type OverviewView } from './Overview';
 import { VaultFiles, type OverviewFile } from './VaultFiles';
 import { YourAiScreen } from './YourAiScreen';
 import { useAgentFolderRevision } from './IroriAgentFolder';
@@ -2778,59 +2778,25 @@ function App() {
     const value = await host.agentConversation(scopeId, agent, id, workspace?.id);
     showUnseen(scopeId, value.queued, shown);
   }
-  /** The conversation a send from irori mode enters: the brain's on show, or the host's pick for its CLI. */
-  function sendTarget(scopeId: string): SendTarget {
-    const target = shown[scopeId];
-    return { id: target?.id, agent: target?.agent ?? agentFor(scopeId) };
-  }
   /**
-   * Sends to a brain's vault agent from the Overview, or queues behind the run or the
-   * queue of the conversation it enters. `shown` are the instructions the person saw
-   * waiting there: a held queue goes on with this send, oldest first (ADR 034), so none
-   * may run that the composer did not show.
+   * Sends to a brain's vault agent from irori mode: always a new conversation of that
+   * vault, as a hand-off begins one, which its card then shows. The conversation a card
+   * showed before is continued from its column (ADR 106).
    */
-  async function sendToBrain(scopeId: string, message: string, shown: readonly QueuedMessage[]) {
+  async function sendToBrain(scopeId: string, message: string) {
     if (!(await save())) throw Error(noteNotSaved());
-    const target = sendTarget(scopeId);
-    const agentId = target.agent;
-    const value = await host.agentConversation(scopeId, agentId, target.id);
-    // The host's pick of another CLI is not this send's: it begins a new conversation.
-    const id = target.id || value.summary?.agent === agentId ? value.id : undefined;
-    const entered = id ? value : undefined;
-    const conversationId = id ?? (await host.createConversation(scopeId, agentId));
-    const input = {
-      scopeId,
-      agent: agentId,
-      conversationId,
-      // The conversation's own access, as its column shows it; a new one is standard.
-      access: conversationAccess(
-        agentId,
-        accessChoice[conversationId],
-        entered?.access,
-        agentAccess,
-      ),
-      // And its own model and level; a new one starts with those last chosen.
-      ...runOf(id, entered?.summary, modelFor(scopeId, agentId), effortFor(scopeId, agentId)),
-      prompt: message,
-    };
-    const queued = entered?.queued ?? [];
-    // Its run is under way or on its way.
-    const running =
-      !!entered?.activeRunId ||
-      runningNow.current.has(conversationId) ||
-      draining.current.has(conversationId);
-    if (!running && !queued.length) {
-      await launch(scopeId, conversationId, () => host.start(input));
-      return;
-    }
-    if (running) await host.queueAgentMessage(input);
-    else {
-      showUnseen(scopeId, queued, shown);
-      const waiting = await host.queueAgentMessage(input);
-      // One added just before this one was holds them both: the queue shows them.
-      if (!hasUnseen(waiting.slice(0, -1), shown)) await sendNextQueued(scopeId, conversationId);
-    }
-    queueChanged(scopeId);
+    const agentId = agentFor(scopeId);
+    const conversationId = await host.createConversation(scopeId, agentId);
+    await launch(scopeId, conversationId, () =>
+      host.start({
+        scopeId,
+        agent: agentId,
+        conversationId,
+        access: conversationAccess(agentId, undefined, undefined, agentAccess),
+        ...runOf(undefined, undefined, modelFor(scopeId, agentId), effortFor(scopeId, agentId)),
+        prompt: message,
+      }),
+    );
   }
   /**
    * Shows an owner's conversation from the Overview or the routines page: a vault's
@@ -2862,11 +2828,6 @@ function App() {
     if (!(await save())) throw Error(noteNotSaved());
     await onlyShown(scopeId, { id: conversationId, agent: agentFor(scopeId) }, shown);
     await sendNextQueued(scopeId, conversationId);
-    queueChanged(scopeId);
-  }
-  /** Takes an instruction out of a conversation's queue from the Overview. */
-  async function cancelQueued(scopeId: string, conversationId: string, id: string) {
-    await host.removeQueuedMessage(conversationId, id);
     queueChanged(scopeId);
   }
   useEffect(() => {
@@ -5111,20 +5072,17 @@ function App() {
               view={overviewView}
               revisions={revisions}
               agentFor={agentFor}
-              accessChoice={accessChoice}
               preferredAccess={agentAccess}
               vaultAgent={vaultAgent}
               owners={owners}
               onView={setOverviewView}
               onConnect={(space) => showConnections(space)}
               onSend={sendToBrain}
-              sendsTo={sendTarget}
               sessions={board}
               onOpen={(space, id, next) =>
                 act.openSession({ id, scopeId: space.scopeId, agent: next })
               }
               onResume={resumeQueue}
-              onCancelQueued={cancelQueued}
               onStop={(scopeId, conversationId) => host.cancel(scopeId, conversationId)}
               you={you}
               onShowYou={act.showYou}
@@ -5163,7 +5121,9 @@ function App() {
                   />
                 )
               }
-              onAskYou={(text) => setYourSeed({ text, placed: () => setYourSeed(undefined) })}
+              onAskYou={(text) =>
+                setYourSeed({ text, fresh: true, placed: () => setYourSeed(undefined) })
+              }
               onShowConversation={(scopeId, id, next) =>
                 void showOwnerConversation(scopeId, id, next).catch(report)
               }

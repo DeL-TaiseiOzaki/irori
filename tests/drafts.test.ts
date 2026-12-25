@@ -88,6 +88,8 @@ test('Provider, scope, canonical checkout and conflict path are isolated; base v
   assert.equal(await service.read({ ...key, kind: 'composer', agent: 'codex' }), null);
   // A second dock column keeps its own draft beside the first column's.
   assert.equal(await service.read({ ...key, kind: 'composer', column: 2 }), null);
+  // irori mode's composer, which begins a new conversation, keeps words of its own.
+  assert.equal(await service.read({ ...key, kind: 'composer', fresh: true }), null);
   await service.write({ ...key, kind: 'composer', column: 2 }, { text: 'Second column' }, null);
   assert.equal((await service.read(key))?.text, 'Claude draft');
   await mkdir(path.join(base, 'team'));
