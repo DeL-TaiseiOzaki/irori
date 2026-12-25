@@ -246,12 +246,19 @@ try {
   await expect(panel.locator('.terminal-state')).toHaveText('実行中');
   await mkdir('test-results', { recursive: true });
   await page.screenshot({ path: 'test-results/irori-windows.png' });
-  // With the second window gone, its workspace may be removed from the first.
+  // With the second window gone, its workspace may be removed from the first, as may the one
+  // open in a tab there, which asks to close that tab with it (ADR 107).
   await panel.getByRole('button', { name: '終了して閉じる' }).click();
   await expect(panel).toHaveCount(0);
   await page.getByRole('button', { name: 'ワークスペースを選択', exact: true }).click();
   await expect(page.getByRole('button', { name: '次の作業 の登録を削除' })).toBeEnabled();
-  await expect(page.getByRole('button', { name: '最初の作業 の登録を削除' })).toBeDisabled();
+  await page.getByRole('button', { name: '最初の作業 の登録を削除' }).click();
+  const closing = page.getByRole('dialog', { name: '最初の作業 の登録を削除' });
+  await expect(
+    closing.getByRole('button', { name: 'タブを閉じて削除', exact: true }),
+  ).toBeVisible();
+  await closing.getByRole('button', { name: 'キャンセル', exact: true }).click();
+  await expect(closing).toHaveCount(0);
 
   // A tab dragged below the strip opens in a window of its own (ADR 063), on the vault it
   // showed, and leaves this window once that one shows it. Nothing of it stops.

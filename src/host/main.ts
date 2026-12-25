@@ -64,7 +64,13 @@ import { SearchService } from './search';
 import { knowledgeEdits } from './knowledge-edits';
 import { renameLayerFolder } from './layer-folders';
 import { saveVaultSettings } from './vault-settings';
-import { appendUpload, discardUpload, isNewRootSchemaFile, writeNewEntry } from './entries';
+import {
+  appendUpload,
+  discardUpload,
+  freeName,
+  isNewRootSchemaFile,
+  writeNewEntry,
+} from './entries';
 import { broughtChunkBytes, entryNameError } from '../domain/connections';
 import {
   copiedPiece,
@@ -634,6 +640,8 @@ app
       }
     }
     const watchTimers = new Map<string, NodeJS.Timeout>();
+    // Vaults whose watcher says nothing for now: a file is away only until it is put back.
+    const held = new Set<string>();
     function watch(space: Space, spaces = files.list()) {
       const existing = watchers.get(space.scopeId);
       if (existing) return existing;
@@ -651,7 +659,11 @@ app
           setTimeout(() => {
             if (watchers.get(space.scopeId) !== watcher) return;
             watchTimers.delete(space.scopeId);
-            if (!closing && files.list().some((item) => item.scopeId === space.scopeId))
+            if (
+              !closing &&
+              !held.has(space.scopeId) &&
+              files.list().some((item) => item.scopeId === space.scopeId)
+            )
               emit({ type: 'files', scopeId: space.scopeId });
           }, 150),
         );
@@ -1198,6 +1210,18 @@ app
       terminalShells: () => terminals.available(),
       gitStage: (...args) => changed(gitScope(args[0]), () => git.stage(...args)),
       gitStageMany: (...args) => changed(gitScope(args[0]), () => git.stageMany(...args)),
+      gitDiscard: (...args) => {
+        const scope = gitScope(args[0]);
+        // No window reads the file between the trash and its return; `changed` says so after.
+        return changed(scope, () =>
+          git
+            .discard(...args, (filename) => {
+              held.add(scope);
+              return shell.trashItem(filename);
+            })
+            .finally(() => held.delete(scope)),
+        );
+      },
       gitCommit: (...args) => changed(gitScope(args[0]), () => git.commit(...args)),
       gitSync: (...args) =>
         changed(gitScope(args[0]), async () => {
@@ -1264,7 +1288,13 @@ app
       gitOpenRepository: async (id) => {
         await shell.openExternal(await git.repositoryURL(id));
       },
-      repositories: inspectRepository,
+      repositories: async (folder) => {
+        const [repository, vault] = await Promise.all([
+          inspectRepository(folder),
+          files.declared(folder),
+        ]);
+        return vault ? { ...repository, vault } : repository;
+      },
       workspaces: () => workspaces.list(),
       saveWorkspace: (...args) => workspaces.save(...args),
       saveWorkspaceGroups: (...args) => workspaces.saveGroups(...args),
@@ -1433,6 +1463,8 @@ app
         await mkdir(parent, { recursive: true });
         return parent;
       },
+      // A parent that is not there, or cannot be read, holds nothing: making the folder says so.
+      freeFolder: (parent, name) => freeName(parent, name, true).catch(() => name),
       register: async (root, name, category, layers) => {
         whenSettled(
           t(

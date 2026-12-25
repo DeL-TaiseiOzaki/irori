@@ -3,6 +3,7 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { FileService, hash, utf8Text } from '../host/files';
+import { unsavedDraft } from '../domain/note-drafts';
 import { textFileByteLimit } from '../domain/viewers';
 import { isMissing, replaceFile } from '../host/local-json';
 import { classify, inContentsFolder, owner, within } from '../domain/scopes';
@@ -990,6 +991,69 @@ export class GitService {
       await this.git(s, [...command, '--pathspec-from-file=-', '--pathspec-file-nul'], {
         input: selected.map(literal).join('\0') + '\0',
       });
+      return this.snapshot(s);
+    });
+  }
+  /**
+   * Gives up what is not staged of one file (ADR 107): whatever is in the file goes to
+   * `trash`, and then a file the index has comes back from it. It waits for the vault's runs,
+   * which may be writing it.
+   */
+  async discard(
+    id: GitTarget,
+    p: string,
+    version: string,
+    trash: (filename: string) => Promise<void>,
+  ) {
+    return this.mutateFiles(true, id, async (s) => {
+      const state = await this.checked(s, version);
+      const change = state.changes.find((c) => c.path === p);
+      const submodules = await this.submodulePaths(s);
+      if (
+        !change ||
+        change.conflict ||
+        change.blocked ||
+        // Changed, deleted, new, or only marked to be added.
+        !'MTDA?'.includes(change.worktree) ||
+        state.operation === 'other' ||
+        // A submodule and a repository inside this one are not one file's changes.
+        submodules.has(p) ||
+        p.endsWith('/')
+      )
+        throw stale();
+      this.validateName(p);
+      await this.safePath(s, p, submodules);
+      const filename = path.join(s.root, p);
+      // Words typed into the note and not in its file would be lost with it, or come back.
+      const draft = await this.files.readDraft({ scopeId: gitScope(id), path: s.prefix + p });
+      if (draft && unsavedDraft(draft, await fs.readFile(filename, 'utf8').catch(() => '')))
+        throw Error(t('保存していない内容があります。', 'It has unsaved changes.'));
+      // The checked version does not cover the file's words, which another program may have
+      // just written, so nothing is written over: it goes to the trash first, or nothing does.
+      const trashed = await fs.lstat(filename).then(
+        () => true,
+        (error) => {
+          if (!isMissing(error)) throw error;
+          return false;
+        },
+      );
+      if (trashed) await trash(filename);
+      // `git add -N` left an entry without content: it goes too.
+      if (change.worktree === 'A')
+        await this.git(s, ['rm', '--cached', '--force', '--quiet', '--', literal(p)]);
+      else if (change.worktree !== '?')
+        try {
+          await this.git(s, ['restore', '--worktree', '--', literal(p)]);
+        } catch (error) {
+          if (!trashed) throw error;
+          const reason = error instanceof Error ? error.message : String(error);
+          throw Error(
+            t(
+              `ファイルを戻せませんでした。内容はゴミ箱にあります。${reason}`,
+              `The file could not be restored. What it held is in the trash. ${reason}`,
+            ),
+          );
+        }
       return this.snapshot(s);
     });
   }

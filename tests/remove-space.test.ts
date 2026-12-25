@@ -150,3 +150,32 @@ test('the request takes a vault id and whether to trash its folder', () => {
   assert.equal(hostArguments.removeSpace.safeParse([id]).success, false);
   assert.equal(hostArguments.removeSpace.safeParse(['not an id', false]).success, false);
 });
+
+test('a workspace that adding the vault made goes with it, while still only that', async (t) => {
+  const { files, workspaces, research, product, host } = await fixture(t);
+  const made = (name: string, ids = [research.scopeId]) =>
+    workspaces.save(name, ids, undefined, true);
+  await made('Research');
+  const renamed = await made('Research 2');
+  await workspaces.save('My notes', renamed.scopeIds, renamed.id);
+  const grown = await made('Research 3');
+  await workspaces.save('Research 3', [research.scopeId, product.scopeId], grown.id);
+  const grouped = await made('Research 4');
+  await workspaces.saveGroups(grouped.id, []);
+  assert.deepEqual((await workspaces.list()).find((item) => item.name === 'My notes')!.made, {
+    scopeId: research.scopeId,
+    name: 'Research 2',
+  });
+  await removeSpace(host(), research.scopeId, false);
+  // Those the person chose, renamed or added to stay, without it.
+  assert.deepEqual(
+    (await workspaces.list()).map((item) => [item.name, item.scopeIds]),
+    [
+      ['Lab', [product.scopeId]],
+      ['Solo', []],
+      ['My notes', []],
+      ['Research 3', [product.scopeId]],
+    ],
+  );
+  assert.equal(files.list().length, 1);
+});

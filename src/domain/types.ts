@@ -321,6 +321,8 @@ export interface RepositoryInfo {
   branch?: string;
   changed?: boolean;
   detail?: string;
+  /** The folder is a vault already: what it declares, and whether this device lists it. */
+  vault?: { space: Space; registered: boolean };
 }
 /** Vaults gathered under a name in the rail; a closed group shows as one folder. */
 export interface VaultGroup {
@@ -343,6 +345,11 @@ export interface WorkspaceProfile {
   name: string;
   scopeIds: string[];
   groups?: VaultGroup[];
+  /**
+   * The vault whose adding made this workspace, and the name it was made with. It goes
+   * with that vault while it holds only it under that name (ADR 107).
+   */
+  made?: { scopeId: string; name: string };
 }
 /** The folder a vault's agents work in (scratch, intermediate results, downloads). */
 export interface WorkFolder {
@@ -610,6 +617,8 @@ export interface DeviceSettings {
    * until then a start screen with no vault and no workspace shows it.
    */
   setupDone: boolean;
+  /** The workspace brought on show last, which the start screen marks (ADR 107). */
+  lastWorkspace: string;
   /** The web pages open when this device last changed them (ADR 100), to open again. */
   webTabs: import('./web-pages').KeptWebTab[];
   /** The order the person gave the window's columns (ADR 102); empty is the default one. */
@@ -702,6 +711,11 @@ export interface HostAPI {
     staged: boolean,
     version: string,
   ): Promise<GitStatus>;
+  /**
+   * Gives up a file's changes that are not staged: it is as staged or committed again, and a
+   * new file goes to the trash of the vault's machine. Refused over unsaved words.
+   */
+  gitDiscard(target: GitTarget, path: string, version: string): Promise<GitStatus>;
   gitCommit(target: GitTarget, message: string, version: string): Promise<GitStatus>;
   gitSync(target: GitTarget, action: GitSyncAction, version: string): Promise<GitStatus>;
   gitConflict(target: GitTarget, path: string): Promise<GitConflict>;
@@ -791,7 +805,13 @@ export interface HostAPI {
   gitOpenRepository(target: GitTarget): Promise<void>;
   repositories(root: string): Promise<RepositoryInfo>;
   workspaces(): Promise<WorkspaceProfile[]>;
-  saveWorkspace(name: string, scopeIds: string[], id?: string): Promise<WorkspaceProfile>;
+  /** `forVault` marks a new workspace as made by adding its one vault. */
+  saveWorkspace(
+    name: string,
+    scopeIds: string[],
+    id?: string,
+    forVault?: boolean,
+  ): Promise<WorkspaceProfile>;
   removeWorkspace(id: string): Promise<void>;
   /** Replaces the workspace's groups; members it does not hold are dropped. */
   saveWorkspaceGroups(id: string, groups: VaultGroup[]): Promise<WorkspaceProfile>;
@@ -955,6 +975,8 @@ export interface HostAPI {
   setupCheck(): Promise<import('./setup').SetupCheck>;
   /** Makes the folder new vaults go into by default (`SetupCheck.parent`) and returns it. */
   prepareSetupFolder(): Promise<string>;
+  /** `name`, or the first free name after it, for a new folder in `parent`. */
+  freeFolder(parent: string, name: string): Promise<string>;
   /** Makes a new folder a Git repository and registers it as a vault. */
   createSpace(input: import('./git').CreateSpace): Promise<import('./git').CreatedSpace>;
   /**

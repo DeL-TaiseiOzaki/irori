@@ -26,7 +26,7 @@ await writeFile(
 );
 await writeFile(path.join(root, 'editing.md'), '# Editing\n');
 // Enough wide rows to overflow the palette vertically and exercise clipping on both lines.
-for (let i = 0; i < 6; i++)
+for (let i = 0; i < 30; i++)
   await writeFile(
     path.join(root, 'notes', '長い名前'.repeat(18) + i + '.md'),
     ('今日の会議では' + '議題'.repeat(60) + '\n').repeat(5),
@@ -98,7 +98,7 @@ try {
   await query.fill('AutosaveSearchToken');
   await query.press('Enter');
   await expect(results.locator('li')).toHaveCount(1);
-  await expect(results).toContainText('editing.md');
+  await expect(results).toContainText('editing');
   expect(await readFile(path.join(root, 'editing.md'), 'utf8')).toContain('AutosaveSearchToken');
 
   await query.fill('会議');
@@ -129,6 +129,13 @@ try {
     await expect(selected).toHaveAttribute('id', id);
     await expect(selected).toBeInViewport({ ratio: 0.99 });
   };
+  // The passage starts where the title does: one left edge beside the icon.
+  const left = (selector: string) =>
+    options
+      .first()
+      .locator(selector)
+      .evaluate((element) => element.getBoundingClientRect().left);
+  expect(await left('.search-result-preview')).toBe(await left('.search-result-path'));
   await checkChosen(0);
   await expect(selected).toHaveAccessibleName(/今日の会議では/);
   await query.dispatchEvent('keydown', { key: 'ArrowDown', isComposing: true });
@@ -142,17 +149,16 @@ try {
   await expect(query).not.toHaveAttribute('aria-activedescendant');
   await expect(results).toHaveCount(0);
   await submit.click();
-  // A file whose name holds the query comes first, found by its name (#938).
+  // A file whose title holds the query comes first, found by its name (#938); one row a file.
   await expect(results.locator('li')).toHaveCount(2);
   await expect(panel.getByRole('status')).toHaveText(/^検索結果 2 件（\d+ ファイルを検索）$/);
-  await expect(results.locator('li').first()).toContainText('orbital-filename.md');
-  await expect(results.locator('li').first()).toContainText('ファイル名');
-  await expect(results).toContainText('notes/body.md');
-  await expect(results).toContainText('3 行目');
+  await expect(results.locator('li').first()).toContainText('orbital-filename');
+  await expect(results.locator('li').first().locator('.search-result-preview')).toHaveCount(0);
+  await expect(results.locator('li').last()).toContainText('bodynotes');
   await expect(results).toContainText('ORBITAL insight lives in the body.');
   await expect(results).not.toContainText('excluded');
-  await expect(results).not.toContainText('reference.md');
-  await results.getByRole('option').filter({ hasText: 'notes/body.md' }).click();
+  await expect(results).not.toContainText('reference');
+  await results.getByRole('option').filter({ hasText: 'body' }).click();
   await expect(panel).toHaveCount(0);
   await expect(editor).toContainText('ORBITAL insight');
   await expect(page.getByText('3 行目の一致箇所を選択しました。', { exact: true })).toBeVisible();
@@ -169,10 +175,12 @@ try {
   await expect(page.getByText('3 行目の一致箇所を選択しました。', { exact: true })).toHaveCount(0);
 
   await launcher.click();
-  await query.fill('Waypoint');
+  // Both words are in the file; it opens at the passage that holds them both.
+  await query.fill('Waypoint second');
   await submit.click();
-  await expect(results.locator('li')).toHaveCount(2);
-  await results.getByRole('option').last().click();
+  await expect(results.locator('li')).toHaveCount(1);
+  await expect(results.locator('mark')).toHaveText(['Waypoint', 'second']);
+  await results.getByRole('option').click();
   await expect(page.getByText('5 行目の一致箇所を選択しました。', { exact: true })).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => window.getSelection()?.anchorNode?.parentElement?.textContent))
@@ -209,7 +217,7 @@ try {
   await expect
     .poll(() => readFile(path.join(root, 'navigation.md'), 'utf8'))
     .toContain('\n**Here: ambig**uous [other](ambiguous)\n');
-  // Every result of a word that hard-wrapped quotes and items hold lands on its own line;
+  // Every passage of a word that hard-wrapped quotes and items hold is landed on its own line;
   // one inside a diagram's code, which is not on show, on the diagram.
   const passage = () =>
     page.evaluate(() => {
@@ -222,19 +230,20 @@ try {
         : diagram!.getBoundingClientRect();
       return `${place.top >= shown.top && place.bottom <= shown.bottom ? 'in view' : 'out of view'}: ${selection}`;
     });
-  for (const [index, notice] of [
-    '63 行目の一致箇所を選択しました。',
-    '64 行目の一致箇所を選択しました。',
-    '67 行目の一致箇所を選択しました。',
-    '72 行目に移動しました。',
-  ].entries()) {
+  // A second word picks the passage.
+  for (const [words, notice, selected] of [
+    ['FOLDMARK first', '63 行目の一致箇所を選択しました。', 'first'],
+    ['FOLDMARK one.', '64 行目の一致箇所を選択しました。', 'FOLDMARK'],
+    ['FOLDMARK word.', '67 行目の一致箇所を選択しました。', 'FOLDMARK'],
+    ['FOLDMARK -->', '72 行目に移動しました。', ''],
+  ]) {
     await launcher.click();
-    await query.fill('FOLDMARK');
+    await query.fill(words);
     await submit.click();
-    await expect(results.locator('li')).toHaveCount(4);
-    await results.getByRole('option').nth(index).click();
+    await expect(results.locator('li')).toHaveCount(1);
+    await results.getByRole('option').click();
     await expect(page.getByText(notice, { exact: true })).toBeVisible();
-    await expect.poll(passage).toBe(`in view: ${index < 3 ? 'FOLDMARK' : ''}`);
+    await expect.poll(passage).toBe(`in view: ${selected}`);
   }
   // What is typed on such a diagram goes beside it, not into its code.
   await page.keyboard.type('Beside');
@@ -264,8 +273,8 @@ try {
   await scope('参照KB').check();
   await submit.click();
   await expect(results.locator('li')).toHaveCount(1);
-  await expect(results).toContainText('reference.md');
-  await expect(results).not.toContainText('notes/body.md');
+  await expect(results).toContainText('reference');
+  await expect(results).not.toContainText('body');
   await results.getByRole('option').click();
   await expect(panel).toHaveCount(0);
   await expect(editor).toContainText('ORBITAL in another KB.');
@@ -303,9 +312,9 @@ try {
   await expect(results.locator('li')).toHaveCount(3);
   const targetGroup = results.getByRole('group', { name: '検索対象KB', exact: true });
   const referenceGroup = results.getByRole('group', { name: '参照KB', exact: true });
-  await expect(targetGroup).toContainText('orbital-filename.md');
-  await expect(targetGroup).toContainText('notes/body.md');
-  await expect(referenceGroup).toContainText('reference.md');
+  await expect(targetGroup).toContainText('orbital-filename');
+  await expect(targetGroup).toContainText('bodynotes');
+  await expect(referenceGroup).toContainText('reference');
   await expect(referenceGroup).toContainText('ORBITAL in another KB.');
   await expect(targetGroup.locator('h3.palette-group > span:not(.brain-tile)')).toHaveText('2');
   await expect(referenceGroup.locator('h3.palette-group > span:not(.brain-tile)')).toHaveText('1');
@@ -342,7 +351,7 @@ try {
   await expect(results).toContainText('oversized.txt — 大きすぎます（2 MiB 超）');
   await query.fill('orbital');
   await submit.click();
-  await expect(results).toContainText('notes/body.md');
+  await expect(results).toContainText('bodynotes');
   await mkdir('test-results', { recursive: true });
   await page.screenshot({ path: 'test-results/irori-search.png' });
 
@@ -388,6 +397,15 @@ try {
           scopeId: pending.scopeId,
           query: pending.query,
           hits: empty ? [] : [{ path: 'notes/body.md', line: 3, preview }],
+          files: empty
+            ? []
+            : [
+                {
+                  path: 'notes/body.md',
+                  hit: { path: 'notes/body.md', line: 3, preview },
+                  passage: preview,
+                },
+              ],
           scannedFiles: 1,
           skippedFiles: 0,
           incomplete: false,
@@ -407,7 +425,7 @@ try {
   await submit.click();
   await expect.poll(pendingCount).toBe(1);
   await release(0, 'capped result');
-  await expect(results).toContainText('本文の一致は最初の 1 件を表示しています。');
+  await expect(results).toContainText('最初の 1 件を表示しています。');
   await expect(results).not.toContainText('一部確認できていません');
   await expect(panel.getByRole('status')).toHaveText('検索結果 1 件（1 ファイルを検索）');
   await query.fill('first');
@@ -513,7 +531,7 @@ try {
   await launcher.click();
   await query.fill('AutosaveSearchToken');
   await submit.click();
-  await results.getByRole('option', { name: /editing\.md/ }).click();
+  await results.getByRole('option', { name: /^editing/ }).click();
   await expect(panel).toHaveCount(0);
   await expect(conflict).toContainText('Retain this draft');
   await expect(editor).toContainText('Retain this draft');

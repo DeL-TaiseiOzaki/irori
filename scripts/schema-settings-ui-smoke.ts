@@ -42,17 +42,19 @@ const read = (relative: string) => readFile(path.join(root, relative), 'utf8');
 await chooseJapanese(files.dataDir);
 const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
-const app = await electron.launch({
-  args: [
-    ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
-    '.',
-  ],
-  env,
-});
+const launch = () =>
+  electron.launch({
+    args: [
+      ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+      '.',
+    ],
+    env,
+  });
+let app = await launch();
 const errors: string[] = [];
 await mkdir('test-results', { recursive: true });
 try {
-  const page = await app.firstWindow();
+  let page = await app.firstWindow();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /Schema KB/ }).check();
@@ -255,12 +257,57 @@ try {
   await expect(stage.getByRole('status')).toContainText('保存しました');
   expect(await read('CLAUDE.md')).toBe('Answer in Japanese.\nCite the file.\n');
 
+  // What is typed and not saved stands when another item is opened, and is marked; so do
+  // the fields of a new one.
+  const agents = group('指示').getByRole('button', { name: /^AGENTS\.md/ });
+  await agents.click();
+  const typed = '# Always\n\nHalf written';
+  await instructions.fill(typed);
+  await expect(agents.locator('.draft-dot')).toBeVisible();
+  await schema.getByRole('button', { name: 'ルールを追加', exact: true }).click();
+  await ruleName.fill('later');
+  await expect(
+    schema.getByRole('button', { name: 'ルールを追加' }).locator('.draft-dot'),
+  ).toBeVisible();
+  await agents.click();
+  await expect(instructions).toHaveValue(typed);
+  await schema.getByRole('button', { name: 'ルールを追加' }).click();
+  await expect(ruleName).toHaveValue('later');
+  expect(await read('AGENTS.md')).toBe('# Always\n\nWrite in plain words.\nCite the source.\n');
+
+  // It is there after irori starts again.
+  await app.close();
+  app = await launch();
+  page = await app.firstWindow();
+  page.on('pageerror', (error) => errors.push(String(error)));
+  await page.locator('.workspace-card').first().click();
+  const again = page.locator('.brain-panel').getByRole('region', { name: 'Schema', exact: true });
+  const instructed = again.getByRole('group', { name: 'Schema の指示', exact: true });
+  const file = instructed.getByRole('button', { name: /^AGENTS\.md/ });
+  await expect(file.locator('.draft-dot')).toBeVisible();
+  await file.click();
+  const editor = page.getByRole('region', { name: 'Schema の設定' });
+  const text = editor.getByRole('textbox', { name: '指示', exact: true });
+  await expect(text).toHaveValue(typed);
+
+  // The file changed meanwhile: what was typed is not written over it, and is given up only
+  // when asked.
+  await writeFile(path.join(root, 'AGENTS.md'), '# Changed outside\n');
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(editor.getByRole('alert')).toContainText('CONFLICT');
+  expect(await read('AGENTS.md')).toBe('# Changed outside\n');
+  await editor.getByRole('button', { name: '元に戻す', exact: true }).click();
+  await expect(text).toHaveValue('# Changed outside\n');
+  await expect(instructed.locator('.draft-dot')).toHaveCount(0);
+
   // Nothing is unreachable: the files are one toggle away.
-  await schema.getByRole('button', { name: 'ファイルとして表示', exact: true }).click();
-  await expect(schema.getByRole('button', { name: '.agents', exact: true })).toBeVisible();
-  await expect(schema.getByRole('button', { name: '.claude', exact: true })).toBeVisible();
-  await schema.getByRole('button', { name: 'ファイルとして表示', exact: true }).click();
-  await expect(group('スキル')).toContainText('weekly-review');
+  await again.getByRole('button', { name: 'ファイルとして表示', exact: true }).click();
+  await expect(again.getByRole('button', { name: '.agents', exact: true })).toBeVisible();
+  await expect(again.getByRole('button', { name: '.claude', exact: true })).toBeVisible();
+  await again.getByRole('button', { name: 'ファイルとして表示', exact: true }).click();
+  await expect(again.getByRole('group', { name: 'Schema のスキル', exact: true })).toContainText(
+    'weekly-review',
+  );
   expect(errors).toEqual([]);
   await writeFile(
     'test-results/schema-settings-ui-smoke.json',
@@ -276,6 +323,7 @@ try {
           'folder AGENTS.md created in a chosen knowledge folder',
           'a skill in .claude/skills and CLAUDE.md listed and edited where they are kept',
           "another CLI's own hook file named with the CLI that runs it",
+          'unsaved text kept and marked across items and a restart, never over a changed file',
           'raw files remain reachable through the toggle',
         ],
         errors,

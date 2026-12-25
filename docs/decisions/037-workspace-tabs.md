@@ -3,6 +3,9 @@
 Date: 2026-10-13. Status: owner request; implemented for 0.2.8.
 Changes what Home does since the start screen became workspace selection.
 
+Decision 7 is revised by [ADR 107](107-settings-apply-and-adding-asks-less.md): a workspace open as a tab can be removed
+from the start screen, its tabs closing with it.
+
 ## Context
 
 The owner asked to open several workspaces at once, as tabs. Until 0.2.6 one

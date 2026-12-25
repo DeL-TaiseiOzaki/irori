@@ -143,7 +143,9 @@ try {
     const section = page.getByRole('region', { name: target, exact: true });
     await expect(section).toBeFocused();
     await expect(page.getByRole('heading', { name: 'vault の設定', exact: true })).toBeInViewport();
-    await expect(page.getByRole('button', { name: '保存', exact: true })).toBeInViewport();
+    await expect(
+      page.getByRole('dialog', { name: 'vault の設定' }).getByRole('button', { name: '閉じる' }),
+    ).toBeInViewport();
     await expect(section.getByRole('heading', { name: target, exact: true })).toBeInViewport();
     await page.keyboard.press('Escape');
     await expect(section).toHaveCount(0);

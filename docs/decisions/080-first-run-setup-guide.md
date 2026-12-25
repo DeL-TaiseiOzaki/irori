@@ -6,6 +6,9 @@ Uses [ADR 062](062-signing-in-to-github-from-irori.md) (signing in to GitHub
 from irori) and the Git-optional vaults of 0.3.13 ([GIT](../GIT.md) "Without
 Git installed").
 
+Since [ADR 107](107-settings-apply-and-adding-asks-less.md) the start screen's forms use the defaults of decision 3 too,
+and a folder that is taken gets a free name in both.
+
 ## Context
 
 A new device opened on the start screen, which after ADR 077 showed a row of

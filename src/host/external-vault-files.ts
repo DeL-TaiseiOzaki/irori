@@ -174,7 +174,8 @@ export function externalVaultFiles(options: {
             skippedFiles: 0,
             incomplete: false,
           };
-        const result = await search.searchDetached(input.scopeId, input.query);
+        // The rows are the window's; a connected program is given the lines.
+        const { files: _, ...result } = await search.searchDetached(input.scopeId, input.query);
         const visible = result.hits.filter((hit) => externalFilePath.safeParse(hit.path).success);
         return {
           ...result,

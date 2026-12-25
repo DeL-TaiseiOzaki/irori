@@ -140,6 +140,7 @@ import {
   currentWindowItems,
   currentYourAi,
   keepLanes,
+  keepLastWorkspace,
   resetKeptLanes,
   loadDeviceSettings,
   watchDeviceSettings,
@@ -355,7 +356,13 @@ function navigationNotice(target: Navigation, shown: SearchShown | undefined) {
 type Leaving =
   | { kind: 'home' }
   | { kind: 'switch'; tab: WorkspaceTab }
-  | { kind: 'close'; tabs: WorkspaceTab[]; scopes: string[]; conversations: string[] }
+  | {
+      kind: 'close';
+      tabs: WorkspaceTab[];
+      scopes: string[];
+      conversations: string[];
+      then?: () => void;
+    }
   | { kind: 'move'; tab: WorkspaceTab; at?: { x: number; y: number } };
 /**
  * What this device was asked to keep of a note beside its file: a `draft`, or none. Until it
@@ -1641,6 +1648,8 @@ function App() {
   // newer choice is dropped rather than shown over it.
   const opening = useRef(0);
   const dirty = !!doc && buffer !== doc.text;
+  const unsavedHere =
+    doc && doc.scopeId === active?.scopeId && (dirty || doc.draft) ? doc.path : undefined;
   const report = useCallback((e: unknown) => setError(shownError(e)), []);
   // The error a save, a draft or a read of the open note, or an open that failed, showed
   // goes with the note: the same operation succeeding, or another note on show, takes it
@@ -1988,6 +1997,8 @@ function App() {
     const next = profiles.find((profile) => profile.id === workspace?.id);
     spacesNow.current = list;
     setSpaces(list);
+    // A workspace that adding the vault made goes with it (ADR 107): so do its tabs.
+    const gone = workspace && !next ? workspace.id : undefined;
     if (next) setWorkspace(next);
     renewTabs(profiles);
     // Another vault stays on show; in place of the one removed, the next of the workspace.
@@ -2005,6 +2016,13 @@ function App() {
     setTerminalIds((ids) => ids.filter((id) => id !== removed));
     bump();
     setStatus(notice);
+    if (!gone) return;
+    const keys = workspaceTabs.filter((tab) => tab.id === gone).map((tab) => tab.key);
+    const after = closeTabs(workspaceTabs, keys, shownTab).next;
+    setWorkspaceTabs((all) => all.filter((tab) => tab.id !== gone));
+    for (const key of keys) delete tabViews.current[key];
+    if (after) await openWorkspace(after, after.key);
+    else setStartup(true);
   }
   /** The environment saved on the GitHub account was restored here (ADR 026). */
   async function environmentRestored() {
@@ -2928,6 +2946,7 @@ function App() {
     const tabKey = before?.key ?? key ?? crypto.randomUUID();
     if (gitBusy || movingTabs.includes(tabKey)) return;
     profile = profileOf(profile);
+    keepLastWorkspace(profile.id);
     // The tab on show remembers where it was left.
     if (shownTab && workspaceTabs.some((tab) => tab.key === shownTab))
       tabViews.current[shownTab] = placeOnShow();
@@ -4546,10 +4565,11 @@ function App() {
           beforeAction={act.gitBeforeAction}
           onChanged={act.gitChanged}
           held={running || heldHere}
+          unsaved={unsavedHere}
           onDraftReview={(text) => act.draftReview(active.scopeId, text)}
         />
       ),
-    [active, gitDetailTarget, revision, act, language, running, heldHere],
+    [active, gitDetailTarget, revision, act, language, running, heldHere, unsavedHere],
   );
   /** Shows a brain, from the rail or the Overview: its note, or its vault agent. */
   async function enterBrain(
@@ -4595,7 +4615,7 @@ function App() {
    * shows. The person agrees first when any of them runs, or when a terminal of the tab
    * on show is open.
    */
-  async function closeTabsOf(keys: string[]) {
+  async function closeTabsOf(keys: string[], then?: () => void) {
     if (gitBusy || connecting || goingHome || sending) return;
     const closing = workspaceTabs.filter(
       (tab) => keys.includes(tab.key) && !movingTabs.includes(tab.key),
@@ -4619,7 +4639,7 @@ function App() {
               .map((row) => row.id)
           : [];
       const shown = !startup && closing.some((tab) => tab.key === shownTab);
-      const step: Leaving = { kind: 'close', tabs: closing, scopes, conversations };
+      const step: Leaving = { kind: 'close', tabs: closing, scopes, conversations, then };
       if (scopes.length || conversations.length || (shown && (terminalsOpen || iroriTerminal)))
         setLeaving(step);
       else await leave(step);
@@ -4737,15 +4757,14 @@ function App() {
       if (shown && next) await openWorkspace(next, next.key);
       else if (shown) setStartup(true);
       for (const key of keys) delete tabViews.current[key];
+      if (step.kind === 'close') step.then?.();
     } catch (error) {
       report(error);
     } finally {
       setGoingHome(false);
     }
   }
-  /** Opens the vault's settings: what the last save of them said is over. */
   function openBrainSettings(part: true | VaultSettingsPart = true) {
-    setStatus('');
     setBrainSettings(part);
   }
   function newNoteIn(space: Space) {
@@ -4875,6 +4894,13 @@ function App() {
           onRestored={act.environmentRestored}
           onOpen={(profile) => void openWorkspace(profile)}
           open={[...workspaceTabs, ...otherTabs]}
+          here={workspaceTabs}
+          onCloseTabs={(id, then) =>
+            void closeTabsOf(
+              workspaceTabs.filter((tab) => tab.id === id).map((tab) => tab.key),
+              then,
+            )
+          }
         />
         {leavingDialog}
       </div>
@@ -6308,8 +6334,8 @@ function App() {
           }}
           onSaved={(next, renamed) => {
             setSpaces((all) => all.map((item) => (item.scopeId === next.scopeId ? next : item)));
-            setActive(next);
-            setBrainSettings(false);
+            // A change saved as the sheet closes does not bring its vault back on show.
+            setActive((now) => (now?.scopeId === next.scopeId ? next : now));
             // Its layers may have changed, and with them where each file shows (ADR 070).
             bump(next.scopeId);
             const notices = renamed.flatMap((item) => [
@@ -6324,13 +6350,6 @@ function App() {
                 : []),
             ]);
             if (notices.length) setError(notices.join(' '));
-            else
-              setStatus(
-                t(
-                  `${kindWord(next)} の設定を保存しました。`,
-                  `Saved the ${kindWord(next)}'s settings.`,
-                ),
-              );
             // The note on show and the stage's tabs follow their folder to the new name.
             for (const item of renamed)
               followStage(
@@ -6494,6 +6513,7 @@ function App() {
       )}
       {add && (
         <RegisterSpace
+          joins
           onCancel={() => setAdd(false)}
           onRegistered={(space) => {
             setAdd(false);

@@ -781,7 +781,13 @@ try {
   const sheet = page.getByRole('dialog', { name: 'vault の設定' });
   await sheet.getByRole('textbox', { name: '名前' }).fill('Remote lab');
   await sheet.getByRole('textbox', { name: 'Knowledge の表示名' }).fill('Lab notes');
-  await sheet.getByRole('button', { name: '保存', exact: true }).click();
+  // Each is saved as it is left.
+  await sheet.getByRole('textbox', { name: 'Knowledge の表示名' }).press('Tab');
+  await expect(panel).toHaveAttribute('aria-label', 'Remote lab');
+  await expect
+    .poll(async () => readFile(path.join(notes, '.irori', 'scope.json'), 'utf8'))
+    .toContain('Lab notes');
+  await sheet.getByRole('button', { name: '閉じる', exact: true }).click();
   await expect(sheet).toHaveCount(0);
   await expect(panel).toHaveAttribute('aria-label', 'Remote lab');
   await expect(panel.locator('.brain-header')).toContainText('Lab server');

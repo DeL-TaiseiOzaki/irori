@@ -22,6 +22,7 @@ export const workspaceProfile = z.object({
   name: z.string().trim().min(1).max(120),
   scopeIds: z.array(z.uuid()).max(100),
   groups: z.array(group).max(100).optional(),
+  made: z.object({ scopeId: z.uuid(), name: z.string().max(120) }).optional(),
 });
 
 export class WorkspaceService {
@@ -36,8 +37,8 @@ export class WorkspaceService {
       readableEntries(value, workspaceProfile, entryName),
     );
   }
-  save(name: string, scopeIds: string[], id?: string) {
-    return this.queue.run(async () => this.write(await this.list(), name, scopeIds, id));
+  save(name: string, scopeIds: string[], id?: string, forVault?: boolean) {
+    return this.queue.run(async () => this.write(await this.list(), name, scopeIds, id, forVault));
   }
   /**
    * Saves a workspace from the one saved at this moment, so two changes made at
@@ -60,7 +61,13 @@ export class WorkspaceService {
       };
     });
   }
-  private async write(current: WorkspaceProfile[], name: string, scopeIds: string[], id?: string) {
+  private async write(
+    current: WorkspaceProfile[],
+    name: string,
+    scopeIds: string[],
+    id?: string,
+    forVault?: boolean,
+  ) {
     scopeIds = [...new Set(scopeIds)];
     if (id && !current.some((item) => item.id === id)) throw Error('Unknown workspace');
     const previous = current.find((item) => item.id === id);
@@ -76,7 +83,10 @@ export class WorkspaceService {
       name,
       scopeIds,
       ...(groups.length && { groups }),
+      ...(previous?.made && { made: previous.made }),
     });
+    if (forVault && !id && value.scopeIds.length === 1)
+      value.made = { scopeId: value.scopeIds[0], name: value.name };
     if (current.some((item) => item.id !== id && item.name === value.name))
       throw Error(
         t('同じ名前のワークスペースがあります。', 'A workspace with the same name exists.'),
@@ -94,12 +104,13 @@ export class WorkspaceService {
       const previous = current.find((item) => item.id === id);
       if (!previous) throw Error('Unknown workspace');
       const kept = normalizeGroups(z.array(group).max(100).parse(groups), previous.scopeIds);
-      const { name, scopeIds } = previous;
+      const { name, scopeIds, made } = previous;
       const value = workspaceProfile.parse({
         id,
         name,
         scopeIds,
         ...(kept.length && { groups: kept }),
+        ...(made && { made }),
       });
       await writeLocalJson(
         path.join(this.files.dataDir, 'workspaces.json'),
@@ -108,20 +119,29 @@ export class WorkspaceService {
       return value;
     });
   }
-  /** Takes a removed vault out of every workspace and its groups. */
+  /**
+   * Takes a removed vault out of every workspace and its groups. A workspace that adding
+   * it made, still holding only it under its first name, goes too (ADR 107).
+   */
   forget(scopeId: string) {
     return this.queue.run(async () => {
       const current = await this.list();
       if (!current.some((item) => item.scopeIds.includes(scopeId))) return;
+      const madeForIt = (item: WorkspaceProfile) =>
+        item.made?.scopeId === scopeId &&
+        item.made.name === item.name &&
+        item.scopeIds.every((id) => id === scopeId);
       await writeLocalJson(
         path.join(this.files.dataDir, 'workspaces.json'),
-        current.map((item) => {
-          if (!item.scopeIds.includes(scopeId)) return item;
-          const { groups: previous = [], ...rest } = item;
-          const scopeIds = item.scopeIds.filter((id) => id !== scopeId);
-          const groups = normalizeGroups(previous, scopeIds);
-          return workspaceProfile.parse({ ...rest, scopeIds, ...(groups.length && { groups }) });
-        }),
+        current
+          .filter((item) => !madeForIt(item))
+          .map((item) => {
+            if (!item.scopeIds.includes(scopeId)) return item;
+            const { groups: previous = [], ...rest } = item;
+            const scopeIds = item.scopeIds.filter((id) => id !== scopeId);
+            const groups = normalizeGroups(previous, scopeIds);
+            return workspaceProfile.parse({ ...rest, scopeIds, ...(groups.length && { groups }) });
+          }),
       );
     });
   }
@@ -156,6 +176,7 @@ export class WorkspaceService {
           name,
           scopeIds,
           ...(groups.length && { groups }),
+          ...((previous ?? incoming).made && { made: (previous ?? incoming).made }),
         });
         if (JSON.stringify(value) === JSON.stringify(previous)) continue;
         if (previous) current[index] = value;

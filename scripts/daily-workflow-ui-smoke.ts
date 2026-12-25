@@ -302,14 +302,18 @@ try {
   const notes = sheet.getByRole('region', { name: 'ノート', exact: true });
   const enabled = notes.getByRole('checkbox', { name: '日次ノートを使う' });
   const pattern = notes.getByLabel('日次ノートの保存パターン');
-  const saveSettings = sheet.getByRole('button', { name: '保存', exact: true });
+  const closeSheet = async () => {
+    await sheet.getByRole('button', { name: '閉じる', exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+  };
   await expect(pattern).toHaveValue('Knowledge_Base/journal/{{typo}}.md');
   await enabled.uncheck();
   await expect(pattern).toHaveCount(0);
   await enabled.check();
+  // Turned on again, what it had is back, and what is wrong with it is still said.
+  await expect(pattern).toHaveValue('Knowledge_Base/journal/{{typo}}.md');
   await notes.getByLabel('新規ノートの既定フォルダ').fill('Knowledge_Base/inbox');
-  await saveSettings.click();
-  await expect(pattern).toBeFocused();
+  await notes.getByLabel('新規ノートの既定フォルダ').press('Enter');
   await expect(notes.getByRole('alert')).toContainText('{{date}}');
   await pattern.fill('Knowledge_Base/journal/{{yyyy}}/{{date}}.md');
   await expect(notes.getByRole('alert')).toHaveCount(0);
@@ -323,7 +327,7 @@ try {
   await template.focus();
   await page.keyboard.type('../tmpl.md');
   await expect(notes.getByRole('alert')).toHaveCount(0);
-  await saveSettings.click();
+  await page.keyboard.press('Enter');
   await expect(notes.getByRole('alert')).toHaveText(
     'Knowledge か Schema の .md ファイルを vault からの相対パスで指定してください。',
   );
@@ -331,8 +335,18 @@ try {
   await template.fill('.irori/templates/daily.md');
   const preview = dateTokens(new Date());
   await expect(notes).toContainText(`Knowledge_Base/journal/${preview.yyyy}/${preview.date}.md`);
-  await saveSettings.click();
-  await expect(sheet).toHaveCount(0);
+  await template.press('Tab');
+  await expect
+    .poll(async () => JSON.parse(await readFile(path.join(root, '.irori/notes.json'), 'utf8')))
+    .toEqual({
+      schemaVersion: 1,
+      newNoteDirectory: 'Knowledge_Base/inbox',
+      daily: {
+        path: 'Knowledge_Base/journal/{{yyyy}}/{{date}}.md',
+        template: '.irori/templates/daily.md',
+      },
+    });
+  await closeSheet();
   await expect(page.getByRole('button', { name: '今日のノート', exact: true })).toBeVisible();
   await startNote();
   await expect(create.getByRole('alert')).toHaveCount(0);

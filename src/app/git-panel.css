@@ -286,6 +286,32 @@
   background: var(--raised);
   color: var(--tx);
 }
+/* Discard comes where the state is named, when the row is reached: nothing moves. */
+.git-sidebar .git-discard-file {
+  position: absolute;
+  right: 30px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-element);
+  background: none;
+  box-shadow: none;
+  color: var(--tx-3);
+  opacity: 0;
+}
+.git-sidebar .git-discard-file:hover:not(:disabled) {
+  background: var(--raised);
+  color: var(--danger-on-nav);
+}
+.git-file-row:is(:hover, :focus-within) .git-discard-file {
+  opacity: 1;
+}
+.git-file-row:has(.git-discard-file):is(:hover, :focus-within) .git-file-state {
+  visibility: hidden;
+}
 .git-sidebar .git-history-item {
   display: grid;
   grid-template-columns: 1fr auto;

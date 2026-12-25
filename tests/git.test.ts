@@ -844,3 +844,88 @@ test('without a commit author a new vault says where to set one, and commits onc
   );
   assert.equal(state.changes.length, 0);
 });
+
+test('discarding gives up only what is not staged of one file, which goes to the trash first', async (t) => {
+  const { files, space, root, service, base } = await fixture(t);
+  const id = space.scopeId;
+  const trashed = path.join(base, 'trash');
+  await mkdir(trashed);
+  const trash = (filename: string) => rename(filename, path.join(trashed, path.basename(filename)));
+  const discard = async (p: string) =>
+    service.discard(id, p, (await service.status(id)).version, trash);
+  const read = (name: string) => readFile(path.join(root, name), 'utf8');
+
+  await writeFile(path.join(root, 'other.md'), 'Staged\n');
+  await stage(service, id, 'other.md');
+  await writeFile(path.join(root, 'other.md'), 'Not staged\n');
+  await rm(path.join(root, '日本語 note.md'));
+  await writeFile(path.join(root, '[new]*.md'), 'New\n');
+  await writeFile(path.join(root, 'meant.md'), 'Meant to be added\n');
+  git(root, 'add', '-N', 'meant.md');
+
+  const seen = (await service.status(id)).version;
+  await discard('other.md');
+  assert.equal(await read('other.md'), 'Staged\n');
+  assert.equal(git(root, 'diff', '--cached', '--name-only'), 'other.md');
+  await assert.rejects(service.discard(id, '[new]*.md', seen, trash), /確認後/);
+  await discard('日本語 note.md');
+  assert.match(await read('日本語 note.md'), /Original/);
+  await discard('[new]*.md');
+  await discard('meant.md');
+  // The words that were given up are in the trash, as new files are.
+  assert.deepEqual((await readdir(trashed)).sort(), ['[new]*.md', 'meant.md', 'other.md']);
+  assert.equal(await readFile(path.join(trashed, 'other.md'), 'utf8'), 'Not staged\n');
+  // Only what was staged is left.
+  assert.deepEqual(
+    (await service.status(id)).changes.map((c) => c.path),
+    ['other.md'],
+  );
+  // Nothing left to give up of a staged file.
+  await assert.rejects(discard('other.md'), /確認後/);
+
+  // What another program writes after the change was seen goes to the trash with the rest.
+  await writeFile(path.join(root, 'other.md'), 'Changed\n');
+  const asked = (await service.status(id)).version;
+  await writeFile(path.join(root, 'other.md'), 'Written while the dialog was open\n');
+  await service.discard(id, 'other.md', asked, trash);
+  assert.equal(await read('other.md'), 'Staged\n');
+  assert.equal(
+    await readFile(path.join(trashed, 'other.md'), 'utf8'),
+    'Written while the dialog was open\n',
+  );
+
+  // Where the trash refuses, nothing is written over.
+  await writeFile(path.join(root, 'other.md'), 'Kept\n');
+  await assert.rejects(
+    service.discard(id, 'other.md', (await service.status(id)).version, async () => {
+      throw Error('No trash here');
+    }),
+    /No trash here/,
+  );
+  assert.equal(await read('other.md'), 'Kept\n');
+
+  // A file that cannot come back is said to be in the trash.
+  await assert.rejects(
+    service.discard(id, 'other.md', (await service.status(id)).version, async (filename) => {
+      await trash(filename);
+      git(root, 'rm', '--cached', '--quiet', '--', 'other.md');
+    }),
+    /内容はゴミ箱にあります/,
+  );
+  assert.equal(await readFile(path.join(trashed, 'other.md'), 'utf8'), 'Kept\n');
+  git(root, 'reset', '--quiet', '--', 'other.md');
+
+  // Not under words that are typed into the note and not in its file.
+  await writeFile(path.join(root, 'other.md'), 'Saved\n');
+  const doc = await files.read(id, 'other.md');
+  await files.draft({ ...doc, text: 'Typed and not saved\n' });
+  await assert.rejects(discard('other.md'), /保存していない内容/);
+  assert.equal(await read('other.md'), 'Saved\n');
+
+  const busy = new GitService(files, (_, tree) => !tree);
+  t.after(() => busy.close());
+  await assert.rejects(
+    busy.discard(id, 'other.md', (await busy.status(id)).version, trash),
+    /ファイルを書き換える Git 操作/,
+  );
+});

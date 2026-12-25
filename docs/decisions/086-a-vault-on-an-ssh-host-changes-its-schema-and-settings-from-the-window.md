@@ -8,6 +8,9 @@ and its "Not in this step" item on them. Keeps ADR 061 D7 for Git's writing
 operations, which [ADR 087](087-a-vault-on-an-ssh-host-commits-and-syncs-from-the-window.md)
 (0.3.37) amends in turn.
 
+Since [ADR 107](107-settings-apply-and-adding-asks-less.md) there is no sheet to save: each change is written on its own,
+whole or not at all, as decision 3 says of the sheet.
+
 ## Context
 
 With ADR 085 a vault on an SSH host edited its knowledge and Contents from the

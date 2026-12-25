@@ -337,6 +337,63 @@ const launch = () =>
     ],
     env,
   });
+/** A change is discarded from its row or its menu, after being asked (ADR 107). */
+async function checkDiscard(app: ElectronApplication, page: Page, root: string) {
+  const panel = page.locator('.git-sidebar, .git-workspace-detail');
+  const refresh = panel.getByRole('button', { name: '更新', exact: true });
+  const committed = await readFile(path.join(root, 'memo.md'), 'utf8');
+  await writeFile(path.join(root, 'memo.md'), 'To be discarded\n');
+  await writeFile(path.join(root, 'thrown.md'), 'A new file\n');
+  await refresh.click();
+  // There is no system trash on every test machine: the request is what is checked.
+  await app.evaluate(({ shell }) => {
+    shell.trashItem = async (filename) => {
+      const fs = process.getBuiltinModule('node:fs/promises');
+      // Out of the repository, as the system's trash is.
+      await fs.rename(filename, filename.replace(/[^/]+\/([^/]+)$/, '$1.trashed'));
+      // A slow trash: the file is away for longer than the window waits for a replaced one.
+      await new Promise((done) => setTimeout(done, 1200));
+    };
+  });
+  // The note open in a tab only shows the restored words; nothing says it was gone meanwhile.
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      const alert = document.querySelector('[role="alert"]')?.textContent;
+      if (alert) Object.assign(window, { alerted: alert });
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await expect(page.locator('.ProseMirror')).toContainText('To be discarded');
+  const button = panel.getByRole('button', { name: 'memo.md の変更を破棄', exact: true });
+  await expect(button).toHaveCSS('opacity', '0');
+  // While the list is read again the button is disabled, and Tab would pass it by.
+  await expect(button).toBeEnabled();
+  await panel.locator('.git-file').filter({ hasText: 'memo.md' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(button).toBeFocused();
+  await expect(button).toHaveCSS('opacity', '1');
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: '変更を破棄' });
+  await expect(dialog).toContainText('memo.md');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  expect(await readFile(path.join(root, 'memo.md'), 'utf8')).toBe('To be discarded\n');
+  await button.click();
+  await dialog.getByRole('button', { name: '破棄', exact: true }).click();
+  await expect(panel.getByRole('status')).toContainText('破棄しました');
+  expect(await readFile(path.join(root, 'memo.md'), 'utf8')).toBe(committed);
+  await expect(page.locator('.ProseMirror')).not.toContainText('To be discarded');
+  expect(await page.evaluate(() => (window as { alerted?: string }).alerted)).toBeUndefined();
+  // What was given up is kept, and can be taken back from the trash.
+  expect(await readFile(path.join(root, '..', 'memo.md.trashed'), 'utf8')).toBe(
+    'To be discarded\n',
+  );
+
+  await panel.locator('.git-file').filter({ hasText: 'thrown.md' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '破棄', exact: true }).click();
+  await dialog.getByRole('button', { name: '破棄', exact: true }).click();
+  await expect(panel.locator('.git-file').filter({ hasText: 'thrown.md' })).toHaveCount(0);
+  expect(await readFile(path.join(root, '..', 'thrown.md.trashed'), 'utf8')).toBe('A new file\n');
+}
 let app = await launch();
 const errors: string[] = [];
 await mkdir('test-results', { recursive: true });
@@ -480,6 +537,7 @@ try {
   await rm(path.join(root, 'link.md'));
   await panel.getByRole('button', { name: '更新', exact: true }).click();
   await expect(panel.locator('.git-file').filter({ hasText: 'link.md' })).toHaveCount(0);
+  await checkDiscard(app, page, root);
   // Off a branch, the commit form says why nothing can be committed (#969).
   git(root, 'checkout', '-q', '--detach');
   await writeFile(path.join(root, 'detached.md'), '# Detached\n');
@@ -754,6 +812,10 @@ try {
   await page
     .getByRole('textbox', { name: 'GitHub リポジトリ URL' })
     .fill('https://github.com/irori-fixture/missing.git');
+  // The address is all there is to give; the rest is folded, with where it goes beside it.
+  await expect(registration.getByRole('textbox')).toHaveCount(1);
+  await expect(registration.locator('.register-more code')).toContainText('missing');
+  await registration.locator('.register-more > summary').click();
   // The folder takes the repository's name, as `git clone` gives it, until it is edited.
   await expect(page.getByRole('textbox', { name: '新しいフォルダ名' })).toHaveValue('missing');
   await page.getByRole('textbox', { name: '保存先の親フォルダ' }).fill(base);
@@ -765,13 +827,13 @@ try {
   // A name no branch can have is said under it once it is left, not while it is typed.
   await typedBranch.fill('main..drafts');
   await expect(registration.getByRole('alert')).toHaveCount(0);
-  await page.getByRole('button', { name: 'リポジトリを取得', exact: true }).click();
+  await page.getByRole('button', { name: '取得して開く', exact: true }).click();
   await expect(typedBranch).toHaveAttribute('aria-invalid', 'true');
   await expect(typedBranch).toHaveAccessibleDescription('ブランチ名を確認してください。');
   await expect(typedBranch).toBeFocused();
   await typedBranch.fill('');
   await expect(registration.getByRole('alert')).toHaveCount(0);
-  await page.getByRole('button', { name: 'リポジトリを取得', exact: true }).click();
+  await page.getByRole('button', { name: '取得して開く', exact: true }).click();
   // A failed clone gives advice once, folds Git's own output, and leaves no folder behind.
   const failure = registration.getByRole('alert');
   await expect(failure.locator('p')).toHaveText(
@@ -788,7 +850,7 @@ try {
   // the next change to it; nothing is said at the foot then.
   const cloneURL = page.getByRole('textbox', { name: 'GitHub リポジトリ URL' });
   await cloneURL.fill('https://example.invalid/irori-fixture/catalog.git');
-  await page.getByRole('button', { name: 'リポジトリを取得', exact: true }).click();
+  await page.getByRole('button', { name: '取得して開く', exact: true }).click();
   await expect(cloneURL).toHaveAttribute('aria-invalid', 'true');
   await expect(cloneURL).toHaveAccessibleDescription(
     'GitHub の HTTPS または SSH のリポジトリ URL を入力してください。',
@@ -805,19 +867,15 @@ try {
   await expect(branch).toHaveValue('');
   await branch.selectOption('drafts');
   await page.screenshot({ path: 'test-results/irori-clone-branch.png' });
-  await page.getByRole('button', { name: 'リポジトリを取得', exact: true }).click();
-  await expect(page.getByRole('textbox', { name: 'KBフォルダ', exact: true })).toHaveValue(
-    path.join(base, '取得した KB'),
-  );
+  // Cloned and added in one step, as the guide does (ADR 107).
+  await page.getByRole('button', { name: '取得して開く', exact: true }).click();
+  await expect(page.getByRole('form', { name: 'vault を追加' })).toHaveCount(0);
   expect(await readFile(path.join(base, '取得した KB/memo.md'), 'utf8')).toBe('# Catalog\n');
   expect(await readFile(path.join(base, '取得した KB/draft.md'), 'utf8')).toBe('# Draft\n');
   expect(git(path.join(base, '取得した KB'), 'branch', '--show-current')).toBe('drafts');
-  await expect(registration.locator('.repository-preview')).toContainText('drafts');
   expect(git(path.join(base, '取得した KB'), 'notes', '--ref=ai', 'show', catalogCommit)).toContain(
     'h_0123456789abcd 1',
   );
-  await page.getByRole('button', { name: '登録して開く', exact: true }).click();
-  await expect(page.getByRole('form', { name: 'vault を追加' })).toHaveCount(0);
   expect(JSON.parse(await readFile(path.join(files.dataDir, 'spaces.json'), 'utf8'))).toHaveLength(
     3,
   );
@@ -827,6 +885,17 @@ try {
   await page.getByRole('button', { name: 'vault を追加', exact: true }).click();
   const creation = page.getByRole('form', { name: 'vault を追加' });
   await page.getByRole('radio', { name: '新しく作成', exact: true }).click();
+  // One field and one button: the name may be left as offered, and the folder follows it.
+  await expect(creation.getByRole('textbox')).toHaveCount(1);
+  await expect(creation.locator('.register-more code')).toContainText('マイノート');
+  await creation.locator('.register-more > summary').click();
+  await creation.getByRole('textbox', { name: '保存先の親フォルダ' }).fill(base);
+  // A folder that is taken gets the next free name.
+  await creation.getByRole('textbox', { name: 'vault の名前' }).fill('取得した KB');
+  await expect(creation.getByRole('textbox', { name: '新しいフォルダ名' })).toHaveValue(
+    '取得した KB 2',
+  );
+  await creation.getByRole('textbox', { name: 'vault の名前' }).fill('');
   // A parent folder that is not there is said under it, without the system's own words.
   const parentFolder = creation.getByRole('textbox', { name: '保存先の親フォルダ' });
   await parentFolder.fill(path.join(base, 'nowhere'));
@@ -924,12 +993,24 @@ try {
   await mkdir(plain);
   await writeFile(path.join(plain, 'note.md'), '# Plain\n\nWritten before Git\n');
   await page.getByRole('button', { name: 'vault を追加', exact: true }).click();
-  // A folder that is a vault already is said under the field, in the window's language, and
-  // goes with the next change.
+  // A vault irori knows shows its own name in place of the fields, and only has to be opened.
   const kbFolder = page.getByRole('textbox', { name: 'KBフォルダ', exact: true });
   await kbFolder.fill(created);
   const vaultName = page.getByRole('textbox', { name: 'vault の名前' });
-  await expect(vaultName).toHaveAttribute('placeholder', 'new-vault');
+  const adding = page.getByRole('dialog', { name: 'vault を追加' });
+  await expect(adding.locator('.vault-card')).toBeVisible();
+  await expect(vaultName).toHaveCount(0);
+  await expect(adding.getByRole('button', { name: '開く', exact: true })).toBeVisible();
+  // A copy of it elsewhere is refused, said under the field in the window's language, and
+  // that goes with the next change.
+  const copy = path.join(base, 'copy of new-vault');
+  await mkdir(path.join(copy, '.irori'), { recursive: true });
+  await writeFile(
+    path.join(copy, '.irori/scope.json'),
+    await readFile(path.join(created, '.irori/scope.json')),
+  );
+  await kbFolder.fill(copy);
+  await expect(adding.locator('.vault-card')).toBeVisible();
   await page.getByRole('button', { name: '登録して開く', exact: true }).click();
   await expect(kbFolder).toHaveAttribute('aria-invalid', 'true');
   await expect(kbFolder).toHaveAccessibleDescription('この vault はすでに登録されています。');
@@ -982,6 +1063,20 @@ try {
     ]),
   );
   expect((await ghCalls()).filter((call) => call.includes('repo create'))).toHaveLength(4);
+
+  // Inside a workspace, cloning a repository that is a vault here already only opens that vault
+  // (ADR 025 D2).
+  const listed = () => page.evaluate(async () => (await window.irori.spaces()).length);
+  const before = await listed();
+  await page.getByRole('button', { name: 'vault を追加', exact: true }).click();
+  await adding.getByRole('radio', { name: 'GitHub から取得' }).click();
+  await adding
+    .getByRole('textbox', { name: 'GitHub リポジトリ URL' })
+    .fill('https://github.com/Octo/New-Vault');
+  await adding.getByRole('button', { name: '取得して開く', exact: true }).click();
+  await expect(adding).toHaveCount(0);
+  await expect(page.locator('.brain-names strong')).toHaveText('新しい vault');
+  expect(await listed()).toBe(before);
   expect(errors).toEqual([]);
   await writeFile(
     'test-results/git-ui-smoke.json',
@@ -1014,6 +1109,7 @@ try {
           'a vault created in the app is a repository on main whose first commit holds only .irori/scope.json and .gitignore',
           'a GitHub refusal while creating keeps the vault and its form open, and Source control publishes it afterwards through a fake gh',
           'an ordinary-folder vault starts Git, commits, and publishes to an organization as a public repository',
+          'inside a workspace a known vault shows its card and only opens, by its folder or by its repository URL; a copy of it is refused',
           "a collaborator's h_ line in refs/notes/ai counts for the open note, a commit names the lines typed here as the committer's, and Push carries the ref",
         ],
         errors,
