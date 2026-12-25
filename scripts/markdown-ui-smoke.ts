@@ -711,4 +711,5 @@ try {
   );
 } finally {
   await app.close();
-  await rm(base, { recursive: true, force: t
+  await rm(base, { recursive: true, force: true });
+}
