@@ -287,7 +287,7 @@ export const hostArguments = {
   vaultMoveLinks: z.tuple([id, path.min(1)]),
   moveToVault: z.tuple([id, path.min(1), id, path]),
   revealEntry: z.tuple([id, path]),
-  copyEntryPath: z.tuple([id, path, z.boolean()]),
+  copyEntryPath: z.tuple([id, path, z.boolean(), path.optional()]),
   downloadEntry: z.tuple([id, path.min(1)]),
   spaces: z.tuple([]),
   unavailableVaults: z.tuple([]),

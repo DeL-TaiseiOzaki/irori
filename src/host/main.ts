@@ -14,6 +14,7 @@ import {
   shell,
   type BrowserWindowConstructorOptions,
 } from 'electron';
+import { relativeDestination } from '../domain/note-links';
 import { currentLanguage, setLanguage, t } from '../domain/i18n';
 import { roleItem, roleMenus, type MenuRole } from '../domain/app-menu';
 import squirrelStartup from 'electron-squirrel-startup';
@@ -1343,11 +1344,13 @@ app
         changeVault(scopeId, organizing(), () =>
           changed(toScopeId, () => moveToVault(scopeId, from, toScopeId, directory)),
         ),
-      copyEntryPath: async (scopeId, target, absolute) => {
+      copyEntryPath: async (scopeId, target, absolute, from) => {
         const parts = safeRelativeParts(target);
         // The shared Schema and the irori agent's keep their files outside any vault.
         const root = (await schemaFolder(scopeId)).root;
-        const text = absolute ? path.join(root, ...parts) : parts.join('/');
+        const text = absolute
+          ? path.join(root, ...parts)
+          : relativeDestination(from ?? '', parts.join('/'), '');
         clipboard.writeText(text);
         return text;
       },
@@ -1777,12 +1780,14 @@ app
         await openFile(filename);
       },
       // A path of such a vault is the one on its host, as an agent there or `ssh` would use it.
-      copyEntryPath: async (scopeId, target, absolute) => {
+      copyEntryPath: async (scopeId, target, absolute, from) => {
         const parts = target.split('/').filter(Boolean);
         if (parts.some((part) => part === '.' || part === '..'))
           throw Error(t('vault の中のパスではありません。', 'Not a path inside the vault.'));
         const root = remote.list().find((vault) => vault.scopeId === scopeId)!.root;
-        const text = absolute ? [root.replace(/\/+$/, ''), ...parts].join('/') : parts.join('/');
+        const text = absolute
+          ? [root.replace(/\/+$/, ''), ...parts].join('/')
+          : relativeDestination(from ?? '', parts.join('/'), '');
         clipboard.writeText(text);
         return text;
       },

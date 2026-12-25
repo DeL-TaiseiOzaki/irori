@@ -1725,6 +1725,21 @@ function App() {
       report(error);
     }
   }
+  /** Makes the note a link names where nothing is, and goes to it. */
+  async function createLinked(path: string) {
+    const from = current.current.doc;
+    const space = spaces.find((item) => item.scopeId === from?.scopeId);
+    if (!from || !space) return;
+    const folder = path.split('/').slice(0, -1).join('/');
+    const name = path.slice(folder ? folder.length + 1 : 0).replace(/\.md$/i, '');
+    try {
+      const made = await host.createNote(space.scopeId, name, folder);
+      bump(space.scopeId);
+      await open(space, fileEntry(made.path, classify(space, made.path), true));
+    } catch (error) {
+      report(error);
+    }
+  }
   /** Start a fresh review when a document is opened, even when revisiting its path. */
   function load(next: Document, navigation?: Navigation, column?: string, tab?: TabUse) {
     openingText.current = next.text;
@@ -3954,9 +3969,15 @@ function App() {
       void host.revealEntry(space.scopeId, path).catch(report),
     download: (space: Space, path: string) =>
       void host.downloadEntry(space.scopeId, path).catch(report),
-    copyPath: (space: Space, path: string, absolute: boolean) =>
+    // A relative path is read from the note on show, where it is one of the same vault.
+    copyPath: (space: Space, path: string, absolute: boolean) => {
+      const { doc } = current.current;
+      const from =
+        !absolute && doc?.scopeId === space.scopeId && !doc.cloud && /\.md$/i.test(doc.path)
+          ? doc.path
+          : undefined;
       void host
-        .copyEntryPath(space.scopeId, path, absolute)
+        .copyEntryPath(space.scopeId, path, absolute, from)
         .then(
           () =>
             setStatus(
@@ -3965,7 +3986,8 @@ function App() {
                 : t('相対パスをコピーしました', 'Copied the relative path'),
             ),
           report,
-        ),
+        );
+    },
     // The entry's full path goes on the system's clipboard too, as a file manager's copy does.
     clip: (space: Space, entry: Entry, cut: boolean) => {
       const held = { scopeId: space.scopeId, entry, cut };
@@ -5909,6 +5931,7 @@ function App() {
                                       searchTarget={searchTarget}
                                       authorship={authorship}
                                       onFollowLink={(href) => void followLink(href)}
+                                      onCreateLinked={(path) => void createLinked(path)}
                                       mentions={mentions}
                                       // Only where the note bar offers comments.
                                       onComment={

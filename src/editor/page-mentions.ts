@@ -1,6 +1,7 @@
 import { Plugin, PluginKey, type Transaction } from '@milkdown/kit/prose/state';
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import type { Node } from '@milkdown/kit/prose/model';
+import type { NotePage } from '../domain/note-pages';
 import { wikiLink } from './pieces';
 
 /*
@@ -11,8 +12,13 @@ import { wikiLink } from './pieces';
 /** What is known of where a link leads. */
 export interface Mention {
   icon?: string;
+  /** Nothing is there. */
+  missing?: boolean;
 }
 export interface Mentions {
+  /** The writing note's path in its vault, and the pages it may link to. */
+  from: string;
+  pages: NotePage[];
   link(href: string): Mention | undefined;
   /** A wiki link's target, without its heading and label. */
   wiki(target: string): Mention | undefined;
@@ -36,9 +42,13 @@ function mentionsIn(doc: Node, mentions: Mentions, from: number, to: number) {
       const href = child.marks.find((mark) => mark.type.name === 'link')?.attrs.href as
         string | undefined;
       if (href !== undefined) {
-        const icon = href !== last ? mentions.link(href)?.icon : undefined;
-        if (icon)
-          found.push(Decoration.inline(at, at + 1, { 'data-page-icon': icon }, { from: at }));
+        const mention = mentions.link(href);
+        if (mention?.missing)
+          found.push(Decoration.inline(at, at + child.nodeSize, { class: 'link-missing' }));
+        else if (href !== last && mention?.icon)
+          found.push(
+            Decoration.inline(at, at + 1, { 'data-page-icon': mention.icon }, { from: at }),
+          );
       } else if (child.type.name === 'irori_inline') {
         const [, embed, target] = wiki.exec(String(child.attrs.value)) ?? [];
         const icon = target && !embed ? mentions.wiki(target)?.icon : undefined;

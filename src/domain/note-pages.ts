@@ -27,3 +27,36 @@ export function wikiPage<Page extends Pick<NotePage, 'path'>>(
     named.sort((a, b) => a.path.length - b.path.length)[0]
   );
 }
+
+/** What a page is called: its title, or else its file's name. */
+export const pageName = (page: Pick<NotePage, 'path' | 'title'>) =>
+  page.title ?? page.path.split('/').at(-1)!.replace(/\.md$/i, '');
+
+const folded = (text: string) => text.normalize('NFKC').toLowerCase();
+
+/**
+ * The pages to offer for `query` to the note at `from`, by their titles and file names:
+ * those a name begins with it first, then the most lately written.
+ */
+export function pickPages<Page extends NotePage>(
+  pages: Page[],
+  query: string,
+  from: string,
+  limit = 50,
+): Page[] {
+  const start = folded(query.trim());
+  const words = start.split(/\s+/).filter(Boolean);
+  return pages
+    .flatMap((page) => {
+      if (page.path === from) return [];
+      const [title, file, path] = [pageName(page), pageName({ path: page.path }), page.path].map(
+        folded,
+      );
+      if (!words.every((word) => title.includes(word) || path.includes(word))) return [];
+      const begins = !!start && (title.startsWith(start) || file.startsWith(start));
+      return [{ page, begins }];
+    })
+    .sort((a, b) => Number(b.begins) - Number(a.begins) || b.page.modified - a.page.modified)
+    .slice(0, limit)
+    .map(({ page }) => page);
+}

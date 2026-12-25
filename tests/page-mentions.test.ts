@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Schema } from '@milkdown/kit/prose/model';
 import { EditorState } from '@milkdown/kit/prose/state';
+import { pageName, pickPages } from '../src/domain/note-pages';
 import { mentionsChanged, pageMentions, type Mentions } from '../src/editor/page-mentions';
 
 const schema = new Schema({
@@ -39,6 +40,8 @@ test('A link or wiki link to a page with an icon is drawn with it, once for a li
       .sort(([a], [b]) => a - b);
   assert.deepEqual(drawn(), []);
   known = {
+    from: 'x.md',
+    pages: [],
     link: (href) => (href === 'a.md' ? { icon: '💡' } : {}),
     wiki: (target) => (target === 'a' ? { icon: '💡' } : undefined),
   };
@@ -62,4 +65,53 @@ test('A link or wiki link to a page with an icon is drawn with it, once for a li
     [20, 21],
     [second, second + 1],
   ]);
+});
+
+test('A link to nothing is marked over all its words, and has no icon', () => {
+  const doc = schema.node('doc', null, [
+    schema.node('paragraph', null, [
+      schema.text('gone ', [link('no.md')]),
+      schema.text('page', [link('no.md'), schema.mark('strong')]),
+    ]),
+  ]);
+  const plugin = pageMentions(() => ({
+    from: 'x.md',
+    pages: [],
+    link: () => ({ missing: true, icon: '💡' }),
+    wiki: () => undefined,
+  }));
+  const drawn = plugin.getState(EditorState.create({ doc, plugins: [plugin] }))!.find();
+  assert.deepEqual(
+    drawn.map(({ from, to }) => [from, to]),
+    [
+      [1, 6],
+      [6, 10],
+    ],
+  );
+});
+
+test('Pages are offered by title and file name, a name’s beginning first, then the newest', () => {
+  const pages = [
+    { path: 'wiki/note.md', modified: 4 },
+    { path: 'wiki/long-context.md', title: '長文脈モデル', modified: 1 },
+    { path: 'wiki/projects/context-window.md', title: 'Context window', modified: 2 },
+    { path: 'journal/2026-12-22.md', title: 'About context', modified: 3 },
+  ];
+  const paths = (query: string) => pickPages(pages, query, 'wiki/note.md').map((page) => page.path);
+  // Without words: the newest first, and never the page being written.
+  assert.deepEqual(paths(''), [
+    'journal/2026-12-22.md',
+    'wiki/projects/context-window.md',
+    'wiki/long-context.md',
+  ]);
+  assert.deepEqual(paths('context'), [
+    'wiki/projects/context-window.md',
+    'journal/2026-12-22.md',
+    'wiki/long-context.md',
+  ]);
+  assert.deepEqual(paths('長文'), ['wiki/long-context.md']);
+  // Full-width letters and several words, which may be in the folder.
+  assert.deepEqual(paths('ｗｉｎｄｏｗ projects'), ['wiki/projects/context-window.md']);
+  assert.deepEqual(paths('nothing'), []);
+  assert.equal(pageName(pages[0]), 'note');
 });

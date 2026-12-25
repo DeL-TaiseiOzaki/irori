@@ -19,6 +19,8 @@ export interface PageIndex {
 interface Held {
   index?: PageIndex;
   reading: boolean;
+  /** How often it has been read, by which what was asked of it before is asked again. */
+  reads: number;
   /** A change came while it was being read. */
   again: boolean;
   timer?: ReturnType<typeof setTimeout>;
@@ -28,6 +30,11 @@ const vaults = new Map<string, Held>();
 const listeners = new Set<() => void>();
 let version = 0;
 let listening = false;
+
+function changed() {
+  version++;
+  for (const listener of listeners) listener();
+}
 
 function read(scopeId: string, held: Held) {
   if (held.reading) {
@@ -42,8 +49,8 @@ function read(scopeId: string, held: Held) {
         pages,
         byPath: new Map(pages.map((page) => [page.path.normalize('NFC'), page])),
       };
-      version++;
-      for (const listener of listeners) listener();
+      held.reads++;
+      changed();
     })
     // A vault that cannot be read shows its pages by their file names.
     .catch(() => {})
@@ -60,27 +67,21 @@ function read(scopeId: string, held: Held) {
 export function pageIndex(scopeId: string): PageIndex | undefined {
   let held = vaults.get(scopeId);
   if (!held) {
-    vaults.set(scopeId, (held = { reading: false, again: false }));
+    vaults.set(scopeId, (held = { reading: false, again: false, reads: 0 }));
     if (!listening) {
       listening = true;
       hostEvents.onEvent((event) => {
         if (event.type !== 'files') return;
-        const changed = vaults.get(event.scopeId);
-        if (!changed) return;
+        const vault = vaults.get(event.scopeId);
+        if (!vault) return;
         // One read for the changes of a moment, as a save and its watcher's word are.
-        clearTimeout(changed.timer);
-        changed.timer = setTimeout(() => read(event.scopeId, changed), 300);
+        clearTimeout(vault.timer);
+        vault.timer = setTimeout(() => read(event.scopeId, vault), 300);
       });
     }
     read(scopeId, held);
   }
   return held.index;
-}
-
-/** Reads a vault's notes again now, as before offering them to pick from. */
-export function refreshPages(scopeId: string) {
-  const held = vaults.get(scopeId);
-  if (held) read(scopeId, held);
 }
 
 const subscribe = (listener: () => void) => {
@@ -94,30 +95,49 @@ export function usePageIndexes() {
   return pageIndex;
 }
 
-export function onPagesRead(listener: () => void) {
-  return subscribe(listener);
+/** Whether nothing is where links lead, as the host last found it. */
+const absent = new Map<string, { missing: boolean; reads: number }>();
+
+function isAbsent(scopeId: string, from: string, path: string, href: string) {
+  const held = vaults.get(scopeId)!;
+  const key = `${scopeId}\0${path}`;
+  let known = absent.get(key);
+  if (known?.reads !== held.reads) {
+    const asked = { missing: known?.missing ?? false, reads: held.reads };
+    absent.set(key, (known = asked));
+    void window.irori
+      .resolveLink(scopeId, from, href)
+      .then(({ kind }) => {
+        if (asked.missing === (kind === 'missing')) return;
+        asked.missing = kind === 'missing';
+        changed();
+      })
+      // What cannot be asked about is not called missing.
+      .catch(() => {});
+  }
+  return known.missing;
 }
 
-/** The icon of the page at `path` in a vault. */
-export function iconAt(scopeId: string, path: string) {
-  return pageIndex(scopeId)?.byPath.get(path.normalize('NFC'))?.icon;
-}
-
-/** What the links of the note at `from` mention. */
+/** What the links of the note at `from` mention, and the pages it may link to. */
 export function useMentions(scopeId: string | undefined, from: string | undefined) {
   const pages = usePageIndexes();
+  const found = useSyncExternalStore(subscribe, () => version);
   const index = scopeId && from && /\.md$/i.test(from) ? pages(scopeId) : undefined;
   return useMemo<Mentions | undefined>(
     () =>
       index && {
+        from: from!,
+        pages: index.pages,
         link: (href) => {
           const target = resolveNoteLink(from!, href);
-          return target.kind === 'internal'
-            ? index.byPath.get(target.path.normalize('NFC'))
-            : undefined;
+          if (target.kind !== 'internal') return undefined;
+          return (
+            index.byPath.get(target.path.normalize('NFC')) ??
+            (isAbsent(scopeId!, from!, target.path, href) ? { missing: true } : undefined)
+          );
         },
         wiki: (target) => wikiPage(index.pages, from!, target),
       },
-    [index, from],
+    [index, from, found],
   );
 }

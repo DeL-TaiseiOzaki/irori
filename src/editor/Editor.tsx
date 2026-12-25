@@ -83,6 +83,8 @@ import '@milkdown/crepe/theme/common/toolbar.css';
 import '@milkdown/crepe/theme/common/table.css';
 import '@milkdown/crepe/theme/frame.css';
 import './suggest.css';
+import './page-links.css';
+import { linkBox, missingPages, pagePicker } from './page-links';
 // CodeMirror ships a light-only default theme. Expressing the source editor in
 // design tokens instead lets one definition follow the document theme, so the
 // rendered and the source view never disagree about the palette.
@@ -368,6 +370,7 @@ export function Editor({
   onJumpLeft,
   authorship,
   onFollowLink,
+  onCreateLinked,
   onComment,
   mentions,
 }: {
@@ -391,6 +394,8 @@ export function Editor({
   onJumpLeft?: () => void;
   authorship?: NoteAuthorship;
   onFollowLink?: (href: string) => void;
+  /** Makes the note a link names where nothing is, at its path in the vault. */
+  onCreateLinked?: (path: string) => void;
   /** Starts a comment on the selection, which lies at `rect` in the window. */
   onComment?: (rect: DOMRect) => void;
   /** The pages its links name, by which they read as mentions; a new one redraws them. */
@@ -417,6 +422,8 @@ export function Editor({
   change.current = onChange;
   const follow = useRef(onFollowLink);
   follow.current = onFollowLink;
+  const createLinked = useRef(onCreateLinked);
+  createLinked.current = onCreateLinked;
   const mentioned = useRef(mentions);
   mentioned.current = mentions;
   const remention = useRef(() => {});
@@ -869,13 +876,29 @@ export function Editor({
     // A plain click in an editor puts the cursor in the link's text, so following it
     // takes the modifier a code editor uses for the same gesture. The knowledge base's
     // pages link to each other by relative path, and the host resolves what is there.
+    const missing = missingPages({
+      mentions: () => mentioned.current,
+      follow: (href) => follow.current?.(href),
+      create: (path) => createLinked.current?.(path),
+    });
     const followLink = (event: MouseEvent) => {
-      if (event.button !== 0 || !(event.metaKey || event.ctrlKey) || !follow.current) return;
+      if (event.button !== 0 || !follow.current) return;
       const anchor = (event.target as Element | null)?.closest?.('a[href]');
       if (!anchor) return;
-      event.preventDefault();
-      event.stopPropagation();
-      follow.current(anchor.getAttribute('href') ?? '');
+      const modified = event.metaKey || event.ctrlKey;
+      if (modified) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      const href = anchor.getAttribute('href') ?? '';
+      // Where nothing is, a press offers to make it.
+      const offered = crepe.editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx);
+        return (
+          view.dom.contains(anchor) && missing.offer(view, view.posAtDOM(anchor, 0), href, false)
+        );
+      });
+      if (modified && !offered) follow.current(href);
     };
     // A click on a note's image shows it whole over the page; the click still
     // selects the image, so it can be deleted once the view is closed.
@@ -976,6 +999,7 @@ export function Editor({
         blockConfirmButton: t('追加', 'Add'),
       });
     crepe.editor
+      .config(linkBox(() => mentioned.current))
       .config((ctx) => {
         // An edit writes the note as the note already does: lists, dividers,
         // headings, fences and escapes only where Markdown needs them.
@@ -1032,6 +1056,8 @@ export function Editor({
       .use($prose(ownUndo))
       .use(lineBreak)
       .use(linkTyping)
+      .use($prose(() => pagePicker(() => mentioned.current).plugin))
+      .use($prose(() => missing.plugin))
       .use(tabFocus)
       .config(clipboardOptions)
       .use(calloutView)
