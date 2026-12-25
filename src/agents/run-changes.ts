@@ -102,9 +102,14 @@ export async function real(file: string): Promise<string> {
   }
 }
 
-/** When a file was last touched, its name and place included. */
-const changedAt = async (file: string) =>
-  (await fs.lstat(file).catch(() => undefined))?.ctimeMs ?? 0;
+/**
+ * Whether a file came to be after `at`. One only moved or renamed keeps the time it was
+ * made, and where the disk does not tell that time, the time of its content.
+ */
+export const madeSince = (
+  info: { ctimeMs: number; birthtimeMs: number; mtimeMs: number } | undefined,
+  at: number,
+) => !!info && info.ctimeMs >= at && (info.birthtimeMs > 0 ? info.birthtimeMs : info.mtimeMs) >= at;
 
 /** Git's and irori's own files are not what a run made. */
 const own = (file: string) =>
@@ -171,11 +176,14 @@ async function openRepositories(folders: WatchedFolder[]) {
   return repositories;
 }
 
-/** How the commit a run started from held `files`, by path; one it did not hold is left out. */
-async function committedEntries(repository: Repository, files: string[]) {
-  const entries = new Map<string, { mode: string; oid: string }>();
-  if (!repository.head) return entries;
-  const paths = files.map((file) => path.relative(repository.top, file).split(path.sep).join('/'));
+/** What Git answers about `files`, asked by their paths from `base`, some at a time. */
+async function* asked(
+  repository: Repository,
+  files: string[],
+  args: string[],
+  base = repository.dir,
+) {
+  const paths = files.map((file) => path.relative(base, file).split(path.sep).join('/'));
   while (paths.length) {
     // A command line has room for some of a long list.
     const batch: string[] = [];
@@ -183,13 +191,49 @@ async function committedEntries(repository: Repository, files: string[]) {
       size += paths.at(-1)!.length + 1;
       batch.push(paths.pop()!);
     }
-    const args = ['ls-tree', '-z', '--full-tree', repository.head, '--', ...batch];
-    for (const row of (await run(repository.dir, args)).split('\0')) {
-      const [, mode, oid, name] = /^(\d+) \w+ ([0-9a-f]+)\t([\s\S]+)$/.exec(row) ?? [];
-      if (name) entries.set(path.join(repository.top, name), { mode, oid });
-    }
+    for (const row of (await run(repository.dir, [...args, '--', ...batch])).split('\0'))
+      if (row) yield row;
+  }
+}
+
+/** How the commit a run started from held `files`, by path; one it did not hold is left out. */
+async function committedEntries(repository: Repository, files: string[]) {
+  const entries = new Map<string, { mode: string; oid: string }>();
+  if (!repository.head) return entries;
+  const args = ['ls-tree', '-z', '--full-tree', repository.head];
+  for await (const row of asked(repository, files, args, repository.top)) {
+    const [, mode, oid, name] = /^(\d+) \w+ ([0-9a-f]+)\t([\s\S]+)$/.exec(row) ?? [];
+    if (name) entries.set(path.join(repository.top, name), { mode, oid });
   }
   return entries;
+}
+
+/**
+ * Those of `files` Git was told not to look at (`skip-worktree`, `assume-unchanged`): it
+ * never lists them, so what they held when the run started is not the commit's.
+ */
+async function unwatched(repository: Repository, files: string[]) {
+  const found = new Set<string>();
+  for await (const row of asked(repository, files, ['ls-files', '-v', '-z']))
+    if (/^[a-zS] /.test(row)) found.add(path.join(repository.dir, row.slice(2)));
+  return found;
+}
+
+/** Those of `files` a rule of Git ignores, also when Git lists them because they were added. */
+async function ruledOut(repository: Repository, files: string[]) {
+  const names = files.map((file) => path.relative(repository.dir, file));
+  const rows = await git.run(repository.dir, ['check-ignore', '--no-index', '-z', '--stdin'], {
+    inspection: true,
+    input: names.join('\0'),
+    // Git ends with 1 when it ignores none of them.
+    codes: [0, 1],
+  });
+  return new Set(
+    rows
+      .split('\0')
+      .filter(Boolean)
+      .map((name) => path.join(repository.dir, name)),
+  );
 }
 
 /** A file as a commit held it, in the form a checkout gives it. */
@@ -236,8 +280,11 @@ function unignores(before: string, after: string) {
   );
 }
 
-/** Each file under the run's temporary folder, which Git ignores, by its size and time. */
-async function listed(folder: string) {
+/**
+ * Each file under the run's temporary folder, which Git ignores, by its size and time; and
+ * which files they are, to know one of them again at another place.
+ */
+async function listed(folder: string, known?: Set<number>) {
   const files = new Map<string, string>();
   const queue = [folder];
   while (queue.length && files.size < dirtyLimit) {
@@ -248,6 +295,7 @@ async function listed(folder: string) {
       else if (entry.isFile() && entry.name !== '.gitignore') {
         const info = await fs.stat(file).catch(() => undefined);
         if (info) files.set(file, `${info.size}:${info.mtimeMs}`);
+        if (info) known?.add(info.ino);
       }
     }
   }
@@ -272,7 +320,8 @@ export class RunWatch {
   private constructor(
     readonly folders: WatchedFolder[],
     private repositories: Repository[],
-    private scratch: { dir: string; files: Map<string, string> } | undefined,
+    private scratch:
+      { dir: string; files: Map<string, string>; at: number; known: Set<number> } | undefined,
     /** Folders irori itself writes while a run works, such as the conversations'. */
     private skipped: string[],
   ) {}
@@ -288,10 +337,11 @@ export class RunWatch {
     ]);
     clearTimeout(slow);
     const temporary = scratch ? await real(scratch) : undefined;
+    const [at, known] = [Date.now(), new Set<number>()];
     return new RunWatch(
       there,
       repositories,
-      temporary ? { dir: temporary, files: await listed(temporary) } : undefined,
+      temporary ? { dir: temporary, at, known, files: await listed(temporary, known) } : undefined,
       await Promise.all(skipped.map(real)),
     );
   }
@@ -378,6 +428,7 @@ export class RunWatch {
       /** What Git lists as differing now, or as committed since the run started. */
       let listedNow: Set<string>;
       let entries: Awaited<ReturnType<typeof committedEntries>>;
+      let hidden: Set<string>;
       let files: Set<string>;
       try {
         listedNow = new Set(await changedPaths(repository));
@@ -398,10 +449,9 @@ export class RunWatch {
             if (name) listedNow.add(path.join(repository.top, name));
         const named = [...this.named.keys()].filter((file) => within(repository.dir, file));
         files = new Set([...repository.dirty.keys(), ...listedNow, ...named]);
-        entries = await committedEntries(
-          repository,
-          [...files].filter((file) => !repository.dirty.has(file)),
-        );
+        const clean = [...files].filter((file) => !repository.dirty.has(file));
+        entries = await committedEntries(repository, clean);
+        hidden = await unwatched(repository, clean);
       } catch {
         continue;
       }
@@ -417,8 +467,12 @@ export class RunWatch {
           if (sameContent(before, after)) continue;
           rules ||= unignores(textOf(before) ?? '', textOf(after) ?? '');
         }
+      /** Files that look new, and the contents that Undo puts back at another place. */
+      const fresh: { file: string; oid: string; made: boolean }[] = [];
+      const returning = new Set<string>();
       for (const file of files) {
-        if (covered.has(file) || !mine(file)) continue;
+        // One Git does not look at is told of by the run's own edit alone, further down.
+        if (covered.has(file) || !mine(file) || hidden.has(file)) continue;
         const dirty = repository.dirty.has(file);
         const before = await start(file);
         const after = await content(repository.top, file);
@@ -434,11 +488,26 @@ export class RunWatch {
           before ? old : now === undefined ? undefined : '',
           after ? now : old === undefined ? undefined : '',
         );
-        // A file Git ignored at the start and lists now was there: nothing the run touched
-        // has an older time than its start.
-        if (before || dirty || (!rules && (await changedAt(file)) >= repository.at))
+        if (before || dirty) {
           was.set(file, before);
+          if (before?.bytes && !before.special) returning.add(before.oid);
+        } else if (after && !rules) {
+          const info = await fs.lstat(file).catch(() => undefined);
+          const made = madeSince(info, repository.at) && !this.scratch?.known.has(info!.ino);
+          fresh.push({ file, oid: after.oid, made });
+        }
       }
+      // A file that looks new may have been there: moved out of a place Git ignores, or
+      // ignored and added all the same. Taking the run back removes only one the run made,
+      // or one whose content goes back to where the run took it from.
+      const ignored = fresh.length
+        ? await ruledOut(
+            repository,
+            fresh.map((item) => item.file),
+          ).catch(() => undefined)
+        : new Set<string>();
+      for (const { file, oid, made } of fresh)
+        if (ignored && !ignored.has(file) && (made || returning.has(oid))) was.set(file, undefined);
     }
     if (this.scratch) {
       const now = await listed(this.scratch.dir);
@@ -447,7 +516,9 @@ export class RunWatch {
           covered.add(file);
           const added = !this.scratch.files.has(file);
           const after = added ? textOf(await content(this.scratch.dir, file)) : undefined;
-          if (added) was.set(file, undefined);
+          // One moved here from elsewhere was there before the run.
+          if (added && madeSince(await fs.lstat(file).catch(() => undefined), this.scratch.at))
+            was.set(file, undefined);
           add(file, added ? 'added' : 'modified', after === undefined ? undefined : '', after);
         }
     }

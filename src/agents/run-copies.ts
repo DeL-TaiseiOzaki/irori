@@ -11,8 +11,13 @@ import { ifPresent, writeLocalFile, writeLocalJson } from '../host/local-json';
 import { restoreFile } from '../host/put-back';
 import { copyLimit, real, type RunCopy } from './run-changes';
 
-/** What one conversation keeps to take its runs back; the oldest runs go first. */
-export const runCopiesLimit = { runs: 100, bytes: 200 * 1024 * 1024 };
+/**
+ * What one conversation keeps to take its runs back; the oldest runs go first, and none
+ * stays past `age`: a copy holds what a file said before a run took it out.
+ */
+export const runCopiesLimit = { runs: 100, bytes: 200 * 1024 * 1024, age: 30 * 24 * 3600_000 };
+/** A run's folder with no list in it is one being written, for this long. */
+const unfinished = 3600_000;
 
 const side = z.object({
   hash: z.string().regex(/^[0-9a-f]{64}$/),
@@ -36,23 +41,46 @@ type CopiedRun = z.infer<typeof copiedRun>;
 type CopiedFile = CopiedRun['files'][number];
 
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+const id = /^[0-9a-f-]{36}$/;
+/** The folders in `dir` named as a run or a conversation is. */
+const folders = async (dir: string) =>
+  (await fs.readdir(dir).catch(() => [] as string[])).filter((name) => id.test(name));
+/** A file with the bits that let it run, where it can be read, or without them. */
+const runnable = (mode: number, on: boolean) => (on ? mode | ((mode & 0o444) >> 2) : mode & ~0o111);
 
 /**
  * What runs' files held before them, kept on this device so that all a run changed can be
- * taken back (ADR 105): `<run>/run.json` and each content under its hash. What a run left
- * is copied only when it is taken back, to come again. Nothing here says where a file
- * stands: the file itself does, so one changed since is never written over.
+ * taken back (ADR 109): `<conversation>/<run>/run.json` and each content under its hash.
+ * What a run left is copied only when it is taken back, to come again. Nothing here says
+ * where a file stands: the file itself does, so one changed since is never written over.
  */
 export class RunCopies {
   readonly root: string;
   /** Hashes of the files looked at, while their times and sizes stay the same. */
   private hashes = new Map<string, { stamp: string; hash: string }>();
+  /** The conversation each kept run is of, read from the folders once. */
+  private kept?: Promise<Map<string, string>>;
   constructor(private files: FileService) {
     this.root = path.join(files.dataDir, 'run-copies');
   }
-  private dir(runId: string) {
-    if (!/^[0-9a-f-]{36}$/.test(runId)) throw Error('Not a run');
-    return path.join(this.root, runId);
+  private conversation(conversationId: string) {
+    if (!id.test(conversationId)) throw Error('Not a conversation');
+    return path.join(this.root, conversationId);
+  }
+  private known() {
+    return (this.kept ??= (async () => {
+      const found = new Map<string, string>();
+      for (const conversation of await folders(this.root))
+        for (const run of await folders(path.join(this.root, conversation)))
+          found.set(run, conversation);
+      return found;
+    })());
+  }
+  /** A kept run's folder. */
+  private async dir(runId: string) {
+    const conversation = id.test(runId) && (await this.known()).get(runId);
+    if (!conversation) throw Error('Not a kept run');
+    return path.join(this.root, conversation, runId);
   }
 
   async keep(
@@ -61,7 +89,9 @@ export class RunCopies {
     copies: RunCopy[],
   ) {
     if (!copies.length) return;
-    const dir = this.dir(runId);
+    if (!id.test(runId)) throw Error('Not a run');
+    const dir = path.join(this.conversation(run.conversationId), runId);
+    const known = await this.known();
     try {
       const files: CopiedFile[] = [];
       for (const { before, ...file } of copies) {
@@ -72,6 +102,7 @@ export class RunCopies {
       }
       // Last, so that a run whose copies are not all here has none.
       await writeLocalJson(path.join(dir, 'run.json'), { ...run, files } satisfies CopiedRun);
+      known.set(runId, run.conversationId);
     } catch (error) {
       await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
       throw error;
@@ -80,39 +111,59 @@ export class RunCopies {
   }
   private async read(runId: string): Promise<CopiedRun | undefined> {
     try {
-      const text = await fs.readFile(path.join(this.dir(runId), 'run.json'), 'utf8');
+      const text = await fs.readFile(path.join(await this.dir(runId), 'run.json'), 'utf8');
       return copiedRun.parse(JSON.parse(text));
     } catch {
       return undefined;
     }
   }
-  /** The runs kept of a conversation. */
-  private async runs(conversationId: string) {
-    const found: string[] = [];
-    for (const id of await fs.readdir(this.root).catch(() => [] as string[]))
-      if (/^[0-9a-f-]{36}$/.test(id) && (await this.read(id))?.conversationId === conversationId)
-        found.push(id);
-    return found;
+  private async drop(conversationId: string, runId?: string) {
+    const dir = this.conversation(conversationId);
+    await fs.rm(runId ? path.join(dir, runId) : dir, { recursive: true, force: true });
+    const known = await this.known();
+    for (const [run, conversation] of known)
+      if (conversation === conversationId && (!runId || run === runId)) known.delete(run);
   }
-  async removeConversation(conversationId: string) {
-    for (const id of await this.runs(conversationId))
-      await fs.rm(this.dir(id), { recursive: true, force: true });
+  removeConversation(conversationId: string) {
+    return this.drop(conversationId);
   }
-  private async trim(conversationId: string, limit = runCopiesLimit) {
+  /**
+   * Keeps of one conversation what the limits allow. A folder whose list is not there is
+   * one a stop left half written, once it is old enough not to be one being written.
+   */
+  private async trim(conversationId: string, limit = runCopiesLimit, now = Date.now()) {
+    const dir = this.conversation(conversationId);
     const kept: { id: string; size: number; at: number }[] = [];
-    for (const id of await this.runs(conversationId)) {
+    for (const run of await folders(dir)) {
+      const at = (await ifPresent(fs.stat(path.join(dir, run, 'run.json'))))?.mtimeMs;
+      const made = (await ifPresent(fs.stat(path.join(dir, run))))?.mtimeMs ?? now;
+      if (at === undefined ? now - made > unfinished : now - at > limit.age) {
+        await this.drop(conversationId, run);
+        continue;
+      }
+      if (at === undefined) continue;
       let size = 0;
-      for (const name of await fs.readdir(this.dir(id)))
-        size += (await fs.stat(path.join(this.dir(id), name))).size;
-      kept.push({ id, size, at: (await fs.stat(path.join(this.dir(id), 'run.json'))).mtimeMs });
+      for (const name of await fs.readdir(path.join(dir, run)))
+        size += (await fs.stat(path.join(dir, run, name))).size;
+      kept.push({ id: run, size, at });
     }
     let bytes = 0;
     for (const [index, run] of kept.sort((a, b) => b.at - a.at).entries()) {
       bytes += run.size;
       // The newest run stays whatever its size.
       if (index && (index >= limit.runs || bytes > limit.bytes))
-        await fs.rm(this.dir(run.id), { recursive: true, force: true });
+        await this.drop(conversationId, run.id);
     }
+    // Nothing left of it: its folder goes too.
+    await fs.rmdir(dir).catch(() => {});
+  }
+  /**
+   * At startup: drops what is too old and what a stop left half written. What is kept of a
+   * conversation deleted elsewhere goes by its age: its history may only be out of reach.
+   */
+  async prune(now = Date.now()) {
+    for (const conversation of await folders(this.root))
+      await this.trim(conversation, runCopiesLimit, now);
   }
 
   /** Where a file is now; undefined when its vault is gone or a link leads elsewhere. */
@@ -143,7 +194,7 @@ export class RunCopies {
   }
   /** Whether a side can be put there: no file, or one whose content is here. */
   private async has(runId: string, wanted: CopiedFile['before']) {
-    return !wanted || !!(await ifPresent(fs.stat(path.join(this.dir(runId), wanted.hash))));
+    return !wanted || !!(await ifPresent(fs.stat(path.join(await this.dir(runId), wanted.hash))));
   }
   private async at(
     runId: string,
@@ -196,6 +247,7 @@ export class RunCopies {
   async put(scopeId: string, runId: string, to: RunSide) {
     await this.scopes(scopeId, runId);
     const run = (await this.read(runId))!;
+    const dir = await this.dir(runId);
     const from = to === 'before' ? 'after' : 'before';
     const failed: string[] = [];
     // What goes makes room first: a name may have changed only its letters' case.
@@ -209,14 +261,16 @@ export class RunCopies {
           if (now && sha256(now) !== file[from]!.hash) return;
           if (now && (await writeProtected(filename!))) throw Error('read-only');
           const target = file[to];
-          const bytes = target && (await fs.readFile(path.join(this.dir(runId), target.hash)));
+          const bytes = target && (await fs.readFile(path.join(dir, target.hash)));
           if (bytes && sha256(bytes) !== target!.hash) throw Error('damaged');
-          const kept = now && path.join(this.dir(runId), file[from]!.hash);
+          const kept = now && path.join(dir, file[from]!.hash);
           if (kept && !(await ifPresent(fs.stat(kept)))) await writeLocalFile(kept, now);
           if (bytes && !now) await fs.mkdir(path.dirname(filename!), { recursive: true });
           if (!(await restoreFile(filename!, bytes, now))) return;
-          if (bytes && !now && target!.executable)
-            await fs.chmod(filename!, (await fs.stat(filename!)).mode | 0o111);
+          // Whether it may run goes with the side, as its content does.
+          const runs = !!target?.executable;
+          if (bytes && (now ? runs !== !!file[from]!.executable : runs))
+            await fs.chmod(filename!, runnable((await fs.stat(filename!)).mode, runs));
         })
         .catch((error) => {
           console.warn('A run’s file could not be put back', String(error));

@@ -706,6 +706,8 @@ export class AgentService {
   readonly attachments: AttachmentStore;
   /** What runs' files held before them, to take a run's changes back. */
   private copies: RunCopies;
+  /** Runs' files being taken back or put again now. */
+  private puts = new Set<Promise<void>>();
   private catalog = new ModelCatalog();
   private commandCatalog = new CommandCatalog();
   // Brains handed to the irori agent's runs in progress, with the runs that hold
@@ -784,6 +786,7 @@ export class AgentService {
     this.attachments = new AttachmentStore(files.dataDir);
     this.copies = new RunCopies(files);
     void this.attachments.prune().catch(() => {});
+    void this.copies.prune().catch(() => {});
     void pruneClaudeSkills(files.dataDir, (id) => this.runs.has(id)).catch(() => {});
     // Startup cleanup must finish before a resumed conversation reuses either path.
     const live = (id: string) => !!this.conversationRun(id);
@@ -926,9 +929,16 @@ export class AgentService {
           "Do this after this vault's run finishes.",
         ),
       );
+    const put = this.copies.put(scopeId, runId, side);
+    const settled = put.then(
+      () => {},
+      () => {},
+    );
+    this.puts.add(settled);
     try {
-      await this.copies.put(scopeId, runId, side);
+      await put;
     } finally {
+      this.puts.delete(settled);
       scopes.forEach(changed);
     }
   }
@@ -1392,6 +1402,8 @@ export class AgentService {
       if (work && !within(root, work.target))
         folders.push({ dir: work.target, scopeId, prefix: work.path });
     }
+    // Files being put back are not what this run finds, half of them, as its start.
+    await Promise.all(this.puts);
     const watch = await RunWatch.open(folders, run.scratch?.path, [this.conversations.folder]);
     for (const other of this.runs.values()) {
       if (other === run || !other.watch || other.id === run.holder || other.holder === run.id)

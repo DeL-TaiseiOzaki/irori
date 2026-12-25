@@ -276,15 +276,23 @@ export class GitProcess {
       return Promise.resolve();
     }
     return new Promise<void>((resolve, reject) => {
-      const entry = { owner: this, resolve, reject };
-      slots.waiting.push(entry);
       // Stopped while it waits, it leaves the line; one that has begun is not in it.
-      signal?.addEventListener('abort', () => {
+      const stopped = () => {
         const at = slots.waiting.indexOf(entry);
         if (at < 0) return;
         slots.waiting.splice(at, 1);
-        reject(signal.reason);
-      });
+        reject(signal!.reason);
+      };
+      const entry = {
+        owner: this,
+        resolve: () => {
+          signal?.removeEventListener('abort', stopped);
+          resolve();
+        },
+        reject,
+      };
+      slots.waiting.push(entry);
+      signal?.addEventListener('abort', stopped);
     });
   }
   private async once(cwd: string, args: string[], options: RunOptions) {

@@ -264,6 +264,14 @@ function TakeBack({
     <button
       type="button"
       className="run-change more"
+      title={
+        side === 'after'
+          ? t('戻したファイルを、実行後の内容にします', 'Puts the files back as the run left them')
+          : t(
+              'この実行中に変わったファイルを、実行前の内容に戻します',
+              'Puts the files that changed during this run back as they were before it',
+            )
+      }
       disabled={busy}
       onClick={() => {
         setBusy(true);
