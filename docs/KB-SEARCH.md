@@ -24,14 +24,16 @@ index.
 Since [ADR 107](decisions/107-settings-apply-and-adding-asks-less.md) a query is
 the words that spaces (also the full-width space) separate, and `"…"` keeps a
 phrase together. A note is found when **all** of them are in it, in any place:
-its text or its title, the file name without `.md`. Each word is a literal
+its text, front matter included, or its file name without `.md`. A note is
+called by its page's name as `[[` and the tree read it: the `title` of its front
+matter, or else that file name. Each word is a literal
 substring of one line, ignoring letter case; regex punctuation is ordinary text,
 and queries are trimmed and limited to 200 characters.
 
 The window shows one row per file: its title, folder and best passage (the line
-with the most words; the front matter only when the text holds none) as plain
+with the most words, never one of the front matter) as plain
 text without Markdown's marks, the words in bold. A line that only says the
-title again is never the passage. A file whose title matches
+title again is never the passage. A file whose title or file name matches
 comes first. Opening a row goes to the passage through the existing editor save,
 workspace-membership and agent-scope guards; a file found by its name alone opens
 at its top. Programs (the command line, agents, external connections) are given
@@ -98,7 +100,9 @@ file's size and lands within the filesystem's modification-time resolution of
 the previous one; ext4, APFS and NTFS resolve nanoseconds to 100 ns.
 
 The per-line matcher runs over the stored text of the checked files, those
-whose titles match first. A file that does not hold every word is passed over
+whose titles or file names match first. A note's `title` is read from the head
+of its file, once for as long as its size and time stand, and shared with the
+page lists. A file that does not hold every word is passed over
 before it is split into lines. For each word of three or more characters the
 trigram index first narrows the candidates to the files holding every trigram of
 the word (or whose name holds it) — a superset, since adjacency is not recorded and case is

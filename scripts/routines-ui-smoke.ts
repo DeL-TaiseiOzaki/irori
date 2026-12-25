@@ -634,6 +634,10 @@ try {
   await asksThePerson();
   await expect(routinesButton).toHaveAccessibleName('ルーティン・要対応・実行中');
   await page.screenshot({ path: 'test-results/routines-request.png' });
+  // Come back to the page, the routine that waits is open.
+  await modeButton.click();
+  await routinesButton.click();
+  await expect(request).toBeVisible();
   await request.getByRole('button', { name: '今回のみ許可' }).click();
   const question = ask.getByRole('group', { name: 'エージェントからの質問' });
   await expect(question).toContainText('Fixture answer');

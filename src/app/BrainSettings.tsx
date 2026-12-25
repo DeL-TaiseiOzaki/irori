@@ -162,12 +162,15 @@ export function RemoveVault({
   onRemoved,
   onClose,
   beforeRemove,
+  closeFirst,
 }: {
   space: Space;
   /** `trashed` when its folder went to the trash too. */
   onRemoved: (trashed: boolean) => void;
   onClose: () => void;
   beforeRemove?: () => Promise<boolean>;
+  /** It is open in a tab: the tabs close first, and it is removed once they have. */
+  closeFirst?: (trashed: boolean) => void;
 }) {
   const [trash, setTrash] = useState(false);
   const { busy, error, run } = useAction();
@@ -177,6 +180,7 @@ export function RemoveVault({
   const label = t(`${space.name} を一覧から外す`, `Take ${space.name} off the list`);
   const trashed = !remote && trash;
   async function remove() {
+    if (closeFirst) return closeFirst(trashed);
     await run(async () => {
       if (beforeRemove && !(await beforeRemove())) return;
       await host.removeSpace(space.scopeId, trashed);
@@ -193,15 +197,24 @@ export function RemoveVault({
         }}
       >
         <h2>{label}</h2>
-        {remote ? (
-          <p>
-            {t(
-              `この端末の一覧とワークスペースから外します。SSH ホスト「${remote.name}」のフォルダとそのファイルは、そのまま残ります。`,
-              `It leaves this device's list and its workspaces. The folder on the SSH host ${remote.name} and its files stay as they are.`,
-            )}
-          </p>
-        ) : (
-          <RemoveLocal trash={trash} busy={busy} onTrash={setTrash} />
+        <p>
+          {remote
+            ? t(
+                `SSH ホスト「${remote.name}」のフォルダとファイルは残ります。`,
+                `The folder and files on ${remote.name} stay.`,
+              )
+            : t(
+                'ゴミ箱に移さない限り、フォルダとファイルは残ります。',
+                'The folder and its files stay unless you trash them.',
+              )}
+        </p>
+        {!remote && (
+          <CheckboxInput
+            label={t('フォルダもゴミ箱に移す', 'Also move the folder to the trash')}
+            value={trash}
+            isDisabled={busy}
+            onChange={setTrash}
+          />
         )}
         <p className="hint mono">{space.root}</p>
         {error && <p role="alert">{error}</p>}
@@ -220,47 +233,19 @@ export function RemoveVault({
             variant="primary"
             size="md"
             label={
-              trashed ? t('ゴミ箱に移す', 'Move to trash') : t('一覧から外す', 'Take off the list')
+              closeFirst
+                ? trashed
+                  ? t('タブを閉じてゴミ箱に移す', 'Close tab and move to trash')
+                  : t('タブを閉じて外す', 'Close tab and take off')
+                : trashed
+                  ? t('ゴミ箱に移す', 'Move to trash')
+                  : t('一覧から外す', 'Take off the list')
             }
             disabled={busy}
           />
         </div>
       </form>
     </Dialog>
-  );
-}
-
-/** What removing a vault of this computer does, and the choice to trash its folder too. */
-function RemoveLocal({
-  trash,
-  busy,
-  onTrash,
-}: {
-  trash: boolean;
-  busy: boolean;
-  onTrash: (trash: boolean) => void;
-}) {
-  return (
-    <>
-      <p>
-        {t(
-          'この端末の一覧と、すべてのワークスペースから外します。フォルダとそのファイルは、ゴミ箱に移すことを選ばない限りそのまま残り、もう一度追加すると同じ vault として戻ります。',
-          'It leaves this device’s list and every workspace. The folder and its files stay as they are unless you also move it to the trash, and adding the folder again brings the same vault back.',
-        )}
-      </p>
-      <p className="hint">
-        {t(
-          'どちらの場合も、この vault の会話・下書き・検索インデックスなどの記録は irori のデータフォルダに残ります。',
-          'Either way, this vault’s conversations, drafts, search index and other records stay in irori’s data folder.',
-        )}
-      </p>
-      <CheckboxInput
-        label={t('フォルダもゴミ箱に移す', 'Also move the folder to the trash')}
-        value={trash}
-        isDisabled={busy}
-        onChange={onTrash}
-      />
-    </>
   );
 }
 
@@ -279,6 +264,7 @@ export function BrainSettings({
   initialPart,
   spaces,
   onSaved,
+  onError,
   onClose,
   beforeRename,
   onRemoved,
@@ -290,6 +276,8 @@ export function BrainSettings({
   spaces: Space[];
   /** One change was saved; `renamed` holds the layer folders it renamed, in order. */
   onSaved: (space: Space, renamed: RenamedLayer[]) => void;
+  /** A change that failed after the sheet was closed. */
+  onError: (error: Error) => void;
   onClose: () => void;
   /** Saves the open note before a folder it may be in moves; false stops the save. */
   beforeRename?: () => Promise<boolean>;
@@ -339,7 +327,7 @@ export function BrainSettings({
       for (const type of moved) list.removeEventListener(type, stop);
     };
   }, [initialPart]);
-  const apply = useVaultApply(space, onSaved);
+  const apply = useVaultApply(space, onSaved, onError);
   const text = useTypedFields();
   const current = brainAppearance(space);
   // A choice shows as soon as it is made, and goes back if it could not be saved.

@@ -380,6 +380,8 @@ async function checkDiscard(app: ElectronApplication, page: Page, root: string) 
   await button.click();
   await dialog.getByRole('button', { name: '破棄', exact: true }).click();
   await expect(panel.getByRole('status')).toContainText('破棄しました');
+  // Said, not shown: nothing pushes the list down.
+  await expect(panel.locator('.git-notice[role="status"]')).toHaveCount(0);
   expect(await readFile(path.join(root, 'memo.md'), 'utf8')).toBe(committed);
   await expect(page.locator('.ProseMirror')).not.toContainText('To be discarded');
   expect(await page.evaluate(() => (window as { alerted?: string }).alerted)).toBeUndefined();

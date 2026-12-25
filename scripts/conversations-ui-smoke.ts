@@ -474,6 +474,9 @@ try {
   // closed, read-only line (ADR 106).
   await picker.selectOption('codex');
   await fresh();
+  // Enough above that the log scrolls, with what is redone near its end.
+  await send(page, `前の話\n${'行\n'.repeat(40)}`);
+  await expect(panel(page).getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
   await send(page, 'write: kept.md');
   const said = panel(page).getByRole('log');
   await expect(said).toContainText('kept.md を書きました。');
@@ -484,15 +487,20 @@ try {
   await expect(field).toHaveValue('write: kept.md');
   await field.fill('やり直した指示');
   await panel(page).getByRole('button', { name: '送信', exact: true }).click();
-  await expect(said.locator('.message.user')).toHaveText(['やり直した指示']);
+  await expect(said.locator('.message.user').last()).toHaveText('やり直した指示');
   const redone = said.locator('.redone-run');
   await expect(redone.locator('summary')).toHaveAttribute(
     'aria-label',
     'やり直し前、変更したファイル 1 件',
   );
   await expect(said).not.toContainText('kept.md を書きました。');
-  await redone.locator('summary').press('Enter');
+  const top = async () => Math.round((await redone.locator(':scope > summary').boundingBox())!.y);
+  const pressed = await top();
+  await redone.locator(':scope > summary').press('Enter');
   await expect(redone).toContainText('kept.md を書きました。');
+  // The pressed line stays where it was; the end is not followed to.
+  await page.waitForTimeout(300);
+  expect(await top()).toBe(pressed);
   await redone.locator('.message.user').hover();
   await expect(redone.getByRole('button', { name: 'この指示を編集してやり直す' })).toHaveCount(0);
   await expect(redone.getByRole('button', { name: 'ここから分岐' })).toHaveCount(0);

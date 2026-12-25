@@ -471,7 +471,8 @@ try {
   };
   for (const [query, selection, line, open] of [
     // One row a file, at its best passage: a second word picks the line.
-    ['ZEBRA', 'タイトル: ZEBRA', '2 行目の一致箇所を選択しました。', 'false'],
+    // The line that only says the page's title again is passed over (ADR 107).
+    ['ZEBRA', 'frontmatter（YAML）: ZEBRA', '3 行目の一致箇所を選択しました。', 'true'],
     ['ZEBRA note', 'frontmatter（YAML）: ZEBRA', '3 行目の一致箇所を選択しました。', 'true'],
     ['ZEBRA words', 'owner: ZEBRA', '4 行目の一致箇所を選択しました。', 'true'],
     ['zebra ]', 'zebra', '6 行目の一致箇所を選択しました。', 'true'],

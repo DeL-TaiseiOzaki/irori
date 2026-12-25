@@ -83,18 +83,20 @@ export function RegisterSpace({
    */
   joins?: boolean;
 }) {
-  const [folder, setFolder] = useState(''),
-    // The name the person gave; without one the vault takes its folder's.
-    [name, setName] = useState('');
+  const [folder, setFolder] = useState('');
   // The layers the new vault has (ADR 072); a category is given later, in its settings, if at all.
   const [layers, setLayers] = useState<NamedLayer[]>(() => [...namedLayers]);
   const [way, setWay] = useState(mode),
     [url, setUrl] = useState(''),
     // The branch the clone checks out; '' for the one the repository's HEAD names.
     [branch, setBranch] = useState(''),
-    // Where a clone or a new vault goes, and as which folder, when the person said otherwise.
+    // Where a clone or a new vault goes, when the person said otherwise.
     [chosenParent, setParent] = useState<string>(),
-    [typedFolder, setTypedFolder] = useState<string>(),
+    // The name the person gave, and the new folder's, each for the way it was typed in;
+    // without a name the vault takes its folder's.
+    [given, setGiven] = useState<Partial<Record<RegisterMode, { name?: string; folder?: string }>>>(
+      {},
+    ),
     // Whether 詳細, where those and the rest are, is open.
     [more, setMore] = useState(false);
   const [cloneNotice, setCloneNotice] = useState('');
@@ -107,7 +109,12 @@ export function RegisterSpace({
   // The SSH host whose folder becomes the vault, once chosen.
   const [remote, setRemote] = useState<RemoteHost>();
   const creating = way === 'create',
-    cloning = way === 'clone' && !folder;
+    cloning = way === 'clone',
+    existing = way === 'folder';
+  const name = given[way]?.name ?? '',
+    typedFolder = given[way]?.folder;
+  const give = (to: RegisterMode, what: { name?: string; folder?: string }) =>
+    setGiven((now) => ({ ...now, [to]: { ...now[to], ...what } }));
   // The guide's defaults (ADR 080): a folder beside the irori agent's, named after the vault
   // or the repository.
   const defaults = useResource(() => host.setupCheck(), [], { enabled: creating || cloning });
@@ -123,7 +130,7 @@ export function RegisterSpace({
     name: repositoryName ?? initialPublish(typedFolder ?? base).name,
   };
   const repository = useResource(() => host.repositories(folder), [folder], {
-    enabled: !!folder && !creating,
+    enabled: !!folder && existing,
     delay: 250,
   });
   const info = repository.data;
@@ -171,8 +178,8 @@ export function RegisterSpace({
     },
   });
   const fields = useFieldProblems(problems, { busy });
-  const issue = error || (creating ? '' : repository.error) || defaults.error;
-  const inspecting = !creating && !cloning && !!folder && !info;
+  const issue = error || repository.error || defaults.error;
+  const inspecting = existing && !!folder && !info;
   /** A folder chosen in the system's dialog. */
   const choose = (then: (folder: string) => void) =>
     void host
@@ -203,6 +210,13 @@ export function RegisterSpace({
     await publishNewVault(result.space, publishValue);
     onRegistered(result.space);
   }
+  /** A clone that could not be added: the form goes on with it as an existing folder. */
+  function goOnWith(path: string) {
+    give('folder', { name });
+    setWay('folder');
+    setFolder(path);
+    fields.restart();
+  }
   /** A repository cloned and added as a vault in one step. */
   async function clone() {
     const repository = joins && githubRepository(url.trim());
@@ -221,11 +235,10 @@ export function RegisterSpace({
       try {
         return onRegistered(await add());
       } catch (error) {
-        // The clone stays: the form goes on with it as a folder.
-        setFolder(result.path);
+        goOnWith(result.path);
         throw error;
       }
-    setFolder(result.path);
+    goOnWith(result.path);
     setCloneNotice(result.notice);
   }
   async function submit() {
@@ -287,7 +300,7 @@ export function RegisterSpace({
         }
         disabled={busy || !!created}
         onChange={(e) => {
-          setName(e.target.value);
+          give(way, { name: e.target.value });
           fields.changed('name');
         }}
       />
@@ -329,7 +342,7 @@ export function RegisterSpace({
           aria-label={t('新しいフォルダ名', 'New folder name')}
           value={cloneName}
           spellCheck={false}
-          onChange={(e) => setTypedFolder(e.target.value)}
+          onChange={(e) => give(way, { folder: e.target.value })}
           disabled={busy || !!created}
           {...nameCheck.attributes}
         />
@@ -354,10 +367,10 @@ export function RegisterSpace({
   // Once the vault exists, closing the form opens it rather than leaving it unseen.
   const close = () => (created ? onRegistered(created) : onCancel());
   return (
-    <Dialog label={label} busy={busy} onClose={close}>
+    <Dialog label={label} className="modal-dialog register-dialog" busy={busy} onClose={close}>
       <div className="modal register-space">
         <h2>{label}</h2>
-        {!folder && !created && (
+        {!created && (
           <Segmented
             className="git-registration-mode"
             label={t('リポジトリの取得方法', 'How to get the repository')}
@@ -452,7 +465,7 @@ export function RegisterSpace({
                 {folderCheck.note}
               </label>
             )}
-            {!creating && !cloning && (
+            {existing && (
               <>
                 <div className="repository-preview" aria-live="polite">
                   {cloneNotice && <p role="alert">{cloneNotice}</p>}
@@ -626,8 +639,8 @@ export function Startup({
   open?: OpenTab[];
   /** Those open in this window, whose tabs can be closed to remove them (ADR 037 D7). */
   here?: OpenTab[];
-  /** Closes a workspace's tabs, then calls `then`; not called when the person keeps them. */
-  onCloseTabs?: (id: string, then: () => void) => void;
+  /** Closes these workspaces' tabs, then calls `then`; not called when the person keeps them. */
+  onCloseTabs?: (ids: string[], then: () => void) => void;
 }) {
   const [profiles, setProfiles] = useState<WorkspaceProfile[]>([]),
     [selected, setSelected] = useState<string[]>([]);
@@ -741,7 +754,19 @@ export function Startup({
   const tabsElsewhere = (id: string) =>
       open.filter((tab) => tab.id === id).length > here.filter((tab) => tab.id === id).length,
     inTab = (id: string) => here.some((tab) => tab.id === id),
-    vaultInTab = (scopeId: string) => open.some((tab) => tab.scopeIds.includes(scopeId));
+    tabsWith = (tabs: OpenTab[], scopeId: string) =>
+      tabs.filter((tab) => tab.scopeIds.includes(scopeId)),
+    vaultElsewhere = (scopeId: string) =>
+      tabsWith(open, scopeId).length > tabsWith(here, scopeId).length;
+  /** A vault was taken off the list here: the chips and the workspaces let it go. */
+  function vaultGone(scopeId: string) {
+    setRemoving(undefined);
+    setSelected((value) => value.filter((id) => id !== scopeId));
+    void (async () => {
+      await refresh();
+      setProfiles(await host.workspaces());
+    })().catch((e) => setError(errorText(e)));
+  }
   const unavailable = profiles
     .find((profile) => profile.id === editing)
     ?.scopeIds.filter((id) => !spaces.some((space) => space.scopeId === id));
@@ -985,12 +1010,12 @@ export function Startup({
                     </label>
                     <IconButton
                       className="start-chip-remove"
-                      disabled={busy || vaultInTab(space.scopeId)}
+                      disabled={busy || vaultElsewhere(space.scopeId)}
                       title={
-                        vaultInTab(space.scopeId)
+                        vaultElsewhere(space.scopeId)
                           ? t(
-                              'タブで開いている間は一覧から外せません',
-                              'Not while it is open in a tab',
+                              '別のウィンドウで開いている間は一覧から外せません',
+                              'Not while it is open in another window',
                             )
                           : t(
                               `${kindWord(space)} を一覧から外す`,
@@ -1096,7 +1121,7 @@ export function Startup({
             inTab(dropping.id) && onCloseTabs
               ? () => {
                   setDropping(undefined);
-                  onCloseTabs(dropping.id, () => {
+                  onCloseTabs([dropping.id], () => {
                     void host
                       .removeWorkspace(dropping.id)
                       .then(() => removed(dropping))
@@ -1111,15 +1136,23 @@ export function Startup({
         <RemoveVault
           space={removing}
           onClose={() => setRemoving(undefined)}
-          onRemoved={() => {
-            const removed = removing.scopeId;
-            setRemoving(undefined);
-            setSelected((value) => value.filter((id) => id !== removed));
-            void (async () => {
-              await refresh();
-              setProfiles(await host.workspaces());
-            })().catch((e) => setError(errorText(e)));
-          }}
+          onRemoved={() => vaultGone(removing.scopeId)}
+          closeFirst={
+            tabsWith(here, removing.scopeId).length && onCloseTabs
+              ? (trashed) => {
+                  const { scopeId } = removing;
+                  setRemoving(undefined);
+                  onCloseTabs(
+                    tabsWith(here, scopeId).map((tab) => tab.id),
+                    () =>
+                      void host
+                        .removeSpace(scopeId, trashed)
+                        .then(() => vaultGone(scopeId))
+                        .catch((e) => setError(errorText(e))),
+                  );
+                }
+              : undefined
+          }
         />
       )}
       {adding && (

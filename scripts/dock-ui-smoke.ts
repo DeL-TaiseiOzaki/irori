@@ -147,7 +147,7 @@ try {
   await page
     .getByRole('complementary', { name: 'vault agent' })
     .getByRole('group', { name: 'Code agent' })
-    .getByRole('button', { name: 'container agent', exact: true })
+    .getByRole('button', { name: '会話を開く', exact: true })
     .click();
   await expect(columns).toHaveCount(1);
   await expect(columns.first()).toHaveAttribute('aria-label', 'Code agent');

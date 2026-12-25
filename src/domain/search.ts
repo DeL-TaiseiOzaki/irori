@@ -49,6 +49,8 @@ export interface KnowledgeSearch {
 
 export interface SearchFile {
   path: string;
+  /** What the note's front matter calls it, where it does; the row's name then. */
+  title?: string;
   /**
    * The best passage's line, to open the file at; absent when only its name matched, or
    * lines that say its title again.

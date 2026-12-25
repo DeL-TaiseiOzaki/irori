@@ -272,6 +272,13 @@ try {
     .toEqual(['hold', 'queued from overview']);
   await expect(overviewPrompt).toHaveValue('');
   await expect(overviewPrompt).toBeFocused();
+  // The card tells of what was sent from it while the earlier run goes on (ADR 106).
+  const researchCard = ais.getByRole('group', { name: 'Research agent' });
+  await expect(researchCard.locator('.ai-card-line.last')).toHaveAttribute(
+    'title',
+    'queued from overview',
+  );
+  await expect(researchCard.getByRole('button', { name: '会話を開く' })).toBeVisible();
   await page.keyboard.insertText('次の指示');
   await expect(overviewPrompt).toHaveValue('次の指示');
   await overviewPrompt.fill('');
@@ -515,7 +522,7 @@ try {
   await expect(productAi).toContainText('実行中');
   await expect(ais.getByRole('button', { name: '送信', exact: true })).toBeVisible();
   await productAi.getByRole('button', { name: '停止', exact: true }).click();
-  await productAi.getByRole('button', { name: 'vault agent', exact: true }).click();
+  await productAi.getByRole('button', { name: '会話を開く', exact: true }).click();
   await expect(productPanel.getByRole('tab', { selected: true })).toHaveAttribute(
     'title',
     /^from overview/,

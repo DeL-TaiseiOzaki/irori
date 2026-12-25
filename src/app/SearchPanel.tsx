@@ -8,6 +8,7 @@ import {
   type SkippedFile,
 } from '../domain/search';
 import type { Space } from '../domain/types';
+import { pageName } from '../domain/note-pages';
 import { Item } from '@astryxdesign/core/Item';
 import { Dialog } from './Dialog';
 import { Button, IconButton } from './controls';
@@ -334,7 +335,8 @@ export function SearchPanel({
             {error}
           </p>
         )}
-        <div className="palette-status" role="status" aria-live="polite">
+        {/* Read out only: the rows' headings and the empty line show the same. */}
+        <div className="sr-only" role="status" aria-live="polite">
           {searching && t('検索中…', 'Searching…')}
           {hasResults &&
             t(
@@ -410,43 +412,47 @@ export function SearchPanel({
               aria-label={totalFound ? t('検索結果', 'Search results') : undefined}
             >
               {allBrains
-                ? allResults.map((entry, index) => (
-                    <section
-                      key={entry.space.scopeId}
-                      className="palette-brain-group"
-                      role="group"
-                      aria-label={entry.space.name}
-                    >
-                      <h3 className="palette-group">
-                        <BrainTile space={entry.space} size={18} />
-                        {entry.space.name}
-                        {!entry.error && <span>{found(entry.result).length}</span>}
-                      </h3>
-                      {entry.error ? (
-                        <p className="search-error" role="alert">
-                          {entry.error}
-                        </p>
-                      ) : entry.result && found(entry.result).length ? (
-                        <Hits
-                          listId={listId}
-                          scopeId={entry.space.scopeId}
-                          files={found(entry.result)}
-                          query={entry.result.query}
-                          chosen={chosen}
-                          baseIndex={baseIndices[index]}
-                          disabled={opening || !member}
-                          onOpen={(hit, tab) =>
-                            open(entry.space.scopeId, hit, entry.result!.query, tab)
-                          }
-                        />
-                      ) : (
-                        entry.result &&
-                        totalFound > 0 && (
-                          <p className="palette-group-empty">{t('該当なし', 'No matches')}</p>
-                        )
-                      )}
-                    </section>
-                  ))
+                ? allResults.map((entry, index) =>
+                    totalFound === 0 && !entry.error ? null : (
+                      <section
+                        key={entry.space.scopeId}
+                        className="palette-brain-group"
+                        role="group"
+                        aria-label={entry.space.name}
+                      >
+                        <h3 className="palette-group">
+                          <BrainTile space={entry.space} size={18} />
+                          {entry.space.name}
+                          {!entry.error && totalFound > 0 && (
+                            <span>{found(entry.result).length}</span>
+                          )}
+                        </h3>
+                        {entry.error ? (
+                          <p className="search-error" role="alert">
+                            {entry.error}
+                          </p>
+                        ) : entry.result && found(entry.result).length ? (
+                          <Hits
+                            listId={listId}
+                            scopeId={entry.space.scopeId}
+                            files={found(entry.result)}
+                            query={entry.result.query}
+                            chosen={chosen}
+                            baseIndex={baseIndices[index]}
+                            disabled={opening || !member}
+                            onOpen={(hit, tab) =>
+                              open(entry.space.scopeId, hit, entry.result!.query, tab)
+                            }
+                          />
+                        ) : (
+                          entry.result &&
+                          totalFound > 0 && (
+                            <p className="palette-group-empty">{t('該当なし', 'No matches')}</p>
+                          )
+                        )}
+                      </section>
+                    ),
+                  )
                 : result && (
                     <>
                       {totalFound > 0 && space && (
@@ -525,7 +531,6 @@ function Hits({
     <ul className="search-results" role="presentation">
       {files.map((file, index) => {
         const slash = file.path.lastIndexOf('/');
-        const title = file.path.slice(slash + 1).replace(/\.md$/i, '');
         const current = index + baseIndex === chosen;
         return (
           <Item
@@ -552,7 +557,7 @@ function Hits({
             }
             label={
               <span className="search-result-path" title={file.path}>
-                <strong>{title}</strong>
+                <strong>{pageName(file)}</strong>
                 {slash > 0 && (
                   <span className="search-result-folder">{file.path.slice(0, slash)}</span>
                 )}

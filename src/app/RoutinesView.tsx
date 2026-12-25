@@ -1,5 +1,5 @@
 import { Spinner } from '@astryxdesign/core/Spinner';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Space } from '../domain/types';
 import { agentNames } from '../domain/types';
 import type { YourAi } from '../domain/you';
@@ -655,6 +655,16 @@ export function RoutinesView({
     }
   }, [list.data]);
   const routines = list.data ?? [];
+  // A routine found waiting for the person is open when they come back to the page.
+  const waiting = routines
+    .map((routine) => routineKey(routine.ref))
+    .find((key) => live[key]?.state === 'running' && live[key].steps?.some(asks));
+  const shownWaiting = useRef(false);
+  useEffect(() => {
+    if (!waiting || shownWaiting.current) return;
+    shownWaiting.current = true;
+    setOpen((value) => value ?? waiting);
+  }, [waiting]);
   async function start(routine: Routine, digest?: string) {
     const key = routineKey(routine.ref);
     setErrors((all) => ({ ...all, [key]: '' }));
