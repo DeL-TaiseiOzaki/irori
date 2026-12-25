@@ -550,6 +550,11 @@ try {
     await back.click();
     await unsent();
   }
+  // Its card on the session board brings the conversation back on show from beside them.
+  await choice('vault agent').click();
+  await expect(column(1)).toBeHidden();
+  await page.locator('.session-card').filter({ hasText: 'moves first' }).click();
+  await unsent();
   // The last one hides the agents; the map stays, and they come back from the header.
   const parts = page.getByRole('group', { name: 'irori mode に出すもの' });
   const agents = parts.getByRole('button', { name: 'エージェント', exact: true });

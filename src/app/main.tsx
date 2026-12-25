@@ -4246,8 +4246,12 @@ function App() {
     if (you && card.scopeId === you.id) {
       void showOwnerConversation(card.scopeId, card.id, card.agent)
         .then(() => {
-          if (level === 'brain') openDock('irori');
-          else if (level !== 'overview' && level !== 'routines') goToLevel('overview');
+          if (level === 'brain') return openDock('irori');
+          // The vaults side by side have no place for the irori agent.
+          if (!yourBeside) setOverviewView('map');
+          setIsland('you');
+          setYourAgents(true);
+          if (level !== 'overview' && level !== 'routines') goToLevel('overview');
         })
         .catch(report);
       return;
