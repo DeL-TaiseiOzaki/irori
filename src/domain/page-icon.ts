@@ -16,6 +16,18 @@ export function pageIcon(value: unknown): string | undefined {
   return first && !second ? value : undefined;
 }
 
+/** The icon a frontmatter block names, read from its own line. */
+export function iconInHead(block: string): string | undefined {
+  const line = /^icon:[ \t].*$/m.exec(block)?.[0].trimEnd();
+  return line === undefined ? undefined : pageIcon(parseProperties(line).values.icon);
+}
+
+/** The icon of a note's text, as the editor holds it. */
+export function iconOfText(text: string): string | undefined {
+  const { yaml } = splitPage(text);
+  return yaml === undefined ? undefined : iconInHead(yaml);
+}
+
 /** The YAML with its icon set or, without one, taken out; no other line changes. */
 export function withIcon(yaml: string, icon: string | undefined): string {
   const has = 'icon' in parseProperties(yaml).values;

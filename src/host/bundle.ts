@@ -209,7 +209,7 @@ export class BundleService {
   private async formerGraphIndex(scopeId: string) {
     const file = formerGraphIndex(knowledgeFolder(this.files.get(scopeId)));
     const folder = parentOf(file);
-    const entries = await this.files.entries(scopeId, folder).catch(() => []);
+    const entries = await this.files.entries(scopeId, folder, false).catch(() => []);
     return entries.some((entry) => entry.path === file) ? `${folder}/` : undefined;
   }
 

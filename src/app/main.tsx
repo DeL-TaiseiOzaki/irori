@@ -40,6 +40,8 @@ import {
   type TabPlace,
   type WorkspaceTab,
 } from '../domain/workspace-tabs';
+import { iconOfText } from '../domain/page-icon';
+import { useMentions } from './page-index';
 import { NoteActionDialog, noteActionsApply, TrashNotes, type NoteAction } from './NoteActions';
 import {
   closeColumn as closeStageColumnOf,
@@ -922,6 +924,8 @@ function App() {
   // What the views of the vault on show, and of the open note's vault, follow.
   const revision = scopeRevision(revisions, active?.scopeId);
   const docRevision = scopeRevision(revisions, doc?.scopeId);
+  // The pages the open note's links name, which they read as mentions of.
+  const mentions = useMentions(doc?.cloud ? undefined : doc?.scopeId, doc?.path);
   const [error, setError] = useState(''),
     [status, setStatus] = useState(''),
     [panel, setPanel] = useState(false),
@@ -4854,6 +4858,7 @@ function App() {
     if (!many && column.tabs.length < 2) return null;
     return (
       <StageTabs
+        scopeId={active!.scopeId}
         tabs={column.tabs}
         on={mine ? editingPath : column.on}
         focused={mine}
@@ -5339,6 +5344,8 @@ function App() {
                         <Crumbs
                           space={docSpace}
                           {...fileCrumbs(docSpace, docLayer, doc.path, schemaView)}
+                          // From the words in the editor, so an icon shows as it is chosen.
+                          hereMark={/\.md$/i.test(doc.path) ? iconOfText(buffer) : undefined}
                           onBrain={
                             docSpace && docSpace.scopeId === active?.scopeId
                               ? () => setView('home')
@@ -5845,6 +5852,7 @@ function App() {
                                       searchTarget={searchTarget}
                                       authorship={authorship}
                                       onFollowLink={(href) => void followLink(href)}
+                                      mentions={mentions}
                                       // Only where the note bar offers comments.
                                       onComment={
                                         onNote && !doc.cloud && docSpace && /\.md$/i.test(doc.path)

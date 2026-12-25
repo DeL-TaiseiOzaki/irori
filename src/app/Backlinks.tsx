@@ -4,6 +4,8 @@ import { Popover } from '@astryxdesign/core/Popover';
 import type { KnowledgeSearch, SearchHit } from '../domain/search';
 import { t } from '../domain/i18n';
 import { Icon } from './Icon';
+import { PageMark } from './PageMark';
+import { usePageIndexes } from './page-index';
 import { Button, IconButton } from './controls';
 import { useResource } from './useResource';
 import { errorText } from './ErrorMessage';
@@ -16,10 +18,12 @@ const host = window.irori;
  * cancels the other, and it follows the KB's changes with the count.
  */
 function BacklinksList({
+  scopeId,
   result,
   error: failure,
   onOpen,
 }: {
+  scopeId: string;
   result?: KnowledgeSearch;
   error?: string;
   onOpen: (hit: SearchHit) => Promise<void>;
@@ -40,6 +44,7 @@ function BacklinksList({
       setOpening(false);
     }
   }
+  const pages = usePageIndexes()(scopeId);
   return (
     <>
       {error && (
@@ -74,7 +79,7 @@ function BacklinksList({
               <li key={`${hit.path}:${hit.line}`}>
                 <button disabled={opening} onClick={() => void open(hit)}>
                   <span className="backlink-location">
-                    <Icon name="file" size={14} />
+                    <PageMark icon={pages?.byPath.get(hit.path.normalize('NFC'))?.icon} />
                     <strong>{hit.path}</strong>
                     <small>{t(`${hit.line} 行目`, `Line ${hit.line}`)}</small>
                   </span>
@@ -133,6 +138,7 @@ export function Backlinks({
             />
           </div>
           <BacklinksList
+            scopeId={scopeId}
             result={read.data}
             error={read.error}
             onOpen={async (hit) => {

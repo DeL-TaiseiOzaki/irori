@@ -7,6 +7,7 @@ import { t } from '../domain/i18n';
 import { BrainTile } from './BrainTile';
 import { knowledgeFolder, layerLabel } from '../domain/layers';
 import { Icon, type IconName } from './Icon';
+import { PageMark } from './PageMark';
 import { IconButton } from './controls';
 
 const layerIcons: Record<Layer, IconName> = {
@@ -48,6 +49,7 @@ export function Crumbs({
   items,
   here,
   hereIcon,
+  hereMark,
   onBrain,
 }: {
   space?: Space;
@@ -55,6 +57,8 @@ export function Crumbs({
   here?: string;
   /** An icon before the last crumb, such as the house of a brain's home. */
   hereIcon?: IconName;
+  /** The page's own icon before its name (ADR 104). */
+  hereMark?: string;
   /** Shows the brain's home from its crumb. */
   onBrain?: () => void;
 }) {
@@ -153,6 +157,7 @@ export function Crumbs({
         >
           {!alone && <Icon name="chevron" size={12} className="crumb-separator" />}
           {hereIcon && <Icon name={hereIcon} size={14} strokeWidth={1.9} />}
+          {hereMark && <PageMark icon={hereMark} />}
           <span className="crumb-label">{here}</span>
         </strong>
       )}

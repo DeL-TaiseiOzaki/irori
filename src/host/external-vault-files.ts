@@ -123,7 +123,7 @@ export function externalVaultFiles(options: {
         const filename = !vault.contents.includes(input.path)
           ? await checkedPath(input.scopeId, input.path)
           : undefined;
-        const entries = (await files.entries(input.scopeId, input.path)).filter(
+        const entries = (await files.entries(input.scopeId, input.path, false)).filter(
           (entry) => externalFilePath.safeParse(entry.path).success,
         );
         if (filename !== undefined && (await checkedPath(input.scopeId, input.path)) !== filename)

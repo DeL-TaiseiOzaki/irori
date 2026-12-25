@@ -668,6 +668,14 @@ button.save-state > i {
   text-decoration-color: var(--rule-2);
   text-underline-offset: 4px;
 }
+/* A link to a page with an icon reads as a mention of it (ADR 104). */
+.document-editor .milkdown .ProseMirror [data-page-icon]::before {
+  content: attr(data-page-icon);
+  margin-right: 0.25em;
+  font-family: var(--font-emoji);
+  font-size: 0.9em;
+  font-weight: 400;
+}
 .document-editor .literal-block {
   margin: 0;
   white-space: pre-wrap;

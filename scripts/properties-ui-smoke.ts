@@ -505,6 +505,13 @@ try {
   await expect
     .poll(plainText, { timeout: 10000 })
     .toBe(unmarked.replace('\n---\n', '\nicon: 💡\n---\n'));
+  // It goes where the page goes: the tree, the tab, and a link that names the page.
+  await expect(page.locator('[data-entry="plain.md"] .page-mark')).toHaveText('💡');
+  await expect(page.getByRole('tab', { name: 'plain' }).locator('.page-mark')).toHaveText('💡');
+  await writeFile(path.join(plainRoot, 'mention.md'), '[素](plain.md) と [[plain]]\n');
+  await page.getByRole('button', { name: 'mention', exact: true }).click();
+  await expect(page.locator('.ProseMirror [data-page-icon="💡"]')).toHaveCount(2);
+  await page.getByRole('button', { name: 'plain', exact: true }).click();
   await chosen.click();
   await page.getByRole('button', { name: '削除', exact: true }).click();
   await expect(offer).toHaveCount(1);
@@ -512,7 +519,7 @@ try {
 
   if (errors.length) throw Error(`Renderer errors: ${errors.join('\n')}`);
   console.log(
-    'Properties UI smoke passed: declared properties shown above the body, a select and a tag written in place with the person named as the last change, the raw YAML view, folding kept across pages, a plain index, a relation picked from the declared names and pages, a page given frontmatter, a new page started from a type, a body edit that keeps the blank line under the frontmatter, broken frontmatter left untouched, tags entered one by one without a declaration, a page icon chosen and removed, and search results selected in their properties.',
+    'Properties UI smoke passed: declared properties shown above the body, a select and a tag written in place with the person named as the last change, the raw YAML view, folding kept across pages, a plain index, a relation picked from the declared names and pages, a page given frontmatter, a new page started from a type, a body edit that keeps the blank line under the frontmatter, broken frontmatter left untouched, tags entered one by one without a declaration, a page icon chosen, carried to the tree, tab and links, and removed, and search results selected in their properties.',
   );
 } finally {
   await app.close();

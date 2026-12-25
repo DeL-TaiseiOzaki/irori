@@ -5,6 +5,8 @@ import { Item } from '@astryxdesign/core/Item';
 import { Dialog } from './Dialog';
 import { Button, IconButton } from './controls';
 import { Icon } from './Icon';
+import { PageMark } from './PageMark';
+import { usePageIndexes } from './page-index';
 import { BrainTile } from './BrainTile';
 import { t } from '../domain/i18n';
 import { noteNotSaved } from '../domain/note-operations';
@@ -411,6 +413,7 @@ export function SearchPanel({
                       ) : entry.result && found(entry.result).length ? (
                         <Hits
                           listId={listId}
+                          scopeId={entry.space.scopeId}
                           hits={found(entry.result)}
                           query={entry.result.query}
                           chosen={chosen}
@@ -437,6 +440,7 @@ export function SearchPanel({
                       )}
                       <Hits
                         listId={listId}
+                        scopeId={result.scopeId}
                         hits={found(result)}
                         query={result.query}
                         chosen={chosen}
@@ -475,6 +479,7 @@ function Marked({ text, query }: { text: string; query: string }) {
 
 function Hits({
   listId,
+  scopeId,
   hits,
   query,
   chosen,
@@ -483,6 +488,7 @@ function Hits({
   onOpen,
 }: {
   listId: string;
+  scopeId: string;
   hits: SearchHit[];
   query: string;
   chosen: number;
@@ -490,6 +496,7 @@ function Hits({
   disabled: boolean;
   onOpen: (hit: SearchHit) => Promise<void>;
 }) {
+  const pages = usePageIndexes()(scopeId);
   return (
     <ul className="search-results" role="presentation">
       {hits.map((hit, index) => {
@@ -509,7 +516,7 @@ function Hits({
             onClick={() => {
               if (!disabled) void onOpen(hit);
             }}
-            startContent={<Icon name="file" size={14} />}
+            startContent={<PageMark icon={pages?.byPath.get(hit.path.normalize('NFC'))?.icon} />}
             label={
               <span className="search-result-path">
                 <span className="search-result-folder">{hit.path.slice(0, slash)}</span>

@@ -359,6 +359,7 @@ export const hostArguments = {
   lostNotes: z.tuple([id]),
   ontology: z.tuple([id]),
   ontologyPages: z.tuple([id]),
+  notePages: z.tuple([id]),
   updateIndexes: z.tuple([id]),
   skills: z.tuple([id]),
   skillReach: z.tuple([id]),

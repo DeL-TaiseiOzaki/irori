@@ -34,6 +34,7 @@ import { calloutView, pieceTyping } from './piece-editing';
 import { noteWriting } from './fidelity';
 import { bringsBack, noHistory, takeSource } from './take-source';
 import { asVersion, takeVersion } from './take-version';
+import { mentionsChanged, pageMentions, type Mentions } from './page-mentions';
 import { ownUndo, type VersionTaken } from './own-undo';
 import { mermaidPreview } from './mermaid';
 import { embedView, imageAlt, imageOnEmptyLine } from './images';
@@ -367,6 +368,7 @@ export function Editor({
   authorship,
   onFollowLink,
   onComment,
+  mentions,
 }: {
   text: string;
   mode: 'rich' | 'source';
@@ -390,6 +392,8 @@ export function Editor({
   onFollowLink?: (href: string) => void;
   /** Starts a comment on the selection, which lies at `rect` in the window. */
   onComment?: (rect: DOMRect) => void;
+  /** The pages its links name, by which they read as mentions; a new one redraws them. */
+  mentions?: Mentions;
 }) {
   const [imageErrors, setImageErrors] = useState<string[]>([]);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string }>();
@@ -412,6 +416,10 @@ export function Editor({
   change.current = onChange;
   const follow = useRef(onFollowLink);
   follow.current = onFollowLink;
+  const mentioned = useRef(mentions);
+  mentioned.current = mentions;
+  const remention = useRef(() => {});
+  useEffect(() => remention.current(), [mentions]);
   const commenting = useRef(onComment);
   commenting.current = onComment;
   const resolveImageRef = useRef(resolveImage);
@@ -1028,6 +1036,7 @@ export function Editor({
       .use(calloutView)
       .use(preserveBlocks)
       .use(richFind)
+      .use($prose(() => pageMentions(() => mentioned.current)))
       .use(jumpSelection(() => navigation.current.onJumpLeft?.()))
       .use(
         // The debounced Markdown listener can skip a quick save/undo back to its
@@ -1094,6 +1103,18 @@ export function Editor({
           });
           ready = true;
           crepe.setReadonly(locked.current);
+          remention.current = () => {
+            if (dead) return;
+            crepe.editor.action((ctx) => {
+              const view = ctx.get(editorViewCtx);
+              // Drawing again around the text an IME holds open would break it off.
+              if (view.composing) return void setTimeout(() => remention.current(), 300);
+              view.dispatch(
+                view.state.tr.setMeta(mentionsChanged, true).setMeta('addToHistory', false),
+              );
+            });
+          };
+          remention.current();
           locking.current = (readOnly) => {
             if (readOnly === crepe.readonly) return;
             crepe.setReadonly(readOnly);

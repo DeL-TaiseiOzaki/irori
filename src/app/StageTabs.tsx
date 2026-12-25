@@ -1,6 +1,8 @@
 import { t } from '../domain/i18n';
 import { tabLabels } from '../domain/tab-labels';
 import { Icon } from './Icon';
+import { PageMark } from './PageMark';
+import { usePageIndexes } from './page-index';
 import { IconButton } from './controls';
 import { useTabInView } from './tab-strip';
 
@@ -9,6 +11,7 @@ import { useTabInView } from './tab-strip';
  * tab on show in the focused column is the file being edited.
  */
 export function StageTabs({
+  scopeId,
   tabs,
   on,
   focused,
@@ -17,6 +20,7 @@ export function StageTabs({
   onClose,
   onCloseColumn,
 }: {
+  scopeId: string;
   tabs: string[];
   on?: string;
   focused: boolean;
@@ -29,6 +33,7 @@ export function StageTabs({
   // Two open files with one name show as much of their folders as tells them apart.
   const labels = tabLabels(tabs);
   const list = useTabInView(on, tabs.join('\n'));
+  const pages = usePageIndexes()(scopeId);
   return (
     <div className={`stage-tabs${focused ? ' focused' : ''}`}>
       <div
@@ -42,6 +47,7 @@ export function StageTabs({
           // A note reads by its name, as in the tree and the location bar.
           const name = file.replace(/\.md$/i, '');
           const current = path === on;
+          const icon = pages?.byPath.get(path.normalize('NFC'))?.icon;
           return (
             <div key={path} className={`stage-tab${current ? ' current' : ''}`}>
               <button
@@ -53,6 +59,7 @@ export function StageTabs({
                 disabled={disabled}
                 onClick={() => onShow(path)}
               >
+                {icon && <PageMark icon={icon} size={13} />}
                 {lead ? (
                   <span className="stage-tab-name">
                     <span>{lead}</span>
