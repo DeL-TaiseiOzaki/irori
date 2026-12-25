@@ -132,8 +132,10 @@
   height: 0;
   overflow: hidden;
 }
+/* Not taken out of the page: a cursor after it, on an empty first line, has to stay. */
 .document-editor .callout-break.callout-bare {
-  display: none;
+  display: inline;
+  font-size: 0;
 }
 @media (prefers-reduced-motion: reduce) {
   .document-editor .fold-toggle svg {
@@ -286,4 +288,32 @@
     background: Mark;
     color: MarkText;
   }
+}
+
+/* The handle beside a block: two buttons in the margin, drawn as quiet icons. */
+.document-editor .milkdown .milkdown-block-handle .operation-item {
+  display: grid;
+  place-items: center;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.document-editor .milkdown .milkdown-block-handle .operation-item:hover {
+  background: var(--color-overlay-hover);
+}
+.document-editor .milkdown .milkdown-block-handle .operation-item svg {
+  fill: none;
+}
+.document-editor .milkdown .milkdown-block-handle[data-show='false'] {
+  visibility: hidden;
+}
+.block-menu-key {
+  color: var(--ink-3);
+  font: 11.5px var(--font-mono);
+}
+.slash-heading {
+  font-weight: 700;
+  font-size: 12px;
 }

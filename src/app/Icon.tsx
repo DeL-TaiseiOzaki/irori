@@ -94,6 +94,13 @@ import {
   Wrench,
   X,
   Zap,
+  Type,
+  List,
+  ListOrdered,
+  ListTodo,
+  Sigma,
+  Smile,
+  GripVertical,
 } from 'lucide-react';
 
 // The application names icons by role. Lucide supplies the drawings, so a new
@@ -145,6 +152,13 @@ const icons = {
   warning: TriangleAlert,
   caution: OctagonAlert,
   quote: Quote,
+  text: Type,
+  bullets: List,
+  numbers: ListOrdered,
+  tasks: ListTodo,
+  math: Sigma,
+  emoji: Smile,
+  grip: GripVertical,
   calendar: Calendar,
   plus: Plus,
   play: Play,

@@ -81,6 +81,10 @@ export function toggleFold(view: EditorView, pos: number) {
   view.dispatch(tr);
 }
 
+/** Shows the block at `pos` open, whatever it says: one just made. */
+export const openFold = (tr: Transaction, pos: number) =>
+  tr.setMeta(key, { pos, folded: false } satisfies Meta);
+
 /** Opens what hides a place, as before it is shown. */
 export function unfoldAt(view: EditorView, at: number) {
   for (const pos of hiding(view.state, at))

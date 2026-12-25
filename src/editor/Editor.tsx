@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState, useImperativeHandle, type Ref } from 'react';
 import { CrepeBuilder } from '@milkdown/crepe/builder';
-import { blockEdit } from '@milkdown/crepe/feature/block-edit';
 import { codeMirror } from '@milkdown/crepe/feature/code-mirror';
 import { codeBlockConfig } from '@milkdown/kit/component/code-block';
-import { blockConfig } from '@milkdown/kit/plugin/block';
+import { block } from '@milkdown/kit/plugin/block';
 import { cursor } from '@milkdown/crepe/feature/cursor';
 import { imageBlock } from '@milkdown/crepe/feature/image-block';
 import { linkTooltip } from '@milkdown/crepe/feature/link-tooltip';
@@ -42,6 +41,9 @@ import { callouts } from './callouts';
 import { toggle } from './toggle';
 import { math } from './math';
 import { highlight, highlightSchema, toggleHighlight } from './highlight';
+import { slashMenu } from './slash-menu';
+import { taskTyping } from './block-commands';
+import { blockKeys, configureHandle } from './block-handle';
 import { noteWriting } from './fidelity';
 import { bringsBack, noHistory, takeSource } from './take-source';
 import { asVersion, takeVersion } from './take-version';
@@ -157,7 +159,7 @@ const sourceHighlight = HighlightStyle.define([
 // each editor instance reads the language current when it is created.
 function editorChrome() {
   return {
-    placeholder: { text: t('本文を入力…', 'Type here…') },
+    placeholder: { text: t('「/」でブロックを追加', 'Type “/” for blocks') },
     toolbar: {
       boldLabel: t('太字', 'Bold'),
       italicLabel: t('斜体', 'Italic'),
@@ -185,35 +187,6 @@ function editorChrome() {
       previewOnlyByDefault: true,
       previewToggleText: (previewOnly: boolean) =>
         previewOnly ? t('編集', 'Edit') : t('図だけ表示', 'Diagram only'),
-    },
-    blockEdit: {
-      // The handle is as wide as the text's left padding (stage.css): it stands there, with
-      // no distance and no other side to turn to.
-      blockHandle: { floatingUIOptions: { middleware: [] } },
-      textGroup: {
-        label: t('テキスト', 'Text'),
-        text: { label: t('本文', 'Text') },
-        h1: { label: t('見出し 1', 'Heading 1') },
-        h2: { label: t('見出し 2', 'Heading 2') },
-        h3: { label: t('見出し 3', 'Heading 3') },
-        h4: { label: t('見出し 4', 'Heading 4') },
-        h5: { label: t('見出し 5', 'Heading 5') },
-        h6: { label: t('見出し 6', 'Heading 6') },
-        quote: { label: t('引用', 'Quote') },
-        divider: { label: t('区切り線', 'Divider') },
-      },
-      listGroup: {
-        label: t('リスト', 'List'),
-        bulletList: { label: t('箇条書き', 'Bullet list') },
-        orderedList: { label: t('番号付き', 'Numbered list') },
-        taskList: { label: t('タスク', 'Task list') },
-      },
-      advancedGroup: {
-        label: t('ブロック', 'Block'),
-        image: { label: t('画像', 'Image') },
-        codeBlock: { label: t('コード', 'Code') },
-        table: { label: t('表', 'Table') },
-      },
     },
   };
 }
@@ -910,6 +883,7 @@ export function Editor({
     element.addEventListener('click', zoom);
     const chrome = editorChrome();
     const emoji = emojiSuggestions();
+    const slash = slashMenu();
     const crepe = new CrepeBuilder({ root: element, defaultValue: encoding.body })
       .addFeature(cursor)
       .addFeature(listItem)
@@ -960,7 +934,6 @@ export function Editor({
       .addFeature(placeholder, chrome.placeholder)
       .addFeature(linkTooltip, chrome.linkTooltip)
       .addFeature(codeMirror, chrome.codeMirror)
-      .addFeature(blockEdit, chrome.blockEdit)
       .addFeature(imageBlock, {
         onUpload: async (file) => {
           try {
@@ -1004,14 +977,7 @@ export function Editor({
         // An edit writes the note as the note already does: lists, dividers,
         // headings, fences and escapes only where Markdown needs them.
         writing.configure(ctx);
-        // A line's end or an inline piece is no block: under the pointer, the handle stands
-        // by the block that holds it, an item's by the item.
-        ctx.update(blockConfig.key, ({ filterNodes }) => ({
-          filterNodes: (pos, node) =>
-            filterNodes(pos, node) &&
-            !node.isInline &&
-            !(node.type.name === 'paragraph' && pos.depth && !pos.index()),
-        }));
+        configureHandle(ctx, slash.open);
         ctx.update(codeBlockConfig.key, (config) => ({
           ...config,
           // Crepe installs basicSetup unconditionally. Move that bundle into a
@@ -1059,12 +1025,17 @@ export function Editor({
       .use(toggle)
       .use(math)
       .use(highlight)
+      .use(block)
+      // Its keys are asked before the lists' and the text's.
+      .use(blockKeys)
+      .use(taskTyping)
       .use(pieceTyping)
       .use($prose(ownUndo))
       .use(lineBreak)
       .use(linkTyping)
       // Before `tabFocus`: the Esc that closes a list is not the one Tab leaves by.
       .use($prose(() => emoji.plugin))
+      .use(slash.plugin)
       .use(tabFocus)
       .config(clipboardOptions)
       .use(preserveBlocks)
