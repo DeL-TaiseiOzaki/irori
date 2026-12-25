@@ -195,12 +195,15 @@ export function HtmlFrame({
   // Taken away for what it did to the window around it, until the person asks for it again.
   const [stopped, setStopped] = useState(false);
   const stop = () => {
+    loaded.current.clear();
     current.current.shown = current.current.next = undefined;
     setShown(undefined);
     setNext(undefined);
     setStopped(true);
   };
   const blanks = useRef(new Set<string>());
+  /** The addresses whose frames have loaded: only those have a process that can end. */
+  const loaded = useRef(new Set<string>());
   const [blank, setBlank] = useState(false);
   const scrolled = useRef({ x: 0, y: 0 });
   const proof = useRef('');
@@ -251,6 +254,7 @@ export function HtmlFrame({
       void host.closeHtmlPreview(slot).catch(() => {});
       current.current.shown = current.current.next = undefined;
       frames.current.clear();
+      loaded.current.clear();
       setShown(undefined);
       setNext(undefined);
       setAsking('');
@@ -348,8 +352,14 @@ export function HtmlFrame({
     () =>
       hostEvents.onEvent((event) => {
         if (event.type !== 'pageEnded') return;
+        // One being drawn again just now is not the one that ended.
         const { shown, next } = current.current;
-        if ([shown, next].some((address) => address && new URL(address).hostname === event.token))
+        if (
+          [shown, next].some(
+            (address) =>
+              address && loaded.current.has(address) && new URL(address).hostname === event.token,
+          )
+        )
           stopping.current();
       }),
     [],
@@ -371,6 +381,8 @@ export function HtmlFrame({
     // irori's script, which answers, is not in one written as XML.
     if (!shown || /\.xhtml$/i.test(path)) return;
     const timer = setInterval(() => {
+      // A window out of sight is slowed as a whole, the page and this count alike.
+      if (document.hidden) return;
       for (const [address, frame] of frames.current) {
         const answer = answers.current.get(address) ?? { begun: false, missed: 0 };
         answers.current.set(address, answer);
@@ -457,7 +469,10 @@ export function HtmlFrame({
               scrolling={shape === 'still' ? 'no' : undefined}
               referrerPolicy="no-referrer"
               style={shape === 'still' ? { transform: `scale(${scale})` } : undefined}
-              onLoad={() => reveal(address)}
+              onLoad={() => {
+                loaded.current.add(address);
+                reveal(address);
+              }}
             />
           ),
       )}
