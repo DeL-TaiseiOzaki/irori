@@ -159,7 +159,7 @@ const sourceHighlight = HighlightStyle.define([
 // each editor instance reads the language current when it is created.
 function editorChrome() {
   return {
-    placeholder: { text: t('「/」でブロックを追加', 'Type “/” for blocks') },
+    placeholder: { text: t('/ でブロックを追加', 'Type / for blocks') },
     toolbar: {
       boldLabel: t('太字', 'Bold'),
       italicLabel: t('斜体', 'Italic'),

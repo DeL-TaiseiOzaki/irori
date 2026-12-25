@@ -317,3 +317,25 @@
   font-weight: 700;
   font-size: 12px;
 }
+
+.document-editor .callout-space {
+  font-size: 0;
+}
+
+/* A task done is read as done. */
+.document-editor
+  .milkdown
+  .milkdown-list-item-block
+  li:has(> .label-wrapper .checked)
+  > .children
+  > .content-dom
+  > p:first-child {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+
+/* A table's header row: a quiet ground, its words at the column's side. */
+.document-editor .milkdown .milkdown-table-block th {
+  background: var(--stage-2);
+  text-align: left;
+}

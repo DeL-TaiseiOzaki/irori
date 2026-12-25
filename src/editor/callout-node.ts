@@ -17,6 +17,8 @@ export interface Callout {
   broken: boolean;
   /** Where the cursor begins: in the title, or with none in the text. */
   start: number;
+  /** The space written between the marker and a title, which the page does not show. */
+  space: number;
 }
 
 /** The callout the block at `pos` is, if it is one. */
@@ -39,9 +41,11 @@ export function calloutAt(node: Node, pos: number): Callout | undefined {
       broken = true;
     } else titled ||= !child.isText || !!child.text!.trim();
   });
+  const title = titled ? paragraph!.maybeChild(1) : null;
+  const space = title?.isText ? title.text!.length - title.text!.trimStart().length : 0;
   const start =
     titled || (!broken && node.childCount === 1)
-      ? content + 1
+      ? content + 1 + space
       : broken
         ? titleEnd + 1
         : content + paragraph!.content.size + 2;
@@ -53,5 +57,6 @@ export function calloutAt(node: Node, pos: number): Callout | undefined {
     titleEnd,
     broken,
     start,
+    space,
   };
 }

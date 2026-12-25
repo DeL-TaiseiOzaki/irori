@@ -56,7 +56,8 @@ test('A quote that opens with a marker is a callout, with or without a title', (
     kind: 'warning',
     fold: '-',
     titled: true,
-    start: 3,
+    // Past the space written before the title, which the page does not show.
+    start: 4,
   });
   assert.equal(calloutAt(quote(paragraph(piece('[[note]]'))), 0), undefined);
   assert.equal(calloutAt(quote(paragraph(text('[!NOTE] typed'))), 0), undefined);
