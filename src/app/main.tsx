@@ -3094,6 +3094,7 @@ function App() {
   function organize<T>(operation: () => Promise<T>, adding = false) {
     const waits = changes.current++ > 0 ? 1 : 0;
     setChangesWaiting((count) => count + waits);
+    if (waits) setStatus('');
     const turn = organized.current.then(() => {
       setChangesWaiting((count) => count - waits);
       return organizeNow(operation, adding);
@@ -6066,10 +6067,12 @@ function App() {
         space={iroriShown ? undefined : active}
         git={iroriShown ? undefined : gitRead.data}
         board={board}
+        // What was said since shows first: the result of the change before it, or a save.
         status={
-          changesWaiting
+          status ||
+          (changesWaiting
             ? t('前の変更が終わるのを待っています…', 'Waiting for the change before it…')
-            : status
+            : '')
         }
         onAi={act.showAi}
       />
