@@ -2660,7 +2660,12 @@ export class AgentService {
         );
       // Without it the end lists nothing; the run goes on either way.
       await this.watch(run).catch(() => {});
-      record = await this.knowledge.begin(run.id, input);
+      // A hand-off's and a routine's prompts carry irori's words: their task names them.
+      record = await this.knowledge.begin(
+        run.id,
+        input,
+        run.step?.notice ?? run.title ?? conversationTitle(input.prompt),
+      );
       if (record.sources.length)
         promptParts.push(
           selectedSources(

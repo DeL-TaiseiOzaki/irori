@@ -22,15 +22,21 @@ async function fixture(t: any) {
 test('Run/source identities retain exact historical bytes, separate copies and explicit artifact provenance', async (t) => {
   const { files, root, space, note, store } = await fixture(t);
   const runId = randomUUID();
-  const run = await store.begin(runId, {
-    scopeId: space.scopeId,
-    agent: 'codex',
-    prompt: 'fixture',
-    notePath: note.path,
-    sources: [note],
-  });
+  const run = await store.begin(
+    runId,
+    {
+      scopeId: space.scopeId,
+      agent: 'codex',
+      prompt: 'fixture',
+      notePath: note.path,
+      sources: [note],
+    },
+    'fixture',
+  );
   assert.equal(run.sources.length, 1);
   await store.finish(run, 'completed');
+  // A record says what the run was asked; one written without it still reads.
+  assert.equal((await store.history(space.scopeId)).runs[0].request, 'fixture');
   await files.save({ ...note, text: 'A later observed version\n' });
   const current = await store.capture(note);
   assert.equal(current.id, run.sources[0].id);

@@ -401,8 +401,11 @@ button.home-row:hover {
   background: var(--attn-wash);
   color: var(--attn-ink);
 }
-.home-run-agent {
-  flex: none;
+.home-run-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-weight: 500;
 }
 .home-run-date {

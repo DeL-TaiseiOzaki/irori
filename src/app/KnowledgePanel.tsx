@@ -88,7 +88,7 @@ export function KnowledgePanel({
   );
   const visibleRuns = history.runs.filter(
     (run) =>
-      matches(run.id, run.agent, agentNames[run.agent]) ||
+      matches(run.id, run.agent, agentNames[run.agent], run.request ?? '') ||
       run.sources.some(matchesSource) ||
       visibleArtifacts.some((item) => item.runId === run.id),
   );
@@ -160,6 +160,11 @@ export function KnowledgePanel({
             {visibleRuns.map((run) => (
               <details key={run.id} id={`run-${run.id}`}>
                 <summary>
+                  {run.request && (
+                    <>
+                      <b>{run.request}</b> ·{' '}
+                    </>
+                  )}
                   {new Date(run.createdAt).toLocaleString(displayLocale())} ·{' '}
                   {agentNames[run.agent]} ·{' '}
                   {run.outcome

@@ -286,5 +286,7 @@ test(
       record.changes,
       changes.map(({ diff: _, ...change }) => change),
     );
+    // It is named by what the run was asked.
+    assert.equal(record.request, 'make fixture');
   },
 );

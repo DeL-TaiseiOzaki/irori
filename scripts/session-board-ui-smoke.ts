@@ -204,6 +204,17 @@ try {
   ).toHaveCount(1);
   await expect(card(page, '最初の話題')).toHaveClass(/current/);
 
+  // A follow-up leaves the card's name and says under it what was asked since.
+  await send(page, '続きの依頼\nrun: sleep 2');
+  const asked = card(page, '最初の話題').locator('.session-card-request');
+  await expect(asked).toHaveText('続きの依頼\nrun: sleep 2');
+  await expect(card(page, '最初の話題').locator('.session-card-title')).toHaveText('最初の話題');
+  await expect(card(page, '最初の話題')).toHaveAccessibleName(/^最初の話題 · 続きの依頼/);
+  await page.screenshot({ path: 'test-results/irori-session-board-follow-up.png' });
+  await expect(panel(page).getByRole('button', { name: '停止', exact: true })).toHaveCount(0, {
+    timeout: 20000,
+  });
+
   // Stopping the second run ends its sub-agent with it.
   await card(page, '二つ目 subagent hold').click();
   await panel(page).getByLabel('エージェントへの指示').fill('queued follow-up');

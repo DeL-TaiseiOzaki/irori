@@ -29,6 +29,8 @@ export const runRecord = z.object({
   agent: z.enum(agentIds),
   createdAt: z.iso.datetime(),
   sources: z.array(sourceVersion).max(21),
+  /** What the run was asked, by its first line (ADR 105). Earlier records have none. */
+  request: z.string().max(2000).optional(),
 });
 export type RunRecord = z.infer<typeof runRecord> & {
   outcome?: RunOutcome;

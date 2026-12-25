@@ -378,7 +378,9 @@ export function BrainHome({
             {runs.map((run) => (
               <button key={run.id} className="home-row" onClick={onMaterials}>
                 <Icon name="agent" size={15} className="home-row-icon agent" />
-                <span className="home-run-agent">{agentNames[run.agent]}</span>
+                <span className="home-run-name" title={agentNames[run.agent]}>
+                  {run.request ?? agentNames[run.agent]}
+                </span>
                 <span className="mono home-run-date">{shortWhen(run.createdAt)}</span>
                 <span className="home-card-space" />
                 <span

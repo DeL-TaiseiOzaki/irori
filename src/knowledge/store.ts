@@ -138,7 +138,7 @@ export class KnowledgeStore {
       return { ...ref, id, hash: digest, size: bytes.length, capturedAt: new Date().toISOString() };
     });
   }
-  async begin(id: string, input: StartRun) {
+  async begin(id: string, input: StartRun, request?: string) {
     const references = [
       ...(input.sources ?? []),
       ...(input.notePath ? [{ scopeId: input.scopeId, path: input.notePath }] : []),
@@ -157,6 +157,7 @@ export class KnowledgeStore {
       agent: input.agent,
       createdAt: new Date().toISOString(),
       sources,
+      request,
     });
     await this.immutable(path.join(this.directory, 'runs', input.scopeId, `${id}.json`), record);
     return record;
