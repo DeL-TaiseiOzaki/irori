@@ -43,6 +43,7 @@ import { linkTyping } from './link-typing';
 import { tabFocus } from './tab-focus';
 import { markdownWriter } from './markdown-writing';
 import { literalEditing, literalView } from './literal-view';
+import { emojiSuggestions } from './emoji-suggest';
 
 type MermaidApply = Parameters<typeof mermaidPreview>[1];
 
@@ -894,6 +895,7 @@ export function Editor({
     element.addEventListener('click', followLink, true);
     element.addEventListener('click', zoom);
     const chrome = editorChrome();
+    const emoji = emojiSuggestions();
     const crepe = new CrepeBuilder({ root: element, defaultValue: encoding.body })
       .addFeature(cursor)
       .addFeature(listItem)
@@ -1024,6 +1026,8 @@ export function Editor({
       .use($prose(ownUndo))
       .use(lineBreak)
       .use(linkTyping)
+      // Before `tabFocus`: the Esc that closes a list is not the one Tab leaves by.
+      .use($prose(() => emoji.plugin))
       .use(tabFocus)
       .config(clipboardOptions)
       .use(calloutView)
