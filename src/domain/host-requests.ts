@@ -424,6 +424,16 @@ export const hostArguments = {
       })
       .strict(),
   ]),
+  shownFile: z.tuple([
+    z
+      .object({
+        path: path.min(1),
+        from: id.optional(),
+        workspaceId: id.optional(),
+        read: z.boolean().optional(),
+      })
+      .strict(),
+  ]),
   yourAi: z.tuple([]),
   createYourAi: z.tuple([]),
   addYourAiSkills: z.tuple([]),

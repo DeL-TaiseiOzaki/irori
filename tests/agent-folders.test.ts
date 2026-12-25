@@ -197,3 +197,38 @@ test("a path in a reply is found where its writer works, then in the workspace's
     ],
   );
 });
+
+test('a file a reply shows unasked is looked for only where no login is needed (ADR 105)', async (t) => {
+  const { you } = await device(t);
+  const { id } = await you.load();
+  const asked: string[] = [];
+  let connected = false;
+  const paths = new AgentPaths({
+    files: { list: () => [], resolve: async () => '', cloud: { linkedFolders: () => [] } },
+    you,
+    workspaces: async () => [],
+    remote: {
+      list: () => [
+        {
+          scopeId: 'far',
+          name: 'Far',
+          root: '/srv/far',
+          host: { id: 'box', name: 'Box' },
+        } as never,
+      ],
+      connected: () => connected,
+      locateAgentPath: async (_scope, written) => (asked.push(written), ['out/a.png']),
+    },
+  });
+  const waiting = { state: 'waiting', hostId: 'box' };
+  assert.deepEqual(await paths.shown({ path: 'out/a.png', from: 'far' }), waiting);
+  assert.deepEqual(await paths.shown({ path: '/srv/far/out/a.png', from: id }), waiting);
+  assert.deepEqual(asked, [], 'nothing was asked of a host that is not connected');
+  connected = true;
+  assert.deepEqual(await paths.shown({ path: 'out/a.png', from: 'far' }), {
+    state: 'found',
+    scopeId: 'far',
+    path: 'out/a.png',
+  });
+  assert.deepEqual(await paths.shown({ path: 'nowhere.png' }), { state: 'none' });
+});

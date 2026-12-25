@@ -1590,6 +1590,11 @@
   box-shadow: none;
   cursor: zoom-in;
 }
+/* One waiting for its host is as wide as the picture will be, and connects on a press. */
+.agent-panel .reply-image > button:has(> .reply-image-wait) {
+  width: 100%;
+  cursor: pointer;
+}
 .reply-image img {
   display: block;
   max-width: 100%;

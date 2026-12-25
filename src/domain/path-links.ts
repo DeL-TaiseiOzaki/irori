@@ -25,6 +25,16 @@ export interface PathRoot {
   host?: { id: string; name: string };
 }
 /** A path from an agent's reply, to be found on the device holding the file (ADR 044, 061). */
+/**
+ * What a reply shows of a file without a press (ADR 105): the one file a path means, with
+ * its bytes when they were asked for, found without ever starting a login. `waiting` is a
+ * file of an SSH host that is not connected.
+ */
+export type ShownFile =
+  | { state: 'found'; scopeId: string; path: string; bytes?: Uint8Array }
+  | { state: 'waiting'; hostId: string }
+  | { state: 'none' };
+
 export interface AgentPathQuery {
   /** As written, line and column taken off. */
   path: string;

@@ -6,6 +6,7 @@ import {
   writtenPath,
   type PathRoot,
   type PathTarget,
+  type ShownFile,
   type WrittenPath,
 } from '../domain/path-links';
 
@@ -43,6 +44,8 @@ export interface PathLinkTarget {
   find: (from?: string) => Promise<PathTarget[]>;
   /** Looking for it may reach an SSH host, which only a press of the person's does. */
   far: boolean;
+  /** The one file, for showing it unasked, with its bytes on `read`: no login is started. */
+  shown: (read: boolean) => Promise<ShownFile>;
   /** When a relayed path doesn't say which SSH host, the person can choose. */
   searchIn: () => PathRoot[];
   open: (target: PathTarget) => void;
@@ -88,6 +91,13 @@ export function usePathTarget(
       if (named.length === 1) return []; // The host already checked this one.
       return named.length || absolute ? named : hosts;
     },
+    shown: (read) =>
+      window.irori.shownFile({
+        path: written.path,
+        ...(base && { from: base }),
+        ...(opener.workspaceId && { workspaceId: opener.workspaceId }),
+        ...(read && { read }),
+      }),
     find: async (from = base) =>
       (
         await window.irori.locateAgentPath({

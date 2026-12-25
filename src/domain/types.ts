@@ -1226,6 +1226,13 @@ export interface HostAPI {
   locateAgentPath(
     query: import('./path-links').AgentPathQuery,
   ): Promise<import('./path-links').PathTarget[]>;
+  /**
+   * The one file a reply's picture or page means, with its bytes on `read`. A vault on an
+   * SSH host that is not connected answers `waiting`: nothing here starts a login.
+   */
+  shownFile(
+    query: import('./path-links').AgentPathQuery & { read?: boolean },
+  ): Promise<import('./path-links').ShownFile>;
   /** Your AI's folder and whether it is set up; its runs use `id` as their scope. */
   yourAi(): Promise<import('./you').YourAi>;
   /** Writes the starter into an absent or empty folder; never over existing files. */

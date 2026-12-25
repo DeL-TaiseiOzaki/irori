@@ -1,6 +1,7 @@
 import { _electron as electron, expect, type Page } from '@playwright/test';
 import {
   chmod,
+  copyFile,
   mkdtemp,
   mkdir,
   readFile,
@@ -516,6 +517,16 @@ try {
   // A relative path from the remote agent opens through that vault's connection.
   await column.locator('.path-link').filter({ hasText: 'Labels' }).click();
   await expect(editor).toContainText('Kept on the host beside the vault.');
+  // A picture its reply links alone is read from the host and drawn (ADR 105).
+  await copyFile(path.resolve('tests/fixtures/viewers/picture.png'), path.join(notes, 'shot.png'));
+  await column.getByLabel('エージェントへの指示').fill("run: echo '[shot](shot.png)'");
+  await column.getByRole('button', { name: '送信', exact: true }).click();
+  await expect(column.locator('.reply-image img')).toHaveJSProperty('naturalWidth', 120, {
+    timeout: 30_000,
+  });
+  await expect(column.getByRole('button', { name: '停止', exact: true })).toHaveCount(0, {
+    timeout: 30_000,
+  });
   // The conversation is listed from its host.
   await column.getByRole('button', { name: '履歴', exact: true }).click();
   await expect(column.locator('.history-row')).toHaveCount(1);
@@ -598,7 +609,7 @@ try {
   await island
     .getByLabel('irori agent への指示')
     .fill(
-      `run: echo '[Remote file](${pathToFileURL(welcomeFile).href}#L3) [Labels](contents/datasets/labels.md) [Data](notes/data.bin)'`,
+      `run: echo '[Remote file](${pathToFileURL(welcomeFile).href}#L3) [Labels](contents/datasets/labels.md) [Data](notes/data.bin)' && printf '\\n![shot](<%s>)\\n' '${path.join(notes, 'shot.png')}'`,
     );
   await island.getByRole('button', { name: '送信', exact: true }).click();
   await island.locator('.path-link').filter({ hasText: 'Remote file' }).click();
@@ -613,6 +624,8 @@ try {
   await expect
     .poll(() => readFile(path.join(downloads, 'data.bin'), 'utf8').catch(() => ''))
     .toBe('remote data');
+  // The irori agent's picture names its vault by where it is on the host.
+  await expect(island.locator('.reply-image img')).toHaveJSProperty('naturalWidth', 120);
 } catch (error) {
   await (await app.firstWindow()).screenshot({ path: 'test-results/remote-hosts-failure.png' });
   throw error;
@@ -650,6 +663,18 @@ try {
   await expect(column.getByText('読み込めないスキル')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/remote-hosts-offline.png' });
   await expect(banner(page)).toHaveCount(0);
+  // The irori agent's picture of a file on the host waits for it, as a quiet frame that
+  // starts no login (ADR 105).
+  await rail(page).getByRole('button', { name: 'irori mode', exact: true }).click();
+  const island = page.getByRole('complementary', { name: 'irori agent', exact: true });
+  const waiting = island.locator('.reply-image');
+  await expect(waiting.getByRole('button')).toHaveAttribute('title', /接続して表示/);
+  await expect(waiting.locator('img')).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/remote-hosts-picture-waiting.png' });
+  await rail(page)
+    .getByRole('button', { name: /^Remote notes/ })
+    .click();
   await rm(down);
   await offline.getByRole('button', { name: '接続', exact: true }).click();
   await expect(

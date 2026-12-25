@@ -1665,6 +1665,7 @@ app
       | 'dragTab'
       | 'showMenu'
       | 'pasteText'
+      | 'shownFile'
       | 'htmlPreview'
       | 'htmlPreviewWrote'
       | 'closeHtmlPreview'
@@ -2081,6 +2082,15 @@ app
           Menu.getApplicationMenu()?.popup({ window, x, y });
         },
         pasteText: () => window.webContents.paste(),
+        // A picture or page a reply shows unasked (ADR 105): no login is started for it.
+        shownFile: async ({ read, ...query }) => {
+          const found = await agentPaths.shown(query);
+          if (found.state !== 'found' || !read) return found;
+          // The host was connected when the file was found; the read goes right after.
+          if (remote.has(found.scopeId) && !remote.connected(found.scopeId))
+            return { state: 'none' };
+          return { ...found, bytes: await own.viewerBytes(found.scopeId, found.path) };
+        },
         htmlPreview: async (scopeId, file, text, slot) =>
           htmlPreviews.show(
             id,
