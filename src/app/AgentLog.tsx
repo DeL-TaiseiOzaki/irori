@@ -455,6 +455,16 @@ const Step = memo(function Step({
   const kept = (result ?? event).attachments;
   // A call still running has not seen its picture yet.
   const file = kept || pending ? undefined : pictureFile(view);
+  // A picture is named by its step's words; a tool of an MCP server by the server and tool.
+  const words = [
+    view.verb.replace(
+      /^mcp__(.+?)__(.+)$/,
+      (_, server, tool) => `${server}: ${tool.replaceAll('_', ' ')}`,
+    ),
+    target,
+  ]
+    .filter(Boolean)
+    .join(' ');
   const exit =
     view.exitCode === undefined
       ? ''
@@ -492,9 +502,9 @@ const Step = memo(function Step({
         )}
       </details>
       {kept && (
-        <KeptPictures attachments={kept} scopeId={event.scopeId} name={view.target || view.verb} />
+        <KeptPictures attachments={kept} scopeId={event.scopeId} name={words} run={event.runId} />
       )}
-      {file && <FilePicture path={file} />}
+      {file && <FilePicture path={file} name={words} run={event.runId} />}
     </>
   );
 });
