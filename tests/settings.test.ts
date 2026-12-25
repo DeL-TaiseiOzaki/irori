@@ -41,6 +41,7 @@ const defaults = {
   routineRuntimes: [],
   windowItems: {},
   setupDone: false,
+  lastWorkspace: '',
   webTabs: [],
   columnOrder: [],
 };

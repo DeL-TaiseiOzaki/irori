@@ -419,6 +419,9 @@ try {
   const away = page.locator('.start-workspace').filter({ hasText: 'Away' });
   await expect(away.locator('.start-missing')).toHaveText('1 件は利用できません');
   await expect(away.locator('.start-missing')).toHaveAttribute('title', 'Research');
+  // The one opened last is marked, in its place in the list, not the first or the newest.
+  await expect(page.locator('.start-workspace strong')).toHaveText(['Lab', 'Away']);
+  await expect(page.locator('.workspace-card[aria-current]')).toContainText('Lab');
   await away.getByRole('button', { name: 'Away を編集', exact: true }).click();
   const missing = page.locator('.start-chip.unavailable');
   await expect(missing).toContainText('Research');

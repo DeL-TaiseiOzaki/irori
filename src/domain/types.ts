@@ -597,6 +597,8 @@ export interface DeviceSettings {
    * until then a start screen with no vault and no workspace shows it.
    */
   setupDone: boolean;
+  /** The workspace brought on show last, which the start screen marks (ADR 107). */
+  lastWorkspace: string;
   /** The web pages open when this device last changed them (ADR 100), to open again. */
   webTabs: import('./web-pages').KeptWebTab[];
   /** The order the person gave the window's columns (ADR 102); empty is the default one. */

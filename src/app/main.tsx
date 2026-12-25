@@ -134,6 +134,7 @@ import {
   currentWindowItems,
   currentYourAi,
   keepLanes,
+  keepLastWorkspace,
   resetKeptLanes,
   loadDeviceSettings,
   watchDeviceSettings,
@@ -2902,6 +2903,7 @@ function App() {
     const tabKey = before?.key ?? key ?? crypto.randomUUID();
     if (gitBusy || movingTabs.includes(tabKey)) return;
     profile = profileOf(profile);
+    keepLastWorkspace(profile.id);
     // The tab on show remembers where it was left.
     if (shownTab && workspaceTabs.some((tab) => tab.key === shownTab))
       tabViews.current[shownTab] = placeOnShow();

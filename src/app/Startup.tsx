@@ -40,7 +40,7 @@ import { useFreeFolder } from './useFreeFolder';
 import { vaultFolderName } from '../domain/setup';
 import { CloneBranch, cloneBranchProblem } from './CloneBranch';
 import { useFieldProblems } from './FieldProblem';
-import { chooseSetupDone, currentSetupDone } from './device-settings';
+import { chooseSetupDone, currentLastWorkspace, currentSetupDone } from './device-settings';
 import { freeName } from '../domain/workspace-names';
 import {
   githubCloneURL,
@@ -703,6 +703,9 @@ export function Startup({
   const unavailable = profiles
     .find((profile) => profile.id === editing)
     ?.scopeIds.filter((id) => !spaces.some((space) => space.scopeId === id));
+  // The workspace opened last is the one marked; the list keeps its order (ADR 107).
+  const last =
+    profiles.find((profile) => profile.id === currentLastWorkspace())?.id ?? profiles[0]?.id;
   // A first launch has nothing to open or combine: adding a vault comes first.
   const firstRun = !spaces.length && !profiles.length;
   // A vault added while vaults are being combined joins them; otherwise it opens.
@@ -796,9 +799,11 @@ export function Startup({
                     key={profile.id}
                     className="start-workspace"
                     data-editing={editing === profile.id || undefined}
+                    data-last={last === profile.id || undefined}
                   >
                     <button
                       className="workspace-card"
+                      aria-current={last === profile.id || undefined}
                       disabled={busy}
                       onClick={() => onOpen(profile)}
                     >

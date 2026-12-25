@@ -219,7 +219,7 @@
 .start .workspace-card:hover:not(:disabled) .start-open {
   color: var(--tx);
 }
-.start-workspace:first-child .start-open {
+.start-workspace[data-last] .start-open {
   background: var(--solid);
   color: var(--on-solid);
 }
