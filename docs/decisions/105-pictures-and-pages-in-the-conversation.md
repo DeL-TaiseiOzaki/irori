@@ -44,7 +44,9 @@ paths, and a page that took a library from a CDN drew as half a page.
    it differs. A run record is named by its own request. A message keeps the
    note and references it was about, and history finds conversations by them.
 8. **Agents are told** (`prompts/reply.ts`) that a linked `.html` file shows as
-   a page.
+   a page, and that a page to keep goes with the run's deliverables, beside the
+   notes it is about: a link into the session work folder fails irori's check of
+   a report.
 
 ## Consequences
 
