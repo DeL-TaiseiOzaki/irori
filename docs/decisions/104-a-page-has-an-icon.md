@@ -25,8 +25,9 @@ with a choice even when it touched other lines.
    button keeps it. This revises [052](052-stage-columns.md) D1.
 5. **Links between pages stay relative Markdown links** ([015](015-page-properties.md)
    D3). `[[` and the toolbar's link box pick a page by title or file name and
-   write one with its title as text. A link to nothing is drawn as such and
-   offers to make the note.
+   write one with its title as text; their last row is a page to be, named by the
+   words typed. A link to nothing is drawn as such and offers to make the note. A
+   wiki link already in a file opens and offers the same.
 6. **Changes that do not touch are joined.** When the file changes while words
    are unsaved and the two changed different lines, both are kept and saved
    without a word; undo takes back only one's own. The conflict bar shows for

@@ -28,9 +28,12 @@ opening a note must change none of its bytes.
 5. **The block handle is irori's own**: `+` opens the `/` list, the grip drags or
    opens Turn into, Duplicate, Move up, Move down and Delete. `Alt+↑/↓`,
    `Ctrl/⌘+D` and `Ctrl/⌘+/` do the same from the keyboard.
-6. **A selected block wears one soft wash.** A web page, which a wash cannot lie
+6. **Writing goes on below a block just added**, and words never take the place of
+   a selected block; only deleting it does. A dragged block never lands in a
+   table, which it would cut in two.
+7. **A selected block wears one soft wash.** A web page, which a wash cannot lie
    over, wears a ring.
-7. **A web page in a note is the page**, drawn by the frame replies use (no
+8. **A web page in a note is the page**, drawn by the frame replies use (no
    network, the vault's files only), with Open on the stage and Full window on
    hover and focus. A pasted or dropped `.html` file is kept in `_assets/` named
    by its bytes, as a picture is, and moves with its note. It is not edited from

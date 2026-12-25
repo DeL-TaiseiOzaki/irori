@@ -114,6 +114,8 @@ import '@milkdown/crepe/theme/frame.css';
 import './suggest.css';
 import './blocks.css';
 import './page-links.css';
+import { shortcut } from '../app/shortcuts';
+import { dropLineIn } from './drop-line';
 import { linkBox, missingPages, pagePicker } from './page-links';
 // CodeMirror ships a light-only default theme. Expressing the source editor in
 // design tokens instead lets one definition follow the document theme, so the
@@ -901,22 +903,24 @@ export function Editor({
     });
     const followLink = (event: MouseEvent) => {
       if (event.button !== 0 || !follow.current) return;
-      const anchor = (event.target as Element | null)?.closest?.('a[href]');
+      const anchor = (event.target as Element | null)?.closest?.(
+        'a[href], .wiki-link[data-irori-inline]',
+      );
       if (!anchor) return;
       const modified = event.metaKey || event.ctrlKey;
       if (modified) {
         event.preventDefault();
         event.stopPropagation();
       }
-      const href = anchor.getAttribute('href') ?? '';
+      const href = anchor.getAttribute('href') ?? undefined;
+      const wiki = (anchor as HTMLElement).dataset.iroriInline;
       // Where nothing is, a press offers to make it.
-      const offered = crepe.editor.action((ctx) => {
+      crepe.editor.action((ctx) => {
         const view = ctx.get(editorViewCtx);
-        return (
-          view.dom.contains(anchor) && missing.offer(view, view.posAtDOM(anchor, 0), href, false)
-        );
+        if (view.dom.contains(anchor))
+          missing.press(view, view.posAtDOM(anchor, 0), { href, wiki }, modified);
+        else if (modified && href !== undefined) follow.current?.(href);
       });
-      if (modified && !offered) follow.current(href);
     };
     // A click on a note's image shows it whole over the page; the click still
     // selects the image, so it can be deleted once the view is closed.
@@ -974,6 +978,7 @@ export function Editor({
           builder.getGroup('formatting').addItem('highlight', {
             icon: highlightIcon,
             label: t('ハイライト', 'Highlight'),
+            shortcut: shortcut('Shift+H'),
             ariaKeyshortcuts: navigator.platform.startsWith('Mac')
               ? 'Meta+Shift+H'
               : 'Control+Shift+H',
@@ -1035,6 +1040,7 @@ export function Editor({
         blockCaptionPlaceholderText: t('キャプション', 'Caption'),
         blockConfirmButton: t('追加', 'Add'),
       });
+    dropLineIn(crepe.editor);
     crepe.editor
       .config(linkBox(() => mentioned.current))
       .config((ctx) => {

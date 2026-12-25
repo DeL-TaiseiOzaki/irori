@@ -1,5 +1,11 @@
 import { Fragment, type Node, type ResolvedPos, type Schema } from '@milkdown/kit/prose/model';
-import { Selection, TextSelection, type Transaction } from '@milkdown/kit/prose/state';
+import {
+  NodeSelection,
+  Selection,
+  TextSelection,
+  type EditorState,
+  type Transaction,
+} from '@milkdown/kit/prose/state';
 import { canJoin } from '@milkdown/kit/prose/transform';
 import { InputRule } from '@milkdown/kit/prose/inputrules';
 import { $inputRule } from '@milkdown/kit/utils';
@@ -283,15 +289,61 @@ export function insertBlock(tr: Transaction, node: Node, into: boolean) {
     tr.insert(at, node);
   }
   const inserted = findFrom(tr, at, node);
-  const end = inserted + node.nodeSize;
   if (into && !node.isLeaf && !node.isAtom) tr.setSelection(textAt(tr, inserted));
   else {
-    // A block with no place to type in: the cursor goes on below it, to a new empty
-    // line where the note ends there. (One between two blocks would be saved.)
-    if (!tr.doc.resolve(end).nodeAfter) tr.insert(end, tr.doc.type.schema.nodes.paragraph.create());
-    tr.setSelection(textAt(tr, end));
+    // Code would take the cursor into itself.
+    if (node.type.spec.code) tr.setSelection(textAt(tr, inserted + node.nodeSize));
+    else goOn(tr, inserted);
   }
   return tr;
+}
+
+const blank = (node: Node | null) => node?.type.name === 'paragraph' && !node.content.size;
+
+/**
+ * Leaves the cursor where the note goes on after the block at `pos`: on the empty line
+ * below it, or on a new one where the note ends there. Between two blocks such a line
+ * would be saved, so there the block is selected, and the next words make the line.
+ */
+export function goOn(tr: Transaction, pos: number) {
+  const end = pos + tr.doc.nodeAt(pos)!.nodeSize;
+  const $end = tr.doc.resolve(end);
+  if (!$end.nodeAfter && !$end.depth) tr.insert(end, tr.doc.type.schema.nodes.paragraph.create());
+  return tr.setSelection(
+    blank(tr.doc.resolve(end).nodeAfter)
+      ? TextSelection.create(tr.doc, end + 1)
+      : NodeSelection.create(tr.doc, pos),
+  );
+}
+
+/** Puts the cursor on an empty line below the block at `pos`: a new item in a list. */
+export function lineBelow(tr: Transaction, pos: number) {
+  const node = tr.doc.nodeAt(pos)!;
+  if (blank(node)) return tr.setSelection(TextSelection.create(tr.doc, pos + 1));
+  const at = pos + node.nodeSize;
+  const paragraph = tr.doc.type.schema.nodes.paragraph.create();
+  const item = node.type.name === 'list_item';
+  if (!blank(tr.doc.resolve(at).nodeAfter))
+    tr.insert(
+      at,
+      item
+        ? node.type.create(
+            { ...node.attrs, checked: node.attrs.checked === null ? null : false },
+            paragraph,
+          )
+        : paragraph,
+    );
+  return tr.setSelection(TextSelection.create(tr.doc, at + (item ? 2 : 1))).scrollIntoView();
+}
+
+/** Words never take the place of a selected block; deleting it does. They go below it. */
+export function writeBelow({ selection, tr }: EditorState) {
+  if (!(selection instanceof NodeSelection) || !selection.node.isBlock) return undefined;
+  const { $to, node } = selection;
+  const line = node.type.name === 'list_item' ? node.type : tr.doc.type.schema.nodes.paragraph;
+  return $to.parent.canReplaceWith($to.index(), $to.index(), line)
+    ? lineBelow(tr, selection.from)
+    : undefined;
 }
 
 /** Where `node` stands, at or just after `from`: an item left its list around it. */

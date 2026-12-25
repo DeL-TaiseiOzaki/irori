@@ -3,7 +3,8 @@
   width: min(360px, calc(100vw - 16px));
 }
 /* The selection toolbar stands aside while its link is being chosen. */
-.document-editor:has(.link-box) .milkdown-toolbar {
+.document-editor:has(.link-box) .milkdown-toolbar,
+.document-editor:has(.link-offer) .milkdown-link-preview {
   display: none;
 }
 /* The link box and the offer of a missing page (page-links.tsx), cards as the list at
@@ -44,6 +45,7 @@
 }
 /* A link to a page that is not there. */
 .document-editor .milkdown .ProseMirror a:has(.link-missing),
+.document-editor .milkdown .ProseMirror .wiki-link.link-missing,
 .document-editor .milkdown .ProseMirror .link-missing a {
   color: var(--ink-3);
   text-decoration: underline dashed var(--ink-3);

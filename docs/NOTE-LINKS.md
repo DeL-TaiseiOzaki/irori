@@ -175,7 +175,8 @@ below. A description containing Markdown stays as written.
 ## Limits
 
 Source view does not follow links; the gesture works in the rich editor. A
-heading is not scrolled to. Wiki links are neither marked nor offered. Links
+heading is not scrolled to. A wiki link opens, and offers to make its page, like
+a Markdown one, but the page list writes Markdown links only. Links
 into `contents/` and into another registered KB are refused rather than routed.
 A formatted label is not selected; the notice names its line. The case probe
 reads the note's own folder, so a KB spanning volumes of both kinds answers for

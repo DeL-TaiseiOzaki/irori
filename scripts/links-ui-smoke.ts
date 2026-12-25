@@ -264,8 +264,9 @@ try {
   await page.keyboard.press('End');
   await page.keyboard.type(' [[到');
   const pages = page.getByRole('listbox', { name: 'ページ' });
-  await expect(pages.getByRole('option')).toHaveCount(1);
-  await expect(pages.getByRole('option')).toHaveAccessibleName('到着');
+  // The page of that name, and one to be named so.
+  await expect(pages.getByRole('option')).toHaveCount(2);
+  await expect(pages.getByRole('option').first()).toHaveAccessibleName('到着');
   await page.keyboard.press('Enter');
   await expect(pages).toHaveCount(0);
   await page.keyboard.type(' next');
@@ -289,6 +290,18 @@ try {
   await expect
     .poll(() => readFile(typing, 'utf8'), { timeout: 10000 })
     .toContain('First paragraph [plain](wiki/deep.md) text here.\n');
+
+  // The list's last row links to a page to be. A wiki link in a file offers it as well.
+  await editor.getByText('item one').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' [[later');
+  await expect(pages.getByRole('option')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type(' and [[wiki/deep]]');
+  await expect(editor.locator('.link-missing').last()).toHaveText('later');
+  await expect
+    .poll(() => readFile(typing, 'utf8'), { timeout: 10000 })
+    .toContain(' [later](later.md) and [[wiki/deep]]\n');
 
   // A press on a link to nothing offers the page, which is made where the link leads.
   await editor.getByText('item one').click();

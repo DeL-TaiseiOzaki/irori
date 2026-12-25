@@ -155,10 +155,8 @@
   color: var(--ink-3);
   font-weight: inherit;
 }
-.page-properties .properties-title[data-missing],
-.page-properties .properties-description[data-missing] {
-  border-bottom-color: var(--warn-ink);
-  border-radius: 0;
+.page-properties :is(.properties-title, .properties-description)[data-missing]::placeholder {
+  color: var(--warn-ink);
 }
 .properties-rows {
   margin: 0;
@@ -166,7 +164,7 @@
 }
 .properties-row {
   display: grid;
-  grid-template-columns: 132px minmax(0, 1fr) 24px;
+  grid-template-columns: minmax(60px, 132px) minmax(50%, 1fr) 24px;
   align-items: center;
   gap: 8px;
   min-height: 30px;

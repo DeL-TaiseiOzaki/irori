@@ -1,3 +1,5 @@
+import { newNoteFilename } from './note-operations';
+
 /** A page of a vault as the tree, the tabs and the link picker show it (ADR 104). */
 export interface NotePage {
   path: string;
@@ -26,6 +28,23 @@ export function wikiPage<Page extends Pick<NotePage, 'path'>>(
     named.find(({ path }) => plain(path) === folder + name) ??
     named.sort((a, b) => a.path.length - b.path.length)[0]
   );
+}
+
+/**
+ * The page to be, named `name`, that a link in the note at `from` can lead to before it
+ * is there: beside the note, or for a wiki link with folders where it says. Undefined
+ * where no note can have the name.
+ */
+export function pageToBe(from: string, name: string): string | undefined {
+  const folders = name.trim().split('/');
+  const last = folders.pop()!;
+  try {
+    const file = newNoteFilename(last);
+    if (folders.some((folder) => !folder || folder.startsWith('.'))) return undefined;
+    return [...(folders.length ? folders : from.split('/').slice(0, -1)), file].join('/');
+  } catch {
+    return undefined;
+  }
 }
 
 /** What a page is called: its title, or else its file's name. */

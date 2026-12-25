@@ -4,9 +4,10 @@ import { suggestions, type Suggestion } from './suggest';
 
 /**
  * `:` and two or more letters at a word's start: not in a time (`10:30`), an address
- * (`https:`) or after a word that a colon follows in Japanese (`注意:火事`).
+ * (`https:`) or after a word that a colon follows in Japanese (`注意:火事`). The full-width
+ * one Japanese input writes opens it too.
  */
-export const emojiTrigger = /(?<=^|[\s([{（「『【、。]):(\p{L}[\p{L}\p{N}_+-]{1,30})$/u;
+export const emojiTrigger = /(?<=^|[\s([{（「『【、。])[:：](\p{L}[\p{L}\p{N}_+-]{1,30})$/u;
 
 /** The emoji a query names, those named so in the interface's language first. */
 export function emojiRows(groups: EmojiGroup[], query: string) {

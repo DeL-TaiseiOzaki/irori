@@ -14,6 +14,8 @@ export interface Mention {
   icon?: string;
   /** Nothing is there. */
   missing?: boolean;
+  /** Where a wiki link leads, or would. */
+  path?: string;
 }
 export interface Mentions {
   /** The writing note's path in its vault, and the pages it may link to. */
@@ -28,6 +30,12 @@ export interface Mentions {
 export const mentionsChanged = 'irori-mentions-changed';
 
 const wiki = new RegExp(`^${wikiLink.source}$`);
+
+/** The page the wiki link written as `value` names; an embed is no link. */
+export function wikiMention(mentions: Mentions | undefined, value: string) {
+  const [, embed, target] = wiki.exec(value) ?? [];
+  return target && !embed ? mentions?.wiki(target) : undefined;
+}
 
 /** The mentions of the textblocks that `from`–`to` touches. */
 function mentionsIn(doc: Node, mentions: Mentions, from: number, to: number) {
@@ -50,9 +58,11 @@ function mentionsIn(doc: Node, mentions: Mentions, from: number, to: number) {
             Decoration.inline(at, at + 1, { 'data-page-icon': mention.icon }, { from: at }),
           );
       } else if (child.type.name === 'irori_inline') {
-        const [, embed, target] = wiki.exec(String(child.attrs.value)) ?? [];
-        const icon = target && !embed ? mentions.wiki(target)?.icon : undefined;
-        if (icon) found.push(Decoration.node(at, at + child.nodeSize, { 'data-page-icon': icon }));
+        const mention = wikiMention(mentions, String(child.attrs.value));
+        if (mention?.missing)
+          found.push(Decoration.node(at, at + child.nodeSize, { class: 'link-missing' }));
+        else if (mention?.icon)
+          found.push(Decoration.node(at, at + child.nodeSize, { 'data-page-icon': mention.icon }));
       }
       last = href ?? '';
     });

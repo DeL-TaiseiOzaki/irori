@@ -13,6 +13,7 @@ import { $prose, $view } from '@milkdown/kit/utils';
 import { formulaOf, inlineFormula } from '../domain/formula';
 import { t } from '../domain/i18n';
 import { ReplyMath } from '../app/reply/ReplyMath';
+import { goOn } from './block-commands';
 import { flushSelection } from './flush-selection';
 import { mathBlock } from './math-node';
 
@@ -173,10 +174,9 @@ function openBox(view: EditorView, pos: number) {
     if (!next) tr.delete(pos, pos + 1);
     else if (next !== value && tex !== value.slice(1, -1))
       tr.setNodeMarkup(pos, undefined, { value: next });
+    // The line goes on after it.
     if (refocus)
-      tr.setSelection(
-        next ? NodeSelection.create(tr.doc, pos) : TextSelection.create(tr.doc, pos),
-      ).scrollIntoView();
+      tr.setSelection(TextSelection.create(tr.doc, next ? pos + 1 : pos)).scrollIntoView();
     if (tr.docChanged || refocus) view.dispatch(tr);
     if (refocus) view.focus();
   };
@@ -222,8 +222,7 @@ function mathKey(view: EditorView, event: KeyboardEvent) {
       if (event.key !== 'Enter') return false;
       view.dispatch(state.tr.insertText('\n').scrollIntoView());
     } else {
-      // Closed, it is the block that is selected: Enter opens it again.
-      view.dispatch(state.tr.setSelection(NodeSelection.create(state.doc, pos)));
+      view.dispatch(goOn(state.tr, pos).scrollIntoView());
     }
     event.stopPropagation();
   } else if (event.key !== 'Enter' || event.shiftKey || !startBlock(view)) return false;

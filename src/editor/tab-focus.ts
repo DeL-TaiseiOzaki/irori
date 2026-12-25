@@ -15,11 +15,12 @@ export const tabFocus = $prose(() => {
           if (event.key === 'Tab') {
             if (event.timeStamp >= until) return false;
             // The browser goes on from where the focus is: from the note's end here, past the
-            // controls among its text. In a row of columns only from a stop that is still there.
+            // controls among its text and the block handle after it, which leaves with the
+            // focus. In a row of columns only from a stop that is still there.
             if (!event.shiftKey) {
               const end = document.createElement('span');
               end.tabIndex = 0;
-              view.dom.after(end);
+              view.dom.parentElement!.append(end);
               // Taken out while the browser is still moving the focus, it can take the focus along.
               end.addEventListener('blur', () => setTimeout(() => end.remove()));
               end.focus({ preventScroll: true });

@@ -2,15 +2,16 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { createRoot } from 'react-dom/client';
 import { editorViewCtx } from '@milkdown/kit/core';
 import { sanitizeLinkHref } from '@milkdown/kit/preset/commonmark';
-import { Plugin } from '@milkdown/kit/prose/state';
+import { NodeSelection, Plugin } from '@milkdown/kit/prose/state';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { linkTooltipAPI, linkTooltipState } from '@milkdown/kit/component/link-tooltip';
 import type { Ctx } from '@milkdown/kit/ctx';
 import { Icon } from '../app/Icon';
 import { t } from '../domain/i18n';
 import { linkTo, resolveNoteLink } from '../domain/note-links';
-import { pageName, pickPages } from '../domain/note-pages';
-import type { Mentions } from './page-mentions';
+import { pageName, pageToBe, pickPages } from '../domain/note-pages';
+import { wikiMention, type Mentions } from './page-mentions';
+import { flushSelection } from './flush-selection';
 import { suggestions, type Suggestion } from './suggest';
 
 /*
@@ -23,15 +24,26 @@ interface Row extends Suggestion {
   path: string;
 }
 
-/** The pages a query names, as rows. */
+/** The pages a query names, as rows; the last is a page of that name to be made. */
 function rows(mentions: Mentions, query: string): Row[] {
-  return pickPages(mentions.pages, query, mentions.from).map((page) => ({
+  const name = query.trim().replace(/\.md$/i, '');
+  const found: Row[] = pickPages(mentions.pages, name, mentions.from).map((page) => ({
     key: page.path,
     path: page.path,
     name: pageName(page),
     icon: page.icon ? page.icon : <Icon name="file" size={14} />,
     hint: page.path.split('/').slice(0, -1).join('/'),
   }));
+  const path = name.includes('/') ? undefined : pageToBe(mentions.from, name);
+  if (path && !found.some((row) => row.name === name || row.path === path))
+    found.push({
+      key: '+',
+      path,
+      name,
+      icon: <Icon name="plus" size={14} />,
+      hint: t('新しいページ', 'New page'),
+    });
+  return found;
 }
 
 /** Puts `name` at `from`–`to`, linked to `href`; what is typed next is not part of it. */
@@ -117,7 +129,7 @@ function card(
 }
 
 /** An address or a path typed as it is, which Enter takes before any page. */
-const address = /^([a-z][a-z0-9+.-]*:|[#./])/i;
+const address = /^([a-z][a-z0-9+.-]*:|[#./]|[^\s/]+\.[a-z]{2,}(\/|$))/i;
 
 function LinkBox({
   mentions,
@@ -256,10 +268,20 @@ export const linkBox = (mentions: () => Mentions | undefined) => (ctx: Ctx) => {
   }));
 };
 
-/** The link the text at `from`–`to` is, if it is one. */
-function linkIn(view: EditorView, position: number) {
-  const $at = view.state.doc.resolve(position);
-  return linkSchemaOf(view).isInSet($at.marks())?.attrs.href as string | undefined;
+/** The words of a wiki link, or an ordinary link's address, at the cursor. */
+function linkAt(view: EditorView): { href?: string; wiki?: string } | undefined {
+  const { selection } = view.state;
+  const { $head, empty } = selection;
+  const piece = [
+    selection instanceof NodeSelection ? selection.node : undefined,
+    ...(empty ? [$head.nodeBefore, $head.nodeAfter] : []),
+  ].find((node) => node?.type.name === 'irori_inline');
+  const href = empty ? linkSchemaOf(view).isInSet($head.marks())?.attrs.href : undefined;
+  return href !== undefined
+    ? { href: String(href) }
+    : piece
+      ? { wiki: String(piece.attrs.value) }
+      : undefined;
 }
 
 /**
@@ -276,23 +298,19 @@ export const missingPages = ({
   create: (path: string) => void;
 }) => {
   let shown: ReturnType<typeof card> | undefined;
-  /** Offers the page `href` names, if it is a note that is not there. */
-  const offer = (view: EditorView, at: number, href: string, focus: boolean) => {
-    const known = mentions();
-    if (!known?.link(href)?.missing) return false;
-    const target = resolveNoteLink(known.from, href);
-    if (target.kind !== 'internal' || !/\.md$/i.test(target.path)) return false;
+  /** Offers the note at `path`, which is not there. */
+  const offer = (view: EditorView, at: number, path: string, focus: boolean) => {
     shown?.close();
-    const name = target.path.split('/').at(-1)!.replace(/\.md$/i, '');
+    const name = pageName({ path });
     shown = card(view, at, 'link-offer', (close) => (
       <button
         type="button"
         autoFocus={focus}
         aria-label={t(`${name} を作成`, `Create ${name}`)}
-        title={target.path}
+        title={path}
         onClick={() => {
           close();
-          create(target.path);
+          create(path);
         }}
         onKeyDown={(event) => {
           if (event.key !== 'Escape' && event.key !== 'Tab') return;
@@ -304,10 +322,30 @@ export const missingPages = ({
         {t('作成', 'Create')}
       </button>
     ));
+  };
+  /**
+   * Goes where the link at `at` leads, or offers the note that is not there; without
+   * `go` it only offers. Whether it was a link to anything.
+   */
+  const press = (
+    view: EditorView,
+    at: number,
+    { href, wiki }: { href?: string; wiki?: string },
+    go: boolean,
+    focus = false,
+  ) => {
+    const known = mentions();
+    const mention = wiki === undefined ? known?.link(href!) : wikiMention(known, wiki);
+    const target = known && href !== undefined ? resolveNoteLink(known.from, href) : undefined;
+    const path = mention?.path ?? (target?.kind === 'internal' ? target.path : undefined);
+    if (mention?.missing && path && /\.md$/i.test(path)) offer(view, at, path, focus);
+    else if (go && href !== undefined) follow(href);
+    else if (go && known && path) follow(linkTo(known.from, path));
+    else return false;
     return true;
   };
   return {
-    offer,
+    press,
     plugin: new Plugin({
       view: () => ({
         update: () => {
@@ -322,11 +360,10 @@ export const missingPages = ({
             if (event.key === 'Escape') shown?.close();
             if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.shiftKey)
               return false;
-            const { head, empty } = view.state.selection;
-            const href = empty ? linkIn(view, head) : undefined;
-            if (href === undefined) return false;
+            flushSelection(view);
+            const link = linkAt(view);
+            if (!link || !press(view, view.state.selection.head, link, true, true)) return false;
             event.preventDefault();
-            if (!offer(view, head, href, true)) follow(href);
             return true;
           },
         },

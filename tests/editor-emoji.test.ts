@@ -10,9 +10,20 @@ test('`:` asks for emoji at a word’s start, never in a time or an address', ()
   assert.equal(query('よし :ねこ'), 'ねこ');
   assert.equal(query('（:ok'), 'ok');
   assert.equal(query('one\n:tada'), 'tada');
+  assert.equal(query('：ねこ'), 'ねこ');
   // One letter is not yet a word looked for.
   assert.equal(query(':s'), undefined);
-  for (const line of ['10:30', 'at :30', 'https:', 'https://', '注意:火事', 'a:bc', '::ab', ': ab'])
+  for (const line of [
+    '10:30',
+    'at :30',
+    'https:',
+    'https://',
+    '注意:火事',
+    '注意：火事',
+    'a:bc',
+    '::ab',
+    ': ab',
+  ])
     assert.equal(query(line), undefined, line);
 });
 

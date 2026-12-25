@@ -15,9 +15,9 @@ Typing that form yourself also makes a link when you type the closing parenthesi
 
 Ctrl+click a link (⌘+click on a Mac) to open the note, or press Ctrl/⌘+Enter with the cursor in it; a plain click places the cursor in it. A link to a folder, such as `wiki/`, opens that folder's `index.md`.
 
-A link to a file that does not exist is pale with a dashed underline. If it points at an `.md` file, press it and choose **Create** to make that note and open it.
+A link to a file that does not exist is pale with a dashed underline. If it points at an `.md` file, press it and choose **Create** to make that note and open it. The last row of the `[[` list, **New page**, links to a page you have not made yet.
 
-Renaming or moving a note, folder, image, or CSV file within irori's Knowledge updates the links to it. Review the resulting [diff](git.md) after a move. Wiki links (`[[page]]`) already in a file show in the editor, but irori does not open them or update them.
+Renaming or moving a note, folder, image, or CSV file within irori's Knowledge updates the links to it. Review the resulting [diff](git.md) after a move. Wiki links (`[[page]]`) already in a file open the same way, but irori does not update them after a move.
 
 ## Follow backlinks
 

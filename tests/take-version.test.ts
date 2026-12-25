@@ -627,6 +627,13 @@ test('An image an agent adds beside the empty line the cursor is on leaves the l
   assert.equal(shown(added), doc(p('前。'), p('|'), image, p('後。')).toString());
   const pasted = about.apply(about.tr.insert(about.selection.from + 1, image));
   assert.equal(pasted.doc.toString(), doc(p('前。'), image, p('後。')).toString());
+  // At the note's end the line below it is where the writing goes on.
+  const last = stateOf(doc(p('前。'), p('|'))).reconfigure({ plugins });
+  const at = last.selection.from - 1;
+  const { tr } = last;
+  tr.replaceWith(at, at + 2, [image, p()]);
+  tr.setSelection(TextSelection.create(tr.doc, at + image.nodeSize + 1));
+  assert.equal(shown(last.apply(tr)), doc(p('前。'), image, p('|')).toString());
 });
 
 test('The empty line the cursor is on stays when the version does not have it', () => {

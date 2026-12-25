@@ -2,7 +2,7 @@ import { createRoot } from 'react-dom/client';
 import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu';
 import type { Ctx } from '@milkdown/kit/ctx';
 import { BlockProvider, block, blockConfig } from '@milkdown/kit/plugin/block';
-import { Plugin, PluginKey, Selection, TextSelection } from '@milkdown/kit/prose/state';
+import { Plugin, PluginKey, Selection } from '@milkdown/kit/prose/state';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { $prose } from '@milkdown/kit/utils';
 import { Icon } from '../app/Icon';
@@ -12,9 +12,11 @@ import {
   deleteBlock,
   duplicateBlock,
   kindOf,
+  lineBelow,
   movable,
   moveBlock,
   turnInto,
+  writeBelow,
   type TurnKind,
 } from './block-commands';
 import { openMenu } from './block-popup';
@@ -102,8 +104,25 @@ export function openBlockMenu(view: EditorView, pos: number, anchor: DOMRect, ke
   openMenu(view, anchor, t('ブロックのメニュー', 'Block menu'), items, keyboard);
 }
 
+/** The line under a selected block, made as its first letter, or what is pasted, comes. */
+function below(view: EditorView) {
+  flushSelection(view);
+  const tr = view.editable && writeBelow(view.state);
+  if (tr) view.dispatch(tr);
+  return !!tr;
+}
+
+/** A key an input method takes for a letter: its text comes with no event to stop. */
+const composes = (event: KeyboardEvent) =>
+  event.keyCode === 229 &&
+  /^(Key|Digit|Numpad|Minus|Equal|Bracket|Semicolon|Quote|Backslash|Comma|Period|Slash|Intl)/.test(
+    event.code,
+  );
+
 function blockKey(view: EditorView, event: KeyboardEvent) {
-  if (event.isComposing || event.shiftKey || !view.editable) return false;
+  if (event.isComposing || !view.editable) return false;
+  if (composes(event)) below(view);
+  if (event.shiftKey) return false;
   const mod = mac() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
   const by = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
   const move = event.altKey && !event.ctrlKey && !event.metaKey && by;
@@ -128,32 +147,22 @@ export const blockKeys = $prose(
   () =>
     new Plugin({
       key: new PluginKey('irori-block-keys'),
-      props: { handleDOMEvents: { keydown: blockKey } },
+      props: {
+        handleDOMEvents: {
+          keydown: blockKey,
+          paste: (view) => {
+            below(view);
+            return false;
+          },
+        },
+        handleTextInput: (view, _from, _to, text) => {
+          if (!below(view)) return false;
+          view.dispatch(view.state.tr.insertText(text).scrollIntoView());
+          return true;
+        },
+      },
     }),
 );
-
-/** An empty line below the block at `pos`: a new item in a list. */
-function lineBelow(view: EditorView, pos: number) {
-  const { doc, schema, tr } = view.state;
-  const node = doc.nodeAt(pos)!;
-  if (node.type.name === 'paragraph' && !node.content.size)
-    return view.dispatch(tr.setSelection(TextSelection.create(doc, pos + 1)));
-  const at = pos + node.nodeSize;
-  const paragraph = schema.nodes.paragraph.create();
-  const item = node.type.name === 'list_item';
-  tr.insert(
-    at,
-    item
-      ? node.type.create(
-          { ...node.attrs, checked: node.attrs.checked === null ? null : false },
-          paragraph,
-        )
-      : paragraph,
-  );
-  view.dispatch(
-    tr.setSelection(TextSelection.create(tr.doc, at + (item ? 2 : 1))).scrollIntoView(),
-  );
-}
 
 /** The handle's view, for Milkdown's block plugin; `open` shows the `/` list. */
 function handle(ctx: Ctx, open: (view: EditorView) => void) {
@@ -195,7 +204,7 @@ function handle(ctx: Ctx, open: (view: EditorView) => void) {
             const pos = at();
             if (pos === undefined || !view.editable) return;
             view.focus();
-            lineBelow(view, pos);
+            view.dispatch(lineBelow(view.state.tr, pos));
             provider.hide();
             open(view);
           }}

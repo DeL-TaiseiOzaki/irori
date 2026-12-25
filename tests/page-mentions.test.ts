@@ -2,8 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Schema } from '@milkdown/kit/prose/model';
 import { EditorState } from '@milkdown/kit/prose/state';
-import { pageName, pickPages } from '../src/domain/note-pages';
-import { mentionsChanged, pageMentions, type Mentions } from '../src/editor/page-mentions';
+import { pageName, pageToBe, pickPages } from '../src/domain/note-pages';
+import {
+  mentionsChanged,
+  pageMentions,
+  wikiMention,
+  type Mentions,
+} from '../src/editor/page-mentions';
 
 const schema = new Schema({
   nodes: {
@@ -114,4 +119,34 @@ test('Pages are offered by title and file name, a name’s beginning first, then
   assert.deepEqual(paths('ｗｉｎｄｏｗ projects'), ['wiki/projects/context-window.md']);
   assert.deepEqual(paths('nothing'), []);
   assert.equal(pageName(pages[0]), 'note');
+});
+
+test('A wiki link to no page is marked, and says where its page would be', () => {
+  const doc = schema.node('doc', null, [
+    schema.node('paragraph', null, [schema.node('irori_inline', { value: '[[next|Next]]' })]),
+  ]);
+  const mentions: Mentions = {
+    from: 'wiki/x.md',
+    pages: [],
+    link: () => undefined,
+    wiki: (target) => ({ missing: true, path: pageToBe('wiki/x.md', target) }),
+  };
+  const plugin = pageMentions(() => mentions);
+  let state = EditorState.create({ doc, plugins: [plugin] });
+  state = state.apply(state.tr.setMeta(mentionsChanged, true));
+  const drawn = plugin.getState(state)!.find();
+  assert.deepEqual(
+    drawn.map((mark) => [mark.from, mark.to]),
+    [[1, 2]],
+  );
+  assert.equal(wikiMention(mentions, '[[next|Next]]')?.path, 'wiki/next.md');
+  assert.equal(wikiMention(mentions, '![[next]]'), undefined);
+});
+
+test('A page to be is named beside the note, never outside the vault or in a hidden folder', () => {
+  assert.equal(pageToBe('wiki/x.md', '追試の手順'), 'wiki/追試の手順.md');
+  assert.equal(pageToBe('x.md', 'a.md'), 'a.md');
+  assert.equal(pageToBe('wiki/x.md', 'plans/next'), 'plans/next.md');
+  for (const name of ['', '../next', '/next', '.git/next', 'plans/', 'a:b'])
+    assert.equal(pageToBe('wiki/x.md', name), undefined, name);
 });

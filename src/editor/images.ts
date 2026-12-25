@@ -159,6 +159,7 @@ function imagesBySource(doc: Node) {
  * it beside the empty paragraph, which a note would keep as `<br />`. An image in a
  * version taken in from outside (take-version.ts) stands where the version has it: a
  * line beside it is the version's own, or the one the person is about to write on.
+ * So is the note's last line with the cursor on it, which no file keeps.
  */
 export function takeEmptyLine(
   transactions: readonly Transaction[],
@@ -187,7 +188,10 @@ export function takeEmptyLine(
     const previous = index > 0 ? parent?.child(index - 1) : undefined;
     const next = parent && index + 1 < parent.childCount ? parent.child(index + 1) : undefined;
     if (blank(previous)) empty.push({ from: pos - previous!.nodeSize, to: pos });
-    else if (blank(next))
+    else if (
+      blank(next) &&
+      !(next === after.doc.lastChild && next === after.selection.$head.parent)
+    )
       empty.push({ from: pos + node.nodeSize, to: pos + node.nodeSize + next!.nodeSize });
     return false;
   });

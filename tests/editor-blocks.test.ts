@@ -1,7 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Schema, type Node } from '@milkdown/kit/prose/model';
-import { EditorState, TextSelection, type Transaction } from '@milkdown/kit/prose/state';
+import {
+  EditorState,
+  NodeSelection,
+  TextSelection,
+  type Transaction,
+} from '@milkdown/kit/prose/state';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import {
   blockPos,
@@ -10,6 +15,7 @@ import {
   isolateLine,
   moveBlock,
   turnInto,
+  writeBelow,
 } from '../src/editor/block-commands';
 
 const block = (content: string, more = {}) => ({ group: 'block', content, ...more });
@@ -115,6 +121,24 @@ test('A new block takes an empty line’s place, else comes after it', () => {
     shape(insertBlock(item.tr, schema.nodes.code_block.create(), true)),
     'bullet_list(list_item(paragraph("a"), code_block))',
   );
+});
+
+test('Words go below a selected block, never in its place', () => {
+  const below = (...blocks: Node[]) => {
+    const doc = n('doc', null, ...blocks);
+    let pos = -1;
+    doc.descendants((node, at) => {
+      if (node.type.name === 'hr') pos = at;
+    });
+    const tr = writeBelow(EditorState.create({ doc, selection: NodeSelection.create(doc, pos) }))!;
+    return shape(tr.insertText('b'));
+  };
+  const rule = n('hr', null);
+  assert.equal(below(p('a'), rule), 'paragraph("a"), hr, paragraph("b")');
+  assert.equal(below(rule, p('a')), 'hr, paragraph("b"), paragraph("a")');
+  // An empty line already there is the one.
+  assert.equal(below(rule, p(), p('a')), 'hr, paragraph("b"), paragraph("a")');
+  assert.equal(writeBelow(state('a', p('a'))), undefined);
 });
 
 test('A block moves past its neighbours, and deleting leaves no empty list behind', () => {

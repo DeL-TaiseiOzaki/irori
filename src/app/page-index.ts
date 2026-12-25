@@ -1,6 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import { resolveNoteLink } from '../domain/note-links';
-import { wikiPage, type NotePage } from '../domain/note-pages';
+import { pageToBe, wikiPage, type NotePage } from '../domain/note-pages';
 import type { Mentions } from '../editor/page-mentions';
 import { hostEvents } from './host-events';
 
@@ -136,7 +136,13 @@ export function useMentions(scopeId: string | undefined, from: string | undefine
             (isAbsent(scopeId!, from!, target.path, href) ? { missing: true } : undefined)
           );
         },
-        wiki: (target) => wikiPage(index.pages, from!, target),
+        wiki: (target) => {
+          const page = wikiPage(index.pages, from!, target);
+          // One that names a file of another kind is not known here.
+          if (page || /\.(?!md$)[a-z][a-z0-9]{1,4}$/i.test(target.trim())) return page;
+          const path = pageToBe(from!, target);
+          return path === undefined ? undefined : { missing: true, path };
+        },
       },
     [index, from, found],
   );

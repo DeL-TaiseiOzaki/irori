@@ -152,17 +152,19 @@
 .document-editor .toggle {
   position: relative;
   margin: 4px 0;
-  padding-left: 28px;
+  /* As far in as a list's words. */
+  padding-left: 34px;
 }
 .document-editor .toggle-tools {
   position: absolute;
-  top: calc(2px + (var(--markdown-line) * 1em - 24px) / 2);
+  top: calc(4px + (var(--markdown-line) * 1em - 24px) / 2);
   left: 0;
   white-space: normal;
   user-select: none;
 }
 .document-editor .toggle-summary {
-  padding: 2px 0;
+  padding: 4px 0;
+  line-height: var(--markdown-line);
 }
 /* In place of the editor's placeholder, which would ask for body text. */
 .document-editor .milkdown .toggle-summary:has(> br.ProseMirror-trailingBreak:only-child)::before {
@@ -185,6 +187,10 @@
 .document-editor .math-block {
   position: relative;
   margin: 8px 0;
+}
+/* An empty one says so itself. */
+.document-editor .milkdown .ProseMirror .math-block.crepe-placeholder::before {
+  content: none;
 }
 .document-editor .math-preview {
   padding: 8px;
@@ -329,6 +335,13 @@
 .document-editor .milkdown .milkdown-table-block th {
   background: var(--stage-2);
   text-align: left;
+}
+
+/* Where a dragged block will land. */
+.document-editor .milkdown .crepe-drop-cursor {
+  background-color: var(--hue-blue-ink);
+  border-radius: var(--radius-full);
+  opacity: 1;
 }
 
 /*

@@ -79,6 +79,10 @@ const notion = [
   '',
 ].join('\n');
 await writeFile(path.join(root, 'notion.md'), notion);
+// Blocks written one after another, and a table one is dragged past.
+const inOrder = 'Before\n\n| a   | b   |\n| --- | --- |\n| 1   | 2   |\n| 3   | 4   |\n\nMoved\n';
+await writeFile(path.join(root, 'order.md'), inOrder);
+await writeFile(path.join(root, 'chart.html'), '<!doctype html><p>A chart</p>');
 // A note the editor writes in another form.
 const numbered = '1) one\n2) two\n\nTitle\n=====\n\nEND\n';
 await writeFile(path.join(root, 'numbered.md'), numbered);
@@ -674,6 +678,49 @@ try {
   await expect.poll(saved).toContain('> [!WARNING]\n> Watch');
   expect((await saved()).startsWith(marked.trimEnd())).toBe(true);
 
+  // Writing goes on below a formula and a web page just added; neither is written over.
+  const orderFile = path.join(root, 'order.md');
+  await open('order');
+  await editor.getByText('Moved').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/math');
+  await expect(page.getByRole('option', { name: '数式', exact: true })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(editor.locator('.math-block .math-source')).toBeVisible();
+  await page.keyboard.type('a^2');
+  await page.keyboard.press('Escape');
+  await page.keyboard.type('Then');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/html');
+  await expect(page.getByRole('option', { name: 'HTML', exact: true })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('option', { name: /chart/ })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(editor.locator('.page-block')).toBeVisible();
+  await page.keyboard.type('Last');
+  const after = `${inOrder}\n$$\na^2\n$$\n\nThen\n\n![chart.html](chart.html)\n\nLast\n`;
+  await expect.poll(() => readFile(orderFile, 'utf8')).toBe(after);
+
+  // A block dragged past a table over its cells lands beside it, never in it.
+  const moved = editor.locator('p', { hasText: 'Moved' });
+  await moved.hover();
+  const grip = (await page
+    .getByRole('button', { name: 'ブロックのメニュー', exact: true })
+    .boundingBox())!;
+  const first = (await editor.locator('p', { hasText: 'Before' }).boundingBox())!;
+  const right = first.x + first.width * 0.8;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(right, first.y + first.height + 60, { steps: 4 });
+  await page.mouse.move(right, first.y + first.height - 4, { steps: 4 });
+  await page.mouse.move(right + 4, first.y + first.height - 6, { steps: 3 });
+  await expect(page.locator('.crepe-drop-cursor')).toBeVisible();
+  await page.mouse.up();
+  await expect
+    .poll(() => readFile(orderFile, 'utf8'))
+    .toBe(after.replace('\n\nMoved', '').replace('Before', '$&\n\nMoved'));
+
   expect(errors).toEqual([]);
   await writeFile(
     'test-results/markdown-ui-smoke.json',
@@ -698,6 +745,8 @@ try {
           'text of several lines pasted into a table cell goes into that cell',
           'both parts of the block handle are on a narrow page, beside their block',
           'callouts, toggles, formulas and highlights drawn; folding writes nothing',
+          'writing goes on below a formula and a web page just added',
+          'a block dragged past a table lands beside it',
           'the block menu and its keys, `/` and `:` each change only their own lines',
         ],
         errors,
