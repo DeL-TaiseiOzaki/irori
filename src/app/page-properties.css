@@ -3,7 +3,7 @@
 .page-properties {
   max-width: var(--page-width);
   margin: 0 auto;
-  padding: 40px calc(48px + var(--page-gutter)) 8px;
+  padding: 40px calc(48px + var(--page-gutter)) 24px;
   color: var(--ink);
   font-family: var(--font-ui);
 }
@@ -64,6 +64,8 @@
   white-space: nowrap;
   cursor: pointer;
   opacity: 0;
+  height: 24px;
+  min-height: 0;
 }
 .page-properties:hover :is(.page-icon.none .page-icon-button, .properties-add-first),
 .page-properties:hover select.properties-add,
@@ -83,8 +85,21 @@
   color: var(--ink);
   background: color-mix(in srgb, var(--act-ink) 45%, transparent);
 }
+/* The head and the text are one page: the room under the last row and the text's own,
+   44px in all, whether the note begins with a heading or a paragraph. */
 .page-properties + .document-editor {
   padding-top: 0;
+}
+.page-properties + .document-editor .milkdown .ProseMirror {
+  padding-top: 20px;
+}
+/* The first block, past the widgets the editor draws among them. */
+.page-properties
+  + .document-editor
+  .milkdown
+  .ProseMirror
+  > :nth-child(1 of :not(.ProseMirror-widget, .prosemirror-virtual-cursor)) {
+  margin-top: 0;
 }
 .page-properties input,
 .page-properties select,
@@ -304,7 +319,10 @@
   flex: 1;
   min-width: 90px;
 }
+/* It stands in the room under the head, where its hidden ＋ moves nothing. */
 .properties-actions {
+  min-height: 24px;
+  margin-bottom: -24px;
   display: flex;
   justify-content: space-between;
   gap: 8px;
@@ -380,7 +398,7 @@
 }
 @media (max-width: 720px) {
   .page-properties {
-    padding: 24px 20px 8px;
+    padding: 24px 20px;
   }
   .properties-row {
     grid-template-columns: 96px minmax(0, 1fr) 24px;

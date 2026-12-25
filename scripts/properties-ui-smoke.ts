@@ -138,6 +138,21 @@ try {
   await expect(properties.locator('.properties-row[data-missing]')).toContainText('ファイル');
   // Opening a page and doing nothing leaves its bytes alone.
   expect(await onDisk('proposal.md')).toBe(proposalHead + proposalBody);
+  // The head and the text are one page, and the offer in between moves nothing when shown.
+  const heading = editor.getByRole('heading', { name: '提案書' });
+  const headGap = async () =>
+    (await heading.boundingBox())!.y -
+    (await properties
+      .locator('.properties-row')
+      .last()
+      .boundingBox()
+      .then((row) => row!.y + row!.height));
+  await page.mouse.move(0, 0);
+  const atRest = await headGap();
+  expect(atRest).toBeGreaterThanOrEqual(40);
+  expect(atRest).toBeLessThanOrEqual(48);
+  await properties.hover();
+  expect(await headGap()).toBe(atRest);
 
   // Follow an external change into source. Only the subsequent human edit stamps it (#545).
   await page.getByRole('button', { name: 'source-test', exact: true }).click();
