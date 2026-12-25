@@ -734,3 +734,15 @@ test('A run a rewind replaced is no news of its conversation', () => {
   assert.equal(old.outcome, undefined);
   assert.equal(old.error, undefined);
 });
+
+test('A card read after a restart names the latest request the host kept', () => {
+  const [card] = boardCards(
+    sessionBoard({
+      rows: [row('a', { title: 'First', request: 'Then this' })],
+      live: {},
+      open: new Set(['a']),
+      seen: {},
+    }),
+  );
+  assert.equal(card.request, 'Then this');
+});

@@ -307,7 +307,7 @@ function codex(log) {
         status: 'completed',
         changes: [{ path: at('second.md'), kind: { type: 'update' }, diff: '@@ -1 +1,3 @@\n' }],
       });
-      return complete('作りました');
+      return complete('作りました\n\n[結果](result.html)');
     }
     if (text.includes('look fixture')) {
       const file = path.join(process.cwd(), 'figure.png');

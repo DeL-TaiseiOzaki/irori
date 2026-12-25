@@ -4972,6 +4972,7 @@ function App() {
                           space={active}
                           path={column.on}
                           revision={revision}
+                          onOpenFile={(path) => act.openPath({ scopeId: active.scopeId, path })}
                           onError={report}
                         />
                       </Suspense>
@@ -5032,6 +5033,7 @@ function App() {
           space={space}
           path={on}
           revision={scopeRevision(revisions, space.scopeId)}
+          onOpenFile={(path) => act.openPath({ scopeId: space.scopeId, path })}
           onError={report}
         />
       </Suspense>
@@ -5212,6 +5214,7 @@ function App() {
                   revisions={revisions}
                   onOpen={act.openInIrori}
                   onEdit={act.editOverviewFile}
+                  onOpenPath={act.openPath}
                   onClose={act.closeOverviewFile}
                   onError={report}
                 />

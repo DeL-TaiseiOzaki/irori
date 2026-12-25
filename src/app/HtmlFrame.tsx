@@ -157,6 +157,8 @@ export function HtmlFrame({
     setNext(undefined);
     setStopped(true);
   };
+  const blanks = useRef(new Set<string>());
+  const [blank, setBlank] = useState(false);
   const scrolled = useRef({ x: 0, y: 0 });
   const proof = useRef('');
   const current = useRef({ shown, next, slot });
@@ -167,6 +169,9 @@ export function HtmlFrame({
     setStopped(false);
     setRound((n) => n + 1);
   };
+  // Escape closes a shown address before it leaves the full window.
+  const asked = useRef(false);
+  asked.current = !!asking;
   useImperativeHandle(ref, () => ({ reload }), []);
 
   useEffect(() => {
@@ -233,6 +238,10 @@ export function HtmlFrame({
         const height = data.height as number;
         heights.current.set(address, height);
         if (here) setHeight(height);
+      } else if (data.irori === 'preview-empty') {
+        if (data.empty === true) blanks.current.add(address);
+        else blanks.current.delete(address);
+        if (here) setBlank(blanks.current.has(address));
       } else if (data.irori === 'preview-title' && typeof data.title === 'string')
         onTitle?.(data.title.slice(0, 200));
       else if (!here) return;
@@ -242,8 +251,10 @@ export function HtmlFrame({
         typeof data.y === 'number'
       )
         scrolled.current = { x: data.x, y: data.y };
-      else if (data.irori === 'preview-key' && data.key === 'Escape') onLeaveFull?.();
-      else if (data.irori === 'preview-link' && typeof data.href === 'string' && pressed) {
+      else if (data.irori === 'preview-key' && data.key === 'Escape') {
+        if (asked.current) setAsking('');
+        else onLeaveFull?.();
+      } else if (data.irori === 'preview-link' && typeof data.href === 'string' && pressed) {
         const href = data.href;
         if (!/^https?:/i.test(href) || href.length > 8192) return;
         // An address the page's files have whole opens; one its script made is shown first.
@@ -296,7 +307,8 @@ export function HtmlFrame({
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
-      onLeaveFull?.();
+      if (asked.current) setAsking('');
+      else onLeaveFull?.();
     };
     window.addEventListener('keydown', key, true);
     return () => {
@@ -325,12 +337,13 @@ export function HtmlFrame({
         setShown(address);
         setNext(undefined);
         setHeight(heights.current.get(address));
+        setBlank(blanks.current.has(address));
       }),
     );
   };
   const style: CSSProperties | undefined =
     shape === 'fit' && !full
-      ? { height: Math.min(Math.max(height ?? maxHeight, 24), maxHeight) }
+      ? { height: blank ? 40 : Math.min(Math.max(height ?? maxHeight, 24), maxHeight) }
       : undefined;
   return (
     <div
@@ -356,6 +369,8 @@ export function HtmlFrame({
               tabIndex={shape === 'still' || address === next ? -1 : undefined}
               src={address}
               sandbox="allow-scripts"
+              // A still page is a picture: it shows no scrollbar.
+              scrolling={shape === 'still' ? 'no' : undefined}
               referrerPolicy="no-referrer"
               style={shape === 'still' ? { transform: `scale(${scale})` } : undefined}
               onLoad={() => reveal(address)}
@@ -373,11 +388,18 @@ export function HtmlFrame({
           />
         </span>
       )}
-      {!shown && !stopped && (
+      {stopped ? undefined : !shown ? (
         <span className="html-frame-quiet" title={failure || undefined}>
-          <Icon name="file" size={14} />
+          <Icon name="web" size={14} />
           {baseName(path)}
         </span>
+      ) : (
+        blank && (
+          <span className="html-frame-quiet empty">
+            <Icon name="web" size={14} />
+            {t('空のページ', 'Empty page')}
+          </span>
+        )
       )}
       {full && (
         <IconButton
@@ -390,7 +412,16 @@ export function HtmlFrame({
         />
       )}
       {asking && (
-        <div className="html-frame-ask" role="dialog" aria-label={t('リンクを開く', 'Open link')}>
+        <div
+          className="html-frame-ask"
+          role="dialog"
+          aria-label={t('リンクを開く', 'Open link')}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') return;
+            event.stopPropagation();
+            setAsking('');
+          }}
+        >
           <span title={asking}>{asking}</span>
           <Button
             variant="primary"

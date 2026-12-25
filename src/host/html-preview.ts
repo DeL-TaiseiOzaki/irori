@@ -126,7 +126,7 @@ var mine=u.protocol==='irori-preview:';
 var library=mine&&u.host.slice(-own.length-1)==='.'+own;
 if(library)h='https://'+u.host.slice(0,-own.length-1)+u.pathname+u.search+u.hash;
 if(library||u.protocol==='http:'||u.protocol==='https:'){e.preventDefault();post({irori:'preview-link',href:h,proof:proof});return}
-if(mine&&u.host===own&&u.pathname!==location.pathname&&!/\\.x?html?$/i.test(u.pathname)){e.preventDefault();post({irori:'preview-open',path:u.pathname,proof:proof})}
+if(mine&&u.host===own&&u.pathname!==location.pathname){e.preventDefault();post({irori:'preview-open',path:u.pathname,proof:proof})}
 });
 addEventListener('keydown',function(e){if(e.key==='Escape'&&e.isTrusted&&!e.defaultPrevented)post({irori:'preview-key',key:'Escape'})});
 var sent,timer,quirks=document.compatMode==='BackCompat';
@@ -146,6 +146,12 @@ var later=function(){if(!timer)timer=setTimeout(function(){timer=0;var b=documen
 new MutationObserver(later).observe(document.documentElement,{subtree:true,childList:true,attributes:true,characterData:true});
 addEventListener('DOMContentLoaded',later);addEventListener('load',later,true)}
 addEventListener('DOMContentLoaded',function(){post({irori:'preview-title',title:document.title})});
+// A page with nothing in its body says so, until its script puts something there.
+addEventListener('load',function(){var b=document.body;if(!b)return;
+var drawn=function(){return [].some.call(b.childNodes,function(n){return n.nodeType===3?!!n.data.trim():n.nodeType===1&&!/^(script|style|link|meta|template|noscript)$/i.test(n.nodeName)})||getComputedStyle(b,'::before').content!=='none'||getComputedStyle(b,'::after').content!=='none'||getComputedStyle(b).backgroundImage!=='none'};
+if(drawn())return;post({irori:'preview-empty',empty:true});
+var watch=new MutationObserver(function(){if(drawn()){watch.disconnect();post({irori:'preview-empty',empty:false})}});
+watch.observe(b,{childList:true,subtree:true,characterData:true})});
 addEventListener('scroll',function(){post({irori:'preview-scrolled',x:scrollX,y:scrollY})},{passive:true});
 var moved=false;['wheel','pointerdown','keydown'].forEach(function(t){addEventListener(t,function(){moved=true},{passive:true})});
 addEventListener('message',function(e){var d=e.data;if(e.source!==up||!d)return;

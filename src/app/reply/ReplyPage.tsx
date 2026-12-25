@@ -28,7 +28,7 @@ function Card({
     <span className="reply-page">
       {children}
       <button type="button" className="reply-page-open" title={title} onClick={onPress}>
-        <Icon name="file" size={14} />
+        <Icon name="web" size={14} />
         <span>{name}</span>
       </button>
     </span>
@@ -150,6 +150,11 @@ export function PageBlock({ code }: { code: string }) {
               path="page.html"
               text={code}
               onLeaveFull={close}
+              // The stage lies under the window.
+              onOpen={(path) => {
+                close();
+                opener?.open({ scopeId, path });
+              }}
             />
           ) : (
             <div className="reply-page-code message-markdown">

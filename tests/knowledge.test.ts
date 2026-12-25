@@ -178,3 +178,22 @@ test('Unavailable and corrupt source locations never become a matching path or a
     /重複/,
   );
 });
+test("A record keeps a run's changed lines while they are small", async (t) => {
+  const { space, store } = await fixture(t);
+  const run = await store.begin(
+    randomUUID(),
+    { scopeId: space.scopeId, agent: 'codex', prompt: 'fixture' },
+    'fixture',
+  );
+  const change = (path: string, text: string) => ({
+    scopeId: space.scopeId,
+    path,
+    kind: 'modified' as const,
+    diff: [{ kind: '+' as const, text }],
+  });
+  const large = change('large.md', 'x'.repeat(300 * 1024));
+  await store.finish(run, 'completed', [change('small.md', 'line'), large]);
+  const [small, cut] = (await store.history(space.scopeId)).runs[0].changes!;
+  assert.deepEqual(small, change('small.md', 'line'));
+  assert.deepEqual(cut, { scopeId: space.scopeId, path: 'large.md', kind: 'modified' });
+});

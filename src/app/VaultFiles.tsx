@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import {
   Group as PaneGroup,
@@ -16,6 +16,9 @@ import { Crumbs, fileCrumbs } from './NoteBar';
 import { Icon } from './Icon';
 import { RemoteVaultPlace } from './RemoteHosts';
 import type { PreviewTarget } from './StagePreview';
+import type { HtmlFrameHandle } from './HtmlFrame';
+import { PageTools } from './PageTools';
+import { htmlPreviewPattern } from '../domain/viewers';
 import { usePanelLayout } from './usePanelLayout';
 import { useResource } from './useResource';
 import { useLanguage } from './useLanguage';
@@ -42,6 +45,7 @@ export function VaultFiles({
   revisions,
   onOpen,
   onEdit,
+  onOpenPath,
   onClose,
   onError,
 }: {
@@ -52,6 +56,8 @@ export function VaultFiles({
   onOpen: (space: Space, entry: Entry) => void;
   /** Opens the file on show in its vault, to edit it. */
   onEdit: (file: OverviewFile) => void;
+  /** A file a page or a note on show links, opened as any vault link is. */
+  onOpenPath: (target: { scopeId: string; path: string }) => void;
   onClose: () => void;
   onError: (error: unknown) => void;
 }) {
@@ -62,6 +68,10 @@ export function VaultFiles({
     if (file) setChosen(file.scopeId);
   }, [file?.scopeId, file?.path, file?.target?.n]);
   const space = spaces.find((item) => item.scopeId === chosen) ?? spaces[0];
+  const [pageView, setPageView] = useState<{ key?: string; view: 'preview' | 'source' }>();
+  const [fullPage, setFullPage] = useState('');
+  const leaveFullPage = useCallback(() => setFullPage(''), []);
+  const pageFrame = useRef<HtmlFrameHandle>(null);
   const fileSpace = file && spaces.find((item) => item.scopeId === file.scopeId);
   const revision = scopeRevision(revisions, space?.scopeId);
   const rootsRead = useResource(() => host.entries(space!.scopeId, ''), [space?.scopeId], {
@@ -79,6 +89,11 @@ export function VaultFiles({
     ['overview-files-tree', 'overview-files-page'],
     { 'overview-files-tree': 260 },
   );
+  // A page file on show, and what its tools chose for it: a search hit opens on its source.
+  const key = file && `${file.scopeId}:${file.path}:${file.target?.n ?? ''}`;
+  const isPage = !!file && htmlPreviewPattern.test(file.path);
+  const view =
+    pageView && pageView.key === key ? pageView.view : file?.target ? 'source' : 'preview';
   if (!space) return null;
   const others = spaces.filter((item) => item.scopeId !== space.scopeId);
   const identity = (
@@ -173,9 +188,25 @@ export function VaultFiles({
                   {...fileCrumbs(fileSpace, classify(fileSpace, file.path), file.path, 'off')}
                 />
                 <div className="stage-actions">
+                  {isPage && (
+                    <>
+                      <PageTools
+                        view={view}
+                        onView={(next) => setPageView({ key, view: next })}
+                        onReload={() => pageFrame.current?.reload()}
+                        onFull={() => setFullPage(key!)}
+                        onExternal={() =>
+                          void host.openExternal(file.scopeId, file.path).catch(onError)
+                        }
+                      />
+                      <span className="stage-divider" aria-hidden="true" />
+                    </>
+                  )}
                   <Button
                     variant="ghost"
                     size="md"
+                    className="vault-files-edit"
+                    title={t(`${kindWord(fileSpace)} で編集`, `Edit in ${kindWord(fileSpace)}`)}
                     label={t(`${kindWord(fileSpace)} で編集`, `Edit in ${kindWord(fileSpace)}`)}
                     icon={<Icon name="penLine" size={14} />}
                     onClick={() => onEdit(file)}
@@ -195,6 +226,17 @@ export function VaultFiles({
                   path={file.path}
                   revision={scopeRevision(revisions, file.scopeId)}
                   target={file.target}
+                  page={
+                    isPage
+                      ? {
+                          source: view === 'source',
+                          full: fullPage === key,
+                          onLeaveFull: leaveFullPage,
+                          frame: pageFrame,
+                        }
+                      : undefined
+                  }
+                  onOpenFile={(path) => onOpenPath({ scopeId: file.scopeId, path })}
                   onError={onError}
                 />
               </Suspense>

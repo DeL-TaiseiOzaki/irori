@@ -3,7 +3,7 @@ import test from 'node:test';
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
-import { placeShown, wholePage } from '../src/domain/reply-shown';
+import { drawnChanges, placeShown, wholePage } from '../src/domain/reply-shown';
 
 interface Node {
   type: string;
@@ -54,4 +54,26 @@ test('Only a whole page is drawn from a block of HTML', () => {
   assert.ok(wholePage('<!-- made -->\n<html lang="ja">\n<p>x</p>\n</html>\n'));
   for (const piece of ['<div>x</div>', '<!DOCTYPE html><html><body>', '<html></html><p>after</p>'])
     assert.ok(!wholePage(piece), piece);
+});
+
+test('A changed file the reply already draws is told apart from the others', () => {
+  const changes = [
+    'reports/a.html',
+    'figures/plot.png',
+    'b.html',
+    'x/index.html',
+    'y/index.html',
+    'notes.md',
+  ].map((path) => ({ path }));
+  const drawn = (markdown: string) => [...drawnChanges(markdown, changes)].map((c) => c.path);
+  // Alone, in a sentence, as an image, by a whole path and by a name only one file has.
+  assert.deepEqual(drawn('[a](reports/a.html)'), ['reports/a.html']);
+  assert.deepEqual(drawn('See [b](./b.html).'), ['b.html']);
+  assert.deepEqual(drawn('As ![p](../figures/plot.png) shows.'), ['figures/plot.png']);
+  assert.deepEqual(drawn('`/home/me/vault/reports/a.html`'), ['reports/a.html']);
+  assert.deepEqual(drawn('[p](plot.png)'), ['figures/plot.png']);
+  // Not drawn: a picture named in a sentence, a table's page, a name two files have.
+  assert.deepEqual(drawn('See [plot](figures/plot.png).'), []);
+  assert.deepEqual(drawn('| page |\n| - |\n| [a](reports/a.html) |'), []);
+  assert.deepEqual(drawn('[index](index.html)'), []);
 });

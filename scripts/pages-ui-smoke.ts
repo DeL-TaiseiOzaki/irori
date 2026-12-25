@@ -60,7 +60,7 @@ const report = (
 <body><h1 id="title">${title}</h1><img id="chart" src="picture.png" alt="chart">
 <p id="library"></p><p id="module">waiting</p><p id="font">font</p>
 <p><a id="down" href="#far">下へ</a> <a id="note" href="memo.md">メモ</a>
-<a id="other" href="other.html">別のページ</a> <a id="web" href="https://example.com/a?b=1&amp;c=2">web</a>
+<a id="other" href="other.html">別のページ</a> <button id="jump" onclick="location.href='other.html'">jump</button> <a id="web" href="https://example.com/a?b=1&amp;c=2">web</a>
 <a id="built" href="https://example.com/">built</a></p>
 <div style="height: 2400px"></div><p id="far">ここが下</p>
 <script>
@@ -81,6 +81,7 @@ await writeFile(
   file('short.html'),
   '<div id="box" style="height:300px">短いページ</div><script>setTimeout(function(){document.getElementById("box").style.height="40px"},600)</script>',
 );
+await writeFile(file('empty.html'), '<!doctype html><body><script>/* nothing */</script></body>');
 await writeFile(
   file('other.html'),
   '<p id="second">二つ目のページ</p><a href="report.html">戻る</a>',
@@ -388,6 +389,10 @@ try {
   await expect(ask).toContainText('https://example.com/?q=');
   expect(await opened()).toHaveLength(1);
   await page.screenshot({ path: 'test-results/irori-page-link.png' });
+  await page.keyboard.press('Escape');
+  await expect(ask).toHaveCount(0);
+  expect(await opened()).toHaveLength(1);
+  await frame.locator('#built').click();
   await ask.getByRole('button', { name: '開く', exact: true }).click();
   await expect.poll(opened).toHaveLength(2);
   await expect(ask).toHaveCount(0);
@@ -401,14 +406,33 @@ try {
     await expect.poll(size).toBe(window);
     await page.screenshot({ path: 'test-results/irori-page-full.png' });
     if (inside) await frame.locator('#title').click();
+    else {
+      // The first Escape closes a shown link, the next leaves the full window.
+      await frame.locator('#built').click();
+      await expect(ask).toHaveCount(1);
+      await page.keyboard.press('Escape');
+      await expect(ask).toHaveCount(0);
+      expect(await size()).toBe(window);
+    }
     await page.keyboard.press('Escape');
     await expect.poll(size).toBe(width);
   }
 
-  // Another page stays in the frame; a note of the vault opens on the stage.
+  // A link to another page or note opens it on the stage; a script cannot take the frame
+  // to another file under this one's name.
+  await frame.locator('#jump').click();
+  await page.waitForTimeout(500);
+  await expect(frame.locator('#title')).toHaveText('売上レポート 改');
+  const tab = (name: string) => page.getByRole('tab', { name, exact: true });
   await frame.locator('#other').click();
   await expect(frame.locator('#second')).toHaveText('二つ目のページ');
-  await page.getByRole('button', { name: '再読み込み', exact: true }).click();
+  await expect(tab('other.html')).toHaveAttribute('aria-selected', 'true');
+  // A press in the first frames of a swapped page can still reach the window around it.
+  await expect(async () => {
+    await frame.getByRole('link', { name: '戻る' }).click();
+    await expect(tab('report.html')).toHaveAttribute('aria-selected', 'true', { timeout: 1000 });
+  }).toPass();
+  await expect(frame.locator('#title')).toHaveText('売上レポート 改');
   await frame.locator('#note').click();
   await expect(page.locator('#editor-main')).toContainText('ページから開くノート');
 
@@ -425,6 +449,9 @@ try {
   // The box with the body's margins: 316, then 56.
   await expect.poll(async () => (await heights()).at(-1)).toBe(56);
   expect(await heights()).toContain(316);
+  // A page with nothing to show says so.
+  await page.getByRole('button', { name: 'empty.html', exact: true }).click();
+  await expect(page.locator('.html-frame-quiet')).toHaveText('空のページ');
 
   // Its source opens to edit, and the edit is drawn without saving.
   await page.getByRole('button', { name: 'report.html', exact: true }).click();

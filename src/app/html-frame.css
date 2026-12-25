@@ -47,6 +47,10 @@
   color: var(--ink-3);
   font-size: 12px;
 }
+/* Over an empty page, which has nothing to press either. */
+.html-frame-quiet.empty {
+  pointer-events: none;
+}
 /* The full window: below the title bar, whose window controls lie over its far end. */
 .html-frame:popover-open {
   position: fixed;
@@ -59,12 +63,21 @@
   padding: 36px 0 0;
   border: 0;
   background: var(--stage);
+  -webkit-app-region: no-drag;
 }
+/* In the band above the page, beside the window's controls: on irori's own ground, so
+   it is seen whatever the page's colors are, and lies over none of them. */
 .html-frame-leave:not(#_) {
   position: absolute;
-  top: 44px;
-  right: 16px;
-  box-shadow: var(--shadow-low);
+  top: 3px;
+  right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 12px);
+  width: 30px;
+  height: 30px;
+  min-height: 0;
+  border: 1px solid var(--rule);
+  background: var(--stage);
+  color: var(--ink);
+  color-scheme: var(--stage-scheme);
 }
 /* A link the page's script made: its whole address, and the person's press. */
 .html-frame-ask {

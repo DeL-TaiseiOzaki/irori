@@ -126,6 +126,9 @@ test('Events are appended, a streamed reply keeps one id across writes, and deta
   const runId = randomUUID();
   const eventId = randomUUID();
   await store.begin(id, placement, { runId, eventId }, input('最初の指示'));
+  // What the run was asked is kept, for a board drawn after a restart.
+  const [summary] = await store.list(owner.id);
+  assert.equal(!('damaged' in summary) && summary.request, '最初の指示');
   const path_ = file(id);
   const first = afterHeader(await readFile(path_, 'utf8'));
   const reply = randomUUID();

@@ -13,7 +13,10 @@ paths, and a page that took a library from a CDN drew as half a page.
 
 1. **An HTML file is a page.** It fills the stage; its Page/Source switch,
    reload, full screen and external app stand in the note bar, with no bar of
-   its own. The same frame (`HtmlFrame`) draws it in a reply and in a note.
+   its own, and in the bar of irori mode's files view. The same frame (`HtmlFrame`) draws it in a reply and in a note. A
+   link in it to another file of the vault, a page too, opens that file as any
+   vault link does; `#anchors` stay in the page. The frame never leaves its
+   file, so the name around it is the name of what is read.
 2. **A page's libraries are fetched by irori, and the page has no network.**
    Only addresses written in the page's own files, on a fixed list of library
    hosts (`src/host/page-libraries.ts`), are fetched, within size limits, and
@@ -37,14 +40,17 @@ paths, and a page that took a library from a CDN drew as half a page.
    folders before and after, the session work folder's listing, and the CLI's
    edit steps. While another run works in the same folders, only files this
    run's steps name are counted; a file the person saves in irori meanwhile is
-   not. The list is saved with the conversation and the run record; a phone
-   receives it without the lines.
+   not. The list is saved with the conversation and the run record, which
+   keeps the changed lines up to 256 KiB a run, so a row opens its changes in
+   both places; a phone receives it without the lines.
 7. **A conversation has one name,** its first request or the one the person
    gave, on tabs, history and the board; the board adds the latest request when
    it differs. A run record is named by its own request. A message keeps the
    note and references it was about, and history finds conversations by them.
 8. **Agents are told** (`prompts/reply.ts`) that a linked `.html` file shows as
-   a page.
+   a page, and that a page to keep goes with the run's deliverables, beside the
+   notes it is about: a link into the session work folder fails irori's check of
+   a report.
 
 ## Consequences
 

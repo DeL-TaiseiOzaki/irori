@@ -7,8 +7,10 @@ import './lightbox.css';
 export interface Picture {
   src: string;
   name: string;
-  /** Opens it outside irori. */
+  /** Opens it outside irori, or, with `place`, on the stage. */
   open?: () => void;
+  /** Its path, when it is a file of a vault. */
+  place?: string;
 }
 
 /**
@@ -79,9 +81,17 @@ export function Lightbox({
         )}
         {picture.open && (
           <IconButton
-            label={t('外部で開く', 'Open outside irori')}
-            icon={<Icon name="external" size={15} />}
-            onClick={picture.open}
+            label={
+              picture.place
+                ? t(`${picture.place} を開く`, `Open ${picture.place}`)
+                : t('外部で開く', 'Open outside irori')
+            }
+            icon={<Icon name={picture.place ? 'arrow' : 'external'} size={15} />}
+            onClick={() => {
+              // The stage lies under the viewer.
+              if (picture.place) dialog.current?.close();
+              picture.open!();
+            }}
           />
         )}
         <IconButton

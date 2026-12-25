@@ -3,6 +3,9 @@
  * linked alone, as `![…]` would draw it, and a web page named in a sentence, after its
  * paragraph. Each page is drawn once in a reply.
  */
+import remarkGfm from 'remark-gfm';
+import remarkParse from 'remark-parse';
+import { unified } from 'unified';
 import { writtenPath } from './path-links';
 import { htmlPreviewPattern, imageMimeType } from './viewers';
 
@@ -73,6 +76,45 @@ export function placeShown(node: TreeNode, seen = new Set<string>()) {
         .map((file) => shownNode(file, false, [])),
     ];
   });
+}
+
+/** The pictures and pages a reply draws, as their paths are written in it. */
+export function drawnFiles(markdown: string): string[] {
+  const tree = unified().use(remarkParse).use(remarkGfm).parse(markdown) as unknown as TreeNode;
+  placeShown(tree);
+  const found: string[] = [];
+  const walk = (node: TreeNode, linkedWords: boolean) => {
+    const shown = node.type === 'replyShown' && node.data?.hProperties;
+    const image = node.type === 'image' && !linkedWords && node.url;
+    const written = shown
+      ? (shown as { value: string; kind: 'href' | 'code' })
+      : image
+        ? { value: image, kind: 'href' as const }
+        : undefined;
+    const path = written && writtenPath(written.value, written.kind)?.path;
+    if (path && (htmlPreviewPattern.test(path) || imageMimeType(path))) found.push(path);
+    node.children?.forEach((child) => walk(child, linkedWords || node.type === 'link'));
+  };
+  walk(tree, false);
+  return found;
+}
+
+/**
+ * Which of a run's changed files its reply already draws. A path as written may be whole,
+ * or short of its folders: it means one file when only one of them ends so.
+ */
+export function drawnChanges<T extends { path: string }>(markdown: string, changes: T[]) {
+  const drawn = new Set<T>();
+  for (const written of drawnFiles(markdown)) {
+    const path = written.replace(/^(\.{1,2}\/)+/, '');
+    const whole = changes.filter(
+      (change) => path === change.path || path.endsWith(`/${change.path}`),
+    );
+    const ending = changes.filter((change) => change.path.endsWith(`/${path}`));
+    for (const change of whole) drawn.add(change);
+    if (!whole.length && ending.length === 1) drawn.add(ending[0]);
+  }
+  return drawn;
 }
 
 /** Whether a block of HTML is a whole page, not a piece of one. */

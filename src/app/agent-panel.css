@@ -889,6 +889,11 @@
   width: 96px;
   background: var(--chip);
 }
+/* Several are small squares, so that four stand side by side in a narrow column. */
+.sent-pictures li:not(:only-child) :is(img, .sent-picture-wait) {
+  width: 52px;
+  height: 52px;
+}
 .composer-tool .ui-icon {
   display: block;
 }

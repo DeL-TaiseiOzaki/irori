@@ -556,6 +556,20 @@ try {
   await expect(seen.first()).toHaveJSProperty('naturalWidth', 1);
   await expect(seen.nth(1)).toHaveJSProperty('naturalWidth', 2);
   await expect(page.locator('.step', { hasText: 'screenshot' })).not.toContainText('iVBOR');
+  // Large, the arrows go through all the run's pictures, named by their steps; a file of the
+  // vault opens on the stage and the viewer goes.
+  await seen.first().click();
+  const viewer = page.locator('dialog.lightbox');
+  await expect(viewer.locator('footer')).toContainText('Read figure.png');
+  await expect(viewer.locator('footer small')).toHaveText('1 / 2');
+  await page.keyboard.press('ArrowRight');
+  await expect(viewer.locator('footer')).toContainText('web: screenshot');
+  await expect(viewer.getByRole('button', { name: '外部で開く' })).toHaveCount(0);
+  await page.keyboard.press('ArrowLeft');
+  await viewer.getByRole('button', { name: 'figure.png を開く' }).click();
+  await expect(viewer).toHaveCount(0);
+  await expect(page.locator('.image-view img')).toBeVisible();
+  await page.locator('[data-entry="report.html"]').click();
   await page.screenshot({ path: 'test-results/irori-step-pictures.png' });
   await seen.nth(1).click();
   const shot = page.getByRole('dialog');
@@ -575,12 +589,18 @@ try {
   await page.getByLabel('エージェントへの指示').fill('make fixture');
   await page.getByRole('button', { name: '送信', exact: true }).click();
   const madeList = page.getByRole('list', { name: 'この実行で変わったファイル' });
-  await expect(madeList.locator('.reply-page')).toContainText('結果');
+  // The reply draws the page, so the end's list names it in a line; the picture it did not
+  // show is drawn there.
+  await expect(page.locator('.message-markdown').last().locator('.reply-page')).toContainText(
+    '結果',
+  );
+  await expect(madeList.locator('.reply-page')).toHaveCount(0);
   await expect(madeList.locator('.reply-image img')).toHaveJSProperty('naturalWidth', 1);
-  await expect(madeList.locator('.run-change:not(.more)')).toHaveCount(3);
+  await expect(madeList.locator('.run-change:not(.more)')).toHaveCount(4);
+  await expect(madeList.locator('.run-change').first()).toContainText('result.html');
   await madeList.getByRole('button', { name: /^ほか 4 件$/ }).click();
-  // The five notes, the appended one and the stand-in's own log.
-  await expect(madeList.locator('.run-change:not(.more)')).toHaveCount(7);
+  // The page, the five notes, the appended one and the stand-in's own log.
+  await expect(madeList.locator('.run-change:not(.more)')).toHaveCount(8);
   const second = madeList.locator('.run-change', { hasText: 'second.md' });
   await expect(second).toContainText('+2');
   await page.screenshot({ path: 'test-results/irori-run-changes.png' });

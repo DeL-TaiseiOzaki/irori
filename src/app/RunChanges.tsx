@@ -1,10 +1,12 @@
-import { memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { t } from '../domain/i18n';
 import { baseName } from '../domain/paths';
+import { drawnChanges } from '../domain/reply-shown';
 import type { RunChange } from '../domain/run-changes';
 import { htmlPreviewPattern, imageMimeType } from '../domain/viewers';
 import { IconButton } from './controls';
 import { Icon } from './Icon';
+import { fileIcon } from './PageMark';
 import { PathBase, PathOpenerContext, usePathTarget } from './path-links';
 import { ReplyImage } from './reply/ReplyImage';
 import { ReplyPage } from './reply/ReplyPage';
@@ -121,7 +123,7 @@ function Row({
         disabled={!press}
         onClick={press}
       >
-        <Icon name={imageMimeType(change.path) ? 'image' : 'file'} size={14} />
+        <Icon name={fileIcon(change.path)} size={14} />
         <span className="run-change-name">{name}</span>
         {vault && <small>{vault}</small>}
         <span className="sr-only">{what}</span>
@@ -155,10 +157,18 @@ function Made({
 
 /**
  * What a run made and changed (ADR 105), with its end: the pages and pictures first,
- * drawn, then the other files with their lines; past five, the rest fold.
+ * then the other files with their lines; past five, the rest fold. A page or picture the
+ * run's `reply` already draws is a line here, not drawn a second time.
  */
-export const RunChanges = memo(function RunChanges({ changes }: { changes: RunChange[] }) {
+export const RunChanges = memo(function RunChanges({
+  changes,
+  reply,
+}: {
+  changes: RunChange[];
+  reply: string;
+}) {
   useLanguage();
+  const drawn = useMemo(() => drawnChanges(reply, changes), [reply, changes]);
   const opener = useContext(PathOpenerContext);
   const base = useContext(PathBase);
   const [all, setAll] = useState(false);
@@ -180,7 +190,7 @@ export const RunChanges = memo(function RunChanges({ changes }: { changes: RunCh
             onOpen={rootOf(change.scopeId) ? open : undefined}
           />
         );
-        const root = made(change) < 2 ? rootOf(change.scopeId) : undefined;
+        const root = made(change) < 2 && !drawn.has(change) ? rootOf(change.scopeId) : undefined;
         return (
           <li key={`${change.scopeId}/${change.path}`}>
             {root ? (
@@ -214,7 +224,7 @@ export const RunChanges = memo(function RunChanges({ changes }: { changes: RunCh
   );
 });
 
-/** The same files in a run's record, as lines alone. */
+/** The same files in a run's record, as lines alone, in the same order. */
 export function RunChangeList({
   changes,
   onOpen,
@@ -227,11 +237,13 @@ export function RunChangeList({
       className="run-changes"
       aria-label={t('この実行で変わったファイル', 'Files this run changed')}
     >
-      {changes.map((change) => (
-        <li key={`${change.scopeId}/${change.path}`}>
-          <Row change={change} onOpen={onOpen} />
-        </li>
-      ))}
+      {[...changes]
+        .sort((a, b) => made(a) - made(b))
+        .map((change) => (
+          <li key={`${change.scopeId}/${change.path}`}>
+            <Row change={change} onOpen={onOpen} />
+          </li>
+        ))}
     </ul>
   );
 }
