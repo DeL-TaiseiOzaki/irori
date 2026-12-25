@@ -1,6 +1,7 @@
-import { memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { t } from '../domain/i18n';
 import { baseName } from '../domain/paths';
+import { drawnChanges } from '../domain/reply-shown';
 import type { RunChange } from '../domain/run-changes';
 import { htmlPreviewPattern, imageMimeType } from '../domain/viewers';
 import { IconButton } from './controls';
@@ -155,10 +156,18 @@ function Made({
 
 /**
  * What a run made and changed (ADR 105), with its end: the pages and pictures first,
- * drawn, then the other files with their lines; past five, the rest fold.
+ * then the other files with their lines; past five, the rest fold. A page or picture the
+ * run's `reply` already draws is a line here, not drawn a second time.
  */
-export const RunChanges = memo(function RunChanges({ changes }: { changes: RunChange[] }) {
+export const RunChanges = memo(function RunChanges({
+  changes,
+  reply,
+}: {
+  changes: RunChange[];
+  reply: string;
+}) {
   useLanguage();
+  const drawn = useMemo(() => drawnChanges(reply, changes), [reply, changes]);
   const opener = useContext(PathOpenerContext);
   const base = useContext(PathBase);
   const [all, setAll] = useState(false);
@@ -180,7 +189,7 @@ export const RunChanges = memo(function RunChanges({ changes }: { changes: RunCh
             onOpen={rootOf(change.scopeId) ? open : undefined}
           />
         );
-        const root = made(change) < 2 ? rootOf(change.scopeId) : undefined;
+        const root = made(change) < 2 && !drawn.has(change) ? rootOf(change.scopeId) : undefined;
         return (
           <li key={`${change.scopeId}/${change.path}`}>
             {root ? (

@@ -669,6 +669,17 @@ export const AgentLog = memo(function AgentLog({
       } else seen.add(event.runId);
     return ids;
   }, [events]);
+  // A run's own words, to tell what of its changes they already draw.
+  const replyOf = (runId: string) =>
+    items
+      .map((item) =>
+        (item.kind === 'report' || (item.kind === 'message' && item.event.type === 'text')) &&
+        item.event.runId === runId
+          ? item.event.text
+          : '',
+      )
+      .filter(Boolean)
+      .join('\n\n');
   return (
     <>
       {items.map((item) => {
@@ -749,7 +760,9 @@ export const AgentLog = memo(function AgentLog({
           case 'message':
             return (
               <Fragment key={item.key}>
-                {item.event.changes && <RunChanges changes={item.event.changes} />}
+                {item.event.changes && (
+                  <RunChanges changes={item.event.changes} reply={replyOf(item.event.runId)} />
+                )}
                 <Message
                   event={item.event}
                   live={item.event.type === 'text' && item.event === current}
