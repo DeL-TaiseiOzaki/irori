@@ -166,6 +166,8 @@ test("irori's script stands before anything a page can run, and keeps its docume
   // What XML begins with is a comment to HTML, up to its first `>`.
   assert.equal(at('<?xml version="1.0"?>\n<!DOCTYPE html><p>b</p>'), 37);
   assert.equal(at('<?a><script>a()</script>?><!doctype html>'), 0);
+  // Comments of dashes alone, or with more of them, are comments still.
+  assert.equal(at('<!--><!---><!---- x ----><!----><!doctype html><p>b</p>'), 47);
   // A script before the head, or one a parser does not take for part of a comment, is after.
   assert.equal(at('<!doctype html><script>a()</script><head>'), 15);
   for (const sly of [
@@ -204,6 +206,69 @@ test('A page is answered a few requests at a time, and ended when it asks withou
   previews.close(1, 'slot');
   const { address: again } = await previews.show(1, scope, 'a.html', '<p>x</p>', 'slot', read);
   assert.equal((await previews.respond(again, read, true)).status, 200);
+});
+
+test('The pages together ask no more than one may, and the one that asked most ends', async () => {
+  const ended: string[] = [];
+  const previews = new HtmlPreviews(noLibraries, (token) => ended.push(token));
+  const read = async () => new Uint8Array(3);
+  const quiet = await previews.show(1, scope, 'a.html', '<p>a</p>', 'a', read);
+  const loud = await previews.show(1, scope, 'b.html', '<p>b</p>', 'b', read);
+  const ask = (address: string) => previews.respond(new URL('x.png', address).href, read);
+  await Promise.all([
+    ...Array.from({ length: 300 }, () => ask(quiet.address)),
+    ...Array.from({ length: 800 }, () => ask(loud.address)),
+  ]);
+  assert.deepEqual(ended, [new URL(loud.address).hostname]);
+  assert.equal((await ask(quiet.address)).status, 200);
+  assert.equal((await ask(loud.address)).status, 404);
+  // Other words may be right where those were not: mended, it is answered again.
+  const mended = await previews.show(1, scope, 'b.html', '<p>mended</p>', 'b', read);
+  assert.equal((await previews.respond(mended.address, read, true)).status, 200);
+});
+
+test('A long script goes to the page as written, unread at each request', async () => {
+  const previews = new HtmlPreviews(noLibraries);
+  const short = 'import "https://esm.sh/x";';
+  const long = short + ' '.repeat(3 * 1024 * 1024);
+  let hashed = 0;
+  const read = async (_owner: number, _scope: string, file: string) => {
+    hashed++;
+    return new TextEncoder().encode(file === 'long.js' ? long : short);
+  };
+  const { address } = await previews.show(1, scope, 'a.html', '<p>x</p>', 'slot', read);
+  const text = async (name: string) =>
+    (await previews.respond(new URL(name, address).href, read)).text();
+  assert.match(await text('short.js'), /^import "irori-preview:\/\/esm\.sh\./);
+  // None of it was read for libraries, so none is fetched: its addresses stay, and reach nothing.
+  assert.equal(await text('long.js'), long);
+  assert.ok(hashed >= 2);
+});
+
+test('A library that failed is asked again for other words, not for a file a script chose', async () => {
+  const asked: string[] = [];
+  const previews = new HtmlPreviews(
+    new LibraryStore(async (address) => {
+      asked.push(address);
+      return new Response('', { status: 404 });
+    }),
+  );
+  let data = 'one';
+  const read = async () => new TextEncoder().encode(data);
+  const page = '<script src="https://esm.sh/gone"></script>';
+  const first = await previews.show(1, scope, 'a.html', page, 'slot', read);
+  await previews.respond(first.address, read, true);
+  await previews.respond(new URL('data.json', first.address).href, read);
+  assert.deepEqual(asked, ['https://esm.sh/gone']);
+  // The file the script read changed: the page is drawn again, and nobody is asked again.
+  data = 'two';
+  const second = await previews.show(1, scope, 'a.html', page, 'slot', read);
+  assert.notEqual(second.address, first.address);
+  await previews.respond(second.address, read, true);
+  assert.deepEqual(asked, ['https://esm.sh/gone']);
+  const third = await previews.show(1, scope, 'a.html', `${page}<p>more</p>`, 'slot', read);
+  await previews.respond(third.address, read, true);
+  assert.deepEqual(asked, ['https://esm.sh/gone', 'https://esm.sh/gone']);
 });
 
 test('An address is looked for in a page whole, and for no longer than it is worth', async () => {

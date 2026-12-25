@@ -2030,7 +2030,10 @@ app
         done({ requestHeaders });
       },
     );
-    watchPages(() => htmlPreviews.any);
+    watchPages(
+      () => htmlPreviews.any,
+      (token) => emit({ type: 'pageEnded', token }),
+    );
     protocol.handle(previewScheme, (request) =>
       htmlPreviews.respond(request.url, previewRead, request.headers.has(documentHeader)),
     );

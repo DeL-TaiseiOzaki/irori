@@ -288,53 +288,30 @@ export function mappedImports(page: string, scripts: string[]) {
 }
 
 /**
- * The characters a page's files hold, by which irori takes only the parts of a font the
- * page has words for: Google cuts a Japanese one into more than a hundred.
+ * A style sheet without the copies of its fonts in older formats, which the frame never takes
+ * where a newer one stands beside them.
  */
-export class Characters {
-  private held = new Uint8Array(0x110000);
-  private counts?: Uint32Array;
+const newestFonts = (css: string) =>
+  css
+    .slice(0, readLimit)
+    .replace(/@font-face\s{0,64}\{[^{}]*\}/gi, (face) =>
+      /format\(\s{0,8}["']?woff2/i.test(face)
+        ? face.replace(
+            /url\([^()]{0,2048}\)\s{0,8}format\(\s{0,8}["']?(?!woff2)[\w-]{1,32}["']?\s{0,8}\)/gi,
+            '',
+          )
+        : face,
+    );
 
-  add(text: string) {
-    const end = Math.min(text.length, readLimit);
-    for (let at = 0; at < end; at++) {
-      const code = text.codePointAt(at)!;
-      if (code > 0xffff) at++;
-      this.held[code] = 1;
-    }
-    // `&#x3042;` and `\u3042` are characters too.
-    for (const match of text
-      .slice(0, readLimit)
-      .matchAll(/&#(?:x([0-9a-f]{1,6})|(\d{1,7}));|\\u(?:\{([0-9a-f]{1,6})\}|([0-9a-f]{4}))/gi)) {
-      const code = match[2] ? Number(match[2]) : parseInt(match[1] ?? match[3] ?? match[4], 16);
-      if (code < this.held.length) this.held[code] = 1;
-    }
-    this.counts = undefined;
-  }
-
-  /** Whether any is in a style sheet's `unicode-range`. */
-  within(range: string) {
-    if (!this.counts) {
-      this.counts = new Uint32Array(this.held.length + 1);
-      for (let code = 0; code < this.held.length; code++)
-        this.counts[code + 1] = this.counts[code] + this.held[code];
-    }
-    for (const match of range.matchAll(/U\+([0-9a-f?]{1,6})(?:-([0-9a-f]{1,6}))?/gi)) {
-      const from = parseInt(match[1].replaceAll('?', '0'), 16);
-      const to = parseInt(match[2] ?? match[1].replaceAll('?', 'f'), 16);
-      const last = Math.min(to, this.held.length - 1);
-      if (from <= last && this.counts[last + 1] > this.counts[from]) return true;
-    }
-    return false;
-  }
-}
-
-/** A style sheet without the parts of its fonts that hold none of the page's characters. */
-const neededFonts = (css: string, characters: Characters) =>
-  css.slice(0, readLimit).replace(/@font-face\s{0,64}\{[^{}]*\}/gi, (face) => {
-    const range = /unicode-range\s*:([^;}]*)/i.exec(face)?.[1];
-    return range && !characters.within(range) ? '' : face;
-  });
+/**
+ * Google cuts a font into parts by the characters they hold, a Japanese one into more than a
+ * hundred. Its style sheet names them all, and the frame asks for those it draws a character
+ * of, as any browser does: Google alone learns which, and no one a page could choose.
+ */
+const partsLater = (sheet: string, part: string) =>
+  new URL(sheet).hostname === 'fonts.googleapis.com' &&
+  new URL(part).hostname === 'fonts.gstatic.com';
+const partLimit = 4000;
 
 export interface Library {
   /** Where it came from, after any redirect. */
@@ -436,31 +413,35 @@ export class LibraryStore {
  */
 export class PageLibraries {
   private asked = new Map<string, Promise<Library | undefined>>();
+  /** The parts of Google's fonts not asked for yet. */
+  private parts = new Set<string>();
   private size = 0;
   constructor(private store: LibraryStore) {}
 
   /** Asks for what the files of one drawing name, and for what those need in turn. */
-  add(addresses: Iterable<string>, characters: Characters) {
+  add(addresses: Iterable<string>) {
     for (const value of addresses) {
       if (this.asked.size >= addressLimit) return;
       const address = allowed(value);
       if (!address || this.asked.has(address)) continue;
-      this.asked.set(address, this.fetch(address, characters));
+      this.asked.set(address, this.fetch(address));
     }
   }
 
-  /** The library at an address already asked for; nothing for any other. */
+  /** The library at an address already asked for, or a font's part; nothing for any other. */
   async serve(address: string): Promise<Library | undefined> {
     const url = allowed(address);
-    return url ? this.asked.get(url) : undefined;
+    if (!url) return undefined;
+    if (this.parts.delete(url)) this.add([url]);
+    return this.asked.get(url);
   }
 
-  /** Lets what could not be fetched be tried again, when the person draws the page anew. */
+  /** Lets what could not be fetched be tried again, when the page's own words changed. */
   async retry() {
     for (const [address, library] of this.asked) if (!(await library)) this.asked.delete(address);
   }
 
-  private async fetch(address: string, characters: Characters) {
+  private async fetch(address: string) {
     const library = await this.store.get(address, () => this.size < pageLimit);
     if (!library) return undefined;
     this.size += library.bytes.length;
@@ -471,12 +452,14 @@ export class PageLibraries {
     const style = /^text\/css/i.test(library.type);
     if (style || /script/i.test(library.type)) {
       const text = new TextDecoder().decode(library.bytes);
-      this.add(
-        references(style ? neededFonts(text, characters) : text, style)
-          .filter((name) => style || /^(\.{0,2}\/|https?:)/.test(name))
-          .flatMap((name) => allowed(name, library.address) ?? []),
-        characters,
-      );
+      const named = references(style ? newestFonts(text) : text, style)
+        .filter((name) => style || /^(\.{0,2}\/|https?:)/.test(name))
+        .flatMap((name) => allowed(name, library.address) ?? []);
+      const now: string[] = [];
+      for (const name of named)
+        if (!partsLater(library.address, name)) now.push(name);
+        else if (this.parts.size < partLimit && !this.asked.has(name)) this.parts.add(name);
+      this.add(now);
     }
     return library;
   }

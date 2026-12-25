@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HtmlPreviews, withPageScript } from '../src/host/html-preview';
 import {
-  Characters,
   libraryAddress,
   LibraryStore,
   localReferences,
@@ -124,29 +123,58 @@ test('Nothing a script computes is ever asked of a library host', async () => {
     'https://esm.sh/lib@1/lib.mjs': ['application/javascript', 'export default 1'],
   });
   const libraries = new PageLibraries(store);
-  const characters = new Characters();
-  characters.add('Latin と &#x3042;');
-  libraries.add(
-    ['https://esm.sh/lib', 'https://fonts.googleapis.com/css2?family=Noto'],
-    characters,
-  );
+  libraries.add(['https://esm.sh/lib', 'https://fonts.googleapis.com/css2?family=Noto']);
   await libraries.serve('https://esm.sh/lib');
   await libraries.serve('https://fonts.googleapis.com/css2?family=Noto');
-  // What a module imports is asked for with it, and the parts of a font the page's own words
-  // need: which ones is never the page's scripts' to choose.
+  // What a module imports is asked for with it. The parts of Google's font wait for the frame
+  // to draw a character of theirs.
   assert.deepEqual([...asked].sort(), [
     'https://esm.sh/lib',
     'https://esm.sh/lib@1/lib.mjs',
     'https://fonts.googleapis.com/css2?family=Noto',
-    'https://fonts.gstatic.com/s/a.woff2',
-    'https://fonts.gstatic.com/s/c.woff2',
   ]);
   assert.equal((await libraries.serve('https://esm.sh/lib?secret=1')) ?? 'none', 'none');
   assert.equal((await libraries.serve('https://esm.sh/secret')) ?? 'none', 'none');
   assert.equal((await libraries.serve('https://example.com/x')) ?? 'none', 'none');
-  assert.equal((await libraries.serve('https://fonts.gstatic.com/s/b.woff2')) ?? 'none', 'none');
+  // Only a part the style sheet names, and no other address of that host.
+  assert.equal(
+    (await libraries.serve('https://fonts.gstatic.com/s/secret.woff2')) ?? 'none',
+    'none',
+  );
+  assert.equal(asked.length, 3);
   assert.ok(await libraries.serve('https://fonts.gstatic.com/s/a.woff2'));
-  assert.equal(asked.length, 5);
+  assert.ok(await libraries.serve('https://fonts.gstatic.com/s/a.woff2'));
+  assert.deepEqual(asked.slice(3), ['https://fonts.gstatic.com/s/a.woff2']);
+});
+
+test('A font from another host comes whole, in the newest format it has', async () => {
+  const { store, asked } = cdn({
+    'https://cdn.jsdelivr.net/npm/font@1/index.css': [
+      'text/css',
+      '@font-face{src:url(./a.woff2) format("woff2"),url(./a.woff) format("woff");unicode-range:U+3040-309F}' +
+        "@font-face{src:url(./b.woff2) format('woff2'), url(./b.woff) format('woff');unicode-range:U+0400-04FF}" +
+        '@font-face{src:url(./c.ttf)}',
+    ],
+    'https://cdn.jsdelivr.net/npm/font@1/a.woff2': ['font/woff2', 'a'],
+    'https://cdn.jsdelivr.net/npm/font@1/b.woff2': ['font/woff2', 'b'],
+    'https://cdn.jsdelivr.net/npm/font@1/c.ttf': ['font/ttf', 'c'],
+  });
+  const libraries = new PageLibraries(store);
+  libraries.add(['https://cdn.jsdelivr.net/npm/font@1/index.css']);
+  await libraries.serve('https://cdn.jsdelivr.net/npm/font@1/index.css');
+  // Which characters a page draws, by its files or by its script, chooses none of them: the
+  // host of such a font may be anyone's.
+  assert.deepEqual([...asked].sort(), [
+    'https://cdn.jsdelivr.net/npm/font@1/a.woff2',
+    'https://cdn.jsdelivr.net/npm/font@1/b.woff2',
+    'https://cdn.jsdelivr.net/npm/font@1/c.ttf',
+    'https://cdn.jsdelivr.net/npm/font@1/index.css',
+  ]);
+  assert.equal(
+    (await libraries.serve('https://cdn.jsdelivr.net/npm/font@1/a.woff')) ?? 'none',
+    'none',
+  );
+  assert.equal(asked.length, 4);
 });
 
 test("A page's own files and import map name its libraries", () => {
@@ -295,7 +323,6 @@ test('Reading a page takes time by its length, whatever it is made of', () => {
     rewritten(text, token, false);
     for (const kind of ['html', 'script', 'style'] as const) localReferences(text, kind);
     mappedImports(text, [text]);
-    new Characters().add(text);
     withPageScript(text, 'x');
   }
   withPageScript(many('<!-- -->'), 'x');

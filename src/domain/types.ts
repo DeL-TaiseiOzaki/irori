@@ -495,6 +495,8 @@ export type HostEvent =
   | { type: 'windows' }
   /** Another window chose or set up this workspace's irori agent folder. */
   | { type: 'iroriAgentFolder'; workspaceId: string }
+  /** A drawn page's process ended, by the host or by itself: its frame has nothing to show. */
+  | { type: 'pageEnded'; token: string }
   /** A device draft was saved (#877): a window holding it reads it again. */
   | { type: 'draft'; key: import('./drafts').DraftKey; revision: string }
   /** The serialized device record after a successful write, for every window. */
