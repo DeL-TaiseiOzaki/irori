@@ -298,6 +298,8 @@ export function HtmlFrame({
               tabIndex={shape === 'still' || address === next ? -1 : undefined}
               src={address}
               sandbox="allow-scripts"
+              // A still page is a picture: it shows no scrollbar.
+              scrolling={shape === 'still' ? 'no' : undefined}
               referrerPolicy="no-referrer"
               style={shape === 'still' ? { transform: `scale(${scale})` } : undefined}
               onLoad={() => reveal(address)}
