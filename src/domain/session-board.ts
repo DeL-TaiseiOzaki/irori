@@ -465,7 +465,7 @@ function card(row: SessionRow, input: BoardInput): SessionCard {
     state,
     lane: laneOf[state],
     queued: row.queued,
-    request: (!row.origin && live?.prompt) || row.title,
+    request: (!row.origin && (live?.prompt || row.request)) || row.title,
     model: row.model,
     ...(live?.startedAt && { startedAt: live.startedAt }),
     ...(live?.reply && { reply: live.reply }),

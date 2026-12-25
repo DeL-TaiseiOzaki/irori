@@ -105,6 +105,8 @@ export const conversationMeta = z.looseObject({
   /** The access its last run used; the next one keeps it unless the person changes it. */
   access: z.enum(agentAccessModes).optional(),
   title: z.string().min(1).max(200),
+  /** What its last run was asked, cut short: the board's second line after a restart. */
+  request: z.string().max(400).optional(),
   titleSource: z.enum(['first-message', 'person', 'migration', 'routine']),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
@@ -186,6 +188,8 @@ export interface ConversationSummary {
   /** The thinking level its last run used; absent for the CLI's default. */
   effort?: string;
   title: string;
+  /** What its last run was asked, cut short. */
+  request?: string;
   createdAt: string;
   updatedAt: string;
   linkedNote: string | null;
