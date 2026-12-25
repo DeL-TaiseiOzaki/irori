@@ -431,7 +431,9 @@ try {
   await properties.getByLabel('プロパティ名').fill('tags');
   await properties.getByLabel('プロパティ名').press('Enter');
   const plainTags = properties.locator('.properties-chips input');
-  await plainTags.fill('idea');
+  // Named, its value is written next, with no press on it.
+  await expect(plainTags).toBeFocused();
+  await page.keyboard.type('idea');
   await plainTags.press('Enter');
   await plainTags.fill('draft');
   await plainTags.press('Enter');
