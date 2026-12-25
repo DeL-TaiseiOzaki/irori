@@ -55,6 +55,30 @@ const note = [
   '',
 ].join('\n');
 await writeFile(path.join(root, 'problem.md'), note);
+// What a note holds beyond plain Markdown (ADR 103).
+const notion = [
+  '# Blocks',
+  '',
+  '> [!TIP]',
+  '> A tip.',
+  '',
+  '<details>',
+  '<summary>More</summary>',
+  '',
+  'Hidden words.',
+  '',
+  '</details>',
+  '',
+  '$$',
+  'x^2',
+  '$$',
+  '',
+  'Plain words',
+  '',
+  'End line',
+  '',
+].join('\n');
+await writeFile(path.join(root, 'notion.md'), notion);
 // A note the editor writes in another form.
 const numbered = '1) one\n2) two\n\nTitle\n=====\n\nEND\n';
 await writeFile(path.join(root, 'numbered.md'), numbered);
@@ -599,6 +623,57 @@ try {
     }
   }
 
+  // Blocks drawn as blocks: folding writes nothing, each change is only its own lines.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
+  const blocksFile = path.join(root, 'notion.md');
+  const saved = () => readFile(blocksFile, 'utf8');
+  await open('notion');
+  await expect(editor.locator('.callout')).toHaveAttribute('data-callout', 'tip');
+  await expect(editor.locator('.math-block .katex-display')).toBeVisible();
+  const fold = editor.locator('.toggle .fold-toggle');
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await expect(editor.getByText('Hidden words.')).toBeHidden();
+  await fold.click();
+  await expect(editor.getByText('Hidden words.')).toBeVisible();
+  await editor.getByText('Plain words').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Shift+Home');
+  await page.keyboard.press('ControlOrMeta+Shift+H');
+  const marked = notion.replace('Plain words', '==Plain words==');
+  await expect.poll(saved).toBe(marked);
+
+  // The block menu and its keys, each undone by one undo.
+  const plain = editor.locator('p', { hasText: 'Plain words' });
+  await plain.hover();
+  await page.getByRole('button', { name: 'ブロックのメニュー', exact: true }).click();
+  await page.getByRole('menuitem', { name: /複製/ }).click();
+  await expect.poll(saved).toBe(marked.replace('==Plain words==', '$&\n\n$&'));
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(saved).toBe(marked);
+  await plain.click();
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect.poll(saved).toContain('==Plain words==\n\n$$\nx^2\n$$\n\nEnd line');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(saved).toBe(marked);
+
+  // `/` adds a callout, `:` an emoji, and the callout's icon changes its kind.
+  await editor.getByText('End line').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/callout');
+  await expect(page.getByRole('option', { name: 'コールアウト', exact: true })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Watch :smile');
+  await expect(page.getByRole('listbox', { name: '絵文字' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect
+    .poll(saved)
+    .toMatch(/End line\n\n> \[!NOTE\]\n> Watch \p{Extended_Pictographic}\n$/u);
+  await editor.getByRole('button', { name: 'コールアウト: 補足' }).click();
+  await page.getByRole('menuitem', { name: '注意' }).click();
+  await expect.poll(saved).toContain('> [!WARNING]\n> Watch');
+  expect((await saved()).startsWith(marked.trimEnd())).toBe(true);
+
   expect(errors).toEqual([]);
   await writeFile(
     'test-results/markdown-ui-smoke.json',
@@ -622,6 +697,8 @@ try {
           'pasted HTML keeps an image without a title and a table without alignment',
           'text of several lines pasted into a table cell goes into that cell',
           'both parts of the block handle are on a narrow page, beside their block',
+          'callouts, toggles, formulas and highlights drawn; folding writes nothing',
+          'the block menu and its keys, `/` and `:` each change only their own lines',
         ],
         errors,
       },
@@ -634,5 +711,4 @@ try {
   );
 } finally {
   await app.close();
-  await rm(base, { recursive: true, force: true });
-}
+  await rm(base, { recursive: true, force: t
