@@ -18,7 +18,7 @@ Open **Settings** in the app to see its parts listed at the left, in framed grou
 | Agents | irori agent | Its Schema folder and screen |
 | Agents | vault agent | Vault agent availability, model and effort for new conversations, and each vault's Schema |
 | Agents | External tools | File access and agent requests for local CLI and MCP tools, and recent jobs ([External tools (irori-cli)](external-tools.md)) |
-| Agents | Remote control | Control from a phone, the address to listen on, paired devices ([Remote control (phone)](remote-control.md)) |
+| Agents | Remote control | Control from a phone, paired devices ([Remote control (phone)](remote-control.md)) |
 | Automation | Routines | The JavaScript and Python runtimes |
 | Automation | Terminal | The default local shell |
 | Where vaults live | SSH hosts | The SSH hosts that hold vaults ([vaults on SSH hosts](ssh-hosts.md)) |

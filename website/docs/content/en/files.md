@@ -12,6 +12,7 @@ description: Read PDFs, Office documents, images, and code alongside your notes,
 | PowerPoint `.pptx`                                           | Slides                |
 | Excel `.xlsx`, `.xlsm`, `.xls`, `.ods`                       | Spreadsheet           |
 | CSV                                                          | Table or source       |
+| HTML (`.html`, `.htm`, `.xhtml`)                             | Page or source        |
 | Images                                                       | Image viewer          |
 | Code and other text files                                    | Editor, highlighted   |
 | Google Docs, Sheets, Slides (`.gdoc`, `.gsheet`, `.gslides`) | Their own application |
@@ -38,4 +39,17 @@ The agent's access depends on its CLI settings and the connection's state. A dis
 
 Each file you open becomes a tab. **Open beside** in the page's bar splits the page into up to four columns, each with its own tabs, so you can read a PDF next to the note you are writing. A file opened from the lists, a link, or search goes to the column you are working in. Clicking another column saves the note and moves editing there; the other columns show each file as saved.
 
+A file you press once in the tree, search or backlinks opens in a **Preview** tab, its name in italics, and the next one you press takes its place. To keep it, start editing it or double-click its row or tab. Ctrl/⌘+click opens a file in a tab that stays.
+
 Each vault keeps its own columns and tabs while irori runs. Tabs follow a renamed or moved file and close with a deleted one.
+
+## HTML pages
+
+An `.html` file shows as a page. **Page** and **Source** at the top switch between viewing and editing it, beside **Reload**, **Full window** (Esc returns) and **Open in the browser**. When the file changes, the page changes with it and stays where you were reading.
+
+A page drawn in a [note](notes.md) or in an [agent's reply](agents.md) can do the same things and no more.
+
+- Its scripts run inside the page only. They cannot operate irori or change files.
+- It loads files of the same vault, and libraries and fonts whose addresses are written in the page. Those may come from cdnjs, jsDelivr, unpkg, esm.sh, Tailwind CSS and Google Fonts; irori fetches them and hands them to the page.
+- It has no other network access. Parts that load outside data or send anything do not work; use **Open in the browser** when you need them.
+- A web link opens in your browser, and a link to a file of the vault opens in irori. An address made by a script is shown first and opens when you choose **Open**.

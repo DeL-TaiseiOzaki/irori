@@ -11,15 +11,19 @@ Open earlier conversations from **History**. Choosing a different CLI starts a n
 
 Once a column has two or more conversations open, they show as tabs. A tab marks a conversation that is running or needs approval. **New conversation**, choosing another CLI, and opening a conversation from **History** add a tab. Closing a tab or a column (**Close this column**) never stops a run: a running conversation has no close button on its tab, and one still running in a closed column comes back as a tab in the first column. When you enable **Add a column** under **What the window shows** in the [settings](settings.md#section-3), the button in the conversation header puts another conversation beside the first. Each vault keeps its own columns: moving to another vault shows that vault's.
 
+The **Session board** beside the agent columns shows the workspace's conversations as cards. A conversation is named by its first instruction or the name you give it. One that failed stays under **Needs you**, also after a restart, until it runs again or you close its card.
+
 ## Organize history
 
-Rename, pin, or archive conversations. **By note** groups them by linked note, and **This note** filters to the note open beside the panel.
+Rename, pin, or archive conversations. **By note** groups them by linked note, and **This note** shows those begun on the open note, sent about it, or that changed it.
 
-Deleting a conversation removes irori's saved copy and the files attached to it; stop a running conversation first. The CLI's own history stays, and so do the copies of notes and materials its runs used, in irori's data folder. Conversations live in this computer's application data. Choosing a storage folder and searching conversation text are not available yet.
+Deleting a conversation removes irori's saved copy with its attached files and pictures; stop a running conversation first. The CLI's own history stays, and so do the copies of notes and materials its runs used, in irori's data folder. Conversations live in `~/irori/sessions` on this computer. Choosing a storage folder and searching conversation text are not available yet.
+
+Attached files, and pictures an agent viewed or made, stay on this computer too. irori keeps up to 200 of an agent's pictures per conversation, 200 MiB in total, and removes the oldest beyond that.
 
 ## Edit and branch
 
-Point at one of your messages and use the pencil, **Edit this message and go on from it**, to correct a sent message and send it again. Sending hides what followed it, and the conversation goes on from just before it. It is not available while the conversation runs or has queued instructions.
+Point at one of your messages and use the pencil, **Edit this message and go on from it**, to correct a sent message and send it again. Sending removes what followed it, and the conversation goes on from just before it. Only runs that changed files stay, folded under **Before redo**, where you can open and read them. You cannot edit a message while the conversation runs or has queued instructions.
 
 **Branch from here**, beside **Completed** at the end of a run, copies the conversation up to there into a new conversation and opens it as a tab. The original stays as it was.
 
@@ -27,10 +31,10 @@ Claude Code and Codex branch their own session from that point too. Other CLIs c
 
 ## Queues and resuming
 
-Each conversation runs one instruction at a time, and several conversations can run at once. Instructions sent during a run wait in that conversation's queue. irori does not coordinate conversations running in the same vault: two that change the same file can overwrite each other. The instructions that wait are listed above the message box in the order they run, each with its access and **Cancel**. irori mode's message box lists them too.
+Each conversation runs one instruction at a time, and several conversations can run at once. Instructions sent during a run wait in that conversation's queue. irori does not coordinate conversations running in the same vault: two that change the same file can overwrite each other. The instructions that wait are listed above the message box in the order they run, each with its access and **Cancel**.
 
 When an instruction cannot wait, press **Send now** beside it in the queue. Claude Code and Codex take it at their next step without stopping the running work. An instruction with attached files, one whose skill, model or other choices differ from the run's, and any instruction on another CLI stop the run and are then sent.
 
-A failed or stopped run pauses the queue, and the list says so, as in **2 paused**. Sending another instruction continues it, oldest first; **Resume sending** does the same. Instructions survive a restart and wait, paused. A run whose completion could not be confirmed is never automatically repeated.
+A failed or stopped run pauses the queue, and the list says so, as in **2 paused**. Sending another instruction in that conversation or choosing **Resume sending** continues it, oldest first. Instructions survive a restart and wait, paused. A run whose completion could not be confirmed is never automatically repeated.
 
 A native CLI session resumes only on the same computer, folder, and access mode. A change starts a new CLI session, which receives the conversation so far (your messages and the replies, without tool output). Older parts of a long conversation are left out.

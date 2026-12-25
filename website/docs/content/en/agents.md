@@ -9,7 +9,7 @@ irori runs Claude Code, Codex, or the Antigravity CLI (`agy`) using the CLI and 
 
 Choose a CLI at the top of the AI panel. The button under the instruction box shows the model in use. Open it to choose a model and effort for that conversation. Model options come from the installed CLI. Each CLI's version is under **CLIs on this device** in **Shared** of the settings.
 
-In **Vault settings → New vault agent conversations**, set a starting model and effort for each CLI on this device. **Last choice** follows the last selection in this vault, starting with the CLI default. To start each new conversation the same way, choose **Fixed**, select a model and an effort where supported, then **Save**. Existing conversations and the irori agent keep their own choices.
+In **Vault settings → New vault agent conversations**, set a starting model and effort for each CLI on this device. **Last choice** follows the last selection in this vault, starting with the CLI default. To start each new conversation the same way, choose **Fixed**, then a model and an effort where supported. Existing conversations and the irori agent keep their own choices.
 
 ## Ask a vault agent
 
@@ -45,20 +45,26 @@ Choose **Reference** in the vault agent to inspect the open note or search this 
 
 Type `/` in an empty instruction box to list what the CLI offers in this folder. Claude Code lists its commands and skills and runs them as in its terminal. Codex lists its skills with `/compact`, which summarizes the conversation so far, and `/review`, which reviews the uncommitted changes or follows the words after it; `$name` in your words also uses a Codex skill. Choose with the arrow keys and Enter, or keep typing to narrow the list. Other CLIs show no list.
 
-**Attach files** (the paperclip) adds files to an instruction, up to 10 of 25 MiB each. You can also drop files on the instruction box or paste an image, and send files without any words. Every CLI is told where each file is; Claude Code and Codex also see images as pictures. Attached files are kept on this device and deleted with their conversation.
+**Attach files** (the paperclip) adds files to an instruction, up to 10 of 25 MiB each. You can also drop files on the instruction box or paste an image, and send files without any words. Every CLI is told where each file is; Claude Code and Codex also see images as pictures. Pictures you send show under the message; press one to see it large. Attached files are kept on this device and deleted with their conversation.
 
 **Dictate** (the microphone) starts the system's dictation in the instruction box: dictation on macOS, voice typing on Windows. irori records nothing itself. It is not offered on Linux.
 
-## Answers and file links
+## Answers and files in replies
 
 When an agent asks a question, each option shows what it means. A question that takes several answers shows checkboxes, and **Other** takes an answer in your own words where the CLI allows one. A single question with one answer is sent as soon as you choose an option. Questions from MCP servers reach you the same way through Claude Code and Codex.
 
 Choose a file path in a reply to open the file. A path with a line, such as `note.md:12`, opens at that line. A bare name such as `topic.md` is looked for in the workspace's vaults, their connected and work folders, and the irori agent's folder; when several files match, each is offered. A file irori cannot show, such as a program or an archive, is shown in its folder in the system's file manager rather than opened. A path outside those folders says it was not found.
 
+A picture or HTML page on a line of its own in a reply is shown right there. A page named inside a sentence gets a card under the paragraph; press it to open the page. When a reply writes out a whole page as HTML, press its card to see it large and switch between **Page** and **Code**. Pictures on the web stay links. See what a page can do under [HTML pages](files.md#section-5). Pictures the agent viewed or made show small under the step.
+
+A run ends with the files it changed and the lines added and removed. Press one to see its diff, and **Open the file** there to go to it. Files another program changed during the run are listed too. In a vault without Git, only the files the CLI reports are listed.
+
+The note and references a message was about stay under it. Press one to open it.
+
 ## The `irori` command and the work folder
 
 A vault agent has the `irori` command for its own vault. With it, the agent moves or renames notes, with the links into them and their comments following, and puts notes in irori's trash. It leaves [comments](comments.md) for you, signed with its name, and resolves them. It updates the indexes and changes the vault's name, category, color, icon, layers, connected folders and work folder. irori asks you before an agent connects a folder or changes the work folder.
 
-Registering, grouping and removing vaults and starting routines stay with the [irori agent](irori-mode.md). Secret values, a routine's first review, accounts and updates stay with you.
+Registering, grouping and removing vaults and starting routines stay with the [irori agent](irori-mode.md). Secret values, reviewing routines, accounts and updates stay with you.
 
 Agents keep temporary files in a directory per conversation in the vault's work folder, normally `contents/work`. The explorer hides this folder. Open it or choose a different folder in **vault settings → Work folder**. Managed session directories expire **after seven days of inactivity**. Keep deliverables in Knowledge or Contents.

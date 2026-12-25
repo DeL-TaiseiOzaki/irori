@@ -9,6 +9,8 @@ Open **Changes** in a vault and select a file to review its diff. Stage the chan
 
 A commit records local history; it has not been sent to a remote yet. Partial staging performed in another tool is preserved.
 
+**Discard** on a row undoes a change you have not staged. After you confirm, the file returns to what was last staged or committed, and a new file is removed. What it held before goes to the system trash.
+
 A commit carries the author set in Git on this computer. While none is set, **Changes** says so: **Set the author…** saves a name and email there, as **Settings → Account → Git author** does. A new vault made without an author is created all the same, and its first commit waits in **Changes** until one is set.
 
 When there are more than 4,000 changes, **Changes** lists 4,000 of them, staged files first, and says how many more there are. Stage and commit those listed, and the rest appear. Add files you do not mean to commit to `.gitignore`.
