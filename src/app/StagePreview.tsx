@@ -96,6 +96,7 @@ export function StagePreview({
             onFollowLink={onFollowLink}
             onError={onError}
             resolveImage={(url) => host.readImage(doc.scopeId, doc.path, url)}
+            vault={{ scopeId: doc.scopeId, version: revision }}
           />
         )}
       </Suspense>

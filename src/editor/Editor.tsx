@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, useImperativeHandle, type Ref } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useImperativeHandle,
+  type Ref,
+} from 'react';
 import { CrepeBuilder } from '@milkdown/crepe/builder';
 import { codeMirror } from '@milkdown/crepe/feature/code-mirror';
 import { codeBlockConfig } from '@milkdown/kit/component/code-block';
@@ -42,6 +50,10 @@ import { toggle } from './toggle';
 import { math } from './math';
 import { highlight, highlightSchema, toggleHighlight } from './highlight';
 import { slashMenu } from './slash-menu';
+import { noteVault, pageBlock, pagePicker, pageView, type NoteVault } from './page-block';
+import { pageExtension } from '../domain/page-embed';
+import { uploadConfig } from '@milkdown/kit/plugin/upload';
+import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import { taskTyping } from './block-commands';
 import { blockKeys, configureHandle } from './block-handle';
 import { noteWriting } from './fidelity';
@@ -343,6 +355,7 @@ export function Editor({
   onChange,
   onUpload,
   resolveImage,
+  vault,
   onError,
   ref,
   readOnly = false,
@@ -362,6 +375,8 @@ export function Editor({
   onChange: (text: string) => void;
   onUpload?: (file: File) => Promise<string>;
   resolveImage?: (url: string) => Promise<string>;
+  /** The vault the note is in: its page files are drawn in it, and `/` picks one. */
+  vault?: Omit<NoteVault, 'note'>;
   onError?: (error: unknown) => void;
   ref?: Ref<EditorHandle>;
   readOnly?: boolean;
@@ -407,6 +422,20 @@ export function Editor({
   resolveImageRef.current = resolveImage;
   const uploading = useRef(onUpload);
   uploading.current = onUpload;
+  const [pageVault] = useState(noteVault);
+  const vaultOpen = useRef(vault?.open);
+  vaultOpen.current = vault?.open;
+  // Before the editor's own effect, so a page drawn at once already knows its note.
+  useLayoutEffect(() => {
+    pageVault.set(
+      vault && {
+        scopeId: vault.scopeId,
+        note: filename ?? '',
+        version: vault.version,
+        open: vault.open && ((path) => vaultOpen.current?.(path)),
+      },
+    );
+  });
   // A note keeps its editor when it is renamed, and its place goes with the new name.
   const position = useRef(positionKey);
   position.current = positionKey;
@@ -883,7 +912,26 @@ export function Editor({
     element.addEventListener('click', zoom);
     const chrome = editorChrome();
     const emoji = emojiSuggestions();
-    const slash = slashMenu();
+    const pages = pagePicker(pageVault);
+    const slash = slashMenu(pageVault.get() ? pages.open : undefined);
+    const keepFile = async (file: File) => {
+      try {
+        if (locked.current)
+          throw Error(t('このノートは読み取り専用です。', 'This note is read-only.'));
+        const upload = uploading.current;
+        if (!upload)
+          throw Error(
+            t(
+              'このノートには画像を貼り付けられません。',
+              'Images cannot be pasted into this note.',
+            ),
+          );
+        return await upload(file);
+      } catch (error) {
+        onError?.(error);
+        return '';
+      }
+    };
     const crepe = new CrepeBuilder({ root: element, defaultValue: encoding.body })
       .addFeature(cursor)
       .addFeature(listItem)
@@ -935,24 +983,7 @@ export function Editor({
       .addFeature(linkTooltip, chrome.linkTooltip)
       .addFeature(codeMirror, chrome.codeMirror)
       .addFeature(imageBlock, {
-        onUpload: async (file) => {
-          try {
-            if (locked.current)
-              throw Error(t('このノートは読み取り専用です。', 'This note is read-only.'));
-            const upload = uploading.current;
-            if (!upload)
-              throw Error(
-                t(
-                  'このノートには画像を貼り付けられません。',
-                  'Images cannot be pasted into this note.',
-                ),
-              );
-            return await upload(file);
-          } catch (error) {
-            onError?.(error);
-            return '';
-          }
-        },
+        onUpload: keepFile,
         proxyDomURL: async (url) => {
           if (!url) return '';
           try {
@@ -978,6 +1009,22 @@ export function Editor({
         // headings, fences and escapes only where Markdown needs them.
         writing.configure(ctx);
         configureHandle(ctx, slash.open);
+        // A pasted or dropped web page is kept and drawn as a picture is.
+        ctx.update(uploadConfig.key, (config) => ({
+          ...config,
+          uploader: async (files, schema, uploadCtx, insertPos) => {
+            const pictures = await config.uploader(files, schema, uploadCtx, insertPos);
+            const kept = await Promise.all(
+              [...files]
+                .filter((file) => pageExtension(file.name))
+                .map(async (file) => {
+                  const src = await keepFile(file);
+                  return src ? schema.nodes.page_block.create({ src, alt: file.name }) : [];
+                }),
+            );
+            return [pictures, ...kept].flat() as ProseNode[];
+          },
+        }));
         ctx.update(codeBlockConfig.key, (config) => ({
           ...config,
           // Crepe installs basicSetup unconditionally. Move that bundle into a
@@ -1013,6 +1060,9 @@ export function Editor({
       .use(literalBlock)
       .use(inlinePiece)
       .use(imageAlt)
+      .use(pageBlock)
+      .use(pageView(pageVault))
+      .use(pages.plugin)
       .use(writing.plugins)
       .use(imageOnEmptyLine)
       .use(embedView(() => resolveImageRef.current))

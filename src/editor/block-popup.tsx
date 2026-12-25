@@ -28,8 +28,10 @@ export function openMenu(
     open = false;
     // Once the menu has given its focus back to its trigger.
     setTimeout(() => {
+      // Also when the focus went back to the pressed control, the block handle's or a block's.
+      const at = document.activeElement;
       const held =
-        host.contains(document.activeElement) || document.activeElement === document.body;
+        host.contains(at) || at === document.body || !!view.dom.parentElement?.contains(at);
       root.unmount();
       host.remove();
       if (held && view.dom.isConnected) view.focus();

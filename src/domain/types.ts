@@ -1010,7 +1010,13 @@ export interface HostAPI {
   ): Promise<Document | null>;
   /** Renames a skill package's folder, or with `to` null removes the package and its files. */
   moveSkill(scopeId: string, name: string, to: string | null): Promise<void>;
-  saveImage(scopeId: string, note: string, bytes: Uint8Array): Promise<string>;
+  /** Keeps a pasted picture, or with `page` a web page's file, beside the note. */
+  saveImage(
+    scopeId: string,
+    note: string,
+    bytes: Uint8Array,
+    page?: 'html' | 'htm' | 'xhtml',
+  ): Promise<string>;
   readImage(scopeId: string, note: string, url: string): Promise<string>;
   /** The bytes of a file a viewer shows (PDF, Office, image), in a KB. */
   viewerBytes(scopeId: string, path: string): Promise<Uint8Array>;

@@ -51,7 +51,7 @@ const today = () => {
   return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
 };
 
-function items(): SlashItem[] {
+function items(pages?: (view: EditorView) => void): SlashItem[] {
   const item = (
     key: string,
     group: number,
@@ -201,6 +201,21 @@ function items(): SlashItem[] {
       }, false),
       'Mermaid',
     ),
+    ...(pages
+      ? [
+          item(
+            'html',
+            2,
+            ['HTML', 'HTML'],
+            ['えいちてぃーえむえる', 'htm', 'web', 'うぇぶ'],
+            'web',
+            (view) => {
+              dispatch(view, isolateLine);
+              pages(view);
+            },
+          ),
+        ]
+      : []),
     item(
       'page',
       3,
@@ -260,13 +275,14 @@ export const turnKinds = () =>
     ].includes(key),
   ) as Array<SlashItem & { key: TurnKind }>;
 
-export function slashMenu() {
+/** `pages` opens the list of page files to draw in the note, where the note is in a vault. */
+export function slashMenu(pages?: (view: EditorView) => void) {
   let context: Ctx;
   const list = suggestions<SlashItem>({
     label: t('ブロックを追加', 'Add a block'),
     trigger: slashTrigger,
     allowed,
-    items: (query) => matching(items(), query),
+    items: (query) => matching(items(pages), query),
     choose: (item, view, { from, to }) => {
       const tr = view.state.tr.delete(from, to);
       view.dispatch(tr);

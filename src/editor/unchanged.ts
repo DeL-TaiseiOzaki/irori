@@ -18,7 +18,7 @@ type Positioned = {
 /** What each top-level Markdown block becomes in the editor's document. */
 const becomes: Record<string, string[]> = {
   paragraph: ['paragraph'],
-  'image-block': ['image-block'],
+  'image-block': ['image-block', 'page_block'],
   heading: ['heading'],
   code: ['code_block'],
   list: ['bullet_list', 'ordered_list'],

@@ -198,6 +198,7 @@ import { windowTitle } from '../domain/window-frame';
 import type { SkillProblem, SkillSummary, retirementNotice } from '../domain/skills';
 import type { YourAi } from '../domain/you';
 import { htmlPreviewPattern, opensInIrori, textFilePattern, viewerKind } from '../domain/viewers';
+import { pageExtension } from '../domain/page-embed';
 import { broughtChunkBytes } from '../domain/connections';
 import { broughtFileLimit, broughtFiles, readDropped, TooManyFiles, type Brought } from './dropped';
 const PageEditor = lazy(() =>
@@ -5873,11 +5874,23 @@ function App() {
                                                 doc.scopeId,
                                                 doc.path,
                                                 new Uint8Array(await file.arrayBuffer()),
+                                                pageExtension(file.name),
                                               )
                                       }
                                       resolveImage={(url) =>
                                         host.readImage(doc.scopeId, doc.path, url)
                                       }
+                                      vault={{
+                                        scopeId: doc.scopeId,
+                                        version: docRevision,
+                                        open:
+                                          docSpace &&
+                                          ((path) =>
+                                            void open(
+                                              docSpace,
+                                              fileEntry(path, classify(docSpace, path)),
+                                            )),
+                                      }}
                                     />
                                   )}
                                 </Suspense>

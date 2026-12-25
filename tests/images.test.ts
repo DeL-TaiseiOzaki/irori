@@ -5,6 +5,7 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { ImageService, imagePath } from '../src/host/images';
+import { imagesForNoteMove } from '../src/domain/note-operations';
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6VEQAAAAASUVORK5CYII=',
   'base64',
@@ -53,6 +54,26 @@ test('Note images persist beside the note, deduplicate, reopen, and reject unsaf
     await assert.rejects(images.save(space.scopeId, 'other.md', png));
     assert.deepEqual(await readdir(outside), []);
   }
+});
+
+test('A web page added to a note is kept in _assets by its bytes and moves with the note', async (t) => {
+  const base = await mkdtemp(path.join(tmpdir(), 'irori-pages-'));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const files = new FileService(path.join(base, 'device'));
+  await files.init();
+  const root = path.join(base, 'KB');
+  await mkdir(root);
+  const space = await files.register(root, 'Pages', 'personal');
+  const note = await files.createNote(space.scopeId, 'Charts');
+  const images = new ImageService(files);
+  const page = Buffer.from('<!doctype html><p>chart</p>');
+  const url = await images.save(space.scopeId, note.path, page, 'html');
+  assert.match(url, /^_assets\/page-[a-f0-9]{64}\.html$/);
+  assert.equal(await images.save(space.scopeId, note.path, page, 'html'), url);
+  assert.deepEqual(await readFile(path.join(root, imagePath(note.path, url))), page);
+  // Without the ending a page is not a picture.
+  await assert.rejects(images.save(space.scopeId, note.path, page));
+  assert.deepEqual(imagesForNoteMove(`![chart.html](${url})\n`), [url]);
 });
 
 test('A note shows SVG, BMP and AVIF images it embeds, and still accepts only PNG, JPEG, GIF and WebP', async (t) => {

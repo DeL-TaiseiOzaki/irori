@@ -374,6 +374,7 @@ export const hostArguments = {
     id,
     path,
     z.instanceof(Uint8Array).refine((value) => value.length <= 20 * 1024 * 1024),
+    z.enum(['html', 'htm', 'xhtml']).optional(),
   ]),
   readImage: z.tuple([id, path, path]),
   viewerBytes: z.tuple([id, path]),
