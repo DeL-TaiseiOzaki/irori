@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { promises as fs } from 'node:fs';
+import { constants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { lineDiff } from '../domain/line-diff';
 import {
@@ -51,11 +51,18 @@ const run = (cwd: string, args: string[]) => git.run(cwd, args, { inspection: tr
 const textOf = (bytes: Buffer) =>
   bytes.subarray(0, 8000).includes(0) ? undefined : bytes.toString('utf8');
 
-async function content(file: string): Promise<Content | undefined> {
-  const info = await fs.stat(file).catch(() => undefined);
-  if (!info?.isFile()) return undefined;
+/**
+ * A file under `root` as it is now. A link is never followed: what a run could point at is
+ * not its work and may be private. The link itself is its target's path, as in Git.
+ */
+async function content(root: string, file: string): Promise<Content | undefined> {
+  const info = await fs.lstat(file).catch(() => undefined);
+  if (!info || !within(root, await real(path.dirname(file)))) return undefined;
+  if (!info.isFile() && !info.isSymbolicLink()) return undefined;
   if (info.size > textLimit) return { oid: `${info.size}:${info.mtimeMs}` };
-  const bytes = await fs.readFile(file);
+  const bytes = info.isFile()
+    ? await fs.readFile(file, { flag: constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) })
+    : Buffer.from(await fs.readlink(file));
   const oid = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
   return { oid, text: textOf(bytes) };
 }
@@ -105,7 +112,9 @@ async function openRepository(dir: string): Promise<Repository | undefined> {
     let kept = 0;
     for (let at = 0; at < paths.length; at += 32) {
       const files = paths.slice(at, at + 32);
-      for (const [index, found] of (await Promise.all(files.map(content))).entries()) {
+      for (const [index, found] of (
+        await Promise.all(files.map((file) => content(top, file)))
+      ).entries()) {
         kept += found?.text?.length ?? 0;
         repository.dirty.set(files[index], kept > keptText && found ? { oid: found.oid } : found);
       }
@@ -308,7 +317,7 @@ export class RunWatch {
         const before = dirty
           ? repository.dirty.get(file)
           : await committed(repository, repository.head, file);
-        const after = await content(file);
+        const after = await content(repository.top, file);
         // Ignored by Git and there before: its state at the start is not known.
         if (!before && after && !dirty && !listedNow.has(file)) continue;
         covered.add(file);
@@ -328,7 +337,7 @@ export class RunWatch {
         if (this.scratch.files.get(file) !== stamp && !covered.has(file)) {
           covered.add(file);
           const added = !this.scratch.files.has(file);
-          const after = added ? (await content(file))?.text : undefined;
+          const after = added ? (await content(this.scratch.dir, file))?.text : undefined;
           add(file, added ? 'added' : 'modified', after === undefined ? undefined : '', after);
         }
     }

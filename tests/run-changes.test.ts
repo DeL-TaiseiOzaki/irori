@@ -142,6 +142,30 @@ const event = (agent: AgentEvent['agent'], text: string, details: unknown, more 
     ...more,
   }) as AgentEvent;
 
+test('a link a run makes is listed as a link, never by what it points at', async (t) => {
+  const { root, write, commit, open } = await folder(t, true);
+  const outside = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'irori outside ')));
+  t.after(() => fs.rm(outside, { recursive: true, force: true }));
+  await fs.writeFile(path.join(outside, 'key'), 'PRIVATE');
+  await write('notes/key', 'mine\n');
+  commit();
+  const watch = await open();
+  try {
+    await fs.symlink(path.join(outside, 'key'), path.join(root, 'link.txt'));
+  } catch {
+    return t.skip('This system makes no links');
+  }
+  // A whole folder replaced by a link has files of the same names behind it.
+  await fs.rm(path.join(root, 'notes'), { recursive: true });
+  await fs.symlink(outside, path.join(root, 'notes'));
+  const changes = await watch.changes();
+  assert.ok(!JSON.stringify(changes).includes('PRIVATE'));
+  assert.deepEqual(changes.find((change) => change.path === 'link.txt')?.diff, [
+    { kind: '+', text: path.join(outside, 'key') },
+  ]);
+  assert.equal(changes.find((change) => change.path === 'notes/key')?.kind, 'deleted');
+});
+
 test('each CLI names the files its edits change, with the lines its words account for', () => {
   const ok = event('claude', 'Edit result', 'done', { result: true });
   assert.deepEqual(
