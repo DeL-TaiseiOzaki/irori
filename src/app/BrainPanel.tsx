@@ -75,13 +75,15 @@ function RenameField({
   entry,
   layer,
   rename,
+  onFocusRow,
   onDone,
 }: {
   entry: Entry;
   layer: Layer;
   rename: (entry: Entry, name: string) => Promise<void>;
-  /** Hears the entry's path when the field still has the focus, for its row to take. */
-  onDone: (path?: string) => void;
+  /** The path whose row takes the field's focus once it is listed, or none. */
+  onFocusRow: (path?: string) => void;
+  onDone: () => void;
 }) {
   const note = layer !== 'schema' && !entry.directory && /\.md$/i.test(entry.name);
   const shown = note ? entry.name.replace(/\.md$/i, '') : entry.name;
@@ -104,21 +106,30 @@ function RenameField({
   const typed = value.trim();
   const name = note && !/\.md$/i.test(typed) ? `${typed}.md` : typed;
   const problem = typed && name !== entry.name ? entryNameError(name) : undefined;
-  const finish = (path = entry.path) => {
+  const passFocus = (path: string) =>
+    onFocusRow(document.activeElement === input.current ? path : undefined);
+  const finish = () => {
     if (done.current) return;
     done.current = true;
-    onDone(document.activeElement === input.current ? path : undefined);
+    onDone();
+  };
+  const cancel = () => {
+    passFocus(entry.path);
+    finish();
   };
   async function commit() {
     if (busy || done.current) return;
-    if (!typed || name === entry.name) return finish();
+    if (!typed || name === entry.name) return cancel();
     if (problem) return setError(problem);
     setBusy(true);
+    // The tree can list the new name, without this field, before the rename has ended.
+    const folder = parentPath(entry.path);
+    passFocus(folder ? `${folder}/${name}` : name);
     try {
       await rename(entry, name);
-      const folder = parentPath(entry.path);
-      finish(folder ? `${folder}/${name}` : name);
+      finish();
     } catch (reason) {
+      onFocusRow();
       setError(errorText(reason));
       setBusy(false);
     }
@@ -145,7 +156,7 @@ function RenameField({
             void commit();
           } else if (event.key === 'Escape') {
             event.preventDefault();
-            finish();
+            cancel();
           }
         }}
         onBlur={() => {
@@ -545,10 +556,10 @@ export function Tree({
                     entry={entry}
                     layer={entry.layer}
                     rename={explorer!.rename!}
-                    onDone={(path) => {
+                    onFocusRow={(path) => {
                       renamed.current = path;
-                      setRenaming(undefined);
                     }}
+                    onDone={() => setRenaming(undefined)}
                   />
                 </div>
               ) : (

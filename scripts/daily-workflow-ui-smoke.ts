@@ -518,6 +518,12 @@ try {
   const device = await readdir(files.dataDir);
   for (const name of device.filter((name) => name.startsWith('draft-')))
     expect(await readFile(path.join(files.dataDir, name), 'utf8')).not.toContain('改名のあいだ');
+  // Left alone after Enter, the open note's row has the focus under its new name.
+  await knowledge.getByRole('button', { name: '改名後', exact: true }).focus();
+  await page.keyboard.press('F2');
+  await page.getByRole('textbox', { name: '改名後.md の新しい名前' }).fill('作業');
+  await page.keyboard.press('Enter');
+  await expect(knowledge.getByRole('button', { name: '作業', exact: true })).toBeFocused();
   await expect(page.locator('.stage .error[role="alert"]')).toHaveCount(0);
   // The team KB declares nothing, so it offers no daily note.
   await chooseScope(page, spaces[1]);
