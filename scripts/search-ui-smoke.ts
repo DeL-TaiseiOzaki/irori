@@ -112,9 +112,12 @@ try {
   for (const selector of ['.search-result-path', '.search-result-preview']) {
     const line = options.first().locator(selector);
     await expect(line).toHaveCSS('text-overflow', 'ellipsis');
-    expect(await line.evaluate((el) => el.scrollWidth > el.clientWidth && el.clientWidth > 0)).toBe(
-      true,
-    );
+    // A row is drawn again once the page heads are in, so its width is read until it settles.
+    await expect
+      .poll(() => line.evaluate((el) => el.clientWidth && el.scrollWidth - el.clientWidth), {
+        message: `${selector} is cut short`,
+      })
+      .toBeGreaterThan(0);
   }
   expect(await results.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   const mark = options.first().locator('mark');
