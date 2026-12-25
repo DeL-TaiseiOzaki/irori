@@ -115,8 +115,12 @@ const nesting = new Set(['emphasis', 'strong', 'delete']);
 /** Decodes a named character reference (`&copy;`), as the Markdown parser reads it. */
 export type DecodeReference = (reference: string) => string;
 
-/** Inline math as Pandoc and Obsidian read it: no space inside either `$`, no digit after. */
-export const inlineMath = /(?<![\\$])\$(?![\s$])(?:\\.|[^$\\\n]){0,1000}?(?<=[^\s\\])\$(?![\d$])/g;
+/**
+ * Inline math by the rule replies use (domain/reply-math.ts): no space inside either
+ * `$`, no letter or digit against it outside, so `$HOME/$USER` stays words.
+ */
+export const inlineMath =
+  /(?<![\\$A-Za-z0-9])\$(?![\s$])(?:\\.|[^$\\\n]){0,1000}?(?<=[^\s\\])\$(?![A-Za-z0-9$])/g;
 const escape = /^\\[!-/:-@[-`{-~]/;
 const reference = /^&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|[A-Za-z][A-Za-z0-9]{1,31});/;
 

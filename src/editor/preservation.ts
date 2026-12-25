@@ -1,6 +1,6 @@
 import type { Node } from '@milkdown/kit/prose/model';
 import { $node, $remark } from '@milkdown/kit/utils';
-import { preserveTree, readPiece, remarkFrontmatter } from './pieces';
+import { blankMathBlocks, preserveTree, readPiece, remarkFrontmatter } from './pieces';
 import { keepLineEndings, mixedLineEndings } from '../domain/line-diff';
 
 /** Unsupported blocks stay visible and editable as literal text in the document. */
@@ -88,6 +88,9 @@ export const preserveBlocks = $remark(
   'irori-preservation',
   () =>
     function () {
+      const parse = this.parser!;
+      this.parser = (source, file) => parse(blankMathBlocks(source), file);
+      // Wraps that one, so it sees the text first: frontmatter is no place for a formula.
       remarkFrontmatter.call(this);
       return (tree, file) => preserveTree(tree, String(file));
     },

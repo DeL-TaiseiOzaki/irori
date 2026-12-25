@@ -169,3 +169,108 @@
   color: var(--ink-3);
   pointer-events: none;
 }
+
+/* Formulas: drawn; the TeX of the block being edited stands below its drawing. */
+.document-editor .math-drawn {
+  display: inline-block;
+  cursor: pointer;
+}
+.document-editor .math-drawn.ProseMirror-selectednode {
+  border-radius: var(--radius-inner);
+  background: var(--stage-3);
+  outline: none;
+}
+.document-editor code.reply-math-source,
+.math-box code.reply-math-source {
+  background: transparent;
+  color: var(--danger-tx);
+}
+.document-editor .math-block {
+  position: relative;
+  margin: 8px 0;
+}
+.document-editor .math-preview {
+  padding: 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-radius: var(--radius-element);
+  text-align: center;
+  white-space: normal;
+  cursor: pointer;
+  user-select: none;
+}
+.document-editor .math-preview .katex-display {
+  margin: 0;
+}
+.document-editor .math-preview:hover,
+.document-editor .math-block.editing > .math-preview,
+.document-editor .math-block.ProseMirror-selectednode > .math-preview {
+  background: var(--stage-3);
+}
+.document-editor .math-block.ProseMirror-selectednode {
+  outline: none;
+}
+.document-editor .math-empty {
+  color: var(--ink-3);
+}
+/* Kept in the page so the cursor can walk into it; it opens once it has. */
+.document-editor .milkdown .ProseMirror .math-source {
+  height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  opacity: 0;
+}
+.document-editor .milkdown .ProseMirror .math-block.editing > .math-source,
+.document-editor .milkdown .ProseMirror .math-source:has(.find-hit) {
+  height: auto;
+  margin-top: 4px;
+  padding: 8px 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-element);
+  background: var(--card);
+  font: 13px/1.6 var(--font-mono);
+  white-space: pre-wrap;
+  opacity: 1;
+}
+
+/* The box of a formula in a line, in the top layer under it. */
+.math-box {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  width: 320px;
+  margin: 0;
+  padding: var(--spacing-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-container);
+  background: var(--card);
+  box-shadow: var(--pop);
+  color: var(--ink);
+  white-space: normal;
+}
+.math-box textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-element);
+  background: transparent;
+  color: inherit;
+  font: 13px/1.6 var(--font-mono);
+  resize: vertical;
+}
+.math-box textarea:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+}
+.math-box-preview {
+  padding: var(--spacing-2) 0 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  text-align: center;
+}
+.math-box-preview .katex-display {
+  margin: 0;
+}

@@ -9,6 +9,7 @@ import {
 import { AddMarkStep, Mapping, RemoveMarkStep, ReplaceStep } from '@milkdown/kit/prose/transform';
 import type { Node } from '@milkdown/kit/prose/model';
 import { $prose } from '@milkdown/kit/utils';
+import { formulaOf } from '../domain/formula';
 import { undoOf } from './own-undo';
 import { readPiece, typedPieces } from './pieces';
 import { pieceText } from './preservation';
@@ -162,8 +163,10 @@ export const pieceTyping = $prose(
           if (!direct || node.type.name !== 'irori_inline') return false;
           const value = String(node.attrs.value);
           // A `<br>` or an escaped character is no text to edit; it stays what it shows.
+          // A formula drawn opens its own box (math.tsx).
           const { kind } = readPiece(value);
           if (kind === 'break' || kind === 'character') return false;
+          if (kind === 'math' && formulaOf(value) !== undefined) return false;
           const tr = view.state.tr.replaceWith(
             nodePos,
             nodePos + node.nodeSize,

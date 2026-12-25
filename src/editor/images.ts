@@ -4,6 +4,7 @@ import { Plugin, type EditorState, type Transaction } from '@milkdown/kit/prose/
 import { $prose, $view } from '@milkdown/kit/utils';
 import { inlinePiece, pieceClass } from './preservation';
 import { readPiece, wikiLink } from './pieces';
+import { formulaPiece } from './math';
 
 /*
  * A note's images as Obsidian keeps them: a pasted or dropped image is saved in
@@ -89,6 +90,8 @@ export function embedView(resolve: () => ((url: string) => Promise<string>) | un
       dom.textContent = decoded.value;
       return { dom };
     }
+    const formula = kind === 'math' ? formulaPiece(value) : undefined;
+    if (formula) return formula;
     if (kind !== 'embed' || !imageFile.test(target)) {
       dom.className = pieceClass[kind];
       dom.textContent = label;

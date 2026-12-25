@@ -34,6 +34,7 @@ import { pieceTyping } from './piece-editing';
 import { folding, unfoldAt } from './folding';
 import { callouts } from './callouts';
 import { toggle } from './toggle';
+import { math } from './math';
 import { noteWriting } from './fidelity';
 import { bringsBack, noHistory, takeSource } from './take-source';
 import { asVersion, takeVersion } from './take-version';
@@ -1031,6 +1032,7 @@ export function Editor({
       // Its keys are asked before the editor's own.
       .use(callouts)
       .use(toggle)
+      .use(math)
       .use(pieceTyping)
       .use($prose(ownUndo))
       .use(lineBreak)

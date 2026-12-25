@@ -155,6 +155,36 @@ const htmlOf = ({ type, children }: Mdast) =>
     ? children[0].value
     : undefined;
 
+/** A `$$` block: from a line it opens at the margin, after an empty one, to the end of a line. */
+const mathBlock = /(?<=^|\n[ \t]*\n)\$\$(?:(?!\$\$)[^])*\$\$(?=[ \t]*(?:\n[ \t]*(?:\n|$)|$))/;
+/** Code, which keeps its `$$`. */
+const fenced = /(^ {0,3}(`{3,}|~{3,})[^\n]*\n(?:[^]*?^ {0,3}\2[`~]*[ \t]*$|[^]*))/m;
+
+/**
+ * The source with each `$$` block made an HTML block of the same length, which a
+ * parser without math keeps whole, empty lines and all. `preserveBlock` reads the
+ * formula from the note's own text.
+ */
+export function blankMathBlocks(source: string) {
+  if (!source.includes('$$')) return source;
+  const blank = (text: string) =>
+    text.replace(
+      new RegExp(mathBlock, 'g'),
+      (block) => `<?${block.slice(2, -2).replace(/[^\n]/g, 'x')}?>`,
+    );
+  // The pieces between fences, and every third one the marker of the fence before.
+  return source
+    .split(new RegExp(fenced, 'gm'))
+    .map((part, index) => (index % 3 === 0 ? blank(part) : index % 3 === 1 ? part : ''))
+    .join('');
+}
+
+/** The formula a block is, when it is one that was blanked. */
+function mathOf(node: Mdast, raw: string) {
+  const html = node.type === 'html' ? node.value : htmlOf(node);
+  return html?.startsWith('<?') && raw.startsWith('$$') ? raw.trimEnd() : undefined;
+}
+
 /**
  * Makes each `<details>` of the plain form (domain/toggle.ts), with the blocks up to
  * its `</details>`, one toggle. One holding anything that would stay literal stays
@@ -183,8 +213,7 @@ function groupToggles(parent: Mdast, source: string) {
         !(parent.type === 'listItem' && at === 0) &&
         start !== undefined &&
         end !== undefined &&
-        blocks.every((block) => htmlOf(block) === undefined) &&
-        read.every((block) => block.type !== 'iroriLiteral')
+        read.every((block) => block.type !== 'iroriLiteral' && htmlOf(block) === undefined)
       ) {
         out.splice(at, out.length - at, {
           type: 'iroriToggle',
@@ -237,6 +266,8 @@ function preserveBlock(node: Mdast, source: string): Mdast {
   const start = node.position?.start.offset ?? 0;
   const end = node.position?.end.offset ?? start;
   const raw = source.slice(start, end);
+  const math = mathOf(node, raw);
+  if (math !== undefined) return { type: 'iroriMath', value: math, position: node.position };
   // Crepe serializes empty paragraphs as HTML breaks; display document spacing.
   if (/^<br\s*\/?>(?:\s*)$/i.test(raw.trim()))
     return { type: 'paragraph', children: [], position: node.position };

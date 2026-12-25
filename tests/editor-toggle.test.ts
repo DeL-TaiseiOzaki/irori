@@ -70,7 +70,7 @@ test('A toggle that cannot be carried through stays as it is read', () => {
     '<details class="x">\n<summary>T</summary>\n\nbody\n\n</details>\n',
     '<details>\n<summary><b>T</b></summary>\n\nbody\n\n</details>\n',
     '<details>\n<summary>T</summary>\n\n<div>html</div>\n\n</details>\n',
-    '<details>\n<summary>T</summary>\n\n$$\nx\n$$\n\n</details>\n',
+    '<details>\n<summary>T</summary>\n\nsum $$x$$ here\n\n</details>\n',
     '<details>\n<summary>T</summary>\nbody\n</details>\n',
     '<details>\n<summary>T</summary>\n\nno end\n',
     '- <details>\n  <summary>T</summary>\n\n  body\n\n  </details>\n',
