@@ -247,7 +247,9 @@ function RepositoryPanel({
   const label = repository ? `${space.name} / ${repository}` : space.name;
   const [status, setStatus] = useState<GitStatus>(),
     [error, setError] = useState(''),
-    [notice, setNotice] = useState('');
+    [notice, setNotice] = useState(''),
+    // Heard, not shown: a row that leaves the list is answer enough.
+    [quiet, setQuiet] = useState(false);
   const [busy, setBusy] = useState(false),
     [tab, setTab] = useState<'changes' | 'history'>('changes');
   const [selection, setSelection] = useState<{ path: string; staged: boolean }>();
@@ -379,7 +381,7 @@ function RepositoryPanel({
       live = false;
     };
   }, [space.scopeId, repository, gitReady, revision]);
-  async function perform(fn: () => Promise<GitStatus | void>, success = '') {
+  async function perform(fn: () => Promise<GitStatus | void>, success = '', unseen = false) {
     if (active.current) {
       setNotice(t('別の Git 操作を実行中です。', 'Another Git operation is running.'));
       return;
@@ -390,6 +392,7 @@ function RepositoryPanel({
     onBusy(true);
     setError('');
     setNotice('');
+    setQuiet(unseen);
     setConfirmation(undefined);
     try {
       if (!(await messageDraft.flush()) || !(await storedResolution.flush())) {
@@ -398,6 +401,8 @@ function RepositoryPanel({
       if (!(await beforeAction())) return;
       const value = await fn();
       if (value) accept(value);
+      // What Git adds of its own is shown.
+      if (value?.notice) setQuiet(false);
       if (alive.current) setNotice(value?.notice ? `${success} ${value.notice}` : success);
     } catch (e) {
       if (alive.current) setError(errorText(e));
@@ -853,7 +858,7 @@ function RepositoryPanel({
       />
       {error && <ErrorMessage className="git-notice error" text={error} />}
       {(notice || busy) && (
-        <p className="git-notice" role="status">
+        <p className={quiet ? 'sr-only' : 'git-notice'} role="status">
           {busy ? t('Git 操作を実行中…', 'Running Git operation…') : notice}
         </p>
       )}
@@ -982,6 +987,7 @@ function RepositoryPanel({
                         group.staged
                           ? t('対象をすべて外しました。', 'Unstaged everything.')
                           : t('すべて追加しました。', 'Staged all.'),
+                        true,
                       )
                     }
                   >
@@ -1094,6 +1100,7 @@ function RepositoryPanel({
                             group.staged
                               ? t('ステージから外しました。', 'Unstaged.')
                               : t('ステージに追加しました。', 'Staged.'),
+                            true,
                           )
                         }
                       >
@@ -1218,6 +1225,7 @@ function RepositoryPanel({
                         selection.staged
                           ? t('ステージから外しました。', 'Unstaged.')
                           : t('ステージに追加しました。', 'Staged.'),
+                        true,
                       )
                     }
                   />
@@ -1422,6 +1430,7 @@ function RepositoryPanel({
               void perform(
                 () => host.gitDiscard(target, discarding, status.version),
                 t('破棄しました。', 'Discarded.'),
+                true,
               );
             }}
           >
