@@ -95,6 +95,8 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   await page.getByRole('checkbox', { name: /リモート検証/ }).check();
   await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
+  // The start screen has settings of its own, which go with it as the workspace opens.
+  await expect(page.getByRole('navigation', { name: 'vault' })).toContainText('リモート検証');
 
   // The part is found by what a person would call it, and starts off.
   await page.getByRole('button', { name: /^設定（/ }).click();
