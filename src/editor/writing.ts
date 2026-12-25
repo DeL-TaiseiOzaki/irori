@@ -199,6 +199,17 @@ export const writePiece = Object.assign((node: WriterNode) => node.value ?? '', 
 export const joinEmptyLine = ({ type, children }: WriterNode) =>
   type === 'paragraph' && children?.length === 1 && children[0].value === '<br />' ? 1 : undefined;
 
+/** A toggle: its opening lines, its blocks set off by empty lines, its closing tag. */
+export function writeToggle(
+  node: WriterNode,
+  _parent: unknown,
+  state: WriterState,
+  info: WriterInfo,
+) {
+  const blocks = state.containerFlow(node as never, info as never);
+  return `${node.value}\n\n${blocks ? `${blocks}\n\n` : ''}</details>`;
+}
+
 /** Whether a text has a link from one offset to another. */
 const linkAt = (node: WrittenNode, from: number, to: number): boolean =>
   (node.type === 'link' &&

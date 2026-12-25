@@ -27,6 +27,7 @@ const becomes: Record<string, string[]> = {
   table: ['table'],
   footnoteDefinition: ['footnote_definition'],
   iroriLiteral: ['irori_literal'],
+  iroriToggle: ['toggle'],
 };
 
 /** Whether a block's letters and digits appear, in order, in the text it is said to come from. */

@@ -29,7 +29,9 @@ function piecesTyped(state: EditorState, positions: number[]) {
     const $at = state.doc.resolve(Math.min(Math.max(at, 0), state.doc.content.size));
     const block = $at.parent;
     const start = $at.start();
-    if (!block.isTextblock || block.type.spec.code || seen.has(start)) continue;
+    // A toggle's title holds text alone.
+    if (!block.isTextblock || !block.type.contentMatch.matchType(type) || seen.has(start)) continue;
+    if (block.type.spec.code) continue;
     seen.add(start);
     // A callout marker is a piece only where a callout opens: a quote's first text.
     const quote = $at.depth > 1 ? $at.node($at.depth - 1) : undefined;

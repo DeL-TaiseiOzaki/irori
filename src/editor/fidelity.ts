@@ -54,6 +54,7 @@ import {
   writePiece,
   writeRoot,
   writeText,
+  writeToggle,
 } from './writing';
 
 /*
@@ -476,6 +477,7 @@ export function noteWriting(text: string, failed: (error: unknown) => void) {
         Object.assign(options.handlers, handlers, {
           root: writeRoot(parse),
           iroriInline: writePiece,
+          iroriToggle: writeToggle,
           bareUrl: writeBareUrl(parse),
         });
         followStyle();

@@ -1,5 +1,6 @@
 import type { Processor } from 'unified';
 import { inlineMath, writtenCharacter } from './as-written';
+import { readToggle } from '../domain/toggle';
 
 /*
  * A footnote mark, a wiki link or a callout's marker is one piece of a paragraph,
@@ -79,6 +80,8 @@ export type Mdast = {
   label?: string;
   children?: Mdast[];
   position?: { start: { offset?: number }; end: { offset?: number } };
+  /** Where a toggle's opening and closing lines stand. */
+  data?: { iroriTags?: Array<[number, number]> };
 };
 
 /** Splits a text into the pieces it writes and the text around them. */
@@ -146,18 +149,105 @@ function toPieces(node: Mdast, written: string[]): boolean {
   return true;
 }
 
-/** A block's text without what the editor writes for an empty line in it, `<br />`. */
-function withoutEmptyLines(block: Mdast, source: string) {
+/** The HTML a block of its own holds, as Milkdown wraps it; an empty line is none. */
+const htmlOf = ({ type, children }: Mdast) =>
+  type === 'paragraph' && children?.length === 1 && children[0].type === 'html'
+    ? children[0].value
+    : undefined;
+
+/**
+ * Makes each `<details>` of the plain form (domain/toggle.ts), with the blocks up to
+ * its `</details>`, one toggle. One holding anything that would stay literal stays
+ * as it is read: its tags as text, the blocks between as they are.
+ */
+function groupToggles(parent: Mdast, source: string) {
+  if (!parent.children) return;
+  const out: Mdast[] = [];
+  const openers: number[] = [];
+  for (const node of parent.children) {
+    if (['blockquote', 'list', 'listItem'].includes(node.type)) groupToggles(node, source);
+    const html = htmlOf(node)?.trim();
+    if (html?.startsWith('<details') && !html.includes('</details>')) openers.push(out.length);
+    else if (html === '</details>' && openers.length) {
+      const at = openers.pop()!;
+      const opener = out[at];
+      const head = htmlOf(opener)!;
+      const blocks = out.slice(at + 1);
+      // Read on copies: reading a block as literal or as pieces changes it.
+      const read = blocks.map((block) => preserveBlock(structuredClone(block), source));
+      const start = opener.position?.start.offset;
+      const end = node.position?.end.offset;
+      if (
+        readToggle(head) &&
+        // A list item begins with its paragraph.
+        !(parent.type === 'listItem' && at === 0) &&
+        start !== undefined &&
+        end !== undefined &&
+        blocks.every((block) => htmlOf(block) === undefined) &&
+        read.every((block) => block.type !== 'iroriLiteral')
+      ) {
+        out.splice(at, out.length - at, {
+          type: 'iroriToggle',
+          value: head,
+          // Inside a quote or a list item the whole block is read at once.
+          children: parent.type === 'root' ? read : blocks,
+          position: { start: { offset: start }, end: { offset: end } },
+          data: {
+            iroriTags: [
+              [start, opener.position!.end.offset!],
+              [node.position!.start.offset!, end],
+            ],
+          },
+        });
+        continue;
+      }
+    }
+    out.push(node);
+  }
+  parent.children = out;
+}
+
+/**
+ * A block's text without what the editor writes for what it holds: an empty line's
+ * `<br />` and a toggle's tags.
+ */
+function ownText(block: Mdast, source: string) {
   let text = '';
   let at = block.position?.start.offset ?? 0;
-  const visit = ({ type, position, children }: Mdast) => {
-    if (type === 'paragraph' && !children?.length && position) {
-      text += source.slice(at, position.start.offset);
-      at = position.end.offset!;
-    } else children?.forEach(visit);
+  const cut = (from: number, to: number) => {
+    text += source.slice(at, from);
+    at = to;
+  };
+  const visit = ({ type, position, children, data }: Mdast) => {
+    const tags = data?.iroriTags;
+    if (tags) cut(...tags[0]);
+    if (type === 'paragraph' && !children?.length && position)
+      cut(position.start.offset!, position.end.offset!);
+    else children?.forEach(visit);
+    if (tags) cut(...tags[1]);
   };
   visit(block);
   return text + source.slice(at, block.position?.end.offset ?? at);
+}
+
+/** One block as the editor reads it: as it is, with its pieces, or as its exact text. */
+function preserveBlock(node: Mdast, source: string): Mdast {
+  // A toggle's blocks were read one by one as it was made.
+  if (node.type === 'iroriToggle') return node;
+  const start = node.position?.start.offset ?? 0;
+  const end = node.position?.end.offset ?? start;
+  const raw = source.slice(start, end);
+  // Crepe serializes empty paragraphs as HTML breaks; display document spacing.
+  if (/^<br\s*\/?>(?:\s*)$/i.test(raw.trim()))
+    return { type: 'paragraph', children: [], position: node.position };
+  if (node.type === 'code' || !literalSyntax.test(raw)) return node;
+  const own = ownText(node, source);
+  if (!literalSyntax.test(own)) return node;
+  // A definition, `[^name]: text`, is the editor's footnote block; its name is no piece.
+  const body = node.type === 'footnoteDefinition' ? own.replace(/^\[\^[^\]\s]+\]:/, '') : own;
+  const written = [...body.matchAll(writtenPieces)].map((match) => match[0]);
+  if (!literalSyntax.test(body.replace(writtenPieces, '')) && toPieces(node, written)) return node;
+  return { type: 'iroriLiteral', value: raw, position: node.position };
 }
 
 /**
@@ -168,25 +258,13 @@ function withoutEmptyLines(block: Mdast, source: string) {
  */
 export function preserveTree(tree: { children: unknown[] }, source: string) {
   const frontmatter = frontmatterBlock.exec(source)?.[0];
+  groupToggles(tree as Mdast, source);
   tree.children = (tree.children as Mdast[]).flatMap((node) => {
-    const start = node.position?.start.offset ?? 0;
-    const end = node.position?.end.offset ?? start;
     // Each block made here keeps its place in the text, so an unchanged one is
     // written back as that text (unchanged.ts).
+    const start = node.position?.start.offset ?? 0;
     if (frontmatter && node.position && start < frontmatter.length) return [];
-    const raw = source.slice(start, end);
-    // Crepe serializes empty paragraphs as HTML breaks; display document spacing.
-    if (/^<br\s*\/?>(?:\s*)$/i.test(raw.trim()))
-      return [{ type: 'paragraph', children: [], position: node.position }];
-    if (node.type === 'code' || !literalSyntax.test(raw)) return [node];
-    const own = withoutEmptyLines(node, source);
-    if (!literalSyntax.test(own)) return [node];
-    // A definition, `[^name]: text`, is the editor's footnote block; its name is no piece.
-    const body = node.type === 'footnoteDefinition' ? own.replace(/^\[\^[^\]\s]+\]:/, '') : own;
-    const written = [...body.matchAll(writtenPieces)].map((match) => match[0]);
-    if (!literalSyntax.test(body.replace(writtenPieces, '')) && toPieces(node, written))
-      return [node];
-    return [{ type: 'iroriLiteral', value: raw, position: node.position }];
+    return [preserveBlock(node, source)];
   });
   if (frontmatter) {
     const value = frontmatter.trimEnd();

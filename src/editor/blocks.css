@@ -145,3 +145,27 @@
     border: 1px solid CanvasText;
   }
 }
+
+/* A toggle: its chevron in the margin of its title, what it holds below, in line. */
+.document-editor .toggle {
+  position: relative;
+  margin: 4px 0;
+  padding-left: 28px;
+}
+.document-editor .toggle-tools {
+  position: absolute;
+  top: calc(2px + (var(--markdown-line) * 1em - 24px) / 2);
+  left: 0;
+  white-space: normal;
+  user-select: none;
+}
+.document-editor .toggle-summary {
+  padding: 2px 0;
+}
+/* In place of the editor's placeholder, which would ask for body text. */
+.document-editor .milkdown .toggle-summary:has(> br.ProseMirror-trailingBreak:only-child)::before {
+  content: attr(data-empty);
+  position: absolute;
+  color: var(--ink-3);
+  pointer-events: none;
+}
