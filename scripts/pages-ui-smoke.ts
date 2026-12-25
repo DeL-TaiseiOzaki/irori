@@ -365,6 +365,10 @@ try {
   await expect(ask).toContainText('https://example.com/?q=');
   expect(await opened()).toHaveLength(1);
   await page.screenshot({ path: 'test-results/irori-page-link.png' });
+  await page.keyboard.press('Escape');
+  await expect(ask).toHaveCount(0);
+  expect(await opened()).toHaveLength(1);
+  await frame.locator('#built').click();
   await ask.getByRole('button', { name: '開く', exact: true }).click();
   await expect.poll(opened).toHaveLength(2);
   await expect(ask).toHaveCount(0);
@@ -378,6 +382,14 @@ try {
     await expect.poll(size).toBe(window);
     await page.screenshot({ path: 'test-results/irori-page-full.png' });
     if (inside) await frame.locator('#title').click();
+    else {
+      // The first Escape closes a shown link, the next leaves the full window.
+      await frame.locator('#built').click();
+      await expect(ask).toHaveCount(1);
+      await page.keyboard.press('Escape');
+      await expect(ask).toHaveCount(0);
+      expect(await size()).toBe(window);
+    }
     await page.keyboard.press('Escape');
     await expect.poll(size).toBe(width);
   }

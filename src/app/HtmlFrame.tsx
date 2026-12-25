@@ -143,6 +143,9 @@ export function HtmlFrame({
   const proof = useRef('');
   const current = useRef({ shown, next, slot });
   current.current = { shown, next, slot };
+  // Escape closes a shown address before it leaves the full window.
+  const asked = useRef(false);
+  asked.current = !!asking;
   useImperativeHandle(ref, () => ({ reload: () => setRound((n) => n + 1) }), []);
 
   useEffect(() => {
@@ -205,7 +208,10 @@ export function HtmlFrame({
         typeof data.y === 'number'
       )
         scrolled.current = { x: data.x, y: data.y };
-      else if (data.irori === 'preview-key' && data.key === 'Escape') onLeaveFull?.();
+      else if (data.irori === 'preview-key' && data.key === 'Escape') {
+        if (asked.current) setAsking('');
+        else onLeaveFull?.();
+      }
       else if (data.irori === 'preview-link' && typeof data.href === 'string' && pressed) {
         const href = data.href;
         if (!/^https?:/i.test(href) || href.length > 8192) return;
@@ -239,7 +245,8 @@ export function HtmlFrame({
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
-      onLeaveFull?.();
+      if (asked.current) setAsking('');
+      else onLeaveFull?.();
     };
     window.addEventListener('keydown', key, true);
     return () => {
@@ -323,7 +330,16 @@ export function HtmlFrame({
         />
       )}
       {asking && (
-        <div className="html-frame-ask" role="dialog" aria-label={t('リンクを開く', 'Open link')}>
+        <div
+          className="html-frame-ask"
+          role="dialog"
+          aria-label={t('リンクを開く', 'Open link')}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') return;
+            event.stopPropagation();
+            setAsking('');
+          }}
+        >
           <span title={asking}>{asking}</span>
           <Button
             variant="primary"
