@@ -112,7 +112,7 @@ try {
   const byName = page.getByRole('dialog', { name: 'KB内を検索', exact: true });
   await byName.getByLabel('本文を検索', { exact: true }).fill('unread');
   await byName.getByRole('button', { name: '検索', exact: true }).click();
-  await byName.getByRole('option', { name: /unread\.md/ }).click();
+  await byName.getByRole('option', { name: /^unread/ }).click();
   await write('.ProseMirror', 'unread.md', '# !Never read');
   expect(errors).toEqual([]);
   console.log(

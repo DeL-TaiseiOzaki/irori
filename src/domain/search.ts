@@ -41,8 +41,53 @@ export interface KnowledgeSearch {
   hitsTruncated?: boolean;
   /** The first of the files the search left unread, with the reason. */
   skipped?: SkippedFile[];
-  /** A text search's files whose names hold the query, closest first (#938). */
+  /** A text search's files whose names hold every word, closest first (#938). */
   names?: string[];
+  /** A text search's files, one row each: those whose titles match first (ADR 107). */
+  files?: SearchFile[];
+}
+
+export interface SearchFile {
+  path: string;
+  /** The page's own icon, where it has one. */
+  icon?: string;
+  /** The best passage's line, to open the file at; absent when only its name matched. */
+  hit?: SearchHit;
+  /** That passage as plain text, without Markdown's marks. */
+  passage?: string;
+}
+
+/**
+ * The words a text search asks for, all of them, in any place of a file: what spaces (also
+ * the full-width one) separate, with `"…"` keeping a phrase together (ADR 107).
+ */
+export function searchTerms(query: string) {
+  const terms = [...query.matchAll(/["＂]([^"＂]+)["＂]|(\S+)/g)]
+    .map((match) => (match[1] ?? match[2]).trim())
+    .filter(Boolean);
+  return terms.length ? [...new Set(terms)] : [query];
+}
+
+/** A line of Markdown as it reads, without its marks. For showing only. */
+export function plainLine(line: string) {
+  let text = line
+    .replace(/^\s*(?:>\s*)+/, '')
+    .replace(/^\[![\w-]+\][-+]?\s*/, '')
+    .replace(/^\s*(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s*)?|\d+[.)]\s+)/, '')
+    .replace(/!?\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1')
+    .replace(/!?\[((?:[^[\]]|\[[^\]]*\])*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')
+    .replace(/!?\[([^\]]*)\]\[[^\]]*\]/g, '$1')
+    .replace(/\[\^[^\]]*\]:?/g, '')
+    .replace(/<((?:https?|mailto):[^>\s]*)>/g, '$1')
+    .replace(/<!--(.*?)-->/g, '$1')
+    .replace(/<\/?[A-Za-z][^<>]*>/g, '')
+    .replace(/(\*\*|~~|==)(?=\S)(.*?\S)\1/g, '$2')
+    .replace(/(?<![\w*\\])\*(?=[^\s*])([^*]*?[^\s*\\])\*(?![\w*])/g, '$1')
+    .replace(/(?<![\p{L}\p{N}_\\])(__?)(?=[^\s_])(.*?[^\s_\\])\1(?![\p{L}\p{N}_])/gu, '$2')
+    .replace(/(`+)\s?(.*?)\s?\1/g, '$2');
+  // A table's row reads as its cells.
+  if (/^\s*\|/.test(text)) text = text.replace(/(?<!\\)\|/g, ' ').replace(/\s{2,}/g, ' ');
+  return text.replace(/\\([\\`*_{}[\]()#+\-.!|<>~=])/g, '$1').trim();
 }
 
 /**

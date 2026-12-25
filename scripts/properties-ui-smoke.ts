@@ -436,21 +436,22 @@ try {
         : String(getSelection());
     });
   const notice = page.getByRole('contentinfo').getByRole('status');
-  const goTo = async (query: string, index: number) => {
+  const goTo = async (query: string) => {
     await page.keyboard.press('ControlOrMeta+k');
     await search.getByRole('combobox').fill(query);
     await page.keyboard.press('Enter');
-    await search.getByRole('option').nth(index).click();
+    await search.getByRole('option').first().click();
     await expect(search).toHaveCount(0);
   };
-  for (const [query, index, selection, line, open] of [
-    ['ZEBRA', 0, 'タイトル: ZEBRA', '2 行目の一致箇所を選択しました。', 'false'],
-    ['ZEBRA', 1, 'frontmatter（YAML）: ZEBRA', '3 行目の一致箇所を選択しました。', 'true'],
-    ['ZEBRA', 2, 'owner: ZEBRA', '4 行目の一致箇所を選択しました。', 'true'],
-    ['ZEBRA', 3, 'zebra', '6 行目の一致箇所を選択しました。', 'true'],
-    ['2026-08', 0, 'due', '5 行目に移動しました。', 'true'],
+  for (const [query, selection, line, open] of [
+    // One row a file, at its best passage: a second word picks the line.
+    ['ZEBRA', 'タイトル: ZEBRA', '2 行目の一致箇所を選択しました。', 'false'],
+    ['ZEBRA note', 'frontmatter（YAML）: ZEBRA', '3 行目の一致箇所を選択しました。', 'true'],
+    ['ZEBRA words', 'owner: ZEBRA', '4 行目の一致箇所を選択しました。', 'true'],
+    ['zebra ]', 'zebra', '6 行目の一致箇所を選択しました。', 'true'],
+    ['2026-08', 'due', '5 行目に移動しました。', 'true'],
   ] as const) {
-    await goTo(query, index);
+    await goTo(query);
     await expect.poll(marked).toBe(selection);
     await expect(notice).toHaveText(line);
     await expect(fold).toHaveAttribute('aria-expanded', open);
@@ -458,7 +459,7 @@ try {
   // The notice goes with the selection: into the text, and out of it into a field.
   await editor.click();
   await expect(notice).toHaveText('');
-  await goTo('ZEBRA', 3);
+  await goTo('zebra ]');
   await expect(notice).toHaveText('6 行目の一致箇所を選択しました。');
   await properties.getByLabel('owner', { exact: true }).click();
   await expect(notice).toHaveText('');
@@ -467,7 +468,8 @@ try {
     () => page.keyboard.press('ControlOrMeta+f'),
     () => page.keyboard.press('Shift+Tab'),
   ]) {
-    await goTo('縞', 1);
+    // The body comes before the front matter.
+    await goTo('縞');
     await expect(notice).toHaveText('9 行目の一致箇所を選択しました。');
     await leave();
     await expect(notice).toHaveText('');

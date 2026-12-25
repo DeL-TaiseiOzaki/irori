@@ -924,7 +924,14 @@ button.home-row:hover {
   font-size: 13px;
 }
 .search-result-folder {
+  margin-left: var(--space-2, 8px);
   color: var(--tx-3);
+  font-size: 12px;
+}
+.search-result-icon {
+  display: inline-flex;
+  justify-content: center;
+  width: 14px;
 }
 .search-result-path strong {
   color: var(--tx);
@@ -939,6 +946,7 @@ button.home-row:hover {
   font-size: 13px;
   color: var(--tx-2);
 }
+.search-result-path mark,
 .search-result-preview mark {
   padding: 0;
   border-radius: 3px;

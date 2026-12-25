@@ -1,5 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { KnowledgeSearch, SearchHit, SkippedFile } from '../domain/search';
+import {
+  foldedText,
+  searchTerms,
+  type KnowledgeSearch,
+  type SearchFile,
+  type SearchHit,
+  type SkippedFile,
+} from '../domain/search';
 import type { Space } from '../domain/types';
 import { Item } from '@astryxdesign/core/Item';
 import { Dialog } from './Dialog';
@@ -22,14 +29,11 @@ interface BrainSearch {
   error?: string;
 }
 
-/**
- * A result's files found by name, first, then its lines found in the body (#938).
- * A file found by name is a hit at line 0: it opens at its top.
- */
-const found = (result?: KnowledgeSearch): SearchHit[] => [
-  ...(result?.names ?? []).map((path) => ({ path, line: 0, preview: '' })),
-  ...(result?.hits ?? []),
-];
+/** A result's rows, one for each file (ADR 107). */
+const found = (result?: KnowledgeSearch): SearchFile[] => result?.files ?? [];
+/** Where a row opens: its best passage, or the top of a file found by its name. */
+const opensAt = (file: SearchFile): SearchHit =>
+  file.hit ?? { path: file.path, line: 0, preview: '' };
 
 export function SearchPanel({
   spaces,
@@ -190,15 +194,15 @@ export function SearchPanel({
   });
   const flat: { hitScopeId: string; hit: SearchHit; query: string }[] = allBrains
     ? allResults.flatMap((entry) =>
-        found(entry.result).map((hit) => ({
+        found(entry.result).map((file) => ({
           hitScopeId: entry.space.scopeId,
-          hit,
+          hit: opensAt(file),
           query: entry.result!.query,
         })),
       )
-    : found(result).map((hit) => ({
+    : found(result).map((file) => ({
         hitScopeId: result!.scopeId,
-        hit,
+        hit: opensAt(file),
         query: result!.query,
       }));
   const totalFound = flat.length;
@@ -330,13 +334,13 @@ export function SearchPanel({
             aria-label={t('本文の検索結果', 'Body text search results')}
           >
             {capped.map((entry) => {
-              const count = entry.result!.hits.length;
+              const count = found(entry.result).length;
               return (
                 <p key={entry.space?.scopeId} className="search-notice">
                   {allBrains && `${entry.space?.name}: `}
                   {t(
-                    `本文の一致は最初の ${count} 件を表示しています。`,
-                    `Showing the first ${count} body text ${count === 1 ? 'match' : 'matches'}.`,
+                    `最初の ${count} 件を表示しています。`,
+                    `Showing the first ${count} ${count === 1 ? 'file' : 'files'}.`,
                   )}
                 </p>
               );
@@ -411,7 +415,7 @@ export function SearchPanel({
                       ) : entry.result && found(entry.result).length ? (
                         <Hits
                           listId={listId}
-                          hits={found(entry.result)}
+                          files={found(entry.result)}
                           query={entry.result.query}
                           chosen={chosen}
                           baseIndex={baseIndices[index]}
@@ -437,7 +441,7 @@ export function SearchPanel({
                       )}
                       <Hits
                         listId={listId}
-                        hits={found(result)}
+                        files={found(result)}
                         query={result.query}
                         chosen={chosen}
                         disabled={opening || !member}
@@ -453,17 +457,22 @@ export function SearchPanel({
   );
 }
 
-/** Mark the same literal, Unicode case-insensitive matches as the host search. */
-function Marked({ text, query }: { text: string; query: string }) {
+/** Mark the words of the query, literally and ignoring case, as the host search does. */
+function Marked({ text, words }: { text: string; words: string[] }) {
   const parts: { text: string; match: boolean }[] = [];
   let from = 0;
-  if (query) {
-    const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
-    for (const match of text.matchAll(pattern)) {
-      if (match.index > from) parts.push({ text: text.slice(from, match.index), match: false });
-      parts.push({ text: match[0], match: true });
-      from = match.index + match[0].length;
-    }
+  // The longest first, so a word inside another does not cut it short.
+  const pattern = new RegExp(
+    [...new Set(words.flatMap((word) => [word, foldedText(word)]))]
+      .sort((a, b) => b.length - a.length)
+      .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('|'),
+    'giu',
+  );
+  for (const match of text.matchAll(pattern)) {
+    if (match.index > from) parts.push({ text: text.slice(from, match.index), match: false });
+    parts.push({ text: match[0], match: true });
+    from = match.index + match[0].length;
   }
   parts.push({ text: text.slice(from), match: false });
   return (
@@ -475,7 +484,7 @@ function Marked({ text, query }: { text: string; query: string }) {
 
 function Hits({
   listId,
-  hits,
+  files,
   query,
   chosen,
   baseIndex = 0,
@@ -483,21 +492,23 @@ function Hits({
   onOpen,
 }: {
   listId: string;
-  hits: SearchHit[];
+  files: SearchFile[];
   query: string;
   chosen: number;
   baseIndex?: number;
   disabled: boolean;
   onOpen: (hit: SearchHit) => Promise<void>;
 }) {
+  const words = searchTerms(query);
   return (
     <ul className="search-results" role="presentation">
-      {hits.map((hit, index) => {
-        const slash = hit.path.lastIndexOf('/') + 1;
+      {files.map((file, index) => {
+        const slash = file.path.lastIndexOf('/');
+        const title = file.path.slice(slash + 1).replace(/\.md$/i, '');
         const current = index + baseIndex === chosen;
         return (
           <Item
-            key={`${hit.path}:${hit.line}`}
+            key={file.path}
             as="li"
             density="compact"
             layout="stacked"
@@ -507,27 +518,32 @@ function Hits({
             role="option"
             isSelected={current}
             onClick={() => {
-              if (!disabled) void onOpen(hit);
+              if (!disabled) void onOpen(opensAt(file));
             }}
-            startContent={<Icon name="file" size={14} />}
+            startContent={
+              file.icon ? (
+                <span className="search-result-icon" aria-hidden="true">
+                  {file.icon}
+                </span>
+              ) : (
+                <Icon name="file" size={14} />
+              )
+            }
             label={
-              <span className="search-result-path">
-                <span className="search-result-folder">{hit.path.slice(0, slash)}</span>
-                <strong>{hit.path.slice(slash)}</strong>
+              <span className="search-result-path" title={file.path}>
+                <strong>{title}</strong>
+                {slash > 0 && (
+                  <span className="search-result-folder">{file.path.slice(0, slash)}</span>
+                )}
               </span>
             }
-            endContent={
-              <small>
-                {hit.line
-                  ? t(`${hit.line} 行目`, `Line ${hit.line}`)
-                  : t('ファイル名', 'File name')}
-                {!!hit.more && t(`・ほか ${hit.more} 行`, ` · ${hit.more} more lines`)}
-              </small>
-            }
             description={
-              hit.line ? (
+              file.passage ? (
                 <span className="search-result-preview">
-                  <Marked text={hit.preview} query={hit.match ?? query} />
+                  <Marked
+                    text={file.passage}
+                    words={file.hit?.match ? [...words, file.hit.match] : words}
+                  />
                 </span>
               ) : undefined
             }

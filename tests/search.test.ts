@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { SearchService, searchLimits } from '../src/host/search';
 import { dispatchHost, type HostHandlers } from '../src/domain/host-requests';
-import { textFinder } from '../src/domain/search';
+import { plainLine, searchTerms, textFinder } from '../src/domain/search';
 
 async function fixture(t: TestContext) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori search '));
@@ -370,4 +370,81 @@ test('Files whose names hold the query are found by name, the closest first (#93
     (await new SearchService(files).backlinks(space.scopeId, 'ideas.md')).names,
     undefined,
   );
+});
+
+test('Words apart are all wanted in a note, and a quoted phrase stays together', async (t) => {
+  assert.deepEqual(searchTerms('alpha　beta "gamma delta" alpha'), [
+    'alpha',
+    'beta',
+    'gamma delta',
+  ]);
+  assert.deepEqual(searchTerms('5" "disk'), ['5"', '"disk']);
+  assert.deepEqual(searchTerms('""'), ['""']);
+  const { files, space, write } = await fixture(t);
+  await write('both.md', '# 見出し\nalpha here\nand beta there\n**alpha** with [beta](x.md)\n');
+  await write('one.md', 'alpha only');
+  await write('beta-plan.md', 'alpha only');
+  await write('front.md', '---\ntitle: alpha beta\n---\nalpha then\nbeta later\n');
+  await write('apart.md', 'gamma\ndelta');
+  await write('phrase.md', 'the gamma delta of it');
+  const search = new SearchService(files);
+  const result = await search.search(space.scopeId, 'alpha　beta');
+  // The title that holds a word comes first; a note's words may be split between its
+  // title and its text.
+  assert.deepEqual(
+    result.files!.map(({ path, hit, passage }) => [path, hit?.line, passage]),
+    [
+      ['beta-plan.md', 1, 'alpha only'],
+      // The line that holds the most words, read without its marks.
+      ['both.md', 4, 'alpha with beta'],
+      // The front matter is the last place a passage is taken from.
+      ['front.md', 4, 'alpha then'],
+    ],
+  );
+  assert.equal(result.files![1].hit!.match, 'alpha');
+  assert.deepEqual(
+    (await search.search(space.scopeId, '"gamma delta"')).files!.map((file) => file.path),
+    ['phrase.md'],
+  );
+  assert.equal((await search.search(space.scopeId, 'gamma delta')).files!.length, 2);
+  // A short word narrows nothing and is still wanted.
+  assert.deepEqual(
+    (await search.search(space.scopeId, 'alpha th')).files!.map((file) => file.path),
+    ['both.md', 'front.md'],
+  );
+});
+
+test('A title ranks first, and a file found by its name alone has a row without a passage', async (t) => {
+  const { files, space, write } = await fixture(t);
+  await write('a.md', 'the roadmap is here');
+  await write('notes/old roadmap.md', 'nothing');
+  await write('notes/roadmap 2026.md', 'nothing');
+  await write('roadmap.md', '# Roadmap\n');
+  const result = await new SearchService(files).search(space.scopeId, 'roadmap');
+  assert.deepEqual(
+    result.files!.map(({ path, passage }) => [path, passage]),
+    [
+      ['roadmap.md', 'Roadmap'],
+      ['notes/roadmap 2026.md', undefined],
+      ['notes/old roadmap.md', undefined],
+      ['a.md', 'the roadmap is here'],
+    ],
+  );
+});
+
+test('A passage reads without the marks of Markdown', () => {
+  for (const [line, plain] of [
+    ['## **Plan** for `v2`', 'Plan for v2'],
+    ['> - [x] see [the page](a%20b.md) and [[Other|that one]]', 'see the page and that one'],
+    ['1. ~~old~~ ==new== _word_ __strong__', 'old new word strong'],
+    ['| name | value |', 'name value'],
+    [
+      '![a picture](p.png) <br> <https://example.invalid/x>',
+      'a picture  https://example.invalid/x',
+    ],
+    ['snake_case_name, 2 * 3 * 4, a \\* star', 'snake_case_name, 2 * 3 * 4, a * star'],
+    ['これは**重要**です[^1]', 'これは重要です'],
+    ['<!-- note --> A --> B', 'note  A --> B'],
+  ])
+    assert.equal(plainLine(line), plain);
 });
