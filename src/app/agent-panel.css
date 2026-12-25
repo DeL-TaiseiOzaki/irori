@@ -438,6 +438,10 @@
 .message.user {
   position: relative;
 }
+/* The one the composer holds to be edited. */
+.message.user[data-editing] {
+  box-shadow: inset 0 0 0 1px var(--focus-ring);
+}
 .agent-panel .message-action {
   display: inline-flex;
   align-items: center;

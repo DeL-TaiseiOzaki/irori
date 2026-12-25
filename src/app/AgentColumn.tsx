@@ -613,9 +613,9 @@ export function AgentColumn({
     const edit = seed.fresh ? undefined : messageEdit(target?.id);
     const text = edit?.text ?? composer.snapshot().text;
     if (seed.text) {
-      // What was added to a request asked twice stays.
+      // What the person wrote in a request stays when it is asked again, its first words too.
       if (seed.fresh) {
-        if (!text.startsWith(seed.text)) composer.setText(seed.text);
+        if (!text.trim()) composer.setText(seed.text);
       } else setPrompt(text ? `${text}\n\n${seed.text}` : seed.text);
     }
     void Promise.all([composer.flush(), seed.files && attachments.add(seed.files)]).then(
@@ -1426,6 +1426,7 @@ export function AgentColumn({
               activeRun={shownRunning ? events.at(-1)?.runId : undefined}
               brains={handedSpaces}
               actions={logActions}
+              editing={editing?.eventId}
               onError={report}
             />
           </PathBase.Provider>

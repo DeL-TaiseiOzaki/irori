@@ -132,13 +132,15 @@ const env = {
   IRORI_DATA_DIR: files.dataDir,
 } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
-const app = await electron.launch({
-  args: [
-    ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
-    '.',
-  ],
-  env,
-});
+const launch = () =>
+  electron.launch({
+    args: [
+      ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+      '.',
+    ],
+    env,
+  });
+let app = await launch();
 const errors: string[] = [];
 await mkdir('test-results', { recursive: true });
 /** What the fixture was told, in order, in a folder: turns' last lines, or words steered in. */
@@ -230,6 +232,8 @@ try {
     await message.getByRole('button', { name: 'この指示を編集してやり直す' }).click();
     await expect(field).toHaveValue(`${name} change`);
     await expect(panel.locator('.composer-editing')).toBeVisible();
+    // The message it is taken from is marked, and no other.
+    await expect(log.locator('.message.user[data-editing]')).toHaveText(`${name} change`);
     await panel.screenshot({ path: `test-results/${name}-editing.png` });
     await field.fill(`${name} changed`);
     // The edit is its conversation's: another one has the words that were in the box before it.
@@ -248,6 +252,7 @@ try {
     await expect(log).not.toContainText(new RegExp(`reply to ${name} change(?!d)`));
     await expect(log.locator('.message.user')).toHaveText([`${name} keep`, `${name} changed`]);
     await expect(panel.locator('.composer-editing')).toHaveCount(0);
+    await expect(log.locator('[data-editing]')).toHaveCount(0);
     await expect(field).toHaveValue(`${name} not sent yet`);
     expect((await told(folder, 'fork')).length).toBe(forks + 1);
     // The first run's end branches into a copy holding it alone.
@@ -452,6 +457,28 @@ try {
     // What was half written stays where it was.
     await expect(box(column(1))).toHaveValue('half written');
   }
+  // What was written in it stays, its first words changed too, also once its tab is closed.
+  const askIrori = async (of: Page) => {
+    await of
+      .getByRole('navigation', { name: 'vault' })
+      .getByRole('button', { name: /^ルーティン/ })
+      .click();
+    await of.getByRole('button', { name: 'irori agent に頼む', exact: true }).click();
+  };
+  const reworded = '毎朝の要約のルーティンを作って';
+  await askIrori(page);
+  await expect(box(column(1))).toHaveValue('ルーティンを作って：');
+  await expect(box(column(1))).toBeFocused();
+  await box(column(1)).fill(reworded);
+  const asked = tabs.locator('.conversation-tab.current');
+  await asked.hover();
+  await asked.getByRole('button', { name: '新しい会話 のタブを閉じる' }).click();
+  await expect(tabs.getByRole('tab')).toHaveCount(before);
+  await askIrori(page);
+  await expect(box(column(1))).toHaveValue(reworded);
+  await vaultRail.getByRole('button', { name: 'irori mode', exact: true }).click();
+  await tabs.getByRole('tab', { name: /first thread/ }).click();
+  await expect(column(1).getByRole('log')).toContainText('after the stop');
   await box(column(1)).fill('');
 
   // Each workspace keeps its own threads and columns.
@@ -714,6 +741,17 @@ try {
   await center(1).selectOption(remoteId);
   await expect(center(1)).toHaveValue(remoteId);
   await expect(column(1)).toContainText('作業ファイルを SSH ホスト「Lab」に同期します。');
+
+  // The reworded request is First's still, after irori starts again.
+  await app.close();
+  app = await launch();
+  const again = await app.firstWindow();
+  again.on('pageerror', (error) => errors.push(String(error)));
+  await again.locator('.workspace-card').filter({ hasText: 'First' }).click();
+  await askIrori(again);
+  await expect(again.getByLabel('irori agent への指示', { exact: true }).first()).toHaveValue(
+    reworded,
+  );
 
   expect(errors).toEqual([]);
   console.log(
