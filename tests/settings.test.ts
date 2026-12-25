@@ -42,6 +42,7 @@ const defaults = {
   windowItems: {},
   setupDone: false,
   webTabs: [],
+  columnOrder: [],
 };
 
 async function service() {

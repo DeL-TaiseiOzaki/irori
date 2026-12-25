@@ -1,0 +1,114 @@
+/* The window's columns in the person's order (ADR 102). A column is placed by `order`, two
+   apart, with the handles in the gaps; the keyboard and a screen reader follow what is seen. */
+[data-group]:has(> [data-place]) {
+  reading-flow: flex-visual;
+}
+[data-place] {
+  order: attr(data-place type(<integer>), 0);
+}
+/* The grip lies over the middle of a column's top edge, above its bar, and shows with the
+   pointer over the column. It takes only that edge, so the bar's own controls stay in reach. */
+[data-column] > * {
+  position: relative;
+}
+.column-grip-place {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: 6;
+  width: 56px;
+  height: 11px;
+  margin-left: -28px;
+}
+.column-grip-place button.column-grip {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 3px 14px;
+  border-radius: 0 0 var(--radius-inner) var(--radius-inner);
+  background: none;
+  box-shadow: none;
+  cursor: grab;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+.column-grip > i {
+  display: block;
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: var(--tx-3);
+  transition: background-color 140ms ease;
+}
+.stage-pane .column-grip > i,
+.web-column-pane .column-grip > i {
+  background: var(--ink-3);
+}
+[data-column]:hover > * > .column-grip-place > .column-grip,
+.column-grip-place > .column-grip:focus-visible,
+.column-grip-place > .column-grip[aria-expanded='true'] {
+  opacity: 0.6;
+}
+[data-column] > * > .column-grip-place > .column-grip:is(:hover, :focus-visible) {
+  opacity: 1;
+}
+.column-grip:is(:hover, :focus-visible, [aria-expanded='true']) > i {
+  background: var(--focus);
+}
+/* A column's bar holds it too, between its controls. */
+.movable-columns
+  [data-column]
+  :is(
+    .brain-header,
+    .stage-bar,
+    .web-bar,
+    .agent-header,
+    .session-board-head,
+    .overview-header,
+    .overview-ai-head
+  ) {
+  cursor: grab;
+  user-select: none;
+}
+/* While a column is dragged every page and frame leaves the pointer to it. */
+:root[data-column-drag],
+:root[data-column-drag] * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+:root[data-column-drag] :is(iframe, webview, .web-page) {
+  pointer-events: none !important;
+}
+[data-column][data-moving] {
+  opacity: 0.45;
+}
+/* Where the column would stand: a line in that gap. */
+.column-mark {
+  position: fixed;
+  z-index: 200;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: var(--radius-full);
+  background: var(--focus);
+  /* Apart from the paper of a page beside it, which has the line's own colour in the dark. */
+  box-shadow: 0 0 0 2px var(--panel);
+  pointer-events: none;
+}
+.column-drag {
+  position: fixed;
+  z-index: 201;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-element);
+  background: var(--raised);
+  box-shadow: var(--pop);
+  color: var(--tx);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-50%, 14px);
+}

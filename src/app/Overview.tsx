@@ -12,7 +12,6 @@ import {
 } from 'react';
 import {
   Group as PaneGroup,
-  Panel as Pane,
   Separator as PaneSeparator,
   usePanelRef,
 } from 'react-resizable-panels';
@@ -42,6 +41,7 @@ import { firstEntries, knowledgeInFolder } from './BrainHome';
 import { BrainTile } from './BrainTile';
 import { RemoteVaultPlace } from './RemoteHosts';
 import { usePanelLayout, usePaneRoom } from './usePanelLayout';
+import { ColumnDrag, ColumnGrip, ColumnPane, type ColumnMoves } from './columns';
 import { Icon } from './Icon';
 import { Button, IconButton, Segmented } from './controls';
 import { sendOnEnter } from './display';
@@ -954,6 +954,8 @@ export function Overview({
   onShowYou,
   yourDock,
   yourColumnCount,
+  agentsFirst,
+  moves,
   mainPanel,
   parts,
   onMainHidden,
@@ -1000,9 +1002,13 @@ export function Overview({
   /** The zoom into a brain (from `origin`), or back from one. */
   scene?: { kind: 'leave' | 'return'; origin?: { x: number; y: number } };
   onShowYou: () => void;
-  /** The irori agent's columns in this workspace (ADR 034). */
-  yourDock: ReactNode;
+  /** The irori agent's columns in this workspace (ADR 034), or the vault agents' list given. */
+  yourDock: (vaultAgents: ReactNode) => ReactNode;
   yourColumnCount: number;
+  /** The agents stand left of the main part (ADR 102). */
+  agentsFirst: boolean;
+  /** Moves the main part, keyed as a vault's page, and the agents' columns beside it. */
+  moves: ColumnMoves;
   /** The main part (the map, the files or the routines), which folds beside the agents. */
   mainPanel: ReturnType<typeof usePanelRef>;
   /** What is shown beside the rail: either can be hidden, never both (ADR 089 D2). */
@@ -1012,8 +1018,8 @@ export function Overview({
   onToggleAgents: () => void;
   island: 'you' | 'brains';
   onIslandChange: (island: 'you' | 'brains') => void;
-  /** The session board after either tab's agents, as its handle and pane (ADR 069). */
-  board?: { width: number; minimum: number; panes: ReactNode };
+  /** The session board is among either tab's agents, with this room (ADR 069). */
+  board?: { width: number; minimum: number };
   /** The irori agent's conversations the map follows: those on show and those running. */
   yourWatched: string[];
   /** The files view: a vault's trees and the file read beside the columns (ADR 068). */
@@ -1048,11 +1054,6 @@ export function Overview({
   // The session board coming or going widens or narrows the island for it, the map keeping
   // its width.
   const boardWidth = board?.width ?? 0;
-  const boardOn = !!board;
-  const islandPanes = useMemo(() => ['agents', ...(boardOn ? ['sessions'] : [])], [boardOn]);
-  const islandLayout = usePanelLayout('irori-overview-island', islandPanes, {
-    sessions: boardWidth,
-  });
   usePaneRoom(aiPane, boardWidth, mainPanel, mainMinimum);
   // What the Overview itself did (a send, a resume, a cancel) is read back at once.
   const [acted, setActed] = useState(0);
@@ -1084,7 +1085,13 @@ export function Overview({
     : t('メインを表示', 'Show the main part');
   const hint = (words: string, key: string) =>
     t(`${words}（${shortcut(`Shift+${key}`)}）`, `${words} (${shortcut(`Shift+${key}`)})`);
-  const layout = usePanelLayout('irori-overview', panes, { 'overview-ai': 360 + boardWidth });
+  const layout = usePanelLayout(
+    'irori-overview',
+    panes,
+    { 'overview-ai': 360 + boardWidth },
+    undefined,
+    agentsBeside && agentsFirst ? [...panes].reverse() : panes,
+  );
   return (
     <div
       className={`overview chrome ${routines ? 'routines' : view} ${scene ? `level-${scene.kind}` : ''}`}
@@ -1122,16 +1129,23 @@ export function Overview({
             onChange={(_, ai) => setYourAis((all) => ({ ...all, [id]: ai }))}
           />
         ))}
-      <PaneGroup className="overview-panes" orientation="horizontal" {...layout}>
-        <Pane
+      <PaneGroup
+        className={`overview-panes ${agentsBeside ? 'movable-columns' : ''}`}
+        orientation="horizontal"
+        {...layout}
+      >
+        <ColumnPane
+          column="page"
+          name={t('メイン', 'Main')}
+          place={agentsBeside && agentsFirst ? 1 : 0}
           id="overview-main"
           className="overview-main"
           minSize={mainMinimum}
           panelRef={mainPanel}
           collapsible={agentsBeside}
-          collapsedSize={0}
           onResize={(size) => onMainHidden(size.inPixels < 1)}
         >
+          {agentsBeside && <ColumnGrip column="page" name={t('メイン', 'Main')} {...moves} />}
           <div className="overview-main-inner" inert={!parts.main}>
             <header className="overview-header">
               <h1>{routines ? t('ルーティン', 'Routines') : t('irori mode', 'irori mode')}</h1>
@@ -1295,14 +1309,17 @@ export function Overview({
               />
             )}
           </div>
-        </Pane>
+        </ColumnPane>
         {agentsBeside && (
           <>
             <PaneSeparator
               className="island-handle"
+              style={{ order: 1 }}
               aria-label={t('エージェントの幅', 'Agents width')}
             />
-            <Pane
+            <ColumnPane
+              // The columns inside are moved themselves, and take it along.
+              place={agentsFirst ? 0 : 1}
               id="overview-ai"
               className="overview-ai-pane"
               panelRef={aiPane}
@@ -1333,70 +1350,66 @@ export function Overview({
                     ]}
                   />
                 )}
-                <PaneGroup className="agent-dock" orientation="horizontal" {...islandLayout}>
-                  <Pane id="agents" className="overview-agents" minSize={280}>
-                    {island === 'you' ? (
-                      yourDock
-                    ) : (
-                      <aside
-                        className="vault-agents-list"
-                        aria-label={t('vault agent', 'vault agents')}
-                      >
-                        <header className="overview-ai-head">
-                          <span className="overview-orb" aria-hidden="true">
-                            <Icon name="agent" size={15} strokeWidth={2.1} />
-                          </span>
-                          <span>
-                            <strong>{t('vault agent', 'vault agents')}</strong>
-                          </span>
-                          {/* The irori agent's first column holds this button; here it is the head's. */}
-                          {!parts.main && (
-                            <IconButton
-                              className="overview-ai-main"
-                              aria-pressed
-                              label={mainLabel}
-                              icon={<Icon name="stageShow" size={16} />}
-                              onClick={onToggleMain}
-                            />
-                          )}
-                        </header>
-                        <div className="overview-ai-list">
-                          {spaces.map((space) => (
-                            <AiCard
-                              key={space.scopeId}
-                              space={space}
-                              ai={ais[space.scopeId] ?? idle}
-                              owner={owners[space.scopeId]}
-                              agent={agentFor(space.scopeId)}
-                              named
-                              {...shared}
-                            />
-                          ))}
-                        </div>
-                        <OverviewComposer
-                          workspaceId={workspace.id}
-                          // A vault on an SSH host takes work through the irori agent (ADR 061).
-                          spaces={localSpaces}
-                          agentFor={agentFor}
-                          sendsTo={sendsTo}
-                          sessions={sessions}
-                          accessChoice={accessChoice}
-                          preferredAccess={preferredAccess}
-                          refresh={acted}
-                          onSend={reread(onSend)}
-                          onResume={shared.onResume}
-                          onCancelQueued={reread(onCancelQueued)}
-                        />
-                      </aside>
-                    )}
-                  </Pane>
-                  {board?.panes}
-                </PaneGroup>
+                {yourDock(
+                  island !== 'you' && (
+                    <aside
+                      className="vault-agents-list"
+                      aria-label={t('vault agent', 'vault agents')}
+                    >
+                      <header className="overview-ai-head">
+                        <span className="overview-orb" aria-hidden="true">
+                          <Icon name="agent" size={15} strokeWidth={2.1} />
+                        </span>
+                        <span>
+                          <strong>{t('vault agent', 'vault agents')}</strong>
+                        </span>
+                        {/* The irori agent's first column holds this button; here it is the head's. */}
+                        {!parts.main && (
+                          <IconButton
+                            className="overview-ai-main"
+                            aria-pressed
+                            label={mainLabel}
+                            icon={<Icon name="stageShow" size={16} />}
+                            onClick={onToggleMain}
+                          />
+                        )}
+                      </header>
+                      <div className="overview-ai-list">
+                        {spaces.map((space) => (
+                          <AiCard
+                            key={space.scopeId}
+                            space={space}
+                            ai={ais[space.scopeId] ?? idle}
+                            owner={owners[space.scopeId]}
+                            agent={agentFor(space.scopeId)}
+                            named
+                            {...shared}
+                          />
+                        ))}
+                      </div>
+                      <OverviewComposer
+                        workspaceId={workspace.id}
+                        // A vault on an SSH host takes work through the irori agent (ADR 061).
+                        spaces={localSpaces}
+                        agentFor={agentFor}
+                        sendsTo={sendsTo}
+                        sessions={sessions}
+                        accessChoice={accessChoice}
+                        preferredAccess={preferredAccess}
+                        refresh={acted}
+                        onSend={reread(onSend)}
+                        onResume={shared.onResume}
+                        onCancelQueued={reread(onCancelQueued)}
+                      />
+                    </aside>
+                  ),
+                )}
               </div>
-            </Pane>
+            </ColumnPane>
           </>
         )}
       </PaneGroup>
+      <ColumnDrag row={layout.elementRef} apart="page" onMove={moves.onMove} />
     </div>
   );
 }

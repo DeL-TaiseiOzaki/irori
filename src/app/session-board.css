@@ -1,6 +1,6 @@
 /*
- * The session board (ADR 069): a narrow column of small cards right of the agents'
- * columns. A card is framed by its state as ADR 053 colours states (attention,
+ * The session board (ADR 069): a narrow column of small cards, by default right of the
+ * agents' columns. A card is framed by its state as ADR 053 colours states (attention,
  * danger; running is neutral and told by motion); a sub-session (a hand-off or a
  * CLI's own sub-agent) is framed in the Schema's identity colour, since a
  * folder's sub-agents are declared in its Schema and a hand-off runs as the vault
@@ -17,7 +17,6 @@
   display: flex;
   flex-direction: column;
   background: var(--panel);
-  border-left: 1px solid var(--hair);
   color: var(--tx);
 }
 .session-board-head {
@@ -280,7 +279,6 @@
 .session-detail {
   position: fixed;
   z-index: 40;
-  width: 300px;
   max-height: min(420px, calc(100vh - 16px));
   overflow: hidden;
   display: flex;

@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { t } from '../domain/i18n';
 import type { LaneParts } from '../domain/lanes';
+import { orderColumns, type ColumnKey } from '../domain/columns';
 import type { CloudConnection, Entry, Space } from '../domain/types';
 import { LaneFiles, type Listing } from './BrainPanel';
 import type { Explorer } from './EntryActions';
@@ -19,6 +20,7 @@ const noConnections: CloudConnection[] = [];
 export function OtherLane({
   space,
   parts,
+  order,
   revision,
   locked,
   held,
@@ -35,6 +37,8 @@ export function OtherLane({
 }: {
   space: Space;
   parts: LaneParts;
+  /** The order of the window's columns (ADR 102); its agents stand where the first does. */
+  order: ColumnKey[];
   revision: number;
   locked: boolean;
   held: boolean;
@@ -72,11 +76,14 @@ export function OtherLane({
     if (!next.page && !next.agents) next[part === 'page' ? 'agents' : 'page'] = true;
     onParts(next);
   };
+  const places = orderColumns(['files', 'page', 'main'], order);
+  const at = (column: ColumnKey) => ({ order: places.indexOf(column) });
   return (
     <section className="lane other-lane" aria-label={space.name} data-lane={space.scopeId}>
       <LaneHeader
         space={space}
         parts={parts}
+        order={order}
         agentName={agentName}
         onFiles={() => toggle('files')}
         onPage={() => toggle('page')}
@@ -87,7 +94,7 @@ export function OtherLane({
       />
       <div className="lane-body">
         {parts.files && (
-          <div className="lane-part lane-files-part">
+          <div className="lane-part lane-files-part" style={at('files')}>
             <LaneFiles
               space={space}
               roots={roots}
@@ -103,6 +110,7 @@ export function OtherLane({
         {parts.page && (
           <div
             className="lane-part lane-page-part"
+            style={at('page')}
             onPointerDownCapture={(event) => {
               if (!(event.target as HTMLElement).closest('button, a')) onFocus();
             }}
@@ -114,7 +122,12 @@ export function OtherLane({
           </div>
         )}
         {parts.agents && (
-          <div className={`lane-part lane-agents-part${parts.page ? '' : ' wide'}`}>{agents}</div>
+          <div
+            className={`lane-part lane-agents-part${parts.page ? '' : ' wide'}`}
+            style={at('main')}
+          >
+            {agents}
+          </div>
         )}
       </div>
     </section>

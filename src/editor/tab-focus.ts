@@ -14,14 +14,14 @@ export const tabFocus = $prose(() => {
         keydown: (view, event) => {
           if (event.key === 'Tab') {
             if (event.timeStamp >= until) return false;
-            // The browser goes on from where the focus was last, also when that is gone:
-            // from the note's end here, past the controls among its text.
+            // The browser goes on from where the focus is: from the note's end here, past the
+            // controls among its text. In a row of columns only from a stop that is still there.
             if (!event.shiftKey) {
               const end = document.createElement('span');
-              end.tabIndex = -1;
+              end.tabIndex = 0;
               view.dom.after(end);
+              end.addEventListener('blur', () => end.remove());
               end.focus({ preventScroll: true });
-              end.remove();
             }
             return true;
           }

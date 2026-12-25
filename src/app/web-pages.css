@@ -9,6 +9,16 @@
   color: var(--ink);
   container: web-pane / inline-size;
 }
+/* A column of the vault's screen (ADR 102): rounded off the chrome, as the page is. */
+.web-column-pane {
+  display: flex;
+  min-width: 0;
+  background: var(--panel);
+}
+.web-column-pane > .web-pane {
+  border-radius: var(--radius-container);
+  overflow: hidden;
+}
 .web-bar {
   flex: none;
   display: flex;

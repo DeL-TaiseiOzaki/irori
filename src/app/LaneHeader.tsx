@@ -7,6 +7,7 @@ import { Button, IconButton } from './controls';
 import { Icon } from './Icon';
 import { TerminalToggle } from './TerminalDrawer';
 import type { LaneParts } from '../domain/lanes';
+import { orderColumns, type ColumnKey } from '../domain/columns';
 
 /**
  * A vault lane's header: the vault's mark and name, in its colour, and a button
@@ -16,6 +17,7 @@ import type { LaneParts } from '../domain/lanes';
 export function LaneHeader({
   space,
   parts,
+  order,
   agentName,
   onFiles,
   onPage,
@@ -26,6 +28,8 @@ export function LaneHeader({
 }: {
   space: Space;
   parts: LaneParts;
+  /** The order of the window's columns, which the buttons follow (ADR 102). */
+  order: ColumnKey[];
   agentName: string;
   onFiles: () => void;
   onPage: () => void;
@@ -37,10 +41,26 @@ export function LaneHeader({
   onClose?: () => void;
 }) {
   const { color } = brainAppearance(space);
+  const places = orderColumns(['files', 'page', 'main'], order);
   const toggles = [
-    { key: 'files', label: t('ツリー', 'Files'), icon: 'folder', on: parts.files, act: onFiles },
-    { key: 'page', label: t('ページ', 'Page'), icon: 'file', on: parts.page, act: onPage },
     {
+      column: 'files',
+      key: 'files',
+      label: t('ツリー', 'Files'),
+      icon: 'folder',
+      on: parts.files,
+      act: onFiles,
+    },
+    {
+      column: 'page',
+      key: 'page',
+      label: t('ページ', 'Page'),
+      icon: 'file',
+      on: parts.page,
+      act: onPage,
+    },
+    {
+      column: 'main',
       key: 'agents',
       label: t('エージェント', 'Agents'),
       icon: 'agent',
@@ -48,6 +68,7 @@ export function LaneHeader({
       act: onAgents,
     },
   ] as const;
+  const inOrder = [...toggles].sort((a, b) => places.indexOf(a.column) - places.indexOf(b.column));
   return (
     <header
       className="lane-header chrome"
@@ -60,7 +81,7 @@ export function LaneHeader({
         role="group"
         aria-label={t(`${space.name} に出すもの`, `What ${space.name} shows`)}
       >
-        {toggles.map((part) => (
+        {inOrder.map((part) => (
           <Button
             key={part.key}
             label={part.label}

@@ -1,0 +1,221 @@
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useGroupRef, type Layout, type LayoutChangedMeta } from 'react-resizable-panels';
+import { fitColumns, type ColumnKey, type ColumnRoom } from '../domain/columns';
+import { layoutStorage } from './device-settings';
+import { usePanelReset } from './usePanelLayout';
+
+/** A column of the row: its pane, and the room it has in pixels. */
+export interface RowColumn {
+  key: ColumnKey;
+  /** The pane that shows it now. */
+  id: string;
+  min: number;
+  max?: number;
+  /** What it takes until the person drags it; `half` shares the page's room with it. */
+  width: number | 'half';
+}
+
+/** The columns a person folds away without closing them. */
+export type FoldedColumn = 'files' | 'page';
+
+const read = (key: string): Record<string, number> => {
+  try {
+    const kept = JSON.parse(layoutStorage.getItem(key) ?? '{}') as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.entries(kept).filter((entry): entry is [string, number] => Number.isFinite(entry[1])),
+    );
+  } catch {
+    return {};
+  }
+};
+
+/**
+ * The widths of a vault screen's columns (ADR 102). The pane library moves room between
+ * neighbours only, which no longer says what gives way once any column stands anywhere. So
+ * the row keeps what the person chose, a width for each column and which are folded, and
+ * lays the whole row out from that whenever a column comes, goes, folds or moves: the page
+ * takes what is left, or without it the web pages and the agents. A drag of a handle is the
+ * library's own, and is read back as the person's choice.
+ *
+ * Whether the files are folded is kept apart for a row with its agents and one without them.
+ */
+export function useColumnRow({
+  storage,
+  columns,
+  beside,
+  compact,
+}: {
+  /** The device record's key for the row, without its state. */
+  storage: string;
+  /** The columns on show, folded ones among them, in their order on screen. */
+  columns: RowColumn[];
+  /** The agents are on show. */
+  beside: boolean;
+  /** The files are out of the way for a narrow window: the agents take the least they can. */
+  compact: boolean;
+}) {
+  const groupRef = useGroupRef();
+  const elementRef = useRef<HTMLDivElement>(null);
+  const latest = useRef({ columns, beside, compact });
+  latest.current = { columns, beside, compact };
+  // What the person chose, as shares of the row; a column absent here has its first width.
+  const chosen = useRef<Record<ColumnKey, number>>({});
+  const filesFolded = useRef<{ alone?: boolean; beside?: boolean }>({});
+  const pageFolded = useRef(false);
+  const loaded = useRef(new Set<string>());
+  const state = () => (latest.current.beside ? 'beside' : 'alone');
+  const record = () => `${storage}:brain:stage${latest.current.beside ? ':assistant' : ''}`;
+
+  /** Takes over what the device last kept for the row as it is now, once. */
+  function load() {
+    if (loaded.current.has(state())) return;
+    loaded.current.add(state());
+    const kept = read(record());
+    if (kept.brain === 0) filesFolded.current[state()] ??= true;
+    // Before 0.3.95 the record held the page and the agents together, as panes of their own.
+    for (const [id, share] of Object.entries(kept))
+      if (share > 0 && id !== 'stage' && id !== 'assistant')
+        chosen.current[id === 'brain' ? 'files' : id] ??= share;
+  }
+  function keep() {
+    const { files, ...others } = chosen.current;
+    const brain = filesFolded.current[state()] ? 0 : files;
+    layoutStorage.setItem(record(), JSON.stringify({ ...others, brain }));
+  }
+  const folded = (key: ColumnKey) =>
+    key === 'page'
+      ? pageFolded.current
+      : key === 'files' && (latest.current.compact || !!filesFolded.current[state()]);
+  /** Whether the columns with any room are those the person did not fold away. */
+  function asChosen() {
+    try {
+      const layout = groupRef.current?.getLayout() ?? {};
+      return latest.current.columns.every(
+        ({ key, id }) => layout[id] === undefined || layout[id] < 0.01 === folded(key),
+      );
+    } catch {
+      return true;
+    }
+  }
+  /** Lays the row out from what was chosen; false while its panes are not in place yet. */
+  function settle() {
+    const group = groupRef.current;
+    const element = elementRef.current;
+    const { columns, compact } = latest.current;
+    let placed: string[];
+    try {
+      placed = Object.keys(group?.getLayout() ?? {});
+    } catch {
+      return false;
+    }
+    if (!group || !element?.clientWidth) return false;
+    if (placed.join() !== columns.map((column) => column.id).join()) return false;
+    load();
+    // A row never empties: the page comes back when nothing else is left to read.
+    if (columns.every(({ key }) => ['files', 'page', 'sessions'].includes(key)))
+      pageFolded.current = false;
+    const total = element.clientWidth - (columns.length - 1);
+    const wants = ({ key, width, min }: RowColumn) => {
+      if (compact && width !== 'half') return min;
+      const share = chosen.current[key];
+      return share ? (share / 100) * total : width === 'half' ? undefined : width;
+    };
+    const others = columns
+      .filter(({ key }) => key !== 'page' && !folded(key))
+      .reduce((sum, column) => sum + (wants(column) ?? 0), 0);
+    const rooms = columns.map((column): ColumnRoom => {
+      const { key, id, min, max } = column;
+      if (folded(key)) return { id, width: 0, min: 0, max: 0 };
+      if (key === 'page') return { id, width: min, min, max, rest: true };
+      return {
+        id,
+        width: wants(column) ?? (total - others) / 2,
+        min,
+        max,
+        rest: pageFolded.current && key !== 'files' && key !== 'sessions',
+      };
+    });
+    group.setLayout(fitColumns(rooms, total));
+    return true;
+  }
+  // The panes register in a render of their own that follows this commit, before anything
+  // is painted. A row that is hidden, or still measuring, is tried again with the frames.
+  const waiting = useRef<number>(undefined);
+  function settleSoon(tries = 30) {
+    if (waiting.current !== undefined) cancelAnimationFrame(waiting.current);
+    waiting.current = undefined;
+    if (settle() || !tries) return;
+    waiting.current = requestAnimationFrame(() => {
+      waiting.current = undefined;
+      settleSoon(tries - 1);
+    });
+  }
+  const signature = columns.map(({ id, min }) => `${id}/${min}`).join();
+  useLayoutEffect(() => queueMicrotask(settleSoon), [signature, beside, compact]);
+  // The library squeezes a column that folds out of a row too narrow for it, and leaves it
+  // so: with room again it comes back.
+  const observed = useRef<{ element: Element; observer: ResizeObserver }>(undefined);
+  useEffect(() => {
+    const element = elementRef.current;
+    if (observed.current?.element === element) return;
+    observed.current?.observer.disconnect();
+    observed.current = undefined;
+    if (!element) return;
+    const observer = new ResizeObserver(() => {
+      if (!asChosen()) settleSoon();
+    });
+    observer.observe(element);
+    observed.current = { element, observer };
+  });
+  useEffect(() => () => observed.current?.observer.disconnect(), []);
+  usePanelReset(() => {
+    chosen.current = {};
+    filesFolded.current = {};
+    pageFolded.current = false;
+    settleSoon();
+  });
+
+  /** Folds the files or the page away, or brings them back, once this render's changes are in. */
+  function fold({ files, page }: Partial<Record<FoldedColumn, boolean>>) {
+    let changed = page !== undefined && pageFolded.current !== page;
+    if (page !== undefined) pageFolded.current = page;
+    requestAnimationFrame(() => {
+      if (page !== undefined) pageFolded.current = page;
+      load();
+      if (files !== undefined && !!filesFolded.current[state()] !== files) {
+        filesFolded.current[state()] = files;
+        changed = true;
+        keep();
+      }
+      if (changed || !asChosen()) settleSoon();
+    });
+  }
+  /** Reads a handle the person dragged as the widths and folds they chose. */
+  function onLayoutChanged(layout: Layout, meta: LayoutChangedMeta) {
+    if (!meta.isUserInteraction || latest.current.compact) return;
+    const { columns } = latest.current;
+    const size = (key: ColumnKey) => {
+      const column = columns.find((item) => item.key === key);
+      return column && layout[column.id];
+    };
+    if (size('files') !== undefined) filesFolded.current[state()] = size('files')! < 0.01;
+    pageFolded.current = size('page') !== undefined && size('page')! < 0.01;
+    // Without the page the others are wider than they were given: only their proportion is
+    // the person's, or the page would come back to no room.
+    const wide = columns.filter(
+      ({ key }) => pageFolded.current && !['files', 'page', 'sessions'].includes(key),
+    );
+    const width = elementRef.current?.clientWidth || Infinity;
+    const wanted = ({ key, width: first }: RowColumn) =>
+      chosen.current[key] ?? (first === 'half' ? (size(key) ?? 0) : (first / width) * 100);
+    const taken = wide.reduce((sum, { key }) => sum + (size(key) ?? 0), 0);
+    const given = wide.reduce((sum, column) => sum + wanted(column), 0);
+    for (const column of columns) {
+      const share = layout[column.id];
+      if (!(share > 0.01) || column.key === 'page') continue;
+      chosen.current[column.key] = wide.includes(column) ? (share / taken) * given : share;
+    }
+    keep();
+  }
+  return { fold, group: { groupRef, elementRef, onLayoutChanged } };
+}

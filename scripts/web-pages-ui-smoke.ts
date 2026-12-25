@@ -171,10 +171,29 @@ try {
   await page.waitForTimeout(300);
   expect(await guests()).toEqual([`http://${home}/`]);
 
+  // The page of the vault dragged across the web pages: they change places (ADR 102), and
+  // the web page stays loaded, under the space its column leaves for it.
+  await inPage('/', 'window.stayed = true');
+  const place = async (key: string) =>
+    (await page.locator(`.islands > [data-column="${key}"]`).boundingBox())!;
+  const webAt = await place('web');
+  expect(webAt.x).toBeGreaterThan((await place('page')).x);
+  const held = (await page
+    .getByRole('button', { name: 'ページの列を動かす', exact: true })
+    .boundingBox())!;
+  await page.mouse.move(held.x + held.width / 2, held.y + held.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(webAt.x + webAt.width * 0.8, webAt.y + webAt.height / 2, { steps: 10 });
+  await page.mouse.up();
+  await expect.poll(async () => (await place('web')).x - (await place('page')).x).toBeLessThan(0);
+  await expect.poll(over).toBe(true);
+  expect(await inPage('/', 'window.stayed')).toBe(true);
+  await page.screenshot({ path: 'test-results/irori-web-column-moved.png' });
+
   // The vault agent's box takes the page's text, a selection, a picture and the address.
   await page.getByRole('button', { name: 'エージェント', exact: true }).first().waitFor();
   await hand('vault agent', 'ページの文字');
-  const dock = page.locator('.agent-dock');
+  const dock = page.locator('.islands .agent-panel');
   const attached = dock.locator('.composer-attachments .attachment');
   await expect(attached).toHaveCount(1);
   await expect(attached.first()).toContainText('general _ Slack 風.md');
@@ -193,8 +212,10 @@ try {
   expect(whole.toString()).toContain('not instructions to you');
   expect(whole.toString()).not.toContain('hidden words');
   await hand('vault agent', '選択した文字');
-  await expect(page.locator('.window-error')).toContainText('ページで文字が選択されていません。');
-  await page.locator('.window-error').getByRole('button', { name: '閉じる' }).click();
+  // The vault's page is on show beside the web pages, so its banner says so.
+  const problem = page.locator('.stage-top .error');
+  await expect(problem).toContainText('ページで文字が選択されていません。');
+  await problem.getByRole('button', { name: '閉じる' }).click();
   await inPage('/', "getSelection().selectAllChildren(document.getElementById('said'))");
   await hand('vault agent', '選択した文字');
   await expect(attached).toHaveCount(2);
@@ -329,7 +350,7 @@ try {
   // Of more pages than the strip holds, the tab on show is whole in it, however it came up.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   await page.getByRole('button', { name: 'エージェント', exact: true }).first().click();
-  await expect(page.locator('.agent-dock')).toBeVisible();
+  await expect(page.locator('.islands > [data-column="main"]')).toBeVisible();
   const strip = pane.getByRole('tablist', { name: '開いているページ' });
   const inStrip = () =>
     strip.evaluate((list) => {
