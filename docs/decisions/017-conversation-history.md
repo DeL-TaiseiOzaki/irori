@@ -192,6 +192,8 @@ the default instead of a constraint.
   from before that message. The later events stay in `events.jsonl`, marked as
   set aside, and are hidden from the view. The message returns to the composer.
   Files the agent changed are not restored.
+  *Revised by [ADR 106](106-what-waits-failed-and-was-reviewed.md): a set-aside run that changed
+  files stays in the view, folded and read only.*
 - **複製** on any message creates a new conversation holding a copy of the events up
   to it, with `forkedFrom` set. The original is unchanged.
 - The native side of rewind and clone uses the CLI's own mechanism where the

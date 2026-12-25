@@ -218,9 +218,14 @@ again every five seconds and whenever a vault's files change.
     the reason after the marker is the step's detail.
   - The step waits (**待機中**) while its agent or a handed vault is running,
     while Git, a save or a connection keeps agents from starting, and while that
-    agent has queued instructions.
+    agent has queued instructions. Instructions held in a conversation closed on
+    the session board do not count; they stay queued and do not run.
 - While a routine runs, Git operations wait, as they do for an agent run.
   Closing irori asks before stopping running routines.
+- The rail's routines button carries the marks a vault's tile does: running,
+  needs you and failed, program steps included. A step that succeeds settles
+  the failures the same step left in earlier runs, so their cards leave 要対応
+  ([ADR 106](decisions/106-what-waits-failed-and-was-reviewed.md)).
 
 ## Secrets
 
@@ -252,7 +257,8 @@ creates their own OAuth client; irori signs in to no provider.
   The saved environment carries them only sealed with the person's passphrase
   ([On another device](#on-another-device)).
 - **Review.** **ルーティンの確認** lists the secrets the routine receives.
-  `secrets:` is part of `routine.yaml`, so changing it needs a new review.
+  `secrets:` is part of `routine.yaml`, so a change to it from outside irori
+  is reviewed before the next run.
 - **In the step.** Each named secret is an environment variable. The step also
   gets `IRORI_SECRETS_OUT`, the path of an empty private file.
 - **Write-back.** For a token that rotates, the step writes `NAME=value`

@@ -16,6 +16,9 @@ file.
   要対応, 実行中, 完了 and 開いている; a hand-off and a CLI's own sub-agent show
   under their conversation's card ([ADR 069](decisions/069-session-board.md)).
   A hand-off's row names the conversation that handed it (`handedBy`).
+- A failed run stays under 要対応 after a restart, until the conversation runs
+  again or its card is closed; a closed card stays closed
+  ([ADR 106](decisions/106-what-waits-failed-and-was-reviewed.md)).
 - A vault and the irori agent each have any number of conversations, and they
   run side by side ([ADR 020](decisions/020-parallel-conversations.md)). Each
   column keeps the open ones as tabs, shown once there are two. irori mode shows
@@ -24,6 +27,9 @@ file.
   ([ADR 034](decisions/034-irori-mode-threads.md)). **新しい会話** starts an empty one on the same CLI; nothing
   is written until its first instruction. **履歴** lists the owner's own
   conversations: a vault's list never holds the irori agent's, and the reverse.
+- Sending from a vault's card in irori mode, and **irori agent に頼む**, begin a
+  new conversation; the card then shows it. To go on with a conversation, open
+  it and send there (ADR 106).
 - The irori agent keeps a history per workspace (0.1.94). Its 履歴, the
   conversation a panel opens on, its queue and a new conversation are those of
   the workspace open; opening another workspace shows that one's. A conversation
@@ -38,13 +44,15 @@ file.
   everything after it aside (kept in its file, out of the view) and goes
   on from before it. **ここから分岐** on a run's end copies the conversation
   through that run into a new one, opened as a tab ([ADR 017](decisions/017-conversation-history.md) D6).
-  Files the agent changed are not restored.
+  Files the agent changed are not restored, so a run that changed files stays
+  as one folded line, 「やり直し前」 with their count, which opens to the old
+  exchange, read only. It is not sent to the CLI again (ADR 106).
 - Each conversation keeps its access ([ADR 009](decisions/009-agent-access-and-extension-compatibility.md),
   0.2.57). The composer shows the access chosen for it in this window, else the
   one its last run used, else, for a new one, the access the settings give new
   conversations (standard unless the person chose full access). A change
   applies to that conversation alone, and every send to it keeps it, from its
-  column, its queue or the Overview.
+  column or its queue.
 - Choosing another CLI in the panel starts a new conversation: a conversation's
   CLI is fixed. Opening a conversation from 履歴 switches the panel to its CLI.
 - Opening a panel shows the owner's conversation that is running, else the one
@@ -69,6 +77,8 @@ file.
 ```
 ~/irori/sessions/<id>.jsonl          the conversation: its metadata, then its events
 <data>/conversation-state/<id>.json  this device's queue and run in progress
+<data>/conversation-state/<id>.closed   its card was closed on this device
+<data>/conversation-state/<id>.settled  a later run of its routine step succeeded
 <data>/device.json                   this device's id
 ```
 
@@ -148,9 +158,10 @@ file.
   empty, is queued in that conversation, and waits for that conversation alone.
   A completed run sends its conversation's next; a failed or stopped run pauses
   that queue (**一時停止中**); after a restart queues are paused until
-  **送信を再開**, or until the next send to that conversation, which joins the
-  queue and lets it go on, oldest first (ADR 034 D3). Neither runs an
-  instruction that the place it was pressed in did not show. A run never
+  **送信を再開**, or until the next send from that conversation's column, which
+  joins the queue and lets it go on, oldest first (ADR 034 D3). Neither runs an
+  instruction that the place it was pressed in did not show; a send from the
+  phone only joins (ADR 106, [REMOTE-CONTROL](REMOTE-CONTROL.md)). A run never
   passes its conversation's waiting queue. `startNextQueued(scopeId,
   conversationId?)` starts the named conversation's next, or the oldest among
   conversations not running; with `follows`, which a window says when nobody

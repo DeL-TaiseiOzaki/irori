@@ -82,6 +82,9 @@ rule. Its board is a separate drawer or window; the owner asked for a column.
    this window did not see begin is read once. What was looked at, and the
    board's lanes, are not kept across restarts. A hand-off's row now carries the
    conversation that handed it (`ConversationSummary.handedBy`).
+   *Revised by [ADR 106](106-what-waits-failed-and-was-reviewed.md): a row also says that the last
+   run failed, that the card was closed and that a later run settled it, so a
+   failure and a close hold across a restart.*
 
 ## Consequences
 
