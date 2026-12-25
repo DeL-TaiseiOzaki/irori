@@ -144,6 +144,7 @@ import {
   type Space,
   type StartRun,
 } from '../domain/types';
+import type { RunFile } from '../domain/run-changes';
 import type { NoteRef } from '../domain/note-operations';
 import { isDamaged } from '../domain/conversation';
 import { WindowTabs, type MovedTab } from '../domain/workspace-tabs';
@@ -1622,6 +1623,12 @@ app
         agents.sendNow(scopeId, conversationId, queuedId, canStartAgent, workspaceId),
       rewindConversation: (...args) => agents.rewind(...args),
       forkConversation: (...args) => agents.fork(...args),
+      runFiles: (...args) => agents.runFiles(...args),
+      putRunFiles: (...args) =>
+        changeFiles(async () => {
+          if (cloud.busy) throw Error(setupWait);
+          await agents.putRunFiles(...args, (scopeId) => emit({ type: 'files', scopeId }));
+        }),
       iroriAgentFolder: async (workspaceId) => {
         await you.load();
         return you.folderOf(workspaceId);
@@ -1722,6 +1729,9 @@ app
      * version and is refused in words the window shows.
      */
     const hosted: Partial<HostHandlers> = {
+      // Asked for whatever is on show, which starts no login.
+      runFiles: async (...args) =>
+        remote.connected(args[0]) ? remote.agent<RunFile[]>('runFiles', args) : [],
       // Its settings change there; this device's record of it follows (ADR 086).
       saveVaultSettings: async (scopeId, change) => {
         const reload = () => remote.reload(scopeId);

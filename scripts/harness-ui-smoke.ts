@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { _electron as electron, expect } from '@playwright/test';
-import { mkdtemp, mkdir, writeFile, readFile, rm, lstat } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, lstat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -542,11 +542,26 @@ try {
   await cards.nth(1).getByRole('button').click();
   const large = page.getByRole('dialog', { name: '比較表' });
   await expect(large.frameLocator('iframe').locator('#b')).toHaveText('block page');
-  await page.screenshot({ path: 'test-results/irori-reply-page-large.png' });
-  await large.getByRole('radio', { name: 'コード' }).click();
+  await page.screenshot({
+    path: 'test-results/irori-reply-page-large.png',
+    animations: 'disabled',
+  });
+  await large.getByRole('radio', { name: 'ソース' }).click();
   await expect(large.locator('.reply-code')).toContainText('block page');
   await page.keyboard.press('Escape');
   await expect(large).toHaveCount(0);
+  // 保存 keeps it as a file beside the note the message was about and shows it; the same
+  // page kept again is the same file.
+  for (let time = 0; time < 2; time++) {
+    await cards.nth(1).getByRole('button').click();
+    await large.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(large).toHaveCount(0);
+    await expect(
+      page.locator('#editor-main').frameLocator('.html-frame iframe').locator('#b'),
+    ).toHaveText('block page');
+  }
+  expect(await readFile(path.join(root, '比較表.html'), 'utf8')).toContain('block page');
+  expect((await readdir(root)).filter((name) => name.startsWith('比較表'))).toHaveLength(1);
   // What a step saw or made shows small under it: the file it viewed, and a tool's own
   // picture, which is kept with the conversation and leaves the step's details.
   await page.getByLabel('エージェントへの指示').fill('look fixture');
@@ -614,13 +629,52 @@ try {
   await second.click();
   const diff = page.getByRole('dialog', { name: 'second.md の変更' });
   await expect(diff.locator('.added', { hasText: '足した行' })).toBeVisible();
-  await page.screenshot({ path: 'test-results/irori-run-diff.png' });
+  await page.screenshot({ path: 'test-results/irori-run-diff.png', animations: 'disabled' });
   await page.keyboard.press('Escape');
   await expect(diff).toHaveCount(0);
   await second.click();
   await diff.getByRole('button', { name: 'ファイルを開く' }).click();
   await expect(diff).toHaveCount(0);
   await expect(page.locator('.ProseMirror')).toContainText('足した行');
+  // Two files of one name say their folders.
+  await expect(madeList.locator('.run-change', { hasText: 'a.md' })).toHaveText([
+    /a\.md\s*\//,
+    /a\.md\s*sub/,
+  ]);
+  // All a run changed goes back with one press, but not a file changed since, which says so;
+  // the same place puts it there again.
+  await writeFile(path.join(root, 'b.md'), 'by the person\n');
+  await expect(madeList.locator('.run-change', { hasText: 'b.md' })).toContainText('あとで変更');
+  await madeList.getByRole('button', { name: '9 件中 8 件を元に戻す', exact: true }).click();
+  const redo = madeList.getByRole('button', { name: 'もう一度反映', exact: true });
+  await expect(redo).toBeVisible();
+  await expect(page.locator('.ProseMirror')).not.toContainText('足した行');
+  expect(await readFile(path.join(root, 'second.md'), 'utf8')).toBe('# Other note\n');
+  expect(await readFile(path.join(root, 'b.md'), 'utf8')).toBe('by the person\n');
+  for (const gone of ['result.html', 'plot.png', 'a.md', 'sub/a.md'])
+    await expect(lstat(path.join(root, gone))).rejects.toThrow('ENOENT');
+  await page.screenshot({ path: 'test-results/irori-run-undone.png' });
+  await redo.click();
+  await expect(madeList.getByRole('button', { name: /元に戻す$/ })).toBeVisible();
+  await expect(page.locator('.ProseMirror')).toContainText('足した行');
+  expect(await readFile(path.join(root, 'result.html'), 'utf8')).toContain('結果');
+  expect(await readFile(path.join(root, 'b.md'), 'utf8')).toBe('by the person\n');
+  // In the run's record, Escape on a difference closes it alone; the record is still open.
+  await page.getByRole('button', { name: 'vault のメニュー', exact: true }).click();
+  await page.getByRole('menuitem', { name: '資料と成果物', exact: true }).click();
+  const agentColumn = page.getByRole('button', { name: 'エージェント', exact: true });
+  await agentColumn.click();
+  const records = page.getByRole('region', { name: '資料と成果物', exact: true });
+  const recorded = records.locator('details').filter({ hasText: 'second.md' }).first();
+  await recorded.locator('summary').first().click();
+  await recorded.locator('.run-change', { hasText: 'second.md' }).click();
+  await expect(diff).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(diff).toHaveCount(0);
+  await expect(records).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(records).toHaveCount(0);
+  await agentColumn.click();
   // A message keeps what it was about under it, and the history finds the conversation by
   // the note its run changed.
   const about = page.getByRole('list', { name: 'この指示の対象' }).last();

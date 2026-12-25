@@ -10,6 +10,7 @@ import { noteDraft } from './note-drafts';
 import { noteRef } from './note-operations';
 import { notesDeclaration } from './notes';
 import { externalUrl } from './links';
+import { runSides } from './run-changes';
 import { linkHref } from './note-links';
 import { skillName } from './skills';
 import { deviceSettingsPatchSchema } from './settings';
@@ -419,6 +420,8 @@ export const hostArguments = {
   sendQueuedNow: z.tuple([id, id, id, id.optional()]),
   rewindConversation: z.tuple([id, id, id, id.optional()]),
   forkConversation: z.tuple([id, id, id, id.optional()]),
+  runFiles: z.tuple([id, id]),
+  putRunFiles: z.tuple([id, id, z.enum(runSides)]),
   start: z.tuple([startInput]),
   showWorkspace: z.tuple([id.nullable()]),
   iroriAgentFolder: z.tuple([id]),

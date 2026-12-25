@@ -24,8 +24,9 @@ import type {
 } from '../domain/types';
 import { changeDiffs, changedFiles, codexStepName, stepView } from '../domain/agent-steps';
 import { pictureFile, takePictures } from '../domain/tool-pictures';
-import { stepEdits, type EditedFile } from '../domain/run-changes';
+import { stepEdits, type EditedFile, type RunSide } from '../domain/run-changes';
 import { RunWatch, type WatchedFolder } from './run-changes';
+import { RunCopies } from './run-copies';
 import { askedTarget } from '../domain/event-target';
 import type { EffortLevel, SDKUserMessage, Settings } from '@anthropic-ai/claude-agent-sdk';
 import { promises as fs, readFileSync, statSync } from 'node:fs';
@@ -703,6 +704,8 @@ export class AgentService {
   private conversations: ConversationStore;
   /** Files the person attaches to instructions. */
   readonly attachments: AttachmentStore;
+  /** What runs' files held before them, to take a run's changes back. */
+  private copies: RunCopies;
   private catalog = new ModelCatalog();
   private commandCatalog = new CommandCatalog();
   // Brains handed to the irori agent's runs in progress, with the runs that hold
@@ -779,6 +782,7 @@ export class AgentService {
     this.scratch = new SessionWork(files.dataDir);
     this.device = new DeviceIdentity(files.dataDir);
     this.attachments = new AttachmentStore(files.dataDir);
+    this.copies = new RunCopies(files);
     void this.attachments.prune().catch(() => {});
     void pruneClaudeSkills(files.dataDir, (id) => this.runs.has(id)).catch(() => {});
     // Startup cleanup must finish before a resumed conversation reuses either path.
@@ -902,6 +906,31 @@ export class AgentService {
       throw Error(stopBeforeDeleting());
     await this.conversations.remove(id);
     await this.attachments.removeConversation(id);
+    await this.copies.removeConversation(id);
+  }
+  runFiles(scopeId: string, runId: string) {
+    return this.copies.list(scopeId, runId);
+  }
+  /** Takes back what a run changed, or puts it there again; `changed` hears each vault. */
+  async putRunFiles(
+    scopeId: string,
+    runId: string,
+    side: RunSide,
+    changed: (scopeId: string) => void,
+  ) {
+    const scopes = await this.copies.scopes(scopeId, runId);
+    if (scopes.some((scope) => this.busy(scope)))
+      throw Error(
+        t(
+          'この vault の実行が終わってから行ってください。',
+          "Do this after this vault's run finishes.",
+        ),
+      );
+    try {
+      await this.copies.put(scopeId, runId, side);
+    } finally {
+      scopes.forEach(changed);
+    }
   }
   /**
    * A conversation and the requests its run is waiting on now. A request is kept
@@ -3025,8 +3054,21 @@ export class AgentService {
       run.ended = true;
       if (run.cancelled) outcome = 'cancelled';
       // Awaited only when there is one: a run refused at once ends without a step more.
-      const changes = run.watch && (await run.watch.changes().catch(() => undefined));
+      const { watch } = run;
+      const changes = watch && (await watch.changes().catch(() => undefined));
       run.watch = undefined;
+      if (watch && run.conversationId)
+        await this.copies
+          .keep(
+            run.id,
+            {
+              scopeId: run.binding.scopeId,
+              conversationId: run.conversationId,
+              roots: { [run.binding.scopeId]: run.binding.root },
+            },
+            watch.copies,
+          )
+          .catch((error) => console.warn('A run’s changes cannot be taken back', String(error)));
       if (record)
         await this.knowledge.finish(record, outcome, changes).catch(() => {
           this.event(

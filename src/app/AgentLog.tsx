@@ -782,7 +782,14 @@ export const AgentLog = memo(function AgentLog({
             return (
               <Fragment key={item.key}>
                 {item.event.changes && (
-                  <RunChanges changes={item.event.changes} reply={replyOf(item.event.runId)} />
+                  <RunChanges
+                    changes={item.event.changes}
+                    reply={replyOf(item.event.runId)}
+                    // Of what a rewind replaced, nothing can be acted on (ADR 106).
+                    scopeId={actions && item.event.scopeId}
+                    runId={item.event.runId}
+                    onError={onError}
+                  />
                 )}
                 <ReplyNote.Provider value={notes.get(item.event.runId)}>
                   <Message

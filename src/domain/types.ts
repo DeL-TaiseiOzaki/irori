@@ -1240,6 +1240,13 @@ export interface HostAPI {
     prompt: string;
     attachments?: import('./attachments').AttachmentRef[];
   }>;
+  /** Where the files a run changed stand now, for taking its changes back (ADR 105). */
+  runFiles(scopeId: string, runId: string): Promise<import('./run-changes').RunFile[]>;
+  /**
+   * Puts a run's files as they were before it, or as it left them again. A file changed
+   * since is left alone; one that could not be written is named in the error.
+   */
+  putRunFiles(scopeId: string, runId: string, side: import('./run-changes').RunSide): Promise<void>;
   /**
    * A new conversation holding a copy of this one through the end of the run that
    * `eventId` belongs to (ADR 017 D6); answers its id.

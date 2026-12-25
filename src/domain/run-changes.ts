@@ -17,6 +17,19 @@ export const runChange = z.object({
 export type RunChange = z.infer<typeof runChange>;
 export const runChangeLimit = 200;
 
+/** Which of a run's two states its files are put to: as before the run, or as it left them. */
+export const runSides = ['before', 'after'] as const;
+export type RunSide = (typeof runSides)[number];
+/**
+ * Where a file a run changed stands now: at one of those, or `changed` since by something
+ * else. A file missing from the answer has no copy here and is never written.
+ */
+export interface RunFile {
+  scopeId: string;
+  path: string;
+  at: RunSide | 'changed';
+}
+
 /** A file an edit step of a CLI names, with the lines its own words account for. */
 export interface EditedFile {
   path: string;

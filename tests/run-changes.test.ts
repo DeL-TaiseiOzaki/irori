@@ -306,7 +306,7 @@ test(
     const changes = events.at(-1)!.changes!;
     assert.deepEqual(
       changes.map((c) => c.path),
-      ['a.md', 'b.md', 'c.md', 'd.md', 'e.md', 'plot.png', 'result.html', 'second.md'],
+      ['a.md', 'b.md', 'c.md', 'd.md', 'plot.png', 'result.html', 'second.md', 'sub/a.md'],
     );
     assert.deepEqual(summary(changes.filter((c) => c.path === 'second.md')), [
       ['second.md', 'modified', 2, 0],
@@ -338,5 +338,27 @@ test(
     assert.deepEqual(record.changes, changes);
     // It is named by what the run was asked.
     assert.equal(record.request, 'make fixture');
+    // All of it can be taken back, once no run works in the vault, and goes with the
+    // conversation.
+    const { runId, conversationId } = events.at(-1)!;
+    const stands = async () =>
+      (await service.runFiles(space.scopeId, runId)).map((file) => [file.path, file.at]);
+    assert.deepEqual(
+      (await stands()).sort(),
+      changes.map((change) => [change.path, 'after']),
+    );
+    const told: string[] = [];
+    const put = (side: 'before' | 'after') =>
+      service.putRunFiles(space.scopeId, runId, side, (scopeId) => told.push(scopeId));
+    service.start({ scopeId: space.scopeId, agent: 'codex', prompt: 'slow', conversationId });
+    await assert.rejects(put('before'), /実行が終わって|finishes/);
+    await service.cancel();
+    assert.deepEqual(told, []);
+    await put('before');
+    assert.deepEqual(told, [space.scopeId]);
+    assert.equal(await fs.readFile(path.join(root, 'second.md'), 'utf8'), '# Other note\n');
+    assert.equal(await fs.stat(path.join(root, 'result.html')).catch(() => 'none'), 'none');
+    await service.deleteConversation(conversationId!);
+    assert.deepEqual(await stands(), []);
   },
 );
