@@ -1,6 +1,6 @@
 import { checkoutWork } from './remote-work';
 import { inspectWorkReport } from './work-report';
-import { SessionWork } from './session-work';
+import { SessionWork, sessionWorkNamespace } from './session-work';
 import { KnowledgeStore } from '../knowledge/store';
 import { within } from '../domain/scopes';
 import { AuthorshipStore, personLinesNotice, warmPersonLines } from '../knowledge/authorship';
@@ -22,10 +22,11 @@ import type {
   ScopeDeclaration,
   StartRun,
 } from '../domain/types';
-import { changeDiffs, changedFiles, codexStepName } from '../domain/agent-steps';
+import { changeDiffs, changedFiles, codexStepName, stepView } from '../domain/agent-steps';
+import { pictureFile, takePictures } from '../domain/tool-pictures';
 import { askedTarget } from '../domain/event-target';
 import type { EffortLevel, SDKUserMessage, Settings } from '@anthropic-ai/claude-agent-sdk';
-import { promises as fs } from 'node:fs';
+import { promises as fs, readFileSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import writeFileAtomic from 'write-file-atomic';
 import { agentIds, agentNames } from '../domain/types';
@@ -180,6 +181,8 @@ import { AttachmentStore } from './attachments';
 import { attachmentImageType, inlineImageByteLimit } from '../domain/attachments';
 import { answerSummary, elicitationContent, elicitationQuestions } from '../domain/questions';
 import { clipStart } from '../domain/clip-text';
+/** How many pictures one step's result shows. */
+const stepPictureLimit = 4;
 type Reply = { allow: boolean; answers?: AgentAnswers };
 /** A file the person attached, as a run hands it to its CLI. */
 export interface Attached {
@@ -351,6 +354,8 @@ type Run = {
   step?: StepRun;
   /** Work folders outside the run's own folder, which its agents may change too. */
   work?: string[];
+  /** The picture files its steps are reading, by call. */
+  pictureReads?: Map<string, string>;
   scratch?: Awaited<ReturnType<SessionWork['acquire']>>;
   access: AgentAccess;
   /** What the run was started with, against which an instruction sent now is checked. */
@@ -1285,7 +1290,68 @@ export class AgentService {
       };
       return;
     }
-    this.record(run, this.publish(run, type, text, extra));
+    const step = type === 'tool';
+    const event = this.publish(
+      run,
+      type,
+      text,
+      step && extra.result ? this.stepPictures(run, extra) : extra,
+    );
+    if (step && !extra.result && event.call) {
+      const file = pictureFile(stepView(event));
+      if (file) (run.pictureReads ??= new Map()).set(event.call, file);
+    }
+    this.record(run, event);
+  }
+  /**
+   * The pictures of a step's result (ADR 105). Their bytes leave its details. A read of
+   * a picture file in one of the run's folders is drawn from the file; any other picture
+   * is kept with the conversation's attachments.
+   */
+  private stepPictures(run: Run, extra: Partial<AgentEvent>): Partial<AgentEvent> {
+    const taken = takePictures(extra.details ?? '');
+    const read = extra.call ? run.pictureReads?.get(extra.call) : undefined;
+    const file = read === undefined ? undefined : path.resolve(run.binding.root, read);
+    const lasting =
+      file !== undefined &&
+      !file.split(path.sep).includes(sessionWorkNamespace) &&
+      [
+        run.binding.root,
+        ...this.files.list().map((space) => space.root),
+        ...this.localFolders(run),
+        ...(run.work ?? []),
+      ].some((folder) => within(folder, file));
+    let pictures =
+      lasting || extra.outcome === 'failed'
+        ? []
+        : (taken?.pictures ?? []).map((picture) => ({
+            extension: picture.extension,
+            bytes: Buffer.from(picture.data, 'base64'),
+          }));
+    // Codex names the picture it viewed and gives no bytes back.
+    if (!pictures.length && !lasting && file && attachmentImageType(file) && !extra.outcome)
+      try {
+        const info = statSync(file);
+        if (info.isFile() && info.size <= inlineImageByteLimit)
+          pictures = [
+            { extension: path.extname(file).slice(1).toLowerCase(), bytes: readFileSync(file) },
+          ];
+      } catch {
+        // It is gone, or was never there.
+      }
+    const kept = pictures
+      .slice(0, stepPictureLimit)
+      .flatMap(
+        (picture) =>
+          this.attachments.keepPicture(run.conversationId, picture.extension, picture.bytes) ?? [],
+      );
+    if (kept.length && run.conversationId)
+      void this.attachments.trim(run.conversationId).catch(() => {});
+    return {
+      ...extra,
+      ...(taken && { details: taken.details }),
+      ...(kept.length && { attachments: kept }),
+    };
   }
   /** Sends and records the text a run has streamed since its last event. */
   private flushText(run: Run) {

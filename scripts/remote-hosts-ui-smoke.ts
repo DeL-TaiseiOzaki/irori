@@ -527,6 +527,17 @@ try {
   await expect(column.getByRole('button', { name: '停止', exact: true })).toHaveCount(0, {
     timeout: 30_000,
   });
+  // What its steps saw: the vault's own picture from its file there, and one that is in no
+  // folder of irori's, which the host keeps and this device asks it for.
+  await column.getByLabel('エージェントへの指示').fill('look fixture');
+  await column.getByRole('button', { name: '送信', exact: true }).click();
+  const seen = column.locator('.step-pictures img');
+  await expect(seen).toHaveCount(2, { timeout: 30_000 });
+  await expect(seen.first()).toHaveJSProperty('naturalWidth', 120);
+  await expect(seen.nth(1)).toHaveJSProperty('naturalWidth', 2);
+  await expect(column.getByRole('button', { name: '停止', exact: true })).toHaveCount(0, {
+    timeout: 30_000,
+  });
   // The conversation is listed from its host.
   await column.getByRole('button', { name: '履歴', exact: true }).click();
   await expect(column.locator('.history-row')).toHaveCount(1);

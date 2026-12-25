@@ -782,6 +782,12 @@ export class RemoteHosts implements RemoteVaults {
       this.conversations.set(value as string, id);
     else if (method === 'deleteConversation') this.conversations.delete(args[0] as string);
   }
+  /** A picture kept on a vault's host, when that host is connected. */
+  async attachmentImage(scopeId: string, id: string) {
+    return this.connected(scopeId)
+      ? this.request<Uint8Array | null>(scopeId, 'attachmentImage', [id])
+      : null;
+  }
   /** Puts a file the person attached here on a vault's host, under the same id. */
   async attach(scopeId: string, ref: AttachmentRef, bytes: Uint8Array) {
     await this.request(scopeId, 'attach', [ref, bytes]);

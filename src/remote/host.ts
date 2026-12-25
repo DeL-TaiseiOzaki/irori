@@ -664,6 +664,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     },
     forgetHandOff: (runId) => void forget(runId),
     attach: (ref, bytes) => agents.attachments.keep(ref, bytes),
+    attachmentImage: (id) => agents.attachments.image(id),
     respond: (...args) => agents.respond(...args),
     copyTree: async (scopeId, from) =>
       copiedTree(await files.copySource(scopeId, from), path.posix.basename(from)),

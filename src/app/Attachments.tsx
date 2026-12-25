@@ -292,15 +292,18 @@ export function ComposerAttachments({ attachments }: { attachments: Attachments 
   );
 }
 
-/** Images messages carried, read from irori's data directory: null for one no longer there. */
-function useAttachmentImages(refs: AttachmentRef[]) {
+/**
+ * Images kept in irori's data directory, or on the SSH host of the vault named: null for
+ * one no longer there.
+ */
+export function useAttachmentImages(refs: AttachmentRef[], scopeId?: string) {
   const [images, setImages] = useState<Record<string, string | null>>({});
   const key = refs.map((ref) => ref.id).join();
   useEffect(() => {
     let live = true;
     for (const ref of refs)
       void host
-        .attachmentImage(ref.id)
+        .attachmentImage(ref.id, scopeId)
         .then((bytes) =>
           bytes
             ? dataUrl(

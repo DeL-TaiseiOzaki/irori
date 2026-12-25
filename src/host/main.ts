@@ -1642,7 +1642,9 @@ app
         remote.asks(args[0]) ? remote.respond(...args) : agents.respond(...args),
       stageAttachment: (name, bytes) => agents.attachments.stage(name, bytes),
       discardAttachment: (id) => agents.attachments.discard(id),
-      attachmentImage: (id) => agents.attachments.image(id),
+      attachmentImage: async (id, scopeId) =>
+        (await agents.attachments.image(id)) ??
+        (scopeId && remote.has(scopeId) ? remote.attachmentImage(scopeId, id) : null),
       attachmentHere: (id) => agents.attachments.here(id),
       openAttachment: async (id) => openFile(await agents.attachments.opened(id)),
       // The field to type into has the focus already; the system's dictation types there.

@@ -506,7 +506,7 @@
   position: relative;
   font-size: 12.5px;
 }
-.step:not(:last-child)::before {
+.step:not(:last-of-type)::before {
   content: '';
   position: absolute;
   left: 7px;

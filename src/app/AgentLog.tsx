@@ -16,6 +16,8 @@ import { stepView } from '../domain/agent-steps';
 import { cutJson, inputTarget } from '../domain/event-target';
 import { pathsInside } from '../domain/path-links';
 import { MessageAttachments } from './Attachments';
+import { FilePicture, KeptPictures } from './StepPictures';
+import { pictureFile } from '../domain/tool-pictures';
 import { agentNames } from '../domain/types';
 import {
   eventTarget,
@@ -446,41 +448,50 @@ const Step = memo(function Step({
   // Done once its result came: a step that failed, or that its run ended before, is not.
   const pending = view.awaits && !result;
   const taking = running || (pending && active);
+  const kept = (result ?? event).attachments;
+  // A call still running has not seen its picture yet.
+  const file = kept || pending ? undefined : pictureFile(view);
   const exit =
     view.exitCode === undefined
       ? ''
       : t(` · 終了コード ${view.exitCode}`, ` · exit code ${view.exitCode}`);
   return (
-    <details className="step">
-      <summary>
-        <Icon
-          name={taking ? 'loader' : view.failed || pending ? 'close' : 'checkCircle'}
-          size={15}
-          className={taking ? 'step-icon running' : 'step-icon'}
-        />
-        {brain && <BrainTile space={brain} size={14} className="step-brain" />}
-        <span className="step-verb">{view.verb}</span>
-        {view.target && (
-          <span className={`step-target ${one ? 'path' : ''}`} title={view.target}>
-            {one ? <bdi dir="ltr">{target}</bdi> : target}
-          </span>
+    <>
+      <details className="step">
+        <summary>
+          <Icon
+            name={taking ? 'loader' : view.failed || pending ? 'close' : 'checkCircle'}
+            size={15}
+            className={taking ? 'step-icon running' : 'step-icon'}
+          />
+          {brain && <BrainTile space={brain} size={14} className="step-brain" />}
+          <span className="step-verb">{view.verb}</span>
+          {view.target && (
+            <span className={`step-target ${one ? 'path' : ''}`} title={view.target}>
+              {one ? <bdi dir="ltr">{target}</bdi> : target}
+            </span>
+          )}
+        </summary>
+        {view.call && <pre>{view.call}</pre>}
+        {(result || view.output !== undefined || exit) && (
+          <>
+            <small className="step-result">
+              {result?.cut
+                ? t(
+                    `結果（保存は先頭 1 MiB / ${(result.cut / 1048576).toFixed(1)} MiB）${exit}`,
+                    `Result (first 1 MiB of ${(result.cut / 1048576).toFixed(1)} MiB kept)${exit}`,
+                  )
+                : t(`結果${exit}`, `Result${exit}`)}
+            </small>
+            {view.output && <pre>{view.output}</pre>}
+          </>
         )}
-      </summary>
-      {view.call && <pre>{view.call}</pre>}
-      {(result || view.output !== undefined || exit) && (
-        <>
-          <small className="step-result">
-            {result?.cut
-              ? t(
-                  `結果（保存は先頭 1 MiB / ${(result.cut / 1048576).toFixed(1)} MiB）${exit}`,
-                  `Result (first 1 MiB of ${(result.cut / 1048576).toFixed(1)} MiB kept)${exit}`,
-                )
-              : t(`結果${exit}`, `Result${exit}`)}
-          </small>
-          {view.output && <pre>{view.output}</pre>}
-        </>
+      </details>
+      {kept && (
+        <KeptPictures attachments={kept} scopeId={event.scopeId} name={view.target || view.verb} />
       )}
-    </details>
+      {file && <FilePicture path={file} />}
+    </>
   );
 });
 

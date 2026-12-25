@@ -1,4 +1,4 @@
-import { promises as fs } from 'node:fs';
+import { promises as fs, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import writeFileAtomic from 'write-file-atomic';
@@ -6,16 +6,20 @@ import {
   attachmentByteLimit,
   attachmentImageType,
   attachmentName,
+  inlineImageByteLimit,
   type AttachmentRef,
 } from '../domain/attachments';
 import { t } from '../domain/i18n';
 
 /** How long a file attached and never sent is kept. */
 const unsentLifetime = 24 * 60 * 60 * 1000;
-/** What irori remembers of a kept file: the conversation that sent it. */
+/** What irori remembers of a kept file: the conversation that sent it, or whose tool made it. */
 interface Sent {
   conversationId: string;
+  tool?: true;
 }
+/** What one conversation keeps of the pictures its tools saw or made; the oldest go first. */
+export const toolPictureLimit = { count: 200, bytes: 200 * 1024 * 1024 };
 const missing = () =>
   t(
     '添付ファイルがこの端末に見つかりません。もう一度添付してください。',
@@ -68,6 +72,49 @@ export class AttachmentStore {
       Buffer.from(bytes),
     );
   }
+  /**
+   * Keeps a picture a tool saw or made that is in no file (ADR 105), with its
+   * conversation's attachments. Written at once, so the event that names it can follow.
+   */
+  keepPicture(
+    conversationId: string | undefined,
+    extension: string,
+    bytes: Uint8Array,
+  ): AttachmentRef | undefined {
+    if (!bytes.length || bytes.length > inlineImageByteLimit) return undefined;
+    const id = randomUUID();
+    const name = `image.${extension}`;
+    try {
+      mkdirSync(this.dir(id), { recursive: true });
+      writeFileAtomic.sync(path.join(this.dir(id), name), Buffer.from(bytes));
+      if (conversationId)
+        writeFileAtomic.sync(
+          path.join(this.dir(id), 'sent.json'),
+          JSON.stringify({ conversationId, tool: true } satisfies Sent),
+        );
+    } catch (error) {
+      console.warn('Could not keep a picture', String(error));
+      return undefined;
+    }
+    return { id, name, size: bytes.length };
+  }
+  /** Removes a conversation's oldest tool pictures past the limits. */
+  async trim(conversationId: string, limit = toolPictureLimit) {
+    const kept: { id: string; size: number; at: number }[] = [];
+    for (const id of await fs.readdir(this.root).catch(() => [] as string[])) {
+      const sent = await this.sent(id);
+      if (!sent?.tool || sent.conversationId !== conversationId) continue;
+      const file = await this.file(id);
+      const info = file && (await fs.stat(file).catch(() => undefined));
+      if (info) kept.push({ id, size: info.size, at: info.mtimeMs });
+    }
+    let bytes = 0;
+    for (const [index, item] of kept.sort((a, b) => b.at - a.at).entries()) {
+      bytes += item.size;
+      if (index >= limit.count || bytes > limit.bytes)
+        await fs.rm(path.join(this.root, item.id), { recursive: true, force: true });
+    }
+  }
   /** The file's absolute path, after checking it is the one referenced. */
   async path(ref: Pick<AttachmentRef, 'id' | 'name'>) {
     const file = path.join(this.dir(ref.id), attachmentName(ref.name));
@@ -117,9 +164,10 @@ export class AttachmentStore {
       const id = randomUUID();
       await fs.mkdir(this.dir(id), { recursive: true });
       await fs.copyFile(from, path.join(this.dir(id), attachmentName(ref.name)));
+      const tool = (await this.sent(ref.id))?.tool;
       await writeFileAtomic(
         path.join(this.dir(id), 'sent.json'),
-        JSON.stringify({ conversationId } satisfies Sent),
+        JSON.stringify({ conversationId, ...(tool && { tool }) } satisfies Sent),
       );
       copies.push({ ...ref, id });
     }

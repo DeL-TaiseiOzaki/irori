@@ -544,6 +544,21 @@ try {
   await expect(large.locator('.reply-code')).toContainText('block page');
   await page.keyboard.press('Escape');
   await expect(large).toHaveCount(0);
+  // What a step saw or made shows small under it: the file it viewed, and a tool's own
+  // picture, which is kept with the conversation and leaves the step's details.
+  await page.getByLabel('エージェントへの指示').fill('look fixture');
+  await page.getByRole('button', { name: '送信', exact: true }).click();
+  const seen = page.locator('.step-pictures img');
+  await expect(seen).toHaveCount(2);
+  await expect(seen.first()).toHaveJSProperty('naturalWidth', 1);
+  await expect(seen.nth(1)).toHaveJSProperty('naturalWidth', 2);
+  await expect(page.locator('.step', { hasText: 'screenshot' })).not.toContainText('iVBOR');
+  await page.screenshot({ path: 'test-results/irori-step-pictures.png' });
+  await seen.nth(1).click();
+  const shot = page.getByRole('dialog');
+  await expect(shot.locator('img')).toHaveJSProperty('naturalWidth', 2);
+  await page.keyboard.press('Escape');
+  await expect(shot).toHaveCount(0);
   await page.getByRole('button', { name: 'note', exact: true }).click();
   await expect(page.locator('.ProseMirror')).toContainText('Harness fixture');
   // Files go with an instruction, picked or pasted as an image; Codex is given the picture as a file.

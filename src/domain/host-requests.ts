@@ -478,7 +478,7 @@ export const hostArguments = {
     z.instanceof(Uint8Array).refine((value) => value.length <= attachmentByteLimit),
   ]),
   discardAttachment: z.tuple([id]),
-  attachmentImage: z.tuple([id]),
+  attachmentImage: z.tuple([id, id.optional()]),
   attachmentHere: z.tuple([id]),
   openAttachment: z.tuple([id]),
   dictate: z.tuple([]),

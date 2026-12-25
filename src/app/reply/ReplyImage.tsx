@@ -1,22 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { t } from '../../domain/i18n';
 import { baseName } from '../../domain/paths';
 import { imageMimeType } from '../../domain/viewers';
 import type { PathLinkTarget } from '../path-links';
-import { useNear, useShown } from './use-shown';
+import { useNear, usePictureUrl, useShown } from './use-shown';
 
 const host = window.irori;
-
-/** A larger picture opens on the stage rather than in the conversation. */
-const shownLimit = 20 * 1024 * 1024;
-
-const dataUrl = (bytes: Uint8Array, type: string) =>
-  new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type }));
-  });
 
 /**
  * A picture file a reply shows, `![…](figures/loss.png)` or a link to one standing alone:
@@ -39,25 +28,12 @@ export function ReplyImage({
 }) {
   const place = useRef<HTMLSpanElement>(null);
   const near = useNear(place);
-  const [url, setUrl] = useState('');
   const [failed, setFailed] = useState(false);
   const { path } = link.written;
   const type = imageMimeType(path);
   const found = useShown(link, near && !!type, true);
-  const bytes = found?.state === 'found' ? found.bytes : undefined;
-  useEffect(() => {
-    if (!bytes || !type) return;
-    if (bytes.length > shownLimit) return setFailed(true);
-    let live = true;
-    void dataUrl(bytes, type).then(
-      (next) => live && setUrl(next),
-      () => live && setFailed(true),
-    );
-    return () => {
-      live = false;
-    };
-  }, [bytes, type]);
-  if (!type || failed || found?.state === 'none') return children;
+  const url = usePictureUrl(found, type);
+  if (!type || failed || url === null || found?.state === 'none') return children;
   const caption = alt && alt !== path && alt !== baseName(path) ? alt : '';
   const image = url && found?.state === 'found' && (
     <img src={url} alt={alt || baseName(path)} onError={() => setFailed(true)} />
