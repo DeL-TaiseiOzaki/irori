@@ -23,6 +23,8 @@ export interface IndexedFile {
   mtime: number;
   /** Rejected by the reading guards at this size and modification time. */
   unreadable: boolean;
+  /** What a note's front matter calls it, or `null`; not known of a row an older irori wrote. */
+  title?: string | null;
 }
 
 /**
@@ -74,7 +76,13 @@ export class SearchIndex {
   private retired = new Set<number>();
   private readers = new Map<number, number>();
   private damaged = false;
-  private pending = { removed: [] as number[], added: [] as unknown[][], bytes: 0 };
+  private pending = {
+    removed: [] as number[],
+    added: [] as unknown[][],
+    /** Rows an older irori wrote, whose titles were read since. */
+    titles: [] as IndexedFile[],
+    bytes: 0,
+  };
 
   static async open(dataDir: string, scopeId: string) {
     z.uuid().parse(scopeId);
@@ -132,6 +140,10 @@ export class SearchIndex {
           INSERT INTO link_candidates SELECT rowid FROM notes
           WHERE instr(text, '](') > 0 OR instr(text, ']:') > 0`);
       }
+      // Older writers leave the titles alone, and can give a removed row's id to another
+      // file: a title counts only with the size and time it was read at.
+      this.db.exec(`CREATE TABLE IF NOT EXISTS titles
+        (id INTEGER PRIMARY KEY, size INTEGER, mtime REAL, title TEXT)`);
       const { max } = this.db.prepare('SELECT max(rowid) AS max FROM notes').get() as {
         max: number | null;
       };
@@ -142,6 +154,12 @@ export class SearchIndex {
       this.rows = new Map(
         rows.map((row) => [row.path, { ...row, unreadable: row.unreadable === 1 }]),
       );
+      const byId = new Map([...this.rows.values()].map((row) => [row.id, row]));
+      for (const read of this.db.prepare('SELECT id, size, mtime, title FROM titles').all()) {
+        const row = byId.get(read.id as number);
+        if (row && row.size === read.size && row.mtime === read.mtime)
+          row.title = read.title as string | null;
+      }
       this.paths = new Map([...this.rows.values()].map((row) => [row.id, row.path]));
     } catch (error) {
       this.db.close();
@@ -178,8 +196,15 @@ export class SearchIndex {
     this.pending.added = this.pending.added.filter((row) => !removed.has(row[0] as number));
   }
 
-  /** Records a file's text, or that it was unreadable, and returns its row id. */
-  put(file: string, size: number, mtime: number, text: string | null, previous?: number) {
+  /** Records a file's text and title, or that it was unreadable, and returns its row id. */
+  put(
+    file: string,
+    size: number,
+    mtime: number,
+    text: string | null,
+    previous?: number,
+    title?: string | null,
+  ) {
     this.check();
     const current = this.rows.get(file);
     if (
@@ -194,11 +219,11 @@ export class SearchIndex {
     // observation. It can still match its own checked text through this row.
     if (current?.id === previous) {
       if (current) this.remove(current.id);
-      this.rows.set(file, { id, path: file, size, mtime, unreadable: text === null });
+      this.rows.set(file, { id, path: file, size, mtime, unreadable: text === null, title });
     } else this.retired.add(id);
     this.paths.set(id, file);
     const folded = text === null ? null : foldedText(text);
-    this.pending.added.push([id, file, size, mtime, text, folded === text ? null : folded]);
+    this.pending.added.push([id, file, size, mtime, text, folded === text ? null : folded, title]);
     this.pending.bytes += (text?.length ?? 0) + (folded === text ? 0 : (folded?.length ?? 0));
     if (this.pending.added.length >= 64 || this.pending.bytes >= 1024 * 1024) this.flush();
     return id;
@@ -214,25 +239,31 @@ export class SearchIndex {
   /** Writes the buffered changes in one transaction. */
   flush() {
     if (!this.db.isOpen || this.damaged) return;
-    const { removed, added } = this.pending;
-    if (!removed.length && !added.length) return;
-    this.pending = { removed: [], added: [], bytes: 0 };
+    const { removed, added, titles } = this.pending;
+    if (!removed.length && !added.length && !titles.length) return;
+    this.pending = { removed: [], added: [], titles: [], bytes: 0 };
     this.db.exec('BEGIN');
     try {
       const drop = this.db.prepare('DELETE FROM notes WHERE rowid = ?');
       const dropCandidate = this.db.prepare('DELETE FROM link_candidates WHERE id = ?');
+      const name = this.db.prepare('INSERT OR REPLACE INTO titles VALUES (?, ?, ?, ?)');
+      for (const { id, size, mtime, title } of titles) name.run(id, size, mtime, title ?? null);
+      const dropTitle = this.db.prepare('DELETE FROM titles WHERE id = ?');
       for (const id of removed) {
         drop.run(id);
         dropCandidate.run(id);
+        dropTitle.run(id);
       }
       const insert = this.db.prepare(
         'INSERT INTO notes(rowid, path, size, mtime, text, folded) VALUES (?, ?, ?, ?, ?, ?)',
       );
       const candidate = this.db.prepare('INSERT OR IGNORE INTO link_candidates(id) VALUES (?)');
       for (const row of added) {
-        insert.run(...(row as [number, string, number, number, string, string | null]));
+        const [id, , size, mtime] = row as [number, string, number, number];
+        insert.run(...(row.slice(0, 6) as [number, string, number, number, string, string | null]));
+        if (row[6] !== undefined) name.run(id, size, mtime, row[6] as string | null);
         const text = row[4] as string | null;
-        if (text?.includes('](') || text?.includes(']:')) candidate.run(row[0] as number);
+        if (text?.includes('](') || text?.includes(']:')) candidate.run(id);
       }
       this.db.exec('COMMIT');
     } catch (error) {
@@ -266,6 +297,12 @@ export class SearchIndex {
     this.check();
     const row = this.db.prepare('SELECT text FROM notes WHERE rowid = ?').get(id);
     return (row as { text: string | null } | undefined)?.text ?? null;
+  }
+
+  /** Keeps the title of a row an older irori wrote, read since from its text. */
+  name(row: IndexedFile, title: string | null) {
+    row.title = title;
+    this.pending.titles.push(row);
   }
 
   close() {

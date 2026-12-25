@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { SearchService, searchLimits } from '../src/host/search';
 import { dispatchHost, type HostHandlers } from '../src/domain/host-requests';
-import { plainLine, searchTerms, textFinder } from '../src/domain/search';
+import { plainLine, searchTerms, spacedForms, textFinder } from '../src/domain/search';
 
 async function fixture(t: TestContext) {
   const base = await mkdtemp(path.join(tmpdir(), 'irori search '));
@@ -470,6 +470,30 @@ test('A page is named and ranked by its title, and still found by its file name'
   const [meta] = (await search.search(space.scopeId, 'zanzibar')).files!;
   assert.deepEqual([meta.path, meta.hit?.line, meta.passage], ['meta.md', 2, undefined]);
   assert.equal((await rows('yamada'))[0][0], 'yamada-hanako.md');
+});
+
+test('A Japanese word is found with a space inside it, in texts, titles and names', async (t) => {
+  const { files, space, write } = await fixture(t);
+  const search = new SearchService(files);
+  await write('body.md', 'ab\n担当は山田 花子さん。\n');
+  await write('wide.md', '担当は山田　花子さん。\n');
+  await write('page.md', '---\ntitle: 山田 花子\n---\n人。\n');
+  await write('山田 花子 メモ.md', 'なし。\n');
+  await write('apart.md', '山田さん。\n花子さん。\n');
+  await write('latin.md', 'fixed point\n');
+  const found = async (query: string) =>
+    (await search.search(space.scopeId, query)).files!.map((file) => file.path);
+  // The page called so comes first, however its name is spaced.
+  assert.deepEqual(await found('山田花子'), ['page.md', '山田 花子 メモ.md', 'body.md', 'wide.md']);
+  const [, , body, wide] = (await search.search(space.scopeId, '山田花子')).files!;
+  // What is marked and gone to is what the line reads.
+  assert.equal(body.hit!.match, '山田 花子');
+  assert.equal(wide.hit!.match, '山田　花子');
+  assert.equal(body.passage, '担当は山田 花子さん。');
+  // Two characters too, and nothing else is written apart.
+  assert.deepEqual(await found('田花'), ['page.md', '山田 花子 メモ.md', 'body.md', 'wide.md']);
+  assert.deepEqual(await found('fixedpoint'), []);
+  assert.deepEqual(spacedForms('AI研究'), ['AI研 究']);
 });
 
 test('A passage reads without the marks of Markdown', () => {

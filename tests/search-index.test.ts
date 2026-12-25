@@ -201,6 +201,45 @@ test('A file that is not a database, or from another schema version, is rebuilt'
   assert.equal((await service.search(space.scopeId, 'needle')).hits.length, 1);
 });
 
+test("A note's title is kept in the index for as long as its file stands", async (t) => {
+  const { files, space, write, reads, indexFile } = await fixture(t);
+  await write('plan.md', '---\ntitle: 計画書\n---\nneedle\n');
+  await write('plain.md', 'needle\n');
+  await write('data.txt', '---\ntitle: Not a page\n---\nneedle\n');
+  // A new service with nothing open is irori started again.
+  const titles = async (query = 'needle') =>
+    Object.fromEntries(
+      (await new SearchService(files).search(space.scopeId, query)).files!.map((file) => [
+        file.path,
+        file.title,
+      ]),
+    );
+  const stored = (statement: string) => {
+    const db = new DatabaseSync(indexFile);
+    const rows = db.prepare(statement).all();
+    db.close();
+    return rows.map((row) => row.title);
+  };
+  const named = { 'plan.md': '計画書', 'plain.md': undefined, 'data.txt': undefined };
+  assert.deepEqual(await titles(), named);
+  assert.deepEqual(stored('SELECT title FROM titles WHERE title IS NOT NULL'), ['計画書']);
+  // It is the index that says it, not the note's file opened again.
+  stored("UPDATE titles SET title = 'From the index' WHERE title IS NOT NULL RETURNING title");
+  assert.equal((await titles())['plan.md'], 'From the index');
+  assert.equal(reads(), 3);
+  // One read of a file since replaced, or under an id an older irori gave another file, is not believed.
+  stored('UPDATE titles SET mtime = mtime - 1 RETURNING title');
+  assert.deepEqual(await titles(), named);
+  // An index an older irori wrote has none: they come from its texts, once.
+  stored('DELETE FROM titles RETURNING title');
+  assert.deepEqual(await titles(), named);
+  assert.equal(stored('SELECT title FROM titles').length, 3);
+  assert.equal(reads(), 3);
+  await write('plan.md', '---\ntitle: 新しい計画\n---\nneedle\n');
+  assert.equal((await titles('新しい計画'))['plan.md'], '新しい計画');
+  assert.deepEqual(stored('SELECT title FROM titles WHERE title IS NOT NULL'), ['新しい計画']);
+});
+
 test('Backlinks are answered from the indexed text and follow edits to it', async (t) => {
   const { files, space, write, reads } = await fixture(t);
   await write('target.md', '# 対象\n');
