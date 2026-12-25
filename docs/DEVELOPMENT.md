@@ -65,6 +65,9 @@ a file whose tests mostly wait (on processes, timers or a reconnection) sets how
 whole run takes. Keep such a file short, or split it by subject with its fixture under
 `tests/fixtures/`, as `tests/remote-hosts*.test.ts` are.
 
+A test file that runs the installed Git imports `./fixtures/own-git-config` first, so your own
+Git configuration and ignore list neither change its result nor slow it down.
+
 `IRORI_TEST_SSH=<destination> npm test` also checks vaults on SSH hosts over a real connection to a disposable Linux machine ([SSH-HOSTS](SSH-HOSTS.md#trying-it)); without it that test is skipped and the rest stand this machine in for a host.
 
 On PowerShell, set `$env:IRORI_UI_REAL_AGENTS="1"` and run `npm run test:ui` on the desktop. Detailed evidence goes to the ignored `test-results/`, and tests mutate only disposable directories.

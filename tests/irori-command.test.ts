@@ -1,3 +1,4 @@
+import './fixtures/own-git-config';
 import type { Ontology } from '../src/domain/ontology';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
