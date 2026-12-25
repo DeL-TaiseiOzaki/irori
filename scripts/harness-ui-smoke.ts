@@ -589,6 +589,20 @@ try {
   await diff.getByRole('button', { name: 'ファイルを開く' }).click();
   await expect(diff).toHaveCount(0);
   await expect(page.locator('.ProseMirror')).toContainText('足した行');
+  // A message keeps what it was about under it, and the history finds the conversation by
+  // the note its run changed.
+  const about = page.getByRole('list', { name: 'この指示の対象' }).last();
+  await expect(about.getByRole('button')).toContainText(['report.html']);
+  await page.getByRole('button', { name: '履歴', exact: true }).click();
+  await page.getByRole('button', { name: 'このノート', exact: true }).click();
+  await expect(page.locator('.history-row')).toHaveCount(1);
+  await page.screenshot({ path: 'test-results/irori-history-note.png' });
+  await page.getByRole('button', { name: 'このノート', exact: true }).click();
+  await page.getByRole('button', { name: '履歴', exact: true }).click();
+  await about.getByRole('button', { name: /report\.html/ }).click();
+  await expect(
+    page.locator('#editor-main').frameLocator('.html-frame iframe').locator('h1'),
+  ).toHaveText('曲線');
   await page.getByRole('button', { name: 'note', exact: true }).click();
   await expect(page.locator('.ProseMirror')).toContainText('Harness fixture');
   // Files go with an instruction, picked or pasted as an image; Codex is given the picture as a file.

@@ -19,6 +19,7 @@ import { pathsInside } from '../domain/path-links';
 import { MessageAttachments } from './Attachments';
 import { FilePicture, KeptPictures } from './StepPictures';
 import { RunChanges } from './RunChanges';
+import { MessageAbout } from './MessageAbout';
 import { pictureFile } from '../domain/tool-pictures';
 import { agentNames } from '../domain/types';
 import {
@@ -667,31 +668,34 @@ export const AgentLog = memo(function AgentLog({
         switch (item.kind) {
           case 'user':
             return (
-              <div className="message user" key={item.key}>
-                <MessageAttachments attachments={item.event.attachments} onError={onError} />
-                <span>{item.event.text}</span>
-                {actions?.edit && starts.has(item.event.id!) && (
-                  <button
-                    type="button"
-                    className="message-action edit"
-                    aria-label={t(
-                      'この指示を編集してやり直す',
-                      'Edit this message and go on from it',
-                    )}
-                    title={
-                      actions.blocked ??
-                      t(
-                        'この指示を編集して、ここから会話をやり直します',
-                        'Edit this message and go on from here',
-                      )
-                    }
-                    disabled={!!actions.blocked}
-                    onClick={() => actions.edit!(item.event)}
-                  >
-                    <Icon name="penLine" size={12} />
-                  </button>
-                )}
-              </div>
+              <Fragment key={item.key}>
+                <div className="message user">
+                  <MessageAttachments attachments={item.event.attachments} onError={onError} />
+                  <span>{item.event.text}</span>
+                  {actions?.edit && starts.has(item.event.id!) && (
+                    <button
+                      type="button"
+                      className="message-action edit"
+                      aria-label={t(
+                        'この指示を編集してやり直す',
+                        'Edit this message and go on from it',
+                      )}
+                      title={
+                        actions.blocked ??
+                        t(
+                          'この指示を編集して、ここから会話をやり直します',
+                          'Edit this message and go on from here',
+                        )
+                      }
+                      disabled={!!actions.blocked}
+                      onClick={() => actions.edit!(item.event)}
+                    >
+                      <Icon name="penLine" size={12} />
+                    </button>
+                  )}
+                </div>
+                {item.event.about && <MessageAbout about={item.event.about} />}
+              </Fragment>
             );
           case 'label':
             return (

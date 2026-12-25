@@ -10,6 +10,7 @@ import {
   type AgentEvent,
   type AgentId,
   type AgentSession,
+  type StartRun,
 } from './types';
 
 /** A model name as a CLI takes it: never an option, never shell syntax. */
@@ -62,6 +63,24 @@ export const queuedMessage = messageInput.extend({
 });
 export type QueuedMessage = z.infer<typeof queuedMessage>;
 
+/** A note or a reference a message was sent about (ADR 105). */
+export const aboutFile = z.object({
+  scopeId: z.string(),
+  path: z.string().min(1).max(4096),
+  kind: z.enum(['note', 'source']),
+});
+export type AboutFile = z.infer<typeof aboutFile>;
+/** The note open and the references of a message, each file once. */
+export function messageAbout(input: Pick<StartRun, 'scopeId' | 'notePath' | 'sources'>) {
+  const about: AboutFile[] = input.notePath
+    ? [{ scopeId: input.scopeId, path: input.notePath, kind: 'note' }]
+    : [];
+  for (const { scopeId, path } of input.sources ?? [])
+    if (!about.some((file) => file.scopeId === scopeId && file.path === path))
+      about.push({ scopeId, path, kind: 'source' });
+  return about.length ? about : undefined;
+}
+
 /**
  * One conversation's metadata (ADR 017 D2), beside its `events.jsonl`. Keys a later
  * version adds are kept, not refused, so an older irori still lists the conversation.
@@ -91,6 +110,11 @@ export const conversationMeta = z.looseObject({
   updatedAt: z.iso.datetime(),
   /** The note selected when the conversation began, relative to the owner's root. */
   linkedNote: z.string().max(4096).nullable(),
+  /** Files its messages were about and its runs changed, to find it by (ADR 105). */
+  notes: z
+    .array(z.object({ scopeId: z.string(), path: z.string().max(4096) }))
+    .max(200)
+    .optional(),
   /** For the irori agent: the vaults its hand-offs reached. */
   vaults: z.array(z.uuid()).max(1000),
   pinned: z.boolean(),
@@ -165,6 +189,8 @@ export interface ConversationSummary {
   createdAt: string;
   updatedAt: string;
   linkedNote: string | null;
+  /** Files of its owner its messages were about or its runs changed. */
+  notes?: string[];
   pinned: boolean;
   archived: boolean;
   /** A routine's agent step or the irori agent's hand-off. */

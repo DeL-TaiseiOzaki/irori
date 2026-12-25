@@ -239,7 +239,16 @@ test(
       await service.cancel();
       await fs.rm(base, { recursive: true, force: true });
     });
-    service.start({ scopeId: space.scopeId, agent: 'codex', prompt: 'make fixture' });
+    service.start({
+      scopeId: space.scopeId,
+      agent: 'codex',
+      prompt: 'make fixture',
+      notePath: 'second.md',
+      sources: [
+        { scopeId: space.scopeId, path: 'second.md' },
+        { scopeId: space.scopeId, path: 'figure.png' },
+      ],
+    });
     await done;
     const changes = events.at(-1)!.changes!;
     assert.deepEqual(
@@ -256,6 +265,20 @@ test(
       events.at(-1)!.conversationId!,
     );
     assert.deepEqual(saved.events.at(-1)!.changes, changes);
+    // The message keeps what it was about, and the conversation is found by it and by
+    // what its run changed.
+    assert.deepEqual(
+      saved.events.find((event) => event.role === 'user')!.about!.map((f) => [f.kind, f.path]),
+      [
+        ['note', 'second.md'],
+        ['source', 'figure.png'],
+      ],
+    );
+    assert.deepEqual(saved.summary!.notes, [
+      'second.md',
+      'figure.png',
+      ...changes.map((c) => c.path).filter((p) => p !== 'second.md'),
+    ]);
     const [record] = (
       await new KnowledgeStore(files.dataDir, async () => '').history(space.scopeId)
     ).runs;

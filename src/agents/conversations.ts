@@ -15,6 +15,8 @@ import {
 } from '../domain/types';
 import {
   conversationMeta,
+  aboutFile,
+  messageAbout,
   conversationName,
   conversationTitle,
   messageInput,
@@ -82,6 +84,7 @@ export const storedEvent = z.object({
   /** Files the person attached to the message. */
   attachments: z.array(attachmentRef).max(attachmentLimit).optional(),
   changes: z.array(runChange).max(runChangeLimit).optional(),
+  about: z.array(aboutFile).max(21).optional(),
   /**
    * On a run's end: where its CLI's own session stood, so that a later turn can
    * go on from there (ADR 017 D6). Claude Code's last entry of the turn, Codex's
@@ -190,6 +193,14 @@ export const unconfirmedRun = () =>
     'The previous run did not report its result. This instruction was not sent again.',
   );
 
+/** The files a conversation is found by, with these added: the latest 200. */
+function noted(meta: ConversationMeta, files?: { scopeId: string; path: string }[]) {
+  if (!files?.length) return {};
+  const all = new Map((meta.notes ?? []).map((file) => [`${file.scopeId}/${file.path}`, file]));
+  for (const { scopeId, path } of files) all.set(`${scopeId}/${path}`, { scopeId, path });
+  return { notes: [...all.values()].slice(-200) };
+}
+
 /** A new conversation's metadata: none of it pinned, archived, forked, handed on or resumed yet. */
 export const newMeta = (
   meta: Pick<
@@ -260,6 +271,7 @@ export function storedLine(event: AgentEvent, at = new Date().toISOString()): St
     result: event.result || undefined,
     attachments: event.attachments?.length ? event.attachments : undefined,
     changes: event.changes?.length ? event.changes : undefined,
+    about: event.about,
     decision: event.decision,
     // What was allowed is kept whole, every file of it; a long answer keeps its start.
     target: event.target
@@ -544,6 +556,7 @@ export class ConversationStore {
             role: 'user',
             text: active.input.prompt,
             attachments: active.input.attachments,
+            about: messageAbout({ ...active.input, scopeId: state.owner }),
           },
           active.at,
         ),
@@ -861,6 +874,9 @@ export class ConversationStore {
       createdAt: meta.createdAt,
       updatedAt: meta.updatedAt,
       linkedNote: meta.linkedNote,
+      ...(meta.notes && {
+        notes: meta.notes.flatMap((file) => (file.scopeId === meta.owner.id ? [file.path] : [])),
+      }),
       pinned: meta.pinned,
       archived: meta.archived,
       ...(meta.routine
@@ -1154,6 +1170,7 @@ export class ConversationStore {
               role: 'user',
               text: input.prompt,
               attachments: input.attachments,
+              about: messageAbout(input),
             },
             at,
           ),
@@ -1165,6 +1182,7 @@ export class ConversationStore {
           ...rest,
           updatedAt: at,
           archived: false,
+          ...noted(meta, messageAbout(input)),
           model: input.model ?? null,
           ...(input.effort && { effort: input.effort }),
           access: input.access ?? 'default',
@@ -1247,6 +1265,10 @@ export class ConversationStore {
           ...meta,
           updatedAt: this.now(),
           vaults: [...new Set([...meta.vaults, ...vaults])],
+          ...noted(
+            meta,
+            event.changes?.filter((change) => change.kind !== 'deleted'),
+          ),
         });
       } catch (error) {
         if (!(error instanceof LostHistory)) throw error;
@@ -1396,6 +1418,7 @@ export class ConversationStore {
           titleSource: meta.titleSource,
           createdAt: at,
           linkedNote: meta.linkedNote,
+          ...(meta.notes && { notes: meta.notes }),
           vaults: meta.vaults,
           ...(meta.centerId && { centerId: meta.centerId }),
           ...(meta.workspace !== undefined && { workspace: meta.workspace }),

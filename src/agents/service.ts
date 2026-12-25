@@ -73,6 +73,7 @@ import {
   type ConversationOwner,
   type QueuedMessage,
   type SentNow,
+  messageAbout,
 } from '../domain/conversation';
 import { DeviceIdentity } from '../host/device';
 import {
@@ -1080,7 +1081,13 @@ export class AgentService {
             this.flushText(run);
             this.record(
               run,
-              this.publish(run, 'status', item.prompt, { role: 'user', id: randomUUID() }),
+              this.publish(run, 'status', item.prompt, {
+                role: 'user',
+                id: randomUUID(),
+                ...(messageAbout({ ...item, scopeId }) && {
+                  about: messageAbout({ ...item, scopeId }),
+                }),
+              }),
             );
             return { queued, runId: run.id, steered: true };
           }
@@ -2415,6 +2422,7 @@ export class AgentService {
         id: eventId,
         ...(handedOver && { preamble: handedOver.preamble }),
         ...(input.attachments?.length && { attachments: input.attachments }),
+        ...(messageAbout(input) && { about: messageAbout(input) }),
       });
       if (run.step) this.event(run, 'status', run.step.notice);
       // The log says when a run may act without asking, whatever a column shows now.
