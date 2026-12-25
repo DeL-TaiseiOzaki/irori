@@ -1,0 +1,344 @@
+import {
+  useContext,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type CSSProperties,
+  type Ref,
+} from 'react';
+import { t } from '../domain/i18n';
+import { baseName } from '../domain/paths';
+import { Button, IconButton } from './controls';
+import { errorText } from './ErrorMessage';
+import { Icon } from './Icon';
+import { PathOpenerContext } from './path-links';
+import './html-frame.css';
+
+const host = window.irori;
+
+/** How long a page's words rest before it is drawn again. */
+const settle = 300;
+/** How many pages beside the one on the stage run at once. */
+const liveLimit = 6;
+/** The width a still is drawn at before it is scaled down to its card. */
+const stillWidth = 1000;
+
+interface Framed {
+  near: boolean;
+  live: boolean;
+  seen: number;
+  set: (live: boolean) => void;
+}
+const framed = new Set<Framed>();
+/** Gives the pages near the view their places; the one longest out of view gives up its own. */
+function arrange() {
+  let live = [...framed].filter((frame) => frame.live);
+  for (const frame of framed) {
+    if (!frame.near || frame.live) continue;
+    if (live.length >= liveLimit) {
+      const spare = live.filter((other) => !other.near).sort((a, b) => a.seen - b.seen)[0];
+      if (!spare) return;
+      spare.live = false;
+      spare.set(false);
+      live = live.filter((other) => other !== spare);
+    }
+    frame.live = true;
+    frame.set(true);
+    live.push(frame);
+  }
+}
+
+/** Whether a page is to be drawn now: near the view, and among the few that may run. */
+function useLive(place: React.RefObject<HTMLElement | null>, always: boolean) {
+  const [live, setLive] = useState(always);
+  useEffect(() => {
+    if (always || !place.current) return;
+    const frame: Framed = { near: false, live: false, seen: 0, set: setLive };
+    framed.add(frame);
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        frame.near = entry.isIntersecting;
+        if (frame.near) frame.seen = performance.now();
+        arrange();
+      },
+      { rootMargin: '400px 0px', scrollMargin: '400px 0px' } as IntersectionObserverInit,
+    );
+    observer.observe(place.current);
+    return () => {
+      observer.disconnect();
+      framed.delete(frame);
+      arrange();
+    };
+  }, [always]);
+  return always || live;
+}
+
+export interface HtmlFrameHandle {
+  /** Draws the page anew, from its start. */
+  reload: () => void;
+}
+
+/**
+ * A web page drawn as a browser would draw it (ADR 098, 105): a page file of a vault, or
+ * one given as text, standing at `path` for its relative addresses. Its frame reaches no
+ * network; irori serves it the vault's files and the libraries its files name.
+ *
+ * `fill` takes the room it is given. `fit` is as high as the page, up to `maxHeight`.
+ * `still` is the page's first screen made small, for a card: nothing in it is pressed.
+ * The frame is white, as a browser's page is, whatever irori's theme.
+ */
+export function HtmlFrame({
+  scopeId,
+  path,
+  text,
+  version,
+  shape = 'fit',
+  maxHeight = 480,
+  label,
+  full = false,
+  onLeaveFull,
+  onOpen,
+  onTitle,
+  onError,
+  ref,
+}: {
+  scopeId: string;
+  path: string;
+  /** The page itself; absent, the file is read. */
+  text?: string;
+  /** Changes when the vault's files may have changed: the page is drawn again if its own did. */
+  version?: unknown;
+  shape?: 'fill' | 'fit' | 'still';
+  maxHeight?: number;
+  /** The frame's name; the file's path without one. */
+  label?: string;
+  /** Over the whole window, until Escape. */
+  full?: boolean;
+  onLeaveFull?: () => void;
+  /** A link to another file of the vault; without it, the file opens where replies' paths do. */
+  onOpen?: (path: string) => void;
+  onTitle?: (title: string) => void;
+  onError?: (error: unknown) => void;
+  ref?: Ref<HtmlFrameHandle>;
+}) {
+  const id = useId();
+  const [round, setRound] = useState(0);
+  const slot = `${id}${round}`;
+  const place = useRef<HTMLDivElement>(null);
+  const live = useLive(place, shape === 'fill');
+  const opener = useContext(PathOpenerContext);
+  // The page on show, and the next drawing of it behind, until it has loaded.
+  const [shown, setShown] = useState<string>();
+  const [next, setNext] = useState<string>();
+  const [failure, setFailure] = useState('');
+  const [height, setHeight] = useState<number>();
+  // An address to show before it is opened.
+  const [asking, setAsking] = useState('');
+  const [scale, setScale] = useState(0);
+  const frames = useRef(new Map<string, HTMLIFrameElement>());
+  const heights = useRef(new Map<string, number>());
+  const scrolled = useRef({ x: 0, y: 0 });
+  const proof = useRef('');
+  const current = useRef({ shown, next, slot });
+  current.current = { shown, next, slot };
+  useImperativeHandle(ref, () => ({ reload: () => setRound((n) => n + 1) }), []);
+
+  useEffect(() => {
+    if (!live) return;
+    let on = true;
+    const timer = setTimeout(
+      () =>
+        void host.htmlPreview(scopeId, path, text ?? null, slot).then(
+          ({ address, proof: held }) => {
+            if (!on) return;
+            proof.current = held;
+            setFailure('');
+            const { shown, next } = current.current;
+            if (!shown) setShown(address);
+            else if (address !== shown && address !== next) setNext(address);
+          },
+          (reason) => on && setFailure(errorText(reason)),
+        ),
+      // The first drawing comes at once; later ones wait for the words to rest.
+      current.current.shown ? settle : 0,
+    );
+    return () => {
+      on = false;
+      clearTimeout(timer);
+    };
+  }, [live, scopeId, path, text, version, slot]);
+  // A page no longer drawn, or drawn anew, is forgotten by the host.
+  useEffect(() => {
+    if (!live) return;
+    return () => {
+      void host.closeHtmlPreview(slot).catch(() => {});
+      current.current.shown = current.current.next = undefined;
+      frames.current.clear();
+      setShown(undefined);
+      setNext(undefined);
+      setAsking('');
+    };
+  }, [live, slot]);
+
+  useEffect(() => {
+    const message = (event: MessageEvent) => {
+      const address = [...frames.current].find(
+        ([, frame]) => event.source === frame.contentWindow,
+      )?.[0];
+      if (!address) return;
+      const data = (event.data ?? {}) as Record<string, unknown>;
+      const here = address === current.current.shown;
+      // A page's script can post any of these itself. What a press asks for carries the
+      // proof that only irori's script in the page holds.
+      const pressed = !!proof.current && data.proof === proof.current;
+      if (data.irori === 'preview-size' && typeof data.height === 'number') {
+        heights.current.set(address, data.height);
+        if (here) setHeight(data.height);
+      } else if (data.irori === 'preview-title' && typeof data.title === 'string')
+        onTitle?.(data.title.slice(0, 200));
+      else if (!here) return;
+      else if (
+        data.irori === 'preview-scrolled' &&
+        typeof data.x === 'number' &&
+        typeof data.y === 'number'
+      )
+        scrolled.current = { x: data.x, y: data.y };
+      else if (data.irori === 'preview-key' && data.key === 'Escape') onLeaveFull?.();
+      else if (data.irori === 'preview-link' && typeof data.href === 'string' && pressed) {
+        const href = data.href;
+        if (!/^https?:/i.test(href) || href.length > 8192) return;
+        // An address the page's files have whole opens; one its script made is shown first.
+        void host
+          .htmlPreviewWrote(current.current.slot, href)
+          .then((written) => (written ? host.openUrl(href) : void setAsking(href)))
+          .catch(onError);
+      } else if (data.irori === 'preview-open' && typeof data.path === 'string' && pressed) {
+        let target: string;
+        try {
+          target = data.path.split('/').slice(1).map(decodeURIComponent).join('/');
+        } catch {
+          return;
+        }
+        if (onOpen) onOpen(target);
+        else opener?.open({ scopeId, path: target });
+      }
+    };
+    window.addEventListener('message', message);
+    return () => window.removeEventListener('message', message);
+  }, [scopeId, opener, onOpen, onTitle, onError, onLeaveFull]);
+
+  // Over the window in the top layer, without moving the frame, which would load it again.
+  useEffect(() => {
+    const element = place.current;
+    if (!full || !element) return;
+    element.popover = 'manual';
+    element.showPopover();
+    const key = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      onLeaveFull?.();
+    };
+    window.addEventListener('keydown', key, true);
+    return () => {
+      window.removeEventListener('keydown', key, true);
+      element.removeAttribute('popover');
+    };
+  }, [full, onLeaveFull]);
+
+  useEffect(() => {
+    if (shape !== 'still' || !place.current) return;
+    const observer = new ResizeObserver(([entry]) =>
+      setScale(entry.contentRect.width / stillWidth),
+    );
+    observer.observe(place.current);
+    return () => observer.disconnect();
+  }, [shape]);
+
+  /** The next drawing takes the place of the one on show, scrolled where that one was. */
+  const reveal = (address: string) => {
+    const frame = frames.current.get(address);
+    if (current.current.next !== address || !frame) return;
+    frame.contentWindow?.postMessage({ irori: 'preview-scroll', ...scrolled.current }, '*');
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (current.current.next !== address) return;
+        setShown(address);
+        setNext(undefined);
+        setHeight(heights.current.get(address));
+      }),
+    );
+  };
+  const style: CSSProperties | undefined =
+    shape === 'fit' && !full
+      ? { height: Math.min(Math.max(height ?? maxHeight, 24), maxHeight) }
+      : undefined;
+  return (
+    <div
+      ref={place}
+      className={`html-frame ${shape}`}
+      style={style}
+      inert={shape === 'still'}
+      aria-hidden={shape === 'still' || undefined}
+    >
+      {[shown, next].map(
+        (address) =>
+          address && (
+            <iframe
+              key={address}
+              ref={(frame) => {
+                if (frame) frames.current.set(address, frame);
+                return () => void frames.current.delete(address);
+              }}
+              className={address === next ? 'behind' : undefined}
+              title={label ?? path}
+              aria-hidden={address === next || undefined}
+              tabIndex={shape === 'still' || address === next ? -1 : undefined}
+              src={address}
+              sandbox="allow-scripts"
+              referrerPolicy="no-referrer"
+              style={shape === 'still' ? { transform: `scale(${scale})` } : undefined}
+              onLoad={() => reveal(address)}
+            />
+          ),
+      )}
+      {!shown && (
+        <span className="html-frame-quiet" title={failure || undefined}>
+          <Icon name="file" size={14} />
+          {baseName(path)}
+        </span>
+      )}
+      {full && (
+        <IconButton
+          className="html-frame-leave"
+          variant="secondary"
+          label={t('閉じる', 'Close')}
+          title={t('閉じる (Esc)', 'Close (Esc)')}
+          icon={<Icon name="close" size={16} />}
+          onClick={onLeaveFull}
+        />
+      )}
+      {asking && (
+        <div className="html-frame-ask" role="dialog" aria-label={t('リンクを開く', 'Open link')}>
+          <span title={asking}>{asking}</span>
+          <Button
+            variant="primary"
+            label={t('開く', 'Open')}
+            autoFocus
+            onClick={() => {
+              setAsking('');
+              void host.openUrl(asking).catch(onError);
+            }}
+          />
+          <IconButton
+            label={t('閉じる', 'Close')}
+            icon={<Icon name="close" size={14} />}
+            onClick={() => setAsking('')}
+          />
+        </div>
+      )}
+    </div>
+  );
+}

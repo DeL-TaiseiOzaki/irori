@@ -206,8 +206,8 @@ const PageEditor = lazy(() =>
 const CsvPreview = lazy(() =>
   import('./CsvPreview').then((module) => ({ default: module.CsvPreview })),
 );
-const HtmlPreview = lazy(() =>
-  import('./HtmlPreview').then((module) => ({ default: module.HtmlPreview })),
+const HtmlFrame = lazy(() =>
+  import('./HtmlFrame').then((module) => ({ default: module.HtmlFrame })),
 );
 const FileViewer = lazy(() =>
   import('./FileViewer').then((module) => ({ default: module.FileViewer })),
@@ -243,6 +243,8 @@ const KnowledgePanel = lazyView(() =>
   import('./KnowledgePanel').then((m) => ({ default: m.KnowledgePanel })),
 );
 import type { PageEditorHandle } from './PageEditor';
+import type { HtmlFrameHandle } from './HtmlFrame';
+import { PageTools } from './PageTools';
 import type { VersionTaken } from '../editor/own-undo';
 import { FindScope, type FindScopeHandle } from './FindBar';
 import './layers.css';
@@ -1607,6 +1609,10 @@ function App() {
   }, [doc?.scopeId, doc?.path, doc?.hash]);
   const personLineCount = authorship?.lines.filter(Boolean).length ?? 0;
   const editor = useRef<PageEditorHandle>(null);
+  // A page file on the stage: its frame, and which one is over the whole window.
+  const pageFrame = useRef<HtmlFrameHandle>(null);
+  const [fullPage, setFullPage] = useState('');
+  const leaveFullPage = useCallback(() => setFullPage(''), []);
   const findInFile = useRef<FindScopeHandle>(null);
   const current = useRef({ doc, buffer, external, writtenOn });
   current.current = { doc, buffer, external, writtenOn };
@@ -5448,6 +5454,17 @@ function App() {
                               }
                             />
                           )}
+                        {onNote && doc && htmlPreviewPattern.test(doc.path) && !doc.viewer && (
+                          <PageTools
+                            view={mode === 'preview' ? 'preview' : 'source'}
+                            onView={switchView}
+                            onReload={() => pageFrame.current?.reload()}
+                            onFull={() => setFullPage(`${doc.scopeId}:${doc.path}`)}
+                            onExternal={() =>
+                              void host.openExternal(doc.scopeId, doc.path).catch(report)
+                            }
+                          />
+                        )}
                         {onNote && doc && (
                           <NoteInfo label={t('ノートの情報', 'Note details')}>
                             <h3>{baseName(doc.path)}</h3>
@@ -5554,10 +5571,9 @@ function App() {
                                 onClick={() => void save()}
                               />
                             )}
-                            {!doc.viewer &&
-                              (/\.csv$/i.test(doc.path) ||
-                                htmlPreviewPattern.test(doc.path) ||
-                                mode !== 'table') && <DropdownMenuDivider />}
+                            {!doc.viewer && (/\.csv$/i.test(doc.path) || mode !== 'table') && (
+                              <DropdownMenuDivider />
+                            )}
                             {/\.md$/i.test(doc.path) && mode === 'source' && (
                               <DropdownMenuItem
                                 icon={<Icon name="file" size={14} />}
@@ -5575,24 +5591,6 @@ function App() {
                                   value="table"
                                   icon={<Icon name="table" size={14} />}
                                   label={t('表', 'Table')}
-                                />
-                                <DropdownMenuRadioItem
-                                  value="source"
-                                  icon={<Icon name="code" size={14} />}
-                                  label={t('ソース', 'Source')}
-                                />
-                              </DropdownMenuRadioGroup>
-                            )}
-                            {htmlPreviewPattern.test(doc.path) && (
-                              <DropdownMenuRadioGroup
-                                label={t('表示', 'View')}
-                                value={mode}
-                                onChange={(value) => switchView(value as 'source' | 'preview')}
-                              >
-                                <DropdownMenuRadioItem
-                                  value="preview"
-                                  icon={<Icon name="file" size={14} />}
-                                  label={t('プレビュー', 'Preview')}
                                 />
                                 <DropdownMenuRadioItem
                                   value="source"
@@ -5808,16 +5806,24 @@ function App() {
                                       onEdit={doc.readOnly ? undefined : () => switchView('source')}
                                     />
                                   ) : mode === 'preview' ? (
-                                    <HtmlPreview
+                                    <HtmlFrame
                                       key={`${doc.scopeId}:${doc.path}`}
+                                      ref={pageFrame}
+                                      shape="fill"
                                       scopeId={doc.scopeId}
                                       path={doc.path}
                                       text={buffer}
-                                      onEdit={doc.readOnly ? undefined : () => switchView('source')}
-                                      onExternal={() =>
-                                        void host.openExternal(doc.scopeId, doc.path).catch(report)
+                                      version={docRevision}
+                                      full={fullPage === `${doc.scopeId}:${doc.path}`}
+                                      onLeaveFull={leaveFullPage}
+                                      onOpen={(path) =>
+                                        docSpace &&
+                                        void open(
+                                          docSpace,
+                                          fileEntry(path, classify(docSpace, path)),
+                                        )
                                       }
-                                      onLink={(url) => void host.openUrl(url).catch(report)}
+                                      onError={report}
                                     />
                                   ) : (
                                     <PageEditor

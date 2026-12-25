@@ -27,6 +27,7 @@ import {
   Cpu,
   Download,
   Ellipsis,
+  ExternalLink,
   Eye,
   EyeOff,
   FilePlus,
@@ -49,6 +50,7 @@ import {
   LoaderCircle,
   Lock,
   Map,
+  Maximize2,
   Menu,
   MessagesSquare,
   MessageCircleQuestionMark,
@@ -207,6 +209,8 @@ const icons = {
   light: Sun,
   dark: Moon,
   language: Languages,
+  expand: Maximize2,
+  external: ExternalLink,
 } as const;
 export type IconName = keyof typeof icons;
 

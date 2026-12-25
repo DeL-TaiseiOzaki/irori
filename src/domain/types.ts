@@ -1020,7 +1020,14 @@ export interface HostAPI {
    * Shows `text`, a web page at `path`, in a sandboxed preview frame; returns the address to
    * load. `slot` names the preview in this window, and a later call for it replaces its text.
    */
-  htmlPreview(scopeId: string, path: string, text: string, slot: string): Promise<string>;
+  htmlPreview(
+    scopeId: string,
+    path: string,
+    text: string | null,
+    slot: string,
+  ): Promise<{ address: string; proof: string }>;
+  /** Whether a web address stands in the previewed page's files, not only in its script's words. */
+  htmlPreviewWrote(slot: string, address: string): Promise<boolean>;
   /** Forgets a preview `htmlPreview` made, once it is no longer shown. */
   closeHtmlPreview(slot: string): Promise<void>;
   /**

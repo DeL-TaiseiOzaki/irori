@@ -249,6 +249,10 @@ export class RemoteHosts implements RemoteVaults {
       this.records.some((record) => record.vaults.some((vault) => vault.scopeId === scopeId))
     );
   }
+  /** Whether a vault's host is connected now: what is shown unasked is read only then. */
+  connected(scopeId: string) {
+    return this.has(scopeId) && !!this.state(this.hostOf(scopeId).id).link?.connected;
+  }
   /** Where a vault on a host is: the host as `ssh` reaches it, and the folder there. */
   where(scopeId: string) {
     if (!this.has(scopeId)) return undefined;
