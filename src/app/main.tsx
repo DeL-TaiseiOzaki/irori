@@ -487,7 +487,7 @@ interface DockActions {
     key: string,
     agent: AgentId,
     replace?: boolean,
-  ) => Promise<void>;
+  ) => Promise<string>;
   showConversation: (key: string, id: string, agent: AgentId, replace?: boolean) => void;
   closeTab: (key: string, id: string, onNeighbour: (agent: AgentId) => void) => void;
   splitColumn: (after: DockColumn) => void;
@@ -683,9 +683,9 @@ const DockColumnView = memo(function DockColumnView({
         act.showConversation(key, tab.id, tab.agent, replace);
       }}
       onCloseTab={(id) => key && act.closeTab(key, id, rememberAgent)}
-      onNew={async (replace) => {
-        if (scopeId) await act.newConversation(scopeId, key, columnAgent, replace);
-      }}
+      onNew={async (replace) =>
+        scopeId ? act.newConversation(scopeId, key, columnAgent, replace) : undefined
+      }
       onDeleted={(id) => {
         if (!key) return;
         act.setTabs((all) => ({
@@ -1043,12 +1043,9 @@ function App() {
    * instruction. With `replace` it takes the place of the conversation on show.
    */
   async function newConversation(scopeId: string, key: string, next: AgentId, replace = false) {
-    showConversation(
-      key,
-      await host.createConversation(scopeId, next, workspace?.id),
-      next,
-      replace,
-    );
+    const id = await host.createConversation(scopeId, next, workspace?.id);
+    showConversation(key, id, next, replace);
+    return id;
   }
   // The model and thinking level the person chose for a conversation, by its id
   // ('' for the CLI's own): each conversation keeps its own, as it keeps its
@@ -2868,6 +2865,7 @@ function App() {
    * vault, as a hand-off begins one, which its card then shows. The conversation a card
    * showed before is continued from its column (ADR 106).
    */
+  /** A new conversation of the vault with this as its first instruction; says which. */
   async function sendToBrain(scopeId: string, message: string) {
     if (!(await save())) throw Error(noteNotSaved());
     const agentId = agentFor(scopeId);
@@ -2882,6 +2880,7 @@ function App() {
         prompt: message,
       }),
     );
+    return conversationId;
   }
   /**
    * Shows an owner's conversation from the Overview or the routines page: a vault's

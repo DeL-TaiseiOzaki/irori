@@ -16,7 +16,7 @@ import {
   usePanelRef,
 } from 'react-resizable-panels';
 import type { overviewViews } from '../domain/workspace-tabs';
-import { agentWord, hasLayer, knowledgeFolder } from '../domain/layers';
+import { hasLayer, knowledgeFolder } from '../domain/layers';
 import type { AgentAccess, AgentId, Entry, Space, WorkspaceProfile } from '../domain/types';
 import { agentNames } from '../domain/types';
 import { conversationAccess } from '../domain/agent-access';
@@ -32,6 +32,7 @@ import {
 import { linePath, mapLine, placeLabels, type LabelPlace } from '../domain/overview-map';
 import { t } from '../domain/i18n';
 import { clipEnd } from '../domain/clip-text';
+import { plainLine } from '../domain/search';
 import { promptLimit, type QueuedMessage } from '../domain/conversation';
 import { AgentRequest } from './AgentLog';
 import { stepView } from '../domain/agent-steps';
@@ -179,8 +180,19 @@ function AiCard({
   // A step in the words the log gives it, whichever CLI or version reported it.
   const view = step?.type === 'tool' ? stepView(step) : undefined;
   const last = lastRun(ai);
+  const answer = last.answer?.split('\n').map(plainLine).join(' ').trim();
   const { busy, run } = useAction({ onError });
   const act = (action: () => Promise<void>) => void run(action);
+  // The conversation the card tells of, not another one the vault has on show.
+  const open = (
+    <Button
+      label={t('会話を開く', 'Open conversation')}
+      icon={<Icon name="agent" size={13} />}
+      onClick={() =>
+        ai.id ? onOpen(space, ai.id, ai.agent ?? agent) : onEnter(space, { ai: true })
+      }
+    />
+  );
   return (
     <section
       className={`ai-card ${stateOf(owner)}`}
@@ -198,7 +210,10 @@ function AiCard({
           {ai.error}
         </p>
       ) : request ? (
-        <AgentRequest key={request.requestId} event={request} ended={false} onError={onError} />
+        <>
+          <AgentRequest key={request.requestId} event={request} ended={false} onError={onError} />
+          <div className="ai-card-actions">{open}</div>
+        </>
       ) : ai.running ? (
         <>
           <p className="ai-card-line shimmer">
@@ -216,6 +231,7 @@ function AiCard({
               disabled={busy}
               onClick={() => act(() => onStop(space.scopeId, ai.id))}
             />
+            {open}
           </div>
         </>
       ) : ai.queued.length ? (
@@ -236,29 +252,24 @@ function AiCard({
               </li>
             ))}
           </ul>
-          {stateOf(owner) !== 'queued' && (
-            <div className="ai-card-actions">
+          <div className="ai-card-actions">
+            {stateOf(owner) !== 'queued' && (
               <Button
                 label={t('送信を再開', 'Resume sending')}
                 disabled={busy}
                 onClick={() => act(() => onResume(space.scopeId, ai.id!, ai.queued))}
               />
-            </div>
-          )}
+            )}
+            {open}
+          </div>
         </>
       ) : (
         <>
-          <p className="ai-card-line last">{last.request ? last.request : '—'}</p>
-          <div className="ai-card-actions">
-            <Button
-              label={agentWord(space)}
-              icon={<Icon name="agent" size={13} />}
-              // The conversation the card tells of, not another one the vault has on show.
-              onClick={() =>
-                ai.id ? onOpen(space, ai.id, ai.agent ?? agent) : onEnter(space, { ai: true })
-              }
-            />
-          </div>
+          {/* The answer of the latest run; before there is one, what was asked. */}
+          <p className="ai-card-line last" title={last.request}>
+            {answer || last.request || '—'}
+          </p>
+          <div className="ai-card-actions">{open}</div>
         </>
       )}
     </section>
@@ -725,6 +736,9 @@ function OverviewColumns({
 
 // The vault each workspace's composer sends to, for as long as the window is open (#893).
 const composerTargets = new Map<string, string>();
+// The conversation last sent to each vault from here: its card tells of it until it is
+// opened (ADR 106).
+const sentFrom = new Map<string, string>();
 
 type SendToVault = (scopeId: string, message: string) => Promise<void>;
 
@@ -920,7 +934,8 @@ export function Overview({
   owners: Record<string, OwnerState>;
   onView: (view: OverviewView) => void;
   onConnect: (space: Space) => void;
-  onSend: SendToVault;
+  /** Sends to a new conversation of the vault, and says which. */
+  onSend: (scopeId: string, message: string) => Promise<string>;
   /** The session board's store, which knows the queues that are held (ADR 069). */
   sessions: BoardStore;
   /** Your AI, once its record is read; `state` says whether its folder is set up. */
@@ -993,8 +1008,15 @@ export function Overview({
       }
     };
   const localSpaces = useMemo(() => spaces.filter((space) => !space.host), [spaces]);
+  const send = reread(async (scopeId: string, message: string) => {
+    sentFrom.set(scopeId, await onSend(scopeId, message));
+  });
   const shared = {
     ...actions,
+    onOpen: (space: Space, conversationId: string, agent: AgentId) => {
+      if (sentFrom.get(space.scopeId) === conversationId) sentFrom.delete(space.scopeId);
+      actions.onOpen(space, conversationId, agent);
+    },
     onResume: reread(actions.onResume),
     onStop: reread(actions.onStop),
   };
@@ -1036,8 +1058,12 @@ export function Overview({
           key={`${space.scopeId}:${agentFor(space.scopeId)}`}
           scopeId={space.scopeId}
           agent={agentFor(space.scopeId)}
-          // The conversation that gives the vault its state; else the host's pick.
-          conversationId={owners[space.scopeId]?.conversationId}
+          // The one sent from here, unless another waits for the person; else the one that
+          // gives the vault its state, or the host's pick.
+          conversationId={
+            (owners[space.scopeId]?.state !== 'waiting' && sentFrom.get(space.scopeId)) ||
+            owners[space.scopeId]?.conversationId
+          }
           refresh={acted}
           onChange={(id, ai) => setAis((all) => ({ ...all, [id]: ai }))}
         />
@@ -1319,7 +1345,7 @@ export function Overview({
                         spaces={localSpaces}
                         agentFor={agentFor}
                         preferredAccess={preferredAccess}
-                        onSend={reread(onSend)}
+                        onSend={send}
                       />
                     </aside>
                   ),

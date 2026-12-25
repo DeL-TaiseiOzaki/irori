@@ -515,7 +515,7 @@ try {
   await expect(productAi).toContainText('実行中');
   await expect(ais.getByRole('button', { name: '送信', exact: true })).toBeVisible();
   await productAi.getByRole('button', { name: '停止', exact: true }).click();
-  await productAi.getByRole('button', { name: 'vault agent', exact: true }).click();
+  await productAi.getByRole('button', { name: '会話を開く', exact: true }).click();
   await expect(productPanel.getByRole('tab', { selected: true })).toHaveAttribute(
     'title',
     /^from overview/,

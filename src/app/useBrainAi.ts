@@ -161,8 +161,17 @@ export function openRequest(ai: BrainAi) {
 export function lastRun(ai: BrainAi) {
   const request = ai.events[lastIndex(ai.events, (event) => event.role === 'user')];
   const done = request && ai.events[lastIndex(ai.events, (event) => event.runId === request.runId)];
+  const said =
+    request &&
+    ai.events[
+      lastIndex(
+        ai.events,
+        (event) => event.runId === request.runId && event.type === 'text' && event.role !== 'user',
+      )
+    ];
   return {
     request: request?.text,
+    answer: said?.text,
     outcome: done?.type === 'done' ? done.outcome : undefined,
   };
 }

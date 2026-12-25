@@ -301,6 +301,13 @@
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
+/* A finished run's answer, in its first lines. */
+.ai-card-line.last {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
 .ai-card-line .mono {
   color: var(--tx-3);
   font-size: 11px;
