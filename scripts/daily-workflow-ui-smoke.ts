@@ -513,12 +513,17 @@ try {
   await page.keyboard.press('F2');
   await page.getByRole('textbox', { name: '仮の名.md の新しい名前' }).fill('改名後');
   await page.keyboard.press('Enter');
+  // The status bar says that it waits, for as long as it does.
+  const waits = page.getByText('前の変更が終わるのを待っています…', { exact: true });
+  await expect(waits).toBeVisible();
   await note.getByText('Daily fixture note.').click();
   await page.keyboard.press('End');
   await page.keyboard.insertText('改名のあいだの言葉');
   await expect(page.locator('.crumbs')).toContainText('改名後');
   await page.waitForTimeout(100);
   await page.keyboard.insertText('と続き');
+  await knowledge.getByRole('button', { name: '改名後', exact: true }).waitFor();
+  await expect(waits).toHaveCount(0);
   await expect
     .poll(() => readFile(path.join(root, '改名後.md'), 'utf8'))
     .toContain('Daily fixture note.改名のあいだの言葉と続き\n');

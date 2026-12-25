@@ -1592,6 +1592,9 @@ function App() {
   const moving = useRef(false);
   /** The last change to the vault's files, for the next one to wait for. */
   const organized = useRef<Promise<unknown>>(Promise.resolve());
+  // The changes not over yet, and how many of them the status bar says are waiting.
+  const changes = useRef(0);
+  const [changesWaiting, setChangesWaiting] = useState(0);
   const reconciliation = useRef(0);
   // Counts the person's choices of what the stage shows: a read that finishes after a
   // newer choice is dropped rather than shown over it.
@@ -3088,8 +3091,13 @@ function App() {
    * another: a second one names the files as the first leaves them.
    */
   function organize<T>(operation: () => Promise<T>, adding = false) {
-    const turn = organized.current.then(() => organizeNow(operation, adding));
-    organized.current = turn.catch(() => {});
+    const waits = changes.current++ > 0 ? 1 : 0;
+    setChangesWaiting((count) => count + waits);
+    const turn = organized.current.then(() => {
+      setChangesWaiting((count) => count - waits);
+      return organizeNow(operation, adding);
+    });
+    organized.current = turn.catch(() => {}).then(() => changes.current--);
     return turn;
   }
   async function organizeNow<T>(operation: () => Promise<T>, adding: boolean) {
@@ -6057,7 +6065,11 @@ function App() {
         space={iroriShown ? undefined : active}
         git={iroriShown ? undefined : gitRead.data}
         board={board}
-        status={status}
+        status={
+          changesWaiting
+            ? t('前の変更が終わるのを待っています…', 'Waiting for the change before it…')
+            : status
+        }
         onAi={act.showAi}
       />
       {leavingDialog}
