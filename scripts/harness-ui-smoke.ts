@@ -187,18 +187,20 @@ try {
       await expect(
         settings.getByRole('button', { name: '一覧から外す', exact: true }),
       ).toBeDisabled();
-      await settings.getByRole('textbox', { name: '名前' }).fill('ハーネス検証 実行中');
-      await settings.getByRole('button', { name: '保存', exact: true }).click();
-      await expect(settings).toHaveCount(0);
-      expect(
-        (await page.evaluate(() => window.irori.spaces())).find(
-          (item) => item.scopeId === space.scopeId,
-        )?.name,
-      ).toBe('ハーネス検証 実行中');
-      await page.getByRole('button', { name: 'vault のメニュー', exact: true }).click();
-      await page.getByRole('menuitem', { name: 'vault の設定', exact: true }).click();
-      await settings.getByRole('textbox', { name: '名前' }).fill('ハーネス検証');
-      await settings.getByRole('button', { name: '保存', exact: true }).click();
+      const nameVault = async (name: string) => {
+        await settings.getByRole('textbox', { name: '名前' }).fill(name);
+        await settings.getByRole('textbox', { name: '名前' }).press('Enter');
+        await expect
+          .poll(async () =>
+            (await page.evaluate(() => window.irori.spaces())).find(
+              (item) => item.scopeId === space.scopeId,
+            ),
+          )
+          .toMatchObject({ name });
+      };
+      await nameVault('ハーネス検証 実行中');
+      await nameVault('ハーネス検証');
+      await settings.getByRole('button', { name: '閉じる', exact: true }).click();
       await expect(settings).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'ハーネス検証 のクラウド接続' })).toBeVisible();
       // Connecting goes on during the run (ADR 042 D2): a folder is connected and another

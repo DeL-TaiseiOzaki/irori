@@ -365,8 +365,9 @@ try {
     return {
       codex: section.getByRole('group', { name: 'Codex', exact: true }),
       agy: section.getByRole('group', { name: 'Antigravity CLI', exact: true }),
-      save: async () => {
-        await sheet.getByRole('button', { name: '保存', exact: true }).click();
+      // Each choice is kept as it is made.
+      close: async () => {
+        await sheet.getByRole('button', { name: '閉じる', exact: true }).click();
         await expect(sheet).toHaveCount(0);
       },
     };
@@ -378,7 +379,7 @@ try {
   await fixed.agy.getByLabel('Antigravity CLI の初期設定').selectOption('fixed');
   await fixed.agy.getByLabel('モデル').selectOption('gemini-3.8-flash-high');
   await expect(fixed.agy.getByLabel('思考量')).toHaveCount(0);
-  await fixed.save();
+  await fixed.close();
   await runSettings(panel(page)).model('');
 
   // Restarted, the conversations and their names are kept.
@@ -440,7 +441,7 @@ try {
   await run.effort('high');
   const follow = await defaults();
   await follow.codex.getByLabel('Codex の初期設定').selectOption('recent');
-  await follow.save();
+  await follow.close();
   await fresh();
   await run.model('gpt-fixture');
   await run.effort('low');

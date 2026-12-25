@@ -4707,9 +4707,7 @@ function App() {
       setGoingHome(false);
     }
   }
-  /** Opens the vault's settings: what the last save of them said is over. */
   function openBrainSettings(part: true | VaultSettingsPart = true) {
-    setStatus('');
     setBrainSettings(part);
   }
   function newNoteIn(space: Space) {
@@ -6239,8 +6237,8 @@ function App() {
           }}
           onSaved={(next, renamed) => {
             setSpaces((all) => all.map((item) => (item.scopeId === next.scopeId ? next : item)));
-            setActive(next);
-            setBrainSettings(false);
+            // A change saved as the sheet closes does not bring its vault back on show.
+            setActive((now) => (now?.scopeId === next.scopeId ? next : now));
             // Its layers may have changed, and with them where each file shows (ADR 070).
             bump(next.scopeId);
             const notices = renamed.flatMap((item) => [
@@ -6255,13 +6253,6 @@ function App() {
                 : []),
             ]);
             if (notices.length) setError(notices.join(' '));
-            else
-              setStatus(
-                t(
-                  `${kindWord(next)} の設定を保存しました。`,
-                  `Saved the ${kindWord(next)}'s settings.`,
-                ),
-              );
             // The note on show and the stage's tabs follow their folder to the new name.
             for (const item of renamed)
               followStage(

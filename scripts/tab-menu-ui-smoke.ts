@@ -1,5 +1,5 @@
 import { _electron as electron, expect, type Page } from '@playwright/test';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
@@ -20,6 +20,13 @@ const vault = async (name: string) => {
 };
 const one = await vault('一つ目のKB');
 const two = await vault('二つ目のKB');
+// A link out of the vault is listed and does not open.
+await writeFile(path.join(base, 'elsewhere.md'), '# Elsewhere\n');
+await mkdir(path.join(base, '二つ目のKB', 'Knowledge_Base'), { recursive: true });
+await symlink(
+  path.join(base, 'elsewhere.md'),
+  path.join(base, '二つ目のKB', 'Knowledge_Base', 'outside.md'),
+);
 const three = await vault('三つ目のKB');
 const workspaces = new WorkspaceService(files);
 await workspaces.save('調べもの', [one, two]);
@@ -61,11 +68,10 @@ try {
     .getByRole('button', { name: /^二つ目のKB/ })
     .click();
   await expect(shownVault(page)).toHaveAttribute('aria-label', '二つ目のKB');
-  await page.getByRole('button', { name: 'vault のメニュー', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'vault の設定', exact: true }).click();
-  await page.getByRole('button', { name: '保存', exact: true }).click();
+  // Something said of this vault: why an entry of it does not open.
+  await shownVault(page).locator('.tree-row', { hasText: 'outside' }).click();
   const said = page.locator('.status-message');
-  await expect(said).toHaveText('vault の設定を保存しました。');
+  await expect(said).not.toHaveText('');
   await page.getByRole('button', { name: 'ワークスペースを開く' }).click();
   await page.locator('.workspace-card').filter({ hasText: '書きもの' }).click();
   await expect(tabs(page, '書きもの')).toHaveAttribute('aria-current', 'page');
