@@ -581,6 +581,13 @@ try {
   await madeList.getByRole('button', { name: /^ほか 4 件$/ }).click();
   // The five notes, the appended one and the stand-in's own log.
   await expect(madeList.locator('.run-change:not(.more)')).toHaveCount(7);
+  // A row's hidden words stay inside it, not stretching the column it scrolls in.
+  expect(
+    await madeList
+      .locator('.run-change .sr-only')
+      .first()
+      .evaluate((words: HTMLElement) => words.offsetParent?.classList.contains('run-change')),
+  ).toBe(true);
   const second = madeList.locator('.run-change', { hasText: 'second.md' });
   await expect(second).toContainText('+2');
   await page.screenshot({ path: 'test-results/irori-run-changes.png' });

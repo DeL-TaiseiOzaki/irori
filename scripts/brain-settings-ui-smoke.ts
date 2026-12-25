@@ -234,6 +234,17 @@ try {
   expect((await declared()).newNoteDirectory).toBe('Knowledge_Base/In');
   await sheet.getByRole('checkbox', { name: '日次ノートを使う' }).uncheck();
   await expect.poll(async () => (await declared()).daily).toBeUndefined();
+  // A field that is wrong keeps no other change from being saved.
+  const directory = sheet.getByRole('textbox', { name: '新規ノートの既定フォルダ' });
+  await directory.fill('../外');
+  await directory.press('Tab');
+  await sheet.getByRole('checkbox', { name: '日次ノートを使う' }).check();
+  await expect.poll(async () => (await declared()).daily?.path).toContain('{{date}}');
+  expect((await declared()).newNoteDirectory).toBe('Knowledge_Base/In');
+  await directory.press('Escape');
+  await expect(directory).toHaveValue('Knowledge_Base/In');
+  await sheet.getByRole('checkbox', { name: '日次ノートを使う' }).uncheck();
+  await expect.poll(async () => (await declared()).daily).toBeUndefined();
   await rm(path.join(roots[0], '.irori', 'notes.json'));
   await rm(path.join(roots[0], 'taken'), { recursive: true });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
@@ -469,6 +480,36 @@ try {
   await expect(page.locator('.start-workspace')).not.toHaveCount(0);
   await expect(card).toHaveCount(0);
   await expect(page.getByText('Extra', { exact: true })).toHaveCount(0);
+
+  // A vault just added is taken off from the start screen: its tab closes first.
+  await add();
+  await page.getByRole('button', { name: 'ワークスペースを選択', exact: true }).first().click();
+  const extraChip = page.locator('.start-chip').filter({ hasText: 'Extra' });
+  await extraChip.hover();
+  await extraChip.getByRole('button', { name: 'Extra を一覧から外す', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Extra を一覧から外す' })
+    .getByRole('button', { name: 'タブを閉じて外す', exact: true })
+    .click();
+  await expect(extraChip).toHaveCount(0);
+  await expect(card).toHaveCount(0);
+  await expect(tabs.getByText('Extra', { exact: true })).toHaveCount(0);
+
+  // Each way of adding keeps its own name, and the ways and first field stay in place.
+  await page.getByRole('button', { name: '新しく作成', exact: true }).click();
+  const ways = page.getByRole('dialog', { name: 'vault を追加' });
+  await ways.getByRole('textbox', { name: 'vault の名前' }).fill('研究ノート');
+  await ways.getByRole('radio', { name: '既存のフォルダ' }).click();
+  const folderField = ways.getByRole('textbox', { name: 'KBフォルダ' });
+  const fieldTop = async () => Math.round((await folderField.boundingBox())!.y);
+  await page.waitForTimeout(300);
+  const before = await fieldTop();
+  await folderField.fill(extra);
+  await expect(ways.getByRole('textbox', { name: 'vault の名前' })).toHaveValue('');
+  expect(await fieldTop()).toBe(before);
+  await expect(ways.getByRole('radio')).toHaveCount(4);
+  await page.keyboard.press('Escape');
+  await expect(ways).toHaveCount(0);
 
   // An open workspace is removed from the start screen once its tab is closed with it.
   await add();
