@@ -9,6 +9,7 @@ import { Icon } from '../app/Icon';
 import { calloutAt, type Callout } from './callout-node';
 import { flushSelection } from './flush-selection';
 import { openMenu } from './block-popup';
+import { holdBlock } from './held-range';
 import { calloutName, setCalloutKind, unwrapCallout } from './callout-commands';
 import { foldChanged, isFolded, toggleFold } from './folding';
 
@@ -22,7 +23,11 @@ export const calloutIcon = (kind: CalloutKind) =>
   kind === 'note' ? 'info' : kind === 'tip' ? 'lightbulb' : kind;
 
 /** The kinds a callout can be, and the quote it can go back to. */
-function kindMenu(view: EditorView, pos: number, current: CalloutKind): DropdownMenuOption[] {
+function kindMenu(
+  view: EditorView,
+  { act }: ReturnType<typeof holdBlock>,
+  current: CalloutKind,
+): DropdownMenuOption[] {
   return [
     ...calloutKinds.map((kind) => ({
       id: kind,
@@ -33,14 +38,14 @@ function kindMenu(view: EditorView, pos: number, current: CalloutKind): Dropdown
       ),
       label: calloutName(kind),
       endContent: kind === current ? <Icon name="check" size={14} /> : undefined,
-      onClick: () => setCalloutKind(view, pos, kind),
+      onClick: () => act((pos) => setCalloutKind(view, pos, kind)),
     })),
     { type: 'divider' },
     {
       id: 'quote',
       icon: <Icon name="quote" size={16} />,
       label: t('引用に戻す', 'Turn into quote'),
-      onClick: () => unwrapCallout(view, pos, true),
+      onClick: () => act((pos) => unwrapCallout(view, pos, true)),
     },
   ];
 }
@@ -70,12 +75,14 @@ function CalloutTools({
         onMouseDown={(event) => event.preventDefault()}
         onClick={(event) => {
           if (!view.editable) return;
+          const held = holdBlock(view, at());
           openMenu(
             view,
             event.currentTarget.getBoundingClientRect(),
             name,
-            kindMenu(view, at(), callout.kind),
+            kindMenu(view, held, callout.kind),
             !event.detail,
+            held.release,
           );
         }}
       >
