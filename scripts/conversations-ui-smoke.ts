@@ -287,6 +287,15 @@ try {
   await history(page).getByLabel('会話の名前', { exact: true }).fill('名前を変えた話題');
   await history(page).getByLabel('会話の名前', { exact: true }).press('Enter');
   await expect(row(page, '名前を変えた話題')).toHaveCount(1);
+  // While Japanese is composed Escape is the input method's; after it, the old name stays.
+  await act(page, '名前を変えた話題', '名前を変更');
+  const naming = history(page).getByLabel('会話の名前', { exact: true });
+  await naming.fill('へんかんちゅう');
+  await naming.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
+  await expect(naming).toHaveValue('へんかんちゅう');
+  await naming.press('Escape');
+  await expect(naming).toHaveCount(0);
+  await expect(row(page, '名前を変えた話題')).toHaveCount(1);
   await act(page, '以前の会話', 'ピン留め');
   await expect(history(page).locator('h3').first()).toHaveText('ピン留め');
   await expect(history(page).locator('.history-title').first()).toHaveText('以前の会話');
