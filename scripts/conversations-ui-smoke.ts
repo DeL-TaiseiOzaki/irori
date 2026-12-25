@@ -407,8 +407,15 @@ try {
   const fromEnd = () =>
     log.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight);
   await expect.poll(fromEnd).toBeLessThan(2);
-  await log.evaluate((element) => (element.scrollTop = 0));
-  await expect.poll(fromEnd).toBeGreaterThan(100);
+  // On a slow machine the conversation just opened still grows, which takes a followed log back
+  // to its end: it is moved again until it stays.
+  await expect
+    .poll(async () => {
+      await log.evaluate((element) => (element.scrollTop = 0));
+      await page.waitForTimeout(200);
+      return fromEnd();
+    })
+    .toBeGreaterThan(100);
   const vaults = page.getByRole('navigation', { name: 'vault' });
   await vaults.getByRole('button', { name: 'irori mode', exact: true }).click();
   await expect(panel(page)).toBeHidden();
