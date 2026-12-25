@@ -347,7 +347,13 @@ function navigationNotice(target: Navigation, shown: SearchShown | undefined) {
 type Leaving =
   | { kind: 'home' }
   | { kind: 'switch'; tab: WorkspaceTab }
-  | { kind: 'close'; tabs: WorkspaceTab[]; scopes: string[]; conversations: string[] }
+  | {
+      kind: 'close';
+      tabs: WorkspaceTab[];
+      scopes: string[];
+      conversations: string[];
+      then?: () => void;
+    }
   | { kind: 'move'; tab: WorkspaceTab; at?: { x: number; y: number } };
 /**
  * What this device was asked to keep of a note beside its file: a `draft`, or none. Until it
@@ -1953,6 +1959,8 @@ function App() {
     const next = profiles.find((profile) => profile.id === workspace?.id);
     spacesNow.current = list;
     setSpaces(list);
+    // A workspace that adding the vault made goes with it (ADR 107): so do its tabs.
+    const gone = workspace && !next ? workspace.id : undefined;
     if (next) setWorkspace(next);
     renewTabs(profiles);
     // Another vault stays on show; in place of the one removed, the next of the workspace.
@@ -1970,6 +1978,13 @@ function App() {
     setTerminalIds((ids) => ids.filter((id) => id !== removed));
     bump();
     setStatus(notice);
+    if (!gone) return;
+    const keys = workspaceTabs.filter((tab) => tab.id === gone).map((tab) => tab.key);
+    const after = closeTabs(workspaceTabs, keys, shownTab).next;
+    setWorkspaceTabs((all) => all.filter((tab) => tab.id !== gone));
+    for (const key of keys) delete tabViews.current[key];
+    if (after) await openWorkspace(after, after.key);
+    else setStartup(true);
   }
   /** The environment saved on the GitHub account was restored here (ADR 026). */
   async function environmentRestored() {
@@ -4564,7 +4579,7 @@ function App() {
    * shows. The person agrees first when any of them runs, or when a terminal of the tab
    * on show is open.
    */
-  async function closeTabsOf(keys: string[]) {
+  async function closeTabsOf(keys: string[], then?: () => void) {
     if (gitBusy || connecting || goingHome || sending) return;
     const closing = workspaceTabs.filter(
       (tab) => keys.includes(tab.key) && !movingTabs.includes(tab.key),
@@ -4588,7 +4603,7 @@ function App() {
               .map((row) => row.id)
           : [];
       const shown = !startup && closing.some((tab) => tab.key === shownTab);
-      const step: Leaving = { kind: 'close', tabs: closing, scopes, conversations };
+      const step: Leaving = { kind: 'close', tabs: closing, scopes, conversations, then };
       if (scopes.length || conversations.length || (shown && (terminalsOpen || iroriTerminal)))
         setLeaving(step);
       else await leave(step);
@@ -4706,6 +4721,7 @@ function App() {
       if (shown && next) await openWorkspace(next, next.key);
       else if (shown) setStartup(true);
       for (const key of keys) delete tabViews.current[key];
+      if (step.kind === 'close') step.then?.();
     } catch (error) {
       report(error);
     } finally {
@@ -4842,6 +4858,13 @@ function App() {
           onRestored={act.environmentRestored}
           onOpen={(profile) => void openWorkspace(profile)}
           open={[...workspaceTabs, ...otherTabs]}
+          here={workspaceTabs}
+          onCloseTabs={(id, then) =>
+            void closeTabsOf(
+              workspaceTabs.filter((tab) => tab.id === id).map((tab) => tab.key),
+              then,
+            )
+          }
         />
         {leavingDialog}
       </div>

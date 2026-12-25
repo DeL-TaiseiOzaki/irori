@@ -577,6 +577,8 @@ export function Startup({
   onRestored,
   onOpen,
   open = [],
+  here = [],
+  onCloseTabs,
 }: {
   spaces: Space[];
   refresh: () => Promise<void>;
@@ -589,6 +591,10 @@ export function Startup({
   onOpen: (workspace: WorkspaceProfile) => void;
   /** The workspaces open as tabs, in any window: they and their vaults are not removed while open. */
   open?: OpenTab[];
+  /** Those open in this window, whose tabs can be closed to remove them (ADR 037 D7). */
+  here?: OpenTab[];
+  /** Closes a workspace's tabs, then calls `then`; not called when the person keeps them. */
+  onCloseTabs?: (id: string, then: () => void) => void;
 }) {
   const [profiles, setProfiles] = useState<WorkspaceProfile[]>([]),
     [selected, setSelected] = useState<string[]>([]);
@@ -660,7 +666,7 @@ export function Startup({
   async function workspaceOf(space: Space, base: string) {
     await refresh();
     const names = (await host.workspaces()).map((profile) => profile.name);
-    return host.saveWorkspace(freeName(base, names), [space.scopeId]);
+    return host.saveWorkspace(freeName(base, names), [space.scopeId], undefined, true);
   }
   /** A workspace's registration is gone: the list and the form let it go. */
   async function removed(profile: WorkspaceProfile) {
@@ -698,7 +704,10 @@ export function Startup({
     setSelected((value) => (on ? [...value, id] : value.filter((item) => item !== id)));
     setIssue(undefined);
   };
-  const inTab = (id: string) => open.some((tab) => tab.id === id),
+  // Open in another window too, it stays: only this window's tabs can be closed here.
+  const tabsElsewhere = (id: string) =>
+      open.filter((tab) => tab.id === id).length > here.filter((tab) => tab.id === id).length,
+    inTab = (id: string) => here.some((tab) => tab.id === id),
     vaultInTab = (scopeId: string) => open.some((tab) => tab.scopeIds.includes(scopeId));
   const unavailable = profiles
     .find((profile) => profile.id === editing)
@@ -853,9 +862,9 @@ export function Startup({
                     <IconButton
                       className="start-icon-button"
                       size="md"
-                      disabled={busy || inTab(profile.id)}
+                      disabled={busy || tabsElsewhere(profile.id)}
                       title={
-                        inTab(profile.id)
+                        tabsElsewhere(profile.id)
                           ? t('タブで開いている間は削除できません', 'Not while it is open in a tab')
                           : t('登録を削除', 'Remove registration')
                       }
@@ -1050,6 +1059,19 @@ export function Startup({
           profile={dropping}
           onClose={() => setDropping(undefined)}
           onRemoved={() => void removed(dropping).catch((e) => setError(errorText(e)))}
+          closeFirst={
+            inTab(dropping.id) && onCloseTabs
+              ? () => {
+                  setDropping(undefined);
+                  onCloseTabs(dropping.id, () => {
+                    void host
+                      .removeWorkspace(dropping.id)
+                      .then(() => removed(dropping))
+                      .catch((e) => setError(errorText(e)));
+                  });
+                }
+              : undefined
+          }
         />
       )}
       {removing && (
@@ -1097,10 +1119,13 @@ function RemoveWorkspace({
   profile,
   onClose,
   onRemoved,
+  closeFirst,
 }: {
   profile: WorkspaceProfile;
   onClose: () => void;
   onRemoved: () => void;
+  /** It is open: its tab closes first, and the registration goes once it has. */
+  closeFirst?: () => void;
 }) {
   const { busy, error, run } = useAction();
   const label = t(`${profile.name} の登録を削除`, `Remove ${profile.name} registration`);
@@ -1110,6 +1135,7 @@ function RemoveWorkspace({
         className="modal"
         onSubmit={(event) => {
           event.preventDefault();
+          if (closeFirst) return closeFirst();
           void run(async () => {
             await host.removeWorkspace(profile.id);
             onRemoved();
@@ -1133,7 +1159,7 @@ function RemoveWorkspace({
             type="submit"
             variant="primary"
             size="md"
-            label={t('削除', 'Remove')}
+            label={closeFirst ? t('タブを閉じて削除', 'Close tab and remove') : t('削除', 'Remove')}
             disabled={busy}
           />
         </div>

@@ -206,7 +206,12 @@ export const hostArguments = {
   ]),
   repositories: z.tuple([path]),
   workspaces: z.tuple([]),
-  saveWorkspace: z.tuple([name.trim().min(1), z.array(id).max(100), id.optional()]),
+  saveWorkspace: z.tuple([
+    name.trim().min(1),
+    z.array(id).max(100),
+    id.optional(),
+    z.boolean().optional(),
+  ]),
   removeWorkspace: z.tuple([id]),
   saveWorkspaceGroups: z.tuple([
     id,

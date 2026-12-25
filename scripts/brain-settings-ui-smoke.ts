@@ -444,6 +444,44 @@ try {
   await forget.getByRole('button', { name: '削除', exact: true }).click();
   await expect(away).toHaveCount(0);
   await expect(page.locator('.start-chip').filter({ hasText: 'Research' })).toHaveCount(1);
+
+  // Adding a vault is taken back whole (ADR 107): the workspace it made goes with it.
+  const extra = path.join(base, 'Extra');
+  await mkdir(extra);
+  const card = page.locator('.start-workspace').filter({ hasText: 'Extra' });
+  const add = async () => {
+    await page.getByRole('button', { name: 'KBフォルダを開く', exact: true }).click();
+    await page.getByRole('textbox', { name: 'KBフォルダ', exact: true }).fill(extra);
+    await page.getByRole('button', { name: '登録して開く', exact: true }).click();
+    await expect(page.locator('.brain-names strong')).toHaveText('Extra');
+  };
+  await add();
+  const tabs = page.getByRole('navigation', { name: 'ワークスペース' });
+  await expect(tabs.getByText('Extra', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'vault のメニュー', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'vault の設定', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'vault の設定' })
+    .getByRole('button', { name: '一覧から外す', exact: true })
+    .click();
+  await page
+    .getByRole('dialog', { name: 'Extra を一覧から外す' })
+    .getByRole('button', { name: '一覧から外す', exact: true })
+    .click();
+  await expect(page.locator('.start-workspace')).not.toHaveCount(0);
+  await expect(card).toHaveCount(0);
+  await expect(page.getByText('Extra', { exact: true })).toHaveCount(0);
+
+  // An open workspace is removed from the start screen once its tab is closed with it.
+  await add();
+  await page.getByRole('button', { name: 'ワークスペースを選択', exact: true }).first().click();
+  await card.hover();
+  await card.getByRole('button', { name: 'Extra の登録を削除', exact: true }).click();
+  const closing = page.getByRole('dialog', { name: 'Extra の登録を削除' });
+  await closing.getByRole('button', { name: 'タブを閉じて削除', exact: true }).click();
+  await expect(card).toHaveCount(0);
+  await expect(tabs.getByText('Extra', { exact: true })).toHaveCount(0);
+  await expect(page.locator('.start-chip').filter({ hasText: 'Extra' })).toHaveCount(1);
   expect(errors).toEqual([]);
   console.log(
     'Brain settings UI passed: name, no category, a category of its own, a preset typed in English, symbol, colour, letters with their limit, Escape and closing, layer name and folder with its confirmation, the vault root as Knowledge folder, image icon, restart, removal, removal from the start screen, a vault whose folder is away, a workspace removed only once asked.',

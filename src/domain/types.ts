@@ -330,6 +330,11 @@ export interface WorkspaceProfile {
   name: string;
   scopeIds: string[];
   groups?: VaultGroup[];
+  /**
+   * The vault whose adding made this workspace, and the name it was made with. It goes
+   * with that vault while it holds only it under that name (ADR 107).
+   */
+  made?: { scopeId: string; name: string };
 }
 /** The folder a vault's agents work in (scratch, intermediate results, downloads). */
 export interface WorkFolder {
@@ -785,7 +790,13 @@ export interface HostAPI {
   gitOpenRepository(target: GitTarget): Promise<void>;
   repositories(root: string): Promise<RepositoryInfo>;
   workspaces(): Promise<WorkspaceProfile[]>;
-  saveWorkspace(name: string, scopeIds: string[], id?: string): Promise<WorkspaceProfile>;
+  /** `forVault` marks a new workspace as made by adding its one vault. */
+  saveWorkspace(
+    name: string,
+    scopeIds: string[],
+    id?: string,
+    forVault?: boolean,
+  ): Promise<WorkspaceProfile>;
   removeWorkspace(id: string): Promise<void>;
   /** Replaces the workspace's groups; members it does not hold are dropped. */
   saveWorkspaceGroups(id: string, groups: VaultGroup[]): Promise<WorkspaceProfile>;
