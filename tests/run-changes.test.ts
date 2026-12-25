@@ -311,10 +311,7 @@ test(
     const [record] = (
       await new KnowledgeStore(files.dataDir, async () => '').history(space.scopeId)
     ).runs;
-    assert.deepEqual(
-      record.changes,
-      changes.map(({ diff: _, ...change }) => change),
-    );
+    assert.deepEqual(record.changes, changes);
     // It is named by what the run was asked.
     assert.equal(record.request, 'make fixture');
   },

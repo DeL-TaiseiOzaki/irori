@@ -174,9 +174,15 @@ export class KnowledgeStore {
     outcome: NonNullable<RunRecord['outcome']>,
     changes?: RunRecord['changes'],
   ) {
+    // A file's changed lines are kept while the record stays small; past that it opens whole.
+    let room = 256 * 1024;
     await this.immutable(this.outcomeFile(record.scopeId, record.id), {
       outcome,
-      ...(changes?.length && { changes: changes.map(({ diff: _, ...file }) => file) }),
+      ...(changes?.length && {
+        changes: changes.map(({ diff, ...file }) =>
+          diff && (room -= JSON.stringify(diff).length) >= 0 ? { ...file, diff } : file,
+        ),
+      }),
     });
   }
   private async immutable(filename: string, record: unknown) {

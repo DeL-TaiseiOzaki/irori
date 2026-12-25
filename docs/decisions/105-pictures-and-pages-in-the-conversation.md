@@ -40,8 +40,9 @@ paths, and a page that took a library from a CDN drew as half a page.
    folders before and after, the session work folder's listing, and the CLI's
    edit steps. While another run works in the same folders, only files this
    run's steps name are counted; a file the person saves in irori meanwhile is
-   not. The list is saved with the conversation and the run record; a phone
-   receives it without the lines.
+   not. The list is saved with the conversation and the run record, which
+   keeps the changed lines up to 256 KiB a run, so a row opens its changes in
+   both places; a phone receives it without the lines.
 7. **A conversation has one name,** its first request or the one the person
    gave, on tabs, history and the board; the board adds the latest request when
    it differs. A run record is named by its own request. A message keeps the

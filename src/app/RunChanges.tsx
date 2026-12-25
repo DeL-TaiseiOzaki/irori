@@ -223,7 +223,7 @@ export const RunChanges = memo(function RunChanges({
   );
 });
 
-/** The same files in a run's record, as lines alone. */
+/** The same files in a run's record, as lines alone, in the same order. */
 export function RunChangeList({
   changes,
   onOpen,
@@ -236,11 +236,13 @@ export function RunChangeList({
       className="run-changes"
       aria-label={t('この実行で変わったファイル', 'Files this run changed')}
     >
-      {changes.map((change) => (
-        <li key={`${change.scopeId}/${change.path}`}>
-          <Row change={change} onOpen={onOpen} />
-        </li>
-      ))}
+      {[...changes]
+        .sort((a, b) => made(a) - made(b))
+        .map((change) => (
+          <li key={`${change.scopeId}/${change.path}`}>
+            <Row change={change} onOpen={onOpen} />
+          </li>
+        ))}
     </ul>
   );
 }
