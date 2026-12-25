@@ -606,20 +606,6 @@ export function BrainSettings({
               </p>
             )}
             <LayerChoice value={chosen} disabled={running} onChange={setChosen} />
-            <div className="brain-sheet-layer-preview" aria-hidden="true">
-              <span className="layer-chip active">
-                <Icon name="schema" size={12} />
-                Schema
-              </span>
-              <span className={`layer-chip ${has('Knowledge_Base') ? 'active' : 'off'}`}>
-                <Icon name="book" size={12} />
-                {layerLabel(draft, 'Knowledge_Base')}
-              </span>
-              <span className={`layer-chip ${has('contents') ? 'active' : 'off'}`}>
-                <Icon name="cloud" size={12} />
-                {layerLabel(draft, 'contents')}
-              </span>
-            </div>
             <div className="brain-sheet-layer-grid">
               <span />
               <span className="brain-sheet-layer-head">{t('表示名', 'Shown as')}</span>
