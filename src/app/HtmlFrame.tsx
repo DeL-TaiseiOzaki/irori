@@ -290,10 +290,11 @@ export function HtmlFrame({
       // proof that only irori's script in the page holds.
       const pressed = !!proof.current && data.proof === proof.current;
       if (address === current.current.shown && pressed) {
-        if (data.irori === 'preview-press')
-          keys.current?.pressed(typeof data.late === 'number' ? data.late : 0);
-        if (data.irori === 'preview-release') keys.current?.released();
-        if (data.irori === 'preview-tab') keys.current?.tabbed();
+        // Each with how long ago the person did it; one that does not say did it long ago.
+        const ago = typeof data.late === 'number' && data.late >= 0 ? data.late : Infinity;
+        if (data.irori === 'preview-press') keys.current?.pressed(ago);
+        if (data.irori === 'preview-release') keys.current?.released(ago);
+        if (data.irori === 'preview-tab') keys.current?.tabbed(ago);
       }
       if (nested) return;
       // Whatever it says first tells that it began.

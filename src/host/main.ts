@@ -40,7 +40,8 @@ import { phoneImage, type Redraw } from './phone-image';
 import { resolveWithin, safeRelativeParts } from './path-guard';
 import { vaultReads } from './vault-reads';
 import { HtmlPreviews, type PreviewRead } from './html-preview';
-import { endPage, watchPages } from './page-limits';
+import { endPage, pageDrawn, watchPages } from './page-limits';
+import { PageTyping, letter, pageWithKeys } from './page-typing';
 import { LibraryStore } from './page-libraries';
 import { browserAgent, WebPages } from './web-pages';
 import { webPartition } from '../domain/web-pages';
@@ -1710,6 +1711,7 @@ app
       | 'htmlPreview'
       | 'htmlPreviewWrote'
       | 'closeHtmlPreview'
+      | 'pageKeyboard'
       | 'captureWebPage'
       | 'allowWebPage'
       | 'clearWebData';
@@ -1999,6 +2001,8 @@ app
     /** Each window has its own active workspace and terminals (ADR 044, 051). */
     type WindowDispatch = (method: unknown, args: unknown[]) => unknown;
     /** The page previews' frames, served by `irori-preview:` (ADR 098, 105). */
+    /** Which drawn page of each window the keys go to, by the window's web contents. */
+    const typings = new Map<number, PageTyping>();
     const htmlPreviews = new HtmlPreviews(
       new LibraryStore(
         (address, init) => fetch(address, init),
@@ -2034,9 +2038,14 @@ app
       () => htmlPreviews.any,
       (token) => emit({ type: 'pageEnded', token }),
     );
-    protocol.handle(previewScheme, (request) =>
-      htmlPreviews.respond(request.url, previewRead, request.headers.has(documentHeader)),
-    );
+    protocol.handle(previewScheme, async (request) => {
+      const document = request.headers.has(documentHeader);
+      const response = await htmlPreviews.respond(request.url, previewRead, document);
+      // The page itself, not what it draws inside from a library's address under it.
+      const { hostname } = new URL(request.url);
+      if (document && response.ok && !hostname.includes('.')) pageDrawn(hostname);
+      return response;
+    });
     const dispatchers = new WeakMap<BrowserWindow, WindowDispatch>();
     function dispatchFor(window: BrowserWindow) {
       const existing = dispatchers.get(window);
@@ -2155,6 +2164,7 @@ app
           ),
         htmlPreviewWrote: (slot, address) => htmlPreviews.wrote(id, slot, address),
         closeHtmlPreview: (slot) => htmlPreviews.close(id, slot),
+        pageKeyboard: async (page) => typings.get(id)?.said(page ?? undefined),
         captureWebPage: (page, part) => webPages.capture(window, page, part),
         allowWebPage: async (page, reader, allowed) =>
           webPages.allow(window, page, reader, allowed),
@@ -2469,6 +2479,47 @@ app
       const id = window.webContents.id;
       windows.add(window);
       window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      // Of a press the window hears from irori first, not from the page it may be in, which
+      // can be late with its word as it likes (ADR 108).
+      let buttonTold = false;
+      const typing = new PageTyping();
+      typings.set(id, typing);
+      window.webContents.on('before-mouse-event', (_event, mouse) => {
+        const down = mouse.type === 'mouseDown';
+        if (!down && mouse.type !== 'mouseUp') return;
+        if (down) typing.pressed();
+        if (down ? !htmlPreviews.any : !buttonTold) return;
+        buttonTold = down;
+        emit({ type: 'mouse', down, at: Date.now() }, window);
+      });
+      // And each key is looked at before it goes anywhere: one a page would have by taking the
+      // keyboard unasked does not go to it. A letter among them is the person's still, and is
+      // written where the keyboard goes back to, before the next key.
+      const letters: string[] = [];
+      const write = () => {
+        for (const letter of letters.splice(0))
+          window.webContents.sendInputEvent({ type: 'char', keyCode: letter });
+      };
+      /** Once the keyboard is back where the keys may go; given up after half a second. */
+      const writeBack = (tries = 0) => {
+        if (!letters.length || window.isDestroyed()) return;
+        const page = pageWithKeys(window.webContents);
+        if (page !== null && typing.up(page)) return write();
+        if (tries < 100) setTimeout(() => writeBack(tries + 1), 5);
+        else letters.length = 0;
+      };
+      window.webContents.on('before-input-event', (event, input) => {
+        const page = pageWithKeys(window.webContents);
+        if (page === null) return;
+        const down = input.type === 'keyDown';
+        const through = down ? typing.down(page, input.key === 'Tab') : typing.up(page);
+        if (through) return void (down && write());
+        event.preventDefault();
+        if (!page || !down) return;
+        if (letter(input) && !letters.length) setTimeout(writeBack, 5);
+        if (letter(input)) letters.push(input.key);
+        emit({ type: 'keyRefused', page, typing: typing.page ?? null }, window);
+      });
       // A drive or sync app often gets ready while irori is in the background.
       window.on('focus', () => void cloud.retry(undefined, true));
       // So does a program installed meanwhile: Windows keeps irori's Path as it started.
@@ -2534,6 +2585,7 @@ app
         if ([...askedIn.values()].includes(window)) emit({ type: 'hosts' });
         tabs.forget(id);
         htmlPreviews.forget(id);
+        typings.delete(id);
         hover(window);
         if (fronts.includes(window)) fronts.splice(fronts.indexOf(window), 1);
         for (const [from, over] of hovering) if (over === window) hovering.delete(from);

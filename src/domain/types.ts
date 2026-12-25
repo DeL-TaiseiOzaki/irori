@@ -497,6 +497,16 @@ export type HostEvent =
   | { type: 'iroriAgentFolder'; workspaceId: string }
   /** A drawn page's process ended, by the host or by itself: its frame has nothing to show. */
   | { type: 'pageEnded'; token: string }
+  /**
+   * A mouse button went down or up in the window, told before the window or any frame in it
+   * has the event, with the host's clock. Only while a page is drawn (ADR 108).
+   */
+  | { type: 'mouse'; down: boolean; at: number }
+  /**
+   * A key was bound for a drawn page that has the keyboard by nothing the person did, and went
+   * nowhere; `typing` is the page the keys went to before, if they went to one (ADR 108).
+   */
+  | { type: 'keyRefused'; page: string; typing: string | null }
   /** A device draft was saved (#877): a window holding it reads it again. */
   | { type: 'draft'; key: import('./drafts').DraftKey; revision: string }
   /** The serialized device record after a successful write, for every window. */
@@ -1076,6 +1086,11 @@ export interface HostAPI {
   htmlPreviewWrote(slot: string, address: string): Promise<boolean>;
   /** Forgets a preview `htmlPreview` made, once it is no longer shown. */
   closeHtmlPreview(slot: string): Promise<void>;
+  /**
+   * The window's account of the keyboard, for the host that lets each key through (ADR 108):
+   * the drawn page that has it as the person gave it, by its preview's token, or none.
+   */
+  pageKeyboard(page: string | null): Promise<void>;
   /**
    * Saves over `doc.hash`, or, without one, makes the file again where there is none; the
    * drafts that wait beside it (`waiting`) stay on this device.

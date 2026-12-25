@@ -63,6 +63,14 @@ function end(pid: number, drawn: Drawn) {
   }
 }
 
+/**
+ * A page's document was given out to be drawn. Its process is looked for from here on: one
+ * that ends before a look saw it is told of as the others are.
+ */
+export function pageDrawn(token: string) {
+  if (!seen.has(token)) seen.set(token, 0);
+}
+
 /** Ends the page drawn under `token`. */
 export function endPage(token: string) {
   for (const [pid, drawn] of pageProcesses()) if (drawn.tokens.has(token)) end(pid, drawn);

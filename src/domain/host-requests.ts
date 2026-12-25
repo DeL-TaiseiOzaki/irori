@@ -390,6 +390,7 @@ export const hostArguments = {
   htmlPreview: z.tuple([id, path, text.nullable(), z.string().min(1).max(64)]),
   htmlPreviewWrote: z.tuple([z.string().min(1).max(64), z.string().min(1).max(8192)]),
   closeHtmlPreview: z.tuple([z.string().min(1).max(64)]),
+  pageKeyboard: z.tuple([z.string().min(1).max(64).nullable()]),
   save: z.tuple([document, waitingDraft, z.array(noteDraft).optional()]),
   draft: z.tuple([document, waitingDraft, z.array(noteDraft).optional()]),
   createNote: z.tuple([

@@ -210,14 +210,22 @@ export function previewPolicy(token: string) {
  * itself out of the document before any script of the page runs, and speaks only for a
  * press the browser says was the person's.
  */
-const pageScript = (proof: string) => `<script>(function(){
+const pageScript = (proof: string) => `<script>(function(){'use strict';
 document.currentScript.remove();
 var up=top,proof='${proof}',own=location.host,post=function(m){up.postMessage(m,'*')};
-// A press tells how long ago it was made, by a clock the page's scripts cannot set.
-var now=performance.now.bind(performance),stamp=Object.getOwnPropertyDescriptor(Event.prototype,'timeStamp').get;
-addEventListener('pointerdown',function(e){if(e.isTrusted)post({irori:'preview-press',proof:proof,late:now()-stamp.call(e)})},true);
-['pointerup','pointercancel'].forEach(function(t){addEventListener(t,function(e){if(e.isTrusted)post({irori:'preview-release',proof:proof})},true)});
-addEventListener('keydown',function(e){if(e.key==='Tab'&&e.isTrusted)post({irori:'preview-tab',proof:proof})},true);
+// What a press asks is asked for the person only. Their act is an event the browser made and
+// calls theirs, read by what no script of the page can replace or call: these are taken before
+// any of them runs, and this script is strict, so none finds its way to a listener here.
+var now=performance.now.bind(performance),call=Function.prototype.bind.bind(Function.prototype.call);
+var read=function(of,name){return call(Object.getOwnPropertyDescriptor(of.prototype,name).get)};
+var stamp=read(Event,'timeStamp'),target=read(Event,'target'),prevented=read(Event,'defaultPrevented'),key=read(KeyboardEvent,'key'),composing=read(KeyboardEvent,'isComposing');
+var closest=call(Element.prototype.closest),attribute=call(Element.prototype.getAttribute);
+// How long ago the person did it, by a clock the page cannot set; nothing for what they did not do.
+var ago=function(e){var at;try{at=stamp(e)}catch(_){return}if(e.isTrusted!==true)return;var d=now()-at;return d>0?d:0};
+var tell=function(what){return function(e){var d=ago(e);if(d!==undefined)post({irori:what,proof:proof,late:d})}};
+addEventListener('pointerdown',tell('preview-press'),true);
+addEventListener('pointerup',tell('preview-release'),true);addEventListener('pointercancel',tell('preview-release'),true);
+var tab=tell('preview-tab');addEventListener('keydown',function(e){if(ago(e)!==undefined&&key(e)==='Tab')tab(e)},true);
 // A page inside the page tells of its presses and of Tab, and nothing else.
 if(parent!==top)return;
 // irori's own scrollbars, in a layer: what the page says of its scrollbars outside a layer of
@@ -225,8 +233,9 @@ if(parent!==top)return;
 var bars=new CSSStyleSheet;bars.replaceSync('@layer{::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}body::-webkit-scrollbar-track{background-color:inherit}::-webkit-scrollbar-thumb{border:3px solid transparent;border-radius:8px;background:rgb(128 128 128/.75) padding-box}}');
 document.adoptedStyleSheets=[bars];
 addEventListener('click',function(e){
-var l=e.target instanceof Element&&e.target.closest('a[href],area[href]');if(!l||!e.isTrusted||e.defaultPrevented)return;
-var h=l.getAttribute('href')||'';if(h.charAt(0)==='#')return;
+if(ago(e)===undefined||prevented(e))return;
+var l;try{l=closest(target(e),'a[href],area[href]')}catch(_){return}if(!l)return;
+var h=attribute(l,'href')||'';if(h.charAt(0)==='#')return;
 var u;try{u=new URL(h,document.baseURI)}catch(_){return}
 var mine=u.protocol==='irori-preview:';
 var library=mine&&u.host.slice(-own.length-1)==='.'+own;
@@ -234,7 +243,7 @@ if(library)h='https://'+u.host.slice(0,-own.length-1)+u.pathname+u.search+u.hash
 if(library||u.protocol==='http:'||u.protocol==='https:'){e.preventDefault();post({irori:'preview-link',href:h,proof:proof});return}
 if(mine&&u.host===own&&u.pathname!==location.pathname){e.preventDefault();post({irori:'preview-open',path:u.pathname,proof:proof})}
 });
-addEventListener('keydown',function(e){if(e.key==='Escape'&&e.isTrusted&&!e.isComposing&&!e.defaultPrevented)post({irori:'preview-key',key:'Escape'})});
+addEventListener('keydown',function(e){if(ago(e)!==undefined&&key(e)==='Escape'&&!composing(e)&&!prevented(e))post({irori:'preview-key',key:'Escape'})});
 var sent,timer,quirks=document.compatMode==='BackCompat';
 // Without a doctype the root and body fill the frame whatever they hold: what the body holds is measured.
 var size=function(){
