@@ -389,7 +389,7 @@ test('A claimed run is never sent again after an interruption, and its message c
 });
 
 test('The list tells a failed last run and a closed conversation after a restart, until its next run (ADR 106)', async (t) => {
-  const { open, store, owner, placement, input } = await fixture(t);
+  const { dataDir, open, store, owner, placement, input } = await fixture(t);
   const older = randomUUID();
   const id = randomUUID();
   const run = async (
@@ -410,6 +410,12 @@ test('The list tells a failed last run and a closed conversation after a restart
   await run(store, older, 'completed');
   await run(store, id, 'failed');
   assert.deepEqual(await rowOf(open()), [{ error: 'locked' }, undefined]);
+  // What failed before this device began to tell of failures is not brought up.
+  const since = path.join(dataDir, 'conversation-state', 'failures-since');
+  const began = await readFile(since, 'utf8');
+  await writeFile(since, new Date(Date.now() + 60_000).toISOString());
+  assert.deepEqual(await rowOf(open()), [undefined, undefined]);
+  await writeFile(since, began);
 
   await store.setClosed(id, true);
   const restarted = open();

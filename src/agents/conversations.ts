@@ -441,6 +441,8 @@ export class ConversationStore {
    */
   private closed = new Set<string>();
   private settled = new Set<string>();
+  /** When this device began to tell of failures: what failed before is not brought up. */
+  private failuresSince = '';
   /** How each conversation's last run failed, read from the end of its file once. */
   private failures = new Map<string, ConversationSummary['failed'] | null>();
   /** Ids given to new conversations that have not had an instruction yet. */
@@ -528,6 +530,7 @@ export class ConversationStore {
           this.damagedStates.set(id, error as Error);
         }
       }
+      this.failuresSince = await this.sinceWhen();
       // A new host cannot establish whether the old native turn completed. Never requeue it.
       // Every operation waits for this first, so it needs no conversation's queue.
       for (const [id, state] of this.states)
@@ -573,6 +576,19 @@ export class ConversationStore {
     lines.push(storedLine({ runId: active.runId, type: 'error', text: unconfirmedRun() }));
     await this.append(id, lines);
     await this.writeState({ ...state, active: undefined });
+  }
+  /** Written once, by the first irori that tells of failures after a restart (ADR 106). */
+  private async sinceWhen() {
+    const file = path.join(this.stateDir, 'failures-since');
+    const known = await ifExists(fs.readFile(file, 'utf8')).catch(() => undefined);
+    if (known) return known;
+    const now = new Date().toISOString();
+    await fs
+      .mkdir(this.stateDir, { recursive: true, mode: 0o700 })
+      .then(() => fs.writeFile(file, now, { mode: 0o600 }))
+      // Unwritable, it starts from now at every launch: older failures stay untold.
+      .catch(() => {});
+    return now;
   }
   private marker(id: string, mark: 'closed' | 'settled') {
     return path.join(this.stateDir, `${id}.${mark}`);
@@ -624,6 +640,7 @@ export class ConversationStore {
         if (event.aside) continue;
         if (!runId) {
           if (event.type === 'done' && event.outcome === 'failed') {
+            if (event.at < this.failuresSince) break;
             known = {};
             runId = event.runId;
           } else if (event.type === 'done' || event.role === 'user') break;

@@ -51,8 +51,8 @@ nobody answers a request but the person or their own hook.
 
 - Decisions 5 to 7 are per device: an empty `<id>.closed` or `<id>.settled`
   file beside the device's conversation state. Older versions ignore them.
-- After the update, older failures that nobody followed up show under 要対応
-  until closed once.
+- A failure from before the first start of this version is not brought up:
+  `failures-since`, beside that state, says when it was.
 - The template of a routine made without the form still asks for a review.
 - A save keeps a folder unreviewed when anything in it changed outside irori,
   though the editor shows `routine.yaml` alone.
