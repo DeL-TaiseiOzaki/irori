@@ -516,7 +516,9 @@ function Hits({
             onClick={() => {
               if (!disabled) void onOpen(hit);
             }}
-            startContent={<PageMark icon={pages?.byPath.get(hit.path.normalize('NFC'))?.icon} />}
+            startContent={
+              <PageMark icon={pages?.byPath.get(hit.path.normalize('NFC'))?.icon} name={hit.path} />
+            }
             label={
               <span className="search-result-path">
                 <span className="search-result-folder">{hit.path.slice(0, slash)}</span>

@@ -157,7 +157,7 @@ export function Crumbs({
         >
           {!alone && <Icon name="chevron" size={12} className="crumb-separator" />}
           {hereIcon && <Icon name={hereIcon} size={14} strokeWidth={1.9} />}
-          {hereMark && <PageMark icon={hereMark} />}
+          {hereMark && <PageMark icon={hereMark} name={here} />}
           <span className="crumb-label">{here}</span>
         </strong>
       )}

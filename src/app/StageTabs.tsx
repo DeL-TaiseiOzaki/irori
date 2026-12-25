@@ -59,7 +59,7 @@ export function StageTabs({
                 disabled={disabled}
                 onClick={() => onShow(path)}
               >
-                {icon && <PageMark icon={icon} size={13} />}
+                {(icon || !/\.md$/i.test(path)) && <PageMark icon={icon} name={path} size={13} />}
                 {lead ? (
                   <span className="stage-tab-name">
                     <span>{lead}</span>

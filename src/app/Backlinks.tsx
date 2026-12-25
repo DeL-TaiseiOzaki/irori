@@ -79,7 +79,10 @@ function BacklinksList({
               <li key={`${hit.path}:${hit.line}`}>
                 <button disabled={opening} onClick={() => void open(hit)}>
                   <span className="backlink-location">
-                    <PageMark icon={pages?.byPath.get(hit.path.normalize('NFC'))?.icon} />
+                    <PageMark
+                      icon={pages?.byPath.get(hit.path.normalize('NFC'))?.icon}
+                      name={hit.path}
+                    />
                     <strong>{hit.path}</strong>
                     <small>{t(`${hit.line} 行目`, `Line ${hit.line}`)}</small>
                   </span>

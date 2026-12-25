@@ -34,7 +34,7 @@ import { readDropped } from './dropped';
 import { shownEntries, treeSection, type SchemaView } from '../domain/hidden-entries';
 import { useHiddenFiles } from './useHiddenFiles';
 import { Icon, type IconName } from './Icon';
-import { PageMark } from './PageMark';
+import { fileIcon, PageMark } from './PageMark';
 import { IconButton, Segmented } from './controls';
 import { VaultRepositories } from './VaultRepositories';
 import { usePanelLayout } from './usePanelLayout';
@@ -534,7 +534,7 @@ export function Tree({
                 <span className="tree-chevron" />
               )}
               {entry.icon ? (
-                <PageMark icon={entry.icon} size={15} className="tree-icon" />
+                <PageMark icon={entry.icon} name={entry.name} size={15} className="tree-icon" />
               ) : (
                 <Icon
                   name={
@@ -544,7 +544,7 @@ export function Tree({
                         ? 'cloud'
                         : entry.directory
                           ? 'folder'
-                          : 'file'
+                          : fileIcon(entry.name)
                   }
                   size={15}
                   className={`tree-icon ${entry.connection ? 'drive' : ''}`}
