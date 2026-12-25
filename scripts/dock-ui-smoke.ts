@@ -222,6 +222,17 @@ try {
   expect(await first.evaluate((node, old) => node === old, composer)).toBe(true);
   await resizeWindow(1440);
   await expect.poll(() => width(page, '.brain-pane')).toBeGreaterThan(200);
+  // The same when the window changes while irori mode is on show.
+  const vaults = page.getByRole('navigation', { name: 'vault' });
+  await vaults.getByRole('button', { name: 'irori mode', exact: true }).click();
+  await expect(page.locator('.brain-pane')).toBeHidden();
+  await resizeWindow(980);
+  await expect.poll(() => page.evaluate(() => innerWidth)).toBe(980);
+  await expect.poll(() => width(page, '.brain-pane')).toBeLessThan(2);
+  await resizeWindow(1440);
+  await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1440);
+  await vaults.getByRole('button', { name: /^Research/ }).click();
+  await expect.poll(() => width(page, '.brain-pane')).toBeGreaterThan(200);
 
   // Requesting the tree explicitly overrides the automatic fold on that narrow window.
   await resizeWindow(980);
