@@ -255,6 +255,36 @@ test('A folder that cannot go back keeps the name the vault declares, and the re
   assert.deepEqual((await files.reloadDeclaration(id)).contents, ['materials']);
 });
 
+test('A refused save names the unsaved text that cannot follow a folder that stays', async (t) => {
+  const { files, root, id, device } = await fixture(t);
+  const b = await files.read(id, 'Knowledge_Base/sub/b.md');
+  await files.draft({ ...b, text: 'b, typed' });
+  const refuse = (code: string) => {
+    throw Object.assign(Error(code), { code, syscall: 'write' });
+  };
+  // The folder cannot go back once it moved, and this device has room for no draft.
+  const [rename, lstat] = [fs.rename.bind(fs), fs.lstat.bind(fs)];
+  t.mock.method(fs, 'rename', async (from: string, to: string) =>
+    path.basename(from) === 'wiki' ? refuse('EACCES') : rename(from, to),
+  );
+  t.mock.method(fs, 'lstat', async (file: string) =>
+    path.dirname(file) === device && path.basename(file).startsWith('draft-')
+      ? refuse('ENOSPC')
+      : lstat(file),
+  );
+  await assert.rejects(
+    saveVaultSettings({ files }, id, { folders: { Knowledge_Base: 'wiki' } }),
+    ({ message }: Error) => {
+      for (const name of ['wiki', 'wiki/a.md の下書き', 'wiki/sub/b.md の下書き'])
+        assert(message.includes(name), message);
+      return true;
+    },
+  );
+  t.mock.restoreAll();
+  assert.equal(files.get(id).knowledge, 'wiki');
+  assert((await tree(root))['wiki/a.md']);
+});
+
 test('A layer folder’s rename is refused before anything moves, or goes back as a whole', async (t) => {
   const { files, root, id, write } = await fixture(t);
   await write('.gitignore', '/contents/\n');

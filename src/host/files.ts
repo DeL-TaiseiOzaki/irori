@@ -1095,17 +1095,24 @@ export class FileService {
     const records =
       layer === 'contents' ? await this.contentsRecords(at('.irori'), previous, next) : [];
     let ignored: Awaited<ReturnType<FileService['ignoring']>>;
-    const follow = async () => {
-      if (layer === 'contents') await this.moveRecords(s.root, previous, next);
+    type Attempt = (name: string, work: () => Promise<unknown>) => Promise<unknown>;
+    const draftOf = (place: string) => t(`${place} の下書き`, `the unsaved draft of ${place}`);
+    // What names the folder goes with it: refused at the first that cannot, or each by itself.
+    const follow = async (attempt: Attempt = (_, work) => work()) => {
+      if (layer === 'contents')
+        await attempt('.irori', () => this.moveRecords(s.root, previous, next));
       for (const file of layer === 'contents' ? await this.draftedFiles(id) : plan.files) {
         const to = movedPath(move, file);
-        if (to && (await this.moveDraft(id, file, to))) stood.delete(to);
+        if (!to) continue;
+        await attempt(draftOf(to), async () => {
+          if (await this.moveDraft(id, file, to)) stood.delete(to);
+        });
       }
     };
     const back = async () => {
       const beside: [string, string][] = [];
       const left: string[] = [];
-      const attempt = async (name: string, work: () => Promise<unknown>) => {
+      const attempt: Attempt = async (name, work) => {
         const done = await work().catch(() => false);
         if (done === false) left.push(name);
         return done !== false;
@@ -1136,7 +1143,7 @@ export class FileService {
         // What the rename wrote stays with the folder that stays.
         if (plan.emptied) await fs.rmdir(at(previous)).catch(() => {});
         await this.declare(s, text, wrote).catch(() => {});
-        await follow().catch(() => {});
+        await attempt(next || previous, () => follow(attempt));
         return left;
       }
       if (plan.made) await fs.rmdir(at(next)).catch(() => {});
@@ -1156,8 +1163,7 @@ export class FileService {
           from,
         );
         if (!place) continue;
-        const name = t(`${place} の下書き`, `the unsaved draft of ${place}`);
-        await attempt(name, async () => void (await this.moveDraft(id, file, place)));
+        await attempt(draftOf(place), async () => void (await this.moveDraft(id, file, place)));
       }
       const line = ignored;
       if (line) await attempt('.gitignore', () => restoreFile(line.filename, line.was, line.wrote));
