@@ -496,6 +496,56 @@ try {
   await expect(page.locator('.image-view img')).toBeVisible();
   await page.getByRole('button', { name: 'note', exact: true }).click();
   await expect(page.locator('.ProseMirror')).toContainText('Harness fixture');
+  // A picture or page linked alone is drawn, a page named in a sentence after its paragraph,
+  // and a finished block that is a whole page; a piece of HTML stays code (ADR 105).
+  await writeFile(
+    path.join(root, 'report.html'),
+    '<!DOCTYPE html><html><head><title>学習曲線</title></head><body><h1>曲線</h1></body></html>',
+  );
+  await writeFile(
+    path.join(root, 'shown.md'),
+    [
+      '[図](figure.png)',
+      '',
+      'まとめは [report.html](report.html) にあります。',
+      '',
+      '```html',
+      '<!DOCTYPE html><html><head><title>比較表</title></head><body><p id="b">block page</p></body></html>',
+      '```',
+      '',
+      '```html',
+      '<div>部品</div>',
+      '```',
+      '',
+    ].join('\n'),
+  );
+  await page.getByLabel('エージェントへの指示').fill('run: cat shown.md');
+  await page.getByRole('button', { name: '送信', exact: true }).click();
+  const drawn = page.locator('.message-markdown').filter({ hasText: 'まとめは' });
+  await expect(drawn.locator('.reply-image img')).toHaveJSProperty('naturalWidth', 1);
+  const cards = drawn.locator('.reply-page');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toContainText('学習曲線');
+  await expect(cards.nth(1)).toContainText('比較表');
+  await expect(drawn.locator('.reply-code')).toHaveCount(1);
+  await expect(drawn.locator('.path-link')).toHaveText(['report.html']);
+  await page.screenshot({ path: 'test-results/irori-reply-pages.png' });
+  // A press on a card opens the file on the stage; a block's page opens over the window,
+  // with its code behind コード.
+  await cards.first().getByRole('button').click();
+  await expect(
+    page.locator('#editor-main').frameLocator('.html-frame iframe').locator('h1'),
+  ).toHaveText('曲線');
+  await cards.nth(1).getByRole('button').click();
+  const large = page.getByRole('dialog', { name: '比較表' });
+  await expect(large.frameLocator('iframe').locator('#b')).toHaveText('block page');
+  await page.screenshot({ path: 'test-results/irori-reply-page-large.png' });
+  await large.getByRole('radio', { name: 'コード' }).click();
+  await expect(large.locator('.reply-code')).toContainText('block page');
+  await page.keyboard.press('Escape');
+  await expect(large).toHaveCount(0);
+  await page.getByRole('button', { name: 'note', exact: true }).click();
+  await expect(page.locator('.ProseMirror')).toContainText('Harness fixture');
   // Files go with an instruction, picked or pasted as an image; Codex is given the picture as a file.
   await page.locator('.composer input[type=file]').setInputFiles({
     name: '.notes:meeting?.txt',

@@ -23,7 +23,7 @@ const settle = 300;
 /** How many pages beside the one on the stage run at once. */
 const liveLimit = 6;
 /** The width a still is drawn at before it is scaled down to its card. */
-const stillWidth = 1000;
+const stillWidth = 800;
 
 interface Framed {
   near: boolean;

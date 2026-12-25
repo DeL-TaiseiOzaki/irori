@@ -1,0 +1,105 @@
+/* What a reply shows where it links it (ADR 105). */
+.reply-shown {
+  display: block;
+  margin: 0.4em 0;
+}
+.reply-page {
+  position: relative;
+  display: block;
+  width: min(100%, 440px);
+  overflow: hidden;
+  border-radius: var(--radius-element);
+  background: var(--raised);
+  box-shadow: 0 0 0 1px var(--hair);
+}
+.reply-page .html-frame.still {
+  display: block;
+  width: 100%;
+  min-height: 0;
+}
+.reply-page .reply-page-wait {
+  background: var(--raised);
+}
+.reply-page:hover {
+  box-shadow:
+    0 0 0 1px var(--hair),
+    var(--shadow-med);
+}
+.reply-page:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.agent-panel .reply-page-open,
+.reply-page-open {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  width: 100%;
+  min-height: 0;
+  padding: 7px 10px;
+  border: 0;
+  border-top: 1px solid var(--hair);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--tx-1);
+  font-size: 12px;
+  text-align: left;
+  cursor: zoom-in;
+}
+.reply-page-open span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* The whole card is the button. */
+.reply-page-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.reply-page-open:focus-visible {
+  outline: none;
+}
+.reply-page-large {
+  flex-direction: column;
+  width: calc(100vw - 48px);
+  height: calc(100vh - 48px);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-container);
+  background: var(--panel);
+  color: var(--tx-1);
+  box-shadow: var(--shadow-high);
+}
+.reply-page-large[open] {
+  display: flex;
+}
+.reply-page-large::backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+.reply-page-large header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 16px;
+  border-bottom: 1px solid var(--hair);
+  -webkit-app-region: no-drag;
+}
+.reply-page-large header strong {
+  flex: 1;
+  overflow: hidden;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.reply-page-code {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 16px;
+}
