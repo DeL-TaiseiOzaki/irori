@@ -1312,6 +1312,49 @@ test(
   },
 );
 
+test(
+  'instructions held in a conversation closed on the board hold no routine, and stay unsent (ADR 106)',
+  fixtureOptions,
+  async (t) => {
+    const { routine, start, ended, routines, space, agents, events } = await setup(t);
+    const conversationId = await agents.createConversation(space.scopeId, 'antigravity');
+    await agents.queueMessage({
+      scopeId: space.scopeId,
+      agent: 'antigravity',
+      conversationId,
+      prompt: 'held instruction',
+    });
+    const ref = await routine('after', {
+      'routine.yaml':
+        'name: After\nsteps:\n  - agent: vault\n    cli: antigravity\n    access: default\n    prompt: Summarize.\n',
+    });
+    const step = async () => (await routines.runs(ref))[0]?.steps[0];
+    const first = await start(ref);
+    // On show, it goes first.
+    await until(async () => (await step())?.state === 'waiting', 'the step to wait');
+    assert.equal((await step())!.detail, '送信待ちの指示の後');
+    await agents.setConversationClosed(conversationId, true);
+    assert.equal((await ended(ref, first)).state, 'succeeded');
+    const kept = await agents.conversation(space.scopeId, 'antigravity', conversationId);
+    assert.deepEqual(
+      kept.queued.map((item) => item.prompt),
+      ['held instruction'],
+    );
+    assert.equal(kept.events.length, 0);
+    assert.equal(
+      events.filter((event) => event.conversationId === conversationId).length,
+      0,
+      'nothing of it ran',
+    );
+    // Brought back, it holds the next run again.
+    await agents.setConversationClosed(conversationId, false);
+    const second = await start(ref);
+    await until(async () => (await step())?.state === 'waiting', 'the step to wait again');
+    await routines.stop(ref);
+    assert.equal((await ended(ref, second)).state, 'stopped');
+  },
+);
+
 test('an agent step waits while its vault is held, and 停止 ends it', fixtureOptions, async (t) => {
   const { routine, start, ended, routines, space, agents } = await setup(t);
   // The person's own run holds the vault.

@@ -1089,13 +1089,20 @@ export class ConversationStore {
     const next = this.next(owner, accept, workspace);
     return next && structuredClone(next);
   }
-  /** Instructions waiting across the owner's conversations (the irori agent's in `workspace`). */
+  /**
+   * Instructions waiting across the owner's conversations (the irori agent's in `workspace`).
+   * Those of a conversation closed on the board are no longer in anyone's way (ADR 106).
+   */
   async pending(owner: string, workspace?: string) {
     await this.init();
     await this.scan();
     let count = 0;
     for (const state of this.states.values())
-      if (state.owner === owner && this.inWorkspace(state.conversationId, workspace))
+      if (
+        state.owner === owner &&
+        !this.closed.has(state.conversationId) &&
+        this.inWorkspace(state.conversationId, workspace)
+      )
         count += state.queued.length;
     return count;
   }
