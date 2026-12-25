@@ -96,10 +96,12 @@ try {
   await expect(columns.first().locator('[title*="AGENTS.md"]')).toHaveCount(1);
 
   // A second column widens the dock past the old limit and keeps its own draft.
-  const before = await width(page, '.assistant-pane');
+  const agentsWidth = () =>
+    columns.evaluateAll((all) => all.reduce((sum, item) => sum + item.clientWidth, 0));
+  const before = await agentsWidth();
   await columns.first().getByRole('button', { name: '列を追加' }).click();
   await expect(columns).toHaveCount(2);
-  await expect.poll(() => width(page, '.assistant-pane')).toBeGreaterThan(before + 200);
+  await expect.poll(agentsWidth).toBeGreaterThan(before + 200);
   await expect(columns.nth(1)).toHaveAttribute('aria-label', 'Research agent');
   const first = columns.first().getByRole('textbox', { name: 'エージェントへの指示' });
   const second = columns.nth(1).getByRole('textbox', { name: 'エージェントへの指示' });

@@ -69,8 +69,9 @@ is the lane it is in.
   there. **横に vault を開く** in the vault panel adds the next vault on the right.
   The rail's vault marks drag with the `application/x-irori-vault` type, and
   the half of a lane under the pointer shows where the vault would open.
-- **The focused lane** is the vault screen as before (islands, `stagePanel`,
-  `brainPanel`, the dock). The other lanes are `OtherLane`: `LaneFiles` (the
+- **The focused lane** is the vault screen as before (the islands; since 0.3.95 one
+  row of columns in any order, which the other lanes follow, see
+  [ADR 102](102-columns-in-any-order.md)). The other lanes are `OtherLane`: `LaneFiles` (the
   `VaultSections` of `BrainPanel`), a `StagePreview` of the page that vault's
   focused stage column shows, and its own agent columns (`DockColumnView`
   with the dock's actions bound to that vault). Lanes are placed with CSS

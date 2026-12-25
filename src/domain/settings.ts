@@ -16,6 +16,7 @@ import { languages } from './i18n';
 import { routineRuntimeList } from './routines';
 import { windowItemChoices } from './window-items';
 import { laneLimit } from './lanes';
+import { columnKey, columnOrderLimit } from './columns';
 import { keptWebTab, webTabLimit } from './web-pages';
 
 const scope = z.string().max(64);
@@ -76,6 +77,7 @@ const deviceSettingsFields = {
   windowItems: windowItemChoices,
   setupDone: z.boolean(),
   webTabs: z.array(keptWebTab).max(webTabLimit),
+  columnOrder: z.array(columnKey).max(columnOrderLimit),
 };
 
 /** Stored device preferences, with defaults for missing fields. */
@@ -106,6 +108,7 @@ export const deviceSettingsSchema = z.object({
   setupDone: deviceSettingsFields.setupDone.default(false),
   // A page this version cannot read is not opened again; the other settings stand.
   webTabs: deviceSettingsFields.webTabs.catch([]).default([]),
+  columnOrder: deviceSettingsFields.columnOrder.catch([]).default([]),
 });
 
 /** Validated patch accepted across the renderer/host boundary. */

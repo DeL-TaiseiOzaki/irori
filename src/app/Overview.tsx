@@ -11,7 +11,6 @@ import {
 } from 'react';
 import {
   Group as PaneGroup,
-  Panel as Pane,
   Separator as PaneSeparator,
   usePanelRef,
 } from 'react-resizable-panels';
@@ -32,6 +31,7 @@ import { firstEntries, knowledgeInFolder } from './BrainHome';
 import { BrainTile } from './BrainTile';
 import { RemoteVaultPlace } from './RemoteHosts';
 import { usePanelLayout } from './usePanelLayout';
+import { ColumnDrag, ColumnGrip, ColumnPane, type ColumnMoves } from './columns';
 import { Icon } from './Icon';
 import { Button, IconButton, Segmented } from './controls';
 import { aiStateWords, sendOnEnter, type AiState } from './display';
@@ -777,6 +777,8 @@ export function Overview({
   onShowYou,
   yourDock,
   yourColumnCount,
+  agentsFirst,
+  moves,
   mainPanel,
   parts,
   onMainHidden,
@@ -818,6 +820,10 @@ export function Overview({
   /** The irori agent's columns in this workspace (ADR 034). */
   yourDock: ReactNode;
   yourColumnCount: number;
+  /** The agents stand left of the main part (ADR 102). */
+  agentsFirst: boolean;
+  /** Moves the main part, keyed as a vault's page, and the agents' columns beside it. */
+  moves: ColumnMoves;
   /** The main part (the map, the files or the routines), which folds beside the agents. */
   mainPanel: ReturnType<typeof usePanelRef>;
   /** What is shown beside the rail: either can be hidden, never both (ADR 089 D2). */
@@ -904,7 +910,13 @@ export function Overview({
     : t('メインを表示', 'Show the main part');
   const hint = (words: string, key: string) =>
     t(`${words}（${shortcut(`Shift+${key}`)}）`, `${words} (${shortcut(`Shift+${key}`)})`);
-  const layout = usePanelLayout('irori-overview', panes, { 'overview-ai': 360 + boardWidth });
+  const layout = usePanelLayout(
+    'irori-overview',
+    panes,
+    { 'overview-ai': 360 + boardWidth },
+    undefined,
+    agentsBeside && agentsFirst ? [...panes].reverse() : panes,
+  );
   return (
     <div
       className={`overview chrome ${routines ? 'routines' : view} ${scene ? `level-${scene.kind}` : ''}`}
@@ -940,16 +952,23 @@ export function Overview({
             onChange={(_, ai) => setYourAis((all) => ({ ...all, [id]: ai }))}
           />
         ))}
-      <PaneGroup className="overview-panes" orientation="horizontal" {...layout}>
-        <Pane
+      <PaneGroup
+        className={`overview-panes ${agentsBeside ? 'movable-columns' : ''}`}
+        orientation="horizontal"
+        {...layout}
+      >
+        <ColumnPane
+          column="page"
+          name={t('メイン', 'Main')}
+          place={agentsBeside && agentsFirst ? 1 : 0}
           id="overview-main"
           className="overview-main"
           minSize={360}
           panelRef={mainPanel}
           collapsible={agentsBeside}
-          collapsedSize={0}
           onResize={(size) => onMainHidden(size.inPixels < 1)}
         >
+          {agentsBeside && <ColumnGrip column="page" name={t('メイン', 'Main')} {...moves} />}
           <div className="overview-main-inner" inert={!parts.main}>
             <header className="overview-header">
               <h1>{routines ? t('ルーティン', 'Routines') : t('irori mode', 'irori mode')}</h1>
@@ -1111,20 +1130,25 @@ export function Overview({
               />
             )}
           </div>
-        </Pane>
+        </ColumnPane>
         {agentsBeside && (
           <>
             <PaneSeparator
               className="island-handle"
+              style={{ order: 1 }}
               aria-label={t('エージェントの幅', 'Agents width')}
             />
-            <Pane
+            <ColumnPane
+              // The irori agent's columns inside are moved themselves, and take it along.
+              column={island === 'you' ? undefined : 'main'}
+              place={agentsFirst ? 0 : 1}
               id="overview-ai"
               className="overview-ai-pane"
               panelRef={aiPane}
               defaultSize={360 + boardWidth}
               minSize={300 + (island === 'you' ? (yourBoard?.minimum ?? 0) : 0)}
             >
+              {island !== 'you' && <ColumnGrip column="main" {...moves} />}
               {island === 'you' ? (
                 // Each column is the irori agent's own landmark; this one holds them.
                 <div className="overview-ai your-columns chrome">
@@ -1220,10 +1244,11 @@ export function Overview({
                   </>
                 </aside>
               )}
-            </Pane>
+            </ColumnPane>
           </>
         )}
       </PaneGroup>
+      <ColumnDrag row={layout.elementRef} apart="page" onMove={moves.onMove} />
     </div>
   );
 }

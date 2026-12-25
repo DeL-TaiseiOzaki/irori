@@ -78,12 +78,17 @@ function elapsedWords(item: SessionCard, now: number) {
 interface Detail {
   id: string;
   top: number;
-  /** From the window's right edge: the board stands at the right, its panel left of it. */
-  right: number;
+  /** Left of the board, or right of one that stands at the window's left (ADR 102). */
+  left?: number;
+  right?: number;
 }
 
+/** The detail's width, and its distance from the card. */
+const detailWidth = 300;
+const detailGap = 6;
+
 /**
- * The session board (ADR 069): a narrow column right of the agents' columns that
+ * The session board (ADR 069): a narrow column, by default right of the agents', that
  * holds every conversation of the workspace that is doing something, as a small
  * card in its lane. A hand-off and a CLI's own sub-agent show under the card of
  * the conversation that started them, framed in the sub-session colour.
@@ -132,7 +137,9 @@ export const SessionBoard = memo(function SessionBoard({
     setDetail({
       id,
       top: Math.max(8, Math.min(box.top, window.innerHeight - 280)),
-      right: window.innerWidth - box.left + 6,
+      ...(box.left - detailGap >= detailWidth
+        ? { right: window.innerWidth - box.left + detailGap }
+        : { left: box.right + detailGap }),
     });
   };
   const hideDetail = () => setDetail(undefined);
@@ -268,7 +275,7 @@ export const SessionBoard = memo(function SessionBoard({
             id="session-detail"
             className="session-detail"
             role="tooltip"
-            style={{ top: detail.top, right: detail.right }}
+            style={{ top: detail.top, left: detail.left, right: detail.right, width: detailWidth }}
           >
             <p className="session-detail-request">{shownDetail.request}</p>
             {shownDetail.ask && (

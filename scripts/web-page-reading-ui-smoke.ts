@@ -108,7 +108,7 @@ try {
   await address.press('Enter');
   await expect(address).toHaveValue(`http://${home}/general`);
   await page.getByRole('button', { name: 'エージェント', exact: true }).first().waitFor();
-  if (!(await page.locator('.agent-dock').isVisible()))
+  if (!(await page.locator('.agent-panel').first().isVisible()))
     await page.getByRole('button', { name: 'エージェント', exact: true }).first().click();
   const vault = page.getByRole('complementary', { name: 'Web KB agent' });
   await vault.getByLabel('エージェント', { exact: true }).selectOption('antigravity');

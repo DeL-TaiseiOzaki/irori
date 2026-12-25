@@ -362,6 +362,19 @@ export function chooseWebTabs(webTabs: DeviceSettings['webTabs']) {
   return save({ webTabs });
 }
 
+/** The order the person gave the window's columns (ADR 102). */
+export function currentColumnOrder() {
+  return current.columnOrder;
+}
+
+export function useColumnOrder() {
+  return useSyncExternalStore(onDeviceSettingsChange, currentColumnOrder);
+}
+
+export function chooseColumnOrder(columnOrder: DeviceSettings['columnOrder']) {
+  return save({ columnOrder });
+}
+
 let write: ReturnType<typeof setTimeout> | undefined;
 
 /** Pane sizes as the resizable group writes them, kept on the device. */

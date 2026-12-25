@@ -6,7 +6,13 @@ import {
   useState,
   type RefObject,
 } from 'react';
-import { useDefaultLayout, useGroupRef, type Layout } from 'react-resizable-panels';
+import {
+  useDefaultLayout,
+  useGroupRef,
+  type GroupImperativeHandle,
+  type Layout,
+  type LayoutChangedMeta,
+} from 'react-resizable-panels';
 import { layoutStorage } from './device-settings';
 import { hostEvents } from './host-events';
 
@@ -21,16 +27,29 @@ export function usePanelReset(reset: () => void) {
   );
 }
 
+/** The sizes of the panes on show, in the order they stand, once the group is measured. */
+const sizesNow = (group: GroupImperativeHandle | null) => {
+  try {
+    return group?.getLayout() ?? {};
+  } catch {
+    return {}; // The group is on the page but not registered yet.
+  }
+};
+
 /**
  * Restore the same sizes as each panel's defaultSize, without remounting a
  * live editor, terminal or conversation. Hidden groups wait for their first
  * measurement. New groups read the already-cleared device storage.
+ *
+ * `placed` lists the panes as they stand where a person moves them (ADR 102): each keeps its
+ * size, under one record whatever their order.
  */
 export function usePanelLayout(
   id: string,
   panelIds: string[],
   defaults: Record<string, number | string> = {},
   element?: RefObject<HTMLDivElement | null>,
+  placed = panelIds,
 ) {
   const layout = useDefaultLayout({
     id,
@@ -77,9 +96,28 @@ export function usePanelLayout(
     observer.observe(node);
     return () => observer.disconnect();
   });
+  // The library lays panes in a new order out afresh, in a render that follows this commit.
+  const standing = useRef(placed.join());
+  useLayoutEffect(() => {
+    if (standing.current === placed.join()) return;
+    standing.current = placed.join();
+    const sizes = sizesNow(groupRef.current);
+    queueMicrotask(() => {
+      const keys = Object.keys(sizesNow(groupRef.current));
+      if (!keys.length || keys.length !== Object.keys(sizes).length) return;
+      if (keys.every((key) => key in sizes))
+        groupRef.current?.setLayout(Object.fromEntries(keys.map((key) => [key, sizes[key]])));
+    });
+  });
   return {
     defaultLayout: layout.defaultLayout,
-    onLayoutChanged: layout.onLayoutChanged,
+    onLayoutChanged: (sizes: Layout, meta: LayoutChangedMeta) =>
+      layout.onLayoutChanged(
+        panelIds.every((key) => key in sizes)
+          ? Object.fromEntries(panelIds.map((key) => [key, sizes[key]]))
+          : sizes,
+        meta,
+      ),
     groupRef,
     elementRef,
   };

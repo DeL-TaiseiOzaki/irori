@@ -37,7 +37,9 @@ agent's sessions show.
 ### D2 — The agent dock holds columns
 
 > irori mode shows the irori agent in the same columns since 2026-10-12
-> ([ADR 034](034-irori-mode-threads.md)).
+> ([ADR 034](034-irori-mode-threads.md)). Since 0.3.95 the columns stand in the
+> window's row by themselves, in any order, and there is no dock around them
+> ([ADR 102](102-columns-in-any-order.md)).
 
 - The pane beside the page is the agent dock. It holds one or more columns, each
   a conversation view with its own tabs, history, log and composer, as Claudian's
