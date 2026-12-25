@@ -1198,10 +1198,22 @@ export class RoutineService {
       } else if (failed) {
         record.state = 'failed';
         record.detail = failed;
-      } else record.state = 'succeeded';
+      } else {
+        record.state = 'succeeded';
+        await this.settleEarlier(active, index);
+      }
     } finally {
       signal.removeEventListener('abort', stop);
     }
+  }
+  /** This step succeeded: what its earlier runs left failed is done with (ADR 106). */
+  private async settleEarlier(active: Active, index: number) {
+    const ids = (await this.runs(active.run.routine)).flatMap((run) => {
+      const step = run.id === active.run.id ? undefined : run.steps[index];
+      return step?.state === 'failed' ? (step.conversation?.conversationId ?? []) : [];
+    });
+    // The step succeeded whether or not its earlier runs' cards can be settled.
+    await this.host.agents.settleConversations(ids).catch(() => {});
   }
   /** Each vault's changed paths with their state and content hash (a submodule's commit), from Git. */
   private async changes(spaces: Space[]) {

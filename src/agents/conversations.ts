@@ -435,8 +435,12 @@ export class ConversationStore {
   private damagedMetas = new Map<string, { owner?: string; reason: string }>();
   private states = new Map<string, DeviceState>();
   private damagedStates = new Map<string, Error>();
-  /** Conversations closed on the board, each marked by an empty `<id>.closed` beside the state. */
+  /**
+   * Conversations closed on the board, and those whose failure a later routine run
+   * settled, each marked by an empty `<id>.closed` or `.settled` beside the state.
+   */
   private closed = new Set<string>();
+  private settled = new Set<string>();
   /** How each conversation's last run failed, read from the end of its file once. */
   private failures = new Map<string, ConversationSummary['failed'] | null>();
   /** Ids given to new conversations that have not had an instruction yet. */
@@ -508,8 +512,9 @@ export class ConversationStore {
     this.loaded ??= (async () => {
       const names = (await ifExists(fs.readdir(this.stateDir))) ?? [];
       for (const name of names) {
-        const marked = name.replace(/\.closed$/, '');
-        if (name !== marked && uuidName.test(marked)) this.closed.add(marked);
+        const [marked, mark] = name.split('.', 2);
+        if ((mark === 'closed' || mark === 'settled') && uuidName.test(marked))
+          this[mark].add(marked);
         const id = name.replace(/\.json$/, '');
         if (!name.endsWith('.json') || !uuidName.test(id)) continue;
         try {
@@ -569,26 +574,37 @@ export class ConversationStore {
     await this.append(id, lines);
     await this.writeState({ ...state, active: undefined });
   }
-  private marker(id: string) {
-    return path.join(this.stateDir, `${id}.closed`);
+  private marker(id: string, mark: 'closed' | 'settled') {
+    return path.join(this.stateDir, `${id}.${mark}`);
   }
-  /** Within a conversation's turn: it is on the board again. */
-  private async unclose(id: string) {
-    if (!this.closed.delete(id)) return;
-    await fs.rm(this.marker(id), { force: true });
+  /** Within a conversation's turn. One not yet begun has nothing to keep a mark by. */
+  private async mark(id: string, mark: 'closed' | 'settled', on: boolean) {
+    if (!on) {
+      if (this[mark].delete(id)) await fs.rm(this.marker(id, mark), { force: true });
+      return;
+    }
+    if (!(await this.loadMeta(id).catch(() => undefined))) return;
+    await fs.mkdir(this.stateDir, { recursive: true, mode: 0o700 });
+    await fs.writeFile(this.marker(id, mark), '', { mode: 0o600 });
+    this[mark].add(id);
   }
-  /**
-   * The person closed a conversation on the board, or brought it back (ADR 106). One
-   * not yet begun has nothing to keep it by.
-   */
+  /** Another instruction, or none ever again: what was marked no longer holds. */
+  private async unmark(id: string) {
+    await this.mark(id, 'closed', false);
+    await this.mark(id, 'settled', false);
+  }
+  /** The person closed a conversation on the board, or brought it back (ADR 106). */
   setClosed(id: string, closed: boolean) {
     return this.queued(id, async () => {
       await this.init();
-      if (!closed) return this.unclose(id);
-      if (!(await this.loadMeta(id).catch(() => undefined))) return;
-      await fs.mkdir(this.stateDir, { recursive: true, mode: 0o700 });
-      await fs.writeFile(this.marker(id), '', { mode: 0o600 });
-      this.closed.add(id);
+      await this.mark(id, 'closed', closed);
+    });
+  }
+  /** A later run of the routine step that failed here succeeded (ADR 106). */
+  settle(id: string) {
+    return this.queued(id, async () => {
+      await this.init();
+      await this.mark(id, 'settled', true);
     });
   }
   /** Why the conversation's last run failed; undefined when it did not. */
@@ -948,6 +964,7 @@ export class ConversationStore {
         }),
       queued: state?.queued.length ?? 0,
       ...(this.closed.has(meta.id) && { closed: true as const }),
+      ...(this.settled.has(meta.id) && { settled: true as const }),
     };
   }
   /**
@@ -962,9 +979,10 @@ export class ConversationStore {
     for (const meta of [...this.metas.values()].filter(
       (meta) => meta.owner.id === owner && this.inWorkspace(meta.id, workspace),
     )) {
-      const failed = this.states.get(meta.id)?.active
-        ? undefined
-        : await this.failure(meta.id).catch(() => undefined);
+      const failed =
+        this.states.get(meta.id)?.active || this.settled.has(meta.id)
+          ? undefined
+          : await this.failure(meta.id).catch(() => undefined);
       rows.push({ ...this.summary(meta), ...(failed && { failed }) });
     }
     rows.sort(
@@ -1130,7 +1148,7 @@ export class ConversationStore {
         );
       const meta = await this.ensure(id, placement, input);
       await this.writeState({ ...this.stateOf(meta), queued });
-      await this.unclose(id);
+      await this.unmark(id);
       if (meta.archived) await this.writeMeta({ ...meta, archived: false });
       return structuredClone(queued);
     });
@@ -1247,7 +1265,7 @@ export class ConversationStore {
             at,
           ),
         ]);
-        await this.unclose(id);
+        await this.unmark(id);
         // The run's model and level are the conversation's own from now on, the
         // CLI's default included: the next run keeps them (ADR 059 D2).
         const { effort: _, ...rest } = meta;
@@ -1558,7 +1576,7 @@ export class ConversationStore {
       if (stat?.isDirectory()) await fs.rm(file, { recursive: true, force: true });
       else if (stat) await fs.unlink(file);
       await fs.rm(path.join(this.stateDir, `${id}.json`), { force: true });
-      await this.unclose(id);
+      await this.unmark(id);
       this.failures.delete(id);
       for (const map of [this.metas, this.damagedMetas, this.damagedStates, this.states])
         map.delete(id);

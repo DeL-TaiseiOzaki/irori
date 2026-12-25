@@ -1277,6 +1277,41 @@ test(
   },
 );
 
+test(
+  'a later success of the same step settles the earlier failure (ADR 106)',
+  fixtureOptions,
+  async (t) => {
+    const { routine, start, ended, space, agents } = await setup(t);
+    const yaml = (first: string, second: string) =>
+      `name: Again\nsteps:\n${[first, second]
+        .map(
+          (prompt) =>
+            `  - agent: vault\n    cli: antigravity\n    access: default\n    prompt: ${prompt}\n`,
+        )
+        .join('')}`;
+    const ref = await routine('again', { 'routine.yaml': yaml('Sort.', 'fail') });
+    const failed = async () => {
+      const rows = await agents.conversationList(space.scopeId);
+      return rows.flatMap((row) => ('failed' in row && row.failed ? [row.id] : []));
+    };
+    const first = await ended(ref, await start(ref));
+    const broken = first.steps[1].conversation!.conversationId!;
+    assert.deepEqual(await failed(), [broken]);
+    // It fails again at the same step: both stand.
+    const second = await ended(ref, await start(ref));
+    assert.equal((await failed()).length, 2);
+    // Corrected, it succeeds: neither is left for the person, though both stay in the history.
+    await routine('again', { 'routine.yaml': yaml('Sort.', 'Summarize.') });
+    assert.equal((await ended(ref, await start(ref))).state, 'succeeded');
+    assert.deepEqual(await failed(), []);
+    const rows = await agents.conversationList(space.scopeId);
+    for (const id of [broken, second.steps[1].conversation!.conversationId!]) {
+      const row = rows.find((item) => item.id === id);
+      assert.ok(row && 'settled' in row && row.settled);
+    }
+  },
+);
+
 test('an agent step waits while its vault is held, and 停止 ends it', fixtureOptions, async (t) => {
   const { routine, start, ended, routines, space, agents } = await setup(t);
   // The person's own run holds the vault.

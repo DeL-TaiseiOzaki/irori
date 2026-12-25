@@ -450,6 +450,18 @@ test('A failure the host still tells stays after a restart, until a run goes bet
   assert.equal(after.done[0]?.id, 'a');
 });
 
+test('A failure a later run of the routine step settled asks nothing (ADR 106)', () => {
+  const failed = fold([
+    event({ role: 'user', text: 'Sort the mail' }),
+    event({ type: 'done', text: '', outcome: 'failed' }),
+  ]);
+  const rows = [row('a', { origin: 'routine', settled: true, failed: {} })];
+  for (const live of [{ a: failed }, {}] as Record<string, SessionLive>[]) {
+    const lanes = sessionBoard({ rows, live, open: new Set(), seen: {} });
+    assert.equal(boardCards(lanes).length, 0);
+  }
+});
+
 test('A failure needs attention, seen or on show, until it runs again or is closed', () => {
   const failed = fold([
     event({ role: 'user', text: 'Update the template' }),

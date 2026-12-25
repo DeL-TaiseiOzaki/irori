@@ -174,6 +174,8 @@ export function useSessionBoard({
       });
     };
     const stop = hostEvents.onEvent((event) => {
+      // A routine's step that succeeded may have settled an earlier failure.
+      if (event.type === 'routine') for (const owner of ownersRef.current) read(owner.scopeId, 250);
       if (event.type !== 'agent') return;
       const incoming = event.event;
       if (!incoming.conversationId || !incoming.scopeId) return;

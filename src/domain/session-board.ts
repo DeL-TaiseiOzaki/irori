@@ -435,10 +435,11 @@ function stateOf(
   // A failure needs the person until the conversation runs again or is closed,
   // seen or not (ADR 069 D3); only an ending that went as asked is news once. After
   // a restart the host's row tells it (ADR 106).
-  if (live?.outcome === 'failed' || (!live?.outcome && row.failed && !row.archived))
-    return 'failed';
+  // One a later run of the same routine step settled is done with.
+  const failed = live?.outcome === 'failed' || (!live?.outcome && !!row.failed && !row.archived);
+  if (failed && !row.settled) return 'failed';
   if (row.queued) return queueHeld(live) ? 'paused' : 'queued';
-  const news = !!live?.outcome && (seen === undefined || seen < live.changedAt);
+  const news = !row.settled && !!live?.outcome && (seen === undefined || seen < live.changedAt);
   if (news) return live.outcome === 'completed' ? 'done' : 'stopped';
   return 'idle';
 }

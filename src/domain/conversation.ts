@@ -181,6 +181,8 @@ export interface ConversationSummary {
   failed?: { error?: string };
   /** The person closed it on the session board, and nothing has brought it back (ADR 106). */
   closed?: true;
+  /** A routine's step that failed here has since succeeded: nothing is left to do (ADR 106). */
+  settled?: true;
 }
 /** A conversation whose metadata could not be read: it can only be deleted. */
 export interface DamagedConversation {

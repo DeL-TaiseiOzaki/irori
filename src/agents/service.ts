@@ -877,6 +877,10 @@ export class AgentService {
   pinConversation(id: string, pinned: boolean) {
     return this.conversations.pin(id, pinned);
   }
+  /** Failures a later run of the same routine step settled (ADR 106). */
+  settleConversations(ids: string[]) {
+    return Promise.all(ids.map((id) => this.conversations.settle(id)));
+  }
   setConversationClosed(id: string, closed: boolean) {
     return this.conversations.setClosed(id, closed);
   }
