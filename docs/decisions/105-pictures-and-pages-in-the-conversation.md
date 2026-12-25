@@ -1,0 +1,57 @@
+# 105 — Pictures and web pages are shown where they are talked about
+
+Date: 2026-12-25. Status: owner request; implemented for 0.3.97. Revises
+decisions 1, 3 and 5 of [ADR 098](098-html-preview.md) and decision 3 of
+[ADR 099](099-replies-as-a-page.md).
+
+## Context
+
+Agents answer with charts, reports and things to try. irori showed them as
+paths, and a page that took a library from a CDN drew as half a page.
+
+## Decisions
+
+1. **An HTML file is a page.** It fills the stage; its Page/Source switch,
+   reload, full screen and external app stand in the note bar, with no bar of
+   its own. The same frame (`HtmlFrame`) draws it in a reply and in a note.
+2. **A page's libraries are fetched by irori, and the page has no network.**
+   Only addresses written in the page's own files, on a fixed list of library
+   hosts (`src/host/page-libraries.ts`), are fetched, within size limits, and
+   served under the preview's scheme. An address a script computes is asked of
+   nobody. A drawn page gets no WebRTC and no `javascript:` addresses, and
+   Chromium's DNS prefetch is off: each reached the network past the policy.
+3. **A link opens only for the person's press.** The press carries a proof only
+   irori's script in the page holds. An address the page's files have whole
+   opens in the browser; any other is shown first.
+4. **A reply shows what it links.** A picture or page linked alone is drawn; a
+   page named in a sentence gets a card after its paragraph; a finished
+   ```` ```html ```` block that is a whole page gets a card. A picture named in
+   a sentence, and anything in a table, stays a link. An image on the web is
+   still only linked. A picture in a vault on an SSH host is drawn while that
+   host is connected; showing a reply starts no login.
+5. **Pictures the conversation carried are shown.** Attached pictures under
+   their message; pictures a tool saw or made, small under its step. A tool's
+   own picture is kept with the conversation on this device: at most 4 a step,
+   5 MiB each, 200 and 200 MiB a conversation, the oldest going first.
+6. **A run ends with what it changed.** irori compares Git's state of the run's
+   folders before and after, the session work folder's listing, and the CLI's
+   edit steps. While another run works in the same folders, only files this
+   run's steps name are counted; a file the person saves in irori meanwhile is
+   not. The list is saved with the conversation and the run record; a phone
+   receives it without the lines.
+7. **A conversation has one name,** its first request or the one the person
+   gave, on tabs, history and the board; the board adds the latest request when
+   it differs. A run record is named by its own request. A message keeps the
+   note and references it was about, and history finds conversations by them.
+8. **Agents are told** (`prompts/reply.ts`) that a linked `.html` file shows as
+   a page.
+
+## Consequences
+
+- A page an injected agent writes can name a library address that carries data,
+  and drawing the page, also unasked in a reply, sends that request to one of
+  the listed hosts. Nothing a script computes can be sent.
+- A change made by another program while a run works cannot be told from the
+  run's own, and is listed with it.
+- Without Git, a changed file is listed only when an edit step names it or it
+  lies in the session work folder.
