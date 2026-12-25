@@ -39,6 +39,7 @@ import { phoneImage, type Redraw } from './phone-image';
 import { resolveWithin, safeRelativeParts } from './path-guard';
 import { vaultReads } from './vault-reads';
 import { HtmlPreviews, type PreviewRead } from './html-preview';
+import { watchPageMemory } from './page-memory';
 import { LibraryStore } from './page-libraries';
 import { browserAgent, WebPages } from './web-pages';
 import { webPartition } from '../domain/web-pages';
@@ -2027,6 +2028,7 @@ app
         done({ requestHeaders });
       },
     );
+    watchPageMemory(() => htmlPreviews.any);
     protocol.handle(previewScheme, (request) =>
       htmlPreviews.respond(request.url, previewRead, request.headers.has(documentHeader)),
     );
@@ -2447,6 +2449,8 @@ app
           webviewTag: true,
           // The preload runs in a drawn page's frames too, to take WebRTC from them (ADR 105).
           nodeIntegrationInSubFrames: true,
+          // A drawn page takes no keyboard focus the person did not give it by a press.
+          enableBlinkFeatures: 'BlockingFocusWithoutUserActivation',
         },
       });
       // WebRTC is not used by the window; a frame that got at it could send nothing by UDP.

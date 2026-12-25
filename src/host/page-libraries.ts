@@ -15,13 +15,18 @@ export const libraryHosts: readonly string[] = [
   'fonts.googleapis.com',
   'fonts.gstatic.com',
 ];
-/**
- * Google's font files are fetched when the page asks: a style sheet names a hundred of them
- * for Japanese alone, and only Google could tell which were asked for.
- */
-const onDemand = 'fonts.gstatic.com';
 
 const addressLimit = 400;
+/**
+ * How much of one file is read for the libraries it names, and how many are looked at there.
+ * Every pass below takes time by the length alone, whatever a page is made of: irori's one
+ * thread does the reading, and a page is drawn unasked.
+ */
+const readLimit = 8 * 1024 * 1024;
+const writtenLimit = 1000;
+const referenceLimit = 1000;
+const tagLimit = 8 * 1024;
+const mapLimit = 256 * 1024;
 const fileLimit = 16 * 1024 * 1024;
 const cacheLimit = 64 * 1024 * 1024;
 const redirectLimit = 5;
@@ -69,7 +74,7 @@ interface Written {
 }
 
 /** The library addresses written in a script or a style sheet, or inside a tag. */
-function writtenIn(text: string): Written[] {
+function writtenIn(text: string, budget: { left: number }): Written[] {
   const found: Written[] = [];
   for (const match of text.matchAll(written)) {
     const start = match.index;
@@ -79,10 +84,18 @@ function writtenIn(text: string): Written[] {
     const bare = !/^https?:/i.test(match[0]);
     // `// esm.sh` in a comment is not an address; `"//esm.sh/x"` is.
     if (bare && !quoted && !/[(=]$/.test(before)) continue;
-    let rest = /^[^\s"'`<>\\]*/.exec(text.slice(origin, origin + 4096))![0];
-    if (before.endsWith('(')) rest = rest.split(')')[0];
-    else if (!quoted) rest = rest.replace(/[).,;:!?]+$/, '');
     const host = /\/\/([^/:]+)/.exec(match[0])![1].toLowerCase();
+    if (budget.left-- <= 0) {
+      found.push({ start, origin, host });
+      continue;
+    }
+    let rest = /^[^\s"'`<>\\]*/.exec(text.slice(origin, origin + 2048))![0];
+    if (before.endsWith('(')) rest = rest.split(')')[0];
+    else if (!quoted) {
+      let end = rest.length;
+      while (end && ').,;:!?'.includes(rest[end - 1])) end--;
+      rest = rest.slice(0, end);
+    }
     // A template's placeholder makes the address a computed one.
     const address =
       rest.includes('${') || (rest && !/^[/?#]/.test(rest))
@@ -103,59 +116,133 @@ function replaced(text: string, found: Written[], token: string) {
   return out + text.slice(at);
 }
 
+/** A tag of a page, with the words of a script or a style sheet up to where it closes. */
+interface Part {
+  name: string;
+  start: number;
+  /** Where the tag itself ends, and where its words do. */
+  tag: number;
+  words: number;
+  end: number;
+}
+const closing: Record<string, RegExp> = {
+  script: /<\/script(?=[\s/>])[^>]*>?/gi,
+  style: /<\/style(?=[\s/>])[^>]*>?/gi,
+};
+
+/** Where the tag that starts at `start` ends, past the `>` of any quoted value; -1 for one that does not. */
+function tagEnd(html: string, start: number) {
+  let value: 'none' | 'next' | 'bare' = 'none';
+  for (let at = start; at < html.length; at++) {
+    const char = html[at];
+    if (char === '>') return at + 1;
+    if (value === 'next' && (char === '"' || char === "'")) {
+      at = html.indexOf(char, at + 1);
+      if (at < 0) return -1;
+      value = 'none';
+    } else if (char <= ' ') value = value === 'bare' ? 'none' : value;
+    else if (value === 'none') value = char === '=' ? 'next' : 'none';
+    else value = 'bare';
+  }
+  return -1;
+}
+
 /**
- * The parts of an HTML page where an address is loaded from: its tags, scripts and style
- * sheets. Its words are left as written, and so are the links a person presses.
+ * The tags of a page in order, as a browser reads them: past comments, and with a script or
+ * a style sheet whole. Its words are not among them. One pass, from the start to the end.
  */
-const loading =
-  /<!--[\s\S]*?-->|<script\b[^>]*>[\s\S]*?<\/script\s*>|<style\b[^>]*>[\s\S]*?<\/style\s*>|<[a-zA-Z](?:"[^"]*"|'[^']*'|[^'">])*>/g;
-const linking = /^<(?:a|area|base|meta)[\s/>]/i;
+function* partsOf(html: string): Generator<Part> {
+  let at = html.indexOf('<');
+  while (at >= 0) {
+    let next = at + 1;
+    if (html.startsWith('!--', next)) {
+      const close = html.indexOf('-->', at + 2);
+      if (close < 0) return;
+      next = close + 3;
+    } else if (/[a-z]/i.test(html[next] ?? '')) {
+      const tag = tagEnd(html, next);
+      if (tag < 0) return;
+      const name = /^[^\s/>]+/.exec(html.slice(next, next + 16))![0].toLowerCase();
+      const close = closing[name];
+      let words = tag;
+      next = tag;
+      if (close) {
+        close.lastIndex = tag;
+        const end = close.exec(html);
+        words = end ? end.index : html.length;
+        next = end ? close.lastIndex : html.length;
+      }
+      yield { name, start: at, tag, words, end: next };
+    }
+    at = html.indexOf('<', next);
+  }
+}
+/** A tag that names what a person goes to, or says something of the page: it loads nothing. */
+const linking = ['a', 'area', 'base', 'meta'];
 
 /** A file's text with its library addresses pointing at the preview's copies, and which they are. */
 export function rewritten(text: string, token: string, html: boolean) {
   const addresses: string[] = [];
+  const budget = { left: writtenLimit };
   const rewrite = (part: string) => {
-    const found = writtenIn(part);
+    const found = writtenIn(part, budget);
     for (const { address } of found) if (address) addresses.push(address);
     return found.length ? replaced(part, found, token) : part;
   };
-  const out = html
-    ? text.replace(loading, (part) =>
-        part.startsWith('<!--') || linking.test(part) ? part : rewrite(part),
-      )
-    : rewrite(text);
-  return { text: out, addresses };
+  // What is past the limit is left as written, and so reaches nothing.
+  const read = text.slice(0, readLimit);
+  let out = '';
+  let at = 0;
+  if (html)
+    for (const { name, start, end } of partsOf(read)) {
+      if (linking.includes(name)) continue;
+      out += read.slice(at, start) + rewrite(read.slice(start, end));
+      at = end;
+    }
+  else {
+    out = rewrite(read);
+    at = read.length;
+  }
+  return { text: out + text.slice(at), addresses };
 }
 
-const specifiers = /(?:\bfrom\s*|\bimport\s*\(?\s*)(["'])([^"'\n]{1,2048})\1/g;
+const specifiers = /(?:\bfrom\s{0,64}|\bimport\s{0,64}(?:\(\s{0,64})?)(["'])([^"'\n]{1,2048})\1/g;
 const styleReferences =
-  /url\(\s*(["']?)([^"')\s]{1,2048})\1\s*\)|@import\s+(["'])([^"']{1,2048})\3/g;
+  /url\(\s*(["']?)([^"'()\s]{1,2048})\1\s*\)|@import\s+(["'])([^"']{1,2048})\3/g;
 
 /** What a script imports and a style sheet names, as written in them. */
 export function references(text: string, style: boolean) {
-  return style
-    ? [...text.matchAll(styleReferences)].map((match) => match[2] ?? match[4])
-    : [...text.matchAll(specifiers)].map((match) => match[2]);
+  const found = new Set<string>();
+  for (const match of text.slice(0, readLimit).matchAll(style ? styleReferences : specifiers)) {
+    found.add(match[2] ?? match[4]);
+    if (found.size >= referenceLimit) break;
+  }
+  return [...found];
 }
+
+const source = /\s(?:src|href)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i;
 
 /** The files of its own vault a page or a file of it loads, as written in it. */
 export function localReferences(text: string, kind: 'html' | 'script' | 'style') {
-  const tags =
-    kind === 'html'
-      ? [
-          ...text.matchAll(
-            /<(?:script|link)\b[^>]*?\s(?:src|href)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi,
-          ),
-        ].map((match) => match[1] ?? match[2] ?? match[3])
-      : [];
-  const all = new Set([
-    ...tags,
-    ...(kind === 'style' ? [] : references(text, false)),
-    ...(kind === 'script' ? [] : references(text, true)),
-  ]);
+  const all = new Set<string>();
+  if (kind === 'html') {
+    const html = text.slice(0, readLimit);
+    for (const { name, start, tag } of partsOf(html)) {
+      const frame = name === 'iframe' || name === 'frame';
+      if (!frame && name !== 'script' && name !== 'link') continue;
+      const match = source.exec(html.slice(start, Math.min(tag, start + tagLimit)));
+      const value = match?.[1] ?? match?.[2] ?? match?.[3];
+      if (value && /\.x?html?$/i.test(value.split(/[?#]/)[0]) === frame) all.add(value);
+      if (all.size >= referenceLimit) break;
+    }
+  }
+  const frames = new Set(all);
+  if (kind !== 'style') for (const value of references(text, false)) all.add(value);
+  if (kind !== 'script') for (const value of references(text, true)) all.add(value);
   return [...all].filter(
     (value) =>
-      !/^[a-z][a-z0-9+.-]*:|^\/\/|^#/i.test(value) && /\.(m?js|css)$/i.test(value.split(/[?#]/)[0]),
+      !/^[a-z][a-z0-9+.-]*:|^\/\/|^#/i.test(value) &&
+      (/\.(m?js|css)$/i.test(value.split(/[?#]/)[0]) || frames.has(value)),
   );
 }
 
@@ -164,16 +251,26 @@ export function localReferences(text: string, kind: 'html' | 'script' | 'style')
  * name under a mapped folder (`react/` and `react/jsx-runtime`) is written nowhere whole.
  */
 export function mappedImports(page: string, scripts: string[]) {
-  const map = /<script\b[^>]*type\s*=\s*["']importmap["'][^>]*>([\s\S]*?)<\/script\s*>/i.exec(page);
+  const html = page.slice(0, readLimit);
+  let map = '';
+  for (const { name, start, tag, words } of partsOf(html))
+    if (
+      name === 'script' &&
+      /\stype\s*=\s*["']?importmap\b/i.test(html.slice(start, Math.min(tag, start + tagLimit)))
+    ) {
+      map = html.slice(tag, Math.min(words, tag + mapLimit));
+      break;
+    }
   if (!map) return [];
   let imports: Record<string, unknown>;
   try {
-    imports = (JSON.parse(map[1]) as { imports?: Record<string, unknown> }).imports ?? {};
+    imports = (JSON.parse(map) as { imports?: Record<string, unknown> }).imports ?? {};
   } catch {
     return [];
   }
   const prefixes = Object.keys(imports)
     .filter((key) => key.endsWith('/'))
+    .slice(0, 100)
     .sort((a, b) => b.length - a.length);
   return scripts.flatMap((script) =>
     references(script, false).flatMap((name) => {
@@ -184,6 +281,55 @@ export function mappedImports(page: string, scripts: string[]) {
     }),
   );
 }
+
+/**
+ * The characters a page's files hold, by which irori takes only the parts of a font the
+ * page has words for: Google cuts a Japanese one into more than a hundred.
+ */
+export class Characters {
+  private held = new Uint8Array(0x110000);
+  private counts?: Uint32Array;
+
+  add(text: string) {
+    const end = Math.min(text.length, readLimit);
+    for (let at = 0; at < end; at++) {
+      const code = text.codePointAt(at)!;
+      if (code > 0xffff) at++;
+      this.held[code] = 1;
+    }
+    // `&#x3042;` and `\u3042` are characters too.
+    for (const match of text
+      .slice(0, readLimit)
+      .matchAll(/&#(?:x([0-9a-f]{1,6})|(\d{1,7}));|\\u(?:\{([0-9a-f]{1,6})\}|([0-9a-f]{4}))/gi)) {
+      const code = match[2] ? Number(match[2]) : parseInt(match[1] ?? match[3] ?? match[4], 16);
+      if (code < this.held.length) this.held[code] = 1;
+    }
+    this.counts = undefined;
+  }
+
+  /** Whether any is in a style sheet's `unicode-range`. */
+  within(range: string) {
+    if (!this.counts) {
+      this.counts = new Uint32Array(this.held.length + 1);
+      for (let code = 0; code < this.held.length; code++)
+        this.counts[code + 1] = this.counts[code] + this.held[code];
+    }
+    for (const match of range.matchAll(/U\+([0-9a-f?]{1,6})(?:-([0-9a-f]{1,6}))?/gi)) {
+      const from = parseInt(match[1].replaceAll('?', '0'), 16);
+      const to = parseInt(match[2] ?? match[1].replaceAll('?', 'f'), 16);
+      const last = Math.min(to, this.held.length - 1);
+      if (from <= last && this.counts[last + 1] > this.counts[from]) return true;
+    }
+    return false;
+  }
+}
+
+/** A style sheet without the parts of its fonts that hold none of the page's characters. */
+const neededFonts = (css: string, characters: Characters) =>
+  css.slice(0, readLimit).replace(/@font-face\s{0,64}\{[^{}]*\}/gi, (face) => {
+    const range = /unicode-range\s*:([^;}]*)/i.exec(face)?.[1];
+    return range && !characters.within(range) ? '' : face;
+  });
 
 export interface Library {
   /** Where it came from, after any redirect. */
@@ -278,40 +424,35 @@ export class LibraryStore {
 }
 
 /**
- * The libraries of one preview: those its files name, fetched as the page is served and
- * before any of its scripts run, so that what a script does changes nothing that is asked.
+ * The libraries of one preview: those its files name, all asked for as the page is served and
+ * before any of its scripts run. What a script does then changes nothing that is asked.
  */
 export class PageLibraries {
-  private asked = new Map<string, Promise<Library | undefined> | undefined>();
+  private asked = new Map<string, Promise<Library | undefined>>();
   constructor(private store: LibraryStore) {}
 
-  add(addresses: Iterable<string>) {
+  /** Asks for what the files of one drawing name, and for what those need in turn. */
+  add(addresses: Iterable<string>, characters: Characters) {
     for (const value of addresses) {
+      if (this.asked.size >= addressLimit) return;
       const address = allowed(value);
-      if (!address || this.asked.has(address) || this.asked.size >= addressLimit) continue;
-      this.asked.set(
-        address,
-        new URL(address).hostname === onDemand ? undefined : this.fetch(address),
-      );
+      if (!address || this.asked.has(address)) continue;
+      this.asked.set(address, this.fetch(address, characters));
     }
   }
 
-  /** The library at an address the page's files named; nothing for any other. */
-  serve(address: string): Promise<Library | undefined> {
+  /** The library at an address already asked for; nothing for any other. */
+  async serve(address: string): Promise<Library | undefined> {
     const url = allowed(address);
-    if (!url || !this.asked.has(url)) return Promise.resolve(undefined);
-    let library = this.asked.get(url);
-    if (!library) this.asked.set(url, (library = this.fetch(url)));
-    return library;
+    return url ? this.asked.get(url) : undefined;
   }
 
   /** Lets what could not be fetched be tried again, when the person draws the page anew. */
   async retry() {
-    for (const [address, library] of this.asked)
-      if (library && !(await library)) this.asked.delete(address);
+    for (const [address, library] of this.asked) if (!(await library)) this.asked.delete(address);
   }
 
-  private async fetch(address: string) {
+  private async fetch(address: string, characters: Characters) {
     const library = await this.store.get(address);
     if (!library) return undefined;
     // A redirect's target is served where the frame is sent on to.
@@ -319,12 +460,15 @@ export class PageLibraries {
       this.asked.set(library.address, Promise.resolve(library));
     // What a module imports and a style sheet names, written in what the CDN served.
     const style = /^text\/css/i.test(library.type);
-    if (style || /script/i.test(library.type))
+    if (style || /script/i.test(library.type)) {
+      const text = new TextDecoder().decode(library.bytes);
       this.add(
-        references(new TextDecoder().decode(library.bytes), style)
+        references(style ? neededFonts(text, characters) : text, style)
           .filter((name) => style || /^(\.{0,2}\/|https?:)/.test(name))
           .flatMap((name) => allowed(name, library.address) ?? []),
+        characters,
       );
+    }
     return library;
   }
 }

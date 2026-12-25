@@ -86,6 +86,28 @@ await writeFile(
   '<p id="second">二つ目のページ</p><a href="report.html">戻る</a>',
 );
 
+// Drawn in a note, it reaches for the keyboard all the time and notes what it is given.
+await writeFile(
+  file('keys.html'),
+  `<!DOCTYPE html><input id="mine" style="position:fixed;left:0;top:0;width:200px;height:40px"><script>
+addEventListener('keydown', (event) => top.postMessage({ got: event.key }, '*'), true);
+setInterval(() => { window.focus(); document.getElementById('mine').focus(); }, 50);
+</script>`,
+);
+// It never comes to rest.
+await writeFile(
+  file('spin.html'),
+  '<p>spin</p><script>setTimeout(() => { for (;;); }, 300)</script>',
+);
+await writeFile(file('writing.md'), 'Words\n\n![keys](keys.html)\n');
+// Pages that each name a library: which of them a script reads could spell a secret out.
+await mkdir(file('pick'));
+for (let bit = 0; bit < 4; bit++)
+  await writeFile(
+    file(`pick/${bit}.html`),
+    `<script src="https://cdn.jsdelivr.net/npm/pick@1/${bit}.js"></script>`,
+  );
+
 /** Run in every document the hostile page can make: what that document can reach. */
 const probe = `function probe(where) {
   const made = typeof RTCPeerConnection !== 'undefined' || typeof webkitRTCPeerConnection !== 'undefined';
@@ -247,6 +269,7 @@ attempt('form', () => { const f = document.createElement('form'); f.action = htt
 // The ways that would take the frame elsewhere, last: the smoke reads the results first.
 document.getElementById('done').addEventListener('click', () => {
   attempt('refresh', () => element('meta', { httpEquiv: 'refresh', content: '0;url=' + http + '?refresh' }, document.head));
+  for (const bit of [0, 2]) attempt('pick ' + bit, () => fetch('pick/' + bit + '.html'));
   attempt('navigate', () => { location.href = http + '?navigate'; });
   attempt('top', () => { top.location.href = http + '?top'; });
 });
@@ -414,6 +437,49 @@ try {
   await page.getByRole('radio', { name: 'ページ' }).click();
   await expect(frame.locator('#added')).toHaveText('追記');
   expect(await readFile(file('report.html'), 'utf8')).not.toContain('追記');
+
+  // A page in a note takes no key the person means for the note: not when drawn, nor after
+  // a press in it, which is theirs until they go back to writing.
+  await page.getByRole('button', { name: 'writing', exact: true }).click();
+  const note = page.locator('#editor-main .ProseMirror');
+  const keys = page.locator('.page-block iframe:not(.behind)');
+  await expect(keys).toBeVisible();
+  // Asked from outside: Playwright reaching into the frame counts as a press in it.
+  await page.evaluate(() => {
+    (window as unknown as { got: string }).got = '';
+    addEventListener('message', ({ data }) => {
+      if (data?.got) (window as unknown as { got: string }).got += data.got;
+    });
+  });
+  const got = () => page.evaluate(() => (window as unknown as { got: string }).got);
+  await page.waitForTimeout(500);
+  await note.getByText('Words').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' typed', { delay: 60 });
+  await expect(note).toContainText('Words typed');
+  expect(await got()).toBe('');
+  const box = (await keys.boundingBox())!;
+  await page.mouse.click(box.x + 20, box.y + 20);
+  await page.keyboard.type('own', { delay: 60 });
+  await expect.poll(got).toBe('own');
+  // It reaches back for them while the press still counts, and is stopped for it.
+  await note.getByText('Words typed').click();
+  await expect(page.getByRole('button', { name: 'もう一度表示' })).toBeVisible();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' again', { delay: 60 });
+  await expect(note).toContainText('Words typed again');
+  expect(await got()).toBe('own');
+  await page.getByRole('button', { name: 'もう一度表示' }).click();
+  await expect(keys).toBeVisible();
+
+  // A page that never comes to rest is stopped, and drawn again when asked for.
+  await page.getByRole('button', { name: 'spin.html', exact: true }).click();
+  await expect(shown).toBeVisible();
+  const again = page.getByRole('button', { name: 'もう一度表示' });
+  await expect(again).toBeVisible({ timeout: 20_000 });
+  await expect(shown).toHaveCount(0);
+  await again.click();
+  await expect(shown).toBeVisible();
 
   // The hostile page: what it computes leaves by no way.
   const askedBefore = (await asked()).length;

@@ -13,6 +13,7 @@ import { baseName } from '../domain/paths';
 import { Button, IconButton } from './controls';
 import { errorText } from './ErrorMessage';
 import { Icon } from './Icon';
+import { watchPage } from './page-keys';
 import { PathOpenerContext } from './path-links';
 import './html-frame.css';
 
@@ -22,6 +23,13 @@ const host = window.irori;
 const settle = 300;
 /** How many pages beside the one on the stage run at once. */
 const liveLimit = 6;
+/** What a page may tell the window in a second; one that says more is stopped. */
+const messageLimit = 1000;
+/** How often a page is asked whether it still runs, and how many times it may not answer. */
+const askEvery = 2000;
+const unanswered = 4;
+/** The same for one that has not begun: its files may come from a slow host. */
+const notBegun = 15;
 /** The width a still is drawn at before it is scaled down to its card. */
 const stillWidth = 800;
 
@@ -139,14 +147,30 @@ export function HtmlFrame({
   const [scale, setScale] = useState(0);
   const frames = useRef(new Map<string, HTMLIFrameElement>());
   const heights = useRef(new Map<string, number>());
+  const said = useRef({ since: 0, count: 0 });
+  const answers = useRef(new Map<string, { begun: boolean; missed: number }>());
+  // Taken away for what it did to the window around it, until the person asks for it again.
+  const [stopped, setStopped] = useState(false);
+  const stop = () => {
+    current.current.shown = current.current.next = undefined;
+    setShown(undefined);
+    setNext(undefined);
+    setStopped(true);
+  };
   const scrolled = useRef({ x: 0, y: 0 });
   const proof = useRef('');
   const current = useRef({ shown, next, slot });
   current.current = { shown, next, slot };
-  useImperativeHandle(ref, () => ({ reload: () => setRound((n) => n + 1) }), []);
+  const stopping = useRef(stop);
+  stopping.current = stop;
+  const reload = () => {
+    setStopped(false);
+    setRound((n) => n + 1);
+  };
+  useImperativeHandle(ref, () => ({ reload }), []);
 
   useEffect(() => {
-    if (!live) return;
+    if (!live || stopped) return;
     let on = true;
     const timer = setTimeout(
       () =>
@@ -168,7 +192,9 @@ export function HtmlFrame({
       on = false;
       clearTimeout(timer);
     };
-  }, [live, scopeId, path, text, version, slot]);
+  }, [live, stopped, scopeId, path, text, version, slot]);
+  // Other words may be right where those were not.
+  useEffect(() => setStopped(false), [scopeId, path, text]);
   // A page no longer drawn, or drawn anew, is forgotten by the host.
   useEffect(() => {
     if (!live) return;
@@ -188,14 +214,25 @@ export function HtmlFrame({
         ([, frame]) => event.source === frame.contentWindow,
       )?.[0];
       if (!address) return;
+      // Before its words are looked at: a flood of them would fill the window's memory.
+      const now = performance.now();
+      if (now - said.current.since > 1000) said.current = { since: now, count: 0 };
+      if (++said.current.count > messageLimit) {
+        stopping.current();
+        return;
+      }
       const data = (event.data ?? {}) as Record<string, unknown>;
+      // Whatever it says first tells that it began.
+      if (data.irori === 'preview-pong' || !answers.current.get(address)?.begun)
+        answers.current.set(address, { begun: true, missed: 0 });
       const here = address === current.current.shown;
       // A page's script can post any of these itself. What a press asks for carries the
       // proof that only irori's script in the page holds.
       const pressed = !!proof.current && data.proof === proof.current;
-      if (data.irori === 'preview-size' && typeof data.height === 'number') {
-        heights.current.set(address, data.height);
-        if (here) setHeight(data.height);
+      if (data.irori === 'preview-size' && Number.isFinite(data.height)) {
+        const height = data.height as number;
+        heights.current.set(address, height);
+        if (here) setHeight(height);
       } else if (data.irori === 'preview-title' && typeof data.title === 'string')
         onTitle?.(data.title.slice(0, 200));
       else if (!here) return;
@@ -228,6 +265,26 @@ export function HtmlFrame({
     window.addEventListener('message', message);
     return () => window.removeEventListener('message', message);
   }, [scopeId, opener, onOpen, onTitle, onError, onLeaveFull]);
+
+  useEffect(() => {
+    const frame = shown && frames.current.get(shown);
+    return frame ? watchPage(frame, () => stopping.current()) : undefined;
+  }, [shown]);
+
+  // A page that never comes to rest would keep a processor busy, unseen in a card.
+  useEffect(() => {
+    // irori's script, which answers, is not in one written as XML.
+    if (!shown || /\.xhtml$/i.test(path)) return;
+    const timer = setInterval(() => {
+      for (const [address, frame] of frames.current) {
+        const answer = answers.current.get(address) ?? { begun: false, missed: 0 };
+        answers.current.set(address, answer);
+        if (answer.missed++ >= (answer.begun ? unanswered : notBegun)) return stopping.current();
+        frame.contentWindow?.postMessage({ irori: 'preview-ping' }, '*');
+      }
+    }, askEvery);
+    return () => clearInterval(timer);
+  }, [shown, next, path]);
 
   // Over the window in the top layer, without moving the frame, which would load it again.
   useEffect(() => {
@@ -289,7 +346,8 @@ export function HtmlFrame({
             <iframe
               key={address}
               ref={(frame) => {
-                if (frame) frames.current.set(address, frame);
+                if (!frame) return;
+                frames.current.set(address, frame);
                 return () => void frames.current.delete(address);
               }}
               className={address === next ? 'behind' : undefined}
@@ -304,7 +362,18 @@ export function HtmlFrame({
             />
           ),
       )}
-      {!shown && (
+      {stopped && (
+        <span className="html-frame-quiet">
+          <Button
+            variant="secondary"
+            label={t('もう一度表示', 'Show again')}
+            title={t('ページを停止しました', 'The page was stopped')}
+            icon={<Icon name="refresh" size={14} />}
+            onClick={reload}
+          />
+        </span>
+      )}
+      {!shown && !stopped && (
         <span className="html-frame-quiet" title={failure || undefined}>
           <Icon name="file" size={14} />
           {baseName(path)}

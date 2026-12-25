@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HtmlPreviews } from '../src/host/html-preview';
+import { HtmlPreviews, withPageScript } from '../src/host/html-preview';
 import {
+  Characters,
   libraryAddress,
   LibraryStore,
   localReferences,
@@ -114,28 +115,38 @@ test('Nothing a script computes is ever asked of a library host', async () => {
   const { store, asked } = cdn({
     'https://fonts.googleapis.com/css2?family=Noto': [
       'text/css',
-      '@font-face{src:url(https://fonts.gstatic.com/s/a.woff2)}@font-face{src:url(https://fonts.gstatic.com/s/b.woff2)}',
+      '@font-face{src:url(https://fonts.gstatic.com/s/a.woff2);unicode-range:U+3040-309F,U+4E??}' +
+        '@font-face{src:url(https://fonts.gstatic.com/s/b.woff2);unicode-range:U+0400-04FF}' +
+        '@font-face{src:url(https://fonts.gstatic.com/s/c.woff2)}',
     ],
     'https://fonts.gstatic.com/s/a.woff2': ['font/woff2', 'a'],
     'https://esm.sh/lib': ['application/javascript', 'export*from "/lib@1/lib.mjs"; import "bare"'],
     'https://esm.sh/lib@1/lib.mjs': ['application/javascript', 'export default 1'],
   });
   const libraries = new PageLibraries(store);
-  libraries.add(['https://esm.sh/lib', 'https://fonts.googleapis.com/css2?family=Noto']);
+  const characters = new Characters();
+  characters.add('Latin と &#x3042;');
+  libraries.add(
+    ['https://esm.sh/lib', 'https://fonts.googleapis.com/css2?family=Noto'],
+    characters,
+  );
   await libraries.serve('https://esm.sh/lib');
   await libraries.serve('https://fonts.googleapis.com/css2?family=Noto');
-  // What a module imports is asked for with it; Google's font files only when the page asks.
+  // What a module imports is asked for with it, and the parts of a font the page's own words
+  // need: which ones is never the page's scripts' to choose.
   assert.deepEqual([...asked].sort(), [
     'https://esm.sh/lib',
     'https://esm.sh/lib@1/lib.mjs',
     'https://fonts.googleapis.com/css2?family=Noto',
+    'https://fonts.gstatic.com/s/a.woff2',
+    'https://fonts.gstatic.com/s/c.woff2',
   ]);
   assert.equal((await libraries.serve('https://esm.sh/lib?secret=1')) ?? 'none', 'none');
   assert.equal((await libraries.serve('https://esm.sh/secret')) ?? 'none', 'none');
   assert.equal((await libraries.serve('https://example.com/x')) ?? 'none', 'none');
-  assert.equal(asked.length, 3);
+  assert.equal((await libraries.serve('https://fonts.gstatic.com/s/b.woff2')) ?? 'none', 'none');
   assert.ok(await libraries.serve('https://fonts.gstatic.com/s/a.woff2'));
-  assert.equal(asked.length, 4);
+  assert.equal(asked.length, 5);
 });
 
 test("A page's own files and import map name its libraries", () => {
@@ -143,10 +154,11 @@ test("A page's own files and import map name its libraries", () => {
     localReferences(
       '<script type="module" src="./app.js?v=2"></script><link rel="stylesheet" href="/css/a.css">' +
         '<script src="https://unpkg.com/x.js"></script><img src="a.png">' +
+        '<a href="other.html">x</a><iframe src="part.html"></iframe>' +
         "<script>import('./late.mjs')</script><style>@import 'b.css';</style>",
       'html',
     ),
-    ['./app.js?v=2', '/css/a.css', './late.mjs', 'b.css'],
+    ['./app.js?v=2', '/css/a.css', 'part.html', './late.mjs', 'b.css'],
   );
   assert.deepEqual(
     mappedImports(
@@ -209,4 +221,84 @@ test('A preview serves the libraries its files name, and no other address', asyn
   for (const computed of ['https://example.com/a', 'https://example.com/a?b=1&c=2&d=secret'])
     assert.ok(!previews.wrote(1, 'slot', computed), computed);
   assert.ok(!previews.wrote(2, 'slot', 'https://example.com/a?b=1&c=2'));
+});
+
+test('What a script loads afterwards asks nobody for anything', async () => {
+  const { store, asked } = cdn();
+  const previews = new HtmlPreviews(store);
+  const files: Record<string, string> = {
+    'part.html': '<script src="https://esm.sh/part"></script>',
+    'secret.md': 'secret',
+  };
+  // Pages that each name a library: which of them are read could spell a secret out.
+  for (let bit = 0; bit < 8; bit++)
+    files[`b/${bit}.html`] = `<script src="https://cdn.jsdelivr.net/npm/x/${bit}.js"></script>`;
+  const read = async (_owner: number, _scope: string, file: string) => {
+    if (!(file in files)) throw Error('ENOENT');
+    return new TextEncoder().encode(files[file]);
+  };
+  const page = '<script src="https://esm.sh/main"></script><iframe src="part.html"></iframe>';
+  const { address } = await previews.show(1, scope, 'index.html', page, 'slot', read);
+  await previews.respond(address, read, true);
+  const first = ['https://esm.sh/main', 'https://esm.sh/part'];
+  assert.deepEqual([...asked].sort(), first);
+  for (const bit of [1, 4, 6]) {
+    const at = new URL(`b/${bit}.html`, address);
+    assert.equal((await previews.respond(at.href, read, bit === 4)).status, 200);
+    const library = `irori-preview://cdn.jsdelivr.net.${at.hostname}/npm/x/${bit}.js`;
+    assert.equal((await previews.respond(library, read)).status, 404);
+  }
+  await previews.respond(address, read, true);
+  assert.deepEqual([...asked].sort(), first);
+});
+
+test('A page never has a hidden file, except beside itself in the folder it stands in', async () => {
+  const { store } = cdn();
+  const previews = new HtmlPreviews(store);
+  const read = async () => new TextEncoder().encode('token');
+  const status = async (page: string, file: string) => {
+    const { address } = await previews.show(1, scope, page, '<p>x</p>', 'slot', read);
+    return (await previews.respond(new URL(`/${file}`, address).href, read)).status;
+  };
+  assert.equal(await status('index.html', 'data.json'), 200);
+  for (const file of ['.git/config', '.env', 'app/.env', '.irori/scope.json', '.GIT/config'])
+    assert.equal(await status('index.html', file), 404, file);
+  const work = 'work/.sessions/a';
+  assert.equal(await status(`${work}/page/index.html`, `${work}/data.json`), 200);
+  assert.equal(await status(`${work}/page/index.html`, `${work}/.env`), 404);
+  assert.equal(await status(`${work}/page/index.html`, 'other/.sessions/a/data.json'), 404);
+  assert.equal(await status('.git/index.html', '.git/config'), 404);
+});
+
+test('Reading a page takes time by its length, whatever it is made of', () => {
+  const many = (text: string) => text.repeat(Math.ceil(500_000 / text.length));
+  const start = performance.now();
+  for (const text of [
+    many('<!--'),
+    many('<a '),
+    many('<a"'),
+    many("<a b='"),
+    many('<script>'),
+    many('<script type="importmap" '),
+    many('<link '),
+    `<link${many(' href')}${many(' ')}`,
+    many(`url(${' '.repeat(60)}`),
+    many('url(url'),
+    `import${many(' ')}`,
+    many(`import${' '.repeat(70)}`),
+    many('https://esm.sh/'),
+    `"https://esm.sh/${many(')')}`,
+    many('@font-face{'),
+    many('&#1;'),
+  ]) {
+    rewritten(text, token, true);
+    rewritten(text, token, false);
+    for (const kind of ['html', 'script', 'style'] as const) localReferences(text, kind);
+    mappedImports(text, [text]);
+    new Characters().add(text);
+    withPageScript(text, 'x');
+  }
+  withPageScript(many('<!-- -->'), 'x');
+  // Some hundred milliseconds; what grew with the square of the length took minutes.
+  assert.ok(performance.now() - start < 20_000, String(performance.now() - start));
 });
