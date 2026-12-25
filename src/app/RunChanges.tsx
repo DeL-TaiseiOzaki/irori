@@ -6,6 +6,7 @@ import type { RunChange } from '../domain/run-changes';
 import { htmlPreviewPattern, imageMimeType } from '../domain/viewers';
 import { IconButton } from './controls';
 import { Icon } from './Icon';
+import { fileIcon } from './PageMark';
 import { PathBase, PathOpenerContext, usePathTarget } from './path-links';
 import { ReplyImage } from './reply/ReplyImage';
 import { ReplyPage } from './reply/ReplyPage';
@@ -122,7 +123,7 @@ function Row({
         disabled={!press}
         onClick={press}
       >
-        <Icon name={imageMimeType(change.path) ? 'image' : 'file'} size={14} />
+        <Icon name={fileIcon(change.path)} size={14} />
         <span className="run-change-name">{name}</span>
         {vault && <small>{vault}</small>}
         <span className="sr-only">{what}</span>

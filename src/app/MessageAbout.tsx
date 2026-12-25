@@ -2,8 +2,8 @@ import { useContext } from 'react';
 import type { AboutFile } from '../domain/conversation';
 import { t } from '../domain/i18n';
 import { baseName } from '../domain/paths';
-import { imageMimeType } from '../domain/viewers';
 import { Icon } from './Icon';
+import { fileIcon } from './PageMark';
 import { PathBase, PathOpenerContext } from './path-links';
 import { useLanguage } from './useLanguage';
 import './message-about.css';
@@ -26,7 +26,7 @@ export function MessageAbout({ about }: { about: AboutFile[] }) {
               disabled={!opener?.roots.some((root) => root.scopeId === file.scopeId)}
               onClick={() => opener!.open(file)}
             >
-              <Icon name={imageMimeType(file.path) ? 'image' : 'file'} size={12} />
+              <Icon name={fileIcon(file.path)} size={12} />
               <span>{baseName(file.path)}</span>
             </button>
           </li>

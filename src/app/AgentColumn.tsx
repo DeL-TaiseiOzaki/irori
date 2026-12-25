@@ -46,6 +46,7 @@ import {
 import { agentAccessLabel, agentAccessOptions, conversationAccess } from '../domain/agent-access';
 import { conversationRun } from '../domain/agent-effort';
 import { retirementNotice, type SkillProblem, type SkillSummary } from '../domain/skills';
+import { htmlPreviewPattern } from '../domain/viewers';
 import { t } from '../domain/i18n';
 import { kindName } from '../domain/layers';
 import { baseName } from '../domain/paths';
@@ -1477,7 +1478,13 @@ export function AgentColumn({
               <span className="context-chip">
                 <Icon
                   name={
-                    docLayer === 'contents' ? 'cloud' : docLayer === 'schema' ? 'schema' : 'book'
+                    htmlPreviewPattern.test(doc!.path)
+                      ? 'web'
+                      : docLayer === 'contents'
+                        ? 'cloud'
+                        : docLayer === 'schema'
+                          ? 'schema'
+                          : 'book'
                   }
                   size={13}
                   className={`layer-icon ${docLayer ?? ''}`}

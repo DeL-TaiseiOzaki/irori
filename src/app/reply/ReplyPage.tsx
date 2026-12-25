@@ -28,7 +28,7 @@ function Card({
     <span className="reply-page">
       {children}
       <button type="button" className="reply-page-open" title={title} onClick={onPress}>
-        <Icon name="file" size={14} />
+        <Icon name="web" size={14} />
         <span>{name}</span>
       </button>
     </span>
