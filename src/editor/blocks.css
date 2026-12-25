@@ -274,3 +274,16 @@
 .math-box-preview .katex-display {
   margin: 0;
 }
+
+/* `==marked==` words, on the yellow of a highlighter in either theme. */
+.document-editor .milkdown mark {
+  border-radius: 2px;
+  background: var(--hue-yellow);
+  color: inherit;
+}
+@media (forced-colors: active) {
+  .document-editor .milkdown mark {
+    background: Mark;
+    color: MarkText;
+  }
+}

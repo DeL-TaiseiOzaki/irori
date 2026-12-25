@@ -12,7 +12,13 @@ import { placeholder } from '@milkdown/crepe/feature/placeholder';
 import { table } from '@milkdown/crepe/feature/table';
 import { toolbar as toolbarFeature } from '@milkdown/crepe/feature/toolbar';
 import { languages } from '@codemirror/language-data';
-import { serializerCtx, editorViewCtx, parserCtx, remarkCtx } from '@milkdown/kit/core';
+import {
+  serializerCtx,
+  editorViewCtx,
+  parserCtx,
+  remarkCtx,
+  commandsCtx,
+} from '@milkdown/kit/core';
 import { Plugin, PluginKey, Selection, TextSelection } from '@milkdown/kit/prose/state';
 import { Decoration, DecorationSet, type EditorView as RichView } from '@milkdown/kit/prose/view';
 import {
@@ -35,6 +41,7 @@ import { folding, unfoldAt } from './folding';
 import { callouts } from './callouts';
 import { toggle } from './toggle';
 import { math } from './math';
+import { highlight, highlightSchema, toggleHighlight } from './highlight';
 import { noteWriting } from './fidelity';
 import { bringsBack, noHistory, takeSource } from './take-source';
 import { asVersion, takeVersion } from './take-version';
@@ -52,6 +59,8 @@ import { emojiSuggestions } from './emoji-suggest';
 type MermaidApply = Parameters<typeof mermaidPreview>[1];
 
 /** Lucide's message-square, as the note bar's comment button shows it. */
+const highlightIcon =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>';
 const commentIcon =
   '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/></svg>';
 import type { NoteAuthorship } from '../domain/knowledge';
@@ -908,6 +917,22 @@ export function Editor({
         ...chrome.toolbar,
         // A comment starts where the passage is selected, beside bold and links.
         buildToolbar: (builder) => {
+          builder.getGroup('formatting').addItem('highlight', {
+            icon: highlightIcon,
+            label: t('ハイライト', 'Highlight'),
+            ariaKeyshortcuts: navigator.platform.startsWith('Mac')
+              ? 'Meta+Shift+H'
+              : 'Control+Shift+H',
+            active: (ctx) => {
+              const { state } = ctx.get(editorViewCtx);
+              const { from, to, $from, empty } = state.selection;
+              const mark = highlightSchema.type(ctx);
+              return empty
+                ? !!mark.isInSet(state.storedMarks ?? $from.marks())
+                : state.doc.rangeHasMark(from, to, mark);
+            },
+            onRun: (ctx) => ctx.get(commandsCtx).call(toggleHighlight.key),
+          });
           if (!commenting.current) return;
           builder.addGroup('irori', t('コメント', 'Comment')).addItem('comment', {
             icon: commentIcon,
@@ -1033,6 +1058,7 @@ export function Editor({
       .use(callouts)
       .use(toggle)
       .use(math)
+      .use(highlight)
       .use(pieceTyping)
       .use($prose(ownUndo))
       .use(lineBreak)

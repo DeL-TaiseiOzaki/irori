@@ -43,6 +43,7 @@ import {
   type WrittenStyle,
 } from './as-written';
 import { writingStyle } from './pieces';
+import { highlightSchema } from './highlight';
 import { pieceText } from './preservation';
 import { Unchanged, childrenOf, openedBlocks, writeBlocks } from './unchanged';
 import {
@@ -55,6 +56,7 @@ import {
   writeRoot,
   writeText,
   writeToggle,
+  writeHighlight,
 } from './writing';
 
 /*
@@ -364,6 +366,10 @@ const strikethroughNesting = strikethroughSchema.extendSchema(
   (previous) => (ctx) => keepsNesting(previous(ctx), 'delete'),
 );
 
+const highlightNesting = highlightSchema.extendSchema(
+  (previous) => (ctx) => keepsNesting(previous(ctx), 'highlight'),
+);
+
 /**
  * A table cell without an alignment stays without one. Milkdown read every pasted
  * cell as left-aligned and wrote `text-align: left` on every cell it copied, so a
@@ -478,6 +484,7 @@ export function noteWriting(text: string, failed: (error: unknown) => void) {
           root: writeRoot(parse),
           iroriInline: writePiece,
           iroriToggle: writeToggle,
+          highlight: writeHighlight,
           bareUrl: writeBareUrl(parse),
         });
         followStyle();
@@ -500,6 +507,7 @@ export function noteWriting(text: string, failed: (error: unknown) => void) {
       emphasisNesting,
       strongNesting,
       strikethroughNesting,
+      highlightNesting,
       tableCellAlignment,
       tableHeaderAlignment,
       capture,
