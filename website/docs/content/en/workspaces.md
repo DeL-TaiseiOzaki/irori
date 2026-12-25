@@ -50,6 +50,14 @@ Right-click a tab for **Duplicate tab**, **Move tab to new window**, **Close tab
 
 Let go on the title bar of another irori window, where its tabs are, and the tab joins that window's tabs. While it is over them, its name shows where it will go. A window's only tab can be dragged too: moved onto another window's tabs, its window closes; let go anywhere else, nothing happens. Press Escape while dragging to put the tab back; letting go then does nothing.
 
+## Change the order of the columns
+
+Put the files, the page, the web pages, each agent column and the session board in any order. Drag a column by the grip that appears at its top edge under the pointer, or by an empty part of its bar. A line shows where it will go. Press Esc to put it back.
+
+Click the grip, or focus it and press Enter, for **Move left**, **Move right** and **Reset the column order**. An unsent instruction, a running conversation, your place in a note and an open web page all stay as they are.
+
+The order is kept once for this device and shared by every vault and window. irori mode follows it too, with its agent columns together on one side of the main part.
+
 ## Vaults side by side in lanes
 
 Open up to three vaults from the same workspace side by side. Choose **Open a vault beside** at the top of the vault panel to add a lane on the right, or drag a vault from the rail onto the left or right half of a lane.

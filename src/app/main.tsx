@@ -99,6 +99,7 @@ import {
   applyText,
   applyTheme,
   chooseAgentAccess,
+  chooseColumnOrder,
   chooseEditorAssistance,
   chooseVaultAgent,
   chooseVaultModels,
@@ -116,17 +117,25 @@ import {
   loadDeviceSettings,
   watchDeviceSettings,
   watchSystemTheme,
+  useColumnOrder,
 } from './device-settings';
 import { useLanguage } from './useLanguage';
 import { useChoice } from './useChoice';
-import { usePanelLayout, usePanelReset } from './usePanelLayout';
+import { usePanelLayout } from './usePanelLayout';
+import { useColumnRow, type RowColumn } from './useColumnRow';
+import {
+  agentPane,
+  ColumnDrag,
+  ColumnGrip,
+  columnHandles,
+  ColumnPane,
+  type ColumnMoves,
+} from './columns';
 import { baseName, parentPath } from '../domain/paths';
 import { t } from '../domain/i18n';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
 import {
   Group as PaneGroup,
-  type Layout,
-  type LayoutChangedMeta,
   Panel as Pane,
   Separator as PaneSeparator,
   usePanelRef,
@@ -263,6 +272,14 @@ import { LaneHeader } from './LaneHeader';
 import { LaneTerminal } from './LaneTerminal';
 import { OtherLane } from './OtherLane';
 import {
+  forgetColumn,
+  orderColumns,
+  placeBeside,
+  placeColumn,
+  renameColumn,
+  type ColumnKey,
+} from '../domain/columns';
+import {
   addLane,
   closeLane,
   firstParts,
@@ -344,6 +361,13 @@ const yourColumnLimit = 4;
 /** The session board's width beside the agents' columns, and the least it takes (ADR 069). */
 const boardWidth = 212;
 const boardMinimum = 176;
+const boardMaximum = 360;
+/** The least room of an agent column and of the web pages in a vault's screen (ADR 102). */
+const agentMinimum = 280;
+const webMinimum = 320;
+/** Where a column stands (ADR 102): irori mode's first is placed as a vault's first is. */
+const placeKey = (columnId: string): ColumnKey =>
+  columnId === yourFirst ? 'main' : columnId.replace(/^you-/, '');
 const isYourColumn = (columnId: string) =>
   columnId === yourFirst || columnId.startsWith(`${yourFirst}-`);
 /** A column's number: 1 for the first, the dock's or irori mode's. */
@@ -736,11 +760,9 @@ function App() {
   const [gitReview, setGitReview] = useState(false);
   const [gitBusy, setGitBusy] = useState(false);
   const [gitDetailTarget, setGitDetailTarget] = useState<HTMLDivElement | null>(null);
-  // What the stage shows: the note, the brain's home, its graph, its materials, a Schema
-  // setting or the window's web pages (ADR 100).
-  const [view, setView] = useState<'note' | 'home' | 'graph' | 'records' | 'schema' | 'web'>(
-    'note',
-  );
+  // What the stage shows: the note, the brain's home, its graph, its materials or a Schema
+  // setting.
+  const [view, setView] = useState<'note' | 'home' | 'graph' | 'records' | 'schema'>('note');
   const [schemaTarget, setSchemaTarget] = useState<SchemaTarget & { scopeId: string }>();
   const [searchOpen, setSearchOpen] = useState(false);
   // The palette opened from the Overview searches every brain.
@@ -1345,6 +1367,7 @@ function App() {
     const used = yourColumns.map((column) => columnNumber(column.id));
     const id = `${yourFirst}-${Math.max(1, ...used) + 1}`;
     const at = yourColumns.findIndex((column) => column.id === after.id);
+    forgetPlace(placeKey(id));
     setYourColumnSets((all) => ({
       ...all,
       [workspace.id]: [
@@ -1369,6 +1392,7 @@ function App() {
     }
     const next = others[0];
     if (!next) return hideYourAgents();
+    takePlace(placeKey(next.id));
     if (yourKey) {
       const from = slot(next.id, yourKey);
       setShown(({ [from]: moved, [yourKey]: _, ...rest }) =>
@@ -1677,7 +1701,7 @@ function App() {
   /** An explicit destination in the tree also opens a folded page. */
   function showPage(next: typeof view) {
     setView(next);
-    stagePanel.current?.expand();
+    uncoverPage();
   }
   /** Loads a document the person chose to open, and shows it on the stage. */
   function show(next: Document, navigation?: Navigation, column?: string) {
@@ -2690,81 +2714,119 @@ function App() {
   // written under one name and looked for under another.
   const windowItems = useWindowItems();
   const boardShown = windowItems.sessions && !!workspace;
-  const islandElement = useRef<HTMLDivElement>(null);
+  // The window's web pages stand in a column of the vault's screen (ADR 100, 102).
+  const [webOpen, setWebOpen] = useState(false);
   const [stageHidden, setStageHidden] = useState(false);
   const [filesLayout, setFilesLayout] = useState<'normal' | 'auto-folded' | 'reopened'>('normal');
   const filesRequested = filesLayout === 'reopened';
-  const restoreNormalLayout = useRef(false);
-  const normalLayouts = useRef(new Map<string, Layout>());
   const filesMin = 220;
-  const dockMin = 300 + (boardShown ? boardMinimum : 0);
-  // Reserve room for the active page after the rail, handles and visible side panes.
-  // A second stage column also needs its minimum of 200 px beside the active one.
-  const readingBudget = 480 + (stageSet.columns.length - 1) * 200 + filesMin + dockMin + 2;
-  const readingBesideDock = !startup && level === 'brain' && view === 'note' && !!doc && panel;
+  const stageMin = filesRequested || lanes.length > 1 ? 200 : 360;
+  // What stands beside the page at the least: the agents with their board, and the web pages.
+  const besideMin =
+    (panel ? 300 + (boardShown ? boardMinimum : 0) : 0) + (webOpen ? webMinimum : 0);
+  // Every column's least width with its handles: under that they would all be squeezed.
+  const agentsMin = columns.length * agentMinimum + (boardShown ? boardMinimum : 0);
+  const rowMin =
+    filesMin + stageMin + (webOpen ? webMinimum : 0) + (panel ? agentsMin : 0) + columns.length + 3;
+  // A note is read at 480 px or more after the rail, handles and visible side panes. A second
+  // stage column also needs its minimum of 200 px beside the active one.
+  const readingMin = 480 + (stageSet.columns.length - 1) * 200 + filesMin + besideMin + 2;
+  const reading = view === 'note' && !!doc;
+  // Without this much the tree folds away while anything stands beside the page.
+  const treeBudget = reading ? Math.max(readingMin, rowMin) : rowMin;
+  const besidePage = !startup && level === 'brain' && (panel || webOpen);
+  // A distinct ID keeps the automatic fold out of the widths the person chose.
+  // Registered panels change configuration without unmounting the tree or agent.
+  const autoFoldFiles = filesLayout === 'auto-folded' && besidePage;
+  const filesPaneId = autoFoldFiles ? 'brain-compact' : 'brain';
+  // The vault screen's columns in the person's order (ADR 102): every one of them, an agent
+  // too, stands anywhere.
+  const columnOrder = useColumnOrder();
+  const rowColumns = useMemo(() => {
+    const agents = panel ? columns.map((column) => column.id) : [];
+    const usual = [
+      'files',
+      'page',
+      ...(webOpen ? ['web'] : []),
+      ...agents,
+      ...(panel && boardShown ? ['sessions'] : []),
+    ];
+    return { usual, placed: orderColumns(usual, columnOrder) };
+  }, [columns, panel, boardShown, webOpen, columnOrder]);
+  const placeOf = (key: ColumnKey) => rowColumns.placed.indexOf(key);
+  const row = useColumnRow({
+    storage: 'react-resizable-panels:irori-islands',
+    beside: panel,
+    compact: autoFoldFiles,
+    columns: rowColumns.placed.map((key): RowColumn => {
+      if (key === 'files')
+        return { key, id: filesPaneId, min: autoFoldFiles ? 0 : filesMin, max: 480, width: 280 };
+      if (key === 'page') return { key, id: 'stage', min: stageMin, width: stageMin };
+      if (key === 'web') return { key, id: 'web', min: webMinimum, width: 'half' };
+      if (key === 'sessions')
+        return { key, id: key, min: boardMinimum, max: boardMaximum, width: boardWidth };
+      return { key, id: agentPane(key), min: agentMinimum, width: key === 'main' ? 352 : 340 };
+    }),
+  });
+  const islandElement = row.group.elementRef;
   useEffect(() => {
     const group = islandElement.current;
-    if (!readingBesideDock || !group) {
+    if (!besidePage || !group) {
       setFilesLayout('normal');
       return;
     }
     const observer = new ResizeObserver(([entry]) => {
       const width = entry.contentRect.width;
       if (!width) return;
-      if (width >= readingBudget) {
+      if (width >= treeBudget) {
         setFilesLayout('normal');
-      } else if (!stageHidden && !filesRequested) {
-        restoreNormalLayout.current = true;
+      } else if (stageHidden) {
+        // The page put away leaves its room to the tree; one the person opened stays theirs.
+        if (width >= rowMin - stageMin)
+          setFilesLayout((now) => (now === 'auto-folded' ? 'normal' : now));
+      } else if (!filesRequested) {
         setFilesLayout('auto-folded');
       }
     });
     observer.observe(group);
     return () => observer.disconnect();
-  }, [readingBesideDock, readingBudget, stageHidden, filesRequested]);
-  // A distinct ID keeps the zero-width automatic fold out of the normal layout.
-  // Registered panels change configuration without unmounting the tree or agent.
-  const autoFoldFiles = filesLayout === 'auto-folded' && readingBesideDock;
-  const filesPaneId = autoFoldFiles ? 'brain-compact' : 'brain';
-  const islandPanes = useMemo(
-    () => [filesPaneId, 'stage', ...(panel ? ['assistant'] : [])],
-    [filesPaneId, panel],
-  );
-  const islandLayout = usePanelLayout(
-    'irori-islands',
-    islandPanes,
-    {
-      [filesPaneId]: autoFoldFiles ? 0 : 280,
-      assistant: autoFoldFiles ? dockMin : 352 + (boardShown ? boardWidth : 0),
-    },
-    islandElement,
-  );
-  // The dock's columns keep their widths per set of columns.
-  // The session board stands first in the dock and in irori mode, when shown (ADR 069).
-  const dockPanes = useMemo(
-    () => [...columns.map((column) => column.id), ...(boardShown ? ['sessions'] : [])],
-    [columns, boardShown],
-  );
-  const dockLayout = usePanelLayout('irori-dock', dockPanes, { sessions: boardWidth });
-  // The stage's columns too (ADR 052).
+  }, [besidePage, treeBudget, rowMin, stageMin, stageHidden, filesRequested]);
+  // The stage's own columns keep their widths per set of columns (ADR 052).
   const stagePanes = useMemo(() => stageSet.columns.map((column) => column.id), [stageSet.columns]);
   const stageLayout = usePanelLayout('irori-stage-columns', stagePanes);
   const yourPanes = useMemo(
     () => [...yourColumns.map((column) => column.id), ...(boardShown ? ['sessions'] : [])],
     [yourColumns, boardShown],
   );
-  const yourLayout = usePanelLayout('irori-your-columns', yourPanes, { sessions: boardWidth });
-  // The stage folds away beside the dock, so only the agents show (ADR 021).
-  const stagePanel = usePanelRef();
-  const dockPanel = usePanelRef();
-  // The vault panel folds to nothing beside the rail and comes back as wide as it was.
-  const brainPanel = usePanelRef();
+  // irori mode follows the same order (ADR 102): its main part stands as a vault's page does,
+  // on one side of the agents, and its columns as a vault's.
+  const yourRow = useMemo(() => {
+    const usual = island === 'you' ? yourPanes.map(placeKey) : ['main'];
+    const agents = orderColumns(usual, columnOrder);
+    const agentsFirst = orderColumns(['page', 'main'], columnOrder)[0] === 'main';
+    const main = yourMainHidden ? [] : ['page'];
+    return {
+      agents,
+      agentsFirst,
+      shown: agentsFirst ? [...agents, ...main] : [...main, ...agents],
+      usual: !agentsFirst && agents.join() === usual.join(),
+    };
+  }, [yourPanes, island, columnOrder, yourMainHidden]);
+  const yourLayout = usePanelLayout(
+    'irori-your-columns',
+    yourPanes,
+    { sessions: boardWidth },
+    undefined,
+    useMemo(
+      () =>
+        [...yourPanes].sort(
+          (a, b) => yourRow.agents.indexOf(placeKey(a)) - yourRow.agents.indexOf(placeKey(b)),
+        ),
+      [yourPanes, yourRow],
+    ),
+  );
+  // The vault panel folds to nothing and comes back as wide as it was.
   const [brainHidden, setBrainHidden] = useState(false);
-  // A fold from the rail or the keyboard is remembered as a dragged one is.
-  const islandGroup = islandLayout.groupRef;
-  usePanelReset(() => {
-    normalLayouts.current.clear();
-    restoreNormalLayout.current = false;
-  });
   // A run, a send, queued work or a connection holds what changes the brain on show.
   // Your AI's run holds the brains handed to it as a brain's own run holds it.
   const heldHere = !!active && heldByYou(active.scopeId);
@@ -2849,19 +2911,8 @@ function App() {
       }),
     );
   }
-  // The board coming or going while the dock is open widens or narrows it by as much.
-  const boardBefore = useRef(boardShown);
-  useEffect(() => {
-    const before = boardBefore.current;
-    boardBefore.current = boardShown;
-    const width = dockPanel.current?.getSize().inPixels;
-    if (before === boardShown || !width) return;
-    dockPanel.current?.resize(width + (boardShown ? boardWidth : -boardWidth));
-  }, [boardShown]);
   function closeDock() {
-    stagePanel.current?.expand();
     setPanel(false);
-    setStageHidden(false);
   }
   /** Puts the session board on the window or takes it off, as its window item does. */
   function showBoard(on: boolean) {
@@ -2871,51 +2922,40 @@ function App() {
     if (panel) closeDock();
     else openDock();
   }
-  function toggleStage() {
-    const pane = stagePanel.current;
-    if (!pane) return;
-    if (pane.isCollapsed()) pane.expand();
-    else
-      void save().then((saved) => {
-        if (saved) pane.collapse();
-      });
+  /** Whether the web pages fit beside the page, once a tree that may fold away has. */
+  function webFits() {
+    const width = islandElement.current?.clientWidth ?? 0;
+    const files = brainHidden || !filesRequested ? 0 : filesMin;
+    return width >= files + stageMin + webMinimum + (panel ? agentsMin : 0);
   }
-  // The group can clamp the normal layout during a window resize before the
-  // compact configuration registers. Keep its last wide proportions in memory.
-  function onIslandLayoutChanged(layout: Layout, meta: LayoutChangedMeta) {
-    islandLayout.onLayoutChanged(layout, meta);
-    if (
-      'brain' in layout &&
-      (meta.isUserInteraction ||
-        (!restoreNormalLayout.current &&
-          (islandElement.current?.clientWidth ?? 0) >= readingBudget))
-    ) {
-      normalLayouts.current.set(Object.keys(layout).sort().join(','), layout);
+  // The web pages took the page's place, and give it back when they close.
+  const webCovers = useRef(false);
+  /** Brings the page back; where both do not fit, the web pages give it their place. */
+  function uncoverPage() {
+    webCovers.current = false;
+    if (stageHidden && webOpen && !webFits()) setWebOpen(false);
+    row.fold({ page: false });
+  }
+  /** Folds the page away beside what else is open, once what is written on it is saved. */
+  function coverPage() {
+    void save().then((saved) => {
+      if (saved) row.fold({ page: true });
+    });
+  }
+  function toggleStage() {
+    if (stageHidden) uncoverPage();
+    else coverPage();
+  }
+  /** The web pages stand beside the page, or in its place where both do not fit. */
+  function toggleWeb() {
+    setWebOpen(!webOpen);
+    if (webOpen) {
+      if (webCovers.current) uncoverPage();
+    } else if (!stageHidden && !webFits()) {
+      webCovers.current = true;
+      coverPage();
     }
   }
-  useEffect(() => {
-    if (autoFoldFiles || !restoreNormalLayout.current) return;
-    let frame = requestAnimationFrame(function restore() {
-      const group = islandGroup.current;
-      if (!islandElement.current || !group) return;
-      // Panel constraints register in the group's own resize observer.
-      const current = group.getLayout();
-      if (!('brain' in current)) {
-        frame = requestAnimationFrame(restore);
-        return;
-      }
-      const previous =
-        normalLayouts.current.get(Object.keys(current).sort().join(',')) ??
-        islandLayout.defaultLayout;
-      if (previous) group.setLayout(previous);
-      if (filesRequested || !previous) {
-        const tree = brainPanel.current;
-        if (tree?.isCollapsed()) tree.resize(filesMin);
-      }
-      restoreNormalLayout.current = false;
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [autoFoldFiles, filesRequested, islandPanes]);
   // The focus moving between lanes keeps what each lane showed (ADR 089 D2): the lane
   // left keeps the window's folds, and the lane coming into focus gets its own back.
   const focusedBefore = useRef<string>(undefined);
@@ -2934,87 +2974,44 @@ function App() {
     }
     applyLaneParts(coming);
   }, [active?.scopeId]);
-  /**
-   * Gives the focused lane's islands the parts it showed. The whole layout is set at
-   * once: folding the tree beside a folded page has nowhere to put its width, so a
-   * pane's own collapse would be refused. Waits for the dock's pane to register.
-   */
+  /** Gives the focused lane's columns the folds it showed. */
   function applyLaneParts(parts: LaneParts) {
-    // A visible tree, or closing the dock, replaces the compact pane. Wait
-    // for the new pane identifier before restoring the lane's layout.
-    const pane = parts.files || !parts.agents ? 'brain' : filesPaneId;
     if (parts.files && autoFoldFiles && parts.agents) setFilesLayout('reopened');
-    let tries = 30;
-    requestAnimationFrame(function apply() {
-      const group = islandGroup.current;
-      const width = islandElement.current?.clientWidth ?? 0;
-      const layout = group?.getLayout();
-      const ready = layout && pane in layout && parts.agents === 'assistant' in layout;
-      if (!group || !width || !layout || !ready) {
-        if (--tries > 0) requestAnimationFrame(apply);
-        return;
-      }
-      const percent = (px: number) => (px / width) * 100;
-      const total = Object.values(layout).reduce((sum, size) => sum + size, 0);
-      const tree = parts.files ? layout[pane] || percent(280) : 0;
-      const next: Layout = { [pane]: tree };
-      if ('assistant' in layout) {
-        const dock = parts.page
-          ? Math.min(layout.assistant, total - tree - percent(200))
-          : total - tree;
-        next.stage = total - tree - dock;
-        next.assistant = dock;
-      } else next.stage = total - tree;
-      group.setLayout(next);
-    });
+    row.fold({ files: !parts.files, page: !parts.page });
   }
   /** Folds the vault panel away, or brings it back. */
-  function toggleBrain() {
-    if (autoFoldFiles) {
-      setFilesLayout('reopened');
-      return;
-    }
-    const pane = brainPanel.current;
-    if (!pane) return;
-    if (pane.isCollapsed()) pane.expand();
-    else pane.collapse();
-    const layout = islandGroup.current?.getLayout();
-    if (layout) onIslandLayoutChanged(layout, { isUserInteraction: true });
+  function showBrain(on: boolean) {
+    if (on && autoFoldFiles) setFilesLayout('reopened');
+    row.fold({ files: !on });
   }
-  // The page folds only beside the agents: hiding it with the dock closed opens the dock.
-  const hideStageOnOpen = useRef(false);
-  useEffect(() => {
-    if (!panel || !hideStageOnOpen.current) return;
-    hideStageOnOpen.current = false;
-    requestAnimationFrame(toggleStage);
-  }, [panel]);
-  /** The lane header and keyboard both keep at least one of page and agents open. */
+  function toggleBrain() {
+    showBrain(brainHidden);
+  }
+  /** The lane header and keyboard both keep the page, the web pages or the agents open. */
   function togglePage() {
-    if (panel) return toggleStage();
+    if (stageHidden || panel || webOpen) return toggleStage();
     void save().then((saved) => {
       if (!saved) return;
-      hideStageOnOpen.current = true;
       openDock();
+      row.fold({ page: true });
     });
   }
   /**
-   * Adds a column beside `after`, showing the same agent: in the vault on show,
-   * widening the dock for it, or in a lane beside it (ADR 089).
+   * Adds a column beside `after`, showing the same agent: in the vault on show, taking
+   * its room from the page, or in a lane beside it (ADR 089).
    */
   function splitColumn(after: DockColumn, scopeId = active?.scopeId ?? '') {
     if (isYourColumn(after.id)) return splitYourColumn(after);
-    const here = scopeId === active?.scopeId;
     const used = (columnSets[scopeId] ?? firstColumns)
       .map((column) => Number(column.id))
       .filter(Number.isFinite);
     const id = String(Math.max(1, ...used) + 1);
     if (Number(id) > 64) return;
-    const width = dockPanel.current?.getSize().inPixels ?? 0;
+    forgetPlace(id);
     setColumns((all) => {
       const at = all.findIndex((column) => column.id === after.id);
       return [...all.slice(0, at + 1), { id, owner: after.owner }, ...all.slice(at + 1)];
     }, scopeId);
-    if (here) requestAnimationFrame(() => dockPanel.current?.resize(width + 340));
   }
   function closeColumn(column: DockColumn, scopeId = active?.scopeId ?? '') {
     if (isYourColumn(column.id)) return closeYourColumn(column);
@@ -3040,6 +3037,7 @@ function App() {
             ...all,
             [scopeId]: { ...(all[scopeId] ?? firstParts), agents: false, page: true },
           }));
+    takePlace(next.id);
     const ownerKey = ownerOf(next) === 'irori' ? yourKey : scopeId;
     if (ownerKey) {
       const from = slot(next.id, ownerKey);
@@ -3071,6 +3069,22 @@ function App() {
           .map((item) => (item.id === 'main' ? { ...item, owner: next.owner } : item)),
       scopeId,
     );
+  }
+  function keepOrder(order: ColumnKey[]) {
+    void chooseColumnOrder(order).catch(report);
+  }
+  /**
+   * A new agent column opens beside the one it came from, whatever place a column of its
+   * number had, unless one is open under that number elsewhere.
+   */
+  function forgetPlace(key: ColumnKey) {
+    const open = [...Object.values(columnSets), ...Object.values(yourColumnSets)].flat();
+    if (columnOrder.includes(key) && !open.some((column) => placeKey(column.id) === key))
+      keepOrder(forgetColumn(columnOrder, key));
+  }
+  /** The column that goes on as the first one stays where it stands: only its name changes. */
+  function takePlace(key: ColumnKey) {
+    if (columnOrder.includes(key)) keepOrder(renameColumn(columnOrder, key, 'main'));
   }
   // Another brain's vault agent is running or waiting: the AI summary leads to the Overview.
   const othersActive = runningScopes.some((id) => id !== active?.scopeId);
@@ -3150,12 +3164,16 @@ function App() {
       setWorkspaceTabs((all) => reorderTab(all, tab.key, index)),
     showOverview,
     showRoutines: () => showMain('routines'),
-    // The web pages open where the person is: on the vault's stage, or in irori mode.
+    // A column stands after another, or first, in every vault and in irori mode (ADR 102).
+    moveColumn: (column: ColumnKey, after?: ColumnKey) =>
+      keepOrder(placeColumn(columnOrder, rowColumns.usual, column, after)),
+    moveYourColumn: (column: ColumnKey, after?: ColumnKey) =>
+      keepOrder(placeBeside(columnOrder, yourRow.shown, 'page', column, after)),
+    resetColumns: () => keepOrder([]),
+    // The web pages open where the person is: beside the vault's page, or in irori mode.
     showWeb: () => {
-      if (level === 'brain' && active) {
-        if (view === 'web' && !stageHidden) setView('note');
-        else showPage('web');
-      } else {
+      if (level === 'brain' && active) toggleWeb();
+      else {
         setOverviewView('web');
         showMain('overview');
       }
@@ -3192,8 +3210,7 @@ function App() {
       } else
         void save().then((saved) => {
           if (!saved) return;
-          if (autoFoldFiles) setFilesLayout('reopened');
-          else brainPanel.current?.expand();
+          showBrain(true);
           setBrainMode('changes');
         });
     },
@@ -3252,8 +3269,9 @@ function App() {
       setLaneParts((all) =>
         Object.fromEntries(Object.entries(all).filter(([id]) => !workspaceScopeIds.includes(id))),
       );
-      restoreNormalLayout.current = false;
       setFilesLayout('normal');
+      setWebOpen(false);
+      keepOrder([]);
       closeDock();
       setYourAgents(true);
       yourMainPanel.current?.expand();
@@ -3760,46 +3778,67 @@ function App() {
       else closeTab(key, card.id, () => {});
     }
   }
+  /** What a person can see of the columns, to move them (ADR 102). */
+  const columnMoves = useMemo<ColumnMoves>(() => {
+    const { usual, placed } = rowColumns;
+    return {
+      shown: placed.filter(
+        (key) => !(key === 'files' && brainHidden) && !(key === 'page' && stageHidden),
+      ),
+      usual: placed.join() === usual.join(),
+      onMove: act.moveColumn,
+      onReset: act.resetColumns,
+    };
+  }, [rowColumns, brainHidden, stageHidden]);
+  const yourMoves = useMemo<ColumnMoves>(
+    () => ({
+      shown: yourRow.shown,
+      usual: yourRow.usual,
+      onMove: act.moveYourColumn,
+      onReset: act.resetColumns,
+    }),
+    [yourRow],
+  );
+  const sessionBoard = boardShown && (
+    <LiveSessionBoard
+      store={board}
+      spaces={workspaceSpaces}
+      youId={you?.id}
+      current={onScreen}
+      onOpen={act.openSession}
+      onClose={act.closeSession}
+      onHide={act.hideBoard}
+    />
+  );
   const sessionPane = boardShown && (
-    <Pane
+    <ColumnPane
       key="sessions"
+      column="sessions"
+      place={yourRow.agents.indexOf('sessions')}
       id="sessions"
       className="session-board-pane"
-      // The board keeps its width as the dock or irori mode's side widens; the columns take it.
+      // The board keeps its width as irori mode's side widens; the columns take it.
       groupResizeBehavior="preserve-pixel-size"
       defaultSize={boardWidth}
       minSize={boardMinimum}
-      maxSize={360}
+      maxSize={boardMaximum}
     >
-      <LiveSessionBoard
-        store={board}
-        spaces={workspaceSpaces}
-        youId={you?.id}
-        current={onScreen}
-        onOpen={act.openSession}
-        onClose={act.closeSession}
-        onHide={act.hideBoard}
-      />
-    </Pane>
-  );
-  const sessionHandle = boardShown && (
-    <PaneSeparator
-      key="sessions-handle"
-      className="island-handle dock-handle"
-      aria-label={t('セッションボードの幅', 'Session board width')}
-    />
+      <ColumnGrip column="sessions" {...yourMoves} />
+      {sessionBoard}
+    </ColumnPane>
   );
   const yourDock = (
     <PaneGroup className="agent-dock your-dock" orientation="horizontal" {...yourLayout}>
-      {yourColumns.map((column, index) => [
-        index > 0 && (
-          <PaneSeparator
-            key={`${column.id}-handle`}
-            className="island-handle dock-handle"
-            aria-label={t('列の幅', 'Column width')}
-          />
-        ),
-        <Pane key={column.id} id={column.id} className="dock-column-pane" minSize={280}>
+      {yourColumns.map((column, index) => (
+        <ColumnPane
+          key={column.id}
+          column={placeKey(column.id)}
+          place={yourRow.agents.indexOf(placeKey(column.id))}
+          id={column.id}
+          className="dock-column-pane"
+          minSize={agentMinimum}
+        >
+          <ColumnGrip column={placeKey(column.id)} {...yourMoves} />
           <DockColumnView
             column={column}
             owner="irori"
@@ -3831,10 +3870,15 @@ function App() {
             seed={column.id === yourFirst ? yourSeed : undefined}
             act={act}
           />
-        </Pane>,
-      ])}
-      {sessionHandle}
+        </ColumnPane>
+      ))}
       {sessionPane}
+      {columnHandles(yourRow.agents, {
+        label: (left, right) =>
+          left === 'sessions' || right === 'sessions'
+            ? t('セッションボードの幅', 'Session board width')
+            : t('列の幅', 'Column width'),
+      })}
     </PaneGroup>
   );
   // What the rail shows of each brain's AI; the same function while nothing changed.
@@ -4387,19 +4431,24 @@ function App() {
   function laneDock(space: Space) {
     const laneColumns = columnSets[space.scopeId] ?? firstColumns;
     const laneAct = actFor(space.scopeId);
+    // They stand as the focused lane's do (ADR 102).
+    const placed = orderColumns(
+      laneColumns.map((column) => column.id),
+      columnOrder,
+    );
     return (
       <PaneGroup className="agent-dock" orientation="horizontal">
-        {laneColumns.map((column, index) => {
+        {laneColumns.map((column) => {
           const owner = ownerOf(column);
-          return [
-            index > 0 && (
-              <PaneSeparator
-                key={`${column.id}-handle`}
-                className="island-handle dock-handle"
-                aria-label={t('列の幅', 'Column width')}
-              />
-            ),
-            <Pane key={column.id} id={column.id} className="dock-column-pane" minSize={240}>
+          return (
+            <ColumnPane
+              key={column.id}
+              column={column.id}
+              place={placed.indexOf(column.id)}
+              id={agentPane(column.id)}
+              className="dock-column-pane"
+              minSize={240}
+            >
               <DockColumnView
                 key={`${column.id}:${owner}`}
                 column={column}
@@ -4428,23 +4477,18 @@ function App() {
                 canSplit={laneColumns.length < 3}
                 act={laneAct}
               />
-            </Pane>,
-          ];
+            </ColumnPane>
+          );
         })}
+        {columnHandles(placed, { label: () => t('列の幅', 'Column width') })}
       </PaneGroup>
     );
   }
-  const stageTop = !(
-    gitReview ||
-    view === 'graph' ||
-    view === 'records' ||
-    view === 'schema' ||
-    view === 'web'
-  );
-  // One place shows the web pages at a time: the vault's stage or irori mode (ADR 100).
-  const webOnStage = level === 'brain' && view === 'web' && !gitReview;
+  const stageTop = !(gitReview || view === 'graph' || view === 'records' || view === 'schema');
+  // One place shows the web pages at a time: the vault's screen or irori mode (ADR 100).
+  const webBeside = level === 'brain' && webOpen && !!active;
   const webInIrori = level === 'overview' && overviewView === 'web';
-  const webShown = (webOnStage && !stageHidden) || (webInIrori && !yourMainHidden);
+  const webShown = webBeside || (webInIrori && !yourMainHidden);
   const errorOnStage = level === 'brain' && !stageHidden && stageTop;
   return (
     <div
@@ -4513,6 +4557,8 @@ function App() {
               onShowYou={act.showYou}
               yourDock={yourDock}
               yourColumnCount={yourColumns.length}
+              agentsFirst={yourRow.agentsFirst}
+              moves={yourMoves}
               mainPanel={yourMainPanel}
               parts={{ main: !yourMainHidden, agents: yourAgents }}
               onMainHidden={setYourMainHidden}
@@ -4619,6 +4665,7 @@ function App() {
               <LaneHeader
                 space={active}
                 parts={{ files: !brainHidden, page: !stageHidden, agents: panel }}
+                order={columnOrder}
                 agentName={laneAgentName(active)}
                 onFiles={toggleBrain}
                 onPage={togglePage}
@@ -4628,26 +4675,20 @@ function App() {
                 onClose={lanes.length > 1 ? () => act.closeLane(active.scopeId) : undefined}
               />
             )}
-            <PaneGroup
-              className="islands"
-              orientation="horizontal"
-              defaultLayout={islandLayout.defaultLayout}
-              onLayoutChanged={onIslandLayoutChanged}
-              elementRef={islandElement}
-              groupRef={islandGroup}
-            >
-              <Pane
+            <PaneGroup className="islands movable-columns" orientation="horizontal" {...row.group}>
+              <ColumnPane
+                column="files"
+                place={placeOf('files')}
                 id={filesPaneId}
                 className="brain-pane"
-                panelRef={brainPanel}
                 defaultSize={autoFoldFiles ? 0 : 280}
                 minSize={autoFoldFiles ? 0 : filesMin}
                 maxSize={autoFoldFiles ? 0 : 480}
                 collapsible
-                collapsedSize={0}
                 onResize={(size) => setBrainHidden(size.inPixels < 1)}
                 inert={brainHidden}
               >
+                <ColumnGrip column="files" {...columnMoves} />
                 {active ? (
                   <BrainPanel
                     space={active}
@@ -4702,21 +4743,17 @@ function App() {
                     />
                   </section>
                 )}
-              </Pane>
-              <PaneSeparator
-                className="island-handle"
-                disabled={autoFoldFiles}
-                aria-label={t('vault パネルの幅', 'vault panel width')}
-              />
-              <Pane
+              </ColumnPane>
+              <ColumnPane
+                column="page"
+                place={placeOf('page')}
                 id="stage"
                 className="stage-pane"
-                minSize={filesRequested || lanes.length > 1 ? 200 : 360}
-                panelRef={stagePanel}
-                collapsible={panel}
-                collapsedSize={0}
+                minSize={stageMin}
+                collapsible={panel || webOpen}
                 onResize={(size) => setStageHidden(size.inPixels < 1)}
               >
+                <ColumnGrip column="page" {...columnMoves} />
                 <main id="editor-main" className="stage on-stage" tabIndex={-1} inert={stageHidden}>
                   <div className="stage-top" hidden={!stageTop}>
                     <header className="stage-bar">
@@ -5114,19 +5151,6 @@ function App() {
                           onClose={() => setView('note')}
                         />
                       )}
-                    {webOnStage && active && (
-                      <WebPane
-                        agentName={laneAgentName(active)}
-                        reader={
-                          ownerOf(columns[0]) === 'irori'
-                            ? iroriReader
-                            : { scopeId: active.scopeId }
-                        }
-                        nameReader={nameReader}
-                        onHand={handToAgent}
-                        onError={report}
-                      />
-                    )}
                     {view === 'graph' && active && !gitReview && (
                       <Suspense
                         fallback={
@@ -5342,83 +5366,117 @@ function App() {
                     </div>
                   </div>
                 </main>
-              </Pane>
-              {panel && (
-                <>
-                  <PaneSeparator
-                    className="island-handle"
-                    aria-label={t('エージェントの幅', 'Agents width')}
-                  />
-                  <Pane
-                    id="assistant"
-                    className="assistant-pane"
-                    panelRef={dockPanel}
-                    defaultSize={autoFoldFiles ? dockMin : 352 + (boardShown ? boardWidth : 0)}
-                    minSize={dockMin}
-                  >
-                    <PaneGroup className="agent-dock" orientation="horizontal" {...dockLayout}>
-                      {columns.map((column, index) => {
-                        const owner = ownerOf(column);
-                        return [
-                          index > 0 && (
-                            <PaneSeparator
-                              key={`${column.id}-handle`}
-                              className="island-handle dock-handle"
-                              aria-label={t('列の幅', 'Column width')}
-                            />
-                          ),
-                          <Pane
-                            key={column.id}
-                            id={column.id}
-                            className="dock-column-pane"
-                            minSize={280}
-                          >
-                            <DockColumnView
-                              key={`${column.id}:${owner}`}
-                              column={column}
-                              owner={owner}
-                              alone={columns.length === 1}
-                              shared={dockShared}
-                              active={active}
-                              you={you}
-                              shown={shown}
-                              tabs={tabs}
-                              agentChoice={agentChoice}
-                              yourChoice={yourChoice}
-                              accessChoice={accessChoice}
-                              preferredAccess={agentAccess}
-                              vaultModels={vaultModels}
-                              modelChoice={modelChoice}
-                              effortChoice={effortChoice}
-                              skills={composerSkills}
-                              skillsRetired={skillsRetired}
-                              skillProblems={skillProblems}
-                              roots={roots}
-                              sources={sources[sourcesAt(column.id, active?.scopeId)] ?? noSources}
-                              vaultAgent={vaultAgent}
-                              workspaceScopeIds={workspaceScopeIds}
-                              workspaceId={workspace?.id}
-                              yourKey={yourKey}
-                              seed={
-                                column.id === 'main' &&
-                                reviewSeed &&
-                                reviewSeed.scopeId === active?.scopeId &&
-                                reviewSeed.owner === owner
-                                  ? reviewSeed
-                                  : undefined
-                              }
-                              act={act}
-                            />
-                          </Pane>,
-                        ];
-                      })}
-                      {sessionHandle}
-                      {sessionPane}
-                    </PaneGroup>
-                  </Pane>
-                </>
+              </ColumnPane>
+              {webOpen && (
+                <ColumnPane
+                  column="web"
+                  place={placeOf('web')}
+                  id="web"
+                  className="web-column-pane"
+                  minSize={webMinimum}
+                >
+                  <ColumnGrip column="web" {...columnMoves} />
+                  {webBeside && (
+                    <WebPane
+                      agentName={laneAgentName(active)}
+                      reader={
+                        ownerOf(columns[0]) === 'irori' ? iroriReader : { scopeId: active.scopeId }
+                      }
+                      nameReader={nameReader}
+                      onHand={handToAgent}
+                      onError={report}
+                    />
+                  )}
+                </ColumnPane>
               )}
+              {panel &&
+                columns.map((column) => {
+                  const owner = ownerOf(column);
+                  return (
+                    <ColumnPane
+                      key={column.id}
+                      column={column.id}
+                      place={placeOf(column.id)}
+                      id={agentPane(column.id)}
+                      className="dock-column-pane"
+                      defaultSize={column.id === 'main' ? 352 : 340}
+                      minSize={agentMinimum}
+                    >
+                      <ColumnGrip column={column.id} {...columnMoves} />
+                      <DockColumnView
+                        key={`${column.id}:${owner}`}
+                        column={column}
+                        owner={owner}
+                        alone={columns.length === 1}
+                        shared={dockShared}
+                        active={active}
+                        you={you}
+                        shown={shown}
+                        tabs={tabs}
+                        agentChoice={agentChoice}
+                        yourChoice={yourChoice}
+                        accessChoice={accessChoice}
+                        preferredAccess={agentAccess}
+                        vaultModels={vaultModels}
+                        modelChoice={modelChoice}
+                        effortChoice={effortChoice}
+                        skills={composerSkills}
+                        skillsRetired={skillsRetired}
+                        skillProblems={skillProblems}
+                        roots={roots}
+                        sources={sources[sourcesAt(column.id, active?.scopeId)] ?? noSources}
+                        vaultAgent={vaultAgent}
+                        workspaceScopeIds={workspaceScopeIds}
+                        workspaceId={workspace?.id}
+                        yourKey={yourKey}
+                        seed={
+                          column.id === 'main' &&
+                          reviewSeed &&
+                          reviewSeed.scopeId === active?.scopeId &&
+                          reviewSeed.owner === owner
+                            ? reviewSeed
+                            : undefined
+                        }
+                        act={act}
+                      />
+                    </ColumnPane>
+                  );
+                })}
+              {panel && boardShown && (
+                <ColumnPane
+                  column="sessions"
+                  place={placeOf('sessions')}
+                  id="sessions"
+                  className="session-board-pane"
+                  // The board keeps its width as the window widens; the others take it.
+                  groupResizeBehavior="preserve-pixel-size"
+                  defaultSize={boardWidth}
+                  minSize={boardMinimum}
+                  maxSize={boardMaximum}
+                >
+                  <ColumnGrip column="sessions" {...columnMoves} />
+                  {sessionBoard}
+                </ColumnPane>
+              )}
+              {columnHandles(rowColumns.placed, {
+                // Beside the tree folded for a narrow window there is nothing to take or give.
+                disabled: autoFoldFiles ? Math.max(0, placeOf('files') - 1) : undefined,
+                label: (left, right) => {
+                  const key =
+                    left === 'page' ? right : right === 'page' || left === 'files' ? left : right;
+                  return key === 'files'
+                    ? t('vault パネルの幅', 'vault panel width')
+                    : key === 'main'
+                      ? t('エージェントの幅', 'Agents width')
+                      : key === 'sessions'
+                        ? t('セッションボードの幅', 'Session board width')
+                        : key === 'web'
+                          ? t('Web ページの幅', 'Web pages width')
+                          : t('列の幅', 'Column width');
+                },
+              })}
             </PaneGroup>
+            <ColumnDrag row={islandElement} onMove={act.moveColumn} />
             {active && terminalIds.includes(active.scopeId) && (
               <LaneTerminal
                 key={active.scopeId}
@@ -5435,6 +5493,7 @@ function App() {
                 <OtherLane
                   space={space}
                   parts={laneParts[id] ?? firstParts}
+                  order={columnOrder}
                   revision={scopeRevision(revisions, id)}
                   locked={gitBusy || connecting}
                   held={runningScopes.includes(id) || heldByYou(id)}

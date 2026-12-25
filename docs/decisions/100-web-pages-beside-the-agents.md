@@ -23,7 +23,9 @@ clicking and typing in a page, if it proves needed. This is the first.
    vault's stage, or in irori mode as its **Web** view. The same pages show in
    both, and stay loaded while a note, another vault or irori mode is on show.
    They have tabs, at most 20, and an address field that searches with Google
-   when what is typed is not an address.
+   when what is typed is not an address. Since 0.3.95 they are a column of the
+   vault's screen, beside the page rather than on its stage
+   ([102](102-columns-in-any-order.md)).
 2. **The person hands a page over.** The button names the agent of the first
    column beside the page. It takes the selected text, the page's text, a
    screenshot or the address. The first three become files attached to the next
@@ -82,5 +84,5 @@ clicking and typing in a page, if it proves needed. This is the first.
 ## Later
 
 - Acting in a page. Reading one the person allowed is ADR 101.
-- A page in a stage column beside a note, and in lanes.
+- A page in the lanes beside the focused one. Beside a note is ADR 102.
 - Opening a reply's web link here instead of in the browser.

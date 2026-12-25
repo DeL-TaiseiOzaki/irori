@@ -356,6 +356,7 @@
   flex: 1;
   min-height: 0;
   display: flex;
+  reading-flow: flex-visual;
   gap: 1px;
   background: var(--hair);
 }
@@ -473,7 +474,6 @@
 }
 .brain-pane,
 .stage-pane,
-.assistant-pane,
 .document-pane {
   display: flex;
   flex-direction: column;
@@ -485,8 +485,7 @@
 }
 /* The pane library wraps each classed element in its own [data-panel] element. */
 .brain-pane > *,
-.stage-pane > main,
-.assistant-pane > .agent-panel {
+.stage-pane > main {
   flex: 1;
   min-height: 0;
 }
@@ -1935,11 +1934,7 @@ label:focus-within > .file-button {
   }
 }
 
-/* The agent dock: conversations side by side, each column an island of its own (ADR 021). */
-.assistant-pane > .agent-dock {
-  flex: 1;
-  min-height: 0;
-}
+/* The agents: conversations side by side, each column an island of its own (ADR 021). */
 .dock-column-pane {
   display: flex;
   flex-direction: column;

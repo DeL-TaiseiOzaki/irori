@@ -18,8 +18,7 @@
   background: var(--stage);
   color: var(--ink);
 }
-[data-panel]:has(> .stage-pane) + .island-handle,
-.island-handle:has(+ [data-panel] > .stage-pane) {
+.island-handle.beside-paper {
   background: transparent;
 }
 .stage:focus-visible {

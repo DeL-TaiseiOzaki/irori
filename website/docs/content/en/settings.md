@@ -36,7 +36,7 @@ Under **Notes**, choose the Markdown font (system, sans-serif, rounded, serif, t
 
 **File lists → Show hidden files** includes files and folders beginning with a dot, such as `.env` and `.github`, in the tree and on the vault home. It starts on. Turning it off leaves the files on disk.
 
-**Layout → Reset sizes** restores panel widths, section heights and terminal height across all windows. **Reset layout** brings the current workspace back to one lane showing the focused vault's tree and page. Your files and the **What the window shows** switches stay as they were.
+**Layout → Reset sizes** restores panel widths, section heights and terminal height across all windows. **Reset layout** brings the current workspace back to one lane showing the focused vault's tree and page, and puts the columns back in their usual order, which every vault on this device shares. Your files and the **What the window shows** switches stay as they were.
 
 Use **English / 日本語** at the top right of this site to open the corresponding section in the same article. The site's theme is independent of the app's settings.
 
