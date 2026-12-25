@@ -40,6 +40,8 @@ export interface SuggestOptions<T extends Suggestion> {
   /** Which places it opens in; code never is one. */
   allowed?: (state: EditorState) => boolean;
   items: (query: string) => readonly T[] | Promise<readonly T[]>;
+  /** A quiet line under the rows last given, for what they leave out. */
+  foot?: () => string | undefined;
   /** `from` to `to` is the typed trigger and query. */
   choose: (item: T, view: EditorView, range: { from: number; to: number }) => void;
 }
@@ -242,6 +244,7 @@ export function suggestions<T extends Suggestion>(options: SuggestOptions<T>) {
           host={this.host}
           anchor={this.view.coordsAtPos(open.from)}
           rows={this.rows}
+          foot={options.foot?.()}
           index={this.index}
           point={(index) => this.point(index)}
           take={(index) => this.take(index)}
@@ -296,6 +299,7 @@ function List({
   host,
   anchor,
   rows,
+  foot,
   index,
   point,
   take,
@@ -305,6 +309,7 @@ function List({
   host: HTMLElement;
   anchor: { left: number; top: number; bottom: number };
   rows: readonly Suggestion[];
+  foot?: string;
   index: number;
   point: (index: number) => void;
   take: (index: number) => void;
@@ -314,8 +319,9 @@ function List({
   useLayoutEffect(() => {
     const box = list.current!;
     const height = Math.min(box.scrollHeight + 2, 340);
-    const below = innerHeight - anchor.bottom - 14;
-    const above = anchor.top - 14;
+    const under = host.offsetHeight - box.offsetHeight;
+    const below = innerHeight - anchor.bottom - 14 - under;
+    const above = anchor.top - 14 - under;
     const up = below < height && above > below;
     const left = Math.min(anchor.left - 8, innerWidth - host.offsetWidth - 8);
     host.style.left = `${Math.max(8, left)}px`;
@@ -332,38 +338,41 @@ function List({
       box.scrollTop = row.offsetTop + row.offsetHeight - box.clientHeight;
   }, [index, rows]);
   return (
-    <div
-      ref={list}
-      id={id}
-      className="suggest-list"
-      role="listbox"
-      aria-label={label}
-      // The focus stays in the text.
-      onMouseDown={(event) => event.preventDefault()}
-    >
-      {rows.map((row, at) => (
-        <div
-          key={row.key}
-          id={`${id}-${at}`}
-          role="option"
-          aria-label={row.name}
-          aria-selected={at === index}
-          className={at && row.group !== rows[at - 1].group ? 'suggest-parted' : undefined}
-          // Only a pointer that moves chooses: one resting where the list opens does not.
-          onMouseMove={() => point(at)}
-          onClick={() => take(at)}
-        >
-          <span className="suggest-icon" aria-hidden="true">
-            {row.icon}
-          </span>
-          <span className="suggest-name">{row.name}</span>
-          {row.hint && (
-            <span className="suggest-hint" aria-hidden="true">
-              {row.hint}
+    <>
+      <div
+        ref={list}
+        id={id}
+        className="suggest-list"
+        role="listbox"
+        aria-label={label}
+        // The focus stays in the text.
+        onMouseDown={(event) => event.preventDefault()}
+      >
+        {rows.map((row, at) => (
+          <div
+            key={row.key}
+            id={`${id}-${at}`}
+            role="option"
+            aria-label={row.name}
+            aria-selected={at === index}
+            className={at && row.group !== rows[at - 1].group ? 'suggest-parted' : undefined}
+            // Only a pointer that moves chooses: one resting where the list opens does not.
+            onMouseMove={() => point(at)}
+            onClick={() => take(at)}
+          >
+            <span className="suggest-icon" aria-hidden="true">
+              {row.icon}
             </span>
-          )}
-        </div>
-      ))}
-    </div>
+            <span className="suggest-name">{row.name}</span>
+            {row.hint && (
+              <span className="suggest-hint" aria-hidden="true">
+                {row.hint}
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+      {foot && <p className="suggest-foot">{foot}</p>}
+    </>
   );
 }
