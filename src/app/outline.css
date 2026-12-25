@@ -1,4 +1,6 @@
-/* The outline of a long page (ADR 104): dashes at the right edge, their words in place. */
+/* The outline of a long page (ADR 104): dashes at the right edge, their words in place.
+   Only the keyboard gives it the focus. A `:has(:focus-visible)` here would break Tab
+   leaving the note after Esc, hence `:focus-within`. */
 .outline {
   position: sticky;
   top: 0;
@@ -65,7 +67,7 @@
   background: var(--ink-2);
 }
 .outline ul:hover,
-.outline ul:has(:focus-visible) {
+.outline ul:focus-within {
   width: min(260px, 60vw);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -73,28 +75,28 @@
   background: var(--card);
   box-shadow: var(--pop);
 }
-.outline ul:is(:hover, :has(:focus-visible)) button:not(:where(.astryx-button)) {
+.outline ul:is(:hover, :focus-within) button:not(:where(.astryx-button)) {
   justify-content: flex-start;
   min-height: 26px;
   padding: 3px 8px;
 }
-.outline ul:is(:hover, :has(:focus-visible)) button[data-depth='1'] {
+.outline ul:is(:hover, :focus-within) button[data-depth='1'] {
   padding-left: 20px;
 }
-.outline ul:is(:hover, :has(:focus-visible)) button[data-depth='2'] {
+.outline ul:is(:hover, :focus-within) button[data-depth='2'] {
   padding-left: 32px;
 }
-.outline ul:is(:hover, :has(:focus-visible)) button[data-depth='3'] {
+.outline ul:is(:hover, :focus-within) button[data-depth='3'] {
   padding-left: 44px;
 }
-.outline ul:is(:hover, :has(:focus-visible)) button:hover {
+.outline ul:is(:hover, :focus-within) button:hover {
   background: var(--stage-2);
 }
-.outline ul:is(:hover, :has(:focus-visible)) button[aria-current] {
+.outline ul:is(:hover, :focus-within) button[aria-current] {
   color: var(--ink);
   font-weight: 600;
 }
-.outline ul:is(:hover, :has(:focus-visible)) .outline-text {
+.outline ul:is(:hover, :focus-within) .outline-text {
   position: static;
   width: auto;
   height: auto;
@@ -102,6 +104,6 @@
   clip-path: none;
   text-overflow: ellipsis;
 }
-.outline ul:is(:hover, :has(:focus-visible)) .outline-dash {
+.outline ul:is(:hover, :focus-within) .outline-dash {
   display: none;
 }

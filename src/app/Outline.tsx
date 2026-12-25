@@ -134,6 +134,8 @@ export function Outline() {
                 // One stop for Tab; the arrows go along the headings.
                 tabIndex={index === Math.min(current, headings.length - 1) ? 0 : -1}
                 title={heading.text}
+                // The pointer leaves the focus where it is, so the list closes behind it.
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={() => jump(heading)}
               >
                 <span className="outline-text">{heading.text}</span>
