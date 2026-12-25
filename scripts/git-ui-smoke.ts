@@ -365,6 +365,8 @@ async function checkDiscard(app: ElectronApplication, page: Page, root: string) 
   await expect(page.locator('.ProseMirror')).toContainText('To be discarded');
   const button = panel.getByRole('button', { name: 'memo.md の変更を破棄', exact: true });
   await expect(button).toHaveCSS('opacity', '0');
+  // While the list is read again the button is disabled, and Tab would pass it by.
+  await expect(button).toBeEnabled();
   await panel.locator('.git-file').filter({ hasText: 'memo.md' }).focus();
   await page.keyboard.press('Tab');
   await expect(button).toBeFocused();

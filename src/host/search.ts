@@ -509,10 +509,11 @@ export class SearchService {
             else result.incomplete = true;
             break matching;
           }
-          if (repeats && !repeats(lines[line])) {
+          if (repeats) {
             // The text before the front matter, then the line with the most words, then the first.
             const score = (line > front ? 1000 : 0) + at.words!;
-            if (score > best) {
+            // Only a line that would take the passage is read without its marks.
+            if (score > best && !repeats(lines[line])) {
               best = score;
               if (!row) found.push((row = { path: file }));
               row.hit = hit();
