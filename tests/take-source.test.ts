@@ -106,6 +106,8 @@ test('A version that brings back what the person changed or cut is told from any
   };
   const cut = put(start, 'beta two words\n\n', '');
   const changed = put(start, 'two words', 'two other words');
+  const moved = put(start, 'beta two words\n\ngamma three\n', 'gamma three\n\nbeta two words\n');
+  const doubled = put(start, 'gamma', 'beta two words\n\ngamma');
   let undone = put(start, 'three', 'three and four');
   undo({ state: undone, dispatch: (transaction) => (undone = transaction.state) });
   for (const [state, version] of [
@@ -115,6 +117,16 @@ test('A version that brings back what the person changed or cut is told from any
     [put(start, 'beta ', ''), file],
     [changed, file],
     [undone, file.replace('three', 'three and four')],
+    // Moved or doubled, the line stands in both.
+    [
+      put(put(start, 'beta two words\n\n', ''), 'gamma three\n', 'gamma three\n\nbeta two words\n'),
+      file,
+    ],
+    [moved, file],
+    [moved, `${file}\nANSWER\n`],
+    [doubled, file],
+    [doubled, `ANSWER\n\n${file}`],
+    [put(doubled, 'beta two words', 'ab'), file],
   ] as const)
     assert.ok(bringsBack(state, version), `${state.sliceDoc()} -> ${version}`);
   for (const [state, version] of [
@@ -122,8 +134,22 @@ test('A version that brings back what the person changed or cut is told from any
     [cut, `${cut.sliceDoc()}\nbeta ANSWER\n`],
     [changed, changed.sliceDoc().replace('other words', 'other words, ANSWER')],
     [changed, `ANSWER\n\n${changed.sliceDoc()}`],
+    [moved, moved.sliceDoc().replace('gamma', 'ANSWER\n\ngamma')],
+    [doubled, `ANSWER\n\n${doubled.sliceDoc()}`],
+    [doubled, doubled.sliceDoc().replace('one', 'one, ANSWER')],
   ] as const)
     assert.ok(!bringsBack(state, version), `${state.sliceDoc()} -> ${version}`);
+});
+
+test('A history in lines too long to read again and again ends with the next version', () => {
+  const line = 'word '.repeat(200_000);
+  let state = EditorState.create({ doc: line, extensions: history() });
+  for (let edit = 0; edit < 10; edit++)
+    state = state.update({
+      changes: { from: edit * 1000, insert: 'mine ' },
+      annotations: isolateHistory.of('full'),
+    }).state;
+  assert.ok(bringsBack(state, `${state.sliceDoc()}\nANSWER`));
 });
 
 test('An undo history ends each time it is asked to, whatever else in the editor holds one', () => {

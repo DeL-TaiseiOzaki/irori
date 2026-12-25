@@ -15,6 +15,7 @@ import {
   type Step,
   type StepMap,
 } from '@milkdown/kit/prose/transform';
+import { asLines, standsAgain } from '../domain/text-changes';
 
 /*
  * Undo takes back what the person wrote, and never a word of a version that came in from
@@ -23,7 +24,8 @@ import {
  * words both of them put back would stand there twice. As a version comes in, every edit is
  * therefore undone once beside the page, around the words of the version, and written into the
  * history again as what that changed. Where the two cannot be told apart the history ends:
- * that edit and those before it stay as they are.
+ * that edit and those before it stay as they are, and all do when the version is the page as it
+ * was before one of them.
  */
 
 /** Marks the transaction that takes in a version, or puts one in place of what was written. */
@@ -418,6 +420,39 @@ function editsOf(history: Plugin, state: EditorState, command: Command) {
   return edits;
 }
 
+const said = new WeakMap<Node, string[]>();
+/** The lines of a page that have words, in order. */
+function linesOf(page: Node) {
+  const lines: string[] = [];
+  page.descendants((node) => {
+    if (!node.isTextblock && !node.isLeaf) return true;
+    let its = said.get(node);
+    if (!its) {
+      const text = node.isLeaf ? leafText(node) : textOf(node, 0, node.content.size);
+      said.set(node, (its = text.split('\n').map(plain).filter(Boolean)));
+    }
+    lines.push(...its);
+    return false;
+  });
+  return lines;
+}
+
+/** Whether a version is the page as it was before one of the edits, or was made from that. */
+function madeBefore(edits: Transaction[], page: Node, version: Node) {
+  let next = linesOf(page);
+  const [now, then] = [next, linesOf(version)].map(asLines);
+  return edits.some(({ doc }) => {
+    const lines = linesOf(doc);
+    let [first, last] = [0, lines.length];
+    while (first < last && lines[first] === next[first]) first++;
+    while (last > first && lines[last - 1] === next[last - 1 + next.length - lines.length]) last--;
+    next = lines;
+    const around = (beside: number) =>
+      asLines(lines.slice(Math.max(0, first - beside), last + beside));
+    return doc.eq(version) || standsAgain(then, now, around);
+  });
+}
+
 /** The history of `before` for the page as a version left it. */
 function historyBeside(
   history: Plugin,
@@ -428,6 +463,9 @@ function historyBeside(
 ) {
   const [done, undone] = [undo, redo].map((command) => editsOf(history, before, command));
   if (!done.length && !undone.length) return undefined;
+  // The version has lines then of its own that were moved or doubled since.
+  if ([done, undone].some((edits) => madeBefore(edits, before.doc, after.doc)))
+    return history.spec.state!.init({}, after);
   const written = words();
   const back = carry(done, over, after.doc, written);
   const again = carry(undone, over, after.doc, written);

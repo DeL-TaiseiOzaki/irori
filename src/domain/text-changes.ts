@@ -117,3 +117,21 @@ export function linesWithin(text: string, other: string) {
     return at >= 0;
   });
 }
+
+/** The lines that have words, each between line breaks, to look for some of them in others. */
+export const asLines = (lines: string[]) =>
+  `\n${lines.map((line) => line && `${line}\n`).join('')}`;
+
+/**
+ * Whether a version of a text was made from it as it was before an edit: it has lines as they
+ * stood then, and the text has not. `around` gives those the edit changed, with so many on
+ * each side of them: as few as tell the one from the other, since the version may have
+ * changed those further off.
+ */
+export function standsAgain(version: string, text: string, around: (beside: number) => string) {
+  for (const beside of [1, 2]) {
+    const lines = around(beside);
+    if (!text.includes(lines)) return version.includes(lines);
+  }
+  return false;
+}

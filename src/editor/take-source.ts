@@ -6,7 +6,13 @@ import {
   type SelectionRange,
   type Transaction,
 } from '@codemirror/state';
-import { textChanges, wholeWords, type TextChange } from '../domain/text-changes';
+import {
+  asLines,
+  standsAgain,
+  textChanges,
+  wholeWords,
+  type TextChange,
+} from '../domain/text-changes';
 
 /** The words of each line of a text. */
 const wordsOf = (text: string) =>
@@ -16,27 +22,61 @@ const wordsOf = (text: string) =>
 export const noHistory = () =>
   historyField.init(() => EditorState.create({ extensions: history() }).field(historyField));
 
+/** The next line with words before (or after) a line, or the last there is. */
+function lineBeside(doc: Text, at: number, step: -1 | 1) {
+  const last = step < 0 ? 1 : doc.lines;
+  while (at !== last) if (/[\p{L}\p{M}\p{N}]/u.test(doc.line((at += step)).text)) break;
+  return at;
+}
+
+/**
+ * How much of a history is read: the letters of the lines it changed, and its words beside each
+ * line of the version. One that asks for more would hold up the person, and ends instead.
+ */
+const readAtMost = 8_000_000;
+
 /**
  * Whether a version brings back what the person changed or took out: a line as an undo (or a
- * redo) would leave it, or words it would put there. They would stand in the text twice.
+ * redo) would leave it, or words it would put there; or lines as they stood before one of them
+ * was moved or doubled. They would stand in the text twice, or not at all.
  */
 export function bringsBack(state: EditorState, next: string) {
-  const now = new Set(wordsOf(state.doc.toString()));
-  const added = wordsOf(next).filter((line) => line && !now.has(line));
+  const linesOf = (text: string) => asLines(wordsOf(text));
+  const version = Text.of(next.split('\n'));
+  const [now, then] = [linesOf(state.doc.toString()), linesOf(next)];
+  const had = new Set(now.split('\n'));
+  const added = then.split('\n').filter((line) => !had.has(line));
+  let left = readAtMost;
   let back = false;
-  for (const command of added.length ? [undo, redo] : []) {
+  for (const command of [undo, redo]) {
     const past = historyField.init(() => state.field(historyField));
     let page = EditorState.create({ doc: state.doc, extensions: [past, history()] });
     const dispatch = (tr: Transaction) => {
       page = tr.state;
-      tr.changes.iterChanges((_from, _to, start, end, put) => {
-        const lines = page.sliceDoc(page.doc.lineAt(start).from, page.doc.lineAt(end).to);
+      const { doc } = page;
+      const put: string[] = [];
+      let [first, last] = [doc.lines, 1];
+      tr.changes.iterChanges((_from, _to, start, end, text) => {
+        first = Math.min(first, doc.lineAt(start).number);
+        last = Math.max(last, doc.lineAt(end).number);
         // A word or two can stand elsewhere by chance.
-        const words = wordsOf(put.toString()).filter((it) => it.length >= 8);
-        back ||=
-          wordsOf(lines).some((line) => added.includes(line)) ||
-          words.some((it) => added.some((line) => line.includes(it)));
+        put.push(...wordsOf(text.toString()).filter((it) => it.length >= 8));
       });
+      /** The lines it changed, as they are now, with so many on each side. */
+      const around = (beside: number) => {
+        if (beside) [first, last] = [lineBeside(doc, first, -1), lineBeside(doc, last, 1)];
+        const [{ from }, { to }] = [doc.line(first), doc.line(last)];
+        left -= to - from;
+        return left < 0 ? '' : linesOf(doc.sliceString(from, to));
+      };
+      const lines = new Set(around(0).split('\n'));
+      left -= put.length * added.length;
+      back =
+        left < 0 ||
+        doc.eq(version) ||
+        added.some((line) => lines.has(line) || put.some((it) => line.includes(it))) ||
+        standsAgain(then, now, around) ||
+        left < 0;
     };
     while (!back && command({ state: page, dispatch }));
   }

@@ -387,6 +387,24 @@ test('Undo leaves two blocks with the same words, though a version moved the oth
   }
 });
 
+test('Undo leaves the only one of a line that was moved or doubled when an older version is back', () => {
+  const lines = ['one', 'two', 'three', 'four'].map((text) => p(text));
+  const start = EditorState.create({ doc: doc(...lines), plugins: [history(), ownUndo()] });
+  const apply = (state: EditorState, tr: Transaction) => state.apply(closeHistory(tr));
+  const at = lines[0].nodeSize;
+  const moved = start.tr.delete(at, at + lines[1].nodeSize);
+  moved.insert(moved.doc.content.size, lines[1]);
+  const doubled = apply(start, start.tr.insert(at, lines[1]));
+  const longer = apply(doubled, doubled.tr.insertText(' NEW', at + 1 + 'two'.length));
+  for (const state of [apply(start, moved), doubled, longer]) {
+    for (const version of [doc(...lines), doc(...lines, p('ANSWER')), doc(p('ANSWER'), ...lines)])
+      assert.equal(steps(take(state, version)).length, 0);
+    // One made from the page as it is leaves every edit to undo.
+    const undone = steps(take(state, doc(...state.doc.children, p('ANSWER'))));
+    assert.equal(undone.at(-1)?.doc.toString(), doc(...lines, p('ANSWER')).toString());
+  }
+});
+
 test('Undo knows what became of a line that a version took out of a list or put back itself', () => {
   const own = (state: EditorState, tr: Transaction) => state.apply(closeHistory(tr));
   const [one, two] = [p('one'), p('two')];
