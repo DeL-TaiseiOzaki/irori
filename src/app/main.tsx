@@ -5532,6 +5532,13 @@ function App() {
                                   }}
                                 />
                               ))}
+                            {!doc.viewer && mode === 'rich' && /^\uFEFF?---/.test(buffer) && (
+                              <DropdownMenuItem
+                                icon={<Icon name="code" size={14} />}
+                                label={t('YAML で編集', 'Edit as YAML')}
+                                onClick={() => editor.current?.editYaml()}
+                              />
+                            )}
                             {!doc.viewer && !doc.readOnly && (
                               <DropdownMenuCheckboxItem
                                 label={t('開いてからの変更', 'Changes since opening')}

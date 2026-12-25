@@ -115,6 +115,10 @@ try {
   // The page opens with its properties above the body, not a YAML block.
   await page.getByRole('button', { name: 'proposal', exact: true }).click();
   const properties = page.getByRole('region', { name: 'プロパティ', exact: true });
+  const editYaml = async () => {
+    await page.getByRole('button', { name: 'その他', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'YAML で編集' }).click();
+  };
   const editor = page.locator('.ProseMirror');
   await expect(editor).toContainText('本文はそのまま残ります。');
   await expect(editor).not.toContainText('x-team');
@@ -243,9 +247,11 @@ try {
   await expect(stamp).toHaveText(/^properties\.person · \d{1,2}\/\d{1,2} \d\d:\d\d$/);
   await expect(stamp).toHaveAttribute('title', /^human:properties\.person · \d{4}-\d\d-\d\dT/);
 
-  // The raw view is the same YAML, and an edit there is kept as typed.
-  await properties.getByRole('button', { name: 'YAML で編集' }).click();
+  // The raw view is the same YAML, and an edit there is kept as typed. The page's menu
+  // opens it, with the keyboard in it.
+  await editYaml();
   const raw = properties.getByLabel('frontmatter（YAML）');
+  await expect(raw).toBeFocused();
   await expect(raw).toHaveValue(/status: draft/);
   await raw.press('ControlOrMeta+End');
   await expect(raw).toHaveCSS('outline-width', '2px');
@@ -289,7 +295,7 @@ try {
     .poll(() => onDisk(claim), { timeout: 10000 })
     .toContain('relations: [{ rel: about, target: alpha.md }]\n');
   // A name the declaration lacks stays as written and is marked, never dropped.
-  await properties.getByRole('button', { name: 'YAML で編集' }).click();
+  await editYaml();
   await raw.fill((await raw.inputValue()).replace('rel: about', 'rel: depends_on'));
   await properties.getByRole('button', { name: 'プロパティで編集' }).click();
   await expect(relation.getByLabel('関係', { exact: true })).toHaveValue('depends_on');
@@ -319,7 +325,12 @@ try {
   // A page without frontmatter offers to start one with the declared keys.
   await page.getByRole('button', { name: 'bare', exact: true }).click();
   await expect(editor).toContainText('素のページ');
-  const firstProperty = properties.getByRole('button', { name: '＋ プロパティを追加' });
+  // It shows nothing of properties until the pointer or the keyboard asks.
+  const firstProperty = properties.getByRole('button', { name: 'プロパティを追加' });
+  await page.mouse.move(0, 0);
+  await expect(firstProperty).toHaveCSS('opacity', '0');
+  await expect(properties.locator('.properties-fold')).toHaveCount(0);
+  await properties.hover();
   await expect(firstProperty).toHaveCSS('opacity', '1');
   await firstProperty.click();
   await expect(properties.getByLabel('タイトル')).toHaveValue('bare');

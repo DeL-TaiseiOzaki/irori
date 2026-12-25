@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Popover } from '@astryxdesign/core/Popover';
 import { t } from '../domain/i18n';
 import { EmojiPicker } from './EmojiPicker';
@@ -6,16 +6,19 @@ import { Icon } from './Icon';
 
 /**
  * A page's icon above its title (ADR 104): pressed, it is changed or removed. A page
- * without one offers it in the room above the title, on hover and on focus.
+ * without one offers it in the room above the title, on hover and on focus. What
+ * else the page offers there stands beside it.
  */
 export function PageIcon({
   icon,
   readOnly,
   onChange,
+  children,
 }: {
   icon: string | undefined;
   readOnly: boolean;
   onChange: (icon: string | undefined) => void;
+  children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   if (readOnly)
@@ -76,7 +79,9 @@ export function PageIcon({
             </button>
           )}
         </Popover>
+        {!icon && children}
       </span>
+      {icon && children}
     </div>
   );
 }
