@@ -5530,7 +5530,7 @@ function App() {
                             onReload={() => pageFrame.current?.reload()}
                             onFull={() => setFullPage(`${doc.scopeId}:${doc.path}`)}
                             onExternal={() =>
-                              void host.openExternal(doc.scopeId, doc.path).catch(report)
+                              void host.openExternal(doc.scopeId, doc.path, true).catch(report)
                             }
                           />
                         )}
@@ -5874,7 +5874,9 @@ function App() {
                                       doc={{ ...doc, viewer: doc.viewer }}
                                       load={(scopeId, path) => host.viewerBytes(scopeId, path)}
                                       onExternal={() =>
-                                        void host.openExternal(doc.scopeId, doc.path).catch(report)
+                                        void host
+                                          .openExternal(doc.scopeId, doc.path, true)
+                                          .catch(report)
                                       }
                                       onLink={(url) => void host.openUrl(url).catch(report)}
                                     />

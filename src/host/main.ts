@@ -1117,7 +1117,8 @@ app
         );
       return addCloud(scopeId, operation);
     }
-    async function openFile(filename: string) {
+    /** `chose`: the person pressed a button that says where it opens, not just the file. */
+    async function openFile(filename: string, chose = false) {
       // A program, script or shortcut would run, not open: irori shows where it is instead.
       if (await launchesProgram(filename)) {
         const shown = await dialog.showMessageBox(front(), {
@@ -1135,19 +1136,20 @@ app
         if (shown.response === 1) shell.showItemInFolder(filename);
         return;
       }
-      const choice = await dialog.showMessageBox(front(), {
-        noLink: true,
-        type: 'question',
-        message: t('外部アプリで開きますか？', 'Open in an external app?'),
-        detail: shownPath(filename),
-        buttons: [t('キャンセル', 'Cancel'), t('開く', 'Open')],
-        defaultId: 0,
-        cancelId: 0,
-      });
-      if (choice.response === 1) {
-        const error = await shell.openPath(filename);
-        if (error) throw Error(error);
+      if (!chose) {
+        const choice = await dialog.showMessageBox(front(), {
+          noLink: true,
+          type: 'question',
+          message: t('外部アプリで開きますか？', 'Open in an external app?'),
+          detail: shownPath(filename),
+          buttons: [t('キャンセル', 'Cancel'), t('開く', 'Open')],
+          defaultId: 0,
+          cancelId: 0,
+        });
+        if (choice.response !== 1) return;
       }
+      const error = await shell.openPath(filename);
+      if (error) throw Error(error);
     }
     const handlers = {
       // What is read of a vault without changing it, as a vault host reads its own (ADR 061).
@@ -1584,9 +1586,9 @@ app
             : files.createNote(id, name, folder);
         }),
       dailyNote: (id) => changeFiles(() => openDailyNote(files, id)),
-      openExternal: async (...args) => {
-        const filename = await files.resolve(...args);
-        await openFile(filename);
+      openExternal: async (scopeId, rel, chose) => {
+        const filename = await files.resolve(scopeId, rel);
+        await openFile(filename, chose);
       },
       addNoteComment: (id, p, comment) =>
         changeFiles(() => addNoteComment(files, git, id, p, comment)),
@@ -1686,7 +1688,7 @@ app
         (await agents.attachments.image(id)) ??
         (scopeId && remote.has(scopeId) ? remote.attachmentImage(scopeId, id) : null),
       attachmentHere: (id) => agents.attachments.here(id),
-      openAttachment: async (id) => openFile(await agents.attachments.opened(id)),
+      openAttachment: async (id, chose) => openFile(await agents.attachments.opened(id), chose),
       // The field to type into has the focus already; the system's dictation types there.
       dictate: () => startDictation(),
     } satisfies Omit<HostHandlers, WindowMethod>;
@@ -1791,7 +1793,7 @@ app
       start: async (input) => remote.agent('start', [await carryAttachments(input)]),
       // A file of such a vault opens in its application on this device as a copy fetched
       // from the host, read-only, since nothing writes it back there (ADR 084).
-      openExternal: async (scopeId, rel) => {
+      openExternal: async (scopeId, rel, chose) => {
         const source = await remote.copySource(scopeId, rel);
         const { tree } = source;
         if (tree.directory) throw Error(t('ファイルを指定してください。', 'Choose a file.'));
@@ -1825,7 +1827,7 @@ app
           await rm(folder, { recursive: true, force: true }).catch(() => {});
           throw error;
         }
-        await openFile(filename);
+        await openFile(filename, chose);
       },
       // A path of such a vault is the one on its host, as an agent there or `ssh` would use it.
       copyEntryPath: async (scopeId, target, absolute, from) => {

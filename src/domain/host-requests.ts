@@ -401,7 +401,7 @@ export const hostArguments = {
   notesDeclaration: z.tuple([id]),
   pageProperties: z.tuple([id]),
   dailyNote: z.tuple([id]),
-  openExternal: z.tuple([id, path]),
+  openExternal: z.tuple([id, path, z.boolean().optional()]),
   agents: z.tuple([]),
   agentModels: z.tuple([z.enum(agentIds)]),
   agentCommands: z.tuple([id, z.enum(agentIds)]),
@@ -491,7 +491,7 @@ export const hostArguments = {
   discardAttachment: z.tuple([id]),
   attachmentImage: z.tuple([id, id.optional()]),
   attachmentHere: z.tuple([id]),
-  openAttachment: z.tuple([id]),
+  openAttachment: z.tuple([id, z.boolean().optional()]),
   dictate: z.tuple([]),
   windowTabs: z.tuple([
     z.array(z.object({ id, scopeIds: z.array(id).max(200) }).strict()).max(100),

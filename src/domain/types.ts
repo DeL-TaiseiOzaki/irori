@@ -1102,7 +1102,11 @@ export interface HostAPI {
   pageProperties(scopeId: string): Promise<import('./properties').PageProperties>;
   /** Opens today's note at the declared path, creating it from the template on first use. */
   dailyNote(scopeId: string): Promise<Document>;
-  openExternal(scopeId: string, path: string): Promise<void>;
+  /**
+   * Opens a file in the application the system chooses. It asks first, unless the person
+   * `chose` that with a button that says so. A program is never opened, only shown.
+   */
+  openExternal(scopeId: string, path: string, chose?: boolean): Promise<void>;
   /** Opens an http or https address from agent output in the user's browser. */
   openUrl(url: string): Promise<void>;
   /**
@@ -1340,8 +1344,8 @@ export interface HostAPI {
   attachmentImage(id: string, scopeId?: string): Promise<Uint8Array | null>;
   /** Whether this device still keeps an attached file. */
   attachmentHere(id: string): Promise<boolean>;
-  /** Opens an attached file in the application the system chooses. */
-  openAttachment(id: string): Promise<void>;
+  /** Opens an attached file in the application the system chooses, asking as `openExternal` does. */
+  openAttachment(id: string, chose?: boolean): Promise<void>;
   /**
    * Starts the operating system's dictation in the focused field: macOS 音声入力,
    * Windows voice typing (Win+H). False where irori cannot start it.
