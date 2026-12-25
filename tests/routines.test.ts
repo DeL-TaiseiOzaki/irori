@@ -1277,6 +1277,147 @@ test(
   },
 );
 
+test(
+  'a later success of the same step settles the earlier failure (ADR 106)',
+  fixtureOptions,
+  async (t) => {
+    const { routine, start, ended, space, agents } = await setup(t);
+    const yaml = (first: string, second: string) =>
+      `name: Again\nsteps:\n${[first, second]
+        .map(
+          (prompt) =>
+            `  - agent: vault\n    cli: antigravity\n    access: default\n    prompt: ${prompt}\n`,
+        )
+        .join('')}`;
+    const ref = await routine('again', { 'routine.yaml': yaml('Sort.', 'fail') });
+    const failed = async () => {
+      const rows = await agents.conversationList(space.scopeId);
+      return rows.flatMap((row) => ('failed' in row && row.failed ? [row.id] : []));
+    };
+    const first = await ended(ref, await start(ref));
+    const broken = first.steps[1].conversation!.conversationId!;
+    assert.deepEqual(await failed(), [broken]);
+    // It fails again at the same step: both stand.
+    const second = await ended(ref, await start(ref));
+    assert.equal((await failed()).length, 2);
+    // Corrected, it succeeds: neither is left for the person, though both stay in the history.
+    await routine('again', { 'routine.yaml': yaml('Sort.', 'Summarize.') });
+    assert.equal((await ended(ref, await start(ref))).state, 'succeeded');
+    assert.deepEqual(await failed(), []);
+    const rows = await agents.conversationList(space.scopeId);
+    for (const id of [broken, second.steps[1].conversation!.conversationId!]) {
+      const row = rows.find((item) => item.id === id);
+      assert.ok(row && 'settled' in row && row.settled);
+    }
+  },
+);
+
+test(
+  'instructions held in a conversation closed on the board hold no routine, and stay unsent (ADR 106)',
+  fixtureOptions,
+  async (t) => {
+    const { routine, start, ended, routines, space, agents, events } = await setup(t);
+    const conversationId = await agents.createConversation(space.scopeId, 'antigravity');
+    await agents.queueMessage({
+      scopeId: space.scopeId,
+      agent: 'antigravity',
+      conversationId,
+      prompt: 'held instruction',
+    });
+    const ref = await routine('after', {
+      'routine.yaml':
+        'name: After\nsteps:\n  - agent: vault\n    cli: antigravity\n    access: default\n    prompt: Summarize.\n',
+    });
+    const step = async () => (await routines.runs(ref))[0]?.steps[0];
+    const first = await start(ref);
+    // On show, it goes first.
+    await until(async () => (await step())?.state === 'waiting', 'the step to wait');
+    assert.equal((await step())!.detail, '送信待ちの指示の後');
+    await agents.setConversationClosed(conversationId, true);
+    assert.equal((await ended(ref, first)).state, 'succeeded');
+    const kept = await agents.conversation(space.scopeId, 'antigravity', conversationId);
+    assert.deepEqual(
+      kept.queued.map((item) => item.prompt),
+      ['held instruction'],
+    );
+    assert.equal(kept.events.length, 0);
+    assert.equal(
+      events.filter((event) => event.conversationId === conversationId).length,
+      0,
+      'nothing of it ran',
+    );
+    // Brought back, it holds the next run again.
+    await agents.setConversationClosed(conversationId, false);
+    const second = await start(ref);
+    await until(async () => (await step())?.state === 'waiting', 'the step to wait again');
+    await routines.stop(ref);
+    assert.equal((await ended(ref, second)).state, 'stopped');
+  },
+);
+
+test(
+  'what someone else changed is never confirmed by a save in irori (ADR 106)',
+  fixtureOptions,
+  async (t) => {
+    const { routine, routines, listed, workspace, youRoot, youId } = await setup(t);
+    const run = (ref: RoutineRef) => routines.run(ref, { workspaceId: workspace.id, agents: {} });
+    const yaml = (command: string) => `name: Own\nsteps:\n  - run: [git, ${command}]\n`;
+    const save = async (ref: RoutineRef, text: string) =>
+      routines.saveSource(ref, text, (await routines.source(ref)).version);
+    const review = async (ref: RoutineRef) => (await listed(ref)).review;
+    const refused = async (ref: RoutineRef, reason: RegExp) => {
+      await assert.rejects(run(ref), reason);
+      assert.equal((await routines.runs(ref)).length, 0, 'nothing ran');
+    };
+
+    // Written by someone else and never reviewed: a save of the person's does not review it.
+    const theirs = await routine('theirs', { 'routine.yaml': yaml('--version') }, 'irori');
+    await save(theirs, yaml('--help'));
+    assert.equal(await review(theirs), 'unreviewed');
+    await refused(theirs, /確認してから/);
+
+    // A file beside routine.yaml changed outside: the editor never showed it.
+    const own = await routines.create(youId, 'Own', yaml('--version'));
+    assert.equal(await review(own), 'reviewed');
+    const extra = path.join(youRoot, 'routines', 'Own', 'extra.sh');
+    await writeFile(extra, 'echo other\n');
+    await save(own, yaml('--help'));
+    assert.equal(await review(own), 'changed');
+    await refused(own, /変わりました/);
+
+    // routine.yaml itself changed outside, then opened in the editor and saved.
+    const edited = await routines.create(youId, 'Edited', yaml('--version'));
+    await writeFile(path.join(youRoot, 'routines', 'Edited', 'routine.yaml'), yaml('push'));
+    await save(edited, `${yaml('push')}# seen\n`);
+    assert.equal(await review(edited), 'changed');
+    await refused(edited, /変わりました/);
+
+    // Changed outside after the person's own save.
+    const later = await routines.create(youId, 'Later', yaml('--version'));
+    await save(later, yaml('--help'));
+    await writeFile(path.join(youRoot, 'routines', 'Later', 'routine.yaml'), yaml('push'));
+    await refused(later, /変わりました/);
+  },
+);
+
+test(
+  "a routine made and saved in irori's editor runs without a review (ADR 106)",
+  fixtureOptions,
+  async (t) => {
+    const { routines, listed, ended, workspace, youId } = await setup(t);
+    const yaml = (command: string) => `name: Mine\nsteps:\n  - run: [git, ${command}]\n`;
+    const ref = await routines.create(youId, 'Mine', yaml('--version'));
+    const runs = async () => {
+      const id = await routines.run(ref, { workspaceId: workspace.id, agents: {} });
+      assert.equal((await ended(ref, id)).state, 'succeeded');
+    };
+    await runs();
+    await routines.saveSource(ref, yaml('--help'), (await routines.source(ref)).version);
+    assert.equal((await listed(ref)).review, 'reviewed');
+    await runs();
+  },
+);
+
 test('an agent step waits while its vault is held, and 停止 ends it', fixtureOptions, async (t) => {
   const { routine, start, ended, routines, space, agents } = await setup(t);
   // The person's own run holds the vault.

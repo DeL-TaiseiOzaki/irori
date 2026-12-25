@@ -113,6 +113,8 @@ interface View {
   running: boolean;
   log?: HTMLElement;
   earlier?: HTMLElement;
+  /** The composer's field, whose words outlast the screen being drawn again. */
+  field?: HTMLTextAreaElement;
   rendered: { key: string; text: string; node: HTMLElement | null }[];
   /** Each tool call's step, by run and call, for the reports that join it later. */
   calls: Map<string, HTMLElement>;
@@ -1096,8 +1098,10 @@ async function showConversation(scopeId: string, conversationId: string) {
     },
     L('停止', 'Stop'),
   );
-  const { form } = composerFor(L('指示を書く…', 'Write an instruction…'), async (prompt) => {
+  const { form, field } = composerFor(L('指示を書く…', 'Write an instruction…'), async (prompt) => {
     const result = await state.client!.call('send', { scopeId, conversationId, prompt });
+    // The screen may have been drawn again meanwhile: the words sent leave its field too.
+    if (view.field?.value === prompt) view.field.value = '';
     if (result.queued) {
       toast(
         L('実行中のため、終わったあとに送ります。', 'Queued: it is sent when the run ends.'),
@@ -1106,6 +1110,9 @@ async function showConversation(scopeId: string, conversationId: string) {
       void loadConversation(view);
     }
   });
+  field.value = view.field?.value ?? '';
+  if (field.value) field.dispatchEvent(new Event('input'));
+  view.field = field;
   view.earlier = h('p', { class: 'earlier', hidden: true });
   view.log = h('div', { class: 'log', role: 'log', 'aria-label': L('会話', 'Conversation') });
   view.requestBox = h('div', { class: 'requests', hidden: true });

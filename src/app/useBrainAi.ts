@@ -98,7 +98,10 @@ export function useBrainAi(
           id: value.id,
           agent: value.summary?.agent,
           access: value.access,
-          events: withRequests(value).slice(-120),
+          // The runs a rewind replaced are read in the column, not told of here (ADR 106).
+          events: withRequests(value)
+            .filter((event) => !event.redone)
+            .slice(-120),
           queued: value.queued,
           pending: value.pending,
           running: !!value.activeRunId,

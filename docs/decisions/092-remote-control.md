@@ -10,6 +10,9 @@ Builds on [ADR 005](005-host-and-references.md),
 [ADR 034](034-irori-mode-threads.md). Adds, for this one opt-in surface, the
 remote listener that [External tools](../EXTERNAL-TOOLS.md) leaves out.
 
+Revised by [ADR 106](106-what-waits-failed-and-was-reviewed.md): an instruction sent into a held queue
+only joins it.
+
 ## Context
 
 The owner asked for remote control of irori, developed in parallel with mobile

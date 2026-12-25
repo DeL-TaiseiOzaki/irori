@@ -234,6 +234,8 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     pinConversation: (conversationId, pinned) => agents.pinConversation(conversationId, pinned),
     archiveConversation: (conversationId, archived) =>
       agents.archiveConversation(conversationId, archived),
+    setConversationClosed: (conversationId, closed) =>
+      agents.setConversationClosed(conversationId, closed),
     deleteConversation: (conversationId) => agents.deleteConversation(conversationId),
     queueAgentMessage: (input) => agents.queueMessage(input),
     removeQueuedMessage: (conversationId, queuedId) =>

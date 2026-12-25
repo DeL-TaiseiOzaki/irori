@@ -16,6 +16,7 @@ import { stepView } from '../domain/agent-steps';
 import { cutJson, inputTarget } from '../domain/event-target';
 import { pathsInside } from '../domain/path-links';
 import { MessageAttachments } from './Attachments';
+import { RedoneRun } from './RedoneRun';
 import { agentNames } from '../domain/types';
 import {
   eventTarget,
@@ -621,8 +622,11 @@ export const AgentLog = memo(function AgentLog({
   brains = none,
   actions,
   onError,
+  opened,
 }: {
   events: AgentEvent[];
+  /** A replaced exchange, opened. */
+  opened?: boolean;
   /** The run still in progress, whose latest step is the one being taken. */
   activeRun?: string;
   /** The brains your AI hands work to, for their names and tiles. */
@@ -633,7 +637,10 @@ export const AgentLog = memo(function AgentLog({
   useLanguage();
   // Which group each step was shown in, so a group outlives its first step.
   const groups = useRef(new Map<string, string>());
-  const items = useMemo(() => logItems(events, activeRun, groups.current), [events, activeRun]);
+  const items = useMemo(
+    () => logItems(events, activeRun, groups.current, opened),
+    [events, activeRun, opened],
+  );
   const last = events.at(-1);
   // The newest event of the run in progress: a step being taken, or a reply still arriving.
   const current = last && activeRun && last.runId === activeRun ? last : undefined;
@@ -679,6 +686,12 @@ export const AgentLog = memo(function AgentLog({
                   </button>
                 )}
               </div>
+            );
+          case 'redone':
+            return (
+              <RedoneRun key={item.key} files={item.files.length}>
+                <AgentLog events={item.events} brains={brains} onError={onError} opened />
+              </RedoneRun>
             );
           case 'label':
             return (

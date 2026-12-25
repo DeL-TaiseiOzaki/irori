@@ -291,6 +291,12 @@
 .modal.routine-review {
   width: min(880px, calc(100vw - 48px));
 }
+.modal.routine-review > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
 .modal.routine-review h2 {
   margin-bottom: 6px;
 }

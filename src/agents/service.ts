@@ -877,6 +877,13 @@ export class AgentService {
   pinConversation(id: string, pinned: boolean) {
     return this.conversations.pin(id, pinned);
   }
+  /** Failures a later run of the same routine step settled (ADR 106). */
+  settleConversations(ids: string[]) {
+    return Promise.all(ids.map((id) => this.conversations.settle(id)));
+  }
+  setConversationClosed(id: string, closed: boolean) {
+    return this.conversations.setClosed(id, closed);
+  }
   archiveConversation(id: string, archived: boolean) {
     return this.conversations.archive(id, archived);
   }
@@ -1591,14 +1598,17 @@ export class AgentService {
   /**
    * PermissionRequest hooks answer a permission the CLI asks, before the person
    * is asked, as in Claude Code (ADR 058); undefined leaves it to the person.
+   * A hook is not told what the request asks for `beyond` the command or patch
+   * itself, so its allow does not settle such a request; its deny does (ADR 106).
    */
   private async permissionHooks(
     run: Run,
     name: string,
     input: unknown,
+    beyond: boolean,
   ): Promise<Reply | undefined> {
     const decision = await run.hooks?.permission(name, input).catch(() => undefined);
-    if (!decision) return undefined;
+    if (!decision || (decision.behavior === 'allow' && beyond)) return undefined;
     this.event(
       run,
       'status',
@@ -3554,7 +3564,8 @@ export class AgentService {
             : '';
       // What the person decides on, whole on the card: the command, or every file the patch
       // changes, and what allowing it grants besides.
-      const target = [change ? changedFiles(changes) : command, ...codexGrants(p)]
+      const grants = codexGrants(p);
+      const target = [change ? changedFiles(changes) : command, ...grants]
         .filter(Boolean)
         .join('\n');
       // The card opens to what is left: the patch, or the command's folder.
@@ -3564,9 +3575,12 @@ export class AgentService {
       const details = [target, more].filter(Boolean).join('\n');
       // The Schema's PermissionRequest hooks may answer before the person (ADR 058).
       const reply =
-        (await this.permissionHooks(run, change ? 'apply_patch' : 'Bash', {
-          command: change ? patchOf(changes) : typeof p.command === 'string' ? p.command : '',
-        })) ??
+        (await this.permissionHooks(
+          run,
+          change ? 'apply_patch' : 'Bash',
+          { command: change ? patchOf(changes) : typeof p.command === 'string' ? p.command : '' },
+          grants.length > 0,
+        )) ??
         (await this.ask(
           run,
           p.reason ??

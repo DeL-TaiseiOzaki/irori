@@ -390,16 +390,7 @@ test('a conversation keeps its own run settings and queues behind its run', asyn
   });
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(lab.calls.next, [lab.conversationId]);
-  // A queue a stop left goes on with the next send.
   lab.state.running = false;
-  lab.state.queued = [{ id: randomUUID(), prompt: 'left', queuedAt: '2026-12-17T00:00:00.000Z' }];
-  await client.call('send', {
-    scopeId: lab.vault,
-    conversationId: lab.conversationId,
-    prompt: 'Resume',
-  });
-  assert.equal(lab.calls.queue.length, 2);
-  assert.deepEqual(lab.calls.next, [lab.conversationId, lab.conversationId]);
   await client.call('cancel', { scopeId: lab.vault, conversationId: lab.conversationId });
   assert.deepEqual(lab.calls.cancel, [lab.conversationId]);
   await assert.rejects(
@@ -410,6 +401,146 @@ test('a conversation keeps its own run settings and queues behind its run', asyn
     client.call('send', { scopeId: lab.vault, agent: 'claude', prompt: 'Missing CLI' }),
     { code: 'UNAVAILABLE', message: /is not available on this computer\.$/ },
   );
+  client.close();
+});
+
+test('a send into a held queue only joins it: nothing starts, and the phone shows it waiting', async (t) => {
+  const lab = await fixture(t);
+  await lab.enable();
+  const client = await lab.paired();
+  const events: RemoteEvent[] = [];
+  const stop = new AbortController();
+  const stream = client.events((event) => events.push(event), stop.signal).catch(() => {});
+  await until(() => events.some((event) => event.type === 'ready'), 'the stream');
+  // A stop or a failure left an instruction: nothing is sending this queue.
+  lab.state.queued = [{ id: randomUUID(), prompt: 'left', queuedAt: '2026-12-17T00:00:00.000Z' }];
+  const sent = await client.call('send', {
+    scopeId: lab.vault,
+    conversationId: lab.conversationId,
+    prompt: 'From the phone',
+  });
+  assert.deepEqual(sent, { conversationId: lab.conversationId, queued: false, held: true });
+  assert.equal(lab.calls.queue.length, 1);
+  assert.deepEqual(lab.calls.next, []);
+  assert.deepEqual(lab.calls.start, []);
+  // A paired client reads the conversation again, which shows what waits.
+  await until(() => events.filter((event) => event.type === 'ready').length === 2, 'a resync');
+  const view = await client.call('conversation', {
+    scopeId: lab.vault,
+    conversationId: lab.conversationId,
+  });
+  assert.deepEqual(
+    view.events.slice(-2).map((event) => [event.role, event.type, event.text]),
+    [
+      ['user', 'status', 'left'],
+      [undefined, 'status', 'Waiting for the computer'],
+    ],
+  );
+  // A run's end does not send what joined the held queue.
+  lab.service.onAgentEvent({
+    runId: randomUUID(),
+    scopeId: lab.vault,
+    conversationId: lab.conversationId,
+    type: 'done',
+    text: '',
+    outcome: 'completed',
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(lab.calls.next, []);
+  // The computer lets it go on: the phone reads again rather than keep the waiting lines.
+  lab.service.onAgentEvent({
+    runId: randomUUID(),
+    scopeId: lab.vault,
+    conversationId: lab.conversationId,
+    role: 'user',
+    type: 'status',
+    text: 'left',
+  });
+  await until(() => events.filter((event) => event.type === 'ready').length === 3, 'a resync');
+  // A run under way takes a send as before, and shows no waiting line.
+  lab.state.running = true;
+  const behind = await client.call('send', {
+    scopeId: lab.vault,
+    conversationId: lab.conversationId,
+    prompt: 'Behind the run',
+  });
+  assert.deepEqual(behind, { conversationId: lab.conversationId, queued: true });
+  const running = await client.call('conversation', {
+    scopeId: lab.vault,
+    conversationId: lab.conversationId,
+  });
+  assert.ok(!running.events.some((event) => event.text === 'Waiting for the computer'));
+  assert.deepEqual(lab.calls.next, []);
+  stop.abort();
+  await stream;
+  client.close();
+});
+
+test('a stop or a failure has the phone read again what it queued behind the run', async (t) => {
+  const lab = await fixture(t);
+  await lab.enable();
+  const client = await lab.paired();
+  const events: RemoteEvent[] = [];
+  const stop = new AbortController();
+  const stream = client.events((event) => events.push(event), stop.signal).catch(() => {});
+  await until(() => events.some((event) => event.type === 'ready'), 'the stream');
+  lab.state.running = true;
+  await client.call('send', {
+    scopeId: lab.vault,
+    conversationId: lab.conversationId,
+    prompt: 'Behind the run',
+  });
+  lab.state.running = false;
+  lab.state.queued = [{ id: randomUUID(), prompt: 'left', queuedAt: '2026-12-17T00:00:00.000Z' }];
+  lab.service.onAgentEvent({
+    runId: randomUUID(),
+    scopeId: lab.vault,
+    conversationId: lab.conversationId,
+    type: 'done',
+    text: '',
+    outcome: 'cancelled',
+  });
+  await until(() => events.filter((event) => event.type === 'ready').length === 2, 'a resync');
+  assert.deepEqual(lab.calls.next, []);
+  stop.abort();
+  await stream;
+  client.close();
+});
+
+test('a phone is not sent the runs a rewind replaced', async (t) => {
+  const lab = await fixture(t, {
+    conversation: async (_scopeId, _agent, id) => ({
+      id,
+      summary: summary(id),
+      events: [
+        {
+          id: 'a',
+          runId: 'old',
+          role: 'user' as const,
+          type: 'status' as const,
+          text: 'old',
+          redone: true,
+        },
+        { id: 'b', runId: 'new', role: 'user' as const, type: 'status' as const, text: 'new' },
+      ],
+      queued: [],
+      pending: 0,
+      earlier: 0,
+      damaged: 0,
+      session: { state: 'saved' },
+    }),
+  });
+  await lab.enable();
+  const client = await lab.paired();
+  const view = await client.call('conversation', {
+    scopeId: lab.vault,
+    conversationId: lab.conversationId,
+  });
+  assert.deepEqual(
+    view.events.map((event) => event.text),
+    ['new'],
+  );
+  assert.equal(view.earlier, 0);
   client.close();
 });
 

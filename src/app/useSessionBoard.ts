@@ -70,6 +70,30 @@ export function useSessionBoard({
   const [seen, setSeen] = useState<Record<string, number>>({});
   // Conversations closed on the board, until they are opened again or run again.
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
+  const closedNow = useRef(closed);
+  closedNow.current = closed;
+  const openNow = useRef(open);
+  openNow.current = open;
+  /** Tells the host, which keeps it across restarts (ADR 106). */
+  const keepClosed = useCallback((id: string, value: boolean) => {
+    // A vault host older than this, or out of reach, keeps nothing: the board still does.
+    void host.setConversationClosed(id, value).catch(() => {});
+  }, []);
+  // What the host keeps closed is taken in as a conversation is first listed; from
+  // then on this window knows. One already on show in a column is brought back.
+  const listed = useRef(new Set<string>());
+  useEffect(() => {
+    const found: string[] = [];
+    for (const list of Object.values(rows))
+      for (const row of list) {
+        if (listed.current.has(row.id)) continue;
+        listed.current.add(row.id);
+        if (!row.closed) continue;
+        if (openNow.current.has(row.id)) keepClosed(row.id, false);
+        else found.push(row.id);
+      }
+    if (found.length) setClosed((all) => new Set([...all, ...found]));
+  }, [rows]);
   const ownerKey = owners.map((owner) => `${owner.scopeId}:${owner.irori ? 1 : 0}`).join(',');
   const ownersRef = useRef(owners);
   ownersRef.current = owners;
@@ -150,6 +174,8 @@ export function useSessionBoard({
       });
     };
     const stop = hostEvents.onEvent((event) => {
+      // A routine's step that succeeded may have settled an earlier failure.
+      if (event.type === 'routine') for (const owner of ownersRef.current) read(owner.scopeId, 250);
       if (event.type !== 'agent') return;
       const incoming = event.event;
       if (!incoming.conversationId || !incoming.scopeId) return;
@@ -224,11 +250,15 @@ export function useSessionBoard({
     [],
   );
   /** Takes a conversation off the board; `reopen` puts it back. */
-  const close = useCallback(
-    (id: string) => setClosed((all) => (all.has(id) ? all : new Set(all).add(id))),
-    [],
-  );
-  const reopen = useCallback((id: string) => setClosed(without(id)), []);
+  const close = useCallback((id: string) => {
+    listed.current.add(id);
+    setClosed((all) => (all.has(id) ? all : new Set(all).add(id)));
+    keepClosed(id, true);
+  }, []);
+  const reopen = useCallback((id: string) => {
+    setClosed(without(id));
+    keepClosed(id, false);
+  }, []);
   /** The queue of a conversation could not go on after its run, so it waits for the person. */
   const hold = useCallback(
     (id: string) =>
@@ -245,11 +275,7 @@ export function useSessionBoard({
   useEffect(() => {
     const before = wasOpen.current;
     wasOpen.current = open;
-    setClosed((all) => {
-      let next = all;
-      for (const id of all) if (open.has(id) && !before.has(id)) next = without(id)(next);
-      return next;
-    });
+    for (const id of closedNow.current) if (open.has(id) && !before.has(id)) reopen(id);
   }, [open]);
 
   const lanes = useMemo(

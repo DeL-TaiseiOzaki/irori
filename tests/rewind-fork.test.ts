@@ -35,6 +35,13 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     const turn = 'turn-' + Date.now() + '-' + (++turns);
     log({method: m.method, threadId: m.params.threadId, turn, text});
     send({id:m.id,result:{turn:{id:turn}}});
+    // A request that asks for a file is answered with the change, or a refused one.
+    const file = /write (\\S+\\.md)/.exec(text.trim().split('\\n').at(-1))?.[1];
+    if (file) {
+      const item = {type:'fileChange',id:'change-' + turn,changes:[{path:file,kind:{type:'update'},diff:'@@\\n-a\\n+b\\n'}]};
+      send({method:'item/started',params:{item:{...item,status:'inProgress'}}});
+      send({method:'item/completed',params:{item:{...item,status:text.includes('refused') ? 'declined' : 'completed'}}});
+    }
     send({method:'item/agentMessage/delta',params:{delta:'reply to ' + text.trim().split('\\n').at(-1)}});
     return send({method:'turn/completed',params:{turn:{status:'completed'}}});
   }
@@ -291,3 +298,72 @@ test('The conversation so far keeps its newest messages within the budget', () =
   assert.doesNotMatch(cut, /old question/);
   assert.equal(earlierConversation([]), undefined);
 });
+
+test(
+  'a redone run that changed files stays in the conversation, read only, and no CLI hears it again',
+  { skip: process.platform === 'win32' && 'POSIX protocol fixture executable', timeout: 30000 },
+  async (t) => {
+    const { files, space, service, say, shown, said, log } = await setup(t);
+    const id = service.createConversation(space.scopeId, 'codex');
+    await say('codex', id, 'first');
+    await say('codex', id, 'write a.md');
+    await say('codex', id, 'no change');
+    await say('codex', id, 'refused write c.md');
+    await say('codex', id, 'write b.md');
+    const message = (events: AgentEvent[], text: string) =>
+      events.find((event) => event.role === 'user' && event.text === text)!;
+    await service.rewind(space.scopeId, id, message(await shown('codex', id), 'write a.md').id!);
+    const after = await shown('codex', id);
+    // The runs that changed files stay, marked; those that changed none go as before.
+    assert.deepEqual(
+      after.filter((event) => event.role === 'user').map((event) => [event.text, !!event.redone]),
+      [
+        ['first', false],
+        ['write a.md', true],
+        ['write b.md', true],
+      ],
+    );
+    assert.deepEqual(message(after, 'write a.md').changed, ['a.md']);
+    assert.deepEqual(message(after, 'write b.md').changed, ['b.md']);
+    assert.ok(after.some((event) => event.redone && event.text === 'reply to write a.md'));
+    assert.equal((await service.conversation(space.scopeId, 'codex', id)).earlier, 0);
+    // It is read only: not rewound again.
+    await assert.rejects(service.rewind(space.scopeId, id, message(after, 'write a.md').id!));
+    // Nothing of it goes to the CLI again: the turn goes on from the run before.
+    await say('codex', id, 'edited');
+    const turns = (await log('codex.jsonl')).filter((call) => call.method === 'turn/start');
+    assert.doesNotMatch(turns.at(-1).text, /write a\.md|write b\.md|no change/);
+    const fork = (await log('codex.jsonl')).find((call) => call.method === 'thread/fork');
+    assert.equal(fork.lastTurnId, turns[0].turn);
+    // A copy holds what is on the current line alone.
+    const end = (await shown('codex', id)).filter((event) => event.type === 'done').at(-1)!;
+    const copy = await service.fork(space.scopeId, id, end.id!);
+    assert.deepEqual(await said('codex', copy), [
+      'first',
+      'reply to first',
+      'edited',
+      'reply to edited',
+    ]);
+    // It is still there after a restart.
+    const restarted = new AgentService(files, () => {});
+    const again = await restarted.conversation(space.scopeId, 'codex', id);
+    assert.deepEqual(message(again.events, 'write a.md').changed, ['a.md']);
+    assert.equal(message(again.events, 'write a.md').redone, true);
+    await restarted.cancel();
+  },
+);
+
+test(
+  'a CLI given the earlier conversation in words is not given a redone run',
+  { skip: process.platform === 'win32' && 'POSIX protocol fixture executable', timeout: 30000 },
+  async (t) => {
+    const { space, service, say, log, shown } = await setup(t);
+    const id = service.createConversation(space.scopeId, 'antigravity');
+    await say('antigravity', id, 'first');
+    await say('antigravity', id, 'second');
+    const second = (await shown('antigravity', id)).find((event) => event.text === 'second')!;
+    await service.rewind(space.scopeId, id, second.id!);
+    await say('antigravity', id, 'third');
+    assert.doesNotMatch((await log('agy.jsonl')).at(-1).prompt, /second/);
+  },
+);

@@ -434,6 +434,34 @@ test('A queue is held unless its conversation’s last run completed', () => {
   assert.equal(state(foldSession(next, event({ runId: 'next', type: 'done' }), 3)), 'queued');
 });
 
+test('A failure the host still tells stays after a restart, until a run goes better (ADR 106)', () => {
+  const rows = [
+    row('a', { failed: { error: 'exit 1' } }),
+    row('b', { failed: {}, archived: true }),
+  ];
+  const restarted = sessionBoard({ rows, live: {}, open: new Set(), seen: {} });
+  assert.deepEqual(
+    restarted.attention.map((card) => [card.id, card.state, card.error]),
+    [['a', 'failed', 'exit 1']],
+  );
+  const again = fold([event({ role: 'user', text: 'Retry' }), event({ type: 'done', text: '' })]);
+  const after = sessionBoard({ rows, live: { a: again }, open: new Set(), seen: {} });
+  assert.equal(after.attention.length, 0);
+  assert.equal(after.done[0]?.id, 'a');
+});
+
+test('A failure a later run of the routine step settled asks nothing (ADR 106)', () => {
+  const failed = fold([
+    event({ role: 'user', text: 'Sort the mail' }),
+    event({ type: 'done', text: '', outcome: 'failed' }),
+  ]);
+  const rows = [row('a', { origin: 'routine', settled: true, failed: {} })];
+  for (const live of [{ a: failed }, {}] as Record<string, SessionLive>[]) {
+    const lanes = sessionBoard({ rows, live, open: new Set(), seen: {} });
+    assert.equal(boardCards(lanes).length, 0);
+  }
+});
+
 test('A failure needs attention, seen or on show, until it runs again or is closed', () => {
   const failed = fold([
     event({ role: 'user', text: 'Update the template' }),
@@ -694,4 +722,15 @@ test('A conversation closed on the board shows in no lane, whatever its state', 
     lanes.working.map((item) => [item.id, item.children.length]),
     [['handed', 0]],
   );
+});
+
+test('A run a rewind replaced is no news of its conversation', () => {
+  const old = fold([
+    event({ role: 'user', text: 'old', redone: true }),
+    event({ type: 'error', text: 'broke', redone: true }),
+    event({ type: 'done', text: '', outcome: 'failed', redone: true }),
+  ]);
+  assert.equal(old.prompt, undefined);
+  assert.equal(old.outcome, undefined);
+  assert.equal(old.error, undefined);
 });

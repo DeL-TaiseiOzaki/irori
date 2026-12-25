@@ -469,6 +469,34 @@ try {
   await expect(history(page)).toContainText('名前を変えた話題');
   await expect(history(page)).not.toContainText('送信しない');
 
+  // A run that changed a file and is edited and sent again stays in the log as one
+  // closed, read-only line (ADR 106).
+  await picker.selectOption('codex');
+  await fresh();
+  await send(page, 'write: kept.md');
+  const said = panel(page).getByRole('log');
+  await expect(said).toContainText('kept.md を書きました。');
+  await expect(panel(page).getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  const written = said.locator('.message.user').filter({ hasText: 'write: kept.md' });
+  await written.hover();
+  await written.getByRole('button', { name: 'この指示を編集してやり直す' }).click();
+  await expect(field).toHaveValue('write: kept.md');
+  await field.fill('やり直した指示');
+  await panel(page).getByRole('button', { name: '送信', exact: true }).click();
+  await expect(said.locator('.message.user')).toHaveText(['やり直した指示']);
+  const redone = said.locator('.redone-run');
+  await expect(redone.locator('summary')).toHaveAttribute(
+    'aria-label',
+    'やり直し前、変更したファイル 1 件',
+  );
+  await expect(said).not.toContainText('kept.md を書きました。');
+  await redone.locator('summary').press('Enter');
+  await expect(redone).toContainText('kept.md を書きました。');
+  await redone.locator('.message.user').hover();
+  await expect(redone.getByRole('button', { name: 'この指示を編集してやり直す' })).toHaveCount(0);
+  await expect(redone.getByRole('button', { name: 'ここから分岐' })).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/irori-conversation-redone.png' });
+
   // The irori agent's history is its own: none of the vault's conversations.
   const rail = page.getByRole('navigation', { name: 'vault' });
   await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
@@ -495,6 +523,7 @@ try {
       restart: 'kept',
       longLog: 'nodes kept while the window slides; a footnote leaves the window unscrolled',
       iroriAgent: 'separate history',
+      redone: 'a run that changed a file is kept, closed and read only',
     }),
   );
 } finally {

@@ -243,7 +243,7 @@ try {
   // Its run ended out of sight: the card says how, as the session board does.
   await expect(productAi).toContainText('完了');
 
-  // Sending from the Overview queues behind Research's run.
+  // Sending from irori mode begins a conversation of its own beside Research's run (ADR 106).
   await ais.getByRole('radio', { name: 'Research', exact: true }).check();
   await ais.getByLabel('Research agent への指示').fill('queued from overview');
   // The words and the vault chosen stay through a switch to the irori agent and back (#893).
@@ -259,12 +259,33 @@ try {
   await expect(ais.getByRole('alert').filter({ hasText: '32,000' })).toBeVisible();
   await expect(overviewPrompt).toHaveValue('queued from overview');
   await page.keyboard.press('Enter');
-  await expect.poll(async () => (await conversation(research.scopeId)).queued.length).toBe(1);
+  const titles = (scopeId: string) =>
+    page.evaluate(
+      async (id) =>
+        (await window.irori.agentConversations(id)).map((row) =>
+          'title' in row ? `${row.title}${row.queued ? ` (${row.queued} waiting)` : ''}` : '',
+        ),
+      scopeId,
+    );
+  await expect
+    .poll(async () => (await titles(research.scopeId)).sort())
+    .toEqual(['hold', 'queued from overview']);
   await expect(overviewPrompt).toHaveValue('');
   await expect(overviewPrompt).toBeFocused();
   await page.keyboard.insertText('次の指示');
   await expect(overviewPrompt).toHaveValue('次の指示');
   await overviewPrompt.fill('');
+  // An instruction waits behind Research's run, for the side by side view below.
+  await page.evaluate(async (scopeId) => {
+    const { id } = await window.irori.agentConversation(scopeId, 'codex');
+    await window.irori.queueAgentMessage({
+      scopeId,
+      agent: 'codex',
+      conversationId: id!,
+      prompt: 'queued behind',
+      access: 'default',
+    });
+  }, research.scopeId);
 
   // Side by side: stop Research's run, then resume its queue.
   await page.getByRole('radio', { name: '並列', exact: true }).click();
@@ -303,17 +324,16 @@ try {
       return [value.queued.length, !!value.activeRunId, value.events.at(-1)?.outcome];
     })
     .toEqual([0, false, 'completed']);
-  expect(await turns(research.scopeId)).toEqual(['hold', 'queued from overview']);
+  expect(await turns(research.scopeId)).toEqual(['hold', 'queued behind']);
 
   // A brain with nothing running takes an instruction from the Overview at once.
   await page.getByRole('radio', { name: 'マッピング', exact: true }).click();
   await ais.getByRole('radio', { name: 'Product', exact: true }).check();
   await ais.getByLabel('Product agent への指示').fill('from overview');
   await ais.getByRole('button', { name: '送信', exact: true }).click();
-  await expect
-    .poll(() => turns(product.scopeId))
-    .toEqual(['dialog', 'second turn', 'from overview']);
+  await expect.poll(() => turns(product.scopeId)).toEqual(['from overview']);
   await expect.poll(async () => !!(await conversation(product.scopeId)).activeRunId).toBe(false);
+  expect((await titles(product.scopeId)).sort()).toEqual(['dialog', 'from overview']);
 
   // Opening a note from a column shows that brain with the note.
   await page.getByRole('radio', { name: '並列', exact: true }).click();
@@ -477,8 +497,8 @@ try {
   await page.screenshot({ path: 'test-results/irori-overview-long-picker.png' });
   await page.keyboard.press('Escape');
 
-  // When the vault shows another conversation than the one its card tells of, irori mode's
-  // composer speaks for the one a send enters, and the card's button opens the card's own.
+  // The card follows the conversation in hand, not the one the vault has on show, and its
+  // button opens that one.
   await rail.getByRole('button', { name: /^Product/ }).click();
   const productAgents = page
     .locator('.focused-lane .lane-header')
@@ -498,11 +518,11 @@ try {
   await productAi.getByRole('button', { name: 'vault agent', exact: true }).click();
   await expect(productPanel.getByRole('tab', { selected: true })).toHaveAttribute(
     'title',
-    /^dialog/,
+    /^from overview/,
   );
 
-  // An instruction that a stop left waiting runs before the next send (ADR 034 D3), so irori
-  // mode's composer shows it with the access it was given, and can take it back.
+  // What a stop left waiting is not irori mode's composer's to send: its send begins a new
+  // conversation (ADR 106), and the card shows what waits, with the access it was given.
   /** The last requests Product's CLI got, each with the access its run had. */
   const ran = async (count: number) => {
     const file = await readFile(path.join(roots[0], 'fixture-requests.jsonl'), 'utf8');
@@ -521,7 +541,6 @@ try {
     await productPanel.getByRole('button', { name: button, exact: true }).click();
   };
   const form = ais.locator('form.overview-composer');
-  const waiting = form.getByRole('group', { name: '送信待ち', exact: true });
   /** In a new conversation: an instruction in full access held by a stop, standard access since. */
   const hold = async (text: string) => {
     await rail.getByRole('button', { name: /^Product/ }).click();
@@ -535,12 +554,10 @@ try {
     await access.choose('標準（必要時に承認）');
     await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
     await expect(productAi).toContainText('一時停止中 1');
-    await expect(waiting).toContainText('一時停止中 1');
-    await expect(waiting).toContainText(`${text}フルアクセス`);
-    await expect(waiting.getByRole('button', { name: '送信を再開', exact: true })).toBeVisible();
+    await expect(productAi).toContainText(`${text}フルアクセス`);
+    await expect(form.getByRole('group', { name: '送信待ち', exact: true })).toHaveCount(0);
     await expect(form.locator('footer')).toContainText('標準（必要時に承認）');
   };
-  const add = form.getByRole('button', { name: '送信待ちに追加', exact: true });
   await hold('old instruction');
   await page.screenshot({ path: 'test-results/irori-overview-held.png' });
   /** An instruction another window adds to the queue that waits. */
@@ -561,37 +578,22 @@ try {
       },
       [product.scopeId, prompt],
     );
-  // One that another window added since does not run unseen: the send is refused and shows it.
-  await outside('outside instruction');
   await ais.getByLabel('Product agent への指示').fill('new instruction');
-  await add.click();
-  await expect(form.getByRole('alert')).toContainText('送信待ちの指示が変わりました。');
-  await expect(waiting).toContainText('outside instructionフルアクセス');
-  await expect(productAi).toContainText('一時停止中 2');
-  expect(await ran(1)).toEqual(['danger-full-access: hold before old instruction']);
-  await form.getByRole('button', { name: '送信待ち 2 を取消', exact: true }).click();
-  await expect(waiting).toContainText('一時停止中 1');
-  // Sent on, what was shown is what runs, in that order and with that access.
-  await add.click();
-  await expect
-    .poll(() => ran(2))
-    .toEqual(['danger-full-access: old instruction', 'workspace-write: new instruction']);
-  await expect(waiting).toHaveCount(0);
-  await expect(productAi).toContainText('完了');
-  // Taken back there first, it leaves only the new one.
-  await hold('unwanted instruction');
-  await form.getByRole('button', { name: '送信待ち 1 を取消', exact: true }).click();
-  await expect(waiting).toHaveCount(0);
-  await ais.getByLabel('Product agent への指示').fill('only instruction');
   await form.getByRole('button', { name: '送信', exact: true }).click();
   await expect
     .poll(() => ran(2))
     .toEqual([
-      'danger-full-access: hold before unwanted instruction',
-      'workspace-write: only instruction',
+      'danger-full-access: hold before old instruction',
+      'workspace-write: new instruction',
     ]);
-  // Nor does one run unseen by 送信を再開, on the card or in the composer, or by any way a
-  // column lets its queue go on: each shows it first, and only then runs what is on show.
+  await expect(productAi).toContainText('一時停止中 1');
+  await expect(productAi).toContainText('old instructionフルアクセス');
+  await rail.getByRole('button', { name: /^Product/ }).click();
+  await productPanel.getByRole('button', { name: '送信待ち 1 を取消', exact: true }).click();
+  await expect(productPanel.locator('.message-queue')).toHaveCount(0);
+  await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
+  // Nor does one run unseen by 送信を再開, on the card, or by any way a column lets its
+  // queue go on: each shows it first, and only then runs what is on show.
   const changed = page
     .getByRole('alert')
     .filter({ hasText: '送信待ちの指示が変わりました。' })
@@ -604,11 +606,7 @@ try {
   await expect(productAi).toContainText('unseen by the cardフルアクセス');
   expect(await ran(1)).toEqual(still);
   await page.locator('.window-error').getByRole('button', { name: '閉じる' }).click();
-  await outside('unseen by the composer');
-  await waiting.getByRole('button', { name: '送信を再開', exact: true }).click();
-  await expect(form.getByRole('alert')).toContainText('送信待ちの指示が変わりました。');
-  await expect(waiting).toContainText('unseen by the composerフルアクセス');
-  expect(await ran(1)).toEqual(still);
+  await outside('one more');
   await rail.getByRole('button', { name: /^Product/ }).click();
   const columnQueue = productPanel.locator('.message-queue');
   await expect(columnQueue).toContainText('一時停止中 3');
@@ -659,7 +657,7 @@ try {
     .toEqual([
       'danger-full-access: waiting instruction',
       'danger-full-access: unseen by the card',
-      'danger-full-access: unseen by the composer',
+      'danger-full-access: one more',
       ...Object.keys(ways).map((way) => `danger-full-access: unseen by ${way}`),
       'workspace-write: column instruction',
     ]);

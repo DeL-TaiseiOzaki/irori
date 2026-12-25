@@ -28,7 +28,10 @@ The phone shows the requests waiting for an answer, the runs under way and the
 vaults of this computer. In a conversation it shows the log as it happens, the
 request cards, **Stop** while a run continues, and a box for the next
 instruction. An instruction sent during a run waits in the queue, as in the
-window. **New conversation** chooses one of the CLIs available on the
+window. While a queue is held (a stop or a failure left it, or irori has
+restarted), an instruction sent from the phone only joins it: the phone shows it
+as waiting for the computer, and it runs when you let the queue go on there
+([ADR 106](decisions/106-what-waits-failed-and-was-reviewed.md)). **New conversation** chooses one of the CLIs available on the
 computer.
 
 Each paired device is listed with when it paired, when it was last seen and
@@ -151,7 +154,8 @@ A refusal of the operation itself is a sealed reply with `ok: false`.
   with `CLOCK` beyond five minutes).
 - **Events.** An `events` frame is sealed like a call with `op: "events"` and
   a fresh `id`. `seq` counts from 0. The first event is `ready` with the
-  current activity; `ping` follows every 20 seconds; `closed` says the device
+  current activity; a later `ready` asks the client to read what it shows again;
+  `ping` follows every 20 seconds; `closed` says the device
   was removed or remote control was turned off. A device keeps at most three
   streams; a fourth ends the oldest. A stream ends with its connection.
 
@@ -166,7 +170,7 @@ The clients map the connection's failures to codes of their own: `NETWORK`
 | `hello` | `{}` | The desktop's name, version and language; this device; the CLIs; the vaults; the activity (runs and waiting requests). |
 | `conversations` | `{ scopeId }` | `{ rows }`: the vault's conversation summaries. |
 | `conversation` | `{ scopeId, conversationId }` | The latest events, up to 300 and 2 MiB of JSON (details up to 2,000 characters), `earlier` (how many were left out), the active run, waiting requests, the queue and the access. |
-| `send` | `{ scopeId, conversationId?, agent?, prompt }` | `{ conversationId, queued }`. Without `conversationId`, `agent` starts a new conversation. |
+| `send` | `{ scopeId, conversationId?, agent?, prompt }` | `{ conversationId, queued, held? }`. Without `conversationId`, `agent` starts a new conversation. `held` (with `queued` false) means it joined a queue only the computer sends; nothing started. |
 | `respond` | `{ requestId, allow, answers? }` | `{}`. `answers` maps a question's id to a string or strings, as the window sends them. |
 | `cancel` | `{ scopeId, conversationId }` | `{}`. |
 | `image` | `{ scopeId, conversationId, src }` | `{ type, data }`: the MIME type and the base64 bytes (at most 1.5 MiB, drawn smaller when the file is larger) of the image a reply shows as `![…](src)`. `NOT_FOUND` when no reply of the conversation shows `src`, or it is not one image file of a vault on this computer that can be sent. From desktop 0.3.92; an older one answers `UNSUPPORTED_OPERATION`. |

@@ -222,7 +222,8 @@ export interface RemoteResults {
   hello: RemoteHello;
   conversations: { rows: ConversationSummary[] };
   conversation: RemoteConversation;
-  send: { conversationId: string; queued: boolean };
+  /** `held`: it joined a queue only the computer sends (ADR 106). */
+  send: { conversationId: string; queued: boolean; held?: true };
   respond: Record<string, never>;
   cancel: Record<string, never>;
   image: RemoteImage;

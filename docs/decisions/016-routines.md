@@ -6,6 +6,9 @@ Date: 2026-09-30. Status: owner direction accepted; stage 1 implemented in
 The owner chose the name **routines** (ルーティン) on 2026-09-30 over "tasks",
 which a second brain's reader takes for to-do items.
 
+D4 revised by [ADR 106](106-what-waits-failed-and-was-reviewed.md): what the
+person made or saved in irori is reviewed; only a change from outside asks.
+
 ## Context
 
 The owner set irori's direction on 2026-09-29: an IDE for a second brain that
@@ -384,8 +387,8 @@ ways of making one:
   `routine.yaml` only, refusing a save over a change made since it opened.
   This narrows "irori never writes into a routine's folder" to: never during a
   run, and otherwise only a folder the person makes or a `routine.yaml` the
-  person saves. D4 still applies: a saved change is reviewed before the next
-  run.
+  person saves. D4 still applies, as revised by ADR 106: a save counts as
+  reviewed only over a folder that was as reviewed.
 - **Through the irori agent.** **irori agent に頼む** puts the start of a
   request in its message box. The standard skill `write-routine` gives the
   format and its limits, and `irori routines` reports each routine as the host
