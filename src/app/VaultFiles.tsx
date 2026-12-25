@@ -42,6 +42,7 @@ export function VaultFiles({
   revisions,
   onOpen,
   onEdit,
+  onOpenPath,
   onClose,
   onError,
 }: {
@@ -52,6 +53,8 @@ export function VaultFiles({
   onOpen: (space: Space, entry: Entry) => void;
   /** Opens the file on show in its vault, to edit it. */
   onEdit: (file: OverviewFile) => void;
+  /** A file a page or a note on show links, opened as any vault link is. */
+  onOpenPath: (target: { scopeId: string; path: string }) => void;
   onClose: () => void;
   onError: (error: unknown) => void;
 }) {
@@ -195,6 +198,7 @@ export function VaultFiles({
                   path={file.path}
                   revision={scopeRevision(revisions, file.scopeId)}
                   target={file.target}
+                  onOpenFile={(path) => onOpenPath({ scopeId: file.scopeId, path })}
                   onError={onError}
                 />
               </Suspense>

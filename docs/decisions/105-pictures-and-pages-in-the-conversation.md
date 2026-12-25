@@ -13,7 +13,10 @@ paths, and a page that took a library from a CDN drew as half a page.
 
 1. **An HTML file is a page.** It fills the stage; its Page/Source switch,
    reload, full screen and external app stand in the note bar, with no bar of
-   its own. The same frame (`HtmlFrame`) draws it in a reply and in a note.
+   its own. The same frame (`HtmlFrame`) draws it in a reply and in a note. A
+   link in it to another file of the vault, a page too, opens that file as any
+   vault link does; `#anchors` stay in the page. The frame never leaves its
+   file, so the name around it is the name of what is read.
 2. **A page's libraries are fetched by irori, and the page has no network.**
    Only addresses written in the page's own files, on a fixed list of library
    hosts (`src/host/page-libraries.ts`), are fetched, within size limits, and

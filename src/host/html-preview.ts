@@ -122,7 +122,7 @@ var mine=u.protocol==='irori-preview:';
 var library=mine&&u.host.slice(-own.length-1)==='.'+own;
 if(library)h='https://'+u.host.slice(0,-own.length-1)+u.pathname+u.search+u.hash;
 if(library||u.protocol==='http:'||u.protocol==='https:'){e.preventDefault();post({irori:'preview-link',href:h,proof:proof});return}
-if(mine&&u.host===own&&u.pathname!==location.pathname&&!/\\.x?html?$/i.test(u.pathname)){e.preventDefault();post({irori:'preview-open',path:u.pathname,proof:proof})}
+if(mine&&u.host===own&&u.pathname!==location.pathname){e.preventDefault();post({irori:'preview-open',path:u.pathname,proof:proof})}
 });
 addEventListener('keydown',function(e){if(e.key==='Escape'&&e.isTrusted&&!e.defaultPrevented)post({irori:'preview-key',key:'Escape'})});
 var sent,timer,quirks=document.compatMode==='BackCompat';

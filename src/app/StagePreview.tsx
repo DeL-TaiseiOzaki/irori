@@ -30,6 +30,7 @@ export function StagePreview({
   revision,
   target,
   onFollowLink,
+  onOpenFile,
   onError,
 }: {
   space: Space;
@@ -37,6 +38,8 @@ export function StagePreview({
   revision: number;
   target?: PreviewTarget;
   onFollowLink?: (href: string) => void;
+  /** Opens another file of the vault, which a page on show links. */
+  onOpenFile: (path: string) => void;
   onError: (error: unknown) => void;
 }) {
   const applied = useRef<number>(undefined);
@@ -76,6 +79,7 @@ export function StagePreview({
             path={doc.path}
             text={doc.text}
             version={revision}
+            onOpen={onOpenFile}
             onError={onError}
           />
         ) : (
@@ -96,7 +100,7 @@ export function StagePreview({
             onFollowLink={onFollowLink}
             onError={onError}
             resolveImage={(url) => host.readImage(doc.scopeId, doc.path, url)}
-            vault={{ scopeId: doc.scopeId, version: revision }}
+            vault={{ scopeId: doc.scopeId, version: revision, open: onOpenFile }}
           />
         )}
       </Suspense>

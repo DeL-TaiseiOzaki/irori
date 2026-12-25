@@ -2486,7 +2486,16 @@ app
       // A page preview's frame stays on its own pages; its web links open in the browser
       // through the window instead (ADR 098), and nothing else may navigate a frame.
       window.webContents.on('will-frame-navigate', (event) => {
-        if (!event.isMainFrame && !event.url.startsWith(`${previewScheme}://`))
+        if (event.isMainFrame) return;
+        // A drawn page's frame shows one file: a link to another opens it on the stage
+        // (ADR 105), and a script cannot take the frame there under this file's name.
+        const from = event.frame?.url ?? '';
+        if (
+          !event.url.startsWith(`${previewScheme}://`) ||
+          (event.frame?.parent === window.webContents.mainFrame &&
+            from.startsWith(`${previewScheme}://`) &&
+            new URL(event.url).pathname !== new URL(from).pathname)
+        )
           event.preventDefault();
       });
       attachTextMenu(window.webContents);

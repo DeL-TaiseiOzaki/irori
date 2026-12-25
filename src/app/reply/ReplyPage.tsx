@@ -150,6 +150,11 @@ export function PageBlock({ code }: { code: string }) {
               path="page.html"
               text={code}
               onLeaveFull={close}
+              // The stage lies under the window.
+              onOpen={(path) => {
+                close();
+                opener?.open({ scopeId, path });
+              }}
             />
           ) : (
             <div className="reply-page-code message-markdown">
