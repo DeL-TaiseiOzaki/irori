@@ -2565,7 +2565,15 @@ app
         if (page === null) return void (input.type === 'keyDown' && write());
         if (input.type !== 'keyDown') return void (typing.up(page) || event.preventDefault());
         const text = letter(input) ? input.key : null;
-        const command = input.control || input.meta || input.alt;
+        // A shortcut is the window's, and so is a key a writing aid has: its text comes by
+        // another way, which nothing here holds.
+        const command =
+          input.control ||
+          input.meta ||
+          input.alt ||
+          input.isComposing ||
+          input.key === 'Process' ||
+          input.key === 'Dead';
         const went = typing.down(page, Date.now(), command);
         if (went === 'held') {
           event.preventDefault();

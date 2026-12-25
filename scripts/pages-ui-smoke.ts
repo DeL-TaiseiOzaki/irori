@@ -90,6 +90,15 @@ await writeFile(
   file('other.html'),
   '<p id="second">二つ目のページ</p><a href="report.html">戻る</a>',
 );
+// A page written as pages on the web are: it keeps a count and has a copy button.
+await writeFile(
+  file('tools.html'),
+  `<!doctype html><p id="kept"></p><button id="copy">copy</button><p id="copied"></p><script>
+try { localStorage.setItem('n', '1'); localStorage.theme = 'a'; kept.textContent = localStorage.getItem('n') + ' ' + localStorage.theme + ' ' + localStorage.length; } catch (e) { kept.textContent = e.name; }
+navigator.clipboard.writeText('unasked').then(() => (copied.textContent = 'unasked'), () => 0);
+copy.onclick = () => navigator.clipboard.writeText('from the page').then(() => (copied.textContent = 'copied'), (e) => (copied.textContent = e.name));
+</script>`,
+);
 
 // It looks for irori's listeners in every way a script has, to call one with a press of its own.
 await writeFile(
@@ -500,6 +509,17 @@ try {
   // A page with nothing to show says so.
   await page.getByRole('button', { name: 'empty.html', exact: true }).click();
   await expect(page.locator('.html-frame-quiet')).toHaveText('空のページ');
+
+  // A page's storage lasts while it is shown, and its copy button copies after a press, only then.
+  await app.evaluate(({ clipboard }) => clipboard.writeText('before'));
+  await page.getByRole('button', { name: 'tools.html', exact: true }).click();
+  const tools = page.frameLocator('.html-frame iframe:not(.behind)');
+  await expect(tools.locator('#kept')).toHaveText('1 a 2');
+  await expect(tools.locator('#copied')).toHaveText('');
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('before');
+  await tools.locator('#copy').click();
+  await expect(tools.locator('#copied')).toHaveText('copied');
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('from the page');
 
   // Its source opens to edit, and the edit is drawn without saving.
   await page.getByRole('button', { name: 'report.html', exact: true }).click();

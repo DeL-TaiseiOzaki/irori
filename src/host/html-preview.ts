@@ -235,6 +235,24 @@ addEventListener('pointerdown',tell('preview-press'),true);
 var later=setTimeout,here=call(Document.prototype.hasFocus);
 addEventListener('keydown',function(e){var d=ago(e);if(d===undefined||key(e)!=='Tab')return;var at=wall()-d;
 later(function(){if(!here(document))post({irori:'preview-tab',proof:proof,at:at})})},true);
+// A copy button written for the web as it is now copies as one written the old way does: after
+// the person's press, by the browser's own copy. Reading the clipboard stays refused.
+try{var clip=navigator.clipboard;if(clip)Object.defineProperty(clip,'writeText',{configurable:true,writable:true,value:function(text){return new Promise(function(done,fail){
+var a=document.createElement('textarea'),was=document.activeElement,s=getSelection(),kept=[],from,to;for(var i=0;s&&i<s.rangeCount;i++)kept.push(s.getRangeAt(i));
+try{from=was.selectionStart;to=was.selectionEnd}catch(_){}
+a.value=String(text);a.readOnly=true;a.style.cssText='position:fixed;left:0;top:0;width:1px;height:1px;padding:0;border:0;opacity:0';
+(document.body||document.documentElement).appendChild(a);a.focus({preventScroll:true});a.select();var ok=false;try{ok=document.execCommand('copy')}catch(_){}
+a.remove();try{if(was&&was.focus)was.focus({preventScroll:true});if(typeof from==='number')was.setSelectionRange(from,to);else if(s&&kept.length){s.removeAllRanges();kept.forEach(function(r){s.addRange(r)})}}catch(_){}
+ok?done():fail(new DOMException('Write permission denied.','NotAllowedError'))})}})}catch(_){}
+// A page here has no place of its own to keep things. One that asks for storage is given one that
+// lasts while the page is shown, so it runs; what it kept is gone when it is drawn again.
+['localStorage','sessionStorage'].forEach(function(name){try{window[name];return}catch(_){}
+var m=new Map,keys=function(){return Array.from(m.keys())},api={getItem:function(k){k=String(k);return m.has(k)?m.get(k):null},setItem:function(k,v){m.set(String(k),String(v))},removeItem:function(k){m.delete(String(k))},clear:function(){m.clear()},key:function(i){var all=keys();return i<all.length?all[i]:null}};
+try{Object.defineProperty(window,name,{configurable:true,value:new Proxy(api,{
+get:function(t,k){return k==='length'?m.size:k in t?t[k]:typeof k==='string'&&m.has(k)?m.get(k):undefined},
+set:function(t,k,v){m.set(String(k),String(v));return true},deleteProperty:function(t,k){m.delete(String(k));return true},
+has:function(t,k){return k in t||m.has(k)},ownKeys:keys,
+getOwnPropertyDescriptor:function(t,k){return m.has(k)?{value:m.get(k),writable:true,enumerable:true,configurable:true}:undefined}})})}catch(_){}});
 // A page inside the page tells of its presses and of Tab, and nothing else.
 if(parent!==top)return;
 // irori's own scrollbars, in a layer: what the page says of its scrollbars outside a layer of
