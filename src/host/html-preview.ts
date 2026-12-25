@@ -1,16 +1,38 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { htmlPreviewPattern, previewScheme } from '../domain/viewers';
+import {
+  libraryAddress,
+  libraryHosts,
+  libraryOrigin,
+  LibraryStore,
+  localReferences,
+  mappedImports,
+  PageLibraries,
+  rewritten,
+} from './page-libraries';
+
+/** How many of the files a page loaded are read again to see whether it changed. */
+const watchedFiles = 64;
+/** How many of a page's own files are read for the libraries they name, and how long one may be. */
+const scannedFiles = 32;
+const scannedLength = 2 * 1024 * 1024;
 
 /** A page on show in a window's preview frame, and where its relative addresses resolve. */
 interface Preview {
   owner: number;
   slot: string;
   token: string;
+  proof: string;
   scopeId: string;
   path: string;
   text: string;
   revision: number;
+  libraries: PageLibraries;
+  /** The page's own files as last scanned, for what is written in them. */
+  files: Map<string, string>;
+  /** What the vault's files held when the page on show was served them; '' for one not there. */
+  loaded: Map<string, string>;
 }
 
 /** Reads a file of a vault for the window that owns a preview, wherever that vault is. */
@@ -53,42 +75,90 @@ export const previewContentType = (file: string) =>
   types[path.posix.extname(file).toLowerCase()] ?? 'application/octet-stream';
 
 /**
- * What a preview may do: run its own scripts and styles and load files of its vault through
- * its own address, and nothing over the network. The frame's sandbox gives it an opaque
- * origin, so it reaches neither the window nor irori's bridge.
+ * What a preview may do: run its own scripts and styles, load files of its vault through
+ * its own address and libraries through irori's copies of them, and nothing over the
+ * network. The frame's sandbox gives it an opaque origin, so it reaches neither the window
+ * nor irori's bridge.
  */
 export function previewPolicy(token: string) {
   const own = `${previewScheme}://${token}`;
+  const libraries = libraryHosts.map((host) => libraryOrigin(host, token)).join(' ');
   return [
     "default-src 'none'",
-    `script-src ${own} 'unsafe-inline' 'unsafe-eval' data: blob:`,
-    `style-src ${own} 'unsafe-inline' data:`,
+    `script-src ${own} ${libraries} 'unsafe-inline' 'unsafe-eval' data: blob:`,
+    `style-src ${own} ${libraries} 'unsafe-inline' data:`,
     `img-src ${own} data: blob:`,
     `media-src ${own} data: blob:`,
-    `font-src ${own} data:`,
+    `font-src ${own} ${libraries} data:`,
     `connect-src ${own} data: blob:`,
     `frame-src ${own}`,
     'worker-src blob:',
     `base-uri ${own}`,
     "form-action 'none'",
+    // Refuses `javascript:` addresses; the preload's default policy passes everything else.
+    "require-trusted-types-for 'script'",
   ].join('; ');
 }
 
 /**
- * Sent with each page: a click on an http(s) link is handed to the window, which opens it
- * in the browser only while the person's click is still active; the frame never leaves.
+ * Sent with each drawn page, first: what the frame tells the window about it. A press on a
+ * web link or on a file of the vault that is not a page, Escape, the page's height, title and
+ * scroll position; and the position to go back to when the page is drawn again. The frame
+ * never leaves its own pages: what a message asks the window decides.
+ *
+ * What a press asks carries the preview's proof, which only this script holds: it takes
+ * itself out of the document before any script of the page runs, and speaks only for a
+ * press the browser says was the person's.
  */
-const linkScript = `<script>addEventListener('click',(e)=>{const l=e.target instanceof Element&&e.target.closest('a[href]');const h=l?l.getAttribute('href')||'':'';if(/^https?:/i.test(h)){e.preventDefault();parent.postMessage({irori:'preview-link',href:h},'*');}},true);</script>`;
+const pageScript = (proof: string) => `<script>(function(){
+document.currentScript.remove();
+if(parent!==top)return;
+var up=parent,proof='${proof}',own=location.host,post=function(m){up.postMessage(m,'*')};
+addEventListener('click',function(e){
+var l=e.target instanceof Element&&e.target.closest('a[href],area[href]');if(!l||!e.isTrusted||e.defaultPrevented)return;
+var h=l.getAttribute('href')||'';if(h.charAt(0)==='#')return;
+var u;try{u=new URL(h,document.baseURI)}catch(_){return}
+var mine=u.protocol==='irori-preview:';
+var library=mine&&u.host.slice(-own.length-1)==='.'+own;
+if(library)h='https://'+u.host.slice(0,-own.length-1)+u.pathname+u.search+u.hash;
+if(library||u.protocol==='http:'||u.protocol==='https:'){e.preventDefault();post({irori:'preview-link',href:h,proof:proof});return}
+if(mine&&u.host===own&&u.pathname!==location.pathname&&!/\\.x?html?$/i.test(u.pathname)){e.preventDefault();post({irori:'preview-open',path:u.pathname,proof:proof})}
+});
+addEventListener('keydown',function(e){if(e.key==='Escape'&&e.isTrusted&&!e.defaultPrevented)post({irori:'preview-key',key:'Escape'})});
+new ResizeObserver(function(){post({irori:'preview-size',height:Math.ceil(document.documentElement.getBoundingClientRect().height)})}).observe(document.documentElement);
+addEventListener('DOMContentLoaded',function(){post({irori:'preview-title',title:document.title})});
+addEventListener('scroll',function(){post({irori:'preview-scrolled',x:scrollX,y:scrollY})},{passive:true});
+var moved=false;['wheel','pointerdown','keydown'].forEach(function(t){addEventListener(t,function(){moved=true},{passive:true})});
+addEventListener('message',function(e){var d=e.data;if(e.source!==up||!d||d.irori!=='preview-scroll')return;
+var tries=0;(function go(){if(moved)return;scrollTo({left:d.x,top:d.y,behavior:'instant'});if(Math.abs(scrollY-d.y)>1&&tries++<20)setTimeout(go,100)})()});
+})()</script>`;
 
-/** Puts the link script first in the page's head without changing its document mode. */
-export function withLinkScript(html: string) {
-  const at =
-    html.match(/<head\b[^>]*>/i) ??
-    html.match(/<html\b[^>]*>/i) ??
-    html.match(/^\s*<!doctype\b[^>]*>/i);
-  if (!at || at.index === undefined) return linkScript + html;
-  const end = at.index + at[0].length;
-  return html.slice(0, end) + linkScript + html.slice(end);
+/**
+ * Comments, space and a doctype that may stand before a page's first tag. Only comments
+ * that end as they begin: a looser match could take a script for part of one.
+ */
+const prologue = /^(?:\s|<!--(?![->])(?:(?!--!?>)[\s\S])*-->)*<!doctype\b[^>]*>/i;
+
+/**
+ * Puts irori's script before everything a page can run, keeping its document mode: the
+ * parser gives a script after the doctype to the head.
+ */
+export function withPageScript(html: string, proof: string) {
+  const end = prologue.exec(html)?.[0].length ?? 0;
+  return html.slice(0, end) + pageScript(proof) + html.slice(end);
+}
+
+/** Whether an address stands in a file as written there, whole. */
+function writtenWhole(text: string, address: string) {
+  return [address, address.replaceAll('&', '&amp;')].some((value) => {
+    for (let at = text.indexOf(value); at >= 0; at = text.indexOf(value, at + 1))
+      if (
+        /^(?:[\s"'`(=>\[]|)$/.test(text.charAt(at - 1)) &&
+        /^(?:[\s"'`)<\]]|)$/.test(text.charAt(at + value.length))
+      )
+        return true;
+    return false;
+  });
 }
 
 /** The vault path a preview address names, or undefined when it names none. */
@@ -110,18 +180,42 @@ export function previewPath(pathname: string) {
   return decoded.join('/');
 }
 
+const digest = (bytes: Uint8Array) => createHash('sha1').update(bytes).digest('base64');
+
 const encodePath = (file: string) => file.split('/').map(encodeURIComponent).join('/');
 
+const kindOf = (file: string) =>
+  htmlPreviewPattern.test(file)
+    ? 'html'
+    : /\.m?js$/i.test(file)
+      ? 'script'
+      : /\.css$/i.test(file)
+        ? 'style'
+        : undefined;
+
 /**
- * The page previews of every window (ADR 098). Each preview has an address of its own,
+ * The page previews of every window (ADR 098, 105). Each preview has an address of its own,
  * `irori-preview://<token>/<path in the vault>`, under which the page's text — the editor's,
- * saved or not — and the vault's other files are served to its frame.
+ * saved or not — and the vault's other files are served to its frame; the libraries the
+ * page names are served beside it, under the library's host.
  */
 export class HtmlPreviews {
   private bySlot = new Map<string, Preview>();
   private byToken = new Map<string, Preview>();
+  constructor(private libraries: LibraryStore) {}
 
-  show(owner: number, scopeId: string, file: string, text: string, slot: string) {
+  /**
+   * The address a page is drawn at. It stays the same while the page's words and the files
+   * it loaded do, so that asking again after a change elsewhere draws nothing anew.
+   */
+  async show(
+    owner: number,
+    scopeId: string,
+    file: string,
+    text: string,
+    slot: string,
+    read: PreviewRead,
+  ) {
     if (!htmlPreviewPattern.test(file) || !previewPath(`/${file}`))
       throw Error('Only a web page in a vault can be previewed');
     const key = `${owner}\0${slot}`;
@@ -135,16 +229,53 @@ export class HtmlPreviews {
         owner,
         slot,
         token: randomBytes(16).toString('hex'),
+        proof: randomBytes(16).toString('hex'),
         scopeId,
         path: file,
         text,
         revision: 0,
+        libraries: new PageLibraries(this.libraries),
+        files: new Map(),
+        loaded: new Map(),
       };
       this.bySlot.set(key, preview);
       this.byToken.set(preview.token, preview);
+    } else {
+      if (preview.path === file && preview.text === text) {
+        const { revision } = preview;
+        if ((await this.unchanged(preview, read)) || preview.revision !== revision)
+          return drawn(preview);
+      }
+      void preview.libraries.retry();
     }
     Object.assign(preview, { path: file, text, revision: preview.revision + 1 });
-    return `${previewScheme}://${preview.token}/${encodePath(file)}?r=${preview.revision}`;
+    preview.files.clear();
+    preview.loaded.clear();
+    return drawn(preview);
+  }
+
+  private async unchanged(preview: Preview, read: PreviewRead) {
+    for (const [file, held] of preview.loaded) {
+      const now = await read(preview.owner, preview.scopeId, file).then(digest, () => '');
+      if (now !== held) return false;
+    }
+    return true;
+  }
+
+  /** A vault file read for a page, remembered so that a change to it can be seen. */
+  private async load(preview: Preview, file: string, read: PreviewRead) {
+    const bytes = await read(preview.owner, preview.scopeId, file).catch(() => undefined);
+    if (preview.loaded.has(file) || preview.loaded.size < watchedFiles)
+      preview.loaded.set(file, bytes ? digest(bytes) : '');
+    return bytes;
+  }
+
+  /** Whether a web address stands in the files of a page on show, rather than being its script's. */
+  wrote(owner: number, slot: string, address: string) {
+    const preview = this.bySlot.get(`${owner}\0${slot}`);
+    return (
+      !!preview && [preview.text, ...preview.files.values()].some((t) => writtenWhole(t, address))
+    );
   }
 
   close(owner: number, slot: string) {
@@ -164,33 +295,115 @@ export class HtmlPreviews {
       }
   }
 
-  async respond(address: string, read: PreviewRead): Promise<Response> {
+  /**
+   * Reads a page and the files of the vault it loads, and asks for the libraries they name.
+   * What is read and asked follows from the files' words alone, before any script runs.
+   */
+  private async scan(preview: Preview, file: string, text: string, read: PreviewRead) {
+    const queue: [string, string][] = [[file, text]];
+    const seen = new Set([file]);
+    const scripts: string[] = [];
+    for (let index = 0; index < queue.length; index++) {
+      const [at, source] = queue[index];
+      const kind = kindOf(at)!;
+      preview.files.set(at, source);
+      preview.libraries.add(rewritten(source, preview.token, kind === 'html').addresses);
+      if (kind !== 'style') scripts.push(source);
+      for (const value of localReferences(source, kind)) {
+        let next: string | undefined;
+        try {
+          const url = new URL(value, `${previewScheme}://vault/${encodePath(at)}`);
+          if (url.host === 'vault') next = previewPath(url.pathname);
+        } catch {
+          continue;
+        }
+        if (!next || seen.has(next) || seen.size > scannedFiles || !kindOf(next)) continue;
+        seen.add(next);
+        const bytes = await this.load(preview, next, read);
+        if (bytes && bytes.length <= scannedLength)
+          queue.push([next, new TextDecoder().decode(bytes)]);
+      }
+    }
+    preview.libraries.add(mappedImports(text, scripts));
+  }
+
+  /** `navigation`: a frame is loading the address, rather than a page's script reading it. */
+  async respond(address: string, read: PreviewRead, navigation = false): Promise<Response> {
     let url: URL;
     try {
       url = new URL(address);
     } catch {
       return new Response('Not found', { status: 404 });
     }
-    const preview =
-      url.protocol === `${previewScheme}:` ? this.byToken.get(url.hostname) : undefined;
+    if (url.protocol !== `${previewScheme}:`) return new Response('Not found', { status: 404 });
+    const library = libraryAddress(url);
+    const preview = this.byToken.get(library?.token ?? url.hostname);
     const file = previewPath(url.pathname);
-    if (!preview || !file) return new Response('Not found', { status: 404 });
+    if (!preview || (!library && !file)) return new Response('Not found', { status: 404 });
     const headers = {
-      'Content-Type': previewContentType(file),
       'Content-Security-Policy': previewPolicy(preview.token),
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
+      // The frame's origin is opaque: a module or a `fetch` of its own files asks for this.
+      'Access-Control-Allow-Origin': '*',
     };
-    const page = htmlPreviewPattern.test(file);
-    if (file === preview.path) return new Response(withLinkScript(preview.text), { headers });
+    const missing = () => new Response('Not found', { status: 404, headers });
+    if (library) {
+      const found = await preview.libraries.serve(library.address);
+      if (!found) return missing();
+      if (found.address !== library.address) {
+        // The frame goes on to where the library is, so that its own imports resolve from there.
+        const to = new URL(found.address);
+        return new Response(null, {
+          status: 302,
+          headers: {
+            ...headers,
+            Location: `${libraryOrigin(to.hostname, preview.token)}${to.pathname}${to.search}`,
+          },
+        });
+      }
+      return new Response(rewrittenBytes(found.bytes, found.type, preview.token), {
+        headers: { ...headers, 'Content-Type': found.type },
+      });
+    }
+    const type = previewContentType(file!);
+    const kind = kindOf(file!);
     try {
-      const bytes = await read(preview.owner, preview.scopeId, file);
-      return new Response(
-        page ? withLinkScript(new TextDecoder().decode(bytes)) : (bytes as Uint8Array<ArrayBuffer>),
-        { headers },
-      );
+      // The page itself is the one given, which may be the editor's and unsaved.
+      const bytes = file === preview.path ? undefined : await this.load(preview, file!, read);
+      if (file !== preview.path && !bytes) return missing();
+      if (kind === 'html') {
+        const text = bytes ? new TextDecoder().decode(bytes) : preview.text;
+        await this.scan(preview, file!, text, read);
+        const page = rewritten(text, preview.token, true).text;
+        // XML takes no script of irori's: its links stay where they are.
+        if (!navigation || /xhtml/.test(type))
+          return new Response(page, { headers: { ...headers, 'Content-Type': type } });
+        // The drawn page holds the proof: no script, not even its own, may read it as a file.
+        const { 'Access-Control-Allow-Origin': _, ...closed } = headers;
+        return new Response(withPageScript(page, preview.proof), {
+          headers: { ...closed, 'Content-Type': type },
+        });
+      }
+      return new Response(rewrittenBytes(bytes!, type, preview.token), {
+        headers: { ...headers, 'Content-Type': type },
+      });
     } catch {
-      return new Response('Not found', { status: 404, headers });
+      return missing();
     }
   }
+}
+
+const drawn = (preview: Preview) => ({
+  address: `${previewScheme}://${preview.token}/${encodePath(preview.path)}?r=${preview.revision}`,
+  proof: preview.proof,
+});
+
+/** A script's or a style sheet's bytes with their library addresses pointing at irori's copies. */
+function rewrittenBytes(bytes: Uint8Array, type: string, token: string) {
+  if (!/script|^text\/css/i.test(type)) return bytes as Uint8Array<ArrayBuffer>;
+  const text = new TextDecoder().decode(bytes);
+  const next = rewritten(text, token, false);
+  // Unchanged bytes go as they came: a page may check them against a digest.
+  return next.text === text ? (bytes as Uint8Array<ArrayBuffer>) : next.text;
 }

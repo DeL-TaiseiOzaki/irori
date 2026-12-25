@@ -312,9 +312,7 @@ try {
   // A preview's script gets no page element.
   await rail.getByRole('button', { name: /^Web KB/ }).click();
   await page.locator('.tree-row[data-entry="Knowledge_Base/sly.html"]').click();
-  await expect(page.frameLocator('.html-preview-frame').locator('#r')).toHaveText(
-    'tried undefined',
-  );
+  await expect(page.frameLocator('.html-frame iframe').locator('#r')).toHaveText('tried undefined');
   expect(count('/sly')).toBe(0);
 
   // After a restart the page is back, still signed in, and loads when first shown.

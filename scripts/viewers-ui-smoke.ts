@@ -233,9 +233,9 @@ try {
   // stylesheet load from the vault, the network does not answer, and a link click only asks
   // the window. Its source opens to edit, and the edit is drawn without saving.
   await page.getByRole('button', { name: 'report.html', exact: true }).click();
-  const preview = page.locator('.html-preview');
-  await expect(preview.locator('.viewer-bar')).toContainText('HTML');
-  const frame = page.frameLocator('.html-preview-frame');
+  // The page fills the stage without a viewer's bar; its tools are in the note bar (ADR 105).
+  const frame = page.frameLocator('.html-frame iframe');
+  await expect(viewer).toHaveCount(0);
   await expect(frame.locator('#title')).toHaveText('売上レポート (script ran)');
   await expect(frame.locator('#title')).toHaveCSS('color', 'rgb(200, 0, 0)');
   await expect
@@ -243,7 +243,7 @@ try {
     .toBe(120);
   await expect(frame.locator('#net')).toHaveText('blocked');
   expect(
-    await page.locator('.html-preview-frame').evaluate((element: HTMLIFrameElement) => {
+    await page.locator('.html-frame iframe').evaluate((element: HTMLIFrameElement) => {
       try {
         return String(element.contentWindow!.document);
       } catch {
@@ -262,13 +262,12 @@ try {
     .poll(() => app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened))
     .toEqual(['https://example.com/']);
   await expect(frame.locator('#title')).toHaveText('売上レポート (script ran)');
-  await preview.getByRole('button', { name: 'ソースを編集' }).click();
+  await page.getByRole('radio', { name: 'ソース' }).click();
   await expect(page.locator('#editor-main .cm-content')).toContainText('売上レポート');
   await page.locator('#editor-main .cm-content').click();
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.type('<p id="added">追記</p>');
-  await page.getByRole('button', { name: 'その他', exact: true }).click();
-  await page.getByRole('menuitemradio', { name: 'プレビュー', exact: true }).click();
+  await page.getByRole('radio', { name: 'ページ' }).click();
   await expect(frame.locator('#added')).toHaveText('追記');
   await page.screenshot({ path: 'test-results/irori-viewer-html.png' });
   await page.getByRole('button', { name: 'hello.py', exact: true }).click();
