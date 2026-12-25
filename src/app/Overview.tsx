@@ -736,8 +736,8 @@ function OverviewColumns({
 
 // The vault each workspace's composer sends to, for as long as the window is open (#893).
 const composerTargets = new Map<string, string>();
-// The conversation last sent to each vault from here: its card tells of it until its end
-// was seen or another run began (ADR 106). `begun` once the board has shown it.
+// The conversation last sent to, or stopped, from each vault's card: the card tells of it
+// until its end was seen or another run began (ADR 106). `begun` once the board has shown it.
 const sentFrom = new Map<string, { id: string; at: number; begun?: boolean }>();
 
 type SendToVault = (scopeId: string, message: string) => Promise<void>;
@@ -1057,7 +1057,10 @@ export function Overview({
   const shared = {
     ...actions,
     onResume: reread(actions.onResume),
-    onStop: reread(actions.onStop),
+    onStop: reread(async (scopeId: string, id?: string) => {
+      if (id) sentFrom.set(scopeId, { id, at: Date.now(), begun: true });
+      await actions.onStop(scopeId, id);
+    }),
   };
   // The AI island beside the map and the routines is as wide as the person drags it.
   const beside = routines || (view !== 'columns' && !!spaces.length);

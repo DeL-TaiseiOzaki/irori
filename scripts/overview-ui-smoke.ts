@@ -532,6 +532,8 @@ try {
   await expect(productAi).toContainText('実行中');
   await expect(ais.getByRole('button', { name: '送信', exact: true })).toBeVisible();
   await productAi.getByRole('button', { name: '停止', exact: true }).click();
+  await expect.poll(async () => !!(await conversation(product.scopeId)).activeRunId).toBe(false);
+  await expect(productAi.locator('.ai-state').first()).toContainText('中断');
   await productAi.getByRole('button', { name: '会話を開く', exact: true }).click();
   await expect(productPanel.getByRole('tab', { selected: true })).toHaveAttribute(
     'title',

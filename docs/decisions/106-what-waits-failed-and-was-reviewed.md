@@ -36,7 +36,7 @@ nobody answers a request but the person or their own hook.
 4. **A send from irori mode begins a new conversation**, from a vault's card and
    from **irori agent に頼む**. Sending in an open conversation continues it.
    The place says which; no words do. A card tells of one conversation: the one
-   just sent, until its end was seen.
+   just sent or stopped from it, until its end was seen.
 5. **A failure stays under 要対応 across a restart**, read from the
    conversation's own lines, until it runs again or its card is closed. A closed
    card stays closed.
