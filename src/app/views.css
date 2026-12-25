@@ -66,7 +66,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 32px 40px 48px;
+  padding: 32px clamp(16px, 8%, 40px) 48px;
   display: flex;
   flex-direction: column;
   gap: 28px;
@@ -82,7 +82,7 @@
 }
 .home-title {
   flex: 1;
-  min-width: 220px;
+  min-width: min(220px, 100%);
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -161,6 +161,13 @@
 @container home (max-width: 760px) {
   .home-body {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Beside the tree, the agents and the board in the smallest window. */
+@container home (max-width: 300px) {
+  .home-meta,
+  .home-card > header {
+    flex-wrap: wrap;
   }
 }
 .home-main,
@@ -401,8 +408,11 @@ button.home-row:hover {
   background: var(--attn-wash);
   color: var(--attn-ink);
 }
-.home-run-agent {
-  flex: none;
+.home-run-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-weight: 500;
 }
 .home-run-date {
@@ -851,15 +861,6 @@ button.home-row:hover {
   margin: 10px 20px 0;
   color: var(--danger-on-nav);
 }
-.palette-status {
-  flex: none;
-  padding: 8px 20px 0;
-  font-size: 11.5px;
-  color: var(--tx-3);
-}
-.palette-status:empty {
-  display: none;
-}
 .palette-results {
   flex: 1;
   min-height: 0;
@@ -914,17 +915,24 @@ button.home-row:hover {
   flex-direction: column;
   gap: 2px;
 }
+/* A long title gives way before the folder that tells two alike apart. */
 .search-result-path {
-  display: block;
+  display: flex;
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13px;
 }
+.search-result-path > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .search-result-folder {
+  flex: 0 0 auto;
+  max-width: 40%;
+  margin-left: var(--space-2, 8px);
   color: var(--tx-3);
+  font-size: 12px;
 }
 .search-result-path strong {
   color: var(--tx);
@@ -932,13 +940,13 @@ button.home-row:hover {
 }
 .search-result-preview {
   display: block;
-  padding-left: 22px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13px;
   color: var(--tx-2);
 }
+.search-result-path mark,
 .search-result-preview mark {
   padding: 0;
   border-radius: 3px;
@@ -1292,26 +1300,48 @@ button.home-row:hover {
   margin: 0 0 12px;
   font-size: 14px;
 }
-.brain-sheet-layer-preview {
+/* The section's own heading says what these are; the legend keeps the kind they make. */
+.brain-sheet .layer-choice legend > span:first-child {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+.brain-sheet .layer-choice legend {
+  float: left;
+  order: 1;
+  margin: 0;
+}
+.brain-sheet .layer-choice .layer-kind {
+  margin-left: 0;
+}
+/* The ✓ of a row just saved, in room that is there anyway: nothing moves for it. */
+.saved-slot {
+  position: relative;
+  display: inline-block;
+  width: 0;
+}
+.saved-slot .saved-mark {
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  translate: 0 -50%;
+}
+.saved-mark {
+  color: var(--add-ink);
+  animation: saved-in var(--medium) var(--ease) both;
+}
+@keyframes saved-in {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+.brain-sheet-check {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 10px 0 14px;
-}
-.layer-chip {
-  display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 9px;
-  border-radius: var(--radius-element);
-  background: var(--stage-2);
-  box-shadow: inset 0 0 0 1px var(--rule);
-  font-size: 11.5px;
-  color: var(--ink-2);
-}
-.layer-chip.off {
-  background: none;
-  color: var(--ink-3);
 }
 /* Which layers the vault has (ADR 070); Schema is always one. */
 .layer-choice {
@@ -1342,13 +1372,13 @@ button.home-row:hover {
 .modal .layer-choice {
   margin: 15px 0;
 }
-:is(.layer-choice, .brain-sheet-layer) .layer-icon.schema {
+:is(.layer-choice, .brain-sheet-layer, .vault-card) .layer-icon.schema {
   color: var(--schema-ink);
 }
-:is(.layer-choice, .brain-sheet-layer) .layer-icon.Knowledge_Base {
+:is(.layer-choice, .brain-sheet-layer, .vault-card) .layer-icon.Knowledge_Base {
   color: var(--know-ink);
 }
-:is(.layer-choice, .brain-sheet-layer) .layer-icon.contents {
+:is(.layer-choice, .brain-sheet-layer, .vault-card) .layer-icon.contents {
   color: var(--cont-ink);
 }
 /* The guide asks for the layers on the chrome; every other form is paper, in Hearth too. */
@@ -1369,10 +1399,10 @@ button.home-row:hover {
 }
 .brain-sheet-layer-grid {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: 18px minmax(0, 1fr) minmax(0, 1fr) 84px;
   align-items: center;
   gap: 8px 10px;
-  max-width: 520px;
+  max-width: 614px;
 }
 .brain-sheet-layer {
   display: contents;
@@ -1385,10 +1415,10 @@ button.home-row:hover {
   min-width: 0;
 }
 .brain-sheet-layer-root {
-  grid-column: 3;
+  grid-column: 3 / -1;
 }
 .brain-sheet-layer .field-problem {
-  grid-column: 3;
+  grid-column: 2 / -1;
 }
 .brain-sheet-colors h3 {
   margin: 0 0 12px;
@@ -1435,22 +1465,9 @@ button.home-row:hover {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 68px;
-  padding: var(--spacing-2) 20px var(--spacing-2) 26px;
+  min-height: 56px;
+  padding: var(--spacing-2) 20px;
   box-shadow: inset 0 1px 0 var(--rule);
-  font-size: 12px;
-  color: var(--ink-3);
-}
-.brain-sheet-refusal {
-  flex: 1;
-  min-width: 0;
-  max-height: 30vh;
-  padding-inline: var(--spacing-2);
-  overflow: auto;
-  color: var(--danger);
-  /* Beside the button that asked, not the one that removes the vault. */
-  text-align: right;
 }
 .brain-sheet-footer .danger {
   color: var(--danger);

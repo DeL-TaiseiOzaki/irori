@@ -222,7 +222,8 @@ export interface RemoteResults {
   hello: RemoteHello;
   conversations: { rows: ConversationSummary[] };
   conversation: RemoteConversation;
-  send: { conversationId: string; queued: boolean };
+  /** `held`: it joined a queue only the computer sends (ADR 106). */
+  send: { conversationId: string; queued: boolean; held?: true };
   respond: Record<string, never>;
   cancel: Record<string, never>;
   image: RemoteImage;
@@ -248,6 +249,9 @@ export function remoteEventOf(event: AgentEvent, textLimit = Infinity): AgentEve
   if (shown.details && shown.details.length > remoteDetailsLimit)
     shown.details = shown.details.slice(0, remoteDetailsLimit);
   if (shown.text.length > textLimit) shown.text = shown.text.slice(0, textLimit);
+  // A run's changed files go without their lines: a client has no diff to show, and
+  // they would push older events out of the snapshot.
+  if (shown.changes) shown.changes = shown.changes.map(({ diff: _, ...file }) => file);
   if (shown.target && !shown.resolved)
     shown.text = [shown.text, shown.target].filter(Boolean).join('\n');
   return shown;

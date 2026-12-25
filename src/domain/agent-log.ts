@@ -113,7 +113,9 @@ export type LogItem =
       /** What ended it: the answer, or the request's saved record, saying what was decided. */
       closed?: AgentEvent;
     }
-  | { kind: 'message'; key: string; event: AgentEvent };
+  | { kind: 'message'; key: string; event: AgentEvent }
+  /** What a rewind replaced and yet stays (ADR 106): its events, and the files they changed. */
+  | { kind: 'redone'; key: string; events: AgentEvent[]; files: string[] };
 
 /**
  * The log's items in one pass over the events: the person's messages, each
@@ -130,6 +132,8 @@ export function logItems(
    * rebuild it; the map is rewritten for the steps shown now.
    */
   groups?: Map<string, string>,
+  /** The events of a replaced exchange, opened: shown as they are, not folded again. */
+  opened = false,
 ): LogItem[] {
   const ended = endedRequests(events);
   const shown = new Map<string, string>();
@@ -173,6 +177,16 @@ export function logItems(
     // A record repeating an id (two files joined by hand) still gets a key of its own.
     if (used.has(key)) key = `${key}~${index}`;
     used.add(key);
+    // Replaced runs that stand together fold into one.
+    if (event.redone && !opened) {
+      flushSteps();
+      let fold = items.at(-1);
+      if (fold?.kind !== 'redone')
+        items.push((fold = { kind: 'redone', key: `redone-${key}`, events: [], files: [] }));
+      fold.events.push(event);
+      fold.files = [...new Set([...fold.files, ...(event.changed ?? [])])];
+      return;
+    }
     if (event.type !== 'tool') flushSteps();
     if (event.role === 'user') {
       labelled = '';

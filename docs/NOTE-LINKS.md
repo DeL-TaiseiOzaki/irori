@@ -28,7 +28,7 @@ as a Markdown reader would, and `src/host/links.ts` answers what is there:
 | `other.md#見出し` | The note opens; the heading is not scrolled to yet. |
 | `%E6%97%A5%E6%9C%AC%E8%AA%9E.md` | Percent-encoding is decoded, so the file is found. |
 | `table.csv`, another text file | Opens as that file does from the explorer. |
-| A page that does not exist | The note stays open and the missing path is named. |
+| A page that does not exist | The note offers to make it (below). |
 | `#見出し` alone | Stated as a link inside this note; nothing opens. |
 | `https://…` | Opens in the browser, through the existing address check. |
 | `mailto:`, `file:`, `javascript:`, `data:`, `//host/x` | Refused. |
@@ -42,6 +42,24 @@ file operation uses — so a link cannot reach further than the explorer can.
 A missing page is reported as missing rather than as a failure: in a knowledge
 base an unwritten page is an ordinary state, and the template's `lint` skill
 looks for exactly these.
+
+With the caret in a link, **Ctrl/Cmd + Enter** follows it from the keyboard.
+
+## Writing a link
+
+**`[[`** in the rich editor lists the vault's pages at the caret, by title and
+file name, the most lately written first. Choosing one writes an ordinary
+relative Markdown link with the page's title as its text (ADR 104); `![[`, an
+embed, opens no list. The **link** button of the selection toolbar opens the
+same rows under an input that also takes an address or a path as typed.
+
+## A link to nothing
+
+A Markdown link whose file is not there is drawn in the third ink with a dashed
+underline. Pages are answered from the list of the vault's notes; anything else
+is asked of the host, and again as the vault's files change. Pressing such a
+link to a note offers **作成**, which makes the note where the link leads and
+opens it.
 
 ## Which notes link here
 
@@ -157,7 +175,8 @@ below. A description containing Markdown stays as written.
 ## Limits
 
 Source view does not follow links; the gesture works in the rich editor. A
-heading is not scrolled to. A missing page is not offered for creation. Links
+heading is not scrolled to. A wiki link opens, and offers to make its page, like
+a Markdown one, but the page list writes Markdown links only. Links
 into `contents/` and into another registered KB are refused rather than routed.
 A formatted label is not selected; the notice names its line. The case probe
 reads the note's own folder, so a KB spanning volumes of both kinds answers for

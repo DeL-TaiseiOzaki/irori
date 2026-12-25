@@ -137,8 +137,8 @@ test('An edit writes bullets and dividers as the note already does', () => {
     rule: '-',
   });
   assert.deepEqual(writingStyle('* one\n\n***\n'), { bullet: '*', rule: '*' });
-  // Code is not the note's own writing; a note without either keeps the default.
-  assert.deepEqual(writingStyle('```\n- x\n---\n```\n\nText.\n'), { bullet: '*', rule: '*' });
+  // Code is not the note's own writing; a note without either writes `-` and `---`.
+  assert.deepEqual(writingStyle('```\n* x\n***\n```\n\nText.\n'), { bullet: '-', rule: '-' });
 });
 
 /** Lines with pieces, images and breaks, and what holds only text. */

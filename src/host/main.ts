@@ -14,6 +14,7 @@ import {
   shell,
   type BrowserWindowConstructorOptions,
 } from 'electron';
+import { relativeDestination } from '../domain/note-links';
 import { currentLanguage, setLanguage, t } from '../domain/i18n';
 import { roleItem, roleMenus, type MenuRole } from '../domain/app-menu';
 import squirrelStartup from 'electron-squirrel-startup';
@@ -27,6 +28,7 @@ import {
   readFile,
   realpath,
   rm,
+  stat,
 } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import chokidar, { type FSWatcher } from 'chokidar';
@@ -37,11 +39,13 @@ import { FileService, readViewerBytes, watcherIgnored, watchRegistrationChanges 
 import { phoneImage, type Redraw } from './phone-image';
 import { resolveWithin, safeRelativeParts } from './path-guard';
 import { vaultReads } from './vault-reads';
-import { HtmlPreviews } from './html-preview';
-import { WebPages } from './web-pages';
+import { HtmlPreviews, type PreviewRead } from './html-preview';
+import { endPage, watchPages } from './page-limits';
+import { LibraryStore } from './page-libraries';
+import { browserAgent, WebPages } from './web-pages';
 import { webPartition } from '../domain/web-pages';
 import { imageMimeType, previewScheme } from '../domain/viewers';
-import { writtenPath } from '../domain/path-links';
+import { shownPictureLimit, writtenPath } from '../domain/path-links';
 import { RemoteHosts } from './remote-hosts';
 import { readSshConfigHosts } from './ssh-config';
 import { shippedPayload, sshLauncher, sshTerminalArgs } from './remote-payload';
@@ -62,7 +66,13 @@ import { SearchService } from './search';
 import { knowledgeEdits } from './knowledge-edits';
 import { renameLayerFolder } from './layer-folders';
 import { saveVaultSettings } from './vault-settings';
-import { appendUpload, discardUpload, isNewRootSchemaFile, writeNewEntry } from './entries';
+import {
+  appendUpload,
+  discardUpload,
+  freeName,
+  isNewRootSchemaFile,
+  writeNewEntry,
+} from './entries';
 import { broughtChunkBytes, entryNameError } from '../domain/connections';
 import {
   copiedPiece,
@@ -181,8 +191,14 @@ if (!ownsDeviceData) app.quit();
 // A page preview's frame loads through its own scheme (ADR 098): a standard, secure one, so
 // its relative addresses resolve as on the web and its scripts run as on an https page.
 protocol.registerSchemesAsPrivileged([
-  { scheme: previewScheme, privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  {
+    scheme: previewScheme,
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
+  },
 ]);
+// A page's `<link rel="dns-prefetch">` would send a name of its script's making to DNS,
+// past every policy (ADR 105).
+app.commandLine.appendSwitch('blink-settings', 'dnsPrefetchingEnabled=false');
 app.on('second-instance', () => {
   const window = [...windows].at(-1);
   if (window?.isMinimized()) window.restore();
@@ -626,6 +642,8 @@ app
       }
     }
     const watchTimers = new Map<string, NodeJS.Timeout>();
+    // Vaults whose watcher says nothing for now: a file is away only until it is put back.
+    const held = new Set<string>();
     function watch(space: Space, spaces = files.list()) {
       const existing = watchers.get(space.scopeId);
       if (existing) return existing;
@@ -643,7 +661,11 @@ app
           setTimeout(() => {
             if (watchers.get(space.scopeId) !== watcher) return;
             watchTimers.delete(space.scopeId);
-            if (!closing && files.list().some((item) => item.scopeId === space.scopeId))
+            if (
+              !closing &&
+              !held.has(space.scopeId) &&
+              files.list().some((item) => item.scopeId === space.scopeId)
+            )
               emit({ type: 'files', scopeId: space.scopeId });
           }, 150),
         );
@@ -1190,6 +1212,18 @@ app
       terminalShells: () => terminals.available(),
       gitStage: (...args) => changed(gitScope(args[0]), () => git.stage(...args)),
       gitStageMany: (...args) => changed(gitScope(args[0]), () => git.stageMany(...args)),
+      gitDiscard: (...args) => {
+        const scope = gitScope(args[0]);
+        // No window reads the file between the trash and its return; `changed` says so after.
+        return changed(scope, () =>
+          git
+            .discard(...args, (filename) => {
+              held.add(scope);
+              return shell.trashItem(filename);
+            })
+            .finally(() => held.delete(scope)),
+        );
+      },
       gitCommit: (...args) => changed(gitScope(args[0]), () => git.commit(...args)),
       gitSync: (...args) =>
         changed(gitScope(args[0]), async () => {
@@ -1256,7 +1290,13 @@ app
       gitOpenRepository: async (id) => {
         await shell.openExternal(await git.repositoryURL(id));
       },
-      repositories: inspectRepository,
+      repositories: async (folder) => {
+        const [repository, vault] = await Promise.all([
+          inspectRepository(folder),
+          files.declared(folder),
+        ]);
+        return vault ? { ...repository, vault } : repository;
+      },
       workspaces: () => workspaces.list(),
       saveWorkspace: (...args) => workspaces.save(...args),
       saveWorkspaceGroups: (...args) => workspaces.saveGroups(...args),
@@ -1343,11 +1383,13 @@ app
         changeVault(scopeId, organizing(), () =>
           changed(toScopeId, () => moveToVault(scopeId, from, toScopeId, directory)),
         ),
-      copyEntryPath: async (scopeId, target, absolute) => {
+      copyEntryPath: async (scopeId, target, absolute, from) => {
         const parts = safeRelativeParts(target);
         // The shared Schema and the irori agent's keep their files outside any vault.
         const root = (await schemaFolder(scopeId)).root;
-        const text = absolute ? path.join(root, ...parts) : parts.join('/');
+        const text = absolute
+          ? path.join(root, ...parts)
+          : relativeDestination(from ?? '', parts.join('/'), '');
         clipboard.writeText(text);
         return text;
       },
@@ -1423,6 +1465,8 @@ app
         await mkdir(parent, { recursive: true });
         return parent;
       },
+      // A parent that is not there, or cannot be read, holds nothing: making the folder says so.
+      freeFolder: (parent, name) => freeName(parent, name, true).catch(() => name),
       register: async (root, name, category, layers) => {
         whenSettled(
           t(
@@ -1521,6 +1565,7 @@ app
           // person's, since the file already carried the rest.
           const before = await files.read(doc.scopeId, doc.path).catch(() => undefined);
           const saved = await files.save(doc, 'editor', waiting, known);
+          agents.personSaved(saved.scopeId, saved.path);
           // The save does not wait on it: the store orders its own reads, so the
           // editor's next request sees this observation either way.
           // A connected folder's file is outside the KB's Git history: no authorship record.
@@ -1565,6 +1610,7 @@ app
       renameConversation: (...args) => agents.renameConversation(...args),
       pinConversation: (...args) => agents.pinConversation(...args),
       archiveConversation: (...args) => agents.archiveConversation(...args),
+      setConversationClosed: (...args) => agents.setConversationClosed(...args),
       deleteConversation: (id) => agents.deleteConversation(id),
       queueAgentMessage: (input) => agents.queueMessage(input),
       removeQueuedMessage: (...args) => agents.removeQueued(...args),
@@ -1635,7 +1681,9 @@ app
         remote.asks(args[0]) ? remote.respond(...args) : agents.respond(...args),
       stageAttachment: (name, bytes) => agents.attachments.stage(name, bytes),
       discardAttachment: (id) => agents.attachments.discard(id),
-      attachmentImage: (id) => agents.attachments.image(id),
+      attachmentImage: async (id, scopeId) =>
+        (await agents.attachments.image(id)) ??
+        (scopeId && remote.has(scopeId) ? remote.attachmentImage(scopeId, id) : null),
       attachmentHere: (id) => agents.attachments.here(id),
       openAttachment: async (id) => openFile(await agents.attachments.opened(id)),
       // The field to type into has the focus already; the system's dictation types there.
@@ -1658,7 +1706,9 @@ app
       | 'dragTab'
       | 'showMenu'
       | 'pasteText'
+      | 'shownFile'
       | 'htmlPreview'
+      | 'htmlPreviewWrote'
       | 'closeHtmlPreview'
       | 'captureWebPage'
       | 'allowWebPage'
@@ -1777,12 +1827,14 @@ app
         await openFile(filename);
       },
       // A path of such a vault is the one on its host, as an agent there or `ssh` would use it.
-      copyEntryPath: async (scopeId, target, absolute) => {
+      copyEntryPath: async (scopeId, target, absolute, from) => {
         const parts = target.split('/').filter(Boolean);
         if (parts.some((part) => part === '.' || part === '..'))
           throw Error(t('vault の中のパスではありません。', 'Not a path inside the vault.'));
         const root = remote.list().find((vault) => vault.scopeId === scopeId)!.root;
-        const text = absolute ? [root.replace(/\/+$/, ''), ...parts].join('/') : parts.join('/');
+        const text = absolute
+          ? [root.replace(/\/+$/, ''), ...parts].join('/')
+          : relativeDestination(from ?? '', parts.join('/'), '');
         clipboard.writeText(text);
         return text;
       },
@@ -1946,16 +1998,41 @@ app
     }
     /** Each window has its own active workspace and terminals (ADR 044, 051). */
     type WindowDispatch = (method: unknown, args: unknown[]) => unknown;
-    /** The page previews' frames, served by `irori-preview:` (ADR 098). */
-    const htmlPreviews = new HtmlPreviews();
-    protocol.handle(previewScheme, (request) =>
-      htmlPreviews.respond(request.url, async (owner, scopeId, file) => {
-        const window = [...windows].find(
-          (open) => !open.isDestroyed() && open.webContents.id === owner,
+    /** The page previews' frames, served by `irori-preview:` (ADR 098, 105). */
+    const htmlPreviews = new HtmlPreviews(
+      new LibraryStore(
+        (address, init) => fetch(address, init),
+        () => browserAgent(session.defaultSession.getUserAgent()),
+      ),
+      endPage,
+    );
+    const previewRead: PreviewRead = async (owner, scopeId, file) => {
+      const window = [...windows].find(
+        (open) => !open.isDestroyed() && open.webContents.id === owner,
+      );
+      if (!window) throw Error('The preview has no window');
+      // Drawing a page never starts a login: a vault's host is read once connected.
+      if (remote.has(scopeId) && !remote.connected(scopeId)) throw Error('Not connected');
+      return (await dispatchFor(window)('previewBytes', [scopeId, file])) as Uint8Array;
+    };
+    // Which request loads a frame's document is known here, and no page can claim it: what
+    // its own requests carry under this name is taken off.
+    const documentHeader = 'x-irori-document';
+    session.defaultSession.webRequest.onBeforeSendHeaders(
+      { urls: [`${previewScheme}://*/*`] },
+      (details, done) => {
+        const requestHeaders = Object.fromEntries(
+          Object.entries(details.requestHeaders).filter(
+            ([name]) => name.toLowerCase() !== documentHeader,
+          ),
         );
-        if (!window) throw Error('The preview has no window');
-        return (await dispatchFor(window)('previewBytes', [scopeId, file])) as Uint8Array;
-      }),
+        if (details.resourceType === 'subFrame') requestHeaders[documentHeader] = '1';
+        done({ requestHeaders });
+      },
+    );
+    watchPages(() => htmlPreviews.any);
+    protocol.handle(previewScheme, (request) =>
+      htmlPreviews.respond(request.url, previewRead, request.headers.has(documentHeader)),
     );
     const dispatchers = new WeakMap<BrowserWindow, WindowDispatch>();
     function dispatchFor(window: BrowserWindow) {
@@ -2050,8 +2127,30 @@ app
           Menu.getApplicationMenu()?.popup({ window, x, y });
         },
         pasteText: () => window.webContents.paste(),
-        htmlPreview: (scopeId, file, text, slot) =>
-          htmlPreviews.show(id, scopeId, file, text, slot),
+        // A picture or page a reply shows unasked (ADR 105): no login is started for it.
+        shownFile: async ({ read, ...query }) => {
+          const found = await agentPaths.shown(query);
+          if (found.state !== 'found' || !read) return found;
+          // The host was connected when the file was found; the read goes right after.
+          if (remote.has(found.scopeId)) {
+            if (!remote.connected(found.scopeId)) return { state: 'none' };
+          } else if (
+            (await stat(await files.resolve(found.scopeId, found.path))).size > shownPictureLimit
+          )
+            return found;
+          const bytes = await own.viewerBytes(found.scopeId, found.path);
+          return bytes.length > shownPictureLimit ? found : { ...found, bytes };
+        },
+        htmlPreview: async (scopeId, file, text, slot) =>
+          htmlPreviews.show(
+            id,
+            scopeId,
+            file,
+            text ?? new TextDecoder().decode(await previewRead(id, scopeId, file)),
+            slot,
+            previewRead,
+          ),
+        htmlPreviewWrote: (slot, address) => htmlPreviews.wrote(id, slot, address),
         closeHtmlPreview: (slot) => htmlPreviews.close(id, slot),
         captureWebPage: (page, part) => webPages.capture(window, page, part),
         allowWebPage: async (page, reader, allowed) =>
@@ -2280,15 +2379,21 @@ app
     // The page is a file, so a protocol-relative address in a note's diagram or a
     // document's styles reads as `file://host/...`: on Windows a request to another
     // computer that sends the person's sign-in. irori loads only files of this device.
-    session.defaultSession.webRequest.onBeforeRequest({ urls: ['file://*/*'] }, (request, done) => {
-      let host = '';
-      try {
-        host = new URL(request.url).hostname;
-      } catch {
-        host = 'unreadable';
-      }
-      done({ cancel: host !== '' });
-    });
+    // Nothing in irori's window loads from the network either, a drawn page least of
+    // all: its libraries are fetched by irori itself (ADR 105).
+    session.defaultSession.webRequest.onBeforeRequest(
+      { urls: ['file://*/*', 'http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
+      (request, done) => {
+        let host = 'unreadable';
+        try {
+          const url = new URL(request.url);
+          if (url.protocol === 'file:') host = url.hostname;
+        } catch {
+          // An address that cannot be read is not loaded.
+        }
+        done({ cancel: host !== '' });
+      },
+    );
     /**
      * irori draws its own title bar (ADR 054): the workspace tabs sit in it, and the system's
      * window controls are laid over its far end in the chrome's colours, so the window has no
@@ -2349,8 +2454,14 @@ app
           webSecurity: true,
           // Web pages are shown in `<webview>` elements, each admitted by `WebPages` (ADR 100).
           webviewTag: true,
+          // The preload runs in a drawn page's frames too, to take WebRTC from them (ADR 105).
+          nodeIntegrationInSubFrames: true,
+          // A drawn page takes no keyboard focus the person did not give it by a press.
+          enableBlinkFeatures: 'BlockingFocusWithoutUserActivation',
         },
       });
+      // WebRTC is not used by the window; a frame that got at it could send nothing by UDP.
+      window.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
       webPages.serve(window);
       const id = window.webContents.id;
       windows.add(window);
@@ -2386,7 +2497,16 @@ app
       // A page preview's frame stays on its own pages; its web links open in the browser
       // through the window instead (ADR 098), and nothing else may navigate a frame.
       window.webContents.on('will-frame-navigate', (event) => {
-        if (!event.isMainFrame && !event.url.startsWith(`${previewScheme}://`))
+        if (event.isMainFrame) return;
+        // A drawn page's frame shows one file: a link to another opens it on the stage
+        // (ADR 105), and a script cannot take the frame there under this file's name.
+        const from = event.frame?.url ?? '';
+        if (
+          !event.url.startsWith(`${previewScheme}://`) ||
+          (event.frame?.parent === window.webContents.mainFrame &&
+            from.startsWith(`${previewScheme}://`) &&
+            new URL(event.url).pathname !== new URL(from).pathname)
+        )
           event.preventDefault();
       });
       attachTextMenu(window.webContents);

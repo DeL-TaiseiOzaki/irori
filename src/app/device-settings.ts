@@ -339,6 +339,16 @@ export function chooseSetupDone(setupDone: boolean) {
   return save({ setupDone });
 }
 
+export function currentLastWorkspace() {
+  return current.lastWorkspace;
+}
+
+/** Records the workspace on show, for the start screen to mark. */
+export function keepLastWorkspace(lastWorkspace: string) {
+  if (current.lastWorkspace === lastWorkspace) return;
+  void save({ lastWorkspace }).catch(() => undefined);
+}
+
 /** The CLI your AI runs on and the model chosen for each CLI. */
 export function currentYourAi() {
   return current.yourAi;

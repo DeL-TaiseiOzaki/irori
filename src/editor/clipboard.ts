@@ -93,6 +93,8 @@ export function cellLines(content: Fragment): Fragment[] {
       if (node.isTextblock) line(...node.children);
       else if (type.name === 'image-block')
         line(image.create({ src: attrs.src, alt: attrs.alt, title: attrs.caption }));
+      else if (type.name === 'page_block')
+        line(image.create({ src: attrs.src, alt: attrs.alt, title: attrs.title }));
       // What is kept as written goes in as the text it is.
       else if (node.isLeaf && attrs.value) line(type.schema.text(String(attrs.value)));
       return !node.isTextblock;
@@ -110,7 +112,7 @@ export const textLines = (text: string, parse: (text: string) => Node) =>
     .flatMap((line) => {
       const { content, type } = parse(line);
       return content.childCount === 1 &&
-        /^(paragraph|image-block)$/.test(content.child(0).type.name)
+        /^(paragraph|image-block|page_block)$/.test(content.child(0).type.name)
         ? cellLines(content)
         : Fragment.from(type.schema.text(line));
     });

@@ -100,10 +100,10 @@ export function useFieldProblems<Field extends string>(
       seeking.current = true;
       return false;
     },
-    /** What the host says of a field. */
-    refuse(field: Field, text: string) {
+    /** What the host says of a field; `focus` false leaves the person where they are. */
+    refuse(field: Field, text: string, { focus = true } = {}) {
       setRefused({ field, text });
-      seeking.current = true;
+      seeking.current = focus;
       return true;
     },
     /** A field changed otherwise than by typing in it. */

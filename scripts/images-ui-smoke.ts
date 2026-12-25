@@ -9,7 +9,9 @@ import { chooseJapanese } from '../tests/fixtures/japanese-interface';
 // A note's images as Obsidian keeps them: embeds `![[name.png]]` show the image
 // beside the note or in its `_assets/`, alt text survives an edit, and an image
 // pasted into a note in a folder without `_assets/` makes one there and shows
-// where it was pasted. A click on an image shows it whole until closed. No provider or model process is started.
+// where it was pasted. A click on an image shows it whole until closed. A link to a page
+// file draws the page in the note, and a pasted .html file is kept and drawn too.
+// No provider or model process is started.
 
 /** A PNG of one colour, written without a library. */
 function png(width: number, height: number, rgb: [number, number, number]) {
@@ -67,6 +69,12 @@ await writeFile(
 await writeFile(
   path.join(projects, 'figures.md'),
   '# Figures\n\n![[figure.svg]]\n\n![diagram](figure.svg)\n\nEnd\n',
+);
+
+await writeFile(path.join(projects, 'chart.html'), '<!doctype html><h3>Monthly</h3>\n');
+await writeFile(
+  path.join(projects, 'pages.md'),
+  '# Pages\n\n![By month](chart.html)\n\n![gone.html](gone.html)\n\nEnd\n',
 );
 
 const files = new FileService(path.join(base, 'device'));
@@ -164,9 +172,41 @@ try {
   expect(assets).toHaveLength(1);
   expect(assets[0]).toMatch(/^image-[a-f0-9]{64}\.png$/);
 
+  // A link to a page file draws the page; a missing one is a quiet line, with no banner.
+  await page.getByRole('button', { name: 'projects', exact: true }).click();
+  await page.getByRole('button', { name: 'projects', exact: true }).click();
+  await page.getByRole('button', { name: 'pages', exact: true }).click();
+  const pages = editor.locator('.page-block');
+  await expect(pages).toHaveCount(2);
+  await expect(pages.first().frameLocator('iframe').locator('h3')).toHaveText('Monthly');
+  await expect(pages.first().locator('figcaption')).toHaveText('By month');
+  await expect(pages.nth(1).locator('.html-frame-quiet')).toHaveText('gone.html');
+  await expect(page.locator('.image-errors')).toHaveCount(0);
+
+  // An edit elsewhere keeps the links as written, and a pasted .html file is kept in
+  // `_assets/` and drawn where it was pasted.
+  await editor.getByText('End').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(['<!doctype html><h3>Pasted</h3>'], 'r.html', { type: 'text/html' }));
+    document
+      .querySelector('.ProseMirror')!
+      .dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+  });
+  await expect(pages.nth(2).frameLocator('iframe').locator('h3')).toHaveText('Pasted');
+  await expect
+    .poll(() => readFile(path.join(projects, 'pages.md'), 'utf8'))
+    .toMatch(
+      /^# Pages\n\n!\[By month\]\(chart\.html\)\n\n!\[gone\.html\]\(gone\.html\)\n\nEnd\n\n!\[r\.html\]\(_assets\/page-[a-f0-9]{64}\.html\)\n$/,
+    );
+
   expect(errors).toEqual([]);
   console.log(
-    'Images UI smoke passed: embeds shown beside the note and from _assets at a width, a missing one as text, an image shown whole on a click and closed again, alt text kept through an edit, and a pasted image saved in a new _assets/ beside its note and shown where it was pasted.',
+    'Images UI smoke passed: embeds shown beside the note and from _assets at a width, a missing one as text, an image shown whole on a click and closed again, alt text kept through an edit, a pasted image saved in a new _assets/ beside its note and shown where it was pasted, and page files drawn in a note, a pasted one kept in _assets/.',
   );
 } finally {
   await app.close();

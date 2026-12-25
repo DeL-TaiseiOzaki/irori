@@ -30,6 +30,7 @@ import type {
   Document,
   Entry,
   NewEntry,
+  RepositoryInfo,
   Space,
   SpaceChange,
   UnavailableVault,
@@ -54,6 +55,7 @@ import {
   writeAgain,
   writeNewEntry,
 } from './entries';
+import { eachFew, pageHead } from './page-heads';
 import {
   changeFields,
   moveBack,
@@ -605,6 +607,13 @@ export class FileService {
         ),
       );
     return { ...parsed.data, root };
+  }
+  /** The vault a folder declares itself to be, if it does, as listed here when it is. */
+  async declared(folder: string): Promise<RepositoryInfo['vault']> {
+    const space = await this.inspect(folder).catch(() => undefined);
+    if (!space) return;
+    const listed = this.spaces.find((s) => s.root === space.root && s.scopeId === space.scopeId);
+    return { space: listed ?? space, registered: !!listed };
   }
   private async contentsPaths(s: Space) {
     const paths: string[] = [];
@@ -1361,7 +1370,20 @@ export class FileService {
       );
     return actual;
   }
-  async entries(id: string, rel: string): Promise<Entry[]> {
+  /**
+   * The same for what a drawn page asks (ADR 105): a link in the vault gives it no hidden
+   * file, such as Git's settings, that it could not have by that file's own name.
+   */
+  async resolveOpen(id: string, rel: string) {
+    const actual = await this.resolve(id, rel);
+    const named = rel.split('/');
+    const parts = path.relative(this.get(id).root, actual).split(path.sep);
+    if (parts[0] !== '..' && parts.some((part) => part.startsWith('.') && !named.includes(part)))
+      throw Error('A hidden file is not shown in a page');
+    return actual;
+  }
+  /** A folder's entries; `heads` reads each note's icon with them. */
+  async entries(id: string, rel: string, heads = true): Promise<Entry[]> {
     const s = this.get(id);
     const cloudEntries = await this.cloud?.rootEntries(id, rel);
     if (cloudEntries) return cloudEntries;
@@ -1437,6 +1459,16 @@ export class FileService {
             note: false,
             blocked: this.cloud ? undefined : t('未接続', 'Not connected'),
           });
+    // With the listing, so no icon comes in after its row. A connected folder's notes
+    // are left alone: reading one may fetch it from the cloud.
+    if (heads)
+      await eachFew(
+        out.filter((e) => e.note && !e.blocked && !inContentsFolder(s, e.path)),
+        async (entry) => {
+          const { icon } = await pageHead(path.join(s.root, entry.path));
+          if (icon) entry.icon = icon;
+        },
+      );
     out.sort((a, b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name));
     if (more && out.length) out[out.length - 1].more = more;
     return out;
@@ -2368,7 +2400,7 @@ export class FileService {
         if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 20 * 1024 * 1024)
           throw Error(t('画像ファイルを確認してください。', 'Check the image file.'));
         const bytes = await fs.readFile(oldFile);
-        if (hash(bytes) !== path.posix.basename(asset).slice(6, 70))
+        if (hash(bytes) !== /-([a-f0-9]{64})\./.exec(asset)?.[1])
           throw Error(t('ノートの画像が変更されています。', "The note's image has changed."));
         await this.noteDirectory(ref.scopeId, path.posix.dirname(newRel), true);
         const newFile = path.join(this.get(ref.scopeId).root, newRel);

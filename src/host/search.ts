@@ -3,18 +3,24 @@ import { lstat, open } from 'node:fs/promises';
 import path from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { linksTo, samePath } from '../domain/note-links';
+import { pageName } from '../domain/note-pages';
 import { classify } from '../domain/scopes';
 import {
   foldedText,
+  plainLine,
   searchQuery,
+  searchTerms,
   textFinder,
   type KnowledgeSearch,
+  type SearchFile,
+  type SearchHit,
   type SkippedFile,
 } from '../domain/search';
 import type { Entry, Space } from '../domain/types';
 import { FileService, hash, textFilePattern, utf8Text } from './files';
 import { textFileByteLimit } from '../domain/viewers';
 import { foldsCase } from './links';
+import { eachFew, knownHead, pageHead } from './page-heads';
 import { SearchIndex, trigramQuery } from './search-index';
 import { referencesTo } from './note-references';
 import { layerRoots } from '../domain/layers';
@@ -35,22 +41,71 @@ const skippedListed = 100;
 const namesListed = 50;
 const namesKept = 1000;
 
-/** The file names that hold `query`: the query itself first, then those starting with it (#938). */
-function closestNames(paths: string[], query: string) {
-  const wanted = foldedText(query).toLowerCase();
-  const rank = (file: string) => {
-    const name = foldedText(path.posix.basename(file)).toLowerCase();
-    return name === wanted || name.replace(/\.[^.]*$/, '') === wanted
-      ? 0
-      : name.startsWith(wanted)
-        ? 1
-        : 2;
+/** A text search's row, holding its best line until the passage is made of it. */
+type FoundFile = SearchFile & { lineText?: string };
+
+/** A file's name as a search reads it: a note's without the extension. */
+const bare = (name: string) => name.replace(/\.md$/i, '');
+
+/** Whether a line only says the file's title again, as a heading or a `title:` does. */
+function saysTitle(title: string) {
+  const wanted = foldedText(title).toLowerCase();
+  return (line: string) =>
+    foldedText(
+      plainLine(line)
+        .replace(/^title:\s*/, '')
+        .replace(/^(["'])(.*)\1$/, '$2'),
+    ).toLowerCase() === wanted;
+}
+
+/** One word of a text search. */
+interface Word {
+  /** The index query that narrows the files to those whose text can hold it. */
+  narrow?: string;
+  /** Whether a text holds it, as written or folded (#974). */
+  holds: (text: string, folded: () => string) => boolean;
+  /** Whether a file's name does; its extension counts only when the word names one. */
+  names: (file: string) => boolean;
+}
+
+function searchWord(term: string): Word {
+  const literal = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu');
+  const exact = literal(term);
+  const folded = literal(foldedText(term));
+  const holds: Word['holds'] = (text, whole) => exact.test(text) || folded.test(whole());
+  // Trigrams need three characters; a shorter word reads every indexed text.
+  // Both forms narrow: the index holds each text as written and folded.
+  const forms = [...new Set([term, foldedText(term)])];
+  return {
+    holds,
+    narrow: forms.every((form) => Array.from(form).length >= 3)
+      ? forms.map((form) => `(${trigramQuery(form)})`).join(' OR ')
+      : undefined,
+    names: (file) => {
+      const name = path.posix.basename(file);
+      const read = term.includes('.') ? name : bare(name);
+      return holds(read, () => foldedText(read));
+    },
   };
-  return paths
-    .map((file, index) => ({ file, index, rank: rank(file) }))
-    .sort((a, b) => a.rank - b.rank || a.index - b.index)
-    .slice(0, namesListed)
-    .map(({ file }) => file);
+}
+
+/**
+ * A match in the page's title or its file's name ranks first: the query itself, then
+ * its start, all words, one.
+ */
+function titleRank(words: Word[], phrase: string) {
+  const folded = (text: string) => foldedText(text).toLowerCase();
+  const wanted = folded(phrase);
+  return (file: string, title?: string) => {
+    const name = path.posix.basename(file);
+    const names = [folded(bare(name)), ...(title ? [folded(title)] : [])];
+    if (names.includes(wanted) || folded(name) === wanted) return 0;
+    if (names.some((read) => read.startsWith(wanted))) return 1;
+    const held = words.filter(
+      (word) => word.names(file) || (!!title && word.holds(title, () => foldedText(title))),
+    ).length;
+    return held === words.length ? 2 : held ? 3 : 4;
+  };
 }
 
 /** A match on one line: where it starts, what it reads, and a link's label. */
@@ -58,8 +113,10 @@ interface LineMatch {
   index: number;
   0: string;
   groups?: { label?: string };
-  /** Only folding made the query match (#974). */
+  /** The text as written, when it is not the query itself (#974). */
   folded?: boolean;
+  /** How many of a text search's words the line holds. */
+  words?: number;
 }
 
 /** Expand the context by one code unit when a preview edge falls inside a surrogate pair. */
@@ -94,20 +151,30 @@ export class SearchService {
 
   async search(scopeId: string, input: string, windowId?: number): Promise<KnowledgeSearch> {
     const query = searchQuery.parse(input);
-    // The query is a literal string, including regex punctuation, matched as typed
+    const terms = searchTerms(query);
+    // Each word is a literal string, including regex punctuation, matched as typed
     // and folded (#974).
-    const find = textFinder(query);
+    const words = terms.map(searchWord);
+    const finders = terms.map(textFinder);
     const match = (line: string): LineMatch | null => {
-      const found = find(line);
-      return found ? { index: found.index, 0: found.text, folded: found.folded } : null;
+      let first: LineMatch | null = null;
+      let held = 0;
+      for (const find of finders) {
+        const found = find(line);
+        if (!found) continue;
+        held++;
+        if (!first || found.index < first.index)
+          first = {
+            index: found.index,
+            0: found.text,
+            // The words to go to on the line are not the query where it has several.
+            folded: found.folded || found.text.toLowerCase() !== query.toLowerCase(),
+          };
+      }
+      if (first) first.words = held;
+      return first;
     };
-    // Trigrams need three characters; a shorter query reads every indexed text.
-    // Both forms narrow: the index holds each text as written and folded.
-    const forms = [...new Set([query, foldedText(query)])];
-    const narrow = forms.every((form) => Array.from(form).length >= 3)
-      ? forms.map((form) => `(${trigramQuery(form)})`).join(' OR ')
-      : undefined;
-    const named = (name: string) => !!find(name);
+    const rank = titleRank(words, terms.join(' '));
     return this.request(JSON.stringify([scopeId, 'search', windowId]), query, async (signal) => {
       const result = await this.scan(
         scopeId,
@@ -116,11 +183,18 @@ export class SearchService {
         query,
         textFilePattern,
         () => match,
-        narrow,
         undefined,
-        named,
+        { words, rank },
       );
-      return result.names ? { ...result, names: closestNames(result.names, query) } : result;
+      for (const file of (result.files ?? []) as FoundFile[]) {
+        if (!file.hit || file.lineText === undefined) continue;
+        const plain = plainLine(file.lineText);
+        const at = match(plain);
+        // A word only in a mark, such as a link's address, is shown as written.
+        file.passage = at ? preview(plain, at) : file.hit.preview;
+        delete file.lineText;
+      }
+      return result;
     });
   }
 
@@ -140,7 +214,6 @@ export class SearchService {
         target,
         /\.md$/i,
         (from) => (samePath(from, target, foldCase) ? () => null : linksTo(from, target, foldCase)),
-        undefined,
         JSON.stringify([scopeId, this.files.get(scopeId).root, target, foldCase]),
       );
     });
@@ -206,9 +279,8 @@ export class SearchService {
     query: string,
     include: RegExp,
     matcher: (path: string, text: string) => (line: string) => LineMatch | null,
-    narrow?: string,
     backlinkKey?: string,
-    named?: (name: string) => boolean,
+    text?: { words: Word[]; rank: (file: string, title?: string) => number },
   ): Promise<KnowledgeSearch> {
     const space = this.files.get(scopeId);
     let deadline = performance.now() + this.limits.milliseconds;
@@ -227,6 +299,9 @@ export class SearchService {
         result.skipped.push({ path: file, reason });
     };
     const names: string[] = [];
+    const found: FoundFile[] = [];
+    // What a note's head calls it: a text search names and ranks its row by that.
+    const titles = new Map<string, string>();
     const current = () => {
       if (signal?.aborted)
         throw Error(t('新しい検索に切り替わりました。', 'A newer search replaced this one.'));
@@ -258,7 +333,7 @@ export class SearchService {
         const directory = directories[position];
         let entries;
         try {
-          entries = await this.files.entries(scopeId, directory);
+          entries = await this.files.entries(scopeId, directory, false);
         } catch (error) {
           if (!directory) throw error;
           result.incomplete = true;
@@ -278,7 +353,12 @@ export class SearchService {
           if (entry.directory) directories.push(entry.path);
           else if (include.test(entry.path)) {
             pending.push(entry);
-            if (named && names.length < namesKept && named(entry.name)) names.push(entry.path);
+            if (
+              text &&
+              names.length < namesKept &&
+              text.words.every((word) => word.names(entry.path))
+            )
+              names.push(entry.path);
           }
         }
         // One directory's files are stat'ed together: a checked file costs a stat,
@@ -286,6 +366,23 @@ export class SearchService {
         const stats = await Promise.all(
           pending.map((entry) => lstat(path.join(space.root, entry.path)).catch(() => undefined)),
         );
+        if (text) {
+          // A head is read once for as long as its file stands, as for the page lists.
+          const unread: { file: string; filename: string; stat: Stats }[] = [];
+          for (const [slot, { path: file }] of pending.entries()) {
+            const stat = stats[slot];
+            if (!stat || !/\.md$/i.test(file)) continue;
+            const filename = path.join(space.root, file);
+            const head = knownHead(filename, stat);
+            if (!head) unread.push({ file, filename, stat });
+            else if (head.title) titles.set(file, head.title);
+          }
+          if (unread.length)
+            await eachFew(unread, async ({ file, filename, stat }) => {
+              const { title } = await pageHead(filename, stat);
+              if (title) titles.set(file, title);
+            });
+        }
         for (const [slot, entry] of pending.entries()) {
           if (!current()) break scan;
           if (result.scannedFiles >= this.limits.files) {
@@ -366,56 +463,109 @@ export class SearchService {
         current();
         return structuredClone(cached.result);
       }
-      const candidates = backlinkKey
-        ? index.linking()
-        : narrow === undefined
-          ? undefined
-          : index.matching(narrow);
-      matching: for (const { id, path: file } of seen) {
-        if (candidates && !candidates.has(id)) continue;
+      let candidates = backlinkKey ? index.linking() : undefined;
+      // A text search's files hold every word, in their text or their name.
+      for (const word of text?.words ?? []) {
+        if (!word.narrow) continue;
+        const holding = index.matching(word.narrow);
+        for (const file of seen) if (word.names(file.path)) holding.add(file.id);
+        candidates = candidates
+          ? new Set([...candidates].filter((id) => holding.has(id)))
+          : holding;
+      }
+      const wanted = candidates ? seen.filter((file) => candidates.has(file.id)) : seen;
+      // A text search takes them in the order of their titles, so that the best come first.
+      const ordered = text
+        ? wanted
+            .map((file) => ({ file, rank: text.rank(file.path, titles.get(file.path)) }))
+            .sort((a, b) => a.rank - b.rank)
+            .map(({ file }) => file)
+        : wanted;
+      matching: for (const { id, path: file } of ordered) {
         await setImmediate();
         if (!current()) break;
-        const text = index.text(id);
-        if (text === null) continue;
-        const lines = text.split(/\r\n|\n|\r/);
+        const body = index.text(id);
+        if (body === null) continue;
+        if (text) {
+          let folded: string | undefined;
+          const whole = () => (folded ??= foldedText(body));
+          if (!text.words.every((word) => word.names(file) || word.holds(body, whole))) continue;
+        }
+        const lines = body.split(/\r\n|\n|\r/);
         let match;
         try {
-          match = matcher(file, text);
+          match = matcher(file, body);
         } catch {
           skip(file, 'unreadable');
           continue;
         }
+        // The front matter is never shown as a passage, and a line that only says the
+        // title again is none: the row shows the title already.
+        const repeats = text && saysTitle(pageName({ path: file, title: titles.get(file) }));
+        const front = text && lines[0] === '---' ? lines.indexOf('---', 1) : -1;
+        let best = -1;
+        let row: FoundFile | undefined;
         // A file shows its first lines; the rest are counted on its last one shown (#973).
         let shown = 0;
         let more = 0;
         for (let line = 0; line < lines.length; line++) {
           if (!current()) break matching;
-          const found = match(lines[line]);
-          if (!found) continue;
-          if (shown >= this.limits.fileHits) {
-            more++;
-            continue;
-          }
+          const at = match(lines[line]);
+          if (!at) continue;
+          const label = at.groups?.label;
+          const hit = (): SearchHit => ({
+            path: file,
+            line: line + 1,
+            preview: preview(lines[line], at),
+            ...(label !== undefined && { label, column: at.index }),
+            ...(at.folded && { match: at[0] }),
+          });
           // Only a further match proves truncation. Link scans still need to report
           // incomplete coverage to callers that rewrite references.
-          if (result.hits.length >= this.limits.hits) {
+          if (shown < this.limits.fileHits && result.hits.length >= this.limits.hits) {
             if (kind === 'search') result.hitsTruncated = true;
             else result.incomplete = true;
             break matching;
           }
+          if (repeats) {
+            // The text before the front matter, then the line with the most words, then the first.
+            const score = (line > front ? 1000 : 0) + at.words!;
+            // Only a line that would take the passage is read without its marks.
+            if (score > best && !repeats(lines[line])) {
+              best = score;
+              if (!row) found.push((row = { path: file }));
+              row.hit = hit();
+              row.lineText = line > front ? lines[line] : undefined;
+            }
+          }
+          if (shown >= this.limits.fileHits) {
+            more++;
+            continue;
+          }
           shown++;
-          const label = found.groups?.label;
-          result.hits.push({
-            path: file,
-            line: line + 1,
-            preview: preview(lines[line], found),
-            ...(label !== undefined && { label, column: found.index }),
-            ...(found.folded && { match: found[0] }),
-          });
+          result.hits.push(hit());
         }
         if (more) result.hits[result.hits.length - 1].more = more;
+        // Found by its name alone, when the words are all there.
+        if (text && !row && found.length < this.limits.hits) found.push({ path: file });
       }
-      if (named) result.names = names;
+      if (text) {
+        result.names = names
+          .map((file, index) => ({ file, index, rank: text.rank(file, titles.get(file)) }))
+          .sort((a, b) => a.rank - b.rank || a.index - b.index)
+          .slice(0, namesListed)
+          .map(({ file }) => file);
+        // A name is found also in a file too large or not readable as text.
+        const listed = new Set(found.map((file) => file.path));
+        const read = new Set(seen.map((file) => file.path));
+        for (const file of result.names)
+          if (!read.has(file) && !listed.has(file)) found.push({ path: file });
+        for (const file of found) {
+          const title = titles.get(file.path);
+          if (title) file.title = title;
+        }
+        result.files = found;
+      }
       if (backlinkKey && !result.incomplete) {
         this.backlinksCache.delete(backlinkKey);
         this.backlinksCache.set(backlinkKey, { signature, result: structuredClone(result) });
@@ -465,7 +615,7 @@ export class SearchService {
       const directory = directories[position];
       let entries;
       try {
-        entries = await this.files.entries(scopeId, directory);
+        entries = await this.files.entries(scopeId, directory, false);
       } catch (error) {
         if (!directory) throw error;
         unchecked.push(directory);

@@ -55,7 +55,9 @@ export function newNoteFilename(name: string) {
   return filename;
 }
 
-export const managedImage = /^_assets\/image-[a-f0-9]{64}\.(?:png|jpeg|gif|webp)$/;
+/** A picture or web page irori keeps in `_assets/`, named by its bytes. */
+export const managedImage =
+  /^_assets\/(?:image-[a-f0-9]{64}\.(?:png|jpeg|gif|webp)|page-[a-f0-9]{64}\.(?:html|htm|xhtml))$/;
 
 /**
  * The managed images to copy beside a note that changes folder. Wiki embeds and

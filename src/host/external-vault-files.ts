@@ -123,7 +123,7 @@ export function externalVaultFiles(options: {
         const filename = !vault.contents.includes(input.path)
           ? await checkedPath(input.scopeId, input.path)
           : undefined;
-        const entries = (await files.entries(input.scopeId, input.path)).filter(
+        const entries = (await files.entries(input.scopeId, input.path, false)).filter(
           (entry) => externalFilePath.safeParse(entry.path).success,
         );
         if (filename !== undefined && (await checkedPath(input.scopeId, input.path)) !== filename)
@@ -174,7 +174,8 @@ export function externalVaultFiles(options: {
             skippedFiles: 0,
             incomplete: false,
           };
-        const result = await search.searchDetached(input.scopeId, input.query);
+        // The rows are the window's; a connected program is given the lines.
+        const { files: _, ...result } = await search.searchDetached(input.scopeId, input.query);
         const visible = result.hits.filter((hit) => externalFilePath.safeParse(hit.path).success);
         return {
           ...result,

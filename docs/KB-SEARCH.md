@@ -21,12 +21,23 @@ requests for the same target share a scan. A move always scans afresh when
 updating links, even if a preview is still running. The scans share the KB's
 index.
 
-Search is a literal, single-line substring search, ignoring letter case. Queries
-are trimmed and limited to 200 characters; regex punctuation is ordinary text.
-Results show the relative path, original matching line number and a bounded
-preview around the first match on that line. Clicking a result opens the current
-file through the existing editor save, workspace-membership and agent-scope
-guards. It opens the document, not a retained version or an exact cursor position.
+Since [ADR 107](decisions/107-settings-apply-and-adding-asks-less.md) a query is
+the words that spaces (also the full-width space) separate, and `"…"` keeps a
+phrase together. A note is found when **all** of them are in it, in any place:
+its text, front matter included, or its file name without `.md`. A note is
+called by its page's name as `[[` and the tree read it: the `title` of its front
+matter, or else that file name. Each word is a literal
+substring of one line, ignoring letter case; regex punctuation is ordinary text,
+and queries are trimmed and limited to 200 characters.
+
+The window shows one row per file: its title, folder and best passage (the line
+with the most words, never one of the front matter) as plain
+text without Markdown's marks, the words in bold. A line that only says the
+title again is never the passage. A file whose title or file name matches
+comes first. Opening a row goes to the passage through the existing editor save,
+workspace-membership and agent-scope guards; a file found by its name alone opens
+at its top. Programs (the command line, agents, external connections) are given
+the matching lines, as before: path, line number and a bounded preview.
 
 ## Scope and limits
 
@@ -44,7 +55,7 @@ observed file size plus one byte, rechecks file size/modification time and
 scope resolution, and skips a file observed changing during the read. It does
 not claim a filesystem snapshot or atomicity against concurrent external writers.
 
-A request stops at 200 matching lines, 50,000 checked files, 100,000 examined
+A request stops at 1,000 matching lines, 50,000 checked files, 100,000 examined
 directory entries or 32 MiB read into the index. A five-second budget covers the
 walk that checks and re-reads files and a second one the matching over checked
 text; both are checked between files/directories and matching lines, and neither
@@ -88,20 +99,21 @@ would make it a poor one). What the walk cannot see is a change that keeps a
 file's size and lands within the filesystem's modification-time resolution of
 the previous one; ext4, APFS and NTFS resolve nanoseconds to 100 ns.
 
-Hits are computed as before: the per-line matcher runs over the stored text of
-the checked files in walk order, so previews, line numbers, `iu` case folding
-and the 200-hit cut-off are unchanged. For a query of three or more characters
-the trigram index first narrows the candidates to the files holding every
-trigram of the query — a superset, since adjacency is not recorded and case is
+The per-line matcher runs over the stored text of the checked files, those
+whose titles or file names match first. A note's `title` is read from the head
+of its file, once for as long as its size and time stand, and shared with the
+page lists. A file that does not hold every word is passed over
+before it is split into lines. For each word of three or more characters the
+trigram index first narrows the candidates to the files holding every trigram of
+the word (or whose name holds it) — a superset, since adjacency is not recorded and case is
 folded — and only those texts are matched. FTS5 folds case with Unicode 6.1
 tables while the matcher uses the runtime's current ones, and 899 of the 2,964
 case pairs the matcher accepts (Georgian Mtavruli, Cherokee and later additions)
 are not folded by FTS5, so each non-ASCII letter of the query is written in every
 case it takes; a check over every cased code point found no pair the matcher
-accepts that the narrowed query misses. A query of one or two characters — a
-two-character Japanese word is ordinary — has no trigram, so it is matched over
-every checked text. So is the backlink list: a link can be written in too many
-encodings (`%E5…`, `<x y.md>`, `../x.md#h`) for a narrower lookup to stay exact.
+accepts that the narrowed query misses. A word of one or two characters — a
+two-character Japanese word is ordinary — has no trigram, so it narrows nothing. The backlink list reads every text too: a
+link can be written in too many encodings (`%E5…`, `<x y.md>`, `../x.md#h`) for a narrower lookup to stay exact.
 
 The database is a cache. Its schema is versioned; a file that is not a
 database, one from another schema version, or one whose damage a query meets is
@@ -129,17 +141,17 @@ table shows the quieter of two runs and ranges where they differed materially.
 Queries that hit the 200-line limit stop early, so the "no match" rows show the
 whole cost.
 
-| Request                                  | 2,000 notes                                     | 15,118 notes                                                          |
-| ---------------------------------------- | ----------------------------------------------- | --------------------------------------------------------------------- |
-| Before, default limits, no match         | 515 ms, every file read                         | 522–797 ms, stops at 2,000 files, incomplete                          |
-| Before, limits raised to read every file | 471 ms; backlinks 546 ms                        | 4.8–6.1 s; 2-character query 8.6 s; backlinks 7.6–9.4 s               |
-| First search (index build)               | 768 ms, one request                             | 7.2 s over two requests: 5.0 s to 11,200 files (incomplete), then 2.1 s |
-| Repeat, 4-character Japanese query       | 77 ms                                           | 540 ms                                                                |
-| Repeat, 2-character Japanese query       | 74 ms; no match, every text matched: 149 ms     | 523 ms; no match, every text matched: 1.1 s                           |
-| Repeat, no match (walk only)             | 71 ms                                           | 508 ms                                                                |
-| Repeat, backlinks                        | 244 ms                                          | 1.7 s                                                                 |
-| After touching 10 files                  | 88 ms                                           | 823 ms                                                                |
-| Database                                 | 9.1 MB for 5.7 MB of text                       | 69.4 MB for 42.8 MB of text                                           |
+| Request                                  | 2,000 notes                                 | 15,118 notes                                                            |
+| ---------------------------------------- | ------------------------------------------- | ----------------------------------------------------------------------- |
+| Before, default limits, no match         | 515 ms, every file read                     | 522–797 ms, stops at 2,000 files, incomplete                            |
+| Before, limits raised to read every file | 471 ms; backlinks 546 ms                    | 4.8–6.1 s; 2-character query 8.6 s; backlinks 7.6–9.4 s                 |
+| First search (index build)               | 768 ms, one request                         | 7.2 s over two requests: 5.0 s to 11,200 files (incomplete), then 2.1 s |
+| Repeat, 4-character Japanese query       | 77 ms                                       | 540 ms                                                                  |
+| Repeat, 2-character Japanese query       | 74 ms; no match, every text matched: 149 ms | 523 ms; no match, every text matched: 1.1 s                             |
+| Repeat, no match (walk only)             | 71 ms                                       | 508 ms                                                                  |
+| Repeat, backlinks                        | 244 ms                                      | 1.7 s                                                                   |
+| After touching 10 files                  | 88 ms                                       | 823 ms                                                                  |
+| Database                                 | 9.1 MB for 5.7 MB of text                   | 69.4 MB for 42.8 MB of text                                             |
 
 Of a warm request at 15,118 notes about 300 ms is the directory listing (2,273
 `entries` calls through `FileService`) and 90 ms the stats, which one directory
@@ -149,6 +161,12 @@ at a time run together rather than in turn (335 ms in turn). FTS5 with
 autocommits tripled the build, which is why writes are batched. The first
 request on a large knowledge base reports incomplete until the index is built —
 two requests at 15,118 notes — and every later one is complete.
+
+On 2026-12-25 (ADR 107), 5,000 notes (about 40 lines of Japanese and English
+each) on a network file system, median of nine warm requests, before and after
+words and rows: a rare word 207 → 214 ms, a common Japanese word 423 → 434 ms,
+no match 199 → 199 ms, two characters with no match 5.2 → 5.2 s (every text is
+read; the time is the database reads on that file system).
 
 ## Verification and remaining work
 

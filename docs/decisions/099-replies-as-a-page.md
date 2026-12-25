@@ -5,6 +5,9 @@ decision 1 of [ADR 004](004-ui-library-adoption.md) for images and decision 5 of
 [ADR 092](092-remote-control.md) for the images a reply shows. Extends the
 introduction of [ADR 039](039-what-a-vault-agent-is-told.md).
 
+> Decision 3 is revised by
+> [ADR 105](105-pictures-and-pages-in-the-conversation.md).
+
 ## Context
 
 The owner asked that a CLI agent's replies read as they do in the Claude and

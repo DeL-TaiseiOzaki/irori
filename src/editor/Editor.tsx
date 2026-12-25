@@ -1,9 +1,16 @@
-import { useEffect, useMemo, useRef, useState, useImperativeHandle, type Ref } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useImperativeHandle,
+  type Ref,
+} from 'react';
 import { CrepeBuilder } from '@milkdown/crepe/builder';
-import { blockEdit } from '@milkdown/crepe/feature/block-edit';
 import { codeMirror } from '@milkdown/crepe/feature/code-mirror';
 import { codeBlockConfig } from '@milkdown/kit/component/code-block';
-import { blockConfig } from '@milkdown/kit/plugin/block';
+import { block } from '@milkdown/kit/plugin/block';
 import { cursor } from '@milkdown/crepe/feature/cursor';
 import { imageBlock } from '@milkdown/crepe/feature/image-block';
 import { linkTooltip } from '@milkdown/crepe/feature/link-tooltip';
@@ -12,7 +19,13 @@ import { placeholder } from '@milkdown/crepe/feature/placeholder';
 import { table } from '@milkdown/crepe/feature/table';
 import { toolbar as toolbarFeature } from '@milkdown/crepe/feature/toolbar';
 import { languages } from '@codemirror/language-data';
-import { serializerCtx, editorViewCtx, parserCtx, remarkCtx } from '@milkdown/kit/core';
+import {
+  serializerCtx,
+  editorViewCtx,
+  parserCtx,
+  remarkCtx,
+  commandsCtx,
+} from '@milkdown/kit/core';
 import { Plugin, PluginKey, Selection, TextSelection } from '@milkdown/kit/prose/state';
 import { Decoration, DecorationSet, type EditorView as RichView } from '@milkdown/kit/prose/view';
 import {
@@ -30,10 +43,23 @@ import {
 } from './search-navigation';
 import { $prose } from '@milkdown/kit/utils';
 import { inlinePiece, literalBlock, preserveBlocks, documentEncoding } from './preservation';
-import { calloutView, pieceTyping } from './piece-editing';
+import { pieceTyping } from './piece-editing';
+import { folding, unfoldAt } from './folding';
+import { callouts } from './callouts';
+import { toggle } from './toggle';
+import { math } from './math';
+import { highlight, highlightSchema, toggleHighlight } from './highlight';
+import { slashMenu } from './slash-menu';
+import { htmlPicker, noteVault, pageBlock, pageView, type NoteVault } from './page-block';
+import { pageExtension } from '../domain/page-embed';
+import { uploadConfig } from '@milkdown/kit/plugin/upload';
+import type { Node as ProseNode } from '@milkdown/kit/prose/model';
+import { taskTyping } from './block-commands';
+import { blockKeys, configureHandle } from './block-handle';
 import { noteWriting } from './fidelity';
 import { bringsBack, noHistory, takeSource } from './take-source';
 import { asVersion, takeVersion } from './take-version';
+import { mentionsChanged, pageMentions, type Mentions } from './page-mentions';
 import { ownUndo, type VersionTaken } from './own-undo';
 import { mermaidPreview } from './mermaid';
 import { embedView, imageAlt, imageOnEmptyLine } from './images';
@@ -43,9 +69,13 @@ import { linkTyping } from './link-typing';
 import { tabFocus } from './tab-focus';
 import { markdownWriter } from './markdown-writing';
 import { literalEditing, literalView } from './literal-view';
+import { emojiSuggestions } from './emoji-suggest';
 
 type MermaidApply = Parameters<typeof mermaidPreview>[1];
 
+/** Lucide's highlighter. */
+const highlightIcon =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>';
 /** Lucide's message-square, as the note bar's comment button shows it. */
 const commentIcon =
   '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/></svg>';
@@ -81,6 +111,14 @@ import '@milkdown/crepe/theme/common/placeholder.css';
 import '@milkdown/crepe/theme/common/toolbar.css';
 import '@milkdown/crepe/theme/common/table.css';
 import '@milkdown/crepe/theme/frame.css';
+import './suggest.css';
+import './blocks.css';
+import './page-links.css';
+import { shortcut } from '../app/shortcuts';
+import { dropLineIn } from './drop-line';
+import { heldRanges } from './held-range';
+import { tablePress } from './table-press';
+import { linkBox, missingPages, pagePicker } from './page-links';
 // CodeMirror ships a light-only default theme. Expressing the source editor in
 // design tokens instead lets one definition follow the document theme, so the
 // rendered and the source view never disagree about the palette.
@@ -141,7 +179,7 @@ const sourceHighlight = HighlightStyle.define([
 // each editor instance reads the language current when it is created.
 function editorChrome() {
   return {
-    placeholder: { text: t('本文を入力…', 'Type here…') },
+    placeholder: { text: t('/ でブロックを追加', 'Type / for blocks') },
     toolbar: {
       boldLabel: t('太字', 'Bold'),
       italicLabel: t('斜体', 'Italic'),
@@ -169,35 +207,6 @@ function editorChrome() {
       previewOnlyByDefault: true,
       previewToggleText: (previewOnly: boolean) =>
         previewOnly ? t('編集', 'Edit') : t('図だけ表示', 'Diagram only'),
-    },
-    blockEdit: {
-      // The handle is as wide as the text's left padding (stage.css): it stands there, with
-      // no distance and no other side to turn to.
-      blockHandle: { floatingUIOptions: { middleware: [] } },
-      textGroup: {
-        label: t('テキスト', 'Text'),
-        text: { label: t('本文', 'Text') },
-        h1: { label: t('見出し 1', 'Heading 1') },
-        h2: { label: t('見出し 2', 'Heading 2') },
-        h3: { label: t('見出し 3', 'Heading 3') },
-        h4: { label: t('見出し 4', 'Heading 4') },
-        h5: { label: t('見出し 5', 'Heading 5') },
-        h6: { label: t('見出し 6', 'Heading 6') },
-        quote: { label: t('引用', 'Quote') },
-        divider: { label: t('区切り線', 'Divider') },
-      },
-      listGroup: {
-        label: t('リスト', 'List'),
-        bulletList: { label: t('箇条書き', 'Bullet list') },
-        orderedList: { label: t('番号付き', 'Numbered list') },
-        taskList: { label: t('タスク', 'Task list') },
-      },
-      advancedGroup: {
-        label: t('ブロック', 'Block'),
-        image: { label: t('画像', 'Image') },
-        codeBlock: { label: t('コード', 'Code') },
-        table: { label: t('表', 'Table') },
-      },
     },
   };
 }
@@ -354,6 +363,7 @@ export function Editor({
   onChange,
   onUpload,
   resolveImage,
+  vault,
   onError,
   ref,
   readOnly = false,
@@ -366,13 +376,17 @@ export function Editor({
   onJumpLeft,
   authorship,
   onFollowLink,
+  onCreateLinked,
   onComment,
+  mentions,
 }: {
   text: string;
   mode: 'rich' | 'source';
   onChange: (text: string) => void;
   onUpload?: (file: File) => Promise<string>;
   resolveImage?: (url: string) => Promise<string>;
+  /** The vault the note is in: its page files are drawn in it, and `/` picks one. */
+  vault?: Omit<NoteVault, 'note'>;
   onError?: (error: unknown) => void;
   ref?: Ref<EditorHandle>;
   readOnly?: boolean;
@@ -388,8 +402,12 @@ export function Editor({
   onJumpLeft?: () => void;
   authorship?: NoteAuthorship;
   onFollowLink?: (href: string) => void;
+  /** Makes the note a link names where nothing is, at its path in the vault. */
+  onCreateLinked?: (path: string) => void;
   /** Starts a comment on the selection, which lies at `rect` in the window. */
   onComment?: (rect: DOMRect) => void;
+  /** The pages its links name, by which they read as mentions; a new one redraws them. */
+  mentions?: Mentions;
 }) {
   const [imageErrors, setImageErrors] = useState<string[]>([]);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string }>();
@@ -412,12 +430,32 @@ export function Editor({
   change.current = onChange;
   const follow = useRef(onFollowLink);
   follow.current = onFollowLink;
+  const createLinked = useRef(onCreateLinked);
+  createLinked.current = onCreateLinked;
+  const mentioned = useRef(mentions);
+  mentioned.current = mentions;
+  const remention = useRef(() => {});
+  useEffect(() => remention.current(), [mentions]);
   const commenting = useRef(onComment);
   commenting.current = onComment;
   const resolveImageRef = useRef(resolveImage);
   resolveImageRef.current = resolveImage;
   const uploading = useRef(onUpload);
   uploading.current = onUpload;
+  const [pageVault] = useState(noteVault);
+  const vaultOpen = useRef(vault?.open);
+  vaultOpen.current = vault?.open;
+  // Before the editor's own effect, so a page drawn at once already knows its note.
+  useLayoutEffect(() => {
+    pageVault.set(
+      vault && {
+        scopeId: vault.scopeId,
+        note: filename ?? '',
+        version: vault.version,
+        open: vault.open && ((path) => vaultOpen.current?.(path)),
+      },
+    );
+  });
   // A note keeps its editor when it is renamed, and its place goes with the new name.
   const position = useRef(positionKey);
   position.current = positionKey;
@@ -860,13 +898,31 @@ export function Editor({
     // A plain click in an editor puts the cursor in the link's text, so following it
     // takes the modifier a code editor uses for the same gesture. The knowledge base's
     // pages link to each other by relative path, and the host resolves what is there.
+    const missing = missingPages({
+      mentions: () => mentioned.current,
+      follow: (href) => follow.current?.(href),
+      create: (path) => createLinked.current?.(path),
+    });
     const followLink = (event: MouseEvent) => {
-      if (event.button !== 0 || !(event.metaKey || event.ctrlKey) || !follow.current) return;
-      const anchor = (event.target as Element | null)?.closest?.('a[href]');
+      if (event.button !== 0 || !follow.current) return;
+      const anchor = (event.target as Element | null)?.closest?.(
+        'a[href], .wiki-link[data-irori-inline]',
+      );
       if (!anchor) return;
-      event.preventDefault();
-      event.stopPropagation();
-      follow.current(anchor.getAttribute('href') ?? '');
+      const modified = event.metaKey || event.ctrlKey;
+      if (modified) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      const href = anchor.getAttribute('href') ?? undefined;
+      const wiki = (anchor as HTMLElement).dataset.iroriInline;
+      // Where nothing is, a press offers to make it.
+      crepe.editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx);
+        if (view.dom.contains(anchor))
+          missing.press(view, view.posAtDOM(anchor, 0), { href, wiki }, modified);
+        else if (modified && href !== undefined) follow.current?.(href);
+      });
     };
     // A click on a note's image shows it whole over the page; the click still
     // selects the image, so it can be deleted once the view is closed.
@@ -893,6 +949,27 @@ export function Editor({
     element.addEventListener('click', followLink, true);
     element.addEventListener('click', zoom);
     const chrome = editorChrome();
+    const emoji = emojiSuggestions();
+    const pages = htmlPicker(pageVault);
+    const slash = slashMenu(pageVault.get() ? pages.open : undefined);
+    const keepFile = async (file: File) => {
+      try {
+        if (locked.current)
+          throw Error(t('このノートは読み取り専用です。', 'This note is read-only.'));
+        const upload = uploading.current;
+        if (!upload)
+          throw Error(
+            t(
+              'このノートには画像を貼り付けられません。',
+              'Images cannot be pasted into this note.',
+            ),
+          );
+        return await upload(file);
+      } catch (error) {
+        onError?.(error);
+        return '';
+      }
+    };
     const crepe = new CrepeBuilder({ root: element, defaultValue: encoding.body })
       .addFeature(cursor)
       .addFeature(listItem)
@@ -900,6 +977,23 @@ export function Editor({
         ...chrome.toolbar,
         // A comment starts where the passage is selected, beside bold and links.
         buildToolbar: (builder) => {
+          builder.getGroup('formatting').addItem('highlight', {
+            icon: highlightIcon,
+            label: t('ハイライト', 'Highlight'),
+            shortcut: shortcut('Shift+H'),
+            ariaKeyshortcuts: navigator.platform.startsWith('Mac')
+              ? 'Meta+Shift+H'
+              : 'Control+Shift+H',
+            active: (ctx) => {
+              const { state } = ctx.get(editorViewCtx);
+              const { from, to, $from, empty } = state.selection;
+              const mark = highlightSchema.type(ctx);
+              return empty
+                ? !!mark.isInSet(state.storedMarks ?? $from.marks())
+                : state.doc.rangeHasMark(from, to, mark);
+            },
+            onRun: (ctx) => ctx.get(commandsCtx).call(toggleHighlight.key),
+          });
           if (!commenting.current) return;
           builder.addGroup('irori', t('コメント', 'Comment')).addItem('comment', {
             icon: commentIcon,
@@ -927,26 +1021,8 @@ export function Editor({
       .addFeature(placeholder, chrome.placeholder)
       .addFeature(linkTooltip, chrome.linkTooltip)
       .addFeature(codeMirror, chrome.codeMirror)
-      .addFeature(blockEdit, chrome.blockEdit)
       .addFeature(imageBlock, {
-        onUpload: async (file) => {
-          try {
-            if (locked.current)
-              throw Error(t('このノートは読み取り専用です。', 'This note is read-only.'));
-            const upload = uploading.current;
-            if (!upload)
-              throw Error(
-                t(
-                  'このノートには画像を貼り付けられません。',
-                  'Images cannot be pasted into this note.',
-                ),
-              );
-            return await upload(file);
-          } catch (error) {
-            onError?.(error);
-            return '';
-          }
-        },
+        onUpload: keepFile,
         proxyDomURL: async (url) => {
           if (!url) return '';
           try {
@@ -966,18 +1042,29 @@ export function Editor({
         blockCaptionPlaceholderText: t('キャプション', 'Caption'),
         blockConfirmButton: t('追加', 'Add'),
       });
+    dropLineIn(crepe.editor);
     crepe.editor
+      .config(linkBox(() => mentioned.current))
       .config((ctx) => {
         // An edit writes the note as the note already does: lists, dividers,
         // headings, fences and escapes only where Markdown needs them.
         writing.configure(ctx);
-        // A line's end or an inline piece is no block: under the pointer, the handle stands
-        // by the block that holds it, an item's by the item.
-        ctx.update(blockConfig.key, ({ filterNodes }) => ({
-          filterNodes: (pos, node) =>
-            filterNodes(pos, node) &&
-            !node.isInline &&
-            !(node.type.name === 'paragraph' && pos.depth && !pos.index()),
+        configureHandle(ctx, slash.open);
+        // A pasted or dropped web page is kept and drawn as a picture is.
+        ctx.update(uploadConfig.key, (config) => ({
+          ...config,
+          uploader: async (files, schema, uploadCtx, insertPos) => {
+            const pictures = await config.uploader(files, schema, uploadCtx, insertPos);
+            const kept = await Promise.all(
+              [...files]
+                .filter((file) => pageExtension(file.name))
+                .map(async (file) => {
+                  const src = await keepFile(file);
+                  return src ? schema.nodes.page_block.create({ src, alt: file.name }) : [];
+                }),
+            );
+            return [pictures, ...kept].flat() as ProseNode[];
+          },
         }));
         ctx.update(codeBlockConfig.key, (config) => ({
           ...config,
@@ -1014,20 +1101,41 @@ export function Editor({
       .use(literalBlock)
       .use(inlinePiece)
       .use(imageAlt)
+      .use(pageBlock)
+      .use(pageView(pageVault))
+      .use(pages.plugin)
       .use(writing.plugins)
       .use(imageOnEmptyLine)
       .use(embedView(() => resolveImageRef.current))
       .use(literalView)
       .use(literalEditing)
+      // Before `callouts`, which draws by what is folded.
+      .use(folding)
+      // Its keys are asked before the editor's own.
+      .use(callouts)
+      .use(toggle)
+      .use(math)
+      .use(highlight)
+      .use(block)
+      // Its keys are asked before the lists' and the text's.
+      .use(blockKeys)
+      .use(heldRanges)
+      .use(tablePress)
+      .use(taskTyping)
       .use(pieceTyping)
       .use($prose(ownUndo))
       .use(lineBreak)
       .use(linkTyping)
+      // Before `tabFocus`: the Esc that closes a list is not the one Tab leaves by.
+      .use($prose(() => emoji.plugin))
+      .use(slash.plugin)
+      .use($prose(() => pagePicker(() => mentioned.current).plugin))
+      .use($prose(() => missing.plugin))
       .use(tabFocus)
       .config(clipboardOptions)
-      .use(calloutView)
       .use(preserveBlocks)
       .use(richFind)
+      .use($prose(() => pageMentions(() => mentioned.current)))
       .use(jumpSelection(() => navigation.current.onJumpLeft?.()))
       .use(
         // The debounced Markdown listener can skip a quick save/undo back to its
@@ -1094,6 +1202,18 @@ export function Editor({
           });
           ready = true;
           crepe.setReadonly(locked.current);
+          remention.current = () => {
+            if (dead) return;
+            crepe.editor.action((ctx) => {
+              const view = ctx.get(editorViewCtx);
+              // Drawing again around the text an IME holds open would break it off.
+              if (view.composing) return void setTimeout(() => remention.current(), 300);
+              view.dispatch(
+                view.state.tr.setMeta(mentionsChanged, true).setMeta('addToHistory', false),
+              );
+            });
+          };
+          remention.current();
           locking.current = (readOnly) => {
             if (readOnly === crepe.readonly) return;
             crepe.setReadonly(readOnly);
@@ -1119,6 +1239,7 @@ export function Editor({
             const put = (selection: Selection) =>
               view.dispatch(view.state.tr.setSelection(selection).setMeta(jumpKey, ++jumps));
             view.focus();
+            unfoldAt(view, from);
             put(TextSelection.between(doc.resolve(from), doc.resolve(to)));
             const $from = doc.resolve(from);
             const drawn = $from.parent.type.spec.code && view.nodeDOM($from.before());
@@ -1366,6 +1487,8 @@ export function Editor({
               crepe.editor.action((ctx) => {
                 const view = ctx.get(editorViewCtx);
                 view.dispatch(view.state.tr.setMeta(richFindKey, { current: index }));
+                const found = richFindKey.getState(view.state)?.ranges[index];
+                if (scroll && found) unfoldAt(view, found.from);
                 markCodeBlocks(view, scroll);
               }),
             clear: (select) =>

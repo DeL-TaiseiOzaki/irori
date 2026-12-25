@@ -1,17 +1,13 @@
 import { useId } from 'react';
 import { agentIds, agentNames, type AgentId, type Space } from '../domain/types';
 import { agentModel } from '../domain/conversation';
-import {
-  effortChoices,
-  keptEffort,
-  vaultModelKey,
-  type ModelChoice,
-  type VaultModels,
-} from '../domain/agent-effort';
+import { effortChoices, keptEffort, vaultModelKey, type ModelChoice } from '../domain/agent-effort';
 import { agentWord } from '../domain/layers';
 import { t } from '../domain/i18n';
-import { useDeviceSettings } from './device-settings';
+import { chooseVaultModels, useDeviceSettings } from './device-settings';
+import { FieldProblem } from './FieldProblem';
 import { useModels } from './RunSettings';
+import { useTypedFields, type VaultApply } from './VaultApply';
 
 /** Read a CLI's list only when its row has a fixed choice. The model and
  * level stay together when switching between models with different levels. */
@@ -22,19 +18,22 @@ function ModelFields({
 }: {
   agent: AgentId;
   choice: ModelChoice;
-  onChange: (choice: ModelChoice) => void;
+  onChange: (choice: ModelChoice) => Promise<boolean>;
 }) {
   const id = useId();
   const list = useModels(agent, true);
   const model = choice.model ?? '';
   const effort = choice.effort ?? '';
   const own = t('CLI の既定', 'CLI default');
+  const text = useTypedFields();
   if (!list) return <span role="status">{t('モデルを確認中…', 'Reading the models…')}</span>;
   const choices = effortChoices(list, model);
   const changeModel = (next: string) => {
     const keep = keptEffort(effortChoices(list, next), effort);
-    onChange({ model: next || undefined, effort: keep || undefined });
+    return onChange({ model: next || undefined, effort: keep || undefined });
   };
+  const named = (value: string) => !value || agentModel.safeParse(value).success;
+  const wrong = !named(text.value('model', model));
   const label = t('モデル', 'Model');
   const options = list.models.map((entry) => (
     <option key={entry.id} value={entry.id}>
@@ -47,19 +46,14 @@ function ModelFields({
         <>
           <input
             aria-label={label}
+            aria-invalid={wrong || undefined}
             placeholder={own}
             list={id}
-            value={model}
             maxLength={200}
-            onChange={(event) => {
-              const { value } = event.target;
-              event.target.setCustomValidity(
-                !value || agentModel.safeParse(value).success
-                  ? ''
-                  : t('有効なモデル名を入力してください。', 'Enter a valid model name.'),
-              );
-              changeModel(value);
-            }}
+            {...text.field('model', {
+              kept: model,
+              commit: (value) => named(value) && changeModel(value),
+            })}
           />
           <datalist id={id}>{options}</datalist>
         </>
@@ -67,7 +61,7 @@ function ModelFields({
         <select
           aria-label={label}
           value={model}
-          onChange={(event) => changeModel(event.target.value)}
+          onChange={(event) => void changeModel(event.target.value)}
         >
           <option value="">{own}</option>
           {options}
@@ -80,7 +74,9 @@ function ModelFields({
         <select
           aria-label={t('思考量', 'Effort')}
           value={effort}
-          onChange={(event) => onChange({ ...choice, effort: event.target.value || undefined })}
+          onChange={(event) =>
+            void onChange({ ...choice, effort: event.target.value || undefined })
+          }
         >
           <option value="">{t('既定の思考量', 'Default effort')}</option>
           {choices.levels.map((level) => (
@@ -90,6 +86,12 @@ function ModelFields({
           ))}
           {effort && !choices.levels.includes(effort) && <option value={effort}>{effort}</option>}
         </select>
+      )}
+      {wrong && (
+        <FieldProblem
+          id={`${id}-problem`}
+          text={t('有効なモデル名を入力してください。', 'Enter a valid model name.')}
+        />
       )}
       {list.error && (
         <small>
@@ -103,17 +105,11 @@ function ModelFields({
   );
 }
 
-/** Stage only edits, so saving the sheet cannot replace a CLI's choice made
- * in another window unless the user changed that same row here. */
-export function VaultAgentDefaults({
-  space,
-  draft,
-  onChange,
-}: {
-  space: Space;
-  draft: VaultModels;
-  onChange: (draft: VaultModels) => void;
-}) {
+/**
+ * The model each CLI starts a new conversation of this vault with, on this device. A row
+ * is written when it is changed, and only that row.
+ */
+export function VaultAgentDefaults({ space, apply }: { space: Space; apply: VaultApply }) {
   const { vaultModels } = useDeviceSettings();
   const title = t(`${agentWord(space)} の新しい会話`, `New ${agentWord(space)} conversations`);
   return (
@@ -121,26 +117,28 @@ export function VaultAgentDefaults({
       <div className="brain-sheet-row">
         <h3>{title}</h3>
       </div>
-      <small>
-        {t(
-          'この端末で使うモデルと思考量を CLI ごとに指定できます。すでに開いた会話の選択は変わりません。',
-          'Choose the model and effort for each CLI on this device. Existing conversations keep their choices.',
-        )}
-      </small>
       {agentIds.map((agent) => {
         const key = vaultModelKey(space.scopeId, agent);
         const recent = vaultModels[key]?.recent;
-        const fixed = (draft[key] ?? vaultModels[key])?.fixed;
+        const fixed = vaultModels[key]?.fixed;
         const change = (choice: ModelChoice | null) =>
-          onChange({ ...draft, [key]: { fixed: choice } });
+          apply.run(key, async () => {
+            await chooseVaultModels({ [key]: { fixed: choice } });
+            return true;
+          });
         const name = agentNames[agent];
         return (
           <div className="vault-model" role="group" aria-label={name} key={agent}>
-            <span>{name}</span>
+            <span>
+              {name}
+              <span className="saved-slot">{apply.mark(key)}</span>
+            </span>
             <select
               aria-label={t(`${name} の初期設定`, `${name} defaults`)}
               value={fixed ? 'fixed' : 'recent'}
-              onChange={(event) => change(event.target.value === 'fixed' ? (recent ?? {}) : null)}
+              onChange={(event) =>
+                void change(event.target.value === 'fixed' ? (recent ?? {}) : null)
+              }
             >
               <option value="recent">{t('前回の選択', 'Last choice')}</option>
               <option value="fixed">{t('固定する', 'Fixed')}</option>
@@ -154,6 +152,7 @@ export function VaultAgentDefaults({
                   .join(' · ')}
               </span>
             )}
+            {apply.problem(key)}
           </div>
         );
       })}

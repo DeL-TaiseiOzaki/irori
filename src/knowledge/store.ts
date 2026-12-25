@@ -19,11 +19,17 @@ import {
   type SourceLocation,
 } from '../domain/knowledge';
 import { runOutcomes, type StartRun } from '../domain/types';
+import { runChange, runChangeLimit } from '../domain/run-changes';
 import { t } from '../domain/i18n';
 import { movedPath, type LayerMove } from '../domain/layers';
 
 /** The largest file kept as a material. */
 const materialLimit = 64 * 1024 * 1024;
+
+const ended = z.object({
+  outcome: z.enum(runOutcomes),
+  changes: z.array(runChange).max(runChangeLimit).optional(),
+});
 
 /** Keeps disk work bounded even when an immutable record directory has years of runs. */
 async function parallel<T, R>(items: T[], read: (item: T) => Promise<R>): Promise<R[]> {
@@ -62,7 +68,7 @@ export class KnowledgeStore {
   private records = new Map<string, RememberedRecord>();
   private outcomes = new Map<
     string,
-    { size: number; mtime: number; outcome: RunRecord['outcome'] }
+    { size: number; mtime: number; ended: Pick<RunRecord, 'outcome' | 'changes'> }
   >();
   private histories = new Map<string, Promise<KnowledgeHistory>>();
   constructor(
@@ -132,7 +138,7 @@ export class KnowledgeStore {
       return { ...ref, id, hash: digest, size: bytes.length, capturedAt: new Date().toISOString() };
     });
   }
-  async begin(id: string, input: StartRun) {
+  async begin(id: string, input: StartRun, request?: string) {
     const references = [
       ...(input.sources ?? []),
       ...(input.notePath ? [{ scopeId: input.scopeId, path: input.notePath }] : []),
@@ -151,6 +157,7 @@ export class KnowledgeStore {
       agent: input.agent,
       createdAt: new Date().toISOString(),
       sources,
+      request,
     });
     await this.immutable(path.join(this.directory, 'runs', input.scopeId, `${id}.json`), record);
     return record;
@@ -162,8 +169,21 @@ export class KnowledgeStore {
   private outcomeFile(scopeId: string, runId: string) {
     return path.join(this.outcomesFolder(scopeId), `${runId}.json`);
   }
-  async finish(record: RunRecord, outcome: NonNullable<RunRecord['outcome']>) {
-    await this.immutable(this.outcomeFile(record.scopeId, record.id), { outcome });
+  async finish(
+    record: RunRecord,
+    outcome: NonNullable<RunRecord['outcome']>,
+    changes?: RunRecord['changes'],
+  ) {
+    // A file's changed lines are kept while the record stays small; past that it opens whole.
+    let room = 256 * 1024;
+    await this.immutable(this.outcomeFile(record.scopeId, record.id), {
+      outcome,
+      ...(changes?.length && {
+        changes: changes.map(({ diff, ...file }) =>
+          diff && (room -= JSON.stringify(diff).length) >= 0 ? { ...file, diff } : file,
+        ),
+      }),
+    });
   }
   private async immutable(filename: string, record: unknown) {
     try {
@@ -249,16 +269,11 @@ export class KnowledgeStore {
         cached = {
           size: stat.size,
           mtime: stat.mtimeMs,
-          outcome: state
-            ? z.object({ outcome: z.enum(runOutcomes) }).parse(state).outcome
-            : undefined,
+          ended: state ? ended.parse(state) : {},
         };
         this.outcomes.set(file, cached);
       }
-      return {
-        ...run,
-        outcome: cached?.outcome,
-      };
+      return { ...run, ...cached?.ended };
     });
     const selected = new Set(runs.map((run) => this.outcomeFile(scopeId, run.id)));
     const outcomes = this.outcomesFolder(scopeId);

@@ -356,9 +356,10 @@ try {
   // It came into the editor that is there, which still has the focus.
   await expect(editor).toHaveAttribute('data-lifecycle', 'original');
   await expect(editor).toBeFocused();
-  await page.locator('.ProseMirror').click();
-  await page.keyboard.press('ControlOrMeta+End');
-  await page.keyboard.insertText('\n保持する下書き\n');
+  // On the line the agent rewrites, so the two cannot be joined.
+  await editor.getByText('外部の変更を反映しました。', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText('保持する下書き');
   await writeFile(path.join(kb, '日本語 note.md'), input + '\nエージェントの別の変更。\n');
   await expect(page.getByText('外部でノートが変更されました。')).toBeVisible();
   // Each side shows only its own lines, read from the version the edit started from: the

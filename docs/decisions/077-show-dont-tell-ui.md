@@ -3,6 +3,8 @@
 Date: 2026-11-29
 Status: Accepted (implemented on desktop renderer for `0.3.14`)
 
+Since [ADR 107](107-settings-apply-and-adding-asks-less.md) the three layer samples are gone from a vault's settings.
+
 ## Context
 
 As `irori` grew across agents, multi-vault orchestration, SSH hosts, cloud connections, routines, and ontology views, explanatory helper sentences, idle-state prose, and inline rules accumulated inside the chrome and settings dialogs. While individually accurate, this text competed visually with the user's notes and active conversations, repeated behavior that controls already demonstrate visually, and slowed down scanning.

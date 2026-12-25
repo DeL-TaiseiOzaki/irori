@@ -134,6 +134,9 @@ The owner answered that all of it must be fixed, and that 1 to 3 are fatal.
      - SessionEnd runs when the run ends.
      - Notification runs when the person is asked something.
      - PermissionRequest answers what Codex asks the person.
+       *Revised by [ADR 106](106-what-waits-failed-and-was-reviewed.md): a hook's
+       allow does not settle a request that asks for more than the command or
+       patch (network, folders), which the hook is not told of.*
      - PostCompact runs when irori sees the CLI compact.
      - Notification and PostCompact hooks do not hold the CLI up. The run
        waits for them before it ends, unless the person stopped it.

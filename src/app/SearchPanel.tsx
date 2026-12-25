@@ -1,10 +1,22 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { KnowledgeSearch, SearchHit, SkippedFile } from '../domain/search';
+import {
+  foldedText,
+  searchTerms,
+  type KnowledgeSearch,
+  type SearchFile,
+  type SearchHit,
+  type SkippedFile,
+} from '../domain/search';
 import type { Space } from '../domain/types';
+import { pageName } from '../domain/note-pages';
 import { Item } from '@astryxdesign/core/Item';
 import { Dialog } from './Dialog';
 import { Button, IconButton } from './controls';
 import { Icon } from './Icon';
+import { PageMark } from './PageMark';
+import { usePageIndexes } from './page-index';
+import { middleButton, tabUse } from './tab-use';
+import type { TabUse } from '../domain/stage-columns';
 import { BrainTile } from './BrainTile';
 import { t } from '../domain/i18n';
 import { noteNotSaved } from '../domain/note-operations';
@@ -22,14 +34,11 @@ interface BrainSearch {
   error?: string;
 }
 
-/**
- * A result's files found by name, first, then its lines found in the body (#938).
- * A file found by name is a hit at line 0: it opens at its top.
- */
-const found = (result?: KnowledgeSearch): SearchHit[] => [
-  ...(result?.names ?? []).map((path) => ({ path, line: 0, preview: '' })),
-  ...(result?.hits ?? []),
-];
+/** A result's rows, one for each file (ADR 107). */
+const found = (result?: KnowledgeSearch): SearchFile[] => result?.files ?? [];
+/** Where a row opens: its best passage, or the top of a file found by its name. */
+const opensAt = (file: SearchFile): SearchHit =>
+  file.hit ?? { path: file.path, line: 0, preview: '' };
 
 export function SearchPanel({
   spaces,
@@ -41,7 +50,7 @@ export function SearchPanel({
   spaces: Space[];
   initialScopeId?: string;
   beforeSearch: () => Promise<boolean>;
-  onOpen: (scopeId: string, hit: SearchHit, query: string) => Promise<void>;
+  onOpen: (scopeId: string, hit: SearchHit, query: string, tab: TabUse) => Promise<void>;
   onClose: () => void;
 }) {
   const [scopeId, setScopeId] = useState(
@@ -139,13 +148,18 @@ export function SearchPanel({
     }
   }
 
-  async function open(hitScopeId: string, hit: SearchHit, searchedQuery: string) {
+  async function open(
+    hitScopeId: string,
+    hit: SearchHit,
+    searchedQuery: string,
+    tab: TabUse = 'glance',
+  ) {
     if (!member || opening) return;
     setOpening(true);
     setError('');
     try {
       // A line matched only once folded is found again by what it reads (#974).
-      await onOpen(hitScopeId, hit, hit.match ?? searchedQuery);
+      await onOpen(hitScopeId, hit, hit.match ?? searchedQuery, tab);
     } catch (error) {
       setError(errorText(error));
     } finally {
@@ -190,15 +204,15 @@ export function SearchPanel({
   });
   const flat: { hitScopeId: string; hit: SearchHit; query: string }[] = allBrains
     ? allResults.flatMap((entry) =>
-        found(entry.result).map((hit) => ({
+        found(entry.result).map((file) => ({
           hitScopeId: entry.space.scopeId,
-          hit,
+          hit: opensAt(file),
           query: entry.result!.query,
         })),
       )
-    : found(result).map((hit) => ({
+    : found(result).map((file) => ({
         hitScopeId: result!.scopeId,
-        hit,
+        hit: opensAt(file),
         query: result!.query,
       }));
   const totalFound = flat.length;
@@ -238,6 +252,11 @@ export function SearchPanel({
               aria-activedescendant={activeId}
               onKeyDown={(event) => {
                 if (!totalFound || event.nativeEvent.isComposing || event.keyCode === 229) return;
+                const picked = flat[chosen];
+                if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && picked) {
+                  event.preventDefault();
+                  void open(picked.hitScopeId, picked.hit, picked.query, 'keep');
+                }
                 if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
                 event.preventDefault();
                 const step = event.key === 'ArrowDown' ? 1 : -1;
@@ -316,7 +335,8 @@ export function SearchPanel({
             {error}
           </p>
         )}
-        <div className="palette-status" role="status" aria-live="polite">
+        {/* Read out only: the rows' headings and the empty line show the same. */}
+        <div className="sr-only" role="status" aria-live="polite">
           {searching && t('検索中…', 'Searching…')}
           {hasResults &&
             t(
@@ -330,13 +350,13 @@ export function SearchPanel({
             aria-label={t('本文の検索結果', 'Body text search results')}
           >
             {capped.map((entry) => {
-              const count = entry.result!.hits.length;
+              const count = found(entry.result).length;
               return (
                 <p key={entry.space?.scopeId} className="search-notice">
                   {allBrains && `${entry.space?.name}: `}
                   {t(
-                    `本文の一致は最初の ${count} 件を表示しています。`,
-                    `Showing the first ${count} body text ${count === 1 ? 'match' : 'matches'}.`,
+                    `最初の ${count} 件を表示しています。`,
+                    `Showing the first ${count} ${count === 1 ? 'file' : 'files'}.`,
                   )}
                 </p>
               );
@@ -392,40 +412,47 @@ export function SearchPanel({
               aria-label={totalFound ? t('検索結果', 'Search results') : undefined}
             >
               {allBrains
-                ? allResults.map((entry, index) => (
-                    <section
-                      key={entry.space.scopeId}
-                      className="palette-brain-group"
-                      role="group"
-                      aria-label={entry.space.name}
-                    >
-                      <h3 className="palette-group">
-                        <BrainTile space={entry.space} size={18} />
-                        {entry.space.name}
-                        {!entry.error && <span>{found(entry.result).length}</span>}
-                      </h3>
-                      {entry.error ? (
-                        <p className="search-error" role="alert">
-                          {entry.error}
-                        </p>
-                      ) : entry.result && found(entry.result).length ? (
-                        <Hits
-                          listId={listId}
-                          hits={found(entry.result)}
-                          query={entry.result.query}
-                          chosen={chosen}
-                          baseIndex={baseIndices[index]}
-                          disabled={opening || !member}
-                          onOpen={(hit) => open(entry.space.scopeId, hit, entry.result!.query)}
-                        />
-                      ) : (
-                        entry.result &&
-                        totalFound > 0 && (
-                          <p className="palette-group-empty">{t('該当なし', 'No matches')}</p>
-                        )
-                      )}
-                    </section>
-                  ))
+                ? allResults.map((entry, index) =>
+                    totalFound === 0 && !entry.error ? null : (
+                      <section
+                        key={entry.space.scopeId}
+                        className="palette-brain-group"
+                        role="group"
+                        aria-label={entry.space.name}
+                      >
+                        <h3 className="palette-group">
+                          <BrainTile space={entry.space} size={18} />
+                          {entry.space.name}
+                          {!entry.error && totalFound > 0 && (
+                            <span>{found(entry.result).length}</span>
+                          )}
+                        </h3>
+                        {entry.error ? (
+                          <p className="search-error" role="alert">
+                            {entry.error}
+                          </p>
+                        ) : entry.result && found(entry.result).length ? (
+                          <Hits
+                            listId={listId}
+                            scopeId={entry.space.scopeId}
+                            files={found(entry.result)}
+                            query={entry.result.query}
+                            chosen={chosen}
+                            baseIndex={baseIndices[index]}
+                            disabled={opening || !member}
+                            onOpen={(hit, tab) =>
+                              open(entry.space.scopeId, hit, entry.result!.query, tab)
+                            }
+                          />
+                        ) : (
+                          entry.result &&
+                          totalFound > 0 && (
+                            <p className="palette-group-empty">{t('該当なし', 'No matches')}</p>
+                          )
+                        )}
+                      </section>
+                    ),
+                  )
                 : result && (
                     <>
                       {totalFound > 0 && space && (
@@ -437,11 +464,12 @@ export function SearchPanel({
                       )}
                       <Hits
                         listId={listId}
-                        hits={found(result)}
+                        scopeId={result.scopeId}
+                        files={found(result)}
                         query={result.query}
                         chosen={chosen}
                         disabled={opening || !member}
-                        onOpen={(hit) => open(result.scopeId, hit, result.query)}
+                        onOpen={(hit, tab) => open(result.scopeId, hit, result.query, tab)}
                       />
                     </>
                   )}
@@ -453,17 +481,22 @@ export function SearchPanel({
   );
 }
 
-/** Mark the same literal, Unicode case-insensitive matches as the host search. */
-function Marked({ text, query }: { text: string; query: string }) {
+/** Mark the words of the query, literally and ignoring case, as the host search does. */
+function Marked({ text, words }: { text: string; words: string[] }) {
   const parts: { text: string; match: boolean }[] = [];
   let from = 0;
-  if (query) {
-    const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
-    for (const match of text.matchAll(pattern)) {
-      if (match.index > from) parts.push({ text: text.slice(from, match.index), match: false });
-      parts.push({ text: match[0], match: true });
-      from = match.index + match[0].length;
-    }
+  // The longest first, so a word inside another does not cut it short.
+  const pattern = new RegExp(
+    [...new Set(words.flatMap((word) => [word, foldedText(word)]))]
+      .sort((a, b) => b.length - a.length)
+      .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('|'),
+    'giu',
+  );
+  for (const match of text.matchAll(pattern)) {
+    if (match.index > from) parts.push({ text: text.slice(from, match.index), match: false });
+    parts.push({ text: match[0], match: true });
+    from = match.index + match[0].length;
   }
   parts.push({ text: text.slice(from), match: false });
   return (
@@ -475,7 +508,8 @@ function Marked({ text, query }: { text: string; query: string }) {
 
 function Hits({
   listId,
-  hits,
+  scopeId,
+  files,
   query,
   chosen,
   baseIndex = 0,
@@ -483,21 +517,24 @@ function Hits({
   onOpen,
 }: {
   listId: string;
-  hits: SearchHit[];
+  scopeId: string;
+  files: SearchFile[];
   query: string;
   chosen: number;
   baseIndex?: number;
   disabled: boolean;
-  onOpen: (hit: SearchHit) => Promise<void>;
+  onOpen: (hit: SearchHit, tab: TabUse) => Promise<void>;
 }) {
+  const pages = usePageIndexes()(scopeId);
+  const words = searchTerms(query);
   return (
     <ul className="search-results" role="presentation">
-      {hits.map((hit, index) => {
-        const slash = hit.path.lastIndexOf('/') + 1;
+      {files.map((file, index) => {
+        const slash = file.path.lastIndexOf('/');
         const current = index + baseIndex === chosen;
         return (
           <Item
-            key={`${hit.path}:${hit.line}`}
+            key={file.path}
             as="li"
             density="compact"
             layout="stacked"
@@ -506,28 +543,33 @@ function Hits({
             id={`${listId}-${index + baseIndex}`}
             role="option"
             isSelected={current}
-            onClick={() => {
-              if (!disabled) void onOpen(hit);
+            onClick={(event) => {
+              if (!disabled) void onOpen(opensAt(file), tabUse(event));
             }}
-            startContent={<Icon name="file" size={14} />}
+            {...middleButton(() => {
+              if (!disabled) void onOpen(opensAt(file), 'keep');
+            })}
+            startContent={
+              <PageMark
+                icon={pages?.byPath.get(file.path.normalize('NFC'))?.icon}
+                name={file.path}
+              />
+            }
             label={
-              <span className="search-result-path">
-                <span className="search-result-folder">{hit.path.slice(0, slash)}</span>
-                <strong>{hit.path.slice(slash)}</strong>
+              <span className="search-result-path" title={file.path}>
+                <strong>{pageName(file)}</strong>
+                {slash > 0 && (
+                  <span className="search-result-folder">{file.path.slice(0, slash)}</span>
+                )}
               </span>
             }
-            endContent={
-              <small>
-                {hit.line
-                  ? t(`${hit.line} 行目`, `Line ${hit.line}`)
-                  : t('ファイル名', 'File name')}
-                {!!hit.more && t(`・ほか ${hit.more} 行`, ` · ${hit.more} more lines`)}
-              </small>
-            }
             description={
-              hit.line ? (
+              file.passage ? (
                 <span className="search-result-preview">
-                  <Marked text={hit.preview} query={hit.match ?? query} />
+                  <Marked
+                    text={file.passage}
+                    words={file.hit?.match ? [...words, file.hit.match] : words}
+                  />
                 </span>
               ) : undefined
             }

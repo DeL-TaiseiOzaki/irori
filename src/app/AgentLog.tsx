@@ -1,5 +1,6 @@
 import { Spinner } from '@astryxdesign/core/Spinner';
 import {
+  Fragment,
   lazy,
   memo,
   Suspense,
@@ -16,6 +17,11 @@ import { stepView } from '../domain/agent-steps';
 import { cutJson, inputTarget } from '../domain/event-target';
 import { pathsInside } from '../domain/path-links';
 import { MessageAttachments } from './Attachments';
+import { RedoneRun } from './RedoneRun';
+import { FilePicture, KeptPictures } from './StepPictures';
+import { RunChanges } from './RunChanges';
+import { MessageAbout } from './MessageAbout';
+import { pictureFile } from '../domain/tool-pictures';
 import { agentNames } from '../domain/types';
 import {
   eventTarget,
@@ -446,41 +452,60 @@ const Step = memo(function Step({
   // Done once its result came: a step that failed, or that its run ended before, is not.
   const pending = view.awaits && !result;
   const taking = running || (pending && active);
+  const kept = (result ?? event).attachments;
+  // A call still running has not seen its picture yet.
+  const file = kept || pending ? undefined : pictureFile(view);
+  // A picture is named by its step's words; a tool of an MCP server by the server and tool.
+  const words = [
+    view.verb.replace(
+      /^mcp__(.+?)__(.+)$/,
+      (_, server, tool) => `${server}: ${tool.replaceAll('_', ' ')}`,
+    ),
+    target,
+  ]
+    .filter(Boolean)
+    .join(' ');
   const exit =
     view.exitCode === undefined
       ? ''
       : t(` · 終了コード ${view.exitCode}`, ` · exit code ${view.exitCode}`);
   return (
-    <details className="step">
-      <summary>
-        <Icon
-          name={taking ? 'loader' : view.failed || pending ? 'close' : 'checkCircle'}
-          size={15}
-          className={taking ? 'step-icon running' : 'step-icon'}
-        />
-        {brain && <BrainTile space={brain} size={14} className="step-brain" />}
-        <span className="step-verb">{view.verb}</span>
-        {view.target && (
-          <span className={`step-target ${one ? 'path' : ''}`} title={view.target}>
-            {one ? <bdi dir="ltr">{target}</bdi> : target}
-          </span>
+    <>
+      <details className="step">
+        <summary>
+          <Icon
+            name={taking ? 'loader' : view.failed || pending ? 'close' : 'checkCircle'}
+            size={15}
+            className={taking ? 'step-icon running' : 'step-icon'}
+          />
+          {brain && <BrainTile space={brain} size={14} className="step-brain" />}
+          <span className="step-verb">{view.verb}</span>
+          {view.target && (
+            <span className={`step-target ${one ? 'path' : ''}`} title={view.target}>
+              {one ? <bdi dir="ltr">{target}</bdi> : target}
+            </span>
+          )}
+        </summary>
+        {view.call && <pre>{view.call}</pre>}
+        {(result || view.output !== undefined || exit) && (
+          <>
+            <small className="step-result">
+              {result?.cut
+                ? t(
+                    `結果（保存は先頭 1 MiB / ${(result.cut / 1048576).toFixed(1)} MiB）${exit}`,
+                    `Result (first 1 MiB of ${(result.cut / 1048576).toFixed(1)} MiB kept)${exit}`,
+                  )
+                : t(`結果${exit}`, `Result${exit}`)}
+            </small>
+            {view.output && <pre>{view.output}</pre>}
+          </>
         )}
-      </summary>
-      {view.call && <pre>{view.call}</pre>}
-      {(result || view.output !== undefined || exit) && (
-        <>
-          <small className="step-result">
-            {result?.cut
-              ? t(
-                  `結果（保存は先頭 1 MiB / ${(result.cut / 1048576).toFixed(1)} MiB）${exit}`,
-                  `Result (first 1 MiB of ${(result.cut / 1048576).toFixed(1)} MiB kept)${exit}`,
-                )
-              : t(`結果${exit}`, `Result${exit}`)}
-          </small>
-          {view.output && <pre>{view.output}</pre>}
-        </>
+      </details>
+      {kept && (
+        <KeptPictures attachments={kept} scopeId={event.scopeId} name={words} run={event.runId} />
       )}
-    </details>
+      {file && <FilePicture path={file} name={words} run={event.runId} />}
+    </>
   );
 });
 
@@ -621,8 +646,11 @@ export const AgentLog = memo(function AgentLog({
   brains = none,
   actions,
   onError,
+  opened,
 }: {
   events: AgentEvent[];
+  /** A replaced exchange, opened. */
+  opened?: boolean;
   /** The run still in progress, whose latest step is the one being taken. */
   activeRun?: string;
   /** The brains your AI hands work to, for their names and tiles. */
@@ -633,7 +661,10 @@ export const AgentLog = memo(function AgentLog({
   useLanguage();
   // Which group each step was shown in, so a group outlives its first step.
   const groups = useRef(new Map<string, string>());
-  const items = useMemo(() => logItems(events, activeRun, groups.current), [events, activeRun]);
+  const items = useMemo(
+    () => logItems(events, activeRun, groups.current, opened),
+    [events, activeRun, opened],
+  );
   const last = events.at(-1);
   // The newest event of the run in progress: a step being taken, or a reply still arriving.
   const current = last && activeRun && last.runId === activeRun ? last : undefined;
@@ -648,37 +679,57 @@ export const AgentLog = memo(function AgentLog({
       } else seen.add(event.runId);
     return ids;
   }, [events]);
+  // A run's own words, to tell what of its changes they already draw.
+  const replyOf = (runId: string) =>
+    items
+      .map((item) =>
+        (item.kind === 'report' || (item.kind === 'message' && item.event.type === 'text')) &&
+        item.event.runId === runId
+          ? item.event.text
+          : '',
+      )
+      .filter(Boolean)
+      .join('\n\n');
   return (
     <>
       {items.map((item) => {
         switch (item.kind) {
           case 'user':
             return (
-              <div className="message user" key={item.key}>
-                <MessageAttachments attachments={item.event.attachments} onError={onError} />
-                <span>{item.event.text}</span>
-                {actions?.edit && starts.has(item.event.id!) && (
-                  <button
-                    type="button"
-                    className="message-action edit"
-                    aria-label={t(
-                      'この指示を編集してやり直す',
-                      'Edit this message and go on from it',
-                    )}
-                    title={
-                      actions.blocked ??
-                      t(
-                        'この指示を編集して、ここから会話をやり直します',
-                        'Edit this message and go on from here',
-                      )
-                    }
-                    disabled={!!actions.blocked}
-                    onClick={() => actions.edit!(item.event)}
-                  >
-                    <Icon name="penLine" size={12} />
-                  </button>
-                )}
-              </div>
+              <Fragment key={item.key}>
+                <div className="message user">
+                  <MessageAttachments attachments={item.event.attachments} onError={onError} />
+                  <span>{item.event.text}</span>
+                  {actions?.edit && starts.has(item.event.id!) && (
+                    <button
+                      type="button"
+                      className="message-action edit"
+                      aria-label={t(
+                        'この指示を編集してやり直す',
+                        'Edit this message and go on from it',
+                      )}
+                      title={
+                        actions.blocked ??
+                        t(
+                          'この指示を編集して、ここから会話をやり直します',
+                          'Edit this message and go on from here',
+                        )
+                      }
+                      disabled={!!actions.blocked}
+                      onClick={() => actions.edit!(item.event)}
+                    >
+                      <Icon name="penLine" size={12} />
+                    </button>
+                  )}
+                </div>
+                {item.event.about && <MessageAbout about={item.event.about} />}
+              </Fragment>
+            );
+          case 'redone':
+            return (
+              <RedoneRun key={item.key} files={item.files.length}>
+                <AgentLog events={item.events} brains={brains} onError={onError} opened />
+              </RedoneRun>
             );
           case 'label':
             return (
@@ -718,30 +769,34 @@ export const AgentLog = memo(function AgentLog({
             );
           case 'message':
             return (
-              <Message
-                key={item.key}
-                event={item.event}
-                live={item.event.type === 'text' && item.event === current}
-                action={
-                  actions?.fork &&
-                  item.event.type === 'done' &&
-                  item.event.runId !== activeRun && (
-                    <button
-                      type="button"
-                      className="message-action fork"
-                      aria-label={t('ここから分岐', 'Branch from here')}
-                      title={t(
-                        'ここまでの会話を新しい会話として複製します',
-                        'Copies the conversation up to here into a new conversation',
-                      )}
-                      onClick={() => actions.fork!(item.event)}
-                    >
-                      <Icon name="branch" size={12} />
-                      {t('ここから分岐', 'Branch from here')}
-                    </button>
-                  )
-                }
-              />
+              <Fragment key={item.key}>
+                {item.event.changes && (
+                  <RunChanges changes={item.event.changes} reply={replyOf(item.event.runId)} />
+                )}
+                <Message
+                  event={item.event}
+                  live={item.event.type === 'text' && item.event === current}
+                  action={
+                    actions?.fork &&
+                    item.event.type === 'done' &&
+                    item.event.runId !== activeRun && (
+                      <button
+                        type="button"
+                        className="message-action fork"
+                        aria-label={t('ここから分岐', 'Branch from here')}
+                        title={t(
+                          'ここまでの会話を新しい会話として複製します',
+                          'Copies the conversation up to here into a new conversation',
+                        )}
+                        onClick={() => actions.fork!(item.event)}
+                      >
+                        <Icon name="branch" size={12} />
+                        {t('ここから分岐', 'Branch from here')}
+                      </button>
+                    )
+                  }
+                />
+              </Fragment>
             );
         }
       })}

@@ -14,6 +14,7 @@ import { takeEmptyLine } from '../src/editor/images';
 import { asVersion, takeVersion } from '../src/editor/take-version';
 import { ownUndo } from '../src/editor/own-undo';
 import { textChanges, wholeWords } from '../src/domain/text-changes';
+import { mergeTexts } from '../src/domain/merge-text';
 
 // An agent's version of the note on show goes into the document the person writes in:
 // here on documents like the rich editor's, and on a source's text.
@@ -626,6 +627,13 @@ test('An image an agent adds beside the empty line the cursor is on leaves the l
   assert.equal(shown(added), doc(p('前。'), p('|'), image, p('後。')).toString());
   const pasted = about.apply(about.tr.insert(about.selection.from + 1, image));
   assert.equal(pasted.doc.toString(), doc(p('前。'), image, p('後。')).toString());
+  // At the note's end the line below it is where the writing goes on.
+  const last = stateOf(doc(p('前。'), p('|'))).reconfigure({ plugins });
+  const at = last.selection.from - 1;
+  const { tr } = last;
+  tr.replaceWith(at, at + 2, [image, p()]);
+  tr.setSelection(TextSelection.create(tr.doc, at + image.nodeSize + 1));
+  assert.equal(shown(last.apply(tr)), doc(p('前。'), image, p('|')).toString());
 });
 
 test('The empty line the cursor is on stays when the version does not have it', () => {
@@ -838,4 +846,56 @@ test('A text becomes another by changing only what differs', () => {
     assert.equal(apply(a, textChanges(a, b)), b);
     assert.equal(apply(a, whole(a, b)), b);
   }
+});
+
+test('With two writers no word is lost, and undo takes back only one’s own', () => {
+  const next = random(20261225);
+  const below = (limit: number) => Math.floor(next() * limit);
+  let word = 0;
+  // A page of paragraphs, as the file has it and as the editor holds it.
+  const written = (page: Node) => page.children.map((block) => `${block.textContent}\n\n`).join('');
+  const read = (text: string) =>
+    doc(
+      ...text
+        .split(/\n+/)
+        .filter(Boolean)
+        .map((line) => p(line)),
+    );
+  let joined = 0;
+  for (let round = 0; round < 500; round++) {
+    const base = doc(...Array.from({ length: 2 + below(10) }, () => p(`b${word++} end`)));
+    let state = EditorState.create({ doc: base, plugins: [history(), ownUndo()] });
+    const mine: string[] = [];
+    for (let edits = 1 + below(3); edits > 0; edits--) {
+      const fresh = `mine${word++} `;
+      // At the start of one of the paragraphs.
+      let at = 0;
+      for (let block = below(state.doc.childCount) - 1; block >= 0; block--)
+        at += state.doc.child(block).nodeSize;
+      mine.push(fresh);
+      const inside = TextSelection.near(state.doc.resolve(at + 1));
+      state = state.apply(closeHistory(state.tr.setSelection(inside).insertText(fresh)));
+    }
+    const lines = written(base).split(/(?<=\n)/);
+    const theirs: string[] = [];
+    for (let edits = 1 + below(3); edits > 0; edits--) {
+      const fresh = `theirs${word++}`;
+      theirs.push(fresh);
+      const at = below(lines.length / 2 + 1) * 2;
+      if (next() < 0.5 || at === lines.length) lines.splice(at, 0, `${fresh}\n`, '\n');
+      else lines[at] = lines[at].replace('\n', ` ${fresh}\n`);
+    }
+    const merged = mergeTexts(written(base), written(state.doc), lines.join(''));
+    if (merged === undefined) continue;
+    joined++;
+    const taken = take(state, read(merged));
+    const holds = (page: Node, word: string) => written(page).includes(word.trim());
+    for (const one of [...mine, ...theirs])
+      assert.ok(holds(taken.doc, one), `round ${round}: ${one}`);
+    let undone = taken;
+    while (undo(undone, (transaction) => (undone = undone.apply(transaction))));
+    for (const one of theirs) assert.ok(holds(undone.doc, one), `round ${round}: undo took ${one}`);
+    for (const one of mine) assert.ok(!holds(undone.doc, one), `round ${round}: undo kept ${one}`);
+  }
+  assert.ok(joined > 150, `${joined} joined`);
 });

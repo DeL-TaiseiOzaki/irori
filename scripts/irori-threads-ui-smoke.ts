@@ -433,6 +433,27 @@ try {
   await tabs.getByRole('tab', { name: /first thread/ }).click();
   await expect(column(1).getByRole('log')).toContainText('after the stop');
 
+  // 「irori agent に頼む」 on the routines page begins a conversation for the request (ADR 106).
+  const vaultRail = page.getByRole('navigation', { name: 'vault' });
+  await box(column(1)).fill('half written');
+  const before = await tabs.getByRole('tab').count();
+  for (const round of [1, 2]) {
+    await vaultRail.getByRole('button', { name: /^ルーティン/ }).click();
+    await page.getByRole('button', { name: 'irori agent に頼む', exact: true }).click();
+    // The request alone, in one new conversation however often it is asked.
+    await expect(box(column(1)), `asked ${round}`).toHaveValue('ルーティンを作って：');
+    await expect(box(column(1))).toBeFocused();
+    await expect(tabs.getByRole('tab', { selected: true })).toHaveAccessibleName('新しい会話');
+    await expect(tabs.getByRole('tab')).toHaveCount(before + 1);
+    await expect(column(1).locator('.message.user')).toHaveCount(0);
+    await vaultRail.getByRole('button', { name: 'irori mode', exact: true }).click();
+    await tabs.getByRole('tab', { name: /first thread/ }).click();
+    await expect(column(1).getByRole('log')).toContainText('after the stop');
+    // What was half written stays where it was.
+    await expect(box(column(1))).toHaveValue('half written');
+  }
+  await box(column(1)).fill('');
+
   // Each workspace keeps its own threads and columns.
   await column(1).getByRole('button', { name: '列を追加' }).click();
   await expect(column(2)).toBeVisible();

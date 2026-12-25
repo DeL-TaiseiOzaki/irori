@@ -404,7 +404,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
     if (text.includes('tool-step')) send({ method: 'item/started', params: { item: { type: 'commandExecution', id: 'step-' + Date.now(), command: 'ls' } } });
     send({ method: 'item/agentMessage/delta', params: { delta: 'done' } });
     if (text.includes('needs-approval')) {
-      send({ id: 'approval-1', method: 'item/commandExecution/requestApproval', params: { threadId: 'thread-1', turnId: 'turn-1', itemId: 'item-1', command: 'rm -rf data', reason: 'Run rm?' } });
+      send({ id: 'approval-1', method: 'item/commandExecution/requestApproval', params: { threadId: 'thread-1', turnId: 'turn-1', itemId: 'item-1', command: 'rm -rf data', reason: 'Run rm?', ...(text.includes('with-network') && { additionalPermissions: { network: { enabled: true } } }), ...(text.includes('with-host') && { networkApprovalContext: { host: 'example.invalid', protocol: 'https' } }), ...(text.includes('with-folder') && { additionalPermissions: { fileSystem: { write: ['/srv'] } } }) } });
       return;
     }
     if (text.includes('compact-now')) send({ method: 'item/completed', params: { item: { type: 'contextCompaction', id: 'cc' } } });
@@ -1232,6 +1232,51 @@ test(
     assert.deepEqual(approval.result, { decision: 'decline' });
     assert.equal(h.asked.length, 0, 'the person was not asked');
     assert.ok(events.some((event) => /no rm here/.test(event.text)));
+  },
+);
+
+test(
+  "Codex: a hook's allow settles only a command that asks for nothing more; its deny always settles",
+  posix,
+  async (t) => {
+    const h = await harness(t);
+    const hook = (behavior: 'allow' | 'deny') =>
+      hooksJson({
+        PermissionRequest: [
+          {
+            matcher: 'Bash',
+            hooks: [
+              {
+                type: 'command',
+                command: `printf '%s' '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"${behavior}"}}}'`,
+              },
+            ],
+          },
+        ],
+      });
+    await h.settings.write(h.space.scopeId, '.claude/settings.json', hook('allow'), null);
+    const decisions = async () =>
+      (await h.lines(path.join(h.kb, 'codex-stand-in.jsonl')))
+        .filter((m) => m.type === 'approval')
+        .map((m) => m.result.decision);
+    await h.execute('codex', 'needs-approval');
+    assert.equal(h.asked.length, 0, 'a plain command is the hook to settle');
+    // The network, a host or a folder asked with it is more than the hook was told of.
+    h.answer(false);
+    for (const extra of ['with-network', 'with-host', 'with-folder']) {
+      const before: number = h.asked.length;
+      const events = await h.execute('codex', `needs-approval ${extra}`);
+      assert.equal(h.asked.length, before + 1, `${extra}: the person is asked`);
+      assert.ok(!events.some((event) => /hook allowed it|フックが許可/.test(event.text)));
+    }
+    assert.deepEqual(await decisions(), ['accept', 'decline', 'decline', 'decline']);
+    // A deny settles it either way, without asking.
+    const written = await h.settings.read(h.space.scopeId, '.claude/settings.json');
+    await h.settings.write(h.space.scopeId, '.claude/settings.json', hook('deny'), written.hash);
+    h.answer(true);
+    await h.execute('codex', 'needs-approval with-network');
+    assert.equal(h.asked.length, 3, 'the person was not asked');
+    assert.equal((await decisions()).at(-1), 'decline');
   },
 );
 

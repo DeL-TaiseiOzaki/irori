@@ -34,6 +34,9 @@ import { readDropped } from './dropped';
 import { shownEntries, treeSection, type SchemaView } from '../domain/hidden-entries';
 import { useHiddenFiles } from './useHiddenFiles';
 import { Icon, type IconName } from './Icon';
+import { fileIcon, PageMark } from './PageMark';
+import { middleButton, tabUse } from './tab-use';
+import type { TabUse } from '../domain/stage-columns';
 import { IconButton, Segmented } from './controls';
 import { VaultRepositories } from './VaultRepositories';
 import { usePanelLayout } from './usePanelLayout';
@@ -151,6 +154,7 @@ function RenameField({
         }}
         onKeyDown={(event) => {
           event.stopPropagation();
+          if (event.nativeEvent.isComposing) return;
           if (event.key === 'Enter') {
             event.preventDefault();
             void commit();
@@ -226,7 +230,7 @@ export function Tree({
   writable?: boolean;
   /** Leaves an empty level without its mark, where other rows of the section are shown. */
   quiet?: boolean;
-  onOpen: (space: Space, entry: Entry) => void;
+  onOpen: (space: Space, entry: Entry, tab?: TabUse) => void;
   /** Shows why copying a path, showing or downloading failed, without an explorer too. */
   onError?: (reason: unknown) => void;
 }) {
@@ -432,7 +436,9 @@ export function Tree({
         explorer={rowExplorer(entry)}
         scopeId={space.scopeId}
         onOpen={
-          entry && !entry.directory && !entry.blocked ? () => onOpen(space, entry) : undefined
+          entry && !entry.directory && !entry.blocked
+            ? () => onOpen(space, entry, 'keep')
+            : undefined
         }
         folder={entry && !entry.directory ? undefined : destination}
         pasteFolder={destination}
@@ -532,19 +538,23 @@ export function Tree({
               ) : (
                 <span className="tree-chevron" />
               )}
-              <Icon
-                name={
-                  entry.repository
-                    ? 'branch'
-                    : entry.connection && !entry.local
-                      ? 'cloud'
-                      : entry.directory
-                        ? 'folder'
-                        : 'file'
-                }
-                size={15}
-                className={`tree-icon ${entry.connection ? 'drive' : ''}`}
-              />
+              {entry.icon ? (
+                <PageMark icon={entry.icon} name={entry.name} size={15} className="tree-icon" />
+              ) : (
+                <Icon
+                  name={
+                    entry.repository
+                      ? 'branch'
+                      : entry.connection && !entry.local
+                        ? 'cloud'
+                        : entry.directory
+                          ? 'folder'
+                          : fileIcon(entry.name)
+                  }
+                  size={15}
+                  className={`tree-icon ${entry.connection ? 'drive' : ''}`}
+                />
+              )}
             </>
           );
           return (
@@ -626,13 +636,16 @@ export function Tree({
                     event.preventDefault();
                     here!.act(entry, action);
                   }}
-                  onClick={() =>
+                  // A press is a look; pressed twice, or with Ctrl/⌘ or the middle
+                  // button, the note's tab stays (ADR 104).
+                  onClick={(event) =>
                     entry.directory && !entry.blocked
                       ? setExpanded((value) =>
                           isOpen ? value.filter((p) => p !== entry.path) : [...value, entry.path],
                         )
-                      : onOpen(space, entry)
+                      : onOpen(space, entry, tabUse(event))
                   }
+                  {...(!entry.directory && middleButton(() => onOpen(space, entry, 'keep')))}
                 >
                   {marks}
                   {/* Notes read as titles; Schema files keep their names, as agents know them. */}
@@ -803,7 +816,7 @@ function ContentsTrees({
   selected?: Selected;
   connections: CloudConnection[];
   explorer?: Explorer;
-  onOpen: (space: Space, entry: Entry) => void;
+  onOpen: (space: Space, entry: Entry, tab?: TabUse) => void;
   onError?: (reason: unknown) => void;
 }) {
   const ownFiles = ownLayer(space) === 'contents';
@@ -891,7 +904,7 @@ export function VaultSections({
   selected?: Selected;
   connections: CloudConnection[];
   explorer?: Explorer;
-  onOpen: (space: Space, entry: Entry) => void;
+  onOpen: (space: Space, entry: Entry, tab?: TabUse) => void;
   onError?: (reason: unknown) => void;
 }) {
   // Only the layers the vault has (ADR 070).
@@ -974,7 +987,7 @@ export const LaneFiles = memo(function LaneFiles({
   /** A run works in it: files may only be added. */
   held: boolean;
   explorer?: Explorer;
-  onOpen: (space: Space, entry: Entry) => void;
+  onOpen: (space: Space, entry: Entry, tab?: TabUse) => void;
 }) {
   useLanguage();
   const shown = locked ? undefined : held ? addingOnly(explorer) : explorer;
@@ -1050,7 +1063,7 @@ export const BrainPanel = memo(function BrainPanel({
   /** The open note has unsaved edits. */
   dirty: boolean;
   connections: CloudConnection[];
-  onOpen: (space: Space, entry: Entry) => void;
+  onOpen: (space: Space, entry: Entry, tab?: TabUse) => void;
   onRefresh: () => void;
   /** Shows the brain's home on the stage. */
   onHome: () => void;

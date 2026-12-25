@@ -18,7 +18,7 @@ type Positioned = {
 /** What each top-level Markdown block becomes in the editor's document. */
 const becomes: Record<string, string[]> = {
   paragraph: ['paragraph'],
-  'image-block': ['image-block'],
+  'image-block': ['image-block', 'page_block'],
   heading: ['heading'],
   code: ['code_block'],
   list: ['bullet_list', 'ordered_list'],
@@ -27,6 +27,8 @@ const becomes: Record<string, string[]> = {
   table: ['table'],
   footnoteDefinition: ['footnote_definition'],
   iroriLiteral: ['irori_literal'],
+  iroriToggle: ['toggle'],
+  iroriMath: ['math_block'],
 };
 
 /** Whether a block's letters and digits appear, in order, in the text it is said to come from. */

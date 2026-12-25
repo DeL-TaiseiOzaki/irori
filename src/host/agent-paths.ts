@@ -9,6 +9,7 @@ import {
   type AgentPathQuery,
   type PathRoot,
   type PathTarget,
+  type ShownFile,
 } from '../domain/path-links';
 import type { Space, WorkspaceProfile } from '../domain/types';
 import type { FileService } from './files';
@@ -136,6 +137,12 @@ class DiskPaths {
   }
 }
 
+class NotConnected extends Error {
+  constructor(readonly hostId: string) {
+    super('The SSH host is not connected');
+  }
+}
+
 /** Run on the vault host. Only names inside the requested vault cross back. */
 export async function locateInVault(files: FileService, scopeId: string, written: string) {
   const disk = new DiskPaths(files, [files.get(scopeId)]);
@@ -150,7 +157,7 @@ export class AgentPaths {
       files: PathFiles;
       you: Pick<YourAiService, 'load' | 'rootOf' | 'schemaFolder'>;
       workspaces: () => Promise<WorkspaceProfile[]>;
-      remote?: Pick<RemoteHosts, 'list' | 'locateAgentPath'>;
+      remote?: Pick<RemoteHosts, 'list' | 'locateAgentPath' | 'connected'>;
     },
   ) {}
 
@@ -184,12 +191,29 @@ export class AgentPaths {
     ];
   }
 
-  async locate(query: AgentPathQuery): Promise<PathTarget[]> {
+  /** The one file a path means, looked for only where no login is needed. */
+  async shown(query: AgentPathQuery): Promise<ShownFile> {
+    try {
+      const found = await this.locate(query, true);
+      return found.length === 1
+        ? { state: 'found', scopeId: found[0].scopeId, path: found[0].path }
+        : { state: 'none' };
+    } catch (error) {
+      if (error instanceof NotConnected) return { state: 'waiting', hostId: error.hostId };
+      throw error;
+    }
+  }
+
+  /** `quiet` asks no host that is not connected. */
+  async locate(query: AgentPathQuery, quiet = false): Promise<PathTarget[]> {
     const { disk, local, far, id } = await this.folders(query.workspaceId);
     const { from, path } = query;
     const remote = this.deps.remote;
     const there = async (scopeId: string) => {
       if (!remote) return [];
+      // Asked in the same tick as the check: a request on an open link starts no login.
+      if (quiet && !remote.connected(scopeId))
+        throw new NotConnected(far.find((space) => space.scopeId === scopeId)!.host!.id);
       const paths = await remote.locateAgentPath(scopeId, path);
       return paths.map((path) => ({ scopeId, path }));
     };

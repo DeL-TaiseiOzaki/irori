@@ -173,6 +173,8 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
   let closing = false;
   const watchers = new Map<string, FSWatcher>();
   const timers = new Map<string, NodeJS.Timeout>();
+  // Vaults whose watcher says nothing for now: a file is away only until it is put back.
+  const held = new Set<string>();
   const watch = (space: Space) => {
     if (watchers.has(space.scopeId)) return;
     const watcher = chokidar.watch(space.root, {
@@ -187,7 +189,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
         space.scopeId,
         setTimeout(() => {
           timers.delete(space.scopeId);
-          if (!closing && watchers.get(space.scopeId) === watcher)
+          if (!closing && !held.has(space.scopeId) && watchers.get(space.scopeId) === watcher)
             emit({ type: 'files', scopeId: space.scopeId });
         }, 150),
       );
@@ -234,6 +236,8 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     pinConversation: (conversationId, pinned) => agents.pinConversation(conversationId, pinned),
     archiveConversation: (conversationId, archived) =>
       agents.archiveConversation(conversationId, archived),
+    setConversationClosed: (conversationId, closed) =>
+      agents.setConversationClosed(conversationId, closed),
     deleteConversation: (conversationId) => agents.deleteConversation(conversationId),
     queueAgentMessage: (input) => agents.queueMessage(input),
     removeQueuedMessage: (conversationId, queuedId) =>
@@ -373,6 +377,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
         // As on the person's device: only the lines a save introduces are the person's.
         const before = await files.read(doc.scopeId, doc.path).catch(() => undefined);
         const saved = await files.save(doc, 'editor', waiting, known);
+        agents.personSaved(saved.scopeId, saved.path);
         if (before?.hash === doc.hash && !saved.cloud)
           void authorship
             .observe({ scopeId: saved.scopeId, path: saved.path }, saved.text, before.text)
@@ -380,7 +385,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
         return saved;
       }),
     draft: (...args) => files.draft(...args),
-    saveImage: (scopeId, note, bytes) => changeFiles(() => images.save(scopeId, note, bytes)),
+    saveImage: (...args) => changeFiles(() => images.save(...args)),
   } satisfies Pick<HostHandlers, ForwardedContents>;
   const notes = {
     createNote: (id, name, directory, type) =>
@@ -479,6 +484,18 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
   const gitWrites = {
     gitStage: (...args) => changed(gitScope(args[0]), () => git.stage(...args)),
     gitStageMany: (...args) => changed(gitScope(args[0]), () => git.stageMany(...args)),
+    gitDiscard: (...args) => {
+      const scope = gitScope(args[0]);
+      // No window reads the file between the trash and its return; `changed` says so after.
+      return changed(scope, () =>
+        git
+          .discard(...args, (filename) => {
+            held.add(scope);
+            return trashOnHost(filename);
+          })
+          .finally(() => held.delete(scope)),
+      );
+    },
     gitCommit: (...args) => changed(gitScope(args[0]), () => git.commit(...args)),
     gitSync: (...args) => changed(gitScope(args[0]), () => git.sync(...args)),
     gitSwitchBranch: (...args) => changed(gitScope(args[0]), () => git.switchBranch(...args)),
@@ -664,6 +681,7 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     },
     forgetHandOff: (runId) => void forget(runId),
     attach: (ref, bytes) => agents.attachments.keep(ref, bytes),
+    attachmentImage: (id) => agents.attachments.image(id),
     respond: (...args) => agents.respond(...args),
     copyTree: async (scopeId, from) =>
       copiedTree(await files.copySource(scopeId, from), path.posix.basename(from)),

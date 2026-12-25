@@ -22,15 +22,21 @@ async function fixture(t: any) {
 test('Run/source identities retain exact historical bytes, separate copies and explicit artifact provenance', async (t) => {
   const { files, root, space, note, store } = await fixture(t);
   const runId = randomUUID();
-  const run = await store.begin(runId, {
-    scopeId: space.scopeId,
-    agent: 'codex',
-    prompt: 'fixture',
-    notePath: note.path,
-    sources: [note],
-  });
+  const run = await store.begin(
+    runId,
+    {
+      scopeId: space.scopeId,
+      agent: 'codex',
+      prompt: 'fixture',
+      notePath: note.path,
+      sources: [note],
+    },
+    'fixture',
+  );
   assert.equal(run.sources.length, 1);
   await store.finish(run, 'completed');
+  // A record says what the run was asked; one written without it still reads.
+  assert.equal((await store.history(space.scopeId)).runs[0].request, 'fixture');
   await files.save({ ...note, text: 'A later observed version\n' });
   const current = await store.capture(note);
   assert.equal(current.id, run.sources[0].id);
@@ -171,4 +177,23 @@ test('Unavailable and corrupt source locations never become a matching path or a
     store.rebind(version, { scopeId: version.scopeId, path: 'elsewhere.md' }),
     /重複/,
   );
+});
+test("A record keeps a run's changed lines while they are small", async (t) => {
+  const { space, store } = await fixture(t);
+  const run = await store.begin(
+    randomUUID(),
+    { scopeId: space.scopeId, agent: 'codex', prompt: 'fixture' },
+    'fixture',
+  );
+  const change = (path: string, text: string) => ({
+    scopeId: space.scopeId,
+    path,
+    kind: 'modified' as const,
+    diff: [{ kind: '+' as const, text }],
+  });
+  const large = change('large.md', 'x'.repeat(300 * 1024));
+  await store.finish(run, 'completed', [change('small.md', 'line'), large]);
+  const [small, cut] = (await store.history(space.scopeId)).runs[0].changes!;
+  assert.deepEqual(small, change('small.md', 'line'));
+  assert.deepEqual(cut, { scopeId: space.scopeId, path: 'large.md', kind: 'modified' });
 });

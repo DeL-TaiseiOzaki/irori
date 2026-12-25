@@ -33,6 +33,14 @@ preserved: a commit includes the displayed index, while later unstaged edits
 stay on disk. The staged list and message are the review; **コミット** creates
 the local commit directly. It does not push.
 
+A row in **変更** also has **破棄** (on hover and focus, and in its menu). After a
+confirmation that names the file, what is not staged of it is given up. Whatever
+is in the file goes to the system's trash first, on an SSH host to the trash
+there; then a changed or deleted file is restored from the index
+(`git restore --worktree`). Where the trash refuses, nothing is changed
+([ADR 107](decisions/107-settings-apply-and-adding-asks-less.md)). It is not
+offered for a conflict, a submodule, or a file with unsaved words.
+
 **履歴** paginates local commits, with first-parent commit diffs. **その他 → Fetch**
 fetches the selected remote branch without touching the working tree. Counts
 describe the locally observed remote-tracking history, not a continuous online
@@ -213,7 +221,7 @@ vault: it would use the host's GitHub CLI account.
 - Review tokens detect observed HEAD/index/remote changes and changed selected file bytes before staging or resolving. An outdated commit or push review is rejected. Unsaved conflict text blocks navigation and remains in the sheet after a stale-resolution rejection so the user can review the new versions and retry.
 - Contents and nested registered scopes are excluded from working-tree scans and history diffs. A separate index inspection surfaces already staged foreign paths and blocks their commit; users can unstage them. Symlink/directory/submodule staging is refused. Incoming edits to contents or nested ownership are refused before merge. An incoming `.irori/scope.json` is taken when it keeps the `scopeId`, passes the checks a local layer rename applies and was not also changed on this side; it is then read again so renamed layers, names and the look apply without a restart. A removed declaration, another identity or one that fails those checks is refused before merge ([ADR 028](decisions/028-generated-indexes.md)).
 - A status reports the index's lock file (`lock`, when it last changed) while one is there. `removeLock` deletes it only on request, after a confirmation that no Git program is running, only the lock the person saw, not one changed in the last 30 seconds, and not while irori's own Git or one of the vault's agents may be running (the files queue, like a pull). irori never removes a lock by itself.
-- No hard reset, worktree restore, implicit stash, forced push or automatic conflict choice is used. Index-only removal is explicit, including removing an initial staged file whose working bytes have changed. Existing hooks may reject an operation; their raw output and credential-bearing transport diagnostics are not returned to the renderer.
+- No hard reset, worktree restore beyond the confirmed **破棄** of one file, implicit stash, forced push or automatic conflict choice is used. Index-only removal is explicit, including removing an initial staged file whose working bytes have changed. Existing hooks may reject an operation; their raw output and credential-bearing transport diagnostics are not returned to the renderer.
 - The authorship note is written after `git commit` returns, through `git fast-import` with the current `refs/notes/ai` tip as its parent, which git refuses to move unless the new tip contains that one; a note another process attached in between is kept and the commit result says the note was not written. An existing note on the commit is merged, never replaced; one irori cannot read is left alone.
 
 These checks coordinate this application instance, not arbitrary external Git clients or hostile concurrent filesystem writers. There remains a narrow check-to-operation race; native Git's own index/ref locks and conflict checks still apply. Hooks and native configuration belong to the user's repository trust model. Rebase/cherry-pick continuation, merge abort, branch creation, renaming and deletion, switching with uncommitted changes, remote editing, automatic fetch, and binary/large-file conflict editing are outside this slice. Uncommitted resolution typing survives refresh/rejection in the live sheet but is not a persistent crash-recovery draft. Text review/resolution is bounded at 2 MiB; Git output and change lists also have limits. A status lists at most 4,000 changes, conflicts and staged files first, and counts the rest (`omitted`); a commit then checks every staged path, listed or not, before Git runs.

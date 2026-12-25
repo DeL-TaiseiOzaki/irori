@@ -301,6 +301,13 @@
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
+/* A finished run's answer, in its first lines. */
+.ai-card-line.last {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
 .ai-card-line .mono {
   color: var(--tx-3);
   font-size: 11px;
@@ -836,6 +843,24 @@ button.column-row:hover {
 }
 .vault-files-page .stage-bar .crumbs {
   min-width: 0;
+}
+.vault-files-page .stage-bar {
+  container-type: inline-size;
+}
+/* A narrow page keeps room for its name: reload and browser go, and the edit button's
+   words are only read out. */
+@container (max-width: 440px) {
+  .vault-files-page :is(.page-reload, .page-external) {
+    display: none;
+  }
+  .vault-files-edit > span:first-child > span + span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 .vault-files-empty {
   margin: auto;

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { _electron as electron, expect } from '@playwright/test';
 import { mkdtemp, mkdir, writeFile, readFile, rm, lstat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -187,18 +188,20 @@ try {
       await expect(
         settings.getByRole('button', { name: '一覧から外す', exact: true }),
       ).toBeDisabled();
-      await settings.getByRole('textbox', { name: '名前' }).fill('ハーネス検証 実行中');
-      await settings.getByRole('button', { name: '保存', exact: true }).click();
-      await expect(settings).toHaveCount(0);
-      expect(
-        (await page.evaluate(() => window.irori.spaces())).find(
-          (item) => item.scopeId === space.scopeId,
-        )?.name,
-      ).toBe('ハーネス検証 実行中');
-      await page.getByRole('button', { name: 'vault のメニュー', exact: true }).click();
-      await page.getByRole('menuitem', { name: 'vault の設定', exact: true }).click();
-      await settings.getByRole('textbox', { name: '名前' }).fill('ハーネス検証');
-      await settings.getByRole('button', { name: '保存', exact: true }).click();
+      const nameVault = async (name: string) => {
+        await settings.getByRole('textbox', { name: '名前' }).fill(name);
+        await settings.getByRole('textbox', { name: '名前' }).press('Enter');
+        await expect
+          .poll(async () =>
+            (await page.evaluate(() => window.irori.spaces())).find(
+              (item) => item.scopeId === space.scopeId,
+            ),
+          )
+          .toMatchObject({ name });
+      };
+      await nameVault('ハーネス検証 実行中');
+      await nameVault('ハーネス検証');
+      await settings.getByRole('button', { name: '閉じる', exact: true }).click();
       await expect(settings).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'ハーネス検証 のクラウド接続' })).toBeVisible();
       // Connecting goes on during the run (ADR 042 D2): a folder is connected and another
@@ -496,6 +499,144 @@ try {
   await expect(page.locator('.image-view img')).toBeVisible();
   await page.getByRole('button', { name: 'note', exact: true }).click();
   await expect(page.locator('.ProseMirror')).toContainText('Harness fixture');
+  // A picture or page linked alone is drawn, a page named in a sentence after its paragraph,
+  // and a finished block that is a whole page; a piece of HTML stays code (ADR 105).
+  await writeFile(
+    path.join(root, 'report.html'),
+    '<!DOCTYPE html><html><head><title>学習曲線</title></head><body><h1>曲線</h1></body></html>',
+  );
+  await writeFile(
+    path.join(root, 'shown.md'),
+    [
+      '[図](figure.png)',
+      '',
+      'まとめは [report.html](report.html) にあります。',
+      '',
+      '```html',
+      '<!DOCTYPE html><html><head><title>比較表</title></head><body><p id="b">block page</p></body></html>',
+      '```',
+      '',
+      '```html',
+      '<div>部品</div>',
+      '```',
+      '',
+    ].join('\n'),
+  );
+  await page.getByLabel('エージェントへの指示').fill('run: cat shown.md');
+  await page.getByRole('button', { name: '送信', exact: true }).click();
+  const drawn = page.locator('.message-markdown').filter({ hasText: 'まとめは' });
+  await expect(drawn.locator('.reply-image img')).toHaveJSProperty('naturalWidth', 1);
+  const cards = drawn.locator('.reply-page');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toContainText('学習曲線');
+  await expect(cards.nth(1)).toContainText('比較表');
+  await expect(drawn.locator('.reply-code')).toHaveCount(1);
+  await expect(drawn.locator('.path-link')).toHaveText(['report.html']);
+  await page.screenshot({ path: 'test-results/irori-reply-pages.png' });
+  // A press on a card opens the file on the stage; a block's page opens over the window,
+  // with its code behind コード.
+  await cards.first().getByRole('button').click();
+  await expect(
+    page.locator('#editor-main').frameLocator('.html-frame iframe').locator('h1'),
+  ).toHaveText('曲線');
+  await cards.nth(1).getByRole('button').click();
+  const large = page.getByRole('dialog', { name: '比較表' });
+  await expect(large.frameLocator('iframe').locator('#b')).toHaveText('block page');
+  await page.screenshot({ path: 'test-results/irori-reply-page-large.png' });
+  await large.getByRole('radio', { name: 'コード' }).click();
+  await expect(large.locator('.reply-code')).toContainText('block page');
+  await page.keyboard.press('Escape');
+  await expect(large).toHaveCount(0);
+  // What a step saw or made shows small under it: the file it viewed, and a tool's own
+  // picture, which is kept with the conversation and leaves the step's details.
+  await page.getByLabel('エージェントへの指示').fill('look fixture');
+  await page.getByRole('button', { name: '送信', exact: true }).click();
+  const seen = page.locator('.step-pictures img');
+  await expect(seen).toHaveCount(2);
+  await expect(seen.first()).toHaveJSProperty('naturalWidth', 1);
+  await expect(seen.nth(1)).toHaveJSProperty('naturalWidth', 2);
+  await expect(page.locator('.step', { hasText: 'screenshot' })).not.toContainText('iVBOR');
+  // Large, the arrows go through all the run's pictures, named by their steps; a file of the
+  // vault opens on the stage and the viewer goes.
+  await seen.first().click();
+  const viewer = page.locator('dialog.lightbox');
+  await expect(viewer.locator('footer')).toContainText('Read figure.png');
+  await expect(viewer.locator('footer small')).toHaveText('1 / 2');
+  await page.keyboard.press('ArrowRight');
+  await expect(viewer.locator('footer')).toContainText('web: screenshot');
+  await expect(viewer.getByRole('button', { name: '外部で開く' })).toHaveCount(0);
+  await page.keyboard.press('ArrowLeft');
+  await viewer.getByRole('button', { name: 'figure.png を開く' }).click();
+  await expect(viewer).toHaveCount(0);
+  await expect(page.locator('.image-view img')).toBeVisible();
+  await page.locator('[data-entry="report.html"]').click();
+  await page.screenshot({ path: 'test-results/irori-step-pictures.png' });
+  await seen.nth(1).click();
+  const shot = page.getByRole('dialog');
+  await expect(shot.locator('img')).toHaveJSProperty('naturalWidth', 2);
+  await page.keyboard.press('Escape');
+  await expect(shot).toHaveCount(0);
+  // The end of a run lists what it changed: the page and the picture first, drawn, then
+  // the files with their lines, the rest folded; a press shows one's difference.
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], {
+      cwd: root,
+      stdio: 'pipe',
+    });
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-qm', 'before');
+  await page.getByLabel('エージェントへの指示').fill('make fixture');
+  await page.getByRole('button', { name: '送信', exact: true }).click();
+  const madeList = page.getByRole('list', { name: 'この実行で変わったファイル' });
+  // The reply draws the page, so the end's list names it in a line; the picture it did not
+  // show is drawn there.
+  await expect(page.locator('.message-markdown').last().locator('.reply-page')).toContainText(
+    '結果',
+  );
+  await expect(madeList.locator('.reply-page')).toHaveCount(0);
+  await expect(madeList.locator('.reply-image img')).toHaveJSProperty('naturalWidth', 1);
+  await expect(madeList.locator('.run-change:not(.more)')).toHaveCount(4);
+  await expect(madeList.locator('.run-change').first()).toContainText('result.html');
+  await madeList.getByRole('button', { name: /^ほか 4 件$/ }).click();
+  // The page, the five notes, the appended one and the stand-in's own log.
+  await expect(madeList.locator('.run-change:not(.more)')).toHaveCount(8);
+  // A row's hidden words stay inside it, not stretching the column it scrolls in.
+  expect(
+    await madeList
+      .locator('.run-change .sr-only')
+      .first()
+      .evaluate((words: HTMLElement) => words.offsetParent?.classList.contains('run-change')),
+  ).toBe(true);
+  const second = madeList.locator('.run-change', { hasText: 'second.md' });
+  await expect(second).toContainText('+2');
+  await page.screenshot({ path: 'test-results/irori-run-changes.png' });
+  await second.click();
+  const diff = page.getByRole('dialog', { name: 'second.md の変更' });
+  await expect(diff.locator('.added', { hasText: '足した行' })).toBeVisible();
+  await page.screenshot({ path: 'test-results/irori-run-diff.png' });
+  await page.keyboard.press('Escape');
+  await expect(diff).toHaveCount(0);
+  await second.click();
+  await diff.getByRole('button', { name: 'ファイルを開く' }).click();
+  await expect(diff).toHaveCount(0);
+  await expect(page.locator('.ProseMirror')).toContainText('足した行');
+  // A message keeps what it was about under it, and the history finds the conversation by
+  // the note its run changed.
+  const about = page.getByRole('list', { name: 'この指示の対象' }).last();
+  await expect(about.getByRole('button')).toContainText(['report.html']);
+  await page.getByRole('button', { name: '履歴', exact: true }).click();
+  await page.getByRole('button', { name: 'このノート', exact: true }).click();
+  await expect(page.locator('.history-row')).toHaveCount(1);
+  await page.screenshot({ path: 'test-results/irori-history-note.png' });
+  await page.getByRole('button', { name: 'このノート', exact: true }).click();
+  await page.getByRole('button', { name: '履歴', exact: true }).click();
+  await about.getByRole('button', { name: /report\.html/ }).click();
+  await expect(
+    page.locator('#editor-main').frameLocator('.html-frame iframe').locator('h1'),
+  ).toHaveText('曲線');
+  await page.getByRole('button', { name: 'note', exact: true }).click();
+  await expect(page.locator('.ProseMirror')).toContainText('Harness fixture');
   // Files go with an instruction, picked or pasted as an image; Codex is given the picture as a file.
   await page.locator('.composer input[type=file]').setInputFiles({
     name: '.notes:meeting?.txt',
@@ -506,13 +647,14 @@ try {
     const transfer = new DataTransfer();
     const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
     transfer.items.add(new File([bytes], '', { type: 'image/png' }));
+    transfer.items.add(new File([bytes], 'second.png', { type: 'image/png' }));
     box.dispatchEvent(
       new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }),
     );
   }, onePixel);
-  await expect(page.locator('.composer-attachments .attachment')).toHaveCount(2);
+  await expect(page.locator('.composer-attachments .attachment')).toHaveCount(3);
   await expect(page.locator('.composer-attachments .attachment.pending')).toHaveCount(0);
-  await expect(page.locator('.composer-attachments img')).toHaveCount(1);
+  await expect(page.locator('.composer-attachments img')).toHaveCount(2);
   const stagedName = page.locator('.composer-attachments .attachment-name').first();
   await expect(stagedName).toHaveText('notes_meeting_.txt');
   await expect(stagedName).toHaveAttribute('title', 'notes_meeting_.txt');
@@ -525,14 +667,27 @@ try {
   const sent = page.locator('.message.user').last();
   await expect(sent).toContainText('添付したファイルを見てください。');
   await expect(sent).toContainText('notes_meeting_.txt');
-  await expect(sent.locator('img.attachment-image')).toBeVisible();
+  // Pictures show as pictures, side by side; a press shows one large (ADR 105).
+  await expect(sent.locator('.sent-pictures img')).toHaveCount(2);
+  await expect(sent.locator('.attachment')).toHaveCount(1);
+  await sent.getByRole('button', { name: 'second.png を大きく表示' }).click();
+  const picture = page.getByRole('dialog', { name: 'second.png' });
+  await expect(picture).toContainText('2 / 2');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('dialog')).toContainText('1 / 2');
+  await page.screenshot({ path: 'test-results/irori-sent-picture-large.png' });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await sent.getByRole('button', { name: 'second.png を大きく表示' }).click();
+  await page.mouse.click(20, 20);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   const prompt = (await readFile(path.join(root, 'fixture-requests.jsonl'), 'utf8'))
     .trim()
     .split('\n')
     .map((line) => JSON.parse(line))
     .filter((entry) => entry.type === 'prompt')
     .at(-1);
-  expect(prompt.images).toHaveLength(1);
+  expect(prompt.images).toHaveLength(2);
   expect((await readFile(prompt.images[0].path)).toString('base64')).toBe(onePixel);
   expect(prompt.message).toContain('notes_meeting_.txt');
   await page.screenshot({ path: 'test-results/irori-attachments-sent.png' });

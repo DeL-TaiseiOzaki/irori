@@ -249,6 +249,10 @@ export class RemoteHosts implements RemoteVaults {
       this.records.some((record) => record.vaults.some((vault) => vault.scopeId === scopeId))
     );
   }
+  /** Whether a vault's host is connected now: what is shown unasked is read only then. */
+  connected(scopeId: string) {
+    return this.has(scopeId) && !!this.state(this.hostOf(scopeId).id).link?.connected;
+  }
   /** Where a vault on a host is: the host as `ssh` reaches it, and the folder there. */
   where(scopeId: string) {
     if (!this.has(scopeId)) return undefined;
@@ -777,6 +781,12 @@ export class RemoteHosts implements RemoteVaults {
     } else if (method === 'createConversation' || method === 'forkConversation')
       this.conversations.set(value as string, id);
     else if (method === 'deleteConversation') this.conversations.delete(args[0] as string);
+  }
+  /** A picture kept on a vault's host, when that host is connected. */
+  async attachmentImage(scopeId: string, id: string) {
+    return this.connected(scopeId)
+      ? this.request<Uint8Array | null>(scopeId, 'attachmentImage', [id])
+      : null;
   }
   /** Puts a file the person attached here on a vault's host, under the same id. */
   async attach(scopeId: string, ref: AttachmentRef, bytes: Uint8Array) {

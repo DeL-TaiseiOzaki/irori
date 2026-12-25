@@ -97,6 +97,8 @@ export interface Entry {
   layer: Layer;
   note: boolean;
   blocked?: string;
+  /** A note's own emoji, from its frontmatter (ADR 104). */
+  icon?: string;
   /**
    * Inside an editable connected folder: the entry can be renamed, moved and
    * deleted, and a folder can take a new note.
@@ -239,6 +241,10 @@ export interface AgentEvent {
   preamble?: string;
   /** Files the person attached to this message. */
   attachments?: import('./attachments').AttachmentRef[];
+  /** The note and references this message was sent about (ADR 105). */
+  about?: import('./conversation').AboutFile[];
+  /** On a run's `done`: the files the run changed (ADR 105). */
+  changes?: import('./run-changes').RunChange[];
   /** The tool call a `tool` event starts or reports on, as the CLI names it. */
   call?: string;
   /** A tool event carrying the call's result rather than the call. */
@@ -257,6 +263,13 @@ export interface AgentEvent {
    * permission is for, or the person's answer to a question (never a secret one).
    */
   target?: string;
+  /**
+   * Of a run a rewind replaced that had changed files: kept in the conversation, read
+   * only, and never sent to a CLI again (ADR 106).
+   */
+  redone?: boolean;
+  /** On the first message of such a run: the files it changed. */
+  changed?: string[];
 }
 export interface AgentInfo {
   id: AgentId;
@@ -308,6 +321,8 @@ export interface RepositoryInfo {
   branch?: string;
   changed?: boolean;
   detail?: string;
+  /** The folder is a vault already: what it declares, and whether this device lists it. */
+  vault?: { space: Space; registered: boolean };
 }
 /** Vaults gathered under a name in the rail; a closed group shows as one folder. */
 export interface VaultGroup {
@@ -330,6 +345,11 @@ export interface WorkspaceProfile {
   name: string;
   scopeIds: string[];
   groups?: VaultGroup[];
+  /**
+   * The vault whose adding made this workspace, and the name it was made with. It goes
+   * with that vault while it holds only it under that name (ADR 107).
+   */
+  made?: { scopeId: string; name: string };
 }
 /** The folder a vault's agents work in (scratch, intermediate results, downloads). */
 export interface WorkFolder {
@@ -597,6 +617,8 @@ export interface DeviceSettings {
    * until then a start screen with no vault and no workspace shows it.
    */
   setupDone: boolean;
+  /** The workspace brought on show last, which the start screen marks (ADR 107). */
+  lastWorkspace: string;
   /** The web pages open when this device last changed them (ADR 100), to open again. */
   webTabs: import('./web-pages').KeptWebTab[];
   /** The order the person gave the window's columns (ADR 102); empty is the default one. */
@@ -689,6 +711,11 @@ export interface HostAPI {
     staged: boolean,
     version: string,
   ): Promise<GitStatus>;
+  /**
+   * Gives up a file's changes that are not staged: it is as staged or committed again, and a
+   * new file goes to the trash of the vault's machine. Refused over unsaved words.
+   */
+  gitDiscard(target: GitTarget, path: string, version: string): Promise<GitStatus>;
   gitCommit(target: GitTarget, message: string, version: string): Promise<GitStatus>;
   gitSync(target: GitTarget, action: GitSyncAction, version: string): Promise<GitStatus>;
   gitConflict(target: GitTarget, path: string): Promise<GitConflict>;
@@ -778,7 +805,13 @@ export interface HostAPI {
   gitOpenRepository(target: GitTarget): Promise<void>;
   repositories(root: string): Promise<RepositoryInfo>;
   workspaces(): Promise<WorkspaceProfile[]>;
-  saveWorkspace(name: string, scopeIds: string[], id?: string): Promise<WorkspaceProfile>;
+  /** `forVault` marks a new workspace as made by adding its one vault. */
+  saveWorkspace(
+    name: string,
+    scopeIds: string[],
+    id?: string,
+    forVault?: boolean,
+  ): Promise<WorkspaceProfile>;
   removeWorkspace(id: string): Promise<void>;
   /** Replaces the workspace's groups; members it does not hold are dropped. */
   saveWorkspaceGroups(id: string, groups: VaultGroup[]): Promise<WorkspaceProfile>;
@@ -872,7 +905,8 @@ export interface HostAPI {
    * the full path on this computer, or the path from the vault's root with `/`.
    * Returns the text put there.
    */
-  copyEntryPath(scopeId: string, path: string, absolute: boolean): Promise<string>;
+  /** `from` is a note a relative path is to be read from, else the vault's folder. */
+  copyEntryPath(scopeId: string, path: string, absolute: boolean, from?: string): Promise<string>;
   /** Shows a file or folder of the vault in the system file manager. */
   revealEntry(scopeId: string, path: string): Promise<void>;
   /**
@@ -941,6 +975,8 @@ export interface HostAPI {
   setupCheck(): Promise<import('./setup').SetupCheck>;
   /** Makes the folder new vaults go into by default (`SetupCheck.parent`) and returns it. */
   prepareSetupFolder(): Promise<string>;
+  /** `name`, or the first free name after it, for a new folder in `parent`. */
+  freeFolder(parent: string, name: string): Promise<string>;
   /** Makes a new folder a Git repository and registers it as a vault. */
   createSpace(input: import('./git').CreateSpace): Promise<import('./git').CreatedSpace>;
   /**
@@ -967,6 +1003,8 @@ export interface HostAPI {
   ontology(scopeId: string): Promise<import('./ontology').Ontology>;
   /** The knowledge base's pages with their titles and types, for picking a relation's target (ADR 015 stage 2). */
   ontologyPages(scopeId: string): Promise<import('./bundle').PageChoice[]>;
+  /** The vault's notes of knowledge, with their icons and titles. */
+  notePages(scopeId: string): Promise<import('./note-pages').NotePage[]>;
   /** Generates an OKF bundle's folder indexes from the pages, and writes the files whose bytes change. */
   updateIndexes(scopeId: string): Promise<import('./bundle').IndexUpdate>;
   /** Who typed each line of this text, resolved against the record on this device. */
@@ -1010,7 +1048,13 @@ export interface HostAPI {
   ): Promise<Document | null>;
   /** Renames a skill package's folder, or with `to` null removes the package and its files. */
   moveSkill(scopeId: string, name: string, to: string | null): Promise<void>;
-  saveImage(scopeId: string, note: string, bytes: Uint8Array): Promise<string>;
+  /** Keeps a pasted picture, or with `page` a web page's file, beside the note. */
+  saveImage(
+    scopeId: string,
+    note: string,
+    bytes: Uint8Array,
+    page?: 'html' | 'htm' | 'xhtml',
+  ): Promise<string>;
   readImage(scopeId: string, note: string, url: string): Promise<string>;
   /** The bytes of a file a viewer shows (PDF, Office, image), in a KB. */
   viewerBytes(scopeId: string, path: string): Promise<Uint8Array>;
@@ -1020,7 +1064,14 @@ export interface HostAPI {
    * Shows `text`, a web page at `path`, in a sandboxed preview frame; returns the address to
    * load. `slot` names the preview in this window, and a later call for it replaces its text.
    */
-  htmlPreview(scopeId: string, path: string, text: string, slot: string): Promise<string>;
+  htmlPreview(
+    scopeId: string,
+    path: string,
+    text: string | null,
+    slot: string,
+  ): Promise<{ address: string; proof: string }>;
+  /** Whether a web address stands in the previewed page's files, not only in its script's words. */
+  htmlPreviewWrote(slot: string, address: string): Promise<boolean>;
   /** Forgets a preview `htmlPreview` made, once it is no longer shown. */
   closeHtmlPreview(slot: string): Promise<void>;
   /**
@@ -1138,6 +1189,8 @@ export interface HostAPI {
     conversationId: string,
     archived: boolean,
   ): Promise<import('./conversation').ConversationSummary>;
+  /** Closed on the session board, or brought back; kept across restarts (ADR 106). */
+  setConversationClosed(conversationId: string, closed: boolean): Promise<void>;
   /** Removes irori's copy only; the CLI's own transcript stays where the CLI keeps it. */
   deleteConversation(conversationId: string): Promise<void>;
   queueAgentMessage(input: StartRun): Promise<import('./conversation').QueuedMessage[]>;
@@ -1219,6 +1272,13 @@ export interface HostAPI {
   locateAgentPath(
     query: import('./path-links').AgentPathQuery,
   ): Promise<import('./path-links').PathTarget[]>;
+  /**
+   * The one file a reply's picture or page means, with its bytes on `read`. A vault on an
+   * SSH host that is not connected answers `waiting`: nothing here starts a login.
+   */
+  shownFile(
+    query: import('./path-links').AgentPathQuery & { read?: boolean },
+  ): Promise<import('./path-links').ShownFile>;
   /** Your AI's folder and whether it is set up; its runs use `id` as their scope. */
   yourAi(): Promise<import('./you').YourAi>;
   /** Writes the starter into an absent or empty folder; never over existing files. */
@@ -1275,7 +1335,7 @@ export interface HostAPI {
   /** Forgets a kept file that was not sent; one already sent stays with its conversation. */
   discardAttachment(id: string): Promise<void>;
   /** The bytes of an attached image, for its thumbnail; null when this device lacks it. */
-  attachmentImage(id: string): Promise<Uint8Array | null>;
+  attachmentImage(id: string, scopeId?: string): Promise<Uint8Array | null>;
   /** Whether this device still keeps an attached file. */
   attachmentHere(id: string): Promise<boolean>;
   /** Opens an attached file in the application the system chooses. */

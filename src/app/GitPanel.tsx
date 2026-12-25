@@ -1,3 +1,4 @@
+import { ContextMenu } from '@astryxdesign/core/ContextMenu';
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { countLabel, shortWhen } from './display';
@@ -24,6 +25,7 @@ import { useDraft } from './useDraft';
 import { displayLocale, t } from '../domain/i18n';
 import { ErrorMessage, errorText } from './ErrorMessage';
 import { PublishDialog } from './GitHubPublish';
+import { Dialog } from './Dialog';
 import { AddSubmoduleDialog, RepositoryPicker, UnfetchedSubmodule } from './GitSubmodules';
 import { authorComplete, HostGitAuthor, HostGitNote, LocalGitAuthor } from './HostGitAuthor';
 import { SwitchBranchDialog } from './SwitchBranch';
@@ -68,9 +70,12 @@ export function GitPanel({
   revision,
   beforeAction,
   held = false,
+  unsaved,
   onDraftReview,
 }: {
   space: Space;
+  /** The open note's path while it has words its file does not: its change is not discarded. */
+  unsaved?: string;
   onDraftReview: (text: string) => Promise<boolean>;
   onChanged: () => void;
   detailTarget: HTMLElement | null;
@@ -169,6 +174,8 @@ export function GitPanel({
           externalRevision={revision}
           beforeAction={beforeAction}
           held={held}
+          unsaved={unsaved}
+          submodules={submodules.map((item) => item.path)}
           onDraftReview={onDraftReview}
         />
       )}
@@ -206,9 +213,14 @@ function RepositoryPanel({
   externalRevision,
   beforeAction,
   held,
+  unsaved,
+  submodules,
   onDraftReview,
 }: {
   space: Space;
+  unsaved?: string;
+  /** The folders of the vault's submodules. */
+  submodules: string[];
   onDraftReview: (text: string) => Promise<boolean>;
   /** A submodule's folder, or empty for the vault's own repository. */
   repository: string;
@@ -235,7 +247,9 @@ function RepositoryPanel({
   const label = repository ? `${space.name} / ${repository}` : space.name;
   const [status, setStatus] = useState<GitStatus>(),
     [error, setError] = useState(''),
-    [notice, setNotice] = useState('');
+    [notice, setNotice] = useState(''),
+    // Heard, not shown: a row that leaves the list is answer enough.
+    [quiet, setQuiet] = useState(false);
   const [busy, setBusy] = useState(false),
     [tab, setTab] = useState<'changes' | 'history'>('changes');
   const [selection, setSelection] = useState<{ path: string; staged: boolean }>();
@@ -243,6 +257,8 @@ function RepositoryPanel({
     [conflict, setConflict] = useState<GitConflict>(),
     [resolution, setResolution] = useState('');
   const [confirmation, setConfirmation] = useState<GitSyncAction>();
+  // The file whose change is asked to be discarded.
+  const [discarding, setDiscarding] = useState<string>();
   const [publishing, setPublishing] = useState(false),
     [switching, setSwitching] = useState(false),
     [removingLock, setRemovingLock] = useState(false);
@@ -365,7 +381,7 @@ function RepositoryPanel({
       live = false;
     };
   }, [space.scopeId, repository, gitReady, revision]);
-  async function perform(fn: () => Promise<GitStatus | void>, success = '') {
+  async function perform(fn: () => Promise<GitStatus | void>, success = '', unseen = false) {
     if (active.current) {
       setNotice(t('別の Git 操作を実行中です。', 'Another Git operation is running.'));
       return;
@@ -376,6 +392,7 @@ function RepositoryPanel({
     onBusy(true);
     setError('');
     setNotice('');
+    setQuiet(unseen);
     setConfirmation(undefined);
     try {
       if (!(await messageDraft.flush()) || !(await storedResolution.flush())) {
@@ -384,6 +401,8 @@ function RepositoryPanel({
       if (!(await beforeAction())) return;
       const value = await fn();
       if (value) accept(value);
+      // What Git adds of its own is shown.
+      if (value?.notice) setQuiet(false);
       if (alive.current) setNotice(value?.notice ? `${success} ${value.notice}` : success);
     } catch (e) {
       if (alive.current) setError(errorText(e));
@@ -839,7 +858,7 @@ function RepositoryPanel({
       />
       {error && <ErrorMessage className="git-notice error" text={error} />}
       {(notice || busy) && (
-        <p className="git-notice" role="status">
+        <p className={quiet ? 'sr-only' : 'git-notice'} role="status">
           {busy ? t('Git 操作を実行中…', 'Running Git operation…') : notice}
         </p>
       )}
@@ -968,6 +987,7 @@ function RepositoryPanel({
                         group.staged
                           ? t('対象をすべて外しました。', 'Unstaged everything.')
                           : t('すべて追加しました。', 'Staged all.'),
+                        true,
                       )
                     }
                   >
@@ -994,7 +1014,16 @@ function RepositoryPanel({
                             'irori cannot stage it. Rename it, add it to .gitignore, or use Git in a terminal.',
                           )
                     }`;
-                  return (
+                  // Only what is not staged is given up, and never under unsaved words.
+                  const discardable =
+                    !group.staged &&
+                    !entry.conflict &&
+                    !entry.blocked &&
+                    status.operation !== 'other' &&
+                    !entry.path.endsWith('/') &&
+                    !(repository === '' && submodules.includes(entry.path)) &&
+                    unsaved !== prefix + entry.path;
+                  const row = (
                     <div className="git-file-row" key={entry.path}>
                       <button
                         className="git-file"
@@ -1031,6 +1060,17 @@ function RepositoryPanel({
                           </small>
                         )}
                       </button>
+                      {discardable && (
+                        <button
+                          className="git-discard-file"
+                          aria-label={t(`${entry.path} の変更を破棄`, `Discard ${entry.path}`)}
+                          title={t('破棄', 'Discard')}
+                          disabled={busy || held || conflictDirty || draftBlocked}
+                          onClick={() => setDiscarding(entry.path)}
+                        >
+                          <Icon name="revert" size={13} />
+                        </button>
+                      )}
                       <button
                         className="git-stage-file"
                         aria-label={
@@ -1060,12 +1100,31 @@ function RepositoryPanel({
                             group.staged
                               ? t('ステージから外しました。', 'Unstaged.')
                               : t('ステージに追加しました。', 'Staged.'),
+                            true,
                           )
                         }
                       >
                         <Icon name={group.staged ? 'minus' : 'plus'} size={13} />
                       </button>
                     </div>
+                  );
+                  return discardable ? (
+                    <ContextMenu
+                      key={entry.path}
+                      label={t(`${entry.path} の操作`, `Actions for ${entry.path}`)}
+                      menuContent={
+                        <DropdownMenuItem
+                          icon={<Icon name="revert" size={15} />}
+                          label={t('破棄', 'Discard')}
+                          isDisabled={busy || held || conflictDirty || draftBlocked}
+                          onClick={() => setDiscarding(entry.path)}
+                        />
+                      }
+                    >
+                      {row}
+                    </ContextMenu>
+                  ) : (
+                    row
                   );
                 })}
               </section>
@@ -1166,6 +1225,7 @@ function RepositoryPanel({
                         selection.staged
                           ? t('ステージから外しました。', 'Unstaged.')
                           : t('ステージに追加しました。', 'Staged.'),
+                        true,
                       )
                     }
                   />
@@ -1360,6 +1420,35 @@ function RepositoryPanel({
           </section>,
           detailTarget,
         )}
+      {discarding !== undefined && (
+        <Dialog label={t('変更を破棄', 'Discard changes')} onClose={() => setDiscarding(undefined)}>
+          <form
+            className="modal"
+            onSubmit={(event) => {
+              event.preventDefault();
+              setDiscarding(undefined);
+              void perform(
+                () => host.gitDiscard(target, discarding, status.version),
+                t('破棄しました。', 'Discarded.'),
+                true,
+              );
+            }}
+          >
+            <h2>{t('変更を破棄', 'Discard changes')}</h2>
+            <p className="mono">{prefix + discarding}</p>
+            <div className="actions">
+              <Button
+                variant="ghost"
+                size="md"
+                label={t('キャンセル', 'Cancel')}
+                data-autofocus
+                onClick={() => setDiscarding(undefined)}
+              />
+              <Button type="submit" variant="primary" size="md" label={t('破棄', 'Discard')} />
+            </div>
+          </form>
+        </Dialog>
+      )}
       {switching && (
         <SwitchBranchDialog
           name={repository || space.name}

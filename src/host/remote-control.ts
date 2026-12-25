@@ -243,6 +243,8 @@ export class RemoteControlService {
   private readonly requests = new Map<string, RemoteActivity['requests'][number]>();
   /** Conversations a remote client queued an instruction in, which it sends on at a run's end. */
   private readonly queuedHere = new Map<string, string>();
+  /** Conversations whose waiting instructions a phone shows, to be read again once one starts. */
+  private readonly heldShown = new Set<string>();
 
   constructor(
     dataDir: string,
@@ -691,7 +693,15 @@ export class RemoteControlService {
     return body;
   }
 
+  /** Has every paired client read what it shows again: `ready` is the one they all do that on. */
+  private resync() {
+    for (const stream of this.streams)
+      this.write(stream, { type: 'ready', activity: this.activity() });
+  }
+
   private track(event: AgentEvent) {
+    // What waited for the computer has started there: its waiting lines are out of date.
+    if (event.role === 'user' && this.heldShown.delete(event.conversationId ?? '')) this.resync();
     if (event.type === 'done') {
       this.runs.delete(event.runId);
       for (const [id, request] of this.requests)
@@ -700,9 +710,10 @@ export class RemoteControlService {
       const scopeId = conversationId && this.queuedHere.get(conversationId);
       if (!conversationId || !scopeId) return;
       // Like the window, a queue goes on after a run that completed; a stop or a
-      // failure leaves it waiting for the person's next send (ADR 034).
+      // failure leaves it waiting for the computer, and the phone reads that.
       if (event.outcome !== 'completed') {
         this.queuedHere.delete(conversationId);
+        this.resync();
         return;
       }
       void this.host
@@ -853,20 +864,40 @@ export class RemoteControlService {
   private async conversation(scopeId: string, id: string): Promise<RemoteConversation> {
     const row = await this.row(scopeId, id);
     const value = await this.host.conversation(scopeId, row.agent, id);
-    let dropped = Math.max(0, value.events.length - remoteEventLimit);
-    const events = value.events
-      .slice(dropped)
-      .map((event) => remoteEventOf(event, remoteTextLimit));
+    // A phone shows the conversation as it goes on: not the runs a rewind replaced.
+    const said = value.events.filter((event) => !event.redone);
+    let dropped = Math.max(0, said.length - remoteEventLimit);
+    const events = said.slice(dropped).map((event) => remoteEventOf(event, remoteTextLimit));
     // The oldest events give way until the snapshot fits one relay frame once sealed.
     const sizes = events.map((event) => Buffer.byteLength(JSON.stringify(event)) + 1);
     let size = sizes.reduce((total, item) => total + item, 0);
     let first = 0;
     while (size > remoteSnapshotBytes && first < events.length - 1) size -= sizes[first++];
     dropped += first;
+    // With no run under way nothing sends what waits: a phone shows it in the log, waiting.
+    const held = value.activeRunId || row.running ? [] : value.queued;
+    if (held.length) this.heldShown.add(id);
     return {
       id,
       ...(value.summary && { summary: value.summary }),
-      events: events.slice(first),
+      events: [
+        ...events.slice(first),
+        ...held.flatMap((item): AgentEvent[] => [
+          {
+            id: item.id,
+            runId: item.id,
+            type: 'status',
+            role: 'user',
+            text: item.prompt.slice(0, 2000),
+          },
+          {
+            id: `${item.id}:held`,
+            runId: item.id,
+            type: 'status',
+            text: t('パソコン待ち', 'Waiting for the computer'),
+          },
+        ]),
+      ],
       earlier: value.earlier + dropped,
       ...(value.activeRunId && { activeRunId: value.activeRunId }),
       requests: (value.requests ?? []).map((event) => remoteEventOf(event)),
@@ -880,8 +911,9 @@ export class RemoteControlService {
   }
 
   /**
-   * Sends as the window's composer does: into a conversation's run when none is
-   * under way, otherwise behind it in its queue. A conversation keeps its own
+   * Sends into a conversation's run when none is under way, otherwise into its
+   * queue. A queue with no run under way is held: the send only joins it, since a
+   * phone never showed what it would run (ADR 106). A conversation keeps its own
    * CLI, model, thinking level and access; a new one starts in the standard
    * access, whatever the device's setting, so its requests reach the person.
    */
@@ -924,12 +956,17 @@ export class RemoteControlService {
       prompt: input.prompt,
     };
     const running = !!value.activeRunId || row.running;
-    if (running || value.queued.length) {
+    if (running) {
       await this.host.queue(run);
       this.queuedHere.set(row.id, input.scopeId);
-      // Behind a queue a stop or a failure left, a send lets it go on (ADR 034).
-      if (!running) await this.host.startNextQueued(input.scopeId, row.id);
       return { conversationId: row.id, queued: true };
+    }
+    if (value.queued.length) {
+      await this.host.queue(run);
+      this.queuedHere.delete(row.id);
+      // Not `queued`, which an installed app words as "sent when the run ends".
+      this.resync();
+      return { conversationId: row.id, queued: false, held: true };
     }
     await this.host.start(run);
     return { conversationId: row.id, queued: false };

@@ -3,17 +3,103 @@
 .page-properties {
   max-width: var(--page-width);
   margin: 0 auto;
-  padding: 40px calc(48px + var(--page-gutter)) 8px;
+  padding: 40px calc(48px + var(--page-gutter)) 24px;
   color: var(--ink);
   font-family: var(--font-ui);
 }
+/* A page's icon stands above its title (ADR 104). The offer of one takes the room
+   above the title, so the title never moves for it. */
+.page-icon {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  margin: 0 0 4px -4px;
+}
+.page-properties .page-icon-button,
+.page-icon > span[role='img'] {
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-element);
+  background: transparent;
+  box-shadow: none;
+  font-family: var(--font-emoji);
+  font-size: 44px;
+  line-height: 56px;
+}
+.page-properties .page-icon-button {
+  cursor: pointer;
+}
+.page-properties .page-icon-button:hover {
+  background: var(--stage-2);
+}
+.page-icon.none {
+  height: 0;
+  margin: 0;
+}
+.page-icon.none > .page-icon-slot {
+  position: absolute;
+  bottom: 2px;
+  left: -2px;
+  display: flex;
+  gap: 2px;
+}
+/* What a page offers but does not have waits for the pointer or the keyboard, in the
+   room that was already there. */
+.page-properties .page-icon.none .page-icon-button,
+.page-properties .properties-add-first,
+.page-properties select.properties-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: var(--radius-element);
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-3);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  opacity: 0;
+  height: 24px;
+  min-height: 0;
+}
+.page-properties:hover :is(.page-icon.none .page-icon-button, .properties-add-first),
+.page-properties:hover select.properties-add,
+.page-properties .page-icon.none .page-icon-button:is(:focus-visible, [aria-expanded='true']),
+.page-properties .properties-add-first:focus-visible,
+.page-properties select.properties-add:is(:focus-visible, :open) {
+  opacity: 1;
+}
+/* As wide as what it says, not as its longest choice. */
+.page-properties select.properties-add {
+  field-sizing: content;
+  appearance: none;
+}
+
 /* What is selected here is where the person is, as in the text below. */
 .page-properties ::selection {
   color: var(--ink);
   background: color-mix(in srgb, var(--act-ink) 45%, transparent);
 }
+/* The head and the text are one page: the room under the last row and the text's own,
+   44px in all, whether the note begins with a heading or a paragraph. */
 .page-properties + .document-editor {
   padding-top: 0;
+}
+.page-properties + .document-editor .milkdown .ProseMirror {
+  padding-top: 20px;
+}
+/* The first block, past the widgets the editor draws among them. */
+.page-properties
+  + .document-editor
+  .milkdown
+  .ProseMirror
+  > :nth-child(1 of :not(.ProseMirror-widget, .prosemirror-virtual-cursor)) {
+  margin-top: 0;
 }
 .page-properties input,
 .page-properties select,
@@ -25,6 +111,7 @@
   border-radius: var(--radius-element);
   padding: 3px 6px;
   min-width: 0;
+  box-shadow: none;
 }
 .page-properties input:hover:not([readonly]),
 .page-properties :is(.properties-title, .properties-description):hover:not([readonly]),
@@ -59,7 +146,7 @@
   font-feature-settings: 'palt';
 }
 .page-properties .properties-description {
-  margin-block: 2px 14px;
+  margin-block: 0 4px;
   font-size: 15px;
   color: var(--ink-2);
 }
@@ -68,32 +155,32 @@
   color: var(--ink-3);
   font-weight: inherit;
 }
-.page-properties .properties-title[data-missing],
-.page-properties .properties-description[data-missing] {
-  border-bottom-color: var(--warn-ink);
-  border-radius: 0;
+.page-properties :is(.properties-title, .properties-description)[data-missing]::placeholder {
+  color: var(--warn-ink);
 }
 .properties-rows {
   margin: 0;
-  padding: 6px 0 10px;
-  border-top: 1px solid var(--rule);
-  border-bottom: 1px solid var(--rule);
+  padding: 0;
 }
 .properties-row {
   display: grid;
-  grid-template-columns: 132px minmax(0, 1fr) 24px;
+  grid-template-columns: minmax(60px, 132px) minmax(50%, 1fr) 24px;
   align-items: center;
   gap: 8px;
-  min-height: 32px;
+  min-height: 30px;
   font-size: 13.5px;
 }
 .properties-row dt {
-  color: var(--ink-3);
+  color: var(--ink-2);
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
   white-space: nowrap;
+}
+.properties-row dt > .ui-icon {
+  flex: none;
+  color: var(--ink-3);
 }
 /* A long key ends in an ellipsis; its whole name is in the title. */
 .properties-key {
@@ -109,6 +196,10 @@
 .properties-row dd > select {
   width: 100%;
   margin-left: -7px;
+}
+/* A value reads as its words; the ground under the pointer says it can be chosen. */
+.page-properties .properties-row dd > select {
+  appearance: none;
 }
 .properties-row[data-missing] dd > input,
 .properties-row[data-missing] dd > select {
@@ -208,6 +299,7 @@
   border-radius: var(--radius-inner);
   padding: 0 4px;
   line-height: 1.4;
+  box-shadow: none;
 }
 .properties-chip button:not(:where(.astryx-button)):hover,
 .properties-remove:hover {
@@ -225,59 +317,47 @@
   flex: 1;
   min-width: 90px;
 }
+/* It stands in the room under the head, where its hidden ＋ moves nothing. */
 .properties-actions {
+  min-height: 24px;
+  margin-bottom: -24px;
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 0 0;
+  margin-left: -6px;
   font-size: 12.5px;
 }
-.page-properties .properties-actions select,
-.page-properties .properties-toggle,
-.page-properties .properties-add-first {
-  color: var(--ink-3);
-  background: transparent;
+.page-properties .properties-toggle {
+  margin-left: auto;
+  padding: 3px 6px;
   border: 0;
   border-radius: var(--radius-element);
-  padding: 3px 6px;
-  cursor: pointer;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-3);
   font: inherit;
+  cursor: pointer;
 }
-.properties-toggle {
-  margin-left: auto;
-}
-.page-properties .properties-actions select:hover,
 .page-properties .properties-toggle:hover,
-.page-properties .properties-add-first:hover {
+.page-properties .properties-add-first:hover,
+.page-properties select.properties-add:hover {
   color: var(--ink);
   background: var(--stage-2);
 }
 .page-properties.empty {
   padding: 24px calc(48px + var(--page-gutter)) 0;
 }
-.page-properties .properties-add-first {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: -6px;
-  padding: 2px 6px;
-  font-size: 12.5px;
-  box-shadow: none;
-  color: var(--ink-2);
-  transition:
-    background-color 120ms ease,
-    color 120ms ease;
-}
 /* The disclosure that folds the properties under the title. */
 .page-properties .properties-fold {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin: 0 0 4px -7px;
+  margin: 0 0 0 -7px;
   padding: 2px 7px 2px 4px;
   border: 0;
   border-radius: var(--radius-element);
   background: transparent;
+  box-shadow: none;
   color: var(--ink-3);
   font: inherit;
   font-size: 12.5px;
@@ -316,7 +396,7 @@
 }
 @media (max-width: 720px) {
   .page-properties {
-    padding: 24px 20px 8px;
+    padding: 24px 20px;
   }
   .properties-row {
     grid-template-columns: 96px minmax(0, 1fr) 24px;

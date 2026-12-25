@@ -26,6 +26,7 @@ import {
 } from '../src/agents/conversations';
 import { DeviceIdentity } from '../src/host/device';
 import type { StartRun } from '../src/domain/types';
+import { isDamaged } from '../src/domain/conversation';
 
 const posix = process.platform !== 'win32';
 
@@ -125,6 +126,9 @@ test('Events are appended, a streamed reply keeps one id across writes, and deta
   const runId = randomUUID();
   const eventId = randomUUID();
   await store.begin(id, placement, { runId, eventId }, input('最初の指示'));
+  // What the run was asked is kept, for a board drawn after a restart.
+  const [summary] = await store.list(owner.id);
+  assert.equal(!('damaged' in summary) && summary.request, '最初の指示');
   const path_ = file(id);
   const first = afterHeader(await readFile(path_, 'utf8'));
   const reply = randomUUID();
@@ -385,6 +389,51 @@ test('A claimed run is never sent again after an interruption, and its message c
     ],
   );
   await assert.rejects(stat(state), 'nothing is left to recover or send');
+});
+
+test('The list tells a failed last run and a closed conversation after a restart, until its next run (ADR 106)', async (t) => {
+  const { dataDir, open, store, owner, placement, input } = await fixture(t);
+  const older = randomUUID();
+  const id = randomUUID();
+  const run = async (
+    of: ConversationStore,
+    conversationId: string,
+    outcome: 'completed' | 'failed',
+  ) => {
+    const runId = randomUUID();
+    await of.begin(conversationId, placement, { runId, eventId: randomUUID() }, input('go'));
+    if (outcome === 'failed') of.event(conversationId, { runId, type: 'error', text: ' locked ' });
+    await of.finish(conversationId, { runId, type: 'done', text: '', outcome });
+  };
+  const rowOf = async (of: ConversationStore) => {
+    const row = (await of.list(owner.id)).find((item) => item.id === id);
+    assert.ok(row && !isDamaged(row));
+    return [row.failed, row.closed];
+  };
+  await run(store, older, 'completed');
+  await run(store, id, 'failed');
+  assert.deepEqual(await rowOf(open()), [{ error: 'locked' }, undefined]);
+  // What failed before this device began to tell of failures is not brought up.
+  const since = path.join(dataDir, 'conversation-state', 'failures-since');
+  const began = await readFile(since, 'utf8');
+  await writeFile(since, new Date(Date.now() + 60_000).toISOString());
+  assert.deepEqual(await rowOf(open()), [undefined, undefined]);
+  await writeFile(since, began);
+
+  await store.setClosed(id, true);
+  const restarted = open();
+  assert.deepEqual(await rowOf(restarted), [{ error: 'locked' }, true]);
+  // A column does not come back to it by itself.
+  assert.equal(await restarted.current(owner.id, 'antigravity'), older);
+  assert.equal(await restarted.latest(owner.id, 'antigravity'), id);
+
+  await run(restarted, id, 'completed');
+  assert.deepEqual(await rowOf(restarted), [undefined, undefined]);
+  assert.deepEqual(await rowOf(open()), [undefined, undefined]);
+  // Sent another instruction while closed, it is open again.
+  await restarted.setClosed(id, true);
+  await restarted.enqueue(id, placement, input('later'));
+  assert.deepEqual(await rowOf(open()), [undefined, undefined]);
 });
 
 test('Queue count and byte limits refuse additions without dropping accepted instructions', async (t) => {

@@ -564,3 +564,15 @@ body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* A page's emoji where its file's mark would stand (ADR 104). */
+.page-mark {
+  display: inline-block;
+  flex: none;
+  font-family: var(--font-emoji);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1.15;
+  text-align: center;
+}

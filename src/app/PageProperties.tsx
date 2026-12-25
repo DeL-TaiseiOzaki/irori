@@ -1,6 +1,17 @@
-import { useId, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import { t } from '../domain/i18n';
 import { errorText } from './ErrorMessage';
+import { mergeTexts } from '../domain/merge-text';
 import {
   isEmptyValue,
   localTimestamp,
@@ -19,9 +30,11 @@ import { shortWhen } from './display';
 import { linkTo } from '../domain/note-links';
 import { useChoice } from './useChoice';
 import { choosePropertiesFolded, currentPropertiesFolded } from './device-settings';
-import { Icon } from './Icon';
+import { Icon, type IconName } from './Icon';
 import { useResource } from './useResource';
 import { usePropertyResult } from './property-result';
+import { PageIcon } from './PageIcon';
+import { pageIcon, withIcon } from '../domain/page-icon';
 import type { SearchShown, SearchTarget } from '../editor/search-navigation';
 import './page-properties.css';
 
@@ -48,6 +61,26 @@ function label(key: string) {
 }
 
 type Kind = PropertyDefinition['kind'] | 'yaml';
+
+/** What stands before a property's name, by what its value is. */
+const kindIcons: Record<string, IconName> = {
+  type: 'shapes',
+  text: 'words',
+  select: 'choice',
+  'multi-select': 'list',
+  datetime: 'calendar',
+  'actor-time': 'clock',
+  'actor-time-list': 'checkCircle',
+  link: 'link',
+  sources: 'book',
+  relations: 'graph',
+  yaml: 'code',
+};
+
+export interface PropertiesHandle {
+  /** Shows the YAML itself, with the keyboard in it. */
+  editYaml(): void;
+}
 
 /** The kind a key is shown as: declared, or read from its value. */
 function kindOf(
@@ -126,12 +159,69 @@ function Stamp({ value }: { value: Stamped }) {
   );
 }
 
+/** Puts `text` into the field where it differs: the cursor stays by the words it was at. */
+function bringTo(field: HTMLTextAreaElement, text: string) {
+  const old = field.value;
+  if (old === text) return;
+  const least = Math.min(old.length, text.length);
+  let start = 0;
+  while (start < least && old[start] === text[start]) start++;
+  let end = 0;
+  while (end < least - start && old.at(-1 - end) === text.at(-1 - end)) end++;
+  field.setRangeText(text.slice(start, text.length - end), start, old.length - end, 'preserve');
+}
+
+/**
+ * The frontmatter as its text. What a save or another program puts into it meanwhile joins
+ * what is written here, once an input method has ended what it holds open.
+ */
+function RawProperties({
+  yaml,
+  readOnly,
+  onChange,
+}: {
+  yaml: string;
+  readOnly: boolean;
+  onChange: (yaml: string) => void;
+}) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  const [first] = useState(yaml);
+  /** What was there when the input method began. */
+  const began = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    if (began.current === undefined) bringTo(field.current!, yaml);
+  }, [yaml]);
+  const write = () => {
+    const mine = field.current!.value;
+    const base = began.current ?? yaml;
+    began.current = undefined;
+    const both = mergeTexts(`${base}\n`, `${mine}\n`, `${yaml}\n`)?.slice(0, -1) ?? mine;
+    bringTo(field.current!, both);
+    onChange(both);
+  };
+  return (
+    <textarea
+      ref={field}
+      className="properties-raw"
+      aria-label={t('frontmatter（YAML）', 'Frontmatter (YAML)')}
+      spellCheck={false}
+      readOnly={readOnly}
+      defaultValue={first}
+      rows={Math.min(24, Math.max(4, yaml.split('\n').length + 1))}
+      onCompositionStart={() => (began.current = yaml)}
+      onCompositionEnd={write}
+      onChange={() => began.current === undefined && write()}
+    />
+  );
+}
+
 /**
  * A knowledge page's properties, shown above its body instead of the literal
  * YAML block (ADR 015). The frontmatter stays the storage: every change is one
  * value rewritten in place, and the raw YAML is one toggle away.
  */
 export function PageProperties({
+  handle,
   yaml,
   declared,
   readOnly,
@@ -143,6 +233,7 @@ export function PageProperties({
   onSearchResult,
   onJumpLeft,
 }: {
+  handle?: Ref<PropertiesHandle>;
   /** The YAML between the delimiters; undefined when the page has no frontmatter. */
   yaml: string | undefined;
   declared: Declared | null | undefined;
@@ -151,7 +242,8 @@ export function PageProperties({
   /** The knowledge base and the page's path in it, for picking a relation's target. */
   scopeId?: string;
   path?: string;
-  onChange: (yaml: string) => void;
+  /** Undefined takes the frontmatter away, once nothing is left of it. */
+  onChange: (yaml: string | undefined) => void;
   /** A search result in the YAML, by its line there. */
   searchTarget?: SearchTarget;
   onSearchResult?: (shown: SearchShown | undefined) => void;
@@ -173,11 +265,52 @@ export function PageProperties({
     setProblem(errorText(error)),
   );
   const [problem, setProblem] = useState('');
-  const [adding, setAdding] = useState('');
   const [customName, setCustomName] = useState<string | undefined>();
   const declaration = declared?.declaration ?? null;
   const parsed = useMemo(() => parseProperties(yaml), [yaml]);
   const values = parsed.values;
+  const icon = pageIcon(values.icon);
+  // Other words in the key are the person's own: they show as a row, and no icon goes over them.
+  const iconable = !parsed.error && (!!icon || isEmptyValue(values.icon));
+  /** The page's icon, and beside it what else is offered above the title. */
+  const head = (offer: ReactNode) =>
+    iconable ? (
+      <PageIcon
+        icon={icon}
+        readOnly={readOnly}
+        onChange={(next) => {
+          try {
+            const changed = withIcon(yaml ?? '', next);
+            setProblem('');
+            onChange(changed.trim() ? changed : undefined);
+          } catch (error) {
+            setProblem(errorText(error));
+          }
+        }}
+      >
+        {offer}
+      </PageIcon>
+    ) : (
+      offer && (
+        <div className="page-icon none">
+          <span className="page-icon-slot">{offer}</span>
+        </div>
+      )
+    );
+  useImperativeHandle(
+    handle,
+    () => ({
+      editYaml: () => {
+        setOpened(true);
+        setRaw(true);
+        // Once it is drawn, and the menu that asked for it has let the focus go.
+        setTimeout(() =>
+          section.current?.querySelector<HTMLTextAreaElement>('.properties-raw')?.focus(),
+        );
+      },
+    }),
+    [section],
+  );
 
   function set(path: string[], value: YamlValue | undefined) {
     try {
@@ -203,31 +336,35 @@ export function PageProperties({
   if (yaml === undefined)
     return (
       <section className="page-properties empty" aria-label={t('プロパティ', 'Properties')}>
-        {declared?.problem && <p className="properties-hint">{declared.problem}</p>}
-        {!readOnly && (
-          <button
-            type="button"
-            className="properties-add-first"
-            onClick={() => {
-              let next = '';
-              const title = fileName.replace(/\.md$/i, '');
-              const keys = declaration ? requiredKeys(declaration, undefined) : ['title'];
-              for (const key of keys) {
-                if (declaration?.properties[key]?.auto === 'last-change') continue;
-                next = setProperty(
-                  next,
-                  [key],
-                  key === 'title'
-                    ? title
-                    : emptyOf(kindOf(declaration?.properties[key], undefined, key)),
-                );
-              }
-              onChange(tidyYaml(next));
-            }}
-          >
-            {t('＋ プロパティを追加', '+ Add properties')}
-          </button>
+        {head(
+          !readOnly && (
+            <button
+              type="button"
+              className="properties-add-first"
+              aria-label={t('プロパティを追加', 'Add a property')}
+              onClick={() => {
+                let next = '';
+                const title = fileName.replace(/\.md$/i, '');
+                const keys = declaration ? requiredKeys(declaration, undefined) : ['title'];
+                for (const key of keys) {
+                  if (declaration?.properties[key]?.auto === 'last-change') continue;
+                  next = setProperty(
+                    next,
+                    [key],
+                    key === 'title'
+                      ? title
+                      : emptyOf(kindOf(declaration?.properties[key], undefined, key)),
+                  );
+                }
+                onChange(tidyYaml(next));
+              }}
+            >
+              <Icon name="plus" size={14} />
+              {t('プロパティ', 'Property')}
+            </button>
+          ),
         )}
+        {declared?.problem && <p className="properties-hint">{declared.problem}</p>}
       </section>
     );
 
@@ -243,15 +380,74 @@ export function PageProperties({
       ...required,
     ]),
   ]
-    .filter((key) => !heading.has(key))
+    .filter((key) => !heading.has(key) && !(key === 'icon' && iconable))
     .sort((a, b) => (a === 'type' ? -1 : b === 'type' ? 1 : 0));
   const addable = Object.keys(definitions).filter(
-    (key) => !(key in values) && !required.has(key) && !heading.has(key),
+    (key) => !(key in values) && !required.has(key) && !heading.has(key) && key !== 'icon',
   );
   const auto = Object.entries(definitions).filter(([, item]) => item.auto === 'last-change');
   const titled = 'title' in values || 'title' in definitions || required.has('title');
   const described =
     'description' in values || 'description' in definitions || required.has('description');
+  // A page with nothing but its title and description shows no properties at all.
+  const bare = !showRaw && rowKeys.length === 0;
+  const add = (key: string) => {
+    setOpened(true);
+    set([key], emptyOf(kindOf(definitions[key], undefined, key)));
+  };
+  const adder = !readOnly && !showRaw && (
+    <select
+      className="properties-add"
+      aria-label={t('プロパティを追加', 'Add a property')}
+      value=""
+      onChange={(event) => {
+        const key = event.target.value;
+        if (key === '\u0000other') setCustomName('');
+        else if (key) add(key);
+      }}
+    >
+      <option value="">{t('＋ プロパティ', '+ Property')}</option>
+      {addable.map((key) => (
+        <option key={key} value={key}>
+          {label(key)}
+        </option>
+      ))}
+      <option value={'\u0000other'}>{t('その他の名前…', 'Another name…')}</option>
+    </select>
+  );
+  const addNamed = () => {
+    const name = customName!.trim();
+    if (name && !(name in values)) add(name);
+    setCustomName(undefined);
+  };
+  const custom = !readOnly && !showRaw && customName !== undefined && (
+    <span className="properties-custom">
+      <input
+        type="text"
+        autoFocus
+        aria-label={t('プロパティ名', 'Property name')}
+        placeholder={t('プロパティ名', 'Property name')}
+        value={customName}
+        onChange={(event) => setCustomName(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            addNamed();
+          } else if (event.key === 'Escape') {
+            event.preventDefault();
+            setCustomName(undefined);
+          }
+        }}
+      />
+      <button type="button" onClick={addNamed}>
+        {t('追加', 'Add')}
+      </button>
+      <button type="button" onClick={() => setCustomName(undefined)}>
+        {t('戻る', 'Cancel')}
+      </button>
+    </span>
+  );
 
   return (
     <section
@@ -260,6 +456,7 @@ export function PageProperties({
       className="page-properties"
       aria-label={t('プロパティ', 'Properties')}
     >
+      {head(bare && adder)}
       {declared?.problem && <p className="properties-hint">{declared.problem}</p>}
       {auto.length > 0 && !declared?.actor && !readOnly && (
         <p className="properties-hint">
@@ -305,31 +502,27 @@ export function PageProperties({
           )}
         </>
       )}
-      <button
-        type="button"
-        className="properties-fold"
-        aria-expanded={!shut}
-        onClick={() => {
-          setOpened(false);
-          setFolded(!shut);
-        }}
-      >
-        <Icon name={shut ? 'chevron' : 'chevronDown'} size={12} />
-        {t('プロパティ', 'Properties')}
-        {shut && rowKeys.length > 0 && <span className="properties-count">{rowKeys.length}</span>}
-      </button>
-      {!shut && (
+      {bare ? (
+        custom && <div className="properties-actions">{custom}</div>
+      ) : (
+        <button
+          type="button"
+          className="properties-fold"
+          aria-expanded={!shut}
+          onClick={() => {
+            setOpened(false);
+            setFolded(!shut);
+          }}
+        >
+          <Icon name={shut ? 'chevron' : 'chevronDown'} size={12} />
+          {t('プロパティ', 'Properties')}
+          {shut && rowKeys.length > 0 && <span className="properties-count">{rowKeys.length}</span>}
+        </button>
+      )}
+      {!bare && !shut && (
         <>
           {showRaw ? (
-            <textarea
-              className="properties-raw"
-              aria-label={t('frontmatter（YAML）', 'Frontmatter (YAML)')}
-              spellCheck={false}
-              readOnly={readOnly}
-              value={yaml}
-              rows={Math.min(24, Math.max(4, yaml.split('\n').length + 1))}
-              onChange={(event) => onChange(event.target.value)}
-            />
+            <RawProperties yaml={yaml} readOnly={readOnly} onChange={onChange} />
           ) : (
             <dl className="properties-rows">
               {rowKeys.map((key) => {
@@ -346,6 +539,10 @@ export function PageProperties({
                     data-missing={missing || undefined}
                   >
                     <dt>
+                      <Icon
+                        name={key === 'tags' ? 'tag' : (kindIcons[kind] ?? 'words')}
+                        size={14}
+                      />
                       <span className="properties-key" title={key}>
                         {label(key)}
                       </span>
@@ -396,70 +593,11 @@ export function PageProperties({
             </dl>
           )}
           <div className="properties-actions">
-            {!readOnly && !showRaw && (
-              <select
-                aria-label={t('プロパティを追加', 'Add a property')}
-                value={adding}
-                onChange={(event) => {
-                  const key = event.target.value;
-                  setAdding('');
-                  if (key === '\u0000other') {
-                    setCustomName('');
-                  } else if (key) set([key], emptyOf(kindOf(definitions[key], undefined, key)));
-                }}
-              >
-                <option value="">{t('＋ プロパティを追加', '+ Add a property')}</option>
-                {addable.map((key) => (
-                  <option key={key} value={key}>
-                    {label(key)}
-                  </option>
-                ))}
-                <option value={'\u0000other'}>{t('その他の名前…', 'Another name…')}</option>
-              </select>
-            )}
-            {!readOnly && !showRaw && customName !== undefined && (
-              <span className="properties-custom">
-                <input
-                  type="text"
-                  autoFocus
-                  aria-label={t('プロパティ名', 'Property name')}
-                  placeholder={t('プロパティ名', 'Property name')}
-                  value={customName}
-                  onChange={(event) => setCustomName(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault();
-                      const name = customName.trim();
-                      if (name && !(name in values))
-                        set([name], emptyOf(kindOf(definitions[name], undefined, name)));
-                      setCustomName(undefined);
-                    } else if (event.key === 'Escape') {
-                      event.preventDefault();
-                      setCustomName(undefined);
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    const name = customName.trim();
-                    if (name && !(name in values))
-                      set([name], emptyOf(kindOf(definitions[name], undefined, name)));
-                    setCustomName(undefined);
-                  }}
-                >
-                  {t('追加', 'Add')}
-                </button>
-                <button type="button" onClick={() => setCustomName(undefined)}>
-                  {t('戻る', 'Cancel')}
-                </button>
-              </span>
-            )}
-            {!parsed.error && (
-              <button type="button" className="properties-toggle" onClick={() => setRaw(!raw)}>
-                {raw
-                  ? t('プロパティで編集', 'Edit as properties')
-                  : t('YAML で編集', 'Edit as YAML')}
+            {adder}
+            {custom}
+            {showRaw && !parsed.error && (
+              <button type="button" className="properties-toggle" onClick={() => setRaw(false)}>
+                {t('プロパティで編集', 'Edit as properties')}
               </button>
             )}
           </div>

@@ -9,9 +9,10 @@ import {
   notesDeclarationFile,
   type NotesDeclaration,
 } from '../domain/notes';
-import type { Space, VaultSettingsChange } from '../domain/types';
-import type { FieldCheck } from './FieldProblem';
+import type { Space } from '../domain/types';
+import { useFieldProblems } from './FieldProblem';
 import { useResource } from './useResource';
+import { useTypedFields, type VaultApply } from './VaultApply';
 
 const host = window.irori;
 
@@ -22,7 +23,10 @@ export const vaultNoteLabels = {
   template: ['テンプレート（任意）', 'Template (optional)'],
 } as const;
 
-export type NoteField = keyof ReturnType<typeof noteFieldProblems>;
+type NoteField = keyof ReturnType<typeof noteFieldProblems>;
+type TextField = 'directory' | 'pattern' | 'template';
+/** What a text field's value is called among the problems. */
+const problemOf = { directory: 'directory', pattern: 'daily', template: 'template' } as const;
 
 interface Draft {
   directory: string;
@@ -31,125 +35,213 @@ interface Draft {
   template: string;
 }
 
-/** A vault setting, kept with its files. Cancelling the sheet discards the draft. */
-export function useVaultNotes(space: Space, enabled: boolean) {
-  const visible = enabled && hasLayer(space, 'Knowledge_Base');
-  const read = useResource(() => host.notesDeclaration(space.scopeId), [space.scopeId], {
-    enabled: hasLayer(space, 'Knowledge_Base'),
-  });
-  const [edited, setEdited] = useState<Draft>();
-  const stored = read.data?.fields;
-  const initial: Draft = {
+/** What the sheet shows of a declaration, and of a vault that has none. */
+function draftOf(space: Space, stored: NotesDeclaration | null | undefined): Draft {
+  return {
     directory: stored?.newNoteDirectory ?? '',
     enabled: !!stored?.daily,
     pattern: stored?.daily?.path ?? inFolder(knowledgeFolder(space), 'Daily/{{date}}.md'),
     template: stored?.daily?.template ?? '',
   };
-  const draft = edited ?? initial;
-  const dirty =
-    visible &&
-    (draft.enabled !== initial.enabled ||
-      draft.directory !== initial.directory ||
-      (draft.enabled &&
-        (draft.pattern !== initial.pattern || draft.template !== initial.template)));
-  const fields: NotesDeclaration = {
-    schemaVersion: 1,
-    newNoteDirectory: draft.directory || undefined,
-    daily: draft.enabled
-      ? { path: draft.pattern, template: draft.template || undefined }
-      : undefined,
+}
+const declarationOf = (draft: Draft): NotesDeclaration => ({
+  schemaVersion: 1,
+  newNoteDirectory: draft.directory || undefined,
+  daily: draft.enabled ? { path: draft.pattern, template: draft.template || undefined } : undefined,
+});
+
+/** Where the vault's new and daily notes go, kept with its files. */
+export function VaultNotes({
+  space,
+  enabled,
+  apply,
+}: {
+  space: Space;
+  enabled: boolean;
+  apply: VaultApply;
+}) {
+  const visible = enabled && hasLayer(space, 'Knowledge_Base');
+  const read = useResource(() => host.notesDeclaration(space.scopeId), [space.scopeId], {
+    enabled: hasLayer(space, 'Knowledge_Base'),
+  });
+  // What was last saved from here stands over what was read at the start.
+  const [saved, setSaved] = useState<NotesDeclaration>();
+  const stored = saved ?? read.data?.fields;
+  const text = useTypedFields();
+  // The daily notes' places as they were when turned off here: turned on again, they are back.
+  const [off, setOff] = useState<Pick<Draft, 'pattern' | 'template'>>();
+  const held = (declaration: NotesDeclaration | null | undefined) => ({
+    ...draftOf(space, declaration),
+    ...(!declaration?.daily && off),
+  });
+  const kept = held(stored);
+  const [asked, setAsked] = useState<boolean>();
+  const draft: Draft = {
+    directory: text.value('directory', kept.directory),
+    enabled: asked ?? kept.enabled,
+    pattern: text.value('pattern', kept.pattern),
+    template: text.value('template', kept.template),
   };
-  const problems = noteFieldProblems(space, dirty || !stored ? fields : stored);
-  const change: VaultSettingsChange['notes'] = dirty
-    ? { fields, expected: read.data?.hash ?? null }
-    : undefined;
-  return {
-    problems,
-    /** What the sheet saves with the rest, when the person changed it. */
-    change,
-    /** Whether the declaration is read: a value it holds wrong is said from the start. */
-    read: !!read.data,
-    section: (check: (field: NoteField) => FieldCheck) =>
-      visible && (
-        <section
-          data-part="notes"
-          tabIndex={-1}
-          className="brain-sheet-work brain-sheet-notes"
-          aria-label={t('ノート', 'Notes')}
-        >
-          <div className="brain-sheet-row">
-            <h3>{t('ノート', 'Notes')}</h3>
-            <span className="brain-sheet-path mono">
-              <bdi dir="ltr">{notesDeclarationFile}</bdi>
+  const fields = declarationOf(draft);
+  const problems = noteFieldProblems(space, fields);
+  const checks = useFieldProblems<NoteField>(problems, {
+    // What the file holds wrong is said from the start.
+    opened: read.data
+      ? (Object.keys(noteFieldProblems(space, read.data.fields ?? fields)) as NoteField[])
+      : undefined,
+  });
+
+  /**
+   * `patch` and whatever else is typed on `base`; another field's typed value that is wrong
+   * is left as `base` has it, so that it keeps nothing else from being saved.
+   */
+  function merged(base: Draft, patch: Partial<Draft>) {
+    const next = {
+      ...base,
+      ...text.typed,
+      // Turned on while something kept it from being saved: it is still asked for.
+      ...(asked !== undefined && { enabled: asked }),
+      ...patch,
+    };
+    const wrong = noteFieldProblems(space, declarationOf(next));
+    for (const name of Object.keys(problemOf) as TextField[])
+      if (wrong[problemOf[name]] && !(name in patch)) next[name] = base[name];
+    return next;
+  }
+
+  /**
+   * Saves `patch` on the declaration as its file holds it now, with whatever else is typed:
+   * two values that are wrong are put right one after the other.
+   */
+  function save(row: string, patch: Partial<Draft>) {
+    const wrong = noteFieldProblems(space, declarationOf(merged(kept, patch)));
+    const stops = (Object.keys(wrong) as NoteField[]).filter((field) => wrong[field]);
+    if (stops.length) {
+      // What keeps it from being saved is said at its own field.
+      stops.forEach(checks.chosen);
+      return false;
+    }
+    return apply.run(row, async () => {
+      const now = await host.notesDeclaration(space.scopeId);
+      const written = declarationOf(merged(held(now?.fields), patch));
+      const result = await host.saveVaultSettings(space.scopeId, {
+        notes: { fields: written, expected: now?.hash ?? null },
+      });
+      if ('refused' in result) {
+        // With the sheet closed there is no field to say it at.
+        if (apply.closed()) throw Error(result.refused);
+        checks.refuse('template', result.refused, { focus: false });
+        return false;
+      }
+      setSaved(written);
+      setAsked(undefined);
+      return true;
+    });
+  }
+  const field = (name: TextField, check: NoteField) =>
+    text.field(name, {
+      kept: kept[name],
+      check: checks.check(check),
+      enter: () => void checks.pass({ [check]: problems[check] }),
+      commit: (value) => save(name, { [name]: value }),
+      back: () => checks.changed(check),
+    });
+  const tick = (row: string) => <span className="saved-slot">{apply.mark(row)}</span>;
+  const note = (row: string, check: NoteField) => (
+    <>
+      {checks.check(check).note}
+      {apply.problem(row)}
+    </>
+  );
+  if (!visible) return null;
+  return (
+    <section
+      data-part="notes"
+      tabIndex={-1}
+      className="brain-sheet-work brain-sheet-notes"
+      aria-label={t('ノート', 'Notes')}
+    >
+      <div className="brain-sheet-row">
+        <h3>{t('ノート', 'Notes')}</h3>
+        <span className="brain-sheet-path mono">
+          <bdi dir="ltr">{notesDeclarationFile}</bdi>
+        </span>
+      </div>
+      {read.error ? (
+        <small role="alert">
+          {notesDeclarationFile} — {read.error}
+        </small>
+      ) : read.loading ? (
+        <small>{t('読み込み中…', 'Loading…')}</small>
+      ) : (
+        <>
+          <label className="note-location">
+            <span>
+              {t(...vaultNoteLabels.directory)}
+              {tick('directory')}
             </span>
-          </div>
-          {read.error ? (
-            <small role="alert">
-              {notesDeclarationFile} — {read.error}
-            </small>
-          ) : read.loading ? (
-            <small>{t('読み込み中…', 'Loading…')}</small>
-          ) : (
+            <input
+              aria-label={t(...vaultNoteLabels.directory)}
+              maxLength={4096}
+              placeholder={defaultNoteDirectoryOf(space)}
+              spellCheck={false}
+              {...field('directory', 'directory')}
+            />
+          </label>
+          {note('directory', 'directory')}
+          <span className="brain-sheet-check">
+            <CheckboxInput
+              label={t(...vaultNoteLabels.enabled)}
+              value={draft.enabled}
+              onChange={(value) => {
+                if (!value) setOff({ pattern: draft.pattern, template: draft.template });
+                // One that cannot be saved yet still shows its fields, to be put right.
+                setAsked(value);
+                void save('daily-notes', { enabled: value });
+              }}
+            />
+            {tick('daily-notes')}
+          </span>
+          {apply.problem('daily-notes')}
+          {draft.enabled && (
             <>
-              <small>
-                {t(
-                  'vault 内で共有します。vault のルートからのパスを指定してください。',
-                  'Shared with the vault. Use paths from its root.',
-                )}
-              </small>
               <label className="note-location">
-                {t(...vaultNoteLabels.directory)}
+                <span>
+                  {t(...vaultNoteLabels.pattern)}
+                  {tick('pattern')}
+                </span>
                 <input
-                  value={draft.directory}
+                  aria-label={t(...vaultNoteLabels.pattern)}
                   maxLength={4096}
-                  placeholder={defaultNoteDirectoryOf(space)}
                   spellCheck={false}
-                  onChange={(event) => setEdited({ ...draft, directory: event.target.value })}
-                  {...check('directory').attributes}
+                  {...field('pattern', 'daily')}
                 />
               </label>
-              {check('directory').note}
-              <CheckboxInput
-                label={t(...vaultNoteLabels.enabled)}
-                value={draft.enabled}
-                onChange={(value) => setEdited({ ...draft, enabled: value })}
-              />
-              {draft.enabled && (
-                <>
-                  <label className="note-location">
-                    {t(...vaultNoteLabels.pattern)}
-                    <input
-                      value={draft.pattern}
-                      maxLength={4096}
-                      spellCheck={false}
-                      onChange={(event) => setEdited({ ...draft, pattern: event.target.value })}
-                      {...check('daily').attributes}
-                    />
-                  </label>
-                  {check('daily').note}
-                  {!problems.daily && (
-                    <small aria-live="polite">
-                      {t('今日の保存先', 'Today’s path')}{' '}
-                      <bdi className="mono">{dailyNotePath(fields, new Date())}</bdi>
-                    </small>
-                  )}
-                  <label className="note-location">
-                    {t(...vaultNoteLabels.template)}
-                    <input
-                      value={draft.template}
-                      maxLength={4096}
-                      placeholder=".irori/templates/daily.md"
-                      spellCheck={false}
-                      onChange={(event) => setEdited({ ...draft, template: event.target.value })}
-                      {...check('template').attributes}
-                    />
-                  </label>
-                  {check('template').note}
-                </>
+              {note('pattern', 'daily')}
+              {!problems.daily && (
+                <small aria-live="polite">
+                  {t('今日の保存先', 'Today’s path')}{' '}
+                  <bdi className="mono">{dailyNotePath(fields, new Date())}</bdi>
+                </small>
               )}
+              <label className="note-location">
+                <span>
+                  {t(...vaultNoteLabels.template)}
+                  {tick('template')}
+                </span>
+                <input
+                  aria-label={t(...vaultNoteLabels.template)}
+                  maxLength={4096}
+                  placeholder=".irori/templates/daily.md"
+                  spellCheck={false}
+                  {...field('template', 'template')}
+                />
+              </label>
+              {note('template', 'template')}
             </>
           )}
-        </section>
-      ),
-  };
+        </>
+      )}
+    </section>
+  );
 }

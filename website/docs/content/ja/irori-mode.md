@@ -31,6 +31,8 @@ irori agent と、irori agent が vault agent に任せた仕事は、常に [**
 
 irori agent の CLI とモデルを選び、専用の [Schema](schema.md) を編集できます。
 
+vault agent をオンにしていると、エージェントの列を **vault agent** に切り替えて、選んだ vault に直接指示を送れます。送るたびに新しい会話が始まります。続きを頼むときは、その vault のカードから会話を開きます。
+
 [会話と履歴](conversations.md)で仕事ごとに会話を分けられます。[設定](settings.md#section-3)の **画面に出すもの** で **列を追加** をオンにすると、会話ヘッダーの追加ボタンで別の会話を並べて進められます（4列まで）。会話と列はワークスペースごとに分かれます。決まった手順を動かす場合は、左のレールの irori mode の下にある **ルーティン** を開いて[実行](routines.md)します。
 
 ## vault の準備と引っ越し

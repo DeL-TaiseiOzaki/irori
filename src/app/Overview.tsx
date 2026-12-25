@@ -16,7 +16,7 @@ import {
   usePanelRef,
 } from 'react-resizable-panels';
 import type { overviewViews } from '../domain/workspace-tabs';
-import { agentWord, hasLayer, knowledgeFolder } from '../domain/layers';
+import { hasLayer, knowledgeFolder } from '../domain/layers';
 import type { AgentAccess, AgentId, Entry, Space, WorkspaceProfile } from '../domain/types';
 import { agentNames } from '../domain/types';
 import { conversationAccess } from '../domain/agent-access';
@@ -32,6 +32,7 @@ import {
 import { linePath, mapLine, placeLabels, type LabelPlace } from '../domain/overview-map';
 import { t } from '../domain/i18n';
 import { clipEnd } from '../domain/clip-text';
+import { plainLine } from '../domain/search';
 import { promptLimit, type QueuedMessage } from '../domain/conversation';
 import { AgentRequest } from './AgentLog';
 import { stepView } from '../domain/agent-steps';
@@ -46,13 +47,13 @@ import { Icon } from './Icon';
 import { Button, IconButton, Segmented } from './controls';
 import { sendOnEnter } from './display';
 import { runStateWords, type RunState } from '../domain/run-state';
-import type { OwnerState, StateMark } from '../domain/session-board';
-import { AccessWords, MessageQueue } from './MessageQueue';
-import { useQueueHeld, type BoardStore } from './useSessionBoard';
+import { boardCards, type OwnerState, type StateMark } from '../domain/session-board';
+import { AccessWords } from './MessageQueue';
+import { useConversationStates, type BoardStore } from './useSessionBoard';
 import { useAction } from './useAction';
 import { useDraft } from './useDraft';
 import { usePromptPaste } from './usePromptPaste';
-import { composerDraft } from '../domain/drafts';
+import { newConversationDraft } from '../domain/drafts';
 import { shortcut } from './shortcuts';
 import { useResource } from './useResource';
 import { useHiddenFiles } from './useHiddenFiles';
@@ -179,8 +180,19 @@ function AiCard({
   // A step in the words the log gives it, whichever CLI or version reported it.
   const view = step?.type === 'tool' ? stepView(step) : undefined;
   const last = lastRun(ai);
+  const answer = last.answer?.split('\n').map(plainLine).join(' ').trim();
   const { busy, run } = useAction({ onError });
   const act = (action: () => Promise<void>) => void run(action);
+  // The conversation the card tells of, not another one the vault has on show.
+  const open = (
+    <Button
+      label={t('会話を開く', 'Open conversation')}
+      icon={<Icon name="agent" size={13} />}
+      onClick={() =>
+        ai.id ? onOpen(space, ai.id, ai.agent ?? agent) : onEnter(space, { ai: true })
+      }
+    />
+  );
   return (
     <section
       className={`ai-card ${stateOf(owner)}`}
@@ -198,7 +210,10 @@ function AiCard({
           {ai.error}
         </p>
       ) : request ? (
-        <AgentRequest key={request.requestId} event={request} ended={false} onError={onError} />
+        <>
+          <AgentRequest key={request.requestId} event={request} ended={false} onError={onError} />
+          <div className="ai-card-actions">{open}</div>
+        </>
       ) : ai.running ? (
         <>
           <p className="ai-card-line shimmer">
@@ -216,6 +231,7 @@ function AiCard({
               disabled={busy}
               onClick={() => act(() => onStop(space.scopeId, ai.id))}
             />
+            {open}
           </div>
         </>
       ) : ai.queued.length ? (
@@ -236,29 +252,24 @@ function AiCard({
               </li>
             ))}
           </ul>
-          {stateOf(owner) !== 'queued' && (
-            <div className="ai-card-actions">
+          <div className="ai-card-actions">
+            {stateOf(owner) !== 'queued' && (
               <Button
                 label={t('送信を再開', 'Resume sending')}
                 disabled={busy}
                 onClick={() => act(() => onResume(space.scopeId, ai.id!, ai.queued))}
               />
-            </div>
-          )}
+            )}
+            {open}
+          </div>
         </>
       ) : (
         <>
-          <p className="ai-card-line last">{last.request ? last.request : '—'}</p>
-          <div className="ai-card-actions">
-            <Button
-              label={agentWord(space)}
-              icon={<Icon name="agent" size={13} />}
-              // The conversation the card tells of, not another one the vault has on show.
-              onClick={() =>
-                ai.id ? onOpen(space, ai.id, ai.agent ?? agent) : onEnter(space, { ai: true })
-              }
-            />
-          </div>
+          {/* The answer of the latest run; before there is one, what was asked. */}
+          <p className="ai-card-line last" title={last.request}>
+            {answer || last.request || '—'}
+          </p>
+          <div className="ai-card-actions">{open}</div>
         </>
       )}
     </section>
@@ -725,77 +736,44 @@ function OverviewColumns({
 
 // The vault each workspace's composer sends to, for as long as the window is open (#893).
 const composerTargets = new Map<string, string>();
+// The conversation last sent to, or stopped, from each vault's card: the card tells of it
+// until its end was seen or another run began (ADR 106). `begun` once the board has shown it.
+const sentFrom = new Map<string, { id: string; at: number; begun?: boolean }>();
 
-/** The conversation a send to a vault enters: the one on show, else the host's pick of `agent`. */
-export interface SendTarget {
-  id?: string;
-  agent: AgentId;
-}
-/** `shown` are the instructions the composer showed as waiting in the conversation it enters. */
-type SendToVault = (
-  scopeId: string,
-  prompt: string,
-  shown: readonly QueuedMessage[],
-) => Promise<void>;
-type CancelQueued = (scopeId: string, conversationId: string, id: string) => Promise<void>;
+type SendToVault = (scopeId: string, message: string) => Promise<void>;
 
 /**
- * Sends one instruction to the chosen brain's vault agent, or queues it behind the run in
- * progress. Before that it shows what the conversation the send enters (`sendsTo`), whichever
- * one the vault's card tells of, makes of it: the CLI and access it runs with, whether it goes
- * now or waits, and the instructions that run before it.
+ * Sends one instruction to the chosen brain's vault agent, in a new conversation of that
+ * vault (ADR 106), and shows the CLI and access it runs with. A conversation already there
+ * is continued from its card, in its column.
  */
 function OverviewComposer({
   workspaceId,
   spaces,
   agentFor,
-  sendsTo,
-  sessions,
-  accessChoice,
   preferredAccess,
-  refresh,
   onSend,
-  onResume,
-  onCancelQueued,
 }: {
   workspaceId: string;
   spaces: Space[];
   agentFor: (scopeId: string) => AgentId;
-  sendsTo: (scopeId: string) => SendTarget;
-  sessions: BoardStore;
-  accessChoice: Record<string, AgentAccess>;
   preferredAccess: AgentAccess;
-  /** The Overview changed a queue: the conversation is read again. */
-  refresh: number;
   onSend: SendToVault;
-  onResume: Actions['onResume'];
-  onCancelQueued: CancelQueued;
 }) {
   const [target, setTarget] = useState(() => composerTargets.get(workspaceId));
   const { busy: sending, error, run } = useAction();
   const [sendingTo, setSendingTo] = useState<string>();
   const space = spaces.find((item) => item.scopeId === target) ?? spaces[0];
-  // The words wait as the draft of the vault agent's conversation they go to, the one
-  // its first column shows, so a switch of view, vault or mode keeps them (#893).
+  // The words wait as a draft of their own, so a switch of view, vault or mode keeps
+  // them (#893); a column's draft is for the conversation that column shows.
   const draft = useDraft(
-    space ? composerDraft(space.scopeId, agentFor(space.scopeId)) : null,
+    space ? newConversationDraft(space.scopeId, agentFor(space.scopeId)) : null,
     space?.root,
   );
   const text = draft.text;
   const paste = usePromptPaste(text, space?.scopeId);
-  const [read, setRead] = useState<{ of: string; ai: BrainAi }>();
-  const queueHeld = useQueueHeld(sessions);
   if (!space) return null;
-  const into = sendsTo(space.scopeId);
-  // Another vault or conversation is read afresh, never shown with the last one's access or queue.
-  const of = `${space.scopeId}:${into.agent}:${into.id ?? ''}`;
-  const ai = read?.of === of ? read.ai : idle;
-  // With none on show, the host's pick takes the send only when it is of the send's CLI;
-  // otherwise the send begins a new conversation.
-  const entered = ai.id && (into.id || ai.agent === into.agent) ? { ...ai, id: ai.id } : undefined;
-  const queued = entered?.queued ?? [];
-  // A send waits behind the run or the queue of the conversation it goes to.
-  const behind = !!entered?.running || queued.length > 0;
+  const agent = agentFor(space.scopeId);
   const disabled = !text.trim() || sending || !draft.ready || !!draft.error;
   function choose(scopeId: string) {
     composerTargets.set(workspaceId, scopeId);
@@ -809,7 +787,7 @@ function OverviewComposer({
       try {
         if (!(await draft.flush())) return;
         acknowledged = draft.snapshot().record?.revision;
-        await onSend(space.scopeId, text, queued);
+        await onSend(space.scopeId, text);
       } finally {
         // Accept the next draft as soon as the field clears, even while its write is pending.
         setSendingTo(undefined);
@@ -819,110 +797,81 @@ function OverviewComposer({
     });
   }
   return (
-    <>
-      <AiWatch
-        key={of}
-        scopeId={space.scopeId}
-        agent={into.agent}
-        conversationId={into.id}
-        refresh={refresh}
-        onChange={(_, ai) => setRead({ of, ai })}
+    <form
+      className="overview-composer field-frame"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void send();
+      }}
+    >
+      <fieldset className="overview-targets">
+        <legend className="sr-only">{t('送信先の vault', 'vault to send to')}</legend>
+        {spaces.map((item) => (
+          <label
+            key={item.scopeId}
+            className={`target-chip ${item.scopeId === space.scopeId ? 'on' : ''}`}
+          >
+            <input
+              type="radio"
+              name="overview-target"
+              checked={item.scopeId === space.scopeId}
+              onChange={() => choose(item.scopeId)}
+            />
+            <BrainTile space={item} size={16} />
+            {item.name}
+          </label>
+        ))}
+      </fieldset>
+      <textarea
+        aria-label={t(`${space.name} agent への指示`, `Instruction for the ${space.name} agent`)}
+        placeholder={t(`${space.name} agent に指示…`, `Instruct the ${space.name} agent…`)}
+        rows={3}
+        value={text}
+        maxLength={promptLimit}
+        disabled={!draft.ready}
+        readOnly={sendingTo === space.scopeId}
+        onPaste={paste.onPaste}
+        onChange={(event) => draft.setText(event.target.value)}
+        onKeyDown={sendOnEnter(() => void send())}
       />
-      <form
-        className="overview-composer field-frame"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void send();
-        }}
-      >
-        <fieldset className="overview-targets">
-          <legend className="sr-only">{t('送信先の vault', 'vault to send to')}</legend>
-          {spaces.map((item) => (
-            <label
-              key={item.scopeId}
-              className={`target-chip ${item.scopeId === space.scopeId ? 'on' : ''}`}
-            >
-              <input
-                type="radio"
-                name="overview-target"
-                checked={item.scopeId === space.scopeId}
-                onChange={() => choose(item.scopeId)}
-              />
-              <BrainTile space={item} size={16} />
-              {item.name}
-            </label>
-          ))}
-        </fieldset>
-        {entered && (
-          <MessageQueue
-            agent={into.agent}
-            items={queued}
-            held={!entered.running && queueHeld(entered.id)}
-            busy={sending}
-            onCancel={(item) => void run(() => onCancelQueued(space.scopeId, entered.id, item.id))}
-            onResume={() => void run(() => onResume(space.scopeId, entered.id, queued))}
-          />
-        )}
-        <textarea
-          aria-label={t(`${space.name} agent への指示`, `Instruction for the ${space.name} agent`)}
-          placeholder={t(`${space.name} agent に指示…`, `Instruct the ${space.name} agent…`)}
-          rows={3}
-          value={text}
-          maxLength={promptLimit}
-          disabled={!draft.ready}
-          readOnly={sendingTo === space.scopeId}
-          onPaste={paste.onPaste}
-          onChange={(event) => draft.setText(event.target.value)}
-          onKeyDown={sendOnEnter(() => void send())}
+      {paste.warning && (
+        <p className="overview-error" role="alert">
+          {paste.warning}
+        </p>
+      )}
+      {error && (
+        <p className="overview-error" role="alert">
+          {error}
+        </p>
+      )}
+      {draft.error && (
+        <p className="overview-error" role="alert">
+          {draft.error}
+          <button type="button" onClick={() => void draft.retry()}>
+            {t('再試行', 'Retry')}
+          </button>
+        </p>
+      )}
+      <footer>
+        <small>
+          <Icon name="agent" size={12} />
+          <span>
+            {agentNames[agent]} ·{' '}
+            <AccessWords
+              agent={agent}
+              access={conversationAccess(agent, undefined, undefined, preferredAccess)}
+            />
+          </span>
+        </small>
+        <IconButton
+          type="submit"
+          variant="primary"
+          disabled={disabled}
+          label={t('送信', 'Send')}
+          icon={<Icon name="up" size={15} strokeWidth={2.2} />}
         />
-        {paste.warning && (
-          <p className="overview-error" role="alert">
-            {paste.warning}
-          </p>
-        )}
-        {error && (
-          <p className="overview-error" role="alert">
-            {error}
-          </p>
-        )}
-        {draft.error && (
-          <p className="overview-error" role="alert">
-            {draft.error}
-            <button type="button" onClick={() => void draft.retry()}>
-              {t('再試行', 'Retry')}
-            </button>
-          </p>
-        )}
-        <footer>
-          <small>
-            {ai.ready && (
-              <>
-                <Icon name="agent" size={12} />
-                <span>
-                  {agentNames[into.agent]} ·{' '}
-                  <AccessWords
-                    agent={into.agent}
-                    access={conversationAccess(
-                      into.agent,
-                      entered && accessChoice[entered.id],
-                      entered?.access,
-                      preferredAccess,
-                    )}
-                  />
-                </span>
-              </>
-            )}
-          </small>
-          <IconButton
-            type="submit"
-            variant="primary"
-            disabled={disabled}
-            label={behind ? t('送信待ちに追加', 'Add to queue') : t('送信', 'Send')}
-            icon={<Icon name={behind ? 'clock' : 'up'} size={15} strokeWidth={2.2} />}
-          />
-        </footer>
-      </form>
-    </>
+      </footer>
+    </form>
   );
 }
 
@@ -940,15 +889,12 @@ export function Overview({
   view,
   revisions,
   agentFor,
-  accessChoice,
   preferredAccess,
   vaultAgent,
   owners,
   onView,
   onConnect,
   onSend,
-  onCancelQueued,
-  sendsTo,
   sessions,
   you,
   onShowYou,
@@ -980,8 +926,6 @@ export function Overview({
   /** The host's file changes, counted per vault. */
   revisions: ScopeRevisions;
   agentFor: (scopeId: string) => AgentId;
-  /** The access the person chose for each conversation, by its id. */
-  accessChoice: Record<string, AgentAccess>;
   /** The access a new conversation starts in, from the settings. */
   preferredAccess: AgentAccess;
   /** Each vault's own agent is offered (ADR 021); otherwise the irori agent alone. */
@@ -990,11 +934,8 @@ export function Overview({
   owners: Record<string, OwnerState>;
   onView: (view: OverviewView) => void;
   onConnect: (space: Space) => void;
-  onSend: SendToVault;
-  /** Takes an instruction out of a conversation's queue. */
-  onCancelQueued: CancelQueued;
-  /** The conversation `onSend` enters for a vault. */
-  sendsTo: (scopeId: string) => SendTarget;
+  /** Sends to a new conversation of the vault, and says which. */
+  onSend: (scopeId: string, message: string) => Promise<string>;
   /** The session board's store, which knows the queues that are held (ADR 069). */
   sessions: BoardStore;
   /** Your AI, once its record is read; `state` says whether its folder is set up. */
@@ -1067,10 +1008,59 @@ export function Overview({
       }
     };
   const localSpaces = useMemo(() => spaces.filter((space) => !space.host), [spaces]);
+  const send = reread(async (scopeId: string, message: string) => {
+    sentFrom.set(scopeId, { id: await onSend(scopeId, message), at: Date.now() });
+  });
+  const states = useConversationStates(sessions);
+  const cardOf = (id?: string) => boardCards(sessions.get().lanes).find((card) => card.id === id);
+  useEffect(() => {
+    for (const [scopeId, sent] of sentFrom) {
+      const state = states[sent.id];
+      if (state && state !== 'idle') sent.begun = true;
+      const owner = owners[scopeId];
+      // Its end was seen, or another run of the vault began after it ended.
+      const seen = state === 'idle' || (!state && sent.begun);
+      const passed =
+        (state === 'done' || state === 'stopped') &&
+        owner?.state === 'running' &&
+        (cardOf(owner.conversationId)?.startedAt ?? 0) > sent.at;
+      if (!seen && !passed) continue;
+      sentFrom.delete(scopeId);
+      setActed((value) => value + 1);
+    }
+  }, [states, owners]);
+  /**
+   * What a vault's card tells of, its state, words and buttons alike: the conversation sent
+   * from here, or the one that gives the vault its state. A request goes before the one
+   * sent, and so does what came to need the person after it.
+   */
+  function toldBy(scopeId: string): OwnerState | undefined {
+    const owner = owners[scopeId];
+    const sent = sentFrom.get(scopeId);
+    if (!sent || owner?.conversationId === sent.id || owner?.state === 'waiting') return owner;
+    const needs = owner?.state === 'failed' || owner?.state === 'paused';
+    if (needs && (cardOf(owner.conversationId)?.changedAt ?? 0) > sent.at) return owner;
+    const state = states[sent.id] ?? 'running';
+    return {
+      state,
+      conversationId: sent.id,
+      queued: cardOf(sent.id)?.queued ?? 0,
+      ...(owner && owner.state !== state && { also: { state: owner.state, queued: owner.queued } }),
+    };
+  }
+  const told = Object.fromEntries(
+    spaces.flatMap(({ scopeId }) => {
+      const state = toldBy(scopeId);
+      return state ? [[scopeId, state]] : [];
+    }),
+  );
   const shared = {
     ...actions,
     onResume: reread(actions.onResume),
-    onStop: reread(actions.onStop),
+    onStop: reread(async (scopeId: string, id?: string) => {
+      if (id) sentFrom.set(scopeId, { id, at: Date.now(), begun: true });
+      await actions.onStop(scopeId, id);
+    }),
   };
   // The AI island beside the map and the routines is as wide as the person drags it.
   const beside = routines || (view !== 'columns' && !!spaces.length);
@@ -1110,8 +1100,8 @@ export function Overview({
           key={`${space.scopeId}:${agentFor(space.scopeId)}`}
           scopeId={space.scopeId}
           agent={agentFor(space.scopeId)}
-          // The conversation that gives the vault its state; else the host's pick.
-          conversationId={owners[space.scopeId]?.conversationId}
+          // Without one the host picks.
+          conversationId={told[space.scopeId]?.conversationId}
           refresh={acted}
           onChange={(id, ai) => setAis((all) => ({ ...all, [id]: ai }))}
         />
@@ -1300,7 +1290,7 @@ export function Overview({
               <OverviewColumns
                 spaces={spaces}
                 ais={ais}
-                owners={owners}
+                owners={told}
                 agentFor={agentFor}
                 vaultAgent={vaultAgent}
                 revisions={revisions}
@@ -1380,7 +1370,7 @@ export function Overview({
                             key={space.scopeId}
                             space={space}
                             ai={ais[space.scopeId] ?? idle}
-                            owner={owners[space.scopeId]}
+                            owner={told[space.scopeId]}
                             agent={agentFor(space.scopeId)}
                             named
                             {...shared}
@@ -1392,14 +1382,8 @@ export function Overview({
                         // A vault on an SSH host takes work through the irori agent (ADR 061).
                         spaces={localSpaces}
                         agentFor={agentFor}
-                        sendsTo={sendsTo}
-                        sessions={sessions}
-                        accessChoice={accessChoice}
                         preferredAccess={preferredAccess}
-                        refresh={acted}
-                        onSend={reread(onSend)}
-                        onResume={shared.onResume}
-                        onCancelQueued={reread(onCancelQueued)}
+                        onSend={send}
                       />
                     </aside>
                   ),

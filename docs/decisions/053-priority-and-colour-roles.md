@@ -4,6 +4,9 @@ Date: 2026-11-01. Status: owner request; implemented for 0.2.52.
 Revises the visual system of [ADR 014](014-ui-v5.md) (decisions 7 and 8);
 the levels, the vault as the unit, the agents and every function stay as they are.
 
+Decision 4 is revised by [ADR 107](107-settings-apply-and-adding-asks-less.md): the start screen marks the workspace
+opened last, not the first.
+
 ## Context
 
 The owner asked for an interface that looks less machine-made: not an

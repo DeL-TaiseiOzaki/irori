@@ -52,6 +52,8 @@ agent's sessions show.
 - A hibachi column follows the hibachi on show. The first column keeps each
   owner's conversation on show under the owner's id, as before, so the Overview
   and the first column agree; later columns keep their own per owner.
+  *Revised by [ADR 106](106-what-waits-failed-and-was-reviewed.md): a send from irori mode's vault
+  card begins a new conversation, which the column and the card then show.*
 - Each column after the first keeps its composer draft on the device under its
   number (`DraftKey.column`); the first column keeps the drafts it had.
 - The dock has no maximum width; the columns divide it and remember their

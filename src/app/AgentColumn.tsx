@@ -46,6 +46,7 @@ import {
 import { agentAccessLabel, agentAccessOptions, conversationAccess } from '../domain/agent-access';
 import { conversationRun } from '../domain/agent-effort';
 import { retirementNotice, type SkillProblem, type SkillSummary } from '../domain/skills';
+import { htmlPreviewPattern } from '../domain/viewers';
 import { t } from '../domain/i18n';
 import { kindName } from '../domain/layers';
 import { baseName } from '../domain/paths';
@@ -88,6 +89,13 @@ import {
 const host = window.irori;
 /** The keys that scroll what was last clicked, when nothing has the focus. */
 const scrollKeys = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+/**
+ * The irori agent's conversation begun in each workspace to take a handed request (irori
+ * agent に頼む). Until its first instruction it has a box of its own, so nothing half written
+ * goes with it. The box is the workspace's, not the conversation's: what was added to the
+ * request is there when it is asked again, also after a restart.
+ */
+const requests = new Map<string, string>();
 
 /** Whose conversations a dock column shows: the vault on show's agent, or the irori agent. */
 export type ColumnOwner = 'vault' | 'irori';
@@ -107,6 +115,8 @@ export interface ComposerSeed {
   text: string;
   /** Files to attach with them, as if the person had picked them. */
   files?: File[];
+  /** In a new conversation, begun as the 新しい会話 button begins one. */
+  fresh?: boolean;
   placed: (saved: boolean) => void;
 }
 
@@ -278,7 +288,7 @@ export function AgentColumn({
   onPick: (tab: Tab) => void;
   onShow: (tab: Tab, replace: boolean) => void;
   onCloseTab: (id: string) => void;
-  onNew: (replace: boolean) => Promise<void>;
+  onNew: (replace: boolean) => Promise<string | undefined>;
   onDeleted: (id: string) => void;
   onSources: (update: (all: SourceRef[]) => SourceRef[]) => void;
   onOwner: (owner: ColumnOwner) => void;
@@ -311,9 +321,15 @@ export function AgentColumn({
     report,
   } = shared;
   // The words not sent yet are kept on the device.
+  const forRequest = irori && !!target && requests.get(workspaceId ?? '') === target.id;
+  const [, setRequested] = useState('');
+  function takeRequest(id: string) {
+    requests.set(workspaceId ?? '', id);
+    setRequested(id);
+  }
   const draftKey = irori
     ? you && workspaceId
-      ? iroriDraft(you.id, workspaceId, number > 1 ? column.id : undefined)
+      ? iroriDraft(you.id, workspaceId, forRequest ? 'request' : number > 1 ? column.id : undefined)
       : null
     : space
       ? composerDraft(space.scopeId, agent, number)
@@ -533,6 +549,11 @@ export function AgentColumn({
       )
         now();
     };
+    // A fold the person opens stays where it was pressed: the end is not followed to.
+    const fold = (event: Event) => {
+      if ((event.target as Element).closest('summary')) followConversation.current = false;
+    };
+    log.addEventListener('click', fold);
     const moved = ['wheel', 'touchmove', 'focusin'] as const;
     for (const type of moved) log.addEventListener(type, now, { passive: true });
     log.addEventListener('pointerdown', hold);
@@ -540,6 +561,7 @@ export function AgentColumn({
     window.addEventListener('pointercancel', release, true);
     document.addEventListener('keydown', key);
     return () => {
+      log.removeEventListener('click', fold);
       for (const type of moved) log.removeEventListener(type, now);
       log.removeEventListener('pointerdown', hold);
       window.removeEventListener('pointerup', release, true);
@@ -553,6 +575,13 @@ export function AgentColumn({
   // Wait for the saved draft before appending. A slow load must not replace
   // existing words, and a re-render must not append the same request twice.
   const placingSeed = useRef<ComposerSeed>(undefined);
+  const openingSeed = useRef<ComposerSeed>(undefined);
+  useEffect(() => {
+    if (forRequest && reading.ready && events.length) {
+      requests.delete(workspaceId ?? '');
+      setRequested('');
+    }
+  }, [target?.id, reading.ready, events.length]);
   useEffect(() => {
     if (!seed || placingSeed.current === seed) return;
     if (composer.error) {
@@ -560,10 +589,35 @@ export function AgentColumn({
       seed.placed(false);
       return;
     }
-    if (!composer.ready || sending || changingAgent) return;
+    if (!composer.ready || sending || changingAgent || (seed.fresh && !reading.ready)) return;
+    // A handed request takes a conversation of its own, the one waiting if there is one.
+    if (seed.fresh && !(forRequest && shownBlank)) {
+      if (openingSeed.current === seed) return;
+      openingSeed.current = seed;
+      setHistoryOpen(false);
+      const waiting = tabs.find((tab) => tab.id === requests.get(workspaceId ?? ''));
+      if (waiting) onShow(waiting, false);
+      else if (target && shownBlank && !prompt.trim()) takeRequest(target.id);
+      else
+        void onNew(false).then(
+          (id) => id && takeRequest(id),
+          (error) => {
+            report(error);
+            seed.placed(false);
+          },
+        );
+      return;
+    }
     placingSeed.current = seed;
-    const text = messageEdit(target?.id)?.text ?? composer.snapshot().text;
-    if (seed.text) setPrompt(text ? `${text}\n\n${seed.text}` : seed.text);
+    // An edit of an earlier message stays with the conversation it was in.
+    const edit = seed.fresh ? undefined : messageEdit(target?.id);
+    const text = edit?.text ?? composer.snapshot().text;
+    if (seed.text) {
+      // What was added to a request asked twice stays.
+      if (seed.fresh) {
+        if (!text.startsWith(seed.text)) composer.setText(seed.text);
+      } else setPrompt(text ? `${text}\n\n${seed.text}` : seed.text);
+    }
     void Promise.all([composer.flush(), seed.files && attachments.add(seed.files)]).then(
       ([saved]) => {
         seed.placed(saved);
@@ -576,7 +630,7 @@ export function AgentColumn({
           });
       },
     );
-  }, [seed, composer.ready, composer.error, sending, changingAgent]);
+  }, [seed, composer.ready, composer.error, sending, changingAgent, reading.ready, forRequest]);
   // Back on show, the column takes in what arrived while the islands were hidden.
   useEffect(() => {
     if (!shared.hidden) flushPending.current();
@@ -804,9 +858,12 @@ export function AgentColumn({
       if (editing?.eventId && target) {
         await host.rewindConversation(scopeId, target.id, editing.eventId, workspaceId);
         setMessageEdit(target.id, { ...editing, eventId: undefined });
-        change(of, ({ events }) => {
-          const at = events.findIndex((event) => event.id === editing.eventId);
-          return at >= 0 ? { events: events.slice(0, at) } : {};
+        // Read again: the host keeps on show what of it changed files (ADR 106).
+        const left = await host.agentConversation(scopeId, target.agent, target.id, workspaceId);
+        const { events, dropped } = trimConversation(left.events);
+        change(of, {
+          events,
+          omitted: { earlier: left.earlier + dropped, damaged: left.damaged },
         });
       }
       // Behind this conversation's run or its queue; its other conversations run beside it
@@ -1462,7 +1519,13 @@ export function AgentColumn({
               <span className="context-chip">
                 <Icon
                   name={
-                    docLayer === 'contents' ? 'cloud' : docLayer === 'schema' ? 'schema' : 'book'
+                    htmlPreviewPattern.test(doc!.path)
+                      ? 'web'
+                      : docLayer === 'contents'
+                        ? 'cloud'
+                        : docLayer === 'schema'
+                          ? 'schema'
+                          : 'book'
                   }
                   size={13}
                   className={`layer-icon ${docLayer ?? ''}`}

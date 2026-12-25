@@ -1,0 +1,69 @@
+/* The picker of a page's icon: its own search, then every emoji by group. */
+.emoji-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 322px;
+  max-width: 100%;
+}
+.emoji-picker-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.emoji-picker-top input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--rule-2);
+  border-radius: var(--radius-element);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+}
+.emoji-grid {
+  height: 272px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.emoji-group {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 4px 2px;
+  background: var(--card);
+  color: var(--ink-3);
+  font-size: 11px;
+}
+.emoji-section {
+  content-visibility: auto;
+}
+.emoji-row {
+  display: flex;
+  height: 34px;
+}
+.emoji-row > span {
+  display: flex;
+}
+.emoji-picker .emoji-row button {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-element);
+  background: transparent;
+  box-shadow: none;
+  font-family: var(--font-emoji);
+  font-size: 21px;
+  line-height: 1;
+  cursor: pointer;
+}
+.emoji-picker .emoji-row button:hover,
+.emoji-picker .emoji-row button[aria-pressed] {
+  background: var(--stage-3);
+}
+.emoji-none {
+  margin: 12px 2px;
+  color: var(--ink-3);
+}

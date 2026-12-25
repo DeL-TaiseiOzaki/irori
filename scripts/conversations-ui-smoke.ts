@@ -365,8 +365,9 @@ try {
     return {
       codex: section.getByRole('group', { name: 'Codex', exact: true }),
       agy: section.getByRole('group', { name: 'Antigravity CLI', exact: true }),
-      save: async () => {
-        await sheet.getByRole('button', { name: '保存', exact: true }).click();
+      // Each choice is kept as it is made.
+      close: async () => {
+        await sheet.getByRole('button', { name: '閉じる', exact: true }).click();
         await expect(sheet).toHaveCount(0);
       },
     };
@@ -378,7 +379,7 @@ try {
   await fixed.agy.getByLabel('Antigravity CLI の初期設定').selectOption('fixed');
   await fixed.agy.getByLabel('モデル').selectOption('gemini-3.8-flash-high');
   await expect(fixed.agy.getByLabel('思考量')).toHaveCount(0);
-  await fixed.save();
+  await fixed.close();
   await runSettings(panel(page)).model('');
 
   // Restarted, the conversations and their names are kept.
@@ -440,7 +441,7 @@ try {
   await run.effort('high');
   const follow = await defaults();
   await follow.codex.getByLabel('Codex の初期設定').selectOption('recent');
-  await follow.save();
+  await follow.close();
   await fresh();
   await run.model('gpt-fixture');
   await run.effort('low');
@@ -469,6 +470,52 @@ try {
   await expect(history(page)).toContainText('名前を変えた話題');
   await expect(history(page)).not.toContainText('送信しない');
 
+  // A run that changed a file and is edited and sent again stays in the log as one
+  // closed, read-only line (ADR 106).
+  await picker.selectOption('codex');
+  await fresh();
+  // Enough above that the log scrolls, with what is redone near its end.
+  await send(page, `前の話\n${'行\n'.repeat(40)}`);
+  await expect(panel(page).getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  await send(page, 'write: kept.md');
+  const said = panel(page).getByRole('log');
+  await expect(said).toContainText('kept.md を書きました。');
+  await expect(panel(page).getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  const written = said.locator('.message.user').filter({ hasText: 'write: kept.md' });
+  await written.hover();
+  await written.getByRole('button', { name: 'この指示を編集してやり直す' }).click();
+  await expect(field).toHaveValue('write: kept.md');
+  await expect(field).toBeFocused();
+  await field.fill('やり直した指示');
+  await panel(page).getByRole('button', { name: '送信', exact: true }).click();
+  await expect(said.locator('.message.user').last()).toHaveText('やり直した指示');
+  const redone = said.locator('.redone-run');
+  await expect(redone.locator('summary')).toHaveAttribute(
+    'aria-label',
+    'やり直し前、変更したファイル 1 件',
+  );
+  await expect(said).not.toContainText('kept.md を書きました。');
+  const top = async () => Math.round((await redone.locator(':scope > summary').boundingBox())!.y);
+  // The run's end adds a line, and the log follows it: the place is read once it rests.
+  await expect(panel(page).getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  let pressed = NaN;
+  await expect
+    .poll(async () => {
+      const before = pressed;
+      pressed = await top();
+      return pressed === before;
+    })
+    .toBe(true);
+  await redone.locator(':scope > summary').press('Enter');
+  await expect(redone).toContainText('kept.md を書きました。');
+  // The pressed line stays where it was; the end is not followed to.
+  await page.waitForTimeout(300);
+  expect(await top()).toBe(pressed);
+  await redone.locator('.message.user').hover();
+  await expect(redone.getByRole('button', { name: 'この指示を編集してやり直す' })).toHaveCount(0);
+  await expect(redone.getByRole('button', { name: 'ここから分岐' })).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/irori-conversation-redone.png' });
+
   // The irori agent's history is its own: none of the vault's conversations.
   const rail = page.getByRole('navigation', { name: 'vault' });
   await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
@@ -495,6 +542,7 @@ try {
       restart: 'kept',
       longLog: 'nodes kept while the window slides; a footnote leaves the window unscrolled',
       iroriAgent: 'separate history',
+      redone: 'a run that changed a file is kept, closed and read only',
     }),
   );
 } finally {

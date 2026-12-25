@@ -1,0 +1,45 @@
+/* What a step saw or made (ADR 105): small, under the step's own line. */
+.step-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-1);
+  margin: 0 0 var(--spacing-1);
+  padding: 0 0 0 21px;
+  list-style: none;
+}
+.step-pictures li {
+  display: flex;
+}
+.step-pictures button {
+  display: flex;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--hair-2);
+  border-radius: var(--radius-element);
+  background: var(--raised);
+  cursor: zoom-in;
+}
+.step-pictures img,
+.step-picture-wait {
+  display: block;
+  height: 52px;
+  min-width: 36px;
+  max-width: 120px;
+  object-fit: cover;
+}
+.step-picture-wait {
+  width: 72px;
+  border-radius: var(--radius-element);
+  background: var(--raised);
+}
+/* The timeline goes on past them to the next step. */
+.step-pictures {
+  position: relative;
+}
+.step:not(:last-of-type) + .step-pictures::before {
+  content: '';
+  position: absolute;
+  inset: -2px auto -2px 7px;
+  width: 1px;
+  background: var(--hair-2);
+}

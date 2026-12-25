@@ -97,6 +97,10 @@ while the stopped run is still ending. The order of ADR 020 D2 holds: a queued
 instruction still goes before a later one. The queue says **一時停止中** while it
 waits. The same applies to a send from irori mode to a vault's agent.
 
+*Revised by [ADR 106](106-what-waits-failed-and-was-reviewed.md): a send from irori mode begins a new
+conversation, so it joins no queue; a send from the phone joins a held queue and
+leaves it held.*
+
 *Amended 2026-12-24.* irori mode's composer shows what waits in the conversation
 a send enters as a column does: each instruction in the order it runs, with its
 access and **取消**, and **送信を再開** for a held queue. A send is refused while a

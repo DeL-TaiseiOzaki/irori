@@ -10,7 +10,7 @@ import {
   stampLastChange,
   type PageProperties as Declared,
 } from '../domain/properties';
-import { PageProperties } from './PageProperties';
+import { PageProperties, type PropertiesHandle } from './PageProperties';
 import { baseName } from '../domain/paths';
 
 export interface PageEditorHandle extends Omit<EditorHandle, 'replaceSourceHead' | 'take'> {
@@ -21,6 +21,8 @@ export interface PageEditorHandle extends Omit<EditorHandle, 'replaceSourceHead'
    * and returns the text to save. Undefined when nothing is to be stamped.
    */
   stamp?(): string | undefined;
+  /** Shows the page's frontmatter as YAML. */
+  editYaml(): void;
 }
 
 /** A page's frontmatter and body; the blank lines between stay with the first, as they are. */
@@ -59,6 +61,7 @@ export function PageEditor({
   scopeId?: string;
 }) {
   const inner = useRef<EditorHandle>(null);
+  const shown = useRef<PropertiesHandle>(null);
   // Split once: only the first text is used, and a long page is not split on every keystroke.
   const [initialPage] = useState(() => pageParts(text));
   const initial = useRef(initialPage);
@@ -82,9 +85,11 @@ export function PageEditor({
     const body = inner.current?.getText() ?? (split ? initial.current.body : text);
     return split ? joined(body) : body;
   };
-  function setHeadYaml(next: string) {
+  function setHeadYaml(next: string | undefined) {
     head.current =
-      frontmatterHead(next, initial.current.newline, initial.current.bom) + initial.current.gap;
+      next === undefined
+        ? initial.current.bom
+        : frontmatterHead(next, initial.current.newline, initial.current.bom) + initial.current.gap;
     setYaml(next);
     change.current(whole());
   }
@@ -102,6 +107,7 @@ export function PageEditor({
         inner.current?.reveal(quote, line && line > headLines() ? line - headLines() : undefined) ??
         false,
       focus: (atEnd) => headShown.current || (inner.current?.focus(atEnd) ?? false),
+      editYaml: () => shown.current?.editYaml(),
       take: (text, how) => {
         if (!inner.current) return false;
         const parts = pageParts(text);
@@ -160,6 +166,7 @@ export function PageEditor({
   return (
     <>
       <PageProperties
+        handle={shown}
         yaml={yaml}
         declared={properties}
         readOnly={readOnly}

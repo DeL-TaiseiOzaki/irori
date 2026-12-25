@@ -226,6 +226,8 @@ export function foldSession(
   now: number,
 ): SessionLive {
   const base: SessionLive = live ?? { requests: [], changedAt: now, subAgents: [] };
+  // A run a rewind replaced is history on show, not news of the conversation.
+  if (event.redone) return base;
   if (event.role === 'user') {
     // "Send now" steers the same run, including any pending requests.
     if (event.runId === base.runId) return base;
@@ -431,10 +433,13 @@ function stateOf(
   const running = live ? !!live.runId : row.running;
   if (running) return 'running';
   // A failure needs the person until the conversation runs again or is closed,
-  // seen or not (ADR 069 D3); only an ending that went as asked is news once.
-  if (live?.outcome === 'failed') return 'failed';
+  // seen or not (ADR 069 D3); only an ending that went as asked is news once. After
+  // a restart the host's row tells it (ADR 106).
+  // One a later run of the same routine step settled is done with.
+  const failed = live?.outcome === 'failed' || (!live?.outcome && !!row.failed && !row.archived);
+  if (failed && !row.settled) return 'failed';
   if (row.queued) return queueHeld(live) ? 'paused' : 'queued';
-  const news = !!live?.outcome && (seen === undefined || seen < live.changedAt);
+  const news = !row.settled && !!live?.outcome && (seen === undefined || seen < live.changedAt);
   if (news) return live.outcome === 'completed' ? 'done' : 'stopped';
   return 'idle';
 }
@@ -460,12 +465,14 @@ function card(row: SessionRow, input: BoardInput): SessionCard {
     state,
     lane: laneOf[state],
     queued: row.queued,
-    request: (!row.origin && live?.prompt) || row.title,
+    request: (!row.origin && (live?.prompt || row.request)) || row.title,
     model: row.model,
     ...(live?.startedAt && { startedAt: live.startedAt }),
     ...(live?.reply && { reply: live.reply }),
     ...(state === 'waiting' && live?.ask && { ask: live.ask }),
-    ...(state === 'failed' && live?.error && { error: live.error }),
+    ...(state === 'failed' && {
+      error: live?.outcome ? live.error : (live?.error ?? row.failed?.error),
+    }),
     handOff: row.origin === 'hand-off',
     changedAt: Math.max(live?.changedAt ?? 0, Date.parse(row.updatedAt) || 0),
     children: [],

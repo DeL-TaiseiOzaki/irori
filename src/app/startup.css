@@ -216,10 +216,10 @@
   align-items: center;
   justify-content: center;
 }
-.start .workspace-card:hover:not(:disabled) .start-open {
+.start .start-workspace:not([data-last]) .workspace-card:hover:not(:disabled) .start-open {
   color: var(--tx);
 }
-.start-workspace:first-child .start-open {
+.start-workspace[data-last] .start-open {
   background: var(--solid);
   color: var(--on-solid);
 }
@@ -393,7 +393,14 @@
   }
 }
 
-/* Registering a brain: a paper sheet over the start screen or the workspace. */
+/* Registering a brain: a paper sheet over the start screen or the workspace. Its top stays
+   put, so its ways and first field do not move as the form below them changes. */
+.register-dialog {
+  margin-top: 7vh;
+}
+.register-dialog .register-space {
+  max-height: 86vh;
+}
 .register-space {
   width: 500px;
   padding: 24px 26px;
@@ -410,6 +417,51 @@
   background: var(--stage-2);
   border-radius: var(--radius-element);
 }
+/* A folder that is a vault already: what it declares, above what the folder is. */
+.vault-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, auto) 1fr;
+  align-items: center;
+  gap: 4px 10px;
+  margin-bottom: 8px;
+}
+.vault-card:not(:last-child) {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--hair);
+}
+.vault-card .brain-tile {
+  grid-row: span 2;
+}
+.vault-card strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.vault-card .layer-kind {
+  justify-self: start;
+  padding: 1px 6px;
+  border-radius: var(--radius-element);
+  background: var(--color-overlay-hover);
+  font-size: 12px;
+  font-weight: 600;
+}
+.vault-card ul {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.vault-card li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
 .register-space label .actions {
   flex-wrap: nowrap;
 }
@@ -424,6 +476,27 @@
   cursor: pointer;
   font-size: 12px;
   color: var(--ink-2);
+}
+/* 詳細, with where the vault goes beside it; a long path keeps its end. */
+.register-more summary {
+  white-space: nowrap;
+  overflow: hidden;
+}
+.register-more summary code {
+  display: inline-block;
+  max-width: calc(100% - 5em);
+  margin-left: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  direction: rtl;
+  color: var(--ink-3);
+}
+.register-more[open] summary code {
+  visibility: hidden;
+}
+.register-more[open] summary {
+  margin-bottom: 10px;
 }
 .modal .github-publish {
   border: 0;

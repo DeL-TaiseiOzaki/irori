@@ -746,6 +746,20 @@ test(
     assert.equal(status.behind, 0);
     assert.match(await readFile(train(far.code), 'utf8'), /Two epochs/);
 
+    // What is not committed is discarded there: a change is undone by the host's Git and
+    // a new file goes to the trash of the person's account on the host (ADR 107).
+    const pulled = await readFile(train(far.code), 'utf8');
+    await writeFile(train(far.code), 'Not wanted\n');
+    await writeFile(path.join(path.dirname(train(far.code)), 'unwanted.md'), 'New there\n');
+    status = await call('gitStatus', vault.scopeId);
+    status = await call('gitDiscard', vault.scopeId, 'notes/train.md', status.version);
+    assert.equal(await readFile(train(far.code), 'utf8'), pulled);
+    const farTrash = path.join(far.home, '.local', 'share', 'Trash', 'files');
+    assert.equal(await readFile(path.join(farTrash, 'train.md'), 'utf8'), 'Not wanted\n');
+    status = await call('gitDiscard', vault.scopeId, 'notes/unwanted.md', status.version);
+    assert.ok(!status.changes.some((change) => change.path === 'notes/unwanted.md'));
+    assert.ok((await readdir(farTrash)).includes('unwanted.md'));
+
     // Both sides change one line. A push is refused in words; merging stops at the
     // conflict, which is resolved, committed and pushed from the window.
     await writeFile(

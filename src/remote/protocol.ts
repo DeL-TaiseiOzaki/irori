@@ -40,6 +40,7 @@ export const forwardedReads = [
   'gitBranches',
   'ontology',
   'ontologyPages',
+  'notePages',
   'skillReach',
   'workFolder',
   'notesDeclaration',
@@ -67,6 +68,7 @@ export const forwardedAgent = [
   'renameConversation',
   'pinConversation',
   'archiveConversation',
+  'setConversationClosed',
   'deleteConversation',
   'queueAgentMessage',
   'removeQueuedMessage',
@@ -167,7 +169,7 @@ export const isForwardedSettings = (method: string): method is ForwardedSettings
 /**
  * The operations of the HostAPI that write a vault's Git repository, which a vault host
  * answers for the vaults on its SSH host as the main process does on the person's
- * device (ADR 087): staging, commits, Fetch, Pull, merging and Push, switching
+ * device (ADR 087): staging, discarding a change, commits, Fetch, Pull, merging and Push, switching
  * branches, resolving a conflict, starting Git, removing a lock an interrupted Git
  * left, fetching and adding submodules, and the Git author there.
  * Git runs on the host, with the host's configuration, credentials and SSH keys.
@@ -175,6 +177,7 @@ export const isForwardedSettings = (method: string): method is ForwardedSettings
 export const forwardedGit = [
   'gitStage',
   'gitStageMany',
+  'gitDiscard',
   'gitCommit',
   'gitSync',
   'gitSwitchBranch',
@@ -208,6 +211,7 @@ export const byConversation = [
   'renameConversation',
   'pinConversation',
   'archiveConversation',
+  'setConversationClosed',
   'deleteConversation',
   'removeQueuedMessage',
 ] as const satisfies readonly ForwardedAgent[];
@@ -288,6 +292,8 @@ export const hostOperations = {
     z.instanceof(Uint8Array).refine((bytes) => bytes.byteLength <= attachmentByteLimit),
   ]),
   respond: hostArguments.respond,
+  /** A picture a tool of a run here saw or made (ADR 105). */
+  attachmentImage: z.tuple([id]),
   /**
    * A file or folder of a vault here, as a copy into a vault elsewhere carries it, and
    * a piece of one of its files: the person's device writes the copy (ADR 084).

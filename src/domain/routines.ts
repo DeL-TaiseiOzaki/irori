@@ -207,7 +207,10 @@ export interface Routine {
   review: 'unreviewed' | 'changed' | 'reviewed';
   /** The run in progress. */
   running?: string;
-  last?: Pick<RoutineRun, 'id' | 'state' | 'startedAt' | 'endedAt'>;
+  last?: Pick<RoutineRun, 'id' | 'state' | 'startedAt' | 'endedAt'> & {
+    /** The conversation of the agent step that failed it. */
+    failedConversation?: string;
+  };
 }
 
 export interface RoutineReviewFile {

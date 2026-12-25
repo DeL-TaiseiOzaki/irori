@@ -31,6 +31,8 @@ The irori agent and the work it hands off to vault agents always use [**Full acc
 
 You can choose the irori agent's CLI and model and edit its [Schema](schema.md).
 
+With vault agents on, switch the agent column to **vault agents** to send an instruction straight to a vault you choose. Each one begins a new conversation. To continue one, open it from that vault's card.
+
 Use [conversations and history](conversations.md) to separate jobs. When you enable **Add a column** under **What the window shows** in the [settings](settings.md#section-3), the button in the conversation header runs another conversation beside the first, up to four. Each workspace keeps its own conversations and columns. For a defined procedure, open the left rail's **Routines** button below irori mode and [run it](routines.md).
 
 ## Set up vaults and move in

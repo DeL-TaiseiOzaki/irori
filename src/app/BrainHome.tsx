@@ -11,6 +11,7 @@ import { t } from '../domain/i18n';
 import { outcomeState, runStateWords } from '../domain/run-state';
 import { CreateMenu, type Explorer } from './EntryActions';
 import { BrainTile } from './BrainTile';
+import { PageMark } from './PageMark';
 import { Icon, type IconName } from './Icon';
 import { Button, IconButton } from './controls';
 import { SkillReach } from './SkillReach';
@@ -95,7 +96,11 @@ function Card({
 function EntryRow({ entry, onOpen }: { entry: Entry; onOpen: (entry: Entry) => void }) {
   const content = (
     <>
-      <Icon name={entry.directory ? 'folder' : 'file'} size={16} className="home-row-icon" />
+      {entry.directory ? (
+        <Icon name="folder" size={16} className="home-row-icon" />
+      ) : (
+        <PageMark icon={entry.icon} name={entry.name} size={16} className="home-row-icon" />
+      )}
       <span className="home-row-name" title={entry.name}>
         {entry.name}
       </span>
@@ -378,7 +383,9 @@ export function BrainHome({
             {runs.map((run) => (
               <button key={run.id} className="home-row" onClick={onMaterials}>
                 <Icon name="agent" size={15} className="home-row-icon agent" />
-                <span className="home-run-agent">{agentNames[run.agent]}</span>
+                <span className="home-run-name" title={agentNames[run.agent]}>
+                  {run.request ?? agentNames[run.agent]}
+                </span>
                 <span className="mono home-run-date">{shortWhen(run.createdAt)}</span>
                 <span className="home-card-space" />
                 <span

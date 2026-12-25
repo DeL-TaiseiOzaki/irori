@@ -16,6 +16,8 @@
    - identity (--schema, --cont, --t-*): which layer or which vault. Never a state.
    - diff (--add-*, --del-*): added and removed lines, inside a diff or a
      change list only.
+   - content (--hue-*, --hue-*-ink): inside a note, on what the person gave a colour
+     themselves: a callout by its kind, a highlight. Never on irori's own controls.
    A normal outcome (saved, connected, succeeded) takes no colour, and links
    are ink with an underline.
 
@@ -95,6 +97,20 @@
   --stage: var(--light-color-background-surface);
   --stage-2: var(--light-color-background-body);
   --stage-3: var(--light-color-background-gray);
+  /* content: what a person marks in a note of their own, a callout or a highlight */
+  --hue-gray: var(--stage-2);
+  --hue-gray-ink: var(--light-color-text-gray);
+  --hue-blue: color-mix(in srgb, var(--light-color-background-blue) 34%, var(--stage));
+  --hue-blue-ink: var(--light-color-text-blue);
+  --hue-green: color-mix(in srgb, var(--light-color-background-green) 34%, var(--stage));
+  --hue-green-ink: var(--light-color-text-green);
+  --hue-purple: color-mix(in srgb, var(--light-color-background-purple) 34%, var(--stage));
+  --hue-purple-ink: var(--light-color-text-purple);
+  --hue-yellow: color-mix(in srgb, var(--light-color-background-yellow) 34%, var(--stage));
+  --hue-yellow-ink: var(--light-color-text-yellow);
+  --marker: var(--light-color-background-yellow);
+  --hue-red: color-mix(in srgb, var(--light-color-background-red) 34%, var(--stage));
+  --hue-red-ink: var(--light-color-text-red);
   --card: var(--light-color-background-card);
   --rule: var(--light-color-border);
   --rule-2: var(--light-color-border-emphasized);
@@ -219,6 +235,20 @@
   --stage: var(--dark-color-background-surface);
   --stage-2: var(--dark-color-background-body);
   --stage-3: var(--dark-color-background-gray);
+  /* content: what a person marks in a note of their own, a callout or a highlight */
+  --hue-gray: var(--stage-2);
+  --hue-gray-ink: var(--dark-color-text-gray);
+  --hue-blue: color-mix(in srgb, var(--dark-color-background-blue) 34%, var(--stage));
+  --hue-blue-ink: var(--dark-color-text-blue);
+  --hue-green: color-mix(in srgb, var(--dark-color-background-green) 34%, var(--stage));
+  --hue-green-ink: var(--dark-color-text-green);
+  --hue-purple: color-mix(in srgb, var(--dark-color-background-purple) 34%, var(--stage));
+  --hue-purple-ink: var(--dark-color-text-purple);
+  --hue-yellow: color-mix(in srgb, var(--dark-color-background-yellow) 34%, var(--stage));
+  --hue-yellow-ink: var(--dark-color-text-yellow);
+  --marker: color-mix(in srgb, var(--dark-color-text-yellow) 32%, var(--stage));
+  --hue-red: color-mix(in srgb, var(--dark-color-background-red) 34%, var(--stage));
+  --hue-red-ink: var(--dark-color-text-red);
   --card: var(--dark-color-background-card);
   --rule: var(--dark-color-border);
   --rule-2: var(--dark-color-border-emphasized);
@@ -312,6 +342,8 @@
     'Noto Sans JP', 'Noto Sans CJK JP', 'Hiragino Sans', 'Yu Gothic UI', Meiryo, 'Figtree',
     sans-serif;
   --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* a note's emoji, in the platform's own colour font */
+  --font-emoji: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
   --font-family-body: var(--font-ui);
   --font-family-heading: var(--font-ui);
   --font-family-code: var(--font-mono);

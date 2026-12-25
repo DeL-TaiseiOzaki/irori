@@ -282,19 +282,3 @@
   max-width: none;
   background: #000;
 }
-
-/* A web page drawn in its sandboxed frame (ADR 098), below the bar, filling the stage.
-   The frame is white as a browser's page is, whatever irori's theme. */
-.html-preview {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-}
-.html-preview-frame {
-  flex: 1;
-  width: 100%;
-  min-height: 0;
-  border: 0;
-  background: #fff;
-  color-scheme: light;
-}

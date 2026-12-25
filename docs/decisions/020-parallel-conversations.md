@@ -46,6 +46,8 @@ nothing serializes tabs that work on the same files.
   instructions and full access the card shows. The hibachi's other paused queues, which
   the card does not show, wait for their own **送信を再開** or a send. Before, one
   press could also run them in full access unseen.)*
+  *Revised by [ADR 106](106-what-waits-failed-and-was-reviewed.md): held instructions of a
+  conversation closed on the board do not hold the vault's routines.*
 
 ### D3 — Stopping is per conversation
 

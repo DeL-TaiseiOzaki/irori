@@ -199,6 +199,26 @@ export const writePiece = Object.assign((node: WriterNode) => node.value ?? '', 
 export const joinEmptyLine = ({ type, children }: WriterNode) =>
   type === 'paragraph' && children?.length === 1 && children[0].value === '<br />' ? 1 : undefined;
 
+export function writeHighlight(
+  node: WriterNode,
+  _parent: unknown,
+  state: WriterState,
+  info: WriterInfo,
+) {
+  return `==${state.containerPhrasing(node as never, { ...info, before: '=', after: '=' } as never)}==`;
+}
+
+/** A toggle: its opening lines, its blocks set off by empty lines, its closing tag. */
+export function writeToggle(
+  node: WriterNode,
+  _parent: unknown,
+  state: WriterState,
+  info: WriterInfo,
+) {
+  const blocks = state.containerFlow(node as never, info as never);
+  return `${node.value}\n\n${blocks ? `${blocks}\n\n` : ''}</details>`;
+}
+
 /** Whether a text has a link from one offset to another. */
 const linkAt = (node: WrittenNode, from: number, to: number): boolean =>
   (node.type === 'link' &&
@@ -270,7 +290,7 @@ function asWritten(handle: Handle): Handle {
   };
 }
 
-const marks = new Set(['emphasis', 'strong', 'delete']);
+const marks = new Set(['emphasis', 'strong', 'delete', 'highlight']);
 /**
  * Puts emphasis that was written inside the emphasis now around it (`iroriWithin`,
  * as-written.ts) back inside: `**_x_**` is not written as `_**x**_`. Pieces of inline
@@ -302,7 +322,7 @@ function nestAsWritten(node: WriterNode) {
 
 const kept = ['heading', 'list', 'listItem', 'code'];
 const phrasing = new Set(
-  'break delete emphasis footnoteReference image imageReference inlineCode inlineMath link linkReference strong text'.split(
+  'break delete emphasis highlight footnoteReference image imageReference inlineCode inlineMath link linkReference strong text'.split(
     ' ',
   ),
 );

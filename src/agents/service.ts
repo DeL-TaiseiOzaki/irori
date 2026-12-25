@@ -1,6 +1,6 @@
 import { checkoutWork } from './remote-work';
 import { inspectWorkReport } from './work-report';
-import { SessionWork } from './session-work';
+import { SessionWork, sessionWorkNamespace } from './session-work';
 import { KnowledgeStore } from '../knowledge/store';
 import { within } from '../domain/scopes';
 import { AuthorshipStore, personLinesNotice, warmPersonLines } from '../knowledge/authorship';
@@ -22,10 +22,13 @@ import type {
   ScopeDeclaration,
   StartRun,
 } from '../domain/types';
-import { changeDiffs, changedFiles, codexStepName } from '../domain/agent-steps';
+import { changeDiffs, changedFiles, codexStepName, stepView } from '../domain/agent-steps';
+import { pictureFile, takePictures } from '../domain/tool-pictures';
+import { stepEdits, type EditedFile } from '../domain/run-changes';
+import { RunWatch, type WatchedFolder } from './run-changes';
 import { askedTarget } from '../domain/event-target';
 import type { EffortLevel, SDKUserMessage, Settings } from '@anthropic-ai/claude-agent-sdk';
-import { promises as fs } from 'node:fs';
+import { promises as fs, readFileSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import writeFileAtomic from 'write-file-atomic';
 import { agentIds, agentNames } from '../domain/types';
@@ -70,6 +73,7 @@ import {
   type ConversationOwner,
   type QueuedMessage,
   type SentNow,
+  messageAbout,
 } from '../domain/conversation';
 import { DeviceIdentity } from '../host/device';
 import {
@@ -180,6 +184,8 @@ import { AttachmentStore } from './attachments';
 import { attachmentImageType, inlineImageByteLimit } from '../domain/attachments';
 import { answerSummary, elicitationContent, elicitationQuestions } from '../domain/questions';
 import { clipStart } from '../domain/clip-text';
+/** How many pictures one step's result shows. */
+const stepPictureLimit = 4;
 type Reply = { allow: boolean; answers?: AgentAnswers };
 /** A file the person attached, as a run hands it to its CLI. */
 export interface Attached {
@@ -351,6 +357,10 @@ type Run = {
   step?: StepRun;
   /** Work folders outside the run's own folder, which its agents may change too. */
   work?: string[];
+  /** Its tool calls still waiting for a result, by id. */
+  calls?: Map<string, AgentEvent>;
+  /** What it changes in its folders, listed when it ends (ADR 105). */
+  watch?: RunWatch;
   scratch?: Awaited<ReturnType<SessionWork['acquire']>>;
   access: AgentAccess;
   /** What the run was started with, against which an instruction sent now is checked. */
@@ -877,6 +887,13 @@ export class AgentService {
   pinConversation(id: string, pinned: boolean) {
     return this.conversations.pin(id, pinned);
   }
+  /** Failures a later run of the same routine step settled (ADR 106). */
+  settleConversations(ids: string[]) {
+    return Promise.all(ids.map((id) => this.conversations.settle(id)));
+  }
+  setConversationClosed(id: string, closed: boolean) {
+    return this.conversations.setClosed(id, closed);
+  }
   archiveConversation(id: string, archived: boolean) {
     return this.conversations.archive(id, archived);
   }
@@ -1071,7 +1088,13 @@ export class AgentService {
             this.flushText(run);
             this.record(
               run,
-              this.publish(run, 'status', item.prompt, { role: 'user', id: randomUUID() }),
+              this.publish(run, 'status', item.prompt, {
+                role: 'user',
+                id: randomUUID(),
+                ...(messageAbout({ ...item, scopeId }) && {
+                  about: messageAbout({ ...item, scopeId }),
+                }),
+              }),
             );
             return { queued, runId: run.id, steered: true };
           }
@@ -1285,7 +1308,121 @@ export class AgentService {
       };
       return;
     }
-    this.record(run, this.publish(run, type, text, extra));
+    const step = type === 'tool';
+    const event = this.publish(
+      run,
+      type,
+      text,
+      step && extra.result ? this.stepPictures(run, extra) : extra,
+    );
+    if (step && event.call) {
+      if (!extra.result) (run.calls ??= new Map()).set(event.call, { ...event, ...extra });
+      else {
+        const call = run.calls?.get(event.call);
+        run.calls?.delete(event.call);
+        if (call) this.edited(run, stepEdits(call, { ...event, ...extra }));
+      }
+    }
+    this.record(run, event);
+  }
+  /**
+   * A run's edits are its own, and those of a vault agent the irori agent handed a task
+   * are also the irori agent's. To any other run at work they are another's writing.
+   */
+  private edited(run: Run, edits: EditedFile[]) {
+    for (const edit of edits) {
+      const file = path.resolve(run.binding.root, edit.path);
+      run.watch?.name({ ...edit, path: file });
+      for (const other of this.runs.values()) {
+        if (other === run) continue;
+        if (other.id === run.holder) other.watch?.name({ ...edit, path: file });
+        else other.watch?.foreign(file);
+      }
+    }
+  }
+  /** A note the person saved: not the doing of a run at work. */
+  personSaved(scopeId: string, file: string) {
+    const root = this.files.list().find((space) => space.scopeId === scopeId)?.root;
+    if (root) for (const run of this.runs.values()) run.watch?.foreign(path.join(root, file));
+  }
+  /** Notes what the run's folders hold as it starts, to list at its end what it changed. */
+  private async watch(run: Run) {
+    const scopes = run.delegation
+      ? onThisDevice(run.delegation).map((brain) => brain.scopeId)
+      : [run.binding.scopeId];
+    const folders: WatchedFolder[] = this.isYou(run.binding.scopeId)
+      ? [{ dir: run.binding.root, scopeId: run.binding.scopeId, prefix: '' }]
+      : [];
+    for (const scopeId of scopes) {
+      const root = this.files.list().find((space) => space.scopeId === scopeId)?.root;
+      if (!root) continue;
+      folders.push({ dir: root, scopeId, prefix: '' });
+      for (const folder of this.files.cloud?.linkedFolders?.(scopeId) ?? [])
+        folders.push({ dir: folder.target, scopeId, prefix: folder.path });
+      const work = await this.files.cloud?.workPlace?.(scopeId).catch(() => undefined);
+      if (work && !within(root, work.target))
+        folders.push({ dir: work.target, scopeId, prefix: work.path });
+    }
+    const watch = await RunWatch.open(folders, run.scratch?.path, [this.conversations.folder]);
+    for (const other of this.runs.values()) {
+      if (other === run || !other.watch || other.id === run.holder || other.holder === run.id)
+        continue;
+      if (!watch.overlaps(other.watch)) continue;
+      watch.crowded = true;
+      other.watch.crowded = true;
+    }
+    run.watch = watch;
+  }
+  /**
+   * The pictures of a step's result (ADR 105). Their bytes leave its details. A read of
+   * a picture file in one of the run's folders is drawn from the file; any other picture
+   * is kept with the conversation's attachments.
+   */
+  private stepPictures(run: Run, extra: Partial<AgentEvent>): Partial<AgentEvent> {
+    const taken = takePictures(extra.details ?? '');
+    const call = extra.call ? run.calls?.get(extra.call) : undefined;
+    const read = call && pictureFile(stepView(call));
+    const file = read === undefined ? undefined : path.resolve(run.binding.root, read);
+    const lasting =
+      file !== undefined &&
+      !file.split(path.sep).includes(sessionWorkNamespace) &&
+      [
+        run.binding.root,
+        ...this.files.list().map((space) => space.root),
+        ...this.localFolders(run),
+        ...(run.work ?? []),
+      ].some((folder) => within(folder, file));
+    let pictures =
+      lasting || extra.outcome === 'failed'
+        ? []
+        : (taken?.pictures ?? []).map((picture) => ({
+            extension: picture.extension,
+            bytes: Buffer.from(picture.data, 'base64'),
+          }));
+    // Codex names the picture it viewed and gives no bytes back.
+    if (!pictures.length && !lasting && file && attachmentImageType(file) && !extra.outcome)
+      try {
+        const info = statSync(file);
+        if (info.isFile() && info.size <= inlineImageByteLimit)
+          pictures = [
+            { extension: path.extname(file).slice(1).toLowerCase(), bytes: readFileSync(file) },
+          ];
+      } catch {
+        // It is gone, or was never there.
+      }
+    const kept = pictures
+      .slice(0, stepPictureLimit)
+      .flatMap(
+        (picture) =>
+          this.attachments.keepPicture(run.conversationId, picture.extension, picture.bytes) ?? [],
+      );
+    if (kept.length && run.conversationId)
+      void this.attachments.trim(run.conversationId).catch(() => {});
+    return {
+      ...extra,
+      ...(taken && { details: taken.details }),
+      ...(kept.length && { attachments: kept }),
+    };
   }
   /** Sends and records the text a run has streamed since its last event. */
   private flushText(run: Run) {
@@ -1591,14 +1728,17 @@ export class AgentService {
   /**
    * PermissionRequest hooks answer a permission the CLI asks, before the person
    * is asked, as in Claude Code (ADR 058); undefined leaves it to the person.
+   * A hook is not told what the request asks for `beyond` the command or patch
+   * itself, so its allow does not settle such a request; its deny does (ADR 106).
    */
   private async permissionHooks(
     run: Run,
     name: string,
     input: unknown,
+    beyond: boolean,
   ): Promise<Reply | undefined> {
     const decision = await run.hooks?.permission(name, input).catch(() => undefined);
-    if (!decision) return undefined;
+    if (!decision || (decision.behavior === 'allow' && beyond)) return undefined;
     this.event(
       run,
       'status',
@@ -2292,6 +2432,7 @@ export class AgentService {
         id: eventId,
         ...(handedOver && { preamble: handedOver.preamble }),
         ...(input.attachments?.length && { attachments: input.attachments }),
+        ...(messageAbout(input) && { about: messageAbout(input) }),
       });
       if (run.step) this.event(run, 'status', run.step.notice);
       // The log says when a run may act without asking, whatever a column shows now.
@@ -2527,7 +2668,14 @@ export class AgentService {
             `Running with the ${selectedSkill.name} skill's procedure.`,
           ),
         );
-      record = await this.knowledge.begin(run.id, input);
+      // Without it the end lists nothing; the run goes on either way.
+      await this.watch(run).catch(() => {});
+      // A hand-off's and a routine's prompts carry irori's words: their task names them.
+      record = await this.knowledge.begin(
+        run.id,
+        input,
+        run.step?.notice ?? run.title ?? conversationTitle(input.prompt),
+      );
       if (record.sources.length)
         promptParts.push(
           selectedSources(
@@ -2876,8 +3024,11 @@ export class AgentService {
       this.flushText(run);
       run.ended = true;
       if (run.cancelled) outcome = 'cancelled';
+      // Awaited only when there is one: a run refused at once ends without a step more.
+      const changes = run.watch && (await run.watch.changes().catch(() => undefined));
+      run.watch = undefined;
       if (record)
-        await this.knowledge.finish(record, outcome).catch(() => {
+        await this.knowledge.finish(record, outcome, changes).catch(() => {
           this.event(
             run,
             'error',
@@ -2892,6 +3043,7 @@ export class AgentService {
         runId: run.id,
         type: 'done',
         outcome,
+        ...(changes?.length && { changes }),
         text:
           outcome === 'completed'
             ? t('完了', 'Completed')
@@ -2938,6 +3090,7 @@ export class AgentService {
       this.publish(run, 'done', done.text, {
         outcome: done.outcome,
         id: done.id,
+        ...(done.changes && { changes: done.changes }),
         ...(handed(run) && { handed: true }),
       });
       run.close();
@@ -3554,7 +3707,8 @@ export class AgentService {
             : '';
       // What the person decides on, whole on the card: the command, or every file the patch
       // changes, and what allowing it grants besides.
-      const target = [change ? changedFiles(changes) : command, ...codexGrants(p)]
+      const grants = codexGrants(p);
+      const target = [change ? changedFiles(changes) : command, ...grants]
         .filter(Boolean)
         .join('\n');
       // The card opens to what is left: the patch, or the command's folder.
@@ -3564,9 +3718,12 @@ export class AgentService {
       const details = [target, more].filter(Boolean).join('\n');
       // The Schema's PermissionRequest hooks may answer before the person (ADR 058).
       const reply =
-        (await this.permissionHooks(run, change ? 'apply_patch' : 'Bash', {
-          command: change ? patchOf(changes) : typeof p.command === 'string' ? p.command : '',
-        })) ??
+        (await this.permissionHooks(
+          run,
+          change ? 'apply_patch' : 'Bash',
+          { command: change ? patchOf(changes) : typeof p.command === 'string' ? p.command : '' },
+          grants.length > 0,
+        )) ??
         (await this.ask(
           run,
           p.reason ??

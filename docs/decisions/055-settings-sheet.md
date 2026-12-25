@@ -6,6 +6,8 @@ framed groups and shows one part at a time.
 Changes how the settings open from the rail and the start screen; what they
 hold is unchanged.
 
+Since [ADR 107](107-settings-apply-and-adding-asks-less.md) a vault's settings apply at once too, as decision 4 has it here.
+
 ## Context
 
 Until 0.2.52 the settings were a 316 px popover beside the rail's settings

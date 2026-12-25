@@ -56,8 +56,16 @@ try {
     await expect(sheet).toBeVisible();
   };
 
-  // Name, no category, a symbol and a colour.
+  const close = async () => {
+    await sheet.getByRole('button', { name: '閉じる', exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+  };
+  // A change applies as it is made; its row is ticked once the file holds it.
+  const saved = () => expect(sheet.locator('.saved-mark')).toBeVisible();
+
+  // Name, no category, a symbol and a colour, with no button to press.
   await open();
+  await expect(sheet.getByRole('button', { name: /保存|キャンセル/ })).toHaveCount(0);
   const category = sheet.getByRole('combobox', { name: '分類', exact: true });
   await expect(category).toHaveValue('チーム');
   await sheet.getByRole('textbox', { name: '名前' }).fill('Product Lab');
@@ -66,9 +74,10 @@ try {
   await sheet.getByRole('radio', { name: 'ロケット', exact: true }).check();
   await sheet.getByRole('radio', { name: '藍', exact: true }).check();
   await expect(sheet.locator('.preview-map')).toContainText('Product Lab');
+  await saved();
   await page.screenshot({ path: 'test-results/irori-brain-settings.png' });
-  await sheet.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(sheet).toHaveCount(0);
+  await expect.poll(async () => (await scope()).appearance?.color).toBe('ai');
+  await close();
   await expect(rail.getByRole('button', { name: /^Product Lab・AI/ })).toBeVisible();
   await expect(page.locator('.brain-names')).toHaveText('Product Lab');
   const stored = await scope();
@@ -77,94 +86,100 @@ try {
   expect(stored.appearance).toEqual({ icon: { kind: 'glyph', glyph: 'rocket' }, color: 'ai' });
   expect(stored.scopeId).toBe(product.scopeId);
 
-  // A category of the KB's own is typed, kept as written and shown beside the name. That the
-  // settings were saved is no longer said once they are open again.
-  const said = page.locator('.status-message');
-  await expect(said).toHaveText('vault の設定を保存しました。');
+  // A category of the KB's own is typed, kept as written and shown beside the name: Enter
+  // saves it, and so does leaving the field.
   await open();
-  await expect(said).toHaveText('');
   await category.fill('研究室');
-  await sheet.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(sheet).toHaveCount(0);
+  await category.press('Enter');
+  await expect.poll(async () => (await scope()).category).toBe('研究室');
+  await saved();
+  await close();
   await expect(page.locator('.brain-names')).toHaveText('Product Lab研究室');
-  expect((await scope()).category).toBe('研究室');
   // A preset typed in either language is stored as the preset.
   await open();
   await expect(category).toHaveValue('研究室');
   await category.fill('Team');
-  await sheet.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(sheet).toHaveCount(0);
+  await category.press('Tab');
+  await expect.poll(async () => (await scope()).category).toBe('team');
+  await expect(category).toHaveValue('チーム');
+  await close();
   await expect(page.locator('.brain-names')).toHaveText('Product Labチーム');
-  expect((await scope()).category).toBe('team');
 
-  // A name taken out is said under it when saving is pressed, from wherever the sheet is
-  // scrolled to; Enter in it says the same.
+  // A name taken out is said under it once it is left, or Enter is pressed; the old one stays
+  // in force, and closing drops the wrong one.
   await open();
   const name = sheet.getByRole('textbox', { name: '名前', exact: true });
   await name.fill('  ');
   await expect(sheet.getByRole('alert')).toHaveCount(0);
-  await sheet.locator('.brain-sheet-body').evaluate((body) => body.scrollTo(0, body.scrollHeight));
-  for (const press of [
-    () => sheet.getByRole('button', { name: '保存', exact: true }).click(),
-    () => name.press('Enter'),
-  ]) {
-    await press();
-    await expect(sheet.getByRole('alert')).toHaveText('名前を入力してください。');
-    await expect(name).toBeFocused();
-    await expect(name).toBeInViewport();
-    await expect(name).toHaveAccessibleDescription('名前を入力してください。');
-    await name.fill('Product Lab');
-    await expect(sheet.getByRole('alert')).toHaveCount(0);
-    await name.fill('');
-  }
-  await sheet.getByRole('button', { name: 'キャンセル', exact: true }).click();
+  await name.press('Enter');
+  await expect(sheet.getByRole('alert')).toHaveText('名前を入力してください。');
+  await expect(name).toBeFocused();
+  await expect(name).toHaveAccessibleDescription('名前を入力してください。');
   expect((await scope()).name).toBe('Product Lab');
+  // Escape takes back what was typed, and only that: the sheet stays.
+  await name.press('Escape');
+  await expect(name).toHaveValue('Product Lab');
+  await expect(sheet.getByRole('alert')).toHaveCount(0);
+  await expect(sheet).toBeVisible();
+  await name.fill('');
+  await name.press('Tab');
+  await expect(sheet.getByRole('alert')).toHaveText('名前を入力してください。');
+  await close();
+  expect((await scope()).name).toBe('Product Lab');
+  await open();
+  await expect(name).toHaveValue('Product Lab');
+  await close();
 
-  // Letters: two at most. The sheet says so under them, not while they are typed but once
-  // saving is pressed, and saves nothing; it is gone as soon as they are right.
+  // Letters: two at most. Three are said under them once they are left, and nothing is
+  // saved; it is gone as soon as they are right.
   await open();
   await sheet.getByRole('radio', { name: '文字', exact: true }).check();
+  await saved();
   const letters = sheet.getByRole('textbox', { name: '表示する文字' });
   await letters.fill('ABC');
   await expect(sheet.getByRole('alert')).toHaveCount(0);
-  await sheet.getByRole('button', { name: '保存', exact: true }).click();
+  await letters.press('Enter');
   await expect(sheet.getByRole('alert')).toHaveText('1〜2 文字にしてください。');
-  await expect(sheet.getByRole('alert')).toBeInViewport();
   await expect(letters).toBeFocused();
   await expect(letters).toHaveAccessibleDescription('1〜2 文字にしてください。');
-  expect((await scope()).appearance).toEqual({
-    icon: { kind: 'glyph', glyph: 'rocket' },
-    color: 'ai',
-  });
+  expect((await scope()).appearance).toEqual({ icon: { kind: 'text', text: 'P' }, color: 'ai' });
   await letters.fill('PL');
   await expect(sheet.getByRole('alert')).toHaveCount(0);
-  await sheet.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(sheet).toHaveCount(0);
+  await letters.press('Tab');
+  await expect
+    .poll(async () => (await scope()).appearance)
+    .toEqual({ icon: { kind: 'text', text: 'PL' }, color: 'ai' });
+  await close();
   await expect(rail.locator('.rail-brain .brain-tile').first()).toHaveText('PL');
-  expect((await scope()).appearance).toEqual({ icon: { kind: 'text', text: 'PL' }, color: 'ai' });
 
-  // Cancelling leaves the brain as it was.
-  await open();
-  await sheet.getByRole('radio', { name: '桜', exact: true }).check();
-  await sheet.getByRole('button', { name: 'キャンセル', exact: true }).click();
-  expect((await scope()).appearance.color).toBe('ai');
-
-  // The Knowledge layer's shown name and folder; a folder name is checked before saving.
+  // The Knowledge layer's shown name applies when it is left.
   const brain = page.locator('.brain-panel');
   await expect(brain.getByRole('region', { name: 'Knowledge', exact: true })).toBeVisible();
   await open();
-  const save = sheet.getByRole('button', { name: '保存', exact: true });
-  await sheet.getByRole('textbox', { name: 'Knowledge の表示名' }).fill('知識');
+  const shownAs = sheet.getByRole('textbox', { name: 'Knowledge の表示名' });
+  await shownAs.fill('知識');
+  await shownAs.press('Tab');
+  await expect.poll(async () => (await scope()).labels).toEqual({ Knowledge_Base: '知識' });
+
+  // A folder's name moves files: nothing happens until its row's button is pressed and the
+  // move confirmed. A name that cannot be a folder's is said under it, and offers no move.
   const contentsFolder = sheet.getByRole('textbox', { name: 'Contents のフォルダ' });
+  const contentsRow = sheet.getByRole('group', { name: 'Contents', exact: true });
+  const moveButton = (row = contentsRow) => row.getByRole('button', { name: '変更', exact: true });
+  const confirm = page.getByRole('dialog', { name: 'フォルダを変更' });
+  await expect(moveButton()).toHaveCount(0);
   await contentsFolder.fill('.hidden');
-  await contentsFolder.press('Tab');
+  await contentsFolder.press('Enter');
   await expect(sheet.getByRole('alert')).toBeVisible();
   await expect(contentsFolder).toHaveAttribute('aria-invalid', 'true');
-  await contentsFolder.fill('contents');
+  await expect(confirm).toHaveCount(0);
+  await contentsFolder.press('Escape');
+  await expect(contentsFolder).toHaveValue('contents');
   await expect(sheet.getByRole('alert')).toHaveCount(0);
+  await expect(moveButton()).toHaveCount(0);
 
-  // What only the host can refuse stands under its field too, in view at a small window, and
-  // a refused save writes nothing: not the name, nor the notes, nor the folder before it.
+  // What only the host can refuse stands under its field, in view at a small window, and
+  // writes nothing.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 680));
   await mkdir(path.join(roots[0], 'contents'), { recursive: true });
   await mkdir(path.join(roots[0], 'taken'));
@@ -172,68 +187,103 @@ try {
   const nothingWritten = async () => {
     expect(JSON.stringify(await scope())).toBe(untouched);
     expect((await readdir(roots[0])).includes('Knowledge_Base')).toBe(true);
-    expect((await readdir(path.join(roots[0], '.irori'))).includes('notes.json')).toBe(false);
   };
-  await sheet.getByRole('textbox', { name: 'Knowledge のフォルダ' }).fill('wiki');
   await contentsFolder.fill('taken');
-  await sheet.getByRole('checkbox', { name: '日次ノートを使う' }).check();
-  await save.click();
+  await moveButton().click();
+  await expect(confirm).toContainText('contents/ → taken/');
+  // It starts on the answer that moves nothing.
+  await expect(confirm.getByRole('button', { name: 'キャンセル', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(confirm).toHaveCount(0);
+  await nothingWritten();
+  await moveButton().click();
+  await confirm.getByRole('button', { name: '変更する', exact: true }).click();
+  await expect(confirm).toHaveCount(0);
   const refusal = sheet.getByRole('alert');
   await expect(refusal).toHaveText('同じ名前のファイルまたはフォルダが既にあります。');
   await expect(refusal).toBeInViewport();
   await expect(contentsFolder).toBeFocused();
   await nothingWritten();
-  await contentsFolder.fill('contents');
+  await contentsFolder.press('Escape');
   await expect(refusal).toHaveCount(0);
+
+  // The daily notes' template is read by the host too.
+  await sheet.getByRole('checkbox', { name: '日次ノートを使う' }).check();
+  await expect
+    .poll(async () => (await readdir(path.join(roots[0], '.irori'))).includes('notes.json'))
+    .toBe(true);
   const template = sheet.getByRole('textbox', { name: 'テンプレート（任意）' });
+  const declared = async () =>
+    JSON.parse(await readFile(path.join(roots[0], '.irori', 'notes.json'), 'utf8'));
   await template.fill('.irori/none.md');
-  await save.click();
+  await template.press('Enter');
   await expect(refusal).toContainText('テンプレート「.irori/none.md」を読み込めません');
   await expect(refusal).toBeInViewport();
-  await expect(template).toBeFocused();
-  await nothingWritten();
-  await template.fill('');
+  expect((await declared()).daily.template).toBeUndefined();
+  await template.press('Escape');
   await expect(refusal).toHaveCount(0);
-  // One that is no field's stands beside the button that asked, until something changes.
-  await writeFile(path.join(roots[0], '.irori', 'notes.json'), '{"schemaVersion":1}\n');
-  await save.click();
-  await expect(sheet.locator('.brain-sheet-footer').getByRole('alert')).toHaveText(
-    'ノート設定が変更されました。設定を開き直してください。',
-  );
-  expect(JSON.stringify(await scope())).toBe(untouched);
   await sheet.getByRole('checkbox', { name: '日次ノートを使う' }).uncheck();
-  await expect(refusal).toHaveCount(0);
+  await expect.poll(async () => (await declared()).daily).toBeUndefined();
+  // One change is written over what the file holds now, another program's words included.
+  await writeFile(
+    path.join(roots[0], '.irori', 'notes.json'),
+    '{"schemaVersion":1,"newNoteDirectory":"Knowledge_Base/In"}\n',
+  );
+  await sheet.getByRole('checkbox', { name: '日次ノートを使う' }).check();
+  await expect.poll(async () => (await declared()).daily?.path).toContain('{{date}}');
+  expect((await declared()).newNoteDirectory).toBe('Knowledge_Base/In');
+  await sheet.getByRole('checkbox', { name: '日次ノートを使う' }).uncheck();
+  await expect.poll(async () => (await declared()).daily).toBeUndefined();
+  // A field that is wrong keeps no other change from being saved.
+  const directory = sheet.getByRole('textbox', { name: '新規ノートの既定フォルダ' });
+  await directory.fill('../外');
+  await directory.press('Tab');
+  await sheet.getByRole('checkbox', { name: '日次ノートを使う' }).check();
+  await expect.poll(async () => (await declared()).daily?.path).toContain('{{date}}');
+  expect((await declared()).newNoteDirectory).toBe('Knowledge_Base/In');
+  await directory.press('Escape');
+  await expect(directory).toHaveValue('Knowledge_Base/In');
+  await sheet.getByRole('checkbox', { name: '日次ノートを使う' }).uncheck();
+  await expect.poll(async () => (await declared()).daily).toBeUndefined();
   await rm(path.join(roots[0], '.irori', 'notes.json'));
   await rm(path.join(roots[0], 'taken'), { recursive: true });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
+
+  // Renamed once confirmed: the files move, and the sheet stays for the next change.
+  const knowledgeFolder = sheet.getByRole('textbox', { name: 'Knowledge のフォルダ' });
+  const knowledgeRow = sheet.getByRole('group', { name: 'Knowledge', exact: true });
+  await knowledgeFolder.fill('wiki');
+  await knowledgeFolder.press('Enter');
+  await confirm.getByRole('button', { name: '変更する', exact: true }).click();
+  await expect.poll(async () => (await scope()).knowledge).toBe('wiki');
+  await expect(moveButton(knowledgeRow)).toHaveCount(0);
+  await expect(knowledgeFolder).toHaveValue('wiki');
   await page.screenshot({ path: 'test-results/irori-brain-settings-layers.png' });
-  await save.click();
-  await expect(sheet).toHaveCount(0);
+  await close();
   await expect(brain.getByRole('region', { name: '知識', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: '知識', level: 2, exact: true })).toBeVisible();
   await expect(
     brain.getByRole('region', { name: '知識', exact: true }).getByText('note', { exact: true }),
   ).toBeVisible();
-  const layers = await scope();
-  expect(layers.knowledge).toBe('wiki');
-  expect(layers.labels).toEqual({ Knowledge_Base: '知識' });
   expect(await readFile(path.join(roots[0], 'wiki', 'note.md'), 'utf8')).toBe('# Product\n');
 
   // The vault's root as the Knowledge folder: the pages move up beside Schema (ADR 035).
   await open();
   await sheet.getByRole('checkbox', { name: 'vault のルート' }).check();
-  await expect(sheet.getByRole('textbox', { name: 'Knowledge のフォルダ' })).toHaveValue('.');
-  await expect(sheet.getByRole('textbox', { name: 'Knowledge のフォルダ' })).toBeDisabled();
-  await sheet.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(sheet).toHaveCount(0);
-  expect((await scope()).knowledge).toBe('.');
+  await expect(knowledgeFolder).toHaveValue('.');
+  await expect(knowledgeFolder).toBeDisabled();
+  expect((await scope()).knowledge).toBe('wiki');
+  await moveButton(knowledgeRow).click();
+  await confirm.getByRole('button', { name: '変更する', exact: true }).click();
+  await expect.poll(async () => (await scope()).knowledge).toBe('.');
+  await close();
   expect(await readFile(path.join(roots[0], 'note.md'), 'utf8')).toBe('# Product\n');
   await expect(
     brain.getByRole('region', { name: '知識', exact: true }).getByText('note', { exact: true }),
   ).toBeVisible();
   await open();
   await expect(sheet.getByRole('checkbox', { name: 'vault のルート' })).toBeChecked();
-  await sheet.getByRole('button', { name: 'キャンセル', exact: true }).click();
+  await close();
 
   // The work folder: work in the vault's contents, or one chosen on this device (ADR 042, 044).
   await open();
@@ -241,7 +291,7 @@ try {
   await expect(work).toContainText('最終利用から 7 日後');
   await expect(work).toContainText(path.join(roots[0], 'contents', 'work'));
   await expect(work.getByRole('button', { name: '既定に戻す' })).toHaveCount(0);
-  await sheet.getByRole('button', { name: 'キャンセル', exact: true }).click();
+  await close();
   const scratch = path.join(base, 'Scratch');
   await mkdir(scratch);
   await writeFile(
@@ -255,14 +305,12 @@ try {
   expect(JSON.parse(await readFile(path.join(files.dataDir, 'work-folders.json'), 'utf8'))).toEqual(
     {},
   );
-  await sheet.getByRole('button', { name: 'キャンセル', exact: true }).click();
+  await close();
 
-  // An image, kept in .irori and shown on the rail; the sheet asks for it until it is chosen.
+  // An image, kept in .irori and shown on the rail; nothing changes until one is chosen.
   await open();
   await sheet.getByRole('radio', { name: '画像', exact: true }).check();
-  await sheet.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(sheet.getByRole('alert')).toContainText('画像を選択してください。');
-  await expect(sheet.getByLabel('アイコンの画像')).toBeFocused();
+  expect((await scope()).appearance.icon).toEqual({ kind: 'text', text: 'PL' });
   await sheet.getByLabel('アイコンの画像').setInputFiles({
     name: 'icon.png',
     mimeType: 'image/png',
@@ -270,8 +318,8 @@ try {
   });
   await expect(sheet.locator('.brain-sheet-hero img')).toBeVisible();
   await expect(sheet.getByRole('alert')).toHaveCount(0);
-  await sheet.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(sheet).toHaveCount(0);
+  await expect.poll(async () => (await scope()).appearance.icon.kind).toBe('image');
+  await close();
   const image = (await scope()).appearance.icon;
   expect(image.kind).toBe('image');
   expect(image.path).toMatch(/^\.irori\/icon-[a-f0-9]{12}\.png$/);
@@ -328,10 +376,8 @@ try {
   await trashToo.check();
   await expect(removal.getByRole('button', { name: 'ゴミ箱に移す', exact: true })).toBeVisible();
   await trashToo.uncheck();
-  // It says what leaves and what stays: the folder, and irori's records of the vault.
-  await expect(removal).toContainText('すべてのワークスペースから外します');
-  await expect(removal).toContainText('そのまま残り');
-  await expect(removal).toContainText('irori のデータフォルダに残ります');
+  // It says in one line that the folder stays.
+  await expect(removal).toContainText('ゴミ箱に移さない限り、フォルダとファイルは残ります。');
   await page.waitForTimeout(300);
   await page.screenshot({ path: 'test-results/irori-remove-vault.png' });
   await removal.getByRole('button', { name: '一覧から外す', exact: true }).click();
@@ -382,6 +428,9 @@ try {
   const away = page.locator('.start-workspace').filter({ hasText: 'Away' });
   await expect(away.locator('.start-missing')).toHaveText('1 件は利用できません');
   await expect(away.locator('.start-missing')).toHaveAttribute('title', 'Research');
+  // The one opened last is marked, in its place in the list, not the first or the newest.
+  await expect(page.locator('.start-workspace strong')).toHaveText(['Lab', 'Away']);
+  await expect(page.locator('.workspace-card[aria-current]')).toContainText('Lab');
   await away.getByRole('button', { name: 'Away を編集', exact: true }).click();
   const missing = page.locator('.start-chip.unavailable');
   await expect(missing).toContainText('Research');
@@ -404,9 +453,100 @@ try {
   await forget.getByRole('button', { name: '削除', exact: true }).click();
   await expect(away).toHaveCount(0);
   await expect(page.locator('.start-chip').filter({ hasText: 'Research' })).toHaveCount(1);
+
+  // Adding a vault is taken back whole (ADR 107): the workspace it made goes with it.
+  const extra = path.join(base, 'Extra');
+  await mkdir(extra);
+  const card = page.locator('.start-workspace').filter({ hasText: 'Extra' });
+  const add = async () => {
+    await page.getByRole('button', { name: 'KBフォルダを開く', exact: true }).click();
+    await page.getByRole('textbox', { name: 'KBフォルダ', exact: true }).fill(extra);
+    await page.getByRole('button', { name: '登録して開く', exact: true }).click();
+    await expect(page.locator('.brain-names strong')).toHaveText('Extra');
+  };
+  await add();
+  const tabs = page.getByRole('navigation', { name: 'ワークスペース' });
+  await expect(tabs.getByText('Extra', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'vault のメニュー', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'vault の設定', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'vault の設定' })
+    .getByRole('button', { name: '一覧から外す', exact: true })
+    .click();
+  await page
+    .getByRole('dialog', { name: 'Extra を一覧から外す' })
+    .getByRole('button', { name: '一覧から外す', exact: true })
+    .click();
+  await expect(page.locator('.start-workspace')).not.toHaveCount(0);
+  await expect(card).toHaveCount(0);
+  await expect(page.getByText('Extra', { exact: true })).toHaveCount(0);
+
+  // A vault just added is taken off from the start screen: its tab closes first.
+  await add();
+  await page.getByRole('button', { name: 'ワークスペースを選択', exact: true }).first().click();
+  const extraChip = page.locator('.start-chip').filter({ hasText: 'Extra' });
+  await extraChip.hover();
+  await extraChip.getByRole('button', { name: 'Extra を一覧から外す', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Extra を一覧から外す' })
+    .getByRole('button', { name: 'タブを閉じて外す', exact: true })
+    .click();
+  await expect(extraChip).toHaveCount(0);
+  await expect(card).toHaveCount(0);
+  await expect(tabs.getByText('Extra', { exact: true })).toHaveCount(0);
+
+  // Each way of adding keeps its own name, and the ways and first field stay in place.
+  await page.getByRole('button', { name: '新しく作成', exact: true }).click();
+  const ways = page.getByRole('dialog', { name: 'vault を追加' });
+  await ways.getByRole('textbox', { name: 'vault の名前' }).fill('研究ノート');
+  await ways.getByRole('radio', { name: '既存のフォルダ' }).click();
+  const folderField = ways.getByRole('textbox', { name: 'KBフォルダ' });
+  const fieldTop = async () => Math.round((await folderField.boundingBox())!.y);
+  await page.waitForTimeout(300);
+  const before = await fieldTop();
+  await folderField.fill(extra);
+  await expect(ways.getByRole('textbox', { name: 'vault の名前' })).toHaveValue('');
+  expect(await fieldTop()).toBe(before);
+  await expect(ways.getByRole('radio')).toHaveCount(4);
+  await page.keyboard.press('Escape');
+  await expect(ways).toHaveCount(0);
+
+  // An open workspace is removed from the start screen once its tab is closed with it.
+  await add();
+  await page.getByRole('button', { name: 'ワークスペースを選択', exact: true }).first().click();
+  await card.hover();
+  await card.getByRole('button', { name: 'Extra の登録を削除', exact: true }).click();
+  const closing = page.getByRole('dialog', { name: 'Extra の登録を削除' });
+  await closing.getByRole('button', { name: 'タブを閉じて削除', exact: true }).click();
+  await expect(card).toHaveCount(0);
+  await expect(tabs.getByText('Extra', { exact: true })).toHaveCount(0);
+  await expect(page.locator('.start-chip').filter({ hasText: 'Extra' })).toHaveCount(1);
+
+  // From inside a workspace, a vault irori knows shows what it is and only has to join
+  // (ADR 025 D2, ADR 072 D2).
+  await page
+    .locator('.start-workspace')
+    .filter({ hasText: 'Lab' })
+    .locator('.workspace-card')
+    .click();
+  await page.getByRole('button', { name: 'vault を追加', exact: true }).first().click();
+  const adding = page.getByRole('dialog', { name: 'vault を追加' });
+  await adding.getByRole('textbox', { name: 'KBフォルダ', exact: true }).fill(extra);
+  await expect(adding.getByRole('group', { name: 'Extra', exact: true })).toBeVisible();
+  await expect(adding.getByRole('textbox', { name: 'vault の名前' })).toHaveCount(0);
+  await adding.getByRole('button', { name: '開く', exact: true }).click();
+  await expect(adding).toHaveCount(0);
+  await expect(page.locator('.brain-names strong')).toHaveText('Extra');
+  expect(
+    await page.evaluate(async () => {
+      const added = (await window.irori.spaces()).find((space) => space.name === 'Extra')!;
+      const lab = (await window.irori.workspaces()).find((profile) => profile.name === 'Lab')!;
+      return lab.scopeIds.includes(added.scopeId);
+    }),
+  ).toBe(true);
   expect(errors).toEqual([]);
   console.log(
-    'Brain settings UI passed: name, no category, a category of its own, a preset typed in English, symbol, colour, letters with their limit, cancel, layer name and folder, the vault root as Knowledge folder, image icon, restart, removal, removal from the start screen, a vault whose folder is away, a workspace removed only once asked.',
+    'Brain settings UI passed: name, no category, a category of its own, a preset typed in English, symbol, colour, letters with their limit, Escape and closing, layer name and folder with its confirmation, the vault root as Knowledge folder, image icon, restart, removal, removal from the start screen, a vault whose folder is away, a workspace removed only once asked, a known vault joining the open workspace.',
   );
 } finally {
   await app.close();

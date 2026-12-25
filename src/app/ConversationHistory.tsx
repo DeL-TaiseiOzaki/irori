@@ -70,8 +70,11 @@ export function ConversationHistory({
   if (!rows) return <p className="hint">{t('読み込み中…', 'Loading…')}</p>;
   const noted = rows.some((row) => !isDamaged(row) && row.linkedNote);
   const filterByNote = onlyNote && !!note;
+  // The open note's: begun on it, sent about it, or changed it (ADR 105).
   const visible = filterByNote
-    ? rows.filter((row) => !isDamaged(row) && row.linkedNote === note)
+    ? rows.filter(
+        (row) => !isDamaged(row) && (row.linkedNote === note || row.notes?.includes(note)),
+      )
     : rows;
   const live = visible.filter((row) => isDamaged(row) || !row.archived);
   const pinned = live.filter((row) => !isDamaged(row) && row.pinned);
@@ -130,7 +133,8 @@ export function ConversationHistory({
               disabled={busy}
               onChange={(event) => setRenaming({ id: row.id, title: event.target.value })}
               onKeyDown={(event) => {
-                if (event.key === 'Escape') setRenaming(undefined);
+                if (event.key === 'Escape' && !event.nativeEvent.isComposing)
+                  setRenaming(undefined);
               }}
             />
             <Button

@@ -11,6 +11,7 @@ import { readPreviewBytes, readViewerBytes } from './files';
 import { readNoteComments } from './comments';
 import { resolveLink } from './links';
 import { movedNotes } from './moved-notes';
+import { notePages } from './page-heads';
 import { readNoteSettings } from './notes';
 import { readPageProperties } from './properties';
 import { referringLinks } from './relink';
@@ -51,7 +52,7 @@ export function vaultReads({
     lostNotes: (id) => notes.lost(id),
     readImage: (...args) => images.read(...args),
     viewerBytes: async (id, rel) => readViewerBytes(await files.resolve(id, rel), rel),
-    previewBytes: async (id, rel) => readPreviewBytes(await files.resolve(id, rel)),
+    previewBytes: async (id, rel) => readPreviewBytes(await files.resolveOpen(id, rel)),
     trashedNotes: (id) => files.trashedNotes(id),
     search: (...args) => search.search(...args),
     backlinks: (...args) => search.backlinks(...args),
@@ -71,6 +72,7 @@ export function vaultReads({
     gitBranches: (target) => git.branches(target),
     ontology: (id) => bundle.ontology(id),
     ontologyPages: (id) => bundle.pages(id),
+    notePages: (id) => notePages(files, search, id),
     skillReach: (id) => readSkillReach(files, id),
     workFolder: (scopeId) => work.folder(scopeId),
     notesDeclaration: (id) => readNoteSettings(files, id),

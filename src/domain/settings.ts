@@ -76,6 +76,8 @@ const deviceSettingsFields = {
   routineRuntimes: routineRuntimeList,
   windowItems: windowItemChoices,
   setupDone: z.boolean(),
+  // The workspace brought on show last (ADR 107), by ID.
+  lastWorkspace: z.string().max(100),
   webTabs: z.array(keptWebTab).max(webTabLimit),
   columnOrder: z.array(columnKey).max(columnOrderLimit),
 };
@@ -106,6 +108,7 @@ export const deviceSettingsSchema = z.object({
   routineRuntimes: deviceSettingsFields.routineRuntimes.default([]),
   windowItems: deviceSettingsFields.windowItems.default({}),
   setupDone: deviceSettingsFields.setupDone.default(false),
+  lastWorkspace: deviceSettingsFields.lastWorkspace.catch('').default(''),
   // A page this version cannot read is not opened again; the other settings stand.
   webTabs: deviceSettingsFields.webTabs.catch([]).default([]),
   columnOrder: deviceSettingsFields.columnOrder.catch([]).default([]),

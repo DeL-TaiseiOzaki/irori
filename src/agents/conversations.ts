@@ -15,6 +15,8 @@ import {
 } from '../domain/types';
 import {
   conversationMeta,
+  aboutFile,
+  messageAbout,
   conversationName,
   conversationTitle,
   messageInput,
@@ -31,6 +33,7 @@ import type { DeviceIdentity } from '../host/device';
 import { t } from '../domain/i18n';
 import { clipStart } from '../domain/clip-text';
 import { attachmentLimit, attachmentRef, type AttachmentRef } from '../domain/attachments';
+import { changedFiles, runChange, runChangeLimit } from '../domain/run-changes';
 
 const MiB = 1024 * 1024;
 /** A tool's details are kept to their first 1 MiB (ADR 017 D1). */
@@ -80,14 +83,23 @@ export const storedEvent = z.object({
   result: z.literal(true).optional(),
   /** Files the person attached to the message. */
   attachments: z.array(attachmentRef).max(attachmentLimit).optional(),
+  changes: z.array(runChange).max(runChangeLimit).optional(),
+  about: z.array(aboutFile).max(21).optional(),
   /**
    * On a run's end: where its CLI's own session stood, so that a later turn can
    * go on from there (ADR 017 D6). Claude Code's last entry of the turn, Codex's
    * turn; kept for the device and checkout it was made on.
    */
   native: nativePoint.optional(),
-  /** Set aside by a rewind (its id): kept in the file, left out of the view and of copies. */
+  /**
+   * Set aside by a rewind (its id): kept in the file, left out of copies and of what a
+   * CLI is told, and of the view unless `kept`.
+   */
   aside: z.uuid().optional(),
+  /** Set aside, but of a run that changed files: the view shows it, read only (ADR 106). */
+  kept: z.literal(true).optional(),
+  /** On the first message of such a run: the files it changed. */
+  changed: z.array(z.string()).optional(),
   /**
    * A permission's or a question's record, saved as it ended: what was decided, and
    * about what (the file or command, or the answer). Older records say neither.
@@ -188,6 +200,14 @@ export const unconfirmedRun = () =>
     'The previous run did not report its result. This instruction was not sent again.',
   );
 
+/** The files a conversation is found by, with these added: the latest 200. */
+function noted(meta: ConversationMeta, files?: { scopeId: string; path: string }[]) {
+  if (!files?.length) return {};
+  const all = new Map((meta.notes ?? []).map((file) => [`${file.scopeId}/${file.path}`, file]));
+  for (const { scopeId, path } of files) all.set(`${scopeId}/${path}`, { scopeId, path });
+  return { notes: [...all.values()].slice(-200) };
+}
+
 /** A new conversation's metadata: none of it pinned, archived, forked, handed on or resumed yet. */
 export const newMeta = (
   meta: Pick<
@@ -257,6 +277,8 @@ export function storedLine(event: AgentEvent, at = new Date().toISOString()): St
     call: event.call,
     result: event.result || undefined,
     attachments: event.attachments?.length ? event.attachments : undefined,
+    changes: event.changes?.length ? event.changes : undefined,
+    about: event.about,
     decision: event.decision,
     // What was allowed is kept whole, every file of it; a long answer keeps its start.
     target: event.target
@@ -334,7 +356,12 @@ const lineShape = (line: string) => {
   const id = /"id":"([0-9a-f-]{36})"/.exec(line);
   const type = /"type":"(status|text|tool|error|done)"/.exec(line);
   return id && type
-    ? { id: id[1], type: type[1], aside: /"aside":"[0-9a-f-]{36}"/.test(line) }
+    ? {
+        id: id[1],
+        type: type[1],
+        // Left out of the view: set aside, and not kept in it.
+        aside: /"aside":"[0-9a-f-]{36}"/.test(line) && !line.includes('"kept":true'),
+      }
     : undefined;
 };
 
@@ -371,9 +398,10 @@ class ViewWindow {
 }
 
 function viewEvent(line: StoredEvent, meta: ConversationMeta): AgentEvent {
-  const { at: _at, role, details, native: _native, aside: _aside, ...rest } = line;
+  const { at: _at, role, details, native: _native, aside: _aside, kept, ...rest } = line;
   return {
     ...rest,
+    ...(kept && { redone: true }),
     conversationId: meta.id,
     scopeId: meta.owner.id,
     agent: meta.agent,
@@ -421,6 +449,16 @@ export class ConversationStore {
   private damagedMetas = new Map<string, { owner?: string; reason: string }>();
   private states = new Map<string, DeviceState>();
   private damagedStates = new Map<string, Error>();
+  /**
+   * Conversations closed on the board, and those whose failure a later routine run
+   * settled, each marked by an empty `<id>.closed` or `.settled` beside the state.
+   */
+  private closed = new Set<string>();
+  private settled = new Set<string>();
+  /** When this device began to tell of failures: what failed before is not brought up. */
+  private failuresSince = '';
+  /** How each conversation's last run failed, read from the end of its file once. */
+  private failures = new Map<string, ConversationSummary['failed'] | null>();
   /** Ids given to new conversations that have not had an instruction yet. */
   private reserved = new Map<string, { owner: string; agent: AgentId; workspace?: string }>();
   private buffers = new Map<string, StoredEvent[]>();
@@ -490,6 +528,9 @@ export class ConversationStore {
     this.loaded ??= (async () => {
       const names = (await ifExists(fs.readdir(this.stateDir))) ?? [];
       for (const name of names) {
+        const [marked, mark] = name.split('.', 2);
+        if ((mark === 'closed' || mark === 'settled') && uuidName.test(marked))
+          this[mark].add(marked);
         const id = name.replace(/\.json$/, '');
         if (!name.endsWith('.json') || !uuidName.test(id)) continue;
         try {
@@ -503,6 +544,7 @@ export class ConversationStore {
           this.damagedStates.set(id, error as Error);
         }
       }
+      this.failuresSince = await this.sinceWhen();
       // A new host cannot establish whether the old native turn completed. Never requeue it.
       // Every operation waits for this first, so it needs no conversation's queue.
       for (const [id, state] of this.states)
@@ -541,6 +583,7 @@ export class ConversationStore {
             role: 'user',
             text: active.input.prompt,
             attachments: active.input.attachments,
+            about: messageAbout({ ...active.input, scopeId: state.owner }),
           },
           active.at,
         ),
@@ -548,6 +591,85 @@ export class ConversationStore {
     lines.push(storedLine({ runId: active.runId, type: 'error', text: unconfirmedRun() }));
     await this.append(id, lines);
     await this.writeState({ ...state, active: undefined });
+  }
+  /** Written once, by the first irori that tells of failures after a restart (ADR 106). */
+  private async sinceWhen() {
+    const file = path.join(this.stateDir, 'failures-since');
+    const known = await ifExists(fs.readFile(file, 'utf8')).catch(() => undefined);
+    if (known) return known;
+    const now = new Date().toISOString();
+    await fs
+      .mkdir(this.stateDir, { recursive: true, mode: 0o700 })
+      .then(() => fs.writeFile(file, now, { mode: 0o600 }))
+      // Unwritable, it starts from now at every launch: older failures stay untold.
+      .catch(() => {});
+    return now;
+  }
+  private marker(id: string, mark: 'closed' | 'settled') {
+    return path.join(this.stateDir, `${id}.${mark}`);
+  }
+  /** Within a conversation's turn. One not yet begun has nothing to keep a mark by. */
+  private async mark(id: string, mark: 'closed' | 'settled', on: boolean) {
+    if (!on) {
+      if (this[mark].delete(id)) await fs.rm(this.marker(id, mark), { force: true });
+      return;
+    }
+    if (!(await this.loadMeta(id).catch(() => undefined))) return;
+    await fs.mkdir(this.stateDir, { recursive: true, mode: 0o700 });
+    await fs.writeFile(this.marker(id, mark), '', { mode: 0o600 });
+    this[mark].add(id);
+  }
+  /** Another instruction, or none ever again: what was marked no longer holds. */
+  private async unmark(id: string) {
+    await this.mark(id, 'closed', false);
+    await this.mark(id, 'settled', false);
+  }
+  /** The person closed a conversation on the board, or brought it back (ADR 106). */
+  setClosed(id: string, closed: boolean) {
+    return this.queued(id, async () => {
+      await this.init();
+      await this.mark(id, 'closed', closed);
+    });
+  }
+  /** A later run of the routine step that failed here succeeded (ADR 106). */
+  settle(id: string) {
+    return this.queued(id, async () => {
+      await this.init();
+      await this.mark(id, 'settled', true);
+    });
+  }
+  /** Why the conversation's last run failed; undefined when it did not. */
+  private async failure(id: string) {
+    let known = this.failures.get(id);
+    if (known !== undefined) return known ?? undefined;
+    known = null;
+    let runId: string | undefined;
+    await this.withEvents(id, async (handle, size, start) => {
+      for await (const { line } of linesBackward(handle, start, size)) {
+        let event: StoredEvent;
+        try {
+          event = storedEvent.parse(JSON.parse(line!));
+        } catch {
+          continue;
+        }
+        if (event.aside) continue;
+        if (!runId) {
+          if (event.type === 'done' && event.outcome === 'failed') {
+            if (event.at < this.failuresSince) break;
+            known = {};
+            runId = event.runId;
+          } else if (event.type === 'done' || event.role === 'user') break;
+          continue;
+        }
+        if (event.runId !== runId || event.role === 'user') break;
+        if (event.type === 'error' && event.text.trim()) {
+          known = { error: clipStart(event.text.trim(), 1000) };
+          break;
+        }
+      }
+    });
+    this.failures.set(id, known);
+    return known ?? undefined;
   }
   private usable(id: string) {
     const damaged = this.damagedStates.get(id);
@@ -779,8 +901,8 @@ export class ConversationStore {
           } catch {
             // Counted below as damaged, in the window or before it.
           }
-        // A line a rewind set aside is neither shown nor counted.
-        if (parsed && !parsed.aside && !window.take(parsed)) break;
+        // A line a rewind set aside is neither shown nor counted, unless kept on show.
+        if (parsed && (!parsed.aside || parsed.kept) && !window.take(parsed)) break;
         if (!parsed) damaged++;
         start = offset;
       }
@@ -821,6 +943,7 @@ export class ConversationStore {
   }
   private async append(id: string, lines: StoredEvent[]) {
     if (!lines.length) return;
+    this.failures.delete(id);
     let text = lines.map(jsonLine).join('');
     const { handle } = await this.openHistory(id, constants.O_RDWR | constants.O_APPEND).catch(
       historyFileError,
@@ -855,9 +978,13 @@ export class ConversationStore {
       model: meta.model,
       ...(meta.effort && { effort: meta.effort }),
       title: meta.title,
+      ...(meta.request && { request: meta.request }),
       createdAt: meta.createdAt,
       updatedAt: meta.updatedAt,
       linkedNote: meta.linkedNote,
+      ...(meta.notes && {
+        notes: meta.notes.flatMap((file) => (file.scopeId === meta.owner.id ? [file.path] : [])),
+      }),
       pinned: meta.pinned,
       archived: meta.archived,
       ...(meta.routine
@@ -872,6 +999,8 @@ export class ConversationStore {
           activeVaultIds: [...(state.active.input.brains ?? [])],
         }),
       queued: state?.queued.length ?? 0,
+      ...(this.closed.has(meta.id) && { closed: true as const }),
+      ...(this.settled.has(meta.id) && { settled: true as const }),
     };
   }
   /**
@@ -881,12 +1010,20 @@ export class ConversationStore {
   async list(owner: string, workspace?: string): Promise<ConversationRow[]> {
     await this.init();
     await this.scan();
-    const rows = [...this.metas.values()]
-      .filter((meta) => meta.owner.id === owner && this.inWorkspace(meta.id, workspace))
-      .map((meta) => this.summary(meta))
-      .sort(
-        (a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt),
-      );
+    const rows: ConversationSummary[] = [];
+    // One after another: a long history is not opened all at once.
+    for (const meta of [...this.metas.values()].filter(
+      (meta) => meta.owner.id === owner && this.inWorkspace(meta.id, workspace),
+    )) {
+      const failed =
+        this.states.get(meta.id)?.active || this.settled.has(meta.id)
+          ? undefined
+          : await this.failure(meta.id).catch(() => undefined);
+      rows.push({ ...this.summary(meta), ...(failed && { failed }) });
+    }
+    rows.sort(
+      (a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt),
+    );
     // A folder whose owner cannot be read is listed everywhere, so it can be deleted.
     const damaged = [...this.damagedMetas]
       .filter(([, value]) => !value.owner || value.owner === owner)
@@ -894,13 +1031,19 @@ export class ConversationStore {
     return [...rows, ...damaged];
   }
   /** The owner's latest conversation of its own with this CLI: not a routine's or a hand-off's. */
-  async latest(owner: string, agent: AgentId, workspace?: string) {
+  async latest(
+    owner: string,
+    agent: AgentId,
+    workspace?: string,
+    accept: (conversationId: string) => boolean = () => true,
+  ) {
     await this.scan();
     return [...this.metas.values()]
       .filter(
         (meta) =>
           meta.owner.id === owner &&
           this.inWorkspace(meta.id, workspace) &&
+          accept(meta.id) &&
           meta.agent === agent &&
           !meta.archived &&
           !meta.routine &&
@@ -920,9 +1063,11 @@ export class ConversationStore {
         this.inWorkspace(state.conversationId, workspace)
       )
         return state.conversationId;
+    // One closed on the board does not come back to a column by itself (ADR 106).
+    const open = (conversationId: string) => !this.closed.has(conversationId);
     return (
-      this.next(owner, undefined, workspace)?.conversationId ??
-      (await this.latest(owner, agent, workspace))
+      this.next(owner, open, workspace)?.conversationId ??
+      (await this.latest(owner, agent, workspace, open))
     );
   }
   /** The vault conversation that work from one of the irori agent's conversations went to. */
@@ -980,13 +1125,20 @@ export class ConversationStore {
     const next = this.next(owner, accept, workspace);
     return next && structuredClone(next);
   }
-  /** Instructions waiting across the owner's conversations (the irori agent's in `workspace`). */
+  /**
+   * Instructions waiting across the owner's conversations (the irori agent's in `workspace`).
+   * Those of a conversation closed on the board are no longer in anyone's way (ADR 106).
+   */
   async pending(owner: string, workspace?: string) {
     await this.init();
     await this.scan();
     let count = 0;
     for (const state of this.states.values())
-      if (state.owner === owner && this.inWorkspace(state.conversationId, workspace))
+      if (
+        state.owner === owner &&
+        !this.closed.has(state.conversationId) &&
+        this.inWorkspace(state.conversationId, workspace)
+      )
         count += state.queued.length;
     return count;
   }
@@ -1039,6 +1191,7 @@ export class ConversationStore {
         );
       const meta = await this.ensure(id, placement, input);
       await this.writeState({ ...this.stateOf(meta), queued });
+      await this.unmark(id);
       if (meta.archived) await this.writeMeta({ ...meta, archived: false });
       return structuredClone(queued);
     });
@@ -1151,10 +1304,12 @@ export class ConversationStore {
               role: 'user',
               text: input.prompt,
               attachments: input.attachments,
+              about: messageAbout(input),
             },
             at,
           ),
         ]);
+        await this.unmark(id);
         // The run's model and level are the conversation's own from now on, the
         // CLI's default included: the next run keeps them (ADR 059 D2).
         const { effort: _, ...rest } = meta;
@@ -1162,6 +1317,8 @@ export class ConversationStore {
           ...rest,
           updatedAt: at,
           archived: false,
+          ...noted(meta, messageAbout(input)),
+          request: input.prompt.trim().slice(0, 400),
           model: input.model ?? null,
           ...(input.effort && { effort: input.effort }),
           access: input.access ?? 'default',
@@ -1244,6 +1401,10 @@ export class ConversationStore {
           ...meta,
           updatedAt: this.now(),
           vaults: [...new Set([...meta.vaults, ...vaults])],
+          ...noted(
+            meta,
+            event.changes?.filter((change) => change.kind !== 'deleted'),
+          ),
         });
       } catch (error) {
         if (!(error instanceof LostHistory)) throw error;
@@ -1297,7 +1458,8 @@ export class ConversationStore {
   }
   /**
    * Sets aside the person's message that started a run and everything after it
-   * (ADR 017 D6): the lines stay in the conversation's file, marked, and leave the view.
+   * (ADR 017 D6): the lines stay in the conversation's file, marked, and leave the view,
+   * except those of a run that changed files, which stay on show (ADR 106).
    * This device's next turn goes on from where the session stood at the end of
    * the run before, when that run left a point here; otherwise it starts a new
    * session. Other devices' sessions, which hold the set-aside turns, are dropped.
@@ -1327,10 +1489,24 @@ export class ConversationStore {
           ),
         );
       const mark = randomUUID();
+      // Each set-aside run's changed files, and the line that says them: its first.
+      const runs = new Map<string, StoredEvent[]>();
+      for (const { line } of lines.slice(index))
+        if (line && !line.aside) runs.set(line.runId, [...(runs.get(line.runId) ?? []), line]);
+      const changed = new Map(
+        [...runs].map(([runId, run]) => [runId, { first: run[0], files: changedFiles(run) }]),
+      );
       const text = lines
-        .map(({ raw, line }, at) =>
-          at >= index && line && !line.aside ? jsonLine({ ...line, aside: mark }) : `${raw}\n`,
-        )
+        .map(({ raw, line }, at) => {
+          if (at < index || !line || line.aside) return `${raw}\n`;
+          const { first, files } = changed.get(line.runId)!;
+          return jsonLine({
+            ...line,
+            aside: mark,
+            ...(files.length && { kept: true }),
+            ...(files.length && line === first && { changed: files }),
+          });
+        })
         .join('');
       const deviceId = await this.device.id();
       const point = [...before].reverse().find((line) => line.type === 'done')?.native;
@@ -1343,6 +1519,7 @@ export class ConversationStore {
         },
         text,
       );
+      this.failures.delete(id);
       this.terminated.delete(id);
       return { prompt: message.text, attachments: message.attachments };
     });
@@ -1393,6 +1570,7 @@ export class ConversationStore {
           titleSource: meta.titleSource,
           createdAt: at,
           linkedNote: meta.linkedNote,
+          ...(meta.notes && { notes: meta.notes }),
           vaults: meta.vaults,
           ...(meta.centerId && { centerId: meta.centerId }),
           ...(meta.workspace !== undefined && { workspace: meta.workspace }),
@@ -1449,6 +1627,8 @@ export class ConversationStore {
       if (stat?.isDirectory()) await fs.rm(file, { recursive: true, force: true });
       else if (stat) await fs.unlink(file);
       await fs.rm(path.join(this.stateDir, `${id}.json`), { force: true });
+      await this.unmark(id);
+      this.failures.delete(id);
       for (const map of [this.metas, this.damagedMetas, this.damagedStates, this.states])
         map.delete(id);
       this.buffers.delete(id);
