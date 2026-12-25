@@ -1,5 +1,5 @@
 import { _electron as electron, expect, type Locator } from '@playwright/test';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FileService } from '../src/host/files';
@@ -17,6 +17,8 @@ const filename = path.join(root, 'review.md');
 await writeFile(filename, original);
 await writeFile(path.join(root, 'other.md'), '# Other note\n');
 await writeFile(path.join(root, 'third.md'), '# Third note\n');
+const lost = path.join(root, 'lost.md');
+await writeFile(lost, '# Lost note\n');
 const agentNote = path.join(root, 'agent.md');
 await writeFile(
   agentNote,
@@ -444,6 +446,20 @@ try {
   const merged = '# Changed on disk locally + New from disk before meanwhile\n';
   expect(await readFile(third, 'utf8')).toBe(merged);
   await conflict.getByRole('button', { name: 'ディスク版を使う', exact: true }).click();
+  // A note another program moves while it is written goes on where its file is now, with what
+  // was typed before, during and after the move; what was asked for meanwhile goes on too.
+  await open('other');
+  await goOn(' written');
+  await expect(saveState).toHaveText('保存中…');
+  await mkdir(path.join(root, 'later'));
+  const followed = path.join(root, 'later', 'moved.md');
+  await rename(path.join(root, 'other.md'), followed);
+  await page.keyboard.insertText(' through');
+  await open('third');
+  await expect(rich).toContainText('Changed on disk locally');
+  expect(await readFile(followed, 'utf8')).toBe('# Other note written through\n');
+  await expect(page.getByRole('tab', { name: 'moved', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'other', exact: true })).toHaveCount(0);
   // A draft restored over another version keeps the one it was written on when the window
   // closes too: after a restart the two are still to be settled, not saved over the disk's.
   await restore.click();
@@ -464,6 +480,39 @@ try {
   await discard.click();
   await expect(discard).toHaveCount(0);
   await expect.poll(() => draftOf('third.md')).toBeUndefined();
+  // One that is deleted keeps its words on show and says so, also after a restart, until
+  // they are saved in its place again or given up with it.
+  const writeOn = async (words: string) => {
+    await page.locator('.ProseMirror').getByRole('heading').click();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.insertText(words);
+  };
+  const gone = () =>
+    page.getByRole('alert').filter({ hasText: '外部でノートが移動または削除されました。' });
+  await open('lost');
+  await writeOn(' with words');
+  await rm(lost);
+  await expect(gone()).toBeVisible();
+  await expect(page.locator('div.error[role="alert"]')).toHaveCount(0);
+  await open('third');
+  await expect(page.locator('div.error[role="alert"]')).toContainText(
+    '編集中のノートを保存できませんでした。',
+  );
+  await closeWindow();
+  app = await launch();
+  closed = false;
+  page = await firstPage();
+  await page.locator('.workspace-card').click();
+  await expect(page.locator('.ProseMirror')).toContainText('Lost note with words');
+  await gone().getByRole('button', { name: '元の場所に保存し直す', exact: true }).click();
+  await expect(gone()).toHaveCount(0);
+  expect(await readFile(lost, 'utf8')).toBe('# Lost note with words\n');
+  await writeOn(' to give up');
+  await rm(lost);
+  await gone().getByRole('button', { name: '編集を破棄して閉じる', exact: true }).click();
+  await expect(page.locator('.ProseMirror')).toHaveCount(0);
+  expect(await files.readDraft({ scopeId: space.scopeId, path: 'lost.md' })).toBeUndefined();
+  await open('third');
   await page
     .locator('.ProseMirror')
     .getByText('Changed on disk locally + New from disk before meanwhile', { exact: true })
@@ -478,7 +527,7 @@ try {
     '# Changed on disk locally + New from disk before meanwhile and closed\n',
   );
   console.log(
-    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, a slow save shown as saving, a save error cleared by the next save, a conflict shown once, its merge button pressed twice without overwriting, every way out of it refused in words, the note back on show from the home and irori mode, words typed during the save before a restore, a restored draft still in conflict after a restart, and the last edit saved when the window closes.',
+    'Note changes UI passed: two autosaved edits, separate context, exact source jumps with frontmatter, return to rendered note, a fresh baseline on reopening, a slow read dropped after a newer choice, a slow save shown as saving, a save error cleared by the next save, a conflict shown once, its merge button pressed twice without overwriting, every way out of it refused in words, the note back on show from the home and irori mode, words typed during the save before a restore, a restored draft still in conflict after a restart, a note followed where another program moved it, the words of a deleted one kept over a restart, saved again and given up, and the last edit saved when the window closes.',
   );
 } finally {
   if (!closed) await app.close();

@@ -41,7 +41,8 @@ const name = z.string().min(1).max(120),
   version = z.string().regex(/^[a-f0-9]{64}$/);
 const routineText = z.string().max(64 * 1024);
 const broughtChunk = z.instanceof(Uint8Array).refine((value) => value.length <= broughtChunkBytes);
-const document = z.object({ scopeId: id, path, text, hash: version });
+// A note whose file is gone has no version.
+const document = z.object({ scopeId: id, path, text, hash: version.or(z.literal('')) });
 // Left out before another argument, it reaches a vault host as null: that protocol is JSON.
 const waitingDraft = noteDraft.nullish().transform((draft) => draft ?? undefined);
 // A submodule's folder from the vault's root; the host checks it is one.
@@ -354,6 +355,8 @@ export const hostArguments = {
   ]),
   entries: z.tuple([id, path]),
   read: z.tuple([id, path]),
+  findNote: z.tuple([id, path, version.or(z.literal(''))]),
+  lostNotes: z.tuple([id]),
   ontology: z.tuple([id]),
   ontologyPages: z.tuple([id]),
   updateIndexes: z.tuple([id]),

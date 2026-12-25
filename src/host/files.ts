@@ -51,6 +51,7 @@ import {
   isNewEmptyFile,
   isNewRootSchemaFile,
   renameEntry,
+  writeAgain,
   writeNewEntry,
 } from './entries';
 import {
@@ -220,6 +221,8 @@ const draftOn = (doc: Document, earlier?: NoteDraft): NoteDraft => ({
   baseHash: doc.hash,
   ...(earlier && { earlier }),
 });
+/** Whether a document's text is that of its version; a file that is gone holds none. */
+const ownText = ({ text, hash: version }: Document) => (version ? hash(text) === version : !text);
 /** Where the unsaved text of one document is kept on this device. */
 export const draftFile = (dataDir: string, scopeId: string, rel: string) =>
   path.join(dataDir, `draft-${hash(scopeId + '\0' + rel)}.json`);
@@ -1485,7 +1488,7 @@ export class FileService {
    */
   async draft(doc: Document, waiting?: NoteDraft, known?: NoteDraft[]) {
     await this.queue.run(() =>
-      this.keepDraft(doc, hash(doc.text) === doc.hash ? waiting : draftOn(doc, waiting), known),
+      this.keepDraft(doc, ownText(doc) ? waiting : draftOn(doc, waiting), known),
     );
   }
   /** What is kept is returned: `draft`, over another window's. */
@@ -1532,7 +1535,7 @@ export class FileService {
     );
   }
   /** The files of a vault that have a draft on this device. */
-  private async draftedFiles(id: string) {
+  async draftedFiles(id: string) {
     const files: string[] = [];
     for (const name of await fs.readdir(this.dataDir)) {
       if (!/^draft-[0-9a-f]+\.json$/.test(name)) continue;
@@ -1582,6 +1585,10 @@ export class FileService {
       else
         for (let draft = await this.readDraft(doc); draft; draft = draft.earlier)
           if (hash(draft.text) !== doc.hash) throw Error('Unsaved text');
+      if (!doc.hash) {
+        await writeAgain(doc.path, doc.text, (at) => this.resolve(doc.scopeId, at, true));
+        return saved();
+      }
       const filename = await this.resolve(doc.scopeId, doc.path);
       const before = await fs.readFile(filename);
       const checkHash = (bytes: Buffer, message: string) => {

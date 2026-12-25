@@ -269,7 +269,7 @@ import { NoteComments, type CommentRequest } from './NoteComments';
 import { noteReviewFeedback } from '../../prompts';
 import { Backlinks } from './Backlinks';
 import { NoteChanges } from './NoteChanges';
-import { NoteConflict } from './NoteConflict';
+import { NoteConflict, NoteGone } from './NoteConflict';
 import { Rail } from './Rail';
 import { WebPagesLayer, WebPane, type Handed } from './WebPane';
 import { Settings } from './Settings';
@@ -302,6 +302,8 @@ import { hostEvents } from './host-events';
 const host = window.irori;
 /** The host marks a file changed meanwhile with `CONFLICT:` for code to tell; a person reads the rest. */
 const shownError = (error: unknown) => errorText(error).replace(/^CONFLICT: /, '');
+/** What a file that is no longer at its path answers. */
+const isGone = (error: unknown) => /\bENOENT\b/.test(errorText(error));
 /** How long closing the window waits for the note's save before going on with its draft kept. */
 const closingSaveLimit = 10_000;
 /**
@@ -1692,7 +1694,10 @@ function App() {
     kept.current = keptAs(next.draft);
     setChangesOpen(false);
     remakeEditor();
-    showVersion({ ...next, draft: unsavedDraft(next.draft, next.text) });
+    // Words whose file is gone are what there is to show of the note, with what they ask.
+    const left = next.hash ? undefined : next.draft;
+    const draft = left ? left.earlier : unsavedDraft(next.draft, next.text);
+    showVersion({ ...next, draft }, left?.text, left?.baseHash);
     setSearchTarget(navigation);
     setMode(modeOf(next.path, !!navigation));
     placeOnStage(next, column);
@@ -1879,7 +1884,7 @@ function App() {
     if (!doc) return;
     const text = editor.current?.getText() ?? buffer;
     // The place was read in the file, whose lines another program may have moved since.
-    const file = external?.text ?? text;
+    const file = external?.hash ? external.text : text;
     const target = typeof place === 'function' ? place({ ...doc, text: file }) : place;
     setBuffer(text);
     setMode(modeOf(doc.path, !!target));
@@ -1959,6 +1964,83 @@ function App() {
     };
   }, []);
   const composing = () => !!composed.current?.contains(document.activeElement);
+  /**
+   * The words in the editor go on over the version `found` of their file: at once when they
+   * were written on it, else as a conflict. True when they go on.
+   */
+  function goOn(found: Document) {
+    const { doc, buffer, external, writtenOn } = current.current;
+    if (!doc) return false;
+    const words = editor.current?.getText() ?? buffer;
+    if (found.hash && found.hash === (writtenOn ?? doc.hash)) {
+      if (external) showVersion({ ...found, draft: doc.draft }, words);
+      return true;
+    }
+    current.current = { ...current.current, buffer: words, external: found };
+    setBuffer(words);
+    setExternal(found);
+    return false;
+  }
+  const isOnShow = ({ scopeId, path, hash }: Document) => {
+    const { doc } = current.current;
+    return doc?.scopeId === scopeId && doc.path === path && doc.hash === hash;
+  };
+  const seeking = useRef<Promise<boolean>>(undefined);
+  /**
+   * Finds where the note on show goes once no file is at its path, which `cause` said: on
+   * over the file where it moved to. When it was deleted, or that cannot be told, unsaved
+   * words go nowhere until the person answers. True when the note goes on.
+   */
+  function seekNote(cause: unknown) {
+    seeking.current ??= sought(cause).finally(() => (seeking.current = undefined));
+    return seeking.current;
+  }
+  async function sought(cause: unknown) {
+    const { doc, external, writtenOn } = current.current;
+    if (!doc) return false;
+    // Another program may be replacing the file just now, or irori moving it.
+    do await new Promise((done) => setTimeout(done, 300));
+    while (organizing.current);
+    const version = external?.hash || doc.hash || writtenOn || '';
+    const found = await host.findNote(doc.scopeId, doc.path, version).catch(() => undefined);
+    if (!isOnShow(doc)) return !current.current.external;
+    if (found?.hash && found.path === doc.path) {
+      // It is back; what it holds now is taken in as any version, which may look for it again.
+      seeking.current = undefined;
+      await reconcile();
+      return !current.current.external;
+    }
+    const unsaved =
+      !!current.current.external ||
+      (editor.current?.getText() ?? current.current.buffer) !== doc.text;
+    if (!found || (!found.hash && !unsaved)) {
+      reportNote(cause, unsaved ? 'save' : 'read');
+      return false;
+    }
+    if (found.path !== doc.path)
+      await entryChanged({
+        scopeId: doc.scopeId,
+        action: 'move',
+        from: doc.path,
+        to: found.path,
+      });
+    else if (found.hash === current.current.external?.hash) return false;
+    clearNoteError();
+    return goOn(found);
+  }
+  /**
+   * Gives up the words of a note whose file is gone; the note closes, or a draft that waited
+   * beside them is asked about next.
+   */
+  async function giveUp(gone: Document) {
+    const { doc } = current.current;
+    if (!doc) return;
+    const next = doc.draft;
+    showVersion({ ...gone, draft: next?.earlier }, next?.text ?? '', next?.baseHash, 'instead');
+    if (!(await keepDraft()) || next) return;
+    await entryChanged({ scopeId: gone.scopeId, action: 'delete', from: gone.path });
+    setStatus('');
+  }
   /** Takes in the version of the note on show that is on disk; `seen` is the one the last read found. */
   async function reconcile(seen?: string): Promise<false | undefined> {
     const generation = ++reconciliation.current;
@@ -1973,16 +2055,10 @@ function App() {
       const disk = await host.read(now.doc.scopeId, now.doc.path);
       // A save begun meanwhile may be what this read found.
       if (saving.current && generation === reconciliation.current) return reconcile();
-      if (
-        generation !== reconciliation.current ||
-        organizing.current ||
-        current.current.doc?.hash !== now.doc.hash ||
-        current.current.doc?.path !== now.doc.path ||
-        current.current.doc?.scopeId !== now.doc.scopeId
-      )
+      const { doc, buffer, external } = current.current;
+      if (generation !== reconciliation.current || organizing.current || !doc || !isOnShow(now.doc))
         return;
       clearNoteError('read');
-      const { doc, buffer, external } = current.current;
       if (disk.hash !== (external ?? doc).hash) {
         // An empty file is most likely one being written, and a change around the text an
         // IME holds open would break it off: the version is read again a moment later.
@@ -1995,10 +2071,8 @@ function App() {
           return generation === reconciliation.current ? reconcile(disk.hash) : undefined;
         }
         const latest = editor.current?.getText() ?? buffer;
-        if (external || latest !== doc.text) {
-          setBuffer(latest);
-          setExternal(disk);
-        } else {
+        if (external || latest !== doc.text) goOn(disk);
+        else {
           // What was stored and is no longer was settled in another window.
           const settled = asked === kept.current && !disk.readOnly;
           // A note that could not be written may have come without the drafts it has.
@@ -2008,20 +2082,17 @@ function App() {
         }
       }
     } catch (e) {
-      if (
-        !organizing.current &&
-        generation === reconciliation.current &&
-        current.current.doc?.hash === now.doc.hash &&
-        current.current.doc?.scopeId === now.doc.scopeId &&
-        current.current.doc?.path === now.doc.path
-      ) {
-        reportNote(e, 'read');
+      if (!organizing.current && generation === reconciliation.current && isOnShow(now.doc)) {
+        if (isGone(e)) await seekNote(e);
+        else reportNote(e, 'read');
         return false;
       }
     }
   }
   const sendNextQueuedNow = useRef(sendNextQueued);
   sendNextQueuedNow.current = sendNextQueued;
+  const reconcileNow = useRef(reconcile);
+  reconcileNow.current = reconcile;
   useEffect(() => {
     void refreshSpaces()
       .then(async () => setArriving(await host.movedTab()))
@@ -2031,7 +2102,7 @@ function App() {
     return hostEvents.onEvent((event) => {
       if (event.type === 'files') {
         bump(event.scopeId);
-        if (event.scopeId === current.current.doc?.scopeId) void reconcile();
+        if (event.scopeId === current.current.doc?.scopeId) void reconcileNow.current();
       } else if (event.type === 'windows') {
         void host.otherWindows().then(setOtherTabs).catch(report);
       } else if (event.type === 'tabOver') {
@@ -2081,7 +2152,7 @@ function App() {
         // end reads its own vault's, as the irori agent's end follows (`runEndScope`).
         // File events stay with their own vault.
         bump(runEndScope(incoming));
-        void reconcile();
+        void reconcileNow.current();
         // A run's end sends the next queued instruction of its own conversation; a
         // conversation on show in a column sends its own.
         if (
@@ -2194,10 +2265,12 @@ function App() {
     const { doc } = current.current;
     return !!doc && !doc.readOnly && !!editor.current && editor.current.getText() !== doc.text;
   }
-  async function save(reviewed?: Document): Promise<boolean> {
+  /** `reviewed` is the version to write over; once the file was `found`, its absence is an error. */
+  async function save(reviewed?: Document, found = false): Promise<boolean> {
     if (saving.current) {
       if (reviewed) return false;
-      if (!(await saving.current)) return false;
+      // One that found no file goes on where the note does.
+      if (!(await saving.current) && !(await seeking.current)) return false;
       return save();
     }
     const now = current.current;
@@ -2218,6 +2291,7 @@ function App() {
     // A knowledge page names the person as its last change (ADR 015).
     if (text !== base.text) text = editor.current?.stamp?.() ?? text;
     const words = keptDraft({ ...base, draft: waiting }, text);
+    let gone: unknown;
     const operation = (async () => {
       try {
         const saved = await keep(waiting, words, (known) =>
@@ -2247,19 +2321,21 @@ function App() {
       } catch (e) {
         // What was typed since that save began goes over its words again.
         void keepDraft(editor.current?.getText());
+        if (isGone(e) && !reviewed && !found) gone = e;
         // A change on disk shows as the conflict bar, which the reread below brings.
-        if (!/^CONFLICT:/.test(errorText(e))) reportNote(e, 'save');
+        else if (!/^CONFLICT:/.test(errorText(e))) reportNote(e, 'save');
         return false;
       }
     })();
     saving.current = operation;
     // A save that takes a moment says so; a quick one does not flicker the state.
     const slow = setTimeout(() => setSaveRunning(true), 300);
-    const success = await operation;
+    let success = await operation;
     saving.current = undefined;
+    if (gone) success = (await seekNote(gone)) && (await save(undefined, true));
     clearTimeout(slow);
     setSaveRunning(false);
-    if (!success) void reconcile();
+    if (!success && !gone) void reconcile();
     return success;
   }
   useEffect(() => {
@@ -2409,16 +2485,45 @@ function App() {
     return true;
   }
   /**
+   * A vault not shown yet opens with the notes whose files are gone while this device keeps
+   * words of them: no row of its tree leads there. What was opened meanwhile stays on show.
+   */
+  async function stageOfLost(scopeId: string) {
+    const lost = await host.lostNotes(scopeId).catch(() => []);
+    if (!lost.length) return;
+    const add = (stage: StageSet) => {
+      const { on } = focused(stage);
+      return [...lost, ...(on ? [on] : [])].reduce((all, path) => place(all, path), stage);
+    };
+    setStages((all) => ({ ...all, [scopeId]: add(all[scopeId] ?? firstStage) }));
+    return add(firstStage);
+  }
+  /** Reads a file to show it; one that is gone comes with the words this device keeps of it. */
+  async function readFile(scopeId: string, path: string) {
+    try {
+      return await host.read(scopeId, path);
+    } catch (error) {
+      const left = isGone(error) && (await host.findNote(scopeId, path, '').catch(() => undefined));
+      if (left && (left.hash || unsavedDraft(left.draft, ''))) return left;
+      throw error;
+    }
+  }
+  /**
    * Opens the file on show in a vault's focused stage column again, while nothing
    * else came on show meanwhile. A file no longer there leaves its tabs; one that
    * cannot be read now — its folder not connected yet, its host offline — keeps
    * them and says why, unless `quiet`. False when the file could not be read so.
    */
-  async function reopenStage(space: Space, set = stages[space.scopeId], quiet = false) {
+  async function reopenStage(
+    space: Space,
+    set: StageSet | undefined = stages[space.scopeId],
+    quiet = false,
+  ) {
+    set ??= await stageOfLost(space.scopeId);
     const path = set && focused(set).on;
     if (!path) return true;
     let failure: unknown;
-    const note = await host.read(space.scopeId, path).catch((error) => {
+    const note = await readFile(space.scopeId, path).catch((error) => {
       failure = error;
       return undefined;
     });
@@ -2427,7 +2532,7 @@ function App() {
       if (shown) load(note);
       return true;
     }
-    if (/\bENOENT\b/.test(errorText(failure))) {
+    if (isGone(failure)) {
       followStage(space.scopeId, (item) => (item === path ? undefined : item));
       return true;
     }
@@ -2566,7 +2671,7 @@ function App() {
       }
       // Any file may be text; one whose bytes are not, or a viewer file over 100 MiB, goes to its application.
       const next = opensInIrori(entry.path)
-        ? await host.read(space.scopeId, entry.path).catch((error) => {
+        ? await readFile(space.scopeId, entry.path).catch((error) => {
             const detail = error instanceof Error ? error.message : String(error);
             if (viewerKind(entry.path) && /100 MiB/i.test(detail)) return undefined;
             if (textFilePattern.test(entry.path) || viewerKind(entry.path)) throw error;
@@ -2965,7 +3070,9 @@ function App() {
     const another = modeOf(next.path) !== modeOf(doc.path);
     if (another) setMode(modeOf(next.path));
     if (another || isPage(doc) !== isPage(next)) remakeEditor();
-    current.current = { ...current.current, doc: followed, buffer: words };
+    const external = current.current.external && { ...current.current.external, ...next };
+    current.current = { ...current.current, doc: followed, buffer: words, external };
+    setExternal(external);
     setDoc(followed);
     setBuffer(words);
     placeOnStage(next);
@@ -5465,7 +5572,13 @@ function App() {
                     )}
                     {/* What the note on show asks; behind the home a merge waits at its step. */}
                     <div hidden={!onNote}>
-                      {external && (
+                      {external && !external.hash && (
+                        <NoteGone
+                          onSave={() => save(external)}
+                          onDiscard={() => giveUp(external)}
+                        />
+                      )}
+                      {external?.hash && (
                         <NoteConflict
                           key={external.hash}
                           // The edit started from the note on show, unless it is a draft restored over

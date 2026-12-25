@@ -4,6 +4,45 @@ import { t } from '../domain/i18n';
 import { Button } from './controls';
 import { HunkRows } from './NoteChanges';
 
+/** The file of the note being edited is gone: the words are saved at its place again, or given up. */
+export function NoteGone({
+  onSave,
+  onDiscard,
+}: {
+  onSave: () => Promise<unknown>;
+  onDiscard: () => Promise<unknown>;
+}) {
+  const [answering, setAnswering] = useState(false);
+  const answer = (take: () => Promise<unknown>) => async () => {
+    setAnswering(true);
+    try {
+      await take();
+    } finally {
+      setAnswering(false);
+    }
+  };
+  return (
+    <div className="conflict" role="alert">
+      <strong>
+        {t(
+          '外部でノートが移動または削除されました。',
+          'The note was moved or deleted outside irori.',
+        )}
+      </strong>
+      <Button
+        label={t('元の場所に保存し直す', 'Save it where it was')}
+        disabled={answering}
+        onClick={answer(onSave)}
+      />
+      <Button
+        label={t('編集を破棄して閉じる', 'Discard the edit and close')}
+        disabled={answering}
+        onClick={answer(onDiscard)}
+      />
+    </div>
+  );
+}
+
 /**
  * What changed on disk and what the edit changed, each from the version the edit
  * started from (`base`), kept in view through a manual merge in the editor below.

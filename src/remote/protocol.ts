@@ -19,6 +19,8 @@ import type { HandOffResult } from '../agents/remote-vaults';
 export const forwardedReads = [
   'entries',
   'read',
+  'findNote',
+  'lostNotes',
   'readImage',
   'viewerBytes',
   'previewBytes',

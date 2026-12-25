@@ -22,7 +22,7 @@ import {
 } from '../host/local-json';
 import { draftFile, editableText, hash, readDocument } from '../host/files';
 import { destinationError, namedError } from '../host/file-errors';
-import { copyEntryInto, renameEntry, writeNewEntry } from '../host/entries';
+import { copyEntryInto, renameEntry, writeAgain, writeNewEntry } from '../host/entries';
 import { newNoteFilename } from '../domain/note-operations';
 import type { CloudStorage } from './storage';
 import type {
@@ -1351,6 +1351,10 @@ export class CloudService {
   write(doc: Document) {
     return this.mutate(async () => {
       editableText(doc.text);
+      if (!doc.hash)
+        return writeAgain(doc.path, doc.text, (folder) =>
+          this.target(doc.scopeId, folder, path.posix.basename(doc.path)),
+        );
       const { filename } = await this.locate(doc.scopeId, doc.path);
       await this.assertWritable(doc.scopeId, doc.path);
       const conflict = () =>

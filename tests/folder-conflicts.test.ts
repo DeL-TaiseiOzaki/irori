@@ -2,7 +2,7 @@
 // may have brought a change made on another device since the editor opened it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { draftFile, hash } from '../src/host/files';
 import { connectedFixture, connectionRoot } from './fixtures/cloud';
@@ -69,6 +69,26 @@ test('A disconnected folder is not written, and the draft waits for it to connec
   // The draft stays for when the folder is connected again.
   await cloud.connect(space.scopeId, connection.mountId);
   assert.equal((await files.read(space.scopeId, rel)).draft?.text, 'Edited offline');
+});
+
+test('A file deleted from a connected folder is made again only when that is asked for', async (t) => {
+  const { files, opened, filename, target, space, cloud, connection } = await editable(t);
+  const text = '# Remote\n\nEdited in irori\n';
+  await rm(path.dirname(filename), { recursive: true });
+  await assert.rejects(files.save({ ...opened, text }), /ENOENT/);
+  const gone = { ...opened, text, hash: '' };
+  await cloud.disconnect(space.scopeId, connection.mountId);
+  await assert.rejects(files.save(gone), /未接続/);
+  await cloud.connect(space.scopeId, connection.mountId);
+  await files.save(gone);
+  assert.equal(await readFile(filename, 'utf8'), text);
+  // Neither one that is back nor a connected folder that is gone itself is made over it.
+  await writeFile(filename, '# Remote\n');
+  await assert.rejects(files.save(gone), /CONFLICT/);
+  assert.equal(await readFile(filename, 'utf8'), '# Remote\n');
+  await rm(target, { recursive: true });
+  await assert.rejects(files.save(gone));
+  await assert.rejects(readdir(target), /ENOENT/);
 });
 
 test('A draft set aside stays beside a connected file, and one that cannot be read does not close it', async (t) => {

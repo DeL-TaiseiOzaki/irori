@@ -147,6 +147,7 @@ export interface Document {
   scopeId: string;
   path: string;
   text: string;
+  /** The version of the file; '' of a note whose file is gone. */
   hash: string;
   readOnly?: boolean;
   /** The file is inside a connected folder in contents rather than in the KB's own files. */
@@ -952,6 +953,14 @@ export interface HostAPI {
   saveVaultSettings(scopeId: string, change: VaultSettingsChange): Promise<VaultSettingsSaved>;
   entries(scopeId: string, directory: string): Promise<Entry[]>;
   read(scopeId: string, path: string): Promise<Document>;
+  /**
+   * What became of a note `read` finds no file for: the one file that holds its version
+   * `hash` in the vault since, or, when that cannot be told, a document without a version
+   * or text, with the drafts kept of it.
+   */
+  findNote(scopeId: string, path: string, hash: string): Promise<Document>;
+  /** The notes this device keeps drafts of whose files are gone. */
+  lostNotes(scopeId: string): Promise<string[]>;
   /** The declared types and relations applied to the pages now, and whether an OKF bundle's folder indexes match them (ADR 060, 028). Writes nothing. */
   ontology(scopeId: string): Promise<import('./ontology').Ontology>;
   /** The knowledge base's pages with their titles and types, for picking a relation's target (ADR 015 stage 2). */
@@ -1012,7 +1021,10 @@ export interface HostAPI {
   htmlPreview(scopeId: string, path: string, text: string, slot: string): Promise<string>;
   /** Forgets a preview `htmlPreview` made, once it is no longer shown. */
   closeHtmlPreview(slot: string): Promise<void>;
-  /** Saves over `doc.hash`; the drafts that wait beside it (`waiting`) stay on this device. */
+  /**
+   * Saves over `doc.hash`, or, without one, makes the file again where there is none; the
+   * drafts that wait beside it (`waiting`) stay on this device.
+   */
   save(
     doc: Document,
     waiting?: import('./note-drafts').NoteDraft,
