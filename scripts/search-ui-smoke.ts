@@ -497,7 +497,9 @@ try {
   await editor.click();
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.insertText('\nRetain this draft\n');
-  const externalEdit = '# External edit\n\nOne more line.\n\nAutosaveSearchToken\n';
+  // Both write at the end, which cannot be joined, so it waits to be asked about.
+  const externalEdit =
+    '# External edit\n\nOne more line.\n\nAutosaveSearchToken\n\nAdded outside.\n';
   await writeFile(path.join(root, 'editing.md'), externalEdit);
   const conflict = page.locator('.conflict');
   await expect(conflict).toContainText('Retain this draft');

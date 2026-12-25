@@ -24,6 +24,7 @@ import {
   unsavedDraft,
   type NoteDraft,
 } from '../domain/note-drafts';
+import { mergeTexts, withKeysOf } from '../domain/merge-text';
 import { swapAttachments } from './Attachments';
 import { stripIndexAt, WorkspaceTabs } from './WorkspaceTabs';
 import { TitleBar } from './TitleBar';
@@ -2010,7 +2011,8 @@ function App() {
   const composing = () => !!composed.current?.contains(document.activeElement);
   /**
    * The words in the editor go on over the version `found` of their file: at once when they
-   * were written on it, else as a conflict. True when they go on.
+   * were written on it, or when what they and it changed do not touch (ADR 104), else as
+   * a conflict. True when they go on.
    */
   function goOn(found: Document) {
     const { doc, buffer, external, writtenOn } = current.current;
@@ -2019,6 +2021,17 @@ function App() {
     if (found.hash && found.hash === (writtenOn ?? doc.hash)) {
       if (external) showVersion({ ...found, draft: doc.draft }, words);
       return true;
+    }
+    if (found.hash && !external && writtenOn === undefined && !doc.readOnly && !found.readOnly) {
+      const stamped = Object.entries(propertiesRead.data?.declaration?.properties ?? {})
+        .filter(([, property]) => property.auto === 'last-change')
+        .map(([key]) => key);
+      const joined = mergeTexts(doc.text, withKeysOf(words, doc.text, stamped), found.text);
+      if (joined !== undefined) {
+        // The editor takes in the other's lines; the next save writes both.
+        showVersion({ ...found, draft: doc.draft }, joined);
+        return true;
+      }
     }
     current.current = { ...current.current, buffer: words, external: found };
     setBuffer(words);
@@ -2311,7 +2324,7 @@ function App() {
     return !!doc && !doc.readOnly && !!editor.current && editor.current.getText() !== doc.text;
   }
   /** `reviewed` is the version to write over; once the file was `found`, its absence is an error. */
-  async function save(reviewed?: Document, found = false): Promise<boolean> {
+  async function save(reviewed?: Document, found = false, rejoined = false): Promise<boolean> {
     if (saving.current) {
       if (reviewed) return false;
       // One that found no file goes on where the note does.
@@ -2339,6 +2352,7 @@ function App() {
     if (text !== base.text) text = editor.current?.stamp?.() ?? text;
     const words = keptDraft({ ...base, draft: waiting }, text);
     let gone: unknown;
+    let overtaken = false;
     const operation = (async () => {
       try {
         const saved = await keep(waiting, words, (known) =>
@@ -2369,8 +2383,9 @@ function App() {
         // What was typed since that save began goes over its words again.
         void keepDraft(editor.current?.getText());
         if (isGone(e) && !reviewed && !found) gone = e;
-        // A change on disk shows as the conflict bar, which the reread below brings.
-        else if (!/^CONFLICT:/.test(errorText(e))) reportNote(e, 'save');
+        // A change on disk is taken in, or shows as the conflict bar, by the reread below.
+        else if (/^CONFLICT:/.test(errorText(e))) overtaken = true;
+        else reportNote(e, 'save');
         return false;
       }
     })();
@@ -2382,7 +2397,13 @@ function App() {
     if (gone) success = (await seekNote(gone)) && (await save(undefined, true));
     clearTimeout(slow);
     setSaveRunning(false);
-    if (!success && !gone) void reconcile();
+    if (overtaken && !reviewed && !rejoined) {
+      await reconcile();
+      // Joined with what came in, the words are saved after all.
+      const { doc, external } = current.current;
+      if (doc?.path === base.path && doc.hash !== base.hash && !external)
+        return save(undefined, false, true);
+    } else if (!success && !gone) void reconcile();
     return success;
   }
   // A glanced note stays once it has words of one's own or something to settle.
