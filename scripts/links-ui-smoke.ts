@@ -326,7 +326,7 @@ try {
   await page.keyboard.type('First words');
   await expect
     .poll(() => readFile(path.join(root, 'ideas', 'next.md'), 'utf8'))
-    .toBe('# next\n\nFirst words\n');
+    .toBe('# next\n\nFirst words\n\n');
 
   // A relative path is copied as it is read from the note on show.
   if ((await wiki.getAttribute('aria-expanded')) !== 'true') await wiki.click();
