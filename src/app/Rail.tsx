@@ -1,4 +1,7 @@
 import { Fragment, memo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Marks, StateLabels } from './RailMarks';
+import { RailRoutines } from './RailRoutines';
+import type { BoardStore } from './useSessionBoard';
 import { ContextMenu } from '@astryxdesign/core/ContextMenu';
 import { DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import type { VaultGroup, Space } from '../domain/types';
@@ -23,30 +26,6 @@ import { useLanguage } from './useLanguage';
 import { mostPressing, runStateWords, type RunState } from '../domain/run-state';
 import type { OwnerState } from '../domain/session-board';
 
-/** An agent's states as marks on its tile: an arc while it works, a dot for what needs the person. */
-function Marks({ states, children }: { states: RunState[]; children: ReactNode }) {
-  const dot = states.find((state) => ['waiting', 'failed', 'paused'].includes(state));
-  return (
-    <>
-      {states.includes('running') && (
-        <span className="rail-ring" aria-hidden="true">
-          <span />
-        </span>
-      )}
-      {children}
-      {dot && <span className={`rail-dot ${dot}`} aria-hidden="true" />}
-    </>
-  );
-}
-/** The same states in the words of the tile's label. */
-const StateLabels = ({ states }: { states: RunState[] }) =>
-  states.map((state) => (
-    <span key={state} className={`rail-label-state ${state}`}>
-      <i />
-      {runStateWords(state)}
-    </span>
-  ));
-
 /**
  * The workspace's brains in their owner's order, some gathered into named
  * groups that open and close, with the way back to the workspace choice, the
@@ -61,6 +40,8 @@ export const Rail = memo(function Rail({
   routines,
   web,
   aiState,
+  workspaceId,
+  sessions,
   locked,
   homeDisabled,
   addDisabled,
@@ -89,6 +70,9 @@ export const Rail = memo(function Rail({
   web: boolean;
   /** What a vault's agent is doing; one that does nothing has no state. */
   aiState: (scopeId: string) => OwnerState | undefined;
+  /** Whose routines the routines button is marked for. */
+  workspaceId?: string;
+  sessions: BoardStore;
   /** Another brain cannot be chosen now (a send or a connection is in progress). */
   locked: boolean;
   homeDisabled: boolean;
@@ -225,20 +209,12 @@ export const Rail = memo(function Rail({
           {t('irori mode', 'irori mode')}
         </span>
       </div>
-      <div className={`rail-slot ${routines ? 'active' : ''}`}>
-        {routines && <span className="rail-bar" aria-hidden="true" />}
-        <button
-          className="rail-button rail-routines"
-          aria-label={t('ルーティン', 'Routines')}
-          aria-current={routines ? 'page' : undefined}
-          onClick={onRoutines}
-        >
-          <Icon name="routine" size={18} />
-        </button>
-        <span className="rail-label" aria-hidden="true">
-          {t('ルーティン', 'Routines')}
-        </span>
-      </div>
+      <RailRoutines
+        workspaceId={workspaceId}
+        sessions={sessions}
+        current={routines}
+        onClick={onRoutines}
+      />
       <div className="rail-slot">
         <button
           className="rail-button rail-web"

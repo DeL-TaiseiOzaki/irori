@@ -558,6 +558,8 @@ export class RoutineService {
             state: last.state,
             startedAt: last.startedAt,
             endedAt: last.endedAt,
+            failedConversation: last.steps.find((step) => step.state === 'failed')?.conversation
+              ?.conversationId,
           },
         });
       }

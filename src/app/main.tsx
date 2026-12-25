@@ -5040,6 +5040,8 @@ function App() {
           routines={level === 'routines'}
           web={webShown}
           aiState={aiState}
+          workspaceId={workspace?.id}
+          sessions={board}
           locked={switchLocked || gitBusy}
           homeDisabled={connecting || gitBusy}
           addDisabled={dirty || connecting}

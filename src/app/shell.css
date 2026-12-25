@@ -786,6 +786,22 @@
 .rail-dot:is(.paused, .failed)::after {
   animation: none;
 }
+/* The routines button carries a vault's marks around its icon (ADR 106). */
+.rail-mark {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+}
+.rail-mark > svg {
+  position: relative;
+  z-index: 1;
+}
+.rail .rail-routines[aria-current] .rail-ring::after {
+  background: linear-gradient(var(--color-accent-muted), var(--color-accent-muted)), var(--bg);
+}
 /* Each slot anchors its label, which is drawn over the panes beside the rail, so a
    scrolled list of vaults does not clip it. */
 .rail-slot {

@@ -128,7 +128,7 @@ try {
   await page.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
   const rail = page.getByRole('navigation', { name: 'vault' });
   const modeButton = rail.getByRole('button', { name: 'irori mode', exact: true });
-  const routinesButton = rail.getByRole('button', { name: 'ルーティン', exact: true });
+  const routinesButton = rail.getByRole('button', { name: /^ルーティン/ });
   const productButton = rail.getByRole('button', { name: /^Product・AI/ });
   // Home, irori mode, routines, then the vaults; mode and routines use crisp vector icons.
   expect(
@@ -529,6 +529,26 @@ try {
   await version.locator('.routine-step').getByText('出力', { exact: true }).click();
   await expect(version.locator('.routine-output pre')).toContainText('git version');
 
+  // A failed program step marks the rail as a vault is marked, until the routine runs
+  // again (ADR 106).
+  const versionYaml = path.join(youRoot, 'routines', 'version', 'routine.yaml');
+  const sound = await readFile(versionYaml, 'utf8');
+  for (const [yaml, state, name] of [
+    [sound.replace('--version', 'no-such-command'), 'failed', 'ルーティン・失敗'],
+    [sound, 'succeeded', 'ルーティン'],
+  ] as const) {
+    await writeFile(versionYaml, yaml);
+    // The page reads the folder again every 5 s.
+    await expect(version.locator('.routine-head')).toContainText('変更あり', { timeout: 15000 });
+    await version.getByRole('button', { name: '実行' }).click();
+    await review.getByRole('button', { name: '確認して実行' }).click();
+    await last('Git version', state);
+    await expect(routinesButton).toHaveAccessibleName(name);
+    await expect(routinesButton.locator('.rail-dot.failed')).toHaveCount(
+      state === 'failed' ? 1 : 0,
+    );
+  }
+
   // A secret is entered from the row that needs it, never shown again, and hidden in output.
   const token = card('Token');
   await expect(token).toContainText('シークレット SLACK_TOKEN がありません。');
@@ -607,6 +627,7 @@ try {
     await expect(ask.locator('.spin')).toHaveCount(0);
   };
   await asksThePerson();
+  await expect(routinesButton).toHaveAccessibleName('ルーティン・要対応・実行中');
   await page.screenshot({ path: 'test-results/routines-request.png' });
   await request.getByRole('button', { name: '今回のみ許可' }).click();
   const question = ask.getByRole('group', { name: 'エージェントからの質問' });
