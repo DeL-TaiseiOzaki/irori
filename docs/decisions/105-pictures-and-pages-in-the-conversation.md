@@ -55,7 +55,6 @@ paths, and a page that took a library from a CDN drew as half a page.
    a page, and that a page to keep goes with the run's deliverables, beside the
    notes it is about: a link into the session work folder fails irori's check of
    a report.
-
 9. **A page drawn unasked keeps to itself.** It has the keyboard only after a
    press in it (Chromium's `BlockingFocusWithoutUserActivation`); one that takes
    it back after the person left loses it at once. It never has a hidden file
