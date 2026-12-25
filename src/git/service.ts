@@ -995,8 +995,9 @@ export class GitService {
     });
   }
   /**
-   * Gives up what is not staged of one file (ADR 107): it is as the index has it again, and
-   * a new one goes to `trash`. It waits for the vault's runs, which may be writing it.
+   * Gives up what is not staged of one file (ADR 107): whatever is in the file goes to
+   * `trash`, and then a file the index has comes back from it. It waits for the vault's runs,
+   * which may be writing it.
    */
   async discard(
     id: GitTarget,
@@ -1027,12 +1028,32 @@ export class GitService {
       const draft = await this.files.readDraft({ scopeId: gitScope(id), path: s.prefix + p });
       if (draft && unsavedDraft(draft, await fs.readFile(filename, 'utf8').catch(() => '')))
         throw Error(t('保存していない内容があります。', 'It has unsaved changes.'));
-      if (change.worktree === '?' || change.worktree === 'A') {
-        await trash(filename);
-        // `git add -N` left an entry without content: it goes too.
-        if (change.worktree === 'A')
-          await this.git(s, ['rm', '--cached', '--force', '--quiet', '--', literal(p)]);
-      } else await this.git(s, ['restore', '--worktree', '--', literal(p)]);
+      // The checked version does not cover the file's words, which another program may have
+      // just written, so nothing is written over: it goes to the trash first, or nothing does.
+      const trashed = await fs.lstat(filename).then(
+        () => true,
+        (error) => {
+          if (!isMissing(error)) throw error;
+          return false;
+        },
+      );
+      if (trashed) await trash(filename);
+      // `git add -N` left an entry without content: it goes too.
+      if (change.worktree === 'A')
+        await this.git(s, ['rm', '--cached', '--force', '--quiet', '--', literal(p)]);
+      else if (change.worktree !== '?')
+        try {
+          await this.git(s, ['restore', '--worktree', '--', literal(p)]);
+        } catch (error) {
+          if (!trashed) throw error;
+          const reason = error instanceof Error ? error.message : String(error);
+          throw Error(
+            t(
+              `ファイルを戻せませんでした。内容はゴミ箱にあります。${reason}`,
+              `The file could not be restored. What it held is in the trash. ${reason}`,
+            ),
+          );
+        }
       return this.snapshot(s);
     });
   }

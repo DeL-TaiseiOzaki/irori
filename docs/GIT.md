@@ -34,9 +34,10 @@ stay on disk. The staged list and message are the review; **コミット** creat
 the local commit directly. It does not push.
 
 A row in **変更** also has **破棄** (on hover and focus, and in its menu). After a
-confirmation that names the file, what is not staged of it is given up: a changed
-or deleted file is restored from the index (`git restore --worktree`), and a new
-one goes to the system's trash, on an SSH host to the trash there
+confirmation that names the file, what is not staged of it is given up. Whatever
+is in the file goes to the system's trash first, on an SSH host to the trash
+there; then a changed or deleted file is restored from the index
+(`git restore --worktree`). Where the trash refuses, nothing is changed
 ([ADR 107](decisions/107-settings-apply-and-adding-asks-less.md)). It is not
 offered for a conflict, a submodule, or a file with unsaved words.
 

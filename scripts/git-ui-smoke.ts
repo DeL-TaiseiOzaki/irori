@@ -351,8 +351,18 @@ async function checkDiscard(app: ElectronApplication, page: Page, root: string) 
       const fs = process.getBuiltinModule('node:fs/promises');
       // Out of the repository, as the system's trash is.
       await fs.rename(filename, filename.replace(/[^/]+\/([^/]+)$/, '$1.trashed'));
+      // A slow trash: the file is away for longer than the window waits for a replaced one.
+      await new Promise((done) => setTimeout(done, 1200));
     };
   });
+  // The note open in a tab only shows the restored words; nothing says it was gone meanwhile.
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      const alert = document.querySelector('[role="alert"]')?.textContent;
+      if (alert) Object.assign(window, { alerted: alert });
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await expect(page.locator('.ProseMirror')).toContainText('To be discarded');
   const button = panel.getByRole('button', { name: 'memo.md の変更を破棄', exact: true });
   await expect(button).toHaveCSS('opacity', '0');
   await panel.locator('.git-file').filter({ hasText: 'memo.md' }).focus();
@@ -369,6 +379,12 @@ async function checkDiscard(app: ElectronApplication, page: Page, root: string) 
   await dialog.getByRole('button', { name: '破棄', exact: true }).click();
   await expect(panel.getByRole('status')).toContainText('破棄しました');
   expect(await readFile(path.join(root, 'memo.md'), 'utf8')).toBe(committed);
+  await expect(page.locator('.ProseMirror')).not.toContainText('To be discarded');
+  expect(await page.evaluate(() => (window as { alerted?: string }).alerted)).toBeUndefined();
+  // What was given up is kept, and can be taken back from the trash.
+  expect(await readFile(path.join(root, '..', 'memo.md.trashed'), 'utf8')).toBe(
+    'To be discarded\n',
+  );
 
   await panel.locator('.git-file').filter({ hasText: 'thrown.md' }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: '破棄', exact: true }).click();
