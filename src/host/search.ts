@@ -187,8 +187,8 @@ export class SearchService {
         { words, rank },
       );
       for (const file of (result.files ?? []) as FoundFile[]) {
-        if (!file.hit) continue;
-        const plain = plainLine(file.lineText!);
+        if (!file.hit || file.lineText === undefined) continue;
+        const plain = plainLine(file.lineText);
         const at = match(plain);
         // A word only in a mark, such as a link's address, is shown as written.
         file.passage = at ? preview(plain, at) : file.hit.preview;
@@ -499,8 +499,8 @@ export class SearchService {
           skip(file, 'unreadable');
           continue;
         }
-        // The front matter is the last place a passage is taken from, and a line that
-        // only says the title again is none: the row shows the title already.
+        // The front matter is never shown as a passage, and a line that only says the
+        // title again is none: the row shows the title already.
         const repeats = text && saysTitle(pageName({ path: file, title: titles.get(file) }));
         const front = text && lines[0] === '---' ? lines.indexOf('---', 1) : -1;
         let best = -1;
@@ -535,7 +535,7 @@ export class SearchService {
               best = score;
               if (!row) found.push((row = { path: file }));
               row.hit = hit();
-              row.lineText = lines[line];
+              row.lineText = line > front ? lines[line] : undefined;
             }
           }
           if (shown >= this.limits.fileHits) {

@@ -365,10 +365,8 @@ try {
   await trashToo.check();
   await expect(removal.getByRole('button', { name: 'ゴミ箱に移す', exact: true })).toBeVisible();
   await trashToo.uncheck();
-  // It says what leaves and what stays: the folder, and irori's records of the vault.
-  await expect(removal).toContainText('すべてのワークスペースから外します');
-  await expect(removal).toContainText('そのまま残り');
-  await expect(removal).toContainText('irori のデータフォルダに残ります');
+  // It says in one line that the folder stays.
+  await expect(removal).toContainText('ゴミ箱に移さない限り、フォルダとファイルは残ります。');
   await page.waitForTimeout(300);
   await page.screenshot({ path: 'test-results/irori-remove-vault.png' });
   await removal.getByRole('button', { name: '一覧から外す', exact: true }).click();

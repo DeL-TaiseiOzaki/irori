@@ -216,7 +216,7 @@
   align-items: center;
   justify-content: center;
 }
-.start .workspace-card:hover:not(:disabled) .start-open {
+.start .start-workspace:not([data-last]) .workspace-card:hover:not(:disabled) .start-open {
   color: var(--tx);
 }
 .start-workspace[data-last] .start-open {
@@ -393,7 +393,14 @@
   }
 }
 
-/* Registering a brain: a paper sheet over the start screen or the workspace. */
+/* Registering a brain: a paper sheet over the start screen or the workspace. Its top stays
+   put, so its ways and first field do not move as the form below them changes. */
+.register-dialog {
+  margin-top: 7vh;
+}
+.register-dialog .register-space {
+  max-height: 86vh;
+}
 .register-space {
   width: 500px;
   padding: 24px 26px;

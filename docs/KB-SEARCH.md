@@ -31,7 +31,7 @@ substring of one line, ignoring letter case; regex punctuation is ordinary text,
 and queries are trimmed and limited to 200 characters.
 
 The window shows one row per file: its title, folder and best passage (the line
-with the most words; the front matter only when the text holds none) as plain
+with the most words, never one of the front matter) as plain
 text without Markdown's marks, the words in bold. A line that only says the
 title again is never the passage. A file whose title or file name matches
 comes first. Opening a row goes to the passage through the existing editor save,

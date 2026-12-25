@@ -3266,7 +3266,8 @@ function App() {
   const [filesLayout, setFilesLayout] = useState<'normal' | 'auto-folded' | 'reopened'>('normal');
   const filesRequested = filesLayout === 'reopened';
   const filesMin = 220;
-  const stageMin = filesRequested || lanes.length > 1 ? 200 : 360;
+  const usualStageMin = lanes.length > 1 ? 200 : 360;
+  const stageMin = filesRequested ? 200 : usualStageMin;
   // What stands beside the page at the least: the agents with their board, and the web pages.
   const besideMin =
     (panel ? 300 + (boardShown ? boardMinimum : 0) : 0) + (webOpen ? webMinimum : 0);
@@ -3278,8 +3279,10 @@ function App() {
   // stage column also needs its minimum of 200 px beside the active one.
   const readingMin = 480 + (stageSet.columns.length - 1) * 200 + filesMin + besideMin + 2;
   const reading = view === 'note' && !!doc;
-  // Without this much the tree folds away while anything stands beside the page.
-  const treeBudget = reading ? Math.max(readingMin, rowMin) : rowMin;
+  // Without this much the tree folds away while anything stands beside the page. Judged
+  // with the page's usual width, so that a tree opened again in a narrow window stays.
+  const usualRow = rowMin - stageMin + usualStageMin;
+  const treeBudget = reading ? Math.max(readingMin, usualRow) : usualRow;
   const besidePage = !startup && level === 'brain' && (panel || webOpen);
   // A distinct ID keeps the automatic fold out of the widths the person chose.
   // Registered panels change configuration without unmounting the tree or agent.
@@ -4895,9 +4898,9 @@ function App() {
           onOpen={(profile) => void openWorkspace(profile)}
           open={[...workspaceTabs, ...otherTabs]}
           here={workspaceTabs}
-          onCloseTabs={(id, then) =>
+          onCloseTabs={(ids, then) =>
             void closeTabsOf(
-              workspaceTabs.filter((tab) => tab.id === id).map((tab) => tab.key),
+              workspaceTabs.filter((tab) => ids.includes(tab.id)).map((tab) => tab.key),
               then,
             )
           }
@@ -6316,6 +6319,7 @@ function App() {
           spaces={workspaceSpaces}
           onClose={() => setBrainSettings(false)}
           beforeRename={saveFirst}
+          onError={report}
           running={brainHeld}
           onRemoved={(trashed) => {
             setBrainSettings(false);

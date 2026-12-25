@@ -854,15 +854,6 @@ button.home-row:hover {
   margin: 10px 20px 0;
   color: var(--danger-on-nav);
 }
-.palette-status {
-  flex: none;
-  padding: 8px 20px 0;
-  font-size: 11.5px;
-  color: var(--tx-3);
-}
-.palette-status:empty {
-  display: none;
-}
 .palette-results {
   flex: 1;
   min-height: 0;

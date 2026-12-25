@@ -25,6 +25,8 @@ export const vaultNoteLabels = {
 
 type NoteField = keyof ReturnType<typeof noteFieldProblems>;
 type TextField = 'directory' | 'pattern' | 'template';
+/** What a text field's value is called among the problems. */
+const problemOf = { directory: 'directory', pattern: 'daily', template: 'template' } as const;
 
 interface Draft {
   directory: string;
@@ -90,12 +92,29 @@ export function VaultNotes({
   });
 
   /**
+   * `patch` and whatever else is typed on `base`; another field's typed value that is wrong
+   * is left as `base` has it, so that it keeps nothing else from being saved.
+   */
+  function merged(base: Draft, patch: Partial<Draft>) {
+    const next = {
+      ...base,
+      ...text.typed,
+      // Turned on while something kept it from being saved: it is still asked for.
+      ...(asked !== undefined && { enabled: asked }),
+      ...patch,
+    };
+    const wrong = noteFieldProblems(space, declarationOf(next));
+    for (const name of Object.keys(problemOf) as TextField[])
+      if (wrong[problemOf[name]] && !(name in patch)) next[name] = base[name];
+    return next;
+  }
+
+  /**
    * Saves `patch` on the declaration as its file holds it now, with whatever else is typed:
    * two values that are wrong are put right one after the other.
    */
   function save(row: string, patch: Partial<Draft>) {
-    const next = { ...draft, ...patch };
-    const wrong = noteFieldProblems(space, declarationOf(next));
+    const wrong = noteFieldProblems(space, declarationOf(merged(kept, patch)));
     const stops = (Object.keys(wrong) as NoteField[]).filter((field) => wrong[field]);
     if (stops.length) {
       // What keeps it from being saved is said at its own field.
@@ -104,17 +123,13 @@ export function VaultNotes({
     }
     return apply.run(row, async () => {
       const now = await host.notesDeclaration(space.scopeId);
-      const written = declarationOf({
-        ...held(now?.fields),
-        ...text.typed,
-        // Turned on while something kept it from being saved: it is still asked for.
-        ...(asked !== undefined && { enabled: asked }),
-        ...patch,
-      });
+      const written = declarationOf(merged(held(now?.fields), patch));
       const result = await host.saveVaultSettings(space.scopeId, {
         notes: { fields: written, expected: now?.hash ?? null },
       });
       if ('refused' in result) {
+        // With the sheet closed there is no field to say it at.
+        if (apply.closed()) throw Error(result.refused);
         checks.refuse('template', result.refused, { focus: false });
         return false;
       }

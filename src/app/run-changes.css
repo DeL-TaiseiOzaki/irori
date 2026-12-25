@@ -19,6 +19,8 @@
 }
 .agent-panel .run-change,
 .run-change {
+  /* Keeps the hidden words of a row inside it, not stretching the agent's column. */
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: flex-start;

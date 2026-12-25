@@ -18,17 +18,24 @@ const host = window.irori;
 /**
  * Applies each change of a vault's settings as it is made (ADR 107): one at a time, each
  * whole or not at all, on the vault as the one before it left it. `row` is where the
- * change was asked: its ✓ shows there, or what stopped it.
+ * change was asked: its ✓ shows there, or what stopped it. One that fails after the sheet
+ * was closed goes to `onError`.
  */
 export function useVaultApply(
   space: Space,
   onSaved: (space: Space, renamed: RenamedLayer[]) => void,
+  onError: (error: Error) => void,
 ) {
   const latest = useRef(space);
   useLayoutEffect(() => void (latest.current = space), [space]);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const [done, setDone] = useState<{ row: string }>();
   const [failed, setFailed] = useState<{ row: string; text: string }>();
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => void (closed.current = true);
+  }, []);
   useEffect(() => {
     if (!done) return;
     const timer = setTimeout(() => setDone(undefined), 2000);
@@ -44,7 +51,8 @@ export function useVaultApply(
         if (saved) setDone({ row });
         return saved;
       } catch (error) {
-        setFailed({ row, text: errorText(error) });
+        if (closed.current) onError(Error(`${latest.current.name} — ${errorText(error)}`));
+        else setFailed({ row, text: errorText(error) });
         return false;
       }
     });
@@ -53,6 +61,7 @@ export function useVaultApply(
   }
   return {
     run,
+    closed: () => closed.current,
     /** A change of the vault's own declaration and folders; `refused` is a value of one field. */
     save(
       row: string,
@@ -63,7 +72,7 @@ export function useVaultApply(
         const { scopeId } = latest.current;
         const saved = await host.saveVaultSettings(scopeId, await change(latest.current));
         if ('refused' in saved) {
-          if (!refused) throw Error(saved.refused);
+          if (!refused || closed.current) throw Error(saved.refused);
           refused(saved.field, saved.refused);
           return false;
         }

@@ -394,7 +394,7 @@ test('Words apart are all wanted in a note, and a quoted phrase stays together',
   assert.deepEqual(
     result.files!.map(({ path, hit, passage }) => [path, hit?.line, passage]),
     [
-      // The front matter is the last place a passage is taken from.
+      // Never a passage of the front matter.
       ['front.md', 4, 'alpha then'],
       ['beta-plan.md', 1, 'alpha only'],
       // The line that holds the most words, read without its marks.
@@ -465,6 +465,10 @@ test('A page is named and ranked by its title, and still found by its file name'
     ['yamada-hanako.md', '山田花子', '担当は評価。'],
   ]);
   assert.equal((await rows('山田花子'))[0][1], '山田花子');
+  // The front matter is opened at, and never shown as the passage.
+  await write('meta.md', '---\ndescription: zanzibar\n---\nbody\n');
+  const [meta] = (await search.search(space.scopeId, 'zanzibar')).files!;
+  assert.deepEqual([meta.path, meta.hit?.line, meta.passage], ['meta.md', 2, undefined]);
   assert.equal((await rows('yamada'))[0][0], 'yamada-hanako.md');
 });
 
