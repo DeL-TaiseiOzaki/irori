@@ -46,6 +46,8 @@ import { useMentions } from './page-index';
 import { NoteActionDialog, noteActionsApply, TrashNotes, type NoteAction } from './NoteActions';
 import {
   closeColumn as closeStageColumnOf,
+  keep as keepStageTab,
+  type TabUse,
   closeTab as closeStageTabOf,
   firstStage,
   focus as focusStage,
@@ -1723,7 +1725,7 @@ function App() {
     }
   }
   /** Start a fresh review when a document is opened, even when revisiting its path. */
-  function load(next: Document, navigation?: Navigation, column?: string) {
+  function load(next: Document, navigation?: Navigation, column?: string, tab?: TabUse) {
     openingText.current = next.text;
     kept.current = keptAs(next.draft);
     setChangesOpen(false);
@@ -1734,7 +1736,7 @@ function App() {
     showVersion({ ...next, draft }, left?.text, left?.baseHash);
     setSearchTarget(navigation);
     setMode(modeOf(next.path, !!navigation));
-    placeOnStage(next, column);
+    placeOnStage(next, column, tab);
   }
   /** How a file comes on show: as its text when there is a place in it to go to. */
   const modeOf = (path: string, navigation = false) =>
@@ -1745,11 +1747,19 @@ function App() {
         : /\.md$/i.test(path)
           ? 'rich'
           : 'source';
-  function placeOnStage({ scopeId, path }: SourceRef, column?: string) {
-    setStages((all) => ({
-      ...all,
-      [scopeId]: place(all[scopeId] ?? firstStage, path, column),
-    }));
+  function placeOnStage({ scopeId, path }: SourceRef, column?: string, tab?: TabUse) {
+    setStages((all) => {
+      const set = place(all[scopeId] ?? firstStage, path, column, tab === 'glance');
+      return { ...all, [scopeId]: tab === 'keep' ? keepStageTab(set, path) : set };
+    });
+  }
+  /** A preview tab the person wants to stay (ADR 104). */
+  function keepTab(scopeId: string, path: string) {
+    setStages((all) => {
+      const set = all[scopeId];
+      const next = set && keepStageTab(set, path);
+      return !set || next === set ? all : { ...all, [scopeId]: next! };
+    });
   }
   /** The next render draws the editor anew; the one on show answers for its note no more. */
   function remakeEditor() {
@@ -1902,9 +1912,9 @@ function App() {
     uncoverPage();
   }
   /** Loads a document the person chose to open, and shows it on the stage. */
-  function show(next: Document, navigation?: Navigation, column?: string) {
+  function show(next: Document, navigation?: Navigation, column?: string, tab?: TabUse) {
     opening.current++;
-    load(next, navigation, column);
+    load(next, navigation, column, tab);
     showNote();
   }
   /** Brings the note the editor holds on show, from any other page, with what it asks. */
@@ -2323,6 +2333,8 @@ function App() {
       const stored = keepDraft(text);
       return !waiting || stored;
     }
+    // Words of one's own keep the note's tab, even ones saved before anything saw them.
+    if (text !== base.text) keepTab(base.scopeId, base.path);
     // A knowledge page names the person as its last change (ADR 015).
     if (text !== base.text) text = editor.current?.stamp?.() ?? text;
     const words = keptDraft({ ...base, draft: waiting }, text);
@@ -2373,6 +2385,11 @@ function App() {
     if (!success && !gone) void reconcile();
     return success;
   }
+  // A glanced note stays once it has words of one's own or something to settle.
+  const unsettled = dirty || !!external || !!doc?.draft || writtenOn !== undefined;
+  useEffect(() => {
+    if (doc && unsettled) keepTab(doc.scopeId, doc.path);
+  }, [unsettled, doc?.scopeId, doc?.path]);
   useEffect(() => {
     if (!dirty || doc?.readOnly || external || gitBusy) return;
     // A note on its way to another name is saved once it has it.
@@ -2675,6 +2692,7 @@ function App() {
     navigation?: Jump,
     elsewhere: 'launch' | 'reveal' = 'launch',
     column?: string,
+    tab?: TabUse,
   ) {
     if (gitBusy) return false;
     // Only the person's last choice comes on show: a slow read that finishes after
@@ -2696,6 +2714,7 @@ function App() {
           jumpInNote(navigation);
         } else void reconcile();
         clearNoteError('open');
+        if (tab === 'keep') keepTab(space.scopeId, entry.path);
         showNote();
         return true;
       }
@@ -2719,7 +2738,7 @@ function App() {
       if (superseded()) return true;
       if (next) {
         setActive(space);
-        show(next, typeof navigation === 'function' ? navigation(next) : navigation, column);
+        show(next, typeof navigation === 'function' ? navigation(next) : navigation, column, tab);
       } else if (elsewhere === 'reveal' && space.host)
         await host.downloadEntry(space.scopeId, entry.path);
       else if (elsewhere === 'reveal') await host.revealEntry(space.scopeId, entry.path);
@@ -3754,7 +3773,8 @@ function App() {
           setBrainMode('changes');
         });
     },
-    openEntry: (space: Space, entry: Entry) => void open(space, entry),
+    openEntry: (space: Space, entry: Entry, tab?: TabUse) =>
+      void open(space, entry, undefined, 'launch', undefined, tab),
     openPath: (target: PathTarget) => {
       if (you && target.scopeId === you.id) {
         if (you.state !== 'ready') return;
@@ -4862,9 +4882,11 @@ function App() {
         scopeId={active!.scopeId}
         tabs={column.tabs}
         on={mine ? editingPath : column.on}
+        preview={column.preview}
         focused={mine}
         disabled={gitBusy || connecting}
         onShow={(path) => void focusNote(showStageTab(column.id, path))}
+        onKeep={(path) => keepTab(active!.scopeId, path)}
         onClose={(path) => void focusNote(closeStageTab(column.id, path))}
         onCloseColumn={many ? () => void focusNote(closeStageColumn(column.id)) : undefined}
       />
@@ -5406,7 +5428,7 @@ function App() {
                             scopeId={doc.scopeId}
                             path={doc.path}
                             revision={docRevision}
-                            onOpen={async (hit) => {
+                            onOpen={async (hit, tab) => {
                               const space = docSpace;
                               const opened =
                                 space &&
@@ -5422,6 +5444,9 @@ function App() {
                                     column: hit.column,
                                     link: true,
                                   },
+                                  'launch',
+                                  undefined,
+                                  tab,
                                 ));
                               if (!opened)
                                 throw Error(
@@ -6405,7 +6430,7 @@ function App() {
           initialScopeId={searchAll ? 'all' : active?.scopeId}
           // What waits for an answer is not in the file, which is what a search reads.
           beforeSearch={async () => (await save()) || !!current.current.external}
-          onOpen={async (scopeId, hit, query) => {
+          onOpen={async (scopeId, hit, query, tab) => {
             const target = spaces.find(
               (space) => space.scopeId === scopeId && workspace?.scopeIds.includes(space.scopeId),
             );
@@ -6426,7 +6451,14 @@ function App() {
               setSearchOpen(false);
               return;
             }
-            const opened = open(target, fileEntry(hit.path, 'Knowledge_Base'), navigation);
+            const opened = open(
+              target,
+              fileEntry(hit.path, 'Knowledge_Base'),
+              navigation,
+              'launch',
+              undefined,
+              tab,
+            );
             void focusNote(opened);
             if (!(await opened))
               throw Error(t('ファイルを開けませんでした。', 'Could not open the file.'));

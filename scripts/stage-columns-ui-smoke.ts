@@ -29,6 +29,8 @@ await writeFile(
 await writeFile(knowledge('Home', 'beta.md'), '# Beta\n');
 await writeFile(knowledge('Home', 'gamma.md'), '# Gamma\n');
 await writeFile(knowledge('Paper', 'paper.md'), '# Paper\n');
+for (const note of ['delta', 'epsilon'])
+  await writeFile(knowledge('Home', `${note}.md`), `# ${note}\n`);
 // More notes than a column's tab strip holds.
 const days = Array.from({ length: 16 }, (_, index) => `2026-12-${index + 10}`);
 for (const day of days) await writeFile(knowledge('Home', `${day}.md`), `# ${day}\n`);
@@ -58,7 +60,9 @@ try {
   page.setDefaultTimeout(20000);
   await page.locator('.workspace-card').filter({ hasText: 'Lab' }).click();
   const tree = page.getByRole('region', { name: 'Knowledge', exact: true });
-  const openNote = (name: string) => tree.getByRole('button', { name, exact: true }).click();
+  const row = (name: string) => tree.getByRole('button', { name, exact: true });
+  // A row pressed twice keeps its tab; a single press is only a look (ADR 104).
+  const openNote = (name: string) => row(name).dblclick();
   const columns = page.locator('.stage-column');
   const column = (n: number) => columns.nth(n - 1);
   const tabs = (scope: ReturnType<typeof column> | typeof page) =>
@@ -239,10 +243,10 @@ try {
   // On that full strip a tab still shows what tells its note from another: the folder of a
   // name open twice, and the word after the start two names share, which an ellipsis stands for.
   for (const folder of ['projects', 'reading']) {
-    await openNote(folder);
+    await row(folder).click();
     await openNote('overview');
     await expect(page.locator('.ProseMirror h1')).toHaveText(folder);
-    await openNote(folder);
+    await row(folder).click();
   }
   await openNote('meeting-notes-team-alpha');
   await openNote('meeting-notes-team-beta');
@@ -269,10 +273,61 @@ try {
       }),
     ).toEqual({ startOut: true, restWhole: true, ellipsisRoom: true });
   }
+
+  // A press is a look: it opens in the one preview tab, its name leaning, which the
+  // next press takes (ADR 104).
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
+  const preview = page.locator('.stage-tab.preview');
+  const before = await tabs(page).count();
+  await row('delta').click();
+  await expect(page.locator('.ProseMirror h1')).toHaveText('delta');
+  await expect(preview).toHaveText(/delta/);
+  await expect(preview.getByRole('tab')).toHaveCSS('font-style', 'italic');
+  // A file with a tab is only shown; the next new one takes the preview's.
+  await row('beta').click();
+  await expect(page.locator('.ProseMirror h1')).toHaveText('Beta');
+  await expect(preview).toHaveText(/delta/);
+  await row('epsilon').click();
+  await expect(preview).toHaveText(/epsilon/);
+  await expect(tabs(page)).toHaveCount(before + 1);
+  // Its tab pressed twice keeps it.
+  await preview.getByRole('tab').dblclick();
+  await expect(preview).toHaveCount(0);
+  // Words of one's own keep it.
+  await row('delta').click();
+  await expect(preview).toHaveText(/delta/);
+  await expect(page.locator('.ProseMirror h1')).toHaveText('delta');
+  await page.locator('.ProseMirror h1').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('!');
+  await expect(preview).toHaveCount(0);
+  await expect(tabs(page)).toHaveCount(before + 2);
+  // Ctrl/⌘ and the middle button open one to stay.
+  for (const [note, press] of [
+    ['delta', { modifiers: ['ControlOrMeta'] }],
+    ['epsilon', { button: 'middle' }],
+  ] satisfies [string, Parameters<ReturnType<typeof row>['click']>[0]][]) {
+    await page
+      .getByRole('tab', { name: note, exact: true })
+      .locator('..')
+      .locator('.stage-tab-close')
+      .click();
+    // Words are selected: the middle button must not paste them into the note on show.
+    await page.locator('.ProseMirror h1').click({ clickCount: 3 });
+    await row(note).click({ ...press });
+    await expect(page.locator('.ProseMirror h1')).toHaveText(new RegExp(note));
+    await expect(page.getByRole('tab', { name: note, exact: true })).toHaveCount(1);
+    await expect(preview).toHaveCount(0);
+  }
+  await page.waitForTimeout(1500);
+  for (const note of ['delta', 'epsilon', 'beta'])
+    expect(await readFile(knowledge('Home', `${note}.md`), 'utf8')).toMatch(
+      new RegExp(`^# ${note}!?\n$`, 'i'),
+    );
 } finally {
   await app.close();
 }
 expect(errors).toEqual([]);
 console.log(
-  'Stage columns UI passed: files opened as tabs, none marked on show while the vault home stood in for the note, a column opened beside with the same file, new files went to the focused column, the editor moved to the column clicked after saving, another column showed the saved text at the place its reader had scrolled to, each vault kept its own columns, four was the limit, closing the focused column moved the editor beside it, a file that could not be read for the moment kept its place, and the tab on show stayed in view among many and in a narrower strip, where tabs kept the folder or the word that tells them apart.',
+  'Stage columns UI passed: files opened as tabs, none marked on show while the vault home stood in for the note, a column opened beside with the same file, new files went to the focused column, the editor moved to the column clicked after saving, another column showed the saved text at the place its reader had scrolled to, each vault kept its own columns, four was the limit, closing the focused column moved the editor beside it, a file that could not be read for the moment kept its place, the tab on show stayed in view among many and in a narrower strip, where tabs kept the folder or the word that tells them apart, and a single press opened in the one preview tab, kept by a second press, by writing, by Ctrl or the middle button.',
 );

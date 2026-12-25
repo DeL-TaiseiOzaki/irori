@@ -6,6 +6,8 @@ import { t } from '../domain/i18n';
 import { Icon } from './Icon';
 import { PageMark } from './PageMark';
 import { usePageIndexes } from './page-index';
+import { middleButton, tabUse } from './tab-use';
+import type { TabUse } from '../domain/stage-columns';
 import { Button, IconButton } from './controls';
 import { useResource } from './useResource';
 import { errorText } from './ErrorMessage';
@@ -26,18 +28,18 @@ function BacklinksList({
   scopeId: string;
   result?: KnowledgeSearch;
   error?: string;
-  onOpen: (hit: SearchHit) => Promise<void>;
+  onOpen: (hit: SearchHit, tab: TabUse) => Promise<void>;
 }) {
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState('');
   const error = openError || (result ? '' : (failure ?? ''));
   const finding = !result && !error;
-  async function open(hit: SearchHit) {
+  async function open(hit: SearchHit, tab: TabUse) {
     if (opening) return;
     setOpening(true);
     setOpenError('');
     try {
-      await onOpen(hit);
+      await onOpen(hit, tab);
     } catch (error) {
       setOpenError(errorText(error));
     } finally {
@@ -77,7 +79,11 @@ function BacklinksList({
           <ul className="backlinks-hits">
             {result.hits.map((hit) => (
               <li key={`${hit.path}:${hit.line}`}>
-                <button disabled={opening} onClick={() => void open(hit)}>
+                <button
+                  disabled={opening}
+                  onClick={(event) => void open(hit, tabUse(event))}
+                  {...middleButton(() => void open(hit, 'keep'))}
+                >
                   <span className="backlink-location">
                     <PageMark
                       icon={pages?.byPath.get(hit.path.normalize('NFC'))?.icon}
@@ -108,7 +114,7 @@ export function Backlinks({
   path: string;
   /** Changes when the KB's files change, so the count follows them. */
   revision: number;
-  onOpen: (hit: SearchHit) => Promise<void>;
+  onOpen: (hit: SearchHit, tab: TabUse) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const read = useResource(() => host.backlinks(scopeId, path), [scopeId, path], {
@@ -144,8 +150,8 @@ export function Backlinks({
             scopeId={scopeId}
             result={read.data}
             error={read.error}
-            onOpen={async (hit) => {
-              await onOpen(hit);
+            onOpen={async (hit, tab) => {
+              await onOpen(hit, tab);
               setOpen(false);
             }}
           />

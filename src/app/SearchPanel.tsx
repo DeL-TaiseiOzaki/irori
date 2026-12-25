@@ -7,6 +7,8 @@ import { Button, IconButton } from './controls';
 import { Icon } from './Icon';
 import { PageMark } from './PageMark';
 import { usePageIndexes } from './page-index';
+import { middleButton, tabUse } from './tab-use';
+import type { TabUse } from '../domain/stage-columns';
 import { BrainTile } from './BrainTile';
 import { t } from '../domain/i18n';
 import { noteNotSaved } from '../domain/note-operations';
@@ -43,7 +45,7 @@ export function SearchPanel({
   spaces: Space[];
   initialScopeId?: string;
   beforeSearch: () => Promise<boolean>;
-  onOpen: (scopeId: string, hit: SearchHit, query: string) => Promise<void>;
+  onOpen: (scopeId: string, hit: SearchHit, query: string, tab: TabUse) => Promise<void>;
   onClose: () => void;
 }) {
   const [scopeId, setScopeId] = useState(
@@ -141,13 +143,18 @@ export function SearchPanel({
     }
   }
 
-  async function open(hitScopeId: string, hit: SearchHit, searchedQuery: string) {
+  async function open(
+    hitScopeId: string,
+    hit: SearchHit,
+    searchedQuery: string,
+    tab: TabUse = 'glance',
+  ) {
     if (!member || opening) return;
     setOpening(true);
     setError('');
     try {
       // A line matched only once folded is found again by what it reads (#974).
-      await onOpen(hitScopeId, hit, hit.match ?? searchedQuery);
+      await onOpen(hitScopeId, hit, hit.match ?? searchedQuery, tab);
     } catch (error) {
       setError(errorText(error));
     } finally {
@@ -240,6 +247,11 @@ export function SearchPanel({
               aria-activedescendant={activeId}
               onKeyDown={(event) => {
                 if (!totalFound || event.nativeEvent.isComposing || event.keyCode === 229) return;
+                const picked = flat[chosen];
+                if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && picked) {
+                  event.preventDefault();
+                  void open(picked.hitScopeId, picked.hit, picked.query, 'keep');
+                }
                 if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
                 event.preventDefault();
                 const step = event.key === 'ArrowDown' ? 1 : -1;
@@ -419,7 +431,9 @@ export function SearchPanel({
                           chosen={chosen}
                           baseIndex={baseIndices[index]}
                           disabled={opening || !member}
-                          onOpen={(hit) => open(entry.space.scopeId, hit, entry.result!.query)}
+                          onOpen={(hit, tab) =>
+                            open(entry.space.scopeId, hit, entry.result!.query, tab)
+                          }
                         />
                       ) : (
                         entry.result &&
@@ -445,7 +459,7 @@ export function SearchPanel({
                         query={result.query}
                         chosen={chosen}
                         disabled={opening || !member}
-                        onOpen={(hit) => open(result.scopeId, hit, result.query)}
+                        onOpen={(hit, tab) => open(result.scopeId, hit, result.query, tab)}
                       />
                     </>
                   )}
@@ -494,7 +508,7 @@ function Hits({
   chosen: number;
   baseIndex?: number;
   disabled: boolean;
-  onOpen: (hit: SearchHit) => Promise<void>;
+  onOpen: (hit: SearchHit, tab: TabUse) => Promise<void>;
 }) {
   const pages = usePageIndexes()(scopeId);
   return (
@@ -513,9 +527,12 @@ function Hits({
             id={`${listId}-${index + baseIndex}`}
             role="option"
             isSelected={current}
-            onClick={() => {
-              if (!disabled) void onOpen(hit);
+            onClick={(event) => {
+              if (!disabled) void onOpen(hit, tabUse(event));
             }}
+            {...middleButton(() => {
+              if (!disabled) void onOpen(hit, 'keep');
+            })}
             startContent={
               <PageMark icon={pages?.byPath.get(hit.path.normalize('NFC'))?.icon} name={hit.path} />
             }

@@ -547,6 +547,12 @@ button.save-state > i {
 .stage-tab > button:not(:where(.astryx-button))[role='tab']:focus-visible {
   outline: none;
 }
+/* The preview tab's name leans: the next glance takes its place. The interface's
+   faces have no italic of their own. */
+.stage-tab.preview [role='tab'] {
+  font-style: italic;
+  font-synthesis-style: auto;
+}
 .stage-tabs > .stage-column-close {
   margin: 0 4px 3px;
 }

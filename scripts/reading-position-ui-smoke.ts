@@ -46,8 +46,9 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   await page.getByRole('checkbox', { name: /Reading positions/ }).check();
   await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
+  // Pressed twice, so each keeps its tab (ADR 104).
   const open = async (name: string) => {
-    await page.locator('.brain-panel').getByRole('button', { name, exact: true }).click();
+    await page.locator('.brain-panel').getByRole('button', { name, exact: true }).dblclick();
   };
   const scroll = page.locator('.document-scroll');
   const selected = () => page.evaluate(() => window.getSelection()?.toString());
@@ -131,6 +132,8 @@ try {
   await outline.getByRole('button', { name: 'Third' }).click();
   await expect(reading).toHaveText('Third');
   await expect.poll(top).toBeGreaterThan(500);
+  // The keyboard goes along the headings.
+  await outline.getByRole('button', { name: 'Third' }).focus();
   await page.keyboard.press('ArrowDown');
   await expect(outline.getByRole('button', { name: 'Fourth' })).toBeFocused();
   const third = await top();
