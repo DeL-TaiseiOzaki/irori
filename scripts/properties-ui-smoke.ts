@@ -115,6 +115,10 @@ try {
   // The page opens with its properties above the body, not a YAML block.
   await page.getByRole('button', { name: 'proposal', exact: true }).click();
   const properties = page.getByRole('region', { name: 'プロパティ', exact: true });
+  const editYaml = async () => {
+    await page.getByRole('button', { name: 'その他', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'YAML で編集' }).click();
+  };
   const editor = page.locator('.ProseMirror');
   await expect(editor).toContainText('本文はそのまま残ります。');
   await expect(editor).not.toContainText('x-team');
@@ -134,6 +138,21 @@ try {
   await expect(properties.locator('.properties-row[data-missing]')).toContainText('ファイル');
   // Opening a page and doing nothing leaves its bytes alone.
   expect(await onDisk('proposal.md')).toBe(proposalHead + proposalBody);
+  // The head and the text are one page, and the offer in between moves nothing when shown.
+  const heading = editor.getByRole('heading', { name: '提案書' });
+  const headGap = async () =>
+    (await heading.boundingBox())!.y -
+    (await properties
+      .locator('.properties-row')
+      .last()
+      .boundingBox()
+      .then((row) => row!.y + row!.height));
+  await page.mouse.move(0, 0);
+  const atRest = await headGap();
+  expect(atRest).toBeGreaterThanOrEqual(40);
+  expect(atRest).toBeLessThanOrEqual(48);
+  await properties.hover();
+  expect(await headGap()).toBe(atRest);
 
   // Follow an external change into source. Only the subsequent human edit stamps it (#545).
   await page.getByRole('button', { name: 'source-test', exact: true }).click();
@@ -243,9 +262,11 @@ try {
   await expect(stamp).toHaveText(/^properties\.person · \d{1,2}\/\d{1,2} \d\d:\d\d$/);
   await expect(stamp).toHaveAttribute('title', /^human:properties\.person · \d{4}-\d\d-\d\dT/);
 
-  // The raw view is the same YAML, and an edit there is kept as typed.
-  await properties.getByRole('button', { name: 'YAML で編集' }).click();
+  // The raw view is the same YAML, and an edit there is kept as typed. The page's menu
+  // opens it, with the keyboard in it.
+  await editYaml();
   const raw = properties.getByLabel('frontmatter（YAML）');
+  await expect(raw).toBeFocused();
   await expect(raw).toHaveValue(/status: draft/);
   await raw.press('ControlOrMeta+End');
   await expect(raw).toHaveCSS('outline-width', '2px');
@@ -289,7 +310,7 @@ try {
     .poll(() => onDisk(claim), { timeout: 10000 })
     .toContain('relations: [{ rel: about, target: alpha.md }]\n');
   // A name the declaration lacks stays as written and is marked, never dropped.
-  await properties.getByRole('button', { name: 'YAML で編集' }).click();
+  await editYaml();
   await raw.fill((await raw.inputValue()).replace('rel: about', 'rel: depends_on'));
   await properties.getByRole('button', { name: 'プロパティで編集' }).click();
   await expect(relation.getByLabel('関係', { exact: true })).toHaveValue('depends_on');
@@ -319,7 +340,12 @@ try {
   // A page without frontmatter offers to start one with the declared keys.
   await page.getByRole('button', { name: 'bare', exact: true }).click();
   await expect(editor).toContainText('素のページ');
-  const firstProperty = properties.getByRole('button', { name: '＋ プロパティを追加' });
+  // It shows nothing of properties until the pointer or the keyboard asks.
+  const firstProperty = properties.getByRole('button', { name: 'プロパティを追加' });
+  await page.mouse.move(0, 0);
+  await expect(firstProperty).toHaveCSS('opacity', '0');
+  await expect(properties.locator('.properties-fold')).toHaveCount(0);
+  await properties.hover();
   await expect(firstProperty).toHaveCSS('opacity', '1');
   await firstProperty.click();
   await expect(properties.getByLabel('タイトル')).toHaveValue('bare');
@@ -478,9 +504,48 @@ try {
   await expect(editor).toContainText('宣言のないページ');
   await expect(fold).toHaveAttribute('aria-expanded', 'false');
 
+  // A page's icon (ADR 104): offered above the title without moving it, chosen by name,
+  // written as one line of the frontmatter, and taken out again.
+  const plainText = () => readFile(path.join(plainRoot, 'plain.md'), 'utf8');
+  const unmarked = await plainText();
+  const titleTop = async () => (await properties.getByLabel('タイトル').boundingBox())!.y;
+  const offer = properties.getByRole('button', { name: 'アイコン', exact: true });
+  await page.mouse.move(0, 0);
+  await expect(offer).toHaveCSS('opacity', '0');
+  const before = await titleTop();
+  await properties.getByLabel('タイトル').hover();
+  await expect(offer).toHaveCSS('opacity', '1');
+  expect(await titleTop()).toBe(before);
+  await offer.click();
+  const emojiSearch = page.getByRole('textbox', { name: '絵文字を検索', exact: true });
+  await expect(emojiSearch).toBeFocused();
+  // The grid is walked with the arrows from the search.
+  await emojiSearch.press('ArrowDown');
+  await expect(page.getByRole('grid', { name: '絵文字' }).locator('button:focus')).toHaveCount(1);
+  await page.keyboard.press('ArrowUp');
+  await expect(emojiSearch).toBeFocused();
+  await emojiSearch.fill('電球');
+  await emojiSearch.press('Enter');
+  const chosen = properties.getByRole('button', { name: 'アイコンを変更', exact: true });
+  await expect(chosen).toHaveText('💡');
+  await expect
+    .poll(plainText, { timeout: 10000 })
+    .toBe(unmarked.replace('\n---\n', '\nicon: 💡\n---\n'));
+  // It goes where the page goes: the tree, the tab, and a link that names the page.
+  await expect(page.locator('[data-entry="plain.md"] .page-mark')).toHaveText('💡');
+  await expect(page.getByRole('tab', { name: 'plain' }).locator('.page-mark')).toHaveText('💡');
+  await writeFile(path.join(plainRoot, 'mention.md'), '[素](plain.md) と [[plain]]\n');
+  await page.getByRole('button', { name: 'mention', exact: true }).click();
+  await expect(page.locator('.ProseMirror [data-page-icon="💡"]')).toHaveCount(2);
+  await page.getByRole('button', { name: 'plain', exact: true }).click();
+  await chosen.click();
+  await page.getByRole('button', { name: '削除', exact: true }).click();
+  await expect(offer).toHaveCount(1);
+  await expect.poll(plainText, { timeout: 10000 }).toBe(unmarked);
+
   if (errors.length) throw Error(`Renderer errors: ${errors.join('\n')}`);
   console.log(
-    'Properties UI smoke passed: declared properties shown above the body, a select and a tag written in place with the person named as the last change, the raw YAML view, folding kept across pages, a plain index, a relation picked from the declared names and pages, a page given frontmatter, a new page started from a type, a body edit that keeps the blank line under the frontmatter, broken frontmatter left untouched, tags entered one by one without a declaration, and search results selected in their properties.',
+    'Properties UI smoke passed: declared properties shown above the body, a select and a tag written in place with the person named as the last change, the raw YAML view, folding kept across pages, a plain index, a relation picked from the declared names and pages, a page given frontmatter, a new page started from a type, a body edit that keeps the blank line under the frontmatter, broken frontmatter left untouched, tags entered one by one without a declaration, a page icon chosen, carried to the tree, tab and links, and removed, and search results selected in their properties.',
   );
 } finally {
   await app.close();

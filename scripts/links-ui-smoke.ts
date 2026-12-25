@@ -86,17 +86,21 @@ try {
   );
   await expect(wiki).toHaveAttribute('aria-expanded', 'false');
 
-  // A page that has not been written yet is named, and the note stays open.
+  // A link to a page not written yet is marked, and the modifier offers to make it.
   await page.getByRole('button', { name: 'topic', exact: true }).click();
   await expect(editor).toContainText('出発点');
+  await expect(editor.locator('.link-missing')).toHaveText('まだ無いページ');
   await editor
     .getByRole('link', { name: 'まだ無いページ' })
     .click({ modifiers: ['ControlOrMeta'] });
-  // The answer is in the status bar, in view wherever the page is scrolled.
-  const notice = page.getByRole('contentinfo').getByRole('status');
-  await expect(notice).toContainText('リンク先のファイルがまだありません');
-  await expect(notice).toContainText('planned.md');
+  const offer = page.getByRole('button', { name: 'planned を作成', exact: true });
+  await expect(offer).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(offer).toHaveCount(0);
   await expect(editor).toContainText('出発点');
+
+  // What irori has to say of a link is in the status bar, in view wherever the page is scrolled.
+  const notice = page.getByRole('contentinfo').getByRole('status');
 
   // Unsaved work is carried through the link, not lost to it.
   await editor.click();
@@ -254,9 +258,67 @@ try {
     .poll(() => readFile(typing, 'utf8'), { timeout: 10000 })
     .toContain('\n[LINK](https://example.com/page)\n');
 
+  // `[[` offers the vault's pages; the one chosen is written as a relative link, with its
+  // title as the text.
+  await editor.getByText('item one', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' [[到');
+  const pages = page.getByRole('listbox', { name: 'ページ' });
+  await expect(pages.getByRole('option')).toHaveCount(1);
+  await expect(pages.getByRole('option')).toHaveAccessibleName('到着');
+  await page.keyboard.press('Enter');
+  await expect(pages).toHaveCount(0);
+  await page.keyboard.type(' next');
+  await expect
+    .poll(() => readFile(typing, 'utf8'), { timeout: 10000 })
+    .toContain('item one [到着](到着.md) next\n');
+
+  // The link box of the selection toolbar picks with the same rows.
+  await editor.getByText('First paragraph plain text here.').click();
+  await page.keyboard.press('Home');
+  for (let at = 0; at < 'First paragraph '.length; at++) await page.keyboard.press('ArrowRight');
+  for (let at = 0; at < 'plain'.length; at++) await page.keyboard.press('Shift+ArrowRight');
+  await page.locator('.milkdown-toolbar [data-toolbar-item="link"]').click();
+  const address = page.getByRole('combobox', { name: 'リンク先' });
+  await expect(address).toBeFocused();
+  await page.keyboard.type('deep');
+  await expect(pages.getByRole('option')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(address).toHaveCount(0);
+  await expect(editor).toBeFocused();
+  await expect
+    .poll(() => readFile(typing, 'utf8'), { timeout: 10000 })
+    .toContain('First paragraph [plain](wiki/deep.md) text here.\n');
+
+  // A press on a link to nothing offers the page, which is made where the link leads.
+  await editor.getByText('item one').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' [an idea](ideas/next.md)');
+  await expect(editor.locator('.link-missing').filter({ hasText: 'an idea' })).toBeVisible();
+  // With the caret in the link, the keyboard reaches the same offer.
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  const make = page.getByRole('button', { name: 'next を作成', exact: true });
+  await expect(make).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(editor).toBeFocused();
+  await editor.getByRole('link', { name: 'an idea' }).click();
+  await make.click();
+  await expect(page.locator('.crumbs')).toContainText('next');
+  await expect(editor).toContainText('next');
+  await expect.poll(() => readFile(path.join(root, 'ideas', 'next.md'), 'utf8')).toBe('# next\n\n');
+
+  // A relative path is copied as it is read from the note on show.
+  if ((await wiki.getAttribute('aria-expanded')) !== 'true') await wiki.click();
+  await deep.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '相対パスをコピー', exact: true }).click();
+  await expect
+    .poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
+    .toBe('../wiki/deep.md');
+
   if (errors.length) throw Error(`Renderer errors: ${errors.join('\n')}`);
   console.log(
-    'Link UI smoke passed: relative links followed down, up and to a missing page with the explorer following, and back to the link from a list that keeps itself current; links rewritten by a rename and a move; a link typed as Markdown and written after and inside, a copy that stops at the next block, and an address pasted over words.',
+    'Link UI smoke passed: relative links followed down and up with the explorer following, a missing page marked and made, pages picked with [[ and in the link box, a relative path copied from the note on show, and back to the link from a list that keeps itself current; links rewritten by a rename and a move; a link typed as Markdown and written after and inside, a copy that stops at the next block, and an address pasted over words.',
   );
 } finally {
   await app.close();

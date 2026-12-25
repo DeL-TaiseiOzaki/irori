@@ -128,10 +128,27 @@ try {
   await writingAt.click();
   await page.keyboard.press('End');
   const written = await caretTop();
+  // A change outside that does not touch the line being written is joined to it: both are
+  // on disk, the line stays where it is, and nothing is asked.
   await page.keyboard.insertText(' Again.');
   await writeFile(
     filename,
-    (await readFile(filename, 'utf8')).replace('Paragraph 5.', 'Paragraph 5, outside.'),
+    (await readFile(filename, 'utf8')).replace(
+      'Paragraph 2. Updated.',
+      'Paragraph 2. Updated. Outside.',
+    ),
+  );
+  await expect(rich).toContainText('Paragraph 2. Updated. Outside.');
+  await expect.poll(() => readFile(filename, 'utf8')).toContain('Paragraph 21. Updated. Again.');
+  expect(await readFile(filename, 'utf8')).toContain('Paragraph 2. Updated. Outside.');
+  await expect(page.locator('.conflict')).toHaveCount(0);
+  await expect(rich).toBeFocused();
+  expect(Math.abs((await caretTop()) - written)).toBeLessThanOrEqual(1);
+  // One on the same line cannot be joined, so it is asked about.
+  await page.keyboard.insertText(' Once more.');
+  await writeFile(
+    filename,
+    (await readFile(filename, 'utf8')).replace('Paragraph 21.', 'Paragraph 21, outside.'),
   );
   const writing = page.locator('.conflict[role="alert"]');
   await expect(writing).toBeVisible();
@@ -139,7 +156,9 @@ try {
   await writing.getByRole('button', { name: '編集を維持して手動で統合' }).click();
   await writing.getByRole('button', { name: '編集内容で上書き保存' }).click();
   await expect(writing).toHaveCount(0);
-  await expect.poll(() => readFile(filename, 'utf8')).toContain('Paragraph 21. Updated. Again.');
+  await expect
+    .poll(() => readFile(filename, 'utf8'))
+    .toContain('Paragraph 21. Updated. Again. Once more.');
   // Once it is answered the text has the focus back, and the line is still where it was.
   await expect(rich).toBeFocused();
   await expect.poll(async () => Math.abs((await caretTop()) - written)).toBeLessThanOrEqual(1);

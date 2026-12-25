@@ -547,6 +547,12 @@ button.save-state > i {
 .stage-tab > button:not(:where(.astryx-button))[role='tab']:focus-visible {
   outline: none;
 }
+/* The preview tab's name leans: the next glance takes its place. The interface's
+   faces have no italic of their own. */
+.stage-tab.preview [role='tab'] {
+  font-style: italic;
+  font-synthesis-style: auto;
+}
 .stage-tabs > .stage-column-close {
   margin: 0 4px 3px;
 }
@@ -586,12 +592,14 @@ button.save-state > i {
   --crepe-font-title: inherit;
 }
 /* Crepe uses the outline colour as ink for toolbar icons. Its fill rule also
-   paints the inside of our stroke-only comment icon. */
+   paints the inside of our stroke-only icons, which fill their box where its own do not. */
 .document-editor .milkdown .milkdown-toolbar .toolbar-item {
   --crepe-color-outline: var(--ink-2);
 }
+.document-editor .milkdown .milkdown-toolbar [data-toolbar-item='highlight'] svg,
 .document-editor .milkdown .milkdown-toolbar [data-toolbar-item='comment'] svg {
   fill: none;
+  scale: 0.8;
 }
 /* A passage irori selected to show is there to be read: formatting waits for a
    selection the person makes, and the lines around the passage stay in sight. */
@@ -667,6 +675,14 @@ button.save-state > i {
   color: var(--ink);
   text-decoration-color: var(--rule-2);
   text-underline-offset: 4px;
+}
+/* A link to a page with an icon reads as a mention of it (ADR 104). */
+.document-editor .milkdown .ProseMirror [data-page-icon]::before {
+  content: attr(data-page-icon);
+  margin-right: 0.25em;
+  font-family: var(--font-emoji);
+  font-size: 0.9em;
+  font-weight: 400;
 }
 .document-editor .literal-block {
   margin: 0;

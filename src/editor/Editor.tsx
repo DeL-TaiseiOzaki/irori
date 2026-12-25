@@ -50,7 +50,7 @@ import { toggle } from './toggle';
 import { math } from './math';
 import { highlight, highlightSchema, toggleHighlight } from './highlight';
 import { slashMenu } from './slash-menu';
-import { noteVault, pageBlock, pagePicker, pageView, type NoteVault } from './page-block';
+import { htmlPicker, noteVault, pageBlock, pageView, type NoteVault } from './page-block';
 import { pageExtension } from '../domain/page-embed';
 import { uploadConfig } from '@milkdown/kit/plugin/upload';
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
@@ -59,6 +59,7 @@ import { blockKeys, configureHandle } from './block-handle';
 import { noteWriting } from './fidelity';
 import { bringsBack, noHistory, takeSource } from './take-source';
 import { asVersion, takeVersion } from './take-version';
+import { mentionsChanged, pageMentions, type Mentions } from './page-mentions';
 import { ownUndo, type VersionTaken } from './own-undo';
 import { mermaidPreview } from './mermaid';
 import { embedView, imageAlt, imageOnEmptyLine } from './images';
@@ -72,9 +73,10 @@ import { emojiSuggestions } from './emoji-suggest';
 
 type MermaidApply = Parameters<typeof mermaidPreview>[1];
 
-/** Lucide's message-square, as the note bar's comment button shows it. */
+/** Lucide's highlighter. */
 const highlightIcon =
   '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>';
+/** Lucide's message-square, as the note bar's comment button shows it. */
 const commentIcon =
   '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/></svg>';
 import type { NoteAuthorship } from '../domain/knowledge';
@@ -111,6 +113,8 @@ import '@milkdown/crepe/theme/common/table.css';
 import '@milkdown/crepe/theme/frame.css';
 import './suggest.css';
 import './blocks.css';
+import './page-links.css';
+import { linkBox, missingPages, pagePicker } from './page-links';
 // CodeMirror ships a light-only default theme. Expressing the source editor in
 // design tokens instead lets one definition follow the document theme, so the
 // rendered and the source view never disagree about the palette.
@@ -368,7 +372,9 @@ export function Editor({
   onJumpLeft,
   authorship,
   onFollowLink,
+  onCreateLinked,
   onComment,
+  mentions,
 }: {
   text: string;
   mode: 'rich' | 'source';
@@ -392,8 +398,12 @@ export function Editor({
   onJumpLeft?: () => void;
   authorship?: NoteAuthorship;
   onFollowLink?: (href: string) => void;
+  /** Makes the note a link names where nothing is, at its path in the vault. */
+  onCreateLinked?: (path: string) => void;
   /** Starts a comment on the selection, which lies at `rect` in the window. */
   onComment?: (rect: DOMRect) => void;
+  /** The pages its links name, by which they read as mentions; a new one redraws them. */
+  mentions?: Mentions;
 }) {
   const [imageErrors, setImageErrors] = useState<string[]>([]);
   const [zoomed, setZoomed] = useState<{ src: string; alt: string }>();
@@ -416,6 +426,12 @@ export function Editor({
   change.current = onChange;
   const follow = useRef(onFollowLink);
   follow.current = onFollowLink;
+  const createLinked = useRef(onCreateLinked);
+  createLinked.current = onCreateLinked;
+  const mentioned = useRef(mentions);
+  mentioned.current = mentions;
+  const remention = useRef(() => {});
+  useEffect(() => remention.current(), [mentions]);
   const commenting = useRef(onComment);
   commenting.current = onComment;
   const resolveImageRef = useRef(resolveImage);
@@ -878,13 +894,29 @@ export function Editor({
     // A plain click in an editor puts the cursor in the link's text, so following it
     // takes the modifier a code editor uses for the same gesture. The knowledge base's
     // pages link to each other by relative path, and the host resolves what is there.
+    const missing = missingPages({
+      mentions: () => mentioned.current,
+      follow: (href) => follow.current?.(href),
+      create: (path) => createLinked.current?.(path),
+    });
     const followLink = (event: MouseEvent) => {
-      if (event.button !== 0 || !(event.metaKey || event.ctrlKey) || !follow.current) return;
+      if (event.button !== 0 || !follow.current) return;
       const anchor = (event.target as Element | null)?.closest?.('a[href]');
       if (!anchor) return;
-      event.preventDefault();
-      event.stopPropagation();
-      follow.current(anchor.getAttribute('href') ?? '');
+      const modified = event.metaKey || event.ctrlKey;
+      if (modified) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      const href = anchor.getAttribute('href') ?? '';
+      // Where nothing is, a press offers to make it.
+      const offered = crepe.editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx);
+        return (
+          view.dom.contains(anchor) && missing.offer(view, view.posAtDOM(anchor, 0), href, false)
+        );
+      });
+      if (modified && !offered) follow.current(href);
     };
     // A click on a note's image shows it whole over the page; the click still
     // selects the image, so it can be deleted once the view is closed.
@@ -912,7 +944,7 @@ export function Editor({
     element.addEventListener('click', zoom);
     const chrome = editorChrome();
     const emoji = emojiSuggestions();
-    const pages = pagePicker(pageVault);
+    const pages = htmlPicker(pageVault);
     const slash = slashMenu(pageVault.get() ? pages.open : undefined);
     const keepFile = async (file: File) => {
       try {
@@ -1004,6 +1036,7 @@ export function Editor({
         blockConfirmButton: t('追加', 'Add'),
       });
     crepe.editor
+      .config(linkBox(() => mentioned.current))
       .config((ctx) => {
         // An edit writes the note as the note already does: lists, dividers,
         // headings, fences and escapes only where Markdown needs them.
@@ -1086,10 +1119,13 @@ export function Editor({
       // Before `tabFocus`: the Esc that closes a list is not the one Tab leaves by.
       .use($prose(() => emoji.plugin))
       .use(slash.plugin)
+      .use($prose(() => pagePicker(() => mentioned.current).plugin))
+      .use($prose(() => missing.plugin))
       .use(tabFocus)
       .config(clipboardOptions)
       .use(preserveBlocks)
       .use(richFind)
+      .use($prose(() => pageMentions(() => mentioned.current)))
       .use(jumpSelection(() => navigation.current.onJumpLeft?.()))
       .use(
         // The debounced Markdown listener can skip a quick save/undo back to its
@@ -1156,6 +1192,18 @@ export function Editor({
           });
           ready = true;
           crepe.setReadonly(locked.current);
+          remention.current = () => {
+            if (dead) return;
+            crepe.editor.action((ctx) => {
+              const view = ctx.get(editorViewCtx);
+              // Drawing again around the text an IME holds open would break it off.
+              if (view.composing) return void setTimeout(() => remention.current(), 300);
+              view.dispatch(
+                view.state.tr.setMeta(mentionsChanged, true).setMeta('addToHistory', false),
+              );
+            });
+          };
+          remention.current();
           locking.current = (readOnly) => {
             if (readOnly === crepe.readonly) return;
             crepe.setReadonly(readOnly);

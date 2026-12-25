@@ -4,6 +4,10 @@ import { Popover } from '@astryxdesign/core/Popover';
 import type { KnowledgeSearch, SearchHit } from '../domain/search';
 import { t } from '../domain/i18n';
 import { Icon } from './Icon';
+import { PageMark } from './PageMark';
+import { usePageIndexes } from './page-index';
+import { middleButton, tabUse } from './tab-use';
+import type { TabUse } from '../domain/stage-columns';
 import { Button, IconButton } from './controls';
 import { useResource } from './useResource';
 import { errorText } from './ErrorMessage';
@@ -16,30 +20,33 @@ const host = window.irori;
  * cancels the other, and it follows the KB's changes with the count.
  */
 function BacklinksList({
+  scopeId,
   result,
   error: failure,
   onOpen,
 }: {
+  scopeId: string;
   result?: KnowledgeSearch;
   error?: string;
-  onOpen: (hit: SearchHit) => Promise<void>;
+  onOpen: (hit: SearchHit, tab: TabUse) => Promise<void>;
 }) {
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState('');
   const error = openError || (result ? '' : (failure ?? ''));
   const finding = !result && !error;
-  async function open(hit: SearchHit) {
+  async function open(hit: SearchHit, tab: TabUse) {
     if (opening) return;
     setOpening(true);
     setOpenError('');
     try {
-      await onOpen(hit);
+      await onOpen(hit, tab);
     } catch (error) {
       setOpenError(errorText(error));
     } finally {
       setOpening(false);
     }
   }
+  const pages = usePageIndexes()(scopeId);
   return (
     <>
       {error && (
@@ -72,9 +79,16 @@ function BacklinksList({
           <ul className="backlinks-hits">
             {result.hits.map((hit) => (
               <li key={`${hit.path}:${hit.line}`}>
-                <button disabled={opening} onClick={() => void open(hit)}>
+                <button
+                  disabled={opening}
+                  onClick={(event) => void open(hit, tabUse(event))}
+                  {...middleButton(() => void open(hit, 'keep'))}
+                >
                   <span className="backlink-location">
-                    <Icon name="file" size={14} />
+                    <PageMark
+                      icon={pages?.byPath.get(hit.path.normalize('NFC'))?.icon}
+                      name={hit.path}
+                    />
                     <strong>{hit.path}</strong>
                     <small>{t(`${hit.line} 行目`, `Line ${hit.line}`)}</small>
                   </span>
@@ -100,7 +114,7 @@ export function Backlinks({
   path: string;
   /** Changes when the KB's files change, so the count follows them. */
   revision: number;
-  onOpen: (hit: SearchHit) => Promise<void>;
+  onOpen: (hit: SearchHit, tab: TabUse) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const read = useResource(() => host.backlinks(scopeId, path), [scopeId, path], {
@@ -133,10 +147,11 @@ export function Backlinks({
             />
           </div>
           <BacklinksList
+            scopeId={scopeId}
             result={read.data}
             error={read.error}
-            onOpen={async (hit) => {
-              await onOpen(hit);
+            onOpen={async (hit, tab) => {
+              await onOpen(hit, tab);
               setOpen(false);
             }}
           />

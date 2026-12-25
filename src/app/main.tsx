@@ -1,3 +1,4 @@
+import { Outline } from './Outline';
 import { Kbd } from '@astryxdesign/core/Kbd';
 import type { SchemaView } from '../domain/hidden-entries';
 import { classify, isPropertyPage } from '../domain/scopes';
@@ -23,6 +24,7 @@ import {
   unsavedDraft,
   type NoteDraft,
 } from '../domain/note-drafts';
+import { mergeTexts, withKeysOf } from '../domain/merge-text';
 import { swapAttachments } from './Attachments';
 import { stripIndexAt, WorkspaceTabs } from './WorkspaceTabs';
 import { TitleBar } from './TitleBar';
@@ -40,9 +42,13 @@ import {
   type TabPlace,
   type WorkspaceTab,
 } from '../domain/workspace-tabs';
+import { iconOfText } from '../domain/page-icon';
+import { useMentions } from './page-index';
 import { NoteActionDialog, noteActionsApply, TrashNotes, type NoteAction } from './NoteActions';
 import {
   closeColumn as closeStageColumnOf,
+  keep as keepStageTab,
+  type TabUse,
   closeTab as closeStageTabOf,
   firstStage,
   focus as focusStage,
@@ -925,6 +931,8 @@ function App() {
   // What the views of the vault on show, and of the open note's vault, follow.
   const revision = scopeRevision(revisions, active?.scopeId);
   const docRevision = scopeRevision(revisions, doc?.scopeId);
+  // The pages the open note's links name, which they read as mentions of.
+  const mentions = useMentions(doc?.cloud ? undefined : doc?.scopeId, doc?.path);
   const [error, setError] = useState(''),
     [status, setStatus] = useState(''),
     [panel, setPanel] = useState(false),
@@ -1724,8 +1732,23 @@ function App() {
       report(error);
     }
   }
+  /** Makes the note a link names where nothing is, and goes to it. */
+  async function createLinked(path: string) {
+    const from = current.current.doc;
+    const space = spaces.find((item) => item.scopeId === from?.scopeId);
+    if (!from || !space) return;
+    const folder = path.split('/').slice(0, -1).join('/');
+    const name = path.slice(folder ? folder.length + 1 : 0).replace(/\.md$/i, '');
+    try {
+      const made = await host.createNote(space.scopeId, name, folder);
+      bump(space.scopeId);
+      await open(space, fileEntry(made.path, classify(space, made.path), true));
+    } catch (error) {
+      report(error);
+    }
+  }
   /** Start a fresh review when a document is opened, even when revisiting its path. */
-  function load(next: Document, navigation?: Navigation, column?: string) {
+  function load(next: Document, navigation?: Navigation, column?: string, tab?: TabUse) {
     openingText.current = next.text;
     kept.current = keptAs(next.draft);
     setChangesOpen(false);
@@ -1736,7 +1759,7 @@ function App() {
     showVersion({ ...next, draft }, left?.text, left?.baseHash);
     setSearchTarget(navigation);
     setMode(modeOf(next.path, !!navigation));
-    placeOnStage(next, column);
+    placeOnStage(next, column, tab);
   }
   /** How a file comes on show: as its text when there is a place in it to go to. */
   const modeOf = (path: string, navigation = false) =>
@@ -1747,11 +1770,19 @@ function App() {
         : /\.md$/i.test(path)
           ? 'rich'
           : 'source';
-  function placeOnStage({ scopeId, path }: SourceRef, column?: string) {
-    setStages((all) => ({
-      ...all,
-      [scopeId]: place(all[scopeId] ?? firstStage, path, column),
-    }));
+  function placeOnStage({ scopeId, path }: SourceRef, column?: string, tab?: TabUse) {
+    setStages((all) => {
+      const set = place(all[scopeId] ?? firstStage, path, column, tab === 'glance');
+      return { ...all, [scopeId]: tab === 'keep' ? keepStageTab(set, path) : set };
+    });
+  }
+  /** A preview tab the person wants to stay (ADR 104). */
+  function keepTab(scopeId: string, path: string) {
+    setStages((all) => {
+      const set = all[scopeId];
+      const next = set && keepStageTab(set, path);
+      return !set || next === set ? all : { ...all, [scopeId]: next! };
+    });
   }
   /** The next render draws the editor anew; the one on show answers for its note no more. */
   function remakeEditor() {
@@ -1904,9 +1935,9 @@ function App() {
     uncoverPage();
   }
   /** Loads a document the person chose to open, and shows it on the stage. */
-  function show(next: Document, navigation?: Navigation, column?: string) {
+  function show(next: Document, navigation?: Navigation, column?: string, tab?: TabUse) {
     opening.current++;
-    load(next, navigation, column);
+    load(next, navigation, column, tab);
     showNote();
   }
   /** Brings the note the editor holds on show, from any other page, with what it asks. */
@@ -2002,7 +2033,8 @@ function App() {
   const composing = () => !!composed.current?.contains(document.activeElement);
   /**
    * The words in the editor go on over the version `found` of their file: at once when they
-   * were written on it, else as a conflict. True when they go on.
+   * were written on it, or when what they and it changed do not touch (ADR 104), else as
+   * a conflict. True when they go on.
    */
   function goOn(found: Document) {
     const { doc, buffer, external, writtenOn } = current.current;
@@ -2011,6 +2043,17 @@ function App() {
     if (found.hash && found.hash === (writtenOn ?? doc.hash)) {
       if (external) showVersion({ ...found, draft: doc.draft }, words);
       return true;
+    }
+    if (found.hash && !external && writtenOn === undefined && !doc.readOnly && !found.readOnly) {
+      const stamped = Object.entries(propertiesRead.data?.declaration?.properties ?? {})
+        .filter(([, property]) => property.auto === 'last-change')
+        .map(([key]) => key);
+      const joined = mergeTexts(doc.text, withKeysOf(words, doc.text, stamped), found.text);
+      if (joined !== undefined) {
+        // The editor takes in the other's lines; the next save writes both.
+        showVersion({ ...found, draft: doc.draft }, joined);
+        return true;
+      }
     }
     current.current = { ...current.current, buffer: words, external: found };
     setBuffer(words);
@@ -2303,7 +2346,7 @@ function App() {
     return !!doc && !doc.readOnly && !!editor.current && editor.current.getText() !== doc.text;
   }
   /** `reviewed` is the version to write over; once the file was `found`, its absence is an error. */
-  async function save(reviewed?: Document, found = false): Promise<boolean> {
+  async function save(reviewed?: Document, found = false, rejoined = false): Promise<boolean> {
     if (saving.current) {
       if (reviewed) return false;
       // One that found no file goes on where the note does.
@@ -2325,10 +2368,13 @@ function App() {
       const stored = keepDraft(text);
       return !waiting || stored;
     }
+    // Words of one's own keep the note's tab, even ones saved before anything saw them.
+    if (text !== base.text) keepTab(base.scopeId, base.path);
     // A knowledge page names the person as its last change (ADR 015).
     if (text !== base.text) text = editor.current?.stamp?.() ?? text;
     const words = keptDraft({ ...base, draft: waiting }, text);
     let gone: unknown;
+    let overtaken = false;
     const operation = (async () => {
       try {
         const saved = await keep(waiting, words, (known) =>
@@ -2359,8 +2405,9 @@ function App() {
         // What was typed since that save began goes over its words again.
         void keepDraft(editor.current?.getText());
         if (isGone(e) && !reviewed && !found) gone = e;
-        // A change on disk shows as the conflict bar, which the reread below brings.
-        else if (!/^CONFLICT:/.test(errorText(e))) reportNote(e, 'save');
+        // A change on disk is taken in, or shows as the conflict bar, by the reread below.
+        else if (/^CONFLICT:/.test(errorText(e))) overtaken = true;
+        else reportNote(e, 'save');
         return false;
       }
     })();
@@ -2372,9 +2419,20 @@ function App() {
     if (gone) success = (await seekNote(gone)) && (await save(undefined, true));
     clearTimeout(slow);
     setSaveRunning(false);
-    if (!success && !gone) void reconcile();
+    if (overtaken && !reviewed && !rejoined) {
+      await reconcile();
+      // Joined with what came in, the words are saved after all.
+      const { doc, external } = current.current;
+      if (doc?.path === base.path && doc.hash !== base.hash && !external)
+        return save(undefined, false, true);
+    } else if (!success && !gone) void reconcile();
     return success;
   }
+  // A glanced note stays once it has words of one's own or something to settle.
+  const unsettled = dirty || !!external || !!doc?.draft || writtenOn !== undefined;
+  useEffect(() => {
+    if (doc && unsettled) keepTab(doc.scopeId, doc.path);
+  }, [unsettled, doc?.scopeId, doc?.path]);
   useEffect(() => {
     if (!dirty || doc?.readOnly || external || gitBusy) return;
     // A note on its way to another name is saved once it has it.
@@ -2677,6 +2735,7 @@ function App() {
     navigation?: Jump,
     elsewhere: 'launch' | 'reveal' = 'launch',
     column?: string,
+    tab?: TabUse,
   ) {
     if (gitBusy) return false;
     // Only the person's last choice comes on show: a slow read that finishes after
@@ -2698,6 +2757,7 @@ function App() {
           jumpInNote(navigation);
         } else void reconcile();
         clearNoteError('open');
+        if (tab === 'keep') keepTab(space.scopeId, entry.path);
         showNote();
         return true;
       }
@@ -2721,7 +2781,7 @@ function App() {
       if (superseded()) return true;
       if (next) {
         setActive(space);
-        show(next, typeof navigation === 'function' ? navigation(next) : navigation, column);
+        show(next, typeof navigation === 'function' ? navigation(next) : navigation, column, tab);
       } else if (elsewhere === 'reveal' && space.host)
         await host.downloadEntry(space.scopeId, entry.path);
       else if (elsewhere === 'reveal') await host.revealEntry(space.scopeId, entry.path);
@@ -3717,7 +3777,8 @@ function App() {
           setBrainMode('changes');
         });
     },
-    openEntry: (space: Space, entry: Entry) => void open(space, entry),
+    openEntry: (space: Space, entry: Entry, tab?: TabUse) =>
+      void open(space, entry, undefined, 'launch', undefined, tab),
     openPath: (target: PathTarget) => {
       if (you && target.scopeId === you.id) {
         if (you.state !== 'ready') return;
@@ -3876,9 +3937,15 @@ function App() {
       void host.revealEntry(space.scopeId, path).catch(report),
     download: (space: Space, path: string) =>
       void host.downloadEntry(space.scopeId, path).catch(report),
-    copyPath: (space: Space, path: string, absolute: boolean) =>
+    // A relative path is read from the note on show, where it is one of the same vault.
+    copyPath: (space: Space, path: string, absolute: boolean) => {
+      const { doc } = current.current;
+      const from =
+        !absolute && doc?.scopeId === space.scopeId && !doc.cloud && /\.md$/i.test(doc.path)
+          ? doc.path
+          : undefined;
       void host
-        .copyEntryPath(space.scopeId, path, absolute)
+        .copyEntryPath(space.scopeId, path, absolute, from)
         .then(
           () =>
             setStatus(
@@ -3887,7 +3954,8 @@ function App() {
                 : t('相対パスをコピーしました', 'Copied the relative path'),
             ),
           report,
-        ),
+        );
+    },
     // The entry's full path goes on the system's clipboard too, as a file manager's copy does.
     clip: (space: Space, entry: Entry, cut: boolean) => {
       const held = { scopeId: space.scopeId, entry, cut };
@@ -4822,11 +4890,14 @@ function App() {
     if (!many && column.tabs.length < 2) return null;
     return (
       <StageTabs
+        scopeId={active!.scopeId}
         tabs={column.tabs}
         on={mine ? editingPath : column.on}
+        preview={column.preview}
         focused={mine}
         disabled={gitBusy || connecting}
         onShow={(path) => void focusNote(showStageTab(column.id, path))}
+        onKeep={(path) => keepTab(active!.scopeId, path)}
         onClose={(path) => void focusNote(closeStageTab(column.id, path))}
         onCloseColumn={many ? () => void focusNote(closeStageColumn(column.id)) : undefined}
       />
@@ -5308,6 +5379,8 @@ function App() {
                         <Crumbs
                           space={docSpace}
                           {...fileCrumbs(docSpace, docLayer, doc.path, schemaView)}
+                          // From the words in the editor, so an icon shows as it is chosen.
+                          hereMark={/\.md$/i.test(doc.path) ? iconOfText(buffer) : undefined}
                           onBrain={
                             docSpace && docSpace.scopeId === active?.scopeId
                               ? () => setView('home')
@@ -5367,7 +5440,7 @@ function App() {
                             scopeId={doc.scopeId}
                             path={doc.path}
                             revision={docRevision}
-                            onOpen={async (hit) => {
+                            onOpen={async (hit, tab) => {
                               const space = docSpace;
                               const opened =
                                 space &&
@@ -5383,6 +5456,9 @@ function App() {
                                     column: hit.column,
                                     link: true,
                                   },
+                                  'launch',
+                                  undefined,
+                                  tab,
                                 ));
                               if (!opened)
                                 throw Error(
@@ -5505,6 +5581,13 @@ function App() {
                                   }}
                                 />
                               ))}
+                            {!doc.viewer && mode === 'rich' && /^\uFEFF?---/.test(buffer) && (
+                              <DropdownMenuItem
+                                icon={<Icon name="code" size={14} />}
+                                label={t('YAML で編集', 'Edit as YAML')}
+                                onClick={() => editor.current?.editYaml()}
+                              />
+                            )}
                             {!doc.viewer && !doc.readOnly && (
                               <DropdownMenuCheckboxItem
                                 label={t('開いてからの変更', 'Changes since opening')}
@@ -5745,6 +5828,9 @@ function App() {
                               }
                             >
                               <div className="document-scroll" hidden={view !== 'note'}>
+                                {!doc.viewer && mode === 'rich' && (
+                                  <Outline key={`${doc.scopeId}:${doc.path}:${editorKey}`} />
+                                )}
                                 <Suspense
                                   fallback={
                                     <p className="hint">
@@ -5814,6 +5900,8 @@ function App() {
                                       searchTarget={searchTarget}
                                       authorship={authorship}
                                       onFollowLink={(href) => void followLink(href)}
+                                      onCreateLinked={(path) => void createLinked(path)}
+                                      mentions={mentions}
                                       // Only where the note bar offers comments.
                                       onComment={
                                         onNote && !doc.cloud && docSpace && /\.md$/i.test(doc.path)
@@ -6367,7 +6455,7 @@ function App() {
           initialScopeId={searchAll ? 'all' : active?.scopeId}
           // What waits for an answer is not in the file, which is what a search reads.
           beforeSearch={async () => (await save()) || !!current.current.external}
-          onOpen={async (scopeId, hit, query) => {
+          onOpen={async (scopeId, hit, query, tab) => {
             const target = spaces.find(
               (space) => space.scopeId === scopeId && workspace?.scopeIds.includes(space.scopeId),
             );
@@ -6388,7 +6476,14 @@ function App() {
               setSearchOpen(false);
               return;
             }
-            const opened = open(target, fileEntry(hit.path, 'Knowledge_Base'), navigation);
+            const opened = open(
+              target,
+              fileEntry(hit.path, 'Knowledge_Base'),
+              navigation,
+              'launch',
+              undefined,
+              tab,
+            );
             void focusNote(opened);
             if (!(await opened))
               throw Error(t('ファイルを開けませんでした。', 'Could not open the file.'));

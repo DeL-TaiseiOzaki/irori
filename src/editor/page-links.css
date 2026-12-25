@@ -1,0 +1,50 @@
+/* Titles are longer than a command's name. */
+.suggest.pages {
+  width: min(360px, calc(100vw - 16px));
+}
+/* The selection toolbar stands aside while its link is being chosen. */
+.document-editor:has(.link-box) .milkdown-toolbar {
+  display: none;
+}
+/* The link box and the offer of a missing page (page-links.tsx), cards as the list at
+   the caret is. */
+.link-box-input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--spacing-2) var(--spacing-3);
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  outline: none;
+}
+.link-box .suggest-list {
+  max-height: 232px;
+  border-top: 1px solid var(--rule);
+}
+.suggest.pages.link-offer {
+  width: auto;
+  padding: var(--spacing-1);
+}
+.link-offer button {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  padding: 4px var(--spacing-2);
+  border: 0;
+  border-radius: var(--radius-element);
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.link-offer button:hover {
+  background: var(--stage-3);
+}
+/* A link to a page that is not there. */
+.document-editor .milkdown .ProseMirror a:has(.link-missing),
+.document-editor .milkdown .ProseMirror .link-missing a {
+  color: var(--ink-3);
+  text-decoration: underline dashed var(--ink-3);
+}

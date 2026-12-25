@@ -40,6 +40,7 @@ export const forwardedReads = [
   'gitBranches',
   'ontology',
   'ontologyPages',
+  'notePages',
   'skillReach',
   'workFolder',
   'notesDeclaration',

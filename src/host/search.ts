@@ -258,7 +258,7 @@ export class SearchService {
         const directory = directories[position];
         let entries;
         try {
-          entries = await this.files.entries(scopeId, directory);
+          entries = await this.files.entries(scopeId, directory, false);
         } catch (error) {
           if (!directory) throw error;
           result.incomplete = true;
@@ -465,7 +465,7 @@ export class SearchService {
       const directory = directories[position];
       let entries;
       try {
-        entries = await this.files.entries(scopeId, directory);
+        entries = await this.files.entries(scopeId, directory, false);
       } catch (error) {
         if (!directory) throw error;
         unchecked.push(directory);

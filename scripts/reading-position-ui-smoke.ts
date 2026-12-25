@@ -24,6 +24,11 @@ await writeFile(path.join(root, 'reading.md'), rich);
 await writeFile(path.join(root, 'source.txt'), source);
 await writeFile(path.join(root, 'other.md'), '# Other note\n\nA separate short note.');
 await writeFile(path.join(root, 'unread.md'), '# Never read\n\nOnly its name is known.');
+const section = (heading: string) => `${heading}\n\n` + 'Ordinary reading text.\n\n'.repeat(30);
+await writeFile(
+  path.join(root, 'outlined.md'),
+  ['# First', '## Second', '## Third', '### Fourth'].map(section).join(''),
+);
 await chooseJapanese(files.dataDir);
 const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
@@ -41,8 +46,9 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   await page.getByRole('checkbox', { name: /Reading positions/ }).check();
   await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
+  // Pressed twice, so each keeps its tab (ADR 104).
   const open = async (name: string) => {
-    await page.locator('.brain-panel').getByRole('button', { name, exact: true }).click();
+    await page.locator('.brain-panel').getByRole('button', { name, exact: true }).dblclick();
   };
   const scroll = page.locator('.document-scroll');
   const selected = () => page.evaluate(() => window.getSelection()?.toString());
@@ -114,9 +120,32 @@ try {
   await byName.getByRole('button', { name: '検索', exact: true }).click();
   await byName.getByRole('option', { name: /unread\.md/ }).click();
   await write('.ProseMirror', 'unread.md', '# !Never read');
+  // A long page's headings stand at its right edge (ADR 104): none for a short page,
+  // the one being read marked, a press or the keyboard jumps.
+  const outline = page.getByRole('navigation', { name: '目次', exact: true });
+  await expect(outline.getByRole('button')).toHaveCount(0);
+  await open('outlined');
+  await expect(outline.getByRole('button')).toHaveText(['First', 'Second', 'Third', 'Fourth']);
+  const reading = outline.locator('[aria-current]');
+  await expect(reading).toHaveText('First');
+  await outline.locator('ul').hover();
+  await outline.getByRole('button', { name: 'Third' }).click();
+  await expect(reading).toHaveText('Third');
+  await expect.poll(top).toBeGreaterThan(500);
+  // The keyboard goes along the headings.
+  await outline.getByRole('button', { name: 'Third' }).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(outline.getByRole('button', { name: 'Fourth' })).toBeFocused();
+  const third = await top();
+  await page.keyboard.press('Enter');
+  await expect.poll(top).toBeGreaterThan(third + 100);
+  await expect(reading).toHaveText('Fourth');
+  // Never over the text: a narrow window has no room for it.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 680));
+  await expect(outline).toBeHidden();
   expect(errors).toEqual([]);
   console.log(
-    'Reading positions UI passed: rich/source note round trips preserve selection and scroll; explicit search wins; no file writes or provider calls; a note back by its tab or opened by its name is written on at once, where its cursor was or at its start.',
+    'Reading positions UI passed: rich/source note round trips preserve selection and scroll; explicit search wins; no file writes or provider calls; a note back by its tab or opened by its name is written on at once, where its cursor was or at its start; a long page’s outline marks where the reading is and jumps.',
   );
 } finally {
   await app.close();

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { history, isolateHistory, undo, undoDepth } from '@codemirror/commands';
 import { Compartment, EditorSelection, EditorState, Transaction } from '@codemirror/state';
 import { bringsBack, noHistory, takeSource } from '../src/editor/take-source';
+import { mergeTexts } from '../src/domain/merge-text';
 
 /** The source view with `text` in it: ‸ is the cursor, or ‹ › the ends of what is selected. */
 function source(text: string, backwards = false) {
@@ -161,4 +162,47 @@ test('An undo history ends each time it is asked to, whatever else in the editor
     assert.equal(undoDepth(state), 0);
   }
   assert.equal(undoDepth(typed(state, 'c')), 1);
+});
+
+test('With two writers no word is lost in the source view, and undo takes back only one’s own', () => {
+  let seed = 20261225;
+  const below = (limit: number) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return Math.floor((seed / 4294967296) * limit);
+  };
+  let word = 0;
+  let joined = 0;
+  for (let round = 0; round < 500; round++) {
+    const base = Array.from({ length: 2 + below(10) }, () => `b${word++} end\n`).join('');
+    let state = EditorState.create({ doc: base, extensions: history() });
+    const mine: string[] = [];
+    for (let edits = 1 + below(3); edits > 0; edits--) {
+      const fresh = `mine${word++} `;
+      mine.push(fresh);
+      const line = state.doc.line(1 + below(state.doc.lines));
+      state = state.update({
+        changes: { from: line.from, insert: fresh },
+        annotations: isolateHistory.of('full'),
+      }).state;
+    }
+    const lines = base.split(/(?<=\n)/).filter(Boolean);
+    const theirs: string[] = [];
+    for (let edits = 1 + below(3); edits > 0; edits--) {
+      const fresh = `theirs${word++}`;
+      theirs.push(fresh);
+      const at = below(lines.length + 1);
+      if (below(2) || at === lines.length) lines.splice(at, 0, `${fresh}\n`);
+      else lines[at] = lines[at].replace('\n', ` ${fresh}\n`);
+    }
+    const merged = mergeTexts(base, state.sliceDoc(), lines.join(''));
+    if (merged === undefined) continue;
+    joined++;
+    let taken = take(state, merged);
+    assert.equal(taken.sliceDoc(), merged);
+    while (undoDepth(taken))
+      undo({ state: taken, dispatch: (transaction) => (taken = transaction.state) });
+    for (const one of theirs) assert.ok(taken.sliceDoc().includes(one), `round ${round}: ${one}`);
+    for (const one of mine) assert.ok(!taken.sliceDoc().includes(one), `round ${round}: ${one}`);
+  }
+  assert.ok(joined > 150, `${joined} joined`);
 });

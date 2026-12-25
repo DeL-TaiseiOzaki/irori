@@ -145,7 +145,7 @@ export function knowledgeEdits({
     const folders = [''];
     let incomplete = false;
     for (let at = 0; at < folders.length && !incomplete; at++)
-      for (const entry of await files.entries(scopeId, folders[at])) {
+      for (const entry of await files.entries(scopeId, folders[at], false)) {
         if (entry.blocked || entry.layer !== 'Knowledge_Base') continue;
         if (entry.directory) folders.push(entry.path);
         else if (entry.note) {

@@ -29,6 +29,8 @@ export interface Suggestion {
 export interface SuggestOptions<T extends Suggestion> {
   /** The list's accessible name. */
   label: string;
+  /** For a list that wants its own measure. */
+  className?: string;
   /**
    * Matched against the line up to the cursor, so it ends in `$`. What it matches is
    * what choosing replaces, and its first group is the query. In the line a line
@@ -220,7 +222,7 @@ export function suggestions<T extends Suggestion>(options: SuggestOptions<T>) {
       if (!open || !this.rows.length) return this.hide(false);
       if (!this.host) {
         this.host = document.createElement('div');
-        this.host.className = 'suggest';
+        this.host.className = `suggest ${options.className ?? ''}`.trim();
         this.host.popover = 'manual';
         this.root = createRoot(this.host);
       }

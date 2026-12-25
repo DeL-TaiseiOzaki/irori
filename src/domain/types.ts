@@ -97,6 +97,8 @@ export interface Entry {
   layer: Layer;
   note: boolean;
   blocked?: string;
+  /** A note's own emoji, from its frontmatter (ADR 104). */
+  icon?: string;
   /**
    * Inside an editable connected folder: the entry can be renamed, moved and
    * deleted, and a folder can take a new note.
@@ -879,7 +881,8 @@ export interface HostAPI {
    * the full path on this computer, or the path from the vault's root with `/`.
    * Returns the text put there.
    */
-  copyEntryPath(scopeId: string, path: string, absolute: boolean): Promise<string>;
+  /** `from` is a note a relative path is to be read from, else the vault's folder. */
+  copyEntryPath(scopeId: string, path: string, absolute: boolean, from?: string): Promise<string>;
   /** Shows a file or folder of the vault in the system file manager. */
   revealEntry(scopeId: string, path: string): Promise<void>;
   /**
@@ -974,6 +977,8 @@ export interface HostAPI {
   ontology(scopeId: string): Promise<import('./ontology').Ontology>;
   /** The knowledge base's pages with their titles and types, for picking a relation's target (ADR 015 stage 2). */
   ontologyPages(scopeId: string): Promise<import('./bundle').PageChoice[]>;
+  /** The vault's notes of knowledge, with their icons and titles. */
+  notePages(scopeId: string): Promise<import('./note-pages').NotePage[]>;
   /** Generates an OKF bundle's folder indexes from the pages, and writes the files whose bytes change. */
   updateIndexes(scopeId: string): Promise<import('./bundle').IndexUpdate>;
   /** Who typed each line of this text, resolved against the record on this device. */

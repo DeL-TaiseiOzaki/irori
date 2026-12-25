@@ -7,6 +7,7 @@ import {
   focus,
   focused,
   follow,
+  keep,
   moved,
   place,
   split,
@@ -91,4 +92,28 @@ test('Tabs follow a moved folder and leave with a deleted file', () => {
   assert.deepEqual(shape(deleted).columns, ['1:notes/b.md,c.md@notes/b.md', '2:@']);
   // Two tabs that became one file stay one.
   assert.deepEqual(follow(set, () => 'one.md').columns[0].tabs, ['one.md']);
+});
+
+test('A glance takes the preview tab’s place until the file is kept', () => {
+  const tabs = (set: StageSet) => [set.columns[0].tabs.join(','), set.columns[0].preview ?? ''];
+  let set = place(firstStage, 'a.md');
+  set = place(set, 'b.md', undefined, true);
+  assert.deepEqual(tabs(set), ['a.md,b.md', 'b.md']);
+  // The next glance takes the same place; a kept file is only shown.
+  set = place(set, 'c.md', undefined, true);
+  assert.deepEqual(tabs(set), ['a.md,c.md', 'c.md']);
+  set = place(set, 'a.md', undefined, true);
+  assert.deepEqual(tabs(set), ['a.md,c.md', 'c.md']);
+  // Another way of opening adds beside it and leaves it as it is.
+  set = place(set, 'd.md');
+  assert.deepEqual(tabs(set), ['a.md,d.md,c.md', 'c.md']);
+  assert.equal(keep(set, 'a.md'), set);
+  const kept = keep(set, 'c.md');
+  assert.deepEqual(tabs(kept), ['a.md,d.md,c.md', '']);
+  assert.deepEqual(tabs(place(kept, 'e.md', undefined, true)), ['a.md,d.md,e.md,c.md', 'e.md']);
+  // It goes with its tab, a rename carries it, and merged into a kept file it is kept.
+  assert.deepEqual(tabs(closeTab(set, '1', 'c.md')), ['a.md,d.md', '']);
+  assert.deepEqual(tabs(follow(set, moved('c.md', 'x.md'))), ['a.md,d.md,x.md', 'x.md']);
+  assert.deepEqual(tabs(follow(set, moved('c.md'))), ['a.md,d.md', '']);
+  assert.deepEqual(tabs(follow(set, moved('c.md', 'a.md'))), ['a.md,d.md', '']);
 });

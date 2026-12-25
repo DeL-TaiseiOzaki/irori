@@ -202,7 +202,7 @@ async function findPages(scopeId: string) {
 }
 
 /** The list `/` → HTML opens at the caret: the vault's page files, narrowed by typing. */
-export function pagePicker(store: NoteVaultStore) {
+export function htmlPicker(store: NoteVaultStore) {
   let pages: Promise<string[]> | undefined;
   const list = suggestions<PageFile>({
     label: t('HTML ファイル', 'HTML files'),

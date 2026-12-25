@@ -108,6 +108,7 @@
   --hue-purple-ink: var(--light-color-text-purple);
   --hue-yellow: color-mix(in srgb, var(--light-color-background-yellow) 34%, var(--stage));
   --hue-yellow-ink: var(--light-color-text-yellow);
+  --marker: var(--light-color-background-yellow);
   --hue-red: color-mix(in srgb, var(--light-color-background-red) 34%, var(--stage));
   --hue-red-ink: var(--light-color-text-red);
   --card: var(--light-color-background-card);
@@ -245,6 +246,7 @@
   --hue-purple-ink: var(--dark-color-text-purple);
   --hue-yellow: color-mix(in srgb, var(--dark-color-background-yellow) 34%, var(--stage));
   --hue-yellow-ink: var(--dark-color-text-yellow);
+  --marker: color-mix(in srgb, var(--dark-color-text-yellow) 32%, var(--stage));
   --hue-red: color-mix(in srgb, var(--dark-color-background-red) 34%, var(--stage));
   --hue-red-ink: var(--dark-color-text-red);
   --card: var(--dark-color-background-card);
@@ -340,6 +342,8 @@
     'Noto Sans JP', 'Noto Sans CJK JP', 'Hiragino Sans', 'Yu Gothic UI', Meiryo, 'Figtree',
     sans-serif;
   --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* a note's emoji, in the platform's own colour font */
+  --font-emoji: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
   --font-family-body: var(--font-ui);
   --font-family-heading: var(--font-ui);
   --font-family-code: var(--font-mono);

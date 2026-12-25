@@ -54,6 +54,7 @@ import {
   writeAgain,
   writeNewEntry,
 } from './entries';
+import { eachFew, pageHead } from './page-heads';
 import {
   changeFields,
   moveBack,
@@ -1361,7 +1362,8 @@ export class FileService {
       );
     return actual;
   }
-  async entries(id: string, rel: string): Promise<Entry[]> {
+  /** A folder's entries; `heads` reads each note's icon with them. */
+  async entries(id: string, rel: string, heads = true): Promise<Entry[]> {
     const s = this.get(id);
     const cloudEntries = await this.cloud?.rootEntries(id, rel);
     if (cloudEntries) return cloudEntries;
@@ -1437,6 +1439,16 @@ export class FileService {
             note: false,
             blocked: this.cloud ? undefined : t('未接続', 'Not connected'),
           });
+    // With the listing, so no icon comes in after its row. A connected folder's notes
+    // are left alone: reading one may fetch it from the cloud.
+    if (heads)
+      await eachFew(
+        out.filter((e) => e.note && !e.blocked && !inContentsFolder(s, e.path)),
+        async (entry) => {
+          const { icon } = await pageHead(path.join(s.root, entry.path));
+          if (icon) entry.icon = icon;
+        },
+      );
     out.sort((a, b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name));
     if (more && out.length) out[out.length - 1].more = more;
     return out;

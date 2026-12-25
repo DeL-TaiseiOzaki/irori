@@ -32,7 +32,7 @@ export function spaceFolder(files: FileService, scopeId: string): SchemaFolder {
     root: space.root,
     knowledge: true,
     layer: (relative) => classify(space, relative),
-    entries: (relative) => files.entries(scopeId, relative),
+    entries: (relative) => files.entries(scopeId, relative, false),
     resolve: (relative) => files.resolve(scopeId, relative),
     read: async (relative) => (await files.read(scopeId, relative)).text,
   };

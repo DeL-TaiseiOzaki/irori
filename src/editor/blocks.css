@@ -271,7 +271,7 @@
 /* `==marked==` words, on the yellow of a highlighter in either theme. */
 .document-editor .milkdown mark {
   border-radius: 2px;
-  background: var(--hue-yellow);
+  background: var(--marker);
   color: inherit;
 }
 @media (forced-colors: active) {

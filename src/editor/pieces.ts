@@ -309,8 +309,8 @@ export function preserveTree(tree: { children: unknown[] }, source: string) {
 
 /**
  * How a note writes its list bullets and dividers, so an edit writes new and
- * rewritten ones the same way: `-` and `---` stay as they are instead of
- * becoming the serializer's `*` and `***`, which remain the default.
+ * rewritten ones the same way. A note with neither yet gets `-` and `---`, as the
+ * `/` list shows them.
  */
 export function writingStyle(text: string): { bullet: '-' | '*' | '+'; rule: '-' | '*' | '_' } {
   const body = text.replace(frontmatterBlock, '');
@@ -320,7 +320,7 @@ export function writingStyle(text: string): { bullet: '-' | '*' | '+'; rule: '-'
     outside.replace(/^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/gm, ''),
   )?.[1];
   return {
-    bullet: (bullet ?? '*') as '-' | '*' | '+',
-    rule: (rule ?? '*') as '-' | '*' | '_',
+    bullet: (bullet ?? '-') as '-' | '*' | '+',
+    rule: (rule ?? '-') as '-' | '*' | '_',
   };
 }

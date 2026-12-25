@@ -1,0 +1,109 @@
+/* The outline of a long page (ADR 104): dashes at the right edge, their words in place.
+   Only the keyboard gives it the focus. A `:has(:focus-visible)` here would break Tab
+   leaving the note after Esc, hence `:focus-within`. */
+.outline {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  height: 0;
+}
+.outline[hidden] {
+  display: none;
+}
+.outline ul {
+  position: absolute;
+  top: 72px;
+  right: 6px;
+  max-height: calc(var(--outline-height, 100vh) - 120px);
+  overflow: hidden;
+  margin: 0;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-container);
+  list-style: none;
+  font-family: var(--font-ui);
+}
+.outline button:not(:where(.astryx-button)) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+  min-height: 10px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-element);
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-2);
+  font: 12.5px/1.4 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+/* Kept for the accessible name; drawn once the list is open. */
+.outline-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.outline-dash {
+  width: 18px;
+  height: 2px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--ink) 18%, transparent);
+}
+.outline button[data-depth='1'] .outline-dash {
+  width: 13px;
+}
+.outline button[data-depth='2'] .outline-dash {
+  width: 9px;
+}
+.outline button[data-depth='3'] .outline-dash {
+  width: 6px;
+}
+.outline button[aria-current] .outline-dash {
+  background: var(--ink-2);
+}
+.outline ul:hover,
+.outline ul:focus-within {
+  width: min(260px, 60vw);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-color: var(--rule);
+  background: var(--card);
+  box-shadow: var(--pop);
+}
+.outline ul:is(:hover, :focus-within) button:not(:where(.astryx-button)) {
+  justify-content: flex-start;
+  min-height: 26px;
+  padding: 3px 8px;
+}
+.outline ul:is(:hover, :focus-within) button[data-depth='1'] {
+  padding-left: 20px;
+}
+.outline ul:is(:hover, :focus-within) button[data-depth='2'] {
+  padding-left: 32px;
+}
+.outline ul:is(:hover, :focus-within) button[data-depth='3'] {
+  padding-left: 44px;
+}
+.outline ul:is(:hover, :focus-within) button:hover {
+  background: var(--stage-2);
+}
+.outline ul:is(:hover, :focus-within) button[aria-current] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.outline ul:is(:hover, :focus-within) .outline-text {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: hidden;
+  clip-path: none;
+  text-overflow: ellipsis;
+}
+.outline ul:is(:hover, :focus-within) .outline-dash {
+  display: none;
+}
