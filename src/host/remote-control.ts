@@ -863,10 +863,10 @@ export class RemoteControlService {
   private async conversation(scopeId: string, id: string): Promise<RemoteConversation> {
     const row = await this.row(scopeId, id);
     const value = await this.host.conversation(scopeId, row.agent, id);
-    let dropped = Math.max(0, value.events.length - remoteEventLimit);
-    const events = value.events
-      .slice(dropped)
-      .map((event) => remoteEventOf(event, remoteTextLimit));
+    // A phone shows the conversation as it goes on: not the runs a rewind replaced.
+    const said = value.events.filter((event) => !event.redone);
+    let dropped = Math.max(0, said.length - remoteEventLimit);
+    const events = said.slice(dropped).map((event) => remoteEventOf(event, remoteTextLimit));
     // The oldest events give way until the snapshot fits one relay frame once sealed.
     const sizes = events.map((event) => Buffer.byteLength(JSON.stringify(event)) + 1);
     let size = sizes.reduce((total, item) => total + item, 0);

@@ -257,6 +257,13 @@ export interface AgentEvent {
    * permission is for, or the person's answer to a question (never a secret one).
    */
   target?: string;
+  /**
+   * Of a run a rewind replaced that had changed files: kept in the conversation, read
+   * only, and never sent to a CLI again (ADR 106).
+   */
+  redone?: boolean;
+  /** On the first message of such a run: the files it changed. */
+  changed?: string[];
 }
 export interface AgentInfo {
   id: AgentId;

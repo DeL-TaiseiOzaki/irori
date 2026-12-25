@@ -1,0 +1,40 @@
+.redone-run > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-1-5);
+  min-height: 24px;
+  border-radius: var(--radius-element);
+  list-style: none;
+  cursor: pointer;
+  font-size: 11.5px;
+  color: var(--tx-3);
+}
+.redone-run > summary::-webkit-details-marker {
+  display: none;
+}
+.redone-run > summary:hover {
+  color: var(--tx-2);
+}
+.redone-run[open] .redone-chevron {
+  transform: rotate(90deg);
+}
+.redone-files {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+}
+/* The old exchange, set apart by a rule and drawn quieter than what goes on. */
+.redone-log {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  margin: var(--spacing-1) 0 0 5px;
+  padding-left: var(--spacing-3);
+  border-left: 1px solid var(--hair-2);
+  color: var(--tx-2);
+}
+.redone-log .message.user,
+.redone-log .message.text {
+  color: var(--tx-2);
+}

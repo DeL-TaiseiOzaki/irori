@@ -1264,7 +1264,7 @@ test(
     // The network, a host or a folder asked with it is more than the hook was told of.
     h.answer(false);
     for (const extra of ['with-network', 'with-host', 'with-folder']) {
-      const before = h.asked.length;
+      const before: number = h.asked.length;
       const events = await h.execute('codex', `needs-approval ${extra}`);
       assert.equal(h.asked.length, before + 1, `${extra}: the person is asked`);
       assert.ok(!events.some((event) => /hook allowed it|フックが許可/.test(event.text)));

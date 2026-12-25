@@ -695,3 +695,14 @@ test('A conversation closed on the board shows in no lane, whatever its state', 
     [['handed', 0]],
   );
 });
+
+test('A run a rewind replaced is no news of its conversation', () => {
+  const old = fold([
+    event({ role: 'user', text: 'old', redone: true }),
+    event({ type: 'error', text: 'broke', redone: true }),
+    event({ type: 'done', text: '', outcome: 'failed', redone: true }),
+  ]);
+  assert.equal(old.prompt, undefined);
+  assert.equal(old.outcome, undefined);
+  assert.equal(old.error, undefined);
+});

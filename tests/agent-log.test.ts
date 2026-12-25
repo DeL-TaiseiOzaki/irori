@@ -180,3 +180,31 @@ test('a closed request carries what was decided, live and from its saved record'
   const live = logItems([asked, answer], 'run').find((item) => item.kind === 'request');
   if (live?.kind === 'request') assert.equal(live.closed, answer);
 });
+
+test('replaced runs that stand together fold into one, with the files they changed', () => {
+  const at = (runId: string, extra: object) => ({
+    id: `${runId}-${Object.keys(extra).join('')}-${JSON.stringify(extra).length}`,
+    runId,
+    type: 'status' as const,
+    text: 'x',
+    ...extra,
+  });
+  const events = [
+    at('one', { role: 'user' as const, redone: true, changed: ['a.md', 'b.md'] }),
+    at('one', { type: 'done' as const, outcome: 'completed' as const, redone: true }),
+    at('two', { role: 'user' as const, redone: true, changed: ['b.md'] }),
+    at('three', { role: 'user' as const }),
+  ];
+  const items = logItems(events);
+  assert.deepEqual(
+    items.map((item) => item.kind),
+    ['redone', 'user'],
+  );
+  const fold = items[0] as Extract<(typeof items)[number], { kind: 'redone' }>;
+  assert.equal(fold.events.length, 3);
+  assert.deepEqual(fold.files, ['a.md', 'b.md']);
+  // Opened, its events show as any others.
+  assert.ok(
+    !logItems(fold.events, undefined, undefined, true).some((item) => item.kind === 'redone'),
+  );
+});

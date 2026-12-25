@@ -108,6 +108,7 @@ const reply = '日本語\u2028の応答';
  * - `hold`: work until stopped. `fail`: the provider's error. `crash`: exit mid-turn.
  * - `run: <command>`: run it in a shell, as the CLI's shell tool would, and
  *   answer with what it printed.
+ * - `write: <file>` (Codex): change the file, as a patch of the CLI's own would.
  * - `markdown`: a Markdown reply. `typeset`: a long one with formulas, a picture and a
  *   diagram. `subagent` (agy): a sub-agent of the CLI's own.
  * - `dialog` (Codex): ask a permission, then a question answered in words.
@@ -282,6 +283,15 @@ function codex(log) {
     }
     if (text.includes('hold')) return;
     read({ aggregatedOutput: '# Fixture' });
+    const written = /^write: (.+)$/m.exec(text)?.[1];
+    if (written) {
+      const file = path.resolve(written);
+      const changes = [{ path: file, kind: { type: 'update' }, diff: '@@\n+Written.\n' }];
+      const patched = item({ type: 'fileChange', id: `patch-${turns}`, changes });
+      fs.appendFileSync(file, 'Written.\n');
+      patched({ status: 'completed' });
+      return complete(`${written} を書きました。`);
+    }
     if (text.includes('fail')) return complete('', 'failed');
     if (text.includes('compact-now'))
       send({

@@ -804,9 +804,12 @@ export function AgentColumn({
       if (editing?.eventId && target) {
         await host.rewindConversation(scopeId, target.id, editing.eventId, workspaceId);
         setMessageEdit(target.id, { ...editing, eventId: undefined });
-        change(of, ({ events }) => {
-          const at = events.findIndex((event) => event.id === editing.eventId);
-          return at >= 0 ? { events: events.slice(0, at) } : {};
+        // Read again: the host keeps on show what of it changed files (ADR 106).
+        const left = await host.agentConversation(scopeId, target.agent, target.id, workspaceId);
+        const { events, dropped } = trimConversation(left.events);
+        change(of, {
+          events,
+          omitted: { earlier: left.earlier + dropped, damaged: left.damaged },
         });
       }
       // Behind this conversation's run or its queue; its other conversations run beside it

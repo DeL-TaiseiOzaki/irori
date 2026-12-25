@@ -226,6 +226,8 @@ export function foldSession(
   now: number,
 ): SessionLive {
   const base: SessionLive = live ?? { requests: [], changedAt: now, subAgents: [] };
+  // A run a rewind replaced is history on show, not news of the conversation.
+  if (event.redone) return base;
   if (event.role === 'user') {
     // "Send now" steers the same run, including any pending requests.
     if (event.runId === base.runId) return base;

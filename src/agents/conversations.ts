@@ -30,6 +30,7 @@ import { SerialQueue } from '../host/serial-queue';
 import type { DeviceIdentity } from '../host/device';
 import { t } from '../domain/i18n';
 import { clipStart } from '../domain/clip-text';
+import { editedFiles } from '../domain/edited-files';
 import { attachmentLimit, attachmentRef, type AttachmentRef } from '../domain/attachments';
 
 const MiB = 1024 * 1024;
@@ -86,8 +87,15 @@ export const storedEvent = z.object({
    * turn; kept for the device and checkout it was made on.
    */
   native: nativePoint.optional(),
-  /** Set aside by a rewind (its id): kept in the file, left out of the view and of copies. */
+  /**
+   * Set aside by a rewind (its id): kept in the file, left out of copies and of what a
+   * CLI is told, and of the view unless `kept`.
+   */
   aside: z.uuid().optional(),
+  /** Set aside, but of a run that changed files: the view shows it, read only (ADR 106). */
+  kept: z.literal(true).optional(),
+  /** On the first message of such a run: the files it changed. */
+  changed: z.array(z.string()).optional(),
   /**
    * A permission's or a question's record, saved as it ended: what was decided, and
    * about what (the file or command, or the answer). Older records say neither.
@@ -334,7 +342,12 @@ const lineShape = (line: string) => {
   const id = /"id":"([0-9a-f-]{36})"/.exec(line);
   const type = /"type":"(status|text|tool|error|done)"/.exec(line);
   return id && type
-    ? { id: id[1], type: type[1], aside: /"aside":"[0-9a-f-]{36}"/.test(line) }
+    ? {
+        id: id[1],
+        type: type[1],
+        // Left out of the view: set aside, and not kept in it.
+        aside: /"aside":"[0-9a-f-]{36}"/.test(line) && !line.includes('"kept":true'),
+      }
     : undefined;
 };
 
@@ -371,9 +384,10 @@ class ViewWindow {
 }
 
 function viewEvent(line: StoredEvent, meta: ConversationMeta): AgentEvent {
-  const { at: _at, role, details, native: _native, aside: _aside, ...rest } = line;
+  const { at: _at, role, details, native: _native, aside: _aside, kept, ...rest } = line;
   return {
     ...rest,
+    ...(kept && { redone: true }),
     conversationId: meta.id,
     scopeId: meta.owner.id,
     agent: meta.agent,
@@ -779,8 +793,8 @@ export class ConversationStore {
           } catch {
             // Counted below as damaged, in the window or before it.
           }
-        // A line a rewind set aside is neither shown nor counted.
-        if (parsed && !parsed.aside && !window.take(parsed)) break;
+        // A line a rewind set aside is neither shown nor counted, unless kept on show.
+        if (parsed && (!parsed.aside || parsed.kept) && !window.take(parsed)) break;
         if (!parsed) damaged++;
         start = offset;
       }
@@ -1297,7 +1311,8 @@ export class ConversationStore {
   }
   /**
    * Sets aside the person's message that started a run and everything after it
-   * (ADR 017 D6): the lines stay in the conversation's file, marked, and leave the view.
+   * (ADR 017 D6): the lines stay in the conversation's file, marked, and leave the view,
+   * except those of a run that changed files, which stay on show (ADR 106).
    * This device's next turn goes on from where the session stood at the end of
    * the run before, when that run left a point here; otherwise it starts a new
    * session. Other devices' sessions, which hold the set-aside turns, are dropped.
@@ -1327,10 +1342,24 @@ export class ConversationStore {
           ),
         );
       const mark = randomUUID();
+      // Each set-aside run's changed files, and the line that says them: its first.
+      const runs = new Map<string, StoredEvent[]>();
+      for (const { line } of lines.slice(index))
+        if (line && !line.aside) runs.set(line.runId, [...(runs.get(line.runId) ?? []), line]);
+      const changed = new Map(
+        [...runs].map(([runId, run]) => [runId, { first: run[0], files: editedFiles(run) }]),
+      );
       const text = lines
-        .map(({ raw, line }, at) =>
-          at >= index && line && !line.aside ? jsonLine({ ...line, aside: mark }) : `${raw}\n`,
-        )
+        .map(({ raw, line }, at) => {
+          if (at < index || !line || line.aside) return `${raw}\n`;
+          const { first, files } = changed.get(line.runId)!;
+          return jsonLine({
+            ...line,
+            aside: mark,
+            ...(files.length && { kept: true }),
+            ...(files.length && line === first && { changed: files }),
+          });
+        })
         .join('');
       const deviceId = await this.device.id();
       const point = [...before].reverse().find((line) => line.type === 'done')?.native;
