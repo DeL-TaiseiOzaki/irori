@@ -76,6 +76,8 @@ const refusals = {
   ],
 } satisfies Record<string, [ja: string, en: string][]>;
 export type RefusedField = keyof typeof refusals;
+/** What a clone the person stopped ends with, once the folder it made is gone. */
+export const cloneStopped = () => t('取得を中止しました。', 'Cloning was stopped.');
 /** What to say of a field whose value is still to be given. */
 export const missingValue = (field: RefusedField) => t(...refusals[field][0]);
 /** The field a refusal of that form is about, so that the form says it there; else none. */

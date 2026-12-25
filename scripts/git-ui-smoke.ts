@@ -4,8 +4,19 @@ import {
   type ElectronApplication,
   type Page,
 } from '@playwright/test';
-import { mkdtemp, mkdir, writeFile, readFile, rm, chmod, symlink, utimes } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FileService } from '../src/host/files';
@@ -286,6 +297,8 @@ git(
   `url.${path.join(base, 'missing.git')}.insteadOf`,
   'https://github.com/irori-fixture/missing.git',
 );
+// A repository over SSH that never answers, for a clone to be stopped.
+git(base, 'config', '--file', globalConfig, 'core.sshCommand', 'sleep 20 #');
 // Vaults made in the app commit with the person's own identity.
 git(base, 'config', '--file', globalConfig, 'user.name', 'UI fixture');
 git(base, 'config', '--file', globalConfig, 'user.email', 'fixture@example.invalid');
@@ -859,8 +872,21 @@ try {
   );
   await expect(cloneURL).toBeFocused();
   await expect(registration.getByRole('alert')).toHaveCount(1);
+  // A clone under way can be stopped: the form is back as it was, without the folder. The
+  // address is taken without its user or scheme, as `git clone` or a browser shows it.
+  await cloneURL.fill('github.com:irori-fixture/slow.git');
+  await page.getByRole('button', { name: '取得して開く', exact: true }).click();
+  const cloningNow = registration.getByText('リポジトリを取得しています…', { exact: true });
+  await expect(cloningNow).toBeVisible();
+  await expect.poll(() => existsSync(path.join(base, '取得した KB'))).toBe(true);
+  await page.screenshot({ path: 'test-results/irori-clone-under-way.png' });
+  await registration.getByRole('button', { name: 'キャンセル', exact: true }).click();
+  await expect(cloningNow).toHaveCount(0);
+  await expect(registration.getByRole('alert')).toHaveCount(0);
+  await expect(cloneURL).toHaveValue('github.com:irori-fixture/slow.git');
+  await expect(stat(path.join(base, '取得した KB'))).rejects.toMatchObject({ code: 'ENOENT' });
   // The same folder name works on the next attempt.
-  await cloneURL.fill('https://github.com/irori-fixture/catalog.git');
+  await cloneURL.fill('github.com/irori-fixture/catalog');
   await expect(cloneURL).not.toHaveAttribute('aria-invalid', 'true');
   await expect(registration.getByRole('alert')).toHaveCount(0);
   // The repository's branches are offered, the default first and chosen.

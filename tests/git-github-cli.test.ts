@@ -1,9 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, writeFile, readFile, rm, chmod, stat, realpath } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
+import { cloneStopped } from '../src/domain/git';
 import { FileService } from '../src/host/files';
 import { GitService } from '../src/git/service';
 import { GitProcess, findGitHubCli, gitDetail, githubCredentialConfig } from '../src/git/process';
@@ -245,6 +256,42 @@ test('a failed clone removes the empty folder it made, and a gh retry completes 
   assert.match(calls[0], /clone .* https:\/\/github\.com\/org\/private\.git /);
   assert.doesNotMatch(calls[0], /credential/);
   assert.match(calls[1], /credential\.https:\/\/github\.com\.helper=!'\/opt\/gh'.* clone /);
+});
+
+test('a clone that is stopped takes the folder it made with it, and nothing else', async (t) => {
+  const dir = await base(t);
+  const files = new FileService(path.join(dir, 'device'));
+  await files.init();
+  const parent = path.join(dir, 'parent');
+  await mkdir(path.join(parent, 'Mine'), { recursive: true });
+  // It has written something, and would go on for a minute.
+  const git = await executable(
+    path.join(dir, 'git'),
+    `for last; do :; done\ntouch "$last/partial"\nexec sleep 60\n`,
+  );
+  const service = new GitService(
+    files,
+    () => true,
+    undefined,
+    new GitProcess(git, async () => undefined),
+  );
+  t.after(() => service.close());
+  const into = { parent, name: 'KB' };
+  const stopped = assert.rejects(
+    service.clone({ url: 'https://github.com/org/kb.git', ...into }),
+    (error: Error) => error.message === cloneStopped(),
+  );
+  while (!(await stat(path.join(parent, 'KB', 'partial')).catch(() => undefined)))
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  // Another folder's clone is not this one.
+  service.cancelClone({ parent, name: 'Mine' });
+  assert.ok(service.busy);
+  service.cancelClone(into);
+  await stopped;
+  assert.equal(service.busy, false);
+  assert.deepEqual(await readdir(parent), ['Mine']);
+  // With none under way there is nothing to stop.
+  service.cancelClone(into);
 });
 
 test('a clone that leaves files behind keeps them and says so', async (t) => {

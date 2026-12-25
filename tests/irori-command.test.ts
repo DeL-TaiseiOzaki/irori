@@ -83,6 +83,27 @@ test('the command reads its forms, options and owner/name shorthand', () => {
     'git@github.com:octo/kb.git',
     'a URL is passed on as written',
   );
+  // As a browser's address bar or `git clone` has it, without the scheme or the user.
+  for (const [written, url] of [
+    ['github.com/octo/kb', 'https://github.com/octo/kb.git'],
+    ['github.com/octo/kb.git', 'https://github.com/octo/kb.git'],
+    ['www.GitHub.com/octo/kb/', 'https://github.com/octo/kb.git'],
+    ['github.com:octo/kb.git', 'git@github.com:octo/kb.git'],
+  ])
+    assert.equal(githubRepositoryURL(written), url);
+  // Nothing else becomes an address: no other host, option, query or deeper path.
+  for (const other of [
+    'github.com/octo',
+    'gitlab.com/octo/kb',
+    '-oProxyCommand=x/kb',
+    '--upload-pack=x',
+    'github.com/octo/kb/tree/main',
+    'github.com/octo/kb?x=1',
+    'github.com/-octo/kb',
+    'octo/kb kb',
+    'evil.example/github.com/octo/kb',
+  ])
+    assert.equal(githubRepositoryURL(other), other);
   assert.deepEqual(parseIroriCommand(['create', 'Thesis', '--category', 'team']), {
     kind: 'create',
     folder: 'Thesis',

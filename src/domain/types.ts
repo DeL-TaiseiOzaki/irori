@@ -735,6 +735,8 @@ export interface HostAPI {
   /** Fetches the files of one submodule not yet here, or of every such submodule. */
   gitSubmoduleInit(scopeId: string, path?: string): Promise<import('./git').GitSubmodules>;
   gitClone(input: CloneRepository): Promise<import('./git').CloneResult>;
+  /** Stops the clone into that folder, which goes with it; `gitClone` then ends with `cloneStopped`. */
+  gitCancelClone(input: Pick<CloneRepository, 'parent' | 'name'>): Promise<void>;
   /** The branches of a GitHub repository not cloned yet, for choosing the one a clone checks out. */
   gitRemoteBranches(url: string): Promise<import('./git').RemoteBranches>;
   /** The branches the vault's repository, or one of its submodules, can switch to. */
