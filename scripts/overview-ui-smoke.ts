@@ -682,6 +682,37 @@ try {
       'workspace-write: column instruction',
     ]);
   await expect(columnQueue).toHaveCount(0);
+
+  // Asked again after a failure, the card stays with the new conversation: its state, its
+  // words and its button are that one's.
+  await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
+  const ask = async (text: string, state: string) => {
+    await ais.getByLabel('Product agent への指示').fill(text);
+    await form.getByRole('button', { name: '送信', exact: true }).click();
+    await expect(productAi.locator('.ai-card-line.last')).toHaveAttribute('title', text);
+    await expect(productAi.locator('.ai-state').first()).toHaveText(state);
+  };
+  await ask('please fail', '失敗');
+  await ask('asked again', '完了');
+  await page.waitForTimeout(1500);
+  await expect(productAi.locator('.ai-state').first()).toHaveText('完了');
+  await expect(productAi.locator('.ai-card-line.last')).toHaveAttribute('title', 'asked again');
+  await productAi.getByRole('button', { name: '会話を開く', exact: true }).click();
+  await expect(productPanel.locator('.message.user')).toHaveText(/asked again/);
+
+  // Pointed at, the workspace opened last keeps its arrow readable.
+  await rail.getByRole('button', { name: 'ワークスペースを選択' }).click();
+  const lastOpened = page.locator('.start-workspace[data-last]');
+  const arrow = () =>
+    lastOpened.locator('.start-open').evaluate((mark) => {
+      const { color, backgroundColor } = getComputedStyle(mark);
+      return { color, backgroundColor };
+    });
+  const resting = await arrow();
+  expect(resting.color).not.toBe(resting.backgroundColor);
+  await lastOpened.locator('.workspace-card').hover();
+  await page.waitForTimeout(300);
+  expect(await arrow()).toEqual(resting);
   expect(errors).toEqual([]);
   console.log(
     'Overview UI passed: two brains running at once, switching during a run, a request answered after a switch and from the Overview, a background queue, stop/resume, sending and queueing from the Overview, map and columns, all-brains search read in the irori mode files view, its trees and editing in the vault. Protocol fixture only.',

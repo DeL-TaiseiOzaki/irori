@@ -114,7 +114,8 @@ const reply = '日本語\u2028の応答';
  * - `make fixture` (Codex): write a page, a picture and notes, one as a patch of its own.
  * - `look fixture` (Codex): view the vault's `figure.png`, and take a picture of a tool's own.
  *   (agy): view the vault's `shot.png`, and a picture beside the vault.
- * - `dialog` (Codex): ask a permission, then a question answered in words.
+ * - `dialog` (Codex): ask a permission, then a question answered in words; `late dialog`
+ *   works for three seconds first.
  * - `compact-now` (Codex): compact the session during the turn.
  * - `ordinary request` (agy): append a line to note.md, as an edit would.
  */
@@ -324,16 +325,19 @@ function codex(log) {
         params: { threadId: thread, item: { type: 'contextCompaction', id: `compact-${turns}` } },
       });
     if (text.includes('dialog')) {
-      send({
-        id: 'confirm',
-        method: 'item/commandExecution/requestApproval',
-        params: {
-          threadId: thread,
-          itemId: `read-${turns}`,
-          command: 'rm -rf data',
-          reason: 'Fixture confirmation',
-        },
-      });
+      const ask = () =>
+        send({
+          id: 'confirm',
+          method: 'item/commandExecution/requestApproval',
+          params: {
+            threadId: thread,
+            itemId: `read-${turns}`,
+            command: 'rm -rf data',
+            reason: 'Fixture confirmation',
+          },
+        });
+      if (text.includes('late dialog')) setTimeout(ask, 3000);
+      else ask();
       return;
     }
     complete(askedReply(text));
