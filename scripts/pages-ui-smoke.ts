@@ -446,8 +446,14 @@ try {
     await expect(tab('report.html')).toHaveAttribute('aria-selected', 'true', { timeout: 1000 });
   }).toPass();
   await expect(frame.locator('#title')).toHaveText('売上レポート 改');
-  await frame.locator('#note').click();
-  await expect(page.locator('#editor-main')).toContainText('ページから開くノート');
+  // The page was swapped again just now, so this press can go astray like the last one.
+  await expect(async () => {
+    const link = frame.locator('#note');
+    if (await link.count()) await link.click({ timeout: 1000 });
+    await expect(page.locator('#editor-main')).toContainText('ページから開くノート', {
+      timeout: 1000,
+    });
+  }).toPass({ timeout: 15000 });
 
   // A page says how tall its content is, without a doctype too and when it grows shorter.
   await page.evaluate(() => {
@@ -500,6 +506,8 @@ try {
   expect(await got()).toBe('');
   const box = (await keys.boundingBox())!;
   await page.mouse.click(box.x + 20, box.y + 20);
+  // The keyboard follows the press a moment later; a key typed before that is lost.
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME');
   await page.keyboard.type('own', { delay: 60 });
   await expect.poll(got).toBe('own');
   // Back in the note, nothing is left of that press: the page reaches for the keys in vain,
@@ -513,6 +521,7 @@ try {
   await expect(keys).toBeVisible();
   // And it is the person's again with a press.
   await page.mouse.click(box.x + 20, box.y + 20);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME');
   await page.keyboard.type('too', { delay: 60 });
   await expect.poll(got).toBe('owntoo');
   await note.getByText('Words typed').click();
