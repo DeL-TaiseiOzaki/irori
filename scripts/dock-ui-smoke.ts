@@ -295,6 +295,7 @@ try {
   await expect(columns).toHaveCount(1);
   await page.keyboard.press('ControlOrMeta+Shift+KeyP');
   await expect.poll(() => width(page, '.stage-pane')).toBeLessThan(2);
+  await expect(page.locator('#editor-main')).toHaveAttribute('inert', '');
   await page.keyboard.press('ControlOrMeta+Shift+KeyP');
   await expect.poll(() => width(page, '.stage-pane')).toBeGreaterThan(300);
   await page.keyboard.press('ControlOrMeta+Shift+KeyA');
