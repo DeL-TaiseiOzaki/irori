@@ -2863,9 +2863,8 @@ function App() {
   /**
    * Sends to a brain's vault agent from irori mode: always a new conversation of that
    * vault, as a hand-off begins one, which its card then shows. The conversation a card
-   * showed before is continued from its column (ADR 106).
+   * showed before is continued from its column (ADR 106). Says which it is.
    */
-  /** A new conversation of the vault with this as its first instruction; says which. */
   async function sendToBrain(scopeId: string, message: string) {
     if (!(await save())) throw Error(noteNotSaved());
     const agentId = agentFor(scopeId);
