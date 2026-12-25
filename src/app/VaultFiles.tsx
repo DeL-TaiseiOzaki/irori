@@ -92,7 +92,8 @@ export function VaultFiles({
   // A page file on show, and what its tools chose for it: a search hit opens on its source.
   const key = file && `${file.scopeId}:${file.path}:${file.target?.n ?? ''}`;
   const isPage = !!file && htmlPreviewPattern.test(file.path);
-  const view = pageView && pageView.key === key ? pageView.view : file?.target ? 'source' : 'preview';
+  const view =
+    pageView && pageView.key === key ? pageView.view : file?.target ? 'source' : 'preview';
   if (!space) return null;
   const others = spaces.filter((item) => item.scopeId !== space.scopeId);
   const identity = (

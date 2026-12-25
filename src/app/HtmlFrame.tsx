@@ -217,8 +217,7 @@ export function HtmlFrame({
       else if (data.irori === 'preview-key' && data.key === 'Escape') {
         if (asked.current) setAsking('');
         else onLeaveFull?.();
-      }
-      else if (data.irori === 'preview-link' && typeof data.href === 'string' && pressed) {
+      } else if (data.irori === 'preview-link' && typeof data.href === 'string' && pressed) {
         const href = data.href;
         if (!/^https?:/i.test(href) || href.length > 8192) return;
         // An address the page's files have whole opens; one its script made is shown first.
