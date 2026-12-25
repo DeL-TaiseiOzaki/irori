@@ -25,10 +25,13 @@ await writeFile(
   '# A quiet note\n\nORBITAL insight lives in the body.\nLiteral a.*b example.\n',
 );
 await writeFile(path.join(root, 'editing.md'), '# Editing\n');
-// Enough wide rows to overflow the palette vertically and exercise clipping on both lines.
+// Enough wide rows to overflow the palette vertically and exercise clipping on both lines,
+// also in the narrower boxes a machine without Japanese fonts draws.
+const wide = path.join(root, 'notes', '長いフォルダ名'.repeat(11));
+await mkdir(wide);
 for (let i = 0; i < 30; i++)
   await writeFile(
-    path.join(root, 'notes', '長い名前'.repeat(18) + i + '.md'),
+    path.join(wide, '長い名前'.repeat(18) + i + '.md'),
     ('今日の会議では' + '議題'.repeat(60) + '\n').repeat(5),
   );
 await writeFile(path.join(root, 'unicode.md'), 'ÉCLAIR and éclair\naſb asb\nİstanbul\n');
@@ -112,7 +115,6 @@ try {
   for (const selector of ['.search-result-path', '.search-result-preview']) {
     const line = options.first().locator(selector);
     await expect(line).toHaveCSS('text-overflow', 'ellipsis');
-    // A row is drawn again once the page heads are in, so its width is read until it settles.
     await expect
       .poll(() => line.evaluate((el) => el.clientWidth && el.scrollWidth - el.clientWidth), {
         message: `${selector} is cut short`,

@@ -104,9 +104,12 @@ export function openBlockMenu(view: EditorView, pos: number, anchor: DOMRect, ke
   openMenu(view, anchor, t('ブロックのメニュー', 'Block menu'), items, keyboard);
 }
 
-/** The line under a selected block, made as its first letter, or what is pasted, comes. */
+/**
+ * The line under a selected block, made as its first letter, or what is pasted, comes. The
+ * selection is not taken in here: in the middle of a letter that would end what an input
+ * method holds open.
+ */
 function below(view: EditorView) {
-  flushSelection(view);
   const tr = view.editable && writeBelow(view.state);
   if (tr) view.dispatch(tr);
   return !!tr;
@@ -121,7 +124,10 @@ const composes = (event: KeyboardEvent) =>
 
 function blockKey(view: EditorView, event: KeyboardEvent) {
   if (event.isComposing || !view.editable) return false;
-  if (composes(event)) below(view);
+  if (composes(event)) {
+    flushSelection(view);
+    below(view);
+  }
   if (event.shiftKey) return false;
   const mod = mac() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
   const by = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
@@ -151,6 +157,7 @@ export const blockKeys = $prose(
         handleDOMEvents: {
           keydown: blockKey,
           paste: (view) => {
+            flushSelection(view);
             below(view);
             return false;
           },
