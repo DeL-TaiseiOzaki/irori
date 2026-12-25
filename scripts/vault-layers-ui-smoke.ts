@@ -66,9 +66,14 @@ try {
     await page.getByRole('menuitem', { name: /^(vault|container|corpus) の設定$/ }).click();
     await expect(sheet).toBeVisible();
   };
-  const save = async () => {
-    await sheet.getByRole('button', { name: '保存', exact: true }).click();
+  const close = async () => {
+    await sheet.getByRole('button', { name: '閉じる', exact: true }).click();
     await expect(sheet).toHaveCount(0);
+  };
+  // A change applies as it is made; its row is ticked once the file holds it.
+  const closeSaved = async () => {
+    await expect(sheet.locator('.saved-mark')).toBeVisible();
+    await close();
   };
   const choice = sheet.getByRole('group', { name: 'この vault が持つ層', exact: true });
 
@@ -91,7 +96,7 @@ try {
   await expect(sheet.getByRole('textbox', { name: 'Knowledge のフォルダ' })).toBeDisabled();
   await expect(sheet.getByRole('textbox', { name: 'Contents のフォルダ' })).toBeEnabled();
   await page.screenshot({ path: 'test-results/irori-vault-layers-settings.png' });
-  await save();
+  await closeSaved();
   expect((await scope()).layers).toEqual(['contents']);
   // The declaration's folders are as they were, and no file moved.
   expect((await scope()).contents).toEqual(['contents']);
@@ -222,8 +227,7 @@ try {
   await open();
   await expect(own).toBeChecked();
   await expect(own).toBeDisabled();
-  await sheet.getByRole('button', { name: 'キャンセル', exact: true }).click();
-  await expect(sheet).toHaveCount(0);
+  await close();
 
   // Contents is left out only once nothing is connected (ADR 070 D6).
   await contents.getByRole('button', { name: 'Dev のクラウド接続', exact: true }).click();
@@ -243,7 +247,7 @@ try {
   await choice.getByRole('checkbox', { name: 'Contents' }).uncheck();
   await expect(sheet.getByRole('textbox', { name: 'Contents のフォルダ' })).toBeDisabled();
   await expect(choice.locator('.layer-kind')).toHaveText('Corpus');
-  await save();
+  await closeSaved();
   expect((await scope()).layers).toEqual(['Knowledge_Base']);
   await expect(lamps.nth(1)).toHaveClass('on');
   await expect(lamps.nth(2)).not.toHaveClass('on');
@@ -258,7 +262,7 @@ try {
   // All three again: the declaration keeps no field for it.
   await open();
   await choice.getByRole('checkbox', { name: 'Contents' }).check();
-  await save();
+  await closeSaved();
   expect('layers' in (await scope())).toBe(false);
   for (const index of [0, 1, 2]) await expect(lamps.nth(index)).toHaveClass('on');
   for (const name of ['Schema', 'Knowledge', 'Contents']) await expect(section(name)).toBeVisible();
@@ -275,7 +279,7 @@ try {
   await open();
   await expect(own).not.toBeChecked();
   await own.check();
-  await save();
+  await closeSaved();
   expect((await scope()).rootLayer).toBe('contents');
   await expect(
     section('Contents').getByRole('button', { name: 'scripts', exact: true }),
@@ -284,12 +288,18 @@ try {
     section('Knowledge').getByRole('button', { name: 'scripts', exact: true }),
   ).toHaveCount(0);
   await expect(section('Knowledge').getByText('note', { exact: true })).toBeVisible();
-  // The root as the knowledge folder leaves none of them for Contents.
+  // The root as the knowledge folder leaves none of them for Contents. It moves files, so it
+  // waits for its own button: until then the vault is as it was.
   await open();
   await sheet.getByRole('checkbox', { name: 'vault のルート' }).check();
+  await expect(own).toBeChecked();
+  expect('knowledge' in (await scope())).toBe(false);
+  await sheet.getByRole('button', { name: '変更', exact: true }).click();
+  await page.getByRole('button', { name: '変更する', exact: true }).click();
+  await expect.poll(async () => (await scope()).knowledge).toBe('.');
   await expect(own).not.toBeChecked();
   await expect(own).toBeDisabled();
-  await sheet.getByRole('button', { name: 'キャンセル', exact: true }).click();
+  await close();
   expect(errors).toEqual([]);
   console.log(
     'Vault layers UI passed: all three by default, Schema and Contents as a Container with its lamps, its connected folder heading Contents as in a Vault, the vault’s own files in Contents below it taking new folders and drops at its root, its home creating a plain file and its menu offering no ontology or deleted notes, Schema and Knowledge with no cloud connection offered, all three again with nothing moved and the empty Contents folded to its heading, and the vault’s own files in Contents beside its Knowledge folder, opening it again.',
