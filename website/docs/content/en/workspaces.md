@@ -12,19 +12,21 @@ In an open workspace, choose **Add a vault** (+) on the left rail. Use the magni
 | Method             | Action                                                                       |
 | ------------------ | ---------------------------------------------------------------------------- |
 | Use a local folder | **Open a KB folder**, or **Add vault → Existing folder**                   |
-| Clone from GitHub  | **Clone from GitHub**, then enter a URL, branch, parent folder, and new folder name |
-| Create a new one   | **Create new**, then choose the parent folder, folder name, and display name |
+| Clone from GitHub  | **Clone from GitHub**, then enter the **GitHub repository URL**              |
+| Create a new one   | **Create new**, then enter a **Vault name**                                  |
 | On an SSH host     | **From an SSH host**, then choose a folder there ([vaults on SSH hosts](ssh-hosts.md)) |
 
-In **Clone from GitHub**, **Branch** lists the repository's branches once the URL is entered, with its default branch chosen. Choose another to clone that branch instead.
+A cloned or new vault is saved in `~/irori`. **Details** lets you change the parent folder and the folder name; a name already taken gets a number. When cloning, it also lists the repository's branches, with the default branch chosen.
 
-A new vault starts as a Git repository. You can also choose to [publish it to GitHub](git.md#section-6).
+A new vault starts as a Git repository. **Details** can also [publish it to GitHub](git.md#section-6).
 
-Each of these forms has **The layers this vault has**. Leave both Knowledge and Contents on for a knowledge base, or turn Knowledge off for a repository of code, whose files then show in Contents. A folder that is already a vault keeps the layers it declares. You can change the choice later in the vault's settings; see [choosing a vault's layers](layers.md).
+Each of these forms has **The layers this vault has**, under **Details** when you clone or create. Leave both Knowledge and Contents on for a knowledge base, or turn Knowledge off for a repository of code, whose files then show in Contents. A folder that is already a vault shows its name and layers on a card and is added as it declares them. You can change the choice later in the vault's settings; see [choosing a vault's layers](layers.md).
+
+When you add to a workspace, you can also choose the folder or URL of a vault this computer already has. That vault joins without being cloned again.
 
 ## Create a workspace
 
-A workspace is a selection of vaults to use together. Select them on the startup screen, name the workspace, and choose **Create workspace**.
+A workspace is a selection of vaults to use together. Select them on the startup screen, name the workspace, and choose **Create workspace**. A single vault added and opened there gets a workspace of its own name. The workspace you opened last is marked.
 
 For example, open personal notes, team meeting records, and organization materials together. Each folder and Git history stays independent. Use [irori mode](irori-mode.md) to see the whole workspace.
 
@@ -32,9 +34,11 @@ For example, open personal notes, team meeting records, and organization materia
 
 Open **vault settings** from the **…** menu above the file tree to change its name, category, icon, and color. Pick personal, team or organization as the category, or type a name of your own, such as `Lab`. Categories other vaults of the workspace use are offered too. The category is kept in `.irori/scope.json`, so everyone who opens the knowledge base sees it. Changing appearance does not move files.
 
+A choice in vault settings is saved as soon as you make it. A text field is saved when you press Enter or leave it, and Esc takes the change back. A ✓ marks the row that was saved.
+
 In the left rail, right-click a vault and choose **New group** or **Move to "…"** to gather vaults into groups. Click a group to close or open it, and right-click it to **Rename** or **Ungroup** it. A closed group still shows a vault whose agent is working or waiting for approval. Groups are kept for each workspace on this computer.
 
-**Remove vault** in **vault settings**, or a vault's remove button on the start screen, takes the vault off this computer and out of every workspace. The folder stays unless you choose **Also move the folder to the trash**; adding the kept folder again brings the same vault back. Removing a workspace registration leaves your note folders intact. See the [three layers](layers.md) before reorganizing a vault's contents.
+**Take off the list** in **vault settings**, or a vault's remove button on the start screen, takes the vault off this computer and out of every workspace. The workspace made when you added it goes too, unless you added other vaults to it. The folder stays unless you choose **Also move the folder to the trash**; adding the kept folder again brings the same vault back. To remove a workspace, choose **Remove registration** on the start screen, then **Close tab and remove** if it is open. Your note folders stay. See the [three layers](layers.md) before reorganizing a vault's contents.
 
 ## Several workspaces and windows
 

@@ -7,7 +7,7 @@ description: Run programs and give instructions to AI in a defined sequence, and
 
 A routine is a folder containing `routine.yaml` and the files it needs. Put vault jobs in `.irori/routines/<name>/`, or workspace jobs in `routines/<name>/` of the irori agent's default folder (`~/irori/you`). Workspace jobs stay there even when a workspace chooses another folder for the irori agent.
 
-**New routine** on the routines page makes one from a form: its name, its place, and its steps. **YAML** switches to the text itself. **Ask the irori agent** on the same page puts “Write a routine:” in the irori agent's instruction box instead; finish the request and send it. The irori agent writes the routine with its `write-routine` skill and checks that irori can read it. Here is a vault example.
+**New routine** on the routines page makes one from a form: its name, its place, and its steps. **YAML** switches to the text itself. **Ask the irori agent** on the same page opens a new conversation with “Write a routine:” in its instruction box instead; finish the request and send it. The irori agent writes the routine with its `write-routine` skill and checks that irori can read it. Here is a vault example.
 
 ```yaml
 name: Review notes
@@ -18,11 +18,13 @@ steps:
       Read the notes and write a short review in Knowledge_Base/review.md.
 ```
 
-## Review and run
+## Run a routine
 
-Open **Routines** in the left rail, between irori mode and the vaults, and choose **Run**. The page also holds **Secrets**, with the agent panel beside it. On the first run and after a file changes, irori shows the contents or diff for review. Choose **Confirm and run** to start.
+Open **Routines** in the left rail, between irori mode and the vaults, and choose **Run**. The page also holds **Secrets**, with the agent panel beside it. **Routines** in the rail is marked while a routine runs, waits for an answer or has failed.
 
-You can also ask the irori agent to run a routine, such as “run Daily mail”. irori asks you before it starts. The irori agent starts only a routine reviewed on this device and unchanged since; otherwise it tells you what to do on the routines page, such as reviewing the routine or entering a missing secret. It never sees the routine's secrets or what its programs print. Vault agents and a routine's own agent steps cannot start routines.
+A routine you make with the form, and changes you save in irori, run as they are. One made or changed elsewhere, by an agent, a pull or another editor, has an eye on its row (**Not reviewed** or **Changed**). **Run** then opens its contents or diff; check them and choose **Run** again.
+
+You can also ask the irori agent to run a routine, such as “run Daily mail”. irori asks you before it starts. The irori agent starts only a routine without that eye; otherwise it tells you what to do on the routines page, such as reviewing the routine or entering a missing secret. It never sees the routine's secrets or what its programs print. Vault agents and a routine's own agent steps cannot start routines.
 
 **Stop** ends the current step and skips later ones. Closing the workspace tab a routine started from does not stop it. There is no automatic schedule, and routines do not run while irori is closed.
 
@@ -30,7 +32,7 @@ You can also ask the irori agent to run a routine, such as “run Daily mail”.
 
 `run` executes a program and `agent` gives instructions to AI. Up to 20 steps run in order and stop at the first failure. Agent steps require `access` and `prompt`. A vault routine uses `agent: vault`; an irori agent routine uses `agent: irori`.
 
-An `agent: irori` step always runs with **Full access**. It runs commands and changes files without asking for approval. The form writes `access: full-access` for new steps. Existing steps with `access: default` also run with full access. The review shows the access the agent will use.
+An `agent: irori` step always runs with **Full access**. It runs commands and changes files without asking for approval. The form writes `access: full-access` for new steps. Existing steps with `access: default` also run with full access.
 
 For `agent: vault`, choose `access: default` (Standard) or `access: full-access` for each step. In Standard, Claude Code and Codex ask when needed and the Antigravity CLI allows edits automatically.
 
@@ -48,8 +50,8 @@ If irori exits during a run, its result becomes **Unknown** next time. It is nev
 
 ## Edit, delete, and move routines
 
-The pencil, **Edit**, on a routine's row opens its editor. **Open the folder** there shows the routine's folder in the system's file manager, where a program step's files go. A changed routine is reviewed again before it runs.
+The pencil, **Edit**, on a routine's row opens its editor. **Open the folder** there shows the routine's folder in the system's file manager, where a program step's files go. When files in the folder were changed outside irori, the next run opens the review first.
 
-**Delete** in the editor, pressed again as **Delete it**, moves the routine's folder to the system trash. Its review, run history and `IRORI_STATE` on this device go with it, so a routine made later in the same folder starts unreviewed. A running routine is not deleted.
+**Delete** in the editor, pressed again as **Delete it**, moves the routine's folder to the system trash. Its review, run history and `IRORI_STATE` on this device go with it. A running routine is not deleted.
 
 A vault's routines travel with the vault's repository. The irori agent's routines are part of the [environment saved on GitHub](settings.md#section-7). Routine secrets are saved there too only with a passphrase of 12 characters or more, which seals them. A restored routine is reviewed before its first run on the new device.

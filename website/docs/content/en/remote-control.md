@@ -10,7 +10,7 @@ From the irori app for Android or a phone or tablet browser, you can work with t
 - See the permission requests and questions waiting for you, the conversations under way and this computer's vaults
 - Follow a conversation as it happens
 - Answer permission requests and questions, and stop a run
-- Send the next instruction (during a run it waits in the queue, as in the window)
+- Send the next instruction (during a run it waits in the queue and goes when the run ends; where the queue is paused it shows **Waiting for the computer** and goes when you resume it there)
 - Start a new conversation with a CLI available on this computer
 
 irori on the computer does the work; the phone is a window onto it. It does not work while the computer sleeps or irori is closed, and it sends no notifications.

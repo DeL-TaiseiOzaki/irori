@@ -16,7 +16,7 @@ Select an item in a vault's **Schema** to open its form in the center. Use a gro
 | Rules        | `.claude/rules/*.md`                                |
 | Hooks        | `hooks` in `.claude/settings.json`                  |
 
-Rules and hooks are written in Claude Code's format, and they reach every CLI. Claude Code reads and runs them itself. For every other CLI, irori gives the rules in the request and runs the hooks with Claude Code's meaning. Some CLIs cannot run some hooks. irori asks once before running with such a hook, and keeps the answer until the hooks change. Hooks of an event that stops nothing, such as PostCompact, are only named.
+Rules and hooks are written in Claude Code's format, and they reach every CLI. Claude Code reads and runs them itself. For every other CLI, irori gives the rules in the request and runs the hooks with Claude Code's meaning. Some CLIs cannot run some hooks. irori asks once before running with such a hook, and keeps the answer until the hooks change. Hooks of an event that stops nothing, such as PostCompact, are only named. When a `PermissionRequest` hook allows a request in which Codex also wants the network or other folders, irori still asks you.
 
 ## A folder that already has a Schema
 
@@ -43,6 +43,8 @@ An agent also finds the skills in `.agents/skills` without a choice, on every CL
 ## Share ordinary files
 
 Settings are ordinary files inside the vault and can be shared through [Git](git.md). Edit the irori agent's Schema in the same way.
+
+A form writes its file when you choose **Save**. Changes you have not saved stay on this device as a **Draft**, so you can open another item or close irori and carry on later. **Revert** discards them.
 
 Hooks execute programs. Review the CLI and command before saving one. Deleting an item asks for confirmation. Only `.claude/settings.json` hooks are listed here. Other settings also run code: `env`, `apiKeyHelper`, `.mcp.json`, and the `.claude` of connected folders. When a vault's ones change, irori lists them for you to confirm before an agent runs.
 

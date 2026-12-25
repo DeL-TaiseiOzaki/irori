@@ -17,7 +17,7 @@ Answer any permission request or question waiting in the panel. Use **Resume sen
 
 ## Saving or folder connections fail
 
-For a save conflict, check whether another app or agent changed the same file. Compare the incoming text with your draft and preserve needed text before resolving it.
+A save conflict appears when another app or agent changed the place you were writing in. Compare the incoming text with your draft and preserve needed text before resolving it.
 
 For a connected folder, check its state and that the original folder still exists, then use **Reconnect** or **Choose folder again**. **Waiting for the folder** means the folder is not there yet; the connection follows by itself once it appears, for example when the sync app has started. Check syncing in the service's own app. See [synced folders](sync-folders.md).
 

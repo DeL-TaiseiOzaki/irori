@@ -7,6 +7,9 @@ description: Edit a note's title, description, status, relations, and other valu
 
 Markdown notes in Knowledge show their title, description, and property rows above the text. Editing a value updates the YAML frontmatter in the original Markdown. `index.md` is excluded from this view.
 
+Point at the top of the page for **Icon** and **+ Property**. **+ Property** adds a row under a name you choose; **Another name…** lets you type one that is not listed.
+
+**Icon** sets an emoji. It shows above the title and beside the page in the tree, tabs, search results and links, and the note keeps it as `icon:`. Press the icon to change or remove it.
 **Properties** under the description folds the rows away, leaving the title and description. Folded, they stay folded on every page until you open them again. Broken frontmatter always stays open.
 
 Properties are part of the note and can be shared with its text through Git.
@@ -23,4 +26,4 @@ In **Relations**, each relation is a name and a target. Choose the name from the
 
 Broken frontmatter opens as YAML source. Review and repair the syntax; irori does not replace damaged information automatically.
 
-Dedicated pickers for `link` and `sources` properties are still pending: type a `link` as text, and edit `sources` with **Edit as YAML**. You can also use text [links](links.md) and [comments](comments.md).
+Dedicated pickers for `link` and `sources` properties are still pending: type a `link` as text, and edit `sources` with **Edit as YAML** in the note's "…" menu. You can also use text [links](links.md) and [comments](comments.md).

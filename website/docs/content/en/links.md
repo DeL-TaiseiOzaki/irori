@@ -5,17 +5,19 @@ description: Follow connections between notes, check them against the vault's on
 
 ## Connect notes
 
-Use relative Markdown links to refer to another note. To link to `research.md` in the same folder:
+Type `[[` in a note for a list of the vault's pages. Type part of a title or file name and choose one to put in a relative link to it. For `research.md` in the same folder, the file keeps:
 
 ```markdown
 [Research notes](research.md)
 ```
 
-Typing that form in a note makes it a link when you type the closing parenthesis; Backspace straight after turns it back into the text you typed. You can also select words and choose the link button in the toolbar that appears, then paste the target, or paste a web address over selected words to link them to it.
+Typing that form yourself also makes a link when you type the closing parenthesis; Backspace straight after turns it back into the text you typed. To link words you have written, select them, choose the link button in the toolbar, and pick a page or type an address in **Link to**. Pasting a web address over selected words links them to it.
 
-Ctrl+click a link (⌘+click on a Mac) to open the note; a plain click places the cursor in it. A link to a folder, such as `wiki/`, opens that folder's `index.md`.
+Ctrl+click a link (⌘+click on a Mac) to open the note, or press Ctrl/⌘+Enter with the cursor in it; a plain click places the cursor in it. A link to a folder, such as `wiki/`, opens that folder's `index.md`.
 
-Renaming or moving a note, folder, image, or CSV file within irori's Knowledge updates the links to it. Review the resulting [diff](git.md) after a move. Wiki links (`[[page]]`) show in the editor, but irori does not open them or update them.
+A link to a file that does not exist is pale with a dashed underline. If it points at an `.md` file, press it and choose **Create** to make that note and open it.
+
+Renaming or moving a note, folder, image, or CSV file within irori's Knowledge updates the links to it. Review the resulting [diff](git.md) after a move. Wiki links (`[[page]]`) already in a file show in the editor, but irori does not open them or update them.
 
 ## Follow backlinks
 
@@ -29,7 +31,9 @@ Case and full-width letters do not matter. Enter or F3 moves to the next match, 
 
 ## Search the workspace
 
-Use the app's search to find knowledge in the vaults open in your workspace. Notes whose file names match come first, then the lines that match in the text. A note shows its first five matching lines and how many more it has. Case, full-width and half-width forms, and composed and decomposed characters do not matter. Choosing a result opens its note and owning vault. Files too large or not readable as text are not searched; the results name them.
+Use the app's search to find knowledge in the vaults open in your workspace. It finds notes that hold every word you type; put words in `"…"` to find them as one phrase. Case, full-width and half-width forms, and composed and decomposed characters do not matter.
+
+Each file is one row with its name, its folder and the passage that fits best. Notes whose file names match come first. Choosing a row opens its vault and the note at that passage. Files too large or not readable as text are not searched; press the number **skipped** to see which and why.
 
 This documentation site's search covers guide articles. It does not search notes on your computer or AI conversations.
 

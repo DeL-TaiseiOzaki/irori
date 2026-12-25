@@ -17,12 +17,39 @@ When the vault declares page types in `.property/property.json`, **Create note**
 
 ## Write in the editor
 
-The visual editor writes headings, lists and task lists, quotes, tables, code blocks, and images. Switch to Markdown source mode to edit the syntax directly.
+The visual editor shows the note as it reads while you write. Switch to Markdown source mode to edit the syntax directly.
 
+Type `/` on an empty line for a list of blocks. Type a name or a mark to narrow it, choose with ↑ and ↓, and press Enter. The list also adds a link to a page, an emoji, or today's date.
+
+| Block                              | Markdown                         |
+| ---------------------------------- | -------------------------------- |
+| Headings                           | `#` to `######`                  |
+| Bulleted, numbered and to-do lists | `-`, `1.`, `- [ ]`               |
+| Toggle                             | `<details>`                      |
+| Callout                            | `> [!NOTE]`                      |
+| Quote, divider                     | `>`, `---`                       |
+| Code, diagram                      | ` ``` `, ` ```mermaid `          |
+| Equation                           | `$$`, or `$…$` inside a sentence |
+| Table                              | `\| Column \| Column \|`         |
+
+Write an image or an HTML page on a line of its own:
+
+```markdown
+![Photo](_assets/photo.png)
+
+![Chart](chart.html)
+```
+
+- **+** to the left of a block adds one below it. Drag the grip beside it to move the block, or press it for **Turn into**, **Duplicate**, **Move up**, **Move down** and **Delete**. Ctrl/⌘+/ opens the same menu.
+- Press a callout's icon to make it a **Note**, **Tip**, **Important**, **Warning** or **Caution**. One written `> [!NOTE]-` starts folded.
+- Press an equation to edit its TeX. Enter or Esc closes it.
+- Select words and choose **Highlight** (Ctrl/⌘+Shift+H) to mark them as `==words==`. Type `:` and two or more letters to pick an emoji.
 - A `mermaid` code block shows its diagram. **Edit** shows the code, and **Diagram only** hides it again.
-- Footnotes (`[^name]`), wiki links (`[[page|label]]`), and callouts (`> [!note] Title`) show as a reader sees them. Typing `]]` or `]` turns what you typed into a wiki link or footnote mark. Double-click one to edit its text; Backspace removes it whole.
-- The file keeps these marks exactly as written, as it does images inside a line, `<br>`, reference links, inline math (`$…$`, shown as written), escapes and character references. Display math, HTML, and other Markdown the editor cannot write back show their source when you click them.
-- An edit rewrites only the block you edited. The other blocks and the end of the file stay as written.
+- Point at an HTML page in a note for **Open on the stage** and **Full window**. See what a page can do under [HTML pages](files.md#section-5).
+- Footnotes (`[^name]`) and wiki links (`[[page|label]]`) show as a reader sees them. Typing `]]` or `]` turns what you typed into a wiki link or footnote mark. Double-click one to edit its text; Backspace removes it whole.
+- An edit rewrites only the block you edited. The other blocks and the end of the file stay exactly as written, marks included. Other HTML, and Markdown the editor cannot write back, show their source when you click them.
+
+A note with three or more headings has short lines at its right edge. Point at them to open the **Outline**, and press a heading to go to it. They are hidden when there is little room.
 
 Returning to a note in the same window restores your selection and scroll position. The visual editor and source view remember their positions separately. Opening a search result takes you to the match. The cursor is back in the text, so you can go on typing. To leave the text with the keyboard, press Esc, then Tab.
 
@@ -30,9 +57,9 @@ Choose **More → Changes since opening** at the top of the note to compare its 
 
 ## Saving and images
 
-Changes save automatically. An image pasted or dropped into a note is saved in `_assets/` in the note's folder and linked from its text with a relative path. An Obsidian-style embed `![[shot.png]]` shows an image beside the note or in its `_assets/`, and `![[shot.png|300]]` sets its width. Click an image to see it whole; Esc or another click closes it. Keep notes and images together when moving them to another computer.
+Changes save automatically. An image or HTML file pasted or dropped into a note is saved in `_assets/` in the note's folder and linked from its text with a relative path. Other files an HTML file loads do not come with it. An Obsidian-style embed `![[shot.png]]` shows an image beside the note or in its `_assets/`, and `![[shot.png|300]]` sets its width. Click an image to see it whole; Esc or another click closes it. Keep notes and images together when moving them to another computer.
 
-When another tool or an agent changes the note you have open, the change goes into the text where it belongs. You keep writing at the same place, and undo takes back only your own edits. If you have edits that are not saved yet, irori shows the outside change and your edit apart. **Use the disk version** keeps your edit as a draft until you choose **Restore draft** or discard it.
+When another tool or an agent changes the note you have open, the change goes into the text where it belongs. You keep writing at the same place, and undo takes back only your own edits. Edits you have not saved yet stay too when the change is on other lines. When both changed the same place, irori shows the outside change and your edit apart. **Use the disk version** keeps your edit as a draft until you choose **Restore draft** or discard it.
 
 When the note you are writing in is moved outside irori within its vault, you go on writing at its new place. If it was deleted, or irori cannot tell where it went, choose **Save it where it was** or **Discard the edit and close**.
 
@@ -42,13 +69,13 @@ A file protected against writing outside irori opens read-only. To edit it, allo
 
 The Knowledge and Contents lists work like Finder or Explorer. Right-click a file or folder, or use its **⋯** button:
 
-| Items                                                      | What they do                                                           |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------- |
-| **New note**, **New file**, **New folder**, **Add files…** | Add to that folder                                                     |
-| **Rename**, **Move**, **Delete**                           | Change the file or folder                                              |
-| **Cut**, **Copy**, **Paste**                               | Move or copy it within irori                                           |
-| **Copy path**, **Copy relative path**                      | Copy its full path on this computer, or its path from the vault's root |
-| **Show in Finder** (**Show in Explorer** on Windows)       | Open its place in the file manager                                     |
+| Items                                                      | What they do                                                                                                           |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| **New note**, **New file**, **New folder**, **Add files…** | Add to that folder                                                                                                     |
+| **Rename**, **Move**, **Delete**                           | Change the file or folder                                                                                              |
+| **Cut**, **Copy**, **Paste**                               | Move or copy it within irori                                                                                           |
+| **Copy path**, **Copy relative path**                      | Copy its full path on this computer, or its path from the note you have open (from the vault's root when none is open) |
+| **Show in Finder** (**Show in Explorer** on Windows)       | Open its place in the file manager                                                                                     |
 
 Read-only rows show only the items that apply to them.
 
