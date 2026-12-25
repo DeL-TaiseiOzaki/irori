@@ -4,6 +4,9 @@ Date: 2026-10-05. Status: owner request; implemented for 0.1.71. Decision 2
 is widened by [ADR 030](030-moving-in-with-the-irori-agent.md): the command
 also changes and takes back what irori holds.
 
+Since [ADR 107](107-settings-apply-and-adding-asks-less.md) the window's add form does as decision 2 does from inside a
+workspace: a vault irori knows already joins it.
+
 ## Context
 
 The owner described irori's customer journey as: download irori; keep a

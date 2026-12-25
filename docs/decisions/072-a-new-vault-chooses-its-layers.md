@@ -6,6 +6,10 @@ layers) and [ADR 071](071-a-vaults-own-files-in-contents.md) (a vault's own
 files in Contents). Keeps [ADR 029](029-free-categories.md): a vault may carry a
 category of any name, or none.
 
+Since [ADR 107](107-settings-apply-and-adding-asks-less.md) a folder that is a
+vault already shows its own name and layers as a card in place of the form's
+fields; the layers of a clone or a new vault are under **詳細**.
+
 ## Context
 
 After ADR 070 a vault for code took two steps: register it, then open its
