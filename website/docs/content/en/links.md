@@ -33,7 +33,7 @@ Case and full-width letters do not matter. Enter or F3 moves to the next match, 
 
 Use the app's search to find knowledge in the vaults open in your workspace. It finds notes that hold every word you type; put words in `"…"` to find them as one phrase. Case, full-width and half-width forms, and composed and decomposed characters do not matter.
 
-Each file is one row with its name, its folder and the passage that fits best. Notes whose file names match come first. Choosing a row opens its vault and the note at that passage. Files too large or not readable as text are not searched; press the number **skipped** to see which and why.
+Each file is one row with its name, its folder and the passage that fits best. Notes whose file names match come first. Choosing a row opens its vault and the note at that passage. The words, the results and the chosen row stay when search closes, so you go on where you were when it opens again. Files too large or not readable as text are not searched; press the number **skipped** to see which and why.
 
 This documentation site's search covers guide articles. It does not search notes on your computer or AI conversations.
 
