@@ -556,13 +556,14 @@ try {
     const transfer = new DataTransfer();
     const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
     transfer.items.add(new File([bytes], '', { type: 'image/png' }));
+    transfer.items.add(new File([bytes], 'second.png', { type: 'image/png' }));
     box.dispatchEvent(
       new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }),
     );
   }, onePixel);
-  await expect(page.locator('.composer-attachments .attachment')).toHaveCount(2);
+  await expect(page.locator('.composer-attachments .attachment')).toHaveCount(3);
   await expect(page.locator('.composer-attachments .attachment.pending')).toHaveCount(0);
-  await expect(page.locator('.composer-attachments img')).toHaveCount(1);
+  await expect(page.locator('.composer-attachments img')).toHaveCount(2);
   const stagedName = page.locator('.composer-attachments .attachment-name').first();
   await expect(stagedName).toHaveText('notes_meeting_.txt');
   await expect(stagedName).toHaveAttribute('title', 'notes_meeting_.txt');
@@ -575,14 +576,27 @@ try {
   const sent = page.locator('.message.user').last();
   await expect(sent).toContainText('添付したファイルを見てください。');
   await expect(sent).toContainText('notes_meeting_.txt');
-  await expect(sent.locator('img.attachment-image')).toBeVisible();
+  // Pictures show as pictures, side by side; a press shows one large (ADR 105).
+  await expect(sent.locator('.sent-pictures img')).toHaveCount(2);
+  await expect(sent.locator('.attachment')).toHaveCount(1);
+  await sent.getByRole('button', { name: 'second.png を大きく表示' }).click();
+  const picture = page.getByRole('dialog', { name: 'second.png' });
+  await expect(picture).toContainText('2 / 2');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('dialog')).toContainText('1 / 2');
+  await page.screenshot({ path: 'test-results/irori-sent-picture-large.png' });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await sent.getByRole('button', { name: 'second.png を大きく表示' }).click();
+  await page.mouse.click(20, 20);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   const prompt = (await readFile(path.join(root, 'fixture-requests.jsonl'), 'utf8'))
     .trim()
     .split('\n')
     .map((line) => JSON.parse(line))
     .filter((entry) => entry.type === 'prompt')
     .at(-1);
-  expect(prompt.images).toHaveLength(1);
+  expect(prompt.images).toHaveLength(2);
   expect((await readFile(prompt.images[0].path)).toString('base64')).toBe(onePixel);
   expect(prompt.message).toContain('notes_meeting_.txt');
   await page.screenshot({ path: 'test-results/irori-attachments-sent.png' });
