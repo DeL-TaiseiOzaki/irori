@@ -319,8 +319,10 @@ try {
   await create.getByRole('button', { name: '作成', exact: true }).click();
   await expect(create).toHaveCount(0);
   const daily = card('Daily mail');
-  await expect(daily).toContainText('未確認');
   await expect(daily).not.toContainText('無効');
+  // What was written here needs no review (ADR 106): no eye on its row.
+  const eye = (routine: typeof daily) => routine.getByRole('img', { name: /^(未確認|変更あり)$/ });
+  await expect(eye(daily)).toHaveCount(0);
   const dailyYaml = path.join(youRoot, 'routines', 'Daily mail', 'routine.yaml');
   expect(await readFile(dailyYaml, 'utf8')).toContain('  - run: [git, --version]\n');
   // Edited as text in place: a save that still cannot run says why and stays open.
@@ -350,6 +352,7 @@ try {
   expect(await readFile(dailyYaml, 'utf8')).toBe(
     'name: Daily mail\nsteps:\n  - agent: irori # sorts\n    prompt: Sort the mail.\n    access: full-access\n',
   );
+  await expect(eye(daily)).toHaveCount(0);
   // Text the form cannot hold opens as text, with the reason.
   await writeFile(dailyYaml, 'name: Daily mail\nwhen: daily\nsteps:\n  - run: [git, --version]\n');
   await daily.getByRole('button', { name: 'Daily mail を編集' }).click();
@@ -364,6 +367,8 @@ try {
   await expect(editor).toContainText('access: default と書いても同じです。');
   await editor.getByRole('button', { name: '保存', exact: true }).click();
   await expect(editor).toHaveCount(0);
+  // Saving what was opened over a change from outside does not review that change.
+  await expect(daily.getByRole('img', { name: '変更あり' })).toBeVisible();
   // A legacy declaration remains readable. Its actual permissions are visible
   // both beside the step and above the original YAML in the review.
   await expect(daily.locator('.routine-step')).toContainText('Codex · フルアクセス');
@@ -373,7 +378,7 @@ try {
   await expect(review.getByRole('region', { name: 'routine.yaml' })).toContainText(
     'access: default',
   );
-  await review.getByRole('button', { name: 'キャンセル' }).click();
+  await review.getByRole('button', { name: '閉じる' }).click();
   await expect(review).toHaveCount(0);
   await daily.getByRole('button', { name: 'Daily mail', exact: true }).click();
   await expect(daily.locator('.routine-head')).toContainText('フルアクセス');
@@ -402,7 +407,7 @@ try {
 
   // JavaScript is added from the row that needs it; nothing is downloaded.
   const collect = card('Collect');
-  await expect(collect).toContainText('未確認');
+  await expect(collect.getByRole('img', { name: '未確認' })).toBeVisible();
   await expect(collect).toContainText('JavaScript が必要です。');
   await expect(collect.getByRole('button', { name: '実行' })).toBeDisabled();
   await collect.getByRole('button', { name: 'JavaScript を追加' }).click();
@@ -454,10 +459,10 @@ try {
     "console.log('fetched 2')",
   );
   await page.screenshot({ path: 'test-results/routines-review.png' });
-  await review.getByRole('button', { name: '確認して実行' }).click();
+  await review.getByRole('button', { name: '実行' }).click();
   await expect(review).toHaveCount(0);
   await last('Collect', 'succeeded');
-  await expect(collect).not.toContainText('未確認');
+  await expect(eye(collect)).toHaveCount(0);
   const steps = collect.locator('.routine-step');
   await expect(steps.nth(0)).toContainText('fetch.js');
   await expect(steps.nth(0)).toContainText('完了');
@@ -474,14 +479,14 @@ try {
     fetchJs.replace('fetched 2', 'fetched two'),
   );
   // The view reads the routines again every 5 s; the edit shows on the next read.
-  await expect(collect).toContainText('変更あり', poll);
+  await expect(collect.getByRole('img', { name: '変更あり' })).toBeVisible(poll);
   await collect.getByRole('button', { name: '実行' }).click();
   const diff = review.getByRole('region', { name: 'fetch.js' });
   await expect(diff).toContainText('変更');
   await expect(diff.locator('.add')).toContainText("console.log('fetched two')");
   await expect(diff.locator('.del')).toContainText("console.log('fetched 2')");
   await expect(review).toContainText('変更なし: routine.yaml, place.js');
-  await review.getByRole('button', { name: '確認して実行' }).click();
+  await review.getByRole('button', { name: '実行' }).click();
   await expect(collect.locator('.routine-history button')).toHaveCount(2);
   await last('Collect', 'succeeded');
   await expect(steps.nth(0).locator('pre')).toHaveText('fetched two\n');
@@ -507,7 +512,7 @@ try {
   // The gate ends a run quietly before its later steps.
   const quiet = card('Quiet');
   await quiet.getByRole('button', { name: '実行' }).click();
-  await review.getByRole('button', { name: '確認して実行' }).click();
+  await review.getByRole('button', { name: '実行' }).click();
   await last('Quiet', 'nothing');
   await expect(quiet.locator('.routine-head')).toContainText('対象なし');
   await expect(quiet.locator('.routine-step').nth(1)).toContainText('未実行');
@@ -515,7 +520,7 @@ try {
   // 停止 ends the step in progress.
   const long = card('Long');
   await long.getByRole('button', { name: '実行' }).click();
-  await review.getByRole('button', { name: '確認して実行' }).click();
+  await review.getByRole('button', { name: '実行' }).click();
   await expect(long.locator('.routine-step').first()).toContainText('実行中');
   await long.getByRole('button', { name: '停止' }).click();
   await last('Long', 'stopped');
@@ -524,7 +529,7 @@ try {
   // The irori agent's routine runs in its folder.
   const version = card('Git version');
   await version.getByRole('button', { name: '実行' }).click();
-  await review.getByRole('button', { name: '確認して実行' }).click();
+  await review.getByRole('button', { name: '実行' }).click();
   await last('Git version', 'succeeded');
   await version.locator('.routine-step').getByText('出力', { exact: true }).click();
   await expect(version.locator('.routine-output pre')).toContainText('git version');
@@ -539,9 +544,9 @@ try {
   ] as const) {
     await writeFile(versionYaml, yaml);
     // The page reads the folder again every 5 s.
-    await expect(version.locator('.routine-head')).toContainText('変更あり', { timeout: 15000 });
+    await expect(version.getByRole('img', { name: '変更あり' })).toBeVisible({ timeout: 15000 });
     await version.getByRole('button', { name: '実行' }).click();
-    await review.getByRole('button', { name: '確認して実行' }).click();
+    await review.getByRole('button', { name: '実行' }).click();
     await last('Git version', state);
     await expect(routinesButton).toHaveAccessibleName(name);
     await expect(routinesButton.locator('.rail-dot.failed')).toHaveCount(
@@ -563,7 +568,7 @@ try {
   await expect(token).not.toContainText('がありません');
   await token.getByRole('button', { name: '実行' }).click();
   await expect(review).toContainText('受け取るシークレット: SLACK_TOKEN');
-  await review.getByRole('button', { name: '確認して実行' }).click();
+  await review.getByRole('button', { name: '実行' }).click();
   await last('Token', 'succeeded');
   await token.locator('.routine-step').getByText('出力', { exact: true }).click();
   await expect(token.locator('.routine-output pre')).toHaveText('got ***\n');
@@ -616,7 +621,7 @@ try {
   await ask.getByRole('button', { name: '実行' }).click();
   await expect(review).toContainText('vault agent · Codex · 標準（必要時に承認）');
   await expect(review).not.toContainText(fullAccess);
-  await review.getByRole('button', { name: '確認して実行' }).click();
+  await review.getByRole('button', { name: '実行' }).click();
   const request = ask.getByRole('group', { name: '許可の要求' });
   await expect(request).toContainText('Fixture confirmation');
   // While the step waits for the person, it and the run's heading say so, not 実行中.

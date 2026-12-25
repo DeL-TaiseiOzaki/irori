@@ -56,6 +56,9 @@ const writeBackLimit = 64 * 1024;
 const keptRuns = 20;
 const javascript = ['.js', '.mjs', '.cjs'];
 
+/** A routine folder's digest, from its files in the order of their paths (D4). */
+const digestOf = (files: { path: string; hash: string }[]) =>
+  sha256(JSON.stringify(files.map((file) => [file.path, file.hash])));
 /** A folder name for a new routine: its name without what a file system refuses. */
 export function routineFolderName(name: string) {
   const folder = name
@@ -387,7 +390,7 @@ export class RoutineService {
     };
     await walk('', 0);
     files.sort((a, b) => (a.path < b.path ? -1 : 1));
-    return { files, digest: sha256(JSON.stringify(files.map((file) => [file.path, file.hash]))) };
+    return { files, digest: digestOf(files) };
   }
   private async inspect(owner: Owner, folder: string): Promise<Found> {
     const dir = path.join(owner.dir, folder);
@@ -602,7 +605,14 @@ export class RoutineService {
         text ?? routineTemplate(title, owner.kind),
         { flag: 'wx' },
       );
-      return { owner: owner.id, folder };
+      const ref = { owner: owner.id, folder };
+      // What the person wrote in the form is what they have seen (D4, ADR 106).
+      if (text !== undefined) {
+        const made = await this.read(path.join(owner.dir, folder));
+        if (made.digest === digestOf([{ path: 'routine.yaml', hash: sha256(text) }]))
+          await this.confirm(ref, made.files, made.digest);
+      }
+      return ref;
     }
     throw Error(t('同じ名前のルーティンが多すぎます。', 'Too many routines share this name.'));
   }
@@ -623,8 +633,9 @@ export class RoutineService {
   }
   /**
    * Saves the person's `routine.yaml`, unless it changed since `version` was
-   * read, and returns why the routine still cannot run, if it cannot. The next
-   * run is reviewed as after any change (D4).
+   * read, and returns why the routine still cannot run, if it cannot. A save
+   * counts as reviewed only when every file was as reviewed before it (D4, ADR
+   * 106): what someone else changed, here or beside it, is shown before it runs.
    */
   async saveSource(ref: RoutineRef, text: string, version: string) {
     if (Buffer.byteLength(text) > yamlLimit)
@@ -640,7 +651,19 @@ export class RoutineService {
           'routine.yaml changed elsewhere. Open it again.',
         ),
       );
+    const dir = path.dirname(file);
+    // A folder that cannot be read has no review to carry over.
+    const before = await this.read(dir).catch(() => undefined);
+    const reviewed = before && (await this.readReview(key))?.digest === before.digest;
     await fs.writeFile(file, text);
+    if (reviewed) {
+      const after = await this.read(dir);
+      const saved = before.files.map((item) =>
+        item.path === 'routine.yaml' ? { ...item, hash: sha256(text) } : item,
+      );
+      // Anything that changed meanwhile is not the person's.
+      if (after.digest === digestOf(saved)) await this.confirm(ref, after.files, after.digest);
+    }
     const owner = await this.owner(ref.owner);
     return { version: sha256(text), problem: (await this.inspect(owner, ref.folder)).problem };
   }

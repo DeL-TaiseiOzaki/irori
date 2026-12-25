@@ -83,11 +83,13 @@ The routines page's header has **irori agent に頼む**, **シークレット**
     and is written once saved.
   - **保存** writes it unless it changed since it was opened, then shows why
     the routine still cannot run, if it cannot, and stays open; otherwise it
-    closes. The next **実行** reviews the change as after any other.
+    closes. A routine made with the form is already reviewed here, and so is a
+    save over a folder that was as reviewed; a folder that carries a change
+    made elsewhere stays unreviewed.
   - **削除**, pressed a second time (**削除する**), moves the routine's folder
     to the system trash and forgets its review, runs and `IRORI_STATE` on this
-    device, so a routine made later in the same folder starts unreviewed and
-    without history. A running routine is not deleted, nor a folder that is a
+    device, so a routine made later in the same folder starts without that
+    review or history. A running routine is not deleted, nor a folder that is a
     link or leaves its owner's.
 - **irori agent に頼む** switches the agent panel to the irori agent and puts
   **ルーティンを作って：** in its message box for the person to finish. The irori
@@ -130,12 +132,14 @@ again every five seconds and whenever a vault's files change.
   matter ([Secrets](#secrets)). A running routine shows **停止** instead, which
   ends the step in progress; later steps do not run. Different routines run at
   the same time; the same one cannot start twice.
-- **Review.** The first **実行** on a device opens **ルーティンの確認** with
-  every file of the folder, and the routine runs after **確認して実行**. irori
-  keeps, in its data directory, a digest of the files and their text as
-  confirmed. After any change, by a person, an agent or a pull, the row says
-  **変更あり** and the next **実行** shows the difference line by line; every
-  file is hashed each time, whatever its size and modification time. The host
+- **Review.** What the person made or saved in irori runs as it is
+  ([ADR 106](decisions/106-what-waits-failed-and-was-reviewed.md)). Anything
+  else carries an eye in its row, and **実行** opens its files with one button,
+  **実行**: all of them when the routine is new to this device (an agent, a
+  pull, another editor, the empty template), the difference line by line after
+  a later change from outside. irori keeps, in its data directory, a digest of
+  the files and their text as reviewed; every file is hashed each time,
+  whatever its size and modification time. The host
   runs a changed routine only with the digest of the files the review showed.
   Before each program step the host reads the folder again: if an earlier step
   changed it, that step fails with

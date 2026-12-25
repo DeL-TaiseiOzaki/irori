@@ -1355,6 +1355,69 @@ test(
   },
 );
 
+test(
+  'what someone else changed is never confirmed by a save in irori (ADR 106)',
+  fixtureOptions,
+  async (t) => {
+    const { routine, routines, listed, workspace, youRoot, youId } = await setup(t);
+    const run = (ref: RoutineRef) => routines.run(ref, { workspaceId: workspace.id, agents: {} });
+    const yaml = (command: string) => `name: Own\nsteps:\n  - run: [git, ${command}]\n`;
+    const save = async (ref: RoutineRef, text: string) =>
+      routines.saveSource(ref, text, (await routines.source(ref)).version);
+    const review = async (ref: RoutineRef) => (await listed(ref)).review;
+    const refused = async (ref: RoutineRef, reason: RegExp) => {
+      await assert.rejects(run(ref), reason);
+      assert.equal((await routines.runs(ref)).length, 0, 'nothing ran');
+    };
+
+    // Written by someone else and never reviewed: a save of the person's does not review it.
+    const theirs = await routine('theirs', { 'routine.yaml': yaml('--version') }, 'irori');
+    await save(theirs, yaml('--help'));
+    assert.equal(await review(theirs), 'unreviewed');
+    await refused(theirs, /確認してから/);
+
+    // A file beside routine.yaml changed outside: the editor never showed it.
+    const own = await routines.create(youId, 'Own', yaml('--version'));
+    assert.equal(await review(own), 'reviewed');
+    const extra = path.join(youRoot, 'routines', 'Own', 'extra.sh');
+    await writeFile(extra, 'echo other\n');
+    await save(own, yaml('--help'));
+    assert.equal(await review(own), 'changed');
+    await refused(own, /変わりました/);
+
+    // routine.yaml itself changed outside, then opened in the editor and saved.
+    const edited = await routines.create(youId, 'Edited', yaml('--version'));
+    await writeFile(path.join(youRoot, 'routines', 'Edited', 'routine.yaml'), yaml('push'));
+    await save(edited, `${yaml('push')}# seen\n`);
+    assert.equal(await review(edited), 'changed');
+    await refused(edited, /変わりました/);
+
+    // Changed outside after the person's own save.
+    const later = await routines.create(youId, 'Later', yaml('--version'));
+    await save(later, yaml('--help'));
+    await writeFile(path.join(youRoot, 'routines', 'Later', 'routine.yaml'), yaml('push'));
+    await refused(later, /変わりました/);
+  },
+);
+
+test(
+  "a routine made and saved in irori's editor runs without a review (ADR 106)",
+  fixtureOptions,
+  async (t) => {
+    const { routines, listed, ended, workspace, youId } = await setup(t);
+    const yaml = (command: string) => `name: Mine\nsteps:\n  - run: [git, ${command}]\n`;
+    const ref = await routines.create(youId, 'Mine', yaml('--version'));
+    const runs = async () => {
+      const id = await routines.run(ref, { workspaceId: workspace.id, agents: {} });
+      assert.equal((await ended(ref, id)).state, 'succeeded');
+    };
+    await runs();
+    await routines.saveSource(ref, yaml('--help'), (await routines.source(ref)).version);
+    assert.equal((await listed(ref)).review, 'reviewed');
+    await runs();
+  },
+);
+
 test('an agent step waits while its vault is held, and 停止 ends it', fixtureOptions, async (t) => {
   const { routine, start, ended, routines, space, agents } = await setup(t);
   // The person's own run holds the vault.

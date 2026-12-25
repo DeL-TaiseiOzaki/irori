@@ -337,6 +337,10 @@ function ReviewFile({ file, compared }: { file: RoutineReviewFile; compared: boo
   );
 }
 
+/** What the eye on a routine says: it is not what was last saved or run here. */
+const reviewWords = (review: Routine['review']) =>
+  review === 'changed' ? t('変更あり', 'Changed') : t('未確認', 'Not reviewed');
+
 /** The files as they are now, with what changed since the last review; the run follows the confirmation (D4). */
 function ReviewDialog({
   routine,
@@ -353,7 +357,15 @@ function ReviewDialog({
   return (
     <Dialog label={t('ルーティンの確認', 'Review the routine')} busy={busy} onClose={onCancel}>
       <div className="modal routine-review">
-        <h2>{routine.name}</h2>
+        <header>
+          <h2>{routine.name}</h2>
+          <IconButton
+            label={t('閉じる', 'Close')}
+            icon={<Icon name="close" size={14} />}
+            disabled={busy}
+            onClick={onCancel}
+          />
+        </header>
         <p className="routine-path mono">{routine.path}</p>
         {data?.agents.some((agent) => agent.agent === 'irori') ? (
           <p className="routine-access">{iroriStepNotice()}</p>
@@ -398,16 +410,9 @@ function ReviewDialog({
         </div>
         <div className="actions">
           <Button
-            variant="ghost"
-            size="md"
-            label={t('キャンセル', 'Cancel')}
-            disabled={busy}
-            onClick={onCancel}
-          />
-          <Button
             variant="primary"
             size="md"
-            label={t('確認して実行', 'Confirm and run')}
+            label={t('実行', 'Run')}
             disabled={busy || !data || !!data.problem}
             onClick={() => void run(() => onConfirm(data!.digest))}
           />
@@ -473,8 +478,13 @@ function RoutineCard({
         {routine.problem ? (
           <span className="routine-state invalid">{t('無効', 'Invalid')}</span>
         ) : routine.review !== 'reviewed' ? (
-          <span className="routine-state review">
-            {routine.review === 'changed' ? t('変更あり', 'Changed') : t('未確認', 'Not reviewed')}
+          <span
+            className="routine-state review"
+            role="img"
+            aria-label={reviewWords(routine.review)}
+            title={reviewWords(routine.review)}
+          >
+            <Icon name="eye" size={14} />
           </span>
         ) : null}
         {last && shown && (
