@@ -288,6 +288,7 @@ export default function TerminalPanel({
             />
             <DropdownMenuDivider />
             <DropdownMenuItem
+              icon={<Icon name="selectAll" size={15} />}
               label={t('すべて選択', 'Select all')}
               onClick={() => {
                 terminal.current?.selectAll();

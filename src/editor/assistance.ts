@@ -1,5 +1,5 @@
 import { EditorState, Prec, type Extension } from '@codemirror/state';
-import { keymap } from '@codemirror/view';
+import { EditorView, keymap } from '@codemirror/view';
 import { indentWithTab } from '@codemirror/commands';
 import {
   HighlightStyle,
@@ -71,10 +71,20 @@ export const editingCore = [
   Prec.highest(keymap.of([{ key: 'Mod-Alt-g', run: () => true }])),
 ];
 const plainHighlight = HighlightStyle.define([]);
+/**
+ * The current line's band lies over the selection, so it steps aside while text is
+ * selected, as in VS Code, and a selection within that line shows.
+ */
+const bandAsideWhileSelecting = [
+  EditorView.editorAttributes.compute(['selection'], (state): Record<string, string> =>
+    state.selection.ranges.some((range) => !range.empty) ? { class: 'cm-selecting' } : {},
+  ),
+  EditorView.baseTheme({ '&.cm-selecting .cm-activeLine': { backgroundColor: 'transparent' } }),
+];
 
 export function assistanceExtensions(enabled: boolean, highlight: HighlightStyle): Extension {
   return [
-    enabled ? basicSetup : [],
+    enabled ? [basicSetup, bandAsideWhileSelecting] : [],
     // An explicit empty highlighter also suppresses minimalSetup's fallback colours.
     Prec.high(syntaxHighlighting(enabled ? highlight : plainHighlight)),
   ];

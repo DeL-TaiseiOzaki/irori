@@ -46,7 +46,7 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /Shared KB/ }).check();
-  await page.getByRole('button', { name: '選択したスペースを開く' }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
   // The start screen has settings of its own, which go with it as the workspace opens.
   await expect(page.getByRole('navigation', { name: 'vault' })).toContainText('Shared KB');
 
@@ -117,8 +117,20 @@ try {
   expect(await readFile(path.join(root, 'AGENTS.md'), 'utf8')).toBe(
     '# Always\n\nWrite in plain words.\nCite the source.\n',
   );
+  // The sheet opened over the settings and returns to the button that opened it.
+  const opener = page.getByRole('button', { name: '共通 Schema を開く', exact: true });
   await owners.getByRole('button', { name: '閉じる', exact: true }).click();
   await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  // A file opened from it shows on the stage, past the settings too.
+  await opener.click();
+  await owners.getByRole('button', { name: 'Shared KB', exact: true }).click();
+  await group('指示').getByRole('button', { name: 'AGENTS.md', exact: true }).click({
+    button: 'right',
+  });
+  await page.getByRole('menuitem', { name: '開く', exact: true }).click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await expect(page.locator('#editor-main')).toContainText('Cite the source.');
 
   // The shared skill joins the vault's own in its composer.
   await page.getByRole('button', { name: 'エージェント', exact: true }).click();
@@ -137,6 +149,7 @@ try {
           'the shared Schema offers instructions, skills, rules and hooks',
           'shared instructions, a shared skill and a shared rule written as files in the irori agent folder',
           'a vault Schema edited from the same dialog',
+          'the dialog over the settings, back to its button, and a file it opens on the stage',
           'the shared skill offered in a vault composer beside its own',
         ],
         errors,

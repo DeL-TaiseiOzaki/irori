@@ -24,7 +24,7 @@ The visual editor writes headings, lists and task lists, quotes, tables, code bl
 - The file keeps these marks exactly as written, as it does images inside a line, `<br>`, reference links, inline math (`$…$`, shown as written), escapes and character references. Display math, HTML, and other Markdown the editor cannot write back show their source when you click them.
 - An edit rewrites only the block you edited. The other blocks and the end of the file stay as written.
 
-Returning to a note in the same window restores your selection and scroll position. The visual editor and source view remember their positions separately. Opening a search result takes you to the match.
+Returning to a note in the same window restores your selection and scroll position. The visual editor and source view remember their positions separately. Opening a search result takes you to the match. The cursor is back in the text, so you can go on typing. To leave the text with the keyboard, press Esc, then Tab.
 
 Choose **More → Changes since opening** at the top of the note to compare its current text with the version you opened. The comparison stays available after autosave. Select the line number above a change to jump there in source view. For Markdown, choose **More → Return to rendered note** to continue in the visual editor.
 
@@ -32,7 +32,9 @@ Choose **More → Changes since opening** at the top of the note to compare its 
 
 Changes save automatically. An image pasted or dropped into a note is saved in `_assets/` in the note's folder and linked from its text with a relative path. An Obsidian-style embed `![[shot.png]]` shows an image beside the note or in its `_assets/`, and `![[shot.png|300]]` sets its width. Click an image to see it whole; Esc or another click closes it. Keep notes and images together when moving them to another computer.
 
-If another tool or an agent changes the same file and saving conflicts, review the incoming content and your draft. Preserve any text you need before discarding an unsaved draft.
+When another tool or an agent changes the note you have open, the change goes into the text where it belongs. You keep writing at the same place, and undo takes back only your own edits. If you have edits that are not saved yet, irori shows the outside change and your edit apart. **Use the disk version** keeps your edit as a draft until you choose **Restore draft** or discard it.
+
+When the note you are writing in is moved outside irori within its vault, you go on writing at its new place. If it was deleted, or irori cannot tell where it went, choose **Save it where it was** or **Discard the edit and close**.
 
 A file protected against writing outside irori opens read-only. To edit it, allow writing to the file first.
 

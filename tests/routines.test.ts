@@ -37,7 +37,9 @@ import { PythonRuntime, uvVersion } from '../src/host/python-runtime';
 import { AgentSetup } from '../src/host/agent-setup';
 import {
   agentDraft,
+  createsRoutine,
   draftFromYaml,
+  formProblems,
   joinCommand,
   runDraft,
   splitCommand,
@@ -46,6 +48,7 @@ import {
 } from '../src/domain/routine-file';
 import { reversibleStorage, SecretStore } from '../src/host/keystore';
 import { agentAccessLabel } from '../src/domain/agent-access';
+import { setLanguage } from '../src/domain/i18n';
 import {
   lineDiff,
   stepAccessLabel,
@@ -150,6 +153,89 @@ steps:
     /ステップ 1 の prompt がありません/,
   );
   assert.match(problem('name: ""\nsteps: [{run: a.js}]\n'), /name がありません/);
+});
+
+test('the form says what stops a routine beside each field, in its words', () => {
+  const agent = (fields: string) =>
+    `name: A\nsteps:\n  - agent: irori\n${fields}    access: full-access\n    prompt: go\n`;
+  assert.deepEqual(formProblems(agent(''), 'irori'), {});
+  assert.deepEqual(formProblems(agent('').replace('name: A', 'name: ""'), 'irori'), {
+    name: '名前がありません。',
+  });
+  assert.deepEqual(formProblems('name: A\nsteps: []\n', 'irori'), {
+    steps: 'ステップを追加してください。',
+  });
+  assert.deepEqual(formProblems(agent('    vaults: []\n'), 'irori'), {
+    '0.vaults': '渡す vault を選んでください。',
+  });
+  assert.deepEqual(
+    formProblems(agent('    vaults: []\n').replace('prompt: go', 'prompt: ""'), 'irori'),
+    {
+      '0.vaults': '渡す vault を選んでください。',
+      '0.prompt': 'エージェントへの指示がありません。',
+    },
+  );
+  // Every field says its own, the name and each step at once.
+  assert.deepEqual(
+    formProblems(
+      'name: ""\nsteps:\n  - agent: irori\n    access: full-access\n    prompt: ""\n  - run: []\n  - run: ../outside.js\n  - run: ""\n',
+      'irori',
+    ),
+    {
+      name: '名前がありません。',
+      '0.prompt': 'エージェントへの指示がありません。',
+      '1.run': 'コマンドがありません。',
+      '2.run': 'ファイルが正しくありません。',
+      '3.run': 'ファイルがありません。',
+    },
+  );
+  // What no field holds is said for the step as a whole.
+  assert.deepEqual(
+    formProblems('name: A\nsteps: [{agent: vault, access: default, prompt: go}]\n', 'irori'),
+    {
+      '0': 'ステップ 1: irori agent のルーティンでは agent: irori を使います。',
+    },
+  );
+  // The text keeps the words it is written in.
+  assert.deepEqual(parseRoutine('name: A\nsteps: [{run: ""}]\n', 'vault'), {
+    name: 'A',
+    problem: 'ステップ 1 の run がありません。',
+  });
+  setLanguage('en');
+  try {
+    assert.deepEqual(formProblems(agent('').replace('prompt: go', 'prompt: ""'), 'irori'), {
+      '0.prompt': 'The instruction to the agent is missing.',
+    });
+    assert.deepEqual(formProblems(agent('    vaults: []\n'), 'irori'), {
+      '0.vaults': 'Choose the vaults.',
+    });
+    assert.deepEqual(formProblems(agent('').replace('name: A', 'name: ""'), 'irori'), {
+      name: 'The name is missing.',
+    });
+  } finally {
+    setLanguage('ja');
+  }
+});
+
+test('作成 makes an unfinished routine only as the person has seen it', () => {
+  const both = { name: '名前がありません。', '0.prompt': 'エージェントへの指示がありません。' };
+  const prompt = { '0.prompt': 'エージェントへの指示がありません。' };
+  const made = (values: Partial<Parameters<typeof createsRoutine>[0]>) =>
+    createsRoutine({ name: 'A', problems: {}, pressed: true, ...values });
+  // Nothing stops it: made by the button and by Enter in a field.
+  assert.equal(made({}), true);
+  assert.equal(made({ pressed: false }), true);
+  // The first press shows what is missing; the next one with nothing changed makes it.
+  assert.equal(made({ problems: prompt }), false);
+  assert.equal(made({ problems: prompt, shown: prompt }), true);
+  // The name just written leaves another problem than those shown: it is shown on its own.
+  assert.equal(made({ problems: prompt, shown: both }), false);
+  // A problem that came since is shown too.
+  assert.equal(made({ problems: { '1.run': 'コマンドがありません。' }, shown: prompt }), false);
+  // Enter in a field never makes one while something is missing.
+  assert.equal(made({ problems: prompt, shown: prompt, pressed: false }), false);
+  // One without a name is never made.
+  assert.equal(made({ name: '', problems: both, shown: both }), false);
 });
 
 test('the editor reads routine.yaml as a form and writes it back keeping comments', () => {

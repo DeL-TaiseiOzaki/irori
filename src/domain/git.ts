@@ -1,9 +1,97 @@
+import { t } from './i18n';
+import { relativePath } from './knowledge';
+
 /** A GitHub repository over HTTPS or SSH, the only remotes irori clones from. */
 export function githubCloneURL(url: string) {
   return (
     !!githubRepository(url) &&
     /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)/.test(url) &&
     !/[?#\s]/.test(url)
+  );
+}
+/**
+ * The words for a value of the forms that add a vault or a submodule, in both languages, by
+ * the field at fault: first for a value still to be given, then what the host refuses before
+ * doing anything (`GitService.clone`, `newFolder` and `addSubmodule`, `FileService.register`,
+ * `GitHubCli.create`).
+ */
+const refusals = {
+  folder: [
+    ['フォルダを選択してください。', 'Choose a folder.'],
+    ['この vault はすでに登録されています。', 'This vault is already registered.'],
+    [
+      'この vault は SSH ホストにすでに登録されています。同じ vault を登録できるのは 1 か所だけです。',
+      'This vault is already registered on an SSH host. One vault is registered in one place only.',
+    ],
+    [
+      'この vault は、このコンピューターか別の SSH ホストにすでに登録されています。同じ vault を登録できるのは 1 か所だけです。',
+      'This vault is already registered on this computer or on another SSH host. One vault is registered in one place only.',
+    ],
+    [
+      '別の vault の Contents の中にあるフォルダは vault にできません。',
+      "A folder inside another vault's Contents cannot be a vault.",
+    ],
+    [
+      'このフォルダの Contents の中に別の vault があります。',
+      'Another vault is inside the Contents of this folder.',
+    ],
+  ],
+  url: [
+    [
+      'GitHub の HTTPS または SSH のリポジトリ URL を入力してください。',
+      'Enter a GitHub HTTPS or SSH repository URL.',
+    ],
+  ],
+  name: [
+    ['新しいフォルダ名を入力してください。', 'Enter a name for the new folder.'],
+    ['同じ名前のフォルダがあります。', 'A folder with this name already exists.'],
+    [
+      'submodule は Knowledge のフォルダに置いてください。',
+      'Put a submodule in a Knowledge folder.',
+    ],
+    ['クラウド資料は Git の対象にできません。', 'Cloud materials cannot be a Git target.'],
+  ],
+  parent: [
+    ['保存先の親フォルダを選択してください。', 'Select the parent folder to save into.'],
+    ['保存先が登録済みスペースの内側です。', 'The destination is inside a registered space.'],
+    [
+      'クラウド資料の中にはリポジトリを取得できません。',
+      'A repository cannot be cloned inside cloud materials.',
+    ],
+    [
+      'クラウド資料の中には vault を作成できません。',
+      'A vault cannot be created inside cloud materials.',
+    ],
+    [
+      '保存先の親フォルダに書き込めません。アクセス権を確認してください。',
+      'irori cannot write to the parent folder. Check its permissions.',
+    ],
+  ],
+  repository: [
+    ['リポジトリ名を入力してください。', 'Enter a repository name.'],
+    [
+      '同じ名前のリポジトリが GitHub にすでにあります。',
+      'A repository with this name already exists on GitHub.',
+    ],
+  ],
+} satisfies Record<string, [ja: string, en: string][]>;
+export type RefusedField = keyof typeof refusals;
+/** What to say of a field whose value is still to be given. */
+export const missingValue = (field: RefusedField) => t(...refusals[field][0]);
+/** The field a refusal of that form is about, so that the form says it there; else none. */
+export function refusedField(message: string) {
+  return (Object.keys(refusals) as RefusedField[]).find((field) =>
+    refusals[field].some((words) => words.includes(message)),
+  );
+}
+/** A name for the new folder of a clone or a vault: one level, visible, and one Windows takes. */
+export function validFolderName(name: string) {
+  return (
+    !!name.trim() &&
+    name.length <= 120 &&
+    !/[\\/:*?"<>|\x00-\x1f]/.test(name) &&
+    !name.startsWith('.') &&
+    !/[. ]$/.test(name)
   );
 }
 /**
@@ -240,6 +328,16 @@ export interface AddSubmodule {
   /** The new folder, from the vault's root. */
   path: string;
 }
+/** What to say of a submodule's folder that is not one of the vault's Knowledge. */
+export const submoduleFolderProblem = (path: string) =>
+  !path
+    ? missingValue('name')
+    : !relativePath(path) || path.startsWith('.') || path.split('/')[0] === 'schema'
+      ? t(
+          'submodule は Knowledge のフォルダに置いてください。',
+          'Put a submodule in a Knowledge folder.',
+        )
+      : '';
 /** A folder name suggested from a repository URL: its last segment without `.git`. */
 export function repositoryFolder(url: string) {
   const name = /[/:]([\w.-]+?)(?:\.git)?\/?$/.exec(url.trim())?.[1] ?? '';

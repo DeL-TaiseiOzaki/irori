@@ -55,7 +55,7 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox').first().check();
-  await page.getByRole('button', { name: '選択したスペースを開く' }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
   const panel = page.locator('.brain-panel');
   const knowledge = panel.getByRole('region', { name: 'Knowledge', exact: true });
   const contents = panel.getByRole('region', { name: 'Contents', exact: true });
@@ -210,7 +210,8 @@ try {
   await expect(nameField('data.csv')).toBeFocused();
   await page.keyboard.type('table');
   await page.keyboard.press('Enter');
-  await expect(row(knowledge, 'table.csv')).toBeVisible();
+  // The row takes the focus back, under its new name.
+  await expect(row(knowledge, 'table.csv')).toBeFocused();
   await expect(row(knowledge, 'topic')).toBeVisible();
   await row(knowledge, 'topic').focus();
   await page.keyboard.press('F2');
@@ -223,8 +224,11 @@ try {
   await page.keyboard.press('F2');
   await nameField('topics').fill('kept');
   await page.keyboard.press('Escape');
-  await expect(row(knowledge, 'topics')).toBeVisible();
-  await row(knowledge, 'topics').focus();
+  await expect(row(knowledge, 'topics')).toBeFocused();
+  await page.keyboard.press('F2');
+  await expect(nameField('topics')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(row(knowledge, 'topics')).toBeFocused();
   await page.keyboard.press('F2');
   await nameField('topics').fill('a/b');
   await page.keyboard.press('Enter');

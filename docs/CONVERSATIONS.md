@@ -149,10 +149,14 @@ file.
   A completed run sends its conversation's next; a failed or stopped run pauses
   that queue (**一時停止中**); after a restart queues are paused until
   **送信を再開**, or until the next send to that conversation, which joins the
-  queue and lets it go on, oldest first (ADR 034 D3). A run never
+  queue and lets it go on, oldest first (ADR 034 D3). Neither runs an
+  instruction that the place it was pressed in did not show. A run never
   passes its conversation's waiting queue. `startNextQueued(scopeId,
   conversationId?)` starts the named conversation's next, or the oldest among
-  conversations not running.
+  conversations not running; with `follows`, which a window says when nobody
+  asked, only behind a run that completed here. What a column has read names the
+  conversation it was read for (`src/domain/conversation-reading.ts`), so moving
+  to a held conversation never lets its queue go on.
 - **停止** stops the conversation's own run; the owner's other runs go on.
 - **今すぐ送る** on a queued instruction sends it ahead of the others
   ([ADR 056](decisions/056-send-now.md)). A Claude Code or Codex run in progress

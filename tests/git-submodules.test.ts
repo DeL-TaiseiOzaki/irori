@@ -6,7 +6,7 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { FileService } from '../src/host/files';
 import { GitService } from '../src/git/service';
-import type { GitTarget } from '../src/domain/git';
+import { refusedField, submoduleFolderProblem, type GitTarget } from '../src/domain/git';
 
 function git(root: string, ...args: string[]) {
   return execFileSync(
@@ -263,6 +263,20 @@ test('submodules come only from allowed remotes and never into contents, Schema 
     f.service.addSubmodule(id, { url: f.library, path: 'index.md' }),
     /already exists|同じ名前/,
   );
+  // A folder already there is told as one, and each refusal of the folder stands at its field.
+  await mkdir(path.join(f.root, 'projects/taken'), { recursive: true });
+  for (const [folder, words] of [
+    ['projects/taken', /already exists|同じ名前/],
+    ['schema/library', /Knowledge/],
+    ['contents/library', /Cloud materials|クラウド/],
+  ] as const)
+    await assert.rejects(
+      f.service.addSubmodule(id, { url: f.library, path: folder }),
+      (error: Error) => words.test(error.message) && refusedField(error.message) === 'name',
+    );
+  assert.equal(submoduleFolderProblem('projects/library'), '');
+  for (const folder of ['', '../out', '/out', '.agents/library', 'schema/library', 'a//b'])
+    assert.notEqual(submoduleFolderProblem(folder), '');
   const unknown = await f.service.status({ scopeId: id, repository: 'index.md' });
   assert.equal(unknown.available, false);
   assert.match(unknown.detail ?? '', /not a submodule|submodule ではありません/);

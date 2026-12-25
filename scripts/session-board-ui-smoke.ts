@@ -91,7 +91,7 @@ try {
   page.setDefaultTimeout(20000);
   await delayedState();
   await page.getByRole('checkbox', { name: /ボード検証/ }).check();
-  await page.getByRole('button', { name: '選択したスペースを開く' }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
   await page.getByRole('button', { name: 'エージェント', exact: true }).click();
 
   // The board stands left of the column, and says so while nothing is doing anything.
@@ -101,7 +101,7 @@ try {
   if (!boardBox || !panelBox || boardBox.x <= panelBox.x)
     throw Error('The session board is not right of the agent column');
   await expect(board(page).locator('.session-empty')).toBeVisible();
-  await expect(board(page).getByRole('status').filter({ hasText: '待機中' })).toHaveCount(1);
+  await expect(board(page).getByRole('status').filter({ hasText: '待機' })).toHaveCount(1);
   await panel(page).getByLabel('エージェント', { exact: true }).selectOption('antigravity');
 
   // The fixture lists no models, so the name can be entered by hand.
@@ -214,10 +214,36 @@ try {
     lane(page, '実行中').locator('.session-card').filter({ hasText: '二つ目' }),
   ).toHaveCount(0);
   await expect(sub.getByRole('img', { name: '実行中' })).toHaveCount(0);
-  // A paused queue still needs the person until the queued instruction is removed.
-  await expect(lane(page, '要対応').locator('.session-card.stopped.current')).toContainText(
-    '二つ目',
-  );
+  // A held queue needs the person until the queued instruction is removed, and the card
+  // says that it is held, not that its run was stopped.
+  const heldCard = lane(page, '要対応').locator('.session-card.paused.current');
+  await expect(heldCard).toContainText('二つ目');
+  await expect(heldCard.getByRole('img', { name: '一時停止中 1' })).toHaveCount(1);
+  // It stays held when the person comes to it from a run with a queue of its own, by the
+  // board or as the neighbour of that run closed there, which takes its card with it.
+  const waits = panel(page).locator('.message-queue');
+  const heldStill = async () => {
+    await expect(waits).toContainText('一時停止中 1');
+    await page.waitForTimeout(1000);
+    await expect(waits).toContainText('queued follow-up');
+    await expect(panel(page).locator('.message.user')).toHaveCount(1);
+    await expect(heldCard).toHaveAccessibleName(/一時停止中 1$/);
+  };
+  await panel(page).getByRole('button', { name: '新しい会話', exact: true }).click();
+  await send(page, '隣の実行 hold');
+  await expect(card(page, '隣の実行').getByRole('img', { name: '実行中' })).toHaveCount(1);
+  await panel(page).getByLabel('エージェントへの指示').fill('behind the run');
+  await panel(page).getByRole('button', { name: '送信待ちに追加' }).click();
+  await expect(waits).toContainText('behind the run');
+  await card(page, '二つ目').first().click();
+  await heldStill();
+  await card(page, '隣の実行').click();
+  await expect(waits).toContainText('behind the run');
+  await board(page)
+    .getByRole('button', { name: /^停止して閉じる: 隣の実行/ })
+    .click();
+  await heldStill();
+  await expect(card(page, '隣の実行')).toHaveCount(0);
   await panel(page).getByRole('button', { name: '送信待ち 1 を取消' }).click();
   await expect(lane(page, '開いている')).toContainText('二つ目');
 
@@ -280,7 +306,21 @@ try {
   await expect(
     lane(page, '要対応').locator('.session-card').filter({ hasText: '三つ目 dialog' }),
   ).toHaveCount(1);
-  await expect(card(page, '三つ目 dialog').getByRole('img', { name: '許可待ち' })).toHaveCount(1);
+  await expect(card(page, '三つ目 dialog').getByRole('img', { name: '要対応' })).toHaveCount(1);
+  // The history says it as the tab and the card do.
+  const inHistory = async (title: string, words: string) => {
+    const toggle = panel(page).getByRole('button', { name: '履歴', exact: true });
+    await toggle.click();
+    await expect(
+      panel(page)
+        .getByRole('region', { name: '履歴' })
+        .locator('.history-row')
+        .filter({ hasText: title })
+        .locator('small'),
+    ).toHaveText(new RegExp(` · ${words}$`));
+    await toggle.click();
+  };
+  await inHistory('三つ目 dialog', '要対応');
   await card(page, '三つ目 dialog').hover();
   await expect(page.getByRole('tooltip').locator('.session-detail-ask')).toContainText(
     'Fixture confirmation',
@@ -288,6 +328,35 @@ try {
   await page.screenshot({ path: 'test-results/irori-session-board-attention.png' });
   await panel(page).getByRole('button', { name: '停止', exact: true }).click();
   await expect(lane(page, '要対応')).toHaveCount(0);
+
+  // A failure needs the person until its conversation runs again or is closed, even
+  // while it is on show and after its card was clicked (ADR 069 D3); its panel says why.
+  await panel(page).getByRole('button', { name: '新しい会話', exact: true }).click();
+  await send(page, '五つ目 fail');
+  const failure = lane(page, '要対応').locator('.session-card').filter({ hasText: '五つ目 fail' });
+  await expect(failure.getByRole('img', { name: '失敗' })).toHaveCount(1);
+  await card(page, '五つ目 fail').hover();
+  const failureDetail = page.getByRole('tooltip');
+  await expect(failureDetail.locator('.session-detail-error')).toContainText(
+    'Fixture provider error',
+  );
+  await expect(failureDetail.locator('.session-detail-meta')).toContainText('失敗');
+  // Its column says so too, in its header and on its tab, with the board's word.
+  const failedTab = panel(page).getByRole('tab', { name: /五つ目 fail/ });
+  await expect(failedTab.getByRole('img', { name: '失敗' })).toHaveCount(1);
+  await expect(panel(page).getByRole('status').filter({ hasText: '失敗' })).toHaveCount(1);
+  await inHistory('五つ目 fail', '失敗');
+  await card(page, '五つ目 fail').click();
+  await expect(card(page, '五つ目 fail')).toHaveClass(/current/);
+  await page.waitForTimeout(1000);
+  await expect(failure).toHaveCount(1);
+  const failureRow = board(page)
+    .locator('.session-card-row')
+    .filter({ has: page.locator('.session-card', { hasText: '五つ目 fail' }) });
+  await failureRow.hover();
+  await failureRow.getByRole('button', { name: /^閉じる: / }).click();
+  await expect(lane(page, '要対応')).toHaveCount(0);
+  await expect(failedTab.getByRole('img', { name: '失敗' })).toHaveCount(0);
 
   // The settings take the board off the window, and put it back.
   const settings = page.getByRole('button', { name: /^設定（/ });
@@ -370,9 +439,51 @@ try {
   await page.waitForTimeout(1500);
   await expect(card(page, '四つ目 hold')).toHaveCount(0);
   await expect(board(page).getByRole('img', { name: '実行中' })).toHaveCount(0);
+  // Among more tabs than its strip holds, the conversation on show keeps its tab in view,
+  // with some of its name to read: a new one, one opened from the board, a narrower window.
+  const shownTab = () =>
+    panel(page)
+      .getByRole('tablist', { name: '開いている会話' })
+      .evaluate((strip) => {
+        const shown = strip.getBoundingClientRect();
+        const tab = strip.querySelector('.conversation-tab.current')!;
+        const name = tab.querySelector('[role="tab"] > span')!;
+        const box = tab.getBoundingClientRect();
+        if (strip.scrollWidth <= strip.clientWidth) return 'no overflow';
+        if (box.left < shown.left - 1 || box.right > shown.right + 1) return 'out of view';
+        return name.clientWidth >= Math.min(name.scrollWidth, 70) ? 'in view' : 'cut short';
+      });
+  const topics = [
+    '添付の一覧を整理する',
+    '添付の一覧を消してよいか確かめる',
+    '週次の下書き',
+    '方針の要約',
+  ];
+  for (const topic of topics) {
+    await panel(page).getByRole('button', { name: '新しい会話', exact: true }).click();
+    await send(page, topic);
+    await expect(lane(page, '開いている')).toContainText(topic);
+  }
+  await expect.poll(shownTab).toBe('in view');
+  await card(page, topics[0]).click();
+  await expect(userMessage(topics[0])).toHaveCount(1);
+  await expect.poll(shownTab).toBe('in view');
+  await panel(page).getByRole('button', { name: '新しい会話', exact: true }).click();
+  await expect(panel(page).getByRole('tab', { name: '新しい会話' })).toHaveCount(1);
+  await expect.poll(shownTab).toBe('in view');
+  const [width, height] = await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0].getSize(),
+  );
+  await card(page, topics[3]).click();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 680));
+  await expect.poll(shownTab).toBe('in view');
+  await app.evaluate(
+    ({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size[0], size[1]),
+    [width, height],
+  );
   // Closing the column's last conversation leaves it an empty one, not that one again.
   const cards = board(page).locator('.session-card-row');
-  for (let left = 8; left > 0 && (await cards.count()) > 0; left--) {
+  for (let left = 12; left > 0 && (await cards.count()) > 0; left--) {
     await cards.first().hover();
     await cards.first().locator('.session-close').click();
   }

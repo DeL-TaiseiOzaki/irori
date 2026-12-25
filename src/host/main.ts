@@ -15,6 +15,7 @@ import {
   type BrowserWindowConstructorOptions,
 } from 'electron';
 import { currentLanguage, setLanguage, t } from '../domain/i18n';
+import { roleItem, roleMenus, type MenuRole } from '../domain/app-menu';
 import squirrelStartup from 'electron-squirrel-startup';
 import path from 'node:path';
 import {
@@ -60,6 +61,7 @@ import { SettingsService, type SettingsWrite } from './settings';
 import { SearchService } from './search';
 import { knowledgeEdits } from './knowledge-edits';
 import { renameLayerFolder } from './layer-folders';
+import { saveVaultSettings } from './vault-settings';
 import { appendUpload, discardUpload, isNewRootSchemaFile, writeNewEntry } from './entries';
 import { broughtChunkBytes, entryNameError } from '../domain/connections';
 import {
@@ -78,7 +80,7 @@ import { friendlyFsError } from './fs-errors';
 import { UpdateService } from './updates';
 import { platformInstaller } from './update-installers';
 import { version as appVersion } from '../../package.json';
-import { ImageService, imageType } from './images';
+import { ImageService } from './images';
 import { KnowledgeStore } from '../knowledge/store';
 import { AgentService } from '../agents/service';
 import { YourAiService } from './you';
@@ -104,7 +106,7 @@ import { GitHubSignInService } from './github-sign-in';
 import { gitScope, type GitStatus } from '../domain/git';
 import { isAppDocument } from './trust';
 import { BundleService } from './bundle';
-import { noteDirectory, openDailyNote, saveNoteSettings } from './notes';
+import { noteDirectory, openDailyNote } from './notes';
 import { createTypedNote } from './properties';
 import { addNoteComment, removeNoteComment, resolveNoteComment } from './comments';
 import { readFolderSkills, readSkills } from './skills';
@@ -128,7 +130,7 @@ import {
   type DeviceSettings,
   type Entry,
   type HostEvent,
-  type LayerFolderRename,
+  type VaultSettingsSaved,
   type Space,
   type StartRun,
 } from '../domain/types';
@@ -1454,16 +1456,41 @@ app
         if (input.git === false) return { space };
         return { space, notice: await git.firstCommit(space.scopeId) };
       },
-      // A vault's name, category, look and layer names: a run keeps what it was told.
-      updateSpace: async (scopeId, change) => {
-        if (cloud.busy || git.busy)
-          throw Error(
-            t(
-              'Git 操作・接続が終わってから vault の設定を変えてください。',
-              "Change the vault's settings after the Git operation and connection finish.",
-            ),
-          );
-        return changeFiles(() => files.update(scopeId, change));
+      // A run keeps what it was told of the vault, but its folders stay until it ends.
+      saveVaultSettings: (scopeId, change) => {
+        const save = async () => {
+          const before = files.get(scopeId);
+          let saved: VaultSettingsSaved | undefined;
+          try {
+            saved = await saveVaultSettings(
+              { files, cloud, knowledge, authorship },
+              scopeId,
+              change,
+            );
+            return saved;
+          } finally {
+            // What a refused save could not put back: the window reads the vaults again.
+            if (!(saved && 'space' in saved) && files.get(scopeId) !== before)
+              emit({ type: 'vaults' });
+          }
+        };
+        return change.folders
+          ? changeVault(
+              scopeId,
+              t(
+                '実行と接続の準備が終わってからフォルダ名を変えてください。',
+                'Wait for runs and connection setup to finish before renaming the folder.',
+              ),
+              save,
+            )
+          : addToVault(
+              scopeId,
+              t(
+                'Git 操作・接続が終わってから vault の設定を変えてください。',
+                "Change the vault's settings after the Git operation and connection finish.",
+              ),
+              save,
+            );
       },
       removeSpace: async (scopeId, trash) => {
         if (agents.busy(scopeId) || cloud.busy || git.busy || routines.busy)
@@ -1487,24 +1514,13 @@ app
           ),
         );
       },
-      renameLayerFolder: (scopeId, layer, name) =>
-        changeVault(
-          scopeId,
-          t(
-            '実行と接続の準備が終わってからフォルダ名を変えてください。',
-            'Wait for runs and connection setup to finish before renaming the folder.',
-          ),
-          () => renameLayerFolder({ files, cloud, knowledge, authorship }, scopeId, layer, name),
-        ),
-      saveSpaceIcon: (scopeId, bytes) =>
-        changeFiles(() => files.saveIcon(scopeId, bytes, imageType(bytes))),
       saveImage: (...args) => changeFiles(() => images.save(...args)),
-      save: (doc) =>
+      save: (doc, waiting, known) =>
         changeFiles(async () => {
           // The bytes this save replaces: only the lines it introduces are the
           // person's, since the file already carried the rest.
           const before = await files.read(doc.scopeId, doc.path).catch(() => undefined);
-          const saved = await files.save(doc);
+          const saved = await files.save(doc, 'editor', waiting, known);
           // The save does not wait on it: the store orders its own reads, so the
           // editor's next request sees this observation either way.
           // A connected folder's file is outside the KB's Git history: no authorship record.
@@ -1514,7 +1530,7 @@ app
               .catch(() => {});
           return saved;
         }),
-      draft: (doc) => files.draft(doc),
+      draft: (...args) => files.draft(...args),
       createNote: (id, name, directory, type) =>
         changeFiles(async () => {
           const folder = directory ?? (await noteDirectory(files, id));
@@ -1523,8 +1539,6 @@ app
             : files.createNote(id, name, folder);
         }),
       dailyNote: (id) => changeFiles(() => openDailyNote(files, id)),
-      saveNoteSettings: (id, fields, expected) =>
-        changeSchema(id, () => saveNoteSettings(files, id, fields, expected)),
       openExternal: async (...args) => {
         const filename = await files.resolve(...args);
         await openFile(filename);
@@ -1554,8 +1568,8 @@ app
       deleteConversation: (id) => agents.deleteConversation(id),
       queueAgentMessage: (input) => agents.queueMessage(input),
       removeQueuedMessage: (...args) => agents.removeQueued(...args),
-      startNextQueued: (scopeId, conversationId, workspaceId) =>
-        agents.startNextQueued(scopeId, conversationId, canStartAgent, workspaceId),
+      startNextQueued: (scopeId, conversationId, workspaceId, follows) =>
+        agents.startNextQueued(scopeId, conversationId, canStartAgent, workspaceId, follows),
       sendQueuedNow: (scopeId, conversationId, queuedId, workspaceId) =>
         agents.sendNow(scopeId, conversationId, queuedId, canStartAgent, workspaceId),
       rewindConversation: (...args) => agents.rewind(...args),
@@ -1656,17 +1670,18 @@ app
      */
     const hosted: Partial<HostHandlers> = {
       // Its settings change there; this device's record of it follows (ADR 086).
-      updateSpace: async (scopeId, change) => {
-        await remote.forward(scopeId, 'updateSpace', [scopeId, change]);
-        return remote.reload(scopeId);
-      },
-      renameLayerFolder: async (scopeId, layer, name) => {
-        const done = await remote.forward<LayerFolderRename>(scopeId, 'renameLayerFolder', [
-          scopeId,
-          layer,
-          name,
-        ]);
-        return { ...done, space: await remote.reload(scopeId) };
+      saveVaultSettings: async (scopeId, change) => {
+        const reload = () => remote.reload(scopeId);
+        const saved = await remote
+          .forward<VaultSettingsSaved>(scopeId, 'saveVaultSettings', [scopeId, change])
+          .catch(async (error) => {
+            await reload().catch(() => {});
+            throw error;
+          });
+        if ('space' in saved) return { ...saved, space: await reload() };
+        // What a refused save could not put back is shown as it is there.
+        await reload().catch(() => {});
+        return saved;
       },
       // Its Git runs there, with the host's configuration and credentials (ADR 087). A
       // pulled or merged `.irori/scope.json` is taken in there, and this device's record
@@ -2481,9 +2496,11 @@ app
         click: () => void createWindow().loaded.catch((error) => console.error(error)),
       };
       const mac = process.platform === 'darwin';
+      const role = (name: MenuRole) => roleItem(name, app.name, process.platform);
+      const menus = roleMenus(app.name, process.platform);
       // macOS keeps Settings… in the app menu, under About, with ⌘, beside it.
       const appMenu = [
-        { role: 'about' as const },
+        role('about'),
         { type: 'separator' as const },
         {
           label: t('設定…', 'Settings…'),
@@ -2491,28 +2508,24 @@ app
           click: () => emit({ type: 'openSettings' }, front()),
         },
         { type: 'separator' as const },
-        { role: 'services' as const },
+        role('services'),
         { type: 'separator' as const },
-        { role: 'hide' as const },
-        { role: 'hideOthers' as const },
-        { role: 'unhide' as const },
+        role('hide'),
+        role('hideOthers'),
+        role('unhide'),
         { type: 'separator' as const },
-        { role: 'quit' as const },
+        role('quit'),
       ];
       Menu.setApplicationMenu(
         Menu.buildFromTemplate([
           ...(mac ? [{ label: app.name, submenu: appMenu }] : []),
           {
             label: t('ファイル', 'File'),
-            submenu: [
-              newWindow,
-              { type: 'separator' },
-              mac ? { role: 'close' as const } : { role: 'quit' as const },
-            ],
+            submenu: [newWindow, { type: 'separator' }, mac ? role('close') : role('quit')],
           },
-          { role: 'editMenu', label: t('編集', 'Edit') },
-          { role: 'viewMenu', label: t('表示', 'View') },
-          { role: 'windowMenu', label: t('ウィンドウ', 'Window') },
+          { role: 'editMenu', label: t('編集', 'Edit'), submenu: menus.edit },
+          { role: 'viewMenu', label: t('表示', 'View'), submenu: menus.view },
+          { role: 'windowMenu', label: t('ウィンドウ', 'Window'), submenu: menus.window },
         ]),
       );
       app.dock?.setMenu(Menu.buildFromTemplate([newWindow]));

@@ -1,4 +1,5 @@
 import { Dialog } from './Dialog';
+import { Button } from './controls';
 import { useResource } from './useResource';
 import { agentIds, agentNames, type AgentId } from '../domain/types';
 import { skillReachOf, skillReachRules, type SkillReachEntry } from '../domain/skill-reach';
@@ -75,9 +76,7 @@ export function SkillReach({ scopeId, onClose }: { scopeId: string; onClose: () 
             <p>{t('スキルなし', 'No skills')}</p>
           ))}
         <div className="actions">
-          <button type="button" onClick={onClose}>
-            {t('閉じる', 'Close')}
-          </button>
+          <Button variant="ghost" size="md" label={t('閉じる', 'Close')} onClick={onClose} />
         </div>
       </div>
     </Dialog>

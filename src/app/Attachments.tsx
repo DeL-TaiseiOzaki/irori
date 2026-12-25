@@ -78,6 +78,14 @@ export function swapAttachments(a: string, b: string) {
   keep(b, first);
 }
 
+/** Gives a composer the files a message already sent, for an edit of it: they stay its conversation's. */
+export function restoreAttachments(key: string, refs: AttachmentRef[] = []) {
+  keep(
+    key,
+    refs.map((ref) => ({ key: `attachment-${++attached}`, name: ref.name, size: ref.size, ref })),
+  );
+}
+
 /**
  * The files attached to the next instruction. Each is kept by irori as soon as it
  * is added, so sending names files already in place; one removed before sending
@@ -138,17 +146,6 @@ export function useAttachments(onError: (error: unknown) => void, key?: string) 
   function clear() {
     setItems(() => noFiles);
   }
-  /** Files a message already sent, back for an edit of it: they stay its conversation's. */
-  function restore(refs: AttachmentRef[]) {
-    setItems(() =>
-      refs.map((ref) => ({
-        key: `attachment-${++attached}`,
-        name: ref.name,
-        size: ref.size,
-        ref,
-      })),
-    );
-  }
   const files = (list: FileList | null | undefined) => [...(list ?? [])];
   return {
     items,
@@ -158,7 +155,6 @@ export function useAttachments(onError: (error: unknown) => void, key?: string) 
     add,
     remove,
     clear,
-    restore,
     onPaste(event: ClipboardEvent) {
       const pasted = files(event.clipboardData?.files);
       if (!pasted.length) return;

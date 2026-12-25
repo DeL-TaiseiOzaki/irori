@@ -67,6 +67,11 @@ await writeFile(path.join(root, 'format.md'), 'A title\n');
 const index = path.join(root, 'index.md');
 const header = '---\nsummary: |\n  <p>Hello</p>\n  ```\n---\n';
 await writeFile(index, header + '# Visible title\n\nBody text\n');
+// A paragraph and a list item that go on in a second line.
+await writeFile(
+  path.join(root, 'blocks.md'),
+  'A paragraph whose words\ngo on in a second line.\n\n- An item whose words\n  go on in a second line.\n',
+);
 // A long note, whose Markdown is slow to write.
 const long = Array.from({ length: 2000 }, (_, n) => `Paragraph ${n + 1} of a long log.\n`).join(
   '\n',
@@ -140,6 +145,7 @@ const written = [
   '[unused]: https://example.com/unused',
 ].join('\n');
 await writeFile(path.join(root, 'written.md'), written);
+await writeFile(path.join(root, 'breaks.md'), 'one two three\n');
 await writeFile(
   path.join(root, 'logo.png'),
   Buffer.from(
@@ -161,7 +167,7 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /表示のKB/ }).check();
-  await page.getByRole('button', { name: '選択したスペースを開く', exact: true }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
   const editor = page.locator('.ProseMirror');
   const open = (name: string) =>
     page.locator('.brain-panel').getByRole('button', { name, exact: true }).click();
@@ -254,6 +260,14 @@ try {
   await page.screenshot({ path: 'test-results/markdown-ui-smoke.png' });
   await editor.locator('.callout').scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'test-results/markdown-ui-smoke-callout.png' });
+
+  // After Esc, Tab leaves the note, past the controls among its text, and writes nothing.
+  // Nothing follows the note here, so it comes to the window's first control.
+  await reference.click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: '編集領域へ移動' })).toBeFocused();
 
   // The diagram tools reveal themselves without the pointer and retain a focus ring (#724).
   await page.mouse.move(0, 0);
@@ -354,12 +368,31 @@ try {
   await expect(reference.locator('.wiki-link', { hasText: '戻す' })).toBeVisible();
   await page.keyboard.press('ControlOrMeta+z');
   await expect(reference).not.toContainText('戻す');
+  // Inline code holds a piece as its text, typed or made code afterwards.
+  await page.keyboard.type('`[[書式]]`と$x$');
+  await expect(reference.locator('code')).toHaveText('[[書式]]');
+  await expect(reference.locator('.math-inline')).toHaveText('$x$');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('ControlOrMeta+e');
+  await expect(reference.locator('code').last()).toHaveText('$x$');
   // A double click opens a piece as its text; leaving it closes it again.
   await reference.locator('.footnote-mark', { hasText: 'next' }).dblclick();
   await expect(reference).toContainText('[^next]');
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.type('-x');
   await editor.getByText('MTD-RLの問題設定と解くべき問い').click();
+  await expect(reference.locator('.footnote-mark', { hasText: 'nex-xt' })).toBeVisible();
+  // A code block holds them as their text too, and one undo returns the line.
+  await reference.click();
+  await page.keyboard.press('End');
+  await page.waitForTimeout(600);
+  await page.keyboard.press('ControlOrMeta+Alt+c');
+  const coded = editor.locator('.milkdown-code-block', { hasText: '次は' });
+  await expect(coded.locator('.cm-content')).toContainText(
+    '[^proposed-rq]次は[[計画|次の計画]]へ[^nex-xt][[書式]]と$x$',
+  );
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(coded).toHaveCount(0);
   await expect(reference.locator('.footnote-mark', { hasText: 'nex-xt' })).toBeVisible();
   // The formula still shows its source while the cursor is in it.
   const formula = editor.locator('.literal-view');
@@ -375,7 +408,8 @@ try {
       note
         .replace(
           '[^proposed-rq]\n\n## 1.',
-          '[^proposed-rq]次は[[計画|次の計画]]へ[^nex-xt]\n\n## 1.',
+          // A function, as `$` and a backtick in a replacement stand for what is before the match.
+          () => '[^proposed-rq]次は[[計画|次の計画]]へ[^nex-xt]`[[書式]]`と`$x$`\n\n## 1.',
         )
         .replace('キックオフ。[^proposed-rq]', 'キックオフ。[^proposed-rq]追記')
         .replace(`| ${'[[背景]]'.padEnd(19)} |`, `| ${'[[背景]]も'.padEnd(19)} |`)
@@ -468,28 +502,99 @@ try {
   // Pasted HTML: an image keeps only its alt text, a table has no alignment (#963).
   await typeAtEnd('Plain paragraph', '');
   await page.keyboard.press('Enter');
-  await editor.evaluate((root) => {
-    const transfer = new DataTransfer();
-    transfer.setData(
-      'text/html',
+  const paste = (data: Record<string, string>) =>
+    editor.evaluate((root, data) => {
+      const transfer = new DataTransfer();
+      for (const [type, value] of Object.entries(data)) transfer.setData(type, value);
+      root.dispatchEvent(
+        new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer }),
+      );
+    }, data);
+  await paste({
+    'text/html':
       '<p>see <img src="logo.png" alt="pic"> here</p><table><tr><th>h1</th><th>h2</th></tr><tr><td>c</td><td>e</td></tr></table>',
-    );
-    transfer.setData('text/plain', 'see here');
-    root.dispatchEvent(
-      new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer }),
-    );
+    'text/plain': 'see here',
   });
   await expect(editor.locator('img[alt="pic"]')).toHaveCount(1);
   await page.keyboard.press('ControlOrMeta+s');
-  await expect
-    .poll(() => readFile(path.join(root, 'written.md'), 'utf8'))
-    .toBe(
-      edited.replace(
-        'Edited.\n',
-        'Edited.\n\nsee ![pic](logo.png) here\n\n| h1 | h2 |\n| -- | -- |\n| c  | e  |\n',
-      ),
-    );
+  const pasted = (...table: string[]) =>
+    expect
+      .poll(() => readFile(path.join(root, 'written.md'), 'utf8'))
+      .toBe(
+        edited.replace(
+          'Edited.\n',
+          ['Edited.\n', 'see ![pic](logo.png) here\n', ...table, ''].join('\n'),
+        ),
+      );
+  await pasted('| h1 | h2 |', '| -- | -- |', '| c  | e  |');
+  // Text of several lines goes into the cell it is pasted into, and typing goes on after it.
+  const endOf = async (cell: string) => {
+    await editor.locator('th, td').getByText(cell, { exact: true }).click();
+    // The first click on a cell selects what it holds.
+    await expect(editor.locator('.ProseMirror-selectednode')).toHaveText(cell);
+    await page.keyboard.press('End');
+    await expect(editor.locator('.ProseMirror-selectednode')).toHaveCount(0);
+  };
+  await endOf('c');
+  await paste({ 'text/plain': 'one\n\n- two' });
+  await page.keyboard.type('!');
+  await endOf('h2');
+  await paste({ 'text/html': '<p>three</p><p>four</p>', 'text/plain': 'three\n\nfour' });
+  // Shift+Enter breaks a line in a cell too.
+  await endOf('e');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('five');
+  await page.keyboard.press('ControlOrMeta+s');
+  await pasted(
+    '| h1               | h2three<br />four |',
+    '| ---------------- | ----------------- |',
+    '| cone<br />- two! | e<br />five       |',
+  );
   await page.screenshot({ path: 'test-results/markdown-ui-smoke-written.png' });
+
+  // It takes nothing out of a paragraph that ends with a break, wherever the cursor is.
+  await page.getByRole('button', { name: 'breaks', exact: true }).click();
+  await editor.getByText('one two three').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Shift+Enter');
+  // Back over that break and the last word.
+  for (let letter = 0; letter < ' three/'.length; letter++) await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect
+    .poll(() => readFile(path.join(root, 'breaks.md'), 'utf8'))
+    .toBe('one two\\\nthree\n');
+
+  // Where the page reaches the stage's edges, both parts of the block handle are on it beside
+  // the block, also with the pointer on the end of one of its lines, and nothing widens it.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 680));
+  await page.getByRole('button', { name: 'blocks', exact: true }).click();
+  for (const block of [editor.locator('p').first(), editor.locator('li').first()]) {
+    await expect(block).toContainText('go on in a second line.');
+    const lineEnd = (await block.locator('[data-type="hardbreak"]').boundingBox())!;
+    for (const x of [lineEnd.x + 30, lineEnd.x + 1]) {
+      await page.mouse.move(x + 4, lineEnd.y + 8);
+      await page.mouse.move(x, lineEnd.y + 10);
+      await expect
+        .poll(() =>
+          block.evaluate((element) => {
+            const page = element.closest('.document-scroll')!;
+            const left = page.getBoundingClientRect().left;
+            const beside = element.getBoundingClientRect().left;
+            const parts = [...page.querySelectorAll('.milkdown-block-handle .operation-item')];
+            return {
+              parts: parts.map((part) => {
+                const { x, y, right, width, height } = part.getBoundingClientRect();
+                const at = document.elementFromPoint(x + width / 2, y + height / 2);
+                return x >= left - 1 && right <= beside + 1 && part.contains(at);
+              }),
+              wider: page.scrollWidth - page.clientWidth,
+            };
+          }),
+        )
+        .toEqual({ parts: [true, true], wider: 0 });
+    }
+  }
 
   expect(errors).toEqual([]);
   await writeFile(
@@ -505,12 +610,15 @@ try {
           "the reader's text size and line spacing reach paragraphs and headings, not a diagram's labels, and go back",
           'typing in a list item and a table cell shows no source; typed links and marks become pieces',
           'a double click opens a piece as its text, Backspace removes it whole; only the formula shows its source',
+          'a line made a code block keeps its pieces as their text, and one undo returns it',
           'the file keeps the text, with the edits',
           'undoing every change puts the file back byte for byte',
           "a long note's edits are saved when typing pauses and before another note opens",
           'images inside lines, <br>, inline math, escapes and entities show as the page shows them',
           'an edit in a note written elsewhere changes only what it edits, to the end of the file',
           'pasted HTML keeps an image without a title and a table without alignment',
+          'text of several lines pasted into a table cell goes into that cell',
+          'both parts of the block handle are on a narrow page, beside their block',
         ],
         errors,
       },

@@ -1,3 +1,4 @@
+import type { Node } from '@milkdown/kit/prose/model';
 import { $node, $remark } from '@milkdown/kit/utils';
 import { preserveTree, readPiece, remarkFrontmatter } from './pieces';
 import { keepLineEndings, mixedLineEndings } from '../domain/line-diff';
@@ -62,11 +63,26 @@ export const inlinePiece = $node('irori_inline', () => ({
   toMarkdown: {
     match: (node) => node.type.name === 'irori_inline',
     runner: (state, node) => {
-      // HTML is written as it is, unescaped, wherever it stands.
-      state.addNode('html', undefined, String(node.attrs.value));
+      state.addNode('iroriInline', undefined, String(node.attrs.value));
     },
   },
 }));
+
+/**
+ * The text a piece or an image in a line (in a table with `inCell`) stands for, as inline code
+ * shows it; none for a line break.
+ */
+export function pieceText({ attrs }: Node, inCell = false): string | undefined {
+  if (attrs.src !== undefined)
+    return `![${attrs.alt ?? ''}](${attrs.src}${attrs.title ? ` "${attrs.title}"` : ''})`;
+  if (attrs.value === undefined) return undefined;
+  const value = String(attrs.value);
+  const { kind, label } = readPiece(value);
+  if (kind === 'break') return undefined;
+  // A table cell writes a `|` as `\|`. In a formula elsewhere that is a sign of its own.
+  if (kind === 'math' && !inCell) return value;
+  return kind === 'character' ? label : value.replace(/\\\|/g, '|');
+}
 
 export const preserveBlocks = $remark(
   'irori-preservation',

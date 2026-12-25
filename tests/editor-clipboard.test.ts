@@ -1,9 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Schema, type Node } from '@milkdown/kit/prose/model';
-import { EditorState, TextSelection } from '@milkdown/kit/prose/state';
-import { copiedSlice, linkPasted } from '../src/editor/clipboard';
-import { linkTyped, typedLink } from '../src/editor/link-typing';
+import { Fragment, Schema, type Node } from '@milkdown/kit/prose/model';
+import { history, undo } from '@milkdown/kit/prose/history';
+import { EditorState, TextSelection, type Transaction } from '@milkdown/kit/prose/state';
+import {
+  brokenLines,
+  cellLines,
+  copiedSlice,
+  isTable,
+  linkPasted,
+  textLines,
+} from '../src/editor/clipboard';
+import { linkEdges, linkTyped, typedLink } from '../src/editor/link-typing';
 
 /** The shape of the note editor's schema that copying and linking depend on. */
 const schema = new Schema({
@@ -14,7 +22,13 @@ const schema = new Schema({
     bullet_list: { group: 'block', content: 'list_item+' },
     list_item: { content: 'paragraph block*' },
     code_block: { group: 'block', content: 'text*', code: true, marks: '' },
+    hr: { group: 'block' },
+    irori_literal: { group: 'block', attrs: { value: {} } },
+    'image-block': { group: 'block', attrs: { src: {}, alt: {}, caption: {} } },
     text: { group: 'inline' },
+    hardbreak: { group: 'inline', inline: true },
+    image: { group: 'inline', inline: true, attrs: { src: {}, alt: {}, title: {} } },
+    irori_inline: { group: 'inline', inline: true, attrs: { value: {} } },
   },
   marks: {
     link: { attrs: { href: {} }, inclusive: true },
@@ -79,6 +93,60 @@ test('Pasting an address over selected words links them', () => {
     assert.equal(linkPasted(state(node, from, to), text, link), null, `${text} ${from}-${to}`);
 });
 
+test('Lines pasted into a table cell stay one paragraph, parted by a line break', () => {
+  const { hardbreak, hr, irori_literal } = schema.nodes;
+  const said = (lines: Fragment[]) =>
+    lines.map((line) => line.textBetween(0, line.size, null, (node) => `[${node.attrs.src}]`));
+  const picture = schema.nodes['image-block'].create({ src: 'a.png', alt: '', caption: 'A' });
+  const pasted = doc(
+    p('first'),
+    p(),
+    bullet_list.create(null, [
+      list_item.create(null, p('second')),
+      list_item.create(null, [p('third'), p('fourth')]),
+    ]),
+    hr.create(),
+    paragraph.create(null, [schema.text('fifth'), hardbreak.create(), schema.text('sixth')]),
+    picture,
+    code_block.create(null, schema.text('a = 1\n\n  b = 2')),
+    irori_literal.create({ value: '<div>\n</div>' }),
+  ).content;
+  assert.deepEqual(said(cellLines(pasted)), [
+    ...['first', 'second', 'third', 'fourth', 'fifth', 'sixth', '[a.png]'],
+    ...['a = 1', '  b = 2', '<div>', '</div>'],
+  ]);
+  assert.deepEqual(said(cellLines(p('one word').content)), ['one word']);
+
+  // Plain text is Markdown a line at a time; a line that would be more than words stays as typed.
+  const link = schema.marks.link.create({ href: 'b' });
+  const parse = (text: string) => {
+    if (text === '![](a.png)') return doc(picture);
+    if (text === '- item') return doc(bullet_list.create(null, list_item.create(null, p('item'))));
+    if (text === '[a](b)') return doc(paragraph.create(null, schema.text('a', [link])));
+    return doc(p(text));
+  };
+  const lines = textLines('one\r\n\r\n- item\n[a](b)\n![](a.png)\n', parse);
+  assert.deepEqual(said(lines), ['one', '- item', 'a', '[a.png]']);
+  assert.deepEqual(lines[2].firstChild!.marks, [link]);
+
+  const cell = paragraph.create(null, brokenLines(lines.slice(0, 3)));
+  cell.check();
+  assert.deepEqual(
+    cell.children.map((node) => node.text ?? node.attrs.value),
+    ['one', '<br />', '- item', '<br />', 'a'],
+  );
+
+  // A copied table is not text of several lines.
+  const cells = '<table><tr><td>a</td><td>b</td></tr></table>';
+  assert.ok(isTable(cells));
+  assert.ok(
+    isTable(`<html><head><style>td {}</style></head><!--StartFragment-->${cells}&nbsp;\n</html>`),
+  );
+  assert.ok(!isTable(`<p>before</p>${cells}`));
+  assert.ok(!isTable('<p>one</p><p>two</p>'));
+  assert.ok(!isTable(''));
+});
+
 test('Typing the Markdown link syntax makes a link', () => {
   const link = schema.marks.link;
   const typed = (before: string) => typedLink.exec(`${before})`);
@@ -109,4 +177,81 @@ test('Typing the Markdown link syntax makes a link', () => {
   assert.equal(after.child(1).marks[0].attrs.href, 'First%20note.md');
   // The next letter typed is no longer part of the link.
   assert.deepEqual(tr.storedMarks, []);
+});
+
+test('What is written at a link’s end is not its name, but an edit of the name goes on', () => {
+  const link = schema.marks.link.create({ href: 'a.md' });
+  const note = doc(paragraph.create(null, [schema.text('see '), schema.text('note', [link])]));
+  const [start, end] = [5, 9];
+  const opened = EditorState.create({ doc: note, plugins: [linkEdges(link.type)] });
+  const select = (state: EditorState, from: number, to = from) =>
+    state.apply(state.tr.setSelection(TextSelection.create(state.doc, from, to)));
+  const type = (state: EditorState, text: string) =>
+    [...text].reduce((typed, letter) => typed.apply(typed.tr.insertText(letter)), state);
+  const says = (state: EditorState) =>
+    state.doc.firstChild!.children.map(({ text, marks }) => (marks.length ? `[${text}]` : text));
+  const atEnd = select(opened, end);
+  assert.deepEqual(says(type(atEnd, ' it')), ['see ', '[note]', ' it']);
+  assert.deepEqual(says(type(select(opened, end - 1), 'x')), ['see ', '[notxe]']);
+  // An arrow key brings the link along from inside; a further one steps into it.
+  const from = select(opened, end - 1);
+  const arrow = from.tr.setSelection(TextSelection.create(note, end)).setStoredMarks([link]);
+  assert.deepEqual(says(type(from.apply(arrow), 's')), ['see ', '[note]', 's']);
+  const into = atEnd.apply(atEnd.tr.setStoredMarks([link]));
+  assert.deepEqual(says(type(into, 's')), ['see ', '[notes]']);
+  // Correcting its last letter, or writing over all of it, is still the name.
+  const cut = atEnd.apply(atEnd.tr.delete(end - 1, end));
+  assert.deepEqual(says(type(cut, 'es')), ['see ', '[notes]']);
+  assert.deepEqual(says(type(select(opened, start, end), 'page')), ['see ', '[page]']);
+  // What stood after it is not: a letter written there after a deletion is plain.
+  const after = type(atEnd, ' it');
+  const back = select(after, end, end + 3);
+  assert.deepEqual(says(type(back.apply(back.tr.deleteSelection()), 's')), ['see ', '[note]', 's']);
+});
+
+test('An address that links to itself opens what it says once it is corrected', () => {
+  const type = schema.marks.link;
+  const edit = (
+    href: string,
+    text: string,
+    change: (state: EditorState, at: number) => Transaction,
+  ) => {
+    const linked = schema.text(text, [type.create({ href })]);
+    const note = doc(paragraph.create(null, [schema.text('see '), linked, schema.text(' now')]));
+    const at = 5 + text.length;
+    const state = EditorState.create({
+      doc: note,
+      selection: TextSelection.create(note, at),
+      plugins: [linkEdges(type), history()],
+    });
+    return state.apply(change(state, at));
+  };
+  const links = (state: EditorState) =>
+    state.doc.children.flatMap(({ children }) =>
+      children.flatMap(({ text, marks }) => (marks.length ? [text, marks[0].attrs.href] : [])),
+    );
+  const [wrong, right] = ['https://example.invalid/reprot', 'https://example.invalid/report'];
+  const typed = (state: EditorState, text: string) =>
+    [...text].reduce((now, letter) => now.apply(now.tr.insertText(letter)), state);
+  // Its last letters, one by one, and undone again.
+  let state = edit(wrong, wrong, (it, at) => it.tr.delete(at - 3, at));
+  state = typed(state, 'ort');
+  assert.deepEqual(links(state), [right, right]);
+  while (undo(state, (tr) => (state = state.apply(tr))));
+  assert.deepEqual(links(state), [wrong, wrong]);
+  // As Markdown links an address written without its scheme.
+  const cut = (it: EditorState, at: number) => it.tr.delete(at - 1, at);
+  assert.deepEqual(links(edit('http://www.example.invalid', 'www.example.invalid', cut)), [
+    'www.example.invali',
+    'http://www.example.invali',
+  ]);
+  // A name of its own, one that is no address any more, and a version from outside.
+  assert.deepEqual(links(edit(wrong, 'Report', cut)), ['Repor', wrong]);
+  const named = (it: EditorState, at: number) => it.tr.insertText('it', 5, at);
+  assert.deepEqual(links(edit(wrong, wrong, named)), ['it', wrong]);
+  const outside = (it: EditorState, at: number) => cut(it, at).setMeta('addToHistory', false);
+  assert.deepEqual(links(edit(wrong, wrong, outside)), [wrong.slice(0, -1), wrong]);
+  // A line broken in it, and joined again.
+  const broken = edit(wrong, wrong, (it, at) => it.tr.split(at - 3));
+  assert.deepEqual(links(broken.apply(broken.tr.join(2 + 4 + wrong.length - 3))), [wrong, wrong]);
 });

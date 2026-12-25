@@ -66,6 +66,21 @@ export interface LayerFolderRename {
   skipped: string[];
   notice?: string;
 }
+export type RenamedLayer = LayerFolderRename & { layer: import('./layers').NamedLayer };
+/** What a save of the vault's settings sheet changes; what it leaves out stays as it is. */
+export interface VaultSettingsChange extends SpaceChange {
+  /** The bytes of the image chosen as the icon, in place of the look's own. */
+  icon?: Uint8Array;
+  /** The Knowledge and Contents folders that take another name; `.` for the vault's root. */
+  folders?: Partial<Record<import('./layers').NamedLayer, string>>;
+  /** `.irori/notes.json`, checked against the version the sheet read. */
+  notes?: { fields: import('./notes').NotesDeclaration; expected: string | null };
+}
+/** A value of the sheet only the host can judge: the daily notes' template, or a layer's folder. */
+export type VaultSettingsField = 'template' | import('./layers').NamedLayer;
+/** All of it was saved, with the folders renamed in order; or, one field refused, none of it. */
+export type VaultSettingsSaved =
+  { space: Space; renamed: RenamedLayer[] } | { refused: string; field: VaultSettingsField };
 export interface Space extends ScopeDeclaration {
   root: string;
   /**
@@ -132,11 +147,13 @@ export interface Document {
   scopeId: string;
   path: string;
   text: string;
+  /** The version of the file; '' of a note whose file is gone. */
   hash: string;
   readOnly?: boolean;
   /** The file is inside a connected folder in contents rather than in the KB's own files. */
   cloud?: boolean;
-  draft?: { text: string; baseHash: string };
+  /** What this device keeps of the note beside its file. */
+  draft?: import('./note-drafts').NoteDraft;
   /** Shown by a viewer rather than edited: `text` is empty and the bytes come from `viewerBytes`. */
   viewer?: import('./viewers').ViewerKind;
 }
@@ -166,9 +183,10 @@ export interface Question {
 export type AgentAnswers = Record<string, string | string[]>;
 /**
  * Work your AI handed to a brain's sub-agent: which brain, which hand-off (the
- * delegation's tool call), and how far it is.
+ * delegation's tool call), and how far it is. `stopped` is a hand-off the person
+ * stopped; records before it say `failed` for one.
  */
-export const delegateStates = ['started', 'working', 'reported', 'failed'] as const;
+export const delegateStates = ['started', 'working', 'reported', 'failed', 'stopped'] as const;
 export interface Delegate {
   scopeId: string;
   task: string;
@@ -176,6 +194,19 @@ export interface Delegate {
 }
 export const runOutcomes = ['completed', 'failed', 'cancelled'] as const;
 export type RunOutcome = (typeof runOutcomes)[number];
+/**
+ * How a permission or a question ended: the person allowed or denied it, answered
+ * or declined it, or it went unanswered because its run stopped or ended first,
+ * or the CLI withdrew it.
+ */
+export const requestDecisions = [
+  'allowed',
+  'denied',
+  'answered',
+  'declined',
+  'unanswered',
+] as const;
+export type RequestDecision = (typeof requestDecisions)[number];
 export interface AgentEvent {
   /** Stable across the view and the saved conversation; a streamed reply keeps one. */
   id?: string;
@@ -190,6 +221,7 @@ export interface AgentEvent {
   requestId?: string;
   questions?: Question[];
   details?: string;
+  /** How a run ended, on its `done`; `failed` on a tool's result that failed. */
   outcome?: RunOutcome;
   /** Set on your AI's events that belong to a brain's sub-agent. */
   delegate?: Delegate;
@@ -199,6 +231,12 @@ export interface AgentEvent {
    * irori agent's own end, which follows, may have reached every vault.
    */
   handed?: boolean;
+  /**
+   * On a message that hands a vault agent its task (ADR 050): irori's words before
+   * the task, which the CLI heard and the conversation keeps. `text` is the task
+   * alone, as views show it; a message edited and sent again keeps these words.
+   */
+  preamble?: string;
   /** Files the person attached to this message. */
   attachments?: import('./attachments').AttachmentRef[];
   /** The tool call a `tool` event starts or reports on, as the CLI names it. */
@@ -212,6 +250,13 @@ export interface AgentEvent {
    * view stops offering it. Such an event is shown nowhere and never saved.
    */
   resolved?: string;
+  /** How a request ended: on the event that ends it, and on its saved record. */
+  decision?: RequestDecision;
+  /**
+   * What a request is about, as its closed line names it: the file or command a
+   * permission is for, or the person's answer to a question (never a secret one).
+   */
+  target?: string;
 }
 export interface AgentInfo {
   id: AgentId;
@@ -903,21 +948,21 @@ export interface HostAPI {
    * its folder goes to the system trash; otherwise the folder stays as it is.
    */
   removeSpace(scopeId: string, trash: boolean): Promise<void>;
-  /** Changes a brain's name, category or look in its `.irori/scope.json`. */
-  updateSpace(scopeId: string, change: SpaceChange): Promise<Space>;
   /**
-   * Renames the vault's knowledge or contents folder on disk and in its
-   * declaration, carrying the links, comments and records that name its paths.
+   * Saves a vault's settings, whole or not at all: its name, look and layers, the places of
+   * its notes, and its layers' folders, whose links, comments and records follow a rename.
    */
-  renameLayerFolder(
-    scopeId: string,
-    layer: import('./layers').NamedLayer,
-    name: string,
-  ): Promise<LayerFolderRename>;
-  /** Keeps an image in the brain's `.irori/` as its icon and returns its path. */
-  saveSpaceIcon(scopeId: string, bytes: Uint8Array): Promise<string>;
+  saveVaultSettings(scopeId: string, change: VaultSettingsChange): Promise<VaultSettingsSaved>;
   entries(scopeId: string, directory: string): Promise<Entry[]>;
   read(scopeId: string, path: string): Promise<Document>;
+  /**
+   * What became of a note `read` finds no file for: the one file that holds its version
+   * `hash` in the vault since, or, when that cannot be told, a document without a version
+   * or text, with the drafts kept of it.
+   */
+  findNote(scopeId: string, path: string, hash: string): Promise<Document>;
+  /** The notes this device keeps drafts of whose files are gone. */
+  lostNotes(scopeId: string): Promise<string[]>;
   /** The declared types and relations applied to the pages now, and whether an OKF bundle's folder indexes match them (ADR 060, 028). Writes nothing. */
   ontology(scopeId: string): Promise<import('./ontology').Ontology>;
   /** The knowledge base's pages with their titles and types, for picking a relation's target (ADR 015 stage 2). */
@@ -978,17 +1023,30 @@ export interface HostAPI {
   htmlPreview(scopeId: string, path: string, text: string, slot: string): Promise<string>;
   /** Forgets a preview `htmlPreview` made, once it is no longer shown. */
   closeHtmlPreview(slot: string): Promise<void>;
-  save(doc: Document): Promise<Document>;
-  draft(doc: Document): Promise<void>;
+  /**
+   * Saves over `doc.hash`, or, without one, makes the file again where there is none; the
+   * drafts that wait beside it (`waiting`) stay on this device.
+   */
+  save(
+    doc: Document,
+    waiting?: import('./note-drafts').NoteDraft,
+    known?: import('./note-drafts').NoteDraft[],
+  ): Promise<Document>;
+  /**
+   * Keeps `doc.text` on this device as the draft on `doc.hash`, over the drafts that wait
+   * (`waiting`); that version's own text leaves only those. They take the place of all that
+   * this window kept of the note before (`known`): what is stored beyond it is another
+   * window's, and stays, as it does over a save.
+   */
+  draft(
+    doc: Document,
+    waiting?: import('./note-drafts').NoteDraft,
+    known?: import('./note-drafts').NoteDraft[],
+  ): Promise<void>;
   /** A new note; with `type`, a page of that declared type with its frontmatter (ADR 015 D6). */
   createNote(scopeId: string, name: string, directory?: string, type?: string): Promise<Document>;
   /** Editable note destinations and the version of `.irori/notes.json`, or null when absent. */
   notesDeclaration(scopeId: string): Promise<import('./notes').NoteSettings | null>;
-  saveNoteSettings(
-    scopeId: string,
-    settings: import('./notes').NotesDeclaration,
-    expected: string | null,
-  ): Promise<void>;
   /** The KB's declared page properties (`.property/property.json`) and the person's actor id. */
   pageProperties(scopeId: string): Promise<import('./properties').PageProperties>;
   /** Opens today's note at the declared path, creating it from the template on first use. */
@@ -1090,12 +1148,15 @@ export interface HostAPI {
   /**
    * Starts the oldest queued instruction of one of the owner's conversations that
    * is not running, or of the named conversation alone. Each conversation's queue
-   * waits only for its own run; null when nothing could start.
+   * waits only for its own run; null when nothing could start. `follows` says that
+   * nobody asked for it: it starts only behind a run that completed here, so a queue
+   * that waits for the person stays (ADR 020 D2).
    */
   startNextQueued(
     scopeId: string,
     conversationId?: string,
     workspaceId?: string,
+    follows?: boolean,
   ): Promise<string | null>;
   /**
    * Sends one queued instruction now (ADR 056): into the conversation's run in

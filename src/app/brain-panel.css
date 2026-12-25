@@ -77,15 +77,13 @@
   cursor: row-resize;
   outline: none;
 }
-.section-handle::after {
+.section-handle::before {
   content: '';
   position: absolute;
   inset: -3px 0;
 }
-.section-handle:hover,
-.section-handle[data-separator='active'],
-.section-handle:focus-visible {
-  background: var(--hair-3);
+.section-handle::after {
+  inset: -1px 0;
 }
 .section-heading {
   flex: none;
@@ -125,8 +123,7 @@
 .brain-section.contents .layer-icon {
   color: var(--cont);
 }
-.brain-panel .section-action,
-.you-panel .section-action {
+.chrome .section-action {
   width: 24px;
   height: 24px;
   flex: none;
@@ -139,8 +136,7 @@
   box-shadow: none;
   color: var(--tx-3);
 }
-.brain-panel .section-action:hover:not(:disabled),
-.you-panel .section-action:hover:not(:disabled) {
+.chrome .section-action:hover:not(:disabled) {
   background: var(--raised);
   color: var(--tx);
 }
@@ -221,8 +217,7 @@
 }
 /* A row is Astryx's TreeList row (ADR 076 stage 4): its element radius and spacing, the
    pointer's overlay, and the muted accent for the row on show. */
-.brain-panel .tree-row,
-.you-panel .tree-row {
+.chrome .tree-row {
   display: flex;
   align-items: center;
   gap: var(--spacing-2);
@@ -237,13 +232,11 @@
   font-weight: 400;
   text-align: left;
 }
-.brain-panel .tree-row:hover,
-.you-panel .tree-row:hover {
+.chrome .tree-row:hover {
   background: var(--color-overlay-hover);
   color: var(--tx);
 }
-.brain-panel .tree-row.selected,
-.you-panel .tree-row.selected {
+.chrome .tree-row.selected {
   background: var(--color-accent-muted);
   color: var(--tx);
   font-weight: 500;

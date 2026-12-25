@@ -7,6 +7,7 @@ import { Button, IconButton } from './controls';
 import { Icon } from './Icon';
 import { BrainTile } from './BrainTile';
 import { t } from '../domain/i18n';
+import { noteNotSaved } from '../domain/note-operations';
 import { errorText } from './ErrorMessage';
 import { hostEvents } from './host-events';
 
@@ -114,10 +115,7 @@ export function SearchPanel({
     try {
       const saved = await beforeSearch();
       if (request.current !== id) return;
-      if (!saved)
-        throw Error(
-          t('編集中のノートを保存できませんでした。', 'Could not save the note you were editing.'),
-        );
+      if (!saved) throw Error(noteNotSaved());
       if (allBrains) {
         // Every brain at once: each KB has its own index, and one brain's
         // failure stays inside its own group.
@@ -229,31 +227,33 @@ export function SearchPanel({
             else void search();
           }}
         >
-          <Icon name="search" size={19} />
-          <input
-            ref={queryInput}
-            type="search"
-            role="combobox"
-            aria-expanded={totalFound > 0}
-            aria-controls={totalFound ? listId : undefined}
-            aria-activedescendant={activeId}
-            onKeyDown={(event) => {
-              if (!totalFound || event.nativeEvent.isComposing || event.keyCode === 229) return;
-              if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-              event.preventDefault();
-              const step = event.key === 'ArrowDown' ? 1 : -1;
-              setChosen((value) => Math.max(0, Math.min(totalFound - 1, value + step)));
-            }}
-            aria-label={t('本文を検索', 'Search body text')}
-            maxLength={200}
-            value={query}
-            disabled={opening}
-            placeholder={t('vault の本文を検索…', "Search the vault's notes…")}
-            onChange={(event) => {
-              invalidate();
-              setQuery(event.target.value);
-            }}
-          />
+          <label className="palette-field field-frame">
+            <Icon name="search" size={19} />
+            <input
+              ref={queryInput}
+              type="search"
+              role="combobox"
+              aria-expanded={totalFound > 0}
+              aria-controls={totalFound ? listId : undefined}
+              aria-activedescendant={activeId}
+              onKeyDown={(event) => {
+                if (!totalFound || event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+                event.preventDefault();
+                const step = event.key === 'ArrowDown' ? 1 : -1;
+                setChosen((value) => Math.max(0, Math.min(totalFound - 1, value + step)));
+              }}
+              aria-label={t('本文を検索', 'Search body text')}
+              maxLength={200}
+              value={query}
+              disabled={opening}
+              placeholder={t('vault の本文を検索…', "Search the vault's notes…")}
+              onChange={(event) => {
+                invalidate();
+                setQuery(event.target.value);
+              }}
+            />
+          </label>
           <Button
             className="palette-submit"
             type="submit"

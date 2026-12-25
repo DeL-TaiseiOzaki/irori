@@ -36,6 +36,16 @@ await writeFile(
   path.join(root, 'navigation.md'),
   '# Navigation\n\nWaypoint first\n\nWaypoint second\n\n**ambig**uous [other](ambiguous)\n',
 );
+// A hit in a list item far down the page: each item, a frame after it is drawn, puts
+// back the selection the editor had then.
+await writeFile(
+  path.join(root, 'list.md'),
+  `# List\n\n${Array.from({ length: 60 }, (_, index) => `- 項目 ${index + 1}\n`).join('')}- 深い所の LISTMARK\n`,
+);
+await writeFile(
+  path.join(root, 'wrapped.md'),
+  `# Wrapped\n\n${Array.from({ length: 30 }, (_, index) => `Line ${index + 1}.\n\n`).join('')}> The first FOLDMARK word,\n> and the second FOLDMARK one.\n\n- An item that goes on\n  to its own FOLDMARK word.\n\nBefore it.\n\n\`\`\`mermaid\ngraph TD; A-->FOLDMARK\n\`\`\`\n\n${Array.from({ length: 30 }, (_, index) => `After ${index + 1}.\n\n`).join('')}`,
+);
 await writeFile(path.join(root, 'line-endings.txt'), 'First\r\n\r\nCRLFMatch\r\n');
 await writeFile(path.join(root, 'cr-line-endings.txt'), 'First\r\rCRMatch\r');
 await writeFile(path.join(root, 'orbital-filename.md'), '# Filename only\n');
@@ -65,7 +75,7 @@ try {
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /検索対象KB/ }).check();
   await page.getByRole('checkbox', { name: /参照KB/ }).check();
-  await page.getByRole('button', { name: '選択したスペースを開く', exact: true }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
   await page.getByRole('button', { name: 'editing', exact: true }).click();
   const editor = page.locator('.ProseMirror');
   await expect(editor).toContainText('Editing');
@@ -148,6 +158,15 @@ try {
   await expect(page.getByText('3 行目の一致箇所を選択しました。', { exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('ORBITAL');
   await expect(editor).toBeFocused();
+  // The passage is there to be read: the formatting toolbar Crepe keeps for a selection
+  // stays out of the way until the person extends it.
+  const formatting = page.locator('.milkdown-toolbar');
+  await expect(formatting).toHaveAttribute('data-show', 'true');
+  await expect(formatting).toBeHidden();
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(formatting).toBeVisible();
+  // The status line said which passage was selected; once it is not, the line goes.
+  await expect(page.getByText('3 行目の一致箇所を選択しました。', { exact: true })).toHaveCount(0);
 
   await launcher.click();
   await query.fill('Waypoint');
@@ -159,10 +178,69 @@ try {
     .poll(() => page.evaluate(() => window.getSelection()?.anchorNode?.parentElement?.textContent))
     .toBe('Waypoint second');
   await launcher.click();
+  await query.fill('LISTMARK');
+  await submit.click();
+  await results.getByRole('option').click();
+  await expect(page.getByText('63 行目の一致箇所を選択しました。', { exact: true })).toBeVisible();
+  // The match stays selected once the list's items are drawn, and the page shows it.
+  const listMark = () =>
+    page.evaluate(async () => {
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const selection = getSelection();
+      if (selection?.toString() !== 'LISTMARK') return 'not selected';
+      const scroller = document.querySelector('#editor-main .document-scroll')!;
+      const shown = scroller.getBoundingClientRect();
+      const mark = selection.getRangeAt(0).getBoundingClientRect();
+      return scroller.scrollTop > 0 && mark.top >= shown.top && mark.bottom <= shown.bottom
+        ? 'in view'
+        : 'out of view';
+    });
+  await expect.poll(listMark).toBe('in view');
+  await expect(editor).toBeFocused();
+  await expect(formatting).toHaveAttribute('data-show', 'true');
+  await expect(formatting).toBeHidden();
+  await launcher.click();
   await query.fill('ambiguous');
   await submit.click();
   await results.getByRole('option').click();
-  await expect(page.getByText(/一致箇所を特定できませんでした/)).toBeVisible();
+  // The word is only the link's destination: its paragraph is what there is to go to.
+  await expect(page.getByText('7 行目に移動しました。', { exact: true })).toBeVisible();
+  await page.keyboard.type('Here: ');
+  await expect
+    .poll(() => readFile(path.join(root, 'navigation.md'), 'utf8'))
+    .toContain('\n**Here: ambig**uous [other](ambiguous)\n');
+  // Every result of a word that hard-wrapped quotes and items hold lands on its own line;
+  // one inside a diagram's code, which is not on show, on the diagram.
+  const passage = () =>
+    page.evaluate(() => {
+      const scroller = document.querySelector('#editor-main .document-scroll')!;
+      const shown = scroller.getBoundingClientRect();
+      const diagram = document.querySelector('.milkdown-code-block');
+      const selection = getSelection()!;
+      const place = selection.toString()
+        ? selection.getRangeAt(0).getBoundingClientRect()
+        : diagram!.getBoundingClientRect();
+      return `${place.top >= shown.top && place.bottom <= shown.bottom ? 'in view' : 'out of view'}: ${selection}`;
+    });
+  for (const [index, notice] of [
+    '63 行目の一致箇所を選択しました。',
+    '64 行目の一致箇所を選択しました。',
+    '67 行目の一致箇所を選択しました。',
+    '72 行目に移動しました。',
+  ].entries()) {
+    await launcher.click();
+    await query.fill('FOLDMARK');
+    await submit.click();
+    await expect(results.locator('li')).toHaveCount(4);
+    await results.getByRole('option').nth(index).click();
+    await expect(page.getByText(notice, { exact: true })).toBeVisible();
+    await expect.poll(passage).toBe(`in view: ${index < 3 ? 'FOLDMARK' : ''}`);
+  }
+  // What is typed on such a diagram goes beside it, not into its code.
+  await page.keyboard.type('Beside');
+  await expect
+    .poll(() => readFile(path.join(root, 'wrapped.md'), 'utf8'))
+    .toContain('Before it.Beside\n\n```mermaid\ngraph TD; A-->FOLDMARK\n```\n');
   await launcher.click();
   await query.fill('CRLFMatch');
   await submit.click();
@@ -407,7 +485,8 @@ try {
     ipcMain.handle('irori', fixture.original);
   });
 
-  // An unresolved external edit still blocks search's preflight save. The panel
+  // An unresolved external edit does not hold a search, which reads the files. A result in
+  // the open note leads back to it, and selects the words where the edit has them. The panel
   // shows one brain at a time, so the search target's brain is chosen first.
   await page
     .getByRole('navigation', { name: 'vault' })
@@ -418,19 +497,31 @@ try {
   await editor.click();
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.insertText('\nRetain this draft\n');
-  await writeFile(path.join(root, 'editing.md'), '# External edit\n');
-  await expect(page.locator('.versions')).toContainText('Retain this draft');
+  const externalEdit = '# External edit\n\nOne more line.\n\nAutosaveSearchToken\n';
+  await writeFile(path.join(root, 'editing.md'), externalEdit);
+  const conflict = page.locator('.conflict');
+  await expect(conflict).toContainText('Retain this draft');
+  const goHome = () =>
+    page
+      .getByRole('navigation', { name: '場所' })
+      .getByRole('button', { name: '検索対象KB', exact: true })
+      .click();
+  await goHome();
+  await expect(conflict).toBeHidden();
   await launcher.click();
-  await query.fill('orbital');
+  await query.fill('AutosaveSearchToken');
   await submit.click();
-  await expect(panel.getByRole('alert')).toContainText('編集中のノートを保存できませんでした');
-  await expect(results).toHaveCount(0);
-  expect(await readFile(path.join(root, 'editing.md'), 'utf8')).toBe('# External edit\n');
-  await page.keyboard.press('Escape');
-  await expect(page.locator('.versions')).toContainText('Retain this draft');
+  await results.getByRole('option', { name: /editing\.md/ }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(conflict).toContainText('Retain this draft');
+  await expect(editor).toContainText('Retain this draft');
+  await expect
+    .poll(() => page.evaluate(() => getSelection()?.toString()))
+    .toBe('AutosaveSearchToken');
+  expect(await readFile(path.join(root, 'editing.md'), 'utf8')).toBe(externalEdit);
   expect(errors).toEqual([]);
   console.log(
-    'Search UI passed: saved edits, literal body search, KB/layer isolation, result opening, incomplete/refresh notices, stale query/scope/close responses, retry and conflict guards. No model execution.',
+    'Search UI passed: saved edits, literal body search, KB/layer isolation, result opening, incomplete/refresh notices, stale query/scope/close responses, retry, and a result in a note that waits on an outside change. No model execution.',
   );
 } finally {
   await app.close();

@@ -334,6 +334,8 @@ export function EntryMenu({ entry, children }: { entry: Entry; children: ReactNo
     <DropdownMenu
       placement="below"
       alignment="end"
+      // Every action in sight, as in the row's context menu: only the window bounds the menu.
+      menuMaxHeight={screen.availHeight}
       renderTrigger={(trigger) => (
         <button
           type="button"
@@ -470,12 +472,17 @@ export function NewEntryDialog({
           </p>
         )}
         <div className="actions">
-          <button type="button" disabled={busy} onClick={onClose}>
-            {t('キャンセル', 'Cancel')}
-          </button>
+          <Button
+            variant="ghost"
+            size="md"
+            label={t('キャンセル', 'Cancel')}
+            disabled={busy}
+            onClick={onClose}
+          />
           <Button
             type="submit"
             variant="primary"
+            size="md"
             label={t('作成', 'Create')}
             disabled={busy || !typed || !!problem}
           />
@@ -640,12 +647,17 @@ export function EntryDialog({
           </p>
         )}
         <div className="actions">
-          <button type="button" disabled={busy} onClick={onClose}>
-            {t('キャンセル', 'Cancel')}
-          </button>
+          <Button
+            variant="ghost"
+            size="md"
+            label={t('キャンセル', 'Cancel')}
+            disabled={busy}
+            onClick={onClose}
+          />
           <Button
             type="submit"
             variant="primary"
+            size="md"
             disabled={busy || !!problem || unchanged}
             label={
               action === 'delete'

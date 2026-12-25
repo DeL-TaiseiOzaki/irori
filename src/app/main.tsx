@@ -4,6 +4,7 @@ import { classify, isPropertyPage } from '../domain/scopes';
 import {
   agentWord,
   hasLayer,
+  kindName,
   kindWord,
   knowledgeFolder,
   layerFolder,
@@ -11,8 +12,17 @@ import {
   noLayer,
 } from '../domain/layers';
 import { noteFolder, noteProblems, notesDeclarationFile } from '../domain/notes';
+import { noteNotSaved } from '../domain/note-operations';
 import { useDraft, flushDrafts, swapDrafts } from './useDraft';
-import { composerDraft } from '../domain/drafts';
+import { composerDraft, iroriDraft, type DraftKey } from '../domain/drafts';
+import {
+  draftCount,
+  keptDraft,
+  sameDraft,
+  stillStored,
+  unsavedDraft,
+  type NoteDraft,
+} from '../domain/note-drafts';
 import { swapAttachments } from './Attachments';
 import { stripIndexAt, WorkspaceTabs } from './WorkspaceTabs';
 import { TitleBar } from './TitleBar';
@@ -59,12 +69,23 @@ import {
   type EntrySpace,
   type Explorer,
 } from './EntryActions';
-import { lineTarget, type SearchTarget } from '../editor/search-navigation';
+import {
+  lineIn,
+  lineTarget,
+  type SearchShown,
+  type SearchTarget,
+} from '../editor/search-navigation';
 import type { PreviewTarget } from './StagePreview';
 import type { PathTarget } from '../domain/path-links';
 import type { PathOpener } from './path-links';
 import type { NoteAuthorship, SourceRef } from '../domain/knowledge';
-import { type Conversation, type ConversationSummary, isDamaged } from '../domain/conversation';
+import {
+  type ConversationSummary,
+  hasUnseen,
+  isDamaged,
+  type QueuedMessage,
+  refuseUnseen,
+} from '../domain/conversation';
 import {
   conversationRun,
   vaultModelFor,
@@ -89,8 +110,8 @@ import {
   DropdownMenuRadioItem,
 } from '@astryxdesign/core/DropdownMenu';
 import { LiveSessionBoard } from './SessionBoard';
-import { boardStore, SessionBoardFeed, type BoardOwner } from './useSessionBoard';
-import type { SessionCard } from '../domain/session-board';
+import { boardStore, SessionBoardFeed, useOwnerStates, type BoardOwner } from './useSessionBoard';
+import { boardCards, type SessionCard } from '../domain/session-board';
 import { useWindowItems } from './useWindowItems';
 import {
   applyLanguage,
@@ -222,6 +243,7 @@ const KnowledgePanel = lazyView(() =>
   import('./KnowledgePanel').then((m) => ({ default: m.KnowledgePanel })),
 );
 import type { PageEditorHandle } from './PageEditor';
+import type { VersionTaken } from '../editor/own-undo';
 import { FindScope, type FindScopeHandle } from './FindBar';
 import './layers.css';
 import '@astryxdesign/theme-neutral/fonts.css';
@@ -256,13 +278,13 @@ import { NoteComments, type CommentRequest } from './NoteComments';
 import { noteReviewFeedback } from '../../prompts';
 import { Backlinks } from './Backlinks';
 import { NoteChanges } from './NoteChanges';
-import { NoteConflict } from './NoteConflict';
-import { Rail, type BrainAiState } from './Rail';
+import { NoteConflict, NoteGone } from './NoteConflict';
+import { Rail } from './Rail';
 import { WebPagesLayer, WebPane, type Handed } from './WebPane';
 import { Settings } from './Settings';
 import { SchemaDialog } from './SchemaDialog';
 import { sharedSchemaId } from '../domain/you';
-import { Overview, type OverviewView } from './Overview';
+import { Overview, type OverviewView, type SendTarget } from './Overview';
 import { VaultFiles, type OverviewFile } from './VaultFiles';
 import { YourAiScreen } from './YourAiScreen';
 import { useAgentFolderRevision } from './IroriAgentFolder';
@@ -297,6 +319,8 @@ import { hostEvents } from './host-events';
 const host = window.irori;
 /** The host marks a file changed meanwhile with `CONFLICT:` for code to tell; a person reads the rest. */
 const shownError = (error: unknown) => errorText(error).replace(/^CONFLICT: /, '');
+/** What a file that is no longer at its path answers. */
+const isGone = (error: unknown) => /\bENOENT\b/.test(errorText(error));
 /** How long closing the window waits for the note's save before going on with its draft kept. */
 const closingSaveLimit = 10_000;
 /**
@@ -304,19 +328,18 @@ const closingSaveLimit = 10_000;
  * path in an agent's reply at a whole line; the notice says which.
  */
 type Navigation = SearchTarget & { link?: boolean; pointed?: boolean };
-function navigationNotice(target: Navigation, found: boolean) {
-  if (target.sourceLineOnly && found)
-    return t(`${target.line} 行目に移動しました。`, `Moved to line ${target.line}.`);
+/** A place in a file, or how to work it out from the file as read. */
+type Jump = Navigation | ((doc: Document) => Navigation | undefined);
+function navigationNotice(target: Navigation, shown: SearchShown | undefined) {
+  const { line } = target;
+  if (shown === 'reached') return t(`${line} 行目に移動しました。`, `Moved to line ${line}.`);
   if (target.pointed)
-    return found
-      ? t(`${target.line} 行目を選択しました。`, `Selected line ${target.line}.`)
-      : t(`${target.line} 行目を特定できませんでした。`, `Could not locate line ${target.line}.`);
+    return shown
+      ? t(`${line} 行目を選択しました。`, `Selected line ${line}.`)
+      : t(`${line} 行目を特定できませんでした。`, `Could not locate line ${line}.`);
   const what = t(target.link ? 'リンク' : '一致箇所', target.link ? 'link' : 'matching text');
-  if (found)
-    return t(
-      `${target.line} 行目の${what}を選択しました。`,
-      `Selected the ${what} on line ${target.line}.`,
-    );
+  if (shown)
+    return t(`${line} 行目の${what}を選択しました。`, `Selected the ${what} on line ${line}.`);
   return t(`${what}を特定できませんでした。`, `Could not locate the ${what}.`);
 }
 /** What leaving the workspace on show, closing tabs or moving one out waits on the person for. */
@@ -325,6 +348,22 @@ type Leaving =
   | { kind: 'switch'; tab: WorkspaceTab }
   | { kind: 'close'; tabs: WorkspaceTab[]; scopes: string[]; conversations: string[] }
   | { kind: 'move'; tab: WorkspaceTab; at?: { x: number; y: number } };
+/**
+ * What this device was asked to keep of a note beside its file: a `draft`, or none. Until it
+ * has, or when it refused, it may hold any of `known`; what else it holds is another window's.
+ */
+type KeptDraft = {
+  draft: NoteDraft | undefined;
+  known: NoteDraft[];
+  done: Promise<unknown>;
+  state: 'asked' | 'stored' | 'refused';
+};
+const keptAs = (draft?: NoteDraft): KeptDraft => ({
+  draft,
+  known: draft ? [draft] : [],
+  done: Promise.resolve(),
+  state: 'stored',
+});
 /** A run in progress: its space, and its conversation once the host has placed it. */
 type LiveRun = { scopeId: string; conversationId?: string; workspaceId?: string };
 /** The AI chosen for each brain; a brain not chosen yet starts with the last choice. */
@@ -358,6 +397,8 @@ function savedAgentChoice(): AgentChoice {
  */
 const yourFirst = 'you';
 const yourColumnLimit = 4;
+/** The vault agents' list, which stands in irori mode where that first column does. */
+const vaultAgentsPane = 'vault-agents';
 /** The session board's width beside the agents' columns, and the least it takes (ADR 069). */
 const boardWidth = 212;
 const boardMinimum = 176;
@@ -367,7 +408,7 @@ const agentMinimum = 280;
 const webMinimum = 320;
 /** Where a column stands (ADR 102): irori mode's first is placed as a vault's first is. */
 const placeKey = (columnId: string): ColumnKey =>
-  columnId === yourFirst ? 'main' : columnId.replace(/^you-/, '');
+  columnId === yourFirst || columnId === vaultAgentsPane ? 'main' : columnId.replace(/^you-/, '');
 const isYourColumn = (columnId: string) =>
   columnId === yourFirst || columnId.startsWith(`${yourFirst}-`);
 /** A column's number: 1 for the first, the dock's or irori mode's. */
@@ -750,7 +791,7 @@ function App() {
     [connecting, setConnecting] = useState(false);
   // Every Schema from the settings, open on the owner they chose: the shared one,
   // the irori agent's or a vault's (ADR 027).
-  const [schemaOpen, setSchemaOpen] = useState<{ owner: string }>();
+  const [schemaOpen, setSchemaOpen] = useState<{ owner: string; leave: () => void }>();
   const [connectionTarget, setConnectionTarget] = useState<CloudRoot>();
   // The brain panel shows its files or, in place of them, its changes.
   const [brainMode, setBrainMode] = useState<BrainMode>('files');
@@ -803,7 +844,8 @@ function App() {
   const fileTargets = useRef(0);
   const [trashOpen, setTrashOpen] = useState(false);
   const [searchTarget, setSearchTarget] = useState<Navigation>();
-  const [searchNotice, setSearchNotice] = useState('');
+  // The status line saying which passage a search or a link selected, while it still does.
+  const jumpNotice = useRef('');
   const [changesOpen, setChangesOpen] = useState(false);
   // One file's opening snapshot survives that file's automatic saves.
   const openingText = useRef('');
@@ -857,11 +899,19 @@ function App() {
     [active, setActive] = useState<Space>(),
     [doc, setDoc] = useState<Document>(),
     [buffer, setBuffer] = useState('');
+  // The vaults as last read, for a workspace opened right after a vault was added: the
+  // render that asked for it was made before the vault was listed.
+  const spacesNow = useRef(spaces);
+  spacesNow.current = spaces;
   // The host's file changes, counted per vault: a change in one leaves the others' views as they are.
   const [revisions, setRevisions] = useState(noRevisions),
     [editorKey, setEditorKey] = useState(0),
     [mode, setMode] = useState<'rich' | 'source' | 'table' | 'preview'>('rich'),
-    [external, setExternal] = useState<Document>();
+    [external, setExternal] = useState<Document>(),
+    // The version a restored draft was written on, while it stands over another one.
+    [writtenOn, setWrittenOn] = useState<string>(),
+    // Counts the versions of notes shown: one from outside comes into the editor that is there.
+    [versions, setVersions] = useState(0);
   // Each vault's stage columns and their tabs (ADR 052). The focused column's file on
   // show is `doc`; the other columns show theirs as read.
   const [stages, setStages] = useState<Record<string, StageSet>>({});
@@ -1085,7 +1135,7 @@ function App() {
   // again whenever a note is loaded so an edited declaration takes effect.
   const propertiesRead = useResource(() => host.pageProperties(doc!.scopeId), [doc?.scopeId], {
     enabled: !!doc && !doc.cloud,
-    refresh: editorKey,
+    refresh: versions,
   });
   // The brain's top level, shared by its three sections and the vault agent's Schema line.
   const rootsRead = useResource(() => host.entries(active!.scopeId, ''), [active?.scopeId], {
@@ -1190,11 +1240,8 @@ function App() {
       setReload((value) => value + 1);
     shownLevel.current = level;
   }, [level]);
-  // The Overview changed or resumed an owner's queues; the columns showing them read them again.
-  const [queueSignal, setQueueSignal] = useState<DockShared['queueSignal']>({
-    n: 0,
-    resume: false,
-  });
+  // The Overview changed an owner's queues; the columns showing them read them again.
+  const [queueSignal, setQueueSignal] = useState<DockShared['queueSignal']>({ n: 0 });
   // Conversations on show in a column: their queues are the column's to send.
   const displayed = useRef(new Map<string, number>());
   function display(conversationId: string) {
@@ -1206,7 +1253,7 @@ function App() {
       else all.delete(conversationId);
     };
   }
-  // Conversations (or spaces) whose next queued instruction is being sent, so it is sent once.
+  // Conversations whose next queued instruction is being sent, so it is sent once.
   const draining = useRef(new Set<string>());
   const [add, setAdd] = useState(false),
     [noteName, setNoteName] = useState(''),
@@ -1283,9 +1330,7 @@ function App() {
   // A run waits for the person while a permission or question is open. Each open
   // request names its run and scopes: a sub-agent's request also holds its brain.
   const openRequests = useRef(new Map<string, { runId: string; scopes: string[] }>());
-  const [openRequestCount, setOpenRequestCount] = useState(0);
   function showWaiting() {
-    setOpenRequestCount(openRequests.current.size);
     const scopes = new Set([...openRequests.current.values()].flatMap((request) => request.scopes));
     setWaitingScopes((all) =>
       all.length === scopes.size && all.every((scopeId) => scopes.has(scopeId)) ? all : [...scopes],
@@ -1377,6 +1422,16 @@ function App() {
       ],
     }));
   }
+  /** Two columns exchange the words and files not sent yet, as one takes the other's place. */
+  function swapComposers(first: DraftKey, beside: DraftKey, root?: string) {
+    void swapDrafts(first, beside, root).catch(report);
+    swapAttachments(JSON.stringify(first), JSON.stringify(beside));
+  }
+  /** The same for the irori agent's first column and the one that takes its place. */
+  function swapIroriDrafts(columnId: string) {
+    if (you && workspace)
+      swapComposers(iroriDraft(you.id, workspace.id), iroriDraft(you.id, workspace.id, columnId));
+  }
   /**
    * Closes a column; its conversation's run goes on, and comes back as a tab. The
    * first closes alone too, as a vault's does: the one beside it takes its place
@@ -1399,6 +1454,7 @@ function App() {
         moved ? { ...rest, [yourKey]: moved } : rest,
       );
       setTabs(({ [from]: moved, ...rest }) => ({ ...rest, [yourKey]: moved ?? [] }));
+      swapIroriDrafts(next.id);
     }
     setColumnStatus(({ [next.id]: moved, [yourFirst]: _, ...rest }) =>
       moved ? { ...rest, [yourFirst]: moved } : rest,
@@ -1486,7 +1542,8 @@ function App() {
     const missing: Tab[] = [];
     for (const { id, agent, activeRunId } of rows) {
       if (activeRunId) addRun(activeRunId, scopeId, id, workspaceId);
-      if (!open.has(id)) missing.push({ id, agent });
+      // One the person closed on the board stays closed while its run is stopping.
+      if (!open.has(id) && !board.closed(id)) missing.push({ id, agent });
     }
     if (missing.length)
       setTabs((all) => ({ ...all, [key]: [...openTabs(all, shown, key), ...missing] }));
@@ -1551,27 +1608,35 @@ function App() {
   const personLineCount = authorship?.lines.filter(Boolean).length ?? 0;
   const editor = useRef<PageEditorHandle>(null);
   const findInFile = useRef<FindScopeHandle>(null);
-  const current = useRef({ doc, buffer, external });
-  current.current = { doc, buffer, external };
+  const current = useRef({ doc, buffer, external, writtenOn });
+  current.current = { doc, buffer, external, writtenOn };
   const saving = useRef<Promise<boolean> | undefined>(undefined);
   // The save state shows a save in progress, which `saving` alone does not render.
   const [saveRunning, setSaveRunning] = useState(false);
   const organizing = useRef(false);
+  // Entries are changing places: the open note may be on its way to another name.
+  const moving = useRef(false);
+  /** The last change to the vault's files, for the next one to wait for. */
+  const organized = useRef<Promise<unknown>>(Promise.resolve());
+  // The changes not over yet, and how many of them the status bar says are waiting.
+  const changes = useRef(0);
+  const [changesWaiting, setChangesWaiting] = useState(0);
   const reconciliation = useRef(0);
   // Counts the person's choices of what the stage shows: a read that finishes after a
   // newer choice is dropped rather than shown over it.
   const opening = useRef(0);
   const dirty = !!doc && buffer !== doc.text;
   const report = useCallback((e: unknown) => setError(shownError(e)), []);
-  // The error a save or a read of the open note, or an open that failed, showed goes with
-  // the note: the same operation succeeding, or another note on show, takes it away.
-  // Other errors stay until closed.
-  const noteError = useRef<{ text: string; from: 'save' | 'read' | 'open' }>(undefined);
-  function reportNote(e: unknown, from: 'save' | 'read' | 'open') {
+  // The error a save, a draft or a read of the open note, or an open that failed, showed
+  // goes with the note: the same operation succeeding, or another note on show, takes it
+  // away. Other errors stay until closed.
+  type NoteError = 'save' | 'draft' | 'read' | 'open';
+  const noteError = useRef<{ text: string; from: NoteError }>(undefined);
+  function reportNote(e: unknown, from: NoteError) {
     noteError.current = { text: shownError(e), from };
     report(e);
   }
-  function clearNoteError(from?: 'save' | 'read') {
+  function clearNoteError(from?: NoteError) {
     const shown = noteError.current;
     if (!shown || (from && shown.from !== from)) return;
     noteError.current = undefined;
@@ -1617,7 +1682,7 @@ function App() {
   function openDaily() {
     if (!active || lacksLayer(active, 'Knowledge_Base')) return;
     const scopeId = active.scopeId;
-    void save()
+    void saveFirst()
       .then(async (saved) => {
         if (!saved) return;
         show(await host.dailyNote(scopeId));
@@ -1629,26 +1694,25 @@ function App() {
     const from = current.current.doc;
     const space = spaces.find((item) => item.scopeId === from?.scopeId);
     if (!from || !space) return;
-    setSearchNotice('');
     try {
       const target = await host.resolveLink(space.scopeId, from.path, href);
       if (target.kind === 'external') await host.openUrl(target.url);
       else if (target.kind === 'file')
         await open(space, fileEntry(target.path, classify(space, target.path), target.note));
-      // The note stays open, so the answer belongs beside it rather than in the
-      // status line the window shows only when nothing is open.
+      // The note stays open; the answer is the status bar's, in view wherever the
+      // page is scrolled, until the next save or note.
       else if (target.kind === 'missing')
-        setSearchNotice(
+        setStatus(
           t(
             `リンク先のファイルがまだありません: ${target.path}`,
             `The linked file doesn’t exist yet: ${target.path}`,
           ),
         );
       else if (target.kind === 'anchor')
-        setSearchNotice(
+        setStatus(
           t('このノート内の見出しへのリンクです。', 'This links to a heading in this note.'),
         );
-      else setSearchNotice(target.reason);
+      else setStatus(target.reason);
     } catch (error) {
       report(error);
     }
@@ -1656,47 +1720,176 @@ function App() {
   /** Start a fresh review when a document is opened, even when revisiting its path. */
   function load(next: Document, navigation?: Navigation, column?: string) {
     openingText.current = next.text;
+    kept.current = keptAs(next.draft);
     setChangesOpen(false);
-    displayDocument(next, navigation, column);
-  }
-  /** Refreshing the open file on a disk change keeps its original review baseline. */
-  function displayDocument(next: Document, navigation?: Navigation, column?: string) {
-    reconciliation.current++;
-    clearNoteError();
-    current.current = { doc: next, buffer: next.text, external: undefined };
+    remakeEditor();
+    // Words whose file is gone are what there is to show of the note, with what they ask.
+    const left = next.hash ? undefined : next.draft;
+    const draft = left ? left.earlier : unsavedDraft(next.draft, next.text);
+    showVersion({ ...next, draft }, left?.text, left?.baseHash);
     setSearchTarget(navigation);
-    setSearchNotice('');
-    setDoc(next);
-    setBuffer(next.text);
-    setExternal(undefined);
-    setMode(
-      /\.csv$/i.test(next.path) && !navigation
-        ? 'table'
-        : htmlPreviewPattern.test(next.path) && !navigation
-          ? 'preview'
-          : /\.md$/i.test(next.path)
-            ? 'rich'
-            : 'source',
-    );
-    setEditorKey((k) => k + 1);
+    setMode(modeOf(next.path, !!navigation));
+    placeOnStage(next, column);
+  }
+  /** How a file comes on show: as its text when there is a place in it to go to. */
+  const modeOf = (path: string, navigation = false) =>
+    /\.csv$/i.test(path) && !navigation
+      ? 'table'
+      : htmlPreviewPattern.test(path) && !navigation
+        ? 'preview'
+        : /\.md$/i.test(path)
+          ? 'rich'
+          : 'source';
+  function placeOnStage({ scopeId, path }: SourceRef, column?: string) {
     setStages((all) => ({
       ...all,
-      [next.scopeId]: place(all[next.scopeId] ?? firstStage, next.path, column),
+      [scopeId]: place(all[scopeId] ?? firstStage, path, column),
     }));
+  }
+  /** The next render draws the editor anew; the one on show answers for its note no more. */
+  function remakeEditor() {
+    editor.current = null;
+    setEditorKey((k) => k + 1);
+  }
+  /**
+   * Shows a version of the open note, which keeps its original review baseline: with the
+   * version's own words, or with a draft's written on another one (`base`), which leaves
+   * the two to be settled as any conflict. The editor on show takes the words where it
+   * is, so the person writes on from the same place; one they chose `instead` of their own
+   * words ends the undo history.
+   */
+  function showVersion(version: Document, words = version.text, base?: string, how?: VersionTaken) {
+    if (editor.current && !editor.current.take(words, how)) {
+      const writing = document.activeElement?.closest('.document-scroll');
+      remakeEditor();
+      if (writing) void focusNote();
+    }
+    const conflict = base === undefined ? undefined : version;
+    reconciliation.current++;
+    clearNoteError();
+    current.current = { doc: version, buffer: words, external: conflict, writtenOn: base };
+    setSearchTarget(undefined);
+    setDoc(version);
+    setBuffer(words);
+    setExternal(conflict);
+    setWrittenOn(base);
+    setVersions((count) => count + 1);
     // The stage's save state shows what this document is; the status bar stays quiet.
     setStatus('');
   }
-  /** Leaves the editor empty: the focused column shows the vault's home. */
+  // What was last asked for the note on show.
+  const kept = useRef<KeptDraft>(keptAs());
+  /** Asks the host to keep `draft`; it holds `words` until it has, and after a refusal. */
+  function keep<T>(
+    draft: NoteDraft | undefined,
+    words: NoteDraft | undefined,
+    send: (known: NoteDraft[]) => Promise<T>,
+  ) {
+    const { state, known: before, draft: refused } = kept.current;
+    const known = state === 'refused' ? before.filter((it) => it !== refused) : before;
+    const done = send(known);
+    const asked: KeptDraft = { ...keptAs(draft), done, state: 'asked' };
+    asked.known = words ? [...known, words] : known;
+    kept.current = asked;
+    done.then(
+      () => Object.assign(asked, keptAs(draft), { done }),
+      () => {
+        // It may hold the words all the same, in place of what was asked for since.
+        const last = kept.current;
+        last.state = 'refused';
+        if (words && last !== asked) last.known.push(words);
+      },
+    );
+    return done;
+  }
+  /** Stores on this device what the note's file does not hold: `words`, over the drafts that wait. */
+  function storeDraft(words = current.current.buffer): Promise<unknown> {
+    const { doc, writtenOn } = current.current;
+    if (!doc) return Promise.resolve();
+    const draft = keptDraft(doc, words, writtenOn);
+    // What could not be stored is asked for again with the next change.
+    if (kept.current.state !== 'refused' && sameDraft(draft, kept.current.draft))
+      return kept.current.done;
+    const hash = words === doc.text ? doc.hash : (writtenOn ?? doc.hash);
+    return keep(draft, draft, (known) =>
+      host.draft({ ...doc, text: words, hash }, doc.draft, known),
+    );
+  }
+  /** Stores them as above; says so and is false when this device refuses. */
+  async function keepDraft(words?: string) {
+    try {
+      await storeDraft(words);
+      clearNoteError('draft');
+      return true;
+    } catch (error) {
+      const why = shownError(error);
+      reportNote(
+        t(`下書きを保存できませんでした。${why}`, `Could not save the draft. ${why}`),
+        'draft',
+      );
+      return false;
+    }
+  }
+  /**
+   * The disk version replaces the edit, which waits as a draft on the version it was
+   * written on until the person restores or discards it.
+   */
+  function chooseDisk(disk: Document) {
+    const { doc, buffer, writtenOn } = current.current;
+    if (!doc) return;
+    const edit = keptDraft(doc, editor.current?.getText() ?? buffer, writtenOn);
+    const waiting = unsavedDraft(edit, disk.text);
+    showVersion({ ...disk, draft: waiting }, disk.text, undefined, 'instead');
+    backToText();
+    void keepDraft();
+    // The file may have changed again since that version was read.
+    void reconcile();
+  }
+  /** Puts the last draft that waits back in the editor; over another version than its own it is a conflict. */
+  async function restoreDraft() {
+    const chosen = opening.current;
+    const typed = editor.current?.getText() ?? current.current.buffer;
+    // What was typed meanwhile is in the file before the draft stands over it.
+    if (typed !== current.current.doc?.text && !(await saveFirst())) return;
+    const { doc, external } = current.current;
+    if (!doc?.draft || external || chosen !== opening.current) return;
+    const { text, baseHash, earlier } = doc.draft;
+    showVersion({ ...doc, draft: earlier }, text, baseHash === doc.hash ? undefined : baseHash);
+    if (mode === 'table' || mode === 'preview') setMode('source');
+    else backToText();
+    void reconcile();
+  }
+  function discardDraft() {
+    const { doc } = current.current;
+    if (!doc?.draft) return;
+    const next = { ...doc, draft: doc.draft.earlier };
+    current.current = { ...current.current, doc: next };
+    setDoc(next);
+    if (!next.draft) backToText();
+    void keepDraft(editor.current?.getText());
+  }
+  /**
+   * The bar over the note goes away once it is answered: the text takes the focus the
+   * bar had, and the line at its cursor stays where it is on the screen.
+   */
+  function backToText() {
+    const held = document.activeElement;
+    if (!held || held === document.body || held.closest('.conflict, .draft-hint'))
+      editor.current?.focus();
+  }
+  /** Leaves the editor empty: the focused column shows the vault's home, with nothing said yet. */
   function unload() {
     reconciliation.current++;
     opening.current++;
     clearNoteError();
+    setStatus('');
     openingText.current = '';
     setChangesOpen(false);
-    current.current = { doc: undefined, buffer: '', external: undefined };
+    current.current = { doc: undefined, buffer: '', external: undefined, writtenOn: undefined };
     setDoc(undefined);
     setBuffer('');
     setExternal(undefined);
+    setWrittenOn(undefined);
   }
   /** An explicit destination in the tree also opens a folded page. */
   function showPage(next: typeof view) {
@@ -1707,11 +1900,29 @@ function App() {
   function show(next: Document, navigation?: Navigation, column?: string) {
     opening.current++;
     load(next, navigation, column);
+    showNote();
+  }
+  /** Brings the note the editor holds on show, from any other page, with what it asks. */
+  function showNote() {
     goToLevel('brain');
     showPage('note');
   }
+  /** Goes to a place in that note: in the words the editor has, saved or not. */
+  function jumpInNote(place: Jump) {
+    const { doc, buffer, external } = current.current;
+    if (!doc) return;
+    const text = editor.current?.getText() ?? buffer;
+    // The place was read in the file, whose lines another program may have moved since.
+    const file = external?.hash ? external.text : text;
+    const target = typeof place === 'function' ? place({ ...doc, text: file }) : place;
+    setBuffer(text);
+    setMode(modeOf(doc.path, !!target));
+    remakeEditor();
+    setSearchTarget(target && { ...target, line: lineIn(text, file, target.line) });
+  }
   async function refreshSpaces() {
     const list = await host.spaces();
+    spacesNow.current = list;
     setSpaces(list);
     // The brain on show keeps its place but takes its newest declaration.
     setActive((a) => (a && list.find((space) => space.scopeId === a.scopeId)) ?? a ?? list[0]);
@@ -1728,7 +1939,7 @@ function App() {
         await host.saveWorkspace(latest.name, [...latest.scopeIds, space.scopeId], latest.id),
       );
     // An unsaved note keeps the stage; the new vault waits in the rail.
-    if (!(await save())) return;
+    if (!(await saveFirst())) return;
     setActive(space);
     setDoc(undefined);
     setBuffer('');
@@ -1737,6 +1948,7 @@ function App() {
   async function vaultRemoved(removed: string, notice: string) {
     const [list, profiles] = await Promise.all([host.spaces(), host.workspaces()]);
     const next = profiles.find((profile) => profile.id === workspace?.id);
+    spacesNow.current = list;
     setSpaces(list);
     if (next) setWorkspace(next);
     renewTabs(profiles);
@@ -1765,7 +1977,101 @@ function App() {
     // A restore may have cloned the irori agent's folder or written its files.
     setYouRevision((value) => value + 1);
   }
-  async function reconcile() {
+  // The field in the note where an IME's text stands open.
+  const composed = useRef<Element>(undefined);
+  useEffect(() => {
+    const track = (event: CompositionEvent) => {
+      const field = event.target as Element;
+      composed.current =
+        event.type === 'compositionstart' && field.closest('.document-scroll') ? field : undefined;
+    };
+    window.addEventListener('compositionstart', track, true);
+    window.addEventListener('compositionend', track, true);
+    return () => {
+      window.removeEventListener('compositionstart', track, true);
+      window.removeEventListener('compositionend', track, true);
+    };
+  }, []);
+  const composing = () => !!composed.current?.contains(document.activeElement);
+  /**
+   * The words in the editor go on over the version `found` of their file: at once when they
+   * were written on it, else as a conflict. True when they go on.
+   */
+  function goOn(found: Document) {
+    const { doc, buffer, external, writtenOn } = current.current;
+    if (!doc) return false;
+    const words = editor.current?.getText() ?? buffer;
+    if (found.hash && found.hash === (writtenOn ?? doc.hash)) {
+      if (external) showVersion({ ...found, draft: doc.draft }, words);
+      return true;
+    }
+    current.current = { ...current.current, buffer: words, external: found };
+    setBuffer(words);
+    setExternal(found);
+    return false;
+  }
+  const isOnShow = ({ scopeId, path, hash }: Document) => {
+    const { doc } = current.current;
+    return doc?.scopeId === scopeId && doc.path === path && doc.hash === hash;
+  };
+  const seeking = useRef<Promise<boolean>>(undefined);
+  /**
+   * Finds where the note on show goes once no file is at its path, which `cause` said: on
+   * over the file where it moved to. When it was deleted, or that cannot be told, unsaved
+   * words go nowhere until the person answers. True when the note goes on.
+   */
+  function seekNote(cause: unknown) {
+    seeking.current ??= sought(cause).finally(() => (seeking.current = undefined));
+    return seeking.current;
+  }
+  async function sought(cause: unknown) {
+    const { doc, external, writtenOn } = current.current;
+    if (!doc) return false;
+    // Another program may be replacing the file just now, or irori moving it.
+    do await new Promise((done) => setTimeout(done, 300));
+    while (organizing.current);
+    const version = external?.hash || doc.hash || writtenOn || '';
+    const found = await host.findNote(doc.scopeId, doc.path, version).catch(() => undefined);
+    if (!isOnShow(doc)) return !current.current.external;
+    if (found?.hash && found.path === doc.path) {
+      // It is back; what it holds now is taken in as any version, which may look for it again.
+      seeking.current = undefined;
+      await reconcile();
+      return !current.current.external;
+    }
+    const unsaved =
+      !!current.current.external ||
+      (editor.current?.getText() ?? current.current.buffer) !== doc.text;
+    if (!found || (!found.hash && !unsaved)) {
+      reportNote(cause, unsaved ? 'save' : 'read');
+      return false;
+    }
+    if (found.path !== doc.path)
+      await entryChanged({
+        scopeId: doc.scopeId,
+        action: 'move',
+        from: doc.path,
+        to: found.path,
+      });
+    else if (found.hash === current.current.external?.hash) return false;
+    clearNoteError();
+    return goOn(found);
+  }
+  /**
+   * Gives up the words of a note whose file is gone; the note closes, or a draft that waited
+   * beside them is asked about next.
+   */
+  async function giveUp(gone: Document) {
+    const { doc } = current.current;
+    if (!doc) return;
+    const next = doc.draft;
+    showVersion({ ...gone, draft: next?.earlier }, next?.text ?? '', next?.baseHash, 'instead');
+    if (!(await keepDraft()) || next) return;
+    await entryChanged({ scopeId: gone.scopeId, action: 'delete', from: gone.path });
+    setStatus('');
+  }
+  /** Takes in the version of the note on show that is on disk; `seen` is the one the last read found. */
+  async function reconcile(seen?: string): Promise<false | undefined> {
     const generation = ++reconciliation.current;
     if (organizing.current) return;
     if (saving.current) await saving.current;
@@ -1773,38 +2079,50 @@ function App() {
     const now = current.current;
     if (!now.doc) return;
     try {
+      const { state } = kept.current;
+      const asked = state === 'stored' && kept.current;
       const disk = await host.read(now.doc.scopeId, now.doc.path);
-      if (
-        generation !== reconciliation.current ||
-        organizing.current ||
-        current.current.doc?.hash !== now.doc.hash ||
-        current.current.doc?.path !== now.doc.path ||
-        current.current.doc?.scopeId !== now.doc.scopeId
-      )
+      // A save begun meanwhile may be what this read found.
+      if (saving.current && generation === reconciliation.current) return reconcile();
+      const { doc, buffer, external } = current.current;
+      if (generation !== reconciliation.current || organizing.current || !doc || !isOnShow(now.doc))
         return;
       clearNoteError('read');
-      if (disk.hash !== (now.external ?? now.doc).hash) {
-        const latest = editor.current?.getText() ?? current.current.buffer;
-        if (now.external || latest !== now.doc.text) {
-          setBuffer(latest);
-          setExternal(disk);
-        } else displayDocument(disk);
+      const seenAs = external ?? doc;
+      if (disk.hash !== seenAs.hash || !disk.readOnly !== !seenAs.readOnly) {
+        // An empty file is most likely one being written, and a change around the text an
+        // IME holds open would break it off: the version is read again a moment later.
+        if ((!disk.text && disk.hash !== seen) || composing()) {
+          let open: boolean;
+          do {
+            open = composing();
+            await new Promise((done) => setTimeout(done, disk.text ? 50 : 300));
+          } while (open);
+          return generation === reconciliation.current ? reconcile(disk.hash) : undefined;
+        }
+        const latest = editor.current?.getText() ?? buffer;
+        if (external || latest !== doc.text) goOn(disk);
+        else {
+          // What was stored and is no longer was settled in another window.
+          const settled = asked === kept.current && !disk.readOnly;
+          // A note that could not be written may have come without the drafts it has.
+          const stored = doc.readOnly ? disk.draft : stillStored(doc.draft, disk.draft);
+          const waiting = settled ? stored : doc.draft;
+          showVersion({ ...disk, draft: unsavedDraft(waiting, disk.text) });
+        }
       }
     } catch (e) {
-      if (
-        !organizing.current &&
-        generation === reconciliation.current &&
-        current.current.doc?.hash === now.doc.hash &&
-        current.current.doc?.scopeId === now.doc.scopeId &&
-        current.current.doc?.path === now.doc.path
-      ) {
-        reportNote(e, 'read');
+      if (!organizing.current && generation === reconciliation.current && isOnShow(now.doc)) {
+        if (isGone(e)) await seekNote(e);
+        else reportNote(e, 'read');
         return false;
       }
     }
   }
   const sendNextQueuedNow = useRef(sendNextQueued);
   sendNextQueuedNow.current = sendNextQueued;
+  const reconcileNow = useRef(reconcile);
+  reconcileNow.current = reconcile;
   useEffect(() => {
     void refreshSpaces()
       .then(async () => setArriving(await host.movedTab()))
@@ -1814,7 +2132,7 @@ function App() {
     return hostEvents.onEvent((event) => {
       if (event.type === 'files') {
         bump(event.scopeId);
-        if (event.scopeId === current.current.doc?.scopeId) void reconcile();
+        if (event.scopeId === current.current.doc?.scopeId) void reconcileNow.current();
       } else if (event.type === 'windows') {
         void host.otherWindows().then(setOtherTabs).catch(report);
       } else if (event.type === 'tabOver') {
@@ -1864,7 +2182,7 @@ function App() {
         // end reads its own vault's, as the irori agent's end follows (`runEndScope`).
         // File events stay with their own vault.
         bump(runEndScope(incoming));
-        void reconcile();
+        void reconcileNow.current();
         // A run's end sends the next queued instruction of its own conversation; a
         // conversation on show in a column sends its own.
         if (
@@ -1873,25 +2191,24 @@ function App() {
           incoming.outcome === 'completed' &&
           !displayed.current.has(incoming.conversationId)
         )
-          void sendNextQueuedNow.current(incoming.scopeId, incoming.conversationId);
+          void sendNextQueuedNow.current(incoming.scopeId, incoming.conversationId, true);
       }
     });
   }, []);
+  // The edit stays on this device until it is saved; an edit undone to the saved text
+  // takes back the draft it left.
   useEffect(() => {
-    if (!doc || !dirty) return;
-    const timer = setTimeout(() => void host.draft({ ...doc, text: buffer }).catch(report), 250);
+    const timer = setTimeout(() => void keepDraft(), 250);
     return () => clearTimeout(timer);
-  }, [doc, buffer, dirty]);
+  }, [doc, buffer]);
   // The latest render's save, for the window's close below.
   const saveNow = useRef(save);
   saveNow.current = save;
   useEffect(() => {
     window.iroriFlushDraft = async () => {
       await flushDrafts();
-      const c = current.current;
       // The editor's text is read through `getText()`, which hands over what was just typed.
-      const latest = editor.current?.getText() ?? c.buffer;
-      if (c.doc && latest !== c.doc.text) await host.draft({ ...c.doc, text: latest });
+      await storeDraft(editor.current?.getText());
       // Closing the window or quitting saves the note, as opening another one does; the
       // draft above keeps the text on this device when the save cannot be made (a
       // conflict, a folder that refuses it) or does not finish in time.
@@ -1912,105 +2229,154 @@ function App() {
     setCloudNoteTarget(undefined);
   }
   /**
-   * A note just created takes what is typed next, at its end. Its editor is drawn after
-   * the dialog closes, and may be drawn again when irori reads the new file back, while
-   * the closed dialog gives the focus back to the button that opened it: until the person
-   * types or points somewhere, or for a few seconds, the editor of that note takes the
-   * focus back whenever it is left on the page or on a button (#889).
+   * The text of the note on show, once it is `opened`, takes what is typed next: where its
+   * cursor was left, or at its start, as soon as it is drawn, unless the person does
+   * something else meanwhile. A note just `created` takes it at its end, and again for a
+   * few seconds: the closed dialog may give the focus back late to the button that opened
+   * it (#889).
    */
-  function focusCreated(created: Document) {
-    const until = performance.now() + 4000;
-    const note = JSON.stringify([created.scopeId, created.path]);
+  async function focusNote(opened?: Promise<unknown>, created = false) {
     let acted = false;
-    const act = () => {
-      acted = true;
+    const act = (event: Event) => {
+      // Letters typed before the text is there go nowhere; the text is wanted all the same.
+      const letter =
+        event instanceof KeyboardEvent &&
+        /^(.|Shift|Process)$/.test(event.key) &&
+        !(event.ctrlKey || event.metaKey || event.altKey);
+      acted ||= !letter;
     };
     window.addEventListener('pointerdown', act, true);
     window.addEventListener('keydown', act, true);
-    const step = () => {
-      const now = current.current.doc;
-      if (
-        acted ||
-        now?.scopeId !== created.scopeId ||
-        now.path !== created.path ||
-        performance.now() > until
-      ) {
-        window.removeEventListener('pointerdown', act, true);
-        window.removeEventListener('keydown', act, true);
-        return;
+    try {
+      if ((await opened) === false) return;
+      const note = current.current.doc;
+      const until = performance.now() + 4000;
+      while (!acted && note && !note.readOnly && performance.now() < until) {
+        const { doc } = current.current;
+        if (doc?.scopeId !== note.scopeId || doc.path !== note.path) return;
+        if (editor.current?.focus(created) && !created) return;
+        await new Promise(requestAnimationFrame);
       }
-      // Only the editor drawn for this note: the one it replaces may still be on show.
-      const field = [
-        ...document.querySelectorAll<HTMLElement>(
-          '#editor-main .document-scroll :is(.ProseMirror, .cm-content)[contenteditable="true"]',
-        ),
-      ].find((element) => element.closest<HTMLElement>('.document-scroll')?.dataset.note === note);
-      // The focus is taken back from the page itself or a button, not from a field.
-      const away = document.activeElement;
-      if (field && (!away || away === document.body || away instanceof HTMLButtonElement)) {
-        field.focus({ preventScroll: true });
-        const selection = getSelection();
-        selection?.selectAllChildren(field);
-        selection?.collapseToEnd();
-      }
-      requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
+    } finally {
+      window.removeEventListener('pointerdown', act, true);
+      window.removeEventListener('keydown', act, true);
+    }
   }
-  async function save(reviewed?: Document): Promise<boolean> {
+  /**
+   * Saves the open note before what the person asked for goes on. One that cannot be saved
+   * keeps its place and comes on show, with why and with what it asks.
+   */
+  async function saveFirst() {
+    const saved = await saveOpen();
+    if (!saved) showNote();
+    return saved;
+  }
+  /**
+   * Saves the open note, and says so again each time it cannot: why its save or draft
+   * failed, or that it was not saved, as in a conflict.
+   */
+  async function saveOpen() {
+    let saved: boolean;
+    let sent: string | undefined;
+    // What is typed while a save runs is saved too: the text may go with the note. A save
+    // that leaves the same words unsaved has nothing more to write.
+    do {
+      sent = editor.current?.getText();
+      saved = await save();
+    } while (saved && unsaved() && editor.current?.getText() !== sent);
+    if (saved) return true;
+    const failed = noteError.current;
+    if (failed?.from === 'save' || failed?.from === 'draft') reportNote(failed.text, failed.from);
+    else reportNote(noteNotSaved(), 'save');
+    return false;
+  }
+  /** Whether the editor has words that no save has written. */
+  function unsaved() {
+    const { doc } = current.current;
+    return !!doc && !doc.readOnly && !!editor.current && editor.current.getText() !== doc.text;
+  }
+  /** `reviewed` is the version to write over; once the file was `found`, its absence is an error. */
+  async function save(reviewed?: Document, found = false): Promise<boolean> {
     if (saving.current) {
       if (reviewed) return false;
-      if (!(await saving.current)) return false;
+      // One that found no file goes on where the note does.
+      if (!(await saving.current) && !(await seeking.current)) return false;
       return save();
     }
     const now = current.current;
-    if (!now.doc || now.doc.readOnly) return true;
+    if (!now.doc) return true;
+    const waiting = now.doc.draft;
+    // A draft that waits must be on this device before another note takes its place.
+    if (now.doc.readOnly) return !waiting || keepDraft();
     // Only the explicit merge action supplies the version the person reviewed.
     // Autosave, navigation and window close stay blocked until the write succeeds.
     if (now.external !== reviewed || reviewed?.readOnly) return false;
     const base = reviewed ?? now.doc;
     let text = editor.current?.getText() ?? now.buffer;
-    if (!reviewed && text === base.text) return true;
+    if (!reviewed && text === base.text) {
+      // An edit undone just before leaves no draft; those that wait are kept as above.
+      const stored = keepDraft(text);
+      return !waiting || stored;
+    }
     // A knowledge page names the person as its last change (ADR 015).
     if (text !== base.text) text = editor.current?.stamp?.() ?? text;
+    const words = keptDraft({ ...base, draft: waiting }, text);
+    let gone: unknown;
     const operation = (async () => {
       try {
-        const saved = await host.save({ ...base, text });
+        const saved = await keep(waiting, words, (known) =>
+          host.save({ ...base, text }, waiting, known),
+        );
         if (
           current.current.doc?.scopeId === saved.scopeId &&
           current.current.doc?.path === saved.path
         ) {
           const latest = editor.current?.getText() ?? current.current.buffer;
-          current.current = { doc: saved, buffer: latest, external: undefined };
-          if (reviewed) setExternal(undefined);
-          setDoc(saved);
+          const next = { ...saved, draft: unsavedDraft(current.current.doc.draft, saved.text) };
+          current.current = {
+            doc: next,
+            buffer: latest,
+            external: undefined,
+            writtenOn: undefined,
+          };
+          if (reviewed) backToText();
+          setExternal(undefined);
+          setWrittenOn(undefined);
+          setDoc(next);
           setBuffer(latest);
           setStatus('');
           clearNoteError('save');
         }
         return true;
       } catch (e) {
+        // What was typed since that save began goes over its words again.
+        void keepDraft(editor.current?.getText());
+        if (isGone(e) && !reviewed && !found) gone = e;
         // A change on disk shows as the conflict bar, which the reread below brings.
-        if (!/^CONFLICT:/.test(errorText(e))) reportNote(e, 'save');
+        else if (!/^CONFLICT:/.test(errorText(e))) reportNote(e, 'save');
         return false;
       }
     })();
     saving.current = operation;
     // A save that takes a moment says so; a quick one does not flicker the state.
     const slow = setTimeout(() => setSaveRunning(true), 300);
-    const success = await operation;
+    let success = await operation;
     saving.current = undefined;
+    if (gone) success = (await seekNote(gone)) && (await save(undefined, true));
     clearTimeout(slow);
     setSaveRunning(false);
-    if (!success) void reconcile();
+    if (!success && !gone) void reconcile();
     return success;
   }
   useEffect(() => {
     if (!dirty || doc?.readOnly || external || gitBusy) return;
-    const timer = setTimeout(() => {
+    // A note on its way to another name is saved once it has it.
+    const timer = setInterval(() => {
+      if (moving.current) return;
+      clearInterval(timer);
       void save();
     }, 1000);
-    return () => clearTimeout(timer);
+    return () => clearInterval(timer);
   }, [dirty, buffer, doc, external, gitBusy]);
   // A connected folder lies outside the vault's watched files, and a sync app
   // changes it at any time, so its document at rest is read again now and then; the
@@ -2095,7 +2461,7 @@ function App() {
       (level === 'brain' || level === 'overview' || level === 'routines')
     ) {
       e.preventDefault();
-      showBoard(!currentWindowItems().sessions);
+      toggleBoard();
     }
     // Ctrl/⌘+Shift+E, A and P fold the vault panel, the agents and the page in a vault.
     if (e.shiftKey && !e.altKey && !e.defaultPrevented && !startup && level === 'brain') {
@@ -2132,19 +2498,45 @@ function App() {
     // it does not hold the window (#878).
     // A note still being read for the vault left behind does not come on show after this.
     opening.current++;
-    if (!(await save())) return false;
+    // The vault on show keeps its note, which comes back on show when it waits for an answer.
+    if (active?.scopeId === space.scopeId) {
+      if (current.current.external) showNote();
+      return !sending && !connecting;
+    }
+    if (!(await saveFirst())) return false;
     // Another brain's vault agent keeps running and its queue keeps going; only a send
     // in flight or a connection being prepared holds the brain on show.
     if (sending || connecting) return false;
-    if (active?.scopeId !== space.scopeId) {
-      setActive(space);
-      activeNow.current = space.scopeId;
-      unload();
-      setStatus('');
-      // The vault's stage comes back as it was left.
-      void reopenStage(space);
-    }
+    setActive(space);
+    activeNow.current = space.scopeId;
+    unload();
+    // The vault's stage comes back as it was left.
+    void reopenStage(space);
     return true;
+  }
+  /**
+   * A vault not shown yet opens with the notes whose files are gone while this device keeps
+   * words of them: no row of its tree leads there. What was opened meanwhile stays on show.
+   */
+  async function stageOfLost(scopeId: string) {
+    const lost = await host.lostNotes(scopeId).catch(() => []);
+    if (!lost.length) return;
+    const add = (stage: StageSet) => {
+      const { on } = focused(stage);
+      return [...lost, ...(on ? [on] : [])].reduce((all, path) => place(all, path), stage);
+    };
+    setStages((all) => ({ ...all, [scopeId]: add(all[scopeId] ?? firstStage) }));
+    return add(firstStage);
+  }
+  /** Reads a file to show it; one that is gone comes with the words this device keeps of it. */
+  async function readFile(scopeId: string, path: string) {
+    try {
+      return await host.read(scopeId, path);
+    } catch (error) {
+      const left = isGone(error) && (await host.findNote(scopeId, path, '').catch(() => undefined));
+      if (left && (left.hash || unsavedDraft(left.draft, ''))) return left;
+      throw error;
+    }
   }
   /**
    * Opens the file on show in a vault's focused stage column again, while nothing
@@ -2152,11 +2544,16 @@ function App() {
    * cannot be read now — its folder not connected yet, its host offline — keeps
    * them and says why, unless `quiet`. False when the file could not be read so.
    */
-  async function reopenStage(space: Space, set = stages[space.scopeId], quiet = false) {
+  async function reopenStage(
+    space: Space,
+    set: StageSet | undefined = stages[space.scopeId],
+    quiet = false,
+  ) {
+    set ??= await stageOfLost(space.scopeId);
     const path = set && focused(set).on;
     if (!path) return true;
     let failure: unknown;
-    const note = await host.read(space.scopeId, path).catch((error) => {
+    const note = await readFile(space.scopeId, path).catch((error) => {
       failure = error;
       return undefined;
     });
@@ -2165,7 +2562,7 @@ function App() {
       if (shown) load(note);
       return true;
     }
-    if (/\bENOENT\b/.test(errorText(failure))) {
+    if (isGone(failure)) {
       followStage(space.scopeId, (item) => (item === path ? undefined : item));
       return true;
     }
@@ -2183,14 +2580,13 @@ function App() {
     const scopeId = active.scopeId;
     setStages((all) => ({ ...all, [scopeId]: change(all[scopeId] ?? firstStage) }));
   }
-  /** Whether the editor holds this file of the vault on show. */
-  const editing = (path?: string) =>
-    !!path &&
-    current.current.doc?.scopeId === active?.scopeId &&
-    current.current.doc?.path === path;
+  /** Whether the editor holds this file, of the vault on show unless another is named. */
+  const editing = (path?: string, scopeId = active?.scopeId) =>
+    !!path && current.current.doc?.scopeId === scopeId && current.current.doc?.path === path;
   /**
    * Shows a stage column's tab, or what the column shows, and gives the column the
-   * focus: the note on show is saved first, and the editor moves there.
+   * focus: the note on show is saved first, and the editor moves there. False when that
+   * note stays, as it could not be saved, or the file could not be opened.
    */
   async function showStageTab(columnId: string, path?: string) {
     if (!active || gitBusy) return;
@@ -2200,25 +2596,27 @@ function App() {
       setView('note');
       return;
     }
-    if (!(await save())) return;
+    if (!(await saveFirst())) return false;
     if (!target) {
       unload();
       changeStage((set) => focusStage(set, columnId));
     } else if (editing(target)) {
+      remakeEditor();
       setSearchTarget(undefined);
       changeStage((set) => place(set, target, columnId));
-    } else {
-      await open(space, fileEntry(target, classify(space, target)), undefined, 'reveal', columnId);
-      return;
-    }
+    } else
+      return open(space, fileEntry(target, classify(space, target)), undefined, 'reveal', columnId);
     setView('note');
   }
-  /** Closes a tab; when the editor held it, the column's next tab comes on show. */
+  /**
+   * Closes a tab; when the editor held it, the column's next tab comes on show. False when
+   * its note could not be saved and stays, as for a column.
+   */
   async function closeStageTab(columnId: string, path: string) {
     if (!active) return;
     const space = active;
     const held = columnId === stageSet.focus && editing(path);
-    if (held && !(await save())) return;
+    if (held && !(await saveFirst())) return false;
     const next = closeStageTabOf(stageSet, columnId, path);
     changeStage((set) => closeStageTabOf(set, columnId, path));
     if (!held) return;
@@ -2236,12 +2634,14 @@ function App() {
     const space = active;
     const next = closeStageColumnOf(stageSet, columnId);
     const held = columnId === stageSet.focus;
-    if (held && !(await save())) return;
+    if (held && !(await saveFirst())) return false;
     changeStage((set) => closeStageColumnOf(set, columnId));
     if (!held) return;
     const after = focused(next).on;
-    if (editing(after)) setSearchTarget(undefined);
-    else if (
+    if (editing(after)) {
+      remakeEditor();
+      setSearchTarget(undefined);
+    } else if (
       !after ||
       !(await open(
         space,
@@ -2255,19 +2655,19 @@ function App() {
   }
   /** Opens the file on show in a new column beside, which takes the focus. */
   async function splitStage() {
-    if (!active || stageSet.columns.length >= stageColumnLimit || !(await save())) return;
+    if (!active || stageSet.columns.length >= stageColumnLimit || !(await saveFirst())) return;
     setSearchTarget(undefined);
     changeStage(splitStageOf);
   }
   /**
    * Shows a file on the stage. One irori cannot show goes to its application,
    * or, for a path an agent's reply named, only to its folder: a reply never
-   * gets to launch a program. `navigation` may be worked out from the file read.
+   * gets to launch a program.
    */
   async function open(
     space: Space,
     entry: Entry,
-    navigation?: Navigation | ((doc: Document) => Navigation | undefined),
+    navigation?: Jump,
     elsewhere: 'launch' | 'reveal' = 'launch',
     column?: string,
   ) {
@@ -2282,14 +2682,26 @@ function App() {
         setStatus(entry.blocked);
         return false;
       }
-      if (!(await save())) return false;
+      // The note the editor holds only comes back on show, as by its tab, whatever it waits for.
+      if (!column && editing(entry.path, space.scopeId)) {
+        if (navigation) {
+          await save();
+          await reconcile();
+          if (superseded()) return true;
+          jumpInNote(navigation);
+        } else void reconcile();
+        clearNoteError('open');
+        showNote();
+        return true;
+      }
+      if (!(await saveFirst())) return false;
       if (sending && space.scopeId !== active?.scopeId) {
         setError(t('送信中は vault を切り替えられません。', "Can't switch vaults while sending."));
         return false;
       }
       // Any file may be text; one whose bytes are not, or a viewer file over 100 MiB, goes to its application.
       const next = opensInIrori(entry.path)
-        ? await host.read(space.scopeId, entry.path).catch((error) => {
+        ? await readFile(space.scopeId, entry.path).catch((error) => {
             const detail = error instanceof Error ? error.message : String(error);
             if (viewerKind(entry.path) && /100 MiB/i.test(detail)) return undefined;
             if (textFilePattern.test(entry.path) || viewerKind(entry.path)) throw error;
@@ -2298,7 +2710,7 @@ function App() {
         : undefined;
       if (superseded()) return true;
       // What was typed into the note on show while this one was read is saved before it goes.
-      if (next && !(await save())) return false;
+      if (next && !(await saveFirst())) return false;
       if (superseded()) return true;
       if (next) {
         setActive(space);
@@ -2317,40 +2729,75 @@ function App() {
   /**
    * Sends the next queued instruction of a conversation that is not on show: its
    * run ended while the person looked at another conversation, brain or the
-   * Overview. Without a conversation, of the owner's oldest waiting queue. The
-   * conversation on show sends its own queue from the effect above.
+   * Overview, or the Overview lets its queue go on. The conversation on show sends
+   * its own queue from its column. A queue that cannot go on waits for the person.
    */
-  async function sendNextQueued(scopeId: string, conversationId?: string) {
-    const key = conversationId ?? scopeId;
-    // The owner's queues are being resumed one after another: that picks this one up.
-    if (draining.current.has(key) || draining.current.has(scopeId)) return null;
-    draining.current.add(key);
+  async function sendNextQueued(scopeId: string, conversationId: string, follows = false) {
+    if (draining.current.has(conversationId)) return;
+    draining.current.add(conversationId);
     try {
       const open = current.current;
       // A note of that brain in conflict must be settled before its AI reads it.
-      if (open.doc?.scopeId === scopeId && open.external) return null;
-      if (!(await save())) return null;
-      return await launch(scopeId, conversationId, () =>
-        host.startNextQueued(scopeId, conversationId, workspace?.id),
+      if ((open.doc?.scopeId === scopeId && open.external) || !(await save()))
+        return board.hold(conversationId);
+      await launch(scopeId, conversationId, () =>
+        host.startNextQueued(scopeId, conversationId, workspace?.id, follows),
       );
     } catch (error) {
+      board.hold(conversationId);
       report(error);
-      return null;
     } finally {
-      draining.current.delete(key);
+      draining.current.delete(conversationId);
     }
   }
-  /** Sends to a brain's vault agent from the Overview, or queues behind its run or its waiting queue. */
-  async function sendToBrain(scopeId: string, message: string) {
-    if (!(await save()))
-      throw Error(
-        t('編集中のノートを保存できませんでした。', 'Could not save the note being edited.'),
-      );
-    // The brain's conversation on show, or the host's pick for its CLI.
+  /** An owner's queues changed outside its columns: they, the history and the board read them again. */
+  function queueChanged(scopeId: string) {
+    refreshConversations(scopeId);
+    board.get().read(scopeId);
+    setQueueSignal((signal) => ({ n: signal.n + 1, scopeId }));
+  }
+  /** `refuseUnseen`, with every place that shows the queue reading it again. */
+  function showUnseen(
+    scopeId: string,
+    waiting: readonly QueuedMessage[],
+    shown: readonly QueuedMessage[],
+  ) {
+    try {
+      refuseUnseen(waiting, shown);
+    } catch (error) {
+      queueChanged(scopeId);
+      throw error;
+    }
+  }
+  /** Reads a conversation's queue before it goes on, and refuses one the person was not shown. */
+  async function onlyShown(
+    scopeId: string,
+    { id, agent }: { id: string; agent: AgentId },
+    shown: readonly QueuedMessage[],
+  ) {
+    const value = await host.agentConversation(scopeId, agent, id, workspace?.id);
+    showUnseen(scopeId, value.queued, shown);
+  }
+  /** The conversation a send from irori mode enters: the brain's on show, or the host's pick for its CLI. */
+  function sendTarget(scopeId: string): SendTarget {
     const target = shown[scopeId];
-    const agentId = target?.agent ?? agentFor(scopeId);
-    const value = await host.agentConversation(scopeId, agentId, target?.id);
-    const conversationId = value.summary?.agent === agentId || target ? value.id : undefined;
+    return { id: target?.id, agent: target?.agent ?? agentFor(scopeId) };
+  }
+  /**
+   * Sends to a brain's vault agent from the Overview, or queues behind the run or the
+   * queue of the conversation it enters. `shown` are the instructions the person saw
+   * waiting there: a held queue goes on with this send, oldest first (ADR 034), so none
+   * may run that the composer did not show.
+   */
+  async function sendToBrain(scopeId: string, message: string, shown: readonly QueuedMessage[]) {
+    if (!(await save())) throw Error(noteNotSaved());
+    const target = sendTarget(scopeId);
+    const agentId = target.agent;
+    const value = await host.agentConversation(scopeId, agentId, target.id);
+    // The host's pick of another CLI is not this send's: it begins a new conversation.
+    const id = target.id || value.summary?.agent === agentId ? value.id : undefined;
+    const entered = id ? value : undefined;
+    const conversationId = id ?? (await host.createConversation(scopeId, agentId));
     const input = {
       scopeId,
       agent: agentId,
@@ -2358,42 +2805,32 @@ function App() {
       // The conversation's own access, as its column shows it; a new one is standard.
       access: conversationAccess(
         agentId,
-        conversationId ? accessChoice[conversationId] : undefined,
-        conversationId ? value.access : undefined,
+        accessChoice[conversationId],
+        entered?.access,
         agentAccess,
       ),
       // And its own model and level; a new one starts with those last chosen.
-      ...runOf(
-        conversationId,
-        value.summary,
-        modelFor(scopeId, agentId),
-        effortFor(scopeId, agentId),
-      ),
+      ...runOf(id, entered?.summary, modelFor(scopeId, agentId), effortFor(scopeId, agentId)),
       prompt: message,
     };
-    if (behind(input.conversationId, value)) {
-      await host.queueAgentMessage(input);
-      refreshConversations(scopeId);
-      // Behind its queue alone, after a stop or a failure: this send lets the queue go
-      // on, oldest first (ADR 034).
-      const stopped = !!input.conversationId && !runs(input.conversationId, value);
-      setQueueSignal((signal) => ({ n: signal.n + 1, scopeId, resume: stopped }));
-      if (stopped) await sendNextQueued(scopeId, input.conversationId);
+    const queued = entered?.queued ?? [];
+    // Its run is under way or on its way.
+    const running =
+      !!entered?.activeRunId ||
+      runningNow.current.has(conversationId) ||
+      draining.current.has(conversationId);
+    if (!running && !queued.length) {
+      await launch(scopeId, conversationId, () => host.start(input));
       return;
     }
-    await launch(scopeId, input.conversationId, () => host.start(input));
-  }
-  /** Whether this conversation's run is under way or on its way. */
-  function runs(conversationId: string | undefined, value: Conversation) {
-    return (
-      !!value.activeRunId ||
-      (!!conversationId &&
-        (runningNow.current.has(conversationId) || draining.current.has(conversationId)))
-    );
-  }
-  /** Whether a send to this conversation waits behind its own run or queue. */
-  function behind(conversationId: string | undefined, value: Conversation) {
-    return runs(conversationId, value) || value.queued.length > 0;
+    if (running) await host.queueAgentMessage(input);
+    else {
+      showUnseen(scopeId, queued, shown);
+      const waiting = await host.queueAgentMessage(input);
+      // One added just before this one was holds them both: the queue shows them.
+      if (!hasUnseen(waiting.slice(0, -1), shown)) await sendNextQueued(scopeId, conversationId);
+    }
+    queueChanged(scopeId);
   }
   /**
    * Shows an owner's conversation from the Overview or the routines page: a vault's
@@ -2413,10 +2850,24 @@ function App() {
     chooseYour({ ...yourChoice, agent: next });
     showConversation(yourKey, id, next);
   }
-  /** Resumes a brain's queues from the Overview: each conversation's, behind its own run. */
-  async function resumeQueue(scopeId: string) {
-    while (await sendNextQueued(scopeId));
-    setQueueSignal((signal) => ({ n: signal.n + 1, scopeId, resume: true }));
+  /**
+   * Lets a conversation's held queue go on from the Overview, when it is the one the person
+   * saw there (`shown`); the brain's others stay held.
+   */
+  async function resumeQueue(
+    scopeId: string,
+    conversationId: string,
+    shown: readonly QueuedMessage[],
+  ) {
+    if (!(await save())) throw Error(noteNotSaved());
+    await onlyShown(scopeId, { id: conversationId, agent: agentFor(scopeId) }, shown);
+    await sendNextQueued(scopeId, conversationId);
+    queueChanged(scopeId);
+  }
+  /** Takes an instruction out of a conversation's queue from the Overview. */
+  async function cancelQueued(scopeId: string, conversationId: string, id: string) {
+    await host.removeQueuedMessage(conversationId, id);
+    queueChanged(scopeId);
   }
   useEffect(() => {
     if (!arriving) return;
@@ -2458,7 +2909,7 @@ function App() {
     setBrainMode('files');
     setGitReview(false);
     setSources({});
-    const available = spaces.filter((space) => profile.scopeIds.includes(space.scopeId));
+    const available = spacesNow.current.filter((space) => profile.scopeIds.includes(space.scopeId));
     const shown =
       available.find((space) => space.scopeId === (left?.scopeId ?? kept?.focus)) ?? available[0];
     setWorkspaceTabs((all) => openTab(all, tabOf(profile, tabKey), shownTab));
@@ -2528,7 +2979,7 @@ function App() {
     const from = spaces.find((space) => space.scopeId === fromScopeId);
     if (!from || gitBusy || fromScopeId === to.scopeId) return;
     try {
-      if (!(await save())) return;
+      if (!(await saveFirst())) return;
       const { links, incomplete } = await host.vaultMoveLinks(fromScopeId, entry.path);
       const move = { from, entry, to, directory, links, incomplete };
       if (links || incomplete) setVaultMove(move);
@@ -2592,14 +3043,17 @@ function App() {
     const open = current.current.doc;
     if (open && under(open)) {
       const next = follow(open);
+      const written = next && !open.readOnly && !open.viewer;
+      if (written) await followNote(open, next);
       const reopened =
         next &&
+        !written &&
         (await host.read(next.scopeId, next.path).catch((error) => {
           report(error);
           return undefined;
         }));
       if (reopened) load(reopened);
-      else {
+      else if (!written) {
         unload();
         // The focused column shows the tab beside the one that left.
         const space = spaces.find((item) => item.scopeId === change.scopeId);
@@ -2627,21 +3081,66 @@ function App() {
     );
   }
   /**
+   * The note being written goes on under its new name: its editor stays, and what was typed
+   * while it moved is kept and saved there. What the move wrote in it, as links that led
+   * from its old place, is read once the change is over, as any version from outside.
+   */
+  async function followNote(from: SourceRef, next: SourceRef) {
+    // A save under the old name is answered first.
+    while (saving.current) await saving.current;
+    const { doc, buffer } = current.current;
+    if (doc?.scopeId !== from.scopeId || doc.path !== from.path) return;
+    const words = editor.current?.getText() ?? buffer;
+    const followed = { ...doc, ...next };
+    const isPage = ({ scopeId, path }: SourceRef) => {
+      const space = spaces.find((item) => item.scopeId === scopeId);
+      return !!space && isPropertyPage(space, path);
+    };
+    // Another kind of file is shown another way.
+    const another = modeOf(next.path) !== modeOf(doc.path);
+    if (another) setMode(modeOf(next.path));
+    if (another || isPage(doc) !== isPage(next)) remakeEditor();
+    const external = current.current.external && { ...current.current.external, ...next };
+    current.current = { ...current.current, doc: followed, buffer: words, external };
+    setExternal(external);
+    setDoc(followed);
+    setBuffer(words);
+    placeOnStage(next);
+    // Its drafts too: those this window stored under the old name are not left there.
+    const { known } = kept.current;
+    kept.current = { ...keptAs(), known, state: 'refused' };
+    if (await keepDraft(words)) await host.draft(doc, undefined, known).catch(() => {});
+  }
+  /**
    * Runs a change to the vault's files that the open note must not race: it is
    * saved first, and the change waits while an agent, Git or a connection works.
-   * What is only `adding` to the vault does not wait for its agents.
+   * What is only `adding` to the vault does not wait for its agents. One change goes after
+   * another: a second one names the files as the first leaves them.
    */
-  async function organize<T>(operation: () => Promise<T>, adding = false) {
+  function organize<T>(operation: () => Promise<T>, adding = false) {
+    const waits = changes.current++ > 0 ? 1 : 0;
+    setChangesWaiting((count) => count + waits);
+    if (waits) setStatus('');
+    const turn = organized.current.then(() => {
+      setChangesWaiting((count) => count - waits);
+      return organizeNow(operation, adding);
+    });
+    organized.current = turn.catch(() => {}).then(() => changes.current--);
+    return turn;
+  }
+  async function organizeNow<T>(operation: () => Promise<T>, adding: boolean) {
     if ((!adding && (running || sending || queuedHere)) || gitBusy || connecting)
       throw Error(t('作業中はファイルを整理できません。', "Can't organize files while busy."));
     if (!(await save()))
       throw Error(t('開いているノートを保存してください。', 'Save the open note first.'));
     reconciliation.current++;
     organizing.current = true;
+    moving.current = !adding;
     try {
       return await operation();
     } finally {
       organizing.current = false;
+      moving.current = false;
       void reconcile();
     }
   }
@@ -2794,14 +3293,18 @@ function App() {
   // The stage's own columns keep their widths per set of columns (ADR 052).
   const stagePanes = useMemo(() => stageSet.columns.map((column) => column.id), [stageSet.columns]);
   const stageLayout = usePanelLayout('irori-stage-columns', stagePanes);
+  // Its columns are the irori agent's, or the vault agents' list, with the session board.
   const yourPanes = useMemo(
-    () => [...yourColumns.map((column) => column.id), ...(boardShown ? ['sessions'] : [])],
-    [yourColumns, boardShown],
+    () => [
+      ...(island === 'you' ? yourColumns.map((column) => column.id) : [vaultAgentsPane]),
+      ...(boardShown ? ['sessions'] : []),
+    ],
+    [yourColumns, island, boardShown],
   );
   // irori mode follows the same order (ADR 102): its main part stands as a vault's page does,
   // on one side of the agents, and its columns as a vault's.
   const yourRow = useMemo(() => {
-    const usual = island === 'you' ? yourPanes.map(placeKey) : ['main'];
+    const usual = yourPanes.map(placeKey);
     const agents = orderColumns(usual, columnOrder);
     const agentsFirst = orderColumns(['page', 'main'], columnOrder)[0] === 'main';
     const main = yourMainHidden ? [] : ['page'];
@@ -2811,7 +3314,7 @@ function App() {
       shown: agentsFirst ? [...agents, ...main] : [...main, ...agents],
       usual: !agentsFirst && agents.join() === usual.join(),
     };
-  }, [yourPanes, island, columnOrder, yourMainHidden]);
+  }, [yourPanes, columnOrder, yourMainHidden]);
   const yourLayout = usePanelLayout(
     'irori-your-columns',
     yourPanes,
@@ -2848,6 +3351,23 @@ function App() {
       : undefined;
   // The note's own controls show while the note is what the stage shows.
   const onNote = !!doc && view === 'note';
+  const waitingDrafts = draftCount(doc?.draft);
+  /** Says how the place a person went to is on show. */
+  function sayJump(target: Navigation, shown: SearchShown | undefined) {
+    const notice = navigationNotice(target, shown);
+    setStatus(notice);
+    // A failure stays until the next thing done.
+    jumpNotice.current = shown ? notice : '';
+  }
+  /** The passage a jump selected is no longer selected, or no longer on show: its notice goes. */
+  function leaveJump() {
+    const notice = jumpNotice.current;
+    jumpNotice.current = '';
+    if (notice) setStatus((now) => (now === notice ? '' : now));
+  }
+  useEffect(() => {
+    if (!onNote) leaveJump();
+  }, [onNote]);
   /**
    * Opens the dock; with an owner, the first column shows that agent: the first of the
    * vault on show, or of `scopeId`, a vault this render does not show yet.
@@ -2918,6 +3438,20 @@ function App() {
   function showBoard(on: boolean) {
     void chooseWindowItems({ sessions: on }).catch(report);
   }
+  /**
+   * The board's key takes it off where it shows, or brings it back there, opening the
+   * agents it stands beside first as Ctrl/⌘+Shift+P does for the page. irori mode's
+   * columns view has no place for it, so the key changes nothing there.
+   */
+  function toggleBoard() {
+    const on = currentWindowItems().sessions;
+    const brain = level === 'brain';
+    if (on && (brain ? panel : yourBeside && yourAgents)) return showBoard(false);
+    if (!brain && !yourBeside) return;
+    if (brain && !panel) openDock();
+    if (!brain && !yourAgents) setYourAgents(true);
+    if (!on) showBoard(true);
+  }
   function toggleDock() {
     if (panel) closeDock();
     else openDock();
@@ -2938,7 +3472,7 @@ function App() {
   }
   /** Folds the page away beside what else is open, once what is written on it is saved. */
   function coverPage() {
-    void save().then((saved) => {
+    void saveFirst().then((saved) => {
       if (saved) row.fold({ page: true });
     });
   }
@@ -2990,7 +3524,7 @@ function App() {
   /** The lane header and keyboard both keep the page, the web pages or the agents open. */
   function togglePage() {
     if (stageHidden || panel || webOpen) return toggleStage();
-    void save().then((saved) => {
+    void saveFirst().then((saved) => {
       if (!saved) return;
       openDock();
       row.fold({ page: true });
@@ -3045,6 +3579,7 @@ function App() {
         moved ? { ...rest, [ownerKey]: moved } : rest,
       );
       setTabs(({ [from]: moved, ...rest }) => ({ ...rest, [ownerKey]: moved ?? [] }));
+      if (ownerKey === yourKey) swapIroriDrafts(next.id);
     }
     setSources(({ [at(next.id)]: moved, [at('main')]: _, ...rest }) =>
       moved ? { ...rest, [at('main')]: moved } : rest,
@@ -3059,8 +3594,7 @@ function App() {
       const [first, beside] = [1, columnNumber(next.id)].map((number) =>
         composerDraft(scopeId, agentId, number),
       );
-      void swapDrafts(first, beside, root).catch(report);
-      swapAttachments(JSON.stringify(first), JSON.stringify(beside));
+      swapComposers(first, beside, root);
     }
     setColumns(
       (all) =>
@@ -3086,8 +3620,6 @@ function App() {
   function takePlace(key: ColumnKey) {
     if (columnOrder.includes(key)) keepOrder(renameColumn(columnOrder, key, 'main'));
   }
-  // Another brain's vault agent is running or waiting: the AI summary leads to the Overview.
-  const othersActive = runningScopes.some((id) => id !== active?.scopeId);
   function showOverview() {
     if (!workspaceSpaces.length) return;
     showMain('overview');
@@ -3146,7 +3678,8 @@ function App() {
         scopeId,
         t('vault を一覧から外しました。', 'Took the vault off the list.'),
       ).catch(report),
-    save,
+    saveOpen,
+    onlyShown,
     launch,
     addRun,
     resetRequests,
@@ -3178,9 +3711,11 @@ function App() {
         showMain('overview');
       }
     },
-    // The vault on show, chosen again in the rail, folds its panel away or brings it back.
+    // The vault on show, chosen again in the rail, folds its panel away or brings it back,
+    // once no note waits behind the page on show.
     selectFromRail: (space: Space) => {
-      if (level === 'brain' && space.scopeId === active?.scopeId) toggleBrain();
+      const here = level === 'brain' && space.scopeId === active?.scopeId;
+      if (here && (onNote || !external)) toggleBrain();
       else void enterBrain(space);
     },
     openAdd: () => setAdd(true),
@@ -3208,7 +3743,7 @@ function App() {
         setBrainMode('files');
         setGitReview(false);
       } else
-        void save().then((saved) => {
+        void saveFirst().then((saved) => {
           if (!saved) return;
           showBrain(true);
           setBrainMode('changes');
@@ -3254,12 +3789,12 @@ function App() {
       if (active && !lacksLayer(active, 'contents')) showConnections(active);
     },
     openTrash: () => {
-      void save().then((saved) => {
+      void saveFirst().then((saved) => {
         if (saved) setTrashOpen(true);
       });
     },
     openMaterials,
-    openBrainSettings: () => setBrainSettings(true),
+    openBrainSettings: () => openBrainSettings(),
     resetLanes: async () => {
       if (!workspace || !active) return;
       // Keep the focused document and all running sessions. Only the
@@ -3440,7 +3975,7 @@ function App() {
       if (!active) return;
       const scopeId = active.scopeId;
       // The note being edited is saved first, as before the graph or materials.
-      void save().then((saved) => {
+      void saveFirst().then((saved) => {
         if (!saved) return;
         setSchemaTarget({ ...target, scopeId });
         showPage('schema');
@@ -3456,7 +3991,7 @@ function App() {
         report(t('接続の準備中は Git を操作できません。', "Can't operate Git while connecting."));
         return false;
       }
-      return save();
+      return saveFirst();
     },
     gitChanged: () => {
       bump(active?.scopeId);
@@ -3464,12 +3999,15 @@ function App() {
     },
     setGitReview,
     setGitBusy,
+    // To what the status bar counts: what needs the person, or else what runs. One owner's
+    // conversation opens, the one on screen if it is one of them; several owners' are in irori mode.
     showAi: () => {
-      if (othersActive) showOverview();
-      else {
-        goToLevel('brain');
-        openDock();
-      }
+      const cards = boardCards(board.get().lanes);
+      const needing = cards.filter((card) => card.lane === 'attention');
+      const counted = needing.length ? needing : cards.filter((card) => card.lane === 'working');
+      if (counted.some((card) => card.scopeId !== counted[0].scopeId)) return showOverview();
+      const card = counted.find((item) => onScreen.includes(item.id)) ?? counted[0];
+      if (card) openSession(card);
     },
     toggleYourMain,
     hideBoard: () => showBoard(false),
@@ -3590,6 +4128,8 @@ function App() {
   }
   const hidden = level !== 'brain';
   const [board] = useState(boardStore);
+  // What each vault's agent is doing, as its conversations on the board say (ADR 069).
+  const owners = useOwnerStates(board);
   const dockShared = useMemo<DockShared>(
     () => ({
       infos,
@@ -3606,8 +4146,9 @@ function App() {
       external: !!external,
       runningConversations,
       conversationWaiting,
+      board,
       draining,
-      save: act.save,
+      saveOpen: act.saveOpen,
       launch: act.launch,
       addRun: act.addRun,
       resetRequests: act.resetRequests,
@@ -3615,6 +4156,7 @@ function App() {
       report: act.report,
       reload,
       queueSignal,
+      onlyShown: act.onlyShown,
       tabRevisions,
       centerChoice,
       setCenterChoice,
@@ -3730,7 +4272,8 @@ function App() {
   const boardFeed = (
     <SessionBoardFeed
       store={board}
-      enabled={boardShown && !startup}
+      // The rail, irori mode and the status bar read it too, shown or not.
+      enabled={!startup}
       owners={boardOwners}
       workspaceId={workspace?.id}
       open={openConversations}
@@ -3738,13 +4281,17 @@ function App() {
     />
   );
   /** Shows a card's conversation in a column, going where its owner's columns are. */
-  function openSession(card: SessionCard) {
+  function openSession(card: Pick<SessionCard, 'id' | 'scopeId' | 'agent'>) {
     board.acknowledge(card.id);
     if (you && card.scopeId === you.id) {
       void showOwnerConversation(card.scopeId, card.id, card.agent)
         .then(() => {
-          if (level === 'brain') openDock('irori');
-          else if (level !== 'overview' && level !== 'routines') goToLevel('overview');
+          if (level === 'brain') return openDock('irori');
+          // The vaults side by side have no place for the irori agent.
+          if (!yourBeside) setOverviewView('map');
+          setIsland('you');
+          setYourAgents(true);
+          if (level !== 'overview' && level !== 'routines') goToLevel('overview');
         })
         .catch(report);
       return;
@@ -3827,51 +4374,70 @@ function App() {
       {sessionBoard}
     </ColumnPane>
   );
-  const yourDock = (
-    <PaneGroup className="agent-dock your-dock" orientation="horizontal" {...yourLayout}>
-      {yourColumns.map((column, index) => (
+  // One row for both of its tabs, so a switch leaves the session board where it is.
+  const yourDock = (vaultAgents: ReactNode) => (
+    <PaneGroup
+      className={island === 'you' ? 'agent-dock your-dock' : 'agent-dock'}
+      orientation="horizontal"
+      {...yourLayout}
+    >
+      {island !== 'you' && (
         <ColumnPane
-          key={column.id}
-          column={placeKey(column.id)}
-          place={yourRow.agents.indexOf(placeKey(column.id))}
-          id={column.id}
-          className="dock-column-pane"
+          key={vaultAgentsPane}
+          column="main"
+          place={yourRow.agents.indexOf('main')}
+          id={vaultAgentsPane}
+          className="overview-agents"
           minSize={agentMinimum}
         >
-          <ColumnGrip column={placeKey(column.id)} {...yourMoves} />
-          <DockColumnView
-            column={column}
-            owner="irori"
-            onShowMain={
-              index === 0 && yourBeside && yourMainHidden ? act.toggleYourMain : undefined
-            }
-            shared={yourShared}
-            active={active}
-            you={you}
-            shown={shown}
-            tabs={tabs}
-            agentChoice={agentChoice}
-            yourChoice={yourChoice}
-            accessChoice={accessChoice}
-            preferredAccess={agentAccess}
-            vaultModels={vaultModels}
-            modelChoice={modelChoice}
-            effortChoice={effortChoice}
-            skills={noSkills}
-            skillsRetired={noRetired}
-            skillProblems={noProblems}
-            sources={noSources}
-            vaultAgent={vaultAgent}
-            workspaceScopeIds={workspaceScopeIds}
-            workspaceId={workspace?.id}
-            yourKey={yourKey}
-            canSplit={yourColumns.length < yourColumnLimit}
-            alone={yourColumns.length === 1}
-            seed={column.id === yourFirst ? yourSeed : undefined}
-            act={act}
-          />
+          <ColumnGrip column="main" {...yourMoves} />
+          {vaultAgents}
         </ColumnPane>
-      ))}
+      )}
+      {island === 'you' &&
+        yourColumns.map((column, index) => (
+          <ColumnPane
+            key={column.id}
+            column={placeKey(column.id)}
+            place={yourRow.agents.indexOf(placeKey(column.id))}
+            id={column.id}
+            className="dock-column-pane"
+            minSize={agentMinimum}
+          >
+            <ColumnGrip column={placeKey(column.id)} {...yourMoves} />
+            <DockColumnView
+              column={column}
+              owner="irori"
+              onShowMain={
+                index === 0 && yourBeside && yourMainHidden ? act.toggleYourMain : undefined
+              }
+              shared={yourShared}
+              active={active}
+              you={you}
+              shown={shown}
+              tabs={tabs}
+              agentChoice={agentChoice}
+              yourChoice={yourChoice}
+              accessChoice={accessChoice}
+              preferredAccess={agentAccess}
+              vaultModels={vaultModels}
+              modelChoice={modelChoice}
+              effortChoice={effortChoice}
+              skills={noSkills}
+              skillsRetired={noRetired}
+              skillProblems={noProblems}
+              sources={noSources}
+              vaultAgent={vaultAgent}
+              workspaceScopeIds={workspaceScopeIds}
+              workspaceId={workspace?.id}
+              yourKey={yourKey}
+              canSplit={yourColumns.length < yourColumnLimit}
+              alone={yourColumns.length === 1}
+              seed={column.id === yourFirst ? yourSeed : undefined}
+              act={act}
+            />
+          </ColumnPane>
+        ))}
       {sessionPane}
       {columnHandles(yourRow.agents, {
         label: (left, right) =>
@@ -3882,16 +4448,7 @@ function App() {
     </PaneGroup>
   );
   // What the rail shows of each brain's AI; the same function while nothing changed.
-  const aiState = useMemo(
-    () =>
-      (scopeId: string): BrainAiState =>
-        waitingScopes.includes(scopeId)
-          ? 'waiting'
-          : runningScopes.includes(scopeId) || heldByYou(scopeId)
-            ? 'running'
-            : 'idle',
-    [waitingScopes, runningScopes, heldByYou],
-  );
+  const aiState = useMemo(() => (scopeId: string) => owners[scopeId], [owners]);
   const settings = useMemo(
     () => (
       <Settings
@@ -3911,7 +4468,7 @@ function App() {
               open: setBrainSettings,
             },
             onResetLanes: active ? act.resetLanes : undefined,
-            onSchema: (owner) => setSchemaOpen({ owner }),
+            onSchema: (owner, leave) => setSchemaOpen({ owner, leave }),
             onIroriAgent: act.showYou,
             onCreateIroriAgent: act.createYou,
             onFolderChanged: act.youFolderChanged,
@@ -4059,7 +4616,7 @@ function App() {
   async function joinAway(tab: WorkspaceTab, at: { x: number; y: number }) {
     if (!startup && tab.key === shownTab) {
       try {
-        if (!(await save())) return report(t('ノートが未保存です。', 'The note is unsaved.'));
+        if (!(await saveFirst())) return;
         // This window closes: its drafts are saved first, and one that cannot be says so.
         await flushDrafts();
       } catch (error) {
@@ -4102,11 +4659,7 @@ function App() {
         step.kind === 'close' ? step.tabs : step.kind === 'move' ? [step.tab] : undefined;
       const shown = !startup && (!leaving || leaving.some((tab) => tab.key === shownTab));
       if (shown) {
-        if (!(await save())) {
-          setLeaving(undefined);
-          report(t('ノートが未保存です。', 'The note is unsaved.'));
-          return;
-        }
+        if (!(await saveFirst())) return setLeaving(undefined);
         // A tab that stays in this window keeps a draft that cannot be saved, with its
         // error where it is written; only a tab leaving the window waits for its drafts (#878).
         try {
@@ -4154,24 +4707,31 @@ function App() {
       setGoingHome(false);
     }
   }
+  /** Opens the vault's settings: what the last save of them said is over. */
+  function openBrainSettings(part: true | VaultSettingsPart = true) {
+    setStatus('');
+    setBrainSettings(part);
+  }
   function newNoteIn(space: Space) {
     if (lacksLayer(space, 'Knowledge_Base')) return;
-    void selectSpace(space).then((selected) => {
-      if (selected) {
-        // Only an explicit folder menu overrides the vault's default destination.
-        setNoteDirectory(undefined);
-        setNewNote(true);
-      }
+    // The new note takes the place of the open one, which is saved before its name is asked for.
+    void saveFirst().then(async (saved) => {
+      if (!saved || !(await selectSpace(space))) return;
+      // Only an explicit folder menu overrides the vault's default destination.
+      setNoteDirectory(undefined);
+      setNewNote(true);
     });
   }
   function switchView(next: 'rich' | 'source' | 'table' | 'preview') {
     setBuffer(editor.current?.getText() ?? buffer);
+    // A jump's selection goes with the view; the next says so again if it selects the target.
+    leaveJump();
     if (searchTarget?.sourceLineOnly) setSearchTarget(undefined);
     setMode(next);
     setEditorKey((key) => key + 1);
   }
   function openMaterials() {
-    void save().then((saved) => {
+    void saveFirst().then((saved) => {
       if (saved) showPage('records');
     });
   }
@@ -4236,12 +4796,17 @@ function App() {
               : t('ターミナルを閉じます。', 'The terminals close.')}
         </p>
         <div className="actions">
-          <button type="button" disabled={goingHome} onClick={() => setLeaving(undefined)}>
-            {t('キャンセル', 'Cancel')}
-          </button>
+          <Button
+            variant="ghost"
+            size="md"
+            label={t('キャンセル', 'Cancel')}
+            disabled={goingHome}
+            onClick={() => setLeaving(undefined)}
+          />
           <Button
             type="submit"
             variant="primary"
+            size="md"
             label={
               leaving.kind === 'close'
                 ? stopping
@@ -4282,7 +4847,8 @@ function App() {
   // the stage leave out of sight.
   // The stage's columns (ADR 052): the focused one holds the editor and the vault's
   // home, the others show their files as read, and a click there moves the editor.
-  const editingPath = doc && doc.scopeId === active?.scopeId ? doc.path : undefined;
+  // While the home stands in for the note, no tab is on show.
+  const editingPath = onNote && doc.scopeId === active?.scopeId ? doc.path : undefined;
   function stageTabsOf(column: StageColumn, many: boolean) {
     const mine = column.id === stageSet.focus;
     if (!many && column.tabs.length < 2) return null;
@@ -4292,9 +4858,9 @@ function App() {
         on={mine ? editingPath : column.on}
         focused={mine}
         disabled={gitBusy || connecting}
-        onShow={(path) => void showStageTab(column.id, path)}
-        onClose={(path) => void closeStageTab(column.id, path)}
-        onCloseColumn={many ? () => void closeStageColumn(column.id) : undefined}
+        onShow={(path) => void focusNote(showStageTab(column.id, path))}
+        onClose={(path) => void focusNote(closeStageTab(column.id, path))}
+        onCloseColumn={many ? () => void focusNote(closeStageColumn(column.id)) : undefined}
       />
     );
   }
@@ -4548,10 +5114,17 @@ function App() {
               accessChoice={accessChoice}
               preferredAccess={agentAccess}
               vaultAgent={vaultAgent}
+              owners={owners}
               onView={setOverviewView}
               onConnect={(space) => showConnections(space)}
               onSend={sendToBrain}
+              sendsTo={sendTarget}
+              sessions={board}
+              onOpen={(space, id, next) =>
+                act.openSession({ id, scopeId: space.scopeId, agent: next })
+              }
               onResume={resumeQueue}
+              onCancelQueued={cancelQueued}
               onStop={(scopeId, conversationId) => host.cancel(scopeId, conversationId)}
               you={you}
               onShowYou={act.showYou}
@@ -4566,7 +5139,7 @@ function App() {
               onToggleAgents={toggleYourAgents}
               island={island}
               onIslandChange={setIsland}
-              yourBoard={boardShown ? { width: boardWidth, minimum: boardMinimum } : undefined}
+              board={boardShown ? { width: boardWidth, minimum: boardMinimum } : undefined}
               yourWatched={yourWatched}
               files={
                 <VaultFiles
@@ -4698,7 +5271,7 @@ function App() {
                     filesDisabled={gitBusy}
                     changesDisabled={connecting || gitBusy}
                     changes={gitRead.data?.available ? gitRead.data.changes.length : undefined}
-                    selected={doc}
+                    selected={onNote ? doc : undefined}
                     revision={revision}
                     locked={connecting || gitBusy}
                     held={brainHeld}
@@ -4729,18 +5302,23 @@ function App() {
                   </BrainPanel>
                 ) : (
                   <section className="brain-panel brain-empty chrome">
-                    <p>
-                      {t(
-                        'このワークスペースに vault がありません。',
-                        'This workspace has no vault yet.',
-                      )}
-                    </p>
-                    <Button
-                      variant="primary"
-                      label={t('vault を追加', 'Add a vault')}
-                      icon={<Icon name="plus" size={14} />}
-                      onClick={() => setAdd(true)}
-                    />
+                    {/* Only a workspace that has no vault says so. */}
+                    {!workspaceSpaces.length && (
+                      <>
+                        <p>
+                          {t(
+                            'このワークスペースに vault がありません。',
+                            'This workspace has no vault yet.',
+                          )}
+                        </p>
+                        <Button
+                          variant="primary"
+                          label={t('vault を追加', 'Add a vault')}
+                          icon={<Icon name="plus" size={14} />}
+                          onClick={() => setAdd(true)}
+                        />
+                      </>
+                    )}
                   </section>
                 )}
               </ColumnPane>
@@ -4876,7 +5454,9 @@ function App() {
                             <dl>
                               <dt>{t('場所', 'Location')}</dt>
                               <dd className="mono">{doc.path}</dd>
-                              <dt>Brain</dt>
+                              <dt>
+                                {docSpace ? kindName(docSpace) : t('ワークスペース', 'Workspace')}
+                              </dt>
                               <dd>{docSpace?.name ?? workspace?.name}</dd>
                               {docLayer && (
                                 <>
@@ -4894,7 +5474,6 @@ function App() {
                                 )}
                               </p>
                             )}
-                            <small>{status}</small>
                           </NoteInfo>
                         )}
                         {onNote && doc && (
@@ -4981,6 +5560,7 @@ function App() {
                                 mode !== 'table') && <DropdownMenuDivider />}
                             {/\.md$/i.test(doc.path) && mode === 'source' && (
                               <DropdownMenuItem
+                                icon={<Icon name="file" size={14} />}
                                 label={t('ノート表示に戻る', 'Return to rendered note')}
                                 onClick={() => switchView('rich')}
                               />
@@ -5052,15 +5632,10 @@ function App() {
                         )}
                       </div>
                     </header>
-                    {!doc && status && (
-                      <p className="hint" role="status">
-                        {status}
-                      </p>
-                    )}
                     {noteWarning && (!doc || view === 'home') && (
                       <div className="error" role="alert">
                         {noteWarning}
-                        <button type="button" onClick={() => setBrainSettings('notes')}>
+                        <button type="button" onClick={() => openBrainSettings('notes')}>
                           {t('ノート設定を確認', 'Review note settings')}
                         </button>
                       </div>
@@ -5071,31 +5646,43 @@ function App() {
                         <button onClick={() => setError('')}>{t('閉じる', 'Close')}</button>
                       </div>
                     )}
-                    {external && (
-                      <NoteConflict
-                        key={external.hash}
-                        buffer={buffer}
-                        disk={external.text}
-                        readOnly={!!doc?.readOnly || !!external.readOnly}
-                        onShowDisk={() => displayDocument(external)}
-                        onReplace={() => save(external)}
-                      />
-                    )}
-                    {doc?.draft && doc.draft.text !== doc.text && (
-                      <div className="hint">
-                        {t('下書きあり', 'Draft available')}
-                        <button
-                          onClick={() => {
-                            setBuffer(doc.draft!.text);
-                            setMode(/\.md$/i.test(doc.path) ? 'rich' : 'source');
-                            setEditorKey((k) => k + 1);
-                            if (doc.draft!.baseHash !== doc.hash) setExternal(doc);
-                          }}
-                        >
-                          {t('下書きを復元', 'Restore draft')}
-                        </button>
-                      </div>
-                    )}
+                    {/* What the note on show asks; behind the home a merge waits at its step. */}
+                    <div hidden={!onNote}>
+                      {external && !external.hash && (
+                        <NoteGone
+                          onSave={() => save(external)}
+                          onDiscard={() => giveUp(external)}
+                        />
+                      )}
+                      {external?.hash && (
+                        <NoteConflict
+                          key={external.hash}
+                          // The edit started from the note on show, unless it is a draft restored over
+                          // another version, whose text is gone.
+                          base={writtenOn === undefined ? doc?.text : undefined}
+                          buffer={buffer}
+                          disk={external.text}
+                          readOnly={!!doc?.readOnly || !!external.readOnly}
+                          onUseDisk={() => chooseDisk(external)}
+                          onReplace={() => save(external)}
+                        />
+                      )}
+                      {waitingDrafts > 0 && !external && (
+                        <div className="hint draft-hint">
+                          {waitingDrafts === 1
+                            ? t('下書きあり', 'Draft available')
+                            : t(`下書き ${waitingDrafts} 件`, `${waitingDrafts} drafts`)}
+                          <button onClick={() => void restoreDraft()}>
+                            {t('下書きを復元', 'Restore draft')}
+                          </button>
+                          <IconButton
+                            label={t('下書きを破棄', 'Discard draft')}
+                            icon={<Icon name="close" size={14} />}
+                            onClick={discardDraft}
+                          />
+                        </div>
+                      )}
+                    </div>
                   </div>
                   <div className="document-pane">
                     <div className="git-detail-slot" ref={setGitDetailTarget} hidden={!gitReview} />
@@ -5119,8 +5706,8 @@ function App() {
                           if (!target)
                             throw Error(
                               t(
-                                'このスペースはワークスペースにありません。',
-                                "This space isn't in the workspace.",
+                                'この vault はワークスペースにありません。',
+                                "This vault isn't in the workspace.",
                               ),
                             );
                           const opened = await open(target, entry);
@@ -5196,16 +5783,7 @@ function App() {
                                 view !== 'note' || level !== 'brain' || stageHidden || gitReview
                               }
                             >
-                              <div
-                                className="document-scroll"
-                                hidden={view !== 'note'}
-                                data-note={JSON.stringify([doc.scopeId, doc.path])}
-                              >
-                                {searchNotice && (
-                                  <p className="hint" role="status">
-                                    {searchNotice}
-                                  </p>
-                                )}
+                              <div className="document-scroll" hidden={view !== 'note'}>
                                 <Suspense
                                   fallback={
                                     <p className="hint">
@@ -5251,14 +5829,18 @@ function App() {
                                         !!docSpace &&
                                         isPropertyPage(docSpace, doc.path)
                                       }
-                                      properties={propertiesRead.data}
+                                      properties={
+                                        propertiesRead.data ??
+                                        (propertiesRead.error ? null : undefined)
+                                      }
                                       scopeId={doc.scopeId}
                                       text={buffer}
                                       mode={mode}
                                       filename={doc.path}
                                       assistance={editorAssistance}
                                       readOnly={doc.readOnly}
-                                      onChange={setBuffer}
+                                      // One that is on its way out has no say in the next note.
+                                      onChange={(text) => editor.current && setBuffer(text)}
                                       onError={report}
                                       searchTarget={searchTarget}
                                       authorship={authorship}
@@ -5273,10 +5855,10 @@ function App() {
                                               }))
                                           : undefined
                                       }
-                                      onSearchResult={(found) => {
-                                        if (searchTarget)
-                                          setSearchNotice(navigationNotice(searchTarget, found));
-                                      }}
+                                      onSearchResult={(shown) =>
+                                        searchTarget && sayJump(searchTarget, shown)
+                                      }
+                                      onJumpLeft={leaveJump}
                                       onUpload={
                                         doc.readOnly
                                           ? undefined
@@ -5300,18 +5882,18 @@ function App() {
                                   current={buffer}
                                   onClose={() => setChangesOpen(false)}
                                   onLine={(line) => {
-                                    if (mode === 'source') {
-                                      editor.current?.focusSourceLine(line);
-                                      return;
-                                    }
-                                    switchView('source');
-                                    setSearchTarget({
+                                    const target: Navigation = {
                                       line,
                                       query: '',
                                       preview: '',
                                       sourceLineOnly: true,
                                       pointed: true,
-                                    });
+                                    };
+                                    if (mode !== 'source') {
+                                      switchView('source');
+                                      setSearchTarget(target);
+                                    } else if (editor.current?.focusSourceLine(line))
+                                      sayJump(target, 'reached');
                                   }}
                                 />
                               )}
@@ -5349,15 +5931,6 @@ function App() {
                                   width="64"
                                   height="64"
                                 />
-                                <div className="welcome-actions">
-                                  <Button
-                                    variant="secondary"
-                                    size="md"
-                                    label={t('KBフォルダを開く', 'Open a KB folder')}
-                                    icon={<Icon name="folder" size={15} />}
-                                    onClick={() => setAdd(true)}
-                                  />
-                                </div>
                               </div>
                             )
                           )}
@@ -5577,9 +6150,14 @@ function App() {
       <StatusBar
         space={iroriShown ? undefined : active}
         git={iroriShown ? undefined : gitRead.data}
-        running={runningScopes.length}
-        waiting={openRequestCount}
-        status={status}
+        board={board}
+        // What was said since shows first: the result of the change before it, or a save.
+        status={
+          status ||
+          (changesWaiting
+            ? t('前の変更が終わるのを待っています…', 'Waiting for the change before it…')
+            : '')
+        }
         onAi={act.showAi}
       />
       {leavingDialog}
@@ -5608,10 +6186,13 @@ function App() {
                   )}
             </p>
             <div className="actions">
-              <button type="button" onClick={() => setVaultMove(undefined)}>
-                {t('キャンセル', 'Cancel')}
-              </button>
-              <Button type="submit" variant="primary" label={t('移動', 'Move')} />
+              <Button
+                variant="ghost"
+                size="md"
+                label={t('キャンセル', 'Cancel')}
+                onClick={() => setVaultMove(undefined)}
+              />
+              <Button type="submit" variant="primary" size="md" label={t('移動', 'Move')} />
             </div>
           </form>
         </Dialog>
@@ -5639,18 +6220,21 @@ function App() {
           space={active}
           spaces={workspaceSpaces}
           onClose={() => setBrainSettings(false)}
-          beforeRename={save}
+          beforeRename={saveFirst}
           running={brainHeld}
-          onRemoved={() => {
+          onRemoved={(trashed) => {
             setBrainSettings(false);
             void vaultRemoved(
               active.scopeId,
-              active.host
+              trashed
                 ? t(
+                    `${kindWord(active)} を一覧から外し、フォルダをゴミ箱に移しました。`,
+                    `Took the ${kindWord(active)} off the list and moved its folder to the trash.`,
+                  )
+                : t(
                     `${kindWord(active)} を一覧から外しました。`,
                     `Took the ${kindWord(active)} off the list.`,
-                  )
-                : t(`${kindWord(active)} を削除しました。`, `Removed the ${kindWord(active)}.`),
+                  ),
             ).catch(report);
           }}
           onSaved={(next, renamed) => {
@@ -5784,6 +6368,8 @@ function App() {
             connecting || (scopeId !== you?.id && scopeId !== sharedSchemaId && gitBusy)
           }
           onOpenFile={(scopeId, file) => {
+            // The file shows on the stage, past the settings the dialog opened over.
+            schemaOpen.leave();
             const target = spaces.find((item) => item.scopeId === scopeId);
             if (target) void open(target, fileEntry(file, 'schema'));
             else if (scopeId === you?.id) {
@@ -5798,14 +6384,18 @@ function App() {
         <SearchPanel
           spaces={spaces.filter((space) => workspace?.scopeIds.includes(space.scopeId))}
           initialScopeId={searchAll ? 'all' : active?.scopeId}
-          beforeSearch={save}
+          // What waits for an answer is not in the file, which is what a search reads.
+          beforeSearch={async () => (await save()) || !!current.current.external}
           onOpen={async (scopeId, hit, query) => {
             const target = spaces.find(
               (space) => space.scopeId === scopeId && workspace?.scopeIds.includes(space.scopeId),
             );
             if (!target)
               throw Error(
-                t('この KB はワークスペースにありません。', "This KB isn't in the workspace."),
+                t(
+                  'この vault はワークスペースにありません。',
+                  "This vault isn't in the workspace.",
+                ),
               );
             // A file found by its name (line 0) opens at its top.
             const navigation = hit.line
@@ -5817,8 +6407,10 @@ function App() {
               setSearchOpen(false);
               return;
             }
-            const opened = await open(target, fileEntry(hit.path, 'Knowledge_Base'), navigation);
-            if (!opened) throw Error(t('ファイルを開けませんでした。', 'Could not open the file.'));
+            const opened = open(target, fileEntry(hit.path, 'Knowledge_Base'), navigation);
+            void focusNote(opened);
+            if (!(await opened))
+              throw Error(t('ファイルを開けませんでした。', 'Could not open the file.'));
             setSearchOpen(false);
           }}
           onClose={() => setSearchOpen(false)}
@@ -5841,8 +6433,7 @@ function App() {
               e.preventDefault();
               if ((newNoteScope || cloudNoteTarget) && !creatingNote && !waitingForNotes) {
                 void createNote(async () => {
-                  if (!(await save()))
-                    throw Error(t('現在のノートが未保存です。', 'The current note is unsaved.'));
+                  if (!(await save())) throw Error(noteNotSaved());
                   const d = await (cloudNoteTarget
                     ? host.createCloudNote(
                         cloudNoteTarget.scopeId,
@@ -5860,7 +6451,7 @@ function App() {
                   show(d);
                   closeNewNote();
                   bump(d.scopeId);
-                  focusCreated(d);
+                  void focusNote(undefined, true);
                 });
               }
             }}
@@ -5930,12 +6521,17 @@ function App() {
               </p>
             )}
             <div className="actions">
-              <button type="button" disabled={creatingNote} onClick={closeNewNote}>
-                {t('キャンセル', 'Cancel')}
-              </button>
+              <Button
+                variant="ghost"
+                size="md"
+                label={t('キャンセル', 'Cancel')}
+                disabled={creatingNote}
+                onClick={closeNewNote}
+              />
               <Button
                 type="submit"
                 variant="primary"
+                size="md"
                 label={t('作成', 'Create')}
                 disabled={creatingNote || waitingForNotes}
               />

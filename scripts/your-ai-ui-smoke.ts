@@ -211,14 +211,19 @@ try {
   await expect(island.getByRole('list', { name: 'vault への依頼' })).toContainText(
     'Write a note in Product',
   );
-  await expect(island.getByRole('list', { name: 'vault への依頼' })).toContainText('許可待ち');
+  await expect(island.getByRole('list', { name: 'vault への依頼' })).toContainText('要対応');
   // The hand-off is nested under its parent and counts in the same lane.
   const board = page.locator('.session-board:visible');
   await expect(board.locator('.session-lane.attention .hand-off')).toHaveCount(1);
   await expect(board.locator('.session-board-head')).toContainText('2');
   await expect(board.locator('.session-lane.attention h3')).toContainText('2');
-  // The map draws the hand-off, and the brains are held while your AI works.
+  // The map draws the hand-off, and the brains are held while your AI works. A label the
+  // pill cuts short is read whole on hover.
   await expect(map.locator('.map-pill.hand-off')).toContainText('Write a note in Product');
+  await expect(map.locator('.map-pill.hand-off')).toHaveAttribute(
+    'title',
+    /Write a note in Product/,
+  );
   await expect(map.getByRole('button', { name: 'Product を開く' })).toHaveClass(/handed/);
   // Another window removes the waiting hand-off's vault from the workspace, then restores it.
   const showVaults = (scopeIds: string[]) =>
@@ -230,6 +235,36 @@ try {
   await showVaults([research.scopeId]);
   await expect(map.locator('.map-node')).toHaveCount(1);
   await expect(map.locator('.map-hand-off, .map-pill.hand-off')).toHaveCount(0);
+  // Behind the other vault of a row its line runs past that one, and its label covers no part of
+  // either. The row holds both once the session board is hidden.
+  await page.keyboard.press('ControlOrMeta+Shift+KeyB');
+  await showVaults([research.scopeId, product.scopeId]);
+  await expect(map.locator('.map-hand-off')).toHaveCount(1);
+  const boxes = (selector: string) =>
+    map.locator(selector).evaluateAll((items) =>
+      items.map((item) => {
+        const { left, top, right, bottom } = item.getBoundingClientRect();
+        return { left, top, right, bottom, text: item.textContent };
+      }),
+    );
+  const covered = async () => {
+    const marks = await boxes('.map-node-body > *, .map-hearth > *');
+    return (await boxes('.map-pill')).flatMap((pill) =>
+      marks
+        .filter(
+          (mark) =>
+            pill.left < mark.right &&
+            mark.left < pill.right &&
+            pill.top < mark.bottom &&
+            mark.top < pill.bottom,
+        )
+        .map((mark) => mark.text),
+    );
+  };
+  const rows = async () => new Set((await boxes('.map-node')).map(({ top }) => Math.round(top)));
+  await expect.poll(async () => (await rows()).size).toBe(1);
+  await expect.poll(covered).toEqual([]);
+  await page.keyboard.press('ControlOrMeta+Shift+KeyB');
   await showVaults(workspace.scopeIds);
   await expect(map.locator('.map-pill.hand-off')).toContainText('Write a note in Product');
   // Its Schema is edited while it runs, as a vault's is during its run (ADR 020 D5).
@@ -383,11 +418,11 @@ try {
   }, product.scopeId);
   expect(productRun?.title).toBe('Tidy the Product notes.');
   if (!productRun) throw Error('The hand-off has no conversation');
-  expect(
-    productRun.events.some(
-      (event) => event.role === 'user' && event.text.endsWith('Tidy the Product notes.'),
-    ),
-  ).toBe(true);
+  // It reads as the task alone; irori's words before it, which the CLI heard, are kept apart.
+  expect(productRun.events.find((event) => event.role === 'user')).toMatchObject({
+    text: 'Tidy the Product notes.',
+    preamble: expect.stringMatching(/^irori: the irori agent handed you this task\./),
+  });
   expect(productRun.events.at(-1)).toMatchObject({ type: 'done', outcome: 'completed' });
   expect((await otherLog()).find((entry) => entry.type === 'prompt').model).toBe('gpt-other');
   expect((await page.evaluate(() => window.irori.deviceSettings())).yourAi).toEqual({

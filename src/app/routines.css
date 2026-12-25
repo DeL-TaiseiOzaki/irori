@@ -96,13 +96,20 @@
   color: var(--tx-3);
   font-weight: 400;
 }
-/* Running is neutral and moves; waiting and review need the person; a success
-   is the normal outcome and takes no colour; a failure is danger. */
+.routine-state > i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--attn);
+}
+/* Running is neutral and moves; a step waiting for another run is queued, neutral
+   and still; an open request and a review need the person; a success is the normal
+   outcome and takes no colour; a failure is danger. */
 .routine-state.running {
   color: var(--tx);
   font-weight: 600;
 }
-.routine-state.waiting,
+.routine-state.asks,
 .routine-state.review {
   color: var(--attn-tx);
   font-weight: 600;
@@ -128,7 +135,7 @@
   overflow-wrap: anywhere;
 }
 .routine-problem {
-  color: var(--del-ink);
+  color: var(--danger-tx);
 }
 .routine-detail {
   display: flex;
@@ -196,7 +203,7 @@
   overflow-wrap: anywhere;
 }
 .routine-step.failed .routine-step-detail {
-  color: var(--del-ink);
+  color: var(--danger-tx);
 }
 .routine-link {
   height: 24px;
@@ -222,7 +229,8 @@
   cursor: pointer;
   color: var(--tx-3);
 }
-.routine-output pre {
+.routine-output pre,
+.routine-report {
   max-height: 240px;
   overflow: auto;
   margin: 6px 0 0;
@@ -231,9 +239,19 @@
   background: var(--panel);
   box-shadow: inset 0 0 0 1px var(--hair);
   color: var(--tx);
+  overflow-wrap: anywhere;
+}
+.routine-output pre {
   font: 11.5px/1.55 var(--font-mono);
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+}
+/* What a failed program printed last says why it failed: its output opens at its end. */
+.routine-step.failed .routine-output pre {
+  display: flex;
+  flex-direction: column-reverse;
+}
+.routine-report {
+  line-height: 1.6;
 }
 .routine-changes {
   margin-left: 0;
@@ -377,7 +395,14 @@
 }
 .routine-access {
   line-height: 1.55;
-  color: var(--tx-2);
+  color: var(--ink-2);
+}
+/* A dialog is paper: what the page also shows on its graphite takes the paper's ink there. */
+.modal .routine-problem {
+  color: var(--del-ink);
+}
+.modal .routine-path {
+  color: var(--ink-2);
 }
 
 /* The editor: the routine's steps as a form, or its routine.yaml. */
@@ -537,8 +562,8 @@
   display: inline-flex;
   color: var(--ink-3);
 }
-.routine-chip.missing .mono {
-  color: var(--del-ink);
+.routine-chip-missing {
+  color: var(--danger);
 }
 .routine-chip button:not(:where(.astryx-button)) {
   height: 20px;
@@ -574,18 +599,9 @@
   line-height: 1.55;
   tab-size: 2;
 }
-.routine-editor-problem {
-  margin: 0;
-  color: var(--ink-3);
-  font-size: 12.5px;
-  overflow-wrap: anywhere;
-}
 .modal.routine-editor .actions {
   margin-top: 4px;
 }
 .modal.routine-editor .actions .danger {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   color: var(--danger);
 }

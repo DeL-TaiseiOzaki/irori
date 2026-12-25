@@ -69,7 +69,7 @@ try {
   let page = await app.firstWindow();
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /ハーネス検証/ }).check();
-  await page.getByRole('button', { name: '選択したスペースを開く' }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
   await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   // A CLI's version is in the settings, not on the conversation (ADR 059).
   await expect(page.getByRole('button', { name: '会話と接続', exact: true })).toHaveCount(0);
@@ -99,6 +99,10 @@ try {
       await page.getByLabel('エージェントへの指示').fill('ordinary request');
       await page.getByRole('button', { name: '送信', exact: true }).click();
       await expect(page.locator('.message.done').last()).toContainText('完了');
+      // A step names its file as the vault does, with its whole path on hover.
+      const step = page.locator('.step', { hasText: 'Read' }).last().locator('.step-target');
+      await expect(step).toHaveText('note.md');
+      await expect(step).toHaveAttribute('title', path.join(root, 'note.md'));
       continue;
     }
     await page.getByLabel('エージェントへの指示').fill('dialog');
@@ -127,9 +131,15 @@ try {
       await expect(page.locator('.ProseMirror')).toContainText('Other note');
     }
     await page.locator('.request').getByRole('button', { name: '拒否', exact: true }).click();
+    // Enter in a one-line answer answers it.
     await page.getByLabel('Fixture answer', { exact: true }).fill('Choice');
-    await page.getByRole('button', { name: '回答する', exact: true }).click();
+    await page.getByLabel('Fixture answer', { exact: true }).press('Enter');
     await expect(page.locator('.message.done').last()).toContainText('完了');
+    // Closed, a request says what was decided about what.
+    await expect(page.locator('.request.resolved')).toHaveText([
+      /拒否.*rm -rf data/,
+      /回答済み.*Choice/,
+    ]);
     if (agent === 'codex') {
       await expect(page.locator('.message.done')).toHaveCount(2);
       const observations = await page.evaluate(
@@ -175,7 +185,7 @@ try {
       ).toBeVisible();
       await expect(settings.getByRole('textbox', { name: 'Contents のフォルダ' })).toBeDisabled();
       await expect(
-        settings.getByRole('button', { name: 'vault を削除', exact: true }),
+        settings.getByRole('button', { name: '一覧から外す', exact: true }),
       ).toBeDisabled();
       await settings.getByRole('textbox', { name: '名前' }).fill('ハーネス検証 実行中');
       await settings.getByRole('button', { name: '保存', exact: true }).click();
@@ -305,7 +315,7 @@ try {
         app = await launch();
         page = await app.firstWindow();
         page.on('pageerror', (error) => errors.push(String(error)));
-        await page.locator('.workspace-card').filter({ hasText: 'マイワークスペース' }).click();
+        await page.locator('.workspace-card').filter({ hasText: 'ハーネス検証' }).click();
         await page.getByRole('button', { name: 'エージェント', exact: true }).click();
         await page
           .getByRole('combobox', { name: 'エージェント', exact: true })
@@ -316,7 +326,12 @@ try {
         await expect(page.locator('.message.done')).toHaveCount(3);
         await expect(page.locator('.message.user').first()).toHaveText('dialog');
         await expect(page.locator('.conversation')).toContainText('日本語');
-        await expect(page.locator('.request')).toHaveCount(0);
+        // No request is open after a restart, and those that closed still say how.
+        await expect(page.locator('.request:not(.resolved)')).toHaveCount(0);
+        await expect(page.locator('.request.resolved')).toHaveText([
+          /拒否.*rm -rf data/,
+          /回答済み.*Choice/,
+        ]);
         await expect(page.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
         expect((await requests()).length).toBe(3);
         const pending = await page.evaluate(
@@ -327,7 +342,7 @@ try {
         if (cycle === 1) {
           await page
             .getByLabel('送信待ち', { exact: true })
-            .locator('div')
+            .locator('.message-queue-list > div')
             .filter({ hasText: 'discard queued message' })
             .getByRole('button', { name: '送信待ち 2 を取消', exact: true })
             .click();
@@ -341,13 +356,15 @@ try {
       expect((await requests()).length).toBe(4);
       await page.getByLabel('エージェントへの指示').fill('dialog reload');
       await page.getByRole('button', { name: '送信', exact: true }).click();
-      await expect(page.locator('.request')).toBeVisible();
+      await expect(page.locator('.request:not(.resolved)')).toBeVisible();
       await page.reload();
-      await page.locator('.workspace-card').filter({ hasText: 'マイワークスペース' }).click();
+      await page.locator('.workspace-card').filter({ hasText: 'ハーネス検証' }).click();
       await page.getByRole('button', { name: 'エージェント', exact: true }).click();
       await page.getByRole('combobox', { name: 'エージェント', exact: true }).selectOption('codex');
       await expect(page.locator('.message.done')).toHaveCount(5);
-      await expect(page.locator('.request')).toHaveCount(0);
+      // The run ended with its request unanswered, and the request says so.
+      await expect(page.locator('.request:not(.resolved)')).toHaveCount(0);
+      await expect(page.locator('.request.resolved').last()).toHaveText(/未回答.*rm -rf data/);
       await expect(page.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
     }
   }
@@ -369,7 +386,7 @@ try {
   app = await launch();
   page = await app.firstWindow();
   page.on('pageerror', (error) => errors.push(String(error)));
-  await page.locator('.workspace-card').filter({ hasText: 'マイワークスペース' }).click();
+  await page.locator('.workspace-card').filter({ hasText: 'ハーネス検証' }).click();
   // The record outlives the process that observed it, and a note with such lines
   // offers to hand them to the agent, off until the person asks.
   await page.getByRole('button', { name: 'note', exact: true }).click();

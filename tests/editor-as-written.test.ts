@@ -12,10 +12,18 @@ import {
   remarkFrontmatter,
   typedPieces,
   writingStyle,
-  type Mdast,
 } from '../src/editor/pieces';
 import { Unchanged, openedBlocks } from '../src/editor/unchanged';
-import { keepEnding, noteStyle, writeBreak, writeRoot, writeText } from '../src/editor/writing';
+import {
+  joinEmptyLine,
+  keepEnding,
+  noteStyle,
+  writeBareUrl,
+  writeBreak,
+  writePiece,
+  writeRoot,
+  writeText,
+} from '../src/editor/writing';
 
 // The rich editor's reading and writing of Markdown below its document: what
 // readAsWritten keeps of how a note is written, and what the writer configured as
@@ -49,23 +57,48 @@ function pieces(tree: WrittenNode) {
 }
 
 /** The note written again, every block as an edit inside it writes it. */
-function rewrite(source: string) {
-  const tree = read(source);
-  const asHtml = (node: Mdast): Mdast =>
-    node.type === 'iroriInline' || node.type === 'iroriLiteral'
+const rewrite = (source: string) => write(read(source).children!, source);
+
+/** Blocks as the editor hands them to the writer, in the style of the note they stand in. */
+function write(blocks: WrittenNode[], source: string) {
+  const asEdited = (node: WrittenNode): WrittenNode =>
+    node.type === 'iroriLiteral'
       ? { type: 'html', value: node.value }
-      : { ...node, children: node.children?.map(asHtml) };
+      : node.data?.iroriBare
+        ? { type: 'bareUrl', value: node.children![0].value, url: node.url }
+        : node.type === 'paragraph' && !node.children!.length
+          ? { ...node, children: [{ type: 'html', value: '<br />' }] }
+          : { ...node, children: node.children?.map(asEdited) };
   const { breaks, definitions, ...style } = noteStyle(source);
+  const parse = (markdown: string) => parser.parse(markdown) as unknown as WrittenNode;
   const written = unified()
     .use(remarkStringify, {
       ...writingStyle(source),
       ...style,
-      handlers: { root: writeRoot, text: writeText(definitions), break: writeBreak(breaks) },
+      join: [joinEmptyLine],
+      handlers: {
+        root: writeRoot(parse),
+        text: writeText(definitions),
+        break: writeBreak(breaks),
+        bareUrl: writeBareUrl(parse),
+        iroriInline: writePiece,
+      },
     } as never)
     .use(remarkGfm, { singleTilde: false })
-    .stringify({ type: 'root', children: (tree.children as Mdast[]).map(asHtml) } as never);
+    .stringify({ type: 'root', children: blocks.map(asEdited) } as never);
   return keepEnding(String(written), source);
 }
+
+// First in the file: what the library makes of its patterns lasts as long as the app does.
+test('A note is written whichever notes were written before it', () => {
+  for (const source of [
+    // Inline code has the library use every pattern it has, before a word is written.
+    '`npm` fills cache_total, ==x==, a<b and 1~2.\n',
+    '`npm` fills #cache_total, a<b and 1~2.\n\n[site]: https://example.invalid/\n',
+    '## `npm` in C#\n\n#tag, [draft] and cache_total\n',
+  ])
+    assert.equal(rewrite(source), source);
+});
 
 test('HTML and fences in frontmatter cannot swallow the Markdown below it (#498)', () => {
   for (const head of [
@@ -244,6 +277,116 @@ test('References, definitions, `<br>`, math and escapes are read as written', ()
   );
 });
 
+test('A line break right before a piece stays one, however it is written', () => {
+  const inLine = '[[Page]] [[Page|p]] ![[a.png]] $x$ [^1] &nbsp;x \\*x'.split(' ');
+  for (const piece of inLine)
+    for (const broken of ['\\\n', '  \n', '\n'])
+      for (const [first, next] of [
+        ['', ''],
+        ['- ', '  '],
+        ['> ', '> '],
+        ['[^1]: ', '    '],
+        ['**', ''],
+      ]) {
+        const source = `${first}aaa${broken}${next}${piece} z${first === '**' ? '**' : ''}\n`;
+        assert.equal(rewrite(source), source);
+      }
+  assert.equal(rewrite('> aaa\\\n> <u>b</u> c\n'), '> aaa\\\n> <u>b</u> c\n');
+  // One that would open an HTML block there, and end the paragraph, stays in its line.
+  const children = [
+    { type: 'text', value: 'aaa' },
+    { type: 'break' },
+    { type: 'html', value: '<div>' },
+  ];
+  assert.equal(write([{ type: 'paragraph', children }], ''), 'aaa\\ <div>\n');
+});
+
+test('Line breaks at the end of a line, which Markdown has not, show no backslash', () => {
+  const line = (type: string) => ({
+    ...{ type, depth: 2 },
+    children: [{ type: 'text', value: 'a' }, { type: 'break' }, { type: 'break' }],
+  });
+  assert.equal(write([line('paragraph')], ''), 'a\n');
+  assert.equal(write([line('heading')], ''), '## a\n');
+});
+
+test('An empty line in a list, a quote or a footnote is one again, with what is under it', () => {
+  const isEmpty = (node: WrittenNode) => node.type === 'paragraph' && !node.children!.length;
+  for (const [source, ...at] of [
+    ['- [ ] first\n\n  <br />\n- [ ] second\n', 0, 0, 1],
+    ['1. one\n2. two\n\n   <br />\n', 0, 1, 1],
+    ['- parent\n- <br />\n\n  - child a\n  - child b\n- next\n', 0, 1, 0],
+    ['- parent\n\n  <br />\n\n  - child a\n  - child b\n', 0, 0, 1],
+    ['> quoted\n>\n> <br />\n', 0, 1],
+    ['A mark[^1].\n\n[^1]: The note.\n\n    <br />\n', 1, 1],
+  ] as [string, ...number[]][]) {
+    const line = at.reduce((node, index) => node.children![index], read(source));
+    assert.ok(isEmpty(line), source);
+    assert.equal(rewrite(source), source);
+  }
+  // An empty task and an empty cell hold no `<br>` piece; one a person wrote does.
+  assert.deepEqual(pieces(read('- [ ] <br />\n\n| a |\n| - |\n| <br /> |\n')), []);
+  assert.deepEqual(pieces(read('- [ ] x<br />y\n\n| a |\n| - |\n| <br> |\n')), ['<br />', '<br>']);
+  // HTML of the note's own still keeps its list as it is written.
+  for (const html of ['<br>', '<div>x</div>', '<br />\n  - child'])
+    assert.equal(read(`- one\n\n  ${html}\n- two\n`).children![0].type, 'iroriLiteral');
+});
+
+test('A row of a table with fewer cells than the others lacks its last ones', () => {
+  const source = '| a | b | c |\n| - | - | - |\n| 1 | 2 |\n| 3 | 4 |\n| 5 | 6 | 7 |\n';
+  const rows = read(source).children![0].children!;
+  assert.deepEqual(
+    rows.map((row) => row.children!.map((cell) => cell.children?.[0]?.value ?? '')),
+    [
+      ['a', 'b', 'c'],
+      ['1', '2', ''],
+      ['3', '4', ''],
+      ['5', '6', '7'],
+    ],
+  );
+});
+
+test('A URL that stood bare stays so where it still reads as the same link', () => {
+  const source = [
+    'See https://example.com/a, (https://example.com/b) and **https://example.com/c**!',
+    '',
+    '一行目',
+    'https://example.com/d',
+    'www.example.com と me@example.com、「https://example.com/e 」',
+    '',
+    '| 名 | 先 |',
+    '| - | - |',
+    '| 甲 | https://example.com/f |',
+  ].join('\n');
+  assert.equal(rewrite(source).replace(/ +\|/g, ' |').replace(/-+ \|/g, '- |'), source);
+  for (const [before, url, after, written] of [
+    ['', 'https://example.com', ' を見る', 'https://example.com を見る'],
+    ['', 'https://example.com', 'を見る', '<https://example.com>を見る'],
+    ['これは', 'https://example.com', '', 'これはhttps://example.com'],
+    ['a', 'https://example.com', '', 'a<https://example.com>'],
+    ['', 'https://example.com', '. 次', 'https://example.com. 次'],
+    ['', 'https://example.com', '.次', '<https://example.com>.次'],
+    ['', 'www.example.com', 'を見る', '[www.example.com](http://www.example.com)を見る'],
+    ['連絡は', 'me@example.com', 'まで', '連絡はme@example.comまで'],
+  ]) {
+    const [paragraph] = read(url).children!;
+    const text = (value: string) => (value ? [{ type: 'text', value }] : []);
+    const children = [...text(before), ...paragraph.children!, ...text(after)];
+    assert.equal(write([{ type: 'paragraph', children }], ''), `${written}\n`);
+    // Read again, the words beside it are not in it, and it is still a link.
+    const [again] = read(written).children!;
+    const link = again.children!.find((node) => node.type === 'link');
+    assert.equal(link?.children![0].value, url);
+  }
+  // Bold right after it stays bold: its markers are not read as part of the URL.
+  const [paragraph] = read('https://example.com').children!;
+  const strong = { type: 'strong', children: [{ type: 'text', value: '太字' }] };
+  assert.equal(
+    write([{ ...paragraph, children: [...paragraph.children!, strong] }], ''),
+    '<https://example.com>**太字**\n',
+  );
+});
+
 test('A heading, list, task and code block note how they were written', () => {
   const tree = read(
     [
@@ -316,6 +459,7 @@ const schema = new Schema({
     paragraph: { group: 'block', content: 'text*' },
     heading: { group: 'block', content: 'text*' },
     bullet_list: { group: 'block', content: 'text*' },
+    ordered_list: { group: 'block', content: 'text*' },
     text: {},
   },
 });
@@ -327,7 +471,9 @@ const serialize = (nodes: Node[]) =>
         ? `# ${node.textContent}`
         : node.type.name === 'bullet_list'
           ? `- ${node.textContent}`
-          : node.textContent,
+          : node.type.name === 'ordered_list'
+            ? `1. ${node.textContent}`
+            : node.textContent,
     )
     .join('\n\n')}\n`;
 
@@ -378,7 +524,7 @@ test('Blocks an edit did not touch keep their text; edited ones are written agai
     keepEnding(unchanged.write(edited), source),
     'Title\n=====\n\nFirst para edited\n\n* item\n\n\n\nLast &amp; one',
   );
-  // A block moved keeps its text; a new list after a list is written with it.
+  // A block moved keeps its text, and so does a list above a new one with another marker.
   const moved = schema.node('doc', null, [
     opened.child(3),
     opened.child(0),
@@ -387,11 +533,173 @@ test('Blocks an edit did not touch keep their text; edited ones are written agai
   ]);
   assert.equal(
     keepEnding(unchanged.write(moved), source),
-    'Last &amp; one\n\nTitle\n=====\n\n- item\n\n- new',
+    'Last &amp; one\n\nTitle\n=====\n\n* item\n\n- new',
   );
+  // A block that does not say what stands there has no place, in any script.
+  const paired = schema.node('doc', null, [
+    block('paragraph', '次の段落。'),
+    block('paragraph', '最後の段落。'),
+  ]);
+  const shifted = '考察を書く。\n\n最後の段落。\n';
+  assert.deepEqual(openedBlocks(parser.parse(shifted) as never, paired, shifted), [
+    undefined,
+    { start: 8, end: 14 },
+  ]);
   // A tree that does not line up with the document is not used.
   assert.equal(
     openedBlocks({ children: tree.children.slice(1) } as never, opened, source),
     undefined,
   );
+});
+
+/** The text of `source` after its blocks were changed on the page. */
+function edited(source: string, types: string[], change: (blocks: Node[]) => Node[]) {
+  const tree = read(source);
+  const opened = schema.node(
+    'doc',
+    null,
+    types.map((type, index) => {
+      const { start, end } = tree.children![index].position!;
+      const words = source.slice(start.offset, end.offset).match(/\p{L}+/gu)!;
+      return block(type, words.join(' '));
+    }),
+  );
+  const blocks: Node[] = [];
+  opened.forEach((node) => blocks.push(node));
+  const places = openedBlocks(tree as never, opened, source)!;
+  const unchanged = new Unchanged(opened, source, places, serialize);
+  return keepEnding(unchanged.write(schema.node('doc', null, change(blocks))), source);
+}
+const replaced = (at: number, type: string, text: string) => (blocks: Node[]) =>
+  blocks.map((node, index) => (index === at ? block(type, text) : node));
+
+test('A block below one that was edited keeps the indentation its lines go by', () => {
+  // Without it on the first line, the items after the first would be in the first.
+  const lists = 'Intro.\n\n  - one\n  - two\n\n   1. three\n   2. four\n';
+  const types = ['paragraph', 'bullet_list', 'ordered_list'];
+  assert.equal(
+    edited(lists, types, replaced(0, 'paragraph', 'Intro. X')),
+    lists.replace('Intro.', 'Intro. X'),
+  );
+  const quote = 'Intro.\n\n  Second\n  line.\n\nLast.\n';
+  const paragraphs = ['paragraph', 'paragraph', 'paragraph'];
+  assert.equal(
+    edited(quote, paragraphs, ([, second, last]) => [last, second]),
+    'Last.\n\n  Second\n  line.\n',
+  );
+  // Below a line that became a list it would put the block in the list.
+  assert.equal(
+    edited(quote, paragraphs, replaced(0, 'bullet_list', 'Intro.')),
+    '- Intro.\n\nSecond\n  line.\n\nLast.\n',
+  );
+});
+
+test('A list beside an edited one keeps its text where the two do not run together', () => {
+  const source = '- one\n\n*  two\n*  three\n\n1. four\n';
+  const types = ['bullet_list', 'bullet_list', 'ordered_list'];
+  assert.equal(
+    edited(source, types, replaced(0, 'bullet_list', 'one X')),
+    source.replace('one', 'one X'),
+  );
+  // Both are written again where the same marker would make them one.
+  assert.equal(
+    edited(source, types, replaced(1, 'bullet_list', 'two X')),
+    '- one\n\n- two X\n\n1. four\n',
+  );
+});
+
+test('Each byte of a note belongs to one block, also below a link definition', () => {
+  // The parser says that such a heading begins with the definitions above it.
+  for (const definitions of [
+    '[ref]: https://example.com',
+    '[a]: https://example.com/a\n[b]: https://example.com/b',
+  ])
+    for (const title of ['Title\n=====', '  Title\n  ---', 'Two\nlines\n===']) {
+      const source = `${definitions}\n${title}\n\nWords.\n`;
+      const types = ['irori_literal', 'heading', 'paragraph'];
+      const text = edited(source, types, replaced(2, 'paragraph', 'Words X.'));
+      assert.equal(text, source.replace('Words.', 'Words X.'));
+    }
+  // The heading is no piece of raw Markdown for what the definition above it holds.
+  const tree = read('[ref]: https://example.com/$$a\nTitle\n=====\n');
+  assert.deepEqual(
+    tree.children!.map(({ type }) => type),
+    ['iroriLiteral', 'heading'],
+  );
+});
+
+test('Inline code in several pieces is written as one', () => {
+  const inlineCode = (value: string) => ({ type: 'inlineCode', value });
+  const children = [inlineCode('see '), inlineCode('[[Page]]'), inlineCode(' there')];
+  const paragraph = { type: 'paragraph', children } as WrittenNode;
+  assert.equal(write([paragraph], ''), '`see [[Page]] there`\n');
+});
+
+test('Indented code that comes to stand below a list is fenced, not a part of the list', () => {
+  const [, code] = read('Text.\n\n    x = 1\n').children!;
+  const [list] = read('- item\n').children!;
+  assert.equal(write([list, code], ''), '- item\n\n```\nx = 1\n```\n');
+});
+
+test('The empty line a page ends in is not a line of spaces from further up', () => {
+  const empty = (text = '') => (text ? block('paragraph', text) : schema.node('paragraph'));
+  // The editor writes an empty line as `<br />`, a line of spaces as nothing, and
+  // nothing for the empty line it keeps after the last block.
+  const writer = (nodes: Node[]) => serialize(nodes).replace(/^ +$/m, '');
+  const source = 'First.\n\n<br />\n\n- a\n';
+  const page = (first: string, line: Node, item: string, last = empty()) =>
+    schema.node('doc', null, [block('paragraph', first), line, block('bullet_list', item), last]);
+  // The person typed spaces in the empty line the file still has.
+  const opened = page('First.', empty('  '), 'a');
+  const ranges = [{ start: 0, end: 6 }, { start: 8, end: 14 }, { start: 16, end: 19 }, undefined];
+  const unchanged = new Unchanged(opened, source, ranges, writer);
+  assert.equal(unchanged.write(opened), source);
+  assert.equal(
+    unchanged.write(page('First.', opened.child(1), 'ab')),
+    source.replace('- a', '- ab'),
+  );
+  // One more space in that line, and the block before it edited: the line stays, once.
+  assert.equal(
+    unchanged.write(page('First one.', empty('   '), 'a')),
+    source.replace('First.', 'First one.'),
+  );
+  // Taken out, it does not come back at the end.
+  assert.equal(
+    unchanged.write(schema.node('doc', null, [block('bullet_list', 'ab'), empty()])),
+    '- ab\n',
+  );
+  // A file that ends in an empty line keeps it when a letter typed there is taken back.
+  const ended = 'First.\n\n<br />\n';
+  const end = schema.node('doc', null, [block('paragraph', 'First.'), empty()]);
+  const kept = new Unchanged(end, ended, ranges.slice(0, 2), writer);
+  const edited = schema.node('doc', null, [block('paragraph', 'First one.'), empty()]);
+  assert.equal(kept.write(edited), ended.replace('First.', 'First one.'));
+});
+
+test('A block the writer fails on is written as its words, and the note around it as ever', () => {
+  const source = 'Title\n=====\n\nFirst para\n\n* item\n';
+  const opened = schema.node('doc', null, [
+    block('heading', 'Title'),
+    block('paragraph', 'First para'),
+    block('bullet_list', 'item'),
+  ]);
+  const failing = (nodes: Node[]) => {
+    if (nodes.some((node) => node.textContent.includes('para'))) throw Error('no form for it');
+    return serialize(nodes);
+  };
+  const failures: unknown[] = [];
+  const ranges = openedBlocks(parser.parse(source) as never, opened, source)!;
+  const unchanged = new Unchanged(opened, source, ranges, failing, (why) => failures.push(why));
+  // A block nobody touched is not written by it.
+  const added = schema.node('doc', null, [...opened.children, block('paragraph', 'More')]);
+  assert.equal(unchanged.write(added), `${source}\nMore\n`);
+  assert.equal(failures.length, 0);
+  const edited = schema.node('doc', null, [
+    opened.child(0),
+    block('paragraph', 'First para, edited'),
+    block('heading', 'New'),
+    opened.child(2),
+  ]);
+  assert.equal(unchanged.write(edited), 'Title\n=====\n\nFirst para, edited\n\n# New\n\n* item\n');
+  assert.equal(failures.length, 1);
 });

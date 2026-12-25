@@ -217,6 +217,8 @@ export function RunSettings({
       <DropdownMenu
         placement="above"
         alignment="end"
+        // Every part in sight, access included: only the window bounds the menu.
+        menuMaxHeight={screen.availHeight}
         onOpenChange={(open) => {
           if (open) setOpened((count) => count + 1);
           if (open || !wanted.current) return;

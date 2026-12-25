@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { samePath, type LinkUpdate } from '../domain/note-links';
 import { noteReferenceCount, rewriteNoteReferences } from './note-references';
+import { unsavedDraft } from '../domain/note-drafts';
 import { imagesForNoteMove } from '../domain/note-operations';
 import type { Document } from '../domain/types';
 import type { FileService } from './files';
@@ -68,7 +69,7 @@ function linkWriter(files: FileService, onSaved?: OnSaved, report?: LinkUpdate) 
     moved: (path: string) => string | undefined,
     roots = layerRoots(files.get(note.scopeId)),
   ) => {
-    if (note.draft && note.draft.text !== note.text) throw Error('Unsaved text');
+    if (unsavedDraft(note.draft, note.text)) throw Error('Unsaved text');
     const update = rewriteNoteReferences(note.text, at, note.path, moved, roots);
     if (report && update.incomplete) report.incomplete = true;
     if (!update.links) return { doc: note, links: 0 };
@@ -145,12 +146,12 @@ export async function relinkFolder(
   scopeId: string,
   move: LayerMove,
   onSaved?: OnSaved,
-  /** The move renamed a layer folder, so `sources` may still start from its old name. */
-  layerFolder = true,
+  /** Names layer folders had until now, which a `sources` path may still start from. */
+  former: readonly string[] = [move.from],
 ) {
   const space = files.get(scopeId);
   // A `sources` path written from the old folder name still counts as rooted.
-  const roots = [...layerRoots(space), ...(layerFolder ? [move.from] : [])].filter(Boolean);
+  const roots = [...layerRoots(space), ...former].filter(Boolean);
   const back = reversedMove(move);
   const pages: string[] = [];
   const visit = async (directory: string, prefix: string) => {

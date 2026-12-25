@@ -90,8 +90,10 @@ try {
   await expect
     .poll(() => next.evaluate(() => (window as unknown as { draftsHeard: string[] }).draftsHeard))
     .toContain(draft.revision);
-  // The workspace open in the first window cannot be removed from the second.
-  await expect(next.getByRole('button', { name: '最初の作業 の登録を削除' })).toBeDisabled();
+  // The workspace open in the first window cannot be removed from the second, and says why.
+  const inUse = next.getByRole('button', { name: '最初の作業 の登録を削除' });
+  await expect(inUse).toBeDisabled();
+  await expect(inUse).toHaveAttribute('title', 'タブで開いている間は削除できません');
   await expect(next.getByRole('button', { name: '次の作業 の登録を削除' })).toBeEnabled();
   // Both windows opened with explicit false values. A different choice in
   // the second must keep the first window's change, even with both sheets open.

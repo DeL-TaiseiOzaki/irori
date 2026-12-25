@@ -22,7 +22,7 @@ import {
 } from '../host/local-json';
 import { draftFile, editableText, hash, readDocument } from '../host/files';
 import { destinationError, namedError } from '../host/file-errors';
-import { copyEntryInto, renameEntry, writeNewEntry } from '../host/entries';
+import { copyEntryInto, renameEntry, writeAgain, writeNewEntry } from '../host/entries';
 import { newNoteFilename } from '../domain/note-operations';
 import type { CloudStorage } from './storage';
 import type {
@@ -1351,6 +1351,10 @@ export class CloudService {
   write(doc: Document) {
     return this.mutate(async () => {
       editableText(doc.text);
+      if (!doc.hash)
+        return writeAgain(doc.path, doc.text, (folder) =>
+          this.target(doc.scopeId, folder, path.posix.basename(doc.path)),
+        );
       const { filename } = await this.locate(doc.scopeId, doc.path);
       await this.assertWritable(doc.scopeId, doc.path);
       const conflict = () =>
@@ -1380,18 +1384,8 @@ export class CloudService {
     await this.vault(scopeId);
     const doc = await readDocument(await this.resolve(scopeId, rel), scopeId, rel);
     const writable = this.writable(scopeId, rel);
-    const draft =
-      writable && !doc.viewer
-        ? await readLocalJson(draftFile(this.files.dataDir, scopeId, rel), null)
-        : null;
-    return {
-      ...doc,
-      readOnly: !writable,
-      cloud: true,
-      ...(draft
-        ? { draft: z.object({ text: z.string(), baseHash: z.string() }).parse(draft) }
-        : {}),
-    };
+    const draft = writable && !doc.viewer ? await this.files.readDraft(doc) : undefined;
+    return { ...doc, readOnly: !writable, cloud: true, ...(draft && { draft }) };
   }
   /** A path inside a verified folder that may be changed, with the folder it lies in. */
   private async editable(scopeId: string, rel: string) {
@@ -1442,11 +1436,11 @@ export class CloudService {
       const destination = path.join(parent, name);
       // In place, so a sync app sees a rename rather than a new file.
       await renameEntry(actual, destination);
-      if (destination !== actual && info.isFile()) {
-        // A kept draft follows its file. Drafts are found by a hash of the path, so
-        // those of files inside a moved folder stay under their old paths: the open
-        // document is saved before a move, so at most a conflict draft is left behind.
-        await this.moveDraft(scopeId, from, to);
+      if (destination !== actual) {
+        // A kept draft follows its file. One already under the new path belonged to a file
+        // that is gone.
+        await fs.rm(draftFile(this.files.dataDir, scopeId, to), { force: true });
+        await this.files.moveDrafts(scopeId, from, to);
       }
       return {
         path: to,
@@ -1456,14 +1450,6 @@ export class CloudService {
         note: /\.md$/i.test(name),
         writable: true,
       };
-    });
-  }
-  private async moveDraft(scopeId: string, from: string, to: string) {
-    const destination = draftFile(this.files.dataDir, scopeId, to);
-    // A draft already under the new path belonged to a file that is gone.
-    await fs.rm(destination, { force: true });
-    await fs.rename(draftFile(this.files.dataDir, scopeId, from), destination).catch((error) => {
-      if (!isMissing(error)) throw error;
     });
   }
   /**

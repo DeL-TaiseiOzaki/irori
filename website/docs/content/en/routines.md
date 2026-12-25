@@ -42,7 +42,7 @@ Each step receives `IRORI_WORK` for temporary work, `IRORI_STATE` for persistent
 
 ## Check results
 
-Results show each step's status, output or AI report, and changed files. Each routine keeps its last 20 runs. **Conversation** opens an AI step's conversation.
+Results show each step's status, output or AI report, and changed files. Each routine keeps its last 20 runs. **Conversation** opens an AI step's conversation. A step that waits for a permission or an answer reads **Needs you**, and you can answer it there.
 
 If irori exits during a run, its result becomes **Unknown** next time. It is never automatically repeated; check what happened before choosing to run it again.
 

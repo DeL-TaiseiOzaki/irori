@@ -67,7 +67,7 @@ const region = () => page.getByRole('region', { name: 'オントロジー', exac
 try {
   await page.getByRole('checkbox', { name: /知識の地図/ }).check();
   await page.getByRole('checkbox', { name: /知識の束/ }).check();
-  await page.getByRole('button', { name: '選択したスペースを開く', exact: true }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
 
   // Nothing declared: the view says so, and draws nothing.
   await open().click();

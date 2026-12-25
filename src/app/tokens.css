@@ -446,10 +446,15 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background-color: var(--tx);
 }
-.on-stage ::-webkit-scrollbar-thumb {
+/* On paper, the stage's or a dialog's form whatever opened it, the thumb takes its ink. */
+.on-stage ::-webkit-scrollbar-thumb,
+.modal::-webkit-scrollbar-thumb,
+.modal ::-webkit-scrollbar-thumb {
   background-color: color-mix(in srgb, var(--ink-2) 80%, var(--stage));
 }
-.on-stage ::-webkit-scrollbar-thumb:hover {
+.on-stage ::-webkit-scrollbar-thumb:hover,
+.modal::-webkit-scrollbar-thumb:hover,
+.modal ::-webkit-scrollbar-thumb:hover {
   background-color: var(--ink);
 }
 ::-webkit-scrollbar-button {

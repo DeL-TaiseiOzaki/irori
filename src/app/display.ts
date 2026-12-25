@@ -1,21 +1,8 @@
 import type { KeyboardEvent } from 'react';
 import { displayLocale, t } from '../domain/i18n';
 
-export type AiState = 'running' | 'waiting' | 'queued' | 'idle';
-
-/** An agent's state in words; a queue names how many sends wait. */
-export function aiStateWords(state: AiState, pending = 0) {
-  switch (state) {
-    case 'running':
-      return t('実行中', 'Running');
-    case 'waiting':
-      return t('許可待ち', 'Needs approval');
-    case 'queued':
-      return t(`送信待ち ${pending}`, `${pending} pending`);
-    case 'idle':
-      return t('待機', 'Idle');
-  }
-}
+/** An agent's state in words, from the one table (`runStateWords`); irori-mobile's checks read it here. */
+export { runStateWords as aiStateWords } from '../domain/run-state';
 
 /**
  * A count as it fits a badge: up to `max` as written, above it `max+`. A count
@@ -27,11 +14,15 @@ export function countLabel(count: number, max = 99) {
   return whole > max ? `${max}+` : String(whole);
 }
 
-/** A time to the minute, without the year, in irori's language; a broken time is a dash. */
+/**
+ * A time to the minute in irori's language, with its year only when that is not this
+ * one; a broken time is a dash.
+ */
 export function shortWhen(iso: string) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
   return date.toLocaleString(displayLocale(), {
+    year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
     month: 'numeric',
     day: 'numeric',
     hour: '2-digit',
@@ -51,14 +42,15 @@ export function sinceWords(at: number, now = Date.now()) {
 }
 
 /** Sends on Enter; Shift+Enter breaks the line, and Enter that ends IME composition only confirms it. */
-export const sendOnEnter = (send: () => void) => (event: KeyboardEvent<HTMLTextAreaElement>) => {
-  if (
-    event.key === 'Enter' &&
-    !event.shiftKey &&
-    !event.nativeEvent.isComposing &&
-    event.keyCode !== 229
-  ) {
-    event.preventDefault();
-    send();
-  }
-};
+export const sendOnEnter =
+  (send: () => void) => (event: KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>) => {
+    if (
+      event.key === 'Enter' &&
+      !event.shiftKey &&
+      !event.nativeEvent.isComposing &&
+      event.keyCode !== 229
+    ) {
+      event.preventDefault();
+      send();
+    }
+  };

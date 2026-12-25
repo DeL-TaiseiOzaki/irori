@@ -38,7 +38,15 @@ hold, but their values are Astryx's.
   - A running mark is an `aria-hidden` `Spinner` beside its words, and an
     empty page is `EmptyState`.
   - Native fields take Astryx's input look from `style.css`; do not style a
-    field's border, radius or focus ring in a component.
+    field's border, radius or focus ring in a component. A field framed with
+    its icon or tools sits bare in a `field-frame`, which draws the one ring.
+  - What is wrong with a field stands under it, by `FieldProblem.tsx` in every
+    form: the words in the danger colour, named by the field's
+    `aria-describedby`, and the red border. Both come once the person has typed
+    and left the field or presses the primary button, which also moves the
+    focus there, and go as soon as the value is right; a host's refusal goes
+    once the field changes. What is no one field's stands beside the button
+    that asked.
 - **Overlays** (0.3.7).
   - Menus are `DropdownMenu` with `DropdownMenuItem` and their groups, radios
     and checkbox. A trigger is given through `renderTrigger`.

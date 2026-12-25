@@ -76,7 +76,7 @@ await writeFile(
 );
 await writeFile(
   path.join(root, 'Knowledge_Base', 'wiki', 'claim.md'),
-  '---\ntype: concept\ntitle: Claim\ndescription: One claim.\nsources:\n  - { id: s, resource: https://example.com/s }\n---\n\n# Claim\n',
+  '---\ntype: concept\ntitle: Claim\ndescription: One claim.\ngenerated: { by: codex/0.154.0, at: 2025-03-04T10:00:00+09:00 }\nsources:\n  - { id: s, resource: https://example.com/s }\n---\n\n# Claim\n',
 );
 await writeFile(path.join(root, 'broken.md'), '---\ntitle: [unclosed\n---\n# 壊れた frontmatter\n');
 
@@ -89,6 +89,7 @@ await writeFile(
   path.join(plainRoot, 'plain.md'),
   `---\ntitle: Plain\n${longKey}: soon\n---\n\n# 宣言のないページ\n`,
 );
+await writeFile(path.join(plainRoot, 'only.md'), '---\ntitle: Only\n---');
 
 const files = new FileService(path.join(base, 'device'));
 await files.init();
@@ -109,7 +110,7 @@ try {
   await page.getByRole('checkbox', { name: /プロパティのKB/ }).check();
   await page.getByRole('checkbox', { name: /宣言のないKB/ }).check();
   await page.getByLabel('ワークスペース名').fill('Properties workspace');
-  await page.getByRole('button', { name: '選択したスペースを開く', exact: true }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
 
   // The page opens with its properties above the body, not a YAML block.
   await page.getByRole('button', { name: 'proposal', exact: true }).click();
@@ -237,7 +238,10 @@ try {
   expect(saved).toContain('type: artifact                       # required\n');
   expect(saved).toContain('x-team: keep me\n');
   expect(saved.endsWith(proposalBody)).toBe(true);
-  await expect(properties.getByText('human:properties.person')).toBeVisible();
+  // The stamp reads as the person's name and a short time; the value as written is its title.
+  const stamp = properties.getByText(/^properties\.person · /);
+  await expect(stamp).toHaveText(/^properties\.person · \d{1,2}\/\d{1,2} \d\d:\d\d$/);
+  await expect(stamp).toHaveAttribute('title', /^human:properties\.person · \d{4}-\d\d-\d\dT/);
 
   // The raw view is the same YAML, and an edit there is kept as typed.
   await properties.getByRole('button', { name: 'YAML で編集' }).click();
@@ -259,6 +263,11 @@ try {
   await page.getByRole('button', { name: 'wiki', exact: true }).click();
   await page.getByRole('button', { name: 'claim', exact: true }).click();
   await expect(properties.getByLabel('タイトル')).toHaveValue('Claim');
+  // An agent's stamp reads by its name after the agent mark, an earlier year's time with the year.
+  const agentStamp = properties.getByText(/^Codex · /);
+  await expect(agentStamp).toHaveText(/^Codex · 2025\/3\/\d{1,2} \d\d:\d\d$/);
+  await expect(agentStamp.locator('svg')).toHaveCount(1);
+  await expect(agentStamp).toHaveAttribute('title', 'codex/0.154.0 · 2025-03-04T10:00:00+09:00');
   await properties.getByLabel('プロパティを追加').selectOption({ label: '関係' });
   await properties.getByRole('button', { name: '＋ 関係を追加' }).click();
   const relation = properties.locator('.properties-relation');
@@ -360,11 +369,20 @@ try {
     .poll(() => onDisk('Knowledge_Base/wiki/alpha.md'), { timeout: 10000 })
     .toMatch(/\n---\n\n# アルファ!\n$/);
 
-  // Without a declaration, `tags` added by name starts as a list: each word is its own tag.
+  // Words written in a page that ends with its properties begin a line of their own.
   await page
     .getByRole('navigation', { name: 'vault' })
     .getByRole('button', { name: /^宣言のないKB/ })
     .click();
+  await page.getByRole('button', { name: 'only', exact: true }).click();
+  await expect(properties.getByLabel('タイトル')).toHaveValue('Only');
+  await editor.click();
+  await page.keyboard.type('hello');
+  await expect
+    .poll(() => readFile(path.join(plainRoot, 'only.md'), 'utf8'), { timeout: 10000 })
+    .toBe('---\ntitle: Only\n---\nhello\n');
+
+  // Without a declaration, `tags` added by name starts as a list: each word is its own tag.
   await page.getByRole('button', { name: 'plain', exact: true }).click();
   await expect(editor).toContainText('宣言のないページ');
   await expect(properties.getByLabel('タイトル')).toHaveValue('Plain');
@@ -400,9 +418,69 @@ try {
     properties.getByRole('button', { name: `${longTag} を外す`, exact: true }),
   ).toBeInViewport();
 
+  // A search result in the frontmatter is selected in its property, which opens for it when
+  // the properties are folded; a value shown in another form is marked by its name.
+  await writeFile(
+    path.join(plainRoot, 'found.md'),
+    '---\ntitle: 縞の ZEBRA\n# The ZEBRA note\nowner: two ZEBRA words, ZEBRA\ndue: 2026-08-01\ntags: [idea, zebra]\n---\n\n# 縞\n',
+  );
+  await fold.click();
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  const search = page.getByRole('dialog', { name: 'KB内を検索', exact: true });
+  const marked = () =>
+    page.evaluate(() => {
+      const field = document.activeElement;
+      const inField = field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement;
+      return inField
+        ? `${field.getAttribute('aria-label')}: ${field.value.slice(field.selectionStart!, field.selectionEnd!)}`
+        : String(getSelection());
+    });
+  const notice = page.getByRole('contentinfo').getByRole('status');
+  const goTo = async (query: string, index: number) => {
+    await page.keyboard.press('ControlOrMeta+k');
+    await search.getByRole('combobox').fill(query);
+    await page.keyboard.press('Enter');
+    await search.getByRole('option').nth(index).click();
+    await expect(search).toHaveCount(0);
+  };
+  for (const [query, index, selection, line, open] of [
+    ['ZEBRA', 0, 'タイトル: ZEBRA', '2 行目の一致箇所を選択しました。', 'false'],
+    ['ZEBRA', 1, 'frontmatter（YAML）: ZEBRA', '3 行目の一致箇所を選択しました。', 'true'],
+    ['ZEBRA', 2, 'owner: ZEBRA', '4 行目の一致箇所を選択しました。', 'true'],
+    ['ZEBRA', 3, 'zebra', '6 行目の一致箇所を選択しました。', 'true'],
+    ['2026-08', 0, 'due', '5 行目に移動しました。', 'true'],
+  ] as const) {
+    await goTo(query, index);
+    await expect.poll(marked).toBe(selection);
+    await expect(notice).toHaveText(line);
+    await expect(fold).toHaveAttribute('aria-expanded', open);
+  }
+  // The notice goes with the selection: into the text, and out of it into a field.
+  await editor.click();
+  await expect(notice).toHaveText('');
+  await goTo('ZEBRA', 3);
+  await expect(notice).toHaveText('6 行目の一致箇所を選択しました。');
+  await properties.getByLabel('owner', { exact: true }).click();
+  await expect(notice).toHaveText('');
+  for (const leave of [
+    () => properties.getByLabel('タイトル').click(),
+    () => page.keyboard.press('ControlOrMeta+f'),
+    () => page.keyboard.press('Shift+Tab'),
+  ]) {
+    await goTo('縞', 1);
+    await expect(notice).toHaveText('9 行目の一致箇所を選択しました。');
+    await leave();
+    await expect(notice).toHaveText('');
+    await page.keyboard.press('Escape');
+  }
+  // They stay folded for the next page.
+  await page.getByRole('button', { name: 'plain', exact: true }).click();
+  await expect(editor).toContainText('宣言のないページ');
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+
   if (errors.length) throw Error(`Renderer errors: ${errors.join('\n')}`);
   console.log(
-    'Properties UI smoke passed: declared properties shown above the body, a select and a tag written in place with the person named as the last change, the raw YAML view, folding kept across pages, a plain index, a relation picked from the declared names and pages, a page given frontmatter, a new page started from a type, a body edit that keeps the blank line under the frontmatter, broken frontmatter left untouched, and tags entered one by one without a declaration.',
+    'Properties UI smoke passed: declared properties shown above the body, a select and a tag written in place with the person named as the last change, the raw YAML view, folding kept across pages, a plain index, a relation picked from the declared names and pages, a page given frontmatter, a new page started from a type, a body edit that keeps the blank line under the frontmatter, broken frontmatter left untouched, tags entered one by one without a declaration, and search results selected in their properties.',
   );
 } finally {
   await app.close();

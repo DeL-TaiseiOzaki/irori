@@ -143,15 +143,19 @@ app.on('window-all-closed', () => app.quit());`,
   const check = page.getByRole('button', { name: '更新を確認', exact: true });
   const update = page.getByRole('button', { name: '更新して再起動', exact: true });
   const installer = page.getByRole('button', { name: 'インストーラーを取得', exact: true });
+  // The notice's answer, apart from the empty live region each of Astryx's buttons keeps for
+  // its loading state.
+  const answer = (role: 'status' | 'alert' = 'status') =>
+    page.locator(`.update-notice-result[role="${role}"]`);
   await expect(check).toBeVisible();
   await expect.poll(async () => (await state()).stateCalls).toBe(1);
   assert.equal((await state()).checks, 0, 'mount reads the host state and requests nothing');
-  await expect(page.getByRole('status')).toHaveCount(0);
+  await expect(answer()).toHaveCount(0);
 
   // A version irori found by itself is offered without a click.
   await emit({ check: available, install: { phase: 'idle' } });
-  await expect(page.getByRole('status')).toContainText('0.1.4 を利用できます');
-  await expect(page.getByRole('status')).toContainText('使用中 0.1.3 → 公開版 0.1.4');
+  await expect(answer()).toContainText('0.1.4 を利用できます');
+  await expect(answer()).toContainText('使用中 0.1.3 → 公開版 0.1.4');
   await expect(update).toBeVisible();
   await expect(installer).toHaveCount(0);
   assert.equal((await state()).checks, 0);
@@ -164,15 +168,13 @@ app.on('window-all-closed', () => app.quit());`,
     check: available,
     install: { phase: 'downloading', version: '0.1.4', received: 52428800, total: 209715200 },
   });
-  await expect(page.getByRole('status')).toContainText('0.1.4 をダウンロードしています');
+  await expect(answer()).toContainText('0.1.4 をダウンロードしています');
   await expect(page.getByRole('progressbar', { name: 'ダウンロードの進み具合' })).toBeVisible();
-  await expect(page.getByRole('status')).toContainText('25% · 50.0 / 200.0 MiB');
+  await expect(answer()).toContainText('25% · 50.0 / 200.0 MiB');
   await page.getByRole('button', { name: 'キャンセル', exact: true }).click();
   await expect.poll(async () => (await state()).cancels).toBe(1);
   await emit({ check: available, install: { phase: 'preparing', version: '0.1.4' } });
-  await expect(page.getByRole('status')).toContainText(
-    '0.1.4 のダウンロードを検証して準備しています',
-  );
+  await expect(answer()).toContainText('0.1.4 のダウンロードを検証して準備しています');
   await expect(page.getByRole('button', { name: 'キャンセル', exact: true })).toHaveCount(0);
   // The person keeps a running agent: the restart is declined and offered again.
   await emit({ check: available, install: { phase: 'ready', version: '0.1.4' } });
@@ -182,7 +184,7 @@ app.on('window-all-closed', () => app.quit());`,
   await expect.poll(async () => (await state()).restarts).toBe(1);
   const restart = page.getByRole('button', { name: '再起動して更新', exact: true });
   await expect(restart).toBeEnabled();
-  await expect(page.getByRole('status')).toContainText('更新の準備完了: 0.1.4');
+  await expect(answer()).toContainText('更新の準備完了: 0.1.4');
   await restart.click();
   await expect.poll(async () => (await state()).restarts).toBe(2);
   // A refused switch is reported in the host's own words.
@@ -202,7 +204,7 @@ app.on('window-all-closed', () => app.quit());`,
       detail: 'ダウンロードした更新ファイルが公開版と一致しませんでした。',
     },
   });
-  await expect(page.locator('.update-notice-result[role="alert"]')).toContainText(
+  await expect(answer('alert')).toContainText(
     '更新できませんでした。ダウンロードした更新ファイルが公開版と一致しませんでした。',
   );
   await expect(page.getByRole('button', { name: '再試行', exact: true })).toBeVisible();
@@ -221,9 +223,7 @@ app.on('window-all-closed', () => app.quit());`,
     },
     install: { phase: 'idle' },
   });
-  await expect(page.getByRole('status')).toContainText(
-    'この起動方法のアプリはアプリ内で更新できません',
-  );
+  await expect(answer()).toContainText('この起動方法のアプリはアプリ内で更新できません');
   await expect(update).toHaveCount(0);
   await page.getByRole('button', { name: '変更点を見る', exact: true }).click();
   await installer.click();
@@ -238,7 +238,7 @@ app.on('window-all-closed', () => app.quit());`,
     await check.click();
     await expect(page.getByRole('button', { name: '確認中…' })).toBeDisabled();
     await expect(check).toBeEnabled();
-    await expect(page.getByRole(status === 'error' ? 'alert' : 'status')).toBeVisible();
+    await expect(answer(status === 'error' ? 'alert' : 'status')).toBeVisible();
     await expect(update).toHaveCount(status === 'available' ? 1 : 0);
     await expect(installer).toHaveCount(0);
   }

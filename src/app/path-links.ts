@@ -27,6 +27,13 @@ export const PathOpenerContext = createContext<PathOpener | undefined>(undefined
 /** Whose agent wrote the reply: a vault's id or the irori agent's; its relative paths start in that folder. */
 export const PathBase = createContext<string | undefined>(undefined);
 
+/** The folder of the agent whose steps are shown: a vault's, or the irori agent's. */
+export function useBaseFolder() {
+  const opener = useContext(PathOpenerContext);
+  const base = useContext(PathBase);
+  return opener?.roots.find((root) => root.scopeId === base && !root.prefix)?.root;
+}
+
 /** A path a reply names: what was written, and the file it points at once the host has found it. */
 export interface PathLinkTarget {
   written: WrittenPath;

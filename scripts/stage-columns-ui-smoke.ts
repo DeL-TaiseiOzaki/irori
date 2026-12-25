@@ -29,6 +29,16 @@ await writeFile(
 await writeFile(knowledge('Home', 'beta.md'), '# Beta\n');
 await writeFile(knowledge('Home', 'gamma.md'), '# Gamma\n');
 await writeFile(knowledge('Paper', 'paper.md'), '# Paper\n');
+// More notes than a column's tab strip holds.
+const days = Array.from({ length: 16 }, (_, index) => `2026-12-${index + 10}`);
+for (const day of days) await writeFile(knowledge('Home', `${day}.md`), `# ${day}\n`);
+// Notes told apart by their folders alone, and by what follows a start they share.
+for (const folder of ['projects', 'reading']) {
+  await mkdir(knowledge('Home', folder));
+  await writeFile(knowledge('Home', `${folder}/overview.md`), `# ${folder}\n`);
+}
+for (const team of ['alpha', 'beta'])
+  await writeFile(knowledge('Home', `meeting-notes-team-${team}.md`), `# Team ${team}\n`);
 await new WorkspaceService(files).save('Lab', ids);
 await chooseJapanese(files.dataDir);
 const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
@@ -63,7 +73,7 @@ try {
   await expect(page.locator('.ProseMirror h1')).toHaveText('Alpha');
   await expect(page.locator('.stage-tabs')).toHaveCount(0);
   await openNote('beta');
-  await expect(tabs(page)).toHaveText(['alpha.md', 'beta.md']);
+  await expect(tabs(page)).toHaveText(['alpha', 'beta']);
   await expect(tabs(page).nth(1)).toHaveAttribute('aria-selected', 'true');
   // A tab's name stands on one line with its close button, centred in the tab (#988).
   const middle = (box: { y: number; height: number } | null) => box!.y + box!.height / 2;
@@ -75,19 +85,30 @@ try {
   expect(Math.abs(name - middle(await current.boundingBox()))).toBeLessThan(1.5);
   await tabs(page).first().click();
   await expect(page.locator('.ProseMirror h1')).toHaveText('Alpha');
+  // The vault's home stands in for the note: no tab or tree row is marked as on show,
+  // and the note's tab brings the note back with its marks.
+  await page.locator('.crumbs').getByRole('button').first().click();
+  await expect(page.locator('.crumbs')).toContainText('ホーム');
+  await expect(tabs(page)).toHaveText(['alpha', 'beta']);
+  await expect(page.getByRole('tab', { selected: true })).toHaveCount(0);
+  await expect(tree.locator('[aria-current="page"]')).toHaveCount(0);
+  await tabs(page).first().click();
+  await expect(page.locator('.ProseMirror h1')).toHaveText('Alpha');
+  await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
+  await expect(tree.locator('[aria-current="page"]')).toHaveText('alpha');
 
   // A column opens beside with the same file and takes the focus.
   await split.click();
   await expect(columns).toHaveCount(2);
   await expect(column(2)).toHaveClass(/focused/);
-  await expect(tabs(column(2))).toHaveText(['alpha.md']);
+  await expect(tabs(column(2))).toHaveText(['alpha']);
   await expect(column(1).locator('.ProseMirror h1')).toHaveText('Alpha');
   await expect(column(1).locator('.ProseMirror')).toHaveAttribute('contenteditable', 'false');
 
   // A file opened now goes to the focused column.
   await openNote('gamma');
-  await expect(tabs(column(2))).toHaveText(['alpha.md', 'gamma.md']);
-  await expect(tabs(column(1))).toHaveText(['alpha.md', 'beta.md']);
+  await expect(tabs(column(2))).toHaveText(['alpha', 'gamma']);
+  await expect(tabs(column(1))).toHaveText(['alpha', 'beta']);
   await expect(column(2).locator('.ProseMirror h1')).toHaveText('Gamma');
   await page.screenshot({ path: 'test-results/irori-stage-columns.png' });
 
@@ -118,10 +139,18 @@ try {
   await expect
     .poll(() => reading.evaluate((element, place) => Math.abs(element.scrollTop - place), place))
     .toBeLessThan(2);
+  // Its tab in either column brings the editor and takes what is typed next, also while
+  // the words before it are still being saved.
+  for (const n of [1, 2]) {
+    await page.keyboard.insertText('And on');
+    await tabs(column(n)).first().click();
+    await expect(column(n)).toHaveClass(/focused/);
+    await expect(column(n).locator('.ProseMirror')).toBeFocused();
+  }
 
   // Closing a tab of the column without the focus leaves the editor where it is.
-  await column(1).getByRole('button', { name: 'alpha.md のタブを閉じる' }).click();
-  await expect(tabs(column(1))).toHaveText(['beta.md']);
+  await column(1).getByRole('button', { name: 'alpha のタブを閉じる' }).click();
+  await expect(tabs(column(1))).toHaveText(['beta']);
   await expect(column(1).locator('.ProseMirror h1')).toHaveText('Beta');
   await expect(column(2)).toHaveClass(/focused/);
 
@@ -185,10 +214,65 @@ try {
   await rail.getByRole('button', { name: /^Paper/ }).click();
   await expect(page.locator('.ProseMirror h1')).toHaveText('Paper');
   await expect(unreadable).toHaveCount(0);
+
+  // Among more tabs than the strip holds, the tab on show stays in its view, whether
+  // the file was opened from the tree or came back on show from it.
+  await rail.getByRole('button', { name: /^Home/ }).click();
+  for (const day of days) await openNote(day);
+  const shownInStrip = () =>
+    page.locator('.stage-tab-list').evaluate((strip) => {
+      const shown = strip.getBoundingClientRect();
+      const tab = strip.querySelector('.stage-tab.current')!.getBoundingClientRect();
+      if (strip.scrollWidth <= strip.clientWidth) return 'no overflow';
+      return tab.left >= shown.left - 1 && tab.right <= shown.right + 1 ? 'in view' : 'out of view';
+    });
+  await expect(page.locator('.ProseMirror h1')).toHaveText(days.at(-1)!);
+  await expect.poll(shownInStrip).toBe('in view');
+  await openNote(days[0]);
+  await expect(page.locator('.ProseMirror h1')).toHaveText(days[0]);
+  await expect.poll(shownInStrip).toBe('in view');
+  // It stays in view when the strip narrows, as when a column opens beside it.
+  await openNote(days.at(-1)!);
+  await expect.poll(shownInStrip).toBe('in view');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 680));
+  await expect.poll(shownInStrip).toBe('in view');
+  // On that full strip a tab still shows what tells its note from another: the folder of a
+  // name open twice, and the word after the start two names share, which an ellipsis stands for.
+  for (const folder of ['projects', 'reading']) {
+    await openNote(folder);
+    await openNote('overview');
+    await expect(page.locator('.ProseMirror h1')).toHaveText(folder);
+    await openNote(folder);
+  }
+  await openNote('meeting-notes-team-alpha');
+  await openNote('meeting-notes-team-beta');
+  await expect(page.locator('.ProseMirror h1')).toHaveText('Team beta');
+  const cut = (element: Element) => element.scrollWidth > element.clientWidth;
+  const twice = tabs(page).filter({ hasText: 'overview' });
+  await expect(twice).toHaveCount(2);
+  for (const [index, folder] of ['projects', 'reading'].entries()) {
+    await expect(twice.nth(index).locator('.stage-tab-folder')).toHaveText(folder);
+    expect(await twice.nth(index).locator('.stage-tab-folder').evaluate(cut)).toBe(false);
+    expect(await twice.nth(index).locator('span').first().evaluate(cut)).toBe(true);
+  }
+  for (const team of ['alpha', 'beta']) {
+    const parts = page.getByRole('tab', { name: `meeting-notes-team-${team}`, exact: true });
+    expect(
+      await parts.locator('.stage-tab-name').evaluate((name) => {
+        const [start, rest] = [...name.children].map((part) => part.getBoundingClientRect());
+        const line = name.getBoundingClientRect();
+        return {
+          startOut: start.top >= line.bottom - 1,
+          restWhole: name.lastElementChild!.scrollWidth <= name.lastElementChild!.clientWidth,
+          ellipsisRoom: Math.round(rest.left - line.left) > 0,
+        };
+      }),
+    ).toEqual({ startOut: true, restWhole: true, ellipsisRoom: true });
+  }
 } finally {
   await app.close();
 }
 expect(errors).toEqual([]);
 console.log(
-  'Stage columns UI passed: files opened as tabs, a column opened beside with the same file, new files went to the focused column, the editor moved to the column clicked after saving, another column showed the saved text at the place its reader had scrolled to, each vault kept its own columns, four was the limit, closing the focused column moved the editor beside it, and a file that could not be read for the moment kept its place.',
+  'Stage columns UI passed: files opened as tabs, none marked on show while the vault home stood in for the note, a column opened beside with the same file, new files went to the focused column, the editor moved to the column clicked after saving, another column showed the saved text at the place its reader had scrolled to, each vault kept its own columns, four was the limit, closing the focused column moved the editor beside it, a file that could not be read for the moment kept its place, and the tab on show stayed in view among many and in a narrower strip, where tabs kept the folder or the word that tells them apart.',
 );

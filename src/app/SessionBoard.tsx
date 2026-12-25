@@ -12,55 +12,31 @@ import { agentNames, type Space } from '../domain/types';
 import { t } from '../domain/i18n';
 import {
   boardCards,
+  laneCount,
+  sessionLaneWords,
   sessionLanes,
   type SessionCard,
   type SessionLane,
   type SessionState,
   type SubAgent,
 } from '../domain/session-board';
+import { runStateWords } from '../domain/run-state';
+import { plainMarkdown } from '../domain/markdown-text';
 import { BrainTile } from './BrainTile';
 import { IconButton } from './controls';
 import { Icon } from './Icon';
 import { countLabel, sinceWords } from './display';
+import { shortcut } from './shortcuts';
 import { useLanguage } from './useLanguage';
 import type { BoardStore } from './useSessionBoard';
 import './session-board.css';
 
-const laneNames: Record<SessionLane, () => string> = {
-  attention: () => t('要対応', 'Needs you'),
-  working: () => t('実行中', 'Working'),
-  done: () => t('完了', 'Done'),
-  open: () => t('開いている', 'Open'),
-};
-
-export function sessionStateWords(state: SessionState | SubAgent['state'], queued = 0) {
-  switch (state) {
-    case 'waiting':
-      return t('許可待ち', 'Needs approval');
-    case 'failed':
-      return t('失敗', 'Failed');
-    case 'running':
-    case 'working':
-      return t('実行中', 'Running');
-    case 'queued':
-      return t(`送信待ち ${queued}`, `${queued} pending`);
-    case 'done':
-      return t('完了', 'Done');
-    case 'stopped':
-      return t('中断', 'Stopped');
-    case 'idle':
-      return t('待機', 'Idle');
-  }
-}
+/** A card's or a sub-agent's state in words: a sub-agent at work runs. */
+const stateWords = (state: SessionState | SubAgent['state'], queued = 0) =>
+  runStateWords(state === 'working' ? 'running' : state, queued);
 
 function Dot({ state, queued }: { state: SessionState | SubAgent['state']; queued?: number }) {
-  return (
-    <i
-      className={`session-dot ${state}`}
-      role="img"
-      aria-label={sessionStateWords(state, queued)}
-    />
-  );
+  return <i className={`session-dot ${state}`} role="img" aria-label={stateWords(state, queued)} />;
 }
 
 /** How long the run on show has gone on, or when an ended one last changed. */
@@ -149,10 +125,8 @@ export const SessionBoard = memo(function SessionBoard({
   const renderCard = (item: SessionCard, sub = false) => {
     const space = owner(item.scopeId);
     const working = item.state === 'running' || item.state === 'waiting';
-    const subAgents =
-      working || item.state === 'done' || item.state === 'stopped' || item.state === 'failed'
-        ? item.subAgents
-        : [];
+    // Its last run's sub-agents, while that run is on show or is news.
+    const subAgents = item.state === 'queued' || item.state === 'idle' ? [] : item.subAgents;
     // The run stops with it; a queue waits, kept, for the conversation's next opening.
     const closeWords = working ? t('停止して閉じる', 'Stop and close') : t('閉じる', 'Close');
     return (
@@ -160,7 +134,7 @@ export const SessionBoard = memo(function SessionBoard({
         <div className="session-card-row">
           <button
             className={`session-card ${item.state} ${sub ? 'sub hand-off' : ''} ${current.includes(item.id) ? 'current' : ''}`}
-            aria-label={`${item.request} · ${space?.name ?? 'irori agent'} · ${agentNames[item.agent]} · ${sessionStateWords(item.state, item.queued)}`}
+            aria-label={`${item.request} · ${space?.name ?? 'irori agent'} · ${agentNames[item.agent]} · ${stateWords(item.state, item.queued)}`}
             aria-describedby={detail?.id === item.id ? 'session-detail' : undefined}
             onClick={() => onOpen(item)}
             onMouseEnter={showDetail(item.id)}
@@ -207,7 +181,7 @@ export const SessionBoard = memo(function SessionBoard({
                     `${item.title} のサブエージェント · 親の会話を開きます`,
                     `A sub-agent of ${item.title} · opens its conversation`,
                   )}
-                  aria-label={`${agent.label || agent.kind || t('サブエージェント', 'Sub-agent')} · ${sessionStateWords(agent.state)}`}
+                  aria-label={`${agent.label || agent.kind || t('サブエージェント', 'Sub-agent')} · ${stateWords(agent.state)}`}
                   onClick={() => onOpen(item)}
                 >
                   <span className="session-card-head">
@@ -238,6 +212,10 @@ export const SessionBoard = memo(function SessionBoard({
         <IconButton
           className="session-board-hide"
           label={t('セッションボードを隠す', 'Hide the session board')}
+          title={t(
+            `セッションボードを隠す（${shortcut('Shift+B')}）`,
+            `Hide the session board (${shortcut('Shift+B')})`,
+          )}
           icon={<Icon name="boardHide" size={15} />}
           onClick={onHide}
         />
@@ -245,24 +223,28 @@ export const SessionBoard = memo(function SessionBoard({
       <div className="session-lanes">
         {!shown.length && (
           <div className="session-empty" role="status">
-            <span className="sr-only">{t('待機中', 'Idle')}</span>
+            <span className="sr-only">{runStateWords('idle')}</span>
             <Icon name="agent" size={24} />
           </div>
         )}
-        {shown.map(({ lane, cards }) => {
+        {shown.map(({ lane }) => {
           const folded = lane === 'open' && !openLane;
           return (
-            <section key={lane} className={`session-lane ${lane}`} aria-label={laneNames[lane]()}>
+            <section
+              key={lane}
+              className={`session-lane ${lane}`}
+              aria-label={sessionLaneWords(lane)}
+            >
               <h3>
                 {lane === 'open' ? (
                   <button aria-expanded={!folded} onClick={() => setOpenLane((value) => !value)}>
                     <Icon name="chevron" size={11} className="session-lane-chevron" />
-                    {laneNames[lane]()}
+                    {sessionLaneWords(lane)}
                   </button>
                 ) : (
-                  <span>{laneNames[lane]()}</span>
+                  <span>{sessionLaneWords(lane)}</span>
                 )}
-                <Badge variant="neutral" label={countLabel(cards.length)} />
+                <Badge variant="neutral" label={countLabel(laneCount(lanes, lane, lane))} />
               </h3>
               {!folded && <ul>{lanes[lane].map((item) => renderCard(item))}</ul>}
             </section>
@@ -284,11 +266,18 @@ export const SessionBoard = memo(function SessionBoard({
                 <span>{shownDetail.ask}</span>
               </p>
             )}
+            {shownDetail.error && <p className="session-detail-error">{shownDetail.error}</p>}
             {shownDetail.reply && (
-              <p className="session-detail-reply">{shownDetail.reply.trim()}</p>
+              <p className="session-detail-reply">{plainMarkdown(shownDetail.reply)}</p>
             )}
             <p className="session-detail-meta">
-              <span>{elapsedWords(shownDetail, now)}</span>
+              <span>
+                <span className={`session-detail-state ${shownDetail.state}`}>
+                  {stateWords(shownDetail.state, shownDetail.queued)}
+                </span>
+                {' · '}
+                {elapsedWords(shownDetail, now)}
+              </span>
               {shownDetail.model && <span>{shownDetail.model}</span>}
             </p>
           </div>,

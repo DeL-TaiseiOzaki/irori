@@ -64,7 +64,7 @@ try {
   });
   await page.getByRole('checkbox', { name: /資料のKB/ }).check();
   await page.getByLabel('ワークスペース名').fill('Viewers');
-  await page.getByRole('button', { name: '選択したスペースを開く', exact: true }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
   await page.getByRole('button', { name: 'materials', exact: true }).click();
   const viewer = page.locator('.file-viewer');
   const bar = viewer.locator('.viewer-bar');

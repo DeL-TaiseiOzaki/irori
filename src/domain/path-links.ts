@@ -197,6 +197,22 @@ export function locatePath(
   };
 }
 
+/**
+ * A step's or a request's target with each path under `root` as its path from there: one
+ * path, or several as the log puts them (`Delete: a`, `a → b`, `a · b`, a line each).
+ */
+export function pathsInside(target: string, root?: string) {
+  if (!root) return target;
+  return target
+    .split(/(\n|: | → | · )/)
+    .map((part) => {
+      // A Windows vault's agent writes its paths with either slash.
+      const path = root.includes('\\') ? part.replace(/\\/g, '/') : part;
+      return (isAbsolute(path) && locatePath({ path }, [{ scopeId: '', root }])?.path) || part;
+    })
+    .join('');
+}
+
 /** A report can include the vault folder itself, e.g. Code/src/app.ts. */
 export function pathFromRoot(written: string, root: string) {
   const folder = root.replaceAll('\\', '/').replace(/\/+$/, '').split('/').at(-1);

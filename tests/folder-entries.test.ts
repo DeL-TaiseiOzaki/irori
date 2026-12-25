@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { draftFile } from '../src/host/files';
+import { renameLayerFolder } from '../src/host/layer-folders';
 import { connectedFixture, connectionRoot as root, syncedFolder } from './fixtures/cloud';
 
 const exists = (filename: string) =>
@@ -174,6 +175,32 @@ test('A kept draft follows its file when the file is renamed or moved', async (t
     (await files.read(space.scopeId, `${root}/Folder/Renamed.md`)).draft?.text,
     'Unsaved',
   );
+});
+
+test('Kept drafts follow their files when a folder around them is renamed or moved', async (t) => {
+  const { cloud, files, space, target } = await connectedFixture(t, { writable: true });
+  await mkdir(path.join(target, 'Folder', 'Inner'), { recursive: true });
+  await mkdir(path.join(target, 'Other'));
+  const id = space.scopeId;
+  const aside = { text: 'Set aside.\n', baseHash: 'an earlier version' };
+  for (const name of ['Folder/note.md', 'Folder/Inner/deep.md', 'Folder too.md']) {
+    await writeFile(path.join(target, name), '# Remote\n');
+    await files.draft(await files.read(id, `${root}/${name}`), aside);
+  }
+  const offered = async (rel: string) => (await files.read(id, rel)).draft;
+  await cloud.moveEntry(id, `${root}/Folder/note.md`, `${root}/Folder/renamed.md`);
+  await cloud.moveEntry(id, `${root}/Folder`, `${root}/Second`);
+  await cloud.moveEntry(id, `${root}/Second`, `${root}/Other/Second`);
+  assert.deepEqual(await offered(`${root}/Other/Second/renamed.md`), aside);
+  assert.deepEqual(await offered(`${root}/Other/Second/Inner/deep.md`), aside);
+  assert.deepEqual(await offered(`${root}/Folder too.md`), aside);
+  // The whole Contents folder, with the connected folder in it.
+  await renameLayerFolder({ files, cloud }, id, 'contents', 'materials');
+  const now = root.replace('contents', 'materials');
+  assert.deepEqual(await offered(`${now}/Other/Second/Inner/deep.md`), aside);
+  assert.deepEqual(await offered(`${now}/Folder too.md`), aside);
+  const kept = (await readdir(files.dataDir)).filter((name) => name.startsWith('draft-'));
+  assert.equal(kept.length, 3);
 });
 
 test('Files and folders of an editable connection are marked writable, and the connection folder is told apart', async (t) => {

@@ -1,10 +1,10 @@
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
 import type { Space } from '../domain/types';
 import { agentNames } from '../domain/types';
 import type { YourAi } from '../domain/you';
 import { t } from '../domain/i18n';
+import { runStateWords } from '../domain/run-state';
 import {
   iroriStepNotice,
   routineKey,
@@ -20,7 +20,7 @@ import {
   type RoutineStepRun,
   type RunRoutine,
 } from '../domain/routines';
-import { AgentRequest } from './AgentLog';
+import { AgentMarkdown, AgentRequest } from './AgentLog';
 import { RoutineEditor, type EditorTarget } from './RoutineEditor';
 import { SecretDialog, SecretsDialog } from './RoutineKeys';
 import { BrainTile } from './BrainTile';
@@ -33,6 +33,7 @@ import { chooseRoutineRuntimes, currentRoutineRuntimes } from './device-settings
 import { openRequest, useBrainAi } from './useBrainAi';
 import { useAction } from './useAction';
 import { useResource } from './useResource';
+import { useConversationStates, type BoardStore } from './useSessionBoard';
 import { shortWhen as when } from './display';
 import './routines.css';
 
@@ -42,23 +43,60 @@ type Conversation = NonNullable<RoutineStepRun['conversation']>;
 /** Runs listed under an opened routine; older records stay on the device. */
 const shownRuns = 3;
 
+// A run's and a step's states in the words they have everywhere (`runStateWords`).
 const runWords: Record<RoutineRunState, () => string> = {
-  running: () => t('実行中', 'Running'),
-  succeeded: () => t('成功', 'Succeeded'),
+  running: () => runStateWords('running'),
+  succeeded: () => runStateWords('done'),
   nothing: () => t('対象なし', 'Nothing to do'),
-  failed: () => t('失敗', 'Failed'),
-  stopped: () => t('停止', 'Stopped'),
+  failed: () => runStateWords('failed'),
+  stopped: () => runStateWords('stopped'),
   unknown: () => t('不明', 'Unknown'),
 };
 const stepWords: Record<RoutineStepRun['state'], () => string> = {
   pending: () => t('未実行', 'Not run'),
-  waiting: () => t('待機中', 'Waiting'),
-  running: () => t('実行中', 'Running'),
-  succeeded: () => t('成功', 'Succeeded'),
-  failed: () => t('失敗', 'Failed'),
-  stopped: () => t('停止', 'Stopped'),
+  // Another run holds its agent: it waits to be sent, as an instruction in a queue does.
+  waiting: () => runStateWords('queued'),
+  running: () => runStateWords('running'),
+  succeeded: () => runStateWords('done'),
+  failed: () => runStateWords('failed'),
+  stopped: () => runStateWords('stopped'),
   unknown: () => t('不明', 'Unknown'),
 };
+
+/** Whether a step's agent waits for the person: a permission or a question is open in its conversation. */
+type Asks = (step: RoutineStepRun) => boolean;
+/** A state on show, by the name its colour and mark follow, in words. */
+interface Shown {
+  name: RoutineRunState | RoutineStepRun['state'] | 'asks';
+  words: string;
+}
+const asking = (): Shown => ({ name: 'asks', words: runStateWords('waiting') });
+
+const stepShown = (step: RoutineStepRun, asks: Asks): Shown =>
+  asks(step) ? asking() : { name: step.state, words: stepWords[step.state]() };
+
+/**
+ * A run's state as its heading and the history say it: while it runs, what its step waits
+ * for, the person first, then another run of its agent.
+ */
+function runShown(
+  run: Pick<RoutineRun, 'state'> & { steps?: RoutineStepRun[] },
+  asks: Asks,
+): Shown {
+  if (run.state === 'running') {
+    if (run.steps?.some(asks)) return asking();
+    if (run.steps?.some((step) => step.state === 'waiting'))
+      return { name: 'waiting', words: stepWords.waiting() };
+  }
+  return { name: run.state, words: runWords[run.state]() };
+}
+
+/** The mark before a state's words: work moves, what waits its turn or for the person stays still. */
+function StateMark({ name }: Pick<Shown, 'name'>) {
+  if (name === 'running') return <Spinner size="md" shade="inherit" aria-hidden className="spin" />;
+  if (name === 'waiting') return <Icon name="clock" size={12} />;
+  return name === 'asks' && <i />;
+}
 
 /** The vaults, CLI and effective access of an agent step. */
 function agentMeta(step: RoutineAgentInfo) {
@@ -87,12 +125,14 @@ function Step({
   index,
   definition,
   record,
+  asks,
   onOpenConversation,
   onError,
 }: {
   index: number;
   definition?: RoutineStep;
   record?: RoutineStepRun;
+  asks: Asks;
   onOpenConversation: (conversation: Conversation) => void;
   onError: (error: unknown) => void;
 }) {
@@ -104,6 +144,7 @@ function Step({
     ? agentMeta(info)
     : record?.conversation && agentNames[record.conversation.agent];
   const state = record?.state;
+  const shown = record && stepShown(record, asks);
   return (
     <li className={`routine-step ${state ?? ''}`}>
       <div className="routine-step-head">
@@ -117,12 +158,10 @@ function Step({
           <span className={kind === 'run' ? 'mono' : undefined}>{label}</span>
           {meta && <small>{meta}</small>}
         </span>
-        {state && (
-          <span className={`routine-state ${state}`}>
-            {(state === 'running' || state === 'waiting') && (
-              <Spinner size="md" shade="inherit" aria-hidden className="spin" />
-            )}
-            {stepWords[state]()}
+        {shown && (
+          <span className={`routine-state ${shown.name}`}>
+            <StateMark name={shown.name} />
+            {shown.words}
           </span>
         )}
         {record?.conversation && (
@@ -131,17 +170,35 @@ function Step({
           </button>
         )}
       </div>
-      {record?.detail && <p className="routine-step-detail">{record.detail}</p>}
+      {/* What a step waited for stays in its record when it is stopped there. */}
+      {record?.detail && (state === 'waiting' || state === 'failed') && (
+        <p className="routine-step-detail">{record.detail}</p>
+      )}
       {record?.conversation && state === 'running' && (
         <StepRequest conversation={record.conversation} onError={onError} />
       )}
       {record?.output && (
         <details className="routine-output">
           <summary>{kind === 'agent' ? t('報告', 'Report') : t('出力', 'Output')}</summary>
-          <pre tabIndex={0}>
-            {record.truncated ? '…\n' : ''}
-            {record.output}
-          </pre>
+          {/* An agent's report reads as its conversation shows it, from a whole line where
+              its start was cut; a program's output stays as it printed. */}
+          {kind === 'agent' ? (
+            <div className="routine-report" tabIndex={0}>
+              {record.truncated && '…'}
+              <AgentMarkdown
+                text={
+                  record.truncated
+                    ? record.output.slice(record.output.indexOf('\n') + 1)
+                    : record.output
+                }
+              />
+            </div>
+          ) : (
+            <pre tabIndex={0}>
+              {record.truncated ? '…\n' : ''}
+              {record.output}
+            </pre>
+          )}
         </details>
       )}
     </li>
@@ -152,11 +209,13 @@ function Step({
 function RoutineDetail({
   routine,
   live,
+  asks,
   onOpenConversation,
   onError,
 }: {
   routine: Routine;
   live?: RoutineRun;
+  asks: Asks;
   onOpenConversation: (conversation: Conversation) => void;
   onError: (error: unknown) => void;
 }) {
@@ -182,6 +241,7 @@ function RoutineDetail({
             index={index}
             definition={routine.steps[index]}
             record={current?.steps[index]}
+            asks={asks}
             onOpenConversation={onOpenConversation}
             onError={onError}
           />
@@ -211,17 +271,20 @@ function RoutineDetail({
       )}
       {history.length > 1 && (
         <div className="routine-history" role="group" aria-label={t('履歴', 'History')}>
-          {history.slice(0, shownRuns).map((run) => (
-            <button
-              key={run.id}
-              aria-pressed={run.id === current?.id}
-              aria-label={`${when(run.startedAt)} ${runWords[run.state]()}`}
-              onClick={() => setPicked(run.id)}
-            >
-              <time dateTime={run.startedAt}>{when(run.startedAt)}</time>
-              <span className={`routine-state ${run.state}`}>{runWords[run.state]()}</span>
-            </button>
-          ))}
+          {history.slice(0, shownRuns).map((run) => {
+            const shown = runShown(run.id === live?.id ? live : run, asks);
+            return (
+              <button
+                key={run.id}
+                aria-pressed={run.id === current?.id}
+                aria-label={`${when(run.startedAt)} ${shown.words}`}
+                onClick={() => setPicked(run.id)}
+              >
+                <time dateTime={run.startedAt}>{when(run.startedAt)}</time>
+                <span className={`routine-state ${shown.name}`}>{shown.words}</span>
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
@@ -287,8 +350,7 @@ function ReviewDialog({
   const review = useResource(() => host.reviewRoutine(routine.ref), [routineKey(routine.ref)]);
   const { busy, error, run } = useAction();
   const data = review.data;
-  // Rendered at the document's root, like the other sheets, not inside irori mode's chrome.
-  return createPortal(
+  return (
     <Dialog label={t('ルーティンの確認', 'Review the routine')} busy={busy} onClose={onCancel}>
       <div className="modal routine-review">
         <h2>{routine.name}</h2>
@@ -335,25 +397,30 @@ function ReviewDialog({
           )}
         </div>
         <div className="actions">
-          <button disabled={busy} onClick={onCancel}>
-            {t('キャンセル', 'Cancel')}
-          </button>
+          <Button
+            variant="ghost"
+            size="md"
+            label={t('キャンセル', 'Cancel')}
+            disabled={busy}
+            onClick={onCancel}
+          />
           <Button
             variant="primary"
+            size="md"
             label={t('確認して実行', 'Confirm and run')}
             disabled={busy || !data || !!data.problem}
             onClick={() => void run(() => onConfirm(data!.digest))}
           />
         </div>
       </div>
-    </Dialog>,
-    document.body,
+    </Dialog>
   );
 }
 
 function RoutineCard({
   routine,
   live,
+  asks,
   open,
   error,
   onToggle,
@@ -367,6 +434,7 @@ function RoutineCard({
 }: {
   routine: Routine;
   live?: RoutineRun;
+  asks: Asks;
   open: boolean;
   error?: string;
   onToggle: () => void;
@@ -380,6 +448,7 @@ function RoutineCard({
 }) {
   const running = live?.state === 'running' || (!!routine.running && !live);
   const last = live ?? routine.last;
+  const shown = last && runShown(last, asks);
   // Python is downloaded, which can take a while; the button waits with it.
   const adding = useAction();
   return (
@@ -408,12 +477,10 @@ function RoutineCard({
             {routine.review === 'changed' ? t('変更あり', 'Changed') : t('未確認', 'Not reviewed')}
           </span>
         ) : null}
-        {last && (
-          <span className={`routine-state ${last.state}`}>
-            {last.state === 'running' && (
-              <Spinner size="md" shade="inherit" aria-hidden className="spin" />
-            )}
-            {runWords[last.state]()}
+        {last && shown && (
+          <span className={`routine-state ${shown.name}`}>
+            <StateMark name={shown.name} />
+            {shown.words}
             <time dateTime={last.startedAt}>{when(last.startedAt)}</time>
           </span>
         )}
@@ -482,6 +549,7 @@ function RoutineCard({
         <RoutineDetail
           routine={routine}
           live={live}
+          asks={asks}
           onOpenConversation={onOpenConversation}
           onError={onError}
         />
@@ -511,6 +579,7 @@ export function RoutinesView({
   spaces,
   you,
   revision,
+  sessions,
   sheet,
   onCloseSheet,
   choices,
@@ -521,6 +590,8 @@ export function RoutinesView({
   spaces: Space[];
   you?: YourAi;
   revision: number;
+  /** The session board's store, which knows the conversations that wait for the person (ADR 069). */
+  sessions: BoardStore;
   /** The header's 新しいルーティン or シークレット was pressed. */
   sheet?: 'create' | 'secrets';
   onCloseSheet: () => void;
@@ -544,6 +615,11 @@ export function RoutinesView({
   const [entering, setEntering] = useState<string>();
   const [editing, setEditing] = useState<EditorTarget>();
   const secrets = useResource(() => host.secrets(), [], { refresh: reads });
+  const conversations = useConversationStates(sessions);
+  const asks: Asks = ({ state, conversation }) =>
+    state === 'running' &&
+    !!conversation?.conversationId &&
+    conversations[conversation.conversationId] === 'waiting';
   useEffect(
     () =>
       hostEvents.onEvent((event) => {
@@ -555,6 +631,19 @@ export function RoutinesView({
       }),
     [],
   );
+  // A run that began before the page opened is read from its record, as its steps are, so
+  // that its heading says what they say before its next event.
+  useEffect(() => {
+    for (const routine of list.data ?? []) {
+      const key = routineKey(routine.ref);
+      const id = routine.running;
+      if (!id || live[key]?.id === id) continue;
+      void host.routineRuns(routine.ref).then((runs) => {
+        const run = runs.find((item) => item.id === id);
+        if (run) setLive((all) => (all[key]?.id === id ? all : { ...all, [key]: run }));
+      }, onError);
+    }
+  }, [list.data]);
   const routines = list.data ?? [];
   async function start(routine: Routine, digest?: string) {
     const key = routineKey(routine.ref);
@@ -608,6 +697,7 @@ export function RoutinesView({
                 key={key}
                 routine={routine}
                 live={live[key]}
+                asks={asks}
                 open={open === key}
                 error={errors[key]}
                 onToggle={() => setOpen((value) => (value === key ? undefined : key))}

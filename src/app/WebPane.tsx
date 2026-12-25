@@ -17,6 +17,7 @@ import {
 } from '../domain/web-pages';
 import { Button, IconButton } from './controls';
 import { Icon } from './Icon';
+import { useTabInView } from './tab-strip';
 import { useLanguage } from './useLanguage';
 import {
   closeWebPage,
@@ -45,9 +46,11 @@ export interface Handed {
 }
 
 function PageTabs({ tabs, on }: { tabs: WebTab[]; on?: string }) {
+  const list = useTabInView(on, tabs.map((tab) => tab.id).join('\n'));
   return (
     <div className="stage-tabs focused">
       <div
+        ref={list}
         className="stage-tab-list"
         role="tablist"
         aria-label={t('開いているページ', 'Open pages')}

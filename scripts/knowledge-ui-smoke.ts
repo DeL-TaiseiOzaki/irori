@@ -63,7 +63,7 @@ try {
   // Keep the other scope outside this workspace until after the guarded navigation test.
   await page.getByRole('checkbox', { name: /記録のKB/ }).check();
   await page.getByLabel('ワークスペース名').fill('Record workspace');
-  await page.getByRole('button', { name: '選択したスペースを開く', exact: true }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
   await page.getByRole('button', { name: 'editing', exact: true }).click();
   const editor = page.locator('.ProseMirror');
   await expect(editor).toContainText('Editing');
@@ -90,6 +90,16 @@ try {
     .filter({ hasText: 'reference.md' })
     .getByRole('button', { name: '場所・記録', exact: true })
     .click();
+  // A run is named by its CLI, as in its record, wherever it is listed.
+  await expect(preview.getByRole('button', { name: /^Codex · / })).toHaveCount(1);
+  const runChoices = await panel
+    .getByRole('combobox', { name: '関連する実行', exact: true })
+    .locator('option')
+    .allInnerTexts();
+  expect(runChoices.slice(1).map((text) => text.split(' · ')[0])).toEqual(
+    expect.arrayContaining(['Codex', 'Claude Code']),
+  );
+  expect(runChoices.slice(1).every((text) => /^(Codex|Claude Code) · /.test(text))).toBe(true);
   await preview.getByRole('button', { name: '現在のファイルを開く', exact: true }).click();
   await expect(panel.getByRole('alert')).toContainText('ワークスペースにありません');
   await search().fill('not-present');
@@ -103,7 +113,7 @@ try {
     .click();
   await expect(preview).toContainText('Earlier source');
   await expect(preview).toContainText('現在の場所に見つかりません');
-  await preview.getByLabel('同じスペース内の移動先').fill('移動先.md');
+  await preview.getByLabel('同じ vault 内の移動先').fill('移動先.md');
   await preview.getByRole('button', { name: 'この移動先に再接続' }).click();
   await expect(panel.getByRole('alert')).toContainText('版が一致しません');
   await search().fill(second.id);
@@ -111,14 +121,14 @@ try {
   await panel.locator('details').getByRole('button', { name: '保持版を見る', exact: true }).click();
   await expect(preview).toContainText('Latest source');
   await expect(preview.getByRole('button', { name: '現在のファイルを開く' })).toBeDisabled();
-  await preview.getByLabel('同じスペース内の移動先').fill('移動先.md');
+  await preview.getByLabel('同じ vault 内の移動先').fill('移動先.md');
   await preview.getByRole('button', { name: 'この移動先に再接続' }).click();
   await expect(panel.getByRole('status')).toContainText('再接続しました');
   await expect(preview).toContainText('登録先: 移動先.md');
   await expect(preview).toContainText('別の版');
   await expect(preview).toContainText('この版');
   // A reverse link also clears an active filter, expands and focuses the selected run.
-  await preview.getByRole('button', { name: /codex.*別の版/ }).click();
+  await preview.getByRole('button', { name: /^Codex · .*別の版/ }).click();
   await expect(search()).toHaveValue('');
   await expect(panel.locator(`[id="run-${first.id}"] > summary`)).toBeFocused();
   await preview.getByRole('button', { name: '現在のファイルを開く', exact: true }).click();

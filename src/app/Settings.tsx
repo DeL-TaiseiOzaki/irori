@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Switch } from '@astryxdesign/core/Switch';
 import { Dialog } from './Dialog';
+import { Button } from './controls';
 import { Icon, type IconName } from './Icon';
 import type { VaultSettingsPart } from './BrainSettings';
 import { BrainTile } from './BrainTile';
@@ -87,7 +88,7 @@ const themeLabels: Record<Theme, () => string> = {
 
 /** What a theme's choice shows; its name stays the full label, kept as its tooltip. */
 const themeChoiceLabels: Partial<Record<Theme, () => string>> = {
-  system: () => t('システム', 'Match system'),
+  system: () => t('システム', 'System'),
 };
 
 const fontLabels: Record<MarkdownFont, () => string> = {
@@ -267,8 +268,11 @@ export type SettingsWorkspace = {
   you?: YourAi;
   /** The workspace's vaults, whose Schema the vault agent page opens. */
   vaults: readonly Space[];
-  /** Opens the Schema dialog on one owner: the shared Schema, the irori agent's or a vault's. */
-  onSchema: (owner: string) => void;
+  /**
+   * Opens the Schema dialog on one owner over the settings: the shared Schema, the irori
+   * agent's or a vault's. `leave` closes the settings, for a file the dialog opens.
+   */
+  onSchema: (owner: string, leave: () => void) => void;
   /** Shows the irori agent's own screen. */
   onIroriAgent: () => void;
   /** Sets the irori agent up in its folder: its starter files and standard skills (ADR 025). */
@@ -458,16 +462,13 @@ function OpenButton({
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      className="settings-open"
+    <Button
+      label={t('開く', 'Open')}
       aria-label={name}
+      endIcon={<Icon name="chevron" size={14} />}
       disabled={disabled}
       onClick={onClick}
-    >
-      {t('開く', 'Open')}
-      <Icon name="chevron" size={14} />
-    </button>
+    />
   );
 }
 
@@ -660,10 +661,13 @@ export function LanguageSwitch({ onError }: { onError: (error: unknown) => void 
   const [language, choose] = useChoice<Language>(currentLanguageChoice, chooseLanguage, onError);
   const other = languages.find((option) => option !== language) ?? 'ja';
   return (
-    <button type="button" className="language-switch" lang={other} onClick={() => choose(other)}>
-      <Icon name="language" size={14} />
-      {languageLabels[other]}
-    </button>
+    <Button
+      variant="ghost"
+      lang={other}
+      icon={<Icon name="language" size={14} />}
+      label={languageLabels[other]}
+      onClick={() => choose(other)}
+    />
   );
 }
 
@@ -702,6 +706,7 @@ export function Settings({
   const updates = useUpdateState(host);
   const [open, setOpen] = useState(false),
     [restoring, setRestoring] = useState(false),
+    [restores, setRestores] = useState(0),
     [activeWindowArea, setActiveWindowArea] = useState<WindowItemArea | null>(null);
   const shownParts = parts;
   const device = useDeviceSettings();
@@ -763,8 +768,9 @@ export function Settings({
         (event.target instanceof Element && event.target.closest('.terminal-panel'))
       )
         return;
-      const modal = document.querySelector('dialog[open]');
-      if (modal && !modal.classList.contains('settings-dialog')) return;
+      // Another dialog, on its own or over the settings, keeps the shortcut.
+      const modals = [...document.querySelectorAll('dialog[open]')];
+      if (modals.some((modal) => !modal.classList.contains('settings-dialog'))) return;
       event.preventDefault();
       if (open) close();
       else show();
@@ -784,10 +790,8 @@ export function Settings({
     setPart(id);
   };
   const you = workspace?.you?.state === 'ready' ? workspace.you : undefined;
-  const openSchema = (owner: string) => {
-    close();
-    workspace?.onSchema(owner);
-  };
+  // Over the settings, which it returns to when it closes, as a vault's settings do.
+  const openSchema = (owner: string) => workspace?.onSchema(owner, close);
   const waiting = updateWaiting(updates);
   const list = t('・', ', ');
   const summary = (id: PartId): Summary => {
@@ -819,7 +823,7 @@ export function Settings({
       case 'irori-agent':
         return { text: '' };
       case 'external-tools':
-        return { text: t('CLI・MCP の接続と仕事', 'CLI and MCP connections and jobs') };
+        return { text: t('CLI・MCP の接続', 'CLI and MCP connections') };
       case 'remote-control':
         return remoteControlSummary(remoteControl);
       case 'vault-agent':
@@ -858,12 +862,10 @@ export function Settings({
       {vault && part === 'notes' && !vault.notes ? (
         <Aside>{t('要 Knowledge', 'Needs Knowledge')}</Aside>
       ) : vault ? (
+        // Over the settings, which it returns to when it closes.
         <OpenButton
           name={t(vault.name + ' の設定を開く', 'Open settings for ' + vault.name)}
-          onClick={() => {
-            close();
-            vault.open(part);
-          }}
+          onClick={() => vault.open(part)}
         />
       ) : (
         <Aside>{t('要 vault', 'Needs a vault')}</Aside>
@@ -992,14 +994,11 @@ export function Settings({
             'Restore default panel widths, section heights and terminal height in every window on this device.',
           )}
         >
-          <button
-            className="settings-action"
-            type="button"
+          <Button
+            label={t(...labels.layout.resetSizes)}
             disabled={reset.busy}
             onClick={() => resetLayout('panels')}
-          >
-            {t(...labels.layout.resetSizes)}
-          </button>
+          />
         </Row>
         <Row
           label={t(...labels.layout.lanes)}
@@ -1009,14 +1008,11 @@ export function Settings({
           )}
         >
           {workspace?.onResetLanes ? (
-            <button
-              className="settings-action"
-              type="button"
+            <Button
+              label={t(...labels.layout.resetLanes)}
               disabled={reset.busy}
               onClick={() => resetLayout('lanes')}
-            >
-              {t(...labels.layout.resetLanes)}
-            </button>
+            />
           ) : (
             needsWorkspace
           )}
@@ -1037,22 +1033,16 @@ export function Settings({
         <Group>
           <Row label={t('表示項目', 'Controls')}>
             <span className="settings-row-actions">
-              <button
-                type="button"
-                className="settings-action"
+              <Button
+                label={t('既定に戻す', 'Back to default')}
                 disabled={windowItems.every((item) => items[item] === windowItemDefaults[item])}
                 onClick={() => chooseItems(windowItemDefaults)}
-              >
-                {t('既定に戻す', 'Back to default')}
-              </button>
-              <button
-                type="button"
-                className="settings-action"
+              />
+              <Button
+                label={t('すべて出す', 'Show all')}
                 disabled={itemsShown === windowItems.length}
                 onClick={() => chooseItems(everyWindowItem(true))}
-              >
-                {t('すべて出す', 'Show all')}
-              </button>
+              />
             </span>
           </Row>
         </Group>
@@ -1172,14 +1162,11 @@ export function Settings({
                   {t('irori agent を用意する', 'Set up the irori agent')}
                 </span>
               </div>
-              <button
-                type="button"
-                className="settings-open"
+              <Button
+                label={setup.busy ? t('用意しています…', 'Setting up…') : t('用意する', 'Set up')}
                 disabled={setup.busy}
                 onClick={() => void setup.run(workspace.onCreateIroriAgent)}
-              >
-                {setup.busy ? t('用意しています…', 'Setting up…') : t('用意する', 'Set up')}
-              </button>
+              />
             </div>
             {setup.error && <ErrorMessage text={setup.error} />}
           </div>
@@ -1283,10 +1270,8 @@ export function Settings({
         <div className="settings-item">
           <AccountSection
             heading={false}
-            onRestore={() => {
-              close();
-              setRestoring(true);
-            }}
+            revision={restores}
+            onRestore={() => setRestoring(true)}
           />
         </div>
       </Group>
@@ -1311,21 +1296,31 @@ export function Settings({
   const current = shownParts.find((item) => item.id === part) ?? shownParts[0];
   return (
     <>
-      <button
-        type="button"
-        className={start ? 'start-settings' : 'rail-button settings-trigger'}
-        aria-label={label}
-        aria-haspopup="dialog"
-        // In the rail, the slot's label is the hint, as for the rail's other buttons.
-        title={start ? `${label} · ${shortcut(',')}` : undefined}
-        onClick={show}
-      >
-        <Icon name="sliders" size={start ? 14 : 18} />
-        {start && t('設定', 'Settings')}
-        {!start && waiting && (
-          <span className="rail-badge" aria-label={t('更新あり', 'Update available')} />
-        )}
-      </button>
+      {start ? (
+        <Button
+          variant="ghost"
+          icon={<Icon name="sliders" size={14} />}
+          label={t('設定', 'Settings')}
+          aria-label={label}
+          aria-haspopup="dialog"
+          title={`${label} · ${shortcut(',')}`}
+          onClick={show}
+        />
+      ) : (
+        <button
+          type="button"
+          className="rail-button settings-trigger"
+          aria-label={label}
+          aria-haspopup="dialog"
+          // In the rail, the slot's label is the hint, as for the rail's other buttons.
+          onClick={show}
+        >
+          <Icon name="sliders" size={18} />
+          {waiting && (
+            <span className="rail-badge" aria-label={t('更新あり', 'Update available')} />
+          )}
+        </button>
+      )}
       {open && (
         <Dialog
           label={t('設定', 'Settings')}
@@ -1347,7 +1342,13 @@ export function Settings({
         </Dialog>
       )}
       {restoring && (
-        <RestoreEnvironment onClose={() => setRestoring(false)} onRestored={onRestored} />
+        <RestoreEnvironment
+          onClose={() => setRestoring(false)}
+          onRestored={() => {
+            setRestores((value) => value + 1);
+            return onRestored();
+          }}
+        />
       )}
     </>
   );
@@ -1534,7 +1535,7 @@ function SettingsSheet({
         <div className="settings-side-head">
           <h2>{t('設定', 'Settings')}</h2>
         </div>
-        <label className="settings-filter">
+        <label className="settings-filter field-frame">
           <Icon name="search" size={14} />
           <input
             type="search"

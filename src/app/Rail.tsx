@@ -20,9 +20,32 @@ import { Icon } from './Icon';
 import { Button } from './controls';
 import { shortcut } from './shortcuts';
 import { useLanguage } from './useLanguage';
-import { aiStateWords } from './display';
+import { mostPressing, runStateWords, type RunState } from '../domain/run-state';
+import type { OwnerState } from '../domain/session-board';
 
-export type BrainAiState = 'running' | 'waiting' | 'idle';
+/** An agent's states as marks on its tile: an arc while it works, a dot for what needs the person. */
+function Marks({ states, children }: { states: RunState[]; children: ReactNode }) {
+  const dot = states.find((state) => ['waiting', 'failed', 'paused'].includes(state));
+  return (
+    <>
+      {states.includes('running') && (
+        <span className="rail-ring" aria-hidden="true">
+          <span />
+        </span>
+      )}
+      {children}
+      {dot && <span className={`rail-dot ${dot}`} aria-hidden="true" />}
+    </>
+  );
+}
+/** The same states in the words of the tile's label. */
+const StateLabels = ({ states }: { states: RunState[] }) =>
+  states.map((state) => (
+    <span key={state} className={`rail-label-state ${state}`}>
+      <i />
+      {runStateWords(state)}
+    </span>
+  ));
 
 /**
  * The workspace's brains in their owner's order, some gathered into named
@@ -64,7 +87,8 @@ export const Rail = memo(function Rail({
   routines: boolean;
   /** The web pages are on show, in the vault or in irori mode (ADR 100). */
   web: boolean;
-  aiState: (scopeId: string) => BrainAiState;
+  /** What a vault's agent is doing; one that does nothing has no state. */
+  aiState: (scopeId: string) => OwnerState | undefined;
   /** Another brain cannot be chosen now (a send or a connection is in progress). */
   locked: boolean;
   homeDisabled: boolean;
@@ -90,6 +114,11 @@ export const Rail = memo(function Rail({
     : t(`vault を検索（${shortcut('K')}）`, `Search vaults (${shortcut('K')})`);
   const byId = new Map(spaces.map((space) => [space.scopeId, space]));
   const [naming, setNaming] = useState<{ scopeId?: string; groupId?: string; name: string }>();
+  // A vault's state, and what another of its conversations left for the person (ADR 069).
+  const statesOf = (space: Space): RunState[] => {
+    const owner = aiState(space.scopeId);
+    return [owner?.state ?? 'idle', ...(owner?.also ? [owner.also.state] : [])];
+  };
   // The vault on show stays in sight in a list that scrolls, however it was chosen.
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -100,7 +129,8 @@ export const Rail = memo(function Rail({
     const active = !overview && space.scopeId === activeId;
     // A vault in a lane beside the one on show keeps a fainter bar (ADR 089).
     const inLane = !overview && !active && !!laneIds?.includes(space.scopeId);
-    const state = aiState(space.scopeId);
+    const states = statesOf(space);
+    const words = states.map((state) => runStateWords(state));
     return (
       <ContextMenu
         key={space.scopeId}
@@ -134,14 +164,13 @@ export const Rail = memo(function Rail({
       >
         <div
           className={`rail-slot rail-brain-slot ${active ? 'active' : ''} ${inLane ? 'in-lane' : ''}`}
-          data-ai={state}
         >
           {(active || inLane) && <span className="rail-bar" aria-hidden="true" />}
           <button
             className="rail-brain"
             aria-label={t(
-              `${space.name}・AI ${aiStateWords(state)}`,
-              `${space.name} · AI ${aiStateWords(state).toLowerCase()}`,
+              `${space.name}・AI ${words.join('・')}`,
+              `${space.name} · AI ${words.join(', ').toLowerCase()}`,
             )}
             aria-current={active ? 'true' : undefined}
             disabled={locked && !active}
@@ -154,20 +183,13 @@ export const Rail = memo(function Rail({
             }}
             onDragEnd={() => onDragVault?.()}
           >
-            {state === 'running' && (
-              <span className="rail-ring" aria-hidden="true">
-                <span />
-              </span>
-            )}
-            <BrainTile space={space} size={32} ring={active ? 'active' : 'panel'} />
-            {state === 'waiting' && <span className="rail-dot" aria-hidden="true" />}
+            <Marks states={states}>
+              <BrainTile space={space} size={32} ring={active ? 'active' : 'panel'} />
+            </Marks>
           </button>
           <span className="rail-label" aria-hidden="true">
             <span className="rail-label-name">{space.name}</span>
-            <span className="rail-label-state">
-              <i />
-              {aiStateWords(state)}
-            </span>
+            <StateLabels states={states} />
           </span>
         </div>
       </ContextMenu>
@@ -239,12 +261,8 @@ export const Rail = memo(function Rail({
         ).map((item) => {
           if (item.kind === 'vault') return slot(byId.get(item.scopeId)!);
           const members = item.group.scopeIds.map((scopeId) => byId.get(scopeId)!);
-          const states = members.map((space) => aiState(space.scopeId));
-          const state: BrainAiState = states.includes('waiting')
-            ? 'waiting'
-            : states.includes('running')
-              ? 'running'
-              : 'idle';
+          // Closed, the folder is one mark for them all: what needs the person first.
+          const state = mostPressing(members.flatMap(statesOf));
           const holdsActive =
             !overview && members.some((space) => space.scopeId === activeId) && !item.group.open;
           const toggle = (
@@ -265,10 +283,7 @@ export const Rail = memo(function Rail({
                 </>
               }
             >
-              <div
-                className={`rail-slot rail-group-slot ${holdsActive ? 'active' : ''}`}
-                data-ai={state}
-              >
+              <div className={`rail-slot rail-group-slot ${holdsActive ? 'active' : ''}`}>
                 {holdsActive && <span className="rail-bar" aria-hidden="true" />}
                 <button
                   className={`rail-group ${item.group.open ? 'open' : ''}`}
@@ -279,29 +294,18 @@ export const Rail = memo(function Rail({
                   {item.group.open ? (
                     <Icon name="folderOpen" size={18} />
                   ) : (
-                    <>
-                      {state === 'running' && (
-                        <span className="rail-ring" aria-hidden="true">
-                          <span />
-                        </span>
-                      )}
+                    <Marks states={[state]}>
                       <span className="rail-folder" aria-hidden="true">
                         {members.slice(0, 4).map((space) => (
                           <BrainTile key={space.scopeId} space={space} size={13} />
                         ))}
                       </span>
-                      {state === 'waiting' && <span className="rail-dot" aria-hidden="true" />}
-                    </>
+                    </Marks>
                   )}
                 </button>
                 <span className="rail-label" aria-hidden="true">
                   {item.group.name}
-                  {!item.group.open && state !== 'idle' && (
-                    <span className="rail-label-state">
-                      <i />
-                      {aiStateWords(state)}
-                    </span>
-                  )}
+                  {!item.group.open && state !== 'idle' && <StateLabels states={[state]} />}
                 </span>
               </div>
             </ContextMenu>
@@ -393,12 +397,16 @@ export const Rail = memo(function Rail({
               onChange={(event) => setNaming({ ...naming, name: event.target.value })}
             />
             <div className="actions">
-              <button type="button" onClick={() => setNaming(undefined)}>
-                {t('キャンセル', 'Cancel')}
-              </button>
+              <Button
+                variant="ghost"
+                size="md"
+                label={t('キャンセル', 'Cancel')}
+                onClick={() => setNaming(undefined)}
+              />
               <Button
                 type="submit"
                 variant="primary"
+                size="md"
                 label={naming.groupId ? t('変更', 'Rename') : t('作成', 'Create')}
               />
             </div>

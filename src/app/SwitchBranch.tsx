@@ -3,7 +3,7 @@ import type { GitBranches } from '../domain/git';
 import { t } from '../domain/i18n';
 import { Dialog } from './Dialog';
 import { ErrorMessage } from './ErrorMessage';
-import { ArrowFillButton } from './obsidian/ArrowFillButton';
+import { Button } from './controls';
 import { useAction } from './useAction';
 import { useResource } from './useResource';
 
@@ -88,12 +88,20 @@ export function SwitchBranchDialog({
         {(error || branches.error) && <ErrorMessage text={error || branches.error!} />}
         {busy && <p role="status">{t('切り替えています…', 'Switching…')}</p>}
         <div className="actions">
-          <button type="button" disabled={busy} onClick={onCancel}>
-            {t('キャンセル', 'Cancel')}
-          </button>
-          <ArrowFillButton type="submit" disabled={busy || !chosen || !!blocked}>
-            {t('切り替え', 'Switch')}
-          </ArrowFillButton>
+          <Button
+            variant="ghost"
+            size="md"
+            label={t('キャンセル', 'Cancel')}
+            disabled={busy}
+            onClick={onCancel}
+          />
+          <Button
+            type="submit"
+            variant="primary"
+            size="md"
+            label={t('切り替え', 'Switch')}
+            disabled={busy || !chosen || !!blocked}
+          />
         </div>
       </form>
     </Dialog>

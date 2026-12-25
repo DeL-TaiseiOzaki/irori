@@ -13,7 +13,7 @@ import {
   type BrainGlyph,
   type BrainLook,
 } from '../domain/brains';
-import type { Category, LayerFolderRename, Space } from '../domain/types';
+import type { Category, RenamedLayer, Space, VaultSettingsChange } from '../domain/types';
 import { presetCategories } from '../domain/types';
 import {
   declaredLayers,
@@ -35,11 +35,12 @@ import { t } from '../domain/i18n';
 import { baseName } from '../domain/paths';
 import { BrainTile, glyphs } from './BrainTile';
 import type { VaultModels } from '../domain/agent-effort';
-import { chooseVaultModels } from './device-settings';
+import { chooseVaultModels, currentVaultModels } from './device-settings';
 import { VaultAgentDefaults } from './VaultAgentDefaults';
 import { Dialog } from './Dialog';
 import { LayerChoice } from './LayerChoice';
-import { useVaultNotes } from './VaultNotes';
+import { useFieldProblems } from './FieldProblem';
+import { useVaultNotes, type NoteField } from './VaultNotes';
 import { Icon } from './Icon';
 import { ErrorMessage, errorText } from './ErrorMessage';
 import { useAction } from './useAction';
@@ -160,7 +161,8 @@ export function RemoveVault({
   beforeRemove,
 }: {
   space: Space;
-  onRemoved: () => void;
+  /** `trashed` when its folder went to the trash too. */
+  onRemoved: (trashed: boolean) => void;
   onClose: () => void;
   beforeRemove?: () => Promise<boolean>;
 }) {
@@ -168,14 +170,14 @@ export function RemoveVault({
   const { busy, error, run } = useAction();
   // A vault on an SSH host only leaves this device's list; its folder there is never touched.
   const remote = space.host;
-  const label = remote
-    ? t(`${space.name} を一覧から外す`, `Take ${space.name} off the list`)
-    : t(`${space.name} を削除`, `Remove ${space.name}`);
+  // What happens unless the folder is asked to go too: the vault leaves the list.
+  const label = t(`${space.name} を一覧から外す`, `Take ${space.name} off the list`);
+  const trashed = !remote && trash;
   async function remove() {
     await run(async () => {
       if (beforeRemove && !(await beforeRemove())) return;
-      await host.removeSpace(space.scopeId, !remote && trash);
-      onRemoved();
+      await host.removeSpace(space.scopeId, trashed);
+      onRemoved(trashed);
     });
   }
   return (
@@ -201,13 +203,22 @@ export function RemoveVault({
         <p className="hint mono">{space.root}</p>
         {error && <p role="alert">{error}</p>}
         <div className="actions">
-          <button type="button" disabled={busy} onClick={onClose}>
-            {t('キャンセル', 'Cancel')}
-          </button>
+          <Button
+            variant="ghost"
+            size="md"
+            label={t('キャンセル', 'Cancel')}
+            disabled={busy}
+            // The answer that keeps everything is the one a stray key gives.
+            data-autofocus
+            onClick={onClose}
+          />
           <Button
             type="submit"
             variant="primary"
-            label={remote ? t('一覧から外す', 'Take off the list') : t('削除', 'Remove')}
+            size="md"
+            label={
+              trashed ? t('ゴミ箱に移す', 'Move to trash') : t('一覧から外す', 'Take off the list')
+            }
             disabled={busy}
           />
         </div>
@@ -274,12 +285,12 @@ export function BrainSettings({
   /** The workspace's brains, for the rail preview. */
   spaces: Space[];
   /** `renamed` holds the layer folders the save renamed, in order. */
-  onSaved: (space: Space, renamed: (LayerFolderRename & { layer: NamedLayer })[]) => void;
+  onSaved: (space: Space, renamed: RenamedLayer[]) => void;
   onClose: () => void;
   /** Saves the open note before a folder it may be in moves; false stops the save. */
   beforeRename?: () => Promise<boolean>;
   /** The vault left irori; without it, the sheet offers no removal. */
-  onRemoved?: () => void;
+  onRemoved?: (trashed: boolean) => void;
   /**
    * A run works in the vault: its name, look and layer names change, but its layer
    * folders and the vault itself stay where the run finds them (ADR 020 D5).
@@ -288,17 +299,41 @@ export function BrainSettings({
 }) {
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!initialPart) return;
+    const list = body.current;
+    if (!initialPart || !list) return;
+    const section = () => list.querySelector<HTMLElement>('[data-part="' + initialPart + '"]');
+    // Scroll only the body. Moving the outer dialog hides its header.
+    const place = () => {
+      const target = section();
+      if (target)
+        list.scrollTop +=
+          target.getBoundingClientRect().top - list.getBoundingClientRect().top - 20;
+    };
     // Let the dialog take focus before moving to the requested section.
     const frame = requestAnimationFrame(() => {
-      const list = body.current;
-      const section = list?.querySelector<HTMLElement>('[data-part="' + initialPart + '"]');
-      if (!list || !section) return;
-      section.focus({ preventScroll: true });
-      // Scroll only the body. Moving the outer dialog hides its header.
-      list.scrollTop += section.getBoundingClientRect().top - list.getBoundingClientRect().top - 20;
+      section()?.focus({ preventScroll: true });
+      place();
     });
-    return () => cancelAnimationFrame(frame);
+    // The parts above it are still reading what they show: the section keeps its place as they
+    // grow, until the person moves the body themselves.
+    const grown = new ResizeObserver(place);
+    const watch = () => {
+      for (const child of list.children) grown.observe(child);
+    };
+    const added = new MutationObserver(watch);
+    watch();
+    added.observe(list, { childList: true });
+    const moved = ['wheel', 'pointerdown', 'keydown', 'input'];
+    const stop = () => {
+      grown.disconnect();
+      added.disconnect();
+    };
+    for (const type of moved) list.addEventListener(type, stop, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      stop();
+      for (const type of moved) list.removeEventListener(type, stop);
+    };
   }, [initialPart]);
   const current = brainAppearance(space);
   const [name, setName] = useState(space.name);
@@ -347,15 +382,32 @@ export function BrainSettings({
         '',
     ]),
   ) as Record<NamedLayer, string>;
-  const folderProblem = namedLayers.some((layer) => folderProblems[layer]);
   const { busy: saving, error, setError, run } = useAction();
   const [removing, setRemoving] = useState(false);
   const textProblem =
     kind === 'text' && (!text.trim() || graphemes(text.trim()) > 2)
       ? t('1〜2 文字にしてください。', 'Use one or two characters.')
       : '';
-  const imageMissing =
-    kind === 'image' && !picked && !(current.mark.kind === 'image' && !touched.icon);
+  const imageProblem =
+    kind === 'image' && !picked && !(current.mark.kind === 'image' && !touched.icon)
+      ? t(
+          'PNG・JPEG・GIF・WebP の画像を選択してください。',
+          'Choose a PNG, JPEG, GIF or WebP image.',
+        )
+      : '';
+  const problems = {
+    name: name.trim() ? '' : t('名前を入力してください。', 'Enter a name.'),
+    ...folderProblems,
+    text: textProblem,
+    image: imageProblem,
+  };
+  const fields = useFieldProblems<'name' | 'text' | 'image' | NamedLayer | NoteField>(
+    { ...problems, ...notes.problems },
+    { busy: saving, opened: notes.read ? (Object.keys(notes.problems) as NoteField[]) : undefined },
+  );
+  const named = fields.check('name');
+  const letters = fields.check('text');
+  const chosenImage = fields.check('image');
   const icon: BrainLook['icon'] = !touched.icon
     ? space.appearance?.icon
     : kind === 'glyph'
@@ -382,11 +434,11 @@ export function BrainSettings({
     setTouched((value) => ({ ...value, icon: true }));
   };
   async function pick(file: File) {
-    setError('');
-    if (file.size > 2 * 1024 * 1024) {
-      setError(t('画像は 2 MiB 以下にしてください。', 'Use an image of 2 MiB or less.'));
-      return;
-    }
+    if (file.size > 2 * 1024 * 1024)
+      return fields.refuse(
+        'image',
+        t('画像は 2 MiB 以下にしてください。', 'Use an image of 2 MiB or less.'),
+      );
     const bytes = new Uint8Array(await file.arrayBuffer());
     const url = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
@@ -399,57 +451,65 @@ export function BrainSettings({
   // What the declaration keeps: the choice, where there is one to make.
   const wantsOwn = ownChoice && ownChosen;
   async function save() {
-    if (saving || textProblem || imageMissing || folderProblem || notes.invalid || !name.trim())
-      return;
+    if (saving) return;
+    // What the notes' file holds wrong stops the sheet only once it is edited here.
+    if (!fields.pass({ ...problems, ...(notes.change && notes.problems) })) return;
     await run(async () => {
-      // A layer rename carries these paths with it (ADR 024).
-      await notes.save();
-      const saved =
-        kind === 'image' && picked
-          ? { kind: 'image' as const, path: await host.saveSpaceIcon(space.scopeId, picked.bytes) }
-          : icon;
-      // The colour shown is written down; an untouched icon stays derived from the name.
-      const look = { icon: saved, color };
-      let next = await host.updateSpace(space.scopeId, {
+      const renames = namedLayers.filter(
+        (layer) =>
+          has(layer) && chosenFolder(layer) !== shownFolder(baseName(layerFolder(space, layer))),
+      );
+      if (renames.length && beforeRename && !(await beforeRename()))
+        throw Error(
+          t(
+            '開いているノートを保存できないため、フォルダの名前を変えられません。',
+            'The open note could not be saved, so the folder cannot be renamed.',
+          ),
+        );
+      // The agents' models are this device's, not the vault's: saved first, and put back when
+      // the vault refuses the rest.
+      const models = Object.keys(vaultModels);
+      const before = currentVaultModels();
+      if (models.length) await chooseVaultModels(vaultModels);
+      const putBack = async () => {
+        if (!models.length) return;
+        await chooseVaultModels(
+          Object.fromEntries(models.map((key) => [key, { fixed: before[key]?.fixed ?? null }])),
+        );
+      };
+      const change: VaultSettingsChange = {
         name: name.trim(),
         category: categoryValue(category) ?? null,
-        appearance: look,
+        // The colour shown is written down; an untouched icon stays derived from the name.
+        appearance: { icon: image ? undefined : icon, color },
+        ...(image && { icon: picked!.bytes }),
         labels: {
           Knowledge_Base: labels.Knowledge_Base || null,
           contents: labels.contents || null,
         },
         // Sent only when chosen anew: a run in the vault keeps the layers it was told.
         ...(chosen.join() !== vaultLayers(space).join() && { layers: chosen }),
-        // Taken back before a folder change, which may make the root the knowledge folder.
-        ...(space.rootLayer === 'contents' && !wantsOwn && { rootLayer: null }),
+        ...(wantsOwn !== (space.rootLayer === 'contents') && {
+          rootLayer: wantsOwn ? 'contents' : null,
+        }),
+        ...(renames.length && {
+          folders: Object.fromEntries(renames.map((layer) => [layer, chosenFolder(layer)])),
+        }),
+        notes: notes.change,
+      };
+      const saved = await host.saveVaultSettings(space.scopeId, change).catch(async (reason) => {
+        await putBack();
+        throw reason;
       });
-      const renamed: (LayerFolderRename & { layer: NamedLayer })[] = [];
-      for (const layer of namedLayers) {
-        const folder = chosenFolder(layer);
-        if (!has(layer) || folder === shownFolder(baseName(layerFolder(next, layer)))) continue;
-        if (beforeRename && !(await beforeRename())) break;
-        const result = await host.renameLayerFolder(space.scopeId, layer, folder);
-        next = result.space;
-        renamed.push({ ...result, layer });
+      if ('refused' in saved) {
+        await putBack();
+        return fields.refuse(saved.field, saved.refused);
       }
-      // Chosen after the folders, once the knowledge folder has its name.
-      if (wantsOwn && next.rootLayer !== 'contents')
-        next = await host.updateSpace(space.scopeId, { rootLayer: 'contents' });
-      if (Object.keys(vaultModels).length) await chooseVaultModels(vaultModels);
-      onSaved(next, renamed);
+      onSaved(saved.space, saved.renamed);
     });
   }
-  if (removing && onRemoved)
-    return (
-      <RemoveVault
-        space={space}
-        beforeRemove={beforeRename}
-        onRemoved={onRemoved}
-        onClose={() => setRemoving(false)}
-      />
-    );
   const others = spaces.filter((item) => item.scopeId !== space.scopeId).slice(0, 3);
-  return (
+  const sheet = (
     <Dialog
       label={t(`${kindWord(space)} の設定`, `${kindWord(space)} settings`)}
       className="modal-dialog brain-sheet-dialog"
@@ -462,6 +522,7 @@ export function BrainSettings({
           event.preventDefault();
           void save();
         }}
+        onChangeCapture={() => setError('')}
       >
         <header className="brain-sheet-header">
           <BrainTile space={draft} image={image} size={26} ring="stage" />
@@ -483,11 +544,13 @@ export function BrainSettings({
               <label>
                 {t('名前', 'Name')}
                 <input
+                  aria-label={t('名前', 'Name')}
                   value={name}
                   maxLength={120}
-                  required
                   onChange={(event) => setName(event.target.value)}
+                  {...named.attributes}
                 />
+                {named.note}
               </label>
               <div className="brain-sheet-row">
                 <span>{t('分類', 'Category')}</span>
@@ -499,7 +562,7 @@ export function BrainSettings({
                   onChange={setCategory}
                 />
                 <span className="brain-sheet-path mono" title={space.root}>
-                  {space.root}
+                  <bdi dir="ltr">{space.root}</bdi>
                 </span>
               </div>
             </div>
@@ -597,18 +660,23 @@ export function BrainSettings({
                       `${defaultLayerLabel(layer)} のフォルダ`,
                       `${defaultLayerLabel(layer)} folder`,
                     )}
-                    aria-invalid={!!folderProblems[layer]}
+                    spellCheck={false}
                     onChange={(event) =>
                       setFolders((value) => ({ ...value, [layer]: event.target.value }))
                     }
+                    {...fields.check(layer).attributes}
                   />
+                  {fields.check(layer).note}
                   {layer === 'Knowledge_Base' && (
                     <CheckboxInput
                       className="brain-sheet-layer-root"
                       label={t(`${kindWord(draft)} のルート`, `The ${kindWord(draft)}'s root`)}
                       value={knowledgeAtRoot}
                       isDisabled={running || !has(layer)}
-                      onChange={setKnowledgeAtRoot}
+                      onChange={(atRoot) => {
+                        fields.changed(layer);
+                        setKnowledgeAtRoot(atRoot);
+                      }}
                     />
                   )}
                   {layer === 'contents' && (
@@ -623,12 +691,11 @@ export function BrainSettings({
                       onChange={setOwnChosen}
                     />
                   )}
-                  {folderProblems[layer] && <small role="alert">{folderProblems[layer]}</small>}
                 </div>
               ))}
             </div>
           </section>
-          {notes.section}
+          {notes.section(fields.check)}
           <WorkFolderSection space={space} />
           <VaultAgentDefaults space={space} draft={vaultModels} onChange={setVaultModels} />
           <section className="brain-sheet-icons">
@@ -671,12 +738,13 @@ export function BrainSettings({
               <label className="brain-sheet-text">
                 {t('表示する文字', 'Characters to show')}
                 <input
+                  aria-label={t('表示する文字', 'Characters to show')}
                   value={text}
                   maxLength={16}
-                  aria-invalid={!!textProblem}
                   onChange={(event) => chooseIcon(() => setText(event.target.value))}
+                  {...letters.attributes}
                 />
-                {textProblem && <small role="alert">{textProblem}</small>}
+                {letters.note}
               </label>
             )}
             {kind === 'image' && (
@@ -691,9 +759,12 @@ export function BrainSettings({
                   aria-label={t('アイコンの画像', 'Icon image')}
                   onChange={(event) => {
                     const file = event.target.files?.[0];
-                    if (file) void pick(file).catch((error) => setError(errorText(error)));
+                    if (file)
+                      void pick(file).catch((error) => fields.refuse('image', errorText(error)));
                   }}
+                  {...chosenImage.attributes}
                 />
+                {chosenImage.note}
               </label>
             )}
           </section>
@@ -721,11 +792,6 @@ export function BrainSettings({
               ))}
             </fieldset>
           </section>
-          {error && (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          )}
         </div>
         <footer className="brain-sheet-footer">
           {onRemoved && (
@@ -734,17 +800,14 @@ export function BrainSettings({
               className="danger"
               variant="ghost"
               size="md"
-              label={
-                space.host
-                  ? t('一覧から外す', 'Take off the list')
-                  : t(`${kindWord(space)} を削除`, `Remove ${kindWord(space)}`)
-              }
+              label={t('一覧から外す', 'Take off the list')}
               icon={<Icon name={space.host ? 'close' : 'trash'} size={14} />}
               disabled={saving || running}
               onClick={() => setRemoving(true)}
             />
           )}
-          <span className="brain-sheet-space" />
+          {/* What stopped the save and is no one field's, beside the button that asked. */}
+          <div className="brain-sheet-refusal">{error && <ErrorMessage text={error} />}</div>
           <Button
             type="button"
             variant="ghost"
@@ -759,18 +822,26 @@ export function BrainSettings({
             size="md"
             label={saving ? t('保存中…', 'Saving…') : t('保存', 'Save')}
             icon={<Icon name="check" size={14} />}
-            disabled={
-              saving ||
-              !!textProblem ||
-              imageMissing ||
-              folderProblem ||
-              notes.invalid ||
-              !name.trim()
-            }
+            disabled={saving}
           />
         </footer>
       </form>
     </Dialog>
+  );
+  // The removal asks over the sheet, which stays as it was: cancelling returns to the
+  // button that asked, and the sheet still returns to what opened it.
+  return (
+    <>
+      {sheet}
+      {removing && onRemoved && (
+        <RemoveVault
+          space={space}
+          beforeRemove={beforeRename}
+          onRemoved={onRemoved}
+          onClose={() => setRemoving(false)}
+        />
+      )}
+    </>
   );
 }
 
@@ -797,7 +868,7 @@ function WorkFolderSection({ space }: { space: Space }) {
       <div className="brain-sheet-row">
         <h3>{t('作業フォルダ', 'Work folder')}</h3>
         <span className="brain-sheet-path mono" title={current?.path}>
-          {current?.path ?? ''}
+          <bdi dir="ltr">{current?.path}</bdi>
         </span>
       </div>
       <small>

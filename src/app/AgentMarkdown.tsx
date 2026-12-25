@@ -285,6 +285,17 @@ function placeMath(node: TreeNode, math: Formula[]) {
   });
 }
 
+const wordsOf = (node: HastElement['children'][number]): string =>
+  node.type === 'text' ? node.value : 'children' in node ? node.children.map(wordsOf).join('') : '';
+/**
+ * Whether a table's cell holds a sentence of Japanese. It may break between any two of its
+ * characters, so a narrow table would fold it to one or two a line where a word would hold.
+ */
+const longJapanese = (node?: HastElement) => {
+  const words = node ? wordsOf(node).trim() : '';
+  return words.length > 9 && /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(words);
+};
+
 // Assistant replies are Markdown, and they are untrusted text. react-markdown
 // builds React elements and never injects raw HTML. The overrides keep what is
 // left under control: a link is handed to the host, which opens ordinary web
@@ -312,6 +323,9 @@ function markdownComponents(onError: (error: unknown) => void): Components {
       <div className="reply-table">
         <table>{children}</table>
       </div>
+    ),
+    td: ({ node, ...props }) => (
+      <td {...props} className={longJapanese(node) ? 'long' : undefined} />
     ),
     'reply-math': ({ tex, source, apart }: { tex: string; source: string; apart?: string }) => (
       <ReplyMath tex={tex} source={source} display={!!apart} />

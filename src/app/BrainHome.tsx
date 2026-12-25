@@ -8,6 +8,7 @@ import { agentNames } from '../domain/types';
 import { categoryIcon, categoryName } from '../domain/brains';
 import { classify } from '../domain/scopes';
 import { t } from '../domain/i18n';
+import { outcomeState, runStateWords } from '../domain/run-state';
 import { CreateMenu, type Explorer } from './EntryActions';
 import { BrainTile } from './BrainTile';
 import { Icon, type IconName } from './Icon';
@@ -383,24 +384,16 @@ export function BrainHome({
                 <span
                   className={`home-outcome ${run.outcome ?? 'unknown'}`}
                   aria-label={
-                    run.outcome === 'completed'
-                      ? t('完了', 'Completed')
-                      : run.outcome === 'cancelled'
-                        ? t('停止', 'Stopped')
-                        : run.outcome === 'failed'
-                          ? t('失敗', 'Failed')
-                          : t('不明', 'Unknown')
+                    run.outcome ? runStateWords(outcomeState(run.outcome)) : t('不明', 'Unknown')
                   }
-                  title={run.outcome === 'completed' ? t('完了', 'Completed') : undefined}
+                  title={run.outcome === 'completed' ? runStateWords('done') : undefined}
                 >
                   <Icon name={run.outcome === 'completed' ? 'checkCircle' : 'clock'} size={13} />
                   {run.outcome === 'completed'
                     ? null
-                    : run.outcome === 'cancelled'
-                      ? t('停止', 'Stopped')
-                      : run.outcome === 'failed'
-                        ? t('失敗', 'Failed')
-                        : '—'}
+                    : run.outcome
+                      ? runStateWords(outcomeState(run.outcome))
+                      : '—'}
                 </span>
               </button>
             ))}

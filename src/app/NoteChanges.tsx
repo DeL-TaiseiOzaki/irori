@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { noteChangeHunks } from '../domain/line-diff';
+import { noteChangeHunks, type NoteHunk } from '../domain/line-diff';
 import { t } from '../domain/i18n';
 import { Button, IconButton } from './controls';
 import { Icon } from './Icon';
@@ -44,20 +44,27 @@ export function NoteChanges({
               label={t(`ソースの ${hunk.line} 行目へ`, `Go to source line ${hunk.line}`)}
               onClick={() => onLine(hunk.line)}
             />
-            <pre>
-              {hunk.rows.map((row, index) => (
-                <span
-                  key={index}
-                  className={row.kind === '+' ? 'added' : row.kind === '-' ? 'removed' : undefined}
-                >
-                  {row.kind} {row.text}
-                  {'\n'}
-                </span>
-              ))}
-            </pre>
+            <HunkRows rows={hunk.rows} />
           </div>
         ))
       )}
     </section>
+  );
+}
+
+/** A hunk's lines, each marked as kept, removed or added. */
+export function HunkRows({ rows }: { rows: NoteHunk['rows'] }) {
+  return (
+    <pre>
+      {rows.map((row, index) => (
+        <span
+          key={index}
+          className={row.kind === '+' ? 'added' : row.kind === '-' ? 'removed' : undefined}
+        >
+          {row.kind} {row.text}
+          {'\n'}
+        </span>
+      ))}
+    </pre>
   );
 }

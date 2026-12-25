@@ -124,15 +124,14 @@ try {
     // window, the dock and the installers.
     .toBe(256);
   const startupMs = Date.now() - launchStart;
-  const createWorkspace = page.getByRole('button', { name: 'ワークスペースを作成', exact: true });
-  await createWorkspace.hover();
-  await expect(createWorkspace.locator('.obsidian-arrow-fill-btn__arrow')).toHaveCSS(
-    'transform',
-    'matrix(1, 0, 0, 1, 2, 0)',
+  // A first launch has no vault to combine: nothing offers to make an empty workspace.
+  await expect(page.getByRole('button', { name: 'ワークスペースを作成', exact: true })).toHaveCount(
+    0,
   );
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/obsidian-startup.png', fullPage: true });
   await page.getByRole('button', { name: 'KBフォルダを開く' }).click();
-  const registration = page.getByRole('dialog', { name: 'スペース登録' });
+  const registration = page.getByRole('dialog', { name: 'vault を追加' });
   await expect(registration).toBeVisible();
   await expect.poll(() => registration.evaluate((element) => element.matches(':modal'))).toBe(true);
   await expect(registration.getByLabel('KBフォルダ', { exact: true })).toBeFocused();
@@ -140,8 +139,16 @@ try {
   // move both the focus and the choice.
   const folderMode = registration.getByRole('radio', { name: '既存のフォルダ', exact: true });
   const cloneMode = registration.getByRole('radio', { name: 'GitHub から取得', exact: true });
-  await expect(registration.getByRole('button', { name: '登録して開く' })).toBeDisabled();
-  await folderMode.focus();
+  // Without a folder the button says so under the field, which keeps the focus.
+  const kbField = registration.getByLabel('KBフォルダ', { exact: true });
+  await registration.getByRole('button', { name: '登録して開く' }).click();
+  await expect(kbField).toHaveAttribute('aria-invalid', 'true');
+  await expect(kbField).toHaveAccessibleDescription('フォルダを選択してください。');
+  await expect(kbField).toBeFocused();
+  // Entered from the keyboard, the control shows no hint of its own over what is below it.
+  await page.keyboard.press('Shift+Tab');
+  await expect(folderMode).toBeFocused();
+  await expect(page.locator('[popover]:popover-open')).toHaveCount(0);
   await expect(folderMode).toHaveAttribute('tabindex', '0');
   await expect(folderMode).toBeChecked();
   await page.keyboard.press('ArrowRight');
@@ -150,7 +157,7 @@ try {
   await expect(registration.getByLabel('GitHub リポジトリ URL')).toBeVisible();
   // The OS setting takes effect while the dialog is already mounted.
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(registration.locator('.obsidian-arrow-fill-btn__arrow')).toHaveCSS(
+  await expect(registration.locator('button[type="submit"]')).toHaveCSS(
     'transition-duration',
     '0s',
   );
@@ -170,7 +177,7 @@ try {
   await expect(page.getByRole('button', { name: 'KBフォルダを開く' })).toBeFocused();
   await page.getByRole('button', { name: 'KBフォルダを開く' }).click();
   await page.getByLabel('KBフォルダ', { exact: true }).fill(kb);
-  await page.getByLabel('スペース名', { exact: true }).fill('プロダクト');
+  await page.getByLabel('vault の名前', { exact: true }).fill('プロダクト');
   // A new vault has all three layers unless chosen otherwise, and no category is asked (ADR 072).
   const layerChoice = page.getByRole('group', { name: 'この vault が持つ層' });
   await expect(layerChoice.getByRole('checkbox', { name: 'Knowledge' })).toBeChecked();
@@ -180,10 +187,33 @@ try {
   await expect(layerChoice.locator('.layer-icon.Knowledge_Base')).toHaveCSS('color', paperInk);
   await expect(layerChoice.getByRole('checkbox', { name: 'Contents' })).toBeChecked();
   await expect(page.getByText('分類', { exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: '登録して開く' }).click();
-  await page.getByRole('button', { name: '選択したスペースを開く' }).click();
-  // The workspace opens on the first brain's home.
+  const register = registration.getByRole('button', { name: '登録して開く' });
+  // On the dialog's paper the primary is ink, as Astryx's primary is on any paper.
+  const luminance = (colour: string) => {
+    const [r, g, b] = colour
+      .match(/[\d.]+/g)!
+      .slice(0, 3)
+      .map((value) => {
+        const c = Number(value) / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [fill, paper] = await Promise.all(
+    [register, registration].map(async (part) =>
+      luminance(await part.evaluate((element) => getComputedStyle(element).backgroundColor)),
+    ),
+  );
+  expect(
+    (Math.max(fill, paper) + 0.05) / (Math.min(fill, paper) + 0.05),
+    'the primary against the dialog',
+  ).toBeGreaterThan(3);
+  await register.click();
+  // The button keeps its word: the vault opens at once, in a workspace of its name.
   await expect(page.getByRole('button', { name: '新規作成', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('navigation', { name: 'ワークスペース' }).getByText('プロダクト'),
+  ).toBeVisible();
   await page.screenshot({ path: 'test-results/obsidian-workspace-hearth.png', fullPage: true });
   await choose('ダーク');
   await page.screenshot({
@@ -323,14 +353,59 @@ try {
   await expect(editor).toHaveAttribute('data-lifecycle', 'original');
   await writeFile(path.join(kb, '日本語 note.md'), input + '\n外部の変更を反映しました。\n');
   await expect(page.locator('.document-editor')).toContainText('外部の変更を反映しました。');
+  // It came into the editor that is there, which still has the focus.
+  await expect(editor).toHaveAttribute('data-lifecycle', 'original');
+  await expect(editor).toBeFocused();
   await page.locator('.ProseMirror').click();
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.insertText('\n保持する下書き\n');
   await writeFile(path.join(kb, '日本語 note.md'), input + '\nエージェントの別の変更。\n');
   await expect(page.getByText('外部でノートが変更されました。')).toBeVisible();
-  await expect(page.locator('.versions')).toContainText('保持する下書き');
-  await expect(page.locator('.versions')).toContainText('エージェントの別の変更。');
-  await page.getByRole('button', { name: 'ディスク版を表示' }).click();
+  // Each side shows only its own lines, read from the version the edit started from: the
+  // agent's line is the disk's own addition, not a line the edit removed.
+  const conflict = page.locator('.conflict');
+  const line = (side: '.added' | '.removed', text: string) =>
+    conflict.locator(side, { hasText: text });
+  await expect(line('.added', '保持する下書き')).toHaveCount(1);
+  await expect(line('.added', 'エージェントの別の変更。')).toHaveCount(1);
+  await expect(line('.removed', 'エージェントの別の変更。')).toHaveCount(0);
+  const useDisk = conflict.getByRole('button', { name: 'ディスク版を使う', exact: true });
+  await useDisk.click();
+  // The edit the disk version replaced waits until the person takes it or throws it away:
+  // what is typed and saved next leaves it there, and so do another note and back.
+  const restore = page.getByRole('button', { name: '下書きを復元', exact: true });
+  const onDisk = () => readFile(path.join(kb, '日本語 note.md'), 'utf8');
+  await expect(conflict).toHaveCount(0);
+  await expect(editor).toContainText('エージェントの別の変更。');
+  await expect(editor).toBeFocused();
+  await editor.getByText('エージェントの別の変更。', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText('続けて書く。');
+  await expect.poll(onDisk).toBe(`${input}\nエージェントの別の変更。続けて書く。\n`);
+  await expect(restore).toBeVisible();
+  await page.getByRole('button', { name: '互換', exact: true }).click();
+  await expect(restore).toHaveCount(0);
+  await page.getByRole('button', { name: '日本語 note', exact: true }).click();
+  // Restored, it is settled with the version on disk; the hint is not offered meanwhile.
+  await restore.click();
+  await expect(line('.added', '保持する下書き')).toHaveCount(1);
+  await expect(line('.removed', 'エージェントの別の変更。続けて書く。')).toHaveCount(1);
+  await expect(restore).toHaveCount(0);
+  await useDisk.click();
+  await expect(editor).toContainText('続けて書く。');
+  await page.getByRole('button', { name: '下書きを破棄', exact: true }).click();
+  await expect(restore).toHaveCount(0);
+  // An edit already undone when the disk version is chosen leaves nothing to restore.
+  await editor.getByText('エージェントの別の変更。続けて書く。', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText('取り消す文。');
+  await writeFile(path.join(kb, '日本語 note.md'), input + '\nエージェントの三つめの変更。\n');
+  await expect(conflict).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(editor).not.toContainText('取り消す文。');
+  await useDisk.click();
+  await expect(editor).toContainText('エージェントの三つめの変更。');
+  await expect(restore).toHaveCount(0);
   await page.getByRole('button', { name: '互換', exact: true }).click();
   await expect(page.locator('.ProseMirror')).toBeVisible();
   await page.locator('.ProseMirror').click();
@@ -448,9 +523,9 @@ try {
         throw Error(`${agent} UI run timed out`);
       }
       if (agent === 'claude') {
-        await expect(page.locator('.versions')).toContainText(marker, { timeout: 10000 });
-        await expect(page.locator('.versions')).toContainText('実行中の下書き');
-        await page.getByRole('button', { name: 'ディスク版を表示' }).click();
+        await expect(conflict).toContainText(marker, { timeout: 10000 });
+        await expect(conflict).toContainText('実行中の下書き');
+        await conflict.getByRole('button', { name: 'ディスク版を使う', exact: true }).click();
       }
       await expect(page.locator('.document-editor')).toContainText(marker, { timeout: 10000 });
       const bytes = await readFile(path.join(kb, '日本語 note.md'), 'utf8');
@@ -478,7 +553,7 @@ try {
     processTreeSamples: samples,
     checks: [
       'folder registration',
-      'Obsidian controls: keyboard switching, selected-value retention, native initial focus, disabled submit, live reduced motion and light/dark themes',
+      'dialog controls: keyboard switching, selected-value retention, native initial focus, disabled submit, an ink primary on paper, live reduced motion and light/dark themes',
       'rich Markdown table',
       'rich Japanese edit/save',
       'no-op bytes',
@@ -487,6 +562,7 @@ try {
       'edited BOM/CRLF/frontmatter preservation',
       'clean external refresh',
       'dirty conflict',
+      'an edit set aside waiting through typing, saving and another note until restored or discarded',
     ],
     rootTestSandboxDisabled: process.platform === 'linux' && process.getuid?.() === 0,
   };
@@ -544,7 +620,7 @@ if (process.env.IRORI_UI_REAL_AGENTS !== '1') {
       await expect
         .poll(() => window.evaluate(() => document.documentElement.dataset.markdownFont))
         .toBe('textbook');
-      await window.locator('.workspace-card').filter({ hasText: 'マイワークスペース' }).click();
+      await window.locator('.workspace-card').filter({ hasText: 'プロダクト' }).click();
       await expect
         .poll(() =>
           window

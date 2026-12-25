@@ -5,7 +5,7 @@ import { t } from '../domain/i18n';
 import { Dialog } from './Dialog';
 import { ErrorMessage, errorText } from './ErrorMessage';
 import { Icon } from './Icon';
-import { ArrowFillButton } from './obsidian/ArrowFillButton';
+import { Button } from './controls';
 import { useAction } from './useAction';
 
 const host = window.irori;
@@ -223,40 +223,48 @@ function AuthorDialog({
         <h2>{label}</h2>
         <p>{where}</p>
         {offered && <p role="status">{offeredText}</p>}
-        <fieldset disabled={busy}>
-          <label>
-            {t('名前', 'Name')}
-            <input
-              aria-label={t('名前', 'Name')}
-              value={name}
-              maxLength={200}
-              autoComplete="name"
-              onChange={(e) => setName(e.target.value)}
-              required
-            />
-          </label>
-          <label>
-            {t('メールアドレス', 'Email')}
-            <input
-              aria-label={t('メールアドレス', 'Email')}
-              type="email"
-              value={email}
-              maxLength={254}
-              autoComplete="email"
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-          </label>
-        </fieldset>
+        <label>
+          {t('名前', 'Name')}
+          <input
+            aria-label={t('名前', 'Name')}
+            value={name}
+            maxLength={200}
+            autoComplete="name"
+            onChange={(e) => setName(e.target.value)}
+            disabled={busy}
+            required
+          />
+        </label>
+        <label>
+          {t('メールアドレス', 'Email')}
+          <input
+            aria-label={t('メールアドレス', 'Email')}
+            type="email"
+            value={email}
+            maxLength={254}
+            autoComplete="email"
+            onChange={(e) => setEmail(e.target.value)}
+            disabled={busy}
+            required
+          />
+        </label>
         {failed && <ErrorMessage text={failed} />}
         {error && <ErrorMessage text={error} />}
         <div className="actions">
-          <button type="button" disabled={busy} onClick={onCancel}>
-            {t('キャンセル', 'Cancel')}
-          </button>
-          <ArrowFillButton type="submit" disabled={busy || !valid}>
-            {t('保存', 'Save')}
-          </ArrowFillButton>
+          <Button
+            variant="ghost"
+            size="md"
+            label={t('キャンセル', 'Cancel')}
+            disabled={busy}
+            onClick={onCancel}
+          />
+          <Button
+            type="submit"
+            variant="primary"
+            size="md"
+            label={t('保存', 'Save')}
+            disabled={busy || !valid}
+          />
         </div>
       </form>
     </Dialog>

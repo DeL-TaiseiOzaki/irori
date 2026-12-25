@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { StageView } from './StageView';
 import { Crumbs } from './NoteBar';
-import type { Document, Space } from '../domain/types';
+import { agentNames, type Document, type Space } from '../domain/types';
 import type {
   KnowledgeHistory,
   SourceVersion,
@@ -9,6 +9,7 @@ import type {
   SourceRef,
 } from '../domain/knowledge';
 import { displayLocale, t } from '../domain/i18n';
+import { outcomeState, runStateWords } from '../domain/run-state';
 import { errorText } from './ErrorMessage';
 import { useAction } from './useAction';
 const host = window.irori;
@@ -86,7 +87,7 @@ export function KnowledgePanel({
   );
   const visibleRuns = history.runs.filter(
     (run) =>
-      matches(run.id, run.agent) ||
+      matches(run.id, run.agent, agentNames[run.agent]) ||
       run.sources.some(matchesSource) ||
       visibleArtifacts.some((item) => item.runId === run.id),
   );
@@ -158,14 +159,11 @@ export function KnowledgePanel({
             {visibleRuns.map((run) => (
               <details key={run.id} id={`run-${run.id}`}>
                 <summary>
-                  {new Date(run.createdAt).toLocaleString(displayLocale())} · {run.agent} ·{' '}
-                  {run.outcome === 'completed'
-                    ? t('完了', 'Completed')
-                    : run.outcome === 'cancelled'
-                      ? t('停止', 'Stopped')
-                      : run.outcome === 'failed'
-                        ? t('失敗', 'Failed')
-                        : t('完了記録なし', 'No completion recorded')}
+                  {new Date(run.createdAt).toLocaleString(displayLocale())} ·{' '}
+                  {agentNames[run.agent]} ·{' '}
+                  {run.outcome
+                    ? runStateWords(outcomeState(run.outcome))
+                    : t('完了記録なし', 'No completion recorded')}
                 </summary>
                 <small>
                   {t('実行 ID', 'Run ID')}: {run.id}
@@ -291,7 +289,7 @@ export function KnowledgePanel({
                   }}
                 >
                   <label>
-                    {t('同じスペース内の移動先', 'New location within the same space')}
+                    {t('同じ vault 内の移動先', 'New location within the same vault')}
                     <input
                       value={destination}
                       disabled={busy}
@@ -314,7 +312,8 @@ export function KnowledgePanel({
                 )
                 .map((run) => (
                   <button key={run.id} disabled={busy} onClick={() => revealRun(run.id)}>
-                    {run.agent} · {new Date(run.createdAt).toLocaleString(displayLocale())}{' '}
+                    {agentNames[run.agent]} ·{' '}
+                    {new Date(run.createdAt).toLocaleString(displayLocale())}{' '}
                     {run.sources.some(
                       (source) =>
                         source.id === preview.source.id &&
@@ -362,8 +361,8 @@ export function KnowledgePanel({
                 <option value="">{t('実行を選択', 'Select a run')}</option>
                 {history.runs.map((run) => (
                   <option key={run.id} value={run.id}>
-                    {run.agent} · {new Date(run.createdAt).toLocaleString(displayLocale())} ·{' '}
-                    {run.id.slice(0, 8)}
+                    {agentNames[run.agent]} ·{' '}
+                    {new Date(run.createdAt).toLocaleString(displayLocale())} · {run.id.slice(0, 8)}
                   </option>
                 ))}
               </select>

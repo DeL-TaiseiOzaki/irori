@@ -4,6 +4,7 @@ import { ContextMenu } from '@astryxdesign/core/ContextMenu';
 import { DropdownMenuDivider, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import type { tabActivity, WorkspaceTab } from '../domain/workspace-tabs';
 import { t } from '../domain/i18n';
+import { runStateWords } from '../domain/run-state';
 import { Icon } from './Icon';
 import { useLanguage } from './useLanguage';
 
@@ -266,11 +267,13 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
                       onClick={() => onClose([tab.key])}
                     />
                     <DropdownMenuItem
+                      icon={<Icon name="closeOthers" size={15} />}
                       label={t('他のタブを閉じる', 'Close other tabs')}
                       isDisabled={disabled || !others.length}
                       onClick={() => onClose(others.map((other) => other.key))}
                     />
                     <DropdownMenuItem
+                      icon={<Icon name="closeRight" size={15} />}
                       label={t('右側のタブを閉じる', 'Close tabs to the right')}
                       isDisabled={disabled || !right.length}
                       onClick={() => onClose(right.map((other) => other.key))}
@@ -289,11 +292,12 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
                     disabled={disabled || away}
                     title={tab.name}
                     aria-label={
-                      ai === 'waiting'
-                        ? t(`${tab.name}・許可待ち`, `${tab.name} · waiting`)
-                        : ai === 'running'
-                          ? t(`${tab.name}・実行中`, `${tab.name} · running`)
-                          : tab.name
+                      ai
+                        ? t(
+                            `${tab.name}・${runStateWords(ai)}`,
+                            `${tab.name} · ${runStateWords(ai).toLowerCase()}`,
+                          )
+                        : tab.name
                     }
                     onPointerDown={(event) => hold(event, tab)}
                     onPointerMove={(event) => follow(event, tab)}

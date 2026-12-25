@@ -5,7 +5,9 @@ import { randomUUID } from 'node:crypto';
 import { entryNameError, nameKey } from '../domain/connections';
 import { t } from '../domain/i18n';
 import { isSchemaPath } from '../domain/layers';
+import { parentPath } from '../domain/paths';
 import { nameConflict } from './file-errors';
+import { isMissing } from './local-json';
 import type { NewEntry } from '../domain/types';
 
 export function isNewEmptyFile(entry: NewEntry) {
@@ -100,6 +102,35 @@ export async function copyEntryInto(
     throw error;
   }
   return { name: free, directory: info.isDirectory() };
+}
+
+/**
+ * Makes the file at `rel` again after it was deleted, with the folders that went with it.
+ * `resolve` gives the place of a folder that may be written to. What stands at the path by
+ * now is a version of its own: nothing is replaced.
+ */
+export async function writeAgain(
+  rel: string,
+  text: string,
+  resolve: (folder: string) => Promise<string>,
+) {
+  const folder = async (at: string): Promise<string> => {
+    try {
+      return await resolve(at);
+    } catch (error) {
+      if (!at || !isMissing(error)) throw error;
+      const made = path.join(await folder(parentPath(at)), path.posix.basename(at));
+      await fs.mkdir(made);
+      return made;
+    }
+  };
+  const filename = path.join(await folder(parentPath(rel)), path.posix.basename(rel));
+  await fs.writeFile(filename, text, { flag: 'wx' }).catch((error) => {
+    if (error.code !== 'EEXIST') throw error;
+    throw Error(
+      t('CONFLICT: ディスク上の変更を確認してください。', 'CONFLICT: Check the changes on disk.'),
+    );
+  });
 }
 
 /** Brought-in files still being written, by the id `appendUpload` takes. */

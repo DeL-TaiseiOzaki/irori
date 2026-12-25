@@ -15,6 +15,7 @@ import {
   headingSchema,
   imageAttr,
   imageSchema,
+  inlineCodeSchema,
   linkSchema,
   orderedListSchema,
   strongSchema,
@@ -26,9 +27,14 @@ import {
   tableCellSchema,
   tableHeaderSchema,
 } from '@milkdown/kit/preset/gfm';
-import type { DOMOutputSpec, Node, NodeSpec } from '@milkdown/kit/prose/model';
+import { type DOMOutputSpec, type Node, type NodeSpec } from '@milkdown/kit/prose/model';
 import { Plugin, PluginKey } from '@milkdown/kit/prose/state';
-import type { MarkSchema, NodeSchema, RemarkPlugin } from '@milkdown/kit/transformer';
+import {
+  SerializerState,
+  type MarkSchema,
+  type NodeSchema,
+  type RemarkPlugin,
+} from '@milkdown/kit/transformer';
 import { $prose } from '@milkdown/kit/utils';
 import {
   readAsWritten,
@@ -37,8 +43,18 @@ import {
   type WrittenStyle,
 } from './as-written';
 import { writingStyle } from './pieces';
-import { Unchanged, openedBlocks } from './unchanged';
-import { keepEnding, noteStyle, writeBreak, writeRoot, writeText } from './writing';
+import { pieceText } from './preservation';
+import { Unchanged, childrenOf, openedBlocks, writeBlocks } from './unchanged';
+import {
+  joinEmptyLine,
+  keepEnding,
+  noteStyle,
+  writeBareUrl,
+  writeBreak,
+  writePiece,
+  writeRoot,
+  writeText,
+} from './writing';
 
 /*
  * The rich editor's reading and writing of Markdown, configured so that what an
@@ -183,7 +199,7 @@ const writtenLink = linkSchema.extendSchema((previous) => (ctx) => {
           node.marks.length === 1 &&
           [text, `http://${text}`, `mailto:${text}`].includes(href)
         ) {
-          state.addNode('html', undefined, text);
+          state.addNode('bareUrl', undefined, text, { url: href });
           return true;
         }
         if (stillSays(reference, href, title))
@@ -193,6 +209,23 @@ const writtenLink = linkSchema.extendSchema((previous) => (ctx) => {
             referenceType: reference.referenceType,
           });
         else state.withMark(mark, 'link', undefined, { title, url: href });
+      },
+    },
+  };
+});
+
+/** Inline code is written with the text of what it holds, also of a piece that is no text. */
+const writtenCode = inlineCodeSchema.extendSchema((previous) => (ctx) => {
+  const schema = previous(ctx);
+  return {
+    ...schema,
+    toMarkdown: {
+      match: schema.toMarkdown.match,
+      runner: (state, mark, node) => {
+        const text = node.isText ? node.text : pieceText(node);
+        if (!text) return false;
+        state.withMark(mark, 'inlineCode', text);
+        return true;
       },
     },
   };
@@ -367,12 +400,25 @@ const tableHeaderAlignment = tableHeaderSchema.extendSchema(
 );
 
 /**
- * The serializer, wrapped so that top-level blocks still as the note opened them
- * are written as the text they were read from (`unchanged.ts`), and the end of
- * the note stays as it was. `source` is the note's text as the editor opened it.
+ * How the note on show is read and written: from its text as opened, and with `reopen`
+ * from another version of it that took that one's place. `failed` hears why a block that
+ * cannot be written with its formatting is written as its words alone.
  */
-function keepUnchanged(source: string): MilkdownPlugin[] {
+export function noteWriting(text: string, failed: (error: unknown) => void) {
+  let source = text;
   let opened: Node | undefined;
+  let unchanged: Unchanged | null | undefined;
+  // remark-stringify reads these each time it writes, so a version that takes the
+  // note's place is written in its own style.
+  const options: Record<string, unknown> & { handlers: Record<string, unknown> } = {
+    handlers: {},
+    join: [joinEmptyLine],
+  };
+  const followStyle = () => {
+    const { breaks, definitions, ...style } = noteStyle(source);
+    Object.assign(options, writingStyle(source), style);
+    Object.assign(options.handlers, { text: writeText(definitions), break: writeBreak(breaks) });
+  };
   const capture = $prose(
     () =>
       new Plugin({
@@ -386,12 +432,24 @@ function keepUnchanged(source: string): MilkdownPlugin[] {
         },
       }),
   );
-  const writer: MilkdownPlugin = (ctx) => async () => {
+  /**
+   * The serializer, wrapped so that top-level blocks still as the note opened them
+   * are written as the text they were read from (`unchanged.ts`), and the end of
+   * the note stays as it was.
+   */
+  const keepUnchanged: MilkdownPlugin = (ctx) => async () => {
     await ctx.wait(SerializerReady);
-    const serialize = ctx.get(serializerCtx);
-    const together = (nodes: Node[]) =>
-      serialize(ctx.get(schemaCtx).topNodeType.create(null, nodes));
-    let unchanged: Unchanged | null | undefined;
+    const schema = ctx.get(schemaCtx);
+    let serialize = ctx.get(serializerCtx);
+    const together = (nodes: Node[]) => {
+      try {
+        return serialize(schema.topNodeType.create(null, nodes));
+      } catch (error) {
+        // One that stopped halfway through a block would write what it had into the next.
+        serialize = SerializerState.create(schema, ctx.get(remarkCtx));
+        throw error;
+      }
+    };
     ctx.set(serializerCtx, (doc) => {
       if (opened && unchanged === undefined) {
         let blocks: ReturnType<typeof openedBlocks>;
@@ -402,48 +460,55 @@ function keepUnchanged(source: string): MilkdownPlugin[] {
         } catch {
           blocks = undefined;
         }
-        unchanged = blocks ? new Unchanged(opened, source, blocks, together) : null;
+        unchanged = blocks ? new Unchanged(opened, source, blocks, together, failed) : null;
       }
-      return keepEnding(unchanged ? unchanged.write(doc) : serialize(doc), source);
+      const written = unchanged?.write(doc) ?? writeBlocks(childrenOf(doc), together, failed);
+      return keepEnding(written, source);
     });
   };
-  return [capture, writer];
-}
-
-/** How the note writes, for the serializer; `text` is the note as opened. */
-export function configureWriting(ctx: Ctx, text: string) {
-  const { breaks, definitions, ...style } = noteStyle(text);
-  ctx.update(remarkStringifyOptionsCtx, (options) => ({
-    ...options,
-    ...writingStyle(text),
-    ...style,
-    handlers: {
-      ...options.handlers,
-      root: writeRoot,
-      text: writeText(definitions),
-      break: writeBreak(breaks),
+  return {
+    /** How the note writes, for the serializer. */
+    configure(ctx: Ctx) {
+      ctx.update(remarkStringifyOptionsCtx, (defaults) => {
+        const { handlers, ...rest } = defaults;
+        Object.assign(options, rest);
+        const parse = (markdown: string) => ctx.get(remarkCtx).parse(markdown) as WrittenNode;
+        Object.assign(options.handlers, handlers, {
+          root: writeRoot(parse),
+          iroriInline: writePiece,
+          bareUrl: writeBareUrl(parse),
+        });
+        followStyle();
+        return options;
+      });
+      // Only `~~` strikes text through, as in Obsidian: `10:00~12:00` is a range.
+      ctx.set(remarkGFMPlugin.options.key, { singleTilde: false });
     },
-  }));
-  // Only `~~` strikes text through, as in Obsidian: `10:00~12:00` is a range.
-  ctx.set(remarkGFMPlugin.options.key, { singleTilde: false });
-}
-
-/** The plugins that read and write a note as written; `text` is the note as opened. */
-export function asWritten(text: string): MilkdownPlugin[] {
-  return [
-    readFirst,
-    inlineImage,
-    writtenLink,
-    codeBlockMeta,
-    headingStyle,
-    bulletListStyle,
-    orderedListStyle,
-    taskStyle,
-    emphasisNesting,
-    strongNesting,
-    strikethroughNesting,
-    tableCellAlignment,
-    tableHeaderAlignment,
-    keepUnchanged(text),
-  ].flat();
+    /** The plugins that read and write a note as written. */
+    plugins: [
+      readFirst,
+      inlineImage,
+      writtenLink,
+      writtenCode,
+      codeBlockMeta,
+      headingStyle,
+      bulletListStyle,
+      orderedListStyle,
+      taskStyle,
+      emphasisNesting,
+      strongNesting,
+      strikethroughNesting,
+      tableCellAlignment,
+      tableHeaderAlignment,
+      capture,
+      keepUnchanged,
+    ].flat(),
+    /** Another version's text, and the document it is on the page. */
+    reopen(text: string, doc: Node) {
+      source = text;
+      opened = doc;
+      unchanged = undefined;
+      followStyle();
+    },
+  };
 }

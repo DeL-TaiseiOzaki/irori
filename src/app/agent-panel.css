@@ -128,7 +128,8 @@
   opacity: 1;
 }
 /* The agent's state in words, with a dot: running is neutral and moves,
-   waiting for the person takes the attention colour. */
+   waiting for the person takes the attention colour, and so does a held queue,
+   which stays still as a failure in the danger colour does. */
 .agent-state {
   display: flex;
   align-items: center;
@@ -147,13 +148,25 @@
   background: var(--run);
   animation: irori-blink 1.4s ease-in-out infinite;
 }
-.agent-state.waiting {
+.agent-state.waiting,
+.agent-state.paused {
   color: var(--attn-tx);
   font-weight: 600;
 }
 .agent-state.waiting > i {
   background: var(--attn);
   animation: irori-halo 2.2s ease-out infinite;
+}
+.agent-state.paused > i {
+  background: var(--attn);
+  animation: none;
+}
+.agent-state.failed {
+  color: var(--danger-tx);
+}
+.agent-state.failed > i {
+  background: var(--danger-tx);
+  animation: none;
 }
 .agent-header-space {
   flex: 1;
@@ -187,7 +200,8 @@
 .conversation-tab {
   position: relative;
   flex: 0 1 auto;
-  min-width: 72px;
+  /* Some words of its name stay; the rest of the tabs scroll. */
+  min-width: 112px;
   max-width: 180px;
   display: flex;
   align-items: center;
@@ -209,6 +223,7 @@
   color: var(--tx);
 }
 .conversation-tab.current {
+  flex-shrink: 0;
   color: var(--tx);
 }
 .conversation-tab.current::after {
@@ -257,6 +272,14 @@
   background: var(--attn);
   animation: irori-halo 2.2s ease-out infinite;
 }
+.conversation-tab.paused > button:not(:where(.astryx-button))[role='tab'] > i {
+  background: var(--attn);
+  animation: none;
+}
+.conversation-tab.failed > button:not(:where(.astryx-button))[role='tab'] > i {
+  background: var(--danger-tx);
+  animation: none;
+}
 .conversation-tab > .conversation-tab-close {
   flex: none;
   display: grid;
@@ -280,6 +303,16 @@
 .conversation-tab > .conversation-tab-close:hover {
   background: var(--color-overlay-hover);
   color: var(--tx);
+}
+/* The strip scrolls sideways, so it cuts what is drawn outside it: a tab's ring is drawn
+   inside the tab, around its name and its ×. */
+.conversation-tab:has(> [role='tab']:focus-visible) {
+  outline: var(--focus-outline-width) solid var(--focus);
+  outline-offset: calc(-1 * var(--focus-outline-width));
+  border-radius: var(--radius-element);
+}
+.conversation-tab > button:not(:where(.astryx-button))[role='tab']:focus-visible {
+  outline: none;
 }
 .agent-connection-error {
   margin: var(--spacing-2) var(--spacing-3) 0;
@@ -522,6 +555,12 @@
   letter-spacing: 0;
   color: var(--tx-3);
 }
+/* A path loses its start where it is cut: its end names the file. */
+.step-target.path,
+.request.resolved > .path {
+  direction: rtl;
+  text-align: left;
+}
 .step > pre,
 .request-details > pre {
   max-height: 220px;
@@ -571,15 +610,24 @@
 .request-title > .ui-icon {
   color: var(--attn);
 }
+/* What is decided on, whole: a long command wraps rather than lose its end. */
 .request-target {
   padding: var(--spacing-2) var(--spacing-3);
   border-radius: var(--radius-element);
   background: var(--field);
   color: var(--tx-2);
   font: 11.5px/1.5 var(--font-mono);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Files or grants, one a line: a line that wraps goes on further in than the next begins. */
+.request-list > span {
+  display: block;
+  padding-left: 2ch;
+  text-indent: -2ch;
+}
+.request-list > span + span {
+  margin-top: var(--spacing-1);
 }
 .request-details > summary {
   width: fit-content;
@@ -594,7 +642,10 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--spacing-2);
+  /* Brought into view, the buttons keep the card's edge below them. */
+  scroll-margin-bottom: var(--spacing-3);
 }
+/* Closed, a request is one line, or one for each file it was about: what was decided, about what. */
 .request.resolved {
   flex-direction: row;
   align-items: center;
@@ -605,6 +656,23 @@
   animation: none;
   font-size: 12px;
   color: var(--tx-3);
+  white-space: nowrap;
+}
+.request.resolved > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.request.resolved:has(> .request-list) {
+  align-items: flex-start;
+}
+.request.resolved:has(> .request-list) > .ui-icon {
+  margin-top: var(--spacing-1);
+}
+.request.resolved > .request-list {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .agent-question {
   margin: 0;
@@ -823,71 +891,6 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.message-queue {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px 6px 8px 11px;
-  border-radius: var(--radius-element);
-  background: var(--raised);
-  font-size: 12px;
-}
-.message-queue > strong {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--tx);
-  font-weight: 600;
-}
-.message-queue > strong > .ui-icon {
-  color: var(--tx-3);
-}
-.message-queue > p {
-  margin: 0;
-  color: var(--tx-3);
-}
-.message-queue > div {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.message-queue > div > span {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--tx-3);
-}
-.message-queue > div > small {
-  color: var(--tx-3);
-  font-size: 11px;
-}
-.agent-panel .message-queue button:not(:where(.astryx-button)) {
-  height: 26px;
-  padding: 0 9px;
-  border-radius: var(--radius-element);
-  background: none;
-  box-shadow: none;
-  color: var(--tx-2);
-  font-size: 12px;
-}
-.agent-panel .message-queue button:not(:where(.astryx-button)):hover:not(:disabled) {
-  background: var(--raised-2);
-}
-.agent-panel .message-queue .queue-resume {
-  align-self: flex-start;
-  background: var(--raised-2);
-}
-.agent-panel .message-queue > div > button:not(:where(.astryx-button)) {
-  flex: none;
-}
-/* Sending one now is the queue's own action; cancelling stays quieter. */
-.agent-panel .message-queue .queue-now {
-  color: var(--tx);
-  font-weight: 600;
-}
 .new-session {
   margin: 0;
   display: flex;
@@ -912,23 +915,8 @@
   gap: var(--spacing-2);
   padding: calc(var(--spacing-3) - var(--border-width));
   border-radius: var(--radius-chat);
-  border: var(--border-width) solid var(--hair-3);
   background: var(--composer);
-  box-shadow: var(--composer-shadow);
-  transition-property: border-color, box-shadow;
-  transition-duration: var(--duration-fast);
-  transition-timing-function: var(--ease-standard);
-}
-.composer-box:hover:not(:focus-within) {
-  box-shadow:
-    inset 0 0 0 2px color-mix(in srgb, var(--hair-3) 30%, transparent),
-    var(--composer-shadow);
-}
-.composer-box:focus-within {
-  border-color: var(--act);
-  box-shadow:
-    inset 0 0 0 2px var(--act-soft),
-    var(--composer-shadow);
+  --frame-lift: var(--composer-shadow);
 }
 /* The CLI's commands, offered above the box while a request is `/` and a name (ADR 040). */
 .command-menu {
@@ -1058,9 +1046,6 @@
 }
 .composer textarea {
   resize: none;
-  border: 0;
-  outline: 0;
-  background: transparent;
   padding: 4px 3px 2px;
   width: 100%;
   min-height: 56px;
@@ -1070,13 +1055,16 @@
   line-height: 1.6;
   color: var(--tx);
 }
+/* The tools and the run controls share a row while both fit, the model's name giving way
+   first; otherwise the run controls take a row of their own. */
 .composer-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
 }
 .composer-selects {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
@@ -1193,8 +1181,10 @@
   color: var(--tx);
 }
 .composer-send {
-  flex: 0 1 auto;
+  flex: 1 1 min-content;
   min-width: 0;
+  max-width: max-content;
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1235,10 +1225,16 @@
   align-items: center;
   gap: 6px;
 }
+/* The name breaks anywhere, so the controls need no room for it before they wrap, and shows
+   one line of it. */
 .composer-settings-model > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .composer-settings-model > i {
   flex: none;
@@ -1534,6 +1530,13 @@
   text-align: left;
   vertical-align: top;
   overflow-wrap: normal;
+  /* A heading and a few words of Japanese stay whole, as an English word does. */
+  word-break: keep-all;
+}
+/* A sentence of it breaks, in a column wide enough to read. */
+.reply-table td.long {
+  min-width: 11em;
+  word-break: normal;
 }
 .reply-table :is(th, td) + :is(th, td) {
   border-left-width: 1px;
@@ -1651,7 +1654,13 @@
   text-underline-offset: 3px;
   cursor: pointer;
 }
-/* A path the reply names opens on the stage; in inline code it is underlined the same. */
+/* A path the reply names opens on the stage. A button is a block in its line: one that
+   wraps is read from its first line, at the left, where a list's bullet is too. */
+.path-link {
+  baseline-source: first;
+  text-align: start;
+}
+/* In inline code it is underlined the same. */
 .path-link code {
   text-decoration: inherit;
   text-decoration-color: inherit;
@@ -1743,6 +1752,14 @@
 }
 .task-state.waiting > i {
   background: var(--attn);
+  box-shadow: none;
+}
+.task-state.failed {
+  color: var(--danger-tx);
+  font-weight: 600;
+}
+.task-state.failed > i {
+  background: var(--danger-tx);
   box-shadow: none;
 }
 .message.report {

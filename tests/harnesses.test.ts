@@ -103,6 +103,16 @@ test(
     assert.equal(first.events.filter((e) => e.type === 'text').length, 1);
     assert.ok(first.events.some((e) => e.type === 'permission'));
     assert.ok(first.events.some((e) => e.type === 'question'));
+    // Answered as soon as they were asked, the requests are still kept with what was decided.
+    assert.deepEqual(
+      (await first.service.conversation(space.scopeId, agent)).events
+        .filter((e) => e.decision)
+        .map((e) => [e.type, e.decision, e.target]),
+      [
+        ['status', 'denied', 'rm -rf data'],
+        ['status', 'answered', 'Choice'],
+      ],
+    );
     const saved = async () =>
       (await latestConversation(files.dataDir, space.scopeId, agent)).native?.handle;
     const handle = (await saved())!;
@@ -194,15 +204,24 @@ test(
       events.find((e) => e.runId === holding && e.type === 'done')?.outcome,
       'cancelled',
     );
+    // What waits behind a stopped run does not follow it: only the person lets it go on.
+    const following = (id: string) =>
+      service.startNextQueued(space.scopeId, id, undefined, undefined, true);
+    assert.equal(await following(first), null);
     const resumed = await service.startNextQueued(space.scopeId, first);
     assert.ok(resumed);
     await ended(resumed);
+    // Behind a run that completed it goes on by itself.
+    await service.queueMessage({ ...input, prompt: 'in turn', conversationId: first });
+    const followed = await following(first);
+    assert.ok(followed);
+    await ended(followed);
     assert.equal(service.busy(space.scopeId), false);
     const words = async (id: string) =>
       (await service.conversation(space.scopeId, 'antigravity', id)).events
         .filter((event) => event.role === 'user')
         .map((event) => event.text);
-    assert.deepEqual(await words(first), ['hold', 'afterwards']);
+    assert.deepEqual(await words(first), ['hold', 'afterwards', 'in turn']);
     assert.deepEqual(await words(second), ['beside it', 'second again']);
   },
 );
@@ -513,7 +532,7 @@ test(
     await service.startAccepted({ scopeId: other.scopeId, agent: 'codex', prompt: 'dialog' });
     await Promise.all([firstAsked, secondAsked]);
     assert.deepEqual(service.runningScopes().sort(), [space.scopeId, other.scopeId].sort());
-    // The saved history holds the request as text; the snapshot carries the live one.
+    // The saved history keeps a request once it ends; the snapshot carries the live one.
     const read = await service.conversation(other.scopeId, 'codex');
     assert.equal(read.requests?.length, 1);
     assert.equal(
@@ -539,9 +558,21 @@ test(
     await secondDone;
     assert.equal(service.busy(other.scopeId), false);
     assert.equal(service.busy(space.scopeId), true);
-    assert.deepEqual((await service.conversation(other.scopeId, 'codex')).requests, []);
+    const answered = await service.conversation(other.scopeId, 'codex');
+    assert.deepEqual(answered.requests, []);
+    // Each request is kept with what was decided about what: the command, the answer.
+    const decided = (events: { decision?: string; target?: string }[]) =>
+      events.filter((event) => event.decision).map((event) => [event.decision, event.target]);
+    assert.deepEqual(decided(answered.events), [
+      ['denied', 'rm -rf data'],
+      ['answered', 'Choice'],
+    ]);
     await service.cancel(space.scopeId);
     await firstDone;
+    // Stopped while it waited, a request is kept unanswered.
+    assert.deepEqual(decided((await service.conversation(space.scopeId, 'codex')).events), [
+      ['unanswered', 'rm -rf data'],
+    ]);
   },
 );
 
@@ -613,6 +644,19 @@ test(
     assert.ok(
       resumed.events.some((e) => e.type === 'status' && e.text.includes('RunCommand')),
       'what it was not allowed to do is said',
+    );
+    // The command it was not allowed to run is a failed step, the file it read is not,
+    // and the saved conversation keeps which one failed.
+    const ended = (events: AgentEvent[]) =>
+      events.filter((e) => e.type === 'tool' && e.result).map((e) => [e.text, e.outcome]);
+    assert.deepEqual(ended(resumed.events), [
+      ['view_file', undefined],
+      ['run_command', 'failed'],
+    ]);
+    const kept = (await resumed.service.conversation(space.scopeId, 'antigravity')).events;
+    assert.deepEqual(
+      ended(kept.filter((e) => e.runId === resumed.events[0].runId)),
+      ended(resumed.events),
     );
 
     // A sub-agent's launch is a call naming the sub-agents, though it has no `tool_info`.

@@ -24,6 +24,7 @@ import type {
   HostEvent,
   LayerFolderRename,
   NewEntry,
+  Space,
 } from '../src/domain/types';
 import type { SchemaSettings } from '../src/domain/schema-settings';
 import type { GitConflict, GitDiff, GitIdentity, GitStatus } from '../src/domain/git';
@@ -453,6 +454,14 @@ test(
       text: '# Plan\n\nRead [the training note](train.md) first.\n',
     });
     assert.match(await at('notes/Plan.md'), /the training note/);
+    // As the window sends it: no draft waits, and it names those it kept before.
+    const more = { ...saved, text: `${saved.text}\nThen the runs.\n` };
+    await call('draft', more, undefined, []);
+    assert.equal((await remote.read(vault.scopeId, more.path)).draft?.text, more.text);
+    const kept = [{ text: more.text, baseHash: more.hash }];
+    const again = await call<Document>('save', more, undefined, kept);
+    assert.match(await at('notes/Plan.md'), /Then the runs/);
+    assert.equal(again.draft, undefined);
     // A note moved into a folder carries the links into it, rewritten there.
     await call('createEntry', vault.scopeId, 'notes', { kind: 'folder', name: 'runs' });
     const moved = await call<EntryMove>(
@@ -490,11 +499,13 @@ test(
     );
     // Today's note, where the vault says it goes.
     const settings = { schemaVersion: 1, daily: { path: 'notes/daily/{{date}}.md' } };
-    await call('saveNoteSettings', vault.scopeId, settings, null);
+    const saveNotes = () =>
+      call('saveVaultSettings', vault.scopeId, { notes: { fields: settings, expected: null } });
+    await saveNotes();
     assert.deepEqual(JSON.parse(await at('.irori/notes.json')), settings);
     const declared = await call<{ hash: string }>('notesDeclaration', vault.scopeId);
     assert.match(declared.hash, /^[a-f0-9]{64}$/);
-    await assert.rejects(call('saveNoteSettings', vault.scopeId, settings, null));
+    await assert.rejects(saveNotes());
     const today = await call<Document>('dailyNote', vault.scopeId);
     assert.match(today.path, /^notes\/daily\/\d{4}-\d{2}-\d{2}\.md$/);
     await at(today.path);
@@ -588,7 +599,7 @@ test(
     ]);
 
     // The vault's own settings change there, and this device's record of it follows.
-    await call('updateSpace', vault.scopeId, {
+    await call('saveVaultSettings', vault.scopeId, {
       name: 'Code lab',
       category: 'research',
       labels: { Knowledge_Base: 'Notes' },
@@ -604,12 +615,13 @@ test(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
       'base64',
     );
-    const icon = await call<string>('saveSpaceIcon', vault.scopeId, new Uint8Array(png));
+    const drawn = await call<{ space: Space }>('saveVaultSettings', vault.scopeId, {
+      icon: new Uint8Array(png),
+    });
+    const kept = drawn.space.appearance?.icon;
+    const icon = kept?.kind === 'image' ? kept.path : '';
     assert.match(icon, /^\.irori\/icon-[0-9a-f]{12}\.png$/);
     assert.ok(png.equals(await readFile(path.join(far.code, icon))));
-    await call('updateSpace', vault.scopeId, {
-      appearance: { icon: { kind: 'image', path: icon } },
-    });
     const shown = await call<string>(
       'readImage',
       vault.scopeId,
@@ -620,14 +632,13 @@ test(
     // The Contents folder renamed there, its files with it.
     await mkdir(path.join(far.code, 'contents'), { recursive: true });
     await writeFile(path.join(far.code, 'contents', 'labels.csv'), 'a,b\n');
-    const folder = await call<LayerFolderRename>(
-      'renameLayerFolder',
+    const moved = await call<{ space: Space; renamed: LayerFolderRename[] }>(
+      'saveVaultSettings',
       vault.scopeId,
-      'contents',
-      'materials',
+      { folders: { contents: 'materials' } },
     );
-    assert.equal(folder.previous, 'contents');
-    assert.deepEqual(folder.space.contents, ['materials']);
+    assert.equal(moved.renamed[0].previous, 'contents');
+    assert.deepEqual(moved.space.contents, ['materials']);
     assert.equal(await at('materials/labels.csv'), 'a,b\n');
     assert.deepEqual((await remote.reload(vault.scopeId)).contents, ['materials']);
   },

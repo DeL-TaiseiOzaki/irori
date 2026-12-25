@@ -3,8 +3,9 @@
 The sidebar's **KB内を検索** searches saved text in one selected KB from the
 current workspace, or, with the **すべての Brain** chip, every brain of the
 workspace at once. The initial selection follows the active KB. The search
-form saves the current editor through its normal save/conflict handling before
-starting. Querying another KB does not switch the active agent or editor scope.
+form saves the current editor before starting; a note that waits on an outside
+change is searched as its file is, and a result in it selects the words where the
+open edit has them. Querying another KB does not switch the active agent or editor scope.
 
 Cross-brain search runs the same per-brain search concurrently against every
 workspace brain and groups the results under each brain's tile, name and hit

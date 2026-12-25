@@ -89,7 +89,12 @@
   place-items: center;
 }
 
-/* The AI's state as words, with its mark. */
+/* The AI's state as words, with its mark; beside it, what else waits for the person. */
+.ai-states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
 .ai-state {
   display: inline-flex;
   align-items: center;
@@ -108,12 +113,22 @@
   color: var(--tx);
   font-weight: 600;
 }
-.ai-state.waiting {
+.ai-state.waiting,
+.ai-state.paused {
   color: var(--attn-tx);
   font-weight: 600;
 }
-.ai-state.waiting > i {
+.ai-state.waiting > i,
+.ai-state.paused > i {
   background: var(--attn);
+  box-shadow: none;
+}
+.ai-state.failed {
+  color: var(--danger-tx);
+  font-weight: 600;
+}
+.ai-state.failed > i {
+  background: var(--danger-tx);
   box-shadow: none;
 }
 
@@ -129,7 +144,6 @@
 .map-canvas {
   position: relative;
   flex: 1;
-  min-width: 560px;
   min-height: 420px;
   margin: 36px 48px 12px;
 }
@@ -187,7 +201,6 @@
   display: inline-flex;
   align-items: center;
   gap: var(--spacing-1);
-  max-width: 180px;
   height: var(--spacing-6);
   padding: 0 var(--spacing-2) 0 var(--spacing-1);
   border-radius: var(--radius-full);
@@ -197,8 +210,13 @@
   font-weight: var(--font-weight-medium);
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
   transform: translate(-50%, -50%);
+}
+/* A long label gives way to an ellipsis; the pill's title holds all of it. */
+.map-pill-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 /* A node is no wider than the closest the map sets two vaults apart, so a long
    name gives way to an ellipsis instead of running over its neighbours. */
@@ -233,6 +251,9 @@
 .map-node.waiting .brain-tile-ring {
   stroke: var(--attn);
   stroke-width: 2;
+}
+.map-node .ai-states {
+  justify-content: center;
 }
 .map-node strong {
   max-width: 100%;
@@ -284,17 +305,44 @@
   color: var(--tx-3);
   font-size: 11px;
 }
-.ai-card-line.queued {
+.ai-card-queue {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  margin: 0;
   padding: var(--spacing-2) var(--spacing-3);
   border-radius: var(--radius-element);
   background: var(--field);
+  list-style: none;
+  color: var(--tx-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.ai-card-queue > li {
+  display: flex;
+  gap: 7px;
 }
 .ai-card-line.error {
   color: var(--danger-tx);
 }
 .ai-card-actions {
   display: flex;
+  align-items: center;
   gap: 8px;
+}
+.ai-card-queue > li > .ui-icon {
+  flex: none;
+  margin-top: 0.3em;
+}
+.ai-card-prompt {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.ai-card-queue .access-words {
+  font-size: 11.5px;
 }
 .ai-card .request {
   padding: var(--spacing-3);
@@ -325,10 +373,6 @@
 }
 .overview-ai-head strong {
   font-size: 14px;
-}
-.overview-ai-head small {
-  color: var(--tx-3);
-  font-size: 11.5px;
 }
 .overview-orb {
   width: 26px;
@@ -365,21 +409,8 @@
   margin: 0 12px 12px;
   padding: 10px 10px 8px;
   border-radius: var(--radius-element);
-  border: 1px solid var(--hair-2);
   background: var(--composer);
-  box-shadow: var(--composer-shadow);
-  transition:
-    border-color var(--quick) ease,
-    box-shadow var(--medium) ease;
-}
-.overview-composer:hover {
-  border-color: var(--hair-3);
-}
-.overview-composer:focus-within {
-  border-color: var(--act-line);
-  box-shadow:
-    0 0 0 3px var(--act-soft),
-    var(--composer-shadow);
+  --frame-lift: var(--composer-shadow);
 }
 .overview-targets {
   display: flex;
@@ -424,15 +455,16 @@
   resize: none;
   min-height: 54px;
   padding: 4px 2px;
-  border: 0;
-  background: none;
-  box-shadow: none;
   color: var(--tx);
   font: inherit;
   font-size: 13px;
 }
-.overview-composer textarea:focus {
-  outline: none;
+/* What waits runs before the instruction written below it. */
+.overview-composer > .message-queue {
+  --queue-ground: var(--composer);
+  padding: 4px 2px 8px;
+  border-bottom: 1px solid var(--hair);
+  border-radius: 0;
 }
 .overview-composer > footer {
   display: flex;
@@ -751,9 +783,25 @@ button.column-row:hover {
   border-radius: 0;
   overflow: visible;
 }
-.your-columns > .agent-dock {
+/* Either tab's agents, and the session board after them (ADR 069). */
+.overview-ai > .agent-dock {
   flex: 1;
   min-height: 0;
+}
+.overview-agents {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.overview-agents > .agent-dock,
+.vault-agents-list {
+  flex: 1;
+  min-height: 0;
+}
+.vault-agents-list {
+  display: flex;
+  flex-direction: column;
 }
 
 /* The files view (ADR 068): a vault's trees, and the file read on paper beside them,

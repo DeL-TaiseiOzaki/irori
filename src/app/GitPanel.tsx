@@ -1,7 +1,7 @@
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { countLabel, shortWhen } from './display';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { kindWord, knowledgeFolder } from '../domain/layers';
 import { useEffect, useRef, useState } from 'react';
 import type { Space } from '../domain/types';
@@ -246,6 +246,7 @@ function RepositoryPanel({
   const [publishing, setPublishing] = useState(false),
     [switching, setSwitching] = useState(false),
     [removingLock, setRemovingLock] = useState(false);
+  const lockAsk = useRef<HTMLButtonElement>(null);
   const [history, setHistory] = useState<GitCommit[]>([]),
     [more, setMore] = useState(false),
     [commit, setCommit] = useState<GitCommit>(),
@@ -874,9 +875,18 @@ function RepositoryPanel({
                 )}
               </p>
               <div className="actions">
-                <button type="button" disabled={busy} onClick={() => setRemovingLock(false)}>
-                  {t('戻る', 'Back')}
-                </button>
+                {/* The question takes the focus from the button that asked it, on its safe answer. */}
+                <Button
+                  label={t('戻る', 'Back')}
+                  disabled={busy}
+                  autoFocus
+                  onClick={(event) => {
+                    // Back where it was asked: the focus returns to the button that asked,
+                    // ringed when a key, not the pointer, answered (a key's click has no detail).
+                    flushSync(() => setRemovingLock(false));
+                    lockAsk.current?.focus({ focusVisible: event.detail === 0 });
+                  }}
+                />
                 <Button
                   variant="primary"
                   label={t('ロックファイルを削除', 'Remove the lock file')}
@@ -895,7 +905,12 @@ function RepositoryPanel({
               </div>
             </>
           ) : (
-            <button type="button" disabled={busy} onClick={() => setRemovingLock(true)}>
+            <button
+              ref={lockAsk}
+              type="button"
+              disabled={busy}
+              onClick={() => setRemovingLock(true)}
+            >
               {t('ロックファイルを削除…', 'Remove the lock file…')}
             </button>
           )}
@@ -1345,66 +1360,63 @@ function RepositoryPanel({
           </section>,
           detailTarget,
         )}
-      {/* Outside the chrome, so the dialog has the stage's fields and buttons. */}
-      {switching &&
-        createPortal(
-          <SwitchBranchDialog
-            name={repository || space.name}
-            load={() => host.gitBranches(target)}
-            blocked={
-              status.operation !== 'none'
-                ? t('別の Git 操作が進行中です。', 'Another Git operation is in progress.')
-                : status.changes.length
+      {switching && (
+        <SwitchBranchDialog
+          name={repository || space.name}
+          load={() => host.gitBranches(target)}
+          blocked={
+            status.operation !== 'none'
+              ? t('別の Git 操作が進行中です。', 'Another Git operation is in progress.')
+              : status.changes.length
+                ? t(
+                    'commit していない変更があります。変更を commit してから切り替えます。',
+                    'There are uncommitted changes. Commit them before switching.',
+                  )
+                : !status.head
                   ? t(
-                      'commit していない変更があります。変更を commit してから切り替えます。',
-                      'There are uncommitted changes. Commit them before switching.',
+                      '最初の commit のあとで切り替えられます。',
+                      'Branches can be switched after the first commit.',
                     )
-                  : !status.head
+                  : held
                     ? t(
-                        '最初の commit のあとで切り替えられます。',
-                        'Branches can be switched after the first commit.',
+                        `この ${kindWord(space)} でエージェントが実行中です。ファイルを書き換える切り替えは、実行が終わってからできます。`,
+                        `An agent runs in this ${kindWord(space)}. Switching, which changes its files, can be done once the run ends.`,
                       )
-                    : held
-                      ? t(
-                          `この ${kindWord(space)} でエージェントが実行中です。ファイルを書き換える切り替えは、実行が終わってからできます。`,
-                          `An agent runs in this ${kindWord(space)}. Switching, which changes its files, can be done once the run ends.`,
-                        )
-                      : undefined
+                    : undefined
+          }
+          onCancel={() => setSwitching(false)}
+          onSwitch={async (branch) => {
+            if (active.current || !(await beforeAction()))
+              throw Error(t('別の操作を実行中です。', 'Another operation is running.'));
+            active.current = true;
+            statusReads.current++;
+            setBusy(true);
+            onBusy(true);
+            try {
+              if (!(await messageDraft.flush()) || !(await storedResolution.flush()))
+                throw Error(t('下書きを保存できませんでした。', 'Could not save the draft.'));
+              const next = await host.gitSwitchBranch(target, branch, status.version);
+              accept(next);
+              setSwitching(false);
+              setError('');
+              setNotice(
+                [t(`${branch} に切り替えました。`, `Switched to ${branch}.`), next.notice]
+                  .filter(Boolean)
+                  .join(' '),
+              );
+              if (tab === 'history') await loadHistory();
+            } catch (e) {
+              await host.gitStatus(target).then(accept, () => {});
+              throw e;
+            } finally {
+              active.current = false;
+              if (alive.current) setBusy(false);
+              onBusy(false);
+              onChanged();
             }
-            onCancel={() => setSwitching(false)}
-            onSwitch={async (branch) => {
-              if (active.current || !(await beforeAction()))
-                throw Error(t('別の操作を実行中です。', 'Another operation is running.'));
-              active.current = true;
-              statusReads.current++;
-              setBusy(true);
-              onBusy(true);
-              try {
-                if (!(await messageDraft.flush()) || !(await storedResolution.flush()))
-                  throw Error(t('下書きを保存できませんでした。', 'Could not save the draft.'));
-                const next = await host.gitSwitchBranch(target, branch, status.version);
-                accept(next);
-                setSwitching(false);
-                setError('');
-                setNotice(
-                  [t(`${branch} に切り替えました。`, `Switched to ${branch}.`), next.notice]
-                    .filter(Boolean)
-                    .join(' '),
-                );
-                if (tab === 'history') await loadHistory();
-              } catch (e) {
-                await host.gitStatus(target).then(accept, () => {});
-                throw e;
-              } finally {
-                active.current = false;
-                if (alive.current) setBusy(false);
-                onBusy(false);
-                onChanged();
-              }
-            }}
-          />,
-          document.body,
-        )}
+          }}
+        />
+      )}
       {publishing && (
         <PublishDialog
           suggestion={space.root.split(/[/\\]/).at(-1) ?? space.name}

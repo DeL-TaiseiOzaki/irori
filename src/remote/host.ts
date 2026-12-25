@@ -12,7 +12,7 @@ import { FileService, watcherIgnored } from '../host/files';
 import { locateInVault } from '../host/agent-paths';
 import { SearchService } from '../host/search';
 import { BundleService } from '../host/bundle';
-import { ImageService, imageType } from '../host/images';
+import { ImageService } from '../host/images';
 import { WorkFolders } from '../host/work-folders';
 import { SchemaSettingsService } from '../host/schema-settings';
 import { inspectRepository } from '../host/workspaces';
@@ -21,10 +21,10 @@ import { vaultReads } from '../host/vault-reads';
 import { appendUpload, discardUpload, isNewRootSchemaFile } from '../host/entries';
 import { copiedPiece, copiedTree } from '../host/copy-across';
 import { knowledgeEdits } from '../host/knowledge-edits';
-import { noteDirectory, openDailyNote, saveNoteSettings } from '../host/notes';
+import { noteDirectory, openDailyNote } from '../host/notes';
 import { createTypedNote } from '../host/properties';
 import { addNoteComment, removeNoteComment } from '../host/comments';
-import { renameLayerFolder } from '../host/layer-folders';
+import { saveVaultSettings } from '../host/vault-settings';
 import { KnowledgeStore } from '../knowledge/store';
 import { AuthorshipStore } from '../knowledge/authorship';
 import { CloudService } from '../cloud/service';
@@ -368,18 +368,18 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
         return changeVault(scopeId, organizing(), () => edits.trashSchemaEntry(scopeId, target));
       return changeVault(scopeId, organizing(), () => edits.trashKnowledgeEntry(scopeId, target));
     },
-    save: (doc) =>
+    save: (doc, waiting, known) =>
       changeFiles(async () => {
         // As on the person's device: only the lines a save introduces are the person's.
         const before = await files.read(doc.scopeId, doc.path).catch(() => undefined);
-        const saved = await files.save(doc);
+        const saved = await files.save(doc, 'editor', waiting, known);
         if (before?.hash === doc.hash && !saved.cloud)
           void authorship
             .observe({ scopeId: saved.scopeId, path: saved.path }, saved.text, before.text)
             .catch(() => {});
         return saved;
       }),
-    draft: (doc) => files.draft(doc),
+    draft: (...args) => files.draft(...args),
     saveImage: (scopeId, note, bytes) => changeFiles(() => images.save(scopeId, note, bytes)),
   } satisfies Pick<HostHandlers, ForwardedContents>;
   const notes = {
@@ -444,33 +444,31 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
     );
   // The Schema's settings and the vault's own, as the main process changes them (ADR 086).
   const settings = {
-    saveNoteSettings: (id, fields, expected) =>
-      changeSchema(id, () => saveNoteSettings(files, id, fields, expected)),
     writeSchemaFile: (id, rel, text, expected) =>
       changeSchema(id, () => schemaSettings.write(id, rel, text, expected)),
     moveSkill: (id, name, to) => changeSchema(id, () => schemaSettings.moveSkill(id, name, to)),
-    // A vault's name, category, look and layer names: a run keeps what it was told.
-    updateSpace: async (scopeId, change) => {
-      if (cloud.busy || git.busy)
-        throw Error(
-          t(
-            'Git 操作・接続が終わってから vault の設定を変えてください。',
-            "Change the vault's settings after the Git operation and connection finish.",
-          ),
-        );
-      return changeFiles(() => files.update(scopeId, change));
+    // A run keeps what it was told of the vault, but its folders stay until it ends.
+    saveVaultSettings: (scopeId, change) => {
+      const save = () =>
+        saveVaultSettings({ files, cloud, knowledge, authorship }, scopeId, change);
+      return change.folders
+        ? changeVault(
+            scopeId,
+            t(
+              '実行と接続の準備が終わってからフォルダ名を変えてください。',
+              'Wait for runs and connection setup to finish before renaming the folder.',
+            ),
+            save,
+          )
+        : addToVault(
+            scopeId,
+            t(
+              'Git 操作・接続が終わってから vault の設定を変えてください。',
+              "Change the vault's settings after the Git operation and connection finish.",
+            ),
+            save,
+          );
     },
-    renameLayerFolder: (scopeId, layer, name) =>
-      changeVault(
-        scopeId,
-        t(
-          '実行と接続の準備が終わってからフォルダ名を変えてください。',
-          'Wait for runs and connection setup to finish before renaming the folder.',
-        ),
-        () => renameLayerFolder({ files, cloud, knowledge, authorship }, scopeId, layer, name),
-      ),
-    saveSpaceIcon: (scopeId, bytes) =>
-      changeFiles(() => files.saveIcon(scopeId, bytes, imageType(bytes))),
   } satisfies Pick<HostHandlers, ForwardedSettings>;
   /** The Git author of this host, which a vault's commits here carry unless it sets its own. */
   const author = new GitAuthorStore(files.dataDir);

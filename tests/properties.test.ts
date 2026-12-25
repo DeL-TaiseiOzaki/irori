@@ -6,8 +6,10 @@ import type { Space } from '../src/domain/types';
 import {
   actorFromEmail,
   frontmatterHead,
+  joinPage,
   newPageText,
   parseProperties,
+  propertyAt,
   propertyDeclaration,
   requiredKeys,
   setProperty,
@@ -71,11 +73,29 @@ test('A page splits at its frontmatter and joins back to the same bytes', () => 
   ]) {
     const split = splitPage(text);
     assert.equal(split.head + split.body, text);
+    assert.equal(joinPage(split, split.body), text);
   }
   assert.equal(splitPage(page).yaml, templateYaml);
   assert.equal(splitPage('---\n---\nbody\n').yaml, '');
   assert.equal(splitPage('# No frontmatter\n').yaml, undefined);
   assert.equal(splitPage('---\r\na: 1\r\n---\r\nbody').newline, '\r\n');
+});
+
+test('The first words of a page that ends with its properties begin a line of their own', () => {
+  for (const [text, joined] of [
+    ['---\ntitle: x\n---', '---\ntitle: x\n---\nhello\n'],
+    ['---\ntitle: x\n--- ', '---\ntitle: x\n--- \nhello\n'],
+    ['---\r\ntitle: x\r\n---', '---\r\ntitle: x\r\n---\r\nhello\n'],
+    ['---\ntitle: x\n---\n', '---\ntitle: x\n---\nhello\n'],
+    ['', 'hello\n'],
+  ]) {
+    const page = splitPage(text);
+    assert.equal(joinPage(page, 'hello\n'), joined);
+    assert.equal(joinPage(page, ''), text);
+    assert.equal(splitPage(joined).yaml, page.yaml);
+  }
+  // Text that begins with a line break ends the head itself.
+  assert.equal(joinPage(splitPage('---\n---'), '\n'), '---\n---\n');
 });
 
 test('Setting one value rewrites only that value', () => {
@@ -271,4 +291,22 @@ test('A new page of a type starts with the keys that type requires', () => {
     splitPage(newPageText(declaration, 'journal', 'Day', undefined, at)).yaml,
   );
   assert.deepEqual(unnamed.keys, ['type', 'title', 'description']);
+});
+
+test('A place in the YAML belongs to the entry it stands in, and a comment to none', () => {
+  const yaml =
+    'title: "A plan: v2"   # a note\n# about the tags\ntags:\n  - one\n  - two\nempty:\nby: { id: x, at: 1 }\n';
+  const at = (text: string) => {
+    const found = propertyAt(yaml, yaml.indexOf(text));
+    return found && [found.key, yaml.slice(found.from, found.to).trim()];
+  };
+  assert.deepEqual(at('title'), ['title', '"A plan: v2"']);
+  assert.deepEqual(at('v2'), ['title', '"A plan: v2"']);
+  assert.equal(at('a note'), undefined);
+  assert.equal(at('about the tags'), undefined);
+  assert.deepEqual(at('two'), ['tags', '- one\n  - two']);
+  assert.equal(at('empty')?.[0], 'empty');
+  assert.deepEqual(at('id: x'), ['by', '{ id: x, at: 1 }']);
+  assert.equal(propertyAt('title: [unclosed', 3), undefined);
+  assert.equal(propertyAt('', 0), undefined);
 });

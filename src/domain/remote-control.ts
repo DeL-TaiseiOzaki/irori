@@ -239,11 +239,16 @@ export type RemoteEvent =
   /** The person revoked this device or turned remote control off; the stream ends. */
   | { type: 'closed'; reason: 'revoked' | 'off' };
 
-/** An event as a remote client receives it: a tool's details kept short. */
+/**
+ * An event as a remote client receives it: a tool's details kept short, and what a request
+ * is about under its words, since a client, one installed already too, shows those alone.
+ */
 export function remoteEventOf(event: AgentEvent, textLimit = Infinity): AgentEvent {
   const shown: AgentEvent = { ...event };
   if (shown.details && shown.details.length > remoteDetailsLimit)
     shown.details = shown.details.slice(0, remoteDetailsLimit);
   if (shown.text.length > textLimit) shown.text = shown.text.slice(0, textLimit);
+  if (shown.target && !shown.resolved)
+    shown.text = [shown.text, shown.target].filter(Boolean).join('\n');
   return shown;
 }

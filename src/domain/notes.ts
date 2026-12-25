@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { t } from './i18n';
-import { defaultKnowledgeFolder, inFolder, knowledgeFolder } from './layers';
+import { defaultKnowledgeFolder, inFolder, knowledgeFolder, layerLabel } from './layers';
 import { classify } from './scopes';
 import type { Space } from './types';
 
@@ -57,44 +57,65 @@ export function noteFolder(space: Pick<Space, 'knowledge'>, directory?: string) 
   return directory === '.' ? '' : (directory ?? defaultNoteDirectoryOf(space));
 }
 
-/** Checked in the form as well as on the host. A template may live in Schema. */
-export function noteProblems(space: Space, { newNoteDirectory, daily }: NotesDeclaration) {
+/**
+ * Checked in the form as well as on the host, each said for the field it is written in and
+ * naming the rule its value breaks, in the layer names the vault's form shows. A template
+ * may live in Schema.
+ */
+export function noteFieldProblems(space: Space, { newNoteDirectory, daily }: NotesDeclaration) {
   const problems: { directory?: string; daily?: string; template?: string } = {};
   const knowledge = (value: string) =>
     classify(space, value) === 'Knowledge_Base' &&
     !/[\u0000-\u001f\\:*?"<>|]/.test(value) &&
     value.split('/').every((part) => !part.startsWith('.') && !/[. ]$/.test(part));
+  const known = layerLabel(space, 'Knowledge_Base');
   const destination = t(
-    'ナレッジ層の中の場所を vault からの相対パスで指定してください。',
-    'Use a path from the vault root to a location in Knowledge.',
+    `${known} の中の場所を vault からの相対パスで指定してください。`,
+    `Use a path from the vault root to a location in ${known}.`,
   );
   if (
     newNoteDirectory !== undefined &&
     (!notesDeclaration.shape.newNoteDirectory.safeParse(newNoteDirectory).success ||
       !knowledge(noteFolder(space, newNoteDirectory)))
   )
-    problems.directory = 'newNoteDirectory — ' + destination;
+    problems.directory = destination;
   if (daily) {
-    if (!dailyPath.safeParse(daily.path).success)
+    // Not a path from the vault root: that is what to fix, whatever its tokens.
+    if (!kbPath.safeParse(daily.path).success) problems.daily = destination;
+    else if (!dailyPath.safeParse(daily.path).success)
       problems.daily = t(
-        'daily.path — {{date}} または {{yyyy}}・{{MM}}・{{dd}} を使って .md ファイルを指定してください。',
-        'daily.path — Specify a .md file using {{date}} or {{yyyy}}, {{MM}} and {{dd}}.',
+        '{{date}} または {{yyyy}}・{{MM}}・{{dd}} を使って .md ファイルを指定してください。',
+        'Specify a .md file using {{date}} or {{yyyy}}, {{MM}} and {{dd}}.',
       );
     else if (
       !knowledge(daily.path) ||
       !knowledge(dailyNotePath({ schemaVersion: 1, daily }, new Date()))
     )
-      problems.daily = 'daily.path — ' + destination;
-    if (
-      daily.template !== undefined &&
-      (!notePath.safeParse(daily.template).success ||
-        classify(space, daily.template) === 'contents')
-    )
+      problems.daily = destination;
+    const template = daily.template;
+    if (template !== undefined && !notePath.safeParse(template).success)
       problems.template = t(
-        'daily.template — contents は使えません。Knowledge か Schema の .md ファイルを指定してください。',
-        'daily.template — Choose a .md file in Knowledge or Schema, outside contents.',
+        `${known} か Schema の .md ファイルを vault からの相対パスで指定してください。`,
+        `Use a path from the vault root to a .md file in ${known} or Schema.`,
       );
+    else if (template !== undefined && classify(space, template) === 'contents') {
+      const contents = layerLabel(space, 'contents');
+      problems.template = t(
+        `${contents} は使えません。${known} か Schema の .md ファイルを指定してください。`,
+        `Choose a .md file in ${known} or Schema, outside ${contents}.`,
+      );
+    }
   }
+  return problems;
+}
+
+/** The same problems said of the file, where each names its key. */
+export function noteProblems(space: Space, fields: NotesDeclaration) {
+  const { directory, daily, template } = noteFieldProblems(space, fields);
+  const problems: { directory?: string; daily?: string; template?: string } = {};
+  if (directory) problems.directory = 'newNoteDirectory — ' + directory;
+  if (daily) problems.daily = 'daily.path — ' + daily;
+  if (template) problems.template = 'daily.template — ' + template;
   return problems;
 }
 

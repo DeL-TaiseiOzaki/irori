@@ -56,7 +56,7 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /Schema KB/ }).check();
-  await page.getByRole('button', { name: '選択したスペースを開く' }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
   const schema = page.locator('.brain-panel').getByRole('region', { name: 'Schema', exact: true });
   const group = (name: string) =>
     schema.getByRole('group', { name: `Schema の${name}`, exact: true });
@@ -137,15 +137,55 @@ try {
       '---\nname: file-away\ndescription: Files yesterday into the library.\nmetadata:\n  roles: editor\n---\n\nOnly ever append.\n',
     );
 
+  // A skill's taken name is told under the name, and no longer than the name is taken.
+  await schema.getByRole('button', { name: 'スキルを追加', exact: true }).click();
+  const skill = stage.getByRole('textbox', { name: '名前', exact: true });
+  await stage.getByRole('button', { name: '作成', exact: true }).click();
+  await expect(skill).toBeFocused();
+  await expect(skill).toHaveAccessibleDescription('半角小文字・数字・ハイフンで入力してください。');
+  await skill.fill('file-away');
+  await stage.getByRole('textbox', { name: '説明', exact: true }).fill('Another one.');
+  await stage.getByRole('textbox', { name: '手順', exact: true }).fill('Do it again.');
+  await stage.getByRole('button', { name: '作成', exact: true }).click();
+  await expect(skill).toHaveAccessibleDescription('file-away という名前のスキルが既にあります。');
+  await skill.fill('file-again');
+  await expect(skill).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(stage.getByRole('alert')).toHaveCount(0);
+
   // A rule, created and then deleted after confirmation.
   await schema.getByRole('button', { name: 'ルールを追加', exact: true }).click();
-  await stage.getByRole('textbox', { name: 'ファイル名', exact: true }).fill('tone');
+  const ruleName = stage.getByRole('textbox', { name: 'ファイル名', exact: true });
+  // A name that cannot be used is told under it once the person leaves it, not while typing.
+  await ruleName.fill('../tone');
+  await expect(ruleName).not.toHaveAttribute('aria-invalid', 'true');
+  await ruleName.blur();
+  await expect(ruleName).toHaveAccessibleDescription(/先頭と末尾の「\.」と.* は使えません。/);
+  await ruleName.fill('tone');
+  await expect(ruleName).not.toHaveAttribute('aria-invalid', 'true');
   await stage.getByRole('textbox', { name: 'ルール', exact: true }).fill('Be brief.\n');
   await stage.getByRole('button', { name: '作成', exact: true }).click();
   await expect(group('ルール').getByRole('button', { name: 'tone.md' })).toBeVisible();
   expect(await read('.claude/rules/tone.md')).toBe('Be brief.\n');
   await stage.getByRole('button', { name: '削除', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: 'ルールを削除' });
+  // Escape answers the question alone, and nothing while Japanese is being composed.
+  await expect(confirm).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(confirm).toHaveCount(0);
+  await expect(stage).toBeVisible();
+  await stage.getByRole('textbox', { name: 'ルール', exact: true }).evaluate((field) => {
+    field.focus();
+    field.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+        isComposing: true,
+      }),
+    );
+  });
+  await expect(stage).toBeVisible();
+  await stage.getByRole('button', { name: '削除', exact: true }).click();
   await confirm.getByRole('button', { name: '削除する', exact: true }).click();
   await expect(group('ルール')).toContainText('まだありません');
   expect(await readdir(path.join(root, '.claude', 'rules'))).toEqual([]);

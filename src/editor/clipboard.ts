@@ -1,12 +1,14 @@
-import { editorViewOptionsCtx } from '@milkdown/kit/core';
+import { editorViewOptionsCtx, parserCtx } from '@milkdown/kit/core';
 import type { Ctx } from '@milkdown/kit/ctx';
 import { linkSchema } from '@milkdown/kit/preset/commonmark';
-import { Fragment, Slice, type MarkType } from '@milkdown/kit/prose/model';
+import { Fragment, Slice, type MarkType, type Node } from '@milkdown/kit/prose/model';
 import type { EditorState, Transaction } from '@milkdown/kit/prose/state';
+import { cellAround } from '@milkdown/kit/prose/tables';
+import { cellBreak } from './line-break';
 
 /*
- * What irori changes in Milkdown's clipboard. Both are view props, which ProseMirror
- * asks before any plugin, so neither depends on the order plugins load in.
+ * What irori changes in Milkdown's clipboard. All are view props, which ProseMirror
+ * asks before any plugin, so none depends on the order plugins load in.
  */
 
 /**
@@ -61,17 +63,88 @@ export function linkPasted(state: EditorState, text: string, link: MarkType): Tr
   return state.tr.removeMark(from, to, link).addMark(from, to, link.create({ href }));
 }
 
-/** Installs both on the editor's view. */
+/** Whether pasted HTML is a table and nothing beside it. */
+export const isTable = (html: string) =>
+  /<table\b/i.test(html) &&
+  !html
+    .replace(/<(style|title|script)\b[^]*?<\/\1>|<!--[^]*?-->|<table\b[^]*?<\/table>/gi, '')
+    .replace(/<[^>]*>|&nbsp;/gi, '')
+    .trim();
+
+/** The lines of pasted content that have words, as the one paragraph of a table's cell holds them. */
+export function cellLines(content: Fragment): Fragment[] {
+  const lines: Node[][] = [];
+  const line = (...nodes: Node[]) => {
+    lines.push([]);
+    for (const node of nodes)
+      if (node.type.name === 'hardbreak') lines.push([]);
+      else if (!node.isText) lines.at(-1)!.push(node);
+      else
+        node.text!.split('\n').forEach((text, index) => {
+          if (index) lines.push([]);
+          if (text) lines.at(-1)!.push(node.type.schema.text(text, node.marks));
+        });
+  };
+  if (content.firstChild?.isInline) line(...content.content);
+  else
+    content.descendants((node) => {
+      const { attrs, type } = node;
+      const { image } = type.schema.nodes;
+      if (node.isTextblock) line(...node.children);
+      else if (type.name === 'image-block')
+        line(image.create({ src: attrs.src, alt: attrs.alt, title: attrs.caption }));
+      // What is kept as written goes in as the text it is.
+      else if (node.isLeaf && attrs.value) line(type.schema.text(String(attrs.value)));
+      return !node.isTextblock;
+    });
+  return lines
+    .filter((nodes) => nodes.some((node) => !node.isText || node.text!.trim()))
+    .map((nodes) => Fragment.from(nodes));
+}
+
+/** The same of plain text: a line is read as Markdown, or stays as it is when it is more than words. */
+export const textLines = (text: string, parse: (text: string) => Node) =>
+  text
+    .split(/\r\n?|\n/)
+    .filter((line) => line.trim())
+    .flatMap((line) => {
+      const { content, type } = parse(line);
+      return content.childCount === 1 &&
+        /^(paragraph|image-block)$/.test(content.child(0).type.name)
+        ? cellLines(content)
+        : Fragment.from(type.schema.text(line));
+    });
+
+/** Lines parted by a line break, as a cell writes one. */
+export function brokenLines(lines: Fragment[]): Fragment {
+  const [first, ...rest] = lines;
+  return rest.reduce((all, line) => {
+    const { schema } = all.firstChild!.type;
+    return all.addToEnd(cellBreak(schema)).append(line);
+  }, first);
+}
+
+/** Installs them on the editor's view. */
 export function clipboardOptions(ctx: Ctx) {
   ctx.update(editorViewOptionsCtx, (previous) => ({
     ...previous,
     transformCopied: (slice) => copiedSlice(slice),
-    handlePaste: (view, event) => {
+    handlePaste: (view, event, slice) => {
       const data = event.clipboardData;
       if (!data || data.files.length) return false;
-      const tr = linkPasted(view.state, data.getData('text/plain'), linkSchema.type(ctx));
-      if (!tr) return false;
-      view.dispatch(tr.scrollIntoView());
+      const [text, html] = [data.getData('text/plain'), data.getData('text/html')];
+      const { state } = view;
+      const tr = linkPasted(state, text, linkSchema.type(ctx));
+      if (tr) {
+        view.dispatch(tr.scrollIntoView());
+        return true;
+      }
+      // Text of several lines goes into the cell it is pasted into, and the table stays whole.
+      if (!cellAround(state.selection.$from) || isTable(html)) return false;
+      const lines = html ? cellLines(slice.content) : textLines(text, ctx.get(parserCtx));
+      if (lines.length < 2) return false;
+      const pasted = new Slice(brokenLines(lines), 0, 0);
+      view.dispatch(state.tr.replaceSelection(pasted).setMeta('paste', true).scrollIntoView());
       return true;
     },
   }));

@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { createPortal } from 'react-dom';
 import { t } from '../domain/i18n';
 import { secretName, unavailableText, type Routine, type SecretList } from '../domain/routines';
 import { Dialog } from './Dialog';
@@ -36,7 +35,7 @@ export function SecretDialog({
   const label = given
     ? t(`シークレット ${given}`, `Secret ${given}`)
     : t('シークレットを追加', 'Add a secret');
-  return createPortal(
+  return (
     <Dialog label={label} busy={busy} onClose={onClose}>
       <form
         className="modal routine-secret-form"
@@ -92,19 +91,23 @@ export function SecretDialog({
           </p>
         )}
         <div className="actions">
-          <button type="button" disabled={busy} onClick={onClose}>
-            {t('キャンセル', 'Cancel')}
-          </button>
+          <Button
+            variant="ghost"
+            size="md"
+            label={t('キャンセル', 'Cancel')}
+            disabled={busy}
+            onClick={onClose}
+          />
           <Button
             type="submit"
             variant="primary"
+            size="md"
             label={t('保存', 'Save')}
             disabled={busy || value.trim().length < 8 || !validSecretName(name)}
           />
         </div>
       </form>
-    </Dialog>,
-    document.body,
+    </Dialog>
   );
 }
 
@@ -144,7 +147,7 @@ export function SecretsDialog({
     routines.filter((routine) => namedBy(routine).has(name)).map((routine) => routine.name);
   const available = list?.available ?? false;
   const label = t('シークレット', 'Secrets');
-  return createPortal(
+  return (
     <Dialog label={label} onClose={onClose}>
       <div className="modal routine-secrets">
         <h2>{label}</h2>
@@ -200,16 +203,16 @@ export function SecretsDialog({
         )}
         <div className="actions">
           <Button
+            size="md"
             label={t('追加', 'Add')}
             icon={<Icon name="plus" size={13} />}
             disabled={!available}
             onClick={() => onEnter()}
           />
           <span className="routine-space" />
-          <button onClick={onClose}>{t('閉じる', 'Close')}</button>
+          <Button variant="ghost" size="md" label={t('閉じる', 'Close')} onClick={onClose} />
         </div>
       </div>
-    </Dialog>,
-    document.body,
+    </Dialog>
   );
 }

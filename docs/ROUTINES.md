@@ -54,7 +54,8 @@ The routines page's header has **irori agent に頼む**, **シークレット**
   (the irori agent once it is set up, or a vault of the workspace) and one
   agent step. **作成** makes a folder named after it (characters a file system
   refuses become `-`; a taken name gets ` 2`, ` 3`…) holding the
-  `routine.yaml` the form wrote, even one that cannot run yet.
+  `routine.yaml` the form wrote. One that cannot run yet is made when **作成** is
+  pressed again after it showed what is missing.
 - **The editor** (the pencil on a routine's row, or 新しいルーティン) shows the
   steps as a form, with **フォーム** and **YAML** to edit the text itself.
   - An agent step has its prompt, the vaults handed to the irori agent

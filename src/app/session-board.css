@@ -141,6 +141,7 @@
   background: var(--act-soft);
 }
 .session-card.waiting,
+.session-card.paused,
 .session-card.failed {
   border-color: var(--attn-line);
   background: color-mix(in srgb, var(--attn) 7%, var(--raised));
@@ -167,7 +168,8 @@
   border-style: dashed;
   gap: 2px;
 }
-.session-card.sub.waiting {
+.session-card.sub.waiting,
+.session-card.sub.paused {
   border-color: var(--attn-line);
 }
 .session-card.sub.failed {
@@ -231,7 +233,8 @@
 }
 
 /* The state dot: running blinks, neutral; waiting is the attention colour with its
-   halo; a failure is the danger colour; an ended run is hollow; idle is faint. */
+   halo, a held queue the same colour, still; a failure is the danger colour; an ended
+   run is hollow; idle is faint. */
 .session-dot {
   flex: none;
   width: 8px;
@@ -250,6 +253,10 @@
   background: var(--attn);
   opacity: 1;
   animation: irori-halo 2.2s ease-out infinite;
+}
+.session-dot.paused {
+  background: var(--attn);
+  opacity: 1;
 }
 .session-dot.queued {
   background: none;
@@ -315,10 +322,29 @@
   flex: none;
   margin-top: 2px;
 }
-.session-detail-reply {
+/* The end of the last reply (ADR 069): its last lines, whole, rather than its first. */
+.session-detail .session-detail-reply {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: 6lh;
   padding-left: 8px;
   border-left: 2px solid var(--hair-2);
   color: var(--tx-2);
+}
+/* Why a failed run failed, in the danger colour of its dot. */
+.session-detail .session-detail-error {
+  -webkit-line-clamp: 3;
+  color: var(--danger-tx);
+}
+.session-detail-state.waiting,
+.session-detail-state.paused {
+  color: var(--attn-tx);
+  font-weight: 600;
+}
+.session-detail-state.failed {
+  color: var(--danger-tx);
+  font-weight: 600;
 }
 .session-detail-meta {
   display: flex;

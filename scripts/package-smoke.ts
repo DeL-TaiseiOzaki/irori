@@ -302,7 +302,7 @@ try {
   await writeFile(path.join(root, '.property/property.json'), JSON.stringify(vocabulary));
   await page.reload();
   await page.getByRole('checkbox', { name: /配布検証/ }).check();
-  await page.getByRole('button', { name: '選択したスペースを開く', exact: true }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
   await page.getByRole('button', { name: 'note', exact: true }).click();
   await expect(page.locator('.ProseMirror')).toContainText('Packaged edit 日本語');
   const clipboardPng = await application.evaluate(

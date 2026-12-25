@@ -1,12 +1,20 @@
 import { useState } from 'react';
-import { repositoryFolder, type AddSubmodule, type GitSubmodule } from '../domain/git';
+import {
+  githubCloneURL,
+  missingValue,
+  refusedField,
+  repositoryFolder,
+  submoduleFolderProblem,
+  type AddSubmodule,
+  type GitSubmodule,
+} from '../domain/git';
 import { t } from '../domain/i18n';
 import { Dialog } from './Dialog';
-import { ErrorMessage } from './ErrorMessage';
+import { ErrorMessage, errorText } from './ErrorMessage';
+import { useFieldProblems } from './FieldProblem';
 import { useAction } from './useAction';
 import { Icon } from './Icon';
 import { Button } from './controls';
-import { ArrowFillButton } from './obsidian/ArrowFillButton';
 
 /** Chooses which of the vault's repositories the Changes view shows (ADR 022). */
 export function RepositoryPicker({
@@ -82,11 +90,25 @@ export function AddSubmoduleDialog({
 }) {
   const [value, setValue] = useState<AddSubmodule>({ url: '', path: '' }),
     [named, setNamed] = useState(false);
-  const { busy, error, run } = useAction();
+  const { busy, error, setError, run } = useAction({
+    onError(reason) {
+      const text = errorText(reason),
+        field = refusedField(text);
+      if (field === 'url' || field === 'name') fields.refuse(field, text);
+      else setError(text);
+    },
+  });
+  const url = value.url.trim(),
+    path = value.path.trim().replace(/^\/+|\/+$/g, '');
+  const fields = useFieldProblems(
+    { url: githubCloneURL(url) ? '' : missingValue('url'), name: submoduleFolderProblem(path) },
+    { busy },
+  );
+  const urlCheck = fields.check('url'),
+    folderCheck = fields.check('name');
   async function submit() {
-    await run(() =>
-      add({ url: value.url.trim(), path: value.path.trim().replace(/^\/+|\/+$/g, '') }),
-    );
+    setError('');
+    if (fields.pass()) await run(() => add({ url, path }));
   }
   return (
     <Dialog label={t('submodule を追加', 'Add a submodule')} busy={busy} onClose={onCancel}>
@@ -99,44 +121,57 @@ export function AddSubmoduleDialog({
         }}
       >
         <h2>{t('submodule を追加', 'Add a submodule')}</h2>
-        <fieldset disabled={busy}>
-          <label>
-            {t('GitHub のリポジトリ URL', 'GitHub repository URL')}
-            <input
-              aria-label={t('GitHub のリポジトリ URL', 'GitHub repository URL')}
-              value={value.url}
-              onChange={(e) => {
-                const url = e.target.value;
-                // The folder follows the repository's name until it is named by hand.
-                setValue({ url, path: named ? value.path : repositoryFolder(url) });
-              }}
-              placeholder="https://github.com/owner/repository"
-              required
-            />
-          </label>
-          <label>
-            {t('フォルダ', 'Folder')}
-            <input
-              aria-label={t('フォルダ', 'Folder')}
-              value={value.path}
-              onChange={(e) => {
-                setNamed(true);
-                setValue({ ...value, path: e.target.value });
-              }}
-              placeholder="projects/repository"
-              required
-            />
-          </label>
-        </fieldset>
+        <label>
+          {t('GitHub のリポジトリ URL', 'GitHub repository URL')}
+          <input
+            aria-label={t('GitHub のリポジトリ URL', 'GitHub repository URL')}
+            value={value.url}
+            onChange={(e) => {
+              const url = e.target.value;
+              // The folder follows the repository's name until it is named by hand.
+              setValue({ url, path: named ? value.path : repositoryFolder(url) });
+              if (!named) fields.changed('name');
+            }}
+            placeholder="https://github.com/owner/repository"
+            spellCheck={false}
+            disabled={busy}
+            {...urlCheck.attributes}
+          />
+          {urlCheck.note}
+        </label>
+        <label>
+          {t('フォルダ', 'Folder')}
+          <input
+            aria-label={t('フォルダ', 'Folder')}
+            value={value.path}
+            onChange={(e) => {
+              setNamed(true);
+              setValue({ ...value, path: e.target.value });
+            }}
+            placeholder="projects/repository"
+            spellCheck={false}
+            disabled={busy}
+            {...folderCheck.attributes}
+          />
+          {folderCheck.note}
+        </label>
         {error && <ErrorMessage text={error} />}
         {busy && <p role="status">{t('取得しています…', 'Fetching…')}</p>}
         <div className="actions">
-          <button type="button" disabled={busy} onClick={onCancel}>
-            {t('キャンセル', 'Cancel')}
-          </button>
-          <ArrowFillButton type="submit" disabled={busy || !value.url.trim() || !value.path.trim()}>
-            {t('追加', 'Add')}
-          </ArrowFillButton>
+          <Button
+            variant="ghost"
+            size="md"
+            label={t('キャンセル', 'Cancel')}
+            disabled={busy}
+            onClick={onCancel}
+          />
+          <Button
+            type="submit"
+            variant="primary"
+            size="md"
+            label={t('追加', 'Add')}
+            disabled={busy}
+          />
         </div>
       </form>
     </Dialog>

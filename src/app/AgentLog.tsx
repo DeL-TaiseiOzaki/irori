@@ -10,8 +10,11 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { AgentAnswers, AgentEvent, Question, Space } from '../domain/types';
-import { questionsAnswered } from '../domain/questions';
+import type { AgentAnswers, AgentEvent, Question, RequestDecision, Space } from '../domain/types';
+import { answerSummary, questionsAnswered } from '../domain/questions';
+import { stepView } from '../domain/agent-steps';
+import { cutJson, inputTarget } from '../domain/event-target';
+import { pathsInside } from '../domain/path-links';
 import { MessageAttachments } from './Attachments';
 import { agentNames } from '../domain/types';
 import {
@@ -22,11 +25,13 @@ import {
   type RunTask,
 } from '../domain/agent-log';
 import { t } from '../domain/i18n';
+import { outcomeState, runStateWords } from '../domain/run-state';
 import { Icon } from './Icon';
 import { Button } from './controls';
+import { sendOnEnter } from './display';
 import { BrainTile } from './BrainTile';
 import { useLanguage } from './useLanguage';
-import { PathBase } from './path-links';
+import { PathBase, useBaseFolder } from './path-links';
 
 const host = window.irori;
 // A reply is Markdown, but its renderer is the heaviest thing a session that
@@ -35,7 +40,7 @@ const host = window.irori;
 const RenderedMarkdown = lazy(() =>
   import('./AgentMarkdown').then((m) => ({ default: m.AgentMarkdown })),
 );
-function AgentMarkdown({ text, live }: { text: string; live?: boolean }) {
+export function AgentMarkdown({ text, live }: { text: string; live?: boolean }) {
   return (
     <Suspense fallback={<span>{text}</span>}>
       <RenderedMarkdown text={text} live={live} />
@@ -99,6 +104,7 @@ function QuestionField({
   draft,
   onChange,
   onPick,
+  onSubmit,
 }: {
   question: Question;
   /** Shown when the request asks more than one question. */
@@ -107,6 +113,8 @@ function QuestionField({
   onChange: (draft: Draft) => void;
   /** A single choice was picked: the request may be answered at once. */
   onPick?: (label: string) => void;
+  /** Enter in a one-line answer: as the answer button. */
+  onSubmit: () => void;
 }) {
   const options = q.options ?? [];
   const preview = options.find((o) => o.preview && draft.chosen.includes(o.label))?.preview;
@@ -133,6 +141,7 @@ function QuestionField({
         type={q.secret ? 'password' : 'text'}
         autoComplete="off"
         onChange={(e) => onChange({ ...draft, own: e.target.value })}
+        onKeyDown={sendOnEnter(onSubmit)}
       />
     );
   };
@@ -216,44 +225,124 @@ function QuestionField({
   );
 }
 
+/** What was decided about a request, in its closed line. */
+function decisionWords(decision?: RequestDecision) {
+  switch (decision) {
+    case 'allowed':
+      return t('今回のみ許可', 'Allowed this time');
+    case 'denied':
+      return t('拒否', 'Denied');
+    case 'answered':
+      return t('回答済み', 'Answered');
+    case 'declined':
+      return t('回答しなかった', 'Declined');
+    case 'unanswered':
+      return t('未回答', 'Unanswered');
+    // A record from before decisions were kept.
+    default:
+      return t('終了', 'Ended');
+  }
+}
+
+/**
+ * Whether a request is about its files or its grants, a line each, rather than a command,
+ * which its folder or its other fields follow in the details.
+ */
+const isList = ({ details }: AgentEvent, about: string) =>
+  details === about || !!details?.startsWith(`${about}\n\n`);
+/** Several files or grants, a line each. */
+const listLines = (about: string) =>
+  about.split('\n').map((line, index) => <span key={index}>{line}</span>);
+
 /** A permission or a question from a run, answered here or wherever else it shows. */
 export function AgentRequest({
   event,
   ended,
+  closed,
   brain,
   onError,
 }: {
   event: AgentEvent;
   ended: boolean;
+  /** The event that ended it, or its saved record, saying what was decided. */
+  closed?: AgentEvent;
   /** The brain whose sub-agent asks, when your AI handed work to it. */
   brain?: Space;
   onError: (e: unknown) => void;
 }) {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
-  const [done, setDone] = useState(false);
+  // What the person decided here, shown before the host says it ended.
+  const [done, setDone] = useState<AgentEvent>();
   const [sending, setSending] = useState(false);
+  const actions = useRef<HTMLDivElement>(null);
   const questions = event.questions;
+  const target = event.target ?? eventTarget(event.details);
+  const base = useBaseFolder();
   async function reply(allow: boolean, answers?: AgentAnswers) {
     if (sending) return;
     setSending(true);
     try {
       await host.respond(event.requestId!, allow, answers);
-      setDone(true);
+      const answered = questions && answers && allow ? answerSummary(questions, answers) : '';
+      setDone({
+        ...event,
+        decision: questions ? (allow ? 'answered' : 'declined') : allow ? 'allowed' : 'denied',
+        target: answered || (questions ? undefined : target),
+      });
     } catch (e) {
       onError(e);
     } finally {
       setSending(false);
     }
   }
-  if (done || ended)
+  if (done || ended) {
+    const end = closed ?? done;
+    const decision = end?.decision;
+    // A permission names its file or command; a question, the answer given.
+    const about = end?.target ?? (decision === 'answered' || decision === 'declined' ? '' : target);
+    const files = isList(event, about) || inputTarget(cutJson(event.details ?? '')).path;
+    // Its files as the steps name them; a command of several lines stays one line here.
+    const words = files ? pathsInside(about, brain?.root ?? base) : about.replaceAll('\n', ' · ');
+    const list = files && about.includes('\n');
     return (
       <div className="request resolved">
-        <Icon name="checkCircle" size={13} />
-        {done ? t('回答済み', 'Answered') : t('終了', 'Ended')}
+        <Icon
+          name={
+            decision === 'allowed' || decision === 'answered'
+              ? 'checkCircle'
+              : decision
+                ? 'close'
+                : 'minus'
+          }
+          size={13}
+        />
+        {decisionWords(decision)}
+        {about && (
+          <span
+            className={
+              questions || decision === 'answered'
+                ? undefined
+                : `mono ${list ? 'request-list' : files ? 'path' : ''}`
+            }
+            title={about}
+          >
+            {list ? listLines(words) : files ? <bdi dir="ltr">{words}</bdi> : words}
+          </span>
+        )}
       </div>
     );
-  const target = eventTarget(event.details);
+  }
+  // What the details hold beyond the target the card shows whole: a command's folder, a
+  // patch, the call's other fields. Nothing, when they only repeat it.
+  const more =
+    event.details && event.details !== target
+      ? target && event.details.startsWith(`${target}\n`)
+        ? event.details.slice(target.length + 1).trimStart()
+        : event.details
+      : undefined;
+  const list = target.includes('\n') && isList(event, target);
   const answers = questions ? draftAnswers(questions, drafts) : undefined;
+  const answerable = !!questions && questionsAnswered(questions, answers!);
   // One question with one choice to make is answered by making it, as in Claude Code.
   const quick =
     questions?.length === 1 &&
@@ -280,7 +369,11 @@ export function AgentRequest({
         <Icon name={questions ? 'question' : 'shield'} size={16} />
         {event.text}
       </strong>
-      {target && <div className="request-target">{target}</div>}
+      {target && (
+        <div className={`request-target ${list ? 'request-list' : ''}`}>
+          {list ? listLines(target) : target}
+        </div>
+      )}
       {questions?.map((q, index) => (
         <QuestionField
           key={q.id}
@@ -289,13 +382,24 @@ export function AgentRequest({
           draft={drafts[q.id] ?? emptyDraft}
           onChange={(draft) => setDrafts((all) => ({ ...all, [q.id]: draft }))}
           onPick={quick ? (label) => void reply(true, { [q.id]: label }) : undefined}
+          onSubmit={() => {
+            if (answerable) void reply(true, answers);
+          }}
         />
       ))}
-      <details className="request-details">
-        <summary>{t('操作の詳細', 'Operation details')}</summary>
-        <pre>{event.details}</pre>
-      </details>
-      <div className="request-actions">
+      {more && (
+        <details
+          className="request-details"
+          // Opened, the details push the buttons down: they stay where they can be pressed.
+          onToggle={(e) => {
+            if (e.currentTarget.open) actions.current?.scrollIntoView({ block: 'nearest' });
+          }}
+        >
+          <summary>{t('操作の詳細', 'Operation details')}</summary>
+          <pre>{more}</pre>
+        </details>
+      )}
+      <div className="request-actions" ref={actions}>
         <Button
           label={questions ? t('回答しない', 'Decline') : t('拒否', 'Deny')}
           disabled={sending}
@@ -305,7 +409,7 @@ export function AgentRequest({
           <Button
             variant="primary"
             label={questions ? t('回答する', 'Answer') : t('今回のみ許可', 'Allow this time')}
-            disabled={sending || (!!questions && !questionsAnswered(questions, answers!))}
+            disabled={sending || (!!questions && !answerable)}
             onClick={() => void reply(true, answers)}
           />
         )}
@@ -321,41 +425,59 @@ const Step = memo(function Step({
   event,
   result,
   running,
+  active,
   brain,
 }: {
   event: AgentEvent;
   /** The call's result, when the CLI reported it apart from the call. */
   result?: AgentEvent;
   running: boolean;
+  /** Its run goes on: a step still waiting for its result is being taken. */
+  active: boolean;
   /** The brain a sub-agent's step works in. */
   brain?: Space;
 }) {
   useLanguage();
-  const target = useMemo(() => eventTarget(event.details), [event.details]);
+  const base = useBaseFolder();
+  const view = useMemo(() => stepView(event, result), [event, result]);
+  const target = view.path ? pathsInside(view.target, brain?.root ?? base) : view.target;
+  // Cut, one path keeps its end, the file's name; several keep the first.
+  const one = view.path && !target.includes(' · ');
+  // Done once its result came: a step that failed, or that its run ended before, is not.
+  const pending = view.awaits && !result;
+  const taking = running || (pending && active);
+  const exit =
+    view.exitCode === undefined
+      ? ''
+      : t(` · 終了コード ${view.exitCode}`, ` · exit code ${view.exitCode}`);
   return (
     <details className="step">
       <summary>
         <Icon
-          name={running ? 'loader' : 'checkCircle'}
+          name={taking ? 'loader' : view.failed || pending ? 'close' : 'checkCircle'}
           size={15}
-          className={running ? 'step-icon running' : 'step-icon'}
+          className={taking ? 'step-icon running' : 'step-icon'}
         />
         {brain && <BrainTile space={brain} size={14} className="step-brain" />}
-        <span className="step-verb">{event.text}</span>
-        {target && <span className="step-target">{target}</span>}
+        <span className="step-verb">{view.verb}</span>
+        {view.target && (
+          <span className={`step-target ${one ? 'path' : ''}`} title={view.target}>
+            {one ? <bdi dir="ltr">{target}</bdi> : target}
+          </span>
+        )}
       </summary>
-      <pre>{event.details}</pre>
-      {result && (
+      {view.call && <pre>{view.call}</pre>}
+      {(result || view.output !== undefined || exit) && (
         <>
           <small className="step-result">
-            {result.cut
+            {result?.cut
               ? t(
-                  `結果（保存は先頭 1 MiB / ${(result.cut / 1048576).toFixed(1)} MiB）`,
-                  `Result (first 1 MiB of ${(result.cut / 1048576).toFixed(1)} MiB kept)`,
+                  `結果（保存は先頭 1 MiB / ${(result.cut / 1048576).toFixed(1)} MiB）${exit}`,
+                  `Result (first 1 MiB of ${(result.cut / 1048576).toFixed(1)} MiB kept)${exit}`,
                 )
-              : t('結果', 'Result')}
+              : t(`結果${exit}`, `Result${exit}`)}
           </small>
-          <pre>{result.details}</pre>
+          {view.output && <pre>{view.output}</pre>}
         </>
       )}
     </details>
@@ -365,11 +487,14 @@ const Step = memo(function Step({
 const Steps = memo(function Steps({
   steps,
   running,
+  active,
   brains,
 }: {
   steps: LogStep[];
   /** The step among these being taken now, if any. */
   running?: AgentEvent;
+  /** Their run goes on. */
+  active: boolean;
   brains: Space[];
 }) {
   return (
@@ -381,6 +506,7 @@ const Steps = memo(function Steps({
           result={result}
           brain={brainOf(brains, event)}
           running={event === running}
+          active={active}
         />
       ))}
     </div>
@@ -453,7 +579,12 @@ const Message = memo(function Message({
       {event.type === 'text' ? (
         <StreamingMarkdown text={event.text} live={live} />
       ) : (
-        <span>{event.text}</span>
+        <span>
+          {/* A run's end in the words its state has everywhere, whatever its record says. */}
+          {event.type === 'done' && event.outcome
+            ? runStateWords(outcomeState(event.outcome))
+            : event.text}
+        </span>
       )}
       {action}
     </div>
@@ -570,6 +701,7 @@ export const AgentLog = memo(function AgentLog({
                     ? current
                     : undefined
                 }
+                active={!!activeRun && item.steps[0].event.runId === activeRun}
                 brains={brains}
               />
             );
@@ -579,6 +711,7 @@ export const AgentLog = memo(function AgentLog({
                 key={item.key}
                 event={item.event}
                 ended={item.ended}
+                closed={item.closed}
                 brain={brainOf(brains, item.event)}
                 onError={onError}
               />

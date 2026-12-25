@@ -7,3 +7,8 @@ export function baseName(path: string) {
 export function parentPath(path: string) {
   return path.slice(0, Math.max(path.lastIndexOf('/'), 0));
 }
+
+/** The name of a folder on this computer, whose path is written as its system writes one. */
+export function folderName(path: string) {
+  return path.split(/[/\\]/).filter(Boolean).at(-1) ?? '';
+}

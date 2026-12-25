@@ -1,4 +1,4 @@
-import type { WrittenStyle } from './as-written';
+import type { WrittenNode, WrittenStyle } from './as-written';
 
 /*
  * How the rich editor writes text back to Markdown. remark-stringify escapes every
@@ -16,6 +16,8 @@ export interface Unsafe {
   atBreak?: boolean | null;
   inConstruct?: string | string[] | null;
   notInConstruct?: string | string[] | null;
+  /** The expression the library makes of a pattern the first time it uses it, and keeps here. */
+  _compiled?: unknown;
 }
 
 /** The part of mdast-util-to-markdown's state the writers here use. */
@@ -23,6 +25,7 @@ export interface WriterState {
   unsafe: Unsafe[];
   stack: string[];
   safe: (value: string, config: WriterInfo & { encode?: string[] }) => string;
+  handle: (node: WriterNode, parent: unknown, state: WriterState, info: WriterInfo) => string;
   options: object;
   handlers: object;
   containerFlow(parent: never, info: never): string;
@@ -34,6 +37,8 @@ export interface WriterInfo {
 }
 export type WriterNode = {
   type: string;
+  value?: string;
+  url?: string;
   checked?: boolean | null;
   children?: WriterNode[];
   data?: { iroriWritten?: WrittenStyle; iroriWithin?: string };
@@ -115,7 +120,9 @@ const narrowed = [new WeakMap<Unsafe, Unsafe[]>(), new WeakMap<Unsafe, Unsafe[]>
 const narrowedLists = [new WeakMap<Unsafe[], Unsafe[]>(), new WeakMap<Unsafe[], Unsafe[]>()];
 /**
  * remark-stringify's patterns, each narrowed once (patterns keep their compiled
- * form); `brackets` narrows `[` too, for a note without definitions.
+ * form, so one already used is narrowed without it: the expression of the whole
+ * pattern does not fit a narrower one, and the writer fails on it); `brackets`
+ * narrows `[` too, for a note without definitions.
  */
 export function narrowUnsafe(patterns: Unsafe[], brackets = false): Unsafe[] {
   const lists = narrowedLists[Number(brackets)];
@@ -123,7 +130,10 @@ export function narrowUnsafe(patterns: Unsafe[], brackets = false): Unsafe[] {
   if (!list) {
     list = patterns.flatMap((pattern) => {
       let found = narrowed[Number(brackets)].get(pattern);
-      if (!found) narrowed[Number(brackets)].set(pattern, (found = narrow(pattern, brackets)));
+      if (!found) {
+        const { _compiled, ...unused } = pattern;
+        narrowed[Number(brackets)].set(pattern, (found = narrow(unused, brackets)));
+      }
       return found;
     });
     lists.set(patterns, list);
@@ -174,6 +184,56 @@ export function writeBreak(style: 'backslash' | 'spaces') {
   };
 }
 
+/**
+ * Writes a piece of a line, a wiki link or inline math say, as its exact text, wherever
+ * it stands: as `html` it would take the place of a line break right before it.
+ */
+export const writePiece = Object.assign((node: WriterNode) => node.value ?? '', {
+  peek: () => '<',
+});
+
+/**
+ * Keeps a blank line after the `<br />` an empty line is written as: what stood right
+ * under it, such as the items under an empty one, would be read as part of the HTML.
+ */
+export const joinEmptyLine = ({ type, children }: WriterNode) =>
+  type === 'paragraph' && children?.length === 1 && children[0].value === '<br />' ? 1 : undefined;
+
+/** Whether a text has a link from one offset to another. */
+const linkAt = (node: WrittenNode, from: number, to: number): boolean =>
+  (node.type === 'link' &&
+    node.position?.start?.offset === from &&
+    node.position.end?.offset === to) ||
+  !!node.children?.some((child) => linkAt(child, from, to));
+
+/**
+ * Writes a URL that stood bare so again, unless the words against it, up to a space,
+ * would be read into it or keep it from being a link (`parse` tells): then as any other
+ * link, `<https://…>`.
+ */
+export function writeBareUrl(parse: (markdown: string) => WrittenNode) {
+  return (node: WriterNode, parent: WriterNode, state: WriterState, info: WriterInfo) => {
+    const url = node.value!;
+    const before = info.before.trim();
+    const following = parent.children!.slice(parent.children!.indexOf(node) + 1);
+    let after = '';
+    while (following.length && !/\s/.test(after)) {
+      const next = following.shift()!;
+      after += ['text', 'break', 'html', 'iroriInline'].includes(next.type)
+        ? state.handle(next, parent, state, { ...info, before: url.slice(-1), after: '' })
+        : 'x'; // Bold, code or another link: its markers would be read as part of the URL.
+    }
+    after = after.split(/\s/, 1)[0];
+    if (
+      (!before && !after) ||
+      linkAt(parse(before + url + after), before.length, before.length + url.length)
+    )
+      return url;
+    const children = [{ type: 'text', value: url }];
+    return state.handle({ type: 'link', url: node.url, children }, parent, state, info);
+  };
+}
+
 /** A code block's fences made as long as they were written (`````` around ```). */
 function lengthen(written: string, length: number) {
   const fence = /^(`{3,}|~{3,})/.exec(written)?.[1];
@@ -190,6 +250,11 @@ function asWritten(handle: Handle): Handle {
     const style = node.data?.iroriWritten;
     if (!style) return handle(node, parent, state, info);
     const { fenceLength, checked, ...options } = style;
+    // Indented code right below a list or a footnote would be a part of it.
+    const siblings = (parent as WriterNode | undefined)?.children;
+    const above = siblings?.[siblings.indexOf(node) - 1]?.type;
+    if (options.fences === false && (above === 'list' || above === 'footnoteDefinition'))
+      options.fences = true;
     const current = state.options as Record<string, unknown>;
     const saved = Object.keys(options).map((key) => [key, current[key]] as const);
     Object.assign(current, options);
@@ -208,9 +273,16 @@ function asWritten(handle: Handle): Handle {
 const marks = new Set(['emphasis', 'strong', 'delete']);
 /**
  * Puts emphasis that was written inside the emphasis now around it (`iroriWithin`,
- * as-written.ts) back inside: `**_x_**` is not written as `_**x**_`.
+ * as-written.ts) back inside: `**_x_**` is not written as `_**x**_`. Pieces of inline
+ * code side by side are one: their backticks would run together.
  */
 function nestAsWritten(node: WriterNode) {
+  if (node.children?.some(({ type }) => type === 'inlineCode'))
+    node.children = node.children.reduce<WriterNode[]>((out, child) => {
+      const last = out.at(-1);
+      if (last?.type !== 'inlineCode' || child.type !== 'inlineCode') return [...out, child];
+      return [...out.slice(0, -1), { ...last, value: `${last.value}${child.value}` }];
+    }, []);
   node.children?.forEach((child, index) => {
     const inner = child.children?.length === 1 ? child.children[0] : undefined;
     if (
@@ -236,32 +308,48 @@ const phrasing = new Set(
 );
 
 /**
+ * A tag right after a line break is written as any piece (`writePiece`), unless it opens
+ * an HTML block there, which would end the paragraph (`parse` tells). A break that nothing
+ * follows is none in Markdown, which would show its backslash.
+ */
+function keepBreaks(node: WriterNode, parse: (markdown: string) => WrittenNode) {
+  if (node.type === 'paragraph' || node.type === 'heading')
+    while (node.children?.at(-1)?.type === 'break') node.children.pop();
+  node.children?.forEach((child, index) => {
+    const before = node.children![index - 1];
+    const broken =
+      before?.type === 'break' || (before?.type === 'text' && /\n$/.test(before.value!));
+    if (child.type === 'html' && broken && parse(`x\n${child.value}`).children?.length === 1)
+      node.children![index] = { ...child, type: 'iroriInline' };
+    else keepBreaks(child, parse);
+  });
+}
+
+/**
  * Writes the note (the tree's root) as remark-stringify does, with each heading,
  * list, task and code block that noted how it was written (`WrittenStyle`) written
  * so: a closed or setext heading, `1)` or `1. 1. 1.`, `[X]`, a `~~~` or longer
  * fence or indented code, and emphasis nested as it was. Blocks new to the note
  * follow its style (`noteStyle`).
  */
-export function writeRoot(
-  node: WriterNode,
-  _parent: unknown,
-  state: WriterState,
-  info: WriterInfo,
-) {
-  nestAsWritten(node);
-  const all = state.handlers as Record<string, Handle | undefined>;
-  const handlers = kept.map((type) => [type, all[type]] as const);
-  for (const [type, handle] of handlers) if (handle) all[type] = asWritten(handle);
-  try {
-    const inline = node.children?.some((child) => phrasing.has(child.type));
-    return (inline ? state.containerPhrasing : state.containerFlow).call(
-      state,
-      node as never,
-      info as never,
-    );
-  } finally {
-    for (const [type, handle] of handlers) if (handle) all[type] = handle;
-  }
+export function writeRoot(parse: (markdown: string) => WrittenNode) {
+  return (node: WriterNode, _parent: unknown, state: WriterState, info: WriterInfo) => {
+    nestAsWritten(node);
+    keepBreaks(node, parse);
+    const all = state.handlers as Record<string, Handle | undefined>;
+    const handlers = kept.map((type) => [type, all[type]] as const);
+    for (const [type, handle] of handlers) if (handle) all[type] = asWritten(handle);
+    try {
+      const inline = node.children?.some((child) => phrasing.has(child.type));
+      return (inline ? state.containerPhrasing : state.containerFlow).call(
+        state,
+        node as never,
+        info as never,
+      );
+    } finally {
+      for (const [type, handle] of handlers) if (handle) all[type] = handle;
+    }
+  };
 }
 
 /** A note's text outside its frontmatter and fenced code: what it writes itself. */

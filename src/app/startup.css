@@ -10,10 +10,7 @@
   color: var(--tx);
   color-scheme: var(--chrome-scheme);
 }
-.start h1,
-.start h2,
-.start h3,
-.start p {
+.start :where(h1, h2, h3, p) {
   margin: 0;
 }
 .start-column {
@@ -64,34 +61,34 @@
   flex-wrap: wrap;
   align-items: flex-start;
   gap: 4px;
-  margin-left: -10px;
   font-size: 12.5px;
   color: var(--tx-2);
 }
-.start-footer .update-notice > button:not(:where(.astryx-button)),
-.start-footer .cloud-recovery-trigger,
-.start-footer .language-switch,
-.start-footer .start-settings {
-  height: 30px;
-  padding: 0 10px;
-  border-radius: var(--radius-element);
-  background: none;
-  box-shadow: none;
-  color: var(--tx-2);
-  font-size: 12.5px;
+/* The first button's words line up with the column above, as an answer's do; the rule
+   keeps to the column. A button pushed to the far end stays there. */
+:where(
+  .start-footer > .astryx-button,
+  .start-footer > .update-notice > .astryx-button
+):first-child {
+  margin-left: calc(-1 * var(--spacing-3));
 }
-.start-footer .update-notice > button:not(:where(.astryx-button)):hover:not(:disabled),
-.start-footer .cloud-recovery-trigger:hover,
-.start-footer .language-switch:hover,
-.start-footer .start-settings:hover {
-  background: var(--raised);
+/* The footer's buttons are quiet: the secondary text until one is pointed at. */
+.start-footer > .astryx-button,
+.start-footer .update-notice > .astryx-button {
+  color: var(--tx-2);
+}
+.start-footer > .astryx-button:hover:not([aria-disabled='true']),
+.start-footer .update-notice > .astryx-button:hover:not([aria-disabled='true']) {
   color: var(--tx);
 }
-.start-footer .language-switch,
-.start-footer .start-settings {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+/* An update check's answer takes a row above the footer's buttons, which stay put. */
+.start-footer .update-notice {
+  display: contents;
+}
+.start-footer :is(.update-notice-result, .update-notice-error) {
+  order: -1;
+  flex-basis: 100%;
+  padding-inline: 0;
 }
 
 .start-main {
@@ -121,7 +118,7 @@
   line-height: 1.7;
   color: var(--tx-3);
 }
-.start-main [role='alert'] {
+.start-main [role='alert']:not(.field-problem) {
   padding: 8px 11px;
   border-left: 2px solid var(--danger-line);
   background: var(--danger-soft);
@@ -160,7 +157,7 @@
 }
 .start-workspace[data-editing] .workspace-card {
   background: var(--act-soft);
-  --stack-ring: var(--bg);
+  --stack-ring: var(--act-soft);
 }
 .start-stack {
   display: flex;
@@ -226,14 +223,13 @@
   background: var(--solid);
   color: var(--on-solid);
 }
+/* A row's tools show on the row pointed at or edited, or when focused, in their own look:
+   the trash of a workspace open in a tab stays dimmed (ADR 037). */
 .start .start-icon-button {
   flex: none;
-  opacity: 0;
 }
-.start-workspace:hover .start-icon-button,
-.start-workspace[data-editing] .start-icon-button,
-.start .start-icon-button:focus-visible {
-  opacity: 1;
+.start-workspace:not(:hover, [data-editing]) .start-icon-button:not(:focus-visible) {
+  opacity: 0;
 }
 
 /* The library: every registered brain as a selectable chip. */
@@ -245,19 +241,28 @@
 .start-chip {
   display: flex;
   align-items: center;
-  gap: 8px;
   min-height: 36px;
   max-width: 100%;
-  padding: 0 var(--spacing-2);
+  padding-right: var(--spacing-1);
   border-radius: var(--radius-element);
   box-shadow: inset 0 0 0 var(--border-width) var(--hair-3);
   color: var(--tx);
   font-size: 13px;
   font-weight: var(--font-weight-medium);
-  cursor: pointer;
   transition:
     background-color var(--duration-fast) var(--ease-standard),
     box-shadow var(--duration-fast) var(--ease-standard);
+}
+/* The checkbox and the vault's name: the chip ticks anywhere but on its tools. */
+.start-chip > label {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  align-self: stretch;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 var(--spacing-2);
+  cursor: pointer;
 }
 .start-chip:hover {
   background: var(--color-overlay-hover);
@@ -267,19 +272,17 @@
   color: var(--tx);
   box-shadow: inset 0 0 0 1.5px var(--act);
 }
-.start-chip > span:last-of-type {
+.start-chip > label > span:last-of-type {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-/* Removing a vault from the library, shown on the chip being pointed at. */
+/* Removing a vault from the library, shown on the chip being pointed at; dimmed while a
+   workspace open in a tab has the vault. */
 .start .start-chip-remove {
   flex: none;
-  margin-right: calc(-1 * var(--spacing-1));
-  opacity: 0;
 }
-.start-chip:hover .start-chip-remove,
-.start .start-chip-remove:focus-visible {
-  opacity: 1;
+.start-chip:not(:hover) .start-chip-remove:not(:focus-visible) {
+  opacity: 0;
 }
 .start-chip small {
   display: block;
@@ -291,6 +294,7 @@
   box-shadow: none;
   border: 1px dashed var(--hair-3);
   padding-block: 6px;
+  padding-right: var(--spacing-2);
 }
 /* Why the vault could not be opened, in words rather than an id. */
 .start-chip.unavailable small {
@@ -300,6 +304,9 @@
 /* What can be done for a vault whose folder could not be opened stays in sight. */
 .start .start-chip-action {
   flex: none;
+}
+.start .start-chip-action + .start-chip-action {
+  margin-left: var(--spacing-2);
 }
 .start-check {
   position: relative;
@@ -346,14 +353,17 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 38px;
+  height: var(--size-element-md);
   padding: 0 12px;
   border-radius: var(--radius-element);
   background: var(--field);
-  box-shadow: inset 0 0 0 1px var(--hair-2);
 }
-.start-name:focus-within {
-  box-shadow: inset 0 0 0 1px var(--hair-3);
+/* A name that cannot be saved: the field says so, and why sits under the row. */
+.start-name:has(input[aria-invalid='true']) {
+  border-color: var(--danger-line);
+}
+.start-create [role='alert'] {
+  flex-basis: 100%;
 }
 .start-name > span {
   font-size: 12px;
@@ -363,48 +373,7 @@
 .start-name input {
   flex: 1;
   min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
   font-size: 14px;
-}
-.start-name input:focus-visible {
-  outline: 0;
-}
-.start .start-submit {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 38px;
-  padding: 0 16px;
-  border-radius: var(--radius-element);
-  background: var(--solid);
-  color: var(--on-solid);
-  box-shadow: none;
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  transition:
-    background-color 120ms ease,
-    color 120ms ease,
-    box-shadow 120ms ease,
-    filter 120ms ease;
-}
-.start .start-submit:hover:not(:disabled) {
-  background: var(--solid);
-  filter: brightness(0.92);
-}
-/* With a workspace to open, creating another is the second thing: framed. */
-.start .start-secondary .start-submit {
-  background: none;
-  color: var(--tx);
-  box-shadow: inset 0 0 0 1px var(--hair-2);
-  font-weight: 500;
-}
-.start .start-secondary .start-submit:hover:not(:disabled) {
-  background: var(--raised);
-  box-shadow: inset 0 0 0 1px var(--hair-3);
-  filter: none;
 }
 /* Add a vault: Astryx's secondary buttons in a row. On a first launch they are the
    screen's first step, so the first is primary. */
@@ -456,28 +425,12 @@
   font-size: 12px;
   color: var(--ink-2);
 }
-.register-space .register-submit {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 34px;
-  padding: 0 14px;
-  border-radius: var(--radius-element);
-  background: var(--ink-solid);
-  color: var(--on-ink-solid);
-  box-shadow: none;
-  font-weight: 600;
-  transition:
-    background-color 120ms ease,
-    filter 120ms ease;
-}
-.register-space .register-submit:hover:not(:disabled) {
-  background: var(--ink-solid);
-  filter: brightness(1.12);
-}
 .modal .github-publish {
   border: 0;
   padding: 0 0 0 16px;
   margin: 0;
   box-shadow: inset 2px 0 0 var(--hair-2);
+}
+.modal .github-publish + .error-message {
+  margin-top: var(--spacing-3);
 }

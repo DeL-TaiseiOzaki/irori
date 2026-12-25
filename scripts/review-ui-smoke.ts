@@ -214,7 +214,7 @@ try {
   for (const name of ['Review vault', 'Review other'])
     await page.getByRole('checkbox', { name: new RegExp(name) }).check();
   await page.getByLabel('ワークスペース名').fill('Review workspace');
-  await page.getByRole('button', { name: '選択したスペースを開く', exact: true }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
   await changes(page);
   await showDiff(page, 'memo.md');
   await addReview(page, 'memo.md', 'old', 3, 'Keep the original evidence.');

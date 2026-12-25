@@ -17,7 +17,13 @@ import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { ConversationStore, jsonLine, storedLine, viewDetails } from '../src/agents/conversations';
+import {
+  ConversationStore,
+  jsonLine,
+  storedEvent,
+  storedLine,
+  viewDetails,
+} from '../src/agents/conversations';
 import { DeviceIdentity } from '../src/host/device';
 import type { StartRun } from '../src/domain/types';
 
@@ -180,6 +186,52 @@ test('Events are appended, a streamed reply keeps one id across writes, and deta
   assert.equal(events[4].text.length, 2.5 * 1024 * 1024, 'text is kept whole');
   assert.ok(events.every((event) => !event.requestId && !event.questions));
   assert.ok(events.every((event) => event.conversationId === id && event.agent === 'antigravity'));
+});
+
+test('A request is kept as a status line saying what was decided about what; an older one reads as before', async (t) => {
+  const { open, store, placement, input, file } = await fixture(t);
+  const id = randomUUID();
+  const runId = randomUUID();
+  await store.begin(id, placement, { runId, eventId: randomUUID() }, input('指示'));
+  store.event(id, {
+    runId,
+    type: 'permission',
+    text: '確認',
+    requestId: randomUUID(),
+    details: 'rm -rf data',
+    target: 'rm -rf data',
+    decision: 'denied',
+  });
+  store.event(id, {
+    runId,
+    type: 'question',
+    text: '質問',
+    requestId: randomUUID(),
+    questions: [{ id: 'q', title: '選択' }],
+    decision: 'answered',
+    target: 'x'.repeat(500),
+  });
+  // An earlier version's record of a request: the words it was asked with, nothing more.
+  store.event(id, { runId, type: 'status', text: '古い確認' });
+  await store.finish(id, { runId, type: 'done', text: '完了', outcome: 'completed' });
+  const stored = (await lines(file(id))).map((line) => JSON.parse(line));
+  // No new kind of line: an earlier version, whose reader drops keys it does not know,
+  // reads each as the status line it always was.
+  assert.ok(stored.every((line) => ['status', 'done'].includes(line.type)));
+  const earlier = storedEvent.omit({ decision: true, target: true });
+  for (const line of stored) assert.equal(earlier.safeParse(line).success, true);
+  const { events, damaged } = await open().read(id);
+  assert.equal(damaged, 0);
+  const [denied, answered, older] = events.filter((event) => event.text !== '指示').slice(0, 3);
+  assert.deepEqual(
+    [denied.type, denied.decision, denied.target],
+    ['status', 'denied', 'rm -rf data'],
+  );
+  assert.equal(answered.decision, 'answered');
+  assert.equal(answered.target?.length, 400, 'a long answer keeps its start');
+  assert.equal(older.decision, undefined);
+  assert.equal(older.target, undefined);
+  assert.equal(older.text, '古い確認');
 });
 
 test('A damaged first line is listed and never replaced; a damaged line is skipped and later turns still append', async (t) => {

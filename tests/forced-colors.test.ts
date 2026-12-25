@@ -16,6 +16,8 @@ test('a focus shown only as a box shadow keeps an outline in forced colours', as
   // A Windows contrast theme drops box shadows; an outline in a system colour stays.
   const style = forced(await css('style.css'));
   assert.match(style, /textarea\s*\):focus \{\s*outline: 2px solid Highlight;/);
+  // A field set in a frame shows its focus by the frame's ring: the frame takes the outline.
+  assert.match(style, /\.field-frame\):focus-within \{\s*outline: 2px solid Highlight;/);
   const stage = forced(await css('stage.css'));
   assert.match(stage, /\.stage-column-handle:focus-visible \{\s*outline: 2px solid Highlight;/);
 });

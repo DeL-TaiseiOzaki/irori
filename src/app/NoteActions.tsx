@@ -162,12 +162,17 @@ export function NoteActionDialog({
           </p>
         )}
         <div className="actions">
-          <button type="button" disabled={busy} onClick={close}>
-            {t('キャンセル', 'Cancel')}
-          </button>
+          <Button
+            variant="ghost"
+            size="md"
+            label={t('キャンセル', 'Cancel')}
+            disabled={busy}
+            onClick={close}
+          />
           <Button
             type="submit"
             variant="primary"
+            size="md"
             disabled={busy || unchanged || !!problem}
             label={
               action === 'move' ? t('変更する', 'Change') : t('削除済みに移す', 'Move to deleted')
@@ -244,9 +249,13 @@ export function TrashNotes({
           </ul>
         )}
         <div className="actions">
-          <button disabled={busy} onClick={onClose}>
-            {t('閉じる', 'Close')}
-          </button>
+          <Button
+            variant="ghost"
+            size="md"
+            label={t('閉じる', 'Close')}
+            disabled={busy}
+            onClick={onClose}
+          />
         </div>
       </div>
     </Dialog>

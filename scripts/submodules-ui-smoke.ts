@@ -39,7 +39,7 @@ git(seed, 'push', library, 'HEAD:main');
 const files = new FileService(path.join(base, 'device'));
 await files.init();
 const root = path.join(base, 'サブモジュールのKB');
-await mkdir(root);
+await mkdir(path.join(root, 'taken'), { recursive: true });
 git(root, 'init', '-b', 'main');
 await files.register(root, 'サブモジュールのKB', 'personal');
 await writeFile(path.join(root, 'README.md'), '# Main\n');
@@ -76,7 +76,7 @@ try {
   page.on('pageerror', (error) => errors.push(String(error)));
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   await page.getByRole('checkbox', { name: /サブモジュールのKB/ }).check();
-  await page.getByRole('button', { name: '選択したスペースを開く', exact: true }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
   await page
     .getByRole('radiogroup', { name: 'vault の表示' })
     .getByRole('radio', { name: /^変更/ })
@@ -90,11 +90,23 @@ try {
   await panel.getByLabel('その他の Git 操作').click();
   await page.getByRole('menuitem', { name: 'submodule を追加…' }).click();
   const dialog = page.getByRole('dialog', { name: 'submodule を追加' });
-  await dialog
-    .getByRole('textbox', { name: 'GitHub のリポジトリ URL' })
-    .fill('https://github.com/irori-fixture/library.git');
-  await expect(dialog.getByRole('textbox', { name: 'フォルダ' })).toHaveValue('library');
-  await dialog.getByRole('textbox', { name: 'フォルダ' }).fill('projects/library');
+  const url = dialog.getByRole('textbox', { name: 'GitHub のリポジトリ URL' });
+  const folder = dialog.getByRole('textbox', { name: 'フォルダ' });
+  // What is wrong is told at its field, and goes as soon as the value is right.
+  await url.fill('https://example.invalid/irori-fixture/library.git');
+  await dialog.getByRole('button', { name: '追加', exact: true }).click();
+  await expect(url).toBeFocused();
+  await expect(url).toHaveAccessibleDescription(
+    'GitHub の HTTPS または SSH のリポジトリ URL を入力してください。',
+  );
+  await url.fill('https://github.com/irori-fixture/library.git');
+  await expect(url).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(folder).toHaveValue('library');
+  await folder.fill('taken');
+  await dialog.getByRole('button', { name: '追加', exact: true }).click();
+  await expect(folder).toHaveAccessibleDescription('同じ名前のフォルダがあります。');
+  await folder.fill('projects/library');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
   await dialog.getByRole('button', { name: '追加', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(picker).toBeVisible();

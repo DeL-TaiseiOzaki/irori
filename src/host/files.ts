@@ -1,4 +1,5 @@
-import { promises as fs } from 'node:fs';
+import { promises as fs, type Stats } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import path from 'node:path';
 import { rewriteNoteReferences } from './note-references';
 import { createHash, randomUUID } from 'node:crypto';
@@ -9,6 +10,7 @@ import writeFileAtomic from 'write-file-atomic';
 import type { FSWatcher } from 'chokidar';
 import {
   entryName,
+  ifPresent,
   isMissing,
   issueSummary,
   jsonProblem,
@@ -49,8 +51,18 @@ import {
   isNewEmptyFile,
   isNewRootSchemaFile,
   renameEntry,
+  writeAgain,
   writeNewEntry,
 } from './entries';
+import {
+  changeFields,
+  moveBack,
+  moveNew,
+  replaceFrom,
+  restoreFile,
+  whole,
+  type Undo,
+} from './put-back';
 import { carriedImage } from '../domain/vault-move';
 import { internalLinks } from '../domain/note-links';
 import { brainLook, categoryText, iconImagePath } from '../domain/brains';
@@ -64,6 +76,7 @@ import {
   type NoteRef,
   type TrashedNote,
 } from '../domain/note-operations';
+import { noteDraft, overOthers, unsavedDraft, type NoteDraft } from '../domain/note-drafts';
 import { defaultNoteDirectory, notesDeclarationFile } from '../domain/notes';
 import {
   defaultKnowledgeFolder,
@@ -78,11 +91,14 @@ import {
   storedLayers,
   movedPath,
   noLayer,
+  renamedPath,
+  reversedMove,
   rootKnowledgeFolder,
   type LayerMove,
   type NamedLayer,
 } from '../domain/layers';
 import { frontmatterBlock } from '../domain/bundle';
+import { missingValue } from '../domain/git';
 import { t } from '../domain/i18n';
 import { unavailableText } from '../domain/unavailable-vaults';
 import {
@@ -138,8 +154,6 @@ const noNamedLayer = () =>
     'vault には Knowledge か Contents のどちらかの層が要ります。',
     'A vault needs the Knowledge layer, the Contents layer or both.',
   );
-/** The unsaved text of a document kept on this device, with the hash it was edited from. */
-const draftRecord = z.object({ text: z.string(), baseHash: z.string() });
 /** One vault this device lists: its folder and its id. */
 const spaceBinding = z.object({ root: z.string(), scopeId: z.uuid() });
 /** A vault's `.irori/scope.json` that holds something other than its declaration. */
@@ -163,6 +177,32 @@ function declarationJson(text: string): unknown {
     );
   }
 }
+const declarationText = (raw: Record<string, unknown>) => JSON.stringify(raw, null, 2) + '\n';
+/** Refuses a change of a vault whose file or folder this process may not write to. */
+async function writable(root: string, relative: string) {
+  await fs.access(path.join(root, relative), fs.constants.W_OK).catch((error) => {
+    if (!folderRefused(error)) throw error;
+    const name = relative === '.' ? path.basename(root) : relative;
+    throw Object.assign(error, {
+      message: t(`「${name}」に書き込めません。`, `"${name}" cannot be written to.`),
+    });
+  });
+}
+/** What a save of a vault's settings does to its declaration and its folders. */
+export interface SettingsSteps {
+  update(change: SpaceChange): Promise<unknown>;
+  rename(layer: NamedLayer, name: string): Promise<unknown>;
+}
+/** A folder that is a vault already, or that another vault or its contents take in. */
+class VaultOverlap extends Error {}
+/** A vault's own contents, as declared, take in the folder of another vault. */
+const vaultInContents = () =>
+  new VaultOverlap(
+    t(
+      'このフォルダの Contents の中に別の vault があります。',
+      'Another vault is inside the Contents of this folder.',
+    ),
+  );
 /** Why a listed vault's folder could not be opened. */
 function unavailableProblem(error: unknown): UnavailableVault['problem'] {
   const { code, path: where } = error as NodeJS.ErrnoException;
@@ -171,11 +211,18 @@ function unavailableProblem(error: unknown): UnavailableVault['problem'] {
   if (code === 'EACCES' || code === 'EPERM') return 'access';
   if (error instanceof UnreadableDeclaration) return 'unreadable';
   if (error instanceof IdentityChanged) return 'identity';
-  if (error instanceof Error && /already registered|inside contents/.test(error.message))
-    return 'overlap';
+  if (error instanceof VaultOverlap) return 'overlap';
   return 'other';
 }
 export const hash = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
+/** A document's text as a draft on the version it was read at, over those that wait. */
+const draftOn = (doc: Document, earlier?: NoteDraft): NoteDraft => ({
+  text: doc.text,
+  baseHash: doc.hash,
+  ...(earlier && { earlier }),
+});
+/** Whether a document's text is that of its version; a file that is gone holds none. */
+const ownText = ({ text, hash: version }: Document) => (version ? hash(text) === version : !text);
 /** Where the unsaved text of one document is kept on this device. */
 export const draftFile = (dataDir: string, scopeId: string, rel: string) =>
   path.join(dataDir, `draft-${hash(scopeId + '\0' + rel)}.json`);
@@ -312,6 +359,26 @@ const unwatchedNames = new Set([
 
 /** Files that only keep a folder or its look, which go with a knowledge folder emptied into the root. */
 const placeholders = ['.DS_Store', '.gitkeep'];
+/** A layer folder's rename, checked and not made yet. */
+interface LayerPlan {
+  layer: NamedLayer;
+  previous: string;
+  next: string;
+  /** The vault and its declaration once it is made. */
+  space: Space;
+  raw: Record<string, unknown>;
+  /** What moves, from where to where: the folder, or the entries that are at the vault's root. */
+  moves: [string, string][];
+  /** Those entries, by their names at the root (ADR 035). */
+  entries?: string[];
+  /** The knowledge files that move, by their previous paths. */
+  files: string[];
+  /** The root's entries go into a folder made for them, or leave one that goes. */
+  made?: boolean;
+  emptied?: boolean;
+}
+/** A layer folder's rename, made. */
+type MovedLayer = Pick<LayerPlan, 'space' | 'previous' | 'files' | 'entries'>;
 
 /**
  * The vault's own `.git` entries that a commit, a checkout or a staging made
@@ -569,12 +636,17 @@ export class FileService {
     };
     for (const s of this.spaces) {
       if (s.root === candidate.root || s.scopeId === candidate.scopeId)
-        throw Error('This space or identity is already registered');
-      if (
-        (await contentsOf(s)).some((c) => within(c, candidate.root)) ||
-        (await contentsOf(candidate)).some((c) => within(c, s.root))
-      )
-        throw Error('A space cannot be registered inside contents (including aliases)');
+        throw new VaultOverlap(
+          t('この vault はすでに登録されています。', 'This vault is already registered.'),
+        );
+      if ((await contentsOf(s)).some((c) => within(c, candidate.root)))
+        throw new VaultOverlap(
+          t(
+            '別の vault の Contents の中にあるフォルダは vault にできません。',
+            "A folder inside another vault's Contents cannot be a vault.",
+          ),
+        );
+      if ((await contentsOf(candidate)).some((c) => within(c, s.root))) throw vaultInContents();
     }
   }
   /**
@@ -591,7 +663,7 @@ export class FileService {
     return this.queue.run(async () => {
       if (layers && !layers.length) throw Error(noNamedLayer());
       root = await fs.realpath(root);
-      if (!(await fs.stat(root)).isDirectory()) throw Error('Choose a KB directory');
+      if (!(await fs.stat(root)).isDirectory()) throw Error(missingValue('folder'));
       let s: Space;
       let fresh = false;
       try {
@@ -671,70 +743,114 @@ export class FileService {
    * every other field of the file as written — another tool's or a later
    * version's included. The write replaces the file atomically.
    */
-  async update(id: string, change: SpaceChange): Promise<Space> {
+  async update(id: string, change: SpaceChange, done: Undo[] = []): Promise<Space> {
     return this.queue.run(async () => {
       const s = this.get(id);
-      const meta = await this.metadata(s.root);
-      const raw = declarationJson(await fs.readFile(meta, 'utf8')) as Record<string, unknown>;
-      if (raw.scopeId !== s.scopeId) throw Error('Scope identity changed');
-      if (change.name !== undefined) raw.name = change.name.trim();
-      for (const key of ['category', 'appearance'] as const) {
-        if (change[key] === null) delete raw[key];
-        else if (change[key] !== undefined) raw[key] = change[key];
-      }
-      if (change.labels !== undefined) {
-        const labels: Record<string, string> =
-          change.labels === null ? {} : { ...(raw.labels as Record<string, string>) };
-        for (const [layer, label] of Object.entries(change.labels ?? {})) {
-          if (label?.trim()) labels[layer] = label.trim();
-          else if (label !== undefined) delete labels[layer];
-        }
-        if (Object.keys(labels).length) raw.labels = labels;
-        else delete raw.labels;
-      }
-      if (change.layers !== undefined) {
-        if (change.layers && !change.layers.length) throw Error(noNamedLayer());
-        const layers = declaredLayers(change.layers);
-        // Connected folders are disconnected first: a vault without Contents shows none (ADR 070).
-        if (
-          hasLayer(s, 'contents') &&
-          !hasLayer({ layers }, 'contents') &&
-          (await this.cloud?.localDeclarations?.(id))?.length
-        )
-          throw Error(
-            t(
-              `${layerLabel(s, 'contents')} 層を外す前に、接続しているフォルダとリポジトリの接続を解除してください。`,
-              `Disconnect the connected folders and repositories before leaving out the ${layerLabel(s, 'contents')} layer.`,
-            ),
-          );
-        if (layers) raw.layers = layers;
-        else delete raw.layers;
-      }
-      if (change.rootLayer !== undefined) {
-        if (change.rootLayer) raw.rootLayer = change.rootLayer;
-        else delete raw.rootLayer;
-      }
-      // The vault's own files are Contents beside a Knowledge folder, never in place of one (ADR 071).
-      if (
-        raw.rootLayer === 'contents' &&
-        raw.knowledge === rootKnowledgeFolder &&
-        (change.rootLayer || change.layers !== undefined) &&
-        hasLayer(raw as { layers?: NamedLayer[] }, 'Knowledge_Base') &&
-        hasLayer(raw as { layers?: NamedLayer[] }, 'contents')
-      )
-        throw Error(rootTaken(s));
-      const next: Space = { ...declaration.parse(raw), root: s.root };
-      // A file of the KB keeps its own mode; only device records are made private.
-      await writeFileAtomic(meta, JSON.stringify(raw, null, 2) + '\n');
-      this.spaces = this.spaces.map((item) => (item.scopeId === id ? next : item));
-      this.registrationsChanged();
+      const { text, raw } = await this.readDeclaration(s);
+      const wrote = declarationText((await this.changed(s, raw, change)).raw);
+      done.push({
+        name: '.irori/scope.json',
+        back: () => this.declare(s, wrote, text).then(() => true),
+      });
+      const next = await this.declare(s, text, wrote);
       // Only the icon the declaration names stays beside it.
       const icon = next.appearance?.icon?.kind === 'image' ? next.appearance.icon.path : '';
-      for (const name of await fs.readdir(path.dirname(meta)))
-        if (iconImagePath.test(`.irori/${name}`) && `.irori/${name}` !== icon)
-          await fs.rm(path.join(path.dirname(meta), name), { force: true });
+      for (const name of await fs.readdir(path.join(s.root, '.irori')))
+        if (iconImagePath.test(`.irori/${name}`) && `.irori/${name}` !== icon) {
+          const filename = path.join(s.root, '.irori', name);
+          const was = await ifPresent(fs.readFile(filename));
+          done.push({ name: `.irori/${name}`, back: () => restoreFile(filename, was, undefined) });
+          await fs.rm(filename, { force: true });
+        }
       return next;
     });
+  }
+  /** A vault's declaration as its file holds it, with the fields irori does not know. */
+  private async readDeclaration(s: Space) {
+    const text = await fs.readFile(await this.metadata(s.root), 'utf8');
+    const raw = declarationJson(text) as Record<string, unknown>;
+    if (raw.scopeId !== s.scopeId) throw Error('Scope identity changed');
+    return { text, raw };
+  }
+  /** Writes what differs between two texts of a vault's declaration, and takes it in. */
+  private async declare(s: Space, from: string, to: string): Promise<Space> {
+    const text = await changeFields(await this.metadata(s.root), from, to);
+    const next: Space = { ...declaration.parse(parseJsonText(text)), root: s.root };
+    this.spaces = this.spaces.map((item) => (item.scopeId === s.scopeId ? next : item));
+    this.registrationsChanged();
+    return next;
+  }
+  /** A vault and its declaration with a change made to them, or why it cannot be. */
+  private async changed(s: Space, before: Record<string, unknown>, change: SpaceChange) {
+    const raw = { ...before };
+    if (change.name !== undefined) raw.name = change.name.trim();
+    for (const key of ['category', 'appearance'] as const) {
+      if (change[key] === null) delete raw[key];
+      else if (change[key] !== undefined) raw[key] = change[key];
+    }
+    if (change.labels !== undefined) {
+      const labels: Record<string, string> =
+        change.labels === null ? {} : { ...(raw.labels as Record<string, string>) };
+      for (const [layer, label] of Object.entries(change.labels ?? {})) {
+        if (label?.trim()) labels[layer] = label.trim();
+        else if (label !== undefined) delete labels[layer];
+      }
+      if (Object.keys(labels).length) raw.labels = labels;
+      else delete raw.labels;
+    }
+    if (change.layers !== undefined) {
+      if (change.layers && !change.layers.length) throw Error(noNamedLayer());
+      const layers = declaredLayers(change.layers);
+      // Connected folders are disconnected first: a vault without Contents shows none (ADR 070).
+      if (
+        hasLayer(s, 'contents') &&
+        !hasLayer({ layers }, 'contents') &&
+        (await this.cloud?.localDeclarations?.(s.scopeId))?.length
+      )
+        throw Error(
+          t(
+            `${layerLabel(s, 'contents')} 層を外す前に、接続しているフォルダとリポジトリの接続を解除してください。`,
+            `Disconnect the connected folders and repositories before leaving out the ${layerLabel(s, 'contents')} layer.`,
+          ),
+        );
+      if (layers) raw.layers = layers;
+      else delete raw.layers;
+    }
+    if (change.rootLayer !== undefined) {
+      if (change.rootLayer) raw.rootLayer = change.rootLayer;
+      else delete raw.rootLayer;
+    }
+    // The vault's own files are Contents beside a Knowledge folder, never in place of one (ADR 071).
+    if (
+      raw.rootLayer === 'contents' &&
+      raw.knowledge === rootKnowledgeFolder &&
+      (change.rootLayer || change.layers !== undefined) &&
+      hasLayer(raw as { layers?: NamedLayer[] }, 'Knowledge_Base') &&
+      hasLayer(raw as { layers?: NamedLayer[] }, 'contents')
+    )
+      throw Error(rootTaken(s));
+    const space: Space = { ...declaration.parse(raw), root: s.root };
+    return { raw, space };
+  }
+  /**
+   * Tries a save of a vault's settings on the declaration and the folders as they are, each
+   * step after the one before it, so that what can be known is refused before anything is
+   * written or moved.
+   */
+  async trial(id: string): Promise<SettingsSteps> {
+    let space = this.get(id);
+    let { raw } = await this.readDeclaration(space);
+    let before: LayerPlan | undefined;
+    await writable(space.root, '.irori');
+    return {
+      update: async (change) => void ({ space, raw } = await this.changed(space, raw, change)),
+      rename: async (layer, name) =>
+        void ({ space, raw } = before = await this.planLayer(space, raw, layer, name, before)),
+    };
+  }
+  /** Changes to a vault that are made whole or not at all: refused part way, each goes back. */
+  whole<T>(work: (done: Undo[]) => Promise<T>) {
+    return whole(work, (back) => this.queue.run(back));
   }
   /**
    * Why a `.irori/scope.json` that a pull brings may not replace this vault's,
@@ -768,7 +884,7 @@ export class FileService {
     const others = this.spaces.filter((other) => other.scopeId !== id);
     const contents = await this.contentsPaths(next);
     if (others.some((other) => contents.some((c) => within(c, other.root))))
-      return 'The incoming declaration puts another vault in contents';
+      return vaultInContents().message;
   }
   /**
    * Reads this vault's `.irori/scope.json` again after a pull changed it, so
@@ -782,7 +898,7 @@ export class FileService {
       const others = this.spaces.filter((other) => other.scopeId !== id);
       const contents = await this.contentsPaths(next);
       if (others.some((other) => contents.some((c) => within(c, other.root))))
-        throw Error('A space cannot be registered inside contents (including aliases)');
+        throw vaultInContents();
       // Remove our links while their old roots are still declared. Folders renamed
       // on another device stay disconnected until this device reconnects (ADR 024).
       const removed = s.contents.filter((root) => !next.contents.includes(root));
@@ -793,12 +909,16 @@ export class FileService {
     });
   }
   /** Keeps an image as the brain's icon in `.irori/`; the declaration names it on save. */
-  async saveIcon(id: string, bytes: Uint8Array, type: string) {
+  async saveIcon(id: string, bytes: Uint8Array, type: string, done: Undo[] = []) {
     return this.queue.run(async () => {
       const s = this.get(id);
       const directory = path.dirname(await this.metadata(s.root));
       const relative = `.irori/icon-${hash(Buffer.from(bytes)).slice(0, 12)}.${type}`;
-      await writeFileAtomic(path.join(directory, path.basename(relative)), Buffer.from(bytes));
+      const filename = path.join(directory, path.basename(relative));
+      const was = await ifPresent(fs.readFile(filename));
+      const wrote = Buffer.from(bytes);
+      done.push({ name: relative, back: () => restoreFile(filename, was, wrote) });
+      await writeFileAtomic(filename, wrote);
       return relative;
     });
   }
@@ -807,234 +927,273 @@ export class FileService {
    * to the new name, which must be free; one not there yet changes only in the
    * declaration, so a KB can name a folder it already has. The connection records
    * that name the contents folder follow it, and so do the kept drafts of the
-   * knowledge files. Returns the knowledge files that moved, by their previous
-   * paths; links, comments and device records are the caller's to carry.
+   * files in the folder. Returns the knowledge files that moved, by their previous
+   * paths; links, comments and device records are the caller's to carry. Refused part
+   * way it takes itself back; `done` hears how, for a caller refused after it.
    */
   async renameLayerFolder(
     id: string,
     layer: NamedLayer,
     name: string,
-  ): Promise<{ space: Space; previous: string; files: string[]; entries?: string[] }> {
-    return this.queue.run(async () => {
-      const atRoot = layer === 'Knowledge_Base' && (name === rootKnowledgeFolder || name === '');
-      const problem = atRoot ? undefined : layerFolderProblem(name);
-      if (problem) throw Error(problem);
-      const s = this.get(id);
-      // A layer the vault left out keeps the folder it declared until it is back (ADR 070).
-      if (!hasLayer(s, layer)) throw noLayer(s, layer);
-      const previous = layer === 'contents' ? s.contents[0] : knowledgeFolder(s);
-      if (atRoot && s.rootLayer === 'contents' && hasLayer(s, 'contents'))
-        throw Error(
-          t(
-            `vault 直下のファイルが ${layerLabel(s, 'contents')} のあいだは、vault のルートを ${layerLabel(s, 'Knowledge_Base')} のフォルダにできません。`,
-            `The vault's root cannot be the ${layerLabel(s, 'Knowledge_Base')} folder while the vault's own files are ${layerLabel(s, 'contents')}.`,
-          ),
-        );
-      if (layer === 'Knowledge_Base' && (atRoot || !previous))
-        return this.moveKnowledgeRoot(s, previous, atRoot ? '' : name);
-      // A contents folder declared inside another folder keeps its place.
-      const parent = layer === 'contents' ? path.posix.dirname(previous) : '.';
-      const next = parent === '.' ? name : `${parent}/${name}`;
-      if (next === previous) return { space: s, previous, files: [] as string[] };
-      const overlaps = (a: string, b: string) =>
-        a === b || a.startsWith(b + '/') || b.startsWith(a + '/');
-      const others =
-        layer === 'contents' ? [knowledgeFolder(s), ...s.contents.slice(1)] : s.contents;
-      if (
-        others.some((other) => overlaps(other, next)) ||
-        owner(this.spaces, path.join(s.root, next))?.scopeId !== id
-      )
-        throw Error(
-          t(
-            'その名前は別の層か別の vault のフォルダです。',
-            "That name is another layer's or another vault's folder.",
-          ),
-        );
-      const from = path.join(s.root, previous);
-      const to = path.join(s.root, next);
-      const stat = (filename: string) =>
-        fs.lstat(filename).catch((error) => {
-          if (!isMissing(error)) throw error;
-        });
-      const [before, after] = [await stat(from), await stat(to)];
-      // On a case-insensitive volume a change of case finds the folder itself.
-      const sameEntry = !!before && !!after && before.ino === after.ino && before.dev === after.dev;
-      const notFolder = Error(
+    done?: Undo[],
+  ): Promise<MovedLayer> {
+    return this.queue.run(() =>
+      whole(async (own) => {
+        const s = this.get(id);
+        const { text, raw } = await this.readDeclaration(s);
+        const plan = await this.planLayer(s, raw, layer, name);
+        const { previous, files, entries } = plan;
+        if (plan.next !== previous) await this.moveLayer(s, text, plan, own);
+        done?.push(...own);
+        return { space: this.get(id), previous, files, ...(entries && { entries }) };
+      }),
+    );
+  }
+  /**
+   * Checks a layer folder's rename, and says what it moves. The vault's root may be the
+   * knowledge folder (ADR 035). To the root, the knowledge folder's children move up beside
+   * Schema and contents, and the emptied folder goes; refused when one of them would land on
+   * a name the root already has, or on one that is Schema or contents there. From the root,
+   * every top-level knowledge entry moves into the named folder, unless that folder exists,
+   * which is then taken as it is. `before` is a rename that will have been made by then.
+   */
+  private async planLayer(
+    s: Space,
+    before: Record<string, unknown>,
+    layer: NamedLayer,
+    name: string,
+    earlier?: LayerPlan,
+  ): Promise<LayerPlan> {
+    const atRoot = layer === 'Knowledge_Base' && (name === rootKnowledgeFolder || name === '');
+    const problem = atRoot ? undefined : layerFolderProblem(name);
+    if (problem) throw Error(problem);
+    // A layer the vault left out keeps the folder it declared until it is back (ADR 070).
+    if (!hasLayer(s, layer)) throw noLayer(s, layer);
+    const previous = layer === 'contents' ? s.contents[0] : knowledgeFolder(s);
+    if (atRoot && s.rootLayer === 'contents' && hasLayer(s, 'contents'))
+      throw Error(
+        t(
+          `vault 直下のファイルが ${layerLabel(s, 'contents')} のあいだは、vault のルートを ${layerLabel(s, 'Knowledge_Base')} のフォルダにできません。`,
+          `The vault's root cannot be the ${layerLabel(s, 'Knowledge_Base')} folder while the vault's own files are ${layerLabel(s, 'contents')}.`,
+        ),
+      );
+    // A contents folder declared inside another folder keeps its place.
+    const parent = layer === 'contents' ? path.posix.dirname(previous) : '.';
+    const next = atRoot ? '' : path.posix.join(parent, name);
+    const entries = previous && next ? undefined : ([] as string[]);
+    const plan = { layer, previous, next, files: [] as string[], ...(entries && { entries }) };
+    if (next === previous) return { ...plan, space: s, raw: before, moves: [] };
+    const raw = { ...before };
+    if (layer === 'contents') raw.contents = [next, ...s.contents.slice(1)];
+    else if (next === defaultKnowledgeFolder) delete raw.knowledge;
+    else raw.knowledge = next || rootKnowledgeFolder;
+    const space: Space = { ...declaration.parse(raw), root: s.root };
+    const at = (relative: string) => path.join(s.root, relative);
+    const own = (relative: string) => owner(this.spaces, at(relative))?.scopeId === s.scopeId;
+    const overlaps = (a: string, b: string) =>
+      a === b || a.startsWith(b + '/') || b.startsWith(a + '/');
+    const others = layer === 'contents' ? [knowledgeFolder(s), ...s.contents.slice(1)] : s.contents;
+    if (next && (others.some((other) => overlaps(other, next)) || !own(next)))
+      throw Error(
+        t(
+          'その名前は別の層か別の vault のフォルダです。',
+          "That name is another layer's or another vault's folder.",
+        ),
+      );
+    const onDisk = (relative: string) => ifPresent(fs.lstat(at(relative)));
+    // On a case-insensitive volume a change of case finds the folder itself.
+    const same = (a?: Stats, b?: Stats) => !!a && !!b && a.ino === b.ino && a.dev === b.dev;
+    const gone = (earlier?.moves ?? []).map(([from]) => from);
+    if (earlier?.emptied) gone.push(earlier.previous);
+    const stat = async (relative: string) => {
+      const come = earlier?.moves.find(([, to]) => to === relative);
+      if (come) return onDisk(come[0]);
+      const there = await onDisk(relative);
+      if (there) for (const from of gone) if (same(there, await onDisk(from))) return undefined;
+      return there;
+    };
+    const from = previous ? await stat(previous) : undefined;
+    const to = next ? await stat(next) : undefined;
+    const folder = from ?? to;
+    if (folder && !folder.isDirectory())
+      throw Error(
         t(
           'フォルダの alias / シンボリックリンクは名前を変えられません。',
           'Folder aliases and symbolic links cannot be renamed.',
         ),
       );
-      if (before && (before.isSymbolicLink() || !before.isDirectory())) throw notFolder;
-      if (!before && after && (after.isSymbolicLink() || !after.isDirectory())) throw notFolder;
-      if (before && after && !sameEntry) throw nameConflict();
-      const moved = before && layer === 'Knowledge_Base' ? await this.walk(from, previous) : [];
-      const meta = await this.metadata(s.root);
-      const original = await fs.readFile(meta, 'utf8');
-      const raw = JSON.parse(original) as Record<string, unknown>;
-      if (raw.scopeId !== s.scopeId) throw Error('Scope identity changed');
-      if (layer === 'contents') raw.contents = [next, ...s.contents.slice(1)];
-      else if (next === defaultKnowledgeFolder) delete raw.knowledge;
-      else raw.knowledge = next;
-      const space: Space = { ...declaration.parse(raw), root: s.root };
-      const records =
-        layer === 'contents' ? await this.contentsRecords(path.dirname(meta), previous, next) : [];
-      if (before) await fs.rename(from, to);
-      try {
-        await writeFileAtomic(meta, JSON.stringify(raw, null, 2) + '\n');
-        for (const record of records) await writeFileAtomic(record.filename, record.next);
-      } catch (error) {
-        // The folder and its declaration change together or not at all.
-        await writeFileAtomic(meta, original).catch(() => {});
-        for (const record of records)
-          await writeFileAtomic(record.filename, record.original).catch(() => {});
-        if (before) await fs.rename(to, from).catch(() => {});
-        throw error;
+    if (from && to && !same(from, to)) throw nameConflict();
+    const [made, emptied] = [!previous && !to, !next && !!from];
+    const moves: [string, string][] = [];
+    if (from && next) moves.push([previous, next]);
+    else if (from) {
+      const refused: string[] = [];
+      for (const entry of await fs.readdir(at(previous))) {
+        if (placeholders.includes(entry)) continue;
+        if (
+          classify(space, entry) !== 'Knowledge_Base' ||
+          (await stat(entry)) ||
+          !own(`${previous}/${entry}`)
+        )
+          refused.push(entry);
+        else moves.push([`${previous}/${entry}`, entry]);
       }
-      this.spaces = this.spaces.map((item) => (item.scopeId === id ? space : item));
-      this.registrationsChanged();
-      if (layer === 'contents') await this.ignoreContents(s.root, previous, next);
-      for (const file of moved) {
-        const target = movedPath({ from: previous, to: next }, file)!;
-        await fs
-          .rename(draftFile(this.dataDir, id, file), draftFile(this.dataDir, id, target))
-          .catch(() => {});
-      }
-      return { space, previous, files: moved };
-    });
-  }
-  /**
-   * Makes the vault's root its knowledge folder, or a named folder again (ADR
-   * 035). To the root, the knowledge folder's children move up beside Schema
-   * and contents, and the emptied folder goes; refused when one of them would
-   * land on a name the root already has, or on one that is Schema or contents
-   * there. From the root, every top-level knowledge entry moves into the named
-   * folder, unless that folder exists, which is then taken as it is. The moves
-   * and the declaration change together or not at all; links and other records
-   * are the caller's to carry, by the entries returned.
-   */
-  private async moveKnowledgeRoot(s: Space, previous: string, next: string) {
-    if (next === previous) return { space: s, previous, files: [] as string[], entries: [] };
-    const id = s.scopeId;
-    const meta = await this.metadata(s.root);
-    const original = await fs.readFile(meta, 'utf8');
-    const raw = JSON.parse(original) as Record<string, unknown>;
-    if (raw.scopeId !== s.scopeId) throw Error('Scope identity changed');
-    if (next === defaultKnowledgeFolder) delete raw.knowledge;
-    else raw.knowledge = next || rootKnowledgeFolder;
-    const space: Space = { ...declaration.parse(raw), root: s.root };
-    const stat = (relative: string) =>
-      fs.lstat(path.join(s.root, relative)).catch((error) => {
-        if (!isMissing(error)) throw error;
-      });
-    const notFolder = Error(
-      t(
-        'フォルダの alias / シンボリックリンクは名前を変えられません。',
-        'Folder aliases and symbolic links cannot be renamed.',
-      ),
-    );
-    const ownEntry = (relative: string) =>
-      owner(this.spaces, path.join(s.root, relative))?.scopeId === id;
-    // Each top-level entry that moves, by its name at the root, and where it goes.
-    const entries: string[] = [];
-    const refused: string[] = [];
-    let created = false;
-    let emptied: string | undefined;
-    if (!next) {
-      const folder = await stat(previous);
-      if (folder && (folder.isSymbolicLink() || !folder.isDirectory())) throw notFolder;
-      if (folder) {
-        for (const entry of await fs.readdir(path.join(s.root, previous))) {
-          if (placeholders.includes(entry)) continue;
-          if (
-            classify(space, entry) !== 'Knowledge_Base' ||
-            (await stat(entry)) ||
-            !ownEntry(`${previous}/${entry}`)
-          )
-            refused.push(entry);
-          else entries.push(entry);
-        }
-        emptied = previous;
-      }
-    } else {
-      const overlaps = (a: string, b: string) =>
-        a === b || a.startsWith(b + '/') || b.startsWith(a + '/');
-      if (s.contents.some((other) => overlaps(other, next)) || !ownEntry(next))
+      if (refused.length)
         throw Error(
           t(
-            'その名前は別の層か別の vault のフォルダです。',
-            "That name is another layer's or another vault's folder.",
+            `vault のルートに同じ名前があるか、Schema か contents になる名前のため移せません: ${refused.join(', ')}`,
+            `These cannot move to the vault's root, which has the same name or keeps it for Schema or contents: ${refused.join(', ')}`,
           ),
         );
-      const folder = await stat(next);
-      if (folder && (folder.isSymbolicLink() || !folder.isDirectory())) throw notFolder;
-      if (!folder) {
-        for (const entry of await fs.readdir(s.root))
-          if (
-            classify(s, entry) === 'Knowledge_Base' &&
-            entry !== 'node_modules' &&
-            // A folder holding a contents folder stays, and so does another vault.
-            !s.contents.some((root) => root.startsWith(`${entry}/`)) &&
-            ownEntry(entry)
-          )
-            entries.push(entry);
-        created = true;
-      }
-    }
-    if (refused.length)
-      throw Error(
-        t(
-          `vault のルートに同じ名前があるか、Schema か contents になる名前のため移せません: ${refused.join(', ')}`,
-          `These cannot move to the vault's root, which has the same name or keeps it for Schema or contents: ${refused.join(', ')}`,
-        ),
-      );
-    const move: LayerMove = { from: previous, to: next, entries };
-    const from = (entry: string) => (next ? entry : `${previous}/${entry}`);
-    const to = (entry: string) => (next ? `${next}/${entry}` : entry);
-    const moved: string[] = [];
-    for (const entry of entries) {
-      const at = await stat(from(entry));
-      if (at?.isDirectory())
-        moved.push(...(await this.walk(path.join(s.root, from(entry)), from(entry))));
-      else if (at?.isFile()) moved.push(from(entry));
-    }
-    const done: string[] = [];
-    const undo = async () => {
-      if (emptied) await fs.mkdir(path.join(s.root, emptied), { recursive: true }).catch(() => {});
-      for (const entry of done.reverse())
-        await fs
-          .rename(path.join(s.root, to(entry)), path.join(s.root, from(entry)))
-          .catch(() => {});
-      if (created) await fs.rmdir(path.join(s.root, next)).catch(() => {});
-    };
-    try {
-      if (created) await fs.mkdir(path.join(s.root, next));
-      for (const entry of entries) {
-        await fs.rename(path.join(s.root, from(entry)), path.join(s.root, to(entry)));
-        done.push(entry);
-      }
-      if (emptied) {
-        for (const placeholder of placeholders)
-          await fs.rm(path.join(s.root, emptied, placeholder), { force: true });
-        await fs.rmdir(path.join(s.root, emptied));
-      }
-      await writeFileAtomic(meta, JSON.stringify(raw, null, 2) + '\n');
-    } catch (error) {
-      // The entries and the declaration change together or not at all.
-      await writeFileAtomic(meta, original).catch(() => {});
-      await undo();
-      throw error;
-    }
-    this.spaces = this.spaces.map((item) => (item.scopeId === id ? space : item));
-    this.registrationsChanged();
-    for (const file of moved)
-      await fs
-        .rename(
-          draftFile(this.dataDir, id, file),
-          draftFile(this.dataDir, id, movedPath(move, file)!),
+    } else if (made) {
+      for (const entry of await fs.readdir(s.root))
+        if (
+          classify(s, entry) === 'Knowledge_Base' &&
+          entry !== 'node_modules' &&
+          // A folder holding a contents folder stays, and so does another vault.
+          !s.contents.some((root) => root.startsWith(`${entry}/`)) &&
+          own(entry)
         )
-        .catch(() => {});
-    return { space, previous, files: moved, entries };
+          moves.push([entry, `${next}/${entry}`]);
+    }
+    entries?.push(...moves.map(([from, to]) => (next ? from : to)));
+    // What the rename writes and what it moves can be written, as far as can be seen now.
+    await writable(s.root, '.irori');
+    for (const [from, to] of moves) {
+      const info = await onDisk(from);
+      const parent = path.posix.dirname(from);
+      await writable(s.root, parent);
+      // A folder that changes its parent is written to itself.
+      if (parent !== path.posix.dirname(to) && info?.isDirectory()) await writable(s.root, from);
+      if (layer === 'contents') continue;
+      if (info?.isDirectory()) plan.files.push(...(await this.walk(at(from), from)));
+      else if (info?.isFile()) plan.files.push(from);
+    }
+    if (moves.length || made || emptied) await writable(s.root, '.');
+    if (layer === 'contents') {
+      await this.contentsRecords(at('.irori'), previous, next);
+      if (await this.ignoring(s.root, previous, next)) await writable(s.root, '.gitignore');
+    }
+    return { ...plan, space, raw, moves, made, emptied };
+  }
+  /**
+   * Makes a layer folder's rename. The entries and the declaration change together or not at
+   * all: `done` takes the way back, which moves everything the folder holds by then.
+   */
+  private async moveLayer(s: Space, text: string, plan: LayerPlan, done: Undo[]) {
+    const { layer, previous, next, moves } = plan;
+    const id = s.scopeId;
+    const at = (relative: string) => path.join(s.root, relative);
+    const relative = (filename: string) =>
+      path.relative(s.root, filename).split(path.sep).join('/');
+    const move: LayerMove = { from: previous, to: next, entries: plan.entries };
+    const wrote = declarationText(plan.raw);
+    // Drafts of files that are gone, under a name the folder takes, are not its own.
+    const stood = new Set(
+      (await this.draftedFiles(id)).filter((file) => movedPath(reversedMove(move), file)),
+    );
+    const moved: [string, string][] = [];
+    let declared = false;
+    const cleared = new Map<string, Buffer>();
+    const records =
+      layer === 'contents' ? await this.contentsRecords(at('.irori'), previous, next) : [];
+    let ignored: Awaited<ReturnType<FileService['ignoring']>>;
+    type Attempt = (name: string, work: () => Promise<unknown>) => Promise<unknown>;
+    const draftOf = (place: string) => t(`${place} の下書き`, `the unsaved draft of ${place}`);
+    // What names the folder goes with it: refused at the first that cannot, or each by itself.
+    const follow = async (attempt: Attempt = (_, work) => work()) => {
+      if (layer === 'contents')
+        await attempt('.irori', () => this.moveRecords(s.root, previous, next));
+      for (const file of layer === 'contents' ? await this.draftedFiles(id) : plan.files) {
+        const to = movedPath(move, file);
+        if (!to) continue;
+        await attempt(draftOf(to), async () => {
+          if (await this.moveDraft(id, file, to)) stood.delete(to);
+        });
+      }
+    };
+    const back = async () => {
+      const beside: [string, string][] = [];
+      const left: string[] = [];
+      const attempt: Attempt = async (name, work) => {
+        const done = await work().catch(() => false);
+        if (done === false) left.push(name);
+        return done !== false;
+      };
+      // The declaration goes first: where it cannot be written, the folder keeps its name too.
+      let returned = await this.declare(s, wrote, text).then(
+        () => true,
+        () => !declared,
+      );
+      if (!returned) left.push(next || previous);
+      else if (moved.length) {
+        returned = false;
+        for (const [from, to] of [...moved].reverse())
+          if (
+            await attempt(to, async () => {
+              if (plan.emptied) await fs.mkdir(at(previous), { recursive: true });
+              await moveBack(
+                at(to),
+                at(from),
+                (place, name) => beside.push([relative(place), relative(name)]),
+                (stays) => left.push(relative(stays)),
+              );
+            })
+          )
+            returned = true;
+      }
+      if (!returned) {
+        // What the rename wrote stays with the folder that stays.
+        if (plan.emptied) await fs.rmdir(at(previous)).catch(() => {});
+        await this.declare(s, text, wrote).catch(() => {});
+        await attempt(next || previous, () => follow(attempt));
+        return left;
+      }
+      if (plan.made) await fs.rmdir(at(next)).catch(() => {});
+      if (plan.emptied) await fs.mkdir(at(previous), { recursive: true }).catch(() => {});
+      for (const [filename, bytes] of cleared)
+        await restoreFile(filename, bytes, undefined).catch(() => {});
+      if (layer === 'contents')
+        await attempt('.irori', () => this.moveRecords(s.root, next, previous, records));
+      const stays = [...left];
+      for (const file of layer === 'contents'
+        ? await this.draftedFiles(id)
+        : plan.files.map((file) => movedPath(move, file)!)) {
+        if (stood.has(file) || stays.some((entry) => renamedPath(file, entry, entry))) continue;
+        const from = movedPath(reversedMove(move), file);
+        const place = beside.reduce(
+          (to, [taken, free]) => to && (renamedPath(to, taken, free) ?? to),
+          from,
+        );
+        if (!place) continue;
+        await attempt(draftOf(place), async () => void (await this.moveDraft(id, file, place)));
+      }
+      const line = ignored;
+      if (line) await attempt('.gitignore', () => restoreFile(line.filename, line.was, line.wrote));
+      return [...left, ...beside.map(([, name]) => name)];
+    };
+    done.push({ name: next || path.basename(s.root), back });
+    if (plan.made) await fs.mkdir(at(next));
+    for (const [from, to] of moves) {
+      await moveNew(at(from), at(to));
+      moved.push([from, to]);
+    }
+    if (plan.emptied) {
+      for (const placeholder of placeholders) {
+        const filename = at(`${previous}/${placeholder}`);
+        const bytes = await ifPresent(fs.readFile(filename));
+        if (bytes) cleared.set(filename, bytes);
+        await fs.rm(filename, { force: true });
+      }
+      await fs.rmdir(at(previous));
+    }
+    await this.declare(s, text, wrote);
+    declared = true;
+    await follow();
+    if (layer === 'contents') {
+      ignored = await this.ignoring(s.root, previous, next);
+      if (ignored) await fs.appendFile(ignored.filename, ignored.line);
+    }
   }
   /**
    * Declares a folder the vault already has as contents beside its contents
@@ -1091,7 +1250,7 @@ export class FileService {
           (other) => other.scopeId !== id && contents.some((c) => within(c, other.root)),
         )
       )
-        throw Error('A space cannot be registered inside contents (including aliases)');
+        throw vaultInContents();
       await writeFileAtomic(meta, JSON.stringify(raw, null, 2) + '\n');
       this.spaces = this.spaces.map((item) => (item.scopeId === id ? space : item));
       this.registrationsChanged();
@@ -1142,19 +1301,35 @@ export class FileService {
     }
     return out;
   }
+  /** Rewrites those records; one that is as it `was` again is written as it was. */
+  private async moveRecords(
+    root: string,
+    previous: string,
+    next: string,
+    was: Awaited<ReturnType<FileService['contentsRecords']>> = [],
+  ) {
+    for (const record of await this.contentsRecords(path.join(root, '.irori'), previous, next)) {
+      const kept = was.find(({ filename }) => filename === record.filename)?.original;
+      const text = kept && isDeepStrictEqual(JSON.parse(kept), JSON.parse(record.next));
+      await replaceFrom(record.filename, record.original, text ? kept : record.next);
+    }
+  }
   /**
-   * Ignores the renamed contents folder as the previous name was. The previous
-   * line stays: another device keeps its own folder of links under that name
-   * until it follows, and those links must not reach the KB's history.
+   * The line that ignores the renamed contents folder as the previous name was, or
+   * undefined when `.gitignore` needs none. The previous line stays: another device keeps
+   * its own folder of links under that name until it follows, and those links must not
+   * reach the KB's history.
    */
-  private async ignoreContents(root: string, previous: string, next: string) {
-    const ignore = path.join(root, '.gitignore');
-    const stat = await fs.lstat(ignore).catch(() => undefined);
+  private async ignoring(root: string, previous: string, next: string) {
+    const filename = path.join(root, '.gitignore');
+    const stat = await fs.lstat(filename).catch(() => undefined);
     if (!stat?.isFile()) return;
-    const before = await fs.readFile(ignore, 'utf8');
+    const was = await fs.readFile(filename);
+    const before = was.toString('utf8');
     const lines = before.split(/\r?\n/);
     if (!lines.includes(`/${previous}/`) || lines.includes(`/${next}/`)) return;
-    await fs.appendFile(ignore, `${before && !before.endsWith('\n') ? '\n' : ''}/${next}/\n`);
+    const line = `${before && !before.endsWith('\n') ? '\n' : ''}/${next}/\n`;
+    return { filename, line, was, wrote: Buffer.concat([was, Buffer.from(line)]) };
   }
   /** The KB's own `.irori/scope.json`, refusing a link that leads out of it. */
   private async metadata(root: string) {
@@ -1280,18 +1455,19 @@ export class FileService {
     if (draft) doc.draft = draft;
     return doc;
   }
-  private readDraft(doc: Pick<Document, 'scopeId' | 'path'>) {
+  /** What this device keeps of a document beside its file. */
+  readDraft(doc: Pick<Document, 'scopeId' | 'path'>): Promise<NoteDraft | undefined> {
     const rel = doc.path;
     return readRecord(
       this.draftPath(doc),
       undefined,
       (value) => {
-        const parsed = draftRecord.safeParse(value);
+        const parsed = noteDraft.safeParse(value);
         return parsed.success ? { value: parsed.data } : undefined;
       },
       {
-        // The text of a note of up to 2 MiB, with JSON's escapes.
-        limit: 16 * 1024 * 1024,
+        // Texts of up to 2 MiB with JSON's escapes: the last one and those set aside before.
+        limit: 64 * 1024 * 1024,
         about: () => ({
           what: t(`${rel} の下書き`, `the unsaved draft of ${rel}`),
           next: t(
@@ -1305,17 +1481,92 @@ export class FileService {
   private draftPath(doc: Pick<Document, 'scopeId' | 'path'>) {
     return draftFile(this.dataDir, doc.scopeId, doc.path);
   }
-  async draft(doc: Document) {
-    return this.queue.run(() => this.writeDraft(doc));
+  /**
+   * Keeps the editor's text on this device, over the drafts that wait to be restored or
+   * discarded (`waiting`); text back to the version it is on leaves only those. Drafts
+   * beyond what the sender says it `known`ly kept before are another window's, and stay.
+   */
+  async draft(doc: Document, waiting?: NoteDraft, known?: NoteDraft[]) {
+    await this.queue.run(() =>
+      this.keepDraft(doc, ownText(doc) ? waiting : draftOn(doc, waiting), known),
+    );
   }
-  private async writeDraft(doc: Document) {
+  /** What is kept is returned: `draft`, over another window's. */
+  private async keepDraft(doc: Document, draft: NoteDraft | undefined, known?: NoteDraft[]) {
     this.get(doc.scopeId);
     pathInside(doc.path);
-    await writeLocalJson(this.draftPath(doc), { text: doc.text, baseHash: doc.hash });
+    const kept = known ? overOthers(draft, await this.readDraft(doc), known) : draft;
+    const { scopeId, path } = doc;
+    if (kept) await writeLocalJson(this.draftPath(doc), { ...kept, scopeId, path });
+    else await fs.rm(this.draftPath(doc), { force: true });
+    return kept;
   }
-  async save(doc: Document, source: 'editor' | 'relink' = 'editor'): Promise<Document> {
+  /**
+   * The draft kept for a file goes with it to its new path, here or in another vault. Where
+   * one is kept already, the newer lies over the other.
+   */
+  private async moveDraft(id: string, from: string, to: string, toId = id) {
+    const draft = await this.readDraft({ scopeId: id, path: from });
+    // Most files have none.
+    if (!draft) return false;
+    const there = await this.readDraft({ scopeId: toId, path: to });
+    const [source, kept] = [draftFile(this.dataDir, id, from), draftFile(this.dataDir, toId, to)];
+    const newer = there && (await fs.stat(kept)).mtimeMs > (await fs.stat(source)).mtimeMs;
+    const both = newer ? overOthers(there, draft, []) : overOthers(draft, there, []);
+    await writeLocalJson(kept, { ...both, scopeId: toId, path: to });
+    await fs.rm(source);
+    return true;
+  }
+  /** As far as they can be: a file that moved stays moved. */
+  private async carryDrafts(id: string, files: string[], move: LayerMove, toId = id) {
+    for (const file of files)
+      await this.moveDraft(id, file, movedPath(move, file)!, toId).catch(() => {});
+  }
+  /**
+   * The drafts kept for a file, or for the files in a folder, that moved go with them. They
+   * are found by the place they name: a connected folder may be too large to look through.
+   */
+  async moveDrafts(id: string, from: string, to: string) {
+    const move = { from, to };
+    await this.carryDrafts(
+      id,
+      (await this.draftedFiles(id)).filter((file) => movedPath(move, file)),
+      move,
+    );
+  }
+  /** The files of a vault that have a draft on this device. */
+  async draftedFiles(id: string) {
+    const files: string[] = [];
+    for (const name of await fs.readdir(this.dataDir)) {
+      if (!/^draft-[0-9a-f]+\.json$/.test(name)) continue;
+      const { scopeId, path: file }: Partial<Document> = await fs
+        .readFile(path.join(this.dataDir, name), 'utf8')
+        .then(JSON.parse)
+        .catch(() => ({}));
+      if (file && scopeId === id) files.push(file);
+    }
+    return files;
+  }
+  /**
+   * Writes a document over the version it was read at. Its text is a draft until the file
+   * holds it; the drafts that wait beside it (`waiting`) stay after that too, and so do
+   * another window's, as in `draft`. The answer is the version it wrote: one another
+   * program wrote since is an outside version, which the next look at the file finds.
+   */
+  async save(
+    doc: Document,
+    source: 'editor' | 'relink' = 'editor',
+    waiting?: NoteDraft,
+    known?: NoteDraft[],
+  ): Promise<Document> {
     return this.queue.run(async () => {
       editableText(doc.text);
+      const words = draftOn(doc, waiting);
+      const saved = async (): Promise<Document> => {
+        const draft = await this.keepDraft(doc, waiting, known && [...known, words]);
+        const { scopeId, path, text } = doc;
+        return { scopeId, path, text, hash: hash(text), ...(draft && { draft }) };
+      };
       if (classify(this.get(doc.scopeId), doc.path) === 'contents') {
         if (source === 'relink') throw readOnlyNote(false);
         if (!this.cloud?.write)
@@ -1324,17 +1575,19 @@ export class FileService {
           );
         // A Drive file is written in place by the cloud service; the draft stays
         // until the file holds the text.
-        await this.writeDraft(doc);
+        await this.keepDraft(doc, words, known);
         await this.cloud.write(doc);
-        await fs.rm(this.draftPath(doc), { force: true });
-        return this.read(doc.scopeId, doc.path);
+        return { ...(await saved()), readOnly: false, cloud: true };
       }
       // Automatic rewrites must never create a recovery draft or replace one
       // the editor queued between the link scan and this save.
-      if (source === 'editor') await this.writeDraft(doc);
-      else {
-        const draft = await this.readDraft(doc);
-        if (draft && hash(draft.text) !== doc.hash) throw Error('Unsaved text');
+      if (source === 'editor') await this.keepDraft(doc, words, known);
+      else
+        for (let draft = await this.readDraft(doc); draft; draft = draft.earlier)
+          if (hash(draft.text) !== doc.hash) throw Error('Unsaved text');
+      if (!doc.hash) {
+        await writeAgain(doc.path, doc.text, (at) => this.resolve(doc.scopeId, at, true));
+        return saved();
       }
       const filename = await this.resolve(doc.scopeId, doc.path);
       const before = await fs.readFile(filename);
@@ -1368,8 +1621,7 @@ export class FileService {
           );
         });
       }
-      await fs.rm(this.draftPath(doc), { force: true });
-      return this.read(doc.scopeId, doc.path);
+      return saved();
     });
   }
   private noteLocation(id: string, rel: string, directory = false) {
@@ -1426,7 +1678,7 @@ export class FileService {
     const doc = await this.read(ref.scopeId, ref.path);
     if (doc.hash !== ref.hash)
       throw Error(t('CONFLICT: ノートが変更されています。', 'CONFLICT: The note has changed.'));
-    if (doc.draft && doc.draft.text !== doc.text)
+    if (unsavedDraft(doc.draft, doc.text))
       throw Error(t('未保存の下書きがあります。', 'There is an unsaved draft.'));
     return { filename, doc, stat };
   }
@@ -1628,14 +1880,7 @@ export class FileService {
       const moved = info.isDirectory() ? await this.walk(actual, from) : [from];
       await renameEntry(actual, destination);
       // A kept draft follows its file.
-      if (from !== to)
-        for (const file of moved)
-          await fs
-            .rename(
-              draftFile(this.dataDir, id, file),
-              draftFile(this.dataDir, id, movedPath({ from, to }, file)!),
-            )
-            .catch(() => {});
+      if (from !== to) await this.carryDrafts(id, moved, { from, to });
       return {
         entry: {
           path: to,
@@ -1704,14 +1949,7 @@ export class FileService {
       const moved = info.isDirectory() ? await this.walk(actual, from) : [from];
       await renameEntry(actual, path.join(parent, name));
       // A kept draft follows its file.
-      if (from !== to)
-        for (const file of moved)
-          await fs
-            .rename(
-              draftFile(this.dataDir, id, file),
-              draftFile(this.dataDir, id, movedPath({ from, to }, file)!),
-            )
-            .catch(() => {});
+      if (from !== to) await this.carryDrafts(id, moved, { from, to });
       return {
         entry: {
           path: to,
@@ -1810,13 +2048,7 @@ export class FileService {
         await trash(actual);
       }
       // A kept draft follows its file.
-      for (const file of moved)
-        await fs
-          .rename(
-            draftFile(this.dataDir, id, file),
-            draftFile(this.dataDir, toId, movedPath({ from, to }, file)!),
-          )
-          .catch(() => {});
+      await this.carryDrafts(id, moved, { from, to }, toId);
       return {
         entry: {
           path: to,
@@ -1996,32 +2228,40 @@ export class FileService {
     });
   }
   /** A vault's own declaration, alongside scope.json. Never replace a draft or follow a link. */
-  async writeNotesFile(id: string, text: string, expected: string | null) {
+  async writeNotesFile(id: string, text: string, expected: string | null, done: Undo[] = []) {
     return this.queue.run(async () => {
-      editableText(text);
-      const space = this.get(id);
-      if (!hasLayer(space, 'Knowledge_Base')) throw noLayer(space, 'Knowledge_Base');
-      const folder = await this.resolve(id, '.irori');
-      const filename = path.join(folder, 'notes.json');
-      if (
-        !reachedAsWritten(space.root, folder, '.irori') ||
-        owner(this.spaces, filename)?.scopeId !== id
-      )
-        throw Error('The declaration must be inside this vault’s .irori folder.');
-      const draft = await fs
-        .lstat(draftFile(this.dataDir, id, notesDeclarationFile))
-        .catch((error) => {
-          if (!isMissing(error)) throw error;
-        });
-      if (draft)
-        throw Error(
-          t(
-            '.irori/notes.json の下書きを先に保存してください。',
-            'Save the .irori/notes.json draft first.',
-          ),
-        );
+      const filename = await this.notesFile(id, text);
+      const was = await ifPresent(fs.readFile(filename));
+      const wrote = Buffer.from(text);
+      done.push({ name: notesDeclarationFile, back: () => restoreFile(filename, was, wrote) });
       await this.writeCheckedFile(id, notesDeclarationFile, filename, text, expected);
     });
+  }
+  /** Where that declaration goes, or why it cannot be written. */
+  async notesFile(id: string, text: string) {
+    editableText(text);
+    const space = this.get(id);
+    if (!hasLayer(space, 'Knowledge_Base')) throw noLayer(space, 'Knowledge_Base');
+    const folder = await this.resolve(id, '.irori');
+    const filename = path.join(folder, 'notes.json');
+    if (
+      !reachedAsWritten(space.root, folder, '.irori') ||
+      owner(this.spaces, filename)?.scopeId !== id
+    )
+      throw Error('The declaration must be inside this vault’s .irori folder.');
+    const draft = await fs
+      .lstat(draftFile(this.dataDir, id, notesDeclarationFile))
+      .catch((error) => {
+        if (!isMissing(error)) throw error;
+      });
+    if (draft)
+      throw Error(
+        t(
+          '.irori/notes.json の下書きを先に保存してください。',
+          'Save the .irori/notes.json draft first.',
+        ),
+      );
+    return filename;
   }
   /** The caller has checked the parent directory and holds the file mutation queue. */
   private async writeCheckedFile(

@@ -59,7 +59,7 @@ try {
   const page = await app.firstWindow();
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /画面のKB/ }).check();
-  await page.getByRole('button', { name: '選択したスペースを開く' }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
 
   // An idle window has no agent or terminal shortcut at its foot.
   const bar = page.locator('.status-bar');
@@ -138,7 +138,8 @@ try {
   ]) {
     await settings.click();
     await nav.getByRole('button', { name: part, exact: true }).click();
-    await sheet.getByRole('button', { name: '画面のKB の設定を開く' }).click();
+    const vaultSettings = sheet.getByRole('button', { name: '画面のKB の設定を開く' });
+    await vaultSettings.click();
     const section = page.getByRole('region', { name: target, exact: true });
     await expect(section).toBeFocused();
     await expect(page.getByRole('heading', { name: 'vault の設定', exact: true })).toBeInViewport();
@@ -146,6 +147,9 @@ try {
     await expect(section.getByRole('heading', { name: target, exact: true })).toBeInViewport();
     await page.keyboard.press('Escape');
     await expect(section).toHaveCount(0);
+    // The vault's settings opened over these, which are back where they were.
+    await expect(vaultSettings).toBeFocused();
+    await close();
   }
   await openItems();
   const query = sheet.getByRole('searchbox', { name: '設定を検索' });

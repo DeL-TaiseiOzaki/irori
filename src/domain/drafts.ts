@@ -16,6 +16,14 @@ export const draftKey = z.discriminatedUnion('kind', [
   z
     .object({
       scopeId: z.uuid(),
+      kind: z.literal('irori-composer'),
+      workspace: z.uuid(),
+      column: z.string().min(1).max(64).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      scopeId: z.uuid(),
       kind: z.literal('git-commit'),
       /** A submodule's folder: its commits keep a message of their own (ADR 022). */
       repository: z.string().min(1).max(1024).refine(relativePath).optional(),
@@ -38,6 +46,7 @@ export const draftKey = z.discriminatedUnion('kind', [
 ]);
 export type DraftKey =
   | { scopeId: string; kind: 'composer'; agent: AgentId; column?: number }
+  | { scopeId: string; kind: 'irori-composer'; workspace: string; column?: string }
   | { scopeId: string; kind: 'git-commit'; repository?: string }
   | { scopeId: string; kind: 'git-review'; repository?: string }
   | { scopeId: string; kind: 'git-resolution'; path: string };
@@ -48,13 +57,25 @@ export const composerDraft = (scopeId: string, agent: AgentId, column = 1): Draf
   agent,
   ...(column > 1 ? { column } : {}),
 });
+/**
+ * An irori agent column's composer draft: its workspace's, whichever CLI the column runs. The
+ * first columns of irori mode and of a vault's dock show one conversation, and one draft: no
+ * `column` names either.
+ */
+export const iroriDraft = (scopeId: string, workspace: string, column?: string): DraftKey => ({
+  scopeId,
+  kind: 'irori-composer',
+  workspace,
+  ...(column ? { column } : {}),
+});
 /** Whether two keys name one draft, whatever order their fields were written in. */
 export function sameDraft(a: DraftKey, b: DraftKey) {
   const fields = (key: DraftKey) => [
     key.scopeId,
     key.kind,
     key.kind === 'composer' ? key.agent : '',
-    key.kind === 'composer' ? (key.column ?? 1) : '',
+    key.kind === 'composer' || key.kind === 'irori-composer' ? (key.column ?? 1) : '',
+    key.kind === 'irori-composer' ? key.workspace : '',
     key.kind === 'git-commit' || key.kind === 'git-review' ? (key.repository ?? '') : '',
     key.kind === 'git-resolution' ? key.path : '',
   ];

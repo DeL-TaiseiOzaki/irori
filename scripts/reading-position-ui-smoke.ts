@@ -23,6 +23,7 @@ const source =
 await writeFile(path.join(root, 'reading.md'), rich);
 await writeFile(path.join(root, 'source.txt'), source);
 await writeFile(path.join(root, 'other.md'), '# Other note\n\nA separate short note.');
+await writeFile(path.join(root, 'unread.md'), '# Never read\n\nOnly its name is known.');
 await chooseJapanese(files.dataDir);
 const env = { ...process.env, IRORI_DATA_DIR: files.dataDir } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
@@ -39,7 +40,7 @@ try {
   page.on('pageerror', (error) => errors.push(String(error)));
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   await page.getByRole('checkbox', { name: /Reading positions/ }).check();
-  await page.getByRole('button', { name: '選択したスペースを開く', exact: true }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
   const open = async (name: string) => {
     await page.locator('.brain-panel').getByRole('button', { name, exact: true }).click();
   };
@@ -92,9 +93,30 @@ try {
   // Merely restoring a viewport and selection must not rewrite either file.
   expect(await readFile(path.join(root, 'reading.md'), 'utf8')).toBe(rich);
   expect(await readFile(path.join(root, 'source.txt'), 'utf8')).toBe(source);
+  // Back by its tab, a note is written on at once: at its start, or where its cursor was
+  // left, after the words the search selected.
+  const tabs = page.getByRole('tablist', { name: '開いているファイル', exact: true });
+  const write = async (selector: string, file: string, written: string) => {
+    await expect(page.locator(selector)).toBeFocused();
+    await page.keyboard.type('!');
+    await expect.poll(() => readFile(path.join(root, file), 'utf8')).toContain(written);
+  };
+  await tabs.getByRole('tab', { name: 'other', exact: true }).click();
+  await write('.ProseMirror', 'other.md', '# !Other note');
+  await tabs.getByRole('tab', { name: 'reading', exact: true }).click();
+  await write('.ProseMirror', 'reading.md', '\nNavigationNeedle! near');
+  await tabs.getByRole('tab', { name: 'source.txt', exact: true }).click();
+  await write('.document-editor.source .cm-content', 'source.txt', 'SourceNavigation! near');
+  // So is a note opened from search by its name, once the closed dialog gave the focus back.
+  await page.getByRole('button', { name: /^検索（/ }).click();
+  const byName = page.getByRole('dialog', { name: 'KB内を検索', exact: true });
+  await byName.getByLabel('本文を検索', { exact: true }).fill('unread');
+  await byName.getByRole('button', { name: '検索', exact: true }).click();
+  await byName.getByRole('option', { name: /unread\.md/ }).click();
+  await write('.ProseMirror', 'unread.md', '# !Never read');
   expect(errors).toEqual([]);
   console.log(
-    'Reading positions UI passed: rich/source note round trips preserve selection and scroll; explicit search wins; no file writes or provider calls.',
+    'Reading positions UI passed: rich/source note round trips preserve selection and scroll; explicit search wins; no file writes or provider calls; a note back by its tab or opened by its name is written on at once, where its cursor was or at its start.',
   );
 } finally {
   await app.close();

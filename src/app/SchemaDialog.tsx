@@ -68,7 +68,7 @@ export function SchemaDialog({
   return (
     <Dialog label={label} onClose={onClose} className="modal-dialog schema-dialog">
       <div className="schema-dialog-body">
-        <nav className="schema-owners" aria-label={label}>
+        <nav className="schema-owners chrome" aria-label={label}>
           <header>
             <h2>Schema</h2>
             <IconButton
@@ -94,7 +94,7 @@ export function SchemaDialog({
           {spaces.map((item) => row(item.scopeId, item.name, <BrainTile space={item} size={20} />))}
         </nav>
         {owner ? (
-          <div className="schema-dialog-list">
+          <div className="schema-dialog-list chrome">
             <SchemaList
               key={folderKey}
               scopeId={owner}
@@ -110,7 +110,7 @@ export function SchemaDialog({
             />
           </div>
         ) : (
-          <p className="schema-dialog-empty">
+          <p className="schema-dialog-empty chrome">
             {t('irori agent を用意してください。', 'Set up the irori agent first.')}
           </p>
         )}

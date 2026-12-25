@@ -32,11 +32,13 @@ The vault host already ran the `SchemaSettingsService`, `FileService` and
    layer names, layers and layer folders are written to its `.irori/scope.json`
    there; a folder rename carries what names its paths, as here.
 3. **The host answers them.** `forwardedSettings` in `src/remote/protocol.ts`
-   sends `writeSchemaFile`, `moveSkill`, `updateSpace`, `renameLayerFolder` and
-   `saveSpaceIcon` to the vault's host, whose handlers keep the main process's
-   guards: a Schema setting waits for Git and connection setup and goes on
-   during runs; the vault's settings wait for Git and connection setup; a
-   folder rename and a move or deletion in the Schema wait for runs too.
+   sends `writeSchemaFile`, `moveSkill` and `saveVaultSettings` to the vault's
+   host, whose handlers keep the main process's guards: a Schema setting waits
+   for Git and connection setup and goes on during runs; the vault's settings
+   wait for Git and connection setup; a folder rename and a move or deletion in
+   the Schema wait for runs too. (`saveVaultSettings` saves the whole sheet or
+   none of it; until then `updateSpace`, `renameLayerFolder` and
+   `saveSpaceIcon` each wrote a part.)
 4. **This device's record follows.** After a settings change the window asks
    the host for its vaults again (`RemoteHosts.reload`), so the name, look and
    layers it shows, and the vault it hands the settings back, are the host's.

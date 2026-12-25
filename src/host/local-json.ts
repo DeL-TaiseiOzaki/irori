@@ -286,7 +286,7 @@ export async function writeExclusive(filename: string, data: string | Uint8Array
  */
 export async function replaceChecked(
   target: string,
-  data: string,
+  data: string | Uint8Array,
   mode: number,
   check: () => Promise<void>,
 ) {

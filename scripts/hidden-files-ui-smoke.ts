@@ -43,7 +43,7 @@ try {
   let page = await app.firstWindow();
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /隠しのKB/ }).check();
-  await page.getByRole('button', { name: '選択したスペースを開く' }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
 
   const initial = page.locator('.brain-panel').first();
   const initialRow = (name: string) => initial.getByRole('button', { name, exact: true });

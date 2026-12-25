@@ -48,7 +48,7 @@ try {
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /リンクのKB/ }).check();
   await page.getByLabel('ワークスペース名').fill('Link workspace');
-  await page.getByRole('button', { name: '選択したスペースを開く', exact: true }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
   await page.getByRole('button', { name: 'topic', exact: true }).click();
   const editor = page.locator('.ProseMirror');
   await expect(editor).toContainText('出発点');
@@ -92,7 +92,8 @@ try {
   await editor
     .getByRole('link', { name: 'まだ無いページ' })
     .click({ modifiers: ['ControlOrMeta'] });
-  const notice = page.locator('p.hint[role="status"]');
+  // The answer is in the status bar, in view wherever the page is scrolled.
+  const notice = page.getByRole('contentinfo').getByRole('status');
   await expect(notice).toContainText('リンク先のファイルがまだありません');
   await expect(notice).toContainText('planned.md');
   await expect(editor).toContainText('出発点');
@@ -126,11 +127,11 @@ try {
   const late = backlinks.getByRole('button', { name: /late\.md/ });
   await expect(late).toContainText('3 行目');
 
-  // A formatted label is not on screen as written: the note opens and the notice says so.
+  // A formatted label is not on screen as written: the note opens at the link's paragraph.
   await late.click();
   await expect(backlinks).toBeHidden();
   await expect(editor).toContainText('遅れて書いたページ');
-  await expect(notice).toHaveText('リンクを特定できませんでした。');
+  await expect(notice).toHaveText('3 行目に移動しました。');
 
   // A plain label is selected in the note that carries it.
   await page.getByRole('button', { name: 'arrival', exact: true }).click();
@@ -217,6 +218,21 @@ try {
   await expect
     .poll(() => readFile(typing, 'utf8'), { timeout: 10000 })
     .toContain('\nEND [the first note](First%20note.md)\n');
+  // What is written at the link's end is not part of its name, also when the caret comes
+  // there from inside; what is written inside is.
+  await page.keyboard.press('Home');
+  await page.keyboard.press('End');
+  await page.keyboard.type('!');
+  await expect
+    .poll(() => readFile(typing, 'utf8'), { timeout: 10000 })
+    .toContain('\nEND [the first note](First%20note.md)!\n');
+  await page.keyboard.press('Backspace');
+  for (const key of ['ArrowLeft', 'ArrowLeft', '-', 'ArrowRight', 'ArrowRight'])
+    await page.keyboard.press(key);
+  await page.keyboard.type(' later');
+  await expect
+    .poll(() => readFile(typing, 'utf8'), { timeout: 10000 })
+    .toContain('\nEND [the first no-te](First%20note.md) later\n');
 
   // A copy that ends at the start of the next block carries only what was selected.
   await editor.getByText('First paragraph plain text here.').click();
@@ -240,7 +256,7 @@ try {
 
   if (errors.length) throw Error(`Renderer errors: ${errors.join('\n')}`);
   console.log(
-    'Link UI smoke passed: relative links followed down, up and to a missing page with the explorer following, and back to the link from a list that keeps itself current; links rewritten by a rename and a move; a link typed as Markdown, a copy that stops at the next block, and an address pasted over words.',
+    'Link UI smoke passed: relative links followed down, up and to a missing page with the explorer following, and back to the link from a list that keeps itself current; links rewritten by a rename and a move; a link typed as Markdown and written after and inside, a copy that stops at the next block, and an address pasted over words.',
   );
 } finally {
   await app.close();

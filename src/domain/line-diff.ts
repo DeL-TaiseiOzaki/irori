@@ -79,7 +79,8 @@ function sparseChanges(a: string[], b: string[]): Row[] | null {
   return null;
 }
 
-function compareLines(a: string[], b: string[], sparse = false): Row[] {
+/** Two lists of lines as one stream of kept, removed and added ones. */
+export function compareLines(a: string[], b: string[], sparse = false): Row[] {
   let start = 0;
   while (start < a.length && start < b.length && a[start] === b[start]) start++;
   let endA = a.length;
@@ -215,15 +216,18 @@ export interface NoteHunk {
   rows: Row[];
 }
 
-/** null means the detailed comparison would be too large to display while editing. */
-export function noteChangeHunks(before: string, after: string): NoteHunk[] | null {
+/**
+ * The changes from `before` to `after`, each with `context` unchanged lines around it.
+ * null means the detailed comparison would be too large to display while editing.
+ */
+export function noteChangeHunks(before: string, after: string, context = 3): NoteHunk[] | null {
   if (before === after) return [];
   if (before.length + after.length > 1_000_000) return null;
   const a = before.split(/\r?\n/);
   const b = after.split(/\r?\n/);
   if (a.length + b.length > 16_000) return null;
   const rows = compareLines(a, b, true);
-  const ranges = contextRanges(rows, 3);
+  const ranges = contextRanges(rows, context);
   if (ranges.reduce((total, range) => total + range.to - range.from, 0) > maxReviewRows)
     return null;
   const hunks: NoteHunk[] = [];

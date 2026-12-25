@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
 import { Popover } from '@astryxdesign/core/Popover';
 import { treeSection, type SchemaView } from '../domain/hidden-entries';
@@ -15,7 +15,7 @@ const layerIcons: Record<Layer, IconName> = {
   contents: 'cloud',
 };
 
-export type Crumb = { icon?: IconName; label: string; className?: string };
+export type Crumb = { icon?: IconName; label: string; className?: string; title?: string };
 
 /** A file's place as crumbs: its layer, then its folders; the layer's own root is not repeated. */
 export function fileCrumbs(
@@ -58,30 +58,100 @@ export function Crumbs({
   /** Shows the brain's home from its crumb. */
   onBrain?: () => void;
 }) {
+  const trail = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const nav = trail.current!;
+    const observer = new ResizeObserver(() => setWidth(nav.clientWidth));
+    observer.observe(nav);
+    return () => observer.disconnect();
+  }, []);
+  // While the trail does not fit or the name is cut, the rest gives way first, a step
+  // at a time: the vault's name (its tile stays), the names of the crumbs with an icon
+  // (the icons stay), and the folders from the top into one ellipsis that names them.
+  // All that comes before the name goes last, only to keep eight of its characters.
+  const first = items.findIndex((item) => item.className === 'folder');
+  const folders = items.filter((item) => item.className === 'folder').length;
+  const named = items.filter((item) => item.icon).length;
+  const steps = (space ? 1 : 0) + named + folders + 1;
+  const key = [width, space?.name, here, ...items.map((item) => item.label)].join('\n');
+  const [fit, setFit] = useState({ key, level: 0 });
+  const level = fit.key === key ? fit.level : 0;
+  useLayoutEffect(() => {
+    const nav = trail.current!;
+    const name = nav.querySelector<HTMLElement>('.crumb.here .crumb-label');
+    const room = !name
+      ? 0
+      : level < steps - 1
+        ? name.scrollWidth
+        : Math.min(name.scrollWidth, 8 * parseFloat(getComputedStyle(name).fontSize));
+    if (level < steps && (nav.scrollWidth > nav.clientWidth || (name?.clientWidth ?? 0) < room))
+      setFit({ key, level: level + 1 });
+  }, [key, level, steps]);
+  const vaultBare = !!space && level > 0;
+  const bare = Math.max(0, level - (space ? 1 : 0));
+  const count = Math.min(folders, Math.max(0, bare - named));
+  const alone = bare > named + folders;
+  const shown = count
+    ? [
+        ...items.slice(0, first),
+        {
+          label: '…',
+          className: 'folder',
+          title: items
+            .slice(first, first + count)
+            .map((item) => item.label)
+            .join(' / '),
+        },
+        ...items.slice(first + count),
+      ]
+    : items;
+  const before = [space?.name, ...items.map((item) => item.label)].filter(Boolean).join(' / ');
+  // A name that gives way still names itself to the pointer and to a screen reader.
+  const label = (text: string, visible: boolean) => (
+    <span className={visible ? 'crumb-label' : 'sr-only'}>{text}</span>
+  );
+  let icons = 0;
   return (
-    <nav className="crumbs" aria-label={t('場所', 'Location')}>
-      {space &&
-        (onBrain ? (
-          <button className="crumb brain" title={space.name} onClick={onBrain}>
-            <BrainTile space={space} size={20} ring="stage" />
-            <span className="crumb-label">{space.name}</span>
-          </button>
-        ) : (
-          <span className="crumb brain" title={space.name}>
-            <BrainTile space={space} size={20} ring="stage" />
-            <span className="crumb-label">{space.name}</span>
-          </span>
-        ))}
-      {items.map((item, index) => (
-        <span key={index} className={`crumb ${item.className ?? ''}`}>
-          {(space || index > 0) && <Icon name="chevron" size={12} className="crumb-separator" />}
-          {item.icon && <Icon name={item.icon} size={14} strokeWidth={1.9} />}
-          <span className="crumb-label">{item.label}</span>
-        </span>
-      ))}
+    <nav ref={trail} className="crumbs" aria-label={t('場所', 'Location')}>
+      {alone ? (
+        <span className="sr-only">{before}</span>
+      ) : (
+        <>
+          {space &&
+            (onBrain ? (
+              <button className="crumb brain" title={space.name} onClick={onBrain}>
+                <BrainTile space={space} size={20} ring="stage" />
+                {label(space.name, !vaultBare)}
+              </button>
+            ) : (
+              <span className="crumb brain" title={space.name}>
+                <BrainTile space={space} size={20} ring="stage" />
+                {label(space.name, !vaultBare)}
+              </span>
+            ))}
+          {shown.map((item, index) => (
+            <span
+              key={index}
+              className={`crumb ${item.className ?? ''}`}
+              title={item.title ?? item.label}
+            >
+              {(space || index > 0) && (
+                <Icon name="chevron" size={12} className="crumb-separator" />
+              )}
+              {item.icon && <Icon name={item.icon} size={14} strokeWidth={1.9} />}
+              {label(item.label, !item.icon || ++icons > bare)}
+            </span>
+          ))}
+        </>
+      )}
       {here && (
-        <strong className="crumb here" aria-current="page">
-          <Icon name="chevron" size={12} className="crumb-separator" />
+        <strong
+          className="crumb here"
+          aria-current="page"
+          title={alone ? [before, here].filter(Boolean).join(' / ') : here}
+        >
+          {!alone && <Icon name="chevron" size={12} className="crumb-separator" />}
           {hereIcon && <Icon name={hereIcon} size={14} strokeWidth={1.9} />}
           <span className="crumb-label">{here}</span>
         </strong>
@@ -95,6 +165,7 @@ export function NoteInfo({ label, children }: { label: string; children: ReactNo
   return (
     <Popover
       label={label}
+      closeButtonLabel={t('閉じる', 'Close')}
       placement="below"
       alignment="end"
       width={320}
@@ -113,6 +184,8 @@ export function NoteMenu({ children }: { children: ReactNode }) {
     <DropdownMenu
       placement="below"
       alignment="end"
+      // Every action in sight, as in the tree's menus: only the window bounds the menu.
+      menuMaxHeight={screen.availHeight}
       renderTrigger={(trigger) => (
         <IconButton {...trigger} label={label} icon={<Icon name="more" size={16} />} />
       )}

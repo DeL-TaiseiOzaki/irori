@@ -51,3 +51,67 @@ test('a label on one line puts the folder that tells it apart before the name (#
     'x.md',
   ]);
 });
+
+test('names that start alike keep their ends when cut, as dated notes do', () => {
+  const tails = (paths: string[]) =>
+    [...tabLabels(paths)].map(([path, label]) => [path, label.tail ?? false]);
+  assert.deepEqual(tails(['journal/2026-12-15.md', 'journal/2026-12-18.md', 'wiki/deep-work.md']), [
+    ['journal/2026-12-15.md', true],
+    ['journal/2026-12-18.md', true],
+    ['wiki/deep-work.md', false],
+  ]);
+  // Starts that part within three characters still tell the names apart.
+  assert.deepEqual(
+    tails(['an-elegant-puzzle.md', 'a-philosophy.md', '会議メモ.md', '会議の記録.md']),
+    [
+      ['an-elegant-puzzle.md', false],
+      ['a-philosophy.md', false],
+      ['会議メモ.md', false],
+      ['会議の記録.md', false],
+    ],
+  );
+  assert.deepEqual(tails(['研究ノート1.md', '研究ノート2.md']), [
+    ['研究ノート1.md', true],
+    ['研究ノート2.md', true],
+  ]);
+  // One name open twice is told apart by its folders, not by its end.
+  assert.deepEqual(tails(['a/index.md', 'b/index.md']), [
+    ['a/index.md', false],
+    ['b/index.md', false],
+  ]);
+});
+
+test('names that part in words give up the words they share, and keep the word that tells them', () => {
+  const told = (paths: string[]) =>
+    [...tabLabels(paths)].map(([path, label]) => [path, label.lead ?? (label.tail ? '…' : null)]);
+  assert.deepEqual(
+    told([
+      'wiki/the-design-of-everyday-things.md',
+      'wiki/the-art-of-doing-science.md',
+      'journal/2026-12-15.md',
+      'journal/2026-12-18.md',
+      '2026年度下期の研究計画.md',
+      'deep-work.md',
+      'deep_learning.md',
+      'plans.md',
+      'planning.md',
+    ]),
+    [
+      ['wiki/the-design-of-everyday-things.md', 'the-'],
+      ['wiki/the-art-of-doing-science.md', 'the-'],
+      ['journal/2026-12-15.md', '…'],
+      ['journal/2026-12-18.md', '…'],
+      // A word that runs on from the shared start keeps the whole name.
+      ['2026年度下期の研究計画.md', null],
+      ['deep-work.md', 'deep-'],
+      ['deep_learning.md', 'deep_'],
+      ['plans.md', null],
+      ['planning.md', null],
+    ],
+  );
+  // A number alone after the shared start keeps the end, as a date does.
+  assert.deepEqual(told(['2026-12-15.md', '2026年度下期の研究計画.md']), [
+    ['2026-12-15.md', '…'],
+    ['2026年度下期の研究計画.md', null],
+  ]);
+});

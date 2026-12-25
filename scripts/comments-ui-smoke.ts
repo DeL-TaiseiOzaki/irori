@@ -19,6 +19,10 @@ const text =
   'Cited here.[^src] Then more.\n\n[^src]: A source.\n';
 await writeFile(path.join(root, 'topic.md'), text);
 await writeFile(path.join(root, 'other.md'), '# Other\n');
+await writeFile(
+  path.join(root, 'long.md'),
+  Array.from({ length: 60 }, (_, index) => `Passage ${index + 1}.\n`).join('\n'),
+);
 
 const files = new FileService(path.join(base, 'device'));
 await files.init();
@@ -65,7 +69,7 @@ try {
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.getByRole('checkbox', { name: /コメントのKB/ }).check();
   await page.getByLabel('ワークスペース名').fill('Comments workspace');
-  await page.getByRole('button', { name: '選択したスペースを開く', exact: true }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
   await page.getByRole('button', { name: 'topic', exact: true }).click();
   const editor = page.locator('.ProseMirror');
   await expect(editor).toContainText('A claim that needs a source.');
@@ -127,6 +131,8 @@ try {
   await select(page, 'A claim');
   const toolbarComment = page.getByRole('button', { name: '選択箇所にコメント', exact: true });
   await expect(toolbarComment).toBeVisible();
+  // The marks beside it are named in the interface's language too.
+  await expect(page.getByRole('button', { name: '太字', exact: true })).toBeVisible();
   // Toolbar marks use the note bar's ink. The speech bubble stays hollow (#732).
   const barInk = await page.locator('.crumb.layer').evaluate((el) => getComputedStyle(el).color);
   await expect(page.locator('[data-toolbar-item="bold"] svg')).toHaveCSS('fill', barInk);
@@ -217,9 +223,30 @@ try {
   await page.getByRole('button', { name: 'コメント', exact: true }).click();
   await expect(popover.getByLabel('新しいコメント')).toHaveValue('書きかけのコメント');
 
+  // A comment opened from a passage far down closes with the passage where it was.
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'long', exact: true }).click();
+  const far = editor.getByText('Passage 40.', { exact: true });
+  await far.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+  await select(page, 'Passage 40.');
+  const top = async () => Math.round((await far.boundingBox())!.y);
+  const before = await top();
+  for (const close of [
+    () => page.keyboard.press('Escape'),
+    () => popover.getByRole('button', { name: '閉じる', exact: true }).click(),
+  ]) {
+    await toolbarComment.click();
+    await expect(popover.getByLabel('新しいコメント')).toBeFocused();
+    await close();
+    await expect(popover).toBeHidden();
+    await expect(editor).toBeFocused();
+    await expect.poll(() => page.evaluate(() => getSelection()!.toString())).toBe('Passage 40.');
+    expect(await top()).toBe(before);
+  }
+
   if (errors.length) throw Error(`Renderer errors: ${errors.join('\n')}`);
   console.log(
-    'Comments UI smoke passed: a selection quoted with its file line under frontmatter, the second of two identical paragraphs told apart, a whole-note comment, quotes selecting their passage, a comment from the selection toolbar beside the passage, a passage across a footnote mark quoted as written, an on-disk change shown, resolving down to no file, and an unsent comment kept across a note switch.',
+    'Comments UI smoke passed: a selection quoted with its file line under frontmatter, the second of two identical paragraphs told apart, a whole-note comment, quotes selecting their passage, a comment from the selection toolbar beside the passage, a passage across a footnote mark quoted as written, an on-disk change shown, resolving down to no file, an unsent comment kept across a note switch, and a passage left in its place as its comment closes.',
   );
 } finally {
   await app.close();

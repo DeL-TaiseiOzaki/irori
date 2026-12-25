@@ -2,6 +2,7 @@ import { t } from '../domain/i18n';
 import { tabLabels } from '../domain/tab-labels';
 import { Icon } from './Icon';
 import { IconButton } from './controls';
+import { useTabInView } from './tab-strip';
 
 /**
  * A stage column's open files (ADR 052), in the agent columns' tab style. The
@@ -27,26 +28,41 @@ export function StageTabs({
 }) {
   // Two open files with one name show as much of their folders as tells them apart.
   const labels = tabLabels(tabs);
+  const list = useTabInView(on, tabs.join('\n'));
   return (
     <div className={`stage-tabs${focused ? ' focused' : ''}`}>
       <div
+        ref={list}
         className="stage-tab-list"
         role="tablist"
         aria-label={t('開いているファイル', 'Open files')}
       >
         {tabs.map((path) => {
-          const { name, folder } = labels.get(path)!;
+          const { name: file, folder, tail, lead } = labels.get(path)!;
+          // A note reads by its name, as in the tree and the location bar.
+          const name = file.replace(/\.md$/i, '');
           const current = path === on;
           return (
             <div key={path} className={`stage-tab${current ? ' current' : ''}`}>
               <button
                 role="tab"
                 aria-selected={current}
+                // The name in two parts still reads as one.
+                aria-label={lead ? [name, folder].filter(Boolean).join(' ') : undefined}
                 title={path}
                 disabled={disabled}
                 onClick={() => onShow(path)}
               >
-                <span>{name}</span>
+                {lead ? (
+                  <span className="stage-tab-name">
+                    <span>{lead}</span>
+                    <span>{name.slice(lead.length)}</span>
+                  </span>
+                ) : (
+                  <span className={tail ? 'stage-tab-tail' : undefined}>
+                    <bdi dir="ltr">{name}</bdi>
+                  </span>
+                )}
                 {folder && <small className="stage-tab-folder">{folder}</small>}
               </button>
               <button

@@ -34,3 +34,18 @@ export function clipEnd(text: string, limit: number) {
   }
   return text.slice(text.length - length);
 }
+
+/**
+ * The end of `text`, at most `limit` UTF-16 units long, from the start of a line
+ * where one falls in it, else from the start of a word, else between characters.
+ */
+export function lastLines(text: string, limit: number) {
+  if (text.length <= limit) return text;
+  const end = clipEnd(text, limit);
+  // From the character before the cut, so a cut just at a line's or a word's start keeps it.
+  const from = text.slice(text.length - end.length - 1);
+  const line = from.indexOf('\n');
+  if (line >= 0 && line < from.length - 1) return from.slice(line + 1);
+  const word = from.search(/\s\S/);
+  return word >= 0 ? from.slice(word + 1) : end;
+}

@@ -733,7 +733,8 @@ export class RemoteControlService {
         scopeId,
         ...(event.conversationId && { conversationId: event.conversationId }),
         type: event.type,
-        text: clipStart(event.text, 500),
+        // Long words leave room for what the request is about.
+        text: clipStart(remoteEventOf(event, 250).text, 500),
       });
   }
 

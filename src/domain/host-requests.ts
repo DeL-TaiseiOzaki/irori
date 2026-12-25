@@ -6,6 +6,7 @@ import { sourceDestination, sourceRef, sourceVersion } from './knowledge';
 import { agentEffort, agentModel, startInput } from './conversation';
 import { searchQuery } from './search';
 import { draftKey, draftValue, draftRevision } from './drafts';
+import { noteDraft } from './note-drafts';
 import { noteRef } from './note-operations';
 import { notesDeclaration } from './notes';
 import { externalUrl } from './links';
@@ -40,7 +41,10 @@ const name = z.string().min(1).max(120),
   version = z.string().regex(/^[a-f0-9]{64}$/);
 const routineText = z.string().max(64 * 1024);
 const broughtChunk = z.instanceof(Uint8Array).refine((value) => value.length <= broughtChunkBytes);
-const document = z.object({ scopeId: id, path, text, hash: version });
+// A note whose file is gone has no version.
+const document = z.object({ scopeId: id, path, text, hash: version.or(z.literal('')) });
+// Left out before another argument, it reaches a vault host as null: that protocol is JSON.
+const waitingDraft = noteDraft.nullish().transform((draft) => draft ?? undefined);
 // A submodule's folder from the vault's root; the host checks it is one.
 const repository = z
   .string()
@@ -320,7 +324,7 @@ export const hostArguments = {
     }),
   ]),
   removeSpace: z.tuple([id, z.boolean()]),
-  updateSpace: z.tuple([
+  saveVaultSettings: z.tuple([
     id,
     z
       .object({
@@ -330,17 +334,29 @@ export const hostArguments = {
         labels: layerLabelChanges.nullable().optional(),
         layers: layerSelection.nullable().optional(),
         rootLayer: z.literal('contents').nullable().optional(),
+        icon: z
+          .instanceof(Uint8Array)
+          .refine((value) => value.length <= 2 * 1024 * 1024)
+          .optional(),
+        // Only the knowledge folder may be the root `.`; the host refuses it for contents.
+        folders: z
+          .object({
+            Knowledge_Base: knowledgeFolderName.optional(),
+            contents: knowledgeFolderName.optional(),
+          })
+          .strict()
+          .optional(),
+        notes: z
+          .object({ fields: notesDeclaration, expected: version.nullable() })
+          .strict()
+          .optional(),
       })
       .strict(),
   ]),
-  // Only the knowledge folder may be the root `.`; the host refuses it for contents.
-  renameLayerFolder: z.tuple([id, z.enum(['Knowledge_Base', 'contents']), knowledgeFolderName]),
-  saveSpaceIcon: z.tuple([
-    id,
-    z.instanceof(Uint8Array).refine((value) => value.length <= 2 * 1024 * 1024),
-  ]),
   entries: z.tuple([id, path]),
   read: z.tuple([id, path]),
+  findNote: z.tuple([id, path, version.or(z.literal(''))]),
+  lostNotes: z.tuple([id]),
   ontology: z.tuple([id]),
   ontologyPages: z.tuple([id]),
   updateIndexes: z.tuple([id]),
@@ -364,8 +380,8 @@ export const hostArguments = {
   previewBytes: z.tuple([id, path]),
   htmlPreview: z.tuple([id, path, text, z.string().min(1).max(64)]),
   closeHtmlPreview: z.tuple([z.string().min(1).max(64)]),
-  save: z.tuple([document]),
-  draft: z.tuple([document]),
+  save: z.tuple([document, waitingDraft, z.array(noteDraft).optional()]),
+  draft: z.tuple([document, waitingDraft, z.array(noteDraft).optional()]),
   createNote: z.tuple([
     id,
     z.string().max(120),
@@ -373,7 +389,6 @@ export const hostArguments = {
     z.string().min(1).max(200).optional(),
   ]),
   notesDeclaration: z.tuple([id]),
-  saveNoteSettings: z.tuple([id, notesDeclaration, version.nullable()]),
   pageProperties: z.tuple([id]),
   dailyNote: z.tuple([id]),
   openExternal: z.tuple([id, path]),
@@ -389,7 +404,7 @@ export const hostArguments = {
   deleteConversation: z.tuple([id]),
   queueAgentMessage: z.tuple([startInput]),
   removeQueuedMessage: z.tuple([id, id]),
-  startNextQueued: z.tuple([id, id.optional(), id.optional()]),
+  startNextQueued: z.tuple([id, id.optional(), id.optional(), z.boolean().optional()]),
   sendQueuedNow: z.tuple([id, id, id, id.optional()]),
   rewindConversation: z.tuple([id, id, id, id.optional()]),
   forkConversation: z.tuple([id, id, id, id.optional()]),

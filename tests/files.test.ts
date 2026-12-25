@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, symlink, rm, rename } from 'node:fs/promises';
+import fs, { mkdtemp, mkdir, readFile, writeFile, symlink, rm, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
-import { FileService } from '../src/host/files';
+import { FileService, draftFile, hash } from '../src/host/files';
 import { textFileByteLimit } from '../src/domain/viewers';
 import { classify, owner } from '../src/domain/scopes';
 import type { Space } from '../src/domain/types';
@@ -76,19 +76,20 @@ test('Ownership precedes classification; nested declared scope and contents alia
     'contents/drive/table.csv',
   ])
     assert.equal(classify(parent, p), 'contents');
+  const insideContents = /Contents の中にあるフォルダは|inside another vault's Contents/;
   const cloud = path.join(base, 'selected folder');
   await mkdir(cloud);
   await mkdir(path.join(parent.root, 'contents'));
   await symlink(cloud, path.join(parent.root, 'contents', 'drive'), 'dir');
-  await assert.rejects(files.register(cloud, 'Cloud', 'team'), /contents/);
+  await assert.rejects(files.register(cloud, 'Cloud', 'team'), insideContents);
   await mkdir(path.join(cloud, 'nested'));
   await assert.rejects(
     files.register(path.join(cloud, 'nested'), 'Cloud nested', 'organization'),
-    /contents/,
+    insideContents,
   );
   const alias = path.join(base, 'alias');
   await symlink(path.join(parent.root, 'contents'), alias, 'dir');
-  await assert.rejects(files.register(alias, 'Alias', 'team'), /contents/);
+  await assert.rejects(files.register(alias, 'Alias', 'team'), insideContents);
   await assert.rejects(files.resolve(parent.scopeId, '../selected folder'), /Path|Invalid|パス/);
 });
 test('Registering an ancestor cannot retroactively place a registered space under contents', async (t) => {
@@ -96,7 +97,26 @@ test('Registering an ancestor cannot retroactively place a registered space unde
   const root = path.join(base, 'parent');
   await mkdir(path.join(root, 'contents'), { recursive: true });
   await add(path.join(root, 'contents'), files, 'child');
-  await assert.rejects(files.register(root, 'Parent', 'personal'), /contents/);
+  await assert.rejects(
+    files.register(root, 'Parent', 'personal'),
+    /Contents の中に別の vault|Another vault is inside the Contents/,
+  );
+});
+test('A pulled declaration that takes another vault into its contents is refused in the words a registration is', async (t) => {
+  const { base, files } = await fixture(t);
+  const root = path.join(base, 'parent');
+  await mkdir(root);
+  const parent = await files.register(root, 'Parent', 'personal');
+  await mkdir(path.join(root, 'shared'));
+  await add(path.join(root, 'shared'), files, 'child');
+  const meta = JSON.parse(await readFile(path.join(root, '.irori/scope.json'), 'utf8'));
+  assert.match(
+    (await files.incomingDeclarationProblem(
+      parent.scopeId,
+      JSON.stringify({ ...meta, contents: ['shared'] }),
+    ))!,
+    /^(このフォルダの Contents の中に別の vault があります。|Another vault is inside the Contents of this folder\.)$/,
+  );
 });
 test('No-op preserves BOM, CRLF, Japanese, frontmatter and unknown syntax; dirty conflict preserves both versions', async (t) => {
   const { base, files } = await fixture(t);
@@ -163,6 +183,50 @@ test('Save rejects unreadable text before changing bytes or an existing draft', 
   assert.equal(saved.draft, undefined);
 });
 
+test('A save answers with what it wrote, also when another program answers at once', async (t) => {
+  const { base, files } = await fixture(t);
+  const space = await add(base, files, 'answered KB');
+  const note = await files.createNote(space.scopeId, 'answered');
+  const filename = path.join(space.root, note.path);
+  const outside = '# answered\n\nTyped, tidied by a formatter.\n';
+  const replaced = t.mock.method(fs, 'rename', async (from: string, to: string) => {
+    await rename(from, to);
+    if (to === filename) await writeFile(filename, outside);
+  });
+  const text = '# answered\n\nTyped.  \n';
+  const saved = await files.save({ ...note, text });
+  replaced.mock.restore();
+  const written = { scopeId: space.scopeId, path: note.path, text, hash: hash(text) };
+  assert.deepEqual(saved, written);
+  assert.equal(await readFile(filename, 'utf8'), outside);
+  // What the other program wrote is an outside version: the next save is refused, not written over it.
+  await assert.rejects(files.save({ ...saved, text: `${text}More.\n` }), /CONFLICT/);
+  assert.equal(await readFile(filename, 'utf8'), outside);
+});
+
+test('A note reads as its own save left it, whatever its bytes', async (t) => {
+  const { base, files } = await fixture(t);
+  const space = await add(base, files, 'bytes KB');
+  let note = await files.createNote(space.scopeId, 'bytes');
+  for (const text of [
+    '\ufeff# Mark\n',
+    '# Windows\r\n\r\nText.\r\n',
+    '# Mixed\r\n\nText.\rOld.\n',
+    'No last line end',
+    '',
+  ]) {
+    const saved = await files.save({ ...note, text });
+    assert.deepEqual(saved, { ...note, text, hash: hash(text) });
+    assert.deepEqual(await files.read(space.scopeId, note.path), saved);
+    note = saved;
+  }
+  // Half of an emoji is no text a file can hold. The save says what it was given, so the
+  // editor's words are saved, and the version is the file's.
+  const saved = await files.save({ ...note, text: 'Half \ud83d.\n' });
+  assert.equal(saved.text, 'Half \ud83d.\n');
+  assert.equal((await files.read(space.scopeId, note.path)).hash, saved.hash);
+});
+
 test('Queued recovery writes cannot replace the final shutdown snapshot with an older draft', async (t) => {
   const { base, files } = await fixture(t);
   const space = await add(base, files, 'draft KB');
@@ -177,4 +241,126 @@ test('Queued recovery writes cannot replace the final shutdown snapshot with an 
   );
   await files.save({ ...note, text: 'saved snapshot' });
   assert.equal((await files.read(space.scopeId, note.path)).draft, undefined);
+});
+
+test('An edit undone to the text it was made on leaves no draft; one on another version stays', async (t) => {
+  const { base, files } = await fixture(t);
+  const space = await add(base, files, 'draft KB');
+  const note = await files.createNote(space.scopeId, 'undone');
+  // A BOM and CRLF line ends are the version's own text too.
+  await writeFile(path.join(space.root, note.path), '\ufeff# Undone\r\n\r\nText.\r\n');
+  const shown = await files.read(space.scopeId, note.path);
+  await files.draft({ ...shown, text: `${shown.text}x` });
+  assert.equal((await files.read(space.scopeId, note.path)).draft?.text, `${shown.text}x`);
+  await files.draft(shown);
+  assert.equal((await files.read(space.scopeId, note.path)).draft, undefined);
+  // The edit the disk version replaced is kept on the version it was made on.
+  await files.draft({ ...shown, hash: hash('# Undone\n'), text: shown.text });
+  assert.equal((await files.read(space.scopeId, note.path)).draft?.text, shown.text);
+});
+
+test('A draft set aside outlives later edits, saves and a restart until it is let go', async (t) => {
+  const { base, files } = await fixture(t);
+  const space = await add(base, files, 'draft KB');
+  const note = await files.createNote(space.scopeId, 'aside');
+  const aside = { text: `${note.text}Written before.\n`, baseHash: note.hash };
+  await writeFile(path.join(space.root, note.path), '# Changed outside\n');
+  const disk = await files.read(space.scopeId, note.path);
+  const kept = async (service = files) => (await service.read(space.scopeId, note.path)).draft;
+  // The disk version is on show, and the edit it replaced waits.
+  await files.draft(disk, aside);
+  assert.deepEqual(await kept(), aside);
+  // What is typed next is kept beside it, and leaves it there once saved or undone.
+  const typing = { text: `${disk.text}Typed.\n`, baseHash: disk.hash };
+  await files.draft({ ...disk, text: typing.text }, aside);
+  assert.deepEqual(await kept(), { ...typing, earlier: aside });
+  await files.draft(disk, aside);
+  assert.deepEqual(await kept(), aside);
+  const saved = await files.save({ ...disk, text: typing.text }, 'editor', aside);
+  assert.equal(await readFile(path.join(space.root, note.path), 'utf8'), typing.text);
+  assert.deepEqual(saved.draft, aside);
+  const restart = new FileService(files.dataDir);
+  await restart.init();
+  assert.deepEqual(await kept(restart), aside);
+  await files.draft(saved);
+  assert.equal(await kept(), undefined);
+});
+
+test('What another window keeps of the same note stays until that window lets it go', async (t) => {
+  const { base, files } = await fixture(t);
+  const space = await add(base, files, 'draft KB');
+  const note = await files.createNote(space.scopeId, 'windows');
+  const kept = async () => (await files.read(space.scopeId, note.path)).draft;
+  const aside = { text: 'Set aside in one.\n', baseHash: hash('An earlier version\n') };
+  await files.draft(note, aside, []);
+  // The other window, which knows nothing of it, types, goes on typing and saves.
+  const typing = (text: string) => ({ text: `${note.text}${text}`, baseHash: note.hash });
+  const half = typing('Ty');
+  await files.draft({ ...note, text: half.text }, undefined, []);
+  assert.deepEqual(await kept(), { ...half, earlier: aside });
+  const whole = typing('Typed.\n');
+  await files.draft({ ...note, text: whole.text }, undefined, [half]);
+  assert.deepEqual(await kept(), { ...whole, earlier: aside });
+  const saved = await files.save({ ...note, text: whole.text }, 'editor', undefined, [whole]);
+  assert.deepEqual(saved.draft, aside);
+  // A save that is refused keeps its words over both.
+  await writeFile(path.join(space.root, note.path), '# Changed outside\n');
+  const refused = { text: 'Typed on.\n', baseHash: saved.hash };
+  await assert.rejects(
+    files.save({ ...saved, text: refused.text }, 'editor', undefined, []),
+    /CONFLICT/,
+  );
+  assert.deepEqual(await kept(), { ...refused, earlier: aside });
+  // Each window gives up its own.
+  const disk = await files.read(space.scopeId, note.path);
+  await files.draft(disk, undefined, [aside]);
+  assert.deepEqual(await kept(), refused);
+  await files.draft(disk, undefined, [refused]);
+  assert.equal(await kept(), undefined);
+});
+
+test('A refused save keeps the words over the drafts that wait', async (t) => {
+  const { base, files } = await fixture(t);
+  const space = await add(base, files, 'draft KB');
+  const note = await files.createNote(space.scopeId, 'refused');
+  const aside = { text: 'Written before.\n', baseHash: hash('An earlier version\n') };
+  await writeFile(path.join(space.root, note.path), '# Changed outside\n');
+  await assert.rejects(files.save({ ...note, text: 'Typed.\n' }, 'editor', aside), /CONFLICT/);
+  assert.deepEqual((await files.read(space.scopeId, note.path)).draft, {
+    text: 'Typed.\n',
+    baseHash: note.hash,
+    earlier: aside,
+  });
+});
+
+test('A draft that waits under one the file already holds still refuses changes from outside the editor', async (t) => {
+  const { base, files } = await fixture(t);
+  const space = await add(base, files, 'draft KB');
+  const note = await files.createNote(space.scopeId, 'waiting');
+  const doc = await files.read(space.scopeId, note.path);
+  const waiting = { text: 'Written before.\n', baseHash: hash('An earlier version\n') };
+  // As a stop between writing the file and its draft leaves it.
+  await writeFile(
+    draftFile(files.dataDir, space.scopeId, note.path),
+    JSON.stringify({ text: doc.text, baseHash: hash('before the save'), earlier: waiting }),
+  );
+  await assert.rejects(files.save({ ...doc, text: 'Relinked\n' }, 'relink'), /Unsaved text/);
+  await assert.rejects(files.moveNote(doc, 'Knowledge_Base/Notes/moved.md'), /下書き/);
+  await assert.rejects(files.trashNote(doc), /下書き/);
+  await assert.rejects(
+    files.writeExternalNote(space.scopeId, note.path, 'Outside\n', doc.hash, async () => {}),
+    /下書き/,
+  );
+  const after = await files.read(space.scopeId, note.path);
+  assert.equal(after.text, doc.text);
+  assert.deepEqual(after.draft?.earlier, waiting);
+});
+
+test('A draft stored before drafts could wait beside it opens as it did', async (t) => {
+  const { base, files } = await fixture(t);
+  const space = await add(base, files, 'draft KB');
+  const note = await files.createNote(space.scopeId, 'older');
+  const stored = { text: 'Written in an older irori.\n', baseHash: note.hash };
+  await writeFile(draftFile(files.dataDir, space.scopeId, note.path), JSON.stringify(stored));
+  assert.deepEqual((await files.read(space.scopeId, note.path)).draft, stored);
 });

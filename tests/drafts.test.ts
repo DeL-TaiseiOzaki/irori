@@ -18,6 +18,7 @@ import { DraftService } from '../src/host/drafts';
 import {
   DraftController,
   composerDraft,
+  iroriDraft,
   draftKey,
   sameDraft,
   type DraftBackend,
@@ -59,6 +60,26 @@ test('Device drafts survive host restart, preserve empty text, and retain acknow
   );
   assert.equal((await service.read(key))?.revision, cleared.revision);
   assert.deepEqual((await readdir(space.root)).sort(), ['.gitignore', '.irori']);
+});
+
+test('What is written to the irori agent waits by workspace and column, with no vault behind it', async (t) => {
+  const { files, service } = await fixture(t);
+  const [you, one, two] = [randomUUID(), randomUUID(), randomUUID()];
+  const first = iroriDraft(you, one);
+  const written = await service.write(first, { text: '依頼' }, null);
+  const beside = iroriDraft(you, one, 'you-2');
+  assert.equal(await service.read(beside), null);
+  assert.equal(await service.read(iroriDraft(you, two)), null);
+  await service.write(beside, { text: '2 列目' }, null);
+  // Another start of irori finds it.
+  const restarted = new DraftService(files);
+  assert.equal((await restarted.read(first))?.text, '依頼');
+  await restarted.write(first, { text: null }, written.revision);
+  assert.equal((await restarted.read(first))?.text, null);
+  assert.equal((await restarted.read(beside))?.text, '2 列目');
+  assert.ok(sameDraft(first, draftKey.parse({ ...first })));
+  assert.ok(!sameDraft(first, beside));
+  assert.ok(!sameDraft(first, iroriDraft(you, two)));
 });
 
 test('Provider, scope, canonical checkout and conflict path are isolated; base version stays discoverable', async (t) => {

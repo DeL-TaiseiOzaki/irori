@@ -60,8 +60,10 @@ test('The vault’s root is a knowledge folder of its own, `.` in the declaratio
   assert.equal(movedPath(down, 'wikis/a.md'), undefined);
   // Only the knowledge folder may be the root.
   const id = '00000000-0000-4000-8000-000000000000';
-  assert.doesNotThrow(() => hostArguments.renameLayerFolder.parse([id, 'Knowledge_Base', '.']));
-  assert.throws(() => hostArguments.renameLayerFolder.parse([id, 'Knowledge_Base', '..']));
+  const folders = (names: object) => () =>
+    hostArguments.saveVaultSettings.parse([id, { folders: names }]);
+  assert.doesNotThrow(folders({ Knowledge_Base: '.' }));
+  assert.throws(folders({ Knowledge_Base: '..' }));
 });
 
 test('Knowledge moves to the vault’s root and back, carrying links, comments, drafts and note places', async (t) => {

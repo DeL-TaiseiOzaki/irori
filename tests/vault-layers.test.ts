@@ -247,10 +247,10 @@ test('Contents is left out only once nothing is connected, and then takes no con
 
 test('The window and the irori command name the layers a vault has', () => {
   const id = '3f0e7f4e-6f0a-4c0e-9a55-0d5a2a6d7c11';
-  assert.deepEqual(hostArguments.updateSpace.parse([id, { layers: ['contents'] }])[1], {
+  assert.deepEqual(hostArguments.saveVaultSettings.parse([id, { layers: ['contents'] }])[1], {
     layers: ['contents'],
   });
-  assert.throws(() => hostArguments.updateSpace.parse([id, { layers: ['schema'] }]));
+  assert.throws(() => hostArguments.saveVaultSettings.parse([id, { layers: ['schema'] }]));
   assert.deepEqual(parseIroriCommand(['set', 'Dev', '--layers', 'schema,contents']), {
     kind: 'set',
     vault: 'Dev',

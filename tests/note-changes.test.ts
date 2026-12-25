@@ -43,6 +43,29 @@ test('two sparse changes in long notes retain independent context', () => {
   }
 });
 
+test('a conflict reads each side from the version the edit started from', () => {
+  const base = ['# Make Time', '', 'One highlight a day.', '', 'Another paragraph.'].join('\n');
+  const disk = base.replace('One highlight a day.', 'One highlight a day. Added outside.');
+  const edit = base.replace('Another paragraph.', 'Another paragraph. Written here.');
+  const rows = (hunks: ReturnType<typeof noteChangeHunks>) =>
+    hunks!.map((hunk) => hunk.rows.map((row) => row.kind + row.text));
+  // The sentence written outside is the disk's own addition, never a line the edit removed;
+  // without context each side shows only its own lines.
+  assert.deepEqual(rows(noteChangeHunks(base, disk, 0)), [
+    ['-One highlight a day.', '+One highlight a day. Added outside.'],
+  ]);
+  assert.deepEqual(rows(noteChangeHunks(base, edit, 0)), [
+    ['-Another paragraph.', '+Another paragraph. Written here.'],
+  ]);
+  // Changes apart stay apart, and changes side by side are one.
+  const both = base.replace('# Make Time', '# Make Time!').replace('Another', 'A further');
+  assert.deepEqual(rows(noteChangeHunks(base, both, 0)), [
+    ['-# Make Time', '+# Make Time!'],
+    ['-Another paragraph.', '+A further paragraph.'],
+  ]);
+  assert.deepEqual(rows(noteChangeHunks('a\nb\nc', 'a\nB\nC', 0)), [['-b', '-c', '+B', '+C']]);
+});
+
 test('deleted final lines jump to a surviving line and empty files remain navigable', () => {
   assert.equal(noteChangeHunks('one\ntwo\nthree', 'one\ntwo')![0].line, 2);
   assert.equal(noteChangeHunks('note', '')![0].line, 1);

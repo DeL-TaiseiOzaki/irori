@@ -27,10 +27,10 @@ Claude Code and Codex branch their own session from that point too. Other CLIs c
 
 ## Queues and resuming
 
-Each conversation runs one instruction at a time, and several conversations can run at once. Instructions sent during a run wait in that conversation's queue. irori does not coordinate conversations running in the same vault: two that change the same file can overwrite each other.
+Each conversation runs one instruction at a time, and several conversations can run at once. Instructions sent during a run wait in that conversation's queue. irori does not coordinate conversations running in the same vault: two that change the same file can overwrite each other. The instructions that wait are listed above the message box in the order they run, each with its access and **Cancel**. irori mode's message box lists them too.
 
 When an instruction cannot wait, press **Send now** beside it in the queue. Claude Code and Codex take it at their next step without stopping the running work. An instruction with attached files, one whose skill, model or other choices differ from the run's, and any instruction on another CLI stop the run and are then sent.
 
-A failed or stopped run pauses the queue. Sending another instruction continues it, oldest first; **Resume sending** does the same. Instructions survive a restart. A run whose completion could not be confirmed is never automatically repeated.
+A failed or stopped run pauses the queue, and the list says so, as in **2 paused**. Sending another instruction continues it, oldest first; **Resume sending** does the same. Instructions survive a restart and wait, paused. A run whose completion could not be confirmed is never automatically repeated.
 
 A native CLI session resumes only on the same computer, folder, and access mode. A change starts a new CLI session, which receives the conversation so far (your messages and the replies, without tool output). Older parts of a long conversation are left out.

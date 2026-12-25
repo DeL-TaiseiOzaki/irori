@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { agentAccessLabel, defaultAgentAccess } from '../src/domain/agent-access';
 import { agentIds } from '../src/domain/types';
-import { claudeManagedSettings, claudeRulePath, shownRequest } from '../src/agents/service';
+import {
+  claudeManagedSettings,
+  claudeRulePath,
+  codexAccess,
+  shownRequest,
+} from '../src/agents/service';
 import { viewDetails } from '../src/agents/conversations';
 
 test('every conversation starts in standard access, and labels say what it means', () => {
@@ -34,4 +39,21 @@ test('a request too long to show says that part of it is not shown', () => {
   const shown = shownRequest('x'.repeat(viewDetails * 2));
   assert.equal(shown.length, viewDetails);
   assert.match(shown, /表示されていません|not shown/);
+});
+
+test('what a Codex access request asks for reads as text, with nothing it grants left out', () => {
+  assert.deepEqual(
+    codexAccess({
+      fileSystem: { read: ['/srv/a', '/srv/b'], write: ['/srv/notes'] },
+      network: { enabled: true },
+    }),
+    ['書き込み: /srv/notes', '読み取り: /srv/a', '読み取り: /srv/b', 'ネットワーク'],
+  );
+  assert.deepEqual(codexAccess({ fileSystem: null, network: { enabled: false } }), []);
+  assert.deepEqual(codexAccess(undefined), []);
+  // What irori cannot name yet is shown as it came: allowing the request grants it too.
+  assert.deepEqual(codexAccess({ macos: { automations: ['Finder'] }, network: { proxy: 'x' } }), [
+    'macos: {"automations":["Finder"]}',
+    'network: {"proxy":"x"}',
+  ]);
 });

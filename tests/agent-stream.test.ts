@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { AgentService, itemStart, ownCodexNotice } from '../src/agents/service';
+import { AgentService, itemEnd, itemStart, ownCodexNotice } from '../src/agents/service';
 import { FileService } from '../src/host/files';
+import { logItems } from '../src/domain/agent-log';
+import { stepView } from '../src/domain/agent-steps';
 import type { AgentEvent } from '../src/domain/types';
 
 /** How many deltas the fixture streams for each of its two replies. */
@@ -77,8 +79,10 @@ test(
     assert.equal(new Set(second.map((event) => event.id)).size, 1);
     assert.equal(first.map((event) => event.text).join(''), expected('first'));
     assert.equal(second.map((event) => event.text).join(''), expected('second'));
-    // The started item is stored without the diff its completion carries.
+    // The started item is stored without the diff its completion carries, named as
+    // Claude Code names its tool of the same kind.
     assert.equal(tools[0].call, 'change-1');
+    assert.equal(tools[0].text, 'Edit');
     assert.doesNotMatch(tools[0].details!, /diff/);
     assert.match(tools[0].details!, /"path":"note.md"/);
     assert.match(tools[1].details!, /\+new/);
@@ -130,6 +134,26 @@ test('What item/started keeps of an item: everything but its output and diffs', 
     }),
     { type: 'mcpToolCall', id: 'm', server: 's', tool: 't', arguments: { a: 1 } },
   );
+});
+
+test('What item/completed keeps of an item: all of it, its outputs last', () => {
+  const kept = itemEnd({
+    type: 'commandExecution',
+    id: 'c',
+    command: 'ls',
+    aggregatedOutput: 'files',
+    exitCode: 2,
+    status: 'failed',
+  });
+  assert.deepEqual(Object.keys(kept), [
+    'type',
+    'id',
+    'command',
+    'exitCode',
+    'status',
+    'aggregatedOutput',
+  ]);
+  assert.equal(kept.aggregatedOutput, 'files');
 });
 
 // A stand-in whose turn ends while it still runs, and that writes more words as it
@@ -285,3 +309,80 @@ test('A Codex notice is the run’s when it names the run’s thread and turn, o
   assert.equal(ownCodexNotice({ threadId: 'parent' }, { threadId: 'parent', turnId: 'x' }), true);
   assert.equal(ownCodexNotice({ threadId: 'parent' }, { threadId: 'child', turnId: 'x' }), false);
 });
+
+// A protocol stand-in for Claude Code's stream-json side: one turn calls Bash, whose
+// result is an error, and Read, whose result is not, then replies. No model runs.
+const claudeStepsFixture = `#!/usr/bin/env node
+const send = value => process.stdout.write(JSON.stringify(value) + '\\n');
+const session = 'fixture-session';
+const message = (type, uuid, content) => send({type,parent_tool_use_id:null,session_id:session,uuid,message:type === 'user' ? {role:'user',content} : {id:uuid,type:'message',role:'assistant',model:'fixture',content,stop_reason:null,stop_sequence:null,usage:{}}});
+const lines = require('node:readline').createInterface({input:process.stdin});
+lines.on('line', line => {
+  const m = JSON.parse(line);
+  if (m.type === 'control_request')
+    return send({type:'control_response',response:{subtype:'success',request_id:m.request_id,response:{}}});
+  if (m.type !== 'user') return;
+  send({type:'system',subtype:'init',session_id:session});
+  message('assistant', 'calls', [
+    {type:'tool_use',id:'bash-1',name:'Bash',input:{command:'ls missing-folder'}},
+    {type:'tool_use',id:'read-1',name:'Read',input:{file_path:'note.md'}},
+  ]);
+  message('user', 'results', [
+    {type:'tool_result',tool_use_id:'bash-1',is_error:true,content:'ls: cannot access missing-folder'},
+    {type:'tool_result',tool_use_id:'read-1',content:'# Fixture'},
+  ]);
+  message('assistant', 'reply', [{type:'text',text:'done'}]);
+  send({type:'result',subtype:'success',result:'done',is_error:false,session_id:session,duration_ms:1,duration_api_ms:0,num_turns:1,total_cost_usd:0,usage:{},modelUsage:{},permission_denials:[]});
+});
+lines.on('close', () => process.exit(0));
+`;
+
+test(
+  'A Claude Code tool result marked as an error is a failed step, in the run and in its record',
+  { skip: process.platform === 'win32' && 'POSIX protocol fixture executable', timeout: 30000 },
+  async (t) => {
+    const base = await mkdtemp(path.join(tmpdir(), 'irori claude steps '));
+    const previous = process.env.PATH;
+    t.after(async () => {
+      process.env.PATH = previous;
+      await rm(base, { recursive: true, force: true });
+    });
+    const bin = path.join(base, 'bin');
+    const root = path.join(base, 'KB');
+    await mkdir(bin);
+    await mkdir(root);
+    await writeFile(path.join(bin, 'claude'), claudeStepsFixture, { mode: 0o700 });
+    process.env.PATH = bin + path.delimiter + previous;
+    const files = new FileService(path.join(base, 'device'));
+    await files.init();
+    const space = await files.register(root, 'KB', 'personal');
+    const events: AgentEvent[] = [];
+    let done!: () => void;
+    const completed = new Promise<void>((resolve) => {
+      done = resolve;
+    });
+    const service = new AgentService(files, (event) => {
+      events.push(event);
+      if (event.type === 'done') done();
+    });
+    t.after(() => service.cancel());
+    const conversationId = service.createConversation(space.scopeId, 'claude');
+    service.start({ scopeId: space.scopeId, agent: 'claude', conversationId, prompt: 'Steps' });
+    await completed;
+    assert.equal(events.at(-1)?.outcome, 'completed', JSON.stringify(events.slice(-3)));
+    const failed = (shown: AgentEvent[]) =>
+      logItems(shown)
+        .flatMap((item) => (item.kind === 'steps' ? item.steps : []))
+        .map((step) => [step.event.text, stepView(step.event, step.result).failed]);
+    assert.deepEqual(failed(events), [
+      ['Bash', true],
+      ['Read', false],
+    ]);
+    // The saved conversation reads the same.
+    const saved = await service.conversation(space.scopeId, 'claude', conversationId);
+    assert.deepEqual(failed(saved.events), [
+      ['Bash', true],
+      ['Read', false],
+    ]);
+  },
+);

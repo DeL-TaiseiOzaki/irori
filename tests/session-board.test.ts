@@ -3,12 +3,18 @@ import assert from 'node:assert/strict';
 import {
   boardCards,
   foldSession,
+  laneCount,
   liveFromConversation,
+  ownerStates,
+  queueHeld,
+  sameOwnerStates,
   sessionBoard,
+  sessionLanes,
   type SessionLive,
   type SessionRow,
 } from '../src/domain/session-board';
-import type { AgentEvent } from '../src/domain/types';
+import { mostPressing } from '../src/domain/run-state';
+import type { AgentEvent, RunOutcome } from '../src/domain/types';
 
 let count = 0;
 const event = (overrides: Partial<AgentEvent>): AgentEvent => ({
@@ -35,6 +41,14 @@ const row = (id: string, overrides: Partial<SessionRow> = {}): SessionRow => ({
   queued: 0,
   ...overrides,
 });
+
+/** A conversation whose last run ended, seen by this window. */
+const ended = (outcome: RunOutcome, now = 1) =>
+  fold(
+    [event({ role: 'user', text: 'x' }), event({ type: 'done', text: '', outcome })],
+    undefined,
+    now,
+  );
 
 const subs = (events: AgentEvent[]) =>
   fold(events).subAgents.map((agent) => [agent.call, agent.label, agent.kind, agent.state]);
@@ -254,6 +268,12 @@ test('A run’s events give its request, its asks, its sub-agents and its end', 
     4,
   );
   assert.equal(live.reply, 'All tidy.');
+  // A long reply keeps its end, from the start of a line.
+  const lines = Array.from({ length: 60 }, (_, index) => `Step ${index + 1} of the work`);
+  assert.equal(
+    fold([event({ type: 'text', id: 'long', text: lines.join('\n') })], live, 4).reply,
+    lines.slice(-30).join('\n'),
+  );
   assert.equal(live.runId, undefined);
   assert.equal(live.outcome, 'completed');
   assert.equal(live.changedAt, 4);
@@ -332,6 +352,8 @@ test('The board puts each conversation in its lane and a hand-off under its make
       undefined,
       10,
     ),
+    // Its run completed, so the next instruction is on its way.
+    queued: ended('completed'),
   };
   const lanes = sessionBoard({
     rows: [
@@ -373,14 +395,153 @@ test('The board puts each conversation in its lane and a hand-off under its make
   assert.ok(!boardCards(lanes).some((item) => item.id === 'history' || item.id === 'looked'));
 });
 
-test('A failed or stopped run needs attention until its paused queue is dealt with', () => {
-  for (const outcome of ['failed', 'cancelled'] as const) {
-    const run = fold([event({ role: 'user' }), event({ type: 'done', outcome })]);
-    const input = { live: { a: run }, open: new Set(['a']), seen: { a: 2 } };
-    const lanes = sessionBoard({ ...input, rows: [row('a', { queued: 1 })] });
-    assert.equal(lanes.attention[0]?.state, outcome === 'failed' ? 'failed' : 'stopped');
-    assert.equal(sessionBoard({ ...input, rows: [row('a')] }).open[0]?.state, 'idle');
+test('A stopped run needs attention until its paused queue is dealt with', () => {
+  const run = fold([event({ role: 'user' }), event({ type: 'done', outcome: 'cancelled' })]);
+  const input = { live: { a: run }, open: new Set(['a']), seen: { a: 2 } };
+  const lanes = sessionBoard({ ...input, rows: [row('a', { queued: 1 })] });
+  assert.equal(lanes.attention[0]?.state, 'paused');
+  assert.equal(sessionBoard({ ...input, rows: [row('a')] }).open[0]?.state, 'idle');
+});
+
+test('A queue is held unless its conversation’s last run completed', () => {
+  const state = (live?: SessionLive, overrides: Partial<SessionRow> = {}) =>
+    boardCards(
+      sessionBoard({
+        rows: [row('a', { queued: 1, ...overrides })],
+        live: live ? { a: live } : {},
+        open: new Set(),
+        seen: {},
+      }),
+    )[0].state;
+  // Nothing sends it after a stop, after irori started again, or when the send after a
+  // completed run could not start; a failure says so itself.
+  assert.equal(state(ended('cancelled')), 'paused');
+  assert.equal(state(undefined), 'paused');
+  assert.equal(state({ ...ended('completed'), held: true }), 'paused');
+  assert.equal(state(ended('failed')), 'failed');
+  assert.ok([undefined, ended('cancelled'), ended('failed')].every(queueHeld));
+  // A completed run is followed by the next instruction; a run in progress goes first.
+  assert.equal(state(ended('completed')), 'queued');
+  assert.ok(!queueHeld(ended('completed')));
+  assert.equal(state(undefined, { running: true }), 'running');
+  // The next run lets the queue go on again.
+  const next = foldSession(
+    { ...ended('cancelled'), held: true },
+    event({ runId: 'next', role: 'user', text: 'Go on' }),
+    2,
+  );
+  assert.equal(state(next), 'running');
+  assert.equal(state(foldSession(next, event({ runId: 'next', type: 'done' }), 3)), 'queued');
+});
+
+test('A failure needs attention, seen or on show, until it runs again or is closed', () => {
+  const failed = fold([
+    event({ role: 'user', text: 'Update the template' }),
+    event({ type: 'error', text: '  exit 1: the template is locked  ' }),
+    event({ type: 'done', text: '', outcome: 'failed' }),
+  ]);
+  // On show in a column and looked at after it failed (ADR 069 D3).
+  const input = { live: { a: failed }, open: new Set(['a']), seen: { a: 2 } };
+  for (const queued of [0, 1]) {
+    const lanes = sessionBoard({ ...input, rows: [row('a', { queued })] });
+    assert.equal(lanes.attention[0]?.state, 'failed');
+    // Its panel says why.
+    assert.equal(lanes.attention[0]?.error, 'exit 1: the template is locked');
   }
+  // Run again, it works and its old error goes.
+  const again = foldSession(failed, event({ runId: 'next', role: 'user', text: 'Retry' }), 3);
+  const retried = sessionBoard({ ...input, live: { a: again }, rows: [row('a')] });
+  assert.equal(retried.working[0]?.state, 'running');
+  assert.equal(retried.working[0]?.error, undefined);
+  // Closed on the board, it shows no more.
+  const closed = sessionBoard({ ...input, rows: [row('a')], closed: new Set(['a']) });
+  assert.equal(boardCards(closed).length, 0);
+});
+
+test('A routine’s card names its routine, not the prompt the routine wrote', () => {
+  const live = { r: fold([event({ role: 'user', text: 'Read this week’s journal and…' })]) };
+  const title = 'ルーティン: 週次レビュー（ステップ 1）';
+  const lanes = sessionBoard({
+    rows: [row('r', { running: true, origin: 'routine', title })],
+    live,
+    open: new Set(),
+    seen: {},
+  });
+  assert.equal(lanes.working[0]?.request, title);
+});
+
+test('A vault shows the work in hand, and beside it what else waits for the person', () => {
+  const asking = fold([
+    event({ runId: 'a', role: 'user', text: 'Tidy' }),
+    event({ runId: 'a', type: 'permission', text: 'May I?', requestId: 'p' }),
+  ]);
+  const working = fold([event({ runId: 'w', role: 'user', text: 'Hold' })]);
+  const live: Record<string, SessionLive> = {
+    asking,
+    working,
+    goes: ended('completed'),
+    broke: ended('failed'),
+    stopped: ended('cancelled'),
+    early: ended('completed', 5),
+    late: ended('completed', 9),
+  };
+  const rows: Record<string, SessionRow> = {
+    asking: row('asking'),
+    working: row('working', { running: true }),
+    goes: row('goes', { queued: 1 }),
+    broke: row('broke'),
+    held: row('held', { queued: 2 }),
+    stopped: row('stopped'),
+    early: row('early'),
+    late: row('late', { updatedAt: '2026-11-21T00:00:00.000Z' }),
+    tab: row('tab'),
+  };
+  const owner = (ids: string[], closed: string[] = []) =>
+    ownerStates(
+      sessionBoard({
+        rows: ids.map((id) => rows[id]),
+        live,
+        open: new Set(['tab']),
+        seen: {},
+        closed: new Set(closed),
+      }),
+    ).vault;
+  const marks = (ids: string[], closed?: string[]) => {
+    const found = owner(ids, closed);
+    return [found?.conversationId, found?.state, found?.also?.state];
+  };
+  // Each before the next: what asks, what works, what is about to be sent, a failure,
+  // a held queue, then what ended; of two alike the latest.
+  const order = ['asking', 'working', 'goes', 'broke', 'held', 'late', 'stopped'];
+  for (const [index, id] of order.entries())
+    assert.equal(owner(order.slice(index).reverse())?.conversationId, id);
+  assert.deepEqual(marks(['early', 'late']), ['late', 'done', undefined]);
+  // A failure or a held queue in another conversation stays beside the first state.
+  assert.deepEqual(marks(['working', 'broke']), ['working', 'running', 'failed']);
+  assert.deepEqual(marks(['working', 'held']), ['working', 'running', 'paused']);
+  assert.deepEqual(owner(['working', 'held'])?.also, { state: 'paused', queued: 2 });
+  assert.deepEqual(marks(['asking', 'held', 'broke']), ['asking', 'waiting', 'failed']);
+  assert.deepEqual(marks(['broke', 'held', 'late']), ['broke', 'failed', 'paused']);
+  assert.deepEqual(marks(['held', 'late']), ['held', 'paused', undefined]);
+  // Work beside work, or an ending beside it, is no second mark.
+  assert.deepEqual(marks(['asking', 'working', 'late']), ['asking', 'waiting', undefined]);
+  // Closed on the board, it is dealt with.
+  assert.deepEqual(marks(['working', 'broke'], ['broke']), ['working', 'running', undefined]);
+  // A vault with only an open, idle conversation is idle: it is not listed.
+  assert.equal(owner(['tab']), undefined);
+
+  const owners = { v: owner(['working', 'broke']), w: owner(['late']) };
+  assert.ok(sameOwnerStates(owners, structuredClone(owners)));
+  assert.ok(!sameOwnerStates(owners, { ...owners, w: { ...owners.w, state: 'stopped' } }));
+  assert.ok(!sameOwnerStates(owners, { ...owners, v: { ...owners.v, also: undefined } }));
+  assert.ok(!sameOwnerStates(owners, { v: owners.v }));
+});
+
+test('One mark for several vaults says first what needs the person', () => {
+  const order = ['waiting', 'failed', 'paused', 'running', 'queued', 'done', 'stopped'] as const;
+  for (const [index, state] of order.entries())
+    assert.equal(mostPressing(['idle', ...order.slice(index).reverse()]), state);
+  assert.equal(mostPressing([]), 'idle');
 });
 
 test('A waiting hand-off brings its running parent to attention until the answer', () => {
@@ -395,21 +556,111 @@ test('A waiting hand-off brings its running parent to attention until the answer
   assert.equal(sessionBoard(input).working[0]?.id, 'parent');
 });
 
+test('Lanes count each card by its own state, wherever its maker stands', () => {
+  // The irori agent works on; one of its hand-offs finished, the other works, and a
+  // vault's own conversation works beside them.
+  const rows = [
+    row('maker', { scopeId: 'you', running: true }),
+    row('finished', { origin: 'hand-off', handedBy: 'maker' }),
+    row('working', { running: true, origin: 'hand-off', handedBy: 'maker' }),
+    row('own', { running: true }),
+  ];
+  const finished = fold([
+    event({ runId: 'f', role: 'user', text: 'x' }),
+    event({ runId: 'f', type: 'done', text: '', outcome: 'completed' }),
+  ]);
+  const input = { rows, live: { finished }, open: new Set<string>(), seen: {} };
+  const lanes = sessionBoard(input);
+  // Shown under its maker, as ADR 069 D5 places it.
+  assert.deepEqual(
+    lanes.working.map((item) => [item.id, item.children.map((child) => child.id).sort()]).sort(),
+    [
+      ['maker', ['finished', 'working']],
+      ['own', []],
+    ],
+  );
+  assert.equal(lanes.done.length, 0);
+  assert.equal(laneCount(lanes, 'working'), 3);
+  assert.equal(laneCount(lanes, 'done'), 1);
+  // A hand-off that asks brings its maker among those that need the person; the
+  // maker still counts as working.
+  const asking = {
+    ...input,
+    live: { finished, working: fold([event({ type: 'question', requestId: 'q' })]) },
+  };
+  const raised = sessionBoard(asking);
+  assert.deepEqual(
+    raised.attention.map((item) => item.id),
+    ['maker'],
+  );
+  assert.equal(laneCount(raised, 'attention'), 1);
+  assert.equal(laneCount(raised, 'working'), 2);
+});
+
 test('A hand-off that waits brings the conversation that made it, even when idle', () => {
   const lanes = sessionBoard({
     rows: [
       row('maker', { scopeId: 'you' }),
       row('handed', { queued: 1, origin: 'hand-off', handedBy: 'maker' }),
     ],
-    live: {},
+    live: { handed: ended('completed') },
     open: new Set(),
     seen: {},
   });
   assert.deepEqual(
-    lanes.open.map((item) => item.id),
+    lanes.working.map((item) => item.id),
     ['maker'],
   );
-  assert.equal(lanes.open[0].children[0].state, 'queued');
+  assert.equal(lanes.working[0].children[0].state, 'queued');
+});
+
+test('A family stands where its work is, and a heading counts what stands under it', () => {
+  // The irori agent's conversation ended; one of its hand-offs ended too, one works.
+  const rows = [
+    row('maker', { scopeId: 'you' }),
+    row('finished', { origin: 'hand-off', handedBy: 'maker' }),
+    row('working', { running: true, origin: 'hand-off', handedBy: 'maker' }),
+    row('own'),
+  ];
+  const live: Record<string, SessionLive> = {
+    maker: ended('completed'),
+    finished: ended('completed'),
+    own: ended('completed'),
+  };
+  const board = (open: string[], seen: Record<string, number> = {}) =>
+    sessionBoard({ rows, live, open: new Set(open), seen });
+  const standing = (lanes: ReturnType<typeof board>) =>
+    Object.fromEntries(
+      sessionLanes.map((lane) => [
+        lane,
+        [lanes[lane].map((item) => item.id), laneCount(lanes, lane, lane)],
+      ]),
+    );
+  assert.deepEqual(standing(board([])), {
+    attention: [[], 0],
+    working: [['maker'], 1],
+    done: [['own'], 1],
+    open: [[], 0],
+  });
+  // Looked at, the maker is only open; its family still stands with the work.
+  assert.deepEqual(standing(board(['maker'], { maker: 2 })).working, [['maker'], 1]);
+  // Every card is still counted once by its own state, for the status bar.
+  assert.equal(laneCount(board([]), 'done'), 3);
+  // What needs the person goes before what works.
+  live.working = fold([event({ type: 'question', requestId: 'q' })]);
+  rows.push(row('more', { running: true, origin: 'hand-off', handedBy: 'maker' }));
+  assert.deepEqual(standing(board([])), {
+    attention: [['maker'], 1],
+    working: [[], 0],
+    done: [['own'], 1],
+    open: [[], 0],
+  });
+  // Nothing at work or waiting: the family stands where the one that made it does.
+  live.working = ended('cancelled');
+  live.more = ended('completed');
+  rows.splice(2, 1, row('working', { origin: 'hand-off', handedBy: 'maker' }));
+  rows.splice(4, 1, row('more', { origin: 'hand-off', handedBy: 'maker' }));
+  assert.deepEqual(standing(board([])).done, [['maker', 'own'], 5]);
 });
 
 test('A conversation closed on the board shows in no lane, whatever its state', () => {

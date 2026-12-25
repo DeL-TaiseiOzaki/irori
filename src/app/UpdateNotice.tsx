@@ -2,6 +2,7 @@ import { useRef, useState, useEffect } from 'react';
 import type { HostAPI } from '../domain/types';
 import type { UpdateCheck, UpdateState, UpdateTarget } from '../domain/updates';
 import { t } from '../domain/i18n';
+import { Button } from './controls';
 import { errorText } from './ErrorMessage';
 import './update-notice.css';
 
@@ -49,7 +50,14 @@ export function updateWaiting(state: UpdateState) {
   return state.check?.status === 'available' || state.install.phase !== 'idle';
 }
 
-export function UpdateNotice({ host }: { host: UpdateHost }) {
+export function UpdateNotice({
+  host,
+  quiet = false,
+}: {
+  host: UpdateHost;
+  /** Among the start screen footer's quiet buttons, the check is one of them. */
+  quiet?: boolean;
+}) {
   const state = useUpdateState(host);
   // The person's own check, beside what the host knows.
   const [checked, setChecked] = useState<UpdateCheck>();
@@ -94,8 +102,9 @@ export function UpdateNotice({ host }: { host: UpdateHost }) {
   const failed = install.phase === 'failed';
   return (
     <div className="update-notice" aria-label={t('アプリの更新', 'App updates')}>
-      <button
-        type="button"
+      <Button
+        variant={quiet ? 'ghost' : 'secondary'}
+        label={busy === 'check' ? t('確認中…', 'Checking…') : t('更新を確認', 'Check for updates')}
         disabled={!!busy || working}
         onClick={() =>
           void run('check', async () => {
@@ -103,9 +112,7 @@ export function UpdateNotice({ host }: { host: UpdateHost }) {
             if (alive.current) setChecked(value);
           })
         }
-      >
-        {busy === 'check' ? t('確認中…', 'Checking…') : t('更新を確認', 'Check for updates')}
-      </button>
+      />
       {working ? (
         <div className="update-notice-result" role="status">
           {install.phase === 'downloading' ? (
@@ -123,9 +130,11 @@ export function UpdateNotice({ host }: { host: UpdateHost }) {
                 {mebibytes(install.received)} / {mebibytes(install.total)} MiB
               </p>
               <div className="update-notice-actions">
-                <button type="button" onClick={() => void host.cancelUpdate().catch(() => {})}>
-                  {t('キャンセル', 'Cancel')}
-                </button>
+                <Button
+                  variant="ghost"
+                  label={t('キャンセル', 'Cancel')}
+                  onClick={() => void host.cancelUpdate().catch(() => {})}
+                />
               </div>
             </>
           ) : (
@@ -143,14 +152,12 @@ export function UpdateNotice({ host }: { host: UpdateHost }) {
         <div className="update-notice-result" role="status">
           <p>{t(`更新の準備完了: ${install.version}`, `Ready to update: ${install.version}`)}</p>
           <div className="update-notice-actions">
-            <button
-              type="button"
-              className="update-notice-primary"
+            <Button
+              variant="primary"
+              label={t('再起動して更新', 'Restart and update')}
               disabled={!!busy}
               onClick={restart}
-            >
-              {t('再起動して更新', 'Restart and update')}
-            </button>
+            />
           </div>
         </div>
       ) : (
@@ -177,21 +184,25 @@ export function UpdateNotice({ host }: { host: UpdateHost }) {
                 {shown.install?.available ? (
                   <>
                     <div className="update-notice-actions">
-                      <button
-                        type="button"
-                        className="update-notice-primary"
+                      <Button
+                        variant="primary"
+                        label={
+                          failed ? t('再試行', 'Retry') : t('更新して再起動', 'Update and restart')
+                        }
                         disabled={!!busy}
                         onClick={update}
-                      >
-                        {failed ? t('再試行', 'Retry') : t('更新して再起動', 'Update and restart')}
-                      </button>
-                      <button type="button" disabled={!!busy} onClick={() => open('release')}>
-                        {t('変更点を見る', 'View changes')}
-                      </button>
+                      />
+                      <Button
+                        label={t('変更点を見る', 'View changes')}
+                        disabled={!!busy}
+                        onClick={() => open('release')}
+                      />
                       {failed && (
-                        <button type="button" disabled={!!busy} onClick={() => open('download')}>
-                          {t('インストーラーを取得', 'Get the installer')}
-                        </button>
+                        <Button
+                          label={t('インストーラーを取得', 'Get the installer')}
+                          disabled={!!busy}
+                          onClick={() => open('download')}
+                        />
                       )}
                     </div>
                   </>
@@ -201,12 +212,16 @@ export function UpdateNotice({ host }: { host: UpdateHost }) {
                       <p className="update-notice-version">{shown.install.detail}</p>
                     )}
                     <div className="update-notice-actions">
-                      <button type="button" disabled={!!busy} onClick={() => open('download')}>
-                        {t('インストーラーを取得', 'Get the installer')}
-                      </button>
-                      <button type="button" disabled={!!busy} onClick={() => open('release')}>
-                        {t('変更点を見る', 'View changes')}
-                      </button>
+                      <Button
+                        label={t('インストーラーを取得', 'Get the installer')}
+                        disabled={!!busy}
+                        onClick={() => open('download')}
+                      />
+                      <Button
+                        label={t('変更点を見る', 'View changes')}
+                        disabled={!!busy}
+                        onClick={() => open('release')}
+                      />
                     </div>
                   </>
                 )}

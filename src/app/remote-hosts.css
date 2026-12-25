@@ -89,7 +89,7 @@
   direction: rtl;
   text-align: left;
 }
-.settings-body button:not(:where(.astryx-button)).remote-add-vault {
+.remote-add-vault {
   align-self: flex-start;
 }
 
@@ -98,7 +98,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 10px 12px;
-  align-items: flex-end;
 }
 .remote-host-form label {
   flex: 1 1 180px;
@@ -118,6 +117,9 @@
 .remote-host-form .error-message {
   flex-basis: 100%;
 }
+.remote-host-form label > .field-problem {
+  margin-top: 0;
+}
 .remote-actions {
   flex-basis: 100%;
   display: flex;
@@ -125,7 +127,10 @@
   gap: 8px;
 }
 
-/* Choosing a host where vaults are added. */
+/* Choosing a host where vaults are added, below the ways a vault comes. */
+.modal .remote-choice {
+  margin-top: var(--spacing-4);
+}
 .remote-choice ul {
   margin: 0 0 12px;
   padding: 0;
@@ -144,6 +149,14 @@
   background: var(--stage-2);
   color: var(--ink);
   text-align: left;
+}
+/* In the settings the rows are on graphite, in its raised surface and text. */
+.settings-body .remote-choice-host {
+  background: var(--raised-2);
+  color: var(--tx);
+}
+.settings-body .remote-choice-host:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--hair-3);
 }
 .remote-choice-host > span {
   flex: 1;
@@ -209,6 +222,16 @@
   line-height: 1.6;
   color: var(--ink-2);
 }
+/* In the settings the part is on graphite, in its text roles. */
+.settings-body :is(.remote-note, .remote-config h5) {
+  color: var(--tx-2);
+}
+.settings-body :is(.remote-choice-host small, .remote-config h5 small, .remote-config-action) {
+  color: var(--tx-3);
+}
+.settings-body .remote-config .remote-choice-host:hover:not(:disabled) .remote-config-action {
+  color: var(--tx);
+}
 .modal .remote-host-form {
   margin-top: 8px;
 }
@@ -230,7 +253,8 @@
   display: flex;
   gap: 8px;
 }
-.remote-path input {
+/* The path and its button share one line: the field keeps none of a dialog field's margin. */
+.modal .remote-path input {
   flex: 1;
   margin: 0;
 }

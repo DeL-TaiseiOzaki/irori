@@ -94,7 +94,9 @@ try {
   page.setDefaultTimeout(20000);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   await page.getByRole('checkbox', { name: /リモート検証/ }).check();
-  await page.getByRole('button', { name: '選択したスペースを開く' }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
+  // The start screen has settings of its own, which go with it as the workspace opens.
+  await expect(page.getByRole('navigation', { name: 'vault' })).toContainText('リモート検証');
 
   // The part is found by what a person would call it, and starts off.
   await page.getByRole('button', { name: /^設定（/ }).click();
@@ -203,7 +205,10 @@ try {
   await mobile.getByRole('button', { name: '送信', exact: true }).click();
   await expect(mobile.locator('.msg.user')).toHaveText(['dialog from the phone']);
   const permission = mobile.getByRole('form', { name: '許可の要求' });
-  await expect(permission).toContainText('Fixture confirmation');
+  // Its words name the command, which installed clients show without the details.
+  await expect(permission.locator('.request-title')).toHaveText(
+    /^Fixture confirmation\s+rm -rf data$/,
+  );
   await expect(mobile.getByRole('button', { name: '停止', exact: true })).toBeVisible();
   await thumbSized(mobile.getByRole('button', { name: '停止', exact: true }));
   await thumbSized(send);

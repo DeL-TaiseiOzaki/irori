@@ -1,5 +1,5 @@
 import { _electron as electron, expect } from '@playwright/test';
-import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -7,6 +7,7 @@ import { FileService } from '../src/host/files';
 import { WorkspaceService } from '../src/host/workspaces';
 import { SettingsService } from '../src/host/settings';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
+import { runSettings } from '../tests/fixtures/run-settings';
 
 // Two brains' AIs run at once: switching brains while one runs, a queue per
 // brain that goes on in the background, and the Overview answering, stopping,
@@ -84,7 +85,7 @@ try {
   const historyButton = page.getByRole('button', { name: '履歴', exact: true });
   await historyButton.click();
   const inHistory = page.locator('.history-row').filter({ hasText: 'dialog' });
-  await expect(inHistory).toContainText('実行中');
+  await expect(inHistory).toContainText('要対応');
   await page.getByLabel('エージェントへの指示').fill('取り消す指示');
   await page.getByRole('button', { name: '送信待ちに追加', exact: true }).click();
   await expect(inHistory).toContainText('送信待ち 1');
@@ -103,16 +104,27 @@ try {
   await page.getByLabel('エージェントへの指示').fill('hold');
   await page.getByRole('button', { name: '送信', exact: true }).click();
   await expect(rail.getByRole('button', { name: 'Research・AI 実行中' })).toBeVisible();
-  await expect(rail.getByRole('button', { name: 'Product・AI 許可待ち' })).toBeVisible();
-  await expect(page.locator('.status-bar')).toContainText('実行中 2');
-  await expect(page.locator('.status-bar')).toContainText('許可待ち 1');
+  await expect(rail.getByRole('button', { name: 'Product・AI 要対応' })).toBeVisible();
+  // The status bar counts as the session board's lanes do: a run waiting on the
+  // person needs them and is not also counted as running.
+  await expect(page.locator('.status-bar')).toContainText('要対応 1');
+  await expect(page.locator('.status-bar')).toContainText('実行中 1');
   await expect(page.locator('.status-vault')).toHaveAttribute('title', 'Research');
+  // Pressed, it opens what it counts: the request, though its vault is not the one on show.
+  await page
+    .locator('.status-bar')
+    .getByRole('button', { name: /要対応 1/ })
+    .click();
+  await expect(page.locator('.brain-names strong')).toHaveText('Product');
+  await expect(page.locator('.request')).toContainText('Fixture confirmation');
+  await rail.getByRole('button', { name: /^Research・AI/ }).click();
+  await expect(page.locator('.brain-names strong')).toHaveText('Research');
   // Home stays reachable while an AI runs in any brain: it opens another workspace as a
   // tab, and the AIs of the one left go on.
   const tabs = page.getByRole('navigation', { name: 'ワークスペース' });
   await rail.getByRole('button', { name: 'ワークスペースを選択' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(tabs.getByRole('button', { name: 'Lab・許可待ち' })).toBeVisible();
+  await expect(tabs.getByRole('button', { name: 'Lab・要対応' })).toBeVisible();
   await page.locator('.workspace-card').filter({ hasText: 'Side' }).click();
   await expect(tabs.getByRole('button', { name: /^Side(・|$)/ })).toHaveAttribute(
     'aria-current',
@@ -126,8 +138,8 @@ try {
   await expect(closeLab).toContainText('実行中のエージェントを停止します。');
   await closeLab.getByRole('button', { name: 'キャンセル', exact: true }).click();
   await expect(closeLab).toHaveCount(0);
-  await tabs.getByRole('button', { name: 'Lab・許可待ち' }).click();
-  await expect(rail.getByRole('button', { name: 'Product・AI 許可待ち' })).toBeVisible();
+  await tabs.getByRole('button', { name: 'Lab・要対応' }).click();
+  await expect(rail.getByRole('button', { name: 'Product・AI 要対応' })).toBeVisible();
   await expect(page.locator('.brain-names strong')).toHaveText('Research');
   // Side shares its only vault with Lab, so it closes without stopping anything.
   await tabs.getByRole('button', { name: 'Side を閉じる' }).click();
@@ -150,7 +162,7 @@ try {
   await expect(page.locator('.status-vault')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'vault を追加', exact: true })).toHaveCount(1);
   await expect(rail.getByRole('button', { name: /^vault を検索/ })).toBeVisible();
-  await expect(map.getByRole('button', { name: 'Product を開く' })).toContainText('許可待ち');
+  await expect(map.getByRole('button', { name: 'Product を開く' })).toContainText('要対応');
   await expect(map.getByRole('button', { name: 'Research を開く' })).toContainText('実行中');
   // The map does not group vaults by category.
   await expect(map.locator('.map-group')).toHaveCount(0);
@@ -159,6 +171,23 @@ try {
   await page.getByRole('radio', { name: 'vault agent', exact: true }).click();
   const ais = page.getByRole('complementary', { name: 'vault agent' });
   const productAi = ais.getByRole('group', { name: 'Product agent' });
+  // The session board stands after either tab's agents; its key hides it and brings it
+  // back where it is, and a switch of tab leaves it as it was. It is irori mode's own:
+  // the vault's board still shows for a moment as the vault's page fades out.
+  const sessions = page
+    .locator('.overview-ai-pane')
+    .getByRole('complementary', { name: 'セッションボード' });
+  await expect(sessions).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+Shift+KeyB');
+  await expect(sessions).toHaveCount(0);
+  await page.getByRole('radio', { name: 'irori agent', exact: true }).click();
+  await expect(sessions).toHaveCount(0);
+  await page.getByRole('radio', { name: 'vault agent', exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+Shift+KeyB');
+  await expect(sessions).toBeVisible();
+  await page.getByRole('radio', { name: 'irori agent', exact: true }).click();
+  await expect(sessions).toBeVisible();
+  await page.getByRole('radio', { name: 'vault agent', exact: true }).click();
   await page.screenshot({ path: 'test-results/irori-overview-map.png' });
   // A narrow window keeps the header on one line: labels give way to icons, not to wrapping.
   const header = page.locator('.overview-header');
@@ -176,6 +205,19 @@ try {
       width,
     );
     await expect.poll(fits).toBe(true);
+    // The map fits its frame: its vaults take more rows rather than run off its side.
+    await expect.poll(() => map.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    // The board hidden and shown again leaves the map as wide as it was, however little of the
+    // board's room the narrow window had given the agents' side.
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThanOrEqual(width);
+    const mapWidth = () => map.evaluate((el) => el.clientWidth);
+    const wide = await mapWidth();
+    await page.keyboard.press('ControlOrMeta+Shift+KeyB');
+    await expect(sessions).toHaveCount(0);
+    await expect.poll(mapWidth).toBeGreaterThan(wide);
+    await page.keyboard.press('ControlOrMeta+Shift+KeyB');
+    await expect(sessions).toBeVisible();
+    await expect.poll(async () => Math.abs((await mapWidth()) - wide)).toBeLessThanOrEqual(1);
   }
   await expect(page.locator('.overview-sub')).toBeHidden();
   await expect(page.getByRole('button', { name: /^vault を検索/ })).toBeVisible();
@@ -198,7 +240,8 @@ try {
     })
     .toEqual([0, false, 'completed']);
   expect(await turns(product.scopeId)).toEqual(['dialog', 'second turn']);
-  await expect(productAi).toContainText('待機');
+  // Its run ended out of sight: the card says how, as the session board does.
+  await expect(productAi).toContainText('完了');
 
   // Sending from the Overview queues behind Research's run.
   await ais.getByRole('radio', { name: 'Research', exact: true }).check();
@@ -433,6 +476,194 @@ try {
   expect(menuWidth).toBeLessThanOrEqual(Math.max(320, (await picker.boundingBox())!.width) + 1);
   await page.screenshot({ path: 'test-results/irori-overview-long-picker.png' });
   await page.keyboard.press('Escape');
+
+  // When the vault shows another conversation than the one its card tells of, irori mode's
+  // composer speaks for the one a send enters, and the card's button opens the card's own.
+  await rail.getByRole('button', { name: /^Product/ }).click();
+  const productAgents = page
+    .locator('.focused-lane .lane-header')
+    .getByRole('button', { name: 'エージェント', exact: true });
+  if ((await productAgents.getAttribute('aria-pressed')) === 'false') await productAgents.click();
+  const productPanel = page.getByRole('complementary', { name: 'Product agent', exact: true });
+  await productPanel.getByLabel('エージェントへの指示').fill('hold');
+  await productPanel.getByRole('button', { name: '送信', exact: true }).click();
+  await expect.poll(async () => !!(await conversation(product.scopeId)).activeRunId).toBe(true);
+  await productPanel.getByRole('button', { name: '新しい会話', exact: true }).click();
+  await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
+  await page.getByRole('radio', { name: 'vault agent', exact: true }).click();
+  await ais.getByRole('radio', { name: 'Product', exact: true }).check();
+  await expect(productAi).toContainText('実行中');
+  await expect(ais.getByRole('button', { name: '送信', exact: true })).toBeVisible();
+  await productAi.getByRole('button', { name: '停止', exact: true }).click();
+  await productAi.getByRole('button', { name: 'vault agent', exact: true }).click();
+  await expect(productPanel.getByRole('tab', { selected: true })).toHaveAttribute(
+    'title',
+    /^dialog/,
+  );
+
+  // An instruction that a stop left waiting runs before the next send (ADR 034 D3), so irori
+  // mode's composer shows it with the access it was given, and can take it back.
+  /** The last requests Product's CLI got, each with the access its run had. */
+  const ran = async (count: number) => {
+    const file = await readFile(path.join(roots[0], 'fixture-requests.jsonl'), 'utf8');
+    const got: string[] = [];
+    let access = '';
+    for (const line of file.trim().split('\n')) {
+      const { method, params, type, message } = JSON.parse(line);
+      if (method === 'thread/start' || method === 'thread/resume') access = params.sandbox;
+      if (type === 'prompt') got.push(`${access}: ${message.split('\n').at(-1)}`);
+    }
+    return got.slice(-count);
+  };
+  const access = runSettings(productPanel);
+  const instruct = async (text: string, button: string) => {
+    await productPanel.getByLabel('エージェントへの指示').fill(text);
+    await productPanel.getByRole('button', { name: button, exact: true }).click();
+  };
+  const form = ais.locator('form.overview-composer');
+  const waiting = form.getByRole('group', { name: '送信待ち', exact: true });
+  /** In a new conversation: an instruction in full access held by a stop, standard access since. */
+  const hold = async (text: string) => {
+    await rail.getByRole('button', { name: /^Product/ }).click();
+    await productPanel.getByRole('button', { name: '新しい会話', exact: true }).click();
+    await access.choose('フルアクセス');
+    await instruct(`hold before ${text}`, '送信');
+    await instruct(text, '送信待ちに追加');
+    await expect(productPanel.locator('.message-queue')).toContainText('送信待ち 1');
+    await productPanel.getByRole('button', { name: '停止', exact: true }).click();
+    await expect(productPanel.locator('.message-queue')).toContainText('一時停止中 1');
+    await access.choose('標準（必要時に承認）');
+    await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
+    await expect(productAi).toContainText('一時停止中 1');
+    await expect(waiting).toContainText('一時停止中 1');
+    await expect(waiting).toContainText(`${text}フルアクセス`);
+    await expect(waiting.getByRole('button', { name: '送信を再開', exact: true })).toBeVisible();
+    await expect(form.locator('footer')).toContainText('標準（必要時に承認）');
+  };
+  const add = form.getByRole('button', { name: '送信待ちに追加', exact: true });
+  await hold('old instruction');
+  await page.screenshot({ path: 'test-results/irori-overview-held.png' });
+  /** An instruction another window adds to the queue that waits. */
+  const outside = (prompt: string) =>
+    page.evaluate(
+      async ([scopeId, prompt]) => {
+        const held = (await window.irori.agentConversations(scopeId)).find(
+          (row) => 'queued' in row && row.queued,
+        );
+        if (!held || !('agent' in held)) throw Error('No instruction waits');
+        await window.irori.queueAgentMessage({
+          scopeId,
+          agent: held.agent,
+          conversationId: held.id,
+          prompt,
+          access: 'full-access',
+        });
+      },
+      [product.scopeId, prompt],
+    );
+  // One that another window added since does not run unseen: the send is refused and shows it.
+  await outside('outside instruction');
+  await ais.getByLabel('Product agent への指示').fill('new instruction');
+  await add.click();
+  await expect(form.getByRole('alert')).toContainText('送信待ちの指示が変わりました。');
+  await expect(waiting).toContainText('outside instructionフルアクセス');
+  await expect(productAi).toContainText('一時停止中 2');
+  expect(await ran(1)).toEqual(['danger-full-access: hold before old instruction']);
+  await form.getByRole('button', { name: '送信待ち 2 を取消', exact: true }).click();
+  await expect(waiting).toContainText('一時停止中 1');
+  // Sent on, what was shown is what runs, in that order and with that access.
+  await add.click();
+  await expect
+    .poll(() => ran(2))
+    .toEqual(['danger-full-access: old instruction', 'workspace-write: new instruction']);
+  await expect(waiting).toHaveCount(0);
+  await expect(productAi).toContainText('完了');
+  // Taken back there first, it leaves only the new one.
+  await hold('unwanted instruction');
+  await form.getByRole('button', { name: '送信待ち 1 を取消', exact: true }).click();
+  await expect(waiting).toHaveCount(0);
+  await ais.getByLabel('Product agent への指示').fill('only instruction');
+  await form.getByRole('button', { name: '送信', exact: true }).click();
+  await expect
+    .poll(() => ran(2))
+    .toEqual([
+      'danger-full-access: hold before unwanted instruction',
+      'workspace-write: only instruction',
+    ]);
+  // Nor does one run unseen by 送信を再開, on the card or in the composer, or by any way a
+  // column lets its queue go on: each shows it first, and only then runs what is on show.
+  const changed = page
+    .getByRole('alert')
+    .filter({ hasText: '送信待ちの指示が変わりました。' })
+    .first();
+  await hold('waiting instruction');
+  const still = ['danger-full-access: hold before waiting instruction'];
+  await outside('unseen by the card');
+  await productAi.getByRole('button', { name: '送信を再開', exact: true }).click();
+  await expect(changed).toBeVisible();
+  await expect(productAi).toContainText('unseen by the cardフルアクセス');
+  expect(await ran(1)).toEqual(still);
+  await page.locator('.window-error').getByRole('button', { name: '閉じる' }).click();
+  await outside('unseen by the composer');
+  await waiting.getByRole('button', { name: '送信を再開', exact: true }).click();
+  await expect(form.getByRole('alert')).toContainText('送信待ちの指示が変わりました。');
+  await expect(waiting).toContainText('unseen by the composerフルアクセス');
+  expect(await ran(1)).toEqual(still);
+  await rail.getByRole('button', { name: /^Product/ }).click();
+  const columnQueue = productPanel.locator('.message-queue');
+  await expect(columnQueue).toContainText('一時停止中 3');
+  const closeNotice = () => changed.getByRole('button', { name: '閉じる', exact: true }).click();
+  const ways = {
+    'the resume': () =>
+      columnQueue.getByRole('button', { name: '送信を再開', exact: true }).click(),
+    'the send now': () =>
+      columnQueue.getByRole('button', { name: '送信待ち 1 を今すぐ送る', exact: true }).click(),
+    'the send': () => instruct('column instruction', '送信待ちに追加'),
+  };
+  for (const [index, [way, act]] of Object.entries(ways).entries()) {
+    await outside(`unseen by ${way}`);
+    await act();
+    await expect(changed).toBeVisible();
+    await expect(columnQueue).toContainText(`一時停止中 ${index + 4}`);
+    await expect(columnQueue).toContainText(`unseen by ${way}`);
+    expect(await ran(1)).toEqual(still);
+    await closeNotice();
+  }
+  // Six leave the conversation its room: they scroll, their state and the resume in view.
+  expect(
+    await columnQueue.evaluate((queue) => {
+      const list = queue.querySelector('.message-queue-list')!;
+      return [queue.clientHeight <= innerHeight * 0.3, list.scrollHeight > list.clientHeight];
+    }),
+  ).toEqual([true, true]);
+  // They fade while more are below, in their own column alone: not over irori mode, which hides it.
+  const fade = () =>
+    page
+      .locator('.agent-panel .message-queue-list')
+      .evaluate((list) => getComputedStyle(list, '::after').visibility);
+  await expect.poll(fade).toBe('visible');
+  await rail.getByRole('button', { name: 'irori mode', exact: true }).click();
+  await expect.poll(fade).toBe('hidden');
+  await rail.getByRole('button', { name: /^Product/ }).click();
+  await expect.poll(fade).toBe('visible');
+  await columnQueue.locator('.message-queue-list').evaluate((list) => (list.scrollTop = 1e4));
+  await expect(columnQueue.getByText('一時停止中 6')).toBeInViewport({ ratio: 1 });
+  await expect(columnQueue.getByRole('button', { name: '送信を再開' })).toBeInViewport({
+    ratio: 1,
+  });
+  // The refused words stay in the box, and sent again they run after all that is on show.
+  await expect(productPanel.getByLabel('エージェントへの指示')).toHaveValue('column instruction');
+  await productPanel.getByRole('button', { name: '送信待ちに追加', exact: true }).click();
+  await expect
+    .poll(() => ran(7))
+    .toEqual([
+      'danger-full-access: waiting instruction',
+      'danger-full-access: unseen by the card',
+      'danger-full-access: unseen by the composer',
+      ...Object.keys(ways).map((way) => `danger-full-access: unseen by ${way}`),
+      'workspace-write: column instruction',
+    ]);
+  await expect(columnQueue).toHaveCount(0);
   expect(errors).toEqual([]);
   console.log(
     'Overview UI passed: two brains running at once, switching during a run, a request answered after a switch and from the Overview, a background queue, stop/resume, sending and queueing from the Overview, map and columns, all-brains search read in the irori mode files view, its trees and editing in the vault. Protocol fixture only.',

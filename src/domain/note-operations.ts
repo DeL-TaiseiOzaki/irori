@@ -8,6 +8,9 @@ export const noteRef = z.object({
   hash: z.string().regex(/^[a-f0-9]{64}$/),
 });
 export type NoteRef = z.infer<typeof noteRef>;
+/** What anything that needs the note on show saved first says when it cannot be. */
+export const noteNotSaved = () =>
+  t('編集中のノートを保存できませんでした。', 'Could not save the note you were editing.');
 export const trashedNote = noteRef.extend({
   id: z.uuid(),
   deletedAt: z.iso.datetime(),

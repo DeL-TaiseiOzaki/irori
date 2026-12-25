@@ -174,7 +174,7 @@ try {
   page.on('pageerror', (error) => errors.push(String(error)));
   page.setDefaultTimeout(20000);
   await page.getByRole('checkbox', { name: /会話検証/ }).check();
-  await page.getByRole('button', { name: '選択したスペースを開く' }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
   await page.getByRole('button', { name: 'エージェント', exact: true }).click();
 
   // A file attached to the next instruction stays with its words while the agents
@@ -387,7 +387,7 @@ try {
   page = await app.firstWindow();
   page.on('pageerror', (error) => errors.push(String(error)));
   page.setDefaultTimeout(20000);
-  await page.locator('.workspace-card').filter({ hasText: 'マイワークスペース' }).click();
+  await page.locator('.workspace-card').filter({ hasText: '会話検証' }).click();
   await page.getByRole('button', { name: 'エージェント', exact: true }).click();
   await panel(page).getByRole('button', { name: '履歴', exact: true }).click();
   await expect(history(page).locator('.history-title')).toHaveText([
@@ -397,10 +397,34 @@ try {
   ]);
   await expect(history(page).locator('details summary')).toHaveText('アーカイブ 1');
 
-  // Existing runs keep their own choice. New conversations use the saved
-  // default, even after the person picks another model in one conversation.
   await row(page, '長い会話').locator('.history-open').click();
   await expect(history(page)).toHaveCount(0);
+
+  // Only the person's own scrolling takes the log off its end. One they did not make (set
+  // here, as a log hidden or read again moves) leaves it following: back from irori mode,
+  // which reads the conversation again, it is at its end.
+  const log = panel(page).getByRole('log');
+  const fromEnd = () =>
+    log.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight);
+  await expect.poll(fromEnd).toBeLessThan(2);
+  // On a slow machine the conversation just opened still grows, which takes a followed log back
+  // to its end: it is moved again until it stays.
+  await expect
+    .poll(async () => {
+      await log.evaluate((element) => (element.scrollTop = 0));
+      await page.waitForTimeout(200);
+      return fromEnd();
+    })
+    .toBeGreaterThan(100);
+  const vaults = page.getByRole('navigation', { name: 'vault' });
+  await vaults.getByRole('button', { name: 'irori mode', exact: true }).click();
+  await expect(panel(page)).toBeHidden();
+  await vaults.getByRole('button', { name: /^会話検証/ }).click();
+  await expect(panel(page)).toBeVisible();
+  await expect.poll(fromEnd).toBeLessThan(2);
+
+  // Existing runs keep their own choice. New conversations use the saved
+  // default, even after the person picks another model in one conversation.
   const run = runSettings(panel(page));
   await run.model('');
   const fresh = () => panel(page).getByRole('button', { name: '新しい会話', exact: true }).click();

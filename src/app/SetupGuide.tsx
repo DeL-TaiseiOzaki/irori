@@ -4,6 +4,8 @@ import type { Space } from '../domain/types';
 import { githubRepositoryURL } from '../domain/irori-command';
 import {
   githubCloneURL,
+  missingValue,
+  refusedField,
   suggestRepositoryName,
   validGitEmail,
   validGitName,
@@ -11,7 +13,9 @@ import {
   type GitHubRepository,
   type GitHubStatus,
   type PublishRepository,
+  type RefusedField,
 } from '../domain/git';
+import { folderName as nameOf } from '../domain/paths';
 import { namedLayers, type NamedLayer } from '../domain/layers';
 import {
   githubSources,
@@ -23,16 +27,22 @@ import {
   type SetupSource,
 } from '../domain/setup';
 import { languages, t, type Language } from '../domain/i18n';
-import { chooseLanguage, currentLanguageChoice } from './device-settings';
+import { chooseLanguage } from './device-settings';
 import { appIcon, appVersion } from './branding';
 import { Button } from './controls';
 import { ErrorMessage, errorText } from './ErrorMessage';
 import { GitHubSignIn } from './GitHubSignIn';
-import { initialPublish, PublishFields, publishReady } from './GitHubPublish';
+import { useFieldProblems, type FieldCheck } from './FieldProblem';
+import {
+  initialPublish,
+  PublishFields,
+  publishNewVault,
+  repositoryNameProblem,
+  VaultUnpublished,
+} from './GitHubPublish';
 import { Icon, type IconName } from './Icon';
 import { LayerChoice } from './LayerChoice';
-import { ArrowFillButton } from './obsidian/ArrowFillButton';
-import { CloneBranch, cloneBranchReady } from './CloneBranch';
+import { CloneBranch, cloneBranchProblem } from './CloneBranch';
 import { useAction } from './useAction';
 import { useLanguage } from './useLanguage';
 import './setup-guide.css';
@@ -80,11 +90,14 @@ export function SetupGuide({
 }) {
   useLanguage();
   const [step, setStep] = useState<Step>('language');
+  const [language, setLanguage] = useState<Language>();
   const [path, setPath] = useState<SetupPath>();
   const [check, setCheck] = useState<SetupCheck>();
   const [checking, setChecking] = useState(0);
   const [github, setGitHub] = useState<GitHubStatus | 'checking'>('checking');
   const [error, setError] = useState('');
+  // The vault is made: there is no way back to making another.
+  const [made, setMade] = useState(false);
   useEffect(() => {
     let live = true;
     void host.setupCheck().then(
@@ -121,7 +134,7 @@ export function SetupGuide({
     setError('');
     setStep(next);
   };
-  const back = index > 0 ? () => go(steps[index - 1]) : undefined;
+  const back = index > 0 && !made ? () => go(steps[index - 1]) : undefined;
   const signedIn = github !== 'checking' && github.state === 'signed-in' ? github.login : '';
   return (
     <div className="start setup-guide">
@@ -148,7 +161,16 @@ export function SetupGuide({
               </li>
             ))}
           </ol>
-          {step === 'language' && <LanguageStep onNext={() => go('path')} onError={setError} />}
+          {step === 'language' && (
+            <LanguageStep
+              value={language}
+              onChoose={(next) => {
+                setLanguage(next);
+                go('path');
+              }}
+              onError={setError}
+            />
+          )}
           {step === 'path' && (
             <PathStep
               value={path}
@@ -172,7 +194,13 @@ export function SetupGuide({
             />
           )}
           {step === 'vault' && path && (
-            <VaultStep path={path} parent={check?.parent} github={signedIn} onDone={onDone} />
+            <VaultStep
+              path={path}
+              parent={check?.parent}
+              github={signedIn}
+              onMade={() => setMade(true)}
+              onDone={onDone}
+            />
           )}
           {error && <ErrorMessage text={error} />}
         </main>
@@ -238,14 +266,17 @@ function Choice({
   );
 }
 
+// The language the device starts in is not shown as chosen: pressing a card is the answer
+// that moves on, the one already in use too.
 function LanguageStep({
-  onNext,
+  value,
+  onChoose,
   onError,
 }: {
-  onNext: () => void;
+  value: Language | undefined;
+  onChoose: (language: Language) => void;
   onError: (text: string) => void;
 }) {
-  const current = currentLanguageChoice();
   return (
     <section className="setup-step" aria-labelledby="setup-language">
       <h2 id="setup-language" tabIndex={-1}>
@@ -259,9 +290,12 @@ function LanguageStep({
             lang={language}
             icon={<Icon name="language" size={20} />}
             title={languageNames[language]}
-            selected={current === language}
+            selected={value === language}
             onClick={() => {
-              void chooseLanguage(language).then(onNext, (e) => onError(errorText(e)));
+              void chooseLanguage(language).then(
+                () => onChoose(language),
+                (e) => onError(errorText(e)),
+              );
             }}
           />
         ))}
@@ -484,6 +518,7 @@ function ToolsStep({
                   aria-label={t('メールアドレス', 'Email address')}
                   placeholder="you@example.com"
                   type="email"
+                  spellCheck={false}
                   value={email}
                   disabled={busy}
                   onChange={(e) => setEmail(e.target.value)}
@@ -501,15 +536,15 @@ function ToolsStep({
             {t('コミットの作成者を保存すると、次へ進めます。', 'Save the commit author to go on.')}
           </p>
         )}
-        <ArrowFillButton
+        <Button
           ref={next}
-          type="button"
+          variant="primary"
+          size="md"
+          label={t('次へ', 'Next')}
           disabled={!nextReady}
           aria-describedby={git && author && !authorSet ? 'setup-next-reason' : undefined}
           onClick={onNext}
-        >
-          {t('次へ', 'Next')}
-        </ArrowFillButton>
+        />
       </div>
     </section>
   );
@@ -525,12 +560,15 @@ function VaultStep({
   path,
   parent: suggested,
   github,
+  onMade,
   onDone,
 }: {
   path: SetupPath;
   parent: string | undefined;
   /** The GitHub account signed in, or '' without one. */
   github: string;
+  /** The vault is made, and stays on show until it is on GitHub or opened as it is. */
+  onMade: () => void;
   onDone: (space: Space) => Promise<void>;
 }) {
   const [source, setSource] = useState<SetupSource>('create');
@@ -546,9 +584,10 @@ function VaultStep({
   const [branch, setBranch] = useState('');
   const [folder, setFolder] = useState('');
   const [created, setCreated] = useState<Space>();
+  // The vault is made and not on GitHub: the form publishes it again.
+  const [again, setAgain] = useState(false);
   // A clone whose registration failed is registered on the next try, not cloned again.
   const [cloned, setCloned] = useState<{ repository: string; branch: string; path: string }>();
-  const { busy, error, setError, run } = useAction();
   const sourceLabel: Record<SetupSource, () => string> = {
     create: () => t('新しく作る', 'Create new'),
     clone: () => t('GitHub から取得', 'Clone from GitHub'),
@@ -556,7 +595,7 @@ function VaultStep({
   };
   const defaultName =
     source === 'folder'
-      ? (folder.split(/[/\\]/).filter(Boolean).at(-1) ?? '')
+      ? nameOf(folder)
       : source === 'clone'
         ? repositoryFolder(repository)
         : t('マイノート', 'My notes');
@@ -571,18 +610,69 @@ function VaultStep({
     owner: github,
   };
   const cloneURL = githubRepositoryURL(repository.trim());
+  const problems: Partial<Record<RefusedField | 'branch', string>> = {
+    ...(!created && {
+      name:
+        vaultName && folderName ? '' : t('vault の名前を入力してください。', 'Enter a vault name.'),
+      ...(source === 'folder' ? { folder: '' } : { parent: '' }),
+      ...(source === 'clone' && { branch: cloneBranchProblem(branch) }),
+    }),
+    ...((created ? again : withGitHub) && {
+      repository: repositoryNameProblem(publishValue.name),
+    }),
+  };
+  const { busy, error, setError, run } = useAction({
+    onError: (reason) => {
+      if (reason instanceof VaultUnpublished) {
+        setAgain(reason.again);
+        if (reason.taken) fields.refuse('repository', reason.taken);
+      }
+      const text = errorText(reason);
+      const refused = refusedField(text);
+      // A folder opened as a vault is all there is to refuse; a clone's folder is named after
+      // its repository, so that what is wrong with the name is said of the place.
+      const field =
+        source === 'folder'
+          ? 'folder'
+          : refused === 'name' && source === 'clone'
+            ? 'parent'
+            : refused;
+      if (field && field in problems) fields.refuse(field, text);
+      else setError(text);
+    },
+  });
+  const fields = useFieldProblems(problems, { busy });
   function chooseSource(next: SetupSource) {
     setSource(next);
     setName(undefined);
     setError('');
+    fields.restart();
+  }
+  // Opening a folder is chosen with the folder itself; a dialog put aside changes nothing.
+  function chooseFolder() {
+    void host
+      .chooseFolder()
+      .then((value) => {
+        if (!value) return;
+        setFolder(value);
+        chooseSource('folder');
+      })
+      .catch((e) => setError(errorText(e)));
   }
   async function parentFolder() {
     // The suggested folder is made only now, when something goes into it.
     return chosenParent ?? (await host.prepareSetupFolder());
   }
   async function submit() {
-    if (created) return onDone(created);
+    if (created && !again) return onDone(created);
+    // What the last try came to; that the vault is made stays said.
+    if (!created) setError('');
+    if (!fields.pass()) return;
     await run(async () => {
+      if (created) {
+        await publishNewVault(created, publishValue);
+        return onDone(created);
+      }
       if (source === 'create') {
         const result = await host.createSpace({
           parent: await parentFolder(),
@@ -594,9 +684,9 @@ function VaultStep({
         if (!withGitHub && !result.notice) return onDone(result.space);
         // From here the vault exists; what follows can only add a notice to it.
         setCreated(result.space);
+        onMade();
         if (result.notice) throw Error(result.notice);
-        const status = await host.gitStatus(result.space.scopeId);
-        await host.gitPublish(result.space.scopeId, publishValue, status.version);
+        await publishNewVault(result.space, publishValue);
         return onDone(result.space);
       }
       if (source === 'clone') {
@@ -621,38 +711,12 @@ function VaultStep({
   }
   const ready =
     !busy &&
-    (created
-      ? true
-      : source === 'create'
-        ? !!parent && !!folderName && !!vaultName && (!withGitHub || publishReady(publishValue))
-        : source === 'clone'
-          ? !!parent &&
-            githubCloneURL(cloneURL) &&
-            cloneBranchReady(branch) &&
-            !!folderName &&
-            !!vaultName
-          : !!folder && !!vaultName);
-  const location = (
-    <div className="setup-location">
-      <span>{t('保存先', 'Saved in')}</span>
-      <code title={parent}>{folderName ? joinPath(parent, folderName) : parent}</code>
-      <Button
-        label={t('変更', 'Change')}
-        disabled={busy || !!created}
-        onClick={() =>
-          void host
-            .chooseFolder()
-            .then((value) => {
-              if (value) {
-                setParent(value);
-                setError('');
-              }
-            })
-            .catch((e) => setError(errorText(e)))
-        }
-      />
-    </div>
-  );
+    (!('repository' in problems) || !!publishValue.owner) &&
+    (!!created ||
+      (source === 'folder'
+        ? !!folder
+        : !!parent && (source === 'create' || githubCloneURL(cloneURL))));
+  const nameCheck = fields.check('name');
   return (
     <section className="setup-step" aria-labelledby="setup-vault">
       <h2 id="setup-vault" tabIndex={-1}>
@@ -684,7 +748,7 @@ function VaultStep({
                   ? t('GitHub にログインすると使えます', 'Sign in to GitHub to use this')
                   : undefined
               }
-              onClick={() => chooseSource(item)}
+              onClick={() => (item === 'folder' ? chooseFolder() : chooseSource(item))}
             >
               <Icon name={sourceIcons[item]} size={16} />
               {sourceLabel[item]()}
@@ -694,6 +758,7 @@ function VaultStep({
       </div>
       <form
         className="setup-form"
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
@@ -714,46 +779,52 @@ function VaultStep({
             className="setup-field"
             url={cloneURL}
             value={branch}
+            check={fields.check('branch')}
             disabled={busy}
             onChange={setBranch}
           />
         )}
         {source === 'folder' && (
-          <div className="setup-location">
-            <span>{t('フォルダ', 'Folder')}</span>
-            <code title={folder}>{folder || '—'}</code>
-            <Button
-              variant={folder ? 'secondary' : 'primary'}
-              icon={<Icon name="folderOpen" size={14} />}
-              label={t('フォルダを選ぶ', 'Choose a folder')}
-              disabled={busy}
-              onClick={() =>
-                void host
-                  .chooseFolder()
-                  .then((value) => {
-                    if (value) {
-                      setFolder(value);
-                      setName(undefined);
-                      setError('');
-                    }
-                  })
-                  .catch((e) => setError(errorText(e)))
-              }
-            />
-          </div>
+          <Location
+            label={t('フォルダ', 'Folder')}
+            path={folder}
+            check={fields.check('folder')}
+            disabled={busy}
+            onChoose={chooseFolder}
+          />
         )}
-        {(source !== 'folder' || folder) && (
-          <label className="setup-field">
-            <span>{t('vault の名前', 'Vault name')}</span>
-            <input
-              aria-label={t('vault の名前', 'Vault name')}
-              value={name ?? defaultName}
-              disabled={busy || !!created}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </label>
+        <label className="setup-field">
+          <span>{t('vault の名前', 'Vault name')}</span>
+          <input
+            aria-label={t('vault の名前', 'Vault name')}
+            value={name ?? defaultName}
+            disabled={busy || !!created}
+            onChange={(e) => setName(e.target.value)}
+            {...nameCheck.attributes}
+          />
+          {nameCheck.note}
+        </label>
+        {source !== 'folder' && (
+          <Location
+            label={t('保存先', 'Saved in')}
+            path={folderName ? joinPath(parent, folderName) : parent}
+            check={fields.check('parent')}
+            disabled={busy || !!created}
+            onChoose={() =>
+              void host
+                .chooseFolder()
+                .then((value) => {
+                  if (!value) return;
+                  setParent(value);
+                  setError('');
+                  // A folder of that name may be free there.
+                  fields.changed('parent');
+                  fields.changed('name');
+                })
+                .catch((e) => setError(errorText(e)))
+            }
+          />
         )}
-        {source !== 'folder' && location}
         {path === 'git' && source === 'create' && github && (
           <div className="setup-publish">
             <CheckboxInput
@@ -763,11 +834,12 @@ function VaultStep({
               isDisabled={busy || !!created}
               onChange={setPublishing}
             />
-            {publishing && (
+            {publishing && (!created || again) && (
               <PublishFields
                 value={publishValue}
+                name={fields.check('repository')}
                 onChange={setPublish}
-                disabled={busy || !!created}
+                disabled={busy}
               />
             )}
           </div>
@@ -782,24 +854,77 @@ function VaultStep({
             <Icon name="loader" size={13} />{' '}
             {source === 'clone'
               ? t('リポジトリを取得しています…', 'Cloning the repository…')
-              : withGitHub
-                ? t('作成して GitHub に公開しています…', 'Creating and publishing to GitHub…')
-                : t('用意しています…', 'Setting up…')}
+              : created
+                ? t('GitHub に公開しています…', 'Publishing to GitHub…')
+                : withGitHub
+                  ? t('作成して GitHub に公開しています…', 'Creating and publishing to GitHub…')
+                  : t('用意しています…', 'Setting up…')}
           </p>
         )}
         <div className="setup-next">
-          <ArrowFillButton type="submit" disabled={!ready}>
-            {created
-              ? t('このまま開く', 'Open it as it is')
-              : source === 'clone'
-                ? t('取得して始める', 'Clone and start')
-                : source === 'folder'
-                  ? t('登録して始める', 'Register and start')
-                  : t('作成して始める', 'Create and start')}
-          </ArrowFillButton>
+          {created && again && (
+            <Button
+              variant="ghost"
+              size="md"
+              label={t('このまま開く', 'Open it as it is')}
+              disabled={busy}
+              onClick={() => void onDone(created)}
+            />
+          )}
+          <Button
+            type="submit"
+            variant="primary"
+            size="md"
+            disabled={!ready}
+            label={
+              created
+                ? again
+                  ? t('GitHub に公開', 'Publish to GitHub')
+                  : t('このまま開く', 'Open it as it is')
+                : source === 'clone'
+                  ? t('取得して始める', 'Clone and start')
+                  : source === 'folder'
+                    ? t('登録して始める', 'Register and start')
+                    : t('作成して始める', 'Create and start')
+            }
+          />
         </div>
       </form>
     </section>
+  );
+}
+
+/** Where the vault is or goes, with the button that changes it. */
+function Location({
+  label,
+  path,
+  check,
+  disabled,
+  onChoose,
+}: {
+  label: string;
+  path: string;
+  /** What the form says of the place: the button, the only way to change it, is its field. */
+  check: FieldCheck;
+  disabled: boolean;
+  onChoose: () => void;
+}) {
+  return (
+    <div className="setup-place">
+      <div className="setup-location">
+        <span>{label}</span>
+        <code title={path}>
+          <bdi dir="ltr">{path}</bdi>
+        </code>
+        <Button
+          label={t('変更', 'Change')}
+          aria-describedby={check.attributes['aria-describedby']}
+          disabled={disabled}
+          onClick={onChoose}
+        />
+      </div>
+      {check.note}
+    </div>
   );
 }
 
@@ -849,6 +974,7 @@ function RepositoryPicker({
         )}
         placeholder={t('絞り込み・owner/name・URL', 'Filter, owner/name or URL')}
         value={filter}
+        spellCheck={false}
         disabled={disabled}
         onChange={(e) => {
           const next = e.target.value;

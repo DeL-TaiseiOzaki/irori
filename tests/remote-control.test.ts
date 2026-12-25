@@ -465,6 +465,7 @@ test('requests are answered only while they wait, and events reach paired stream
     text: 'Run a command?',
     requestId,
     details: 'y'.repeat(10_000),
+    target: 'rm -rf data\nNetwork: example.invalid',
   };
   lab.service.onAgentEvent(permission);
   // Another vault's run (an SSH host's, or the irori agent's) is not sent.
@@ -473,15 +474,35 @@ test('requests are answered only while they wait, and events reach paired stream
   const agentEvents = received.filter((event) => event.type === 'agent');
   assert.equal(agentEvents.length, 1);
   assert.equal(agentEvents[0].event.details!.length, 2000);
+  // Its words say what it is about, which is all an installed client shows of it.
+  const asked = 'Run a command?\nrm -rf data\nNetwork: example.invalid';
+  assert.equal(agentEvents[0].event.text, asked);
+  assert.equal(permission.text, 'Run a command?', 'the window still has its own words');
   const hello = await client.call('hello', {});
+  assert.equal(hello.activity.requests[0].text, asked);
   assert.deepEqual(
     hello.activity.requests.map((request) => request.requestId),
     [requestId],
   );
   await client.call('respond', { requestId, allow: true, answers: { q: 'yes' } });
   assert.deepEqual(lab.calls.respond, [[requestId, true, { q: 'yes' }]]);
-  lab.service.onAgentEvent({ runId, type: 'status', text: '', resolved: requestId });
+  const closed = { decision: 'allowed' as const, target: permission.target };
+  lab.service.onAgentEvent({
+    runId,
+    scopeId: lab.vault,
+    type: 'status',
+    text: '',
+    resolved: requestId,
+    ...closed,
+  });
   await assert.rejects(client.call('respond', { requestId, allow: false }), code('ENDED'));
+  // Its end only closes it, with no words of its own.
+  await until(() => received.some((e) => e.type === 'agent' && e.event.resolved), 'its end');
+  assert.equal(received.filter((e) => e.type === 'agent').at(-1)!.event.text, '');
+  // Long words leave room for what it is about where the requests are listed.
+  lab.service.onAgentEvent({ ...permission, text: 'why '.repeat(500), requestId: randomUUID() });
+  const listed = (await client.call('hello', {})).activity.requests[0].text;
+  assert.ok(listed.length <= 500 && listed.includes('rm -rf data'), listed);
   // Revoking ends the stream with a word why, and the relay lets the device in no more.
   const device = client.credential.deviceId;
   await lab.service.revoke(device);

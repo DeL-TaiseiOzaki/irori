@@ -22,8 +22,9 @@ const writtenPieces = new RegExp(
   `${inlinePieces.source}|(?<=^[ \\t]*(?:>[ \\t]?)+)${calloutMarker.source}`,
   'gm',
 );
-/** What only literal text carries through unchanged. */
-const literalSyntax = /\[\[|^>\s*\[!|^\s*<|^\s*:::|\$\$|\{[%{]|\[\^[^\]]{1,256}\]/m;
+/** What only literal text carries through unchanged; `<https://…>` is a link, not HTML. */
+const literalSyntax =
+  /\[\[|^>\s*\[!|^\s*<(?![A-Za-z][A-Za-z+.-]+:[^\s<>]*>)|^\s*:::|\$\$|\{[%{]|\[\^[^\]]{1,256}\]/m;
 /** Frontmatter at a note's start; an opening `---` followed by a blank line is a divider. */
 const frontmatterBlock = /^(?:---\n(?![ \t]*\n)[\s\S]*?\n---|\+\+\+\n[\s\S]*?\n\+\+\+)(?:\n|$)/;
 
@@ -142,6 +143,20 @@ function toPieces(node: Mdast, written: string[]): boolean {
   return true;
 }
 
+/** A block's text without what the editor writes for an empty line in it, `<br />`. */
+function withoutEmptyLines(block: Mdast, source: string) {
+  let text = '';
+  let at = block.position?.start.offset ?? 0;
+  const visit = ({ type, position, children }: Mdast) => {
+    if (type === 'paragraph' && !children?.length && position) {
+      text += source.slice(at, position.start.offset);
+      at = position.end.offset!;
+    } else children?.forEach(visit);
+  };
+  visit(block);
+  return text + source.slice(at, block.position?.end.offset ?? at);
+}
+
 /**
  * The editor's reading of a document's top-level blocks. Frontmatter, and a block
  * holding Markdown the editor would rewrite (HTML, math, directives, templates),
@@ -161,8 +176,10 @@ export function preserveTree(tree: { children: unknown[] }, source: string) {
     if (/^<br\s*\/?>(?:\s*)$/i.test(raw.trim()))
       return [{ type: 'paragraph', children: [], position: node.position }];
     if (node.type === 'code' || !literalSyntax.test(raw)) return [node];
+    const own = withoutEmptyLines(node, source);
+    if (!literalSyntax.test(own)) return [node];
     // A definition, `[^name]: text`, is the editor's footnote block; its name is no piece.
-    const body = node.type === 'footnoteDefinition' ? raw.replace(/^\[\^[^\]\s]+\]:/, '') : raw;
+    const body = node.type === 'footnoteDefinition' ? own.replace(/^\[\^[^\]\s]+\]:/, '') : own;
     const written = [...body.matchAll(writtenPieces)].map((match) => match[0]);
     if (!literalSyntax.test(body.replace(writtenPieces, '')) && toPieces(node, written))
       return [node];

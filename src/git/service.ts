@@ -35,6 +35,9 @@ import {
   gitRepository,
   gitScope,
   isBranchName,
+  missingValue,
+  submoduleFolderProblem,
+  validFolderName,
 } from '../domain/git';
 import { authorMissing, GitError, GitMissingError, GitProcess } from './process';
 import { GitHubCli } from './github';
@@ -1648,14 +1651,10 @@ export class GitService {
     if (!this.submoduleRemotes.accepts(input.url)) throw cloneURLRequired();
     return this.mutate(id, async (s) => {
       const p = input.path.replace(/\/+$/, '');
-      await this.safePath(s, p);
-      if (p.split('/')[0].startsWith('.') || p.split('/')[0] === 'schema')
-        throw Error(
-          t(
-            'submodule は Knowledge のフォルダに置いてください。',
-            'Put a submodule in a Knowledge folder.',
-          ),
-        );
+      // A folder already there is told as one, below.
+      await this.safePath(s, p, new Set([p]));
+      const misplaced = submoduleFolderProblem(p);
+      if (misplaced) throw Error(misplaced);
       try {
         await fs.lstat(path.join(s.root, p));
         throw Error(t('同じ名前のフォルダがあります。', 'A folder with this name already exists.'));
@@ -1791,19 +1790,12 @@ export class GitService {
    * space and cloud material, never an existing folder.
    */
   private async newFolder(parentInput: string, name: string, purpose: 'clone' | 'create') {
-    if (
-      !name.trim() ||
-      name.length > 120 ||
-      /[\\/:*?"<>|\x00-\x1f]/.test(name) ||
-      name.startsWith('.') ||
-      /[. ]$/.test(name)
-    )
-      throw Error(t('新しいフォルダ名を入力してください。', 'Enter a name for the new folder.'));
-    const parent = await fs.realpath(parentInput);
-    if (!(await fs.stat(parent)).isDirectory())
-      throw Error(
-        t('保存先の親フォルダを選択してください。', 'Select the parent folder to save into.'),
-      );
+    if (!validFolderName(name)) throw Error(missingValue('name'));
+    const parent = await fs.realpath(parentInput).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return undefined;
+      throw error;
+    });
+    if (!parent || !(await fs.stat(parent)).isDirectory()) throw Error(missingValue('parent'));
     for (const s of this.files.list()) {
       if (within(s.root, parent))
         throw Error(
@@ -1836,8 +1828,16 @@ export class GitService {
     try {
       await fs.mkdir(destination);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'EEXIST')
+      const { code } = error as NodeJS.ErrnoException;
+      if (code === 'EEXIST')
         throw Error(t('同じ名前のフォルダがあります。', 'A folder with this name already exists.'));
+      if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS')
+        throw Error(
+          t(
+            '保存先の親フォルダに書き込めません。アクセス権を確認してください。',
+            'irori cannot write to the parent folder. Check its permissions.',
+          ),
+        );
       throw error;
     }
     return { parent, destination };

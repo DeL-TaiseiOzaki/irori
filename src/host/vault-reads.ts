@@ -10,6 +10,7 @@ import type { WorkFolders } from './work-folders';
 import { readPreviewBytes, readViewerBytes } from './files';
 import { readNoteComments } from './comments';
 import { resolveLink } from './links';
+import { movedNotes } from './moved-notes';
 import { readNoteSettings } from './notes';
 import { readPageProperties } from './properties';
 import { referringLinks } from './relink';
@@ -42,9 +43,12 @@ export function vaultReads({
   authorship,
   work,
 }: VaultReadServices) {
+  const notes = movedNotes(files);
   return {
     entries: (...args) => files.entries(...args),
-    read: (...args) => files.read(...args),
+    read: (...args) => notes.read(...args),
+    findNote: (...args) => notes.find(...args),
+    lostNotes: (id) => notes.lost(id),
     readImage: (...args) => images.read(...args),
     viewerBytes: async (id, rel) => readViewerBytes(await files.resolve(id, rel), rel),
     previewBytes: async (id, rel) => readPreviewBytes(await files.resolve(id, rel)),

@@ -58,6 +58,9 @@ export interface WrittenStyle {
 const blockParents = new Set(['root', 'blockquote', 'listItem', 'footnoteDefinition']);
 /** An HTML line break, as Crepe also writes an empty line. */
 export const htmlBreak = /^<br\s*\/?>$/i;
+/** Whether a `<br />` in `parent` is an empty line: a block of its own, or all of a task or a cell. */
+const isEmptyLine = (parent: WrittenNode) =>
+  blockParents.has(parent.type) || parent.children!.length === 1;
 
 const span = (node: WrittenNode) => {
   const start = node.position?.start.offset;
@@ -161,7 +164,11 @@ type Part = { from: number; to: number; at: number; text?: string; piece?: strin
  * are pieces, and the markers that start a quote's or list's next line are source
  * only. Undefined when the two do not line up.
  */
-function align(value: string, written: string, decode: DecodeReference) {
+export function align(
+  value: string,
+  written: string,
+  decode: DecodeReference = (reference) => reference,
+) {
   const parts: Part[] = [];
   let i = 0;
   let j = 0;
@@ -296,6 +303,13 @@ function writtenText(parent: WrittenNode, source: string, decode: DecodeReferenc
   });
 }
 
+/** Gives every row of a table as many cells as the longest has: a short one lacks its last. */
+function fillRows(rows: WrittenNode[]) {
+  const width = Math.max(...rows.map((row) => row.children!.length));
+  for (const { children } of rows)
+    while (children!.length < width) children!.push({ type: 'tableCell', children: [] });
+}
+
 /**
  * Reads a parsed note as written. Runs on the tree remark-parse makes, before
  * Milkdown's plugins: definitions become literal blocks, references keep their
@@ -318,9 +332,16 @@ export function readAsWritten(
 
   const visit = (parent: WrittenNode) => {
     if (!parent.children) return;
+    if (parent.type === 'table') fillRows(parent.children);
     const out: WrittenNode[] = [];
     for (const node of parent.children) {
       const at = span(node);
+      const above = out.length ? span(out[out.length - 1]) : undefined;
+      if (at && above && at.start < above.end) {
+        // An underlined heading right below definitions is said to begin with them.
+        at.start = above.end + /^\s*/.exec(source.slice(above.end, at.end))![0].length;
+        node.position = { start: { offset: at.start }, end: { offset: at.end } };
+      }
       if (node.type === 'definition') {
         // Consecutive definitions at the top level are one literal block, as written.
         const previous = out.at(-1);
@@ -360,6 +381,12 @@ export function readAsWritten(
           written.data = { ...node.data, iroriReference: reference };
           visit(written);
           out.push(written);
+          continue;
+        }
+      } else if (node.type === 'html' && node.value === '<br />' && isEmptyLine(parent)) {
+        // Milkdown drops it from a footnote, and reads it as the empty line it is elsewhere.
+        if (blockParents.has(parent.type)) {
+          out.push({ type: 'paragraph', children: [], position: node.position });
           continue;
         }
       } else if (

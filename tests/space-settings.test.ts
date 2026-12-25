@@ -49,12 +49,12 @@ test('a category of the KB’s own is kept as written and read back', async (t) 
   // The request is refused before the host when the name is not one short line.
   for (const category of ['', ' lab', 'a\nb', 'x'.repeat(41)])
     assert.equal(
-      hostArguments.updateSpace.safeParse([space.scopeId, { category }]).success,
+      hostArguments.saveVaultSettings.safeParse([space.scopeId, { category }]).success,
       false,
       JSON.stringify(category),
     );
   assert.equal(
-    hostArguments.updateSpace.safeParse([space.scopeId, { category: 'Lab 2026' }]).success,
+    hostArguments.saveVaultSettings.safeParse([space.scopeId, { category: 'Lab 2026' }]).success,
     true,
   );
 });
@@ -87,7 +87,7 @@ test('a declaration written before brain looks existed still opens', async (t) =
 test('a look outside the offered set is refused and leaves the file as it was', async (t) => {
   const { files, space, meta } = await fixture(t);
   const before = await readFile(meta, 'utf8');
-  const save = hostArguments.updateSpace;
+  const save = hostArguments.saveVaultSettings;
   assert.equal(save.safeParse([space.scopeId, { appearance: { color: 'orange' } }]).success, false);
   assert.equal(
     save.safeParse([space.scopeId, { appearance: { icon: { kind: 'text', text: 'ABC' } } }])

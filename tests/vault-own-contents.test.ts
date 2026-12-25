@@ -1,8 +1,9 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
+import fs, { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { classify, ownContents, ownLayer } from '../src/domain/scopes';
+import { hash } from '../src/host/files';
 import { connectedFixture, connectionName, fixture } from './fixtures/cloud';
 
 /** A repository of code registered as a vault of Schema and Contents (ADR 071). */
@@ -73,6 +74,22 @@ test('A vault’s own files in Contents are listed, opened and saved in place', 
   assert.equal(await read('src/main.ts'), 'export const main = 2;\n');
   // A stale save is refused, as in a connected folder.
   await assert.rejects(files.save({ ...doc, text: 'export const main = 3;\n' }), /CONFLICT/);
+});
+
+test('A save in Contents answers with what it wrote, also when a formatter answers at once', async (t) => {
+  const { files, id, read, space } = await workspace(t);
+  const filename = path.join(space.root, 'src/main.ts');
+  const doc = await files.read(id, 'src/main.ts');
+  const written = t.mock.method(fs, 'writeFile', async (...args: Parameters<typeof writeFile>) => {
+    await writeFile(...args);
+    if (args[0] === filename) await writeFile(filename, 'export const main = 2;\n');
+  });
+  const text = 'export const main  =  2;\n';
+  const saved = await files.save({ ...doc, text });
+  written.mock.restore();
+  assert.deepEqual(saved, { ...doc, text, hash: hash(text) });
+  await assert.rejects(files.save({ ...saved, text: 'export const main  =  3;\n' }), /CONFLICT/);
+  assert.equal(await read('src/main.ts'), 'export const main = 2;\n');
 });
 
 test('The vault’s own files take new entries, move and go to the trash, and stay its own', async (t) => {

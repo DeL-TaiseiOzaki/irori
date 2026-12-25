@@ -14,11 +14,15 @@ import {
   type YamlValue,
 } from '../domain/properties';
 import { relationTarget, relationsFrom } from '../domain/ontology';
+import { agentIds, agentNames } from '../domain/types';
+import { shortWhen } from './display';
 import { linkTo } from '../domain/note-links';
 import { useChoice } from './useChoice';
 import { choosePropertiesFolded, currentPropertiesFolded } from './device-settings';
 import { Icon } from './Icon';
 import { useResource } from './useResource';
+import { usePropertyResult } from './property-result';
+import type { SearchShown, SearchTarget } from '../editor/search-navigation';
 import './page-properties.css';
 
 /** Labels for keys pages commonly carry; any other key shows as written. */
@@ -99,6 +103,29 @@ function display(value: YamlValue | undefined): string {
   return JSON.stringify(value);
 }
 
+type Stamped = { [key: string]: YamlValue };
+const isStamp = (value: YamlValue | undefined): value is Stamped =>
+  !!value && typeof value === 'object' && !Array.isArray(value) && ('by' in value || 'at' in value);
+
+/**
+ * Who changed or checked a page, and when: a person by name, an agent
+ * (`<producer>/<version>`) by its name and mark, the time short. The value as
+ * written stays in the title.
+ */
+function Stamp({ value }: { value: Stamped }) {
+  const by = typeof value.by === 'string' ? value.by : undefined;
+  const producer = by?.match(/^([^\s/:]+)\/[^\s/]+$/)?.[1];
+  const agent = agentIds.find((id) => id === producer);
+  const name = producer ? (agent ? agentNames[agent] : producer) : by?.replace(/^human:/, '');
+  const at = typeof value.at === 'string' ? shortWhen(value.at) : undefined;
+  return (
+    <span className="properties-stamp" title={display(value)}>
+      {producer && <Icon name="agent" size={12} />}
+      {[name, at].filter(Boolean).join(' · ')}
+    </span>
+  );
+}
+
 /**
  * A knowledge page's properties, shown above its body instead of the literal
  * YAML block (ADR 015). The frontmatter stays the storage: every change is one
@@ -112,6 +139,9 @@ export function PageProperties({
   scopeId,
   path,
   onChange,
+  searchTarget,
+  onSearchResult,
+  onJumpLeft,
 }: {
   /** The YAML between the delimiters; undefined when the page has no frontmatter. */
   yaml: string | undefined;
@@ -122,8 +152,22 @@ export function PageProperties({
   scopeId?: string;
   path?: string;
   onChange: (yaml: string) => void;
+  /** A search result in the YAML, by its line there. */
+  searchTarget?: SearchTarget;
+  onSearchResult?: (shown: SearchShown | undefined) => void;
+  onJumpLeft?: () => void;
 }) {
-  const [raw, setRaw] = useState(false);
+  const { section, result } = usePropertyResult(
+    yaml,
+    searchTarget,
+    declared !== undefined,
+    onSearchResult,
+    onJumpLeft,
+  );
+  // A comment is only in the YAML itself.
+  const [raw, setRaw] = useState(!!result && !result.property);
+  // Open for a result that stands in one of them, which leaves the reader's choice as it is.
+  const [opened, setOpened] = useState(!!result && !heading.has(result.property?.key ?? ''));
   // Folded under the title on every page, until the reader opens them again.
   const [folded, setFolded] = useChoice(currentPropertiesFolded, choosePropertiesFolded, (error) =>
     setProblem(errorText(error)),
@@ -189,7 +233,7 @@ export function PageProperties({
 
   const showRaw = raw || !!parsed.error;
   // Frontmatter that does not parse stays open, with the reason beside it.
-  const shut = folded && !parsed.error;
+  const shut = folded && !opened && !parsed.error;
   const required = new Set(requiredKeys(declaration, values.type));
   const definitions = declaration?.properties ?? {};
   const rowKeys = [
@@ -210,7 +254,12 @@ export function PageProperties({
     'description' in values || 'description' in definitions || required.has('description');
 
   return (
-    <section className="page-properties" aria-label={t('プロパティ', 'Properties')}>
+    <section
+      ref={section}
+      tabIndex={-1}
+      className="page-properties"
+      aria-label={t('プロパティ', 'Properties')}
+    >
       {declared?.problem && <p className="properties-hint">{declared.problem}</p>}
       {auto.length > 0 && !declared?.actor && !readOnly && (
         <p className="properties-hint">
@@ -232,6 +281,7 @@ export function PageProperties({
         <>
           {titled && (
             <TextField
+              property="title"
               className="properties-title"
               label={t('タイトル', 'Title')}
               value={values.title}
@@ -243,6 +293,7 @@ export function PageProperties({
           )}
           {described && (
             <TextField
+              property="description"
               className="properties-description"
               label={t('説明', 'Description')}
               value={values.description}
@@ -259,7 +310,8 @@ export function PageProperties({
         className="properties-fold"
         aria-expanded={!shut}
         onClick={() => {
-          setFolded(!folded);
+          setOpened(false);
+          setFolded(!shut);
         }}
       >
         <Icon name={shut ? 'chevron' : 'chevronDown'} size={12} />
@@ -287,7 +339,12 @@ export function PageProperties({
                 const missing =
                   required.has(key) && isEmptyValue(value) && definition?.auto !== 'last-change';
                 return (
-                  <div key={key} className="properties-row" data-missing={missing || undefined}>
+                  <div
+                    key={key}
+                    className="properties-row"
+                    data-property={key}
+                    data-missing={missing || undefined}
+                  >
                     <dt>
                       <span className="properties-key" title={key}>
                         {label(key)}
@@ -412,8 +469,9 @@ export function PageProperties({
   );
 }
 
-/** One line of text, committed as it is typed. */
+/** One line of text, wrapped to show all of it and committed as it is typed. */
 function TextField({
+  property,
   className,
   label: name,
   value,
@@ -422,6 +480,7 @@ function TextField({
   placeholder,
   onCommit,
 }: {
+  property: string;
   className: string;
   label: string;
   value: YamlValue | undefined;
@@ -430,15 +489,22 @@ function TextField({
   placeholder: string;
   onCommit: (value: string) => void;
 }) {
+  // A line break is not part of the value, as in a one-line field.
+  const oneLine = (text: string) => text.replace(/[\r\n]/g, '');
   return (
-    <input
+    <textarea
+      data-property={property}
       className={className}
       aria-label={name}
       data-missing={missing || undefined}
-      value={display(value)}
+      rows={1}
+      value={oneLine(display(value))}
       placeholder={placeholder}
       readOnly={readOnly}
-      onChange={(event) => onCommit(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault();
+      }}
+      onChange={(event) => onCommit(oneLine(event.target.value))}
     />
   );
 }
@@ -513,9 +579,13 @@ function Value({
   if (kind === 'actor-time')
     return (
       <span className="properties-static">
-        {isEmptyValue(value) && definition?.auto === 'last-change'
-          ? t('未記録', 'Not recorded')
-          : display(value)}
+        {isEmptyValue(value) && definition?.auto === 'last-change' ? (
+          t('未記録', 'Not recorded')
+        ) : isStamp(value) ? (
+          <Stamp value={value} />
+        ) : (
+          display(value)
+        )}
       </span>
     );
   if (
@@ -537,7 +607,7 @@ function Value({
   return items.length ? (
     <ul className="properties-list">
       {items.map((item, index) => (
-        <li key={index}>{display(item)}</li>
+        <li key={index}>{isStamp(item) ? <Stamp value={item} /> : display(item)}</li>
       ))}
     </ul>
   ) : (

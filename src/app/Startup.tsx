@@ -1,10 +1,9 @@
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Dialog } from './Dialog';
-import { ArrowFillButton } from './obsidian/ArrowFillButton';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import type { AgentAccess, Space, UnavailableVault, WorkspaceProfile } from '../domain/types';
 import { unavailableText } from '../domain/unavailable-vaults';
-import { baseName } from '../domain/paths';
+import { baseName, folderName } from '../domain/paths';
 import type { OpenTab } from '../domain/workspace-tabs';
 import { kindWord, namedLayers, type NamedLayer } from '../domain/layers';
 import { appIcon, appVersion } from './branding';
@@ -17,15 +16,31 @@ import { UpdateNotice } from './UpdateNotice';
 import { LanguageSwitch, Settings } from './Settings';
 import { t } from '../domain/i18n';
 import { ErrorMessage, errorText } from './ErrorMessage';
-import { PublishFields, initialPublish, publishReady } from './GitHubPublish';
+import {
+  PublishFields,
+  VaultUnpublished,
+  initialPublish,
+  publishNewVault,
+  repositoryNameProblem,
+} from './GitHubPublish';
 import { RestoreEnvironment } from './AccountSync';
 import { RemoveVault } from './BrainSettings';
 import { LayerChoice } from './LayerChoice';
 import { RemoteFolderDialog, RemoteHostChoice } from './RemoteHosts';
 import type { RemoteHost } from '../domain/remote-hosts';
 import { SetupGuide } from './SetupGuide';
-import { CloneBranch, cloneBranchReady } from './CloneBranch';
+import { CloneBranch, cloneBranchProblem } from './CloneBranch';
+import { useFieldProblems } from './FieldProblem';
 import { chooseSetupDone, currentSetupDone } from './device-settings';
+import { freeName } from '../domain/workspace-names';
+import {
+  githubCloneURL,
+  missingValue,
+  refusedField,
+  repositoryFolder,
+  validFolderName,
+  type RefusedField,
+} from '../domain/git';
 import './startup.css';
 const host = window.irori;
 /** Where a new vault comes from: a folder here, a clone, a new folder, or an SSH host's folder (ADR 061). */
@@ -34,12 +49,16 @@ export function RegisterSpace({
   onRegistered,
   onCancel,
   mode = 'folder',
+  opens = true,
 }: {
   onRegistered: (space: Space) => void;
   onCancel: () => void;
   mode?: RegisterMode;
+  /** Whether the vault opens once it is added; otherwise it joins the vaults being combined. */
+  opens?: boolean;
 }) {
   const [folder, setFolder] = useState(''),
+    // The name the person gave; without one the vault takes its folder's.
     [name, setName] = useState('');
   // The layers the new vault has (ADR 072); a category is given later, in its settings, if at all.
   const [layers, setLayers] = useState<NamedLayer[]>(() => [...namedLayers]);
@@ -49,21 +68,67 @@ export function RegisterSpace({
     [branch, setBranch] = useState(''),
     [parent, setParent] = useState(''),
     [cloneName, setCloneName] = useState('');
-  const { busy, error, setError, run } = useAction();
   const [cloneNotice, setCloneNotice] = useState('');
   const [publishing, setPublishing] = useState(false),
     [publish, setPublish] = useState(() => initialPublish('')),
-    [created, setCreated] = useState<Space>();
+    [created, setCreated] = useState<Space>(),
+    // The vault is made and not on GitHub: the form publishes it again.
+    [again, setAgain] = useState(false);
   // The SSH host whose folder becomes the vault, once chosen.
   const [remote, setRemote] = useState<RemoteHost>();
-  const cloneMode = way === 'clone',
-    creating = way === 'create';
+  const creating = way === 'create',
+    cloning = way === 'clone' && !folder;
   const repository = useResource(() => host.repositories(folder), [folder], {
     enabled: !!folder && !creating,
     delay: 250,
   });
   const info = repository.data;
+  const problems: Partial<Record<RefusedField | 'branch', string | null>> = created
+    ? again
+      ? { repository: repositoryNameProblem(publish.name) }
+      : {}
+    : creating || cloning
+      ? {
+          ...(cloning && {
+            url: githubCloneURL(url.trim()) ? '' : missingValue('url'),
+            branch: cloneBranchProblem(branch),
+          }),
+          parent: parent.trim() ? '' : missingValue('parent'),
+          name: validFolderName(cloneName) ? '' : missingValue('name'),
+          ...(creating && publishing && { repository: repositoryNameProblem(publish.name) }),
+        }
+      : {
+          folder: !folder.trim()
+            ? missingValue('folder')
+            : !info
+              ? null
+              : info.kind === 'unavailable'
+                ? (info.detail ?? '')
+                : '',
+        };
+  const { busy, error, setError, run } = useAction({
+    onError: (reason) => {
+      if (reason instanceof VaultUnpublished) {
+        setAgain(reason.again);
+        if (reason.taken) fields.refuse('repository', reason.taken);
+      }
+      const text = errorText(reason);
+      const field = refusedField(text);
+      if (field && field in problems) fields.refuse(field, text);
+      else setError(text);
+    },
+  });
+  const fields = useFieldProblems(problems, { busy });
   const issue = error || (creating ? '' : repository.error);
+  const inspecting = !creating && !cloning && !!folder && !info;
+  /** A folder chosen in the system's dialog. */
+  const choose = (then: (folder: string) => void) =>
+    void host
+      .chooseFolder()
+      .then((value) => {
+        if (value) then(value);
+      })
+      .catch((e) => setError(errorText(e)));
   /** A new vault: made, registered, committed, then published when asked. */
   async function create() {
     const result = await host.createSpace({
@@ -76,28 +141,20 @@ export function RegisterSpace({
     // From here the vault exists; what follows can only add a notice to it.
     setCreated(result.space);
     if (result.notice) return setError(result.notice);
-    try {
-      const status = await host.gitStatus(result.space.scopeId);
-      await host.gitPublish(result.space.scopeId, publish, status.version);
-      onRegistered(result.space);
-    } catch (e) {
-      const [advice, ...detail] = errorText(e).split('\n\n');
-      setError(
-        [
-          `${t(
-            `${kindWord(result.space)} は作成しましたが、GitHub への公開は完了していません。`,
-            `The ${kindWord(result.space)} was created, but publishing to GitHub did not finish.`,
-          )}\n${advice}`,
-          ...detail,
-        ].join('\n\n'),
-      );
-    }
+    await publishNewVault(result.space, publish);
+    onRegistered(result.space);
   }
   async function submit() {
-    if (created) return onRegistered(created);
+    if (created && !again) return onRegistered(created);
+    // What the last try came to; that the vault is made stays said.
+    if (!created) setError('');
+    if (!fields.pass()) return;
     await run(async () => {
-      if (creating) await create();
-      else if (cloneMode && !folder) {
+      if (created) {
+        await publishNewVault(created, publish);
+        onRegistered(created);
+      } else if (creating) await create();
+      else if (cloning) {
         const result = await host.gitClone({
           url: url.trim(),
           parent,
@@ -106,27 +163,13 @@ export function RegisterSpace({
         });
         setFolder(result.path);
         setCloneNotice(result.notice ?? '');
-        if (!name) setName(cloneName);
-      } else onRegistered(await host.register(folder, name, undefined, layers));
+      } else
+        onRegistered(
+          await host.register(folder, name.trim() || folderName(folder), undefined, layers),
+        );
     });
   }
-  const ways = (
-    <Segmented
-      className="git-registration-mode"
-      label={t('リポジトリの取得方法', 'How to get the repository')}
-      value={way}
-      onValueChange={(next) => {
-        setWay(next);
-        setError('');
-      }}
-      options={[
-        { value: 'folder', label: t('既存のフォルダ', 'Existing folder'), disabled: busy },
-        { value: 'clone', label: t('GitHub から取得', 'Clone from GitHub'), disabled: busy },
-        { value: 'create', label: t('新しく作成', 'Create new'), disabled: busy },
-        { value: 'ssh', label: t('SSH ホスト', 'SSH host'), disabled: busy },
-      ]}
-    />
-  );
+  const label = t('vault を追加', 'Add a vault');
   if (way === 'ssh' && remote)
     return (
       <RemoteFolderDialog
@@ -135,219 +178,228 @@ export function RegisterSpace({
         onRegistered={onRegistered}
       />
     );
-  if (way === 'ssh')
-    return (
-      <Dialog label={t('スペース登録', 'Register space')} onClose={onCancel}>
-        <div className="modal register-space" aria-label={t('スペース登録', 'Register space')}>
-          <h2>{t('vault を追加', 'Add a vault')}</h2>
-          {ways}
-          <RemoteHostChoice onChoose={setRemote} />
-          <div className="actions">
-            <button type="button" onClick={onCancel}>
-              {t('キャンセル', 'Cancel')}
-            </button>
-          </div>
+  const folderCheck = fields.check('folder'),
+    urlCheck = fields.check('url'),
+    parentCheck = fields.check('parent'),
+    nameCheck = fields.check('name');
+  /** A parent folder chosen or written: a folder of that name may be free there. */
+  const parentChanged = (value: string) => {
+    setParent(value);
+    fields.changed('name');
+  };
+  /** Where a clone or a new vault goes: a new folder in a parent folder. */
+  const destination = (
+    <>
+      <label>
+        {t('保存先の親フォルダ', 'Parent folder to save into')}
+        <div className="actions">
+          <PathInput
+            aria-label={t('保存先の親フォルダ', 'Parent folder to save into')}
+            autoFocus={creating}
+            value={parent}
+            onChange={(e) => parentChanged(e.target.value)}
+            disabled={busy || !!created}
+            {...parentCheck.attributes}
+          />
+          <Button
+            size="md"
+            label={t('選択', 'Choose')}
+            disabled={busy || !!created}
+            onClick={() =>
+              choose((value) => {
+                parentChanged(value);
+                fields.chosen('parent');
+              })
+            }
+          />
         </div>
-      </Dialog>
-    );
+        {parentCheck.note}
+      </label>
+      <label>
+        {t('新しいフォルダ名', 'New folder name')}
+        <input
+          aria-label={t('新しいフォルダ名', 'New folder name')}
+          value={cloneName}
+          spellCheck={false}
+          onChange={(e) => {
+            const next = e.target.value;
+            // The repository name follows the folder until someone edits it.
+            if (publish.name === initialPublish(cloneName).name)
+              setPublish({ ...publish, name: initialPublish(next).name });
+            setCloneName(next);
+          }}
+          disabled={busy || !!created}
+          {...nameCheck.attributes}
+        />
+        {nameCheck.note}
+      </label>
+    </>
+  );
+  // Once the vault exists, closing the form opens it rather than leaving it unseen.
+  const close = () => (created ? onRegistered(created) : onCancel());
   return (
-    <Dialog label={t('スペース登録', 'Register space')} busy={busy} onClose={onCancel}>
-      <form
-        className="modal register-space"
-        aria-label={t('スペース登録', 'Register space')}
-        onSubmit={(e) => {
-          e.preventDefault();
-          void submit();
-        }}
-      >
-        <h2>{t('vault を追加', 'Add a vault')}</h2>
-        {!folder && !created && ways}
-        {creating ? (
-          <>
-            <label>
-              {t('保存先の親フォルダ', 'Parent folder to save into')}
+    <Dialog label={label} busy={busy} onClose={close}>
+      <div className="modal register-space">
+        <h2>{label}</h2>
+        {!folder && !created && (
+          <Segmented
+            className="git-registration-mode"
+            label={t('リポジトリの取得方法', 'How to get the repository')}
+            // The other ways begin in their first field.
+            autoFocus={way === 'ssh'}
+            value={way}
+            onValueChange={(next) => {
+              setWay(next);
+              setError('');
+              fields.restart();
+            }}
+            options={[
+              { value: 'folder', label: t('既存のフォルダ', 'Existing folder'), disabled: busy },
+              { value: 'clone', label: t('GitHub から取得', 'Clone from GitHub'), disabled: busy },
+              { value: 'create', label: t('新しく作成', 'Create new'), disabled: busy },
+              { value: 'ssh', label: t('SSH ホスト', 'SSH host'), disabled: busy },
+            ]}
+          />
+        )}
+        {way === 'ssh' ? (
+          // While a host is written in, the form's own Cancel is the one in sight.
+          <RemoteHostChoice
+            onChoose={setRemote}
+            actions={
               <div className="actions">
-                <input
-                  aria-label={t('保存先の親フォルダ', 'Parent folder to save into')}
-                  ref={(input) => {
-                    if (input) input.autofocus = true;
-                  }}
-                  value={parent}
-                  onChange={(e) => setParent(e.target.value)}
-                  disabled={busy || !!created}
-                  required
+                <Button
+                  variant="ghost"
+                  size="md"
+                  label={t('キャンセル', 'Cancel')}
+                  onClick={onCancel}
                 />
-                <button
-                  type="button"
-                  disabled={busy || !!created}
-                  onClick={() =>
-                    void host
-                      .chooseFolder()
-                      .then((value) => {
-                        if (value) setParent(value);
-                      })
-                      .catch((e) => setError(errorText(e)))
-                  }
-                >
-                  {t('選択', 'Choose')}
-                </button>
               </div>
-            </label>
-            <label>
-              {t('新しいフォルダ名', 'New folder name')}
-              <input
-                aria-label={t('新しいフォルダ名', 'New folder name')}
-                value={cloneName}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  // The repository name follows the folder until someone edits it.
-                  if (publish.name === initialPublish(cloneName).name)
-                    setPublish({ ...publish, name: initialPublish(next).name });
-                  setCloneName(next);
-                }}
-                disabled={busy || !!created}
-                required
-              />
-            </label>
-          </>
-        ) : cloneMode && !folder ? (
-          <>
-            <label>
-              {t('GitHub リポジトリ URL', 'GitHub repository URL')}
-              <input
-                aria-label={t('GitHub リポジトリ URL', 'GitHub repository URL')}
-                // Set native autofocus before showModal; React's autoFocus runs while hidden.
-                ref={(input) => {
-                  if (input) input.autofocus = true;
-                }}
-                value={url}
-                onChange={(e) => {
-                  setUrl(e.target.value);
-                  setBranch('');
-                }}
-                placeholder="https://github.com/team/knowledge.git"
-                disabled={busy}
-                required
-              />
-            </label>
-            <CloneBranch url={url.trim()} value={branch} disabled={busy} onChange={setBranch} />
-            <label>
-              {t('保存先の親フォルダ', 'Parent folder to save into')}
-              <div className="actions">
-                <input
-                  aria-label={t('保存先の親フォルダ', 'Parent folder to save into')}
-                  value={parent}
-                  onChange={(e) => setParent(e.target.value)}
-                  disabled={busy}
-                  required
-                />
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() =>
-                    void host
-                      .chooseFolder()
-                      .then((value) => {
-                        if (value) setParent(value);
-                      })
-                      .catch((e) => setError(errorText(e)))
-                  }
-                >
-                  {t('選択', 'Choose')}
-                </button>
-              </div>
-            </label>
-            <label>
-              {t('新しいフォルダ名', 'New folder name')}
-              <input
-                aria-label={t('新しいフォルダ名', 'New folder name')}
-                value={cloneName}
-                onChange={(e) => setCloneName(e.target.value)}
-                disabled={busy}
-                required
-              />
-            </label>
-          </>
+            }
+          />
         ) : (
-          <label>
-            {t('KBフォルダ', 'KB folder')}
-            <div className="actions">
-              <input
-                aria-label={t('KBフォルダ', 'KB folder')}
-                // Set native autofocus before showModal; React's autoFocus runs while hidden.
-                ref={(input) => {
-                  if (input) input.autofocus = true;
-                }}
-                value={folder}
-                disabled={busy}
-                required
-                onChange={(e) => setFolder(e.target.value)}
-              />
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  void host
-                    .chooseFolder()
-                    .then((value) => {
-                      if (value) {
-                        setFolder(value);
-                        if (!name) setName(value.split(/[/\\]/).at(-1) ?? 'My KB');
-                      }
-                    })
-                    .catch((e) => setError(errorText(e)))
-                }
-              >
-                {t('選択', 'Choose')}
-              </button>
-            </div>
-          </label>
-        )}
-        {!creating && (
-          <div className="repository-preview" aria-live="polite">
-            {cloneNotice && <p role="alert">{cloneNotice}</p>}
-            {folder && !info
-              ? t('フォルダを確認しています…', 'Checking the folder…')
-              : info && (
-                  <>
-                    <strong>
-                      {info.kind === 'github'
-                        ? `GitHub · ${info.repository}`
-                        : info.kind === 'git'
-                          ? t('Gitリポジトリ', 'Git repository')
-                          : info.kind === 'folder'
-                            ? t('ローカルのKBフォルダ', 'Local KB folder')
-                            : t('要確認', 'Needs review')}
-                    </strong>
-                    {info.branch && (
-                      <p>
-                        {info.branch} ·{' '}
-                        {info.changed
-                          ? t('未コミットの変更あり（保持します）', 'Uncommitted changes (kept)')
-                          : t('変更なし', 'No changes')}
-                      </p>
-                    )}
-                    {info.detail && <p>{info.detail}</p>}
-                    {info.root !== folder && <p>{info.root}</p>}
-                  </>
-                )}
-          </div>
-        )}
-        {(!cloneMode || folder) && (
-          <>
-            <label>
-              {t('スペース名', 'Space name')}
-              <input
-                aria-label={t('スペース名', 'Space name')}
-                value={name}
-                placeholder={creating ? cloneName : undefined}
-                required={!creating}
-                disabled={busy || !!created}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </label>
-            <LayerChoice value={layers} disabled={busy || !!created} onChange={setLayers} />
+          <form
+            aria-label={label}
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submit();
+            }}
+          >
             {creating ? (
+              destination
+            ) : cloning ? (
+              <>
+                <label>
+                  {t('GitHub リポジトリ URL', 'GitHub repository URL')}
+                  <input
+                    aria-label={t('GitHub リポジトリ URL', 'GitHub repository URL')}
+                    // Set native autofocus before showModal; React's autoFocus runs while hidden.
+                    ref={(input) => {
+                      if (input) input.autofocus = true;
+                    }}
+                    value={url}
+                    spellCheck={false}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      // The folder takes the repository's name, as `git clone` gives it, unless
+                      // another name was written there.
+                      if (!cloneName || cloneName === repositoryFolder(url)) {
+                        setCloneName(repositoryFolder(next));
+                        fields.changed('name');
+                      }
+                      setUrl(next);
+                      setBranch('');
+                    }}
+                    placeholder="https://github.com/team/knowledge.git"
+                    disabled={busy}
+                    {...urlCheck.attributes}
+                  />
+                  {urlCheck.note}
+                </label>
+                <CloneBranch
+                  url={url.trim()}
+                  value={branch}
+                  check={fields.check('branch')}
+                  disabled={busy}
+                  onChange={setBranch}
+                />
+                {destination}
+              </>
+            ) : (
+              <label>
+                {t('KBフォルダ', 'KB folder')}
+                <div className="actions">
+                  <PathInput
+                    aria-label={t('KBフォルダ', 'KB folder')}
+                    autoFocus
+                    value={folder}
+                    disabled={busy}
+                    onChange={(e) => setFolder(e.target.value)}
+                    {...folderCheck.attributes}
+                  />
+                  <Button
+                    size="md"
+                    label={t('選択', 'Choose')}
+                    disabled={busy}
+                    onClick={() =>
+                      choose((value) => {
+                        setFolder(value);
+                        fields.chosen('folder');
+                      })
+                    }
+                  />
+                </div>
+                {folderCheck.note}
+              </label>
+            )}
+            {!creating && (
+              <div className="repository-preview" aria-live="polite">
+                {cloneNotice && <p role="alert">{cloneNotice}</p>}
+                {inspecting && !repository.error
+                  ? t('フォルダを確認しています…', 'Checking the folder…')
+                  : info &&
+                    info.kind !== 'unavailable' && (
+                      <>
+                        <strong>
+                          {info.kind === 'github'
+                            ? `GitHub · ${info.repository}`
+                            : info.kind === 'git'
+                              ? t('Gitリポジトリ', 'Git repository')
+                              : t('ローカルのKBフォルダ', 'Local KB folder')}
+                        </strong>
+                        {info.branch && (
+                          <p>
+                            {info.branch} ·{' '}
+                            {info.changed
+                              ? t(
+                                  '未コミットの変更あり（保持します）',
+                                  'Uncommitted changes (kept)',
+                                )
+                              : t('変更なし', 'No changes')}
+                          </p>
+                        )}
+                        {info.detail && <p>{info.detail}</p>}
+                        {info.root !== folder && <p>{info.root}</p>}
+                      </>
+                    )}
+              </div>
+            )}
+            {!cloning && (
+              <>
+                <label>
+                  {t('vault の名前', 'Vault name')}
+                  <input
+                    aria-label={t('vault の名前', 'Vault name')}
+                    value={name}
+                    placeholder={creating ? cloneName : folderName(folder)}
+                    disabled={busy || !!created}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                </label>
+                <LayerChoice value={layers} disabled={busy || !!created} onChange={setLayers} />
+              </>
+            )}
+            {creating && (
               <>
                 <CheckboxInput
                   className="checkbox-row"
@@ -360,57 +412,75 @@ export function RegisterSpace({
                       setPublish({ ...publish, name: initialPublish(cloneName).name });
                   }}
                 />
-                {publishing && !created && (
-                  <PublishFields value={publish} onChange={setPublish} disabled={busy} />
+                {publishing && (!created || again) && (
+                  <PublishFields
+                    value={publish}
+                    name={fields.check('repository')}
+                    onChange={setPublish}
+                    disabled={busy}
+                  />
                 )}
               </>
-            ) : null}
-          </>
+            )}
+            {issue && <ErrorMessage text={issue} />}
+            {busy && (
+              <p role="status">
+                {created
+                  ? t('GitHub に公開しています…', 'Publishing to GitHub…')
+                  : creating
+                    ? publishing
+                      ? t('作成して GitHub に公開しています…', 'Creating and publishing to GitHub…')
+                      : t('作成しています…', 'Creating…')
+                    : cloning
+                      ? t('リポジトリを取得しています…', 'Cloning the repository…')
+                      : t('登録しています…', 'Registering…')}
+              </p>
+            )}
+            <div className="actions">
+              {(!created || again) && (
+                <Button
+                  variant="ghost"
+                  size="md"
+                  label={
+                    !created
+                      ? t('キャンセル', 'Cancel')
+                      : opens
+                        ? t('このまま開く', 'Open it as it is')
+                        : t('このまま追加', 'Add it as it is')
+                  }
+                  disabled={busy}
+                  onClick={close}
+                />
+              )}
+              <Button
+                type="submit"
+                variant="primary"
+                size="md"
+                disabled={busy || inspecting || ('repository' in problems && !publish.owner)}
+                label={
+                  created
+                    ? again
+                      ? t('GitHub に公開', 'Publish to GitHub')
+                      : opens
+                        ? t('開く', 'Open')
+                        : t('追加', 'Add')
+                    : creating
+                      ? publishing
+                        ? t('作成して公開', 'Create and publish')
+                        : opens
+                          ? t('作成して開く', 'Create and open')
+                          : t('作成', 'Create')
+                      : cloning
+                        ? t('リポジトリを取得', 'Clone repository')
+                        : opens
+                          ? t('登録して開く', 'Register and open')
+                          : t('登録', 'Register')
+                }
+              />
+            </div>
+          </form>
         )}
-        {issue && <ErrorMessage text={issue} />}
-        {busy && (
-          <p role="status">
-            {creating
-              ? publishing
-                ? t('作成して GitHub に公開しています…', 'Creating and publishing to GitHub…')
-                : t('作成しています…', 'Creating…')
-              : cloneMode && !folder
-                ? t('リポジトリを取得しています…', 'Cloning the repository…')
-                : t('登録しています…', 'Registering…')}
-          </p>
-        )}
-        <div className="actions">
-          {/* Once the vault exists, closing the form opens it rather than leaving it unseen. */}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => (created ? onRegistered(created) : onCancel())}
-          >
-            {created ? t('閉じる', 'Close') : t('キャンセル', 'Cancel')}
-          </button>
-          <ArrowFillButton
-            type="submit"
-            disabled={
-              busy ||
-              (creating
-                ? !created && publishing && !publishReady(publish)
-                : cloneMode && !folder
-                  ? !cloneBranchReady(branch)
-                  : !info || info.kind === 'unavailable')
-            }
-          >
-            {created
-              ? t('開く', 'Open')
-              : creating
-                ? publishing
-                  ? t('作成して公開', 'Create and publish')
-                  : t('作成して開く', 'Create and open')
-                : cloneMode && !folder
-                  ? t('リポジトリを取得', 'Clone repository')
-                  : t('登録して開く', 'Register and open')}
-          </ArrowFillButton>
-        </div>
-      </form>
+      </div>
     </Dialog>
   );
 }
@@ -444,14 +514,23 @@ export function Startup({
   const [missing, setMissing] = useState<UnavailableVault[]>([]);
   const readMissing = () =>
     host.unavailableVaults().then(setMissing, (e: unknown) => setError(errorText(e)));
-  // Undefined until edited, so the suggested name follows a language change.
+  // Undefined until edited, so the suggested name follows the vaults ticked and the language.
   const [edited, setName] = useState<string>(),
     [adding, setAdding] = useState<RegisterMode>(),
     [restoring, setRestoring] = useState(false),
-    [removing, setRemoving] = useState<Space>();
+    [removing, setRemoving] = useState<Space>(),
+    // The workspace whose registration is asked to go, until the person answers.
+    [dropping, setDropping] = useState<WorkspaceProfile>();
   const { busy, error, setError, run } = useAction();
   const [editing, setEditing] = useState<string>();
-  const name = edited ?? t('マイワークスペース', 'My workspace');
+  // Why the name and its button could not save: shown under them, gone with the next change.
+  const [issue, setIssue] = useState<{ text: string; name?: boolean }>();
+  const taken = profiles.filter((profile) => profile.id !== editing).map((item) => item.name);
+  const ticked = selected.flatMap((id) => spaces.filter((space) => space.scopeId === id));
+  // The vaults' own names, numbered when a workspace has them already.
+  const name =
+    edited ??
+    (ticked.length ? freeName(ticked.map((space) => space.name).join(t('・', ' · ')), taken) : '');
   // The first-run guide (ADR 080), decided once the device's vaults and workspaces are
   // read: a device that never had either shows it until it is finished or put aside.
   // A device that has had one is past its first run, however it got there. Undecided
@@ -475,18 +554,41 @@ export function Startup({
       });
   }, []);
   async function save() {
+    if (taken.includes(name.trim()))
+      return setIssue({
+        text: t('同じ名前のワークスペースがあります。', 'A workspace with the same name exists.'),
+        name: true,
+      });
+    // A workspace edited to hold only vaults this device lacks is saved, not opened empty.
+    const opens = ticked.length > 0;
     await run(async () => {
-      const saved = await host.saveWorkspace(name, selected, editing);
-      setProfiles(await host.workspaces());
-      onOpen(saved);
+      try {
+        const saved = await host.saveWorkspace(name, selected, editing);
+        setProfiles(await host.workspaces());
+        if (opens) return onOpen(saved);
+        setEditing(undefined);
+        setSelected([]);
+        setName(undefined);
+      } catch (reason) {
+        setIssue({ text: errorText(reason) });
+      }
     });
   }
-  async function remove(profile: WorkspaceProfile) {
-    await run(async () => {
-      await host.removeWorkspace(profile.id);
-      setProfiles(await host.workspaces());
-      if (editing === profile.id) setEditing(undefined);
-    });
+  /** Saves a workspace of one vault, under a name no workspace has yet. */
+  async function workspaceOf(space: Space, base: string) {
+    await refresh();
+    const names = (await host.workspaces()).map((profile) => profile.name);
+    return host.saveWorkspace(freeName(base, names), [space.scopeId]);
+  }
+  /** A workspace's registration is gone: the list and the form let it go. */
+  async function removed(profile: WorkspaceProfile) {
+    setDropping(undefined);
+    setProfiles(await host.workspaces());
+    if (editing === profile.id) {
+      setEditing(undefined);
+      setSelected([]);
+      setName(undefined);
+    }
   }
   async function restored() {
     await onRestored();
@@ -510,8 +612,10 @@ export function Startup({
     const found = listed(scopeId);
     return found ? baseName(found.root) : t('この端末にない vault', 'A vault not on this device');
   };
-  const toggle = (id: string, on: boolean) =>
+  const toggle = (id: string, on: boolean) => {
     setSelected((value) => (on ? [...value, id] : value.filter((item) => item !== id)));
+    setIssue(undefined);
+  };
   const inTab = (id: string) => open.some((tab) => tab.id === id),
     vaultInTab = (scopeId: string) => open.some((tab) => tab.scopeIds.includes(scopeId));
   const unavailable = profiles
@@ -519,16 +623,15 @@ export function Startup({
     ?.scopeIds.filter((id) => !spaces.some((space) => space.scopeId === id));
   // A first launch has nothing to open or combine: adding a vault comes first.
   const firstRun = !spaces.length && !profiles.length;
+  // A vault added while vaults are being combined joins them; otherwise it opens.
+  const addOpens = !editing && !selected.length;
   function closeGuide() {
     if (!currentSetupDone()) void chooseSetupDone(true).catch((e) => setError(errorText(e)));
     setGuide(false);
   }
   /** The guide's vault is ready: a workspace of it opens, as the start screen would make it. */
   async function guideFinished(space: Space) {
-    await refresh();
-    const saved = await host.saveWorkspace(t('マイワークスペース', 'My workspace'), [
-      space.scopeId,
-    ]);
+    const saved = await workspaceOf(space, t('マイワークスペース', 'My workspace'));
     if (!currentSetupDone()) await chooseSetupDone(true).catch(() => {});
     onOpen(saved);
   }
@@ -657,19 +760,24 @@ export function Startup({
                         setName(profile.name);
                         setSelected(profile.scopeIds);
                         setError('');
+                        setIssue(undefined);
                       }}
                     />
                     <IconButton
                       className="start-icon-button"
                       size="md"
                       disabled={busy || inTab(profile.id)}
-                      title={t('登録を削除', 'Remove registration')}
+                      title={
+                        inTab(profile.id)
+                          ? t('タブで開いている間は削除できません', 'Not while it is open in a tab')
+                          : t('登録を削除', 'Remove registration')
+                      }
                       label={t(
                         `${profile.name} の登録を削除`,
                         `Remove ${profile.name} registration`,
                       )}
                       icon={<Icon name="trash" />}
-                      onClick={() => void remove(profile)}
+                      onClick={() => setDropping(profile)}
                     />
                   </div>
                 );
@@ -678,140 +786,163 @@ export function Startup({
           ) : (
             <p className="start-note">—</p>
           )}
-          <section
-            aria-labelledby="start-combine"
-            className={profiles.length && !editing ? 'start-secondary' : undefined}
-          >
-            <h3 id="start-combine">
-              {editing
-                ? t('ワークスペースを編集', 'Edit workspace')
-                : t('vault を選んで組み合わせる', 'Combine vaults')}
-            </h3>
-            <div className="start-library">
-              {unavailable?.map((id) => {
-                const found = listed(id);
-                const why = found
-                  ? unavailableText(found.problem, found.root)
-                  : t(
-                      'この端末には登録されていません。フォルダを開くと戻ります。',
-                      'Not registered on this device. Open its folder to bring it back.',
-                    );
-                return (
-                  <label key={id} className="start-chip unavailable" title={why}>
-                    <Check
-                      checked={selected.includes(id)}
-                      disabled={busy}
-                      onChange={(on) => toggle(id, on)}
-                    />
-                    <span>
-                      {missingName(id)}
-                      <small>{why}</small>
-                    </span>
-                    {found && (
+          {(editing || spaces.length > 0) && (
+            <section aria-labelledby="start-combine">
+              <h3 id="start-combine">
+                {editing
+                  ? t('ワークスペースを編集', 'Edit workspace')
+                  : t('vault を選んで組み合わせる', 'Combine vaults')}
+              </h3>
+              <div className="start-library">
+                {unavailable?.map((id) => {
+                  const found = listed(id);
+                  const why = found
+                    ? unavailableText(found.problem, found.root)
+                    : t(
+                        'この端末には登録されていません。フォルダを開くと戻ります。',
+                        'Not registered on this device. Open its folder to bring it back.',
+                      );
+                  // The label holds only the checkbox and its name; the chip's tools sit beside it.
+                  return (
+                    <div key={id} className="start-chip unavailable" title={why}>
+                      <label>
+                        <Check
+                          checked={selected.includes(id)}
+                          disabled={busy}
+                          onChange={(on) => toggle(id, on)}
+                        />
+                        <span>
+                          {missingName(id)}
+                          <small>{why}</small>
+                        </span>
+                      </label>
+                      {found && (
+                        <IconButton
+                          className="start-chip-action"
+                          disabled={busy}
+                          title={t('もう一度開く', 'Try again')}
+                          label={t(
+                            `${missingName(id)} をもう一度開く`,
+                            `Try ${missingName(id)} again`,
+                          )}
+                          icon={<Icon name="refresh" size={14} />}
+                          onClick={() => void retry(found)}
+                        />
+                      )}
                       <IconButton
                         className="start-chip-action"
                         disabled={busy}
-                        title={t('もう一度開く', 'Try again')}
+                        title={t('フォルダの場所を選ぶ', 'Choose where the folder is')}
                         label={t(
-                          `${missingName(id)} をもう一度開く`,
-                          `Try ${missingName(id)} again`,
+                          `${missingName(id)} のフォルダの場所を選ぶ`,
+                          `Choose where ${missingName(id)} is`,
                         )}
-                        icon={<Icon name="refresh" size={14} />}
-                        onClick={(event) => {
-                          event.preventDefault();
-                          void retry(found);
-                        }}
+                        icon={<Icon name="folderOpen" size={14} />}
+                        onClick={() => setAdding('folder')}
                       />
-                    )}
+                    </div>
+                  );
+                })}
+                {spaces.map((space) => (
+                  <div key={space.scopeId} className="start-chip" title={space.root}>
+                    <label>
+                      <Check
+                        checked={selected.includes(space.scopeId)}
+                        disabled={busy}
+                        onChange={(on) => toggle(space.scopeId, on)}
+                      />
+                      <BrainTile space={space} size={24} />
+                      <span>{space.name}</span>
+                    </label>
                     <IconButton
-                      className="start-chip-action"
+                      className="start-chip-remove"
+                      disabled={busy || vaultInTab(space.scopeId)}
+                      title={
+                        vaultInTab(space.scopeId)
+                          ? t(
+                              'タブで開いている間は一覧から外せません',
+                              'Not while it is open in a tab',
+                            )
+                          : t(
+                              `${kindWord(space)} を一覧から外す`,
+                              `Take the ${kindWord(space)} off the list`,
+                            )
+                      }
+                      label={t(`${space.name} を一覧から外す`, `Take ${space.name} off the list`)}
+                      icon={<Icon name="trash" size={14} />}
+                      onClick={() => setRemoving(space)}
+                    />
+                  </div>
+                ))}
+                {!spaces.length && !unavailable?.length && <p className="start-note">—</p>}
+              </div>
+              {/* A workspace is made of vaults: its name and button wait for the first one. */}
+              {(editing || selected.length > 0) && (
+                <form
+                  className="start-create"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void save();
+                  }}
+                >
+                  <label className="start-name field-frame">
+                    <span>{t('名前', 'Name')}</span>
+                    <input
+                      aria-label={t('ワークスペース名', 'Workspace name')}
+                      placeholder={t('ワークスペース名', 'Workspace name')}
+                      value={name}
+                      required
                       disabled={busy}
-                      title={t('フォルダの場所を選ぶ', 'Choose where the folder is')}
-                      label={t(
-                        `${missingName(id)} のフォルダの場所を選ぶ`,
-                        `Choose where ${missingName(id)} is`,
-                      )}
-                      icon={<Icon name="folderOpen" size={14} />}
-                      onClick={(event) => {
-                        event.preventDefault();
-                        setAdding('folder');
+                      aria-invalid={issue?.name || undefined}
+                      aria-describedby={issue ? 'start-issue' : undefined}
+                      onChange={(e) => {
+                        setName(e.target.value);
+                        setIssue(undefined);
                       }}
                     />
                   </label>
-                );
-              })}
-              {spaces.map((space) => (
-                <label key={space.scopeId} className="start-chip" title={space.root}>
-                  <Check
-                    checked={selected.includes(space.scopeId)}
-                    disabled={busy}
-                    onChange={(on) => toggle(space.scopeId, on)}
+                  <Button
+                    type="submit"
+                    size="md"
+                    // With a workspace to open, making another is the second thing (ADR 053 D4).
+                    variant={editing || !profiles.length ? 'primary' : 'secondary'}
+                    disabled={busy || !selected.length}
+                    label={
+                      editing
+                        ? ticked.length
+                          ? t('変更を保存して開く', 'Save changes and open')
+                          : t('変更を保存', 'Save changes')
+                        : t('ワークスペースを作成', 'Create workspace')
+                    }
                   />
-                  <BrainTile space={space} size={24} />
-                  <span>{space.name}</span>
-                  <IconButton
-                    className="start-chip-remove"
-                    disabled={busy || vaultInTab(space.scopeId)}
-                    title={t(`${kindWord(space)} を削除`, `Remove ${kindWord(space)}`)}
-                    label={t(`${space.name} を削除`, `Remove ${space.name}`)}
-                    icon={<Icon name="trash" size={14} />}
-                    onClick={(event) => {
-                      // The chip is a label: the click must not tick its checkbox.
-                      event.preventDefault();
-                      setRemoving(space);
-                    }}
-                  />
-                </label>
-              ))}
-              {!spaces.length && !unavailable?.length && <p className="start-note">—</p>}
-            </div>
-            <form
-              className="start-create"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void save();
-              }}
-            >
-              <label className="start-name">
-                <span>{t('名前', 'Name')}</span>
-                <input
-                  aria-label={t('ワークスペース名', 'Workspace name')}
-                  placeholder={t('ワークスペース名', 'Workspace name')}
-                  value={name}
-                  required
-                  disabled={busy}
-                  onChange={(e) => setName(e.target.value)}
-                />
-              </label>
-              <ArrowFillButton type="submit" disabled={busy}>
-                {editing
-                  ? spaces.some((space) => selected.includes(space.scopeId))
-                    ? t('変更を保存して開く', 'Save changes and open')
-                    : t('変更を保存', 'Save changes')
-                  : selected.length
-                    ? t('選択したスペースを開く', 'Open the selected spaces')
-                    : t('ワークスペースを作成', 'Create workspace')}
-              </ArrowFillButton>
-              {editing && (
-                <Button
-                  size="md"
-                  variant="ghost"
-                  disabled={busy}
-                  label={t('編集をキャンセル', 'Cancel editing')}
-                  onClick={() => {
-                    setEditing(undefined);
-                    setSelected([]);
-                    setName(undefined);
-                  }}
-                />
+                  {editing && (
+                    <Button
+                      size="md"
+                      variant="ghost"
+                      disabled={busy}
+                      label={t('編集をキャンセル', 'Cancel editing')}
+                      onClick={() => {
+                        setEditing(undefined);
+                        setSelected([]);
+                        setName(undefined);
+                        setIssue(undefined);
+                      }}
+                    />
+                  )}
+                  {issue && (
+                    <p id="start-issue" role="alert">
+                      {issue.text}
+                    </p>
+                  )}
+                </form>
               )}
-            </form>
-          </section>
+            </section>
+          )}
           {!firstRun && addVault}
           {error && <p role="alert">{error}</p>}
         </main>
         <footer className="start-footer">
-          <UpdateNotice host={host} />
+          <UpdateNotice host={host} quiet />
           <LanguageSwitch onError={(e) => setError(errorText(e))} />
           <Settings
             start
@@ -826,6 +957,13 @@ export function Startup({
       </div>
       {restoring && (
         <RestoreEnvironment onClose={() => setRestoring(false)} onRestored={restored} />
+      )}
+      {dropping && (
+        <RemoveWorkspace
+          profile={dropping}
+          onClose={() => setDropping(undefined)}
+          onRemoved={() => void removed(dropping).catch((e) => setError(errorText(e)))}
+        />
       )}
       {removing && (
         <RemoveVault
@@ -846,11 +984,14 @@ export function Startup({
         <RegisterSpace
           mode={adding}
           onCancel={() => setAdding(undefined)}
+          opens={addOpens}
           onRegistered={(space) => {
+            setAdding(undefined);
+            // On its own, a vault added here opens at once, in a workspace named after it.
+            if (addOpens) return void run(async () => onOpen(await workspaceOf(space, space.name)));
             setSelected((value) =>
               value.includes(space.scopeId) ? value : [...value, space.scopeId],
             );
-            setAdding(undefined);
             void refresh()
               .then(readMissing)
               .catch((e) => setError(errorText(e)));
@@ -858,6 +999,59 @@ export function Startup({
         />
       )}
     </div>
+  );
+}
+
+/**
+ * Asks before a workspace's registration goes, as a vault's removal does: only making it
+ * again brings it back. Its vaults and their notes are untouched.
+ */
+function RemoveWorkspace({
+  profile,
+  onClose,
+  onRemoved,
+}: {
+  profile: WorkspaceProfile;
+  onClose: () => void;
+  onRemoved: () => void;
+}) {
+  const { busy, error, run } = useAction();
+  const label = t(`${profile.name} の登録を削除`, `Remove ${profile.name} registration`);
+  return (
+    <Dialog label={label} busy={busy} onClose={onClose}>
+      <form
+        className="modal"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void run(async () => {
+            await host.removeWorkspace(profile.id);
+            onRemoved();
+          });
+        }}
+      >
+        <h2>{label}</h2>
+        <p>{t('vault とノートはそのまま残ります。', 'Its vaults and notes stay as they are.')}</p>
+        {error && <ErrorMessage text={error} />}
+        <div className="actions">
+          <Button
+            variant="ghost"
+            size="md"
+            label={t('キャンセル', 'Cancel')}
+            disabled={busy}
+            // The answer that keeps everything is the one a stray key gives.
+            data-autofocus
+            onClick={onClose}
+          />
+          <Button
+            type="submit"
+            variant="primary"
+            size="md"
+            label={t('削除', 'Remove')}
+            disabled={busy}
+          />
+        </div>
+      </form>
+    </Dialog>
   );
 }
 
@@ -881,5 +1075,28 @@ function Check({
       />
       <Icon name="check" size={12} strokeWidth={3} />
     </span>
+  );
+}
+
+/**
+ * A folder's path in a field. Set from outside, such as by the folder dialog, it shows
+ * its end, the folder's own name (ADR 053 D5); `autoFocus` is the native one, set
+ * before the dialog is shown, which React's would miss.
+ */
+function PathInput({ autoFocus, ...props }: ComponentProps<'input'>) {
+  const field = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    const input = field.current;
+    if (input && input !== document.activeElement) input.scrollLeft = input.scrollWidth;
+  }, [props.value]);
+  return (
+    <input
+      spellCheck={false}
+      {...props}
+      ref={(input) => {
+        field.current = input;
+        if (input && autoFocus) input.autofocus = true;
+      }}
+    />
   );
 }

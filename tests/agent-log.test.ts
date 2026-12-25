@@ -7,6 +7,7 @@ import {
   requestEnded,
   runTasks,
 } from '../src/domain/agent-log';
+import { askedTarget } from '../src/domain/event-target';
 import type { AgentEvent } from '../src/domain/types';
 
 let count = 0;
@@ -129,11 +130,53 @@ test("a run's hand-offs are listed once with their state", () => {
     event({ delegate: { scopeId: 'brain-a', task: 'task-1', state: 'reported' } }),
   ];
   assert.equal(runTasks(reported, 'run', true)[0].state, 'reported');
+  // One the person stopped is stopped, not failed.
+  const stopped = [
+    ...events,
+    event({ delegate: { scopeId: 'brain-a', task: 'task-1', state: 'stopped' } }),
+  ];
+  assert.equal(runTasks(stopped, 'run', true)[0].state, 'stopped');
 });
 
 test('the target of a step is read from its details', () => {
   assert.equal(eventTarget(JSON.stringify({ input: { file_path: 'notes/a.md' } })), 'notes/a.md');
   assert.equal(eventTarget(JSON.stringify({ command: 'ls' })), 'ls');
+  // A step names what a search looks for; a permission, the folder it reads too.
+  const search = JSON.stringify({ pattern: 'cache', path: '/srv/private' });
+  assert.equal(eventTarget(search), 'cache');
+  assert.equal(askedTarget(search), 'cache\n/srv/private');
+  assert.equal(askedTarget(JSON.stringify({ file_path: 'notes/a.md' })), 'notes/a.md');
   assert.equal(eventTarget('not json'), '');
   assert.equal(eventTarget(undefined), '');
+});
+
+test('a closed request carries what was decided, live and from its saved record', () => {
+  const asked = event({ type: 'permission', requestId: 'p1', target: 'rm -rf data' });
+  const answer = event({ resolved: 'p1', decision: 'denied', target: 'rm -rf data' });
+  const stopped = event({ type: 'question', requestId: 'q1' });
+  const done = event({ type: 'done', outcome: 'cancelled' });
+  const ended = endedRequests([asked, answer, stopped, done]);
+  assert.equal(ended.get(asked), answer);
+  // Ended by its run's end alone: nothing says what was decided.
+  assert.equal(ended.has(stopped), true);
+  assert.equal(ended.get(stopped), undefined);
+  // Reopened, the request is its record: a status line that says what was decided.
+  const record = event({
+    decision: 'allowed',
+    target: 'rm -rf data',
+    text: 'Fixture confirmation',
+  });
+  const old = event({ text: 'Fixture confirmation' });
+  const items = logItems([record, old], 'run');
+  assert.deepEqual(
+    items.map((item) => item.kind),
+    ['request', 'message'],
+  );
+  const closed = items[0];
+  if (closed.kind === 'request') {
+    assert.equal(closed.ended, true);
+    assert.equal(closed.closed, record);
+  }
+  const live = logItems([asked, answer], 'run').find((item) => item.kind === 'request');
+  if (live?.kind === 'request') assert.equal(live.closed, answer);
 });

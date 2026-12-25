@@ -52,8 +52,7 @@
   --markdown-line: 1.9;
 }
 /* A note's page is a reading column unless the reader asks for less room at its
-   sides. The gutter keeps the editor's block handle inside the stage when the
-   page reaches the stage's edges. */
+   sides. The gutter keeps room there when the page reaches the stage's edges. */
 :root {
   --page-width: 696px;
   --page-gutter: 0px;
@@ -117,6 +116,11 @@ body {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
+  /* A part of a view the app moves focus to (tabindex -1), so that a screen reader starts
+     there, is not a control: it draws no ring, the browser's included. */
+  :where([tabindex^='-']:not(button, input, textarea, select, a, summary)):focus-visible {
+    outline: none;
+  }
   /* Fields take Astryx's input look (ADR 076, stage 2b): its emphasized border on its
      surface, an accent border with its muted ring while written in, a faint ring under
      the pointer, half opacity when disabled. irori keeps its own labels around them. */
@@ -153,7 +157,8 @@ body {
     box-shadow: inset 0 0 0 2px var(--act-wash);
   }
   /* Forced colours (a Windows contrast theme) drop that ring and repaint the border in the
-     system's colour: an outline in its highlight colour marks the field written in. */
+     system's colour: an outline in its highlight colour marks the field written in, or
+     the frame of a field set in one (`field-frame`, below). */
   @media (forced-colors: active) {
     :where(
       input:not([type='checkbox'], [type='radio'], [type='file'], [type='range'], [type='color']),
@@ -162,6 +167,13 @@ body {
     ):focus {
       outline: 2px solid Highlight;
       outline-offset: -2px;
+    }
+    :where(.field-frame):focus-within {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+    :where(.field-frame) > :where(input, textarea):focus {
+      outline: none;
     }
   }
   :where(input, select, textarea):disabled {
@@ -188,7 +200,11 @@ body {
     user-select: text;
   }
   /* The graphite chrome: the rail, the brain panel, the AI panel, the status bar
-     and the menus that open from them. */
+     and the menus that open from them. It keeps the chrome's scheme on paper too, as
+     in a sheet whose side is chrome, so Astryx's controls and scrollbars there match. */
+  :where(.chrome) {
+    color-scheme: var(--chrome-scheme);
+  }
   :where(.chrome) :where(button):not(:where(.astryx-item button)) {
     background: var(--raised);
     color: var(--tx);
@@ -219,11 +235,70 @@ body {
     border-color: var(--act);
     box-shadow: inset 0 0 0 2px var(--act-soft);
   }
+  /* A field whose value is refused (`aria-invalid`) takes the danger colour for its border,
+     written in or not, as Astryx's do; its ring stays the field's own. */
+  :where(
+    input:not([type='checkbox'], [type='radio'], [type='file'], [type='range'], [type='color']),
+    select,
+    textarea
+  )[aria-invalid='true'] {
+    border-color: var(--danger);
+  }
+  :where(.chrome)
+    :where(
+      input:not([type='checkbox'], [type='radio'], [type='file'], [type='range'], [type='color']),
+      select,
+      textarea
+    )[aria-invalid='true'] {
+    border-color: var(--danger-tx);
+  }
+  /* A field set in a frame with its icon or tools (`field-frame`) is bare: the frame
+     draws the one border and ring, a field's own on any surface. A lifted frame (an
+     instruction box) keeps its shadow, `--frame-lift`, under them. */
+  :where(.field-frame) > :where(input, textarea),
+  :where(.field-frame) > :where(input, textarea):hover:not(:focus, :disabled),
+  :where(.field-frame) > :where(input, textarea):focus {
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  :where(.field-frame) {
+    border: var(--border-width) solid var(--color-border-emphasized);
+    box-shadow: var(--frame-lift, 0 0 transparent);
+    transition:
+      border-color var(--duration-fast) var(--ease-standard),
+      box-shadow var(--duration-fast) var(--ease-standard);
+  }
+  :where(.field-frame):hover:not(:focus-within) {
+    box-shadow:
+      inset 0 0 0 2px color-mix(in srgb, var(--color-border-emphasized) 30%, transparent),
+      var(--frame-lift, 0 0 transparent);
+  }
+  :where(.field-frame):focus-within {
+    border-color: var(--focus);
+    box-shadow:
+      inset 0 0 0 2px var(--color-accent-muted),
+      var(--frame-lift, 0 0 transparent);
+  }
   :where(.chrome) ::placeholder {
     color: var(--tx-3);
   }
   :where(.chrome) :where(input[type='checkbox'], input[type='radio']) {
     accent-color: var(--solid);
+  }
+}
+/* Astryx's off switch is a grey track holding a thumb of the surface's colour, which
+   a raised card hides. Off, the track keeps its fill inside a ring, and the ring and the
+   thumb take a secondary icon's colour: the switch and where its thumb rests read on any
+   surface. On is Astryx's own, and forced colours keep its system colours. */
+@media (forced-colors: none) {
+  .astryx-switch:not([data-checked]) {
+    box-shadow: inset 0 0 0 var(--border-width) var(--color-icon-secondary);
+  }
+  .astryx-switch-thumb:not([data-checked]) {
+    background-color: var(--color-icon-secondary);
   }
 }
 .ui-icon {
@@ -271,18 +346,6 @@ body {
 }
 .blink {
   animation: irori-blink 1.4s ease-in-out infinite;
-}
-/* The startup intro and the sidebar are both on the dark navigation surface in either
-   theme, so the recovery trigger takes the navigation colors, not the page's surface. */
-.cloud-recovery-trigger {
-  background: var(--nav-raised);
-  border-color: var(--nav-border);
-  color: inherit;
-  font-size: 13px;
-}
-.cloud-recovery-trigger:hover {
-  background: var(--nav-hover);
-  border-color: var(--nav-border-hover);
 }
 /* Document surface. */
 .skip-to-editor {
@@ -343,6 +406,11 @@ body {
   max-width: calc(100vw - 48px);
   max-height: calc(100vh - 48px);
 }
+/* React's autoFocus runs before the dialog opens. A field that took the focus then would
+   pass for what opened the dialog, and closing it would have nowhere to return the focus. */
+.modal-dialog:not([open]) {
+  visibility: hidden;
+}
 .modal {
   /* The form inside a dialog: Astryx's surface is under it. */
   color: var(--ink);
@@ -387,8 +455,27 @@ body {
 .modal [role='alert'] {
   overflow-wrap: anywhere;
 }
+/* What is wrong with a field, under it (`FieldProblem.tsx`). It comes into view clear of a
+   form's foot. */
+.field-problem {
+  display: block;
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  scroll-margin-block: var(--spacing-3);
+}
+:where(.chrome) .field-problem {
+  color: var(--danger-tx);
+}
+/* A form whose labels hold their field has no gap of its own between them. */
+.modal label > .field-problem,
+.modal label + .field-problem {
+  margin-top: var(--spacing-1-5);
+}
 .modal .entry-error {
-  color: var(--danger-on-nav);
+  color: var(--danger);
   border: 1px solid currentColor;
   border-radius: var(--radius-element);
   padding: 4px 7px;

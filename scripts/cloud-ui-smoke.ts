@@ -111,7 +111,7 @@ try {
   await page.getByRole('checkbox', { name: /個人KB/ }).check();
   await page.getByRole('checkbox', { name: /チームKB/ }).check();
   await page.getByLabel('ワークスペース名').fill('連携確認');
-  await page.getByRole('button', { name: '選択したスペースを開く' }).click();
+  await page.getByRole('button', { name: 'ワークスペースを作成' }).click();
   await page.getByRole('button', { name: '個人KB のクラウド接続', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'クラウド接続' });
   // A folder on this computer or a GitHub repository (ADR 046): there is no Drive sign-in.

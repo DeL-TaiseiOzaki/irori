@@ -1,15 +1,30 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { AgentEvent } from '../domain/types';
 import { isDamaged } from '../domain/conversation';
 import {
+  boardCards,
   foldSession,
+  laneCount,
   liveFromConversation,
+  ownerStates,
+  queueHeld,
+  sameOwnerStates,
   sessionBoard,
   sessionLanes,
+  type OwnerState,
   type SessionCard,
   type SessionLane,
   type SessionLive,
   type SessionRow,
+  type SessionState,
 } from '../domain/session-board';
 import { hostEvents } from './host-events';
 
@@ -214,6 +229,16 @@ export function useSessionBoard({
     [],
   );
   const reopen = useCallback((id: string) => setClosed(without(id)), []);
+  /** The queue of a conversation could not go on after its run, so it waits for the person. */
+  const hold = useCallback(
+    (id: string) =>
+      setLive((all) =>
+        all[id] && !all[id].held
+          ? { ...all, [id]: { ...all[id], held: true, changedAt: Date.now() } }
+          : all,
+      ),
+    [],
+  );
   // One opened again as a tab or in a column shows again. Only an opening counts:
   // a column may still show it for a moment while it is closed.
   const wasOpen = useRef(open);
@@ -238,9 +263,14 @@ export function useSessionBoard({
       }),
     [rows, live, open, seen, closed, ownerKey],
   );
+  // Conversations whose queue goes on by itself, on the board or closed there.
+  const flowing = useMemo<ReadonlySet<string>>(
+    () => new Set(Object.keys(live).filter((id) => !queueHeld(live[id]))),
+    [live],
+  );
   return useMemo(
-    () => ({ lanes, acknowledge, close, reopen, read }),
-    [lanes, acknowledge, close, reopen, read],
+    () => ({ lanes, flowing, closed, acknowledge, close, reopen, hold, read }),
+    [lanes, flowing, closed, acknowledge, close, reopen, hold, read],
   );
 }
 
@@ -256,21 +286,49 @@ const noLanes = Object.fromEntries(sessionLanes.map((lane) => [lane, []])) as un
 /**
  * The board, kept apart from the window's own state: the board follows every
  * run's events about once a frame, and only what shows the board should draw again
- * then, not the whole window. `SessionBoardFeed` fills it; the board reads it.
+ * then, not the whole window. `SessionBoardFeed` fills it; the board reads it, and
+ * every other place that shows what a vault's agent is doing reads its owners'
+ * states, which change only when a state does.
  */
 export function boardStore() {
   let board: Board = {
     lanes: noLanes,
+    flowing: new Set(),
+    closed: new Set(),
     acknowledge: () => {},
     close: () => {},
     reopen: () => {},
+    hold: () => {},
     read: () => {},
   };
+  let owners: Record<string, OwnerState> = {};
+  let conversations: Record<string, SessionState> = {};
+  let flowing = board.flowing;
   const listeners = new Set<() => void>();
   return {
     get: () => board,
+    owners: () => owners,
+    conversations: () => conversations,
+    flowing: () => flowing,
+    /** Whether the person closed a conversation on the board, and nothing brought it back. */
+    closed: (id: string) => board.closed.has(id),
     set(next: Board) {
       if (next === board) return;
+      if (next.flowing.size !== flowing.size || [...next.flowing].some((id) => !flowing.has(id)))
+        flowing = next.flowing;
+      if (next.lanes !== board.lanes) {
+        const read = ownerStates(next.lanes);
+        if (!sameOwnerStates(owners, read)) owners = read;
+        const states = Object.fromEntries(
+          boardCards(next.lanes).map((item) => [item.id, item.state]),
+        );
+        const keys = Object.keys(states);
+        if (
+          keys.length !== Object.keys(conversations).length ||
+          keys.some((id) => conversations[id] !== states[id])
+        )
+          conversations = states;
+      }
       board = next;
       for (const listener of listeners) listener();
     },
@@ -283,9 +341,31 @@ export function boardStore() {
     acknowledge: (id: string) => board.acknowledge(id),
     close: (id: string) => board.close(id),
     reopen: (id: string) => board.reopen(id),
+    hold: (id: string) => board.hold(id),
   };
 }
 export type BoardStore = ReturnType<typeof boardStore>;
+
+/** Each owner's state as the board has it (`ownerStates`); idle owners are absent. */
+export function useOwnerStates(store: BoardStore) {
+  return useSyncExternalStore(store.subscribe, store.owners);
+}
+
+/** Each conversation's state as its card on the board has it; one the board does not show is absent. */
+export function useConversationStates(store: BoardStore) {
+  return useSyncExternalStore(store.subscribe, store.conversations);
+}
+
+/** Whether the queue of a conversation with no run under way is held (`queueHeld`). */
+export function useQueueHeld(store: BoardStore) {
+  const flowing = useSyncExternalStore(store.subscribe, store.flowing);
+  return (id: string) => !flowing.has(id);
+}
+
+/** How many cards are in a lane by their own state, hand-offs included, wherever they stand. */
+export function useLaneCount(store: BoardStore, lane: SessionLane) {
+  return useSyncExternalStore(store.subscribe, () => laneCount(store.get().lanes, lane));
+}
 
 /**
  * Follows the board's conversations into `store` (`useSessionBoard`). It draws

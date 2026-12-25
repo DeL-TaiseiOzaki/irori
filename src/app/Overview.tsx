@@ -3,6 +3,7 @@ import { Spinner } from '@astryxdesign/core/Spinner';
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -18,23 +19,36 @@ import type { overviewViews } from '../domain/workspace-tabs';
 import { agentWord, hasLayer, knowledgeFolder } from '../domain/layers';
 import type { AgentAccess, AgentId, Entry, Space, WorkspaceProfile } from '../domain/types';
 import { agentNames } from '../domain/types';
-import { agentAccessLabel, conversationAccess } from '../domain/agent-access';
+import { conversationAccess } from '../domain/agent-access';
 import { categoryIcon, categoryName } from '../domain/brains';
-import { board, mapLayout, noteLabel, referenceLinks, type MapHostArea } from '../domain/overview';
+import {
+  board,
+  mapLayout,
+  mapRowSize,
+  noteLabel,
+  referenceLinks,
+  type MapHostArea,
+} from '../domain/overview';
+import { linePath, mapLine, placeLabels, type LabelPlace } from '../domain/overview-map';
 import { t } from '../domain/i18n';
 import { clipEnd } from '../domain/clip-text';
-import { promptLimit } from '../domain/conversation';
+import { promptLimit, type QueuedMessage } from '../domain/conversation';
 import { AgentRequest } from './AgentLog';
-import { eventTarget } from '../domain/agent-log';
+import { stepView } from '../domain/agent-steps';
+import { pathsInside } from '../domain/path-links';
 import { anyRevision, scopeRevision, type ScopeRevisions } from '../domain/revisions';
 import { firstEntries, knowledgeInFolder } from './BrainHome';
 import { BrainTile } from './BrainTile';
 import { RemoteVaultPlace } from './RemoteHosts';
-import { usePanelLayout } from './usePanelLayout';
+import { usePanelLayout, usePaneRoom } from './usePanelLayout';
 import { ColumnDrag, ColumnGrip, ColumnPane, type ColumnMoves } from './columns';
 import { Icon } from './Icon';
 import { Button, IconButton, Segmented } from './controls';
-import { aiStateWords, sendOnEnter, type AiState } from './display';
+import { sendOnEnter } from './display';
+import { runStateWords, type RunState } from '../domain/run-state';
+import type { OwnerState, StateMark } from '../domain/session-board';
+import { AccessWords, MessageQueue } from './MessageQueue';
+import { useQueueHeld, type BoardStore } from './useSessionBoard';
 import { useAction } from './useAction';
 import { useDraft } from './useDraft';
 import { usePromptPaste } from './usePromptPaste';
@@ -67,12 +81,10 @@ const idle: BrainAi = {
   error: '',
 };
 
-function aiState(ai: BrainAi): AiState {
-  return openRequest(ai) ? 'waiting' : ai.running ? 'running' : ai.pending ? 'queued' : 'idle';
-}
+/** A vault's agent as its conversations on the session board have it (ADR 069). */
+const stateOf = (owner: OwnerState | undefined): RunState => owner?.state ?? 'idle';
 
-function StateWords({ ai }: { ai: BrainAi }) {
-  const state = aiState(ai);
+function StateWord({ state, queued }: StateMark) {
   return (
     <span className={`ai-state ${state}`}>
       {state === 'running' ? (
@@ -82,7 +94,16 @@ function StateWords({ ai }: { ai: BrainAi }) {
       ) : (
         <i />
       )}
-      {aiStateWords(state, ai.pending)}
+      {runStateWords(state, queued)}
+    </span>
+  );
+}
+/** The vault's state, and beside it what another of its conversations left for the person. */
+function StateWords({ owner }: { owner?: OwnerState }) {
+  return (
+    <span className="ai-states">
+      <StateWord state={stateOf(owner)} queued={owner?.queued ?? 0} />
+      {owner?.also && <StateWord {...owner.also} />}
     </span>
   );
 }
@@ -115,44 +136,62 @@ interface Actions {
     space: Space,
     options?: { ai?: boolean; entry?: Entry; origin?: { x: number; y: number } },
   ) => void;
-  onResume: (scopeId: string) => Promise<void>;
+  /** Shows one of a vault's conversations in its column, as its card on the board does. */
+  onOpen: (space: Space, conversationId: string, agent: AgentId) => void;
+  /** Lets the held queue of the conversation the card follows go on; the brain's others stay held. */
+  onResume: (
+    scopeId: string,
+    conversationId: string,
+    /** The instructions shown as waiting there: no other may run with them. */
+    shown: readonly QueuedMessage[],
+  ) => Promise<void>;
   /** Stops the run of the conversation the card follows; the brain's others go on. */
   onStop: (scopeId: string, conversationId?: string) => Promise<void>;
   onError: (error: unknown) => void;
 }
 
 /**
- * A brain's vault agent in a few lines: the request it waits on, the step it is taking,
- * what waits to be sent, or the last thing it was asked.
+ * A brain's vault agent in a few lines, from the conversation that gives its state:
+ * the request it waits on, the step it is taking, what waits to be sent, or the last
+ * thing it was asked.
  */
 function AiCard({
   space,
   ai,
+  owner,
   agent,
   named,
   onEnter,
+  onOpen,
   onResume,
   onStop,
   onError,
 }: {
   space: Space;
   ai: BrainAi;
+  owner?: OwnerState;
   agent: AgentId;
   /** Names the brain, where the card stands among other brains' cards. */
   named?: boolean;
 } & Actions) {
   const request = openRequest(ai);
   const step = currentStep(ai);
+  // A step in the words the log gives it, whichever CLI or version reported it.
+  const view = step?.type === 'tool' ? stepView(step) : undefined;
   const last = lastRun(ai);
   const { busy, run } = useAction({ onError });
   const act = (action: () => Promise<void>) => void run(action);
   return (
-    <section className={`ai-card ${aiState(ai)}`} role="group" aria-label={`${space.name} agent`}>
+    <section
+      className={`ai-card ${stateOf(owner)}`}
+      role="group"
+      aria-label={`${space.name} agent`}
+    >
       <header>
         {named && <BrainTile space={space} size={22} />}
         <Icon name="agent" size={13} className="ai-card-spark" />
         <span className="ai-card-name">{named ? `${space.name} agent` : agentNames[agent]}</span>
-        <StateWords ai={ai} />
+        <StateWords owner={owner} />
       </header>
       {ai.error ? (
         <p className="ai-card-line error" role="alert">
@@ -163,9 +202,11 @@ function AiCard({
       ) : ai.running ? (
         <>
           <p className="ai-card-line shimmer">
-            {step ? clipEnd(step.text, 160) : t('準備しています…', 'Getting ready…')}
-            {step && eventTarget(step.details) && (
-              <span className="mono">{eventTarget(step.details)}</span>
+            {step ? clipEnd(view?.verb ?? step.text, 160) : t('準備しています…', 'Getting ready…')}
+            {view?.target && (
+              <span className="mono" title={view.target}>
+                {view.path ? pathsInside(view.target, space.root) : view.target}
+              </span>
             )}
           </p>
           <div className="ai-card-actions">
@@ -179,17 +220,31 @@ function AiCard({
         </>
       ) : ai.queued.length ? (
         <>
-          <p className="ai-card-line queued">
-            <Icon name="clock" size={13} />
-            {ai.queued[0].prompt}
-          </p>
-          <div className="ai-card-actions">
-            <Button
-              label={t('送信を再開', 'Resume sending')}
-              disabled={busy}
-              onClick={() => act(() => onResume(space.scopeId))}
-            />
-          </div>
+          {/* Every one of them: 送信を再開 runs them all, each with its own access. */}
+          <ul className="ai-card-queue">
+            {ai.queued.map((item) => (
+              <li key={item.id}>
+                <Icon name="clock" size={13} />
+                <span>
+                  <span className="ai-card-prompt" title={item.prompt}>
+                    {item.prompt}
+                  </span>
+                  {item.access === 'full-access' && (
+                    <AccessWords agent={ai.agent ?? agent} access={item.access} />
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {stateOf(owner) !== 'queued' && (
+            <div className="ai-card-actions">
+              <Button
+                label={t('送信を再開', 'Resume sending')}
+                disabled={busy}
+                onClick={() => act(() => onResume(space.scopeId, ai.id!, ai.queued))}
+              />
+            </div>
+          )}
         </>
       ) : (
         <>
@@ -198,7 +253,10 @@ function AiCard({
             <Button
               label={agentWord(space)}
               icon={<Icon name="agent" size={13} />}
-              onClick={() => onEnter(space, { ai: true })}
+              // The conversation the card tells of, not another one the vault has on show.
+              onClick={() =>
+                ai.id ? onOpen(space, ai.id, ai.agent ?? agent) : onEnter(space, { ai: true })
+              }
             />
           </div>
         </>
@@ -207,38 +265,29 @@ function AiCard({
   );
 }
 
-function curve(from: { x: number; y: number }, to: { x: number; y: number }) {
-  const mid = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
-  const control = { x: mid.x - dy * 0.18, y: mid.y + dx * 0.18 };
-  return {
-    d: `M ${from.x} ${from.y} Q ${control.x} ${control.y} ${to.x} ${to.y}`,
-    // The curve's own middle, where its label sits.
-    label: {
-      x: (from.x + 2 * control.x + to.x) / 4,
-      y: (from.y + 2 * control.y + to.y) / 4,
-    },
-  };
-}
 const at = (point: { x: number; y: number }): CSSProperties => ({
   left: `${(point.x / board.width) * 100}%`,
   top: `${(point.y / board.height) * 100}%`,
+});
+const labelAt = ({ x, y, width }: LabelPlace): CSSProperties => ({
+  left: x,
+  top: y,
+  maxWidth: width,
 });
 const areaBox = (area: MapHostArea): CSSProperties => ({
   ...at(area),
   width: `${(area.width / board.width) * 100}%`,
   height: `${(area.height / board.height) * 100}%`,
 });
-/** The least height a row of the map keeps on screen, so its vaults never overlap. */
-const rowPixels = 140;
+/** The least height a row of the map keeps on screen: vaults with two lines of state never overlap. */
+const rowPixels = 160;
 
 // Sparks travel along hand-offs unless the reader asks for less motion.
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 function OverviewMap({
   spaces,
-  ais,
+  owners,
   refresh,
   you,
   yourAis,
@@ -246,7 +295,7 @@ function OverviewMap({
   onEnter,
 }: {
   spaces: Space[];
-  ais: Record<string, BrainAi>;
+  owners: Record<string, OwnerState>;
   refresh: number;
   you?: YourAi;
   /** The irori agent's conversations followed here: those on show and those running. */
@@ -254,7 +303,21 @@ function OverviewMap({
   onShowYou: () => void;
   onEnter: Actions['onEnter'];
 }) {
-  const layout = useMemo(() => mapLayout(spaces, { hearth: !!you }), [spaces, !!you]);
+  const hearth = !!you;
+  const canvas = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<{ width: number; height: number }>();
+  useLayoutEffect(() => {
+    const element = canvas.current;
+    if (!element) return;
+    const fit = () => setSize({ width: element.clientWidth, height: element.clientHeight });
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  // A row takes as many vaults as the map's width keeps apart; a narrow map takes more rows.
+  const rowSize = size && mapRowSize(size.width, { hearth });
+  const layout = useMemo(() => mapLayout(spaces, { hearth, rowSize }), [spaces, hearth, rowSize]);
   const ids = spaces.map((space) => space.scopeId);
   // A vault can leave the workspace while its hand-off is still running.
   const tasks = yourAis.flatMap(openTasks).filter((task) => ids.includes(task.scopeId));
@@ -277,9 +340,44 @@ function OverviewMap({
   const space = (id: string) => spaces.find((item) => item.scopeId === id)!;
   // A vault on an SSH host is described by its host's area, read with its name.
   const areaId = `${useId()}-host-`;
+  // A row's hand-offs come from the hearth outwards: the label beside a vault is its own.
+  const handOffs = layout.nodes.flatMap((item) =>
+    tasks
+      .filter((task) => layout.hearth && task.scopeId === item.scopeId)
+      .map((task) => ({ ...task, line: mapLine(layout.hearth!, item) })),
+  );
+  const reads = links.map((link) => ({
+    ...link,
+    id: `${link.from}>${link.to}`,
+    line: mapLine(node(link.from), node(link.to)),
+  }));
+  // Names and states take the room they need, so the labels' places are read from the map as drawn.
+  const [places, setPlaces] = useState<Record<string, LabelPlace>>({});
+  useLayoutEffect(() => {
+    const element = canvas.current;
+    if (!element) return;
+    const map = element.getBoundingClientRect();
+    const { clientWidth: width, clientHeight: height } = element;
+    // On the way into or out of a vault the map is drawn larger or smaller than it is.
+    const zoom = map.width / width || 1;
+    const marks = [
+      ...element.querySelectorAll('.map-node-body > *, .map-hearth > *, .map-host-name'),
+    ].map((mark) => {
+      const box = mark.getBoundingClientRect();
+      return {
+        left: (box.left - map.left) / zoom,
+        top: (box.top - map.top) / zoom,
+        right: (box.right - map.left) / zoom,
+        bottom: (box.bottom - map.top) / zoom,
+      };
+    });
+    const next = placeLabels([...handOffs, ...reads], { width, height }, marks);
+    setPlaces((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next));
+  });
   return (
     <section className="map-board" aria-label={t('vault マッピング', 'Vault mapping')}>
       <div
+        ref={canvas}
         className="map-canvas"
         // Many rows make the map taller and scroll, rather than pile up.
         style={{ minHeight: Math.max(420, Math.ceil((rowPixels * board.height) / layout.rowStep)) }}
@@ -298,40 +396,42 @@ function OverviewMap({
           preserveAspectRatio="none"
           aria-hidden="true"
         >
-          {links.map((link) => (
+          {reads.map((read) => (
             <path
-              key={`${link.from}>${link.to}`}
+              key={read.id}
               className="map-reference"
-              d={curve(node(link.from), node(link.to)).d}
+              d={linePath(read.line)}
               vectorEffect="non-scaling-stroke"
             />
           ))}
-          {layout.hearth &&
-            tasks.map((task) => {
-              const d = curve(layout.hearth!, node(task.scopeId)).d;
-              return (
-                <g key={task.id} className={`map-hand-off ${task.state}`}>
-                  <path d={d} vectorEffect="non-scaling-stroke" />
-                  {!reducedMotion.matches && (
-                    <circle r="4" className="map-spark">
-                      <animateMotion dur="2.6s" repeatCount="indefinite" path={d} />
-                    </circle>
-                  )}
-                </g>
-              );
-            })}
+          {handOffs.map((task) => {
+            const d = linePath(task.line);
+            return (
+              <g key={task.id} className={`map-hand-off ${task.state}`}>
+                <path d={d} vectorEffect="non-scaling-stroke" />
+                {!reducedMotion.matches && (
+                  <circle r="4" className="map-spark">
+                    <animateMotion dur="2.6s" repeatCount="indefinite" path={d} />
+                  </circle>
+                )}
+              </g>
+            );
+          })}
         </svg>
-        {layout.hearth &&
-          tasks.map((task) => (
-            <span
-              key={task.id}
-              className={`map-pill hand-off ${task.state}`}
-              style={at(curve(layout.hearth!, node(task.scopeId)).label)}
-            >
-              <Icon name="arrow" size={11} strokeWidth={2.4} />
-              {task.label}
-            </span>
-          ))}
+        {handOffs.map(
+          (task) =>
+            places[task.id] && (
+              <span
+                key={task.id}
+                className={`map-pill hand-off ${task.state}`}
+                style={labelAt(places[task.id])}
+                title={task.label}
+              >
+                <Icon name="arrow" size={11} strokeWidth={2.4} />
+                <span className="map-pill-text">{task.label}</span>
+              </span>
+            ),
+        )}
         {layout.hearth && you && (
           <button
             className={`map-hearth ${working ? 'working' : ''}`}
@@ -351,24 +451,28 @@ function OverviewMap({
             )}
           </button>
         )}
-        {links.map((link) => (
-          <span
-            key={`${link.from}>${link.to}`}
-            className="map-pill"
-            style={at(curve(node(link.from), node(link.to)).label)}
-          >
-            <BrainTile space={space(link.from)} size={14} />
-            {noteLabel(link.path)}
-          </span>
-        ))}
+        {reads.map(
+          (read) =>
+            places[read.id] && (
+              <span
+                key={read.id}
+                className="map-pill"
+                style={labelAt(places[read.id])}
+                title={read.path}
+              >
+                <BrainTile space={space(read.from)} size={14} />
+                <span className="map-pill-text">{noteLabel(read.path)}</span>
+              </span>
+            ),
+        )}
         {layout.nodes.map((item, index) => {
           const brain = space(item.scopeId);
-          const ai = ais[item.scopeId] ?? idle;
+          const owner = owners[item.scopeId];
           const handed = tasks.some((task) => task.scopeId === item.scopeId);
           return (
             <button
               key={item.scopeId}
-              className={`map-node ${aiState(ai)} ${handed ? 'handed' : ''}`}
+              className={`map-node ${stateOf(owner)} ${handed ? 'handed' : ''}`}
               style={at(item)}
               aria-label={t(`${brain.name} を開く`, `Open ${brain.name}`)}
               aria-describedby={brain.host ? areaId + brain.host.id : undefined}
@@ -384,7 +488,7 @@ function OverviewMap({
               <span className="map-node-body" style={{ animationDelay: `${-index * 1.3}s` }}>
                 <BrainTile space={brain} size={64} />
                 <strong title={brain.name}>{brain.name}</strong>
-                <StateWords ai={ai} />
+                <StateWords owner={owner} />
               </span>
             </button>
           );
@@ -397,6 +501,7 @@ function OverviewMap({
 function BrainColumn({
   space,
   ai,
+  owner,
   agent,
   vaultAgent,
   revisions,
@@ -405,6 +510,7 @@ function BrainColumn({
 }: {
   space: Space;
   ai: BrainAi;
+  owner?: OwnerState;
   agent: AgentId;
   /** The AI and Schema rows show only with the vault agent (ADR 021). */
   vaultAgent: boolean;
@@ -449,7 +555,7 @@ function BrainColumn({
   const open = (entry: Entry) => actions.onEnter(space, { entry });
   const contents = hasLayer(space, 'contents');
   return (
-    <section className={`brain-column ${openRequest(ai) ? 'waiting' : ''}`} aria-label={space.name}>
+    <section className={`brain-column ${stateOf(owner)}`} aria-label={space.name}>
       <header className="column-head">
         <button
           className="column-brain"
@@ -476,7 +582,7 @@ function BrainColumn({
       </header>
       {vaultAgent && (
         <div className="column-cell">
-          <AiCard space={space} ai={ai} agent={agent} {...actions} />
+          <AiCard space={space} ai={ai} owner={owner} agent={agent} {...actions} />
         </div>
       )}
       {vaultAgent && (
@@ -555,6 +661,7 @@ const noLayerNote = () => '—';
 function OverviewColumns({
   spaces,
   ais,
+  owners,
   agentFor,
   vaultAgent,
   revisions,
@@ -563,6 +670,7 @@ function OverviewColumns({
 }: {
   spaces: Space[];
   ais: Record<string, BrainAi>;
+  owners: Record<string, OwnerState>;
   agentFor: (scopeId: string) => AgentId;
   vaultAgent: boolean;
   revisions: ScopeRevisions;
@@ -603,6 +711,7 @@ function OverviewColumns({
           key={space.scopeId}
           space={space}
           ai={ais[space.scopeId] ?? idle}
+          owner={owners[space.scopeId]}
           agent={agentFor(space.scopeId)}
           vaultAgent={vaultAgent}
           revisions={revisions}
@@ -617,23 +726,50 @@ function OverviewColumns({
 // The vault each workspace's composer sends to, for as long as the window is open (#893).
 const composerTargets = new Map<string, string>();
 
-/** Sends one instruction to the chosen brain's vault agent, or queues it behind the run in progress. */
+/** The conversation a send to a vault enters: the one on show, else the host's pick of `agent`. */
+export interface SendTarget {
+  id?: string;
+  agent: AgentId;
+}
+/** `shown` are the instructions the composer showed as waiting in the conversation it enters. */
+type SendToVault = (
+  scopeId: string,
+  prompt: string,
+  shown: readonly QueuedMessage[],
+) => Promise<void>;
+type CancelQueued = (scopeId: string, conversationId: string, id: string) => Promise<void>;
+
+/**
+ * Sends one instruction to the chosen brain's vault agent, or queues it behind the run in
+ * progress. Before that it shows what the conversation the send enters (`sendsTo`), whichever
+ * one the vault's card tells of, makes of it: the CLI and access it runs with, whether it goes
+ * now or waits, and the instructions that run before it.
+ */
 function OverviewComposer({
   workspaceId,
   spaces,
-  ais,
   agentFor,
+  sendsTo,
+  sessions,
   accessChoice,
   preferredAccess,
+  refresh,
   onSend,
+  onResume,
+  onCancelQueued,
 }: {
   workspaceId: string;
   spaces: Space[];
-  ais: Record<string, BrainAi>;
   agentFor: (scopeId: string) => AgentId;
+  sendsTo: (scopeId: string) => SendTarget;
+  sessions: BoardStore;
   accessChoice: Record<string, AgentAccess>;
   preferredAccess: AgentAccess;
-  onSend: (scopeId: string, prompt: string) => Promise<void>;
+  /** The Overview changed a queue: the conversation is read again. */
+  refresh: number;
+  onSend: SendToVault;
+  onResume: Actions['onResume'];
+  onCancelQueued: CancelQueued;
 }) {
   const [target, setTarget] = useState(() => composerTargets.get(workspaceId));
   const { busy: sending, error, run } = useAction();
@@ -647,23 +783,33 @@ function OverviewComposer({
   );
   const text = draft.text;
   const paste = usePromptPaste(text, space?.scopeId);
+  const [read, setRead] = useState<{ of: string; ai: BrainAi }>();
+  const queueHeld = useQueueHeld(sessions);
   if (!space) return null;
-  const ai = ais[space.scopeId] ?? idle;
+  const into = sendsTo(space.scopeId);
+  // Another vault or conversation is read afresh, never shown with the last one's access or queue.
+  const of = `${space.scopeId}:${into.agent}:${into.id ?? ''}`;
+  const ai = read?.of === of ? read.ai : idle;
+  // With none on show, the host's pick takes the send only when it is of the send's CLI;
+  // otherwise the send begins a new conversation.
+  const entered = ai.id && (into.id || ai.agent === into.agent) ? { ...ai, id: ai.id } : undefined;
+  const queued = entered?.queued ?? [];
   // A send waits behind the run or the queue of the conversation it goes to.
-  const behind = ai.running || ai.queued.length > 0;
+  const behind = !!entered?.running || queued.length > 0;
+  const disabled = !text.trim() || sending || !draft.ready || !!draft.error;
   function choose(scopeId: string) {
     composerTargets.set(workspaceId, scopeId);
     setTarget(scopeId);
   }
   async function send() {
-    if (!text.trim() || sending || !draft.ready || draft.error) return;
+    if (disabled) return;
     await run(async () => {
       setSendingTo(space.scopeId);
       let acknowledged: string | undefined;
       try {
         if (!(await draft.flush())) return;
         acknowledged = draft.snapshot().record?.revision;
-        await onSend(space.scopeId, text);
+        await onSend(space.scopeId, text, queued);
       } finally {
         // Accept the next draft as soon as the field clears, even while its write is pending.
         setSendingTo(undefined);
@@ -673,87 +819,114 @@ function OverviewComposer({
     });
   }
   return (
-    <form
-      className="overview-composer"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void send();
-      }}
-    >
-      <fieldset className="overview-targets">
-        <legend className="sr-only">{t('送信先の vault', 'vault to send to')}</legend>
-        {spaces.map((item) => (
-          <label
-            key={item.scopeId}
-            className={`target-chip ${item.scopeId === space.scopeId ? 'on' : ''}`}
-          >
-            <input
-              type="radio"
-              name="overview-target"
-              checked={item.scopeId === space.scopeId}
-              onChange={() => choose(item.scopeId)}
-            />
-            <BrainTile space={item} size={16} />
-            {item.name}
-          </label>
-        ))}
-      </fieldset>
-      <textarea
-        aria-label={t(`${space.name} agent への指示`, `Instruction for the ${space.name} agent`)}
-        placeholder={t(`${space.name} agent に指示…`, `Instruct the ${space.name} agent…`)}
-        rows={3}
-        value={text}
-        maxLength={promptLimit}
-        disabled={!draft.ready}
-        readOnly={sendingTo === space.scopeId}
-        onPaste={paste.onPaste}
-        onChange={(event) => draft.setText(event.target.value)}
-        onKeyDown={sendOnEnter(() => void send())}
+    <>
+      <AiWatch
+        key={of}
+        scopeId={space.scopeId}
+        agent={into.agent}
+        conversationId={into.id}
+        refresh={refresh}
+        onChange={(_, ai) => setRead({ of, ai })}
       />
-      {paste.warning && (
-        <p className="overview-error" role="alert">
-          {paste.warning}
-        </p>
-      )}
-      {error && (
-        <p className="overview-error" role="alert">
-          {error}
-        </p>
-      )}
-      {draft.error && (
-        <p className="overview-error" role="alert">
-          {draft.error}
-          <button type="button" onClick={() => void draft.retry()}>
-            {t('再試行', 'Retry')}
-          </button>
-        </p>
-      )}
-      <footer>
-        <small>
-          <Icon name="agent" size={12} />
-          {/* A send from here keeps the conversation's own access (main.tsx's quick send). */}
-          {agentNames[agentFor(space.scopeId)]} ·{' '}
-          {agentAccessLabel(
-            agentFor(space.scopeId),
-            conversationAccess(
-              agentFor(space.scopeId),
-              ai.id ? accessChoice[ai.id] : undefined,
-              ai.access,
-              preferredAccess,
-            ),
-          )}
-        </small>
-        <IconButton
-          type="submit"
-          variant="primary"
-          disabled={!text.trim() || sending || !draft.ready || !!draft.error}
-          label={behind ? t('送信待ちに追加', 'Add to queue') : t('送信', 'Send')}
-          icon={<Icon name={behind ? 'clock' : 'up'} size={15} strokeWidth={2.2} />}
+      <form
+        className="overview-composer field-frame"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void send();
+        }}
+      >
+        <fieldset className="overview-targets">
+          <legend className="sr-only">{t('送信先の vault', 'vault to send to')}</legend>
+          {spaces.map((item) => (
+            <label
+              key={item.scopeId}
+              className={`target-chip ${item.scopeId === space.scopeId ? 'on' : ''}`}
+            >
+              <input
+                type="radio"
+                name="overview-target"
+                checked={item.scopeId === space.scopeId}
+                onChange={() => choose(item.scopeId)}
+              />
+              <BrainTile space={item} size={16} />
+              {item.name}
+            </label>
+          ))}
+        </fieldset>
+        {entered && (
+          <MessageQueue
+            agent={into.agent}
+            items={queued}
+            held={!entered.running && queueHeld(entered.id)}
+            busy={sending}
+            onCancel={(item) => void run(() => onCancelQueued(space.scopeId, entered.id, item.id))}
+            onResume={() => void run(() => onResume(space.scopeId, entered.id, queued))}
+          />
+        )}
+        <textarea
+          aria-label={t(`${space.name} agent への指示`, `Instruction for the ${space.name} agent`)}
+          placeholder={t(`${space.name} agent に指示…`, `Instruct the ${space.name} agent…`)}
+          rows={3}
+          value={text}
+          maxLength={promptLimit}
+          disabled={!draft.ready}
+          readOnly={sendingTo === space.scopeId}
+          onPaste={paste.onPaste}
+          onChange={(event) => draft.setText(event.target.value)}
+          onKeyDown={sendOnEnter(() => void send())}
         />
-      </footer>
-    </form>
+        {paste.warning && (
+          <p className="overview-error" role="alert">
+            {paste.warning}
+          </p>
+        )}
+        {error && (
+          <p className="overview-error" role="alert">
+            {error}
+          </p>
+        )}
+        {draft.error && (
+          <p className="overview-error" role="alert">
+            {draft.error}
+            <button type="button" onClick={() => void draft.retry()}>
+              {t('再試行', 'Retry')}
+            </button>
+          </p>
+        )}
+        <footer>
+          <small>
+            {ai.ready && (
+              <>
+                <Icon name="agent" size={12} />
+                <span>
+                  {agentNames[into.agent]} ·{' '}
+                  <AccessWords
+                    agent={into.agent}
+                    access={conversationAccess(
+                      into.agent,
+                      entered && accessChoice[entered.id],
+                      entered?.access,
+                      preferredAccess,
+                    )}
+                  />
+                </span>
+              </>
+            )}
+          </small>
+          <IconButton
+            type="submit"
+            variant="primary"
+            disabled={disabled}
+            label={behind ? t('送信待ちに追加', 'Add to queue') : t('送信', 'Send')}
+            icon={<Icon name={behind ? 'clock' : 'up'} size={15} strokeWidth={2.2} />}
+          />
+        </footer>
+      </form>
+    </>
   );
 }
+
+const mainMinimum = 360;
 
 /**
  * The workspace at a glance: every brain and what its AI is doing, as a map or
@@ -770,9 +943,13 @@ export function Overview({
   accessChoice,
   preferredAccess,
   vaultAgent,
+  owners,
   onView,
   onConnect,
   onSend,
+  onCancelQueued,
+  sendsTo,
+  sessions,
   you,
   onShowYou,
   yourDock,
@@ -786,7 +963,7 @@ export function Overview({
   onToggleAgents,
   island,
   onIslandChange,
-  yourBoard,
+  board,
   yourWatched,
   files,
   web,
@@ -809,16 +986,24 @@ export function Overview({
   preferredAccess: AgentAccess;
   /** Each vault's own agent is offered (ADR 021); otherwise the irori agent alone. */
   vaultAgent: boolean;
+  /** What each vault's agent is doing, from its conversations on the session board. */
+  owners: Record<string, OwnerState>;
   onView: (view: OverviewView) => void;
   onConnect: (space: Space) => void;
-  onSend: (scopeId: string, prompt: string) => Promise<void>;
+  onSend: SendToVault;
+  /** Takes an instruction out of a conversation's queue. */
+  onCancelQueued: CancelQueued;
+  /** The conversation `onSend` enters for a vault. */
+  sendsTo: (scopeId: string) => SendTarget;
+  /** The session board's store, which knows the queues that are held (ADR 069). */
+  sessions: BoardStore;
   /** Your AI, once its record is read; `state` says whether its folder is set up. */
   you?: YourAi;
   /** The zoom into a brain (from `origin`), or back from one. */
   scene?: { kind: 'leave' | 'return'; origin?: { x: number; y: number } };
   onShowYou: () => void;
-  /** The irori agent's columns in this workspace (ADR 034). */
-  yourDock: ReactNode;
+  /** The irori agent's columns in this workspace (ADR 034), or the vault agents' list given. */
+  yourDock: (vaultAgents: ReactNode) => ReactNode;
   yourColumnCount: number;
   /** The agents stand left of the main part (ADR 102). */
   agentsFirst: boolean;
@@ -833,8 +1018,8 @@ export function Overview({
   onToggleAgents: () => void;
   island: 'you' | 'brains';
   onIslandChange: (island: 'you' | 'brains') => void;
-  /** The session board after the irori agent's columns, when shown (ADR 069). */
-  yourBoard?: { width: number; minimum: number };
+  /** The session board is among either tab's agents, with this room (ADR 069). */
+  board?: { width: number; minimum: number };
   /** The irori agent's conversations the map follows: those on show and those running. */
   yourWatched: string[];
   /** The files view: a vault's trees and the file read beside the columns (ADR 068). */
@@ -866,16 +1051,11 @@ export function Overview({
     const width = aiPane.current?.getSize().inPixels;
     if (added > 0 && width) aiPane.current?.resize(width + 340 * added);
   }, [yourColumnCount]);
-  // The session board coming or going widens or narrows the island by its width.
-  const boardWidth = yourBoard?.width ?? 0;
-  const shownBoard = useRef(boardWidth);
-  useEffect(() => {
-    const change = boardWidth - shownBoard.current;
-    shownBoard.current = boardWidth;
-    const width = aiPane.current?.getSize().inPixels;
-    if (change && width) aiPane.current?.resize(width + change);
-  }, [boardWidth]);
-  // What the Overview itself did (a send, a resume) is read back at once.
+  // The session board coming or going widens or narrows the island for it, the map keeping
+  // its width.
+  const boardWidth = board?.width ?? 0;
+  usePaneRoom(aiPane, boardWidth, mainPanel, mainMinimum);
+  // What the Overview itself did (a send, a resume, a cancel) is read back at once.
   const [acted, setActed] = useState(0);
   const reread =
     <T extends unknown[]>(action: (...args: T) => Promise<void>) =>
@@ -887,11 +1067,6 @@ export function Overview({
       }
     };
   const localSpaces = useMemo(() => spaces.filter((space) => !space.host), [spaces]);
-  const running = spaces.filter((space) => ais[space.scopeId]?.running).length;
-  const waiting = spaces.filter((space) => {
-    const ai = ais[space.scopeId];
-    return ai && openRequest(ai);
-  }).length;
   const shared = {
     ...actions,
     onResume: reread(actions.onResume),
@@ -935,6 +1110,8 @@ export function Overview({
           key={`${space.scopeId}:${agentFor(space.scopeId)}`}
           scopeId={space.scopeId}
           agent={agentFor(space.scopeId)}
+          // The conversation that gives the vault its state; else the host's pick.
+          conversationId={owners[space.scopeId]?.conversationId}
           refresh={acted}
           onChange={(id, ai) => setAis((all) => ({ ...all, [id]: ai }))}
         />
@@ -963,7 +1140,7 @@ export function Overview({
           place={agentsBeside && agentsFirst ? 1 : 0}
           id="overview-main"
           className="overview-main"
-          minSize={360}
+          minSize={mainMinimum}
           panelRef={mainPanel}
           collapsible={agentsBeside}
           onResize={(size) => onMainHidden(size.inPixels < 1)}
@@ -1078,6 +1255,7 @@ export function Overview({
                 spaces={spaces}
                 you={you}
                 revision={scopeRevision(revisions, you?.id)}
+                sessions={sessions}
                 sheet={routineSheet}
                 onCloseSheet={() => setRoutineSheet(undefined)}
                 choices={routineChoices}
@@ -1111,7 +1289,7 @@ export function Overview({
             ) : view === 'map' ? (
               <OverviewMap
                 spaces={spaces}
-                ais={ais}
+                owners={owners}
                 refresh={anyRevision(revisions)}
                 you={you}
                 yourAis={followed}
@@ -1122,6 +1300,7 @@ export function Overview({
               <OverviewColumns
                 spaces={spaces}
                 ais={ais}
+                owners={owners}
                 agentFor={agentFor}
                 vaultAgent={vaultAgent}
                 revisions={revisions}
@@ -1139,111 +1318,93 @@ export function Overview({
               aria-label={t('エージェントの幅', 'Agents width')}
             />
             <ColumnPane
-              // The irori agent's columns inside are moved themselves, and take it along.
-              column={island === 'you' ? undefined : 'main'}
+              // The columns inside are moved themselves, and take it along.
               place={agentsFirst ? 0 : 1}
               id="overview-ai"
               className="overview-ai-pane"
               panelRef={aiPane}
               defaultSize={360 + boardWidth}
-              minSize={300 + (island === 'you' ? (yourBoard?.minimum ?? 0) : 0)}
+              minSize={300 + (board?.minimum ?? 0)}
             >
-              {island !== 'you' && <ColumnGrip column="main" {...moves} />}
-              {island === 'you' ? (
-                // Each column is the irori agent's own landmark; this one holds them.
-                <div className="overview-ai your-columns chrome">
-                  {vaultAgent && (
-                    <Segmented
-                      className="overview-island-tabs"
-                      layout="fill"
-                      label={
-                        routines
-                          ? t('ルーティンの AI', 'Routine agents')
-                          : t('irori mode の AI', 'AIs in irori mode')
-                      }
-                      value={island}
-                      onValueChange={onIslandChange}
-                      options={[
-                        { value: 'you', label: t('irori agent', 'irori agent') },
-                        { value: 'brains', label: t('vault agent', 'vault agents') },
-                      ]}
-                    />
-                  )}
-                  {yourDock}
-                </div>
-              ) : (
-                <aside className="overview-ai chrome" aria-label={t('vault agent', 'vault agents')}>
-                  {vaultAgent && (
-                    <Segmented
-                      className="overview-island-tabs"
-                      layout="fill"
-                      label={
-                        routines
-                          ? t('ルーティンの AI', 'Routine agents')
-                          : t('irori mode の AI', 'AIs in irori mode')
-                      }
-                      value={island}
-                      onValueChange={onIslandChange}
-                      options={[
-                        { value: 'you', label: t('irori agent', 'irori agent') },
-                        { value: 'brains', label: t('vault agent', 'vault agents') },
-                      ]}
-                    />
-                  )}
-                  <>
-                    <header className="overview-ai-head">
-                      <span className="overview-orb" aria-hidden="true">
-                        <Icon name="agent" size={15} strokeWidth={2.1} />
-                      </span>
-                      <span>
-                        <strong>{t('vault agent', 'vault agents')}</strong>
-                        {(running > 0 || waiting > 0) && (
-                          <small>
-                            {[
-                              running && t(`実行中 ${running}`, `${running} running`),
-                              waiting && t(`許可待ち ${waiting}`, `${waiting} need approval`),
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </small>
+              {/* Each irori agent column, and the vault agents' list, is a landmark of its own.
+                  The session board stands after either, the same board through a switch. */}
+              <div
+                className={
+                  island === 'you' ? 'overview-ai your-columns chrome' : 'overview-ai chrome'
+                }
+              >
+                {vaultAgent && (
+                  <Segmented
+                    className="overview-island-tabs"
+                    layout="fill"
+                    label={
+                      routines
+                        ? t('ルーティンの AI', 'Routine agents')
+                        : t('irori mode の AI', 'AIs in irori mode')
+                    }
+                    value={island}
+                    onValueChange={onIslandChange}
+                    options={[
+                      { value: 'you', label: t('irori agent', 'irori agent') },
+                      { value: 'brains', label: t('vault agent', 'vault agents') },
+                    ]}
+                  />
+                )}
+                {yourDock(
+                  island !== 'you' && (
+                    <aside
+                      className="vault-agents-list"
+                      aria-label={t('vault agent', 'vault agents')}
+                    >
+                      <header className="overview-ai-head">
+                        <span className="overview-orb" aria-hidden="true">
+                          <Icon name="agent" size={15} strokeWidth={2.1} />
+                        </span>
+                        <span>
+                          <strong>{t('vault agent', 'vault agents')}</strong>
+                        </span>
+                        {/* The irori agent's first column holds this button; here it is the head's. */}
+                        {!parts.main && (
+                          <IconButton
+                            className="overview-ai-main"
+                            aria-pressed
+                            label={mainLabel}
+                            icon={<Icon name="stageShow" size={16} />}
+                            onClick={onToggleMain}
+                          />
                         )}
-                      </span>
-                      {/* The irori agent's first column holds this button; here it is the head's. */}
-                      {!parts.main && (
-                        <IconButton
-                          className="overview-ai-main"
-                          aria-pressed
-                          label={mainLabel}
-                          icon={<Icon name="stageShow" size={16} />}
-                          onClick={onToggleMain}
-                        />
-                      )}
-                    </header>
-                    <div className="overview-ai-list">
-                      {spaces.map((space) => (
-                        <AiCard
-                          key={space.scopeId}
-                          space={space}
-                          ai={ais[space.scopeId] ?? idle}
-                          agent={agentFor(space.scopeId)}
-                          named
-                          {...shared}
-                        />
-                      ))}
-                    </div>
-                    <OverviewComposer
-                      workspaceId={workspace.id}
-                      // A vault on an SSH host takes work through the irori agent (ADR 061).
-                      spaces={localSpaces}
-                      ais={ais}
-                      agentFor={agentFor}
-                      accessChoice={accessChoice}
-                      preferredAccess={preferredAccess}
-                      onSend={reread(onSend)}
-                    />
-                  </>
-                </aside>
-              )}
+                      </header>
+                      <div className="overview-ai-list">
+                        {spaces.map((space) => (
+                          <AiCard
+                            key={space.scopeId}
+                            space={space}
+                            ai={ais[space.scopeId] ?? idle}
+                            owner={owners[space.scopeId]}
+                            agent={agentFor(space.scopeId)}
+                            named
+                            {...shared}
+                          />
+                        ))}
+                      </div>
+                      <OverviewComposer
+                        workspaceId={workspace.id}
+                        // A vault on an SSH host takes work through the irori agent (ADR 061).
+                        spaces={localSpaces}
+                        agentFor={agentFor}
+                        sendsTo={sendsTo}
+                        sessions={sessions}
+                        accessChoice={accessChoice}
+                        preferredAccess={preferredAccess}
+                        refresh={acted}
+                        onSend={reread(onSend)}
+                        onResume={shared.onResume}
+                        onCancelQueued={reread(onCancelQueued)}
+                      />
+                    </aside>
+                  ),
+                )}
+              </div>
             </ColumnPane>
           </>
         )}
