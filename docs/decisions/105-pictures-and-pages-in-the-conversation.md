@@ -13,16 +13,20 @@ paths, and a page that took a library from a CDN drew as half a page.
 
 1. **An HTML file is a page.** It fills the stage; its Page/Source switch,
    reload, full screen and external app stand in the note bar, with no bar of
-   its own, and in the bar of irori mode's files view. The same frame (`HtmlFrame`) draws it in a reply and in a note. A
-   link in it to another file of the vault, a page too, opens that file as any
-   vault link does; `#anchors` stay in the page. The frame never leaves its
-   file, so the name around it is the name of what is read.
+   its own, and in the bar of irori mode's files view. The same frame
+   (`HtmlFrame`) draws it in a reply and in a note. A link in it to another
+   file of the vault, a page too, opens that file as any vault link does;
+   `#anchors` stay in the page. The frame never leaves its file, so the name
+   around it is the name of what is read.
 2. **A page's libraries are fetched by irori, and the page has no network.**
    Only addresses written in the page's own files, on a fixed list of library
    hosts (`src/host/page-libraries.ts`), are fetched, within size limits, and
-   served under the preview's scheme. An address a script computes is asked of
-   nobody. A drawn page gets no WebRTC and no `javascript:` addresses, and
-   Chromium's DNS prefetch is off: each reached the network past the policy.
+   served under the preview's scheme. They are settled from the files before
+   any script runs, frames in the page included; what a script loads later asks
+   for nothing. Of a font cut into parts, those for the characters the page's
+   files hold are fetched, not those a script draws with. A drawn page gets no
+   WebRTC and no `javascript:` addresses, and Chromium's DNS prefetch is off:
+   each reached the network past the policy.
 3. **A link opens only for the person's press.** The press carries a proof only
    irori's script in the page holds. An address the page's files have whole
    opens in the browser; any other is shown first.
@@ -52,11 +56,21 @@ paths, and a page that took a library from a CDN drew as half a page.
    notes it is about: a link into the session work folder fails irori's check of
    a report.
 
+9. **A page drawn unasked keeps to itself.** It has the keyboard only after a
+   press in it (Chromium's `BlockingFocusWithoutUserActivation`); one that takes
+   it back after the person left loses it at once. It never has a hidden file
+   (`.git`, `.env`). irori reads it for libraries in time that grows with its
+   length alone. One that floods the window, does not answer for ten seconds, or
+   holds over 2 GiB is stopped, and a button shows it again.
+
 ## Consequences
 
-- A page an injected agent writes can name a library address that carries data,
-  and drawing the page, also unasked in a reply, sends that request to one of
-  the listed hosts. Nothing a script computes can be sent.
+- A page an injected agent writes can name a library address that carries data
+  the agent had, and drawing the page, also unasked in a reply, sends that
+  request to one of the listed hosts. What the page's scripts read is not in it.
+- A press on a link can be led by a script to any address the page's files hold.
+- Characters a script brings from elsewhere, such as a data file, may show in the
+  system's font where the page's own words use a web font.
 - A change made by another program while a run works cannot be told from the
   run's own, and is listed with it.
 - Without Git, a changed file is listed only when an edit step names it or it

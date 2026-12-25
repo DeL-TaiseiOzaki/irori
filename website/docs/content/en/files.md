@@ -50,6 +50,7 @@ An `.html` file shows as a page. **Page** and **Source** at the top switch betwe
 A page drawn in a [note](notes.md) or in an [agent's reply](agents.md) can do the same things and no more.
 
 - Its scripts run inside the page only. They cannot operate irori or change files.
-- It loads files of the same vault, and libraries and fonts whose addresses are written in the page. Those may come from cdnjs, jsDelivr, unpkg, esm.sh, Tailwind CSS and Google Fonts; irori fetches them and hands them to the page.
+- It loads files of the same vault, except hidden ones such as `.git`, and libraries and fonts whose addresses are written in the page. Those may come from cdnjs, jsDelivr, unpkg, esm.sh, Tailwind CSS and Google Fonts; irori fetches them and hands them to the page.
 - It has no other network access. Parts that load outside data or send anything do not work; use **Open in the browser** when you need them.
 - A web link opens in your browser, and a link to a file of the vault, another page too, opens it on the stage. A link to a heading of the same page scrolls there. An address made by a script is shown first and opens when you choose **Open**.
+- A page that stops answering is stopped. **Show again** draws it anew.
