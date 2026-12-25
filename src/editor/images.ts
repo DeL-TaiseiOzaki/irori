@@ -1,5 +1,5 @@
 import { imageBlockSchema } from '@milkdown/kit/component/image-block';
-import type { Fragment, Node } from '@milkdown/kit/prose/model';
+import type { Fragment, Node, TagParseRule } from '@milkdown/kit/prose/model';
 import { Plugin, type EditorState, type Transaction } from '@milkdown/kit/prose/state';
 import { $prose, $view } from '@milkdown/kit/utils';
 import { inlinePiece, pieceClass } from './preservation';
@@ -29,6 +29,14 @@ export const imageAlt = imageBlockSchema.extendSchema((previous) => (ctx) => {
   return {
     ...schema,
     attrs: { ...schema.attrs, alt: { default: '', validate: 'string' } },
+    // A copied image keeps its alt text when it is pasted.
+    parseDOM: schema.parseDOM?.map((rule) => ({
+      ...rule,
+      getAttrs: (dom: HTMLElement) => {
+        const attrs = (rule as TagParseRule).getAttrs?.(dom);
+        return attrs ? { ...attrs, alt: dom.getAttribute('alt') ?? '' } : (attrs ?? null);
+      },
+    })),
     parseMarkdown: {
       // A page file's "picture" is the page block's (page-block.tsx).
       match: (node) => schema.parseMarkdown.match(node) && !isPageLink(String(node.url ?? '')),

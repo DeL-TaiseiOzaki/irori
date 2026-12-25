@@ -12,7 +12,8 @@ export const mathBlock = $node('math_block', () => ({
   code: true,
   defining: true,
   attrs: { open: { default: '$$\n' }, close: { default: '\n$$' } },
-  parseDOM: [{ tag: 'pre[data-math]', preserveWhitespace: 'full' }],
+  // Before a code block's `pre`, so a pasted formula stays one.
+  parseDOM: [{ tag: 'pre[data-math]', preserveWhitespace: 'full', priority: 60 }],
   // What a copy carries as rich text; the page draws it by its node view (math.tsx).
   toDOM: () => ['pre', { 'data-math': '' }, ['code', {}, 0]],
   parseMarkdown: {
