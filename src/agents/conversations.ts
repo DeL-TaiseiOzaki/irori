@@ -31,6 +31,7 @@ import type { DeviceIdentity } from '../host/device';
 import { t } from '../domain/i18n';
 import { clipStart } from '../domain/clip-text';
 import { attachmentLimit, attachmentRef, type AttachmentRef } from '../domain/attachments';
+import { runChange, runChangeLimit } from '../domain/run-changes';
 
 const MiB = 1024 * 1024;
 /** A tool's details are kept to their first 1 MiB (ADR 017 D1). */
@@ -80,6 +81,7 @@ export const storedEvent = z.object({
   result: z.literal(true).optional(),
   /** Files the person attached to the message. */
   attachments: z.array(attachmentRef).max(attachmentLimit).optional(),
+  changes: z.array(runChange).max(runChangeLimit).optional(),
   /**
    * On a run's end: where its CLI's own session stood, so that a later turn can
    * go on from there (ADR 017 D6). Claude Code's last entry of the turn, Codex's
@@ -257,6 +259,7 @@ export function storedLine(event: AgentEvent, at = new Date().toISOString()): St
     call: event.call,
     result: event.result || undefined,
     attachments: event.attachments?.length ? event.attachments : undefined,
+    changes: event.changes?.length ? event.changes : undefined,
     decision: event.decision,
     // What was allowed is kept whole, every file of it; a long answer keeps its start.
     target: event.target

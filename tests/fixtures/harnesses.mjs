@@ -110,6 +110,7 @@ const reply = '日本語\u2028の応答';
  *   answer with what it printed.
  * - `markdown`: a Markdown reply. `typeset`: a long one with formulas, a picture and a
  *   diagram. `subagent` (agy): a sub-agent of the CLI's own.
+ * - `make fixture` (Codex): write a page, a picture and notes, one as a patch of its own.
  * - `look fixture` (Codex): view the vault's `figure.png`, and take a picture of a tool's own.
  *   (agy): view the vault's `shot.png`, and a picture beside the vault.
  * - `dialog` (Codex): ask a permission, then a question answered in words.
@@ -285,6 +286,19 @@ function codex(log) {
     if (text.includes('hold')) return;
     read({ aggregatedOutput: '# Fixture' });
     if (text.includes('fail')) return complete('', 'failed');
+    if (text.includes('make fixture')) {
+      const at = (name) => path.join(process.cwd(), name);
+      const page = '<!DOCTYPE html><title>結果</title><h1>結果</h1>\n';
+      fs.writeFileSync(at('result.html'), page);
+      fs.copyFileSync(at('figure.png'), at('plot.png'));
+      for (const name of ['a', 'b', 'c', 'd', 'e']) fs.writeFileSync(at(`${name}.md`), `${name}\n`);
+      fs.appendFileSync(at('second.md'), '\n足した行\n');
+      item({ type: 'fileChange', id: `patch-${turns}` })({
+        status: 'completed',
+        changes: [{ path: at('second.md'), kind: { type: 'update' }, diff: '@@ -1 +1,3 @@\n' }],
+      });
+      return complete('作りました');
+    }
     if (text.includes('look fixture')) {
       const file = path.join(process.cwd(), 'figure.png');
       item({ type: 'imageView', id: `view-${turns}`, path: file })();

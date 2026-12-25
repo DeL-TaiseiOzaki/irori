@@ -1,0 +1,267 @@
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { AgentService } from '../src/agents/service';
+import { FileService } from '../src/host/files';
+import { KnowledgeStore } from '../src/knowledge/store';
+import { RunWatch } from '../src/agents/run-changes';
+import { stepEdits, type RunChange } from '../src/domain/run-changes';
+import type { AgentEvent } from '../src/domain/types';
+
+async function folder(t: TestContext, git: boolean) {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'irori changes ')));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const write = async (name: string, text: string | Buffer) => {
+    await fs.mkdir(path.dirname(path.join(root, name)), { recursive: true });
+    await fs.writeFile(path.join(root, name), text);
+  };
+  const run = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], {
+      cwd: root,
+      stdio: 'pipe',
+    });
+  if (git) run('init', '-q');
+  const commit = () => {
+    run('add', '-A');
+    run('commit', '-qm', 'x');
+  };
+  const open = (scratch?: string, skipped?: string[]) =>
+    RunWatch.open([{ dir: root, scopeId: 'v', prefix: '' }], scratch, skipped);
+  return { root, write, run, commit, open };
+}
+const summary = (changes: RunChange[]) =>
+  changes.map((c) => [c.path, c.kind, c.added, c.removed] as const);
+
+test('Git tells what differs from how the run found it, commits of its own included', async (t) => {
+  const { root, write, commit, open } = await folder(t, true);
+  await write('kept.md', 'one\ntwo\n');
+  await write('gone.md', 'bye\n');
+  await write('edited.md', 'a\nb\nc\n');
+  await write('committed.md', 'old\n');
+  await write('.gitignore', 'ignored/\n');
+  await write('ignored/before.log', 'x\n');
+  commit();
+  // The person's work in progress when the run starts.
+  await write('kept.md', 'one\nmine\n');
+  await write('untracked.md', 'mine\n');
+  await write('draft.md', 'first\n');
+  const watch = await open();
+
+  await write('edited.md', 'a\nB\nc\nd\n');
+  await write('draft.md', 'first\nsecond\n');
+  await write('new/page.html', '<p>\n</p>\n');
+  await write('committed.md', 'new\n');
+  commit();
+  await write('after.bin', Buffer.from([0, 1, 2]));
+  await fs.rm(path.join(root, 'gone.md'));
+  await write('.irori/scope.json', '{}');
+  await write('ignored/made.log', 'y\n');
+  const changes = await watch.changes();
+  assert.deepEqual(summary(changes), [
+    ['after.bin', 'added', undefined, undefined],
+    ['committed.md', 'modified', 1, 1],
+    ['draft.md', 'modified', 1, 0],
+    ['edited.md', 'modified', 2, 1],
+    ['gone.md', 'deleted', 0, 1],
+    ['new/page.html', 'added', 2, 0],
+  ]);
+  assert.deepEqual(
+    changes.find((c) => c.path === 'draft.md')!.diff!.map((row) => row.kind + row.text),
+    [' first', '+second'],
+  );
+  assert.ok(changes.every((c) => c.scopeId === 'v'));
+});
+
+test("what another wrote meanwhile is not a run's, unless the run's own step names it", async (t) => {
+  const { root, write, commit, open } = await folder(t, true);
+  for (const name of ['mine.md', 'person.md', 'other.md', 'both.md']) await write(name, 'a\n');
+  await write('sessions/log.jsonl', '{}\n');
+  commit();
+  const watch = await open(undefined, [path.join(root, 'sessions')]);
+  for (const name of ['mine.md', 'person.md', 'other.md', 'both.md', 'sessions/log.jsonl'])
+    await write(name, 'b\n');
+  watch.foreign(path.join(root, 'person.md'));
+  watch.foreign(path.join(root, 'other.md'));
+  watch.foreign(path.join(root, 'both.md'));
+  watch.name({ path: path.join(root, 'both.md') });
+  assert.deepEqual(
+    (await watch.changes()).map((c) => c.path),
+    ['both.md', 'mine.md'],
+  );
+});
+
+test('while another run works in the folder, only what a run names is listed', async (t) => {
+  const { root, write, commit, open } = await folder(t, true);
+  await write('named.md', 'a\n');
+  await write('reverted.md', 'a\n');
+  commit();
+  const watch = await open();
+  const other = await open();
+  assert.ok(watch.overlaps(other));
+  watch.crowded = true;
+  await write('named.md', 'a\nb\n');
+  await write('unnamed.md', 'who wrote this\n');
+  watch.name({ path: path.join(root, 'named.md') });
+  // Edited and then put back: nothing of it changed.
+  watch.name({ path: path.join(root, 'reverted.md') });
+  assert.deepEqual(summary(await watch.changes()), [['named.md', 'modified', 1, 0]]);
+});
+
+test('without Git, and for the temporary folder, the steps and the files tell', async (t) => {
+  const { root, write } = await folder(t, false);
+  const scratch = path.join(root, '.irori-sessions', 'one');
+  await write('.irori-sessions/one/.gitignore', '*\n');
+  await write('.irori-sessions/one/old.txt', 'old\n');
+  await write('note.md', 'a\n');
+  const watch = await RunWatch.open([{ dir: root, scopeId: 'v', prefix: '' }], scratch);
+  await write('note.md', 'a\nb\n');
+  await write('silent.md', 'not named\n');
+  await write('.irori-sessions/one/chart.html', '<p>\n');
+  watch.name({ path: path.join(root, 'note.md'), added: 1, removed: 0 });
+  watch.name({ path: path.join(root, 'failed.md') });
+  watch.name({ path: path.join(root, 'removed.md'), kind: 'deleted' });
+  watch.name({ path: path.join(os.tmpdir(), 'elsewhere.md') });
+  assert.deepEqual(summary(await watch.changes()), [
+    ['.irori-sessions/one/chart.html', 'added', 1, 0],
+    ['note.md', 'modified', 1, 0],
+    ['removed.md', 'deleted', undefined, undefined],
+  ]);
+});
+
+const event = (agent: AgentEvent['agent'], text: string, details: unknown, more = {}) =>
+  ({
+    type: 'tool',
+    agent,
+    text,
+    runId: 'r',
+    details: typeof details === 'string' ? details : JSON.stringify(details),
+    ...more,
+  }) as AgentEvent;
+
+test('each CLI names the files its edits change, with the lines its words account for', () => {
+  const ok = event('claude', 'Edit result', 'done', { result: true });
+  assert.deepEqual(
+    stepEdits(
+      event('claude', 'Edit', { file_path: '/v/a.md', old_string: 'a\nb', new_string: 'a\nc\nd' }),
+      ok,
+    ),
+    [{ path: '/v/a.md', added: 2, removed: 1 }],
+  );
+  assert.deepEqual(
+    stepEdits(
+      event('claude', 'Write', { file_path: '/v/new.md', content: '1\n2\n' }),
+      event('claude', 'Write result', 'File created successfully at: /v/new.md', { result: true }),
+    ),
+    [{ path: '/v/new.md', kind: 'added', added: 2, removed: 0 }],
+  );
+  // What a Write replaced is not in its words.
+  assert.deepEqual(
+    stepEdits(event('claude', 'Write', { file_path: '/v/a.md', content: 'x' }), ok),
+    [{ path: '/v/a.md' }],
+  );
+  assert.deepEqual(stepEdits(event('claude', 'Bash', { command: 'rm a' }), ok), []);
+  assert.deepEqual(
+    stepEdits(event('claude', 'Edit', { file_path: '/v/a.md' }), { ...ok, outcome: 'failed' }),
+    [],
+  );
+  const patch = {
+    type: 'fileChange',
+    id: 'i1',
+    status: 'completed',
+    changes: [
+      { path: '/v/a.md', kind: { type: 'update' }, diff: '@@ -1 +1,2 @@\n-a\n+b\n+c\n' },
+      { path: '/v/new.md', kind: { type: 'add' }, diff: '1\n2\n' },
+      { path: '/v/x.md', kind: { type: 'update', move_path: '/v/y.md' }, diff: '' },
+    ],
+  };
+  const codex = event('codex', 'Edit', { type: 'fileChange', id: 'i1' });
+  assert.deepEqual(stepEdits(codex, event('codex', 'Edit result', patch, { result: true })), [
+    { path: '/v/a.md', added: 2, removed: 1 },
+    { path: '/v/new.md', kind: 'added', added: 2, removed: 0 },
+    { path: '/v/x.md', kind: 'deleted' },
+    { path: '/v/y.md', kind: 'added' },
+  ]);
+  assert.deepEqual(
+    stepEdits(
+      codex,
+      event('codex', 'Edit result', { ...patch, status: 'declined' }, { result: true }),
+    ),
+    [],
+  );
+  assert.deepEqual(
+    stepEdits(
+      event('antigravity', 'replace_file_content', {
+        name: 'replace_file_content',
+        parameters: { TargetFile: '/v/a.md', TargetContent: 'a', ReplacementContent: 'a\nb' },
+      }),
+      ok,
+    ),
+    [{ path: '/v/a.md', added: 1, removed: 0 }],
+  );
+});
+
+test(
+  "a run's end and its record list what it changed",
+  { skip: process.platform === 'win32' && 'POSIX executable fixture', timeout: 25000 },
+  async (t) => {
+    const { root, write, commit } = await folder(t, true);
+    const base = await fs.mkdtemp(path.join(os.tmpdir(), 'irori changes run '));
+    const bin = path.join(base, 'bin');
+    await fs.mkdir(bin);
+    const old = process.env.PATH;
+    process.env.PATH = bin + path.delimiter + old;
+    const stand = pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href;
+    await fs.writeFile(
+      path.join(bin, 'codex'),
+      `#!/usr/bin/env node\nimport(${JSON.stringify(stand)}).then(m=>m.run('codex'));\n`,
+      { mode: 0o700 },
+    );
+    await write('second.md', '# Other note\n');
+    await write('figure.png', Buffer.from([0, 1]));
+    await write('.gitignore', 'fixture-requests.jsonl\n');
+    commit();
+    const files = new FileService(path.join(base, 'device'));
+    await files.init();
+    const space = await files.register(root, 'Fixture', 'personal');
+    const events: AgentEvent[] = [];
+    let end!: () => void;
+    const done = new Promise<void>((resolve) => (end = resolve));
+    const service = new AgentService(files, (event) => {
+      events.push(event);
+      if (event.type === 'done') end();
+    });
+    t.after(async () => {
+      process.env.PATH = old;
+      await service.cancel();
+      await fs.rm(base, { recursive: true, force: true });
+    });
+    service.start({ scopeId: space.scopeId, agent: 'codex', prompt: 'make fixture' });
+    await done;
+    const changes = events.at(-1)!.changes!;
+    assert.deepEqual(
+      changes.map((c) => c.path),
+      ['a.md', 'b.md', 'c.md', 'd.md', 'e.md', 'plot.png', 'result.html', 'second.md'],
+    );
+    assert.deepEqual(summary(changes.filter((c) => c.path === 'second.md')), [
+      ['second.md', 'modified', 2, 0],
+    ]);
+    // The saved conversation keeps the list with its lines, the run's record without them.
+    const saved = await service.conversation(
+      space.scopeId,
+      'codex',
+      events.at(-1)!.conversationId!,
+    );
+    assert.deepEqual(saved.events.at(-1)!.changes, changes);
+    const [record] = (
+      await new KnowledgeStore(files.dataDir, async () => '').history(space.scopeId)
+    ).runs;
+    assert.deepEqual(
+      record.changes,
+      changes.map(({ diff: _, ...change }) => change),
+    );
+  },
+);

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { _electron as electron, expect } from '@playwright/test';
 import { mkdtemp, mkdir, writeFile, readFile, rm, lstat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -559,6 +560,35 @@ try {
   await expect(shot.locator('img')).toHaveJSProperty('naturalWidth', 2);
   await page.keyboard.press('Escape');
   await expect(shot).toHaveCount(0);
+  // The end of a run lists what it changed: the page and the picture first, drawn, then
+  // the files with their lines, the rest folded; a press shows one's difference.
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], {
+      cwd: root,
+      stdio: 'pipe',
+    });
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-qm', 'before');
+  await page.getByLabel('エージェントへの指示').fill('make fixture');
+  await page.getByRole('button', { name: '送信', exact: true }).click();
+  const madeList = page.getByRole('list', { name: 'この実行で変わったファイル' });
+  await expect(madeList.locator('.reply-page')).toContainText('結果');
+  await expect(madeList.locator('.reply-image img')).toHaveJSProperty('naturalWidth', 1);
+  await expect(madeList.locator('.run-change:not(.more)')).toHaveCount(3);
+  await madeList.getByRole('button', { name: /^ほか 4 件$/ }).click();
+  // The five notes, the appended one and the stand-in's own log.
+  await expect(madeList.locator('.run-change:not(.more)')).toHaveCount(7);
+  const second = madeList.locator('.run-change', { hasText: 'second.md' });
+  await expect(second).toContainText('+2');
+  await page.screenshot({ path: 'test-results/irori-run-changes.png' });
+  await second.click();
+  const diff = page.getByRole('dialog', { name: 'second.md の変更' });
+  await expect(diff.locator('.added', { hasText: '足した行' })).toBeVisible();
+  await page.screenshot({ path: 'test-results/irori-run-diff.png' });
+  await diff.getByRole('button', { name: 'ファイルを開く' }).click();
+  await expect(diff).toHaveCount(0);
+  await expect(page.locator('.ProseMirror')).toContainText('足した行');
   await page.getByRole('button', { name: 'note', exact: true }).click();
   await expect(page.locator('.ProseMirror')).toContainText('Harness fixture');
   // Files go with an instruction, picked or pasted as an image; Codex is given the picture as a file.

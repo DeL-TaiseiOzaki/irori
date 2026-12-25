@@ -239,6 +239,8 @@ export interface AgentEvent {
   preamble?: string;
   /** Files the person attached to this message. */
   attachments?: import('./attachments').AttachmentRef[];
+  /** On a run's `done`: the files the run changed (ADR 105). */
+  changes?: import('./run-changes').RunChange[];
   /** The tool call a `tool` event starts or reports on, as the CLI names it. */
   call?: string;
   /** A tool event carrying the call's result rather than the call. */

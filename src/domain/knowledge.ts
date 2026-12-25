@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { RunChange } from './run-changes';
 import { agentIds, type RunOutcome } from './types';
 /** A path inside a folder, with `/` between plain parts: no drive, `\\`, NUL, `.` or `..`. */
 export const relativePath = (value: string) =>
@@ -29,7 +30,11 @@ export const runRecord = z.object({
   createdAt: z.iso.datetime(),
   sources: z.array(sourceVersion).max(21),
 });
-export type RunRecord = z.infer<typeof runRecord> & { outcome?: RunOutcome };
+export type RunRecord = z.infer<typeof runRecord> & {
+  outcome?: RunOutcome;
+  /** The files it changed, as its end listed them, without their lines (ADR 105). */
+  changes?: RunChange[];
+};
 export const artifactRecord = z.object({
   id: z.uuid(),
   runId: z.uuid(),

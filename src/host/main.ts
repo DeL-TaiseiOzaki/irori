@@ -1528,6 +1528,7 @@ app
           // person's, since the file already carried the rest.
           const before = await files.read(doc.scopeId, doc.path).catch(() => undefined);
           const saved = await files.save(doc, 'editor', waiting, known);
+          agents.personSaved(saved.scopeId, saved.path);
           // The save does not wait on it: the store orders its own reads, so the
           // editor's next request sees this observation either way.
           // A connected folder's file is outside the KB's Git history: no authorship record.

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { RunChangeList } from './RunChanges';
 import { StageView } from './StageView';
 import { Crumbs } from './NoteBar';
 import { agentNames, type Document, type Space } from '../domain/types';
@@ -178,6 +179,16 @@ export function KnowledgePanel({
                     </li>
                   ))}
                 </ul>
+                {run.changes && (
+                  <RunChangeList
+                    changes={run.changes}
+                    onOpen={(change) =>
+                      void onOpen({ scopeId: change.scopeId, path: change.path }).catch((e) =>
+                        setError(errorText(e)),
+                      )
+                    }
+                  />
+                )}
                 {history.artifacts
                   .filter((item) => item.runId === run.id)
                   .map((item) => (

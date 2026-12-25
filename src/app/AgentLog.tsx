@@ -1,5 +1,6 @@
 import { Spinner } from '@astryxdesign/core/Spinner';
 import {
+  Fragment,
   lazy,
   memo,
   Suspense,
@@ -17,6 +18,7 @@ import { cutJson, inputTarget } from '../domain/event-target';
 import { pathsInside } from '../domain/path-links';
 import { MessageAttachments } from './Attachments';
 import { FilePicture, KeptPictures } from './StepPictures';
+import { RunChanges } from './RunChanges';
 import { pictureFile } from '../domain/tool-pictures';
 import { agentNames } from '../domain/types';
 import {
@@ -729,30 +731,32 @@ export const AgentLog = memo(function AgentLog({
             );
           case 'message':
             return (
-              <Message
-                key={item.key}
-                event={item.event}
-                live={item.event.type === 'text' && item.event === current}
-                action={
-                  actions?.fork &&
-                  item.event.type === 'done' &&
-                  item.event.runId !== activeRun && (
-                    <button
-                      type="button"
-                      className="message-action fork"
-                      aria-label={t('ここから分岐', 'Branch from here')}
-                      title={t(
-                        'ここまでの会話を新しい会話として複製します',
-                        'Copies the conversation up to here into a new conversation',
-                      )}
-                      onClick={() => actions.fork!(item.event)}
-                    >
-                      <Icon name="branch" size={12} />
-                      {t('ここから分岐', 'Branch from here')}
-                    </button>
-                  )
-                }
-              />
+              <Fragment key={item.key}>
+                {item.event.changes && <RunChanges changes={item.event.changes} />}
+                <Message
+                  event={item.event}
+                  live={item.event.type === 'text' && item.event === current}
+                  action={
+                    actions?.fork &&
+                    item.event.type === 'done' &&
+                    item.event.runId !== activeRun && (
+                      <button
+                        type="button"
+                        className="message-action fork"
+                        aria-label={t('ここから分岐', 'Branch from here')}
+                        title={t(
+                          'ここまでの会話を新しい会話として複製します',
+                          'Copies the conversation up to here into a new conversation',
+                        )}
+                        onClick={() => actions.fork!(item.event)}
+                      >
+                        <Icon name="branch" size={12} />
+                        {t('ここから分岐', 'Branch from here')}
+                      </button>
+                    )
+                  }
+                />
+              </Fragment>
             );
         }
       })}
