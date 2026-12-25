@@ -485,6 +485,7 @@ try {
   await written.hover();
   await written.getByRole('button', { name: 'この指示を編集してやり直す' }).click();
   await expect(field).toHaveValue('write: kept.md');
+  await expect(field).toBeFocused();
   await field.fill('やり直した指示');
   await panel(page).getByRole('button', { name: '送信', exact: true }).click();
   await expect(said.locator('.message.user').last()).toHaveText('やり直した指示');
@@ -495,7 +496,16 @@ try {
   );
   await expect(said).not.toContainText('kept.md を書きました。');
   const top = async () => Math.round((await redone.locator(':scope > summary').boundingBox())!.y);
-  const pressed = await top();
+  // The run's end adds a line, and the log follows it: the place is read once it rests.
+  await expect(panel(page).getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  let pressed = NaN;
+  await expect
+    .poll(async () => {
+      const before = pressed;
+      pressed = await top();
+      return pressed === before;
+    })
+    .toBe(true);
   await redone.locator(':scope > summary').press('Enter');
   await expect(redone).toContainText('kept.md を書きました。');
   // The pressed line stays where it was; the end is not followed to.
