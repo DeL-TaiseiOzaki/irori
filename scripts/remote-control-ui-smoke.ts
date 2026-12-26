@@ -34,6 +34,11 @@ await new SettingsService(files.dataDir).save({ vaultAgent: true, automaticUpdat
 const root = path.join(base, 'KB');
 await mkdir(root);
 await writeFile(path.join(root, 'note.md'), '# Remote control fixture\n');
+await writeFile(
+  path.join(root, 'report.html'),
+  '<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="report.css"><h1>売上レポート</h1><p id="ran"></p><script>document.getElementById("ran").textContent = "動きました"</script>',
+);
+await writeFile(path.join(root, 'report.css'), 'h1 { color: rgb(200, 0, 0); }');
 await files.register(root, '📚 リモート検証', 'personal');
 await new YourAiService(files.dataDir, home).create();
 const bin = path.join(base, 'bin');
@@ -340,6 +345,35 @@ try {
   expect(await readFile(path.join(farRoot, 'fixture-requests.jsonl'), 'utf8')).toContain(
     'ホストへの回答',
   );
+
+  // What a run made opens on the phone, from its host too (ADR 111).
+  const shown = mobile.frameLocator('iframe.viewer');
+  await field.fill('write: AGENTS.md');
+  await send.click();
+  await mobile.getByRole('link', { name: 'AGENTS.md' }).click();
+  await expect(shown.getByRole('heading', { name: 'Far notes' })).toBeVisible();
+  await mobile.goto(relay.page);
+  await vaultRow.click();
+  await mobile.getByRole('link', { name: '新しい会話', exact: true }).click();
+  await mobile.getByRole('combobox', { name: 'CLI' }).selectOption('codex');
+  await field.fill('write: report.html');
+  await send.click();
+  const made = mobile.getByRole('list', { name: '作ったファイル' });
+  await expect(made.getByRole('link')).toHaveText(/report\.html/);
+  await thumbSized(made.getByRole('link'));
+  await mobile.screenshot({ path: path.join(artifacts, 'remote-control-made.png') });
+  await made.getByRole('link').click();
+  const drawn = shown.frameLocator('.page-holder iframe');
+  await expect(drawn.locator('#ran')).toHaveText('動きました');
+  await expect(drawn.locator('h1')).toHaveCSS('color', 'rgb(200, 0, 0)');
+  await expect(mobile.locator('.viewer-holder .hint')).toHaveCount(0);
+  await mobile.screenshot({ path: path.join(artifacts, 'remote-control-file.png') });
+  await mobile.getByRole('link', { name: '戻る' }).click();
+  const fileRows = mobile.getByRole('region', { name: '作った・変更したファイル' });
+  await expect(fileRows.locator('a.row')).toHaveText(/report\.html.*ウェブページ/);
+  await mobile.screenshot({ path: path.join(artifacts, 'remote-control-files.png') });
+  await mobile.getByRole('link', { name: '戻る' }).click();
+  await expect(mobile.getByRole('link', { name: 'ファイル', exact: true })).toBeVisible();
 
   // The conversation is the computer's own: the window lists it with the others.
   await page.keyboard.press('Escape');

@@ -45,10 +45,14 @@ that irori on the computer is not connected.
   conversations ([ADR 110](decisions/110-the-phone-works-by-workspace.md)). Those of a
   vault on an SSH host are on that host: the computer connects to it when the phone
   asks, unless `ssh` asks for a password or a code, which is answered at the computer.
-- Reading conversations, sending, answering, stopping. There is no file, Git,
-  terminal, Schema or settings operation from the phone. The one file it can
-  read is an image that a reply of the conversation shows
-  ([ADR 099](decisions/099-replies-as-a-page.md)).
+- Reading conversations, sending, answering, stopping. There is no Git,
+  terminal, Schema or settings operation from the phone, and no file is changed there.
+- Reading the files a conversation made, changed or links to
+  ([ADR 111](decisions/111-the-phone-reads-what-a-conversation-made.md)): notes, web pages,
+  PDF, Word, slides, spreadsheets, images and text. **Files** in a conversation lists them, and
+  the end of a run shows what it made. Other files of a vault cannot be read, apart from an image
+  that a reply shows ([ADR 099](decisions/099-replies-as-a-page.md)) and what a listed note or
+  page is shown with.
 - A vault agent conversation started from the phone runs in the **standard** access with
   the vault's configured model, whatever the computer's default access, so its
   permission requests reach the phone. An existing conversation keeps its own
@@ -71,6 +75,11 @@ be replayed to act twice. Up to ten devices can be paired.
 The relay does see metadata: the IP addresses of the computer and the devices,
 when they connect, this computer's room id, and the size and timing of what
 passes. irori runs it on Cloudflare.
+
+A file opened on the phone is shown by a second page, `irori-ai.com/remote/view/`, which may
+connect to nothing: the client hands it the file. A web page of the vault runs its scripts there
+in a frame with no origin and no network, so it reaches neither the device key nor a server. A
+link pressed in a file is shown whole, and opens only when the person presses **Open**.
 
 The page arrives over HTTPS from irori-ai.com, and may connect only to the
 relay. The device key lives in the browser's storage for irori-ai.com, or, in
@@ -179,6 +188,24 @@ The clients map the connection's failures to codes of their own: `NETWORK`
 | `respond`       | `{ requestId, allow, answers? }`                             | `{}`. `answers` maps a question's id to a string or strings, as the window sends them.                                                                                                                                                                                                                                                                                                     |
 | `cancel`        | `{ scopeId, conversationId, workspaceId? }`                  | `{}`.                                                                                                                                                                                                                                                                                                                                                                                      |
 | `image`         | `{ scopeId, conversationId, workspaceId?, src }`             | `{ type, data }`: the MIME type and the base64 bytes (at most 1.5 MiB, drawn smaller when the file is larger) of the image a reply shows as `![…](src)`. `NOT_FOUND` when no reply of the conversation shows `src`, or it is not one image file of a vault on this computer that can be sent. From desktop 0.3.92; an older one answers `UNSUPPORTED_OPERATION`.                           |
+
+From desktop 0.3.102; an older one answers both with `UNSUPPORTED_OPERATION`:
+
+- `files` `{ scopeId, conversationId, workspaceId? }` returns `{ files }`, the newest first and at
+  most 100: `scopeId` and `path` name the file, `vault` its vault, `view` how a client shows it
+  (absent when only the computer opens it), `size` and `changedAt` when it is on this computer,
+  and `linked` when only a reply links to it. Hidden files, deleted ones and those of a vault the
+  phone does not see are left out.
+- `file` `{ scopeId, conversationId, workspaceId?, file: { scopeId, path }, next? }` returns a
+  piece of one of those files: `{ id, view, parts, total, offset, data }`. The bytes of all pieces,
+  up to `total`, are those of `parts` end to end: the file, then what it is shown with. Ask for
+  the next piece with `next: { id, offset }`. A piece is at most 1.5 MiB and a file, with what
+  comes with it, 24 MiB. The computer keeps the last three files it made ready for two minutes
+  after their last piece. `NOT_FOUND`: `files` does not tell of it. `TOO_LARGE`: open it on the
+  computer. `ENDED`: ask again from the start.
+
+A client passes the pieces to the page that shows them with `sendFile` from
+`src/remote-control/file-view.ts`, which also has the messages the two exchange.
 
 From desktop 0.3.100 the irori agent is addressed by `iroriAgent.scopeId` with the
 `workspaceId` of the workspace. `conversations` and a `send` that starts a

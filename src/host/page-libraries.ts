@@ -436,6 +436,23 @@ export class PageLibraries {
     return this.asked.get(url);
   }
 
+  /** What was asked for and has come within `wait`, with what that needed in turn. */
+  async all(wait: number): Promise<[string, Library][]> {
+    const found = new Map<string, Library>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<void>((resolve) => (timer = setTimeout(resolve, wait)));
+    const everything = async () => {
+      for (const [address, asked] of this.asked) {
+        // One that came adds those it names behind it, where this still goes.
+        const library = await asked;
+        if (library) found.set(address, library);
+      }
+    };
+    await Promise.race([everything(), late]);
+    clearTimeout(timer);
+    return [...found];
+  }
+
   /** Lets what could not be fetched be tried again, when the page's own words changed. */
   async retry() {
     for (const [address, library] of this.asked) if (!(await library)) this.asked.delete(address);

@@ -3,10 +3,12 @@ import { appendConversationEvents, mergeHeldEvents } from '../../src/domain/even
 import { eventTarget } from '../../src/domain/event-target';
 import { elapsedLabel, pendingLabel, tileInitial } from './list-labels';
 import { clipStart } from '../../src/domain/clip-text';
+import { fileView, hiddenPath } from '../../src/domain/file-views';
 import type {
   RemoteActivity,
   RemoteConversation,
   RemoteEvent,
+  RemoteFile,
   RemoteHello,
 } from '../../src/domain/remote-control';
 import type { ConversationSummary } from '../../src/domain/conversation';
@@ -18,6 +20,13 @@ import {
   type RemoteCredential,
 } from '../../src/remote-control/protocol';
 import { replyParts } from '../../src/remote-control/rich-text';
+import {
+  fileViewPath,
+  sendFile,
+  viewedLink,
+  type FromFileView,
+  type ToFileView,
+} from '../../src/remote-control/file-view';
 
 /*
  * The page a paired phone opens (ADR 092), served by the website and connected to
@@ -95,6 +104,11 @@ function messageOf(error: unknown) {
           'このペアリングコードは使えません。irori の設定で新しい QR コードを表示してください。',
           "This pairing code can't be used. Show a new QR code in irori's settings.",
         );
+      case 'UNSUPPORTED_OPERATION':
+        return L(
+          'パソコンの irori を更新すると、この操作を使えます。',
+          'Update irori on the computer to do this.',
+        );
     }
   return error instanceof Error ? error.message : String(error);
 }
@@ -157,7 +171,8 @@ function saveCredential(credential: Pairing | undefined) {
 }
 
 // ---------------------------------------------------------------------------
-// Routes: #/ (home), #/v/<owner>, #/c/<owner>/<conversation>, #/n/<owner> (new)
+// Routes: #/ (home), #/v/<owner>, #/c/<owner>/<conversation>, #/n/<owner> (new),
+// #/f/<owner>/<conversation> (its files), and with /<vault>/<path> one of them
 //
 // An owner is whose conversations they are: a vault's id, or the irori agent's id and
 // the workspace's, as `<scope>.<workspace>`.
@@ -166,7 +181,14 @@ type Route =
   | { name: 'home' }
   | { name: 'vault'; owner: string }
   | { name: 'conversation'; owner: string; conversationId: string }
-  | { name: 'new'; owner: string };
+  | { name: 'new'; owner: string }
+  | { name: 'files'; owner: string; conversationId: string }
+  | {
+      name: 'file';
+      owner: string;
+      conversationId: string;
+      file: { scopeId: string; path: string };
+    };
 const uuid = '[0-9a-f-]{36}';
 const ownerPattern = `${uuid}(?:\\.${uuid})?`;
 function route(): Route {
@@ -177,6 +199,17 @@ function route(): Route {
   if (found) return { name: 'vault', owner: found[1] };
   found = new RegExp(`^#/n/(${ownerPattern})$`).exec(hash);
   if (found) return { name: 'new', owner: found[1] };
+  found = new RegExp(`^#/f/(${ownerPattern})/(${uuid})(?:/(${uuid})/(.+))?$`).exec(hash);
+  if (found) {
+    const [, owner, conversationId, scopeId, written] = found;
+    if (!scopeId) return { name: 'files', owner, conversationId };
+    try {
+      const file = { scopeId, path: decodeURIComponent(written) };
+      return { name: 'file', owner, conversationId, file };
+    } catch {
+      return { name: 'files', owner, conversationId };
+    }
+  }
   return { name: 'home' };
 }
 const ownerOf = (item: { scopeId: string; workspaceId?: string }) =>
@@ -186,6 +219,9 @@ function ownerInput(owner: string) {
   const [scopeId, workspaceId] = owner.split('.');
   return { scopeId, ...(workspaceId && { workspaceId }) };
 }
+const filesHash = (owner: string, conversationId: string) => `#/f/${owner}/${conversationId}`;
+const fileHash = (owner: string, conversationId: string, file: { scopeId: string; path: string }) =>
+  `${filesHash(owner, conversationId)}/${file.scopeId}/${encodeURIComponent(file.path)}`;
 const go = (hash: string) => {
   if (location.hash === hash) void show();
   else location.hash = hash;
@@ -208,7 +244,7 @@ const conversationTitle = (owner: string, conversationId?: string) =>
 
 function frame(
   title: string,
-  options: { back?: string; action?: HTMLElement; footer?: HTMLElement } = {},
+  options: { back?: string; action?: Child | Child[]; footer?: HTMLElement } = {},
   ...body: Child[]
 ) {
   const status = state.connected
@@ -235,7 +271,7 @@ function frame(
         },
         title,
       ),
-      options.action ?? null,
+      ...[options.action].flat(),
       h(
         'span',
         { class: `link ${status.class}`, role: 'status', title: status.label },
@@ -519,6 +555,8 @@ async function show() {
   if (current.name === 'new') return showNew(current.owner);
   if (current.name === 'conversation')
     return showConversation(current.owner, current.conversationId);
+  if (current.name === 'files') return showFiles(current.owner, current.conversationId);
+  if (current.name === 'file') return showFile(current.owner, current.conversationId, current.file);
   return showHome();
 }
 
@@ -906,6 +944,49 @@ function toolNode(view: View, event: AgentEvent): HTMLElement | null {
   return node;
 }
 
+const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+/** How many of a run's files are shown at its end; the rest are in the conversation's list. */
+const madeShown = 3;
+
+/** What a run made that a phone can open, documents before source. */
+function madeFiles(view: View, event: AgentEvent) {
+  const made = (event.changes ?? []).filter(
+    (file) => file.kind !== 'deleted' && !hiddenPath(file.path) && fileView(file.path),
+  );
+  if (!made.length) return null;
+  const rank = (file: { path: string }) => (fileView(file.path) === 'text' ? 1 : 0);
+  const sorted = [...made].sort((a, b) => rank(a) - rank(b));
+  return h(
+    'ul',
+    { class: 'made', 'aria-label': L('作ったファイル', 'Files made') },
+    ...sorted
+      .slice(0, madeShown)
+      .map((file) =>
+        h(
+          'li',
+          {},
+          h(
+            'a',
+            { class: 'made-file', href: fileHash(view.owner, view.conversationId, file) },
+            h('span', { class: 'made-name' }, baseName(file.path)),
+            h('span', { class: 'chevron', 'aria-hidden': 'true' }, '›'),
+          ),
+        ),
+      ),
+    sorted.length > madeShown
+      ? h(
+          'li',
+          {},
+          h(
+            'a',
+            { class: 'made-file more', href: filesHash(view.owner, view.conversationId) },
+            L(`ほか ${sorted.length - madeShown} 件`, `${sorted.length - madeShown} more`),
+          ),
+        )
+      : null,
+  );
+}
+
 function eventNode(view: View, event: AgentEvent): HTMLElement | null {
   if (event.role === 'user') return h('div', { class: 'msg user' }, event.text);
   switch (event.type) {
@@ -925,12 +1006,17 @@ function eventNode(view: View, event: AgentEvent): HTMLElement | null {
     case 'done':
       return h(
         'div',
-        { class: `done ${event.outcome ?? ''}` },
-        event.outcome === 'completed'
-          ? L('完了', 'Completed')
-          : event.outcome === 'cancelled'
-            ? L('停止しました', 'Stopped')
-            : L('失敗しました', 'Failed'),
+        { class: 'end' },
+        madeFiles(view, event),
+        h(
+          'div',
+          { class: `done ${event.outcome ?? ''}` },
+          event.outcome === 'completed'
+            ? L('完了', 'Completed')
+            : event.outcome === 'cancelled'
+              ? L('停止しました', 'Stopped')
+              : L('失敗しました', 'Failed'),
+        ),
       );
     default:
       return event.text.trim() ? h('div', { class: 'status' }, event.text) : null;
@@ -1208,7 +1294,14 @@ async function showConversation(owner: string, conversationId: string) {
     conversationTitle(owner, conversationId) ?? L('会話', 'Conversation'),
     {
       back: `#/v/${owner}`,
-      action: stop,
+      action: [
+        h(
+          'a',
+          { class: 'files-link', href: filesHash(owner, conversationId) },
+          L('ファイル', 'Files'),
+        ),
+        stop,
+      ],
       footer: h('div', { class: 'dock' }, view.requestBox, form),
     },
     view.earlier,
@@ -1268,6 +1361,181 @@ async function loadConversation(view: View) {
   } catch (error) {
     view.loading = false;
     toast(messageOf(error));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Files (ADR 111)
+
+const viewNames = (): Record<NonNullable<RemoteFile['view']>, string> => ({
+  note: L('ノート', 'Note'),
+  page: L('ウェブページ', 'Web page'),
+  table: L('表', 'Table'),
+  text: L('テキスト', 'Text'),
+  pdf: 'PDF',
+  word: 'Word',
+  slides: L('スライド', 'Slides'),
+  sheet: L('表計算', 'Spreadsheet'),
+  image: L('画像', 'Image'),
+});
+
+function fileRow(owner: string, conversationId: string, file: RemoteFile) {
+  const folder = file.path.slice(0, -baseName(file.path).length - 1);
+  const where = [file.vault, folder].filter(Boolean).join(' / ');
+  const kind = file.view
+    ? viewNames()[file.view]
+    : L('パソコンで開けます', 'Opens on the computer');
+  const main = h(
+    'span',
+    { class: 'row-main' },
+    h('span', { class: 'row-title' }, baseName(file.path)),
+    h('span', { class: 'row-meta' }, `${kind} · ${where}`),
+  );
+  return h(
+    'li',
+    {},
+    file.view
+      ? h(
+          'a',
+          { class: 'row', href: fileHash(owner, conversationId, file) },
+          main,
+          h('span', { class: 'chevron', 'aria-hidden': 'true' }, '›'),
+        )
+      : h('div', { class: 'row still' }, main),
+  );
+}
+
+async function showFiles(owner: string, conversationId: string) {
+  const hash = location.hash;
+  const title = L('ファイル', 'Files');
+  const options = { back: `#/c/${owner}/${conversationId}` };
+  frame(title, options, h('p', { class: 'hint' }, L('読み込んでいます…', 'Loading…')));
+  try {
+    const { files } = await state.client!.call('files', { ...ownerInput(owner), conversationId });
+    if (location.hash !== hash) return;
+    const rows = (list: RemoteFile[]) =>
+      h('ul', { class: 'rows' }, ...list.map((file) => fileRow(owner, conversationId, file)));
+    const made = files.filter((file) => !file.linked);
+    const linked = files.filter((file) => file.linked);
+    frame(
+      title,
+      options,
+      made.length ? section(L('作った・変更したファイル', 'Made or changed'), rows(made)) : null,
+      linked.length
+        ? section(L('返信にリンクのあるファイル', 'Linked in a reply'), rows(linked))
+        : null,
+      files.length
+        ? null
+        : h(
+            'p',
+            { class: 'empty' },
+            L(
+              'この会話で作ったファイルは、まだありません。',
+              'This conversation has made no files yet.',
+            ),
+          ),
+    );
+  } catch (error) {
+    if (location.hash === hash)
+      frame(title, options, failure(error, showFiles, owner, conversationId));
+  }
+}
+
+function failure<A extends unknown[]>(error: unknown, again: (...args: A) => unknown, ...args: A) {
+  return h(
+    'div',
+    { class: 'failure' },
+    h('p', { role: 'alert' }, messageOf(error)),
+    h(
+      'button',
+      { type: 'button', onclick: () => void again(...args) },
+      L('もう一度試す', 'Try again'),
+    ),
+  );
+}
+
+/** A web address a shown file wants open: shown whole, and opened by the person's own press. */
+function offerLink(url: string) {
+  document.querySelector('.offer')?.remove();
+  const bar = h(
+    'div',
+    { class: 'offer', role: 'dialog', 'aria-label': L('リンクを開く', 'Open a link') },
+    h('p', {}, url),
+    h(
+      'div',
+      {},
+      h('button', { type: 'button', onclick: () => bar.remove() }, L('閉じる', 'Close')),
+      h(
+        'a',
+        {
+          class: 'action',
+          href: url,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          onclick: () => bar.remove(),
+        },
+        L('開く', 'Open'),
+      ),
+    ),
+  );
+  document.body.append(bar);
+}
+
+async function showFile(
+  owner: string,
+  conversationId: string,
+  file: { scopeId: string; path: string },
+) {
+  const hash = location.hash;
+  const title = baseName(file.path);
+  const options = { back: filesHash(owner, conversationId) };
+  const status = h('p', { class: 'hint', role: 'status' }, L('読み込んでいます…', 'Loading…'));
+  // It has no origin of its own, so what a file could do there reaches no key kept here.
+  const viewer = h('iframe', {
+    class: 'viewer',
+    title,
+    sandbox: 'allow-scripts',
+    referrerpolicy: 'no-referrer',
+    src: `${fileViewPath}index.html`,
+  });
+  const holder = h('div', { class: 'viewer-holder' }, status, viewer);
+  const live = () => location.hash === hash && viewer.isConnected;
+  const waiting: ToFileView[] = [];
+  let ready = false;
+  const tell = (message: ToFileView) => {
+    if (ready) viewer.contentWindow?.postMessage(message, '*');
+    else waiting.push(message);
+  };
+  const hear = (event: MessageEvent<FromFileView | undefined>) => {
+    if (!viewer.isConnected) return removeEventListener('message', hear);
+    if (event.source !== viewer.contentWindow) return;
+    if (event.data?.irori === 'view-ready') {
+      ready = true;
+      for (const message of waiting.splice(0)) tell(message);
+    } else if (event.data?.irori === 'view-link') {
+      const url = viewedLink(event.data.url);
+      if (url) offerLink(url);
+    }
+  };
+  frame(title, options, holder);
+  addEventListener('message', hear);
+  try {
+    await sendFile(
+      (input) => state.client!.call('file', input),
+      { ...ownerInput(owner), conversationId, file },
+      language,
+      tell,
+      (part) => {
+        status.textContent = L(
+          `読み込んでいます… ${Math.round(part * 100)}%`,
+          `Loading… ${Math.round(part * 100)}%`,
+        );
+      },
+      live,
+    );
+    status.remove();
+  } catch (error) {
+    if (live()) holder.replaceWith(failure(error, showFile, owner, conversationId, file));
   }
 }
 

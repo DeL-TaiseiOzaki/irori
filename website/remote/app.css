@@ -506,6 +506,118 @@ pre {
   color: var(--error);
 }
 
+/* The files a run made, over its end (ADR 111). */
+.end {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+.made {
+  align-self: stretch;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--hair);
+  border-radius: var(--radius-container);
+  background: var(--panel);
+  overflow: hidden;
+}
+.made li + li {
+  border-top: 1px solid var(--hair);
+}
+.made-file {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  min-height: 48px;
+  padding: 0 var(--spacing-3);
+}
+.made-file:active {
+  background: var(--muted);
+}
+.made-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.made-file.more {
+  color: var(--tx-2);
+  font-size: 14px;
+}
+.files-link {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--spacing-2);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.row.still {
+  color: var(--tx-2);
+}
+.failure {
+  display: grid;
+  justify-items: start;
+  gap: var(--spacing-3);
+  padding: var(--spacing-4) 0;
+  white-space: pre-line;
+}
+
+/* One file fills the screen under the bar. */
+#app:has(.viewer-holder) {
+  height: 100dvh;
+}
+main:has(.viewer-holder) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-width: none;
+  padding: 0;
+}
+.viewer-holder {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.viewer-holder > .hint {
+  position: absolute;
+  inset: var(--spacing-4) var(--spacing-4) auto;
+  margin: 0;
+  pointer-events: none;
+}
+.viewer {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.offer {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 4;
+  padding: var(--spacing-3) var(--spacing-3) calc(var(--spacing-3) + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--hair-2);
+  background: var(--panel);
+}
+.offer p {
+  margin: 0 0 var(--spacing-3);
+  max-height: 30dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.offer div {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--spacing-2);
+}
+
 /* What is pinned under a conversation: its requests and the instruction box. */
 .dock {
   position: sticky;

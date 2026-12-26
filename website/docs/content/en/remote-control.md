@@ -9,6 +9,7 @@ From the irori app for Android or a phone or tablet browser, you can work with t
 
 - See the permission requests and questions waiting for you, the conversations under way, and this computer's workspaces with their irori agent and vaults
 - Follow a conversation as it happens
+- Open and read the notes, slides, web pages and other files a conversation made
 - Answer permission requests and questions, and stop a run
 - Send the next instruction (during a run it waits in the queue and goes when the run ends; where the queue is paused it shows **Waiting for the computer** and goes when you resume it there)
 - Start a new conversation with a CLI available on this computer
@@ -26,12 +27,24 @@ The phone and this computer do not need to be on the same network; there is noth
 
 If you used remote control in irori 0.3.69 or earlier, it starts off after the update: turn it on and pair your devices again.
 
+## Read what was made
+
+**Files** at the top right of a conversation lists the files it made or changed, and those its replies link to. The files a run made also appear where the run ends. Press one to open it.
+
+- Notes, web pages (HTML), PDF, Word, PowerPoint, Excel, CSV, images and text open on the phone. Others, such as videos, say **Opens on the computer**.
+- A note comes with its images, and a web page with the images, styles and scripts of its vault and the libraries it loads. The scripts of a web page run, but cannot reach the internet.
+- HTML slides turned with the arrow keys get **Back** and **Next** buttons.
+- Pressing a link in a file shows where it goes; press **Open** to go there.
+- Files are for reading, not editing. Open a file larger than 24 MB, its images and the like included, on the computer.
+
+This needs irori 0.3.102 or later, and in the Android app version 0.3.3 or later.
+
 ## What it covers
 
 - Each workspace's irori agent, and the vault agents of its vaults. Set the irori agent up on the computer first.
 - A vault on an SSH host works too. The computer connects to the host when you open the vault; if the host asks for a password or a code, connect to it on the computer first.
 - The irori agent runs as it does on the computer: in **full access**, without asking for permission, and it can hand work to every vault of its workspace.
-- Files, Git, the terminal, Schema and settings cannot be changed from the phone.
+- Files, Git, the terminal, Schema and settings cannot be changed from the phone. The files it can read are those a conversation made or changed, and those a reply links to or shows.
 - A vault agent conversation started from the phone runs in the **standard** access with the vault's configured model, and its permission requests reach the phone. An existing conversation keeps its own access, model and thinking level.
 
 ## Use it safely

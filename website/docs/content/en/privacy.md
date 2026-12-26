@@ -5,10 +5,11 @@ description: What irori's Android app handles, where it keeps it and where it se
 
 ## Summary
 
-irori's Android app (the "app") is a remote for irori running on your own computer. This policy is effective from December 20, 2026.
+irori's Android app (the "app") is a remote for irori running on your own computer. This policy is effective from December 26, 2026.
 
-- The app talks only to the computers you pair with it, through irori's relay, a server the developer of irori runs. What the app exchanges is encrypted so that the relay, and the developer, cannot read it.
+- The app exchanges your information only with the computers you pair with it, through irori's relay, a server the developer of irori runs. What the app exchanges is encrypted so that the relay, and the developer, cannot read it.
 - There is no account. There are no ads, no usage analytics by the developer and no crash reports sent.
+- To show a file a conversation made, the app loads a page from irori-ai.com. The file itself is not sent there.
 - Google's ML Kit, which reads the QR code, sends Google the diagnostic information described below.
 - The remote control page at irori-ai.com/remote/ connects through the same relay in the same way.
 
@@ -30,6 +31,8 @@ The app and your computer each connect to irori's relay (`relay.irori-ai.com`), 
 To carry a connection, the relay sees the IP addresses of the phone and the computer, when they connect, and the size and timing of what passes. It does not keep them. To let only your paired phones reach your computer, it keeps a random identifier for each computer and, for each phone, a one-way hash of a random token. These name no person, and the developer cannot tell from them whose computer or phone they are.
 
 The developer runs the relay on Cloudflare, which processes this traffic for it; [Cloudflare's privacy policy](https://www.cloudflare.com/privacypolicy/) covers what Cloudflare does as a provider.
+
+When you open a file that a conversation made, the app loads the page that shows files from `irori-ai.com` and shows the file in it. The file goes from your computer to the app and is not sent to `irori-ai.com`. The website is published with GitHub Pages, so GitHub receives the phone's IP address when the page is loaded; [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) covers what GitHub does with it.
 
 ## Camera
 
