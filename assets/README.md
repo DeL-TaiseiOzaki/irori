@@ -10,6 +10,8 @@ The mark is the owner's artwork of 2026-12-26 (2000 × 2000, transparent): folde
 | `irori-icon-mac.png`, `irori-icon.icns` (1024 × 1024) | graphite tile | the macOS Dock and application, on Apple's 824-in-1024 grid |
 | `../website/remote/app-icon.png` (512 × 512) | graphite, full square | the remote control page on a phone's home screen, which rounds the corners itself |
 
+The rail's line drawing of the mark is the owner's too (2026-12-26), traced to a path in `../src/app/IroriLineMark.tsx`.
+
 # irori mode icon
 
 `irori-mode-icon.png` (2048 × 2048, RGBA) is the rail mark for irori mode, made from the user's `irori-agent-mode.png` (1254 × 1254). The artwork was upscaled with Real-ESRGAN (`RealESRGAN_x4plus`), and its ragged background-removal edge was replaced: the tile takes the earlier `irori-icon.png`'s silhouette and transparent surround, with the same top-lit falloff carried onto the white tile. `irori-mode-icon-256.png` is the size the renderer bundles.
