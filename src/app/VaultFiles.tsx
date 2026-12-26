@@ -196,7 +196,7 @@ export function VaultFiles({
                         onReload={() => pageFrame.current?.reload()}
                         onFull={() => setFullPage(key!)}
                         onExternal={() =>
-                          void host.openExternal(file.scopeId, file.path).catch(onError)
+                          void host.openExternal(file.scopeId, file.path, true).catch(onError)
                         }
                       />
                       <span className="stage-divider" aria-hidden="true" />

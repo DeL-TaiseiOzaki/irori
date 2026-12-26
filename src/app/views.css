@@ -647,7 +647,12 @@ button.home-row:hover {
   grid-template-columns: minmax(0, 1fr) 324px;
   min-height: 100%;
 }
-@media (max-width: 1100px) {
+/* One column where the stage is narrow, whatever the window's width: the panels beside the
+   stage take theirs, and the record was left a sliver in a wide window. */
+.records-view {
+  container: records / inline-size;
+}
+@container records (max-width: 760px) {
   .records-layout {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -1,7 +1,7 @@
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { useState } from 'react';
 import { t } from '../domain/i18n';
-import { hasLayer, inFolder, knowledgeFolder } from '../domain/layers';
+import { hasLayer, inFolder, knowledgeFolder, layerFolder } from '../domain/layers';
 import {
   dailyNotePath,
   defaultNoteDirectoryOf,
@@ -61,7 +61,9 @@ export function VaultNotes({
   apply: VaultApply;
 }) {
   const visible = enabled && hasLayer(space, 'Knowledge_Base');
-  const read = useResource(() => host.notesDeclaration(space.scopeId), [space.scopeId], {
+  // Renaming a layer's folder rewrites the paths in the file, so it is read again then.
+  const places = `${knowledgeFolder(space)}|${layerFolder(space, 'contents')}`;
+  const read = useResource(() => host.notesDeclaration(space.scopeId), [space.scopeId, places], {
     enabled: hasLayer(space, 'Knowledge_Base'),
   });
   // What was last saved from here stands over what was read at the start.
@@ -70,6 +72,12 @@ export function VaultNotes({
   const text = useTypedFields();
   // The daily notes' places as they were when turned off here: turned on again, they are back.
   const [off, setOff] = useState<Pick<Draft, 'pattern' | 'template'>>();
+  const [placed, setPlaced] = useState(places);
+  if (placed !== places) {
+    setPlaced(places);
+    setSaved(undefined);
+    setOff(undefined);
+  }
   const held = (declaration: NotesDeclaration | null | undefined) => ({
     ...draftOf(space, declaration),
     ...(!declaration?.daily && off),

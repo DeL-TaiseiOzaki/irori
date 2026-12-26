@@ -41,6 +41,23 @@
 .viewer-external {
   padding: 4px 10px;
 }
+/* Over a picture, at the foot of the view: there with the pointer, the keyboard or a touch
+   screen, and while the picture cannot be shown. */
+.file-viewer-image .viewer-bar {
+  order: 1;
+  top: auto;
+  bottom: 12px;
+  align-self: center;
+  padding: 2px 6px 2px 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-container);
+  transition: opacity 120ms;
+}
+@media (hover: hover) {
+  .file-viewer-image:not(:hover, :focus-within, :has(.viewer-failure)) .viewer-bar {
+    opacity: 0;
+  }
+}
 .viewer-body {
   flex: 1;
   min-width: 0;

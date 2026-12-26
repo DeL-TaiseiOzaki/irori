@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { RepositoryInfo } from './types';
 
 /**
  * What `ssh` is given to reach a host: a Host of the person's own ssh
@@ -89,6 +90,8 @@ export interface RemoteFolders {
   path: string;
   /** The folder above, unless `path` is the top. */
   parent?: string;
+  /** The folder on show is a vault already: what it declares, and whether its host lists it. */
+  vault?: RepositoryInfo['vault'];
   folders: { name: string; path: string; vault?: boolean }[];
   /** The folder holds more folders than are listed. */
   more?: boolean;

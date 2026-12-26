@@ -181,6 +181,8 @@ export interface RoutineRun {
   changes: { scopeId: string; name: string; paths: string[] }[];
   /** Why the run could not go on, when no step says it. */
   detail?: string;
+  /** The person saw that it failed and closed it, as a failed conversation's card is (ADR 106). */
+  closed?: boolean;
 }
 
 /** A routine's `routine.yaml` as the person edits it; `version` names the text read. */
@@ -207,7 +209,7 @@ export interface Routine {
   review: 'unreviewed' | 'changed' | 'reviewed';
   /** The run in progress. */
   running?: string;
-  last?: Pick<RoutineRun, 'id' | 'state' | 'startedAt' | 'endedAt'> & {
+  last?: Pick<RoutineRun, 'id' | 'state' | 'startedAt' | 'endedAt' | 'closed'> & {
     /** The conversation of the agent step that failed it. */
     failedConversation?: string;
   };

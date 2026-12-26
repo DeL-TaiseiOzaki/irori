@@ -495,6 +495,24 @@ export type HostEvent =
   | { type: 'windows' }
   /** Another window chose or set up this workspace's irori agent folder. */
   | { type: 'iroriAgentFolder'; workspaceId: string }
+  /** A drawn page's process ended, by the host or by itself: its frame has nothing to show. */
+  | { type: 'pageEnded'; token: string }
+  /**
+   * A mouse button went down in the window, told before the window or any frame in it has
+   * the event: when, by the host's clock, and where in the window's own document, by the
+   * place on the screen (-1 where the system tells none). Only while a page is drawn
+   * (ADR 108).
+   */
+  | { type: 'mouse'; at: number; x: number; y: number }
+  /** That button came up again, wherever in the window it went down. */
+  | { type: 'mouseUp' }
+  /**
+   * A key bound for a drawn page went nowhere, the window not having said the page has the
+   * keyboard; or what the person wrote waited for the page they pressed, which has the
+   * keyboard now. `text` is what was to be written: for the window to write there, if the
+   * keyboard is the person's in that page (ADR 108).
+   */
+  | { type: 'keyRefused'; page: string; text: string | null }
   /** A device draft was saved (#877): a window holding it reads it again. */
   | { type: 'draft'; key: import('./drafts').DraftKey; revision: string }
   /** The serialized device record after a successful write, for every window. */
@@ -735,6 +753,8 @@ export interface HostAPI {
   /** Fetches the files of one submodule not yet here, or of every such submodule. */
   gitSubmoduleInit(scopeId: string, path?: string): Promise<import('./git').GitSubmodules>;
   gitClone(input: CloneRepository): Promise<import('./git').CloneResult>;
+  /** Stops the clone into that folder, which goes with it; `gitClone` then ends with `cloneStopped`. */
+  gitCancelClone(input: Pick<CloneRepository, 'parent' | 'name'>): Promise<void>;
   /** The branches of a GitHub repository not cloned yet, for choosing the one a clone checks out. */
   gitRemoteBranches(url: string): Promise<import('./git').RemoteBranches>;
   /** The branches the vault's repository, or one of its submodules, can switch to. */
@@ -1075,6 +1095,20 @@ export interface HostAPI {
   /** Forgets a preview `htmlPreview` made, once it is no longer shown. */
   closeHtmlPreview(slot: string): Promise<void>;
   /**
+   * The window's account of the keyboard, for the host that lets each key through (ADR 108):
+   * the drawn page that has it as the person gave it, by its preview's token, or none; and
+   * the last press the window had heard of (`at` of the `mouse` event) when it gave it.
+   * `waits` while a page just pressed may still take the keyboard, and what is written
+   * meanwhile waits for it; not once the page has had the press and left the keyboard alone.
+   */
+  pageKeyboard(page: string | null, heard: number, waits: boolean): Promise<void>;
+  /**
+   * Whether the drawn page a preview's token names takes a turn of its own thread after this
+   * call: so a page that tells the window nothing itself is known not to be kept busy
+   * (ADR 108). False for one still busy after ten seconds, or gone.
+   */
+  pageTurn(page: string): Promise<boolean>;
+  /**
    * Saves over `doc.hash`, or, without one, makes the file again where there is none; the
    * drafts that wait beside it (`waiting`) stay on this device.
    */
@@ -1102,7 +1136,11 @@ export interface HostAPI {
   pageProperties(scopeId: string): Promise<import('./properties').PageProperties>;
   /** Opens today's note at the declared path, creating it from the template on first use. */
   dailyNote(scopeId: string): Promise<Document>;
-  openExternal(scopeId: string, path: string): Promise<void>;
+  /**
+   * Opens a file in the application the system chooses. It asks first, unless the person
+   * `chose` that with a button that says so. A program is never opened, only shown.
+   */
+  openExternal(scopeId: string, path: string, chose?: boolean): Promise<void>;
   /** Opens an http or https address from agent output in the user's browser. */
   openUrl(url: string): Promise<void>;
   /**
@@ -1236,6 +1274,13 @@ export interface HostAPI {
     prompt: string;
     attachments?: import('./attachments').AttachmentRef[];
   }>;
+  /** Where the files a run changed stand now, for taking its changes back (ADR 105). */
+  runFiles(scopeId: string, runId: string): Promise<import('./run-changes').RunFile[]>;
+  /**
+   * Puts a run's files as they were before it, or as it left them again. A file changed
+   * since is left alone; one that could not be written is named in the error.
+   */
+  putRunFiles(scopeId: string, runId: string, side: import('./run-changes').RunSide): Promise<void>;
   /**
    * A new conversation holding a copy of this one through the end of the run that
    * `eventId` belongs to (ADR 017 D6); answers its id.
@@ -1318,6 +1363,8 @@ export interface HostAPI {
   ): Promise<string>;
   /** Ends the routine's step in progress; later steps do not run. */
   stopRoutine(ref: import('./routines').RoutineRef): Promise<void>;
+  /** Closes a failed run the person saw, which then marks the rail no more. */
+  closeRoutineRun(ref: import('./routines').RoutineRef, id: string): Promise<void>;
   /** The routine's runs kept on this device, newest first. */
   routineRuns(ref: import('./routines').RoutineRef): Promise<import('./routines').RoutineRun[]>;
   /** Downloads uv for `.py` routine steps into irori's data, unless it is there already. */
@@ -1338,8 +1385,8 @@ export interface HostAPI {
   attachmentImage(id: string, scopeId?: string): Promise<Uint8Array | null>;
   /** Whether this device still keeps an attached file. */
   attachmentHere(id: string): Promise<boolean>;
-  /** Opens an attached file in the application the system chooses. */
-  openAttachment(id: string): Promise<void>;
+  /** Opens an attached file in the application the system chooses, asking as `openExternal` does. */
+  openAttachment(id: string, chose?: boolean): Promise<void>;
   /**
    * Starts the operating system's dictation in the focused field: macOS 音声入力,
    * Windows voice typing (Win+H). False where irori cannot start it.

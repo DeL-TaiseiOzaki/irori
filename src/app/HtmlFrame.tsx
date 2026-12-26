@@ -12,6 +12,7 @@ import { t } from '../domain/i18n';
 import { baseName } from '../domain/paths';
 import { Button, IconButton } from './controls';
 import { errorText } from './ErrorMessage';
+import { hostEvents } from './host-events';
 import { Icon } from './Icon';
 import { watchPage } from './page-keys';
 import { PathOpenerContext } from './path-links';
@@ -24,8 +25,8 @@ const settle = 300;
 /** How many pages beside the one on the stage run at once. */
 const liveLimit = 6;
 /**
- * What a page may tell the window in a second, and how long that may take to hear, in ms; one
- * that says more is stopped.
+ * What the pages together may tell the window in a second, and how long that may take to
+ * hear, in ms: past it the one that said most is stopped.
  */
 const messageLimit = 1000;
 const hearLimit = 200;
@@ -40,6 +41,37 @@ const notBegun = 15;
 const stillWidth = 800;
 
 const takeKeys = (box: HTMLElement | null) => box?.focus();
+
+/** What each page on show said in the second that runs, and how to stop it. */
+interface Said {
+  count: number;
+  took: number;
+  stop: () => void;
+}
+const saying = { since: 0, pages: new Set<Said>() };
+/** Counts a message for its page; false once the pages together said too much. */
+function hear(said: Said, now: number) {
+  if (now - saying.since > 1000) {
+    for (const page of saying.pages) page.count = page.took = 0;
+    saying.since = now;
+    saying.pages.clear();
+  }
+  saying.pages.add(said);
+  said.count++;
+  let count = 0;
+  let took = 0;
+  for (const page of saying.pages) {
+    count += page.count;
+    took += page.took;
+  }
+  if (count <= messageLimit && took <= hearLimit) return true;
+  const by = count > messageLimit ? 'count' : 'took';
+  const most = [...saying.pages].sort((a, b) => b[by] - a[by])[0];
+  most.count = most.took = 0;
+  saying.pages.delete(most);
+  most.stop();
+  return most !== said;
+}
 
 interface Framed {
   near: boolean;
@@ -156,19 +188,22 @@ export function HtmlFrame({
   const [scale, setScale] = useState(0);
   const frames = useRef(new Map<string, HTMLIFrameElement>());
   const heights = useRef(new Map<string, number>());
-  const said = useRef({ since: 0, count: 0, took: 0 });
+  const said = useRef<Said>({ count: 0, took: 0, stop: () => {} });
   const keys = useRef<ReturnType<typeof watchPage>>(undefined);
   const askedAt = useRef(0);
   const answers = useRef(new Map<string, { begun: boolean; missed: number }>());
   // Taken away for what it did to the window around it, until the person asks for it again.
   const [stopped, setStopped] = useState(false);
   const stop = () => {
+    loaded.current.clear();
     current.current.shown = current.current.next = undefined;
     setShown(undefined);
     setNext(undefined);
     setStopped(true);
   };
   const blanks = useRef(new Set<string>());
+  /** The addresses whose frames have loaded: only those have a process that can end. */
+  const loaded = useRef(new Set<string>());
   const [blank, setBlank] = useState(false);
   const scrolled = useRef({ x: 0, y: 0 });
   const proof = useRef('');
@@ -176,6 +211,7 @@ export function HtmlFrame({
   current.current = { shown, next, slot };
   const stopping = useRef(stop);
   stopping.current = stop;
+  said.current.stop = stop;
   const reload = () => {
     setStopped(false);
     setRound((n) => n + 1);
@@ -218,6 +254,7 @@ export function HtmlFrame({
       void host.closeHtmlPreview(slot).catch(() => {});
       current.current.shown = current.current.next = undefined;
       frames.current.clear();
+      loaded.current.clear();
       setShown(undefined);
       setNext(undefined);
       setAsking('');
@@ -226,32 +263,46 @@ export function HtmlFrame({
 
   useEffect(() => {
     const message = (event: MessageEvent) => {
-      const address = [...frames.current].find(
-        ([, frame]) => event.source === frame.contentWindow,
-      )?.[0];
+      // A page inside a page speaks for the one it stands in.
+      let address: string | undefined;
+      let from = event.source as Window | null;
+      let nested = false;
+      for (let depth = 0; from && from !== window && depth < 8 && !address; depth++) {
+        for (const [drawn, frame] of frames.current)
+          if (frame.contentWindow === from) address = drawn;
+        if (address) break;
+        nested = true;
+        from = from.parent;
+      }
       if (!address) return;
       // Before its words are looked at: a flood of them would fill the window's memory.
-      const now = performance.now();
-      const heard = said.current;
-      if (now - heard.since > 1000) Object.assign(heard, { since: now, count: 0, took: 0 });
-      if (++heard.count > messageLimit) {
-        stopping.current();
-        return;
+      const began = performance.now();
+      if (!hear(said.current, began)) return;
+      try {
+        heard(event.data, address, nested);
+      } finally {
+        said.current.took += performance.now() - began;
       }
-      const data = (event.data ?? {}) as Record<string, unknown>;
-      heard.took += performance.now() - now;
-      if (heard.took > hearLimit) {
-        stopping.current();
-        return;
+    };
+    const heard = (told: unknown, address: string, nested: boolean) => {
+      const data = (told ?? {}) as Record<string, unknown>;
+      // A page's script can post any of these itself. What a press asks for carries the
+      // proof that only irori's script in the page holds.
+      const pressed = !!proof.current && data.proof === proof.current;
+      if (address === current.current.shown && pressed) {
+        // Each with when the person did it, by the clock the page and the window share: how
+        // long ago that is counts from now, however long the word was on its way. One that
+        // does not say did it long ago.
+        const ago = typeof data.at === 'number' ? Math.max(0, Date.now() - data.at) : Infinity;
+        if (data.irori === 'preview-press') keys.current?.pressed(ago);
+        if (data.irori === 'preview-tab') keys.current?.tabbed(ago);
       }
+      if (nested) return;
+      if (data.irori === 'preview-pong') keys.current?.answered(data.id);
       // Whatever it says first tells that it began.
       if (data.irori === 'preview-pong' || !answers.current.get(address)?.begun)
         answers.current.set(address, { begun: true, missed: 0 });
       const here = address === current.current.shown;
-      // A page's script can post any of these itself. What a press asks for carries the
-      // proof that only irori's script in the page holds.
-      const pressed = !!proof.current && data.proof === proof.current;
-      if (data.irori === 'preview-press' && pressed && here) keys.current?.pressed();
       if (data.irori === 'preview-size' && Number.isFinite(data.height)) {
         const height = data.height as number;
         heights.current.set(address, height);
@@ -299,6 +350,24 @@ export function HtmlFrame({
     return () => window.removeEventListener('message', message);
   }, [scopeId, opener, onOpen, onTitle, onError, onLeaveFull]);
 
+  // The host ended it, or it ended by itself: nothing of it is left to answer.
+  useEffect(
+    () =>
+      hostEvents.onEvent((event) => {
+        if (event.type !== 'pageEnded') return;
+        // One being drawn again just now is not the one that ended.
+        const { shown, next } = current.current;
+        if (
+          [shown, next].some(
+            (address) =>
+              address && loaded.current.has(address) && new URL(address).hostname === event.token,
+          )
+        )
+          stopping.current();
+      }),
+    [],
+  );
+
   useEffect(() => {
     const frame = shown && frames.current.get(shown);
     if (!frame) return;
@@ -315,6 +384,8 @@ export function HtmlFrame({
     // irori's script, which answers, is not in one written as XML.
     if (!shown || /\.xhtml$/i.test(path)) return;
     const timer = setInterval(() => {
+      // A window out of sight is slowed as a whole, the page and this count alike.
+      if (document.hidden) return;
       for (const [address, frame] of frames.current) {
         const answer = answers.current.get(address) ?? { begun: false, missed: 0 };
         answers.current.set(address, answer);
@@ -401,7 +472,10 @@ export function HtmlFrame({
               scrolling={shape === 'still' ? 'no' : undefined}
               referrerPolicy="no-referrer"
               style={shape === 'still' ? { transform: `scale(${scale})` } : undefined}
-              onLoad={() => reveal(address)}
+              onLoad={() => {
+                loaded.current.add(address);
+                reveal(address);
+              }}
             />
           ),
       )}
@@ -458,8 +532,12 @@ export function HtmlFrame({
             variant="primary"
             label={t('開く', 'Open')}
             onClick={() => {
-              // The second press of two meant for the page.
-              if (performance.now() - askedAt.current < readFirst) return;
+              // One of the presses meant for the page: the wait begins again.
+              const now = performance.now();
+              if (now - askedAt.current < readFirst) {
+                askedAt.current = now;
+                return;
+              }
               setAsking('');
               void host.openUrl(asking).catch(onError);
             }}

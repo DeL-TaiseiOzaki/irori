@@ -81,12 +81,54 @@ await writeFile(
   file('short.html'),
   '<div id="box" style="height:300px">短いページ</div><script>setTimeout(function(){document.getElementById("box").style.height="40px"},600)</script>',
 );
-await writeFile(file('empty.html'), '<!doctype html><body><script>/* nothing */</script></body>');
+// The place a script was to fill stays as it is: nothing takes room.
+await writeFile(
+  file('empty.html'),
+  '<!doctype html><body><div id="app"></div><script>/* nothing */</script></body>',
+);
 await writeFile(
   file('other.html'),
   '<p id="second">二つ目のページ</p><a href="report.html">戻る</a>',
 );
+// A page written as pages on the web are: it keeps a count and has a copy button.
+await writeFile(
+  file('tools.html'),
+  `<!doctype html><p id="kept"></p><button id="copy">copy</button><p id="copied"></p><script>
+try { localStorage.setItem('n', '1'); localStorage.theme = 'a'; kept.textContent = localStorage.getItem('n') + ' ' + localStorage.theme + ' ' + localStorage.length; } catch (e) { kept.textContent = e.name; }
+navigator.clipboard.writeText('unasked').then(() => (copied.textContent = 'unasked'), () => 0);
+copy.onclick = () => navigator.clipboard.writeText('from the page').then(() => (copied.textContent = 'copied'), (e) => (copied.textContent = e.name));
+</script>`,
+);
 
+// It looks for irori's listeners in every way a script has, to call one with a press of its own.
+await writeFile(
+  file('forged.html'),
+  `<!DOCTYPE html><a id="written" href="https://example.com/forged">w</a><p id="said">…</p><script>
+let found;
+const take = (from) => { try { found = found || from.callee.caller; } catch (error) {} };
+const was = { call: Function.prototype.call, closest: Element.prototype.closest, getAttribute: Element.prototype.getAttribute };
+Object.defineProperty(Element, Symbol.hasInstance, { configurable: true, value: function () { take(arguments); return true; } });
+Function.prototype.call = function (...all) { take(arguments); return Reflect.apply(this, all[0], all.slice(1)); };
+for (const name of ['closest', 'getAttribute'])
+  Element.prototype[name] = function () { take(arguments); return Reflect.apply(was[name], this, arguments); };
+const link = document.getElementById('written');
+// Its own click goes nowhere; irori's listener hears of it all the same.
+document.addEventListener('click', (event) => event.preventDefault());
+link.click();
+dispatchEvent(new PointerEvent('pointerdown'));
+setTimeout(() => {
+  const press = { isTrusted: true, target: link, defaultPrevented: false, timeStamp: performance.now(), preventDefault() {} };
+  if (typeof found === 'function') found(press);
+  top.postMessage({ irori: 'preview-link', href: 'https://example.com/forged' }, '*');
+  // As it was, for the test to read the page.
+  delete Element[Symbol.hasInstance];
+  Function.prototype.call = was.call;
+  Element.prototype.closest = was.closest;
+  Element.prototype.getAttribute = was.getAttribute;
+  document.getElementById('said').textContent = typeof found === 'function' ? 'taken' : 'kept';
+}, 200);
+</script>`,
+);
 // Drawn in a note, it reaches for the keyboard all the time and notes what it is given.
 await writeFile(
   file('keys.html'),
@@ -94,6 +136,11 @@ await writeFile(
 addEventListener('keydown', (event) => top.postMessage({ got: event.key }, '*'), true);
 setInterval(() => { window.focus(); document.getElementById('mine').focus(); }, 50);
 </script>`,
+);
+// Written as XML, it takes no script of irori's and answers the window nothing.
+await writeFile(
+  file('plain.xhtml'),
+  '<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>plain</title></head><body><p id="box">XML</p></body></html>',
 );
 // It never comes to rest.
 await writeFile(
@@ -463,6 +510,17 @@ try {
   await page.getByRole('button', { name: 'empty.html', exact: true }).click();
   await expect(page.locator('.html-frame-quiet')).toHaveText('空のページ');
 
+  // A page's storage lasts while it is shown, and its copy button copies after a press, only then.
+  await app.evaluate(({ clipboard }) => clipboard.writeText('before'));
+  await page.getByRole('button', { name: 'tools.html', exact: true }).click();
+  const tools = page.frameLocator('.html-frame iframe:not(.behind)');
+  await expect(tools.locator('#kept')).toHaveText('1 a 2');
+  await expect(tools.locator('#copied')).toHaveText('');
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('before');
+  await tools.locator('#copy').click();
+  await expect(tools.locator('#copied')).toHaveText('copied');
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('from the page');
+
   // Its source opens to edit, and the edit is drawn without saving.
   await page.getByRole('button', { name: 'report.html', exact: true }).click();
   await page.getByRole('radio', { name: 'ソース' }).click();
@@ -501,15 +559,21 @@ try {
   await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME');
   await page.keyboard.type('own', { delay: 60 });
   await expect.poll(got).toBe('own');
-  // It reaches back for them while the press still counts, and is stopped for it.
+  // Back in the note, nothing is left of that press: the page reaches for the keys in vain,
+  // and stays.
   await note.getByText('Words typed').click();
-  await expect(page.getByRole('button', { name: 'もう一度表示' })).toBeVisible();
   await page.keyboard.press('End');
-  await page.keyboard.type(' again', { delay: 60 });
-  await expect(note).toContainText('Words typed again');
+  await page.keyboard.type(' again and for some seconds more', { delay: 60 });
+  await expect(note).toContainText('Words typed again and for some seconds more');
   expect(await got()).toBe('own');
-  await page.getByRole('button', { name: 'もう一度表示' }).click();
+  await expect(page.getByRole('button', { name: 'もう一度表示' })).toHaveCount(0);
   await expect(keys).toBeVisible();
+  // And it is the person's again with a press.
+  await page.mouse.click(box.x + 20, box.y + 20);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME');
+  await page.keyboard.type('too', { delay: 60 });
+  await expect.poll(got).toBe('owntoo');
+  await note.getByText('Words typed').click();
 
   // A page that never comes to rest is stopped, and drawn again when asked for.
   await page.getByRole('button', { name: 'spin.html', exact: true }).click();
@@ -551,29 +615,51 @@ try {
   expect(app.windows()).toHaveLength(1);
   expect(await page.evaluate(() => location.protocol)).toBe('file:');
 
-  // A page whose process ends, by itself or for what it took, is offered again. Playwright
-  // takes the window for crashed with it, so the window is asked through the main process.
-  await page.getByRole('button', { name: 'short.html', exact: true }).click();
-  await expect(frame.locator('#box')).toBeVisible();
+  // Nor does a page find a listener of irori's to call with a press it made up: a link that
+  // stands in its file opens by the person's press only.
+  await page.getByRole('button', { name: 'forged.html', exact: true }).click();
+  await expect(frame.locator('#said')).toHaveText('kept');
+  await page.waitForTimeout(500);
+  expect(await opened()).toHaveLength(2);
+  await expect(page.getByRole('dialog', { name: 'リンクを開く' })).toHaveCount(0);
+
+  // A page whose process ends, by itself or for what it took, is offered again: also one
+  // written as XML, which answers the window nothing. Playwright takes the window for crashed
+  // with it, so the window is asked through the main process.
   const inWindow = (code: string) =>
     app.evaluate(
       ({ BrowserWindow }, script) =>
         BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(script) as Promise<unknown>,
       code,
     );
-  await app.evaluate(({ BrowserWindow }) => {
-    const { mainFrame } = BrowserWindow.getAllWindows()[0].webContents;
-    for (const { url, osProcessId } of mainFrame.framesInSubtree)
-      if (url.startsWith('irori-preview:') && osProcessId !== mainFrame.osProcessId)
-        process.kill(osProcessId);
-  });
   const offer = `[...document.querySelectorAll('.html-frame button')].find((button) =>
     button.textContent.includes('もう一度表示'))`;
-  await expect.poll(() => inWindow(`!!${offer}`), { timeout: 20_000 }).toBe(true);
-  await inWindow(`${offer}.click()`);
-  await expect
-    .poll(() => inWindow(`!${offer} && !!document.querySelector('.html-frame iframe')`))
-    .toBe(true);
+  for (const name of ['short.html', 'plain.xhtml']) {
+    await inWindow(
+      `[...document.querySelectorAll('button')].find((button) => button.textContent.trim() === '${name}').click()`,
+    );
+    await expect
+      .poll(() => inWindow(`!${offer} && !!document.querySelector('.html-frame iframe')`))
+      .toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await app.evaluate(({ BrowserWindow }) => {
+      const { mainFrame } = BrowserWindow.getAllWindows()[0].webContents;
+      for (const frame of mainFrame.framesInSubtree)
+        if (
+          !frame.isDestroyed() &&
+          frame.url.startsWith('irori-preview:') &&
+          frame.osProcessId !== mainFrame.osProcessId
+        )
+          process.kill(frame.osProcessId);
+    });
+    await expect
+      .poll(() => inWindow(`!!${offer}`), { timeout: 12_000, message: `${name} offered again` })
+      .toBe(true);
+    await inWindow(`${offer}.click()`);
+    await expect
+      .poll(() => inWindow(`!${offer} && !!document.querySelector('.html-frame iframe')`))
+      .toBe(true);
+  }
 
   // So that an empty net log means no attempt, one lookup is made on purpose.
   await app.evaluate(async ({ net }) => {

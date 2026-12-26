@@ -221,6 +221,10 @@ type RunOptions = {
   inspection?: boolean;
   /** How long the operation may take, in milliseconds, instead of the default for its kind. */
   timeout?: number;
+  /** How much it may print, in bytes, instead of the default for its kind. */
+  limit?: number;
+  /** Stops the operation, with the reason it was aborted with. */
+  signal?: AbortSignal;
 };
 type ProcessSlots = {
   limit: number;
@@ -240,6 +244,10 @@ export class GitProcess {
     private githubCli: () => Promise<string | undefined> = () => findGitHubCli(),
   ) {}
   async run(cwd: string, args: string[], options: RunOptions = {}) {
+    return (await this.bytes(cwd, args, options)).toString('utf8');
+  }
+  /** What the operation prints as it is, for a file's content. */
+  async bytes(cwd: string, args: string[], options: RunOptions = {}) {
     // A repository's own configuration that runs programs runs only as the person allowed.
     await gitConfigApprovals()?.check(cwd);
     try {
@@ -261,21 +269,38 @@ export class GitProcess {
       }
     }
   }
-  private acquire(slots: ProcessSlots) {
+  private acquire(slots: ProcessSlots, signal?: AbortSignal) {
     if (this.closed) return Promise.reject(Error('Git process is closed'));
     if (slots.running < slots.limit) {
       slots.running++;
       return Promise.resolve();
     }
     return new Promise<void>((resolve, reject) => {
-      slots.waiting.push({ owner: this, resolve, reject });
+      // Stopped while it waits, it leaves the line; one that has begun is not in it.
+      const stopped = () => {
+        const at = slots.waiting.indexOf(entry);
+        if (at < 0) return;
+        slots.waiting.splice(at, 1);
+        reject(signal!.reason);
+      };
+      const entry = {
+        owner: this,
+        resolve: () => {
+          signal?.removeEventListener('abort', stopped);
+          resolve();
+        },
+        reject,
+      };
+      slots.waiting.push(entry);
+      signal?.addEventListener('abort', stopped);
     });
   }
   private async once(cwd: string, args: string[], options: RunOptions) {
     const slots = options.network ? GitProcess.network : GitProcess.local;
-    await this.acquire(slots);
+    await this.acquire(slots, options.signal);
     try {
       if (this.closed) throw Error('Git process is closed');
+      options.signal?.throwIfAborted();
       return await this.execute(cwd, args, options);
     } finally {
       const next = slots.waiting.shift();
@@ -320,8 +345,8 @@ export class GitProcess {
       env,
     );
     this.children.add(child);
-    const limit = (options.inspection ? 1 : 4) * 1024 * 1024;
-    return new Promise<string>((resolve, reject) => {
+    const limit = options.limit ?? (options.inspection ? 1 : 4) * 1024 * 1024;
+    return new Promise<Buffer>((resolve, reject) => {
       const chunks: Buffer[] = [];
       let size = 0,
         diagnostic = '',
@@ -336,6 +361,8 @@ export class GitProcess {
         () => stop(Error(t('Git 操作が時間切れになりました。', 'The Git operation timed out.'))),
         options.timeout ?? (options.inspection ? 8000 : options.network ? 90000 : 30000),
       );
+      const aborted = () => stop(options.signal!.reason as Error);
+      options.signal?.addEventListener('abort', aborted, { once: true });
       child.stdout?.on('data', (bytes: Buffer) => {
         size += bytes.length;
         if (size > limit)
@@ -354,6 +381,7 @@ export class GitProcess {
       });
       child.on('close', (code) => {
         clearTimeout(timer);
+        options.signal?.removeEventListener('abort', aborted);
         void (async () => {
           await stopping;
           if (failure) throw failure;
@@ -361,7 +389,7 @@ export class GitProcess {
             if (noDeveloperTools(args, diagnostic)) throw new GitMissingError(true);
             throw new GitError(code, diagnostic);
           }
-          return Buffer.concat(chunks).toString('utf8');
+          return Buffer.concat(chunks);
         })()
           .finally(() => this.children.delete(child))
           .then(resolve, reject);

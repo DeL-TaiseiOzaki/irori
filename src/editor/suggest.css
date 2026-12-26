@@ -74,3 +74,10 @@
   color: var(--ink-3);
   font: 11.5px var(--font-mono);
 }
+.suggest-foot {
+  margin: 0;
+  padding: 6px var(--spacing-3);
+  border-top: 1px solid var(--rule);
+  color: var(--ink-3);
+  font-size: 12px;
+}

@@ -1,6 +1,6 @@
 # irori continuation handoff
 
-The threads still open, as of 2026-12-20 after 0.3.64. What changed is in the
+The threads still open, as of 2026-12-26 after 0.3.98. What changed is in the
 [release notes](releases/) and pull requests, not here; [STATUS](STATUS.md) says
 where each kind of record is kept, and [HANDOFF-HISTORY](HANDOFF-HISTORY.md)
 holds the handoff entries up to 0.3.45.
@@ -32,6 +32,10 @@ requests are on GitHub and are not listed here.
   lines on the phone (#992); untracked files still block a branch switch, as
   ADR 088 D3 decides (#885). Each can be changed on its own. Still undecided:
   where the first new note goes in an opened notes folder (#883).
+
+- **What notes should gain next** (asked 2026-12-26): of what Notion has and
+  irori's notes lack, text colour, columns, a page cover, and table or board
+  views of pages are not built. Waiting for the owner to say which.
 
 ## Handed over unfinished
 
@@ -72,6 +76,16 @@ requests are on GitHub and are not listed here.
   Workers Paid plan before public release, iOS, and setting the irori-ai.com
   records that GitHub Pages serves back to DNS only (they came into
   Cloudflare proxied when the zone moved there).
+
+- **Left from the review of 0.3.97** (0.3.98,
+  [ADR 109](decisions/109-a-run-is-taken-back-and-loose-ends-of-0.3.97.md)'s
+  "Not done"; what 0.3.96 itself left out is under "Not included" in pull
+  request #1068): a title shown twice when
+  the frontmatter and the first heading both give one; blank lines saved in a
+  nested list; dragging a block into a list item of one line; stopping the clone
+  in the setup guide; pictures and pages of a conversation on the phone; a
+  picture's size known before it is carried from an SSH host
+  ([ADR 108](decisions/108-a-page-never-has-the-keyboard-unasked.md)).
 
 ## Not yet verified
 

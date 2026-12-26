@@ -31,6 +31,7 @@ import type {
   RemoteBranches,
 } from '../domain/git';
 import {
+  cloneStopped,
   githubCloneURL,
   githubRepository,
   gitRepository,
@@ -70,6 +71,8 @@ const cloneURLRequired = () =>
       'Enter a GitHub HTTPS or SSH repository URL.',
     ),
   );
+const partialKept = () =>
+  t('取得途中のフォルダを保持しています。', 'The partially cloned folder is kept.');
 const literal = (name: string) => `:(top,literal)${name}`;
 const oidPattern = /^[a-f0-9]{40,64}$/;
 const conflictCodes = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']);
@@ -577,6 +580,7 @@ export class GitService {
   private async fetchNotes(
     s: Pick<Space, 'root'>,
     remoteName: string,
+    signal?: AbortSignal,
   ): Promise<string | undefined> {
     const tracking = `refs/notes/ai-remote/${remoteName.replace(/[^\w-]/g, '_')}`;
     try {
@@ -584,12 +588,13 @@ export class GitService {
       // exact ref first, since `fetch` reports both with the same exit code.
       const advertised = await this.git(s, ['ls-remote', '--refs', remoteName, notesRef], {
         network: true,
+        signal,
       });
       if (!advertised.trim()) return;
       await this.git(
         s,
         ['fetch', '--no-tags', '--no-recurse-submodules', remoteName, `+${notesRef}:${tracking}`],
-        { network: true },
+        { network: true, signal },
       );
     } catch {
       return t(
@@ -1766,11 +1771,16 @@ export class GitService {
    * own submodules, and is put on its branch when the commit the vault records
    * is on it, so it can be committed to and pushed.
    */
-  private async fetchSubmodules(s: Repo, only?: string): Promise<string | undefined> {
+  private async fetchSubmodules(
+    s: Repo,
+    only?: string,
+    signal?: AbortSignal,
+  ): Promise<string | undefined> {
     const failed: string[] = [];
     const recorded = await this.recorded(s);
     const links = new Set(recorded.map((m) => m.path));
     for (const m of recorded) {
+      if (signal?.aborted) return;
       if (only && m.path !== only) continue;
       const root = path.join(s.root, m.path);
       if (await this.initialized(root)) continue;
@@ -1796,11 +1806,11 @@ export class GitService {
             '--',
             m.path,
           ],
-          { network: true },
+          { network: true, signal },
         );
         if (!(await this.initialized(root))) throw Error('missing');
         await this.attach({ root }, m.branch);
-        await this.fetchNotes({ root }, 'origin');
+        await this.fetchNotes({ root }, 'origin', signal);
       } catch {
         failed.push(m.path);
       }
@@ -1906,6 +1916,13 @@ export class GitService {
     }
     return { parent, destination };
   }
+  /** The clone under way: one at a time, as it keeps this service busy. */
+  private cloning?: { input: CloneRepository; stop: AbortController };
+  /** Stops the clone into that folder, if it is still under way; `clone` then ends with it. */
+  cancelClone({ parent, name }: Pick<CloneRepository, 'parent' | 'name'>) {
+    const { input, stop } = this.cloning ?? {};
+    if (input?.parent === parent && input.name === name) stop!.abort(Error(cloneStopped()));
+  }
   /**
    * Clones into a new folder. `duringRuns`: the irori agent asked from its run,
    * and a new folder is out of every run's reach, so runs do not stop it.
@@ -1917,6 +1934,9 @@ export class GitService {
     if (input.branch !== undefined && !isBranchName(input.branch))
       throw Error(t('ブランチ名を確認してください。', 'Check the branch name.'));
     this.pending++;
+    const stop = new AbortController();
+    const { signal } = stop;
+    this.cloning = { input, stop };
     try {
       const { parent, destination } = await this.newFolder(input.parent, input.name, 'clone');
       try {
@@ -1933,9 +1953,10 @@ export class GitService {
             input.url,
             destination,
           ],
-          { network: true },
+          { network: true, signal },
         );
       } catch (error) {
+        if (signal.aborted) await this.dropClone(destination);
         // Git empties a destination that existed before the clone, so the folder irori
         // created is removed only while it is still empty; anything left in it is kept.
         const kept = await fs.rmdir(destination).then(
@@ -1944,23 +1965,25 @@ export class GitService {
         );
         if (!kept) throw error;
         const [advice, ...detail] = (error as Error).message.split('\n\n');
-        throw Error(
-          [
-            `${advice}\n${t(
-              '取得途中のフォルダを保持しています。',
-              'The partially cloned folder is kept.',
-            )}`,
-            ...detail,
-          ].join('\n\n'),
-        );
+        throw Error([`${advice}\n${partialKept()}`, ...detail].join('\n\n'));
       }
-      const notes = await this.fetchNotes({ root: destination }, 'origin');
-      const fetched = await this.fetchSubmodules(await this.unregistered(destination));
+      const notes = await this.fetchNotes({ root: destination }, 'origin', signal);
+      const root = await this.unregistered(destination);
+      const fetched = await this.fetchSubmodules(root, undefined, signal);
+      if (signal.aborted) await this.dropClone(destination);
       const notice = [notes, fetched].filter(Boolean).join(' ') || undefined;
       return { path: destination, notice };
     } finally {
+      this.cloning = undefined;
       this.pending--;
     }
+  }
+  /** Ends a stopped clone: the folder `newFolder` made for it goes with what Git put there. */
+  private async dropClone(destination: string): Promise<never> {
+    await fs.rm(destination, { recursive: true, force: true, maxRetries: 3 }).catch(() => {
+      throw Error(`${cloneStopped()} ${partialKept()}`);
+    });
+    throw Error(cloneStopped());
   }
   /**
    * The branches of a GitHub repository not cloned yet, for choosing the one a

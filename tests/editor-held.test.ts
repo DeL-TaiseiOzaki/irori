@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Schema, type Node } from '@milkdown/kit/prose/model';
 import { EditorState, NodeSelection, TextSelection } from '@milkdown/kit/prose/state';
-import { follow } from '../src/editor/held-range';
+import { blockIn, follow } from '../src/editor/held-range';
 import { selectsCell } from '../src/editor/table-press';
 
 const schema = new Schema({
@@ -39,6 +39,19 @@ test('The place a box writes to moves with the words it stands at', () => {
     to: 3,
   });
   assert.equal(follow(at, state(p('one two three')).tr.delete(3, 8).mapping), undefined);
+});
+
+test('A menu acts on its own block, wherever that is, or on none', () => {
+  // Alpha, Beta, Gamma: Beta fills 7 to 13.
+  const before = state(p('Alpha'), p('Beta'), p('Gamma'));
+  const beta = { from: 7, to: 13 };
+  assert.equal(blockIn(before.doc, beta), 7);
+  const after = (tr: typeof before.tr) => blockIn(tr.doc, follow(beta, tr.mapping));
+  assert.equal(after(before.tr.insert(0, p('New'))), 12);
+  assert.equal(after(before.tr.insertText('ter', 12)), 7, 'written in, it is the same block');
+  assert.equal(after(before.tr.delete(7, 13)), undefined, 'gone, its neighbour is not it');
+  assert.equal(after(before.tr.delete(5, 9)), undefined, 'one with the block before');
+  assert.equal(after(before.tr.split(10)), undefined, 'parted');
 });
 
 test('A press in a cell never selects all that the cell holds', () => {

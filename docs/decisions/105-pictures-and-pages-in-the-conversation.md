@@ -4,6 +4,14 @@ Date: 2026-12-25. Status: owner request; implemented for 0.3.97. Revises
 decisions 1, 3 and 5 of [ADR 098](098-html-preview.md) and decision 3 of
 [ADR 099](099-replies-as-a-page.md).
 
+> Decisions 2, 3 and 9, and the consequences on the keyboard, on `.xhtml` and on
+> fonts, are revised by
+> [ADR 108](108-a-page-never-has-the-keyboard-unasked.md).
+>
+> Decisions 4 and 6 are extended by
+> [ADR 109](109-a-run-is-taken-back-and-loose-ends-of-0.3.97.md): a reply's page can be
+> kept as a file, and all a run changed can be taken back.
+
 ## Context
 
 Agents answer with charts, reports and things to try. irori showed them as

@@ -10,6 +10,7 @@ import { noteDraft } from './note-drafts';
 import { noteRef } from './note-operations';
 import { notesDeclaration } from './notes';
 import { externalUrl } from './links';
+import { runSides } from './run-changes';
 import { linkHref } from './note-links';
 import { skillName } from './skills';
 import { deviceSettingsPatchSchema } from './settings';
@@ -162,6 +163,7 @@ export const hostArguments = {
       branch: z.string().refine(isBranchName).optional(),
     }),
   ]),
+  gitCancelClone: z.tuple([z.object({ parent: path, name })]),
   gitRemoteBranches: z.tuple([z.string().max(2048)]),
   gitBranches: z.tuple([target]),
   gitSwitchBranch: z.tuple([target, z.string().refine(isBranchName), version]),
@@ -390,6 +392,8 @@ export const hostArguments = {
   htmlPreview: z.tuple([id, path, text.nullable(), z.string().min(1).max(64)]),
   htmlPreviewWrote: z.tuple([z.string().min(1).max(64), z.string().min(1).max(8192)]),
   closeHtmlPreview: z.tuple([z.string().min(1).max(64)]),
+  pageKeyboard: z.tuple([z.string().min(1).max(64).nullable(), z.number(), z.boolean()]),
+  pageTurn: z.tuple([z.string().min(1).max(64)]),
   save: z.tuple([document, waitingDraft, z.array(noteDraft).optional()]),
   draft: z.tuple([document, waitingDraft, z.array(noteDraft).optional()]),
   createNote: z.tuple([
@@ -401,7 +405,7 @@ export const hostArguments = {
   notesDeclaration: z.tuple([id]),
   pageProperties: z.tuple([id]),
   dailyNote: z.tuple([id]),
-  openExternal: z.tuple([id, path]),
+  openExternal: z.tuple([id, path, z.boolean().optional()]),
   agents: z.tuple([]),
   agentModels: z.tuple([z.enum(agentIds)]),
   agentCommands: z.tuple([id, z.enum(agentIds)]),
@@ -419,6 +423,8 @@ export const hostArguments = {
   sendQueuedNow: z.tuple([id, id, id, id.optional()]),
   rewindConversation: z.tuple([id, id, id, id.optional()]),
   forkConversation: z.tuple([id, id, id, id.optional()]),
+  runFiles: z.tuple([id, id]),
+  putRunFiles: z.tuple([id, id, z.enum(runSides)]),
   start: z.tuple([startInput]),
   showWorkspace: z.tuple([id.nullable()]),
   iroriAgentFolder: z.tuple([id]),
@@ -477,6 +483,7 @@ export const hostArguments = {
       .strict(),
   ]),
   stopRoutine: z.tuple([routineRef]),
+  closeRoutineRun: z.tuple([routineRef, id]),
   routineRuns: z.tuple([routineRef]),
   installPython: z.tuple([]),
   secrets: z.tuple([]),
@@ -490,7 +497,7 @@ export const hostArguments = {
   discardAttachment: z.tuple([id]),
   attachmentImage: z.tuple([id, id.optional()]),
   attachmentHere: z.tuple([id]),
-  openAttachment: z.tuple([id]),
+  openAttachment: z.tuple([id, z.boolean().optional()]),
   dictate: z.tuple([]),
   windowTabs: z.tuple([
     z.array(z.object({ id, scopeIds: z.array(id).max(200) }).strict()).max(100),

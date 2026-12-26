@@ -483,6 +483,15 @@ function nameIn(text: string) {
  * Makes a routine or edits its `routine.yaml`: a form of its steps, or the text
  * itself. A save names the version it read; the form keeps the text's comments.
  */
+/** Where a routine stands, its end in view; the whole path on pointing at it. */
+export function RoutinePath({ path }: { path: string }) {
+  return (
+    <p className="routine-path mono" title={path}>
+      <bdi dir="ltr">{path}</bdi>
+    </p>
+  );
+}
+
 export function RoutineEditor({
   target,
   vaults,
@@ -690,8 +699,8 @@ export function RoutineEditor({
             </label>
           )
         ) : (
-          <p className="routine-editor-path">
-            <span className="routine-path mono">{editing?.path}</span>
+          <div className="routine-editor-path">
+            <RoutinePath path={editing?.path ?? ''} />
             <IconButton
               type="button"
               label={t('フォルダを開く', 'Open the folder')}
@@ -700,7 +709,7 @@ export function RoutineEditor({
                 host.revealRoutine(editing!.ref).catch((reason) => setError(errorText(reason)))
               }
             />
-          </p>
+          </div>
         )}
         {source.error && (
           <p className="routine-problem" role="alert">

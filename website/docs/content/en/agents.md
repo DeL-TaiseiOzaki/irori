@@ -55,9 +55,11 @@ When an agent asks a question, each option shows what it means. A question that 
 
 Choose a file path in a reply to open the file. A path with a line, such as `note.md:12`, opens at that line. A bare name such as `topic.md` is looked for in the workspace's vaults, their connected and work folders, and the irori agent's folder; when several files match, each is offered. A file irori cannot show, such as a program or an archive, is shown in its folder in the system's file manager rather than opened. A path outside those folders says it was not found.
 
-A picture or HTML page on a line of its own in a reply is shown right there. A page named inside a sentence gets a card under the paragraph; press it to open the page. When a reply writes out a whole page as HTML, press its card to see it large and switch between **Page** and **Code**. Pictures on the web stay links. See what a page can do under [HTML pages](files.md#section-5). Pictures the agent viewed or made show small under the step.
+A picture or HTML page on a line of its own in a reply is shown right there. A page named inside a sentence gets a card under the paragraph; press it to open the page. When a reply writes out a whole page as HTML, press its card to see it large and switch between **Page** and **Source**. **Save** keeps it as an `.html` file beside the note the message was about, or where your new notes go. Pictures on the web stay links. See what a page can do under [HTML pages](files.md#section-5). Pictures the agent viewed or made show small under the step.
 
 A run ends with the files it changed and the lines added and removed. Press one to see its diff, and **Open the file** there to go to it. Files another program changed during the run are listed too. In a vault without Git, only the files the CLI reports are listed.
+
+**Undo** under those files puts the listed files back as they were before the run, and **Apply again** puts the run's result back. A file another program changed during the run goes back with them (a note saved in irori does not). A file changed since the run, or one whose earlier content is not known, is left alone, and the button then says how many it means, as in “Undo 2 of 3”. What the files held before a run stays on this device for 30 days.
 
 The note and references a message was about stay under it. Press one to open it.
 

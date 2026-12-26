@@ -59,9 +59,24 @@ try {
     void dialog.dismiss();
   });
   // Opening in the external application is answered here rather than by the OS.
-  await app.evaluate(({ dialog }) => {
-    dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as never;
+  await app.evaluate(({ dialog, shell }) => {
+    const asked: string[] = [];
+    const outside: string[] = [];
+    Object.assign(globalThis, { asked, outside });
+    dialog.showMessageBox = (async (_window: unknown, options: { message: string }) => {
+      asked.push(options.message);
+      return { response: 0, checkboxChecked: false };
+    }) as never;
+    shell.openPath = async (filename) => {
+      outside.push(filename.split(/[\\/]/).at(-1)!);
+      return '';
+    };
   });
+  const answered = () =>
+    app.evaluate(() => {
+      const { asked, outside } = globalThis as unknown as { asked: string[]; outside: string[] };
+      return { asked, outside };
+    });
   await page.getByRole('checkbox', { name: /資料のKB/ }).check();
   await page.getByLabel('ワークスペース名').fill('Viewers');
   await page.getByRole('button', { name: 'ワークスペースを作成', exact: true }).click();
@@ -270,9 +285,15 @@ try {
   await page.getByRole('radio', { name: 'ページ' }).click();
   await expect(frame.locator('#added')).toHaveText('追記');
   await page.screenshot({ path: 'test-results/irori-viewer-html.png' });
+  // The button that says where it opens is the answer; a file's own row asks first.
+  await page.getByRole('button', { name: 'ブラウザで開く', exact: true }).click();
+  await expect.poll(answered).toEqual({ asked: [], outside: ['report.html'] });
   await page.getByRole('button', { name: 'hello.py', exact: true }).click();
   await expect(code).toContainText('def hello():');
   await page.getByRole('button', { name: 'blob.dat', exact: true }).click();
+  await expect
+    .poll(answered)
+    .toEqual({ asked: ['外部アプリで開きますか？'], outside: ['report.html'] });
   await expect(code).toContainText('def hello():');
   await expect(page.getByRole('alert')).toHaveCount(0);
 
@@ -280,7 +301,12 @@ try {
   await page.getByRole('button', { name: 'picture.png', exact: true }).click();
   await expect(bar).toContainText('120 × 80');
   await expect(viewer.locator('.image-view img')).toBeVisible();
+  await viewer.locator('.image-view img').hover();
+  await page.screenshot({ path: 'test-results/irori-viewer-picture.png', animations: 'disabled' });
   await bar.getByRole('button', { name: '外部アプリで開く' }).click();
+  await expect
+    .poll(answered)
+    .toEqual({ asked: ['外部アプリで開きますか？'], outside: ['report.html', 'picture.png'] });
 
   // A file changed on disk is read again.
   await writeFile(

@@ -876,6 +876,31 @@ try {
   await expect(tile(page, 'Remote lab')).toHaveCount(0);
   await expect(page.locator('.brain-panel').first()).toHaveAttribute('aria-label', 'Home');
   await expect(banner(page)).toHaveCount(0);
+
+  const workspaces = path.join(files.dataDir, 'workspaces.json');
+  expect(JSON.parse(await readFile(workspaces, 'utf8'))[0].scopeIds).toEqual([home.scopeId]);
+
+  // Chosen again, the folder is a vault already: a card says which, in place of the name and
+  // the layers it keeps (ADR 107 D9), and it comes back under its own name.
+  const settings = page.getByRole('dialog', { name: '設定', exact: true });
+  const server = settings.getByRole('region', { name: 'Lab server' });
+  const chooser = page.getByRole('dialog', { name: 'Lab server のフォルダを vault にする' });
+  await page.getByRole('button', { name: /^設定（/ }).click();
+  await settings.getByRole('button', { name: 'SSH ホスト' }).click();
+  await server.getByRole('button', { name: 'Lab server に vault を追加' }).click();
+  await chooser.getByRole('listitem').filter({ hasText: 'notes' }).click();
+  await expect(chooser.getByRole('group', { name: 'Remote lab', exact: true })).toBeVisible();
+  await expect(chooser.getByRole('textbox', { name: 'vault の名前' })).toHaveCount(0);
+  await expect(chooser.getByRole('checkbox')).toHaveCount(0);
+  await expect(chooser).not.toContainText('.irori/scope.json');
+  await page.screenshot({ path: 'test-results/remote-hosts-vault-card.png' });
+  await chooser.getByRole('button', { name: '登録', exact: true }).click();
+  await expect(chooser).toHaveCount(0);
+  await expect(server.getByRole('list', { name: 'Lab server の vault' })).toContainText(
+    'Remote lab',
+  );
+  await settings.getByRole('button', { name: '閉じる', exact: true }).click();
+  await expect(tile(page, 'Remote lab')).toBeVisible();
 } catch (error) {
   await (await app.firstWindow()).screenshot({ path: 'test-results/remote-hosts-failure.png' });
   throw error;
@@ -890,8 +915,6 @@ expect(await readFile(path.join(notes, 'Knowledge_Base', 'welcome.md'), 'utf8'))
   'This note lives on the SSH host. Edited here.',
 );
 await stat(path.join(notes, '.irori', 'scope.json'));
-const workspaces = JSON.parse(await readFile(path.join(files.dataDir, 'workspaces.json'), 'utf8'));
-expect(workspaces[0].scopeIds).toEqual([home.scopeId]);
 
 // The vault host ends on its own once idle; one still running is stopped here.
 const pid = Number(

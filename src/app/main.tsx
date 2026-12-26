@@ -83,7 +83,8 @@ import {
 } from '../editor/search-navigation';
 import type { PreviewTarget } from './StagePreview';
 import type { PathTarget } from '../domain/path-links';
-import type { PathOpener } from './path-links';
+import { pageFileName, pageFolders } from '../domain/kept-pages';
+import type { PathOpener, WrittenPage } from './path-links';
 import type { NoteAuthorship, SourceRef } from '../domain/knowledge';
 import {
   type ConversationSummary,
@@ -1748,7 +1749,9 @@ function App() {
     try {
       const made = await host.createNote(space.scopeId, name, folder);
       bump(space.scopeId);
-      await open(space, fileEntry(made.path, classify(space, made.path), true));
+      const opened = open(space, fileEntry(made.path, classify(space, made.path), true));
+      void focusNote(opened, true);
+      await opened;
     } catch (error) {
       report(error);
     }
@@ -3251,6 +3254,44 @@ function App() {
     }
     setStatus(added ? t(`${added} 件のファイルを追加`, `Added ${added} files`) : '');
   }
+  /**
+   * Keeps a page an agent wrote inside its reply as a file, and shows it (ADR 105). The
+   * irori agent has no vault of its own: its page goes to the one on the stage. A page
+   * already kept there is opened, not kept twice.
+   */
+  async function keepPage({ scopeId, title, text, note }: WrittenPage) {
+    const own = workspaceSpaces.find((item) => item.scopeId === scopeId);
+    const space = own ?? active;
+    if (!space) return;
+    const declared = await host.notesDeclaration(space.scopeId).catch(() => null);
+    const folders = pageFolders(space, own && note, declared?.fields.newNoteDirectory);
+    let folder = folders.pop()!;
+    for (const wanted of folders)
+      if (
+        await host.entries(space.scopeId, wanted).then(
+          () => true,
+          () => false,
+        )
+      ) {
+        folder = wanted;
+        break;
+      }
+    const name = pageFileName(title);
+    const wanted = folder ? `${folder}/${name}` : name;
+    const there = await host.read(space.scopeId, wanted).catch(() => undefined);
+    const path =
+      there?.text === text
+        ? wanted
+        : (
+            await host.createEntry(space.scopeId, folder, {
+              kind: 'file',
+              name,
+              bytes: new TextEncoder().encode(text),
+            })
+          ).path;
+    bump(space.scopeId);
+    act.openPath({ scopeId: space.scopeId, path });
+  }
   // Pane sizes are the user's, not the stylesheet's: the group remembers each
   // layout per set of visible panes.
   // The identifiers must describe the panes actually on screen: the group stores
@@ -3816,6 +3857,7 @@ function App() {
         readInIrori(target.scopeId, target.path, at);
       else openInVault(target.scopeId, target.path, at);
     },
+    keepPage: (page: WrittenPage) => keepPage(page).catch(report),
     openInIrori,
     closeOverviewFile: () => setOverviewFile(undefined),
     editOverviewFile: (file: OverviewFile) =>
@@ -4111,6 +4153,7 @@ function App() {
           ? 'irori agent'
           : (workspaceSpaces.find((space) => space.scopeId === scopeId)?.name ?? ''),
       open: act.openPath,
+      keepPage: act.keepPage,
     }),
     [pathRoots.data, workspaceSpaces, workspace?.id, you?.id, act],
   );
@@ -5530,7 +5573,7 @@ function App() {
                             onReload={() => pageFrame.current?.reload()}
                             onFull={() => setFullPage(`${doc.scopeId}:${doc.path}`)}
                             onExternal={() =>
-                              void host.openExternal(doc.scopeId, doc.path).catch(report)
+                              void host.openExternal(doc.scopeId, doc.path, true).catch(report)
                             }
                           />
                         )}
@@ -5874,7 +5917,9 @@ function App() {
                                       doc={{ ...doc, viewer: doc.viewer }}
                                       load={(scopeId, path) => host.viewerBytes(scopeId, path)}
                                       onExternal={() =>
-                                        void host.openExternal(doc.scopeId, doc.path).catch(report)
+                                        void host
+                                          .openExternal(doc.scopeId, doc.path, true)
+                                          .catch(report)
                                       }
                                       onLink={(url) => void host.openUrl(url).catch(report)}
                                     />

@@ -378,6 +378,20 @@ try {
   await expect(review.getByRole('region', { name: 'routine.yaml' })).toContainText(
     'access: default',
   );
+  // Its place takes one line, and cut short keeps its end.
+  const place = review.locator('.routine-path');
+  await expect(place).toHaveAttribute('title', path.dirname(dailyYaml));
+  await place.evaluate((line: HTMLElement) => (line.style.maxWidth = '160px'));
+  expect(
+    await place.evaluate((line) => {
+      const [box, text] = [line, line.firstElementChild!].map((el) => el.getBoundingClientRect());
+      return [
+        line.clientHeight < 2 * parseFloat(getComputedStyle(line).fontSize) * 1.4,
+        line.scrollWidth > line.clientWidth,
+        Math.abs(text.right - box.right) <= 1,
+      ];
+    }),
+  ).toEqual([true, true, true]);
   await review.getByRole('button', { name: '閉じる' }).click();
   await expect(review).toHaveCount(0);
   await daily.getByRole('button', { name: 'Daily mail', exact: true }).click();
@@ -534,8 +548,8 @@ try {
   await version.locator('.routine-step').getByText('出力', { exact: true }).click();
   await expect(version.locator('.routine-output pre')).toContainText('git version');
 
-  // A failed program step marks the rail as a vault is marked, until the routine runs
-  // again (ADR 106).
+  // A failed program step marks the rail as a vault is marked, until it is closed or the
+  // routine runs again (ADR 106).
   const versionYaml = path.join(youRoot, 'routines', 'version', 'routine.yaml');
   const sound = await readFile(versionYaml, 'utf8');
   for (const [yaml, state, name] of [
@@ -552,6 +566,16 @@ try {
     await expect(routinesButton.locator('.rail-dot.failed')).toHaveCount(
       state === 'failed' ? 1 : 0,
     );
+    // Seen and closed there, the rail is quiet again, and the card still says it failed.
+    if (state === 'failed') {
+      await page.screenshot({ path: 'test-results/routines-failed.png' });
+      const close = version.getByRole('button', { name: 'Git version の失敗を閉じる' });
+      await close.click();
+      await expect(close).toHaveCount(0);
+      await expect(routinesButton).toHaveAccessibleName('ルーティン');
+      await expect(routinesButton.locator('.rail-dot.failed')).toHaveCount(0);
+      await expect(version.locator('.routine-state.closed')).toContainText('失敗');
+    }
   }
 
   // A secret is entered from the row that needs it, never shown again, and hidden in output.

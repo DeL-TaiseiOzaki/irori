@@ -21,6 +21,7 @@ import { LayerChoice } from './LayerChoice';
 import { useFieldProblems } from './FieldProblem';
 import { hostEvents } from './host-events';
 import { useAction } from './useAction';
+import { VaultCard } from './VaultCard';
 import { useResource } from './useResource';
 import { sameStructure } from '../domain/structural';
 import './remote-hosts.css';
@@ -975,7 +976,9 @@ export function RemoteFolderDialog({
           refused={refused ? error : ''}
           onShown={setShown}
         />
-        {shown && (
+        {/* A vault already keeps its own name and layers (ADR 107 D9). */}
+        {shown?.vault && <VaultCard space={shown.vault.space} listed={false} />}
+        {shown && !shown.vault && (
           <>
             <p className="remote-chosen">
               {t('vault にするフォルダ', 'Folder to make a vault')}
@@ -997,8 +1000,8 @@ export function RemoteFolderDialog({
             {/* What irori writes on someone's server, said before it does (ADR 077 keeps it). */}
             <p className="remote-note">
               {t(
-                'まだ vault でないフォルダを vault にすると、このコンピューターと同じく、そこに .irori/scope.json を書き、.gitignore に /contents/ を加えます。ほかのファイルは変更しません。',
-                'Making a folder that is not a vault yet a vault writes .irori/scope.json there and adds /contents/ to its .gitignore, as on this computer. Nothing else there changes.',
+                'このコンピューターと同じく、そこに .irori/scope.json を書き、.gitignore に /contents/ を加えます。ほかのファイルは変更しません。',
+                'Writes .irori/scope.json there and adds /contents/ to its .gitignore, as on this computer. Nothing else there changes.',
               )}
             </p>
           </>
@@ -1018,7 +1021,7 @@ export function RemoteFolderDialog({
             variant="primary"
             size="md"
             disabled={busy || !shown}
-            label={t('vault にする', 'Make it a vault')}
+            label={shown?.vault ? t('登録', 'Register') : t('vault にする', 'Make it a vault')}
           />
         </div>
       </form>

@@ -37,7 +37,7 @@ import { Button } from './controls';
 import { sendOnEnter } from './display';
 import { BrainTile } from './BrainTile';
 import { useLanguage } from './useLanguage';
-import { PathBase, useBaseFolder } from './path-links';
+import { PathBase, useBaseFolder, ReplyNote } from './path-links';
 
 const host = window.irori;
 // A reply is Markdown, but its renderer is the heaviest thing a session that
@@ -645,10 +645,13 @@ export const AgentLog = memo(function AgentLog({
   activeRun,
   brains = none,
   actions,
+  editing,
   onError,
   opened,
 }: {
   events: AgentEvent[];
+  /** The message in the composer to be edited, marked here. */
+  editing?: string;
   /** A replaced exchange, opened. */
   opened?: boolean;
   /** The run still in progress, whose latest step is the one being taken. */
@@ -679,6 +682,17 @@ export const AgentLog = memo(function AgentLog({
       } else seen.add(event.runId);
     return ids;
   }, [events]);
+  // The note each run was asked about, beside which a page in its reply is kept.
+  const notes = useMemo(
+    () =>
+      new Map(
+        events.flatMap((event) => {
+          const note = event.about?.find((file) => file.kind === 'note');
+          return note && note.scopeId === event.scopeId ? [[event.runId, note.path]] : [];
+        }),
+      ),
+    [events],
+  );
   // A run's own words, to tell what of its changes they already draw.
   const replyOf = (runId: string) =>
     items
@@ -697,7 +711,10 @@ export const AgentLog = memo(function AgentLog({
           case 'user':
             return (
               <Fragment key={item.key}>
-                <div className="message user">
+                <div
+                  className="message user"
+                  data-editing={(!!editing && item.event.id === editing) || undefined}
+                >
                   <MessageAttachments attachments={item.event.attachments} onError={onError} />
                   <span>{item.event.text}</span>
                   {actions?.edit && starts.has(item.event.id!) && (
@@ -771,31 +788,40 @@ export const AgentLog = memo(function AgentLog({
             return (
               <Fragment key={item.key}>
                 {item.event.changes && (
-                  <RunChanges changes={item.event.changes} reply={replyOf(item.event.runId)} />
+                  <RunChanges
+                    changes={item.event.changes}
+                    reply={replyOf(item.event.runId)}
+                    // Of what a rewind replaced, nothing can be acted on (ADR 106).
+                    scopeId={actions && item.event.scopeId}
+                    runId={item.event.runId}
+                    onError={onError}
+                  />
                 )}
-                <Message
-                  event={item.event}
-                  live={item.event.type === 'text' && item.event === current}
-                  action={
-                    actions?.fork &&
-                    item.event.type === 'done' &&
-                    item.event.runId !== activeRun && (
-                      <button
-                        type="button"
-                        className="message-action fork"
-                        aria-label={t('ここから分岐', 'Branch from here')}
-                        title={t(
-                          'ここまでの会話を新しい会話として複製します',
-                          'Copies the conversation up to here into a new conversation',
-                        )}
-                        onClick={() => actions.fork!(item.event)}
-                      >
-                        <Icon name="branch" size={12} />
-                        {t('ここから分岐', 'Branch from here')}
-                      </button>
-                    )
-                  }
-                />
+                <ReplyNote.Provider value={notes.get(item.event.runId)}>
+                  <Message
+                    event={item.event}
+                    live={item.event.type === 'text' && item.event === current}
+                    action={
+                      actions?.fork &&
+                      item.event.type === 'done' &&
+                      item.event.runId !== activeRun && (
+                        <button
+                          type="button"
+                          className="message-action fork"
+                          aria-label={t('ここから分岐', 'Branch from here')}
+                          title={t(
+                            'ここまでの会話を新しい会話として複製します',
+                            'Copies the conversation up to here into a new conversation',
+                          )}
+                          onClick={() => actions.fork!(item.event)}
+                        >
+                          <Icon name="branch" size={12} />
+                          {t('ここから分岐', 'Branch from here')}
+                        </button>
+                      )
+                    }
+                  />
+                </ReplyNote.Provider>
               </Fragment>
             );
         }

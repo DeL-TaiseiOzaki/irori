@@ -53,7 +53,7 @@ When irori reconnects by itself after a connection is cut (to collect a hand-off
 
 The host's **Add vault** opens a dialog that walks the host's folders. **From an SSH host** on the start screen, and **SSH host** where a vault is added, start the same way. There, a host of your ssh configuration can be chosen directly: irori adds it, connects and shows its folders in one step.
 
-Choose a folder, or type a path starting with `/` in **Folder path on the host**, and choose **Make it a vault**. Like a folder on this computer, one that is not a vault yet gets `.irori/scope.json` and a `/contents/` line in `.gitignore`. A vault already registered here or on another host is refused: one vault, one place.
+Choose a folder, or type a path starting with `/` in **Folder path on the host**, and choose **Make it a vault**. Like a folder on this computer, one that is not a vault yet gets `.irori/scope.json` and a `/contents/` line in `.gitignore`. A folder that is a vault already shows its name and layers, and **Register** is all it takes. A vault already registered here or on another host is refused: one vault, one place.
 
 The new vault joins the workspace on show.
 

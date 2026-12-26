@@ -9,6 +9,7 @@ import {
   type GitSubmodule,
 } from '../domain/git';
 import { t } from '../domain/i18n';
+import { githubRepositoryURL } from '../domain/irori-command';
 import { Dialog } from './Dialog';
 import { ErrorMessage, errorText } from './ErrorMessage';
 import { useFieldProblems } from './FieldProblem';
@@ -98,7 +99,7 @@ export function AddSubmoduleDialog({
       else setError(text);
     },
   });
-  const url = value.url.trim(),
+  const url = githubRepositoryURL(value.url.trim()),
     path = value.path.trim().replace(/^\/+|\/+$/g, '');
   const fields = useFieldProblems(
     { url: githubCloneURL(url) ? '' : missingValue('url'), name: submoduleFolderProblem(path) },

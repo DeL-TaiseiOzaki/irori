@@ -335,10 +335,26 @@ try {
   await query.press('Enter');
   await expect(panel).toHaveCount(0);
   await expect(editor).toContainText('ORBITAL in another KB.');
+  // Opening one result does not cost the others: the panel is as it was left, its words
+  // ready to be typed over.
   await launcher.click();
-  // Opening a hit switches the active brain; the panel still preselects it, not "all".
-  await expect(scope('参照KB')).toBeChecked();
-  await scope('すべての vault').check();
+  await expect(scope('すべての vault')).toBeChecked();
+  await expect(query).toHaveValue('orbital');
+  await expect(results.locator('li')).toHaveCount(3);
+  await checkChosen(2);
+  expect(
+    await query.evaluate((input: HTMLInputElement) =>
+      input.value.slice(input.selectionStart!, input.selectionEnd!),
+    ),
+  ).toBe('orbital');
+  // What is shown again is read again: a file written since is there without another search.
+  await query.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await writeFile(path.join(otherRoot, 'later.md'), 'ORBITAL written later.\n');
+  await launcher.click();
+  await expect(results.locator('li')).toHaveCount(4);
+  await expect(selected).toContainText('ORBITAL in another KB.');
+  await rm(path.join(otherRoot, 'later.md'));
   await query.fill('ＯＲＢＩＴＡＸ');
   await submit.click();
   await expect(results).toContainText('一致する本文はありません。');
@@ -469,7 +485,8 @@ try {
   await expect(launcher).toBeFocused();
   await launcher.click();
   await release(0, 'Late closed panel result');
-  await expect(query).toHaveValue('');
+  // The words are kept, not a result that came after the panel was closed.
+  await expect(query).toHaveValue('pending close');
   await expect(results).toHaveCount(0);
   await query.fill('error');
   await submit.click();

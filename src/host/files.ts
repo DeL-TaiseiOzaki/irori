@@ -288,7 +288,7 @@ const notAFile = () => Error(t('ファイルではありません。', 'This is 
  * or Windows' read-only attribute leaves it, or this process may not (#911).
  * Replacing it through a new file would go around that protection.
  */
-async function writeProtected(filename: string) {
+export async function writeProtected(filename: string) {
   if (((await fs.stat(filename)).mode & 0o222) === 0) return true;
   return fs.access(filename, fs.constants.W_OK).then(
     () => false,
@@ -1486,6 +1486,10 @@ export class FileService {
     const draft = await this.readDraft(doc);
     if (draft) doc.draft = draft;
     return doc;
+  }
+  /** Runs a change to files that is not one of these methods after those under way. */
+  inTurn<T>(change: () => Promise<T>) {
+    return this.queue.run(change);
   }
   /** What this device keeps of a document beside its file. */
   readDraft(doc: Pick<Document, 'scopeId' | 'path'>): Promise<NoteDraft | undefined> {

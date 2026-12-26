@@ -53,4 +53,5 @@ A page drawn in a [note](notes.md) or in an [agent's reply](agents.md) can do th
 - It loads files of the same vault, except hidden ones such as `.git`, and libraries and fonts whose addresses are written in the page. Those may come from cdnjs, jsDelivr, unpkg, esm.sh, Tailwind CSS and Google Fonts; irori fetches them and hands them to the page.
 - It has no other network access. Parts that load outside data or send anything do not work; use **Open in the browser** when you need them.
 - A web link opens in your browser, and a link to a file of the vault, another page too, opens it on the stage. A link to a heading of the same page scrolls there. An address made by a script is shown first and opens when you choose **Open**.
+- A page's copy button works after you press in that page. It cannot read the clipboard. `localStorage` lasts while the page is shown and is gone when the page is drawn again. Forms that send and downloads do not work.
 - A page that stops answering is stopped. **Show again** draws it anew.

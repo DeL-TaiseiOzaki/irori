@@ -233,6 +233,11 @@
   opacity: 1;
 }
 
+/* Brought into sight, what was just added keeps off the window's edge. */
+.document-editor .ProseMirror :is(.math-block, .math-source, .page-block) {
+  scroll-margin-block: 12px;
+}
+
 /* The box of a formula in a line, in the top layer under it. */
 .math-box {
   position: fixed;
@@ -272,6 +277,14 @@
 }
 .math-box-preview .katex-display {
   margin: 0;
+}
+
+/* In a box over the page whose place in the note is gone. */
+.place-gone {
+  margin: 0;
+  padding: 6px 8px 2px;
+  color: var(--warn-ink);
+  font-size: 12px;
 }
 
 /* `==marked==` words, on the yellow of a highlighter in either theme. */

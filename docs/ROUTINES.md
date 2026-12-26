@@ -225,7 +225,9 @@ again every five seconds and whenever a vault's files change.
 - The rail's routines button carries the marks a vault's tile does: running,
   needs you and failed, program steps included. A step that succeeds settles
   the failures the same step left in earlier runs, so their cards leave 要対応
-  ([ADR 106](decisions/106-what-waits-failed-and-was-reviewed.md)).
+  ([ADR 106](decisions/106-what-waits-failed-and-was-reviewed.md)). A failed
+  program step can also be closed from its card
+  ([ADR 109](decisions/109-a-run-is-taken-back-and-loose-ends-of-0.3.97.md)).
 
 ## Secrets
 

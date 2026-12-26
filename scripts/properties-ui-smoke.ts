@@ -431,7 +431,9 @@ try {
   await properties.getByLabel('プロパティ名').fill('tags');
   await properties.getByLabel('プロパティ名').press('Enter');
   const plainTags = properties.locator('.properties-chips input');
-  await plainTags.fill('idea');
+  // Named, its value is written next, with no press on it.
+  await expect(plainTags).toBeFocused();
+  await page.keyboard.type('idea');
   await plainTags.press('Enter');
   await plainTags.fill('draft');
   await plainTags.press('Enter');
@@ -478,6 +480,9 @@ try {
   const notice = page.getByRole('contentinfo').getByRole('status');
   const goTo = async (query: string) => {
     await page.keyboard.press('ControlOrMeta+k');
+    // The last search is there again with its results, and Enter would open one of them:
+    // the words are written anew, so that Enter searches.
+    await search.getByRole('combobox').fill('');
     await search.getByRole('combobox').fill(query);
     await page.keyboard.press('Enter');
     await search.getByRole('option').first().click();
@@ -536,7 +541,8 @@ try {
   await offer.click();
   const emojiSearch = page.getByRole('textbox', { name: '絵文字を検索', exact: true });
   await expect(emojiSearch).toBeFocused();
-  // The grid is walked with the arrows from the search.
+  // The grid is walked with the arrows from the search, once it is drawn.
+  await expect(page.getByRole('grid', { name: '絵文字' }).locator('button').first()).toBeVisible();
   await emojiSearch.press('ArrowDown');
   await expect(page.getByRole('grid', { name: '絵文字' }).locator('button:focus')).toHaveCount(1);
   await page.keyboard.press('ArrowUp');

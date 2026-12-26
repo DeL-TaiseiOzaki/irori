@@ -43,7 +43,9 @@ import { CloneBranch, cloneBranchProblem } from './CloneBranch';
 import { useFieldProblems } from './FieldProblem';
 import { chooseSetupDone, currentLastWorkspace, currentSetupDone } from './device-settings';
 import { freeName } from '../domain/workspace-names';
+import { githubRepositoryURL } from '../domain/irori-command';
 import {
+  cloneStopped,
   githubCloneURL,
   githubRepository,
   missingValue,
@@ -99,7 +101,12 @@ export function RegisterSpace({
     ),
     // Whether 詳細, where those and the rest are, is open.
     [more, setMore] = useState(false);
+  // The repository's address, also where it was typed without its scheme.
+  const address = githubRepositoryURL(url.trim());
   const [cloneNotice, setCloneNotice] = useState('');
+  // The folder being cloned into, which キャンセル stops; `stopping` once it was asked.
+  const [cloneInto, setCloneInto] = useState<{ parent: string; name: string }>();
+  const [stopping, setStopping] = useState(false);
   const [publishing, setPublishing] = useState(false),
     [publish, setPublish] = useState(() => initialPublish('')),
     [repositoryName, setRepositoryName] = useState<string>(),
@@ -145,7 +152,7 @@ export function RegisterSpace({
     : creating || cloning
       ? {
           ...(cloning && {
-            url: githubCloneURL(url.trim()) ? '' : missingValue('url'),
+            url: githubCloneURL(address) ? '' : missingValue('url'),
             branch: cloneBranchProblem(branch),
           }),
           parent: parent.trim() ? '' : missingValue('parent'),
@@ -170,6 +177,8 @@ export function RegisterSpace({
         if (reason.taken) fields.refuse('repository', reason.taken);
       }
       const text = errorText(reason);
+      // Stopped as asked: the form is as it was before.
+      if (text === cloneStopped()) return;
       const field = refusedField(text);
       if (field && field in problems) {
         if (field !== 'url' && field !== 'folder') setMore(true);
@@ -219,17 +228,19 @@ export function RegisterSpace({
   }
   /** A repository cloned and added as a vault in one step. */
   async function clone() {
-    const repository = joins && githubRepository(url.trim());
+    const repository = joins && githubRepository(address);
     const mine = repository && (await cloneOf(repository));
     // Cloned here already: that vault joins the workspace, and nothing is cloned again.
     if (mine) return onRegistered(mine);
     const to = await destinationFolder();
-    const result = await host.gitClone({
-      url: url.trim(),
-      parent: to.parent,
-      name: to.folder,
-      ...(branch.trim() && { branch: branch.trim() }),
-    });
+    const into = { parent: to.parent, name: to.folder };
+    setCloneInto(into);
+    const result = await host
+      .gitClone({ ...into, url: address, ...(branch.trim() && { branch: branch.trim() }) })
+      .finally(() => {
+        setCloneInto(undefined);
+        setStopping(false);
+      });
     const add = () => host.register(result.path, name.trim() || to.folder, undefined, layers);
     if (!result.notice)
       try {
@@ -510,7 +521,7 @@ export function RegisterSpace({
               details(
                 <>
                   <CloneBranch
-                    url={url.trim()}
+                    url={address}
                     value={branch}
                     check={fields.check('branch')}
                     disabled={busy}
@@ -572,8 +583,12 @@ export function RegisterSpace({
                         ? t('このまま開く', 'Open it as it is')
                         : t('このまま追加', 'Add it as it is')
                   }
-                  disabled={busy}
-                  onClick={close}
+                  disabled={stopping || (busy && !cloneInto)}
+                  onClick={() => {
+                    if (!cloneInto) return close();
+                    setStopping(true);
+                    void host.gitCancelClone(cloneInto);
+                  }}
                 />
               )}
               <Button
@@ -853,7 +868,7 @@ export function Startup({
         <main className="start-main">
           <h2>{t('ワークスペースを選択', 'Choose a workspace')}</h2>
           {firstRun && addVault}
-          {profiles.length > 0 ? (
+          {profiles.length > 0 && (
             <div className="start-workspaces">
               {profiles.map((profile) => {
                 const members = spaces.filter((space) => profile.scopeIds.includes(space.scopeId));
@@ -937,8 +952,6 @@ export function Startup({
                 );
               })}
             </div>
-          ) : (
-            <p className="start-note">—</p>
           )}
           {(editing || spaces.length > 0) && (
             <section aria-labelledby="start-combine">

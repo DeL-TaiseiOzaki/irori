@@ -10,7 +10,10 @@ import {
   plainLine,
   searchQuery,
   searchTerms,
+  spacedForms,
   textFinder,
+  unspaced,
+  wordPattern,
   type KnowledgeSearch,
   type SearchFile,
   type SearchHit,
@@ -20,8 +23,8 @@ import type { Entry, Space } from '../domain/types';
 import { FileService, hash, textFilePattern, utf8Text } from './files';
 import { textFileByteLimit } from '../domain/viewers';
 import { foldsCase } from './links';
-import { eachFew, knownHead, pageHead } from './page-heads';
-import { SearchIndex, trigramQuery } from './search-index';
+import { pageHead, titleIn } from './page-heads';
+import { SearchIndex, trigramQuery, type IndexedFile } from './search-index';
 import { referencesTo } from './note-references';
 import { layerRoots } from '../domain/layers';
 import { t } from '../domain/i18n';
@@ -47,6 +50,10 @@ type FoundFile = SearchFile & { lineText?: string };
 /** A file's name as a search reads it: a note's without the extension. */
 const bare = (name: string) => name.replace(/\.md$/i, '');
 
+/** What a note's text calls it, or `null`. */
+const titleOf = (file: string, text: string | null) =>
+  text !== null && /\.md$/i.test(file) ? (titleIn(text) ?? null) : null;
+
 /** Whether a line only says the file's title again, as a heading or a `title:` does. */
 function saysTitle(title: string) {
   const wanted = foldedText(title).toLowerCase();
@@ -69,13 +76,12 @@ interface Word {
 }
 
 function searchWord(term: string): Word {
-  const literal = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu');
-  const exact = literal(term);
-  const folded = literal(foldedText(term));
+  const exact = wordPattern(term);
+  const folded = wordPattern(foldedText(term), true);
   const holds: Word['holds'] = (text, whole) => exact.test(text) || folded.test(whole());
   // Trigrams need three characters; a shorter word reads every indexed text.
   // Both forms narrow: the index holds each text as written and folded.
-  const forms = [...new Set([term, foldedText(term)])];
+  const forms = [...new Set([term, foldedText(term), ...spacedForms(foldedText(term))])];
   return {
     holds,
     narrow: forms.every((form) => Array.from(form).length >= 3)
@@ -94,9 +100,9 @@ function searchWord(term: string): Word {
  * its start, all words, one.
  */
 function titleRank(words: Word[], phrase: string) {
-  const folded = (text: string) => foldedText(text).toLowerCase();
+  const folded = (text: string) => unspaced(foldedText(text).toLowerCase());
   const wanted = folded(phrase);
-  return (file: string, title?: string) => {
+  return (file: string, title?: string | null) => {
     const name = path.posix.basename(file);
     const names = [folded(bare(name)), ...(title ? [folded(title)] : [])];
     if (names.includes(wanted) || folded(name) === wanted) return 0;
@@ -280,7 +286,7 @@ export class SearchService {
     include: RegExp,
     matcher: (path: string, text: string) => (line: string) => LineMatch | null,
     backlinkKey?: string,
-    text?: { words: Word[]; rank: (file: string, title?: string) => number },
+    text?: { words: Word[]; rank: (file: string, title?: string | null) => number },
   ): Promise<KnowledgeSearch> {
     const space = this.files.get(scopeId);
     let deadline = performance.now() + this.limits.milliseconds;
@@ -300,8 +306,6 @@ export class SearchService {
     };
     const names: string[] = [];
     const found: FoundFile[] = [];
-    // What a note's head calls it: a text search names and ranks its row by that.
-    const titles = new Map<string, string>();
     const current = () => {
       if (signal?.aborted)
         throw Error(t('新しい検索に切り替わりました。', 'A newer search replaced this one.'));
@@ -322,7 +326,7 @@ export class SearchService {
     try {
       const known = index.files();
       for (const row of known.values()) retain(row.id);
-      const seen: { id: number; path: string; size: number; mtime: number }[] = [];
+      const seen: IndexedFile[] = [];
       const directories = [''];
       let position = 0;
       let visited = 0;
@@ -366,23 +370,6 @@ export class SearchService {
         const stats = await Promise.all(
           pending.map((entry) => lstat(path.join(space.root, entry.path)).catch(() => undefined)),
         );
-        if (text) {
-          // A head is read once for as long as its file stands, as for the page lists.
-          const unread: { file: string; filename: string; stat: Stats }[] = [];
-          for (const [slot, { path: file }] of pending.entries()) {
-            const stat = stats[slot];
-            if (!stat || !/\.md$/i.test(file)) continue;
-            const filename = path.join(space.root, file);
-            const head = knownHead(filename, stat);
-            if (!head) unread.push({ file, filename, stat });
-            else if (head.title) titles.set(file, head.title);
-          }
-          if (unread.length)
-            await eachFew(unread, async ({ file, filename, stat }) => {
-              const { title } = await pageHead(filename, stat);
-              if (title) titles.set(file, title);
-            });
-        }
         for (const [slot, entry] of pending.entries()) {
           if (!current()) break scan;
           if (result.scannedFiles >= this.limits.files) {
@@ -426,14 +413,16 @@ export class SearchService {
             bytes += stat.size;
             text = await this.read(space, scopeId, entry.path, stat).catch(() => null);
           }
-          const id = index.put(entry.path, stat.size, stat.mtimeMs, text, row?.id);
+          const title = titleOf(entry.path, text);
+          const id = index.put(entry.path, stat.size, stat.mtimeMs, text, row?.id, title);
           retain(id);
           if (!current()) break scan;
           if (text === null)
             skip(entry.path, stat.size > this.limits.fileBytes ? 'large' : 'unreadable');
           else {
             result.scannedFiles++;
-            seen.push({ id, path: entry.path, size: stat.size, mtime: stat.mtimeMs });
+            const { size, mtimeMs: mtime } = stat;
+            seen.push({ id, path: entry.path, size, mtime, unreadable: false, title });
           }
         }
         if (!more) break;
@@ -474,14 +463,25 @@ export class SearchService {
           : holding;
       }
       const wanted = candidates ? seen.filter((file) => candidates.has(file.id)) : seen;
+      if (text) {
+        // The titles of an index an older irori wrote, from the texts it holds. Those there
+        // is no time for keep their file names until a later search.
+        const until = performance.now() + this.limits.milliseconds / 2;
+        for (const file of wanted) {
+          if (file.title !== undefined) continue;
+          await setImmediate();
+          if (!current() || performance.now() >= until) break;
+          index.name(file, titleOf(file.path, index.text(file.id)));
+        }
+      }
       // A text search takes them in the order of their titles, so that the best come first.
       const ordered = text
         ? wanted
-            .map((file) => ({ file, rank: text.rank(file.path, titles.get(file.path)) }))
+            .map((file) => ({ file, rank: text.rank(file.path, file.title) }))
             .sort((a, b) => a.rank - b.rank)
             .map(({ file }) => file)
         : wanted;
-      matching: for (const { id, path: file } of ordered) {
+      matching: for (const { id, path: file, title } of ordered) {
         await setImmediate();
         if (!current()) break;
         const body = index.text(id);
@@ -501,7 +501,7 @@ export class SearchService {
         }
         // The front matter is never shown as a passage, and a line that only says the
         // title again is none: the row shows the title already.
-        const repeats = text && saysTitle(pageName({ path: file, title: titles.get(file) }));
+        const repeats = text && saysTitle(pageName({ path: file, title: title ?? undefined }));
         const front = text && lines[0] === '---' ? lines.indexOf('---', 1) : -1;
         let best = -1;
         let row: FoundFile | undefined;
@@ -550,18 +550,21 @@ export class SearchService {
         if (text && !row && found.length < this.limits.hits) found.push({ path: file });
       }
       if (text) {
+        const read = new Map(seen.map((file) => [file.path, file.title]));
         result.names = names
-          .map((file, index) => ({ file, index, rank: text.rank(file, titles.get(file)) }))
+          .map((file, index) => ({ file, index, rank: text.rank(file, read.get(file)) }))
           .sort((a, b) => a.rank - b.rank || a.index - b.index)
           .slice(0, namesListed)
           .map(({ file }) => file);
         // A name is found also in a file too large or not readable as text.
         const listed = new Set(found.map((file) => file.path));
-        const read = new Set(seen.map((file) => file.path));
         for (const file of result.names)
           if (!read.has(file) && !listed.has(file)) found.push({ path: file });
         for (const file of found) {
-          const title = titles.get(file.path);
+          // The index holds no text of a file not read; its head can still name it.
+          const title = read.has(file.path)
+            ? read.get(file.path)
+            : /\.md$/i.test(file.path) && (await pageHead(path.join(space.root, file.path))).title;
           if (title) file.title = title;
         }
         result.files = found;

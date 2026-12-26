@@ -123,6 +123,10 @@
   color: var(--danger-tx);
   font-weight: 600;
 }
+.routine-state.closed {
+  color: var(--tx-2);
+  font-weight: inherit;
+}
 .routine-problem,
 .routine-needs {
   display: flex;
@@ -143,11 +147,16 @@
   gap: 10px;
   padding: 4px 4px 2px 22px;
 }
+/* One line: a long path gives way at its start, and the routine's folder stays in sight. */
 .routine-path {
   margin: 0;
+  overflow: hidden;
   color: var(--tx-3);
   font-size: 11px;
-  overflow-wrap: anywhere;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
 }
 .routine-steps {
   display: flex;

@@ -7,6 +7,9 @@ D4, [ADR 072](072-a-new-vault-chooses-its-layers.md),
 [ADR 086](086-a-vault-on-an-ssh-host-changes-its-schema-and-settings-from-the-window.md)
 D3.
 
+> Decisions 4, 5 and 9 are revised by
+> [ADR 109](109-a-run-is-taken-back-and-loose-ends-of-0.3.97.md).
+
 ## Context
 
 A vault's settings waited for **保存** while irori's own applied at once; a form

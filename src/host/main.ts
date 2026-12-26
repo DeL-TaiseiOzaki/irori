@@ -40,7 +40,8 @@ import { phoneImage, type Redraw } from './phone-image';
 import { resolveWithin, safeRelativeParts } from './path-guard';
 import { vaultReads } from './vault-reads';
 import { HtmlPreviews, type PreviewRead } from './html-preview';
-import { endPage, watchPages } from './page-limits';
+import { endPage, pageDrawn, watchPages } from './page-limits';
+import { PageTyping, letter, pageTurn, pageWithKeys } from './page-typing';
 import { LibraryStore } from './page-libraries';
 import { browserAgent, WebPages } from './web-pages';
 import { webPartition } from '../domain/web-pages';
@@ -144,6 +145,7 @@ import {
   type Space,
   type StartRun,
 } from '../domain/types';
+import type { RunFile } from '../domain/run-changes';
 import type { NoteRef } from '../domain/note-operations';
 import { isDamaged } from '../domain/conversation';
 import { WindowTabs, type MovedTab } from '../domain/workspace-tabs';
@@ -1117,7 +1119,8 @@ app
         );
       return addCloud(scopeId, operation);
     }
-    async function openFile(filename: string) {
+    /** `chose`: the person pressed a button that says where it opens, not just the file. */
+    async function openFile(filename: string, chose = false) {
       // A program, script or shortcut would run, not open: irori shows where it is instead.
       if (await launchesProgram(filename)) {
         const shown = await dialog.showMessageBox(front(), {
@@ -1135,19 +1138,20 @@ app
         if (shown.response === 1) shell.showItemInFolder(filename);
         return;
       }
-      const choice = await dialog.showMessageBox(front(), {
-        noLink: true,
-        type: 'question',
-        message: t('外部アプリで開きますか？', 'Open in an external app?'),
-        detail: shownPath(filename),
-        buttons: [t('キャンセル', 'Cancel'), t('開く', 'Open')],
-        defaultId: 0,
-        cancelId: 0,
-      });
-      if (choice.response === 1) {
-        const error = await shell.openPath(filename);
-        if (error) throw Error(error);
+      if (!chose) {
+        const choice = await dialog.showMessageBox(front(), {
+          noLink: true,
+          type: 'question',
+          message: t('外部アプリで開きますか？', 'Open in an external app?'),
+          detail: shownPath(filename),
+          buttons: [t('キャンセル', 'Cancel'), t('開く', 'Open')],
+          defaultId: 0,
+          cancelId: 0,
+        });
+        if (choice.response !== 1) return;
       }
+      const error = await shell.openPath(filename);
+      if (error) throw Error(error);
     }
     const handlers = {
       // What is read of a vault without changing it, as a vault host reads its own (ADR 061).
@@ -1240,6 +1244,7 @@ app
       gitSubmoduleAdd: (...args) => changed(args[0], () => git.addSubmodule(...args)),
       gitSubmoduleInit: (...args) => changed(args[0], () => git.initSubmodules(...args)),
       gitClone: (input) => git.clone(input),
+      gitCancelClone: async (input) => git.cancelClone(input),
       gitRemoteBranches: (url) => git.remoteBranches(url),
       gitSwitchBranch: (...args) =>
         changed(gitScope(args[0]), async () => {
@@ -1584,9 +1589,9 @@ app
             : files.createNote(id, name, folder);
         }),
       dailyNote: (id) => changeFiles(() => openDailyNote(files, id)),
-      openExternal: async (...args) => {
-        const filename = await files.resolve(...args);
-        await openFile(filename);
+      openExternal: async (scopeId, rel, chose) => {
+        const filename = await files.resolve(scopeId, rel);
+        await openFile(filename, chose);
       },
       addNoteComment: (id, p, comment) =>
         changeFiles(() => addNoteComment(files, git, id, p, comment)),
@@ -1620,6 +1625,12 @@ app
         agents.sendNow(scopeId, conversationId, queuedId, canStartAgent, workspaceId),
       rewindConversation: (...args) => agents.rewind(...args),
       forkConversation: (...args) => agents.fork(...args),
+      runFiles: (...args) => agents.runFiles(...args),
+      putRunFiles: (...args) =>
+        changeFiles(async () => {
+          if (cloud.busy) throw Error(setupWait);
+          await agents.putRunFiles(...args, (scopeId) => emit({ type: 'files', scopeId }));
+        }),
       iroriAgentFolder: async (workspaceId) => {
         await you.load();
         return you.folderOf(workspaceId);
@@ -1668,6 +1679,7 @@ app
       reviewRoutine: (ref) => routines.review(ref),
       runRoutine: (ref, input) => routines.run(ref, input),
       stopRoutine: (ref) => routines.stop(ref),
+      closeRoutineRun: (ref, id) => routines.close(ref, id),
       routineRuns: (ref) => routines.runs(ref),
       installPython: async () => {
         await python.install();
@@ -1685,7 +1697,7 @@ app
         (await agents.attachments.image(id)) ??
         (scopeId && remote.has(scopeId) ? remote.attachmentImage(scopeId, id) : null),
       attachmentHere: (id) => agents.attachments.here(id),
-      openAttachment: async (id) => openFile(await agents.attachments.opened(id)),
+      openAttachment: async (id, chose) => openFile(await agents.attachments.opened(id), chose),
       // The field to type into has the focus already; the system's dictation types there.
       dictate: () => startDictation(),
     } satisfies Omit<HostHandlers, WindowMethod>;
@@ -1710,6 +1722,8 @@ app
       | 'htmlPreview'
       | 'htmlPreviewWrote'
       | 'closeHtmlPreview'
+      | 'pageKeyboard'
+      | 'pageTurn'
       | 'captureWebPage'
       | 'allowWebPage'
       | 'clearWebData';
@@ -1719,6 +1733,9 @@ app
      * version and is refused in words the window shows.
      */
     const hosted: Partial<HostHandlers> = {
+      // Asked for whatever is on show, which starts no login.
+      runFiles: async (...args) =>
+        remote.connected(args[0]) ? remote.agent<RunFile[]>('runFiles', args) : [],
       // Its settings change there; this device's record of it follows (ADR 086).
       saveVaultSettings: async (scopeId, change) => {
         const reload = () => remote.reload(scopeId);
@@ -1790,7 +1807,7 @@ app
       start: async (input) => remote.agent('start', [await carryAttachments(input)]),
       // A file of such a vault opens in its application on this device as a copy fetched
       // from the host, read-only, since nothing writes it back there (ADR 084).
-      openExternal: async (scopeId, rel) => {
+      openExternal: async (scopeId, rel, chose) => {
         const source = await remote.copySource(scopeId, rel);
         const { tree } = source;
         if (tree.directory) throw Error(t('ファイルを指定してください。', 'Choose a file.'));
@@ -1824,7 +1841,7 @@ app
           await rm(folder, { recursive: true, force: true }).catch(() => {});
           throw error;
         }
-        await openFile(filename);
+        await openFile(filename, chose);
       },
       // A path of such a vault is the one on its host, as an agent there or `ssh` would use it.
       copyEntryPath: async (scopeId, target, absolute, from) => {
@@ -1999,6 +2016,8 @@ app
     /** Each window has its own active workspace and terminals (ADR 044, 051). */
     type WindowDispatch = (method: unknown, args: unknown[]) => unknown;
     /** The page previews' frames, served by `irori-preview:` (ADR 098, 105). */
+    /** Which drawn page of each window the keys go to, by the window's web contents. */
+    const typings = new Map<number, PageTyping>();
     const htmlPreviews = new HtmlPreviews(
       new LibraryStore(
         (address, init) => fetch(address, init),
@@ -2030,10 +2049,18 @@ app
         done({ requestHeaders });
       },
     );
-    watchPages(() => htmlPreviews.any);
-    protocol.handle(previewScheme, (request) =>
-      htmlPreviews.respond(request.url, previewRead, request.headers.has(documentHeader)),
+    watchPages(
+      () => htmlPreviews.any,
+      (token) => emit({ type: 'pageEnded', token }),
     );
+    protocol.handle(previewScheme, async (request) => {
+      const document = request.headers.has(documentHeader);
+      const response = await htmlPreviews.respond(request.url, previewRead, document);
+      // The page itself, not what it draws inside from a library's address under it.
+      const { hostname } = new URL(request.url);
+      if (document && response.ok && !hostname.includes('.')) pageDrawn(hostname);
+      return response;
+    });
     const dispatchers = new WeakMap<BrowserWindow, WindowDispatch>();
     function dispatchFor(window: BrowserWindow) {
       const existing = dispatchers.get(window);
@@ -2152,6 +2179,9 @@ app
           ),
         htmlPreviewWrote: (slot, address) => htmlPreviews.wrote(id, slot, address),
         closeHtmlPreview: (slot) => htmlPreviews.close(id, slot),
+        pageKeyboard: async (page, heard, waits) =>
+          typings.get(id)?.said(page ?? undefined, heard, waits),
+        pageTurn: (page) => pageTurn(window.webContents, page),
         captureWebPage: (page, part) => webPages.capture(window, page, part),
         allowWebPage: async (page, reader, allowed) =>
           webPages.allow(window, page, reader, allowed),
@@ -2466,6 +2496,112 @@ app
       const id = window.webContents.id;
       windows.add(window);
       window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      // Of a press the window hears from irori first, not from the page it may be in, which
+      // can be late with its word as it likes (ADR 108).
+      const typing = new PageTyping();
+      typings.set(id, typing);
+      window.webContents.on('before-mouse-event', (_event, mouse) => {
+        if (mouse.type === 'mouseUp' && htmlPreviews.any) emit({ type: 'mouseUp' }, window);
+        if (mouse.type !== 'mouseDown') return;
+        const at = Date.now();
+        // What was held for the page of the last press stays where the person was.
+        back();
+        if (!htmlPreviews.any) return typing.pressed();
+        // Where in the window, as its own document counts: the event's own place is counted
+        // from the frame it is bound for, so the screen's is taken. The two differ when the
+        // press is bound for a frame inside the window.
+        const { x, y } = window.getContentBounds();
+        const zoom = window.webContents.getZoomFactor() || 1;
+        const inWindow = (on: number | undefined, from: number) =>
+          on === undefined ? undefined : on - from;
+        const [wx, wy] = [inWindow(mouse.globalX, x), inWindow(mouse.globalY, y)];
+        const inside =
+          wx !== undefined &&
+          wy !== undefined &&
+          (Math.abs(mouse.x - wx) > 1 || Math.abs(mouse.y - wy) > 1);
+        typing.pressed(at, inside);
+        emit({ type: 'mouse', at, x: (wx ?? -zoom) / zoom, y: (wy ?? -zoom) / zoom }, window);
+      });
+      // And each key is looked at before it goes anywhere: one bound for a page the window did
+      // not say has the keyboard goes nowhere, and the window is told, with the letter it
+      // would have written. The window writes it into a page the keyboard is the person's in;
+      // back in the window itself, the host writes it there, before the next key: by the way
+      // the keys take, so it keeps its place among them.
+      const write = () => {
+        for (const letter of typing.letters.splice(0))
+          window.webContents.sendInputEvent({ type: 'char', keyCode: letter });
+      };
+      /**
+       * Once the keyboard is back in the window, or in no frame at all (a page stopped as it
+       * took the keyboard leaves none, and the keys go to the window); given up after half a
+       * second.
+       */
+      const writeBack = (tries = 0) => {
+        if (!typing.letters.length || window.isDestroyed()) return;
+        if (!pageWithKeys(window.webContents)) return write();
+        if (tries < 100) setTimeout(() => writeBack(tries + 1), 5);
+        else typing.letters.length = 0;
+      };
+      /** What waited for a page is the window's after all. */
+      const back = () => {
+        if (!typing.held.length) return;
+        typing.letters.push(...typing.held.splice(0));
+        writeBack();
+      };
+      // The person pressed a page and writes before it has taken the keyboard, being busy with
+      // the press: those keys wait, and go to the page when it has the keyboard, or stay in
+      // the window when it has not taken it after all.
+      const settle = () => {
+        if (!typing.held.length || window.isDestroyed()) return;
+        const page = pageWithKeys(window.webContents);
+        const to = page === null ? undefined : typing.settle(page, Date.now());
+        if (to === 'page' && page) {
+          emit({ type: 'keyRefused', page, text: typing.held.splice(0).join('') }, window);
+        } else if (to === 'window') back();
+        else setTimeout(settle, 5);
+      };
+      window.webContents.on('before-input-event', (event, input) => {
+        const page = pageWithKeys(window.webContents);
+        if (page === null) return void (input.type === 'keyDown' && write());
+        if (input.type !== 'keyDown') return void (typing.up(page) || event.preventDefault());
+        const text = letter(input) ? input.key : null;
+        // A shortcut is the window's, and so is a key a writing aid has: its text comes by
+        // another way, which nothing here holds.
+        const command =
+          input.control ||
+          input.meta ||
+          input.alt ||
+          input.isComposing ||
+          input.key === 'Process' ||
+          input.key === 'Dead';
+        const went = typing.down(page, Date.now(), command);
+        if (went === 'held') {
+          event.preventDefault();
+          if (!typing.held.length) setTimeout(settle, 5);
+          return typing.hold(input.key, text);
+        }
+        if (went === 'through') {
+          if (!page) {
+            typing.letters.push(...typing.held.splice(0));
+            return write();
+          }
+          if (!typing.held.length) return;
+          // What was held goes first, and this letter after it by the same way.
+          if (text) event.preventDefault();
+          const held = typing.held.splice(0).join('') + (text ?? '');
+          return emit({ type: 'keyRefused', page, text: held }, window);
+        }
+        event.preventDefault();
+        if (!page) return;
+        if (typing.held.length) {
+          // After letters that wait: it waits with them, to keep its place among them.
+          typing.hold(input.key, text);
+          return emit({ type: 'keyRefused', page, text: null }, window);
+        }
+        if (text && !typing.letters.length) setTimeout(writeBack, 5);
+        if (text) typing.letters.push(text);
+        emit({ type: 'keyRefused', page, text }, window);
+      });
       // A drive or sync app often gets ready while irori is in the background.
       window.on('focus', () => void cloud.retry(undefined, true));
       // So does a program installed meanwhile: Windows keeps irori's Path as it started.
@@ -2531,6 +2667,7 @@ app
         if ([...askedIn.values()].includes(window)) emit({ type: 'hosts' });
         tabs.forget(id);
         htmlPreviews.forget(id);
+        typings.delete(id);
         hover(window);
         if (fronts.includes(window)) fronts.splice(fronts.indexOf(window), 1);
         for (const [from, over] of hovering) if (over === window) hovering.delete(from);

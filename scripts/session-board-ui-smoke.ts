@@ -5,11 +5,13 @@ import {
   type Page,
 } from '@playwright/test';
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { FileService } from '../src/host/files';
+import { WorkspaceService } from '../src/host/workspaces';
 import { SettingsService } from '../src/host/settings';
 import { runSettings } from '../tests/fixtures/run-settings';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
@@ -36,6 +38,14 @@ const root = path.join(base, 'KB');
 await mkdir(root);
 await writeFile(path.join(root, 'note.md'), '# Board fixture\n');
 await files.register(root, 'ボード検証', 'personal');
+// A second workspace to be in while the first one's runs go on: a Git vault with changes.
+const awayRoot = path.join(base, 'Away');
+await mkdir(path.join(awayRoot, 'Knowledge_Base'), { recursive: true });
+execFileSync('git', ['init', '-q', awayRoot]);
+for (const name of ['meeting', 'weekly-review'])
+  await writeFile(path.join(awayRoot, 'Knowledge_Base', `${name}.md`), `# ${name}\n`);
+const away = await files.register(awayRoot, 'よそ', 'personal');
+await new WorkspaceService(files).save('よそ', [away.scopeId]);
 const bin = path.join(base, 'bin');
 await mkdir(bin);
 for (const cli of ['agy', 'codex'])
@@ -523,9 +533,75 @@ try {
     ({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size[0], size[1]),
     [width, height],
   );
+
+  // What ends, and what starts to wait, while another workspace is on show stands so
+  // everywhere on return: on the board, the rail and the status bar.
+  await panel(page).getByRole('button', { name: '新しい会話', exact: true }).click();
+  await send(page, '離れて終わる\nrun: sleep 3');
+  await expect(lane(page, '実行中')).toContainText('離れて終わる');
+  await panel(page).getByRole('button', { name: '新しい会話', exact: true }).click();
+  await panel(page).getByLabel('エージェント', { exact: true }).selectOption('codex');
+  await send(page, 'late dialog');
+  await expect(lane(page, '実行中')).toContainText('late dialog');
+  const rail = page.getByRole('navigation', { name: 'vault' });
+  const workspaces = page.getByRole('navigation', { name: 'ワークスペース' });
+  await rail.getByRole('button', { name: 'ワークスペースを選択' }).click();
+  await page.locator('.workspace-card').filter({ hasText: 'よそ' }).click();
+  await expect(page.locator('.brain-names strong')).toHaveText('よそ');
+  await expect(workspaces.getByRole('button', { name: 'ボード検証・要対応' })).toBeVisible();
+
+  // Meanwhile, in the smallest window: the tree opens at the first press beside the agents
+  // and the board, and the vault's home beside it still reads.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 680));
+  const tree = page.getByRole('button', { name: 'ツリー', exact: true });
+  const agentsHere = page.getByRole('button', { name: 'エージェント', exact: true });
+  if ((await agentsHere.getAttribute('aria-pressed')) !== 'true') await agentsHere.click();
+  await expect(board(page)).toBeVisible();
+  await expect(tree).toHaveAttribute('aria-pressed', 'false');
+  await tree.click();
+  await expect(tree).toHaveAttribute('aria-pressed', 'true');
+  const treeWidth = () =>
+    page.locator('.brain-pane').evaluate((pane) => pane.getBoundingClientRect().width);
+  await expect.poll(treeWidth).toBeGreaterThan(200);
+  const homePage = page.locator('.brain-home');
+  await expect(homePage.getByRole('heading', { name: '変更' })).toBeVisible();
+  await page.screenshot({ path: 'test-results/irori-home-980.png' });
+  expect(
+    await homePage.evaluate((home) => {
+      const review = home.querySelector('.home-changes header button')!;
+      return {
+        home: home.scrollWidth <= home.clientWidth,
+        review:
+          review.scrollWidth <= review.clientWidth && review.getBoundingClientRect().height < 40,
+        names: [...home.querySelectorAll('.home-changes .home-row-name')].every(
+          (name) => name.clientWidth >= 60,
+        ),
+      };
+    }),
+  ).toEqual({ home: true, review: true, names: true });
+  await tree.click();
+  await expect(tree).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(treeWidth).toBeLessThan(2);
+  await app.evaluate(
+    ({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size[0], size[1]),
+    [width, height],
+  );
+
+  await workspaces.getByRole('button', { name: 'ボード検証・要対応' }).click();
+  await expect(lane(page, '要対応')).toContainText('late dialog');
+  await expect(lane(page, '完了')).toContainText('離れて終わる');
+  await expect(lane(page, '実行中')).toHaveCount(0);
+  await expect(rail.getByRole('button', { name: 'ボード検証・AI 要対応' })).toBeVisible();
+  await expect(page.locator('.status-bar')).toContainText('要対応 1');
+  await expect(page.locator('.status-bar')).not.toContainText('実行中');
+  await card(page, 'late dialog').click();
+  await expect(panel(page).locator('.request')).toContainText('Fixture confirmation');
+  await panel(page).getByRole('button', { name: '停止', exact: true }).click();
+  await expect(panel(page).locator('.request:not(.resolved)')).toHaveCount(0);
+
   // Closing the column's last conversation leaves it an empty one, not that one again.
   const cards = board(page).locator('.session-card-row');
-  for (let left = 12; left > 0 && (await cards.count()) > 0; left--) {
+  for (let left = 16; left > 0 && (await cards.count()) > 0; left--) {
     await cards.first().hover();
     await cards.first().locator('.session-close').click();
   }

@@ -1,6 +1,6 @@
 {
   "name": "irori",
-  "version": "0.3.97",
+  "version": "0.3.98",
   "private": true,
   "type": "module",
   "description": "A note-centered local agent workspace",
@@ -67,7 +67,6 @@
     "node-pty": "1.1.0",
     "papaparse": "5.7.0",
     "pdfjs-dist": "6.3.289",
-    "prosemirror-drop-indicator": "0.1.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-error-boundary": "6.1.5",

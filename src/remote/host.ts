@@ -249,6 +249,12 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
       agents.rewind(scopeId, conversationId, eventId),
     forkConversation: (scopeId, conversationId, eventId) =>
       agents.fork(scopeId, conversationId, eventId),
+    runFiles: (...args) => agents.runFiles(...args),
+    putRunFiles: (...args) =>
+      changeFiles(async () => {
+        if (cloud.busy) throw Error(busy());
+        await agents.putRunFiles(...args, (scopeId) => emit({ type: 'files', scopeId }));
+      }),
     start: (input) => agents.startAccepted(input),
     // A vault's runs, or one conversation's; never every run here at once.
     cancel: async (scopeId, conversationId) => {
@@ -550,9 +556,11 @@ export async function createVaultHost({ dataDir, emit, ask }: VaultHostOptions) 
         .map((entry) => entry.name)
         .sort((a, b) => a.localeCompare(b));
       const parent = path.dirname(folder);
+      const vault = await files.declared(folder);
       return {
         path: folder,
         ...(parent !== folder && { parent }),
+        ...(vault && { vault }),
         folders: await Promise.all(
           names.slice(0, folderLimit).map(async (name) => {
             const at = path.join(folder, name);

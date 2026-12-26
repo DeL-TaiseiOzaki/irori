@@ -2,7 +2,6 @@ import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { htmlPreviewPattern, previewScheme } from '../domain/viewers';
 import {
-  Characters,
   libraryAddress,
   type Library,
   libraryHosts,
@@ -23,9 +22,9 @@ const scannedLength = 2 * 1024 * 1024;
 const scannedTotal = 16 * 1024 * 1024;
 
 /**
- * What one page's requests may take of irori, which answers them on the thread everything
- * else waits for: how many are made ready at once, how many bytes stand ready for the page to
- * take, how long the others wait for that, and how many may come in a second.
+ * What the pages' requests together may take of irori, which answers them on the thread
+ * everything else waits for: how many are made ready at once, how many bytes stand ready for
+ * the pages to take, how long the others wait for that, and how many may come in a second.
  */
 const answeredAtOnce = 4;
 const readyLimit = 512 * 1024 * 1024;
@@ -127,10 +126,10 @@ interface Preview {
   files: Map<string, string>;
   /** What the vault's files held when the page on show was served them; '' for one not there. */
   loaded: Map<string, string>;
-  turns: Turns;
   /** What was made of a file for the page, by its address, and of which bytes. */
   made: Map<string, { of: unknown; bytes: Uint8Array<ArrayBuffer> }>;
-  asked: { since: number; count: number };
+  /** How many requests it made in the second that runs. */
+  asked: number;
   /** Ended for asking without rest: it is answered nothing more. */
   ended: boolean;
 }
@@ -211,17 +210,60 @@ export function previewPolicy(token: string) {
  * itself out of the document before any script of the page runs, and speaks only for a
  * press the browser says was the person's.
  */
-const pageScript = (proof: string) => `<script>(function(){
+const pageScript = (proof: string) => `<script>(function(){'use strict';
 document.currentScript.remove();
+var up=top,proof='${proof}',own=location.host,post=function(m){up.postMessage(m,'*')};
+// What a press asks is asked for the person only. Their act is an event the browser made and
+// calls theirs, read by what no script of the page can replace or call: these are taken before
+// any of them runs, and this script is strict, so none finds its way to a listener here.
+var now=performance.now.bind(performance),wall=Date.now,call=Function.prototype.bind.bind(Function.prototype.call);
+var read=function(of,name){return call(Object.getOwnPropertyDescriptor(of.prototype,name).get)};
+var stamp=read(Event,'timeStamp'),target=read(Event,'target'),prevented=read(Event,'defaultPrevented'),key=read(KeyboardEvent,'key'),composing=read(KeyboardEvent,'isComposing');
+var closest=call(Element.prototype.closest),attribute=call(Element.prototype.getAttribute);
+// The field the person was writing in when another page took the keyboard: the browser forgets it,
+// and when irori gives the keyboard back it says so, to write on where they were.
+var field,out=0,into=call(HTMLElement.prototype.focus),write=call(Document.prototype.execCommand);
+addEventListener('focusout',function(e){if(e.isTrusted===true)try{field=target(e);out=now()}catch(_){}},true);
+addEventListener('blur',function(e){if(e.isTrusted===true&&now()-out>50)field=null});
+addEventListener('focusin',function(e){if(e.isTrusted===true)field=null},true);
+// How long ago the person did it, by a clock the page cannot set; nothing for what they did not do.
+// The window is told when, by the clock it shares: a page that keeps the word waiting makes it no newer.
+var ago=function(e){var at;try{at=stamp(e)}catch(_){return}if(e.isTrusted!==true)return;var d=now()-at;return d>0?d:0};
+var tell=function(what){return function(e){var d=ago(e);if(d!==undefined)post({irori:what,proof:proof,at:wall()-d})}};
+addEventListener('pointerdown',tell('preview-press'),true);
+// Tab is told of when it took the person out of the page, which is known once it is done.
+var after=setTimeout,here=call(Document.prototype.hasFocus);
+addEventListener('keydown',function(e){var d=ago(e);if(d===undefined||key(e)!=='Tab')return;var at=wall()-d;
+after(function(){if(!here(document))post({irori:'preview-tab',proof:proof,at:at})})},true);
+// A copy button written for the web as it is now copies as one written the old way does: after
+// the person's press, by the browser's own copy. Reading the clipboard stays refused.
+try{var clip=navigator.clipboard;if(clip)Object.defineProperty(clip,'writeText',{configurable:true,writable:true,value:function(text){return new Promise(function(done,fail){
+var a=document.createElement('textarea'),was=document.activeElement,s=getSelection(),kept=[],from,to;for(var i=0;s&&i<s.rangeCount;i++)kept.push(s.getRangeAt(i));
+try{from=was.selectionStart;to=was.selectionEnd}catch(_){}
+a.value=String(text);a.readOnly=true;a.style.cssText='position:fixed;left:0;top:0;width:1px;height:1px;padding:0;border:0;opacity:0';
+var home;try{home=was&&was.closest&&was.closest('dialog[open]')}catch(_){}
+(home||document.body||document.documentElement).appendChild(a);a.focus({preventScroll:true});a.select();var ok=false;try{ok=document.execCommand('copy')}catch(_){}
+a.remove();try{if(was&&was.focus)was.focus({preventScroll:true});if(typeof from==='number')was.setSelectionRange(from,to);else if(s&&kept.length){s.removeAllRanges();kept.forEach(function(r){s.addRange(r)})}}catch(_){}
+ok?done():fail(new DOMException('Write permission denied.','NotAllowedError'))})}})}catch(_){}
+// A page here has no place of its own to keep things. One that asks for storage is given one that
+// lasts while the page is shown, so it runs; what it kept is gone when it is drawn again.
+['localStorage','sessionStorage'].forEach(function(name){try{window[name];return}catch(_){}
+var m=new Map,keys=function(){return Array.from(m.keys())},api={getItem:function(k){k=String(k);return m.has(k)?m.get(k):null},setItem:function(k,v){m.set(String(k),String(v))},removeItem:function(k){m.delete(String(k))},clear:function(){m.clear()},key:function(i){var all=keys();return i<all.length?all[i]:null}};
+try{Object.defineProperty(window,name,{configurable:true,value:new Proxy(api,{
+get:function(t,k){return k==='length'?m.size:k in t?t[k]:typeof k==='string'&&m.has(k)?m.get(k):undefined},
+set:function(t,k,v){m.set(String(k),String(v));return true},deleteProperty:function(t,k){m.delete(String(k));return true},
+has:function(t,k){return k in t||m.has(k)},ownKeys:keys,
+getOwnPropertyDescriptor:function(t,k){return m.has(k)?{value:m.get(k),writable:true,enumerable:true,configurable:true}:undefined}})})}catch(_){}});
+// A page inside the page tells of its presses and of Tab, and nothing else.
 if(parent!==top)return;
-var up=parent,proof='${proof}',own=location.host,post=function(m){up.postMessage(m,'*')};
-// irori's own scrollbars, in a layer: whatever the page says of its scrollbars wins. Behind the
-// frame's own is nothing of the page, so its track takes the page's colour.
+// irori's own scrollbars, in a layer: what the page says of its scrollbars outside a layer of
+// its own wins. Behind the frame's own is nothing of the page, so its track takes the page's colour.
 var bars=new CSSStyleSheet;bars.replaceSync('@layer{::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}body::-webkit-scrollbar-track{background-color:inherit}::-webkit-scrollbar-thumb{border:3px solid transparent;border-radius:8px;background:rgb(128 128 128/.75) padding-box}}');
 document.adoptedStyleSheets=[bars];
 addEventListener('click',function(e){
-var l=e.target instanceof Element&&e.target.closest('a[href],area[href]');if(!l||!e.isTrusted||e.defaultPrevented)return;
-var h=l.getAttribute('href')||'';if(h.charAt(0)==='#')return;
+if(ago(e)===undefined||prevented(e))return;
+var l;try{l=closest(target(e),'a[href],area[href]')}catch(_){return}if(!l)return;
+var h=attribute(l,'href')||'';if(h.charAt(0)==='#')return;
 var u;try{u=new URL(h,document.baseURI)}catch(_){return}
 var mine=u.protocol==='irori-preview:';
 var library=mine&&u.host.slice(-own.length-1)==='.'+own;
@@ -229,8 +271,7 @@ if(library)h='https://'+u.host.slice(0,-own.length-1)+u.pathname+u.search+u.hash
 if(library||u.protocol==='http:'||u.protocol==='https:'){e.preventDefault();post({irori:'preview-link',href:h,proof:proof});return}
 if(mine&&u.host===own&&u.pathname!==location.pathname){e.preventDefault();post({irori:'preview-open',path:u.pathname,proof:proof})}
 });
-addEventListener('pointerdown',function(e){if(e.isTrusted)post({irori:'preview-press',proof:proof})},true);
-addEventListener('keydown',function(e){if(e.key==='Escape'&&e.isTrusted&&!e.isComposing&&!e.defaultPrevented)post({irori:'preview-key',key:'Escape'})});
+addEventListener('keydown',function(e){if(ago(e)!==undefined&&key(e)==='Escape'&&!composing(e)&&!prevented(e))post({irori:'preview-key',key:'Escape'})});
 var sent,timer,quirks=document.compatMode==='BackCompat';
 // Without a doctype the root and body fill the frame whatever they hold: what the body holds is measured.
 var size=function(){
@@ -252,14 +293,17 @@ addEventListener('DOMContentLoaded',function(){post({irori:'preview-title',title
 addEventListener('load',function(){var b=document.body;if(!b)return;
 var none='rgba(0, 0, 0, 0)',root=getComputedStyle(document.documentElement).backgroundColor;
 if(root!==none&&getComputedStyle(b).backgroundColor===none)bars.insertRule('@layer{body::-webkit-scrollbar-track{background-color:'+root+'}}',1);
-var drawn=function(){return [].some.call(b.childNodes,function(n){return n.nodeType===3?!!n.data.trim():n.nodeType===1&&!/^(script|style|link|meta|template|noscript)$/i.test(n.nodeName)})||getComputedStyle(b,'::before').content!=='none'||getComputedStyle(b,'::after').content!=='none'||getComputedStyle(b).backgroundImage!=='none'};
+// Something that takes room: an element a script is still to fill takes none.
+var all=document.createRange(),drawn=function(){all.selectNodeContents(b);var r=all.getBoundingClientRect();return r.width>0&&r.height>0||getComputedStyle(b,'::before').content!=='none'||getComputedStyle(b,'::after').content!=='none'||getComputedStyle(b).backgroundImage!=='none'};
 if(drawn())return;post({irori:'preview-empty',empty:true});
-var watch=new MutationObserver(function(){if(drawn()){watch.disconnect();post({irori:'preview-empty',empty:false})}});
-watch.observe(b,{childList:true,subtree:true,characterData:true})});
+var soon=0,watch=new MutationObserver(function(){if(!soon)soon=setTimeout(function(){soon=0;if(drawn()){watch.disconnect();post({irori:'preview-empty',empty:false})}},200)});
+watch.observe(b,{childList:true,subtree:true,characterData:true,attributes:true})});
 addEventListener('scroll',function(){post({irori:'preview-scrolled',x:scrollX,y:scrollY})},{passive:true});
 var moved=false;['wheel','pointerdown','keydown'].forEach(function(t){addEventListener(t,function(){moved=true},{passive:true})});
 addEventListener('message',function(e){var d=e.data;if(e.source!==up||!d)return;
-if(d.irori==='preview-ping')return post({irori:'preview-pong'});if(d.irori!=='preview-scroll')return;
+if(d.irori==='preview-ping')return post({irori:'preview-pong',id:d.id});
+if(d.irori==='preview-field'){try{if(field)into(field,{preventScroll:true});if(typeof d.text==='string'&&d.text)write(document,'insertText',false,d.text)}catch(_){}return}
+if(d.irori!=='preview-scroll')return;
 var tries=0;(function go(){if(moved)return;scrollTo({left:d.x,top:d.y,behavior:'instant'});if(Math.abs(scrollY-d.y)>1&&tries++<20)setTimeout(go,100)})()});
 })()</script>`;
 
@@ -285,7 +329,12 @@ function doctypeEnd(html: string) {
       doctype.lastIndex = at;
       return doctype.exec(html) ? doctype.lastIndex : 0;
     }
-    if (/[->]/.test(html[at + 4] ?? '')) return 0;
+    // `<!-->` and `<!--->` are whole comments to HTML.
+    const short = /^-?>/.exec(html.slice(at + 4, at + 6));
+    if (short) {
+      at += 4 + short[0].length;
+      continue;
+    }
     end.lastIndex = at + 4;
     if (end.exec(html)?.[0] !== '-->') return 0;
     at = end.lastIndex;
@@ -386,6 +435,9 @@ const kindOf = (file: string) =>
 export class HtmlPreviews {
   private bySlot = new Map<string, Preview>();
   private byToken = new Map<string, Preview>();
+  /** One for every page: six cards take no more of irori than one. */
+  private turns = new Turns();
+  private asking = { since: 0, pages: new Set<Preview>() };
   constructor(
     private libraries: LibraryStore,
     /** Ends the page drawn under a token. */
@@ -430,9 +482,8 @@ export class HtmlPreviews {
         libraries: new PageLibraries(this.libraries),
         files: new Map(),
         loaded: new Map(),
-        turns: new Turns(),
         made: new Map(),
-        asked: { since: 0, count: 0 },
+        asked: 0,
         ended: false,
       };
       this.bySlot.set(key, preview);
@@ -442,8 +493,12 @@ export class HtmlPreviews {
         const { revision } = preview;
         if ((await this.unchanged(preview, read)) || preview.revision !== revision)
           return drawn(preview);
+      } else {
+        // Other words may be right where those were not. A file a script chose brings no
+        // new request by changing.
+        void preview.libraries.retry();
+        preview.ended = false;
       }
-      void preview.libraries.retry();
     }
     Object.assign(preview, { path: file, text, revision: preview.revision + 1 });
     preview.scanned = undefined;
@@ -521,13 +576,11 @@ export class HtmlPreviews {
     const seen = new Set([page]);
     const scripts: string[] = [];
     const addresses: string[] = [];
-    const characters = new Characters();
     let total = 0;
     for (let index = 0; index < queue.length; index++) {
       const [at, source] = queue[index];
       const kind = kindOf(at)!;
       preview.files.set(at, source);
-      characters.add(source);
       addresses.push(...rewritten(source, preview.token, kind === 'html').addresses);
       if (kind !== 'style') scripts.push(source);
       for (const value of localReferences(source, kind)) {
@@ -549,7 +602,7 @@ export class HtmlPreviews {
         queue.push([next, new TextDecoder().decode(bytes)]);
       }
     }
-    preview.libraries.add([...addresses, ...mappedImports(text, scripts)], characters);
+    preview.libraries.add([...addresses, ...mappedImports(text, scripts)]);
   }
 
   /** `navigation`: a frame is loading the address, rather than a page's script reading it. */
@@ -566,21 +619,37 @@ export class HtmlPreviews {
     const file = previewPath(url.pathname);
     if (!preview || preview.ended || (!library && !file))
       return new Response('Not found', { status: 404 });
-    const now = Date.now();
-    if (now - preview.asked.since > 1000) preview.asked = { since: now, count: 0 };
-    if (++preview.asked.count > askedLimit) {
-      preview.ended = true;
-      this.end(preview.token);
-      return new Response('Not found', { status: 404 });
-    }
+    if (!this.count(preview)) return new Response('Not found', { status: 404 });
     // What comes from the network keeps no turn while it is on its way.
     const found = library && (await preview.libraries.serve(library.address));
-    const answer = await preview.turns.run(async () =>
+    const answer = await this.turns.run(async () =>
       library
         ? this.library(preview, library.address, found)
         : this.answer(preview, file!, read, navigation),
     );
     return answer ?? new Response('Too many requests', { status: 503 });
+  }
+
+  /** Counts a request; past what all pages may ask in a second, the one that asked most ends. */
+  private count(preview: Preview) {
+    const now = Date.now();
+    const { asking } = this;
+    if (now - asking.since > 1000) {
+      for (const page of asking.pages) page.asked = 0;
+      asking.since = now;
+      asking.pages.clear();
+    }
+    asking.pages.add(preview);
+    preview.asked++;
+    let total = 0;
+    for (const page of asking.pages) total += page.asked;
+    if (total <= askedLimit) return true;
+    const most = [...asking.pages].sort((a, b) => b.asked - a.asked)[0];
+    most.asked = 0;
+    asking.pages.delete(most);
+    most.ended = true;
+    this.end(most.token);
+    return most !== preview;
   }
 
   private library(preview: Preview, address: string, found: Library | undefined) {
@@ -600,7 +669,7 @@ export class HtmlPreviews {
     const bytes = this.made(preview, address, found.bytes, () =>
       rewrittenBytes(found.bytes, found.type, preview.token),
     );
-    return new Response(preview.turns.body(bytes), {
+    return new Response(this.turns.body(bytes), {
       headers: { ...headers, 'Content-Type': found.type },
     });
   }
@@ -618,9 +687,16 @@ export class HtmlPreviews {
       const loaded = file === preview.path ? undefined : await this.load(preview, file, read);
       if (file !== preview.path && !loaded) return missing();
       const answered = (bytes: Uint8Array<ArrayBuffer>, more = headers) =>
-        new Response(preview.turns.body(bytes), { headers: { ...more, 'Content-Type': type } });
+        new Response(this.turns.body(bytes), { headers: { ...more, 'Content-Type': type } });
       const own = loaded as Uint8Array<ArrayBuffer>;
-      if (kind !== 'html' && kind !== 'script' && kind !== 'style') return answered(own);
+      // So long a script, style sheet or page read as a file goes as written: none of it was
+      // read for libraries, and reading it at each request would hold everything else up.
+      const whole = kind !== 'html' || !navigation;
+      if (
+        (kind !== 'html' && kind !== 'script' && kind !== 'style') ||
+        (whole && loaded && loaded.length > scannedLength)
+      )
+        return answered(own);
       const of = loaded ? digest(loaded) : preview.revision;
       if (kind !== 'html')
         return answered(

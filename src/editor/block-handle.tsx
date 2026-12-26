@@ -2,7 +2,8 @@ import { createRoot } from 'react-dom/client';
 import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu';
 import type { Ctx } from '@milkdown/kit/ctx';
 import { BlockProvider, block, blockConfig } from '@milkdown/kit/plugin/block';
-import { Plugin, PluginKey, Selection } from '@milkdown/kit/prose/state';
+import { closeHistory } from '@milkdown/kit/prose/history';
+import { Plugin, PluginKey, Selection, type EditorState } from '@milkdown/kit/prose/state';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { $prose } from '@milkdown/kit/utils';
 import { Icon } from '../app/Icon';
@@ -21,6 +22,7 @@ import {
 } from './block-commands';
 import { openMenu } from './block-popup';
 import { flushSelection } from './flush-selection';
+import { holdBlock } from './held-range';
 import { turnKinds } from './slash-menu';
 
 /*
@@ -39,15 +41,17 @@ export function openBlockMenu(view: EditorView, pos: number, anchor: DOMRect, ke
   const node = view.state.doc.nodeAt(pos);
   if (!node || !view.editable) return;
   const kind = kindOf(node);
-  const turn = (to: TurnKind) => () => {
+  const held = holdBlock(view, pos);
+  const turnTo = (to: TurnKind) => (pos: number) => {
     const { state } = view;
     const tr = state.tr;
+    const { nodeSize } = state.doc.nodeAt(pos)!;
     // The cursor follows the block it was in, and else goes into the one turned.
-    if (state.selection.head <= pos || state.selection.head >= pos + node.nodeSize) {
+    if (state.selection.head <= pos || state.selection.head >= pos + nodeSize) {
       const first = Selection.findFrom(state.doc.resolve(pos), 1, true);
       if (first) tr.setSelection(first);
     }
-    view.dispatch(turnInto(tr, pos, to).scrollIntoView());
+    view.dispatch(closeHistory(turnInto(tr, pos, to)).scrollIntoView());
     view.focus();
   };
   const items: DropdownMenuOption[] = [
@@ -63,7 +67,7 @@ export function openBlockMenu(view: EditorView, pos: number, anchor: DOMRect, ke
                 id: key,
                 label: name,
                 icon,
-                onClick: turn(key),
+                onClick: () => held.act(turnTo(key)),
               })),
           },
           { type: 'divider' as const },
@@ -74,7 +78,7 @@ export function openBlockMenu(view: EditorView, pos: number, anchor: DOMRect, ke
       label: t('複製', 'Duplicate'),
       icon: <Icon name="copy" size={16} />,
       endContent: keys('Ctrl+D', '⌘D'),
-      onClick: () => duplicateBlock(view, pos),
+      onClick: () => held.act((pos) => duplicateBlock(view, pos)),
     },
     {
       id: 'up',
@@ -82,7 +86,7 @@ export function openBlockMenu(view: EditorView, pos: number, anchor: DOMRect, ke
       icon: <Icon name="up" size={16} />,
       endContent: keys('Alt+↑', '⌥↑'),
       isDisabled: !movable(view, pos, -1),
-      onClick: () => moveBlock(view, pos, -1),
+      onClick: () => held.act((pos) => moveBlock(view, pos, -1)),
     },
     {
       id: 'down',
@@ -90,7 +94,7 @@ export function openBlockMenu(view: EditorView, pos: number, anchor: DOMRect, ke
       icon: <Icon name="down" size={16} />,
       endContent: keys('Alt+↓', '⌥↓'),
       isDisabled: !movable(view, pos, 1),
-      onClick: () => moveBlock(view, pos, 1),
+      onClick: () => held.act((pos) => moveBlock(view, pos, 1)),
     },
     { type: 'divider' },
     {
@@ -98,10 +102,11 @@ export function openBlockMenu(view: EditorView, pos: number, anchor: DOMRect, ke
       label: t('削除', 'Delete'),
       icon: <Icon name="trash" size={16} />,
       variant: 'destructive',
-      onClick: () => deleteBlock(view, pos),
+      onClick: () => held.act((pos) => deleteBlock(view, pos)),
     },
   ];
-  openMenu(view, anchor, t('ブロックのメニュー', 'Block menu'), items, keyboard);
+  const label = t('ブロックのメニュー', 'Block menu');
+  openMenu(view, anchor, label, items, keyboard, held.release, held.rect);
 }
 
 /**
@@ -236,7 +241,12 @@ function handle(ctx: Ctx, open: (view: EditorView) => void) {
     );
     provider.update();
     return {
-      update: () => provider.update(),
+      update: (_view: EditorView, before: EditorState) => {
+        provider.update();
+        // Its block may stand elsewhere now, and would be missed by a press: it comes back
+        // with the pointer.
+        if (view.state.doc !== before.doc) provider.hide();
+      },
       destroy: () => {
         provider.destroy();
         content.remove();

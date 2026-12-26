@@ -30,7 +30,7 @@ export function foldable(node: Node, pos: number): { closed: boolean; from: numb
 
 /** Blocks folded or opened on the page, by where they stand. */
 type State = { chosen: Map<number, boolean>; decorations: DecorationSet };
-type Meta = { pos: number; folded: boolean };
+type Meta = { pos: number; folded: boolean } | { chosen: State['chosen'] };
 const key = new PluginKey<State>('irori-folding');
 
 /** Whether a transaction folds or opens a block. */
@@ -91,6 +91,43 @@ export function unfoldAt(view: EditorView, at: number) {
     view.dispatch(view.state.tr.setMeta(key, { pos, folded: false } satisfies Meta));
 }
 
+/** What was folded or opened on a page, by each block's first line and which of its kind it is. */
+export type Folds = Map<string, boolean>;
+
+/** Every block that folds, by a name that holds while the note changes around it. */
+function named(doc: Node) {
+  const found = new Map<string, number>();
+  const seen = new Map<string, number>();
+  doc.descendants((node, pos) => {
+    if (node.isTextblock) return false;
+    if (!foldable(node, pos)) return true;
+    const line = `${node.type.name} ${node.child(0).textContent}`;
+    const count = seen.get(line) ?? 0;
+    seen.set(line, count + 1);
+    found.set(`${count} ${line}`, pos);
+    return true;
+  });
+  return found;
+}
+
+/** What to open the note with again in this session (positions.ts). */
+export function foldsOf(state: EditorState): Folds {
+  const { chosen } = key.getState(state)!;
+  return new Map(
+    [...named(state.doc)].flatMap(([name, pos]) =>
+      chosen.has(pos) ? [[name, chosen.get(pos)!] as const] : [],
+    ),
+  );
+}
+export function foldAgain(view: EditorView, folds: Folds) {
+  const chosen = new Map(
+    [...named(view.state.doc)].flatMap(([name, pos]) =>
+      folds.has(name) ? [[pos, folds.get(name)!] as const] : [],
+    ),
+  );
+  if (chosen.size) view.dispatch(view.state.tr.setMeta(key, { chosen } satisfies Meta));
+}
+
 export const folding = $prose(
   () =>
     new Plugin<State>({
@@ -108,7 +145,8 @@ export const folding = $prose(
                 return mapped.deletedAfter ? [] : [[mapped.pos, folded] as const];
               }),
             );
-          if (meta) chosen = new Map(chosen).set(meta.pos, meta.folded);
+          if (meta)
+            chosen = 'chosen' in meta ? meta.chosen : new Map(chosen).set(meta.pos, meta.folded);
           return { chosen, decorations: decorate(tr.doc, chosen) };
         },
       },

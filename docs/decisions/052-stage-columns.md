@@ -1,6 +1,7 @@
 # 052 — The stage opens files in columns with tabs
 
-Date: 2026-10-21. Status: owner request; implemented for 0.2.46.
+Date: 2026-10-21. Status: owner request; implemented for 0.2.46. Decision 1 is
+revised by [ADR 104](104-a-page-has-an-icon.md).
 Brings to the stage what [ADR 021](021-optional-hibachi-agent-and-agent-dock.md)
 and [ADR 034](034-irori-mode-threads.md) gave the agents: columns side by side,
 each with its own tabs.

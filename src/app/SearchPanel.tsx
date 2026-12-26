@@ -40,6 +40,31 @@ const found = (result?: KnowledgeSearch): SearchFile[] => result?.files ?? [];
 const opensAt = (file: SearchFile): SearchHit =>
   file.hit ?? { path: file.path, line: 0, preview: '' };
 
+/** Every row shown, in display order: what the keyboard chooses among. */
+const rowsOf = (results: (KnowledgeSearch | undefined)[]) =>
+  results.flatMap((result) =>
+    found(result).map((file) => ({
+      hitScopeId: result!.scopeId,
+      hit: opensAt(file),
+      query: result!.query,
+    })),
+  );
+
+/**
+ * The last search of this window, there again when the panel is opened: opening one
+ * result does not cost the others. It goes with the vaults it was made in.
+ */
+interface Kept {
+  vaults: string;
+  scopeId: string;
+  query: string;
+  result?: KnowledgeSearch;
+  allResults: BrainSearch[];
+  chosen: number;
+}
+let kept: Kept | undefined;
+const vaultsOf = (spaces: Space[]) => spaces.map((space) => space.scopeId).join('\n');
+
 export function SearchPanel({
   spaces,
   initialScopeId,
@@ -53,22 +78,25 @@ export function SearchPanel({
   onOpen: (scopeId: string, hit: SearchHit, query: string, tab: TabUse) => Promise<void>;
   onClose: () => void;
 }) {
+  const [last] = useState(() => (kept?.vaults === vaultsOf(spaces) ? kept : undefined));
+  // A search of one vault opens on the vault on show, as the first one does.
   const [scopeId, setScopeId] = useState(
-    initialScopeId === ALL_BRAINS
+    initialScopeId === ALL_BRAINS || last?.scopeId === ALL_BRAINS
       ? ALL_BRAINS
       : (spaces.find((space) => space.scopeId === initialScopeId)?.scopeId ??
           spaces[0]?.scopeId ??
           ''),
   );
-  const [query, setQuery] = useState('');
-  const [result, setResult] = useState<KnowledgeSearch>();
-  const [allResults, setAllResults] = useState<BrainSearch[]>([]);
+  const [again] = useState(last?.scopeId === scopeId ? last : undefined);
+  const [query, setQuery] = useState(last?.query ?? '');
+  const [result, setResult] = useState(again?.result);
+  const [allResults, setAllResults] = useState(again?.allResults ?? []);
   const [searching, setSearching] = useState(false);
   const [opening, setOpening] = useState(false);
   const [changed, setChanged] = useState(false);
   const [error, setError] = useState('');
   // The result the keyboard has chosen; Enter opens it.
-  const [chosen, setChosen] = useState(0);
+  const [chosen, setChosen] = useState(again?.chosen ?? 0);
   const request = useRef(0);
   const queryInput = useRef<HTMLInputElement>(null);
   const allBrains = scopeId === ALL_BRAINS;
@@ -81,7 +109,14 @@ export function SearchPanel({
   useEffect(() => {
     // Dialog's child effect opens the native modal before this parent effect.
     queryInput.current?.focus();
+    // The words kept are read at a glance, and typing puts others in their place.
+    queryInput.current?.select();
+    // What is shown again may have changed on disk since.
+    if (again?.result || again?.allResults.length) void search(true);
   }, []);
+  useEffect(() => {
+    kept = { vaults: vaultsOf(spacesRef.current), scopeId, query, result, allResults, chosen };
+  }, [scopeId, query, result, allResults, chosen]);
   useEffect(
     () => () => {
       request.current++;
@@ -112,15 +147,29 @@ export function SearchPanel({
     setChanged(false);
   }
 
-  async function search() {
+  /** The file that was chosen stays so where new results have it, else the first is. */
+  function keepChoice(results: (KnowledgeSearch | undefined)[]) {
+    setChosen((value) => {
+      const was = flat[value];
+      const at = rowsOf(results).findIndex(
+        (row) => row.hitScopeId === was?.hitScopeId && row.hit.path === was.hit.path,
+      );
+      return Math.max(0, at);
+    });
+  }
+
+  /** `quiet` leaves what is shown until the new results are there. */
+  async function search(quiet = false) {
     if (!member || !query.trim() || searching || opening) return;
-    queryInput.current?.focus();
     const id = ++request.current;
-    setSearching(true);
-    setResult(undefined);
-    setAllResults([]);
-    setError('');
-    setChanged(false);
+    if (!quiet) {
+      queryInput.current?.focus();
+      setSearching(true);
+      setResult(undefined);
+      setAllResults([]);
+      setError('');
+      setChanged(false);
+    }
     try {
       const saved = await beforeSearch();
       if (request.current !== id) return;
@@ -136,15 +185,21 @@ export function SearchPanel({
             ),
           ),
         );
-        if (request.current === id) setAllResults(settled);
+        if (request.current === id) {
+          setAllResults(settled);
+          if (quiet) keepChoice(settled.map((entry) => entry.result));
+        }
       } else {
         const value = await host.search(scopeId, query);
-        if (request.current === id) setResult(value);
+        if (request.current === id) {
+          setResult(value);
+          if (quiet) keepChoice([value]);
+        }
       }
     } catch (error) {
-      if (request.current === id) setError(errorText(error));
+      if (request.current === id && !quiet) setError(errorText(error));
     } finally {
-      if (request.current === id) setSearching(false);
+      if (request.current === id && !quiet) setSearching(false);
     }
   }
 
@@ -202,19 +257,7 @@ export function SearchPanel({
     cursor += found(entry.result).length;
     return base;
   });
-  const flat: { hitScopeId: string; hit: SearchHit; query: string }[] = allBrains
-    ? allResults.flatMap((entry) =>
-        found(entry.result).map((file) => ({
-          hitScopeId: entry.space.scopeId,
-          hit: opensAt(file),
-          query: entry.result!.query,
-        })),
-      )
-    : found(result).map((file) => ({
-        hitScopeId: result!.scopeId,
-        hit: opensAt(file),
-        query: result!.query,
-      }));
+  const flat = rowsOf(allBrains ? allResults.map((entry) => entry.result) : [result]);
   const totalFound = flat.length;
   const listId = useId();
   const activeId = flat[chosen] ? `${listId}-${chosen}` : undefined;

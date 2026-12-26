@@ -99,19 +99,49 @@ export function plainLine(line: string) {
  */
 export const foldedText = (text: string) => text.normalize('NFKC');
 
-const literal = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu');
+const unspacedScript = '[\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}ー]';
+const cjk = new RegExp(`^${unspacedScript}$`, 'u');
+const innerSpace = new RegExp(`(?<=${unspacedScript}) +(?=${unspacedScript})`, 'gu');
+/** The longest word looked for with a space inside: names and compounds, not sentences. */
+const spacedLimit = 12;
+
+/**
+ * A word as a text may space it: 山田花子 also stands as 山田 花子. One space, between
+ * two characters of Japanese or Chinese, which are written without any.
+ */
+export function spacedForms(word: string): string[] {
+  const chars = Array.from(word);
+  if (chars.length > spacedLimit) return [];
+  return chars.flatMap((char, at) =>
+    at && cjk.test(chars[at - 1]) && cjk.test(char)
+      ? [`${chars.slice(0, at).join('')} ${chars.slice(at).join('')}`]
+      : [],
+  );
+}
+
+/** A name without the spaces between such characters, for comparing two of them. */
+export const unspaced = (text: string) => text.replace(innerSpace, '');
+
+/** Finds a word as it is written, whatever its case, regex punctuation as itself. */
+export function wordPattern(word: string, spaced = false) {
+  const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const forms = spaced ? spacedForms(word) : [];
+  return new RegExp([word, ...forms].map(escaped).join('|'), 'iu');
+}
 const ascii = /^[\x00-\x7f]*$/;
 let graphemes: Intl.Segmenter | undefined;
 
 /**
- * Finds `query` in a line as the body search does: literally, ignoring case, and
- * with both folded. Says where the match stands in the line as written and what
- * it reads there; `folded` when the query as typed does not read so.
+ * Finds `query` in a line as the body search does: literally, ignoring case, with
+ * both folded, and with a space in it (`spacedForms`). Says where the match stands in
+ * the line as written and what it reads there; `folded` when the query as typed does
+ * not read so.
  */
 export function textFinder(query: string) {
-  const exact = literal(query);
+  const exact = wordPattern(query);
   const folded = foldedText(query);
-  const pattern = folded === query ? exact : literal(folded);
+  const pattern =
+    folded === query && !spacedForms(folded).length ? exact : wordPattern(folded, true);
   return (line: string): { index: number; text: string; folded: boolean } | undefined => {
     const direct = exact.exec(line);
     if (direct) return { index: direct.index, text: direct[0], folded: false };

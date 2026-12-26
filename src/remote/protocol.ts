@@ -76,6 +76,8 @@ export const forwardedAgent = [
   'sendQueuedNow',
   'rewindConversation',
   'forkConversation',
+  'runFiles',
+  'putRunFiles',
   'start',
   'cancel',
 ] as const satisfies readonly (keyof HostHandlers)[];
