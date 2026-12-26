@@ -290,7 +290,7 @@ test('calls are sealed, bound to their device and answered once', async (t) => {
   assert.equal(hello.desktop.name, 'Desk fixture');
   assert.deepEqual(
     hello.vaults.map((vault) => vault.name),
-    ['Fixture vault'],
+    ['Fixture vault', 'Far vault'],
   );
   assert.deepEqual(
     hello.agents.map((agent) => [agent.id, agent.available]),
@@ -342,10 +342,10 @@ test('calls are sealed, bound to their device and answered once', async (t) => {
     now: () => lab.clock.get() - 6 * 60_000,
   });
   await assert.rejects(skewed.call('hello', {}), code('CLOCK'));
-  // A vault not on this device is out of reach.
-  await assert.rejects(client.call('conversations', { scopeId: lab.sshVault }), {
+  // A vault that is not listed is out of reach.
+  await assert.rejects(client.call('conversations', { scopeId: randomUUID() }), {
     code: 'NOT_FOUND',
-    message: 'That vault is not on this computer.',
+    message: 'That vault is not on irori’s list.',
   });
   // A token the room does not let in gets no further than the relay.
   const stranger = new RemoteClient(
@@ -611,8 +611,8 @@ test('requests are answered only while they wait, and events reach paired stream
     target: 'rm -rf data\nNetwork: example.invalid',
   };
   lab.service.onAgentEvent(permission);
-  // Another vault's run (an SSH host's, or the irori agent's) is not sent.
-  lab.service.onAgentEvent({ ...permission, scopeId: lab.sshVault, requestId: randomUUID() });
+  // A run of a vault that is not listed is not sent.
+  lab.service.onAgentEvent({ ...permission, scopeId: randomUUID(), requestId: randomUUID() });
   await until(() => received.some((event) => event.type === 'agent'), 'the agent event');
   const agentEvents = received.filter((event) => event.type === 'agent');
   assert.equal(agentEvents.length, 1);
@@ -693,12 +693,12 @@ test('a paired phone sees the images a conversation’s replies show, and no oth
   // Read again when asked again: nothing of it is kept.
   await see('figures/loss.png');
   // The person's own words, a file no reply names, one that cannot be sent, and one whose
-  // writer's vault is not on this computer.
+  // writer's vault is not listed.
   for (const src of ['private.png', 'secret.png', 'my figure.png', 'far.png'])
     await assert.rejects(see(src), code('NOT_FOUND'));
   assert.deepEqual(asked, ['figures/loss.png', 'figures/loss.png', 'my figure.png']);
   await assert.rejects(
-    client.call('image', { ...at, scopeId: setup.sshVault, src: 'figures/loss.png' }),
+    client.call('image', { ...at, scopeId: randomUUID(), src: 'figures/loss.png' }),
     code('NOT_FOUND'),
   );
 });
@@ -819,8 +819,12 @@ test('hello reports workspaces and irori agent, and workspace irori agent calls 
 
   const hello = await client.call('hello', {});
   assert.deepEqual(hello.workspaces, [
-    { id: lab.workspace, name: 'Lab', scopeIds: [lab.vault], iroriAgentReady: true },
+    { id: lab.workspace, name: 'Lab', scopeIds: [lab.vault, lab.sshVault], iroriAgentReady: true },
   ]);
+  assert.deepEqual(
+    hello.vaults.map((vault) => vault.host),
+    [undefined, 'box'],
+  );
   assert.deepEqual(hello.iroriAgent, { scopeId: lab.iroriAgent, ready: true });
 
   // The list needs a workspace, and one that exists.
@@ -924,32 +928,22 @@ test('hello reports workspaces and irori agent, and workspace irori agent calls 
   await client.call('respond', { requestId, allow: true });
   assert.equal(lab.calls.respond.length, 1);
 
-  // What a vault on an SSH host asks reaches the phone through the irori agent's run; what
-  // one on this computer asks is told by its own run, not twice.
-  const farRequest = randomUUID();
-  for (const [scopeId, id] of [
-    [lab.sshVault, farRequest],
-    [lab.vault, randomUUID()],
-  ])
-    lab.service.onAgentEvent(
-      {
-        runId,
-        scopeId: lab.iroriAgent,
-        conversationId: lab.iroriConversationId,
-        agent: 'codex',
-        type: 'question',
-        text: 'Which draft?',
-        requestId: id,
-        delegate: { scopeId, task: 'task', state: 'working' },
-      },
-      lab.workspace,
-    );
-  const asked = (await client.call('hello', {})).activity.requests;
-  assert.deepEqual(
-    asked.filter((item) => item.text === 'Which draft?').map((item) => item.requestId),
-    [farRequest],
+  // What a handed vault's agent asks is told by its own run, and not again by the irori agent's.
+  lab.service.onAgentEvent(
+    {
+      runId,
+      scopeId: lab.iroriAgent,
+      conversationId: lab.iroriConversationId,
+      agent: 'codex',
+      type: 'question',
+      text: 'Which draft?',
+      requestId: randomUUID(),
+      delegate: { scopeId: lab.sshVault, task: 'task', state: 'working' },
+    },
+    lab.workspace,
   );
-  await client.call('respond', { requestId: farRequest, allow: true });
+  const waiting = (await client.call('hello', {})).activity.requests;
+  assert.ok(waiting.every((item) => item.text !== 'Which draft?'));
 
   lab.service.onAgentEvent(
     {
@@ -991,5 +985,67 @@ test('hello reports workspaces and irori agent, and workspace irori agent calls 
 
   abort.abort();
   await stream;
+  client.close();
+});
+
+test('a vault on an SSH host is worked with like the others while its host can be reached', async (t) => {
+  const lab = await fixture(t);
+  await lab.enable();
+  const client = await lab.paired();
+  assert.deepEqual(await client.call('conversations', { scopeId: lab.sshVault }), { rows: [] });
+  // Which CLIs the host has is the host's to say: this computer has no Claude Code.
+  const started = await client.call('send', {
+    scopeId: lab.sshVault,
+    agent: 'claude',
+    prompt: 'Work there',
+  });
+  assert.equal(started.queued, false);
+  assert.equal(lab.calls.start.at(-1)?.scopeId, lab.sshVault);
+  assert.equal(lab.calls.start.at(-1)?.access, 'default');
+  const requestId = randomUUID();
+  lab.service.onAgentEvent({
+    runId: randomUUID(),
+    scopeId: lab.sshVault,
+    conversationId: started.conversationId,
+    agent: 'claude',
+    type: 'permission',
+    text: 'Write a file?',
+    requestId,
+  });
+  // A host that cannot be reached says so, and nothing is started or answered.
+  lab.state.hostDown = true;
+  const away = { code: 'UNAVAILABLE', message: 'The host is away.' };
+  await assert.rejects(client.call('conversations', { scopeId: lab.sshVault }), away);
+  await assert.rejects(
+    client.call('send', { scopeId: lab.sshVault, agent: 'claude', prompt: 'Again' }),
+    away,
+  );
+  await assert.rejects(client.call('respond', { requestId, allow: true }), away);
+  assert.equal(lab.calls.start.length, 1);
+  assert.equal(lab.calls.respond.length, 0);
+  lab.state.hostDown = false;
+  await client.call('respond', { requestId, allow: true });
+  assert.equal(lab.calls.respond.length, 1);
+  // One asked before irori started here is known from the conversation, and answered from there.
+  const earlier = randomUUID();
+  await assert.rejects(client.call('respond', { requestId: earlier, allow: true }));
+  lab.state.running = true;
+  lab.state.requests = [
+    {
+      runId: randomUUID(),
+      scopeId: lab.sshVault,
+      conversationId: lab.conversationId,
+      agent: 'claude',
+      type: 'permission',
+      text: 'Write another?',
+      requestId: earlier,
+    },
+  ];
+  await client.call('conversation', {
+    scopeId: lab.vault,
+    conversationId: lab.conversationId,
+  });
+  await client.call('respond', { requestId: earlier, allow: true });
+  assert.equal(lab.calls.respond.length, 2);
   client.close();
 });

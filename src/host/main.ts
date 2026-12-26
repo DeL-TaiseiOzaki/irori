@@ -131,6 +131,7 @@ import { ExternalAccessService } from './external-access';
 import { externalAgentHost } from './external-agent-jobs';
 import { externalVaultFiles } from './external-vault-files';
 import { RemoteControlService, remoteControlEndpoints } from './remote-control';
+import { remoteControlAgents } from './remote-control-agents';
 import { vaultModelFor } from '../domain/agent-effort';
 import { removeSpace } from './remove-space';
 import { spaceFolder } from './schema-folder';
@@ -357,6 +358,7 @@ app
       .catch((error) => console.warn('ssh questions cannot be asked here', String(error)));
     /** The window that shows each question of `ssh`: the one in front when it is first read. */
     const askedIn = new Map<string, BrowserWindow>();
+    let remoteControl: RemoteControlService | undefined;
     const remote = new RemoteHosts({
       dataDir: files.dataDir,
       launcher: sshLauncher,
@@ -368,7 +370,11 @@ app
       }),
       language: currentLanguage,
       localScopes: () => files.list().map((space) => space.scopeId),
-      emit: (event) => emit(event),
+      emit: (event) => {
+        // A phone follows a vault agent on a host as the windows do (ADR 110).
+        if (event.type === 'agent') remoteControl?.onAgentEvent(event.event);
+        emit(event);
+      },
       ask: async (host, question, params) => {
         const where = t(`SSH ホスト「${host.name}」`, `SSH host "${host.name}"`);
         if (question === 'approveConfig')
@@ -463,7 +469,6 @@ app
     const schemaSettings = new SchemaSettingsService(files, search, schemaFolder);
     let externalAccess: ExternalAccessService | undefined;
     let externalAccessFailure: unknown;
-    let remoteControl: RemoteControlService | undefined;
     const agents = new AgentService(
       files,
       (event, workspaceId) => {
@@ -893,12 +898,11 @@ app
       return externalAccess!;
     }
     // Remote control from the person's phone (ADR 092, ADR 096): off until turned on
-    // in the settings, then connected out to irori's relay. It reaches this device's
-    // vaults through the same AgentService and start guard as the window, never
+    // in the settings, then connected out to irori's relay. It reaches the
+    // listed vaults' agents, here or on their SSH hosts, as the window does, never
     // files, Schema, settings or access choices. Development and the UI smoke point
     // it at a relay and page on this computer with IRORI_REMOTE_RELAY and IRORI_REMOTE_PAGE.
-    const localVault = (scopeId: string) =>
-      files.list().some((space) => space.scopeId === scopeId && !space.host);
+    const listed = () => [...files.list(), ...remote.list()];
     remoteControl = new RemoteControlService(
       files.dataDir,
       {
@@ -906,46 +910,31 @@ app
         agents: () => agents.available(),
         vaults: async () => {
           const profiles = await workspaces.list();
-          return files
-            .list()
-            .filter((space) => !space.host)
-            .map((space) => ({
-              scopeId: space.scopeId,
-              name: space.name,
-              workspaces: profiles
-                .filter((profile) => profile.scopeIds.includes(space.scopeId))
-                .map((profile) => profile.name),
-            }));
+          return listed().map((space) => ({
+            scopeId: space.scopeId,
+            name: space.name,
+            workspaces: profiles
+              .filter((profile) => profile.scopeIds.includes(space.scopeId))
+              .map((profile) => profile.name),
+            ...(space.host && { host: space.host.name }),
+          }));
         },
-        workspaces: async () => {
-          const profiles = await workspaces.list();
-          const localIds = new Set(
-            files
-              .list()
-              .filter((space) => !space.host)
-              .map((space) => space.scopeId),
-          );
-          return Promise.all(
-            profiles.map(async (profile) => {
+        workspaces: async () =>
+          Promise.all(
+            (await workspaces.list()).map(async (profile) => {
               const status = await you.status(profile.id).catch(() => undefined);
               return {
                 id: profile.id,
                 name: profile.name,
                 scopeIds: profile.scopeIds,
-                localScopeIds: profile.scopeIds.filter((scopeId) => localIds.has(scopeId)),
                 iroriAgentReady: status?.state === 'ready',
               };
             }),
-          );
-        },
+          ),
         iroriAgent: async () => (await you.load()).id,
         isIroriAgent: (scopeId) => !!you.rootOf(scopeId),
-        isLocalVault: localVault,
-        conversations: (scopeId, workspaceId) => agents.conversationList(scopeId, workspaceId),
-        conversation: (scopeId, agent, id, workspaceId) =>
-          agents.conversation(scopeId, agent, id, workspaceId),
-        createConversation: (scopeId, agent, workspaceId) =>
-          agents.createConversation(scopeId, agent, workspaceId),
+        isVault: (scopeId) => listed().some((space) => space.scopeId === scopeId),
+        ...remoteControlAgents(agents, remote, canStartAgent),
         modelFor: async (scopeId, agent) => {
           const saved = await settings.read();
           if (you.rootOf(scopeId)) {
@@ -955,28 +944,23 @@ app
           }
           return vaultModelFor(saved.vaultModels, scopeId, agent);
         },
-        start: (input) => {
-          canStartAgent();
-          return agents.startAccepted(input);
-        },
-        queue: (input) => agents.queueMessage(input),
-        startNextQueued: (scopeId, conversationId, workspaceId) =>
-          agents.startNextQueued(scopeId, conversationId, canStartAgent, workspaceId),
-        respond: (requestId, allow, answers) => agents.respond(requestId, allow, answers),
-        cancel: (scopeId, conversationId) => agents.cancel(scopeId, conversationId),
-        // Found as the window finds a path in a reply, among this device's vaults.
+        // Found as the window finds a path in a reply, among the listed vaults.
         image: async (scopeId, src, workspaceId) => {
           const written = writtenPath(src, 'href');
           if (!written || !imageMimeType(written.path)) return undefined;
-          const found = await agentPaths.locate({
-            path: written.path,
-            from: scopeId,
-            ...(workspaceId && { workspaceId }),
-          });
-          if (found.length !== 1 || !localVault(found[0].scopeId)) return undefined;
-          const { path: name } = found[0];
-          const file = await files.resolve(found[0].scopeId, name);
-          return phoneImage(await readViewerBytes(file, name), name, redrawImage);
+          const found = await agentPaths
+            .locate(
+              { path: written.path, from: scopeId, ...(workspaceId && { workspaceId }) },
+              // A host that is not connected is not connected to for a picture.
+              true,
+            )
+            .catch(() => []);
+          if (found.length !== 1) return undefined;
+          const [{ scopeId: where, path: name }] = found;
+          const bytes = remote.has(where)
+            ? await remote.forward<Uint8Array>(where, 'viewerBytes', [where, name])
+            : await readViewerBytes(await files.resolve(where, name), name);
+          return phoneImage(bytes, name, redrawImage);
         },
       },
       {

@@ -73,7 +73,7 @@ import { SerialQueue } from './serial-queue';
 
 /**
  * What remote control reaches of the desktop: the same AgentService the window
- * uses, for this device's own vaults and each workspace's irori agent. Nothing
+ * uses, for the vaults of its list and each workspace's irori agent. Nothing
  * here writes a file, reads one but the images a reply shows, reaches Schema or
  * settings, or chooses a vault
  * conversation's access.
@@ -83,15 +83,13 @@ export interface RemoteControlWorkspace {
   name: string;
   /** All vaults belonging to this workspace (handed to the irori agent as `brains`). */
   scopeIds: string[];
-  /** Local vaults belonging to this workspace (exposed in `hello.workspaces`). */
-  localScopeIds: string[];
   iroriAgentReady: boolean;
 }
 
 export interface RemoteControlHost {
   desktop(): { name: string; version: string; language: 'ja' | 'en' };
   agents(): Promise<AgentInfo[]>;
-  /** This device's vaults (none on an SSH host), with the workspaces they are in. */
+  /** The vaults of this device's list, those on SSH hosts included, with their workspaces. */
   vaults(): Promise<RemoteVault[]>;
   /** Configured workspaces with their vault memberships and irori agent readiness. */
   workspaces(): Promise<RemoteControlWorkspace[]>;
@@ -99,7 +97,13 @@ export interface RemoteControlHost {
   iroriAgent(): Promise<string>;
   /** Whether the scope is the irori agent's rather than a vault's. */
   isIroriAgent(scopeId: string): boolean;
-  isLocalVault(scopeId: string): boolean;
+  /** Whether the scope is a vault of this device's list. */
+  isVault(scopeId: string): boolean;
+  /**
+   * Has a vault's SSH host connected before it is asked anything, without asking the person
+   * at the computer; refuses with why. A vault on this computer is there already.
+   */
+  reach(scopeId: string): Promise<void>;
   conversations(scopeId: string, workspaceId?: string): Promise<ConversationRow[]>;
   conversation(
     scopeId: string,
@@ -766,10 +770,8 @@ export class RemoteControlService {
     const existing = this.runs.get(event.runId);
     const scopeId = event.scopeId ?? existing?.scopeId;
     if (!scopeId) return;
-    // A handed vault's work is its own run's here. One on an SSH host has none on this
-    // computer: what its agent asks is told only through the irori agent's run.
-    const asks = (event.type === 'permission' || event.type === 'question') && !!event.requestId;
-    if (event.delegate && !(asks && !this.host.isLocalVault(event.delegate.scopeId))) return;
+    // A handed vault's work, and what it asks, is told by its own run too, on an SSH host as here.
+    if (event.delegate) return;
     const wsId = workspaceId ?? existing?.workspaceId;
     if (!existing)
       this.runs.set(event.runId, {
@@ -793,7 +795,7 @@ export class RemoteControlService {
   }
 
   private allowedScope(scopeId: string) {
-    return this.host.isLocalVault(scopeId) || this.host.isIroriAgent(scopeId);
+    return this.host.isVault(scopeId) || this.host.isIroriAgent(scopeId);
   }
 
   private activity(): RemoteActivity {
@@ -804,11 +806,22 @@ export class RemoteControlService {
     };
   }
 
+  private async reach(scopeId: string) {
+    await this.host
+      .reach(scopeId)
+      .catch((error: unknown) =>
+        problem('UNAVAILABLE', error instanceof Error ? error.message : String(error)),
+      );
+  }
+
   private async resolveTarget(
     scopeId: string,
     workspaceId?: string,
   ): Promise<{ kind: 'vault' } | { kind: 'irori-agent'; workspace: RemoteControlWorkspace }> {
-    if (this.host.isLocalVault(scopeId)) return { kind: 'vault' };
+    if (this.host.isVault(scopeId)) {
+      await this.reach(scopeId);
+      return { kind: 'vault' };
+    }
     if (this.host.isIroriAgent(scopeId)) {
       if (!workspaceId)
         problem('INVALID_REQUEST', t('ワークスペースを選んでください。', 'Choose a workspace.'));
@@ -819,7 +832,7 @@ export class RemoteControlService {
     }
     problem(
       'NOT_FOUND',
-      t('その vault はこのパソコンにありません。', 'That vault is not on this computer.'),
+      t('その vault は irori の一覧にありません。', 'That vault is not on irori’s list.'),
     );
   }
 
@@ -837,7 +850,7 @@ export class RemoteControlService {
         const workspaces = (await this.host.workspaces()).map((item) => ({
           id: item.id,
           name: item.name,
-          scopeIds: item.localScopeIds,
+          scopeIds: item.scopeIds.filter((scopeId) => this.host.isVault(scopeId)),
           iroriAgentReady: item.iroriAgentReady,
         }));
         const results: RemoteResults['hello'] = {
@@ -888,6 +901,7 @@ export class RemoteControlService {
               'This request has already been answered or has ended.',
             ),
           );
+        await this.reach(request.scopeId);
         await this.host.respond(requestId, allow, answers);
         return {};
       }
@@ -969,6 +983,10 @@ export class RemoteControlService {
   ): Promise<RemoteConversation> {
     const { row, workspaceId } = await this.row(scopeId, id, asked);
     const value = await this.host.conversation(scopeId, row.agent, id, workspaceId);
+    // A run on an SSH host may wait since before irori started here, unseen until now:
+    // what this shows as asked can be answered.
+    if (value.activeRunId)
+      for (const request of value.requests ?? []) this.track(request, workspaceId);
     // A phone shows the conversation as it goes on: not the runs a rewind replaced.
     const said = value.events.filter((event) => !event.redone);
     let dropped = Math.max(0, said.length - remoteEventLimit);
@@ -1046,8 +1064,12 @@ export class RemoteControlService {
     if (!input.conversationId) {
       if (!input.agent) problem('INVALID_REQUEST', t('CLI を選んでください。', 'Choose a CLI.'));
       const agent = input.agent;
+      // Which CLIs an SSH host has is not known here: the host says so as the run starts.
+      const there = (await this.host.vaults()).some(
+        (vault) => vault.scopeId === input.scopeId && vault.host,
+      );
       const available = (await this.host.agents()).find((item) => item.id === agent);
-      if (!available?.available)
+      if (!there && !available?.available)
         problem(
           'UNAVAILABLE',
           t(

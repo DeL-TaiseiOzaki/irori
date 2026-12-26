@@ -1,3 +1,4 @@
+import type { AgentEvent } from '../../src/domain/types';
 import type { TestContext } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -63,6 +64,10 @@ export async function fixture(t: TestContext, overrides: Partial<RemoteControlHo
   const state = {
     running: false,
     iroriAgentReady: true,
+    /** What a conversation's run waits on, in its snapshot. */
+    requests: [] as AgentEvent[],
+    /** The SSH host cannot be reached. */
+    hostDown: false,
     queued: [] as Conversation['queued'],
     access: 'full-access' as Conversation['access'],
   };
@@ -72,19 +77,24 @@ export async function fixture(t: TestContext, overrides: Partial<RemoteControlHo
       { id: 'codex', version: '1', available: true, detail: '' },
       { id: 'claude', version: '', available: false, detail: '' },
     ],
-    vaults: async () => [{ scopeId: vault, name: 'Fixture vault', workspaces: ['Lab'] }],
+    vaults: async () => [
+      { scopeId: vault, name: 'Fixture vault', workspaces: ['Lab'] },
+      { scopeId: sshVault, name: 'Far vault', workspaces: ['Lab'], host: 'box' },
+    ],
     workspaces: async () => [
       {
         id: workspace,
         name: 'Lab',
         scopeIds: [vault, sshVault],
-        localScopeIds: [vault],
         iroriAgentReady: state.iroriAgentReady,
       },
     ],
     iroriAgent: async () => iroriAgent,
     isIroriAgent: (scopeId) => scopeId === iroriAgent,
-    isLocalVault: (scopeId) => scopeId === vault,
+    isVault: (scopeId) => scopeId === vault || scopeId === sshVault,
+    reach: async (scopeId) => {
+      if (scopeId === sshVault && state.hostDown) throw Error('The host is away.');
+    },
     conversations: async (scopeId, workspaceId) => {
       if (scopeId === vault) return [summary(conversationId, { running: state.running })];
       if (scopeId === iroriAgent && workspaceId === workspace)
@@ -114,6 +124,7 @@ export async function fixture(t: TestContext, overrides: Partial<RemoteControlHo
       earlier: 7,
       damaged: 0,
       ...(state.running && { activeRunId: randomUUID() }),
+      ...(state.requests.length && { requests: state.requests }),
       session: { state: 'saved' },
       access: state.access,
     }),

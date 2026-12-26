@@ -532,7 +532,9 @@ function places(hello: RemoteHello): { name: string; rows: OwnerRow[] }[] {
   const row = (vault: RemoteHello['vaults'][number], meta?: string): OwnerRow => ({
     owner: vault.scopeId,
     name: vault.name,
-    ...(meta && { meta }),
+    ...((meta || vault.host) && {
+      meta: [meta, vault.host && `SSH: ${vault.host}`].filter(Boolean).join(' · '),
+    }),
   });
   // A desktop from before workspaces names them on each vault alone.
   if (!hello.workspaces)
@@ -808,7 +810,9 @@ function composerFor(
 }
 
 function showNew(owner: string) {
-  const agents = state.hello?.agents.filter((agent) => agent.available) ?? [];
+  // Which CLIs an SSH host has is not known here: the host says so as the run starts.
+  const far = state.hello?.vaults.some((vault) => vault.scopeId === owner && vault.host);
+  const agents = state.hello?.agents.filter((agent) => far || agent.available) ?? [];
   const recent = state.rows.get(owner)?.[0]?.agent;
   const picker = h(
     'select',

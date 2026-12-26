@@ -63,7 +63,7 @@ requests are on GitHub and are not listed here.
   builds on its [protocol](REMOTE-CONTROL.md#protocol). The owner's direction
   since 2026-12-26 is that the phone does what the computer does, by workspace
   ([ADR 110](decisions/110-the-phone-works-by-workspace.md)); the irori agent came
-  in 0.3.100, and the decision lists what is left and a proposed order. Since 0.3.70 every client reaches the desktop through irori's
+  in 0.3.100 and vaults on SSH hosts in 0.3.101, and the decision lists what is left and a proposed order. Since 0.3.70 every client reaches the desktop through irori's
   relay ([ADR 096](decisions/096-remote-control-through-a-relay.md)): a
   Cloudflare Worker in `relay/` that the owner deploys with the **Relay**
   workflow to `relay.irori-ai.com` (first deployed 2026-12-21), and the browser

@@ -28,7 +28,8 @@ If you used remote control in irori 0.3.69 or earlier, it starts off after the u
 
 ## What it covers
 
-- Each workspace's irori agent, and the vault agents of the vaults on this computer. Set the irori agent up on the computer first. For now, open the conversations of a vault on an SSH host on the computer; the irori agent can hand such a vault work from the phone too.
+- Each workspace's irori agent, and the vault agents of its vaults. Set the irori agent up on the computer first.
+- A vault on an SSH host works too. The computer connects to the host when you open the vault; if the host asks for a password or a code, connect to it on the computer first.
 - The irori agent runs as it does on the computer: in **full access**, without asking for permission, and it can hand work to every vault of its workspace.
 - Files, Git, the terminal, Schema and settings cannot be changed from the phone.
 - A vault agent conversation started from the phone runs in the **standard** access with the vault's configured model, and its permission requests reach the phone. An existing conversation keeps its own access, model and thinking level.
