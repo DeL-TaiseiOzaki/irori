@@ -1,6 +1,7 @@
 # 110 — The phone works by workspace, with the irori agent
 
-Date: 2026-12-26. Status: owner request; implemented for 0.3.100. Revises
+Date: 2026-12-26. Status: owner request; implemented for 0.3.100,
+decision 6 for 0.3.101. Revises
 decisions 5 and 6 of [ADR 092](092-remote-control.md) and the exclusion of the
 irori agent repeated in [ADR 095](095-an-android-app-that-connects-directly.md)
 and [ADR 096](096-remote-control-through-a-relay.md).
@@ -32,13 +33,22 @@ there by workspace, the irori agent included.
    either. A new conversation says so before the first instruction. Decision 6 of
    ADR 092 stays for vault agents: one started from the phone uses standard access.
 4. **Vaults on an SSH host are handed over too.** Leaving them out would give the
-   same request a different result from the phone than in the window. Their own
-   conversations are still not listed on the phone. A question such a vault's
-   agent asks shows with the irori agent's run and can be answered there.
+   same request a different result from the phone than in the window.
 5. **A conversation of the irori agent belongs to one workspace**, and is read,
    continued and stopped only there. A client from before this names no
    workspace; the conversation's own is then used, so what it sees in the
    activity it can open.
+6. **A vault on an SSH host is a vault like the others** (0.3.101, owner request).
+   Its conversations are on its host, and the phone's operations go there through
+   the computer's connection, as the window's do ([ADR 061](061-vaults-on-ssh-hosts.md)).
+   `hello` names the host beside the vault.
+   - The computer connects when the phone asks for something there, with a login
+     that asks nothing. A password, a code or an unknown host key is answered at the
+     computer: the phone is told to connect there, and never carries what `ssh` asks.
+   - A connection that takes over 20 seconds goes on, and the phone is told to try
+     again. Nothing was started then.
+   - Which CLIs a host has is not known on the computer, so all are offered, as in
+     the window.
 
 ## Consequences
 
@@ -52,11 +62,10 @@ there by workspace, the irori agent included.
 
 The order is a proposal, not a decision:
 
-1. The conversations of vaults on an SSH host.
-2. Conversations: letting a held queue go on, the model and access, attachments,
+1. Conversations: letting a held queue go on, the model and access, attachments,
    renaming, pinning and archiving.
-3. Notes: reading, searching, writing and capturing.
-4. Git: seeing what changed, committing, taking a run back.
-5. Routines, settings and notifications. The terminal and Schema come last, since
+2. Notes: reading, searching, writing and capturing.
+3. Git: seeing what changed, committing, taking a run back.
+4. Routines, settings and notifications. The terminal and Schema come last, since
    each gives a phone more than an agent's request does and needs a decision of
    its own.

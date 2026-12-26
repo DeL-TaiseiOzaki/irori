@@ -437,6 +437,13 @@ export class RemoteHosts implements RemoteVaults {
     await this.link(id);
     return this.shown(this.record(id));
   }
+  /**
+   * Connects to a vault's host for someone who is not at this computer: what `ssh`
+   * asks is not asked, and a host that needs an answer refuses.
+   */
+  async reach(scopeId: string) {
+    await this.link(this.hostOf(scopeId).id, true);
+  }
   private closed(id: string, link: RemoteLink) {
     const live = this.state(id);
     if (live.link !== link) return;

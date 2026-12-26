@@ -16,7 +16,8 @@ import { buildRemotePage } from '../website/remote/build';
 // loopback address that also serves the website's remote page: the settings turn it
 // on and show a pairing code; a phone-sized window pairs with it, starts a vault
 // agent conversation, answers the agent's permission request and question, and sees
-// the reply, and then does the same with the workspace's irori agent; removing the device ends its session, and turning remote control off
+// the reply, and then does the same with the workspace's irori agent and with a vault on
+// an SSH host; removing the device ends its session, and turning remote control off
 // leaves the relay. `codex` is a protocol fixture. No model runs.
 if (process.platform === 'win32') {
   console.log('Remote control UI executable fixtures are POSIX only.');
@@ -42,6 +43,27 @@ await writeFile(
   `#!/usr/bin/env node\nimport(${JSON.stringify(pathToFileURL(path.resolve('tests/fixtures/harnesses.mjs')).href)}).then(m=>m.run('codex'));\n`,
   { mode: 0o700 },
 );
+// An SSH host with a vault, stood in for by another home folder (as in remote-hosts-ui-smoke):
+// `ssh` runs its last argument there, and refuses while the file `down` exists.
+const farHome = path.join(base, 'far home');
+const farRoot = path.join(farHome, 'notes');
+await mkdir(farRoot, { recursive: true });
+await writeFile(path.join(farRoot, 'AGENTS.md'), '# Far notes\n');
+const down = path.join(base, 'down');
+await writeFile(
+  path.join(bin, 'ssh'),
+  [
+    '#!/bin/sh',
+    'if [ -e "$IRORI_FAKE_SSH_DOWN" ]; then',
+    '  echo "ssh: connect to host lab port 22: Connection refused" >&2',
+    '  exit 255',
+    'fi',
+    'for last; do :; done',
+    'HOME="$IRORI_FAKE_SSH_HOME" exec sh -c "$last"',
+    '',
+  ].join('\n'),
+  { mode: 0o700 },
+);
 await chooseJapanese(files.dataDir);
 
 const pageDir = path.join(base, 'remote-page');
@@ -53,10 +75,15 @@ const env = {
   HOME: home,
   PATH: bin + path.delimiter + process.env.PATH,
   IRORI_DATA_DIR: files.dataDir,
+  IRORI_FAKE_SSH_HOME: farHome,
+  IRORI_FAKE_SSH_DOWN: down,
+  IRORI_VAULT_HOST_NODE: path.resolve('node_modules/node/bin/node'),
+  IRORI_VAULT_HOST_IDLE_MS: '2000',
   IRORI_REMOTE_RELAY: relay.origin,
   IRORI_REMOTE_PAGE: relay.page,
 } as Record<string, string>;
 delete env.ELECTRON_RUN_AS_NODE;
+delete env.XDG_DATA_HOME;
 const app = await electron.launch({
   args: [
     ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
@@ -289,6 +316,30 @@ try {
   await expect(mobile.locator('.msg.user')).toHaveText(['run: echo from-the-workspace']);
   await expect(mobile.locator('.msg.agent').last()).toContainText('from-the-workspace');
   await expect(mobile.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+
+  // A vault on an SSH host: its agent runs there, and what it asks and says comes here.
+  await page.evaluate(async (folder) => {
+    const host = await window.irori.saveRemoteHost({ name: 'Lab server', destination: 'lab' });
+    await window.irori.registerRemote(host.id, folder, 'Far notes');
+  }, farRoot);
+  await mobile.goto(relay.page);
+  const farRow = mobile.locator('a.row').filter({ hasText: 'Far notes' });
+  await expect(farRow).toContainText('SSH: Lab server');
+  await mobile.screenshot({ path: path.join(artifacts, 'remote-control-far-vault.png') });
+  await farRow.click();
+  await mobile.getByRole('link', { name: '新しい会話', exact: true }).click();
+  await expect(mobile.locator('.hint')).toContainText('標準のアクセス');
+  await mobile.getByRole('combobox', { name: 'CLI' }).selectOption('codex');
+  await field.fill('dialog on the host');
+  await send.click();
+  await permission.getByRole('button', { name: '今回のみ許可', exact: true }).click();
+  await question.getByRole('textbox').fill('ホストへの回答');
+  await question.getByRole('button', { name: '回答する', exact: true }).click();
+  await expect(mobile.getByRole('log', { name: '会話' })).toContainText('の応答');
+  await expect(mobile.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  expect(await readFile(path.join(farRoot, 'fixture-requests.jsonl'), 'utf8')).toContain(
+    'ホストへの回答',
+  );
 
   // The conversation is the computer's own: the window lists it with the others.
   await page.keyboard.press('Escape');

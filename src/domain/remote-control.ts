@@ -189,13 +189,15 @@ export interface RemoteVault {
   name: string;
   /** The workspaces it is in, by name. */
   workspaces: string[];
+  /** The SSH host it is on, by name; absent for a vault on this computer. */
+  host?: string;
 }
 
 /** A workspace, which a client shows first, with its irori agent and its vaults (ADR 110). */
 export interface RemoteWorkspace {
   id: string;
   name: string;
-  /** Its vaults on this computer; one on an SSH host is not in `vaults` either. */
+  /** Its vaults, each in `vaults`. */
   scopeIds: string[];
   /** Its irori agent is set up. */
   iroriAgentReady: boolean;
