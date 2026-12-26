@@ -1,7 +1,7 @@
 # Developing irori
 
 How to run irori from a checkout, verify a change, and find the design records.
-The [README](../README.en.md) covers using the application; the contributor
+The [user guide](https://irori-ai.com/docs/en/) covers using the application; the contributor
 contract is [AGENTS.md](../AGENTS.md).
 
 ## Run from source

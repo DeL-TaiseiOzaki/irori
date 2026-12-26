@@ -1,188 +1,54 @@
 <div align="center">
 
-<img src="assets/irori-icon.png" alt="" width="112" height="112">
+<img src="assets/irori-icon.png" alt="" width="128" height="128">
 
 # irori
 
 **IDE for Second Brain**
 
-知識を書きためるノートと、その続きを進めるローカルの AI エージェントを、ひとつの画面にまとめたデスクトップアプリです。
+ノートと、その続きを進める AI エージェントを、ひとつの画面に。
+
+[ダウンロード](https://irori-ai.com/#download) ・ [ドキュメント](https://irori-ai.com/docs/ja/) ・ [リリースノート](https://github.com/DeL-TaiseiOzaki/irori/releases)
 
 **日本語** | [English](README.en.md)
 
-<a href="https://del-taiseiozaki.github.io/irori/"><img src="https://img.shields.io/badge/%E2%AC%87%20%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89-irori%20for%20Windows%20%26%20Mac-c2410c?style=for-the-badge" alt="irori をダウンロード"></a>
-
-[![Release](https://img.shields.io/github/v/release/DeL-TaiseiOzaki/irori?include_prereleases&label=release)](https://github.com/DeL-TaiseiOzaki/irori/releases)
-[![CI](https://github.com/DeL-TaiseiOzaki/irori/actions/workflows/app.yml/badge.svg)](https://github.com/DeL-TaiseiOzaki/irori/actions/workflows/app.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS%20arm64-lightgrey.svg)](#ダウンロード)
-
-[ダウンロード](https://del-taiseiozaki.github.io/irori/) ・
-[ドキュメント](https://del-taiseiozaki.github.io/irori/docs/ja/) ・
-[リリースノート](https://github.com/DeL-TaiseiOzaki/irori/releases) ・
-[はじめかた](#はじめかた) ・
-[フィードバック](#フィードバック) ・
-[開発に参加する](#開発に参加する)
-
-<img src="docs/images/readme/ja-note-and-ai.png" alt="irori の画面。左に vault のファイル（Schema・Knowledge・Contents）、中央にノート、右に AI パネル。" width="860">
+<img src="docs/images/readme/ja-note-and-ai.png" alt="irori の画面。左に vault のファイル、中央にノート、右に AI パネル。" width="860">
 
 </div>
 
----
+- **ノートは手元の Markdown。** 普通のフォルダを vault（知識ベース）として開き、見たまま編集します。履歴は Git に残せます。
+- **AI はいつもの CLI。** パソコンに入っている Claude Code・Codex・Antigravity CLI を、vault の中でそのまま動かします。irori のアカウントや API キーは要りません。
+- **資料も同じ画面に。** PDF・Office 文書・Web ページ・Google Drive などのフォルダを、ノートの横で開けます。
 
-irori は、Markdown のノートを中心に仕事を進めるための **知識の IDE / ADE** です。
+エージェントが読んだ内容は、その CLI の AI プロバイダーに送られます。
 
-ノートを置いたフォルダを **vault**（知識ベース。旧 hibachi）として開くと、ノートの編集、資料の閲覧、Git での記録、Google Drive の資料までをひとつの画面で扱えます。そのうえで、パソコンに入っている **Claude Code・Codex・Antigravity CLI** を、その vault の中でそのまま動かし、ノートの続きを頼めます。
+## インストール
 
-ノートはいつでも手元のフォルダにある普通の Markdown ファイルです。AI は各 CLI の認証と設定をそのまま使うため、irori 独自のアカウントや API キーは要りません。エージェントが読んだノートや接続したフォルダの内容は、その CLI の AI プロバイダーに送られます。
-
-## ダウンロード
-
-次の1行を実行すると、警告なしでインストールされ、irori が開きます。公開中のファイルを取得し、SHA-256 を確かめてからインストールします。
+Windows 11（x64）は PowerShell で：
 
 ```powershell
-# Windows（PowerShell）
 irm https://irori-ai.com/install.ps1 | iex
 ```
 
+Mac（Apple Silicon）はターミナルで：
+
 ```sh
-# Mac（ターミナル）
 curl -fsSL https://irori-ai.com/install.sh | sh
 ```
 
-**[ダウンロードサイト](https://irori-ai.com/#download)** から同じファイルを入手することもできます。
+続きは[クイックスタート](https://irori-ai.com/docs/ja/quickstart/)へ。ブラウザからの入手や Linux については[インストール](https://irori-ai.com/docs/ja/installation/)にあります。
 
-| プラットフォーム           | ファイル                |
-| -------------------------- | ----------------------- |
-| **Windows 11**（x64）      | インストーラー `.exe`   |
-| **macOS**（Apple Silicon） | ディスクイメージ `.dmg` |
+> [!NOTE]
+> irori は検証版（preview）で、配布用の署名はまだありません。まずはコピーしたフォルダでお試しください。
 
-- 現在は **検証版（preview）** で、配布用の署名はありません。ブラウザから入れた場合は、OS の確認が出ます。
-  - Windows では「発行元を確認できません」という警告が出ます。
-  - Mac では初回の起動が止められます。「システム設定 → プライバシーとセキュリティ」で「このまま開く」を一度押してください。
-- 一度入れれば、新しい版が出たときにアプリが知らせてくれます。「更新して再起動」を押すだけで更新できます。
-- Windows ARM 版と Intel Mac には対応していません。Linux ではソースから実行できます（[開発ガイド](docs/DEVELOPMENT.md)）。
+## フィードバックと開発
 
-## はじめかた
+不具合や要望は [Issues](https://github.com/DeL-TaiseiOzaki/irori/issues) へ。ノートの本文や認証情報は載せないでください。
 
-初めて起動すると、**セットアップガイド** が vault を1つ用意するところまで案内します。ほとんどクリックだけで進められます。
+ソースからの実行と検証は[開発ガイド](docs/DEVELOPMENT.md)、コントリビューターの取り決めは [AGENTS.md](AGENTS.md) にあります。
 
-1. **言語を選ぶ。** 日本語 か English を選びます。
-2. **Git を使うか選ぶ。** わからなければ **Git を使わずに始める** を選びます。ノートはフォルダに保存され、あとから vault の **変更** の **Git を始める** で履歴を始められます。**Git を使う** を選ぶと、Git・GitHub・コミットの作成者を確認する画面が出ます。Git がなければ [Git](https://git-scm.com/downloads) を入れて **再確認** を押します。GitHub へのログインもこの画面でできます（任意）。
-3. **vault を用意する。** **新しく作る** なら名前（初期値「マイノート」）と保存先（初期値 `~/irori`）が入っているので、そのまま **作成して始める** を押すだけです。GitHub にログインしていれば非公開リポジトリも一緒に作れます。ほかに **GitHub から取得**（自分のリポジトリとブランチを一覧から選ぶ）と **手元のフォルダを開く** があります。用意した vault はワークスペースとして開きます。
-4. **書いて、頼む。** ノートを開いて書き、レーン上部の **エージェント** から AI に続きを依頼します。AI を使う場合は、使いたい CLI（`claude` / `codex` / `agy`）をインストールしてログインしておきます。ノートを書くだけなら CLI は要りません。
-
-ガイドは **あとで設定する** で閉じられ、起動画面の **ガイドに沿って始める** からいつでも開き直せます。vault の追加・別の端末からの環境の復元・複数の vault を組み合わせたワークスペースは、起動画面から行います。
-
-## 主な機能
-
-**vault とワークスペース**
-
-- vault は **Knowledge**（ノート）と **Contents**（資料）で整理されます。vault agent をオンにすると **Schema**（AI への指示やスキル）の層も表示されます（**設定 → エージェント → vault agent**）。
-- vault ごとに、持つ層を選べます（**vault の設定 → 層**）。Schema＋Knowledge＋Contents は資料つきのナレッジベース、Schema＋Knowledge はノートだけの場所、Schema＋Contents はコードなどの作業用ワークスペースで、vault 直下のファイルがそのまま Contents に並びます（コードのリポジトリをそのまま vault にできます）。外した層は表示されず、ファイルは動きません。
-- 同じワークスペースの vault を、レーンとして最大 3 つ横に並べられます。vault を開いているときに、左のレールから vault のアイコンをドラッグしてレーンの左半分か右半分に落とすと、その側に並びます（vault パネルの **横に vault を開く** でも右に足せます）。各レーンの見出しのボタンで、ツリー・ページ・エージェントをその場で出し入れでき、ターミナルもレーンごとにその足元で開きます。編集するのはフォーカスしたレーンだけで、ほかのレーンのページをクリックするか **ここで編集** を押すとそちらに移ります。ほかのレーンのエージェントにも、フォーカスを移さずにそのまま指示を出せます。レーンの並び・フォーカス・各レーンの表示はワークスペースごとにこのコンピューターに残り、irori を開き直してもそのワークスペースを開けば元どおりに並びます。Knowledge どうしでファイルやフォルダをドラッグして移動でき、リンクが切れるときは件数を示して確認します。
-- 複数のワークスペースを画面上端のタブで同時に開けます。**＋** かレールのロゴで起動画面に戻り、別のワークスペースを開くと新しいタブになります。裏のタブの AI は動き続け、タブを閉じるとそのタブだけの AI が止まります。そのタブから始めたルーティンは止まらずに動き続けます。**ファイル > 新しいウィンドウ**（Ctrl/Cmd+Shift+N。Windows と Linux ではタイトルバー左端のメニューボタンから）で別のウィンドウも開けます。ほかのウィンドウで開いているものは、タブやウィンドウを閉じても止まりません。タブをタブの列の下やウィンドウの外へドラッグすると、そのワークスペースが新しいウィンドウで開き、ほかのウィンドウのタブの列に落とすとそのウィンドウに加わります（AI は止まりません）。タブの列の中でドラッグすると並び順を変えられます。タブを右クリックすると、複製（同じワークスペースを別のタブでも開く）・新しいウィンドウへの移動・他のタブや右側のタブをまとめて閉じる操作ができます。
-- **irori mode**（旧「全体」）で、ワークスペース内の vault を vault map か並べた表示で見渡せます。検索もすべての vault をまたいでできます。**ファイル** 表示では、irori agent の列を横に出したまま、各 vault のファイルを読めます。返信の中のパスや検索結果もここで開き、編集は **vault で編集** から vault で行います。irori agent の列はどれも × で閉じられ、最後の列を閉じるとエージェントが隠れます。見出しの **メイン** と **エージェント**（Ctrl/⌘+Shift+P と Ctrl/⌘+Shift+A）で、マップやファイルなどのメイン部分と irori agent をそれぞれ隠したり出したりできます。
-- **SSH ホストの vault**：**設定 → SSH ホスト** に、`ssh` で入れる Linux マシンを登録すると、そこにあるフォルダを vault としてワークスペースに加えられます。`~/.ssh/config` に書いてあるホストは、VS Code の Remote-SSH のように一覧から名前を選ぶだけで追加できます。その vault の Contents・ナレッジ・Schema と vault の設定は、このコンピューターの vault と同じようにウィンドウから変更でき、ホストのファイルに書き込みます。Git のステージ・commit・Push・Pull・統合もウィンドウから行え、ホストの Git がホストの設定と認証で実行します。commit の作成者はホストの Git の設定で、未設定なら irori から設定できます。その vault の vault agent には、ほかの vault と同じ列から指示を出せます。エージェントは SSH ホストの上で動き、コードもそこで実行され、会話もホストに保存されます。irori mode では、irori agent が `irori call` でその vault のエージェントに仕事を渡すこともできます。irori agent に頼めば、`irori add --host`・`irori create --host`・`irori clone --host` で、SSH ホストのフォルダを vault にしたり、そこに新しい vault を作ったりもできます。ターミナルは `ssh` でホストにつなぎ、その vault のフォルダで開きます。確認や質問はこの PC の irori に届きます。接続が切れても実行は続き、つながり直したときに報告を受け取ります。irori はこの PC の `ssh` を、鍵や設定（踏み台の指定も含む）のまま使います。接続のときにパスワード・鍵のパスフレーズ・検証コード（2 段階認証）・初めてのホストの鍵の確認を求められたら、irori のウィンドウで答えられます。入力した内容は ssh に渡すだけで保存しません。SSH ホストには、使う CLI（Claude Code、Codex など）のインストールとログインが必要です。
-- どの層のファイルやフォルダも、右クリック（または「…」）で開く・パスをコピー・相対パスをコピー・ファイルマネージャーで表示ができます。
-- Knowledge と Contents のファイル一覧は、エクスプローラーや Finder のように使えます。右クリックか「…」から、フォルダや任意のファイルを作る・ほかの場所から追加する・名前の変更・移動・削除ができます。Contents で削除したものはシステムのゴミ箱に移ります。同期アプリのフォルダでは、削除はクラウドと共有相手にも反映されます。ドラッグで移動、Finder やエクスプローラーからファイルやフォルダをドロップして追加。Knowledge では移動してもリンクが書き換わります。ページで開いたファイルは、エージェントの返答のリンク・ノートのリンク・検索のどこから開いても、一覧でフォルダが開いてその行が表示されます。
-- ファイルやフォルダは右クリックか Ctrl/⌘+C・X・V でコピー・切り取り・貼り付けできます。同じ名前があれば「名前 2」として残し、Knowledge の中でコピーしたノートのリンクはコピー先からも元と同じところを指します。Finder やエクスプローラーでコピーしたファイルも貼り付けられます。
-- 名前は、行を選んで F2 か右クリックの「名前を変更」で、その場で書き換えられます（Enter で確定、Esc で取り消し）。Schema のファイルやフォルダも、ファイル表示で同じように名前を変えたり、削除（システムのゴミ箱へ）したりできます（`.irori` と `.git` を除く）。
-- vault ごとに名前・分類・アイコン・色を設定できます。同じ画面から vault を削除できます。フォルダは残すか、ゴミ箱に移すかを選べます。どちらでも、その vault の検索インデックス・削除済みノート・下書き・会話・取り込んだ資料・ルーティンの記録は irori のデータフォルダに残ります。
-
-**ノート**
-
-- 見たまま編集できる Markdown エディタです。自動で保存し、画像を貼り付けるかドロップすると、ノートと同じフォルダの `_assets/` に入り、その位置に表示されます。Obsidian の `![[画像.png]]`（`|300` で幅指定）も表示します。画像はクリックすると拡大表示します。
-- Mermaid のコードブロックは図として表示し、「編集」でコードに切り替えます。脚注 `[^名前]` と wiki リンク `[[ページ|表示名]]` は文中の小さな部品として表示され、それを含む段落・箇条書き・表もそのまま見たまま編集できます。打ち終えた `[[…]]` や `[^…]` は部品になり、ダブルクリックで書いたままの文字に戻して直せます。コールアウト `> [!note]`、`<details>` のトグル、数式も表示されたまま編集でき、空の行で `/` を打つとブロックを選んで入れられます。ほかの HTML など、そのまま書き戻せないものだけはクリックで Markdown を編集します。ファイルには書いたとおりに保存されます。
-- 相対リンクをたどったり、参照元（バックリンク）を一覧したりできます。名前や場所を変えると、リンクも一緒に書き換わります。
-- Markdown ファイルにコメントを残せます。選択した箇所か、ノート全体へ。選択箇所へは、選択すると出る太字やリンクと同じツールバーのボタンから、その場でコメントできます。コメントは vault の `.irori/comments/` に Git で共有され、vault agent と irori agent が読みます。
-- **今日のノート** を、決めた場所とテンプレートで開けます。
-- 左の vault パネル・本文・エージェントの列は、それぞれ幅を変えられるほか、閉じておけます。vault パネルは境目を左端までドラッグするか、レールで表示中の vault をもう一度クリックすると畳まれ、同じ操作（または境目のダブルクリック）で戻ります。畳んだままにした vault パネルは次に起動しても畳まれています。キーボードでは Ctrl/⌘+Shift+E で vault パネル、Ctrl/⌘+Shift+A でエージェント、Ctrl/⌘+Shift+P で本文を開閉します（本文を隠すとエージェントの列だけが残り、エージェントが閉じていれば開きます）。
-- 開いたファイルはタブになります。**横に並べて開く** で本文を最大 4 列に分け、列ごとに別のファイルをタブで開けます。編集するのはクリックした列で、ほかの列は保存された内容を表示します。列とタブは vault ごとに残ります。
-- CSV は表で表示できます。
-- オントロジー（ページの種類と関係の宣言）を図と表で表示し、宣言と違うページを一覧にします。
-- 開いているファイルの中の言葉を **Ctrl/⌘+F**（または「…」の **ファイル内を検索**）で探せます。ノート（コードブロックの中も）・コード・CSV の表・PDF・Word・PowerPoint・スプレッドシート（すべてのシート）で使え、大文字と小文字、全角と半角の英数字は区別しません。Enter（または F3）で次、Shift+Enter で前、Esc で閉じます。ノートでは閉じたときに見つけた言葉が選ばれます。
-
-**AI エージェント**
-
-- **外部ツール**: **設定 → エージェント → 外部ツール** で [irori-cli](https://github.com/DeL-TaiseiOzaki/irori-cli) やローカル MCP クライアントの接続を作成します。許可した複数の vault を一つの接続先として、ファイルの閲覧、Knowledge の検索、Markdown ノートの作成・更新ができます。ファイルへのアクセスとエージェントへの仕事の依頼は別々に許可し、同じ画面で結果の確認・接続の失効ができます（[接続方法と範囲](docs/EXTERNAL-TOOLS.md)）。
-- **リモート操作**: **設定 → エージェント → リモート操作** をオンにして QR コードでスマートフォンやタブレットをペアリングすると、そのブラウザから vault agent の会話を見て、指示を送り、許可や質問に答え、実行を止められます。どのネットワークからでも irori のリレーを通じてつながり、やりとりはデバイスごとの鍵で暗号化されてリレーには読めません。[Android 用の irori アプリ](https://github.com/DeL-TaiseiOzaki/irori-mobile)からも使えます。デバイスはいつでも解除できます（[使い方と安全性](docs/REMOTE-CONTROL.md)）。
-
-- 右側の AI パネルには会話を何列でも並べられ、幅も自由に広げられます。本文を隠してエージェントだけを表示することもできます。
-- **セッションボード**：エージェントの列の右に、ワークスペースの会話を小さなカードで並べます。**要対応**（許可や質問を待っている・失敗した）・**実行中**・**完了**（見ていないうちに終わった）・**開いている** のレーンに分かれ、いくつ動かしていても一目で分かります。カードには vault のアイコン・依頼・CLI だけが出て、カーソルを当てると依頼の全文・質問・最後の返事・経過時間・モデルが出ます。クリックするとその会話を列に開きます。irori agent が vault に引き継いだ仕事と、CLI 自身のサブエージェントは、親の会話の下に枠の色が違うカードで出ます。ボード右上のボタンか **Ctrl/⌘+Shift+B** で隠せて、もう一度 Ctrl/⌘+Shift+B を押すと戻ります。**設定 → 表示 → 画面に出すもの** でもオン・オフできます。
-- **vault agent**（各 vault の AI、オプション）：Claude Code・Codex・Antigravity CLI を、その vault の Schema を読み込んだ状態で起動します。フォルダにもともとあった Schema も読み込みます。`.claude/skills`・`.codex/skills`・`.agents/skills` のスキル、`CLAUDE.md`・`GEMINI.md`・`AGENTS.md` の指示、`.claude/rules`・`.agents/rules` のルールは、どの CLI 向けに書かれたものでも 3 つの CLI すべてに届き、設定画面では置かれている場所のまま編集できます。複数の vault agent を同時に動かせます。モデルは、入っている CLI が示す一覧から選べます。思考量も、そのモデルが受け付ける段階から選べます（Antigravity CLI はモデル名に段階が含まれます）。モデルと思考量は会話（セッション）ごとに選べ、ある会話で変えてもほかの会話は変わりません。新しい会話は、その vault でその CLI に最後に選んだものから始まります。
-- **irori agent**（旧「あなたの AI」）：irori mode で、vault をまたぐ仕事を頼めます。どの CLI でも動きます。依頼を vault ごとに分け、どの CLI でも `irori call` で各 vault の vault agent に渡します。vault agent はその vault の中で、その vault の Schema を読み込んで動きます。結果はまとめて報告します。いつもフルアクセスで動き、許可を求めません。自分の Schema も同じ設定画面で編集できます。irori agent の書き込みを自分のフォルダと作業フォルダに限るのは、Claude Code のファイル編集ツールにかけるフックだけです。シェルコマンドやほかの CLI はこの制限を受けません。
-- **irori の操作をエージェントにも**：irori agent と vault agent は `irori` コマンドで、ノートの移動（リンクやコメントも追従）・ゴミ箱・コメント・索引の更新・vault の設定を、画面と同じように行えます。`irori` コマンドで vault agent が扱えるのは自分の vault だけです。この制限は `irori` コマンドのもので、フルアクセスでは CLI 自身のツールが、あなたのユーザーで届く範囲すべてに届きます。フォルダの接続・作業フォルダの変更・vault の追加と削除・ルーティンの実行は、エージェントが求めるたびにあなたの許可を確認します。
-- **ほかのツールから移る**：Obsidian・orca・エディタなどを使っていた場合は、irori agent に「移りたい」と頼んでください。Obsidian の vault やフォルダを調べ、どれを vault・Knowledge・Contents にするか、Git やワークスペースをどうするかを聞き取ってから、計画どおりに設定します。
-- 新しい会話は標準のアクセスで始まり、許可の扱いは各 CLI の設定に従います（Claude Code・Codex は必要なときに承認を求めます。Antigravity CLI は編集を自動で許可します）。CLI が対応していればフルアクセスに切り替えられます。アクセスは会話ごとに決まり、切り替えた会話はその後の指示も再起動後もそのアクセスのまま続きます。ほかの会話や新しい会話には移りません。新しい会話をすべてフルアクセスで始めたいときは、**設定 → エージェント → 共通 → 新しい会話のアクセス** で選べます（ルーティンは各ステップの設定に従います）。irori agent と、irori agent が `irori call` で vault agent に渡した仕事は、あなたの依頼そのものが許可なので、CLI が対応していればいつもフルアクセスで動き、許可を求めません。質問はこれまでどおり届きます。
-- **画面はシンプルに**：画面には、ノートと会話に使うものだけを出しています。会話のモデル・思考量・アクセスは、指示の入力欄の下にある1つのボタンから開くメニューで選びます（ボタンには使っているモデルが表示され、フルアクセスの会話ではその旨が表示されます）。人が書いた行を伝える・列を追加・ブランチ・バージョンは、**設定 → 表示 → 画面に出すもの** でオンにしたものだけが画面に加わります。**すべて出す** で一度に出せます。メニューのモデルとアクセス、スキルの選択も、同じ画面でオフにできます。各 CLI のバージョンは **設定 → エージェント → 共通** にあります。
-- 会話は vault ごと・irori agent ごとにいくつでも持て、この PC に丸ごと残ります。**新しい会話** と **履歴**（名前の変更・ピン留め・アーカイブ・削除）があります。同じ vault の会話はタブで開き、それぞれ同時に実行できます。実行中の会話への指示は送信待ちとして予約でき、再起動しても残ります。送信待ちの **今すぐ送る** で、終わるのを待たずに送れます。Claude Code と Codex は実行中の作業を止めずにその指示を受け取り、ほかの CLI は実行を止めてから送ります。送った指示は **この指示を編集してやり直す** で直してそこから会話をやり直せ、実行の終わりの **ここから分岐** でそこまでを別の会話として複製できます。Claude Code と Codex は CLI 自身のセッションも分岐させ、ほかの CLI や新しいセッションにはそれまでの会話を渡します（[CONVERSATIONS](docs/CONVERSATIONS.md)）。
-- この PC で irori を通したすべての会話は、どの CLI のものでも同じ形式の JSONL として `~/irori/sessions/<会話のid>.jsonl` の 1 ファイルだけに保存されます（1 行目が会話の情報、2 行目以降がイベント）。0.3.28 までのデータフォルダ内の会話は起動時にここへ移され、元のフォルダは消えます。irori agent も vault agent も、`irori sessions` で一覧を、`irori sessions <id>` で 1 つの会話を読めます（[ADR 081](docs/decisions/081-session-files-for-every-agent.md)）。
-- 指示にはファイルを添付でき（クリップ・ドロップ・画像の貼り付け）、画像はエージェントにそのまま見せます。マイクで OS の音声入力を起動できます。エージェントからの質問は選択肢として表示されます（[ADR 032](docs/decisions/032-chat-attachments-dictation-questions.md)）。
-- irori agent の会話では、最初の送信前に **作業の中心** を選べます。irori mode の既定は **Workspace**、vault から新しい会話を始めるときの既定はその vault です。SSH ホストの vault を選ぶと、端末の Workspace 内に一時コピーを作り、実行後に同期します。選択は会話に保存され、irori agent の Schema は変わりません。
-- エージェントの一時ファイルは、Workspace ごとの作業フォルダか、選んだ vault の作業フォルダ（既定は `contents/work`）に会話ごとに分けて置きます。irori が管理する一時フォルダは **最終利用から 7 日後** に自動削除の対象になります。成果物は Knowledge または Contents に保存してください。同期に失敗した場合や、一時ファイルに依存した成果物の修正を確認できない場合は、一時フォルダを保護します。vault の **作業フォルダ** は設定から開けます（[ADR 097](docs/decisions/097-session-work.md)）。
-- 返答に出てきたファイルのパスはリンクになり、押すとそのファイルがメインの画面で開きます（行番号があればその行）。インラインコードのパスと、Claude Code・Codex が書くファイルへのリンクのどちらも対象です。
-- **ルーティン**：左のレールの irori mode と vault の間にある **ルーティン** で、手順をフォームで作り、シークレットを管理し、決めた手順を「実行」できます。手順はフォルダの `routine.yaml` に保存され（irori agent の `routines/` か vault の `.irori/routines/`）、プログラムの実行と AI エージェントへの指示を順に並べます。プログラムは JavaScript と、Python を追加すれば `.py` も動きます。irori の外で作られたり変えられたりしたルーティンは、ファイルを確認してから動きます。シークレットはこのユーザーアカウントの OS のキーチェーンで保護して保存し、指定したプログラムのステップにだけ渡します。エージェントには渡しませんが、同じユーザーで動くプログラム（フルアクセスでシェルを使うエージェントを含む）が読み出すことは防げません（[ROUTINES](docs/ROUTINES.md)）。
-
-**資料**
-
-- PDF・Word（.docx）・PowerPoint（.pptx）・Excel などのスプレッドシート（.xlsx/.xlsm/.xls/.ods）・画像・動画（.mp4/.m4v/.webm/.mov）を、外部アプリに切り替えず画面内で表示します。表示専用で、編集は元のアプリで行います。
-- HTML ファイル（.html/.htm/.xhtml）はページとして開き、上部の **ソース** で編集に切り替えられます。保存前の編集もページに反映されます。ページのスクリプトはそのページの中だけで動きます。読み込めるのは同じ vault のファイルと、ページに書かれた主な CDN のライブラリ・フォントだけで、それ以外のネットワークには接続しません。ページ内の Web リンクはクリックするとブラウザで開きます（[ADR 105](docs/decisions/105-pictures-and-pages-in-the-conversation.md)）。
-- 左のレールの **Web ページ** で、Slack・メール・Notion などの Web ページを、ノートやエージェントの横に独立した列で開けます。**〜 に渡す** を押すと、選択した文字・ページの文字・スクリーンショット・アドレスが、隣の vault agent や irori agent の入力欄に入ります。送るまで何も伝わりません。同じメニューの **読むことを許可** を選ぶと、そのタブが同じサイトにある間、エージェントが `irori page` で自分で読めます（[ADR 101](docs/decisions/101-an-agent-reads-a-page-the-person-allowed.md)）。渡しても許可してもいないページは読めません。サインインは普段のブラウザとは別に、この端末の irori に残ります（[ADR 100](docs/decisions/100-web-pages-beside-the-agents.md)）。
-- Google Drive・Dropbox・Box・iCloud・OneDrive のアプリが同期するフォルダを、vault の Contents として接続できます。編集を許可した接続は irori からもエージェントからも編集でき、書き込んだ内容は同期アプリがクラウドに同期します。読み取り専用の接続は、irori と、標準アクセスの Claude Code・Codex のファイル編集には読み取り専用ですが、フルアクセス・シェルコマンド・ターミナル・ほかの CLI からは書き込めます。Google Drive は[パソコン版 Google ドライブ](https://www.google.com/drive/download/)を使います。ドライブの準備が irori の起動より遅れても、フォルダが現れると自動で接続します。
-- GitHub のリポジトリも Contents に接続できます。vault には URL だけを記録し、各パソコンでは選んだ場所に irori がクローンします。既定は読み取り専用で、**最新にする** で取り込みます（[ADR 046](docs/decisions/046-github-repositories-in-contents.md)）。
-- Knowledge の見出しとホームの Knowledge カードにある **GitHub リポジトリとブランチ**（ブランチのアイコン）で、その vault に紐づく GitHub リポジトリ（vault 自身・サブモジュール・Contents に接続したもの）とブランチを一覧し、**GitHub で開く** でそのブランチのページを開けます。
-- 別のパソコンで登録を解除した・Git で記録が戻ったなどで、記録のないまま Contents に残った項目は **未登録** と表示されます。Contents の接続ダイアログから、接続として登録し直すか削除できます。
-
-**記録と道具**
-
-- **変更** タブで差分の確認・コミット・履歴の閲覧ができます。強制的な上書きや自動の stash は行いません。
-- vault のフォルダで開く内蔵ターミナルがあります。レーン上部のターミナルボタンで、そのレーンの下部に開きます。``Ctrl+` `` でもフォーカスしたレーンのターミナルを開閉できます。右クリックでコピー・貼り付け・すべて選択ができます。Windows と Linux では、文字を選んで Ctrl+C でコピー（選んでいなければ今までどおり中断）、Ctrl+V で貼り付けます。macOS では ⌘C・⌘V です。
-- `.env` や `.gitignore` のように名前が `.` で始まる隠しファイルとフォルダを、ファイル一覧に出すかどうかを **設定 → 表示 → ファイル一覧** で選べます（初めは表示）。オフにしても一覧から外れるだけで、ファイルはそのまま残ります。
-- テーマ（システムに合わせる・いろり・ライト・ダーク）、Markdown のフォント、文字の大きさ（小・標準・大・特大）、行間（詰める・標準・広い）、ノートの左右の余白（標準・小・最小）、表示言語（日本語 / English）を切り替えられます。
-- **設定 → アカウント**（起動画面の **設定** からも開けます）に、irori が使う GitHub アカウント（GitHub CLI `gh` のログイン）を表示します。まだログインしていなければ **GitHub にログイン** で、ターミナルを使わずにブラウザの GitHub で承認してログインできます（トークンは `gh` が保存します）。同じページの **Git の作成者** で commit に記録する名前とメールアドレス（`git config --global`）を確かめて変更でき、未設定のものはログイン時に GitHub のアカウントから入ります。**環境を保存** で、GitHub にある vault・ワークスペース・表示と AI の設定・irori agent のファイル（その Schema と共通 Schema を含む）とルーティンを、そのアカウントの非公開リポジトリ `irori-settings` に保存します。合言葉を入れると、ルーティンのシークレットの値もその合言葉で暗号化して保存します。暗号化されるのは値だけで、シークレットの名前・ルーティン・irori agent のファイル・vault とワークスペースの名前は、非公開リポジトリにそのまま保存されます。保存のたびに新しいコミットになるため、外したルーティン・vault・シークレット・ファイルも Git の履歴に残ります（この PC でシークレットを消しても GitHub からは消えません）。別の PC では起動画面の **GitHub から環境を復元** で、まとめて取得できます。
-
-<div align="center">
-<img src="docs/images/readme/ja-overview.png" alt="irori mode の画面。irori agent と 3 つの vault をマップに表示し、右に irori agent のパネルがある。" width="860">
-</div>
-
-## 現在の状態
-
-irori は **検証版（preview）** です。main に入った変更は検証版としてすぐに公開しています。
-
-- Windows 11 / macOS の実機での受け入れ確認（インストール、日本語入力、CLI 連携、Google Drive）を続けています。まずは使い捨てのフォルダやコピーでお試しください。
-- 配布用の署名（Windows の署名、Apple の Developer ID・notarization）は未対応です。
-
-各バージョンの変更点と確認内容は [リリースノート](docs/releases/) に、記録の置き場所は [STATUS](docs/STATUS.md) に、確認済みの範囲は [ACCEPTANCE](docs/ACCEPTANCE.md) にあります。
-
-## フィードバック
-
-- 不具合の報告や要望は [GitHub Issues](https://github.com/DeL-TaiseiOzaki/irori/issues) へお願いします。
-- 報告には、**設定 → 更新** に表示されるバージョン・OS・実際のメッセージを添えてください。
-- ノートの本文、認証情報、OAuth の URL は載せないでください。
-
-## 開発に参加する
-
-ソースからの実行、検証の手順、設計の記録は **[開発ガイド（docs/DEVELOPMENT.md）](docs/DEVELOPMENT.md)** にまとめています。
-
-```sh
-git clone https://github.com/DeL-TaiseiOzaki/irori.git
-cd irori
-npm ci
-npm run setup:electron
-npm run build
-npm start
-```
-
-- Node.js 24.15 以上（24.x）または 26 以上が必要です。
-- コントリビューターの取り決めは [AGENTS.md](AGENTS.md) にあります。
-- 開発を引き継ぐ場合は [HANDOFF](docs/HANDOFF.md) から始めてください。
-
-## 関連プロジェクト
-
-- [irori-cli](https://github.com/DeL-TaiseiOzaki/irori-cli)：同じ端末の外部ツールや MCP クライアント（Claude Desktop・ChatGPT など）から irori を使うための CLI とローカルパッケージです。
-- [irori-template](https://github.com/DeL-TaiseiOzaki/irori-template)：irori で使う vault（知識ベース）のおすすめテンプレートです。
+関連：[irori-cli](https://github.com/DeL-TaiseiOzaki/irori-cli)（外部ツールからの接続）・[irori-mobile](https://github.com/DeL-TaiseiOzaki/irori-mobile)（Android アプリ）・[irori-template](https://github.com/DeL-TaiseiOzaki/irori-template)（vault のテンプレート）
 
 ## ライセンス
 
-[MIT License](LICENSE)。依存ライブラリはそれぞれのライセンスに従います（[THIRD_PARTY_NOTICES](docs/THIRD_PARTY_NOTICES.md)）。
+[MIT](LICENSE)。依存ライブラリは[それぞれのライセンス](docs/THIRD_PARTY_NOTICES.md)に従います。

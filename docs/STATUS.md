@@ -6,7 +6,7 @@ Git state.
 
 | What | Where |
 | --- | --- |
-| What irori does now | [README](../README.md), [README.en](../README.en.md) and the user guide in `website/docs/` |
+| What irori does now | The [user guide](../website/docs/content/en/index.md) in `website/docs/`; the README is only an introduction |
 | A change that ships: what changed, and how it was verified | its release notes, `docs/releases/<version>-preview.1.md`; the highest version is the latest |
 | A change that does not ship (tests, documentation, CI, tooling) | its pull request |
 | Implementation detail for the next developer: identifiers, what was not run | the pull request's description and the commit messages |
