@@ -642,12 +642,6 @@
   justify-content: center;
   position: relative;
 }
-.rail-home img {
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-element);
-  display: block;
-}
 .rail .rail-button:hover:not(:disabled),
 .rail .rail-home:hover:not(:disabled) {
   background: var(--color-overlay-hover);

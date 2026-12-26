@@ -14,7 +14,7 @@ Within `dev-irori`, follow the [workspace contract](../AGENTS.md); shared agent
 skills and runtime configuration live at the workspace root. Load only the
 context needed for the task:
 
-- Current features: [README](README.md); running from source and verification: [development guide](docs/DEVELOPMENT.md).
+- Current features: the [user guide](website/docs/content/en/index.md), whose pages are the only place they are described (the README stays an introduction); running from source and verification: [development guide](docs/DEVELOPMENT.md).
 - Resuming development or checking completion: [HANDOFF](docs/HANDOFF.md)
   (the threads still open), the newest [release notes](docs/releases/) and the
   actual Git diff. [STATUS](docs/STATUS.md) says where each kind of record is kept.

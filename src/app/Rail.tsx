@@ -15,7 +15,7 @@ import {
   ungroup,
 } from '../domain/vault-groups';
 import { t } from '../domain/i18n';
-import { appIcon } from './branding';
+import { IroriLineMark } from './IroriLineMark';
 import { BrainTile } from './BrainTile';
 import { vaultDragType } from '../domain/lanes';
 import { Dialog } from './Dialog';
@@ -188,7 +188,7 @@ export const Rail = memo(function Rail({
           disabled={homeDisabled}
           onClick={onHome}
         >
-          <img src={appIcon} alt="" width="24" height="24" />
+          <IroriLineMark />
         </button>
         <span className="rail-label" aria-hidden="true">
           {t('ワークスペースを選択', 'Choose a workspace')}

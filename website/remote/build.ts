@@ -45,6 +45,7 @@ export async function buildRemotePage(out: string, relays: string[] = [remoteRel
   );
   await copyFile(path.join(here, 'manifest.webmanifest'), path.join(out, 'manifest.webmanifest'));
   await copyFile(path.join(irori, 'assets/irori-icon-256.png'), path.join(out, 'icon.png'));
+  await copyFile(path.join(here, 'app-icon.png'), path.join(out, 'app-icon.png'));
   const notices = [];
   for (const name of ['@noble/ciphers', '@noble/hashes']) {
     const folder = path.join(irori, 'node_modules', name);

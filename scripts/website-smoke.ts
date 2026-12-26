@@ -157,7 +157,14 @@ try {
   // The remote control page (ADR 096) is the website's own, reaching only irori's relay.
   const remote = await fetch(`${url}remote/`).then((response) => response.text());
   assert.match(remote, /connect-src wss:\/\/relay\.irori-ai\.com;/);
-  for (const name of ['app.js', 'app.css', 'manifest.webmanifest', 'icon.png', 'licenses.txt'])
+  for (const name of [
+    'app.js',
+    'app.css',
+    'manifest.webmanifest',
+    'icon.png',
+    'app-icon.png',
+    'licenses.txt',
+  ])
     assert.equal((await fetch(`${url}remote/${name}`)).status, 200, name);
   await page.goto(`${url}remote/`);
   await page.getByRole('heading', { name: /irori/ }).first().waitFor();
