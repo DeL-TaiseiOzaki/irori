@@ -6,6 +6,11 @@ decisions 4 and 6 of
 and 6 of [ADR 103](103-note-blocks.md) and decisions 4, 5 and 9 of
 [ADR 107](107-settings-apply-and-adding-asks-less.md).
 
+The owner confirmed on 2026-12-26: taking a run back asks no question; it also
+takes back what another program changed meanwhile ("for now"); the copies are
+kept thirty days with no setting; the sentence about session folders stays; and
+buttons keep dimming while a note is saved.
+
 ## Context
 
 After 0.3.97 the owner asked that the work of 0.3.96 and 0.3.97 be checked for

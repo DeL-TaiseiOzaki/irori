@@ -33,19 +33,6 @@ requests are on GitHub and are not listed here.
   ADR 088 D3 decides (#885). Each can be changed on its own. Still undecided:
   where the first new note goes in an opened notes folder (#883).
 
-- **Choices made while closing what 0.3.97 left** (0.3.98, asked 2026-12-26,
-  [ADR 109](decisions/109-a-run-is-taken-back-and-loose-ends-of-0.3.97.md)):
-  **元に戻す** on a run asks no question, since **もう一度反映** brings the
-  changes back; it also takes back a file another program changed while the run
-  worked, which irori cannot tell from the run's own; what files held before a
-  run is kept in irori's data folder (`run-copies`) for thirty days and goes
-  with the conversation's oldest runs, with no setting; the line
-  「irori が作るセッション別フォルダは、最終利用から 7 日後に削除」 in a vault's
-  settings stays (a shorter 「7 日使わないフォルダは削除」 is offered); buttons
-  still dim while a note is saved, which the `ontology` UI check holds to; a
-  page may copy after a press and is given storage that lasts while it is shown
-  ([ADR 108](decisions/108-a-page-never-has-the-keyboard-unasked.md) D11). Each
-  can be changed on its own.
 - **What notes should gain next** (asked 2026-12-26): of what Notion has and
   irori's notes lack, text colour, columns, a page cover, and table or board
   views of pages are not built. Waiting for the owner to say which.

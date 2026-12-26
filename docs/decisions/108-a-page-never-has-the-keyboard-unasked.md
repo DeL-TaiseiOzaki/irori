@@ -3,6 +3,7 @@
 Date: 2026-12-26. Status: owner request; implemented for 0.3.98. Revises
 decisions 2, 3 and 9 of
 [ADR 105](105-pictures-and-pages-in-the-conversation.md).
+The owner confirmed decision 11 on 2026-12-26.
 
 ## Context
 
