@@ -111,6 +111,7 @@ try {
     // What irori sends an SSH host (ADR 061); without it no vault there can be reached.
     'dist-host/vault-host.cjs',
     'assets/irori-icon.png',
+    'assets/irori-icon-mac.png',
     'assets/irori-icon.ico',
     'assets/irori-icon.icns',
     'LICENSE',

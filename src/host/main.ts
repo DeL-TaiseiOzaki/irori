@@ -974,7 +974,8 @@ app
     });
     const entry = await realpath(path.resolve(__dirname, '../dist/index.html'));
     const icon = path.resolve(__dirname, '../assets/irori-icon.png');
-    app.dock?.setIcon(icon);
+    // The Dock expects a tile, which the mark alone is not.
+    app.dock?.setIcon(path.resolve(__dirname, '../assets/irori-icon-mac.png'));
     async function changed<T>(scopeId: string, operation: () => Promise<T>) {
       try {
         return await operation();
