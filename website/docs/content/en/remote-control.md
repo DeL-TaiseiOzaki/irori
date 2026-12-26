@@ -1,13 +1,13 @@
 ---
 title: Remote control (phone)
-description: From the irori app or a paired phone or tablet browser, follow this computer's vault agent conversations, send instructions, answer and stop runs, from any network.
+description: From the irori app or a paired phone or tablet browser, follow the conversations of this computer's irori agent and vault agents, send instructions, answer and stop runs, from any network.
 ---
 
 ## What it does
 
-From the irori app for Android or a phone or tablet browser, you can work with the vault agent conversations running on this computer, on any network:
+From the irori app for Android or a phone or tablet browser, you can work with the irori agent and vault agent conversations on this computer, on any network:
 
-- See the permission requests and questions waiting for you, the conversations under way and this computer's vaults
+- See the permission requests and questions waiting for you, the conversations under way, and this computer's workspaces with their irori agent and vaults
 - Follow a conversation as it happens
 - Answer permission requests and questions, and stop a run
 - Send the next instruction (during a run it waits in the queue and goes when the run ends; where the queue is paused it shows **Waiting for the computer** and goes when you resume it there)
@@ -28,9 +28,10 @@ If you used remote control in irori 0.3.69 or earlier, it starts off after the u
 
 ## What it covers
 
-- The vault agent conversations of this computer's vaults. For now, use a vault on an SSH host and the irori agent from the computer.
+- Each workspace's irori agent, and the vault agents of the vaults on this computer. Set the irori agent up on the computer first. For now, open the conversations of a vault on an SSH host on the computer; the irori agent can hand such a vault work from the phone too.
+- The irori agent runs as it does on the computer: in **full access**, without asking for permission, and it can hand work to every vault of its workspace.
 - Files, Git, the terminal, Schema and settings cannot be changed from the phone.
-- A conversation started from the phone runs in the **standard** access with the vault's configured model, and its permission requests reach the phone. An existing conversation keeps its own access, model and thinking level.
+- A vault agent conversation started from the phone runs in the **standard** access with the vault's configured model, and its permission requests reach the phone. An existing conversation keeps its own access, model and thinking level.
 
 ## Use it safely
 
@@ -38,4 +39,4 @@ Everything exchanged is encrypted with a key each device receives when it pairs.
 
 The relay sees when the phone and this computer connect and how much passes between them, not what. The page comes over HTTPS from `irori-ai.com` and connects only to the relay. What the relay keeps is in the [privacy policy](privacy.md).
 
-The key is stored in the app or the phone's browser. Anyone using the unlocked phone can control this computer until the device is removed. Remove a phone you lose or give away in the settings.
+The key is stored in the app or the phone's browser. Anyone using the unlocked phone can control this computer, and start full-access work with the irori agent, until the device is removed. Remove a phone you lose or give away in the settings.

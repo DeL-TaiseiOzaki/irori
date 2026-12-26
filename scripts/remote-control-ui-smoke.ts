@@ -5,6 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FileService } from '../src/host/files';
 import { SettingsService } from '../src/host/settings';
+import { YourAiService } from '../src/host/you';
 import { readPairingFragment } from '../src/domain/remote-envelope';
 import { pairDevice } from '../src/remote-control/protocol';
 import { chooseJapanese } from '../tests/fixtures/japanese-interface';
@@ -15,7 +16,7 @@ import { buildRemotePage } from '../website/remote/build';
 // loopback address that also serves the website's remote page: the settings turn it
 // on and show a pairing code; a phone-sized window pairs with it, starts a vault
 // agent conversation, answers the agent's permission request and question, and sees
-// the reply; removing the device ends its session, and turning remote control off
+// the reply, and then does the same with the workspace's irori agent; removing the device ends its session, and turning remote control off
 // leaves the relay. `codex` is a protocol fixture. No model runs.
 if (process.platform === 'win32') {
   console.log('Remote control UI executable fixtures are POSIX only.');
@@ -33,6 +34,7 @@ const root = path.join(base, 'KB');
 await mkdir(root);
 await writeFile(path.join(root, 'note.md'), '# Remote control fixture\n');
 await files.register(root, '📚 リモート検証', 'personal');
+await new YourAiService(files.dataDir, home).create();
 const bin = path.join(base, 'bin');
 await mkdir(bin);
 await writeFile(
@@ -268,6 +270,25 @@ try {
   await expect(mobile.getByRole('log', { name: '会話' })).toContainText('into the held queue');
   await expect(mobile.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
   await mobile.screenshot({ path: path.join(artifacts, 'remote-control-held.png') });
+
+  // The workspace's irori agent stands before its vaults, and runs as in the window (ADR 110).
+  await mobile.getByRole('link', { name: '戻る' }).click();
+  await mobile.getByRole('link', { name: '戻る' }).click();
+  const rows = mobile.locator('a.row');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('irori agent');
+  await expect(rows.last()).toContainText('リモート検証');
+  await mobile.screenshot({ path: path.join(artifacts, 'remote-control-workspaces.png') });
+  await rows.first().click();
+  await mobile.getByRole('link', { name: '新しい会話', exact: true }).click();
+  await expect(mobile.locator('.hint')).toContainText('フルアクセス');
+  await mobile.getByRole('combobox', { name: 'CLI' }).selectOption('codex');
+  await field.fill('run: echo from-the-workspace');
+  await mobile.screenshot({ path: path.join(artifacts, 'remote-control-irori-agent.png') });
+  await send.click();
+  await expect(mobile.locator('.msg.user')).toHaveText(['run: echo from-the-workspace']);
+  await expect(mobile.locator('.msg.agent').last()).toContainText('from-the-workspace');
+  await expect(mobile.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
 
   // The conversation is the computer's own: the window lists it with the others.
   await page.keyboard.press('Escape');

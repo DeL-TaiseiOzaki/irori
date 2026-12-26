@@ -73,31 +73,61 @@ import { SerialQueue } from './serial-queue';
 
 /**
  * What remote control reaches of the desktop: the same AgentService the window
- * uses, for this device's own vaults. Nothing here writes a file, reads one but
- * the images a reply shows, reaches Schema or settings, or chooses a
+ * uses, for this device's own vaults and each workspace's irori agent. Nothing
+ * here writes a file, reads one but the images a reply shows, reaches Schema or
+ * settings, or chooses a vault
  * conversation's access.
  */
+export interface RemoteControlWorkspace {
+  id: string;
+  name: string;
+  /** All vaults belonging to this workspace (handed to the irori agent as `brains`). */
+  scopeIds: string[];
+  /** Local vaults belonging to this workspace (exposed in `hello.workspaces`). */
+  localScopeIds: string[];
+  iroriAgentReady: boolean;
+}
+
 export interface RemoteControlHost {
   desktop(): { name: string; version: string; language: 'ja' | 'en' };
   agents(): Promise<AgentInfo[]>;
   /** This device's vaults (none on an SSH host), with the workspaces they are in. */
   vaults(): Promise<RemoteVault[]>;
+  /** Configured workspaces with their vault memberships and irori agent readiness. */
+  workspaces(): Promise<RemoteControlWorkspace[]>;
+  /** The irori agent's scope. */
+  iroriAgent(): Promise<string>;
+  /** Whether the scope is the irori agent's rather than a vault's. */
+  isIroriAgent(scopeId: string): boolean;
   isLocalVault(scopeId: string): boolean;
-  conversations(scopeId: string): Promise<ConversationRow[]>;
-  conversation(scopeId: string, agent: AgentId, id: string): Promise<Conversation>;
-  createConversation(scopeId: string, agent: AgentId): string | Promise<string>;
-  /** The model and thinking level a new conversation of this vault and CLI starts with. */
+  conversations(scopeId: string, workspaceId?: string): Promise<ConversationRow[]>;
+  conversation(
+    scopeId: string,
+    agent: AgentId,
+    id: string,
+    workspaceId?: string,
+  ): Promise<Conversation>;
+  createConversation(
+    scopeId: string,
+    agent: AgentId,
+    workspaceId?: string,
+  ): string | Promise<string>;
+  /** The model and thinking level a new conversation of this vault or irori agent starts with. */
   modelFor(scopeId: string, agent: AgentId): Promise<{ model?: string; effort?: string }>;
   start(input: StartRun): Promise<string>;
   queue(input: StartRun): Promise<unknown>;
-  startNextQueued(scopeId: string, conversationId: string): Promise<string | null>;
+  startNextQueued(
+    scopeId: string,
+    conversationId: string,
+    workspaceId?: string,
+  ): Promise<string | null>;
   respond(requestId: string, allow: boolean, answers?: AgentAnswers): void | Promise<void>;
   cancel(scopeId: string, conversationId: string): Promise<void>;
   /**
    * The image file `src` names in a reply of this vault's agent, sized for a phone;
    * undefined when no one file of a vault here is meant, or it cannot be sent.
    */
-  image(scopeId: string, src: string): Promise<RemoteImage | undefined>;
+  image(scopeId: string, src: string, workspaceId?: string): Promise<RemoteImage | undefined>;
 }
 
 export interface RemoteControlOptions {
@@ -242,7 +272,7 @@ export class RemoteControlService {
   private readonly runs = new Map<string, RemoteActivity['runs'][number]>();
   private readonly requests = new Map<string, RemoteActivity['requests'][number]>();
   /** Conversations a remote client queued an instruction in, which it sends on at a run's end. */
-  private readonly queuedHere = new Map<string, string>();
+  private readonly queuedHere = new Map<string, { scopeId: string; workspaceId?: string }>();
   /** Conversations whose waiting instructions a phone shows, to be read again once one starts. */
   private readonly heldShown = new Set<string>();
 
@@ -414,13 +444,18 @@ export class RemoteControlService {
   }
 
   /** Every agent event: kept as activity, and sent to the streams of paired devices. */
-  onAgentEvent(event: AgentEvent): void {
-    this.track(event);
+  onAgentEvent(event: AgentEvent, workspaceId?: string): void {
+    const resolvedWorkspace = workspaceId ?? this.runs.get(event.runId)?.workspaceId;
+    this.track(event, resolvedWorkspace);
     if (!this.streams.size) return;
     const scopeId = event.scopeId ?? this.runs.get(event.runId)?.scopeId;
-    if (!scopeId || !this.host.isLocalVault(scopeId)) return;
+    if (!scopeId || !this.allowedScope(scopeId)) return;
     for (const stream of this.streams)
-      this.write(stream, { type: 'agent', event: remoteEventOf(event) });
+      this.write(stream, {
+        type: 'agent',
+        event: remoteEventOf(event),
+        ...(resolvedWorkspace && { workspaceId: resolvedWorkspace }),
+      });
   }
 
   private changed() {
@@ -699,7 +734,7 @@ export class RemoteControlService {
       this.write(stream, { type: 'ready', activity: this.activity() });
   }
 
-  private track(event: AgentEvent) {
+  private track(event: AgentEvent, workspaceId?: string) {
     // What waited for the computer has started there: its waiting lines are out of date.
     if (event.role === 'user' && this.heldShown.delete(event.conversationId ?? '')) this.resync();
     if (event.type === 'done') {
@@ -707,8 +742,8 @@ export class RemoteControlService {
       for (const [id, request] of this.requests)
         if (request.runId === event.runId) this.requests.delete(id);
       const conversationId = event.conversationId;
-      const scopeId = conversationId && this.queuedHere.get(conversationId);
-      if (!conversationId || !scopeId) return;
+      const queued = conversationId && this.queuedHere.get(conversationId);
+      if (!conversationId || !queued) return;
       // Like the window, a queue goes on after a run that completed; a stop or a
       // failure leaves it waiting for the computer, and the phone reads that.
       if (event.outcome !== 'completed') {
@@ -717,7 +752,7 @@ export class RemoteControlService {
         return;
       }
       void this.host
-        .startNextQueued(scopeId, conversationId)
+        .startNextQueued(queued.scopeId, conversationId, queued.workspaceId)
         .then((runId) => {
           if (!runId) this.queuedHere.delete(conversationId);
         })
@@ -728,12 +763,19 @@ export class RemoteControlService {
       this.requests.delete(event.resolved);
       return;
     }
-    const scopeId = event.scopeId ?? this.runs.get(event.runId)?.scopeId;
-    if (!scopeId || event.delegate) return;
-    if (!this.runs.has(event.runId))
+    const existing = this.runs.get(event.runId);
+    const scopeId = event.scopeId ?? existing?.scopeId;
+    if (!scopeId) return;
+    // A handed vault's work is its own run's here. One on an SSH host has none on this
+    // computer: what its agent asks is told only through the irori agent's run.
+    const asks = (event.type === 'permission' || event.type === 'question') && !!event.requestId;
+    if (event.delegate && !(asks && !this.host.isLocalVault(event.delegate.scopeId))) return;
+    const wsId = workspaceId ?? existing?.workspaceId;
+    if (!existing)
       this.runs.set(event.runId, {
         runId: event.runId,
         scopeId,
+        ...(wsId && { workspaceId: wsId }),
         ...(event.conversationId && { conversationId: event.conversationId }),
         ...(event.agent && { agent: event.agent }),
       });
@@ -742,6 +784,7 @@ export class RemoteControlService {
         requestId: event.requestId,
         runId: event.runId,
         scopeId,
+        ...(wsId && { workspaceId: wsId }),
         ...(event.conversationId && { conversationId: event.conversationId }),
         type: event.type,
         // Long words leave room for what the request is about.
@@ -749,20 +792,35 @@ export class RemoteControlService {
       });
   }
 
+  private allowedScope(scopeId: string) {
+    return this.host.isLocalVault(scopeId) || this.host.isIroriAgent(scopeId);
+  }
+
   private activity(): RemoteActivity {
-    const local = (item: { scopeId: string }) => this.host.isLocalVault(item.scopeId);
+    const allowed = (item: { scopeId: string }) => this.allowedScope(item.scopeId);
     return {
-      runs: [...this.runs.values()].filter(local),
-      requests: [...this.requests.values()].filter(local),
+      runs: [...this.runs.values()].filter(allowed),
+      requests: [...this.requests.values()].filter(allowed),
     };
   }
 
-  private local(scopeId: string) {
-    if (!this.host.isLocalVault(scopeId))
-      problem(
-        'NOT_FOUND',
-        t('その vault はこのパソコンにありません。', 'That vault is not on this computer.'),
-      );
+  private async resolveTarget(
+    scopeId: string,
+    workspaceId?: string,
+  ): Promise<{ kind: 'vault' } | { kind: 'irori-agent'; workspace: RemoteControlWorkspace }> {
+    if (this.host.isLocalVault(scopeId)) return { kind: 'vault' };
+    if (this.host.isIroriAgent(scopeId)) {
+      if (!workspaceId)
+        problem('INVALID_REQUEST', t('ワークスペースを選んでください。', 'Choose a workspace.'));
+      const workspace = (await this.host.workspaces()).find((item) => item.id === workspaceId);
+      if (!workspace)
+        problem('NOT_FOUND', t('そのワークスペースはありません。', 'No such workspace.'));
+      return { kind: 'irori-agent', workspace };
+    }
+    problem(
+      'NOT_FOUND',
+      t('その vault はこのパソコンにありません。', 'That vault is not on this computer.'),
+    );
   }
 
   private async operate(
@@ -776,6 +834,12 @@ export class RemoteControlService {
     if (!parsed.success) problem('INVALID_REQUEST', 'The request could not be read.');
     switch (operation) {
       case 'hello': {
+        const workspaces = (await this.host.workspaces()).map((item) => ({
+          id: item.id,
+          name: item.name,
+          scopeIds: item.localScopeIds,
+          iroriAgentReady: item.iroriAgentReady,
+        }));
         const results: RemoteResults['hello'] = {
           protocol: remoteProtocol,
           desktop: this.host.desktop(),
@@ -786,26 +850,37 @@ export class RemoteControlService {
             available: agent.available,
           })),
           vaults: await this.host.vaults(),
+          workspaces,
+          iroriAgent: {
+            scopeId: await this.host.iroriAgent(),
+            // Each workspace says whether its own is set up; a client asks for both.
+            ready: workspaces.some((item) => item.iroriAgentReady),
+          },
           activity: this.activity(),
         };
         return results;
       }
       case 'conversations': {
-        const { scopeId } = remoteInputs.conversations.parse(value);
-        this.local(scopeId);
-        const rows = (await this.host.conversations(scopeId)).filter((row) => !isDamaged(row));
+        const { scopeId, workspaceId } = remoteInputs.conversations.parse(value);
+        const target = await this.resolveTarget(scopeId, workspaceId);
+        const rows = (
+          await this.host.conversations(
+            scopeId,
+            target.kind === 'irori-agent' ? target.workspace.id : undefined,
+          )
+        ).filter((row) => !isDamaged(row));
         return { rows: rows.slice(0, 200) } as RemoteResults['conversations'];
       }
       case 'conversation': {
-        const { scopeId, conversationId } = remoteInputs.conversation.parse(value);
-        return this.conversation(scopeId, conversationId);
+        const { scopeId, conversationId, workspaceId } = remoteInputs.conversation.parse(value);
+        return this.conversation(scopeId, conversationId, workspaceId);
       }
       case 'send':
         return this.send(remoteInputs.send.parse(value));
       case 'respond': {
         const { requestId, allow, answers } = remoteInputs.respond.parse(value);
         const request = this.requests.get(requestId);
-        if (!request || !this.host.isLocalVault(request.scopeId))
+        if (!request || !this.allowedScope(request.scopeId))
           problem(
             'ENDED',
             t(
@@ -817,8 +892,10 @@ export class RemoteControlService {
         return {};
       }
       case 'cancel': {
-        const { scopeId, conversationId } = remoteInputs.cancel.parse(value);
-        this.local(scopeId);
+        const { scopeId, conversationId, workspaceId } = remoteInputs.cancel.parse(value);
+        // An irori agent conversation is stopped only in its own workspace.
+        if (this.host.isIroriAgent(scopeId)) await this.row(scopeId, conversationId, workspaceId);
+        else await this.resolveTarget(scopeId);
         await this.host.cancel(scopeId, conversationId);
         return {};
       }
@@ -829,8 +906,12 @@ export class RemoteControlService {
 
   /** An image of a reply: only one the conversation shows, read where its writer works. */
   private async image(input: z.infer<typeof remoteInputs.image>): Promise<RemoteImage> {
-    const row = await this.row(input.scopeId, input.conversationId);
-    const { events } = await this.host.conversation(input.scopeId, row.agent, row.id);
+    const { row, workspaceId } = await this.row(
+      input.scopeId,
+      input.conversationId,
+      input.workspaceId,
+    );
+    const { events } = await this.host.conversation(input.scopeId, row.agent, row.id, workspaceId);
     const reply = events.find(
       (event) =>
         event.type === 'text' &&
@@ -839,8 +920,8 @@ export class RemoteControlService {
     );
     const writer = reply?.delegate?.scopeId ?? input.scopeId;
     const image =
-      reply && this.host.isLocalVault(writer)
-        ? await this.host.image(writer, input.src)
+      reply && this.allowedScope(writer)
+        ? await this.host.image(writer, input.src, workspaceId)
         : undefined;
     return (
       image ??
@@ -851,19 +932,43 @@ export class RemoteControlService {
     );
   }
 
-  private async row(scopeId: string, conversationId: string) {
-    this.local(scopeId);
-    const row = (await this.host.conversations(scopeId)).find(
+  /**
+   * The workspace of an irori agent conversation a client names without one: a client from
+   * before workspaces reads the id in the activity and opens it by that alone.
+   */
+  private async workspaceOf(scopeId: string, conversationId: string) {
+    if (!this.host.isIroriAgent(scopeId)) return undefined;
+    for (const { id } of await this.host.workspaces())
+      if (
+        (await this.host.conversations(scopeId, id)).some(
+          (row) => !isDamaged(row) && row.id === conversationId,
+        )
+      )
+        return id;
+    return problem('NOT_FOUND', t('その会話はありません。', 'No such conversation.'));
+  }
+
+  private async row(scopeId: string, conversationId: string, asked?: string) {
+    const target = await this.resolveTarget(
+      scopeId,
+      asked ?? (await this.workspaceOf(scopeId, conversationId)),
+    );
+    const resolvedWorkspace = target.kind === 'irori-agent' ? target.workspace.id : undefined;
+    const row = (await this.host.conversations(scopeId, resolvedWorkspace)).find(
       (item) => !isDamaged(item) && item.id === conversationId,
     );
     if (!row || isDamaged(row))
       problem('NOT_FOUND', t('その会話はありません。', 'No such conversation.'));
-    return row;
+    return { row, target, workspaceId: resolvedWorkspace };
   }
 
-  private async conversation(scopeId: string, id: string): Promise<RemoteConversation> {
-    const row = await this.row(scopeId, id);
-    const value = await this.host.conversation(scopeId, row.agent, id);
+  private async conversation(
+    scopeId: string,
+    id: string,
+    asked?: string,
+  ): Promise<RemoteConversation> {
+    const { row, workspaceId } = await this.row(scopeId, id, asked);
+    const value = await this.host.conversation(scopeId, row.agent, id, workspaceId);
     // A phone shows the conversation as it goes on: not the runs a rewind replaced.
     const said = value.events.filter((event) => !event.redone);
     let dropped = Math.max(0, said.length - remoteEventLimit);
@@ -913,12 +1018,31 @@ export class RemoteControlService {
   /**
    * Sends into a conversation's run when none is under way, otherwise into its
    * queue. A queue with no run under way is held: the send only joins it, since a
-   * phone never showed what it would run (ADR 106). A conversation keeps its own
-   * CLI, model, thinking level and access; a new one starts in the standard
-   * access, whatever the device's setting, so its requests reach the person.
+   * phone never showed what it would run (ADR 106). A vault conversation keeps its
+   * own CLI, model, thinking level and access; a new one starts in the standard
+   * access, whatever the device's setting, so its requests reach the person. The
+   * irori agent runs as it does in the window (ADR 110): in full access (ADR 050),
+   * with the workspace's vaults handed to it.
    */
   private async send(input: z.infer<typeof remoteInputs.send>): Promise<RemoteResults['send']> {
-    this.local(input.scopeId);
+    const target = await this.resolveTarget(
+      input.scopeId,
+      input.workspaceId ??
+        (input.conversationId && (await this.workspaceOf(input.scopeId, input.conversationId))),
+    );
+    const isIrori = target.kind === 'irori-agent';
+    const workspaceId = isIrori ? target.workspace.id : undefined;
+    if (isIrori && !target.workspace.iroriAgentReady)
+      problem(
+        'UNAVAILABLE',
+        t(
+          'このパソコンで irori agent の準備ができていません。irori でセットアップしてください。',
+          'The irori agent is not set up on this computer. Set it up in irori first.',
+        ),
+      );
+    const iroriFields = isIrori
+      ? { workspace: target.workspace.id, brains: target.workspace.scopeIds }
+      : {};
     if (!input.conversationId) {
       if (!input.agent) problem('INVALID_REQUEST', t('CLI を選んでください。', 'Choose a CLI.'));
       const agent = input.agent;
@@ -931,26 +1055,28 @@ export class RemoteControlService {
             `${agentNames[agent]} is not available on this computer.`,
           ),
         );
-      const conversationId = await this.host.createConversation(input.scopeId, agent);
+      const conversationId = await this.host.createConversation(input.scopeId, agent, workspaceId);
       const model = await this.host.modelFor(input.scopeId, agent);
       await this.host.start({
         scopeId: input.scopeId,
         agent,
         conversationId,
-        access: 'default',
+        access: isIrori ? 'full-access' : 'default',
+        ...iroriFields,
         ...(model.model && { model: model.model }),
         ...(model.effort && { effort: model.effort }),
         prompt: input.prompt,
       });
       return { conversationId, queued: false };
     }
-    const row = await this.row(input.scopeId, input.conversationId);
-    const value = await this.host.conversation(input.scopeId, row.agent, row.id);
+    const { row } = await this.row(input.scopeId, input.conversationId, workspaceId);
+    const value = await this.host.conversation(input.scopeId, row.agent, row.id, workspaceId);
     const run: StartRun = {
       scopeId: input.scopeId,
       agent: row.agent,
       conversationId: row.id,
-      access: value.access ?? 'default',
+      access: isIrori ? 'full-access' : (value.access ?? 'default'),
+      ...iroriFields,
       ...(row.model && { model: row.model }),
       ...(row.effort && { effort: row.effort }),
       prompt: input.prompt,
@@ -958,7 +1084,7 @@ export class RemoteControlService {
     const running = !!value.activeRunId || row.running;
     if (running) {
       await this.host.queue(run);
-      this.queuedHere.set(row.id, input.scopeId);
+      this.queuedHere.set(row.id, { scopeId: input.scopeId, ...(workspaceId && { workspaceId }) });
       return { conversationId: row.id, queued: true };
     }
     if (value.queued.length) {
