@@ -26,6 +26,7 @@ const types: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.png': 'image/png',
   '.webmanifest': 'application/manifest+json',
   '.txt': 'text/plain; charset=utf-8',
@@ -102,11 +103,17 @@ export async function startNetworkRelay(options: { pageDir?: string } = {}): Pro
   const server = http.createServer((request, response) => {
     const url = new URL(request.url ?? '/', pageOrigin);
     const name = url.pathname.startsWith('/remote/') && (url.pathname.slice(8) || 'index.html');
-    if (options.pageDir && name && /^[A-Za-z0-9._-]+$/.test(name) && !name.startsWith('.')) {
+    if (
+      options.pageDir &&
+      name &&
+      /^[A-Za-z0-9_-][A-Za-z0-9._-]*(\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$/.test(name)
+    ) {
       void readFile(path.join(options.pageDir, name)).then(
         (body) => {
           response.writeHead(200, {
             'content-type': types[path.extname(name)] ?? 'application/octet-stream',
+            // As GitHub Pages: a frame without an origin loads its modules across origins.
+            'access-control-allow-origin': '*',
           });
           response.end(body);
         },

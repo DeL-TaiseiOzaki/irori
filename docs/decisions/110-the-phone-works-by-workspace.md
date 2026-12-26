@@ -64,7 +64,8 @@ The order is a proposal, not a decision:
 
 1. Conversations: letting a held queue go on, the model and access, attachments,
    renaming, pinning and archiving.
-2. Notes: reading, searching, writing and capturing.
+2. Notes: reading, searching, writing and capturing. Reading what a conversation made is in
+   0.3.102 ([ADR 111](111-the-phone-reads-what-a-conversation-made.md)).
 3. Git: seeing what changed, committing, taking a run back.
 4. Routines, settings and notifications. The terminal and Schema come last, since
    each gives a phone more than an agent's request does and needs a decision of

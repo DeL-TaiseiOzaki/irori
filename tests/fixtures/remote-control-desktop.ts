@@ -154,6 +154,11 @@ export async function fixture(t: TestContext, overrides: Partial<RemoteControlHo
       calls.cancel.push(id);
     },
     image: async () => undefined,
+    locate: async () => undefined,
+    fileState: async () => undefined,
+    file: async () => {
+      throw Error('No such file.');
+    },
     ...overrides,
   };
   const changes = { count: 0 };

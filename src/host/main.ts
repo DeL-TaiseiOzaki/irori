@@ -35,13 +35,20 @@ import chokidar, { type FSWatcher } from 'chokidar';
 import { dispatchHost, type HostHandlers } from '../domain/host-requests';
 import { webAddress } from '../domain/links';
 import { attachTextMenu } from './context-menu';
-import { FileService, readViewerBytes, watcherIgnored, watchRegistrationChanges } from './files';
+import {
+  FileService,
+  readPreviewBytes,
+  readViewerBytes,
+  watcherIgnored,
+  watchRegistrationChanges,
+} from './files';
 import { phoneImage, type Redraw } from './phone-image';
 import { resolveWithin, safeRelativeParts } from './path-guard';
 import { vaultReads } from './vault-reads';
 import { HtmlPreviews, type PreviewRead } from './html-preview';
 import { endPage, pageDrawn, watchPages } from './page-limits';
 import { PageTyping, letter, pageTurn, pageWithKeys } from './page-typing';
+import { phoneFile } from './conversation-file';
 import { LibraryStore } from './page-libraries';
 import { browserAgent, WebPages } from './web-pages';
 import { webPartition } from '../domain/web-pages';
@@ -899,10 +906,15 @@ app
     }
     // Remote control from the person's phone (ADR 092, ADR 096): off until turned on
     // in the settings, then connected out to irori's relay. It reaches the
-    // listed vaults' agents, here or on their SSH hosts, as the window does, never
-    // files, Schema, settings or access choices. Development and the UI smoke point
+    // listed vaults' agents, here or on their SSH hosts, as the window does, and the files
+    // their conversations made or name (ADR 111), never other files, Schema, settings or access choices. Development and the UI smoke point
     // it at a relay and page on this computer with IRORI_REMOTE_RELAY and IRORI_REMOTE_PAGE.
     const listed = () => [...files.list(), ...remote.list()];
+    /** The libraries drawn pages take from a CDN, in the window and on a phone (ADR 105, 111). */
+    const pageLibraries = new LibraryStore(
+      (address, init) => fetch(address, init),
+      () => browserAgent(session.defaultSession.getUserAgent()),
+    );
     remoteControl = new RemoteControlService(
       files.dataDir,
       {
@@ -962,6 +974,37 @@ app
             : await readViewerBytes(await files.resolve(where, name), name);
           return phoneImage(bytes, name, redrawImage);
         },
+        locate: async (scopeId, written, workspaceId) => {
+          const found = await agentPaths.locate(
+            { path: written, from: scopeId, ...(workspaceId && { workspaceId }) },
+            true,
+          );
+          return found.length === 1 ? found[0] : undefined;
+        },
+        fileState: async (scopeId, name) => {
+          if (remote.has(scopeId)) return {};
+          try {
+            const state = await stat(await files.resolveOpen(scopeId, name));
+            return state.isFile()
+              ? { size: state.size, changedAt: state.mtime.toISOString() }
+              : undefined;
+          } catch {
+            return undefined;
+          }
+        },
+        file: (scopeId, name, view) =>
+          phoneFile(
+            name,
+            view,
+            async (beside) =>
+              remote.has(scopeId)
+                ? remote.forward<Uint8Array>(scopeId, 'previewBytes', [scopeId, beside])
+                : readPreviewBytes(await files.resolveOpen(scopeId, beside)),
+            {
+              image: (bytes, name) => phoneImage(bytes, name, redrawImage),
+              libraries: pageLibraries,
+            },
+          ),
       },
       {
         ...remoteControlEndpoints(process.env),
@@ -2039,13 +2082,7 @@ app
     /** The page previews' frames, served by `irori-preview:` (ADR 098, 105). */
     /** Which drawn page of each window the keys go to, by the window's web contents. */
     const typings = new Map<number, PageTyping>();
-    const htmlPreviews = new HtmlPreviews(
-      new LibraryStore(
-        (address, init) => fetch(address, init),
-        () => browserAgent(session.defaultSession.getUserAgent()),
-      ),
-      endPage,
-    );
+    const htmlPreviews = new HtmlPreviews(pageLibraries, endPage);
     const previewRead: PreviewRead = async (owner, scopeId, file) => {
       const window = [...windows].find(
         (open) => !open.isDestroyed() && open.webContents.id === owner,

@@ -401,7 +401,7 @@ export function previewPath(pathname: string) {
  * Whether a page may have a file of its vault: not a hidden one, nor one in a hidden folder
  * the page does not stand in itself, and never Git's own, whose settings may hold a token.
  */
-function admitted(page: string, file: string) {
+export function admitted(page: string, file: string) {
   const folders = page.split('/').slice(0, -1);
   let shared = true;
   return file.split('/').every((part, at) => {
@@ -415,9 +415,9 @@ function admitted(page: string, file: string) {
 
 const digest = (bytes: Uint8Array) => createHash('sha1').update(bytes).digest('base64');
 
-const encodePath = (file: string) => file.split('/').map(encodeURIComponent).join('/');
+export const encodePath = (file: string) => file.split('/').map(encodeURIComponent).join('/');
 
-const kindOf = (file: string) =>
+export const kindOf = (file: string) =>
   htmlPreviewPattern.test(file)
     ? 'html'
     : /\.m?js$/i.test(file)

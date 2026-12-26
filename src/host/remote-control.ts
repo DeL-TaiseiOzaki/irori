@@ -28,10 +28,12 @@ import {
   remoteDeviceName,
   remoteEventLimit,
   remoteEventOf,
+  remoteFileLimit,
   remoteInputs,
   remotePageDefault,
   remotePairRequest,
   remotePairingMinutes,
+  remotePieceBytes,
   remoteRelayDefault,
   remoteRequestFrame,
   remoteSnapshotBytes,
@@ -41,6 +43,8 @@ import {
   type RemoteControlStatus,
   type RemoteConversation,
   type RemoteEvent,
+  type RemoteFile,
+  type RemoteFilePiece,
   type RemoteImage,
   type RemoteOperation,
   type RemotePaired,
@@ -59,7 +63,10 @@ import {
   type AgentInfo,
   type StartRun,
 } from '../domain/types';
+import { spokenFiles } from '../domain/conversation-files';
+import { fileView, hiddenPath, type FileView } from '../domain/file-views';
 import { replyImages } from '../domain/reply-images';
+import { PhoneFileTooLarge, type PhoneFile } from './conversation-file';
 import type { SocketFactory } from '../remote-control/protocol';
 import {
   entryName,
@@ -74,9 +81,8 @@ import { SerialQueue } from './serial-queue';
 /**
  * What remote control reaches of the desktop: the same AgentService the window
  * uses, for the vaults of its list and each workspace's irori agent. Nothing
- * here writes a file, reads one but the images a reply shows, reaches Schema or
- * settings, or chooses a vault
- * conversation's access.
+ * here writes a file, reads one but those a conversation made, changed or names
+ * (ADR 111), reaches Schema or settings, or chooses a vault conversation's access.
  */
 export interface RemoteControlWorkspace {
   id: string;
@@ -132,6 +138,32 @@ export interface RemoteControlHost {
    * undefined when no one file of a vault here is meant, or it cannot be sent.
    */
   image(scopeId: string, src: string, workspaceId?: string): Promise<RemoteImage | undefined>;
+  /**
+   * The one file of a vault a path written by this vault's or irori agent means, without
+   * connecting to a host; undefined when none, or more than one, is meant.
+   */
+  locate(
+    scopeId: string,
+    written: string,
+    workspaceId?: string,
+  ): Promise<{ scopeId: string; path: string } | undefined>;
+  /** A vault's file as it is now, or undefined when it is gone; nothing of one on an SSH host. */
+  fileState(
+    scopeId: string,
+    path: string,
+  ): Promise<{ size?: number; changedAt?: string } | undefined>;
+  /** A vault's file made ready for a phone. */
+  file(scopeId: string, path: string, view: FileView): Promise<PhoneFile>;
+}
+
+/** How long a file made ready is kept for the pieces still to be asked for, and how many are. */
+const readyFor = 2 * 60_000;
+const readyFiles = 3;
+interface ReadyFile {
+  scopeId: string;
+  path: string;
+  file: PhoneFile;
+  timer: ReturnType<typeof setTimeout>;
 }
 
 export interface RemoteControlOptions {
@@ -517,6 +549,7 @@ export class RemoteControlService {
 
   private disconnect(reason: 'off') {
     this.endPairing();
+    for (const id of [...this.ready.keys()]) this.forget(id);
     for (const stream of [...this.streams]) this.endStream(stream, reason);
     const link = this.link;
     this.link = undefined;
@@ -725,8 +758,8 @@ export class RemoteControlService {
       }
       return seal(key, JSON.stringify(reply), remoteLabels.reply(device.id, call.id));
     })();
-    // An image acts on nothing, so asked again it is read again rather than held here.
-    if (call.op === 'image') return body;
+    // These act on nothing, so asked again they are read again rather than held here.
+    if (['image', 'files', 'file'].includes(call.op)) return body;
     kept.set(call.id, { at: now, body });
     while (kept.size > replyCacheLimit) kept.delete(kept.keys().next().value!);
     return body;
@@ -915,6 +948,12 @@ export class RemoteControlService {
       }
       case 'image':
         return this.image(remoteInputs.image.parse(value));
+      case 'files': {
+        const input = remoteInputs.files.parse(value);
+        return { files: await this.files(input) };
+      }
+      case 'file':
+        return this.pieceOf(remoteInputs.file.parse(value));
     }
   }
 
@@ -944,6 +983,114 @@ export class RemoteControlService {
         t('この画像はスマートフォンに表示できません。', "This image can't be shown on the phone."),
       )
     );
+  }
+
+  /** The files a conversation made, changed or links to that are in the listed vaults. */
+  private async files(input: z.infer<typeof remoteInputs.files>): Promise<RemoteFile[]> {
+    const { row, workspaceId } = await this.row(
+      input.scopeId,
+      input.conversationId,
+      input.workspaceId,
+    );
+    const { events } = await this.host.conversation(input.scopeId, row.agent, row.id, workspaceId);
+    const names = new Map((await this.host.vaults()).map((vault) => [vault.scopeId, vault.name]));
+    const found = new Map<string, RemoteFile>();
+    // More are looked for than shown, since some are gone or in no listed vault.
+    for (const spoken of spokenFiles(events, input.scopeId).slice(0, remoteFileLimit * 2)) {
+      if (found.size >= remoteFileLimit) break;
+      const place =
+        'path' in spoken
+          ? spoken
+          : this.allowedScope(spoken.from)
+            ? await this.host
+                .locate(spoken.from, spoken.written, workspaceId)
+                .catch(() => undefined)
+            : undefined;
+      if (!place || !this.host.isVault(place.scopeId) || hiddenPath(place.path)) continue;
+      const key = `${place.scopeId}\0${place.path}`;
+      const known = found.get(key);
+      if (known) {
+        if (spoken.made) delete known.linked;
+        continue;
+      }
+      const state = await this.host.fileState(place.scopeId, place.path);
+      if (!state) continue;
+      const view = fileView(place.path);
+      found.set(key, {
+        scopeId: place.scopeId,
+        path: place.path,
+        vault: names.get(place.scopeId) ?? '',
+        ...(view && { view }),
+        ...state,
+        ...(!spoken.made && { linked: true as const }),
+      });
+    }
+    return [...found.values()];
+  }
+
+  /** Files made ready, for the pieces that follow the first. */
+  private ready = new Map<string, ReadyFile>();
+  private forget(id: string) {
+    clearTimeout(this.ready.get(id)?.timer);
+    this.ready.delete(id);
+  }
+
+  /** A piece of a file of the conversation: only one `files` tells of. */
+  private async pieceOf(input: z.infer<typeof remoteInputs.file>): Promise<RemoteFilePiece> {
+    const { scopeId, path: name } = input.file;
+    if (input.next) {
+      const { id, offset } = input.next;
+      const ready = this.ready.get(id);
+      if (
+        !ready ||
+        ready.scopeId !== scopeId ||
+        ready.path !== name ||
+        !this.host.isVault(scopeId) ||
+        offset >= ready.file.bytes.length
+      )
+        problem('ENDED', t('ファイルをもう一度開いてください。', 'Open the file again.'));
+      return this.piece(id, ready, offset);
+    }
+    const listed = (await this.files(input)).find(
+      (file) => file.scopeId === scopeId && file.path === name,
+    );
+    if (!listed?.view)
+      problem(
+        'NOT_FOUND',
+        t(
+          'このファイルはスマートフォンでは開けません。',
+          "This file can't be opened on the phone.",
+        ),
+      );
+    await this.reach(scopeId);
+    const file = await this.host.file(scopeId, name, listed.view).catch((error: unknown) => {
+      if (error instanceof PhoneFileTooLarge) problem('TOO_LARGE', error.message);
+      throw error;
+    });
+    const id = randomUUID();
+    const ready: ReadyFile = {
+      scopeId,
+      path: name,
+      file,
+      timer: setTimeout(() => this.forget(id), readyFor),
+    };
+    ready.timer.unref();
+    this.ready.set(id, ready);
+    for (const oldest of [...this.ready.keys()].slice(0, -readyFiles)) this.forget(oldest);
+    return this.piece(id, ready, 0);
+  }
+
+  private piece(id: string, { file, timer }: ReadyFile, offset: number): RemoteFilePiece {
+    const end = Math.min(offset + remotePieceBytes, file.bytes.length);
+    timer.refresh();
+    return {
+      id,
+      view: file.view,
+      parts: file.parts,
+      total: file.bytes.length,
+      offset,
+      data: Buffer.from(file.bytes.subarray(offset, end)).toString('base64'),
+    };
   }
 
   /**

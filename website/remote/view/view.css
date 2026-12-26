@@ -1,0 +1,160 @@
+/* One file on a phone (ADR 111): the window's viewers on its stage, sized for a thumb. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--stage);
+  color: var(--ink);
+  font: 16px/1.7 var(--font-ui, system-ui, sans-serif);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+#root,
+.file-viewer {
+  height: 100%;
+}
+.viewer-body {
+  overflow: auto;
+  min-height: 0;
+  padding: 0 0 16px;
+}
+.viewer-body > :is(.hint, .error) {
+  padding: 24px 16px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+button {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-element);
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+}
+button:disabled {
+  opacity: 0.4;
+}
+.view-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px calc(4px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--rule);
+  background: var(--stage);
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.view-bar > span {
+  flex: 1;
+  min-width: 0;
+}
+.view-bar button,
+.page-turns button {
+  min-width: 44px;
+}
+.view-bar button {
+  font-size: 20px;
+  line-height: 1;
+}
+
+/* Notes */
+.note {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 20px 16px 32px;
+  overflow-wrap: anywhere;
+}
+.note a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+.note-link {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.note img {
+  max-width: 100%;
+  height: auto;
+}
+.note-missing {
+  color: var(--ink-3);
+}
+.note-properties {
+  margin: 0 0 20px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.note-properties summary {
+  min-height: 32px;
+  cursor: pointer;
+}
+.note-properties pre {
+  white-space: pre-wrap;
+}
+.note .callout {
+  padding: 10px 14px;
+  border-radius: 0 var(--radius-element) var(--radius-element) 0;
+  background: var(--stage-2);
+}
+.note .callout-title {
+  font-weight: 650;
+  margin-bottom: 0.3em;
+}
+.note .reply-code-bar button {
+  min-width: 36px;
+  min-height: 30px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+}
+.note .reply-code.unnamed > .reply-code-bar {
+  opacity: 1;
+}
+
+/* Tables of values */
+.viewer-csv {
+  padding: 12px;
+}
+.viewer-csv table {
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.viewer-csv :is(th, td) {
+  padding: 6px 10px;
+  border: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+/* Web pages: the frame is as wide as the page wants and drawn at the screen's size. */
+.viewer-body.viewer-page {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+.page-holder {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: #fff;
+}
+.page-holder iframe {
+  display: block;
+  border: 0;
+  background: #fff;
+  transform-origin: 0 0;
+}
+.page-turns {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--rule);
+}
+.page-turns button {
+  flex: 1;
+}

@@ -164,8 +164,14 @@ try {
     'icon.png',
     'app-icon.png',
     'licenses.txt',
+    'view/page.html',
+    'view/licenses.txt',
   ])
     assert.equal((await fetch(`${url}remote/${name}`)).status, 200, name);
+  // The page that shows a conversation's files (ADR 111) asks the network for nothing.
+  const view = await fetch(`${url}remote/view/`).then((response) => response.text());
+  assert.match(view, /default-src 'none'/);
+  assert.doesNotMatch(view, /connect-src/);
   await page.goto(`${url}remote/`);
   await page.getByRole('heading', { name: /irori/ }).first().waitFor();
   await page.goto(url);

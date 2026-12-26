@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { promptLimit, type ConversationSummary } from './conversation';
+import type { FileView } from './file-views';
 import type { AgentAccess, AgentEvent, AgentId } from './types';
 import { agentIds } from './types';
 
@@ -33,6 +34,12 @@ export const remoteTextLimit = 64 * 1024;
 export const remoteSnapshotBytes = 2 * 1024 * 1024;
 /** Bytes of an image a client receives at most: as base64 it is a snapshot's size. */
 export const remoteImageBytes = 1.5 * 1024 * 1024;
+/** Files of a conversation a client is told of at most, newest first. */
+export const remoteFileLimit = 100;
+/** Bytes of a file, with what it is shown with, that a client can open at most. */
+export const remoteFileBytes = 24 * 1024 * 1024;
+/** Bytes of a file one reply carries: as base64 a piece is a snapshot's size. */
+export const remotePieceBytes = 1.5 * 1024 * 1024;
 
 export const remoteDeviceName = z
   .string()
@@ -120,6 +127,24 @@ export const remoteInputs = {
       conversationId: z.uuid(),
       workspaceId: z.uuid().optional(),
       src: z.string().min(1).max(4096),
+    })
+    .strict(),
+  /** The files the conversation made, changed or links to. */
+  files: z
+    .object({ scopeId: z.uuid(), conversationId: z.uuid(), workspaceId: z.uuid().optional() })
+    .strict(),
+  /** One of those files, a piece at a time. */
+  file: z
+    .object({
+      scopeId: z.uuid(),
+      conversationId: z.uuid(),
+      workspaceId: z.uuid().optional(),
+      file: z.object({ scopeId: z.uuid(), path: z.string().min(1).max(4096) }).strict(),
+      /** The rest of a file under way: the `id` its first piece came with, and from where. */
+      next: z
+        .object({ id: z.uuid(), offset: z.number().int().min(0) })
+        .strict()
+        .optional(),
     })
     .strict(),
 } as const;
@@ -260,6 +285,46 @@ export interface RemoteImage {
   data: string;
 }
 
+/** A file a conversation made, changed or links to (ADR 111). */
+export interface RemoteFile {
+  scopeId: string;
+  /** Inside its vault, with `/`. */
+  path: string;
+  /** Its vault's name. */
+  vault: string;
+  /** Absent when only the computer opens it. */
+  view?: FileView;
+  /** Bytes and time of its last change; absent for a file on an SSH host. */
+  size?: number;
+  changedAt?: string;
+  /** No run is known to have made or changed it: a reply links to it. */
+  linked?: true;
+}
+
+/** One of the byte runs a file's contents are made of, in order. */
+export interface RemoteFilePart {
+  /**
+   * The file itself has its path. What it is shown with has the address a note writes, the path
+   * in the vault of a file a page loads, or the `https:` address of a page's library.
+   */
+  name: string;
+  length: number;
+  type?: string;
+  /** A library's own address, where it was sent on from `name`. */
+  at?: string;
+}
+
+/** A piece of a file. The pieces from 0 to `total` are the bytes of `parts`, end to end. */
+export interface RemoteFilePiece {
+  id: string;
+  view: FileView;
+  parts: RemoteFilePart[];
+  total: number;
+  offset: number;
+  /** Base64. */
+  data: string;
+}
+
 export interface RemoteResults {
   hello: RemoteHello;
   conversations: { rows: ConversationSummary[] };
@@ -269,6 +334,8 @@ export interface RemoteResults {
   respond: Record<string, never>;
   cancel: Record<string, never>;
   image: RemoteImage;
+  files: { files: RemoteFile[] };
+  file: RemoteFilePiece;
 }
 
 export type RemoteReply<O extends RemoteOperation = RemoteOperation> =
