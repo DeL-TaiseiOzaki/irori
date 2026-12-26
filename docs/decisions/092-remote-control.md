@@ -12,6 +12,8 @@ remote listener that [External tools](../EXTERNAL-TOOLS.md) leaves out.
 
 Revised by [ADR 106](106-what-waits-failed-and-was-reviewed.md): an instruction sent into a held queue
 only joins it.
+Decisions 5 and 6 are revised by [ADR 110](110-the-phone-works-by-workspace.md)
+(0.3.100): the phone works by workspace and reaches the irori agent.
 
 ## Context
 
@@ -70,8 +72,8 @@ snapshot. Orca also offers a cloud relay; irori does not add one now.
    and `cancel`, each validated by a strict schema. There is no file, Git,
    terminal, settings or Schema operation. They cover local vaults only: a
    vault on an SSH host and the irori agent stay on the computer in this first
-   version. *Extended by [ADR 099](099-replies-as-a-page.md) (0.3.92): `image`
-   reads an image file that a reply of the conversation shows.*
+   version. _Extended by [ADR 099](099-replies-as-a-page.md) (0.3.92): `image`
+   reads an image file that a reply of the conversation shows._
 6. **Runs keep the computer's rules.** A conversation started from the phone
    uses standard access (ADR 009) and the vault's configured model, whatever
    the device's default access, so its permission requests reach the person.

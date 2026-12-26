@@ -60,9 +60,10 @@ requests are on GitHub and are not listed here.
   repository or Drive connected on a host.
 - **Remote control and mobile support** (0.3.58, [ADR 092](decisions/092-remote-control.md)):
   remote control is developed alongside mobile support, and a mobile client
-  builds on its [protocol](REMOTE-CONTROL.md#protocol). Not in the first
-  version: SSH-host vaults and the irori agent from the phone, and
-  notifications. Since 0.3.70 every client reaches the desktop through irori's
+  builds on its [protocol](REMOTE-CONTROL.md#protocol). The owner's direction
+  since 2026-12-26 is that the phone does what the computer does, by workspace
+  ([ADR 110](decisions/110-the-phone-works-by-workspace.md)); the irori agent came
+  in 0.3.100, and the decision lists what is left and a proposed order. Since 0.3.70 every client reaches the desktop through irori's
   relay ([ADR 096](decisions/096-remote-control-through-a-relay.md)): a
   Cloudflare Worker in `relay/` that the owner deploys with the **Relay**
   workflow to `relay.irori-ai.com` (first deployed 2026-12-21), and the browser

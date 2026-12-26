@@ -1,6 +1,6 @@
 # Remote control from a phone
 
-A phone or tablet can follow and steer this computer's vault agent
+A phone or tablet can follow and steer this computer's agent
 conversations: see what each run is doing, send instructions, answer
 permission requests and questions, and stop a run. irori on the computer does
 the work; the phone is a window onto it. The computer and the phone meet at
@@ -25,7 +25,7 @@ several ([ADR 095](decisions/095-an-android-app-that-connects-directly.md),
 Google Play release is described in [the Google Play guide](https://github.com/DeL-TaiseiOzaki/irori-mobile/blob/main/store/PLAY.md).
 
 The phone shows the requests waiting for an answer, the runs under way and the
-vaults of this computer. In a conversation it shows the log as it happens, the
+workspaces of this computer, each with its irori agent and its vaults. In a conversation it shows the log as it happens, the
 request cards, **Stop** while a run continues, and a box for the next
 instruction. An instruction sent during a run waits in the queue, as in the
 window. While a queue is held (a stop or a failure left it, or irori has
@@ -41,16 +41,21 @@ that irori on the computer is not connected.
 
 ## What it covers
 
-- Vaults on this computer, and their vault agent conversations. A vault on an
-  SSH host and the irori agent stay on the computer for now.
+- Each workspace's irori agent, and the vaults on this computer with their vault
+  agent conversations ([ADR 110](decisions/110-the-phone-works-by-workspace.md)).
+  The conversations of a vault on an SSH host stay on the computer for now; the
+  irori agent can still hand it work.
 - Reading conversations, sending, answering, stopping. There is no file, Git,
   terminal, Schema or settings operation from the phone. The one file it can
   read is an image that a reply of the conversation shows
   ([ADR 099](decisions/099-replies-as-a-page.md)).
-- A conversation started from the phone runs in the **standard** access with
+- A vault agent conversation started from the phone runs in the **standard** access with
   the vault's configured model, whatever the computer's default access, so its
   permission requests reach the phone. An existing conversation keeps its own
   access, model and thinking level.
+- The irori agent runs as in the window: in full access without asking for
+  permission (ADR 050), with the model set for it and its workspace's vaults
+  handed to it, those on an SSH host included.
 - Nothing arrives while the computer sleeps or irori is closed, and there are
   no push notifications. The relay holds no messages for later.
 
@@ -115,24 +120,24 @@ as associated data. Keys are 32 bytes:
 with purpose `pairing`, `call`, `answer` or `relay`. The relay token is the
 base64url of the `relay` key; it is never used to seal.
 
-| Label | Sealed with | Carries |
-| --- | --- | --- |
-| `irori-remote/1 pair <pairingId>` | pairing key | `{ name }` |
-| `irori-remote/1 paired <pairingId>` | pairing key | `{ deviceId, key, desktop }` |
-| `irori-remote/1 call <deviceId>` | device call key | `{ id, at, op, input }` |
-| `irori-remote/1 reply <deviceId> <id>` | device answer key | `{ ok: true, result }` or `{ ok: false, error: { code, message } }` |
-| `irori-remote/1 event <deviceId> <streamId> <seq>` | device answer key | a `RemoteEvent` |
+| Label                                              | Sealed with       | Carries                                                             |
+| -------------------------------------------------- | ----------------- | ------------------------------------------------------------------- |
+| `irori-remote/1 pair <pairingId>`                  | pairing key       | `{ name }`                                                          |
+| `irori-remote/1 paired <pairingId>`                | pairing key       | `{ deviceId, key, desktop }`                                        |
+| `irori-remote/1 call <deviceId>`                   | device call key   | `{ id, at, op, input }`                                             |
+| `irori-remote/1 reply <deviceId> <id>`             | device answer key | `{ ok: true, result }` or `{ ok: false, error: { code, message } }` |
+| `irori-remote/1 event <deviceId> <streamId> <seq>` | device answer key | a `RemoteEvent`                                                     |
 
 ### Frames
 
 Every frame is JSON with `v: 1`. A client sends:
 
-| `type` | Fields | Answered by |
-| --- | --- | --- |
-| `pair` | `rid`, `pairing`, `sealed` | `reply` (sealed as `paired`) or `error` |
-| `call` | `rid` (the call's `id`), `sealed` | `reply` or `error` |
-| `events` | `rid` (the call's `id`, which names the stream), `sealed` | `event` frames until `end`, or `error` |
-| `close` | `stream` | nothing; the desktop stops the stream |
+| `type`   | Fields                                                    | Answered by                             |
+| -------- | --------------------------------------------------------- | --------------------------------------- |
+| `pair`   | `rid`, `pairing`, `sealed`                                | `reply` (sealed as `paired`) or `error` |
+| `call`   | `rid` (the call's `id`), `sealed`                         | `reply` or `error`                      |
+| `events` | `rid` (the call's `id`, which names the stream), `sealed` | `event` frames until `end`, or `error`  |
+| `close`  | `stream`                                                  | nothing; the desktop stops the stream   |
 
 The desktop sends `reply { rid, sealed }`, `error { rid, error: { code,
 message } }`, `event { stream, seq, sealed }` and `end { stream }`. An
@@ -165,17 +170,23 @@ The clients map the connection's failures to codes of their own: `NETWORK`
 
 ### Operations
 
-| `op` | `input` | `result` |
-| --- | --- | --- |
-| `hello` | `{}` | The desktop's name, version and language; this device; the CLIs; the vaults; the activity (runs and waiting requests). |
-| `conversations` | `{ scopeId }` | `{ rows }`: the vault's conversation summaries. |
-| `conversation` | `{ scopeId, conversationId }` | The latest events, up to 300 and 2 MiB of JSON (details up to 2,000 characters), `earlier` (how many were left out), the active run, waiting requests, the queue and the access. |
-| `send` | `{ scopeId, conversationId?, agent?, prompt }` | `{ conversationId, queued, held? }`. Without `conversationId`, `agent` starts a new conversation. `held` (with `queued` false) means it joined a queue only the computer sends; nothing started. |
-| `respond` | `{ requestId, allow, answers? }` | `{}`. `answers` maps a question's id to a string or strings, as the window sends them. |
-| `cancel` | `{ scopeId, conversationId }` | `{}`. |
-| `image` | `{ scopeId, conversationId, src }` | `{ type, data }`: the MIME type and the base64 bytes (at most 1.5 MiB, drawn smaller when the file is larger) of the image a reply shows as `![…](src)`. `NOT_FOUND` when no reply of the conversation shows `src`, or it is not one image file of a vault on this computer that can be sent. From desktop 0.3.92; an older one answers `UNSUPPORTED_OPERATION`. |
+| `op`            | `input`                                                      | `result`                                                                                                                                                                                                                                                                                                                                                         |
+| --------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hello`         | `{}`                                                         | The desktop's name, version and language; this device; the CLIs; the vaults; the workspaces (`id`, `name`, the `scopeIds` of their vaults, `iroriAgentReady`); `iroriAgent` (`scopeId`, and `ready` when any workspace's is set up); the activity (runs and waiting requests, with the `workspaceId` of the irori agent's).                                      |
+| `conversations` | `{ scopeId, workspaceId? }`                                  | `{ rows }`: the conversation summaries of the vault, or of the irori agent in that workspace.                                                                                                                                                                                                                                                                    |
+| `conversation`  | `{ scopeId, conversationId, workspaceId? }`                  | The latest events, up to 300 and 2 MiB of JSON (details up to 2,000 characters), `earlier` (how many were left out), the active run, waiting requests, the queue and the access.                                                                                                                                                                                 |
+| `send`          | `{ scopeId, conversationId?, workspaceId?, agent?, prompt }` | `{ conversationId, queued, held? }`. Without `conversationId`, `agent` starts a new conversation. `held` (with `queued` false) means it joined a queue only the computer sends; nothing started.                                                                                                                                                                 |
+| `respond`       | `{ requestId, allow, answers? }`                             | `{}`. `answers` maps a question's id to a string or strings, as the window sends them.                                                                                                                                                                                                                                                                           |
+| `cancel`        | `{ scopeId, conversationId, workspaceId? }`                  | `{}`.                                                                                                                                                                                                                                                                                                                                                            |
+| `image`         | `{ scopeId, conversationId, workspaceId?, src }`             | `{ type, data }`: the MIME type and the base64 bytes (at most 1.5 MiB, drawn smaller when the file is larger) of the image a reply shows as `![…](src)`. `NOT_FOUND` when no reply of the conversation shows `src`, or it is not one image file of a vault on this computer that can be sent. From desktop 0.3.92; an older one answers `UNSUPPORTED_OPERATION`. |
 
-`agent` events carry the window's `AgentEvent`. A request's `text`, here, in a
+From desktop 0.3.100 the irori agent is addressed by `iroriAgent.scopeId` with the
+`workspaceId` of the workspace. `conversations` and a `send` that starts a
+conversation need it; the others use the conversation's own workspace when it is
+absent. With a vault's `scopeId` it is ignored. An older desktop reports neither
+`workspaces` nor `iroriAgent` and refuses a `workspaceId`.
+
+`agent` events carry the window's `AgentEvent`, and `workspaceId` beside it for the irori agent's. A request's `text`, here, in a
 conversation and in the activity, ends with what it is about (the command, the
 files of a patch, what it grants), since a client shows the text alone. A client merges them into a
 conversation it loaded with `mergeHeldEvents` and `appendConversationEvents`

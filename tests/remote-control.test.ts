@@ -807,3 +807,189 @@ test('the settings of the version that listened on an address start over, off', 
   assert.deepEqual(status.devices, []);
   assert.match(status.notice!, /now connects through a relay/);
 });
+
+test('hello reports workspaces and irori agent, and workspace irori agent calls work', async (t) => {
+  const lab = await fixture(t);
+  await lab.enable();
+  const client = await lab.paired();
+  const events: RemoteEvent[] = [];
+  const abort = new AbortController();
+  const stream = client.events((event) => events.push(event), abort.signal).catch(() => {});
+  await until(() => events.some((event) => event.type === 'ready'), 'stream ready');
+
+  const hello = await client.call('hello', {});
+  assert.deepEqual(hello.workspaces, [
+    { id: lab.workspace, name: 'Lab', scopeIds: [lab.vault], iroriAgentReady: true },
+  ]);
+  assert.deepEqual(hello.iroriAgent, { scopeId: lab.iroriAgent, ready: true });
+
+  // The list needs a workspace, and one that exists.
+  await assert.rejects(
+    client.call('conversations', { scopeId: lab.iroriAgent }),
+    code('INVALID_REQUEST'),
+  );
+  await assert.rejects(
+    client.call('conversations', { scopeId: lab.iroriAgent, workspaceId: randomUUID() }),
+    code('NOT_FOUND'),
+  );
+
+  const list = await client.call('conversations', {
+    scopeId: lab.iroriAgent,
+    workspaceId: lab.workspace,
+  });
+  assert.deepEqual(
+    list.rows.map((row) => row.id),
+    [lab.iroriConversationId],
+  );
+
+  const opened = await client.call('conversation', {
+    scopeId: lab.iroriAgent,
+    workspaceId: lab.workspace,
+    conversationId: lab.iroriConversationId,
+  });
+  assert.equal(opened.summary?.title, 'Workspace thread');
+
+  // A client from before workspaces names none: the conversation's own is used.
+  const old = await client.call('conversation', {
+    scopeId: lab.iroriAgent,
+    conversationId: lab.iroriConversationId,
+  });
+  assert.equal(old.summary?.title, 'Workspace thread');
+  await assert.rejects(
+    client.call('conversation', { scopeId: lab.iroriAgent, conversationId: randomUUID() }),
+    code('NOT_FOUND'),
+  );
+  // A conversation of a vault is not one of the irori agent's, to read or to stop.
+  await assert.rejects(
+    client.call('cancel', {
+      scopeId: lab.iroriAgent,
+      workspaceId: lab.workspace,
+      conversationId: lab.conversationId,
+    }),
+    code('NOT_FOUND'),
+  );
+  assert.deepEqual(lab.calls.cancel, []);
+
+  // New irori agent conversation starts in full access with the workspace and all its vaults.
+  const started = await client.call('send', {
+    scopeId: lab.iroriAgent,
+    workspaceId: lab.workspace,
+    agent: 'codex',
+    prompt: 'Coordinate the workspace',
+  });
+  assert.equal(started.queued, false);
+  const startCall = lab.calls.start.at(-1)!;
+  assert.equal(startCall.scopeId, lab.iroriAgent);
+  assert.equal(startCall.workspace, lab.workspace);
+  assert.equal(startCall.access, 'full-access');
+  assert.deepEqual(startCall.brains, [lab.vault, lab.sshVault]);
+  assert.match(lab.calls.created.at(-1)!, new RegExp(`@${lab.workspace}$`));
+
+  // Follow-up queued message preserves workspaceId when draining on done.
+  lab.state.running = true;
+  const queued = await client.call('send', {
+    scopeId: lab.iroriAgent,
+    workspaceId: lab.workspace,
+    conversationId: lab.iroriConversationId,
+    prompt: 'Follow up',
+  });
+  assert.equal(queued.queued, true);
+  const queueCall = lab.calls.queue.at(-1)!;
+  assert.equal(queueCall.workspace, lab.workspace);
+  assert.equal(queueCall.access, 'full-access');
+  assert.deepEqual(queueCall.brains, [lab.vault, lab.sshVault]);
+
+  const runId = randomUUID();
+  const requestId = randomUUID();
+  lab.service.onAgentEvent(
+    {
+      runId,
+      scopeId: lab.iroriAgent,
+      conversationId: lab.iroriConversationId,
+      agent: 'codex',
+      type: 'permission',
+      text: 'Allow workspace tool?',
+      requestId,
+    },
+    lab.workspace,
+  );
+  await until(
+    () => events.some((event) => event.type === 'agent' && event.event.requestId === requestId),
+    'irori agent event',
+  );
+  const received = events.find(
+    (event) => event.type === 'agent' && event.event.requestId === requestId,
+  );
+  assert.equal(received?.type === 'agent' ? received.workspaceId : undefined, lab.workspace);
+  await client.call('respond', { requestId, allow: true });
+  assert.equal(lab.calls.respond.length, 1);
+
+  // What a vault on an SSH host asks reaches the phone through the irori agent's run; what
+  // one on this computer asks is told by its own run, not twice.
+  const farRequest = randomUUID();
+  for (const [scopeId, id] of [
+    [lab.sshVault, farRequest],
+    [lab.vault, randomUUID()],
+  ])
+    lab.service.onAgentEvent(
+      {
+        runId,
+        scopeId: lab.iroriAgent,
+        conversationId: lab.iroriConversationId,
+        agent: 'codex',
+        type: 'question',
+        text: 'Which draft?',
+        requestId: id,
+        delegate: { scopeId, task: 'task', state: 'working' },
+      },
+      lab.workspace,
+    );
+  const asked = (await client.call('hello', {})).activity.requests;
+  assert.deepEqual(
+    asked.filter((item) => item.text === 'Which draft?').map((item) => item.requestId),
+    [farRequest],
+  );
+  await client.call('respond', { requestId: farRequest, allow: true });
+
+  lab.service.onAgentEvent(
+    {
+      runId,
+      scopeId: lab.iroriAgent,
+      conversationId: lab.iroriConversationId,
+      agent: 'codex',
+      type: 'done',
+      text: '',
+      outcome: 'completed',
+    },
+    lab.workspace,
+  );
+  await until(() => lab.calls.nextArgs.length === 1, 'next queued start');
+  assert.deepEqual(lab.calls.nextArgs[0], {
+    scopeId: lab.iroriAgent,
+    conversationId: lab.iroriConversationId,
+    workspaceId: lab.workspace,
+  });
+
+  await client.call('cancel', {
+    scopeId: lab.iroriAgent,
+    workspaceId: lab.workspace,
+    conversationId: lab.iroriConversationId,
+  });
+  assert.deepEqual(lab.calls.cancel, [lab.iroriConversationId]);
+
+  // Refuses sends when the irori agent is not set up.
+  lab.state.iroriAgentReady = false;
+  await assert.rejects(
+    client.call('send', {
+      scopeId: lab.iroriAgent,
+      workspaceId: lab.workspace,
+      agent: 'codex',
+      prompt: 'Try anyway',
+    }),
+    code('UNAVAILABLE'),
+  );
+
+  abort.abort();
+  await stream;
+  client.close();
+});

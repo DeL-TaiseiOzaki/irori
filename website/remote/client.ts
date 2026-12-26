@@ -103,7 +103,7 @@ function messageOf(error: unknown) {
 // State
 
 interface View {
-  scopeId: string;
+  owner: string;
   conversationId: string;
   loading: boolean;
   held: AgentEvent[];
@@ -131,6 +131,7 @@ const state = {
   closed: undefined as 'off' | undefined,
   /** The desktop is not connected to the relay: irori is closed, asleep, or remote control is off. */
   offline: false,
+  /** By owner: a vault, or the irori agent of a workspace. */
   rows: new Map<string, ConversationSummary[]>(),
   view: undefined as View | undefined,
   abort: undefined as AbortController | undefined,
@@ -156,32 +157,51 @@ function saveCredential(credential: Pairing | undefined) {
 }
 
 // ---------------------------------------------------------------------------
-// Routes: #/ (home), #/v/<vault>, #/c/<vault>/<conversation>, #/n/<vault> (new)
+// Routes: #/ (home), #/v/<owner>, #/c/<owner>/<conversation>, #/n/<owner> (new)
+//
+// An owner is whose conversations they are: a vault's id, or the irori agent's id and
+// the workspace's, as `<scope>.<workspace>`.
 
 type Route =
   | { name: 'home' }
-  | { name: 'vault'; scopeId: string }
-  | { name: 'conversation'; scopeId: string; conversationId: string }
-  | { name: 'new'; scopeId: string };
+  | { name: 'vault'; owner: string }
+  | { name: 'conversation'; owner: string; conversationId: string }
+  | { name: 'new'; owner: string };
 const uuid = '[0-9a-f-]{36}';
+const ownerPattern = `${uuid}(?:\\.${uuid})?`;
 function route(): Route {
   const hash = location.hash;
-  let found = new RegExp(`^#/c/(${uuid})/(${uuid})$`).exec(hash);
-  if (found) return { name: 'conversation', scopeId: found[1], conversationId: found[2] };
-  found = new RegExp(`^#/v/(${uuid})$`).exec(hash);
-  if (found) return { name: 'vault', scopeId: found[1] };
-  found = new RegExp(`^#/n/(${uuid})$`).exec(hash);
-  if (found) return { name: 'new', scopeId: found[1] };
+  let found = new RegExp(`^#/c/(${ownerPattern})/(${uuid})$`).exec(hash);
+  if (found) return { name: 'conversation', owner: found[1], conversationId: found[2] };
+  found = new RegExp(`^#/v/(${ownerPattern})$`).exec(hash);
+  if (found) return { name: 'vault', owner: found[1] };
+  found = new RegExp(`^#/n/(${ownerPattern})$`).exec(hash);
+  if (found) return { name: 'new', owner: found[1] };
   return { name: 'home' };
+}
+const ownerOf = (item: { scopeId: string; workspaceId?: string }) =>
+  item.workspaceId ? `${item.scopeId}.${item.workspaceId}` : item.scopeId;
+/** The fields of a call that name the owner. */
+function ownerInput(owner: string) {
+  const [scopeId, workspaceId] = owner.split('.');
+  return { scopeId, ...(workspaceId && { workspaceId }) };
 }
 const go = (hash: string) => {
   if (location.hash === hash) void show();
   else location.hash = hash;
 };
-const vaultName = (scopeId: string) =>
-  state.hello?.vaults.find((vault) => vault.scopeId === scopeId)?.name ?? L('vault', 'Vault');
-const conversationTitle = (scopeId: string, conversationId?: string) =>
-  state.rows.get(scopeId)?.find((row) => row.id === conversationId)?.title;
+function ownerName(owner: string) {
+  const { scopeId, workspaceId } = ownerInput(owner);
+  if (workspaceId || scopeId === state.hello?.iroriAgent?.scopeId) {
+    const name = state.hello?.workspaces?.find((item) => item.id === workspaceId)?.name;
+    return name ? `${name} · irori agent` : 'irori agent';
+  }
+  return (
+    state.hello?.vaults.find((vault) => vault.scopeId === scopeId)?.name ?? L('vault', 'Vault')
+  );
+}
+const conversationTitle = (owner: string, conversationId?: string) =>
+  state.rows.get(owner)?.find((row) => row.id === conversationId)?.title;
 
 // ---------------------------------------------------------------------------
 // Frame
@@ -417,7 +437,7 @@ function onRemoteEvent(event: RemoteEvent) {
       void show();
       return;
     case 'agent':
-      return onAgent(event.event);
+      return onAgent(event.event, event.workspaceId);
     case 'ping':
       return;
   }
@@ -425,7 +445,7 @@ function onRemoteEvent(event: RemoteEvent) {
 
 let homeTimer: ReturnType<typeof setTimeout> | undefined;
 let listTimer: ReturnType<typeof setTimeout> | undefined;
-function onAgent(event: AgentEvent) {
+function onAgent(event: AgentEvent, workspaceId?: string) {
   const activity = state.activity;
   if (event.resolved) {
     activity.requests = activity.requests.filter((item) => item.requestId !== event.resolved);
@@ -437,6 +457,7 @@ function onAgent(event: AgentEvent) {
       activity.runs.push({
         runId: event.runId,
         scopeId: event.scopeId,
+        ...(workspaceId && { workspaceId }),
         conversationId: event.conversationId,
         agent: event.agent,
       });
@@ -445,6 +466,7 @@ function onAgent(event: AgentEvent) {
         requestId: event.requestId,
         runId: event.runId,
         scopeId: event.scopeId,
+        ...(workspaceId && { workspaceId }),
         conversationId: event.conversationId,
         type: event.type,
         text: clipStart(event.text, 500),
@@ -462,11 +484,12 @@ function onAgent(event: AgentEvent) {
   }
   if (
     current.name === 'vault' &&
-    current.scopeId === event.scopeId &&
+    event.scopeId &&
+    current.owner === ownerOf({ scopeId: event.scopeId, workspaceId }) &&
     (event.type === 'done' || event.role === 'user')
   ) {
     clearTimeout(listTimer);
-    listTimer = setTimeout(() => void showVault(current.scopeId), 300);
+    listTimer = setTimeout(() => void showVault(current.owner), 300);
   }
 }
 
@@ -492,18 +515,87 @@ async function refresh() {
 async function show() {
   const current = route();
   if (current.name !== 'conversation') state.view = undefined;
-  if (current.name === 'vault') return showVault(current.scopeId);
-  if (current.name === 'new') return showNew(current.scopeId);
+  if (current.name === 'vault') return showVault(current.owner);
+  if (current.name === 'new') return showNew(current.owner);
   if (current.name === 'conversation')
-    return showConversation(current.scopeId, current.conversationId);
+    return showConversation(current.owner, current.conversationId);
   return showHome();
+}
+
+interface OwnerRow {
+  owner: string;
+  name: string;
+  meta?: string;
+}
+/** The workspaces, each with its irori agent and its vaults, then the vaults in none. */
+function places(hello: RemoteHello): { name: string; rows: OwnerRow[] }[] {
+  const row = (vault: RemoteHello['vaults'][number], meta?: string): OwnerRow => ({
+    owner: vault.scopeId,
+    name: vault.name,
+    ...(meta && { meta }),
+  });
+  // A desktop from before workspaces names them on each vault alone.
+  if (!hello.workspaces)
+    return [
+      { name: 'vault', rows: hello.vaults.map((item) => row(item, item.workspaces.join(' · '))) },
+    ];
+  const placed = new Set(hello.workspaces.flatMap((item) => item.scopeIds));
+  const rest = hello.vaults.filter((vault) => !placed.has(vault.scopeId));
+  return [
+    ...hello.workspaces.map((workspace) => ({
+      name: workspace.name,
+      rows: [
+        ...(hello.iroriAgent && workspace.iroriAgentReady
+          ? [
+              {
+                owner: ownerOf({ scopeId: hello.iroriAgent.scopeId, workspaceId: workspace.id }),
+                name: 'irori agent',
+                meta: L('ワークスペース全体を担当', 'Works across the workspace'),
+              },
+            ]
+          : []),
+        ...workspace.scopeIds.flatMap((id) =>
+          hello.vaults.filter((vault) => vault.scopeId === id).map((vault) => row(vault)),
+        ),
+      ],
+    })),
+    ...(rest.length
+      ? [
+          {
+            name: L('ワークスペース外の vault', 'Other vaults'),
+            rows: rest.map((vault) => row(vault)),
+          },
+        ]
+      : []),
+  ].filter((place) => place.rows.length);
+}
+
+function ownerRow({ owner, name, meta }: OwnerRow) {
+  const active = state.activity.runs.filter((run) => ownerOf(run) === owner).length;
+  return h(
+    'li',
+    {},
+    h(
+      'a',
+      { class: 'row', href: `#/v/${owner}` },
+      h('span', { class: 'tile', 'aria-hidden': 'true' }, tileInitial(name)),
+      h(
+        'span',
+        { class: 'row-main' },
+        h('span', { class: 'row-title' }, name),
+        meta ? h('span', { class: 'row-meta' }, meta) : null,
+      ),
+      active ? h('span', { class: 'badge' }, L(`${active} 件実行中`, `${active} running`)) : null,
+      h('span', { class: 'chevron', 'aria-hidden': 'true' }, '›'),
+    ),
+  );
 }
 
 function showHome() {
   const hello = state.hello;
   const { requests, runs } = state.activity;
-  const open = (scopeId: string, conversationId?: string) =>
-    conversationId ? `#/c/${scopeId}/${conversationId}` : `#/v/${scopeId}`;
+  const open = (item: { scopeId: string; workspaceId?: string; conversationId?: string }) =>
+    item.conversationId ? `#/c/${ownerOf(item)}/${item.conversationId}` : `#/v/${ownerOf(item)}`;
   frame(
     hello?.desktop.name ?? state.credential?.desktop ?? 'irori',
     {},
@@ -519,11 +611,11 @@ function showHome() {
                 {},
                 h(
                   'a',
-                  { class: 'card attention', href: open(request.scopeId, request.conversationId) },
+                  { class: 'card attention', href: open(request) },
                   h(
                     'span',
                     { class: 'eyebrow' },
-                    `${vaultName(request.scopeId)} · ${
+                    `${ownerName(ownerOf(request))} · ${
                       request.type === 'question' ? L('質問', 'Question') : L('許可', 'Permission')
                     }`,
                   ),
@@ -546,7 +638,7 @@ function showHome() {
                 {},
                 h(
                   'a',
-                  { class: 'row', href: open(run.scopeId, run.conversationId) },
+                  { class: 'row', href: open(run) },
                   h('span', { class: 'spinner', 'aria-hidden': 'true' }),
                   h(
                     'span',
@@ -554,10 +646,10 @@ function showHome() {
                     h(
                       'span',
                       { class: 'row-title' },
-                      conversationTitle(run.scopeId, run.conversationId) ??
+                      conversationTitle(ownerOf(run), run.conversationId) ??
                         L('会話', 'Conversation'),
                     ),
-                    h('span', { class: 'row-meta' }, vaultName(run.scopeId)),
+                    h('span', { class: 'row-meta' }, ownerName(ownerOf(run))),
                   ),
                 ),
               ),
@@ -565,43 +657,22 @@ function showHome() {
           ),
         )
       : null,
-    section(
-      'vault',
-      hello
-        ? hello.vaults.length
-          ? h(
-              'ul',
-              { class: 'rows' },
-              hello.vaults.map((vault) => {
-                const active = runs.filter((run) => run.scopeId === vault.scopeId).length;
-                return h(
-                  'li',
-                  {},
-                  h(
-                    'a',
-                    { class: 'row', href: `#/v/${vault.scopeId}` },
-                    h('span', { class: 'tile', 'aria-hidden': 'true' }, tileInitial(vault.name)),
-                    h(
-                      'span',
-                      { class: 'row-main' },
-                      h('span', { class: 'row-title' }, vault.name),
-                      h('span', { class: 'row-meta' }, vault.workspaces.join(' · ')),
-                    ),
-                    active
-                      ? h('span', { class: 'badge' }, L(`${active} 件実行中`, `${active} running`))
-                      : null,
-                    h('span', { class: 'chevron', 'aria-hidden': 'true' }, '›'),
-                  ),
-                );
-              }),
-            )
-          : h(
-              'p',
-              { class: 'empty' },
-              L('このパソコンの vault はありません。', 'No vaults on this computer.'),
-            )
-        : h('p', { class: 'empty' }, L('読み込んでいます…', 'Loading…')),
-    ),
+    ...(hello
+      ? hello.vaults.length || hello.workspaces?.length
+        ? places(hello).map((place) =>
+            section(place.name, h('ul', { class: 'rows' }, place.rows.map(ownerRow))),
+          )
+        : [
+            section(
+              'vault',
+              h(
+                'p',
+                { class: 'empty' },
+                L('このパソコンの vault はありません。', 'No vaults on this computer.'),
+              ),
+            ),
+          ]
+      : [section('vault', h('p', { class: 'empty' }, L('読み込んでいます…', 'Loading…')))]),
   );
   loadRunTitles();
 }
@@ -610,29 +681,30 @@ const titleLoads = new Set<string>();
 /** The rows of a vault whose running conversation the home screen cannot name yet. */
 function loadRunTitles() {
   for (const run of state.activity.runs) {
-    if (!run.conversationId || state.rows.has(run.scopeId) || titleLoads.has(run.scopeId)) continue;
-    titleLoads.add(run.scopeId);
-    loadRows(run.scopeId)
+    const owner = ownerOf(run);
+    if (!run.conversationId || state.rows.has(owner) || titleLoads.has(owner)) continue;
+    titleLoads.add(owner);
+    loadRows(owner)
       .then(() => route().name === 'home' && showHome())
       .catch(() => {})
-      .finally(() => titleLoads.delete(run.scopeId));
+      .finally(() => titleLoads.delete(owner));
   }
 }
 
-async function loadRows(scopeId: string) {
-  const { rows } = await state.client!.call('conversations', { scopeId });
-  state.rows.set(scopeId, rows);
+async function loadRows(owner: string) {
+  const { rows } = await state.client!.call('conversations', ownerInput(owner));
+  state.rows.set(owner, rows);
   return rows;
 }
 
-async function showVault(scopeId: string) {
-  const newButton = h('a', { class: 'action', href: `#/n/${scopeId}` }, L('新しい会話', 'New'));
-  const cached = state.rows.get(scopeId);
+async function showVault(owner: string) {
+  const newButton = h('a', { class: 'action', href: `#/n/${owner}` }, L('新しい会話', 'New'));
+  const cached = state.rows.get(owner);
   const render = (rows?: ConversationSummary[]) => {
     if (route().name !== 'vault') return;
     const shown = rows?.filter((row) => !row.archived);
     frame(
-      vaultName(scopeId),
+      ownerName(owner),
       { back: '#/', action: newButton },
       !shown
         ? h('p', { class: 'empty' }, L('読み込んでいます…', 'Loading…'))
@@ -646,7 +718,7 @@ async function showVault(scopeId: string) {
                   {},
                   h(
                     'a',
-                    { class: 'row', href: `#/c/${scopeId}/${row.id}` },
+                    { class: 'row', href: `#/c/${owner}/${row.id}` },
                     row.running
                       ? h('span', { class: 'spinner', 'aria-hidden': 'true' })
                       : h('span', { class: 'idle', 'aria-hidden': 'true' }),
@@ -676,7 +748,7 @@ async function showVault(scopeId: string) {
   };
   render(cached);
   try {
-    render(await loadRows(scopeId));
+    render(await loadRows(owner));
   } catch (error) {
     toast(messageOf(error));
   }
@@ -735,9 +807,9 @@ function composerFor(
   return { form, field };
 }
 
-function showNew(scopeId: string) {
+function showNew(owner: string) {
   const agents = state.hello?.agents.filter((agent) => agent.available) ?? [];
-  const recent = state.rows.get(scopeId)?.[0]?.agent;
+  const recent = state.rows.get(owner)?.[0]?.agent;
   const picker = h(
     'select',
     { 'aria-label': 'CLI', class: 'agent-picker' },
@@ -749,26 +821,31 @@ function showNew(scopeId: string) {
     L('最初の指示を書く…', 'Write the first instruction…'),
     async (prompt) => {
       const result = await state.client!.call('send', {
-        scopeId,
+        ...ownerInput(owner),
         agent: picker.value as AgentId,
         prompt,
       });
-      state.rows.delete(scopeId);
-      location.replace(`#/c/${scopeId}/${result.conversationId}`);
+      state.rows.delete(owner);
+      location.replace(`#/c/${owner}/${result.conversationId}`);
     },
     h('div', { class: 'composer-options' }, h('span', {}, 'CLI'), picker),
   );
   frame(
     L('新しい会話', 'New conversation'),
-    { back: `#/v/${scopeId}`, footer: form },
+    { back: `#/v/${owner}`, footer: form },
     agents.length
       ? h(
           'p',
           { class: 'hint' },
-          L(
-            `${vaultName(scopeId)} の vault agent と新しい会話を始めます。標準のアクセスで実行され、許可の確認はこの画面に届きます。`,
-            `Starts a new conversation with ${vaultName(scopeId)}’s vault agent. It runs in the standard access, and its permission requests come here.`,
-          ),
+          ownerInput(owner).workspaceId
+            ? L(
+                `${ownerName(owner)} と新しい会話を始めます。パソコンと同じく、許可を確認せずにフルアクセスで実行され、このワークスペースの vault に作業を渡せます。`,
+                `Starts a new conversation with ${ownerName(owner)}. As on the computer it runs in full access without asking for permission, and can hand work to this workspace’s vaults.`,
+              )
+            : L(
+                `${ownerName(owner)} の vault agent と新しい会話を始めます。標準のアクセスで実行され、許可の確認はこの画面に届きます。`,
+                `Starts a new conversation with ${ownerName(owner)}’s vault agent. It runs in the standard access, and its permission requests come here.`,
+              ),
         )
       : h(
           'p',
@@ -1066,13 +1143,13 @@ function paintRequests(view: View) {
   box.hidden = !waiting.length;
 }
 
-async function showConversation(scopeId: string, conversationId: string) {
+async function showConversation(owner: string, conversationId: string) {
   const previous = state.view;
   const view: View =
     previous?.conversationId === conversationId
       ? previous
       : {
-          scopeId,
+          owner,
           conversationId,
           loading: true,
           held: [],
@@ -1093,13 +1170,17 @@ async function showConversation(scopeId: string, conversationId: string) {
       hidden: true,
       onclick: () =>
         void state
-          .client!.call('cancel', { scopeId, conversationId })
+          .client!.call('cancel', { ...ownerInput(owner), conversationId })
           .catch((error) => toast(messageOf(error))),
     },
     L('停止', 'Stop'),
   );
   const { form, field } = composerFor(L('指示を書く…', 'Write an instruction…'), async (prompt) => {
-    const result = await state.client!.call('send', { scopeId, conversationId, prompt });
+    const result = await state.client!.call('send', {
+      ...ownerInput(owner),
+      conversationId,
+      prompt,
+    });
     // The screen may have been drawn again meanwhile: the words sent leave its field too.
     if (view.field?.value === prompt) view.field.value = '';
     if (result.queued) {
@@ -1120,9 +1201,9 @@ async function showConversation(scopeId: string, conversationId: string) {
   view.rendered = [];
   view.calls.clear();
   frame(
-    conversationTitle(scopeId, conversationId) ?? L('会話', 'Conversation'),
+    conversationTitle(owner, conversationId) ?? L('会話', 'Conversation'),
     {
-      back: `#/v/${scopeId}`,
+      back: `#/v/${owner}`,
       action: stop,
       footer: h('div', { class: 'dock' }, view.requestBox, form),
     },
@@ -1138,7 +1219,7 @@ async function loadConversation(view: View) {
   view.held = [];
   try {
     const data = await state.client!.call('conversation', {
-      scopeId: view.scopeId,
+      ...ownerInput(view.owner),
       conversationId: view.conversationId,
     });
     if (state.view !== view) return;

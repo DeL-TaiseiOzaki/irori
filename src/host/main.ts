@@ -468,7 +468,7 @@ app
       files,
       (event, workspaceId) => {
         externalAccess?.onAgentEvent(event);
-        remoteControl?.onAgentEvent(event);
+        remoteControl?.onAgentEvent(event, workspaceId);
         emit({ type: 'agent', event, workspaceId });
       },
       knowledge,
@@ -917,26 +917,62 @@ app
                 .map((profile) => profile.name),
             }));
         },
+        workspaces: async () => {
+          const profiles = await workspaces.list();
+          const localIds = new Set(
+            files
+              .list()
+              .filter((space) => !space.host)
+              .map((space) => space.scopeId),
+          );
+          return Promise.all(
+            profiles.map(async (profile) => {
+              const status = await you.status(profile.id).catch(() => undefined);
+              return {
+                id: profile.id,
+                name: profile.name,
+                scopeIds: profile.scopeIds,
+                localScopeIds: profile.scopeIds.filter((scopeId) => localIds.has(scopeId)),
+                iroriAgentReady: status?.state === 'ready',
+              };
+            }),
+          );
+        },
+        iroriAgent: async () => (await you.load()).id,
+        isIroriAgent: (scopeId) => !!you.rootOf(scopeId),
         isLocalVault: localVault,
-        conversations: (scopeId) => agents.conversationList(scopeId),
-        conversation: (scopeId, agent, id) => agents.conversation(scopeId, agent, id),
-        createConversation: (scopeId, agent) => agents.createConversation(scopeId, agent),
-        modelFor: async (scopeId, agent) =>
-          vaultModelFor((await settings.read()).vaultModels, scopeId, agent),
+        conversations: (scopeId, workspaceId) => agents.conversationList(scopeId, workspaceId),
+        conversation: (scopeId, agent, id, workspaceId) =>
+          agents.conversation(scopeId, agent, id, workspaceId),
+        createConversation: (scopeId, agent, workspaceId) =>
+          agents.createConversation(scopeId, agent, workspaceId),
+        modelFor: async (scopeId, agent) => {
+          const saved = await settings.read();
+          if (you.rootOf(scopeId)) {
+            const model = saved.yourAi.models[agent];
+            const effort = saved.yourAi.efforts?.[agent];
+            return { ...(model && { model }), ...(effort && { effort }) };
+          }
+          return vaultModelFor(saved.vaultModels, scopeId, agent);
+        },
         start: (input) => {
           canStartAgent();
           return agents.startAccepted(input);
         },
         queue: (input) => agents.queueMessage(input),
-        startNextQueued: (scopeId, conversationId) =>
-          agents.startNextQueued(scopeId, conversationId, canStartAgent),
+        startNextQueued: (scopeId, conversationId, workspaceId) =>
+          agents.startNextQueued(scopeId, conversationId, canStartAgent, workspaceId),
         respond: (requestId, allow, answers) => agents.respond(requestId, allow, answers),
         cancel: (scopeId, conversationId) => agents.cancel(scopeId, conversationId),
         // Found as the window finds a path in a reply, among this device's vaults.
-        image: async (scopeId, src) => {
+        image: async (scopeId, src, workspaceId) => {
           const written = writtenPath(src, 'href');
           if (!written || !imageMimeType(written.path)) return undefined;
-          const found = await agentPaths.locate({ path: written.path, from: scopeId });
+          const found = await agentPaths.locate({
+            path: written.path,
+            from: scopeId,
+            ...(workspaceId && { workspaceId }),
+          });
           if (found.length !== 1 || !localVault(found[0].scopeId)) return undefined;
           const { path: name } = found[0];
           const file = await files.resolve(found[0].scopeId, name);
