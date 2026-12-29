@@ -1,0 +1,752 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>irori · セッション中心の 3 画面(試作)</title>
+<style>
+/* Values are irori's own tokens (src/app/tokens.css, astryx-tokens.css, hearth theme),
+   written out so that this page needs no other file. */
+:root{
+  --bg:#1b1b1b; --raised:#262626; --raised-2:#303030; --hair:#ffffff1a; --hair-3:#525252;
+  --tx:#fff; --tx-2:#9e9e9e; --solid:#f1f1f1; --on-solid:#111; --brand:#e06d26;
+  --act-soft:#474747;
+  --attn:#ffce2f; --attn-tx:#eec448; --attn-soft:#e2b6233d; --attn-line:#c29900;
+  --danger-tx:#ffaea7; --danger-soft:#ff98903d; --danger-line:#fa6762;
+  --schema:#eaacf8; --cont:#90d7c8; --ok:#90ca90;
+  --stage:#fff; --stage-2:#f1f1f1; --ink:#000; --ink-2:#474747; --rule:#00000014; --rule-2:#d4d4d4;
+  --note:#a1caff;
+  --font:'Figtree','Noto Sans JP','Noto Sans CJK JP','Hiragino Sans','Yu Gothic UI',Meiryo,system-ui,sans-serif;
+  --mono:'Geist Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--tx);font:13px/1.5 var(--font);display:grid;grid-template-rows:auto 1fr;min-width:1040px;overflow:hidden}
+button,select,textarea,input{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--solid);outline-offset:1px}
+h1,h2,h3,p{margin:0}
+h2{font-size:11px;font-weight:600;color:var(--tx-2);letter-spacing:.04em}
+code{font-family:var(--mono);font-size:12px}
+.muted{color:var(--tx-2)}
+.sp{flex:1}
+.row{display:flex;align-items:center;gap:8px}
+.btn{height:28px;padding:0 10px;border-radius:8px;border:1px solid var(--hair-3);background:var(--raised);white-space:nowrap}
+.btn:hover{background:var(--raised-2)}
+.btn.solid{background:var(--solid);color:var(--on-solid);border-color:var(--solid);font-weight:600}
+.btn.solid:disabled{opacity:.4;cursor:default}
+.btn.ghost{border-color:transparent;background:none;color:var(--tx-2)}
+.btn.ghost:hover{background:var(--raised-2);color:var(--tx)}
+.btn.sm{height:24px;padding:0 8px;font-size:12px;border-radius:6px}
+.btn.danger{color:var(--danger-tx);border-color:var(--danger-line)}
+.sel{height:28px;border-radius:8px;border:1px solid var(--hair-3);background:var(--raised);padding:0 6px;max-width:100%}
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;background:var(--raised-2);font-size:12px;white-space:nowrap}
+.chip.label{border:1px solid var(--hair-3);background:none;color:var(--tx-2);height:18px;padding:0 6px;font-size:11px}
+.dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--tx-2)}
+.dot.attn{background:var(--attn)}
+.dot.fail{background:var(--danger-tx)}
+.dot.run{background:none;border:2px solid var(--tx-2);border-top-color:transparent;width:10px;height:10px;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.dot.run{animation:none;border-top-color:var(--tx-2);border-style:dotted}}
+
+/* a vault's mark: an octagon and three lamps, Schema, Knowledge, Contents (ADR 078) */
+.vt{display:inline-flex;flex-direction:column;align-items:center;gap:3px;flex:none}
+.tile{display:grid;place-items:center;width:28px;height:28px;font-size:12px;font-weight:700;
+  clip-path:polygon(30% 0,70% 0,100% 30%,100% 70%,70% 100%,30% 100%,0 70%,0 30%)}
+.tile.s{width:18px;height:18px;font-size:9px}
+.lamps{display:flex;gap:3px}
+.lamps i{width:5px;height:5px;border-radius:50%;border:1px solid var(--tx-2)}
+.lamps i.on{background:var(--tx-2)}
+.t-ai{background:#253c5a;color:#a1caff}.t-koke{background:#2b422b;color:#90ca90}.t-seiji{background:#28413c;color:#90d7c8}
+.t-fuji{background:#4a2f51;color:#eaacf8}.t-sakura{background:#572b3d;color:#ffa9ca}.t-suna{background:#453a1c;color:#eec448}
+
+/* the strip of workspace tabs along the top (ADR 037) */
+.strip{display:flex;align-items:center;gap:4px;height:40px;padding:0 10px;border-bottom:1px solid var(--hair)}
+.mark{width:18px;height:18px;border-radius:5px;background:var(--brand);flex:none}
+.tab{height:28px;padding:0 12px;border-radius:8px;color:var(--tx-2);display:flex;align-items:center;gap:6px}
+.tab:hover{background:var(--raised)}
+.tab[aria-current=page]{background:var(--raised-2);color:var(--tx)}
+.proto{font-size:11px;color:var(--tx-2);border:1px dashed var(--hair-3);border-radius:6px;padding:1px 6px}
+
+/* notes of this prototype, never part of the product */
+.annot{display:inline-flex;align-items:center;height:16px;padding:0 5px;border-radius:4px;border:1px dashed var(--note);color:var(--note);font-size:10px;font-weight:600;vertical-align:middle;white-space:nowrap}
+body.clean .annot{display:none}
+
+#app{min-height:0;display:grid}
+.pane{background:var(--raised);border:1px solid var(--hair);border-radius:12px;min-height:0;min-width:0;display:flex;flex-direction:column}
+.pane>header,.col section>header{display:flex;align-items:center;gap:8px;padding:10px 12px 6px;min-height:40px}
+.scroll{overflow:auto;min-height:0;flex:1}
+
+/* 1: home */
+.home{display:grid;grid-template-columns:minmax(320px,2fr) 3fr;grid-template-rows:minmax(0,1fr) minmax(0,1fr) auto;gap:12px;padding:12px;min-height:0}
+.home .new{grid-row:1}.home .vaults{grid-row:2/4}.home .list{grid-column:2;grid-row:1/3}.home .bins{grid-column:2;grid-row:3}
+.composer{display:flex;flex-direction:column;gap:8px;padding:0 12px 12px;flex:1;min-height:0}
+.composer textarea{flex:1;min-height:64px;resize:none;background:var(--bg);border:1px solid var(--hair-3);border-radius:10px;padding:10px}
+.wsgroup{padding:4px 12px 10px}
+.wsgroup h3{font-size:12px;color:var(--tx-2);font-weight:600;display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.vgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+.vcard{display:flex;align-items:center;gap:8px;padding:8px;border-radius:10px;border:1px solid var(--hair);background:var(--bg);text-align:left;min-width:0}
+.vcard:hover{border-color:var(--hair-3)}
+.vcard[aria-pressed=true]{border-color:var(--solid);background:var(--raised-2)}
+.vcard b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vcard small{color:var(--tx-2);font-size:11px}
+.trow{display:flex;align-items:center;gap:8px;padding:7px 12px;border-top:1px solid var(--hair);min-height:40px;width:100%;text-align:left}
+.trow:hover{background:var(--raised-2)}
+.trow .name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.trow.sess{padding-left:38px;min-height:34px}
+.trow.sess .name{font-weight:400}
+.trow .meta{color:var(--tx-2);font-size:11px;white-space:nowrap}
+.trow .acts{display:none;gap:4px}
+.trow:hover .acts,.trow:focus-within .acts{display:flex}
+.caret{width:16px;color:var(--tx-2);flex:none;text-align:center}
+.tiles{display:flex;gap:3px;flex:none}
+.bins{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.bin{border:1px dashed var(--hair-3);border-radius:12px;padding:10px 12px;min-height:56px;background:var(--raised)}
+.bin.over{border-color:var(--solid);border-style:solid;background:var(--raised-2)}
+.bin ul{margin:6px 0 0;padding:0;list-style:none}
+.bin li{display:flex;align-items:center;gap:8px;padding:3px 0;color:var(--tx-2)}
+
+/* 2 and 3: the rail, the column, the dialogue, the right frame */
+.work{display:grid;gap:12px;padding:12px;min-height:0}
+.work.irori{grid-template-columns:52px 300px minmax(0,1fr)}
+.work.irori.right{grid-template-columns:52px 280px minmax(0,1fr) 340px}
+.work.vault{grid-template-columns:52px 230px minmax(0,1fr) 340px}
+.rail{align-items:center;padding:8px 0;gap:8px;overflow:hidden}
+.rail button{position:relative;display:grid;place-items:center;width:40px;height:40px;border-radius:10px;color:var(--tx-2)}
+.rail button:hover{background:var(--raised-2)}
+.rail button[aria-current=page]{background:var(--raised-2);outline:1px solid var(--hair-3);color:var(--tx)}
+.rail .badge{position:absolute;top:4px;right:4px}
+.hearth{width:22px;height:22px;border-radius:50%;border:2px solid currentColor;position:relative}
+.hearth::after{content:"";position:absolute;inset:5px;border-radius:50%;background:var(--brand)}
+.col section{border-top:1px solid var(--hair);display:flex;flex-direction:column;min-height:0}
+.col section:first-child{border-top:0}
+.col section.need{flex:3}.col section.prop{flex:2}.col section.runn{flex:1.2}
+.card{display:block;width:100%;text-align:left;padding:8px 10px;border-radius:10px;border:1px solid var(--hair);background:var(--bg);margin-bottom:6px}
+.card:hover{border-color:var(--hair-3)}
+.card.attn{border-color:var(--attn-line)}
+.card[aria-current=true]{outline:1px solid var(--solid)}
+.card .t{font-weight:600;display:flex;align-items:center;gap:6px}
+.card .t span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card p{color:var(--tx-2);font-size:12px;margin-top:3px}
+.card .acts{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.cards{padding:0 10px 4px}
+.empty{color:var(--tx-2);padding:8px 12px 14px;font-size:12px}
+.dlg header{border-bottom:1px solid var(--hair);padding-bottom:8px;flex-wrap:wrap}
+.dlg h1{font-size:14px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stabs{display:flex;gap:4px;padding:6px 12px;border-bottom:1px solid var(--hair);align-items:center;flex-wrap:wrap}
+.stab{height:24px;padding:0 10px;border-radius:6px;color:var(--tx-2);font-size:12px;display:flex;align-items:center;gap:6px}
+.stab[aria-current=true]{background:var(--raised-2);color:var(--tx)}
+.msgs{padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:78%;padding:8px 12px;border-radius:12px;background:var(--bg);border:1px solid var(--hair)}
+.msg.me{align-self:flex-end;background:var(--raised-2)}
+.msg.sys{align-self:center;max-width:92%;background:none;border:0;color:var(--tx-2);font-size:12px;padding:0;text-align:center}
+.msg.ask{border-color:var(--attn-line)}
+.msg .acts{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.msg b.dest{color:var(--cont);font-weight:600}
+.send{border-top:1px solid var(--hair);padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.send textarea{min-height:52px;resize:none;background:var(--bg);border:1px solid var(--hair-3);border-radius:10px;padding:8px 10px;width:100%}
+.tree{padding:0 6px 10px}
+.tree h3{font-size:11px;font-weight:600;padding:8px 6px 2px;display:flex;align-items:center;gap:6px}
+.tree h3.k{color:var(--tx)}.tree h3.c{color:var(--cont)}.tree h3.s{color:var(--schema)}
+.tree button{display:flex;align-items:center;gap:6px;width:100%;text-align:left;height:24px;border-radius:6px;padding-right:6px;white-space:nowrap;overflow:hidden}
+.tree button:hover{background:var(--raised-2)}
+.tree button[aria-current=true]{background:var(--act-soft)}
+.tree .dir{color:var(--tx-2);cursor:default}
+.tree .st{margin-left:auto;font-size:10px;color:var(--tx-2);flex:none}
+.rightf{display:grid;gap:12px;min-height:0;grid-template-rows:minmax(0,1fr)}
+.rightf.withfile{grid-template-rows:minmax(0,1.7fr) minmax(0,1fr)}
+.paper{background:var(--stage);color:var(--ink);border-radius:0 0 12px 12px;padding:16px 18px;font-size:13px}
+.paper h1{font-size:17px;margin-bottom:8px}
+.paper h2{font-size:13px;color:var(--ink);letter-spacing:0;margin:12px 0 4px}
+.paper p,.paper li{color:var(--ink-2)}
+.paper ul{margin:4px 0;padding-left:18px}
+.paper pre{background:var(--stage-2);border-radius:8px;padding:8px;font:12px/1.5 var(--mono);white-space:pre-wrap;margin:6px 0}
+.sbx .life{display:flex;align-items:center;gap:8px;padding:0 12px 8px;color:var(--tx-2);font-size:12px;flex-wrap:wrap}
+.sbx .life b{color:var(--tx)}
+.sbx .life.soon b{color:var(--attn-tx)}
+.frow{border-top:1px solid var(--hair);padding:7px 12px}
+.frow .n{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:12px}
+.frow .n button{text-align:left;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.frow .n button:hover{text-decoration:underline}
+.frow .d{color:var(--tx-2);font-size:11px;margin-top:2px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.frow .d .to{color:var(--cont)}
+.frow .out{color:var(--ok);font-size:11px;margin-left:auto;white-space:nowrap}
+.sbx footer{border-top:1px solid var(--hair);padding:10px 12px;display:flex;gap:6px;flex-wrap:wrap}
+
+/* sheets */
+.veil{position:fixed;inset:0;background:#0009;display:grid;place-items:center;z-index:5}
+.sheet{width:min(820px,94vw);max-height:88vh;background:var(--raised);border:1px solid var(--hair-3);border-radius:14px;display:flex;flex-direction:column}
+.sheet>header{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--hair)}
+.sheet>header h1{font-size:15px}
+.sheet .body{padding:14px 16px;overflow:auto}
+.sheet>footer{display:flex;gap:8px;justify-content:flex-end;padding:12px 16px;border-top:1px solid var(--hair)}
+.set{display:grid;grid-template-columns:170px 1fr;min-height:380px}
+.set nav{border-right:1px solid var(--hair);padding:10px;display:flex;flex-direction:column;gap:2px}
+.set nav button{text-align:left;height:30px;padding:0 10px;border-radius:8px;color:var(--tx-2)}
+.set nav button[aria-current=true]{background:var(--raised-2);color:var(--tx)}
+.kv{display:grid;grid-template-columns:1fr auto;gap:8px 12px;align-items:center;padding:8px 0;border-top:1px solid var(--hair)}
+.kv:first-of-type{border-top:0}
+.kv small{display:block;color:var(--tx-2)}
+.prov{border:1px solid var(--hair);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:var(--bg)}
+.prov .st{font-size:12px;color:var(--tx-2)}
+.prov .st.warn{color:var(--attn-tx)}
+.num{width:64px;height:28px;border-radius:8px;border:1px solid var(--hair-3);background:var(--bg);padding:0 8px}
+.txt{height:28px;border-radius:8px;border:1px solid var(--hair-3);background:var(--bg);padding:0 8px;min-width:220px}
+table{border-collapse:collapse;width:100%}
+td,th{text-align:left;padding:6px 8px;border-top:1px solid var(--hair);font-weight:400;vertical-align:top}
+th{color:var(--tx-2);font-size:12px}
+ol.plain{margin:6px 0;padding-left:20px}
+ol.plain li{margin:4px 0}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--solid);color:var(--on-solid);padding:8px 14px;border-radius:10px;z-index:9;font-weight:600;max-width:80vw}
+</style>
+</head>
+<body>
+<div class="strip" id="strip"></div>
+<main id="app"></main>
+<div id="over"></div>
+<script>
+'use strict';
+/* A click-through picture of the three screens, with made-up data. Nothing is saved,
+   no agent runs and nothing leaves the page. */
+
+// ---------- data ----------
+const WS = {
+  w1: { name: '研究', vaults: ['v1', 'v2', 'v3', 'v4'] },
+  w2: { name: '仕事', vaults: ['v5', 'v6'] },
+};
+const V = {
+  v1: { name: '研究ノート', kind: 'Vault', c: 't-ai', L: 'skc', label: '個人' },
+  v2: { name: '論文コーパス', kind: 'Corpus', c: 't-fuji', L: 'sk', label: '' },
+  v3: { name: '実験コード', kind: 'Container', c: 't-koke', L: 'sc', label: '' },
+  v4: { name: '共同研究', kind: 'Vault', c: 't-suna', L: 'skc', label: '会社' },
+  v5: { name: 'チーム計画', kind: 'Vault', c: 't-seiji', L: 'skc', label: '会社' },
+  v6: { name: 'アプリ', kind: 'Container', c: 't-sakura', L: 'sc', label: '会社' },
+};
+const PROV = {
+  cc1: { cli: 'Claude Code', acct: '個人', on: true, state: 'ok', ver: '2.1.290', latest: '2.1.290' },
+  cc2: { cli: 'Claude Code', acct: '仕事', on: true, state: 'expired', ver: '2.1.290', latest: '2.1.290' },
+  cx1: { cli: 'Codex', acct: '個人', on: true, state: 'ok', ver: '0.170.0', latest: '0.172.0' },
+  ag1: { cli: 'Antigravity CLI', acct: '', on: false, state: 'missing', ver: '', latest: '1.26.0' },
+};
+// Explorer contents per vault: k = Knowledge, c = Contents, d = a connected Drive folder (streamed).
+const TREE = {
+  v1: { k: ['輪読会/outline.md', '用語集.md', '日誌/2026-12-27.md'], c: ['talks/2026-11-拡散モデル.md', 'papers-pdf/attention.pdf'], d: null },
+  v2: { k: ['transformer/attention-is-all-you-need.md', 'transformer/bert.md', 'index.md'], c: null, d: null },
+  v3: { k: null, c: ['bench/bench.py', 'bench/README.md', 'reports/2026-11.md'], d: null },
+  v4: { k: ['論点メモ.md'], c: ['契約/NDA.pdf'], d: { name: '共同研究 共有', files: [{ p: '議事録/議事録-12月.md', got: false }, { p: '議事録/議事録-11月.md', got: true }, { p: '日程表.xlsx', got: false }] } },
+  v5: { k: ['方針/2027-上期.md'], c: ['資料/予算.xlsx'], d: { name: 'チーム計画 共有', files: [{ p: '来期/要望一覧.md', got: false }, { p: '来期/体制図.pdf', got: false }] } },
+  v6: { k: null, c: ['src/main.ts', 'package.json', 'docs/build.md'], d: null },
+};
+const T = {
+  t1: { name: '輪読会の発表資料を作る', ws: 'w1', vaults: ['v1', 'v2'], center: 'v1', sessions: ['s1', 's2'], closed: false, gone: false, idle: 2, extra: 0, when: '今日 14:20',
+    files: [
+      { n: 'slides-draft.md', size: '18 KB', dest: 'Contents/talks/attention-輪読会.md', out: false },
+      { n: 'figures/attention.png', size: '240 KB', dest: 'Contents/talks/figures/attention.png', out: false },
+      { n: 'outline.md', size: '3 KB', dest: 'Knowledge/輪読会/outline.md', out: true },
+      { n: 'notes-scratch.md', size: '6 KB', dest: '', out: false },
+    ] },
+  t2: { name: 'ベンチマークを回して表にまとめる', ws: 'w1', vaults: ['v3'], center: 'v3', sessions: ['s3'], closed: false, gone: false, idle: 0, extra: 0, when: '今日 15:02',
+    files: [
+      { n: 'results.csv', size: '1.2 MB', dest: '', out: false },
+      { n: 'run.log', size: '88 KB', dest: '', out: false },
+      { n: 'table.md', size: '4 KB', dest: 'Contents/reports/2026-12.md', out: false },
+    ] },
+  t3: { name: '来期の計画ドラフト', ws: 'w2', vaults: ['v5'], center: 'v5', sessions: ['s4'], closed: false, gone: false, idle: 5, extra: 0, when: '12/24',
+    files: [
+      { n: 'plan-draft.md', size: '11 KB', dest: 'Contents/資料/来期計画-草案.md', out: false },
+      { n: 'interview-notes.md', size: '7 KB', dest: '', out: false },
+    ] },
+  t4: { name: '共同研究の議事録から論点を拾う', ws: 'w1', vaults: ['v4', 'v1'], center: 'v1', sessions: ['s6'], closed: false, gone: false, idle: 0, extra: 0, when: '今日 15:40',
+    files: [{ n: '論点.md', size: '2 KB', dest: 'Knowledge/論点/共同研究-12月.md', out: false }] },
+};
+const SS = {
+  s1: { title: '資料の構成と下書き', task: 't1', ws: 'w1', vaults: ['v1', 'v2'], center: 'v1', prov: 'cc1', state: 'needs', when: '今日 14:20', sent: true,
+    need: { kind: 'question', text: '発表は 20 分と 40 分のどちらを想定しますか?', opts: ['20 分', '40 分'] },
+    msgs: [
+      { w: 'me', h: '来週の輪読会で Attention の論文を紹介する資料を作って。研究ノートのメモと論文コーパスを使って。' },
+      { w: 'ai', h: '承知しました。成果物は <b class="dest">研究ノート の Contents/talks/attention-輪読会.md</b> に置く予定です(図は Contents/talks/figures/)。途中のファイルはこのタスクの Sandbox に置き、最後に取り出します。' },
+      { w: 'sys', h: 'タスク「輪読会の発表資料を作る」と Sandbox(研究ノート)ができました' },
+      { w: 'ai', h: '論文コーパスに要約を頼みました。終わったら知らせます。このまま続けて話せます。' },
+      { w: 'sys', h: '論文コーパス から結果が届きました: 要約 3 件' },
+    ] },
+  s2: { title: '図の作り直し', task: 't1', ws: 'w1', vaults: ['v1', 'v2'], center: 'v1', prov: 'cx1', state: 'idle', when: '12/27', sent: true, need: null,
+    msgs: [
+      { w: 'me', h: '図 2 を論文の Figure 1 に合わせて作り直して。' },
+      { w: 'ai', h: '同じタスクの Sandbox にある <code>figures/attention.png</code> を作り直しました。置く予定の場所は変わりません。' },
+    ] },
+  s3: { title: 'ベンチマークの実行', task: 't2', ws: 'w1', vaults: ['v3'], center: 'v3', prov: 'cc1', state: 'running', when: '今日 15:02', sent: true, need: null,
+    msgs: [
+      { w: 'me', h: 'bench.py を全条件で回して、結果を表にまとめて。' },
+      { w: 'ai', h: '成果物は <b class="dest">Contents/reports/2026-12.md</b> に置く予定です。生の結果とログは Sandbox に置きます。' },
+      { w: 'sys', h: 'タスク「ベンチマークを回して表にまとめる」と Sandbox ができました' },
+      { w: 'sys', h: '実行中 … 12 条件のうち 7 件が終わりました' },
+    ] },
+  s4: { title: '要望の整理', task: 't3', ws: 'w2', vaults: ['v5'], center: 'v5', prov: 'cc2', state: 'idle', when: '12/24', sent: true, need: null,
+    msgs: [
+      { w: 'me', h: '来期の計画のたたき台を作って。' },
+      { w: 'ai', h: '成果物は <b class="dest">Contents/資料/来期計画-草案.md</b> に置く予定です。' },
+      { w: 'sys', h: 'タスク「来期の計画ドラフト」と Sandbox ができました' },
+    ] },
+  s5: { title: '用語の確認: RAG と fine-tuning の違い', task: null, ws: 'w1', vaults: ['v1'], center: 'v1', prov: 'cc1', state: 'idle', when: '昨日', sent: true, need: null,
+    msgs: [
+      { w: 'me', h: 'RAG と fine-tuning の違いを一言で教えて?' },
+      { w: 'ai', h: 'RAG は答えるときに資料を引いて読ませる方法、fine-tuning はモデル自体を学習し直す方法です。' },
+    ] },
+  s6: { title: '議事録から論点を拾う', task: 't4', ws: 'w1', vaults: ['v4', 'v1'], center: 'v1', prov: 'cc1', state: 'needs', when: '今日 15:40', sent: true,
+    need: { kind: 'hold', text: '「共同研究」(会社)から「研究ノート」(個人)への持ち込みを止めています: 議事録-12月.md。規則「会社 → それ以外すべて は不可」に当たります。', opts: ['今回だけ許可', 'やめる'] },
+    msgs: [
+      { w: 'me', h: '共同研究の 12 月の議事録から、うちの研究に関係する論点を拾って研究ノートにまとめて。' },
+      { w: 'ai', h: '成果物は <b class="dest">研究ノート の Knowledge/論点/共同研究-12月.md</b> に置く予定です。' },
+      { w: 'sys', h: 'タスク「共同研究の議事録から論点を拾う」と Sandbox(研究ノート)ができました' },
+    ] },
+  s7: { title: 'ビルドが遅い理由の相談', task: null, ws: 'w2', vaults: ['v6'], center: 'v6', prov: 'cx1', state: 'idle', when: '12/26', sent: true, need: null,
+    msgs: [
+      { w: 'me', h: 'ビルドが急に遅くなった。心当たりはある?' },
+      { w: 'ai', h: 'package.json を見る限り、型検査がビルドごとに 2 回走っています。' },
+    ] },
+};
+const PROPOSALS = [
+  { id: 'p1', ws: 'w1', kind: '提案', title: '発表資料の図 2 を新しい結果で差し替える', why: '「輪読会の発表資料を作る」で図 2 が古いデータのままと 2 回出ています。ベンチマークは今日終わる見込みです。', vaults: ['v1', 'v3'], text: '実験コードの最新の結果から図 2 を作り直して、発表資料の下書きに入れてください。' },
+  { id: 'p2', ws: 'w1', kind: '提案', title: '先週読んだ 3 本を論文コーパスに登録する', why: '「用語の確認」と「資料の構成と下書き」で引いた論文が、コーパスにまだありません。', vaults: ['v2'], text: '先週のセッションで引いた論文 3 本を、要約を付けてコーパスに登録してください。' },
+  { id: 'p3', ws: 'w1', kind: 'リマインド', title: '輪読会は 1 月 8 日です', why: '発表資料のタスクが 2 日止まっています。質問が 1 件、返事待ちです。', vaults: ['v1'], text: '' },
+  { id: 'p4', ws: 'w2', kind: '提案', title: '要望一覧を計画の草案に反映する', why: '共有フォルダの「要望一覧」が 12/26 に更新されています。草案は 12/24 のままです。', vaults: ['v5'], text: '共有フォルダの要望一覧を読んで、来期計画の草案に反映してください。' },
+];
+const ASSUMED = [
+  'トラッシュもドラッグ先にし、30 日のあいだ戻せて、その後に消えます。タスクなら Sandbox も一緒に消え、ログと取り出した成果物は残ります。',
+  'irori mode でファイルを読むときは、対話面の右に 3 枚目と同じ枠(ファイルが主、Sandbox が下)を開きます。',
+  '作業の中心には Workspace も選べます。その Sandbox はどの vault にも属さず、寿命は同じです。',
+  'タスクにセッションを足すのは、タスクの「セッションを追加」と、一覧でセッションをタスクの行に重ねる操作です。',
+  'vault が 1 つのセッションはその vault の agent、複数のセッションは irori agent が受け持ちます。',
+  '提案とリマインドは、既定では 1 日 1 回 9:00 に更新します(irori を閉じていたら次に開いた時)。「今すぐ更新」もあります。',
+  '消える 2 日前に予告します。対応が必要なセッションの欄と Sandbox の枠に出て、閉じる・延長する・そのまま、を選べます。',
+  '「成果物の確認に失敗したら作業フォルダを消さずに守る」という今の例外(ADR 097)はやめ、期限が来たら例外なく消えます。',
+  'スマートフォンは今のワークスペース単位のままにし、3 画面がパソコンで固まってからホームを足します。',
+  'ログを読める範囲は今の irori sessions と同じにします(vault の agent は自分の vault のタスクだけ)。',
+  'SSH ホストの vault のタスクも、手元の ~/irori/logs に記録します。',
+  'ラベルは 1 つの vault に 1 つです。',
+  '取得した Drive のファイルは、Sandbox と同じ日数、使わなければ端末から消えます。',
+  '対応が必要なセッションは、vault が 1 つでも irori mode の対話面に開き、「vault の画面で開く」で移れます。',
+  'ログの書式はこの試作の例です(実行ごとの事実の行と、閉じる時の要約)。',
+  'irori mode の「Web」の表示は聞いていません。今のまま残す前提です。',
+  '実行が終わってまだ見ていないセッション(今のボードの「完了」)は、「対応が必要なセッション」の欄に控えめに出します。',
+  'ノートの編集も右の枠で行い、枠の幅はドラッグで変えられます。今の「列を好きな順に並べる」を残すかは未定です。',
+  'Sandbox のフォルダは、今の作業フォルダ(既定は contents/work)の下に、会話ごとではなくタスクごとに作ります。',
+  '渡した仕事の結果が届くと、irori agent が自分で 1 回動いて続きを進めます(その分 CLI の利用枠を使います)。',
+  '閉じたタスクに指示を送ると、タスクは開き直されます。',
+  'SSH ホストの vault の、まだ送れていない作業ファイルは、届くか捨てるまで残します。',
+];
+
+// ---------- state ----------
+const S = {
+  screen: 'home', ws: 'w1', tabs: [], left: {},
+  sel: [], draft: '', center: '', prov: 'cc1', open: { t1: true },
+  cur: null, vault: 'v1', vs: {}, right: false, file: null,
+  arch: [{ t: 'session', id: 'x1', name: '文献リストの重複を消す', when: '12/20' }], trash: [{ t: 'session', id: 'x2', name: 'テスト用の会話', when: '12/22' }], binOpen: '',
+  hand: [], sheet: null, setTab: 'prov', clean: false, toast: '', closing: null,
+  N: 7, warn: 2, logPath: '~/irori/logs', propOn: true, propTimes: '9:00',
+  rules: [{ from: '会社', to: 'それ以外すべて' }], labels: ['個人', '会社'], seq: 10, drafts: {},
+  order: ['t4', 't2', 't1', 's5', 's7', 't3'],
+};
+
+// ---------- helpers ----------
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const A = (n) => `<button class="annot" data-a="annot" data-n="${n}" title="${esc(ASSUMED[n - 1])}">仮${n}</button>`;
+const tile = (id, small) => {
+  const v = V[id];
+  const lamps = small ? '' : `<span class="lamps" title="Schema・Knowledge・Contents">${['s', 'k', 'c'].map((l) => `<i class="${v.L.includes(l) ? 'on' : ''}"></i>`).join('')}</span>`;
+  return `<span class="vt" title="${esc(v.name)} · ${v.kind}"><span class="tile ${v.c}${small ? ' s' : ''}">${esc(v.name[0])}</span>${lamps}</span>`;
+};
+const tiles = (ids) => `<span class="tiles">${ids.map((i) => tile(i, true)).join('')}</span>`;
+const provName = (id) => { const p = PROV[id]; return p.cli + (p.acct ? ' · ' + p.acct : ''); };
+const provOpts = (cur) => Object.keys(PROV).filter((k) => PROV[k].on).map((k) => `<option value="${k}"${k === cur ? ' selected' : ''}>${esc(provName(k))}</option>`).join('');
+const left = (t) => Math.max(0, S.N - t.idle + t.extra);
+const taskOf = (sid) => (SS[sid] && SS[sid].task ? T[SS[sid].task] : null);
+const stateDot = (st) => (st === 'needs' ? '<span class="dot attn" title="対応が必要"></span>' : st === 'running' ? '<span class="dot run" title="実行中"></span>' : '');
+const taskState = (t) => (t.sessions.some((s) => SS[s].state === 'needs') ? 'needs' : t.sessions.some((s) => SS[s].state === 'running') ? 'running' : 'idle');
+const hidden = (kind, id) => S.arch.concat(S.trash).some((x) => x.t === kind && x.id === id);
+const say = (m) => { S.toast = m; clearTimeout(say.t); say.t = setTimeout(() => { S.toast = ''; render(); }, 2600); };
+const centerName = (c) => (c === 'ws' ? 'Workspace' : V[c].name);
+
+// ---------- top strip ----------
+function strip() {
+  const tabs = S.tabs.map((w) => {
+    const need = Object.values(SS).some((s) => s.ws === w && s.state === 'needs');
+    return `<button class="tab" data-a="tab" data-w="${w}" ${S.screen !== 'home' && S.ws === w ? 'aria-current="page"' : ''}>${esc(WS[w].name)}${need ? '<span class="dot attn"></span>' : ''}</button>`;
+  }).join('');
+  return `<span class="mark" aria-hidden="true"></span>
+    <button class="tab" data-a="home" ${S.screen === 'home' ? 'aria-current="page"' : ''}>ホーム</button>${tabs}
+    <span class="sp"></span><span class="proto">試作 · 作り物のデータ</span>
+    <button class="btn ghost sm" data-a="clean">${S.clean ? '仮置きの印を出す' : '仮置きの印を隠す'}</button>
+    <button class="btn ghost sm" data-a="sheet" data-s="about">この試作について</button>
+    <button class="btn ghost sm" data-a="sheet" data-s="settings">設定</button>`;
+}
+
+// ---------- 1: home ----------
+function home() {
+  const selWs = S.sel.length ? Object.keys(WS).find((w) => WS[w].vaults.includes(S.sel[0])) : '';
+  const many = S.sel.length > 1;
+  const centerSel = many ? `<label class="row"><span class="muted">作業の中心</span>
+      <select class="sel" data-c="center">${S.sel.map((v) => `<option value="${v}"${S.center === v ? ' selected' : ''}>${esc(V[v].name)}</option>`).join('')}<option value="ws"${S.center === 'ws' ? ' selected' : ''}>Workspace</option></select>${A(3)}</label>` : '';
+  const hint = !S.sel.length ? '下の「Vault の並び」から vault を選びます。' : many ? `irori mode で始まります。Sandbox は作業の中心に置かれます。` : `「${esc(V[S.sel[0]].name)}」の画面で始まります。`;
+  const groups = Object.keys(WS).map((w) => `<div class="wsgroup"><h3>${esc(WS[w].name)}<span class="sp"></span><button class="btn ghost sm" data-a="tab" data-w="${w}">開く</button></h3>
+      <div class="vgrid">${WS[w].vaults.map((v) => `<button class="vcard" data-a="pick" data-v="${v}" aria-pressed="${S.sel.includes(v)}">${tile(v)}<span style="min-width:0"><b>${esc(V[v].name)}</b><small>${V[v].kind}${V[v].label ? ' · ' + esc(V[v].label) : ''}</small></span></button>`).join('')}</div></div>`).join('');
+  // tasks and sessions without a task, newest first (the order of this list)
+  const rows = S.order.filter((id) => T[id] || (SS[id] && !SS[id].task)).map((id) => {
+    if (T[id]) {
+      const t = T[id]; if (hidden('task', id)) return '';
+      const st = taskState(t), op = S.open[id];
+      const sb = t.gone ? 'Sandbox は消えました' : `Sandbox 残り ${left(t)} 日`;
+      return `<div draggable="true" data-drag="task:${id}" data-droptask="${id}"><div class="trow" role="button" tabindex="0" data-a="toggle" data-t="${id}">
+          <span class="caret">${op ? '▾' : '▸'}</span>${stateDot(st)}<span class="name">${esc(t.name)}</span>${tiles(t.vaults)}
+          <span class="meta">${esc(WS[t.ws].name)}</span><span class="sp"></span>
+          <span class="meta">${t.closed ? '閉じた · ' : ''}${sb}</span><span class="meta">${t.when}</span>
+          <span class="acts"><button class="btn sm" data-a="arch" data-k="task" data-id="${id}">アーカイブ</button></span></div>
+        ${op ? t.sessions.map((s) => sessRow(s, true)).join('') + `<div class="trow sess"><button class="btn ghost sm" data-a="addsess" data-t="${id}">+ セッションを追加</button>${A(4)}</div>` : ''}</div>`;
+    }
+    return hidden('session', id) ? '' : sessRow(id, false);
+  }).join('');
+  const bin = (k, title, sub, n) => `<div class="bin" data-bin="${k}"><div class="row"><b>${title}</b><span class="muted">${S[k].length} 件</span>${n ? A(n) : ''}<span class="sp"></span><button class="btn ghost sm" data-a="bin" data-k="${k}">${S.binOpen === k ? '閉じる' : '見る'}</button></div>
+      <div class="muted" style="font-size:12px">${sub}</div>
+      ${S.binOpen === k ? `<ul>${S[k].map((x, i) => `<li><span>${esc(x.name)}</span><span class="sp"></span><button class="btn sm" data-a="restore" data-k="${k}" data-i="${i}">戻す</button></li>`).join('') || '<li>空です</li>'}</ul>` : ''}</div>`;
+  return `<div class="home">
+    <section class="pane new"><header><h2>新規セッション</h2></header>
+      <div class="composer"><textarea id="newtext" data-c="draft" placeholder="何を頼みますか?" aria-label="依頼">${esc(S.draft)}</textarea>
+        <div class="row" style="flex-wrap:wrap">${S.sel.map((v) => `<span class="chip">${tile(v, true)}${esc(V[v].name)}</span>`).join('') || '<span class="muted">vault はまだ選ばれていません</span>'}</div>
+        ${centerSel}
+        <div class="row"><select class="sel" data-c="prov" aria-label="プロバイダーとアカウント">${provOpts(S.prov)}</select><span class="sp"></span>
+          <button class="btn solid" data-a="start" ${S.sel.length && S.draft.trim() ? '' : 'disabled'}>始める</button></div>
+        <div class="muted" style="font-size:12px">${hint}${selWs ? ` ワークスペース「${esc(WS[selWs].name)}」のタブで開きます。` : ''}</div></div></section>
+    <section class="pane vaults"><header><h2>VAULT の並び</h2><span class="muted" style="font-size:12px">ワークスペースごと。1 つでも複数でも選べます</span></header><div class="scroll">${groups}</div></section>
+    <section class="pane list"><header><h2>既存セッションリスト</h2><span class="muted" style="font-size:12px">タスクごと · 新しい順 · 全ワークスペース</span></header><div class="scroll">${rows}</div></section>
+    <div class="bins">${bin('arch', 'アーカイブ', 'セッションやタスクをここにドラッグすると、しまわれます。何も消えません。', 0)}${bin('trash', 'トラッシュ', 'ここにドラッグすると、30 日後に消えます。それまで戻せます。', 1)}</div>
+  </div>`;
+}
+function sessRow(id, inTask) {
+  const s = SS[id]; if (hidden('session', id)) return '';
+  return `<div class="trow${inTask ? ' sess' : ''}" role="button" tabindex="0" draggable="true" data-drag="session:${id}" data-a="open" data-s="${id}">
+    ${inTask ? '' : '<span class="caret"></span>'}${stateDot(s.state)}<span class="name">${esc(s.title)}</span>${inTask ? '' : tiles(s.vaults)}
+    <span class="meta">${inTask ? esc(provName(s.prov)) : esc(WS[s.ws].name) + ' · タスクなし'}</span><span class="sp"></span><span class="meta">${s.when}</span>
+    <span class="acts"><button class="btn sm" data-a="arch" data-k="session" data-id="${id}">アーカイブ</button></span></div>`;
+}
+
+// ---------- shared: rail, dialogue, right frame ----------
+function rail() {
+  const need = (v) => Object.values(SS).some((s) => s.ws === S.ws && s.state === 'needs' && s.center === v);
+  return `<nav class="pane rail" aria-label="Vault リスト">
+    <button data-a="irori" title="irori mode" ${S.screen === 'irori' ? 'aria-current="page"' : ''}><span class="hearth"></span></button>
+    ${WS[S.ws].vaults.map((v) => `<button data-a="vault" data-v="${v}" title="${esc(V[v].name)}" ${S.screen === 'vault' && S.vault === v ? 'aria-current="page"' : ''}>${tile(v)}${need(v) ? '<span class="dot attn badge"></span>' : ''}</button>`).join('')}
+    <span class="sp"></span><button data-a="sheet" data-s="settings" title="設定">⚙</button></nav>`;
+}
+function dialogue(sid, where) {
+  if (!sid) {
+    const v = where === 'vault' ? S.vault : null;
+    return `<section class="pane dlg"><header><h1>${v ? esc(V[v].name) + ' の新しいセッション' : '新しいセッション'}</h1></header>
+      <div class="scroll"><div class="empty">${v ? 'この vault だけを使うセッションを始めます。' : '左の欄からセッションを選ぶか、下から新しく始めます。このワークスペースの vault を使います。'}</div></div>
+      ${sendBox('new:' + where, null)}</section>`;
+  }
+  const s = SS[sid], t = taskOf(sid);
+  const tabs = t ? `<div class="stabs">${t.sessions.map((x) => `<button class="stab" data-a="open" data-s="${x}" aria-current="${x === sid}">${stateDot(SS[x].state)}${esc(SS[x].title)}</button>`).join('')}
+      <button class="stab" data-a="addsess" data-t="${s.task}">+ セッションを追加</button><span class="muted" style="font-size:11px">同じタスクのセッションは Sandbox を共有します</span></div>` : '';
+  const sb = t ? `<button class="btn sm" data-a="right">Sandbox · ${t.gone ? '消えました' : '残り ' + left(t) + ' 日'}</button>` : '<span class="chip label">タスクなし</span>';
+  const msgs = s.msgs.map((m) => `<div class="msg ${m.w}">${m.h}</div>`).join('') + (s.need ? `<div class="msg ai ask"><b>${s.need.kind === 'hold' ? '止めて確認しています' : '質問'}</b><div>${esc(s.need.text)}</div>
+      <div class="acts">${s.need.opts.map((o, i) => `<button class="btn sm" data-a="answer" data-s="${sid}" data-i="${i}">${esc(o)}</button>`).join('')}</div></div>` : '') + (s.state === 'running' ? '<div class="msg sys"><span class="dot run" style="display:inline-block;vertical-align:-1px"></span> 実行中</div>' : '');
+  const goVault = where === 'irori' && s.vaults.length === 1 ? `<button class="btn sm" data-a="vault" data-v="${s.vaults[0]}" data-s="${sid}">vault の画面で開く</button>${A(14)}` : '';
+  return `<section class="pane dlg"><header><h1>${esc(t ? t.name : s.title)}</h1>${tiles(s.vaults)}<span class="chip label">${esc(provName(s.prov))}</span>
+      ${s.vaults.length > 1 ? `<span class="chip label">作業の中心: ${esc(centerName(s.center))}</span>` : ''}<span class="sp"></span>${goVault}${where === 'irori' ? sb : ''}</header>
+    ${tabs}<div class="scroll" id="msgs"><div class="msgs">${msgs}</div></div>${sendBox('s:' + sid, s)}</section>`;
+}
+function sendBox(key, s) {
+  const fresh = !s;
+  const wsV = WS[S.ws].vaults;
+  const pre = fresh && key === 'new:irori' ? `<label class="row"><span class="muted">作業の中心</span><select class="sel" data-c="center2"><option value="ws"${S.center2 === 'ws' ? ' selected' : ''}>Workspace</option>${wsV.map((v) => `<option value="${v}"${S.center2 === v ? ' selected' : ''}>${esc(V[v].name)} · ${V[v].kind}</option>`).join('')}</select>
+      <span class="muted" style="font-size:12px">最初に送ると決まり、後から変えられません</span></label>` : '';
+  return `<div class="send">${pre}<textarea id="tx-${key}" data-c="msg" data-k="${key}" placeholder="${fresh ? '何を頼みますか?' : '続けて頼む(実行中でも送れます)'}" aria-label="指示">${esc(S.drafts[key] || '')}</textarea>
+    <div class="row">${fresh ? `<select class="sel" data-c="prov" aria-label="プロバイダーとアカウント">${provOpts(S.prov)}</select>` : '<span class="muted" style="font-size:12px">Enter で送信 · Shift+Enter で改行</span>'}<span class="sp"></span><button class="btn solid" data-a="send" data-k="${key}">送る</button></div></div>`;
+}
+function rightFrame(sid) {
+  const t = sid ? taskOf(sid) : null, s = sid ? SS[sid] : null;
+  const f = S.file;
+  const fileBox = f ? `<section class="pane"><header><h2 style="font-family:var(--mono);letter-spacing:0;text-transform:none">${esc(f.title)}</h2><span class="sp"></span><span class="muted" style="font-size:11px">${esc(f.from)}</span><button class="btn ghost sm" data-a="closefile" aria-label="ファイルを閉じる">×</button></header><div class="scroll paper">${f.body}</div></section>` : '';
+  let box;
+  if (!s) box = `<section class="pane sbx"><header><h2>SANDBOX</h2></header><div class="empty">セッションを開くと、そのタスクの Sandbox がここに出ます。</div></section>`;
+  else if (!t) box = `<section class="pane sbx"><header><h2>SANDBOX</h2></header><div class="empty">このセッションにはまだタスクがありません。エージェントが作業場所を使い始めると、タスクと Sandbox が自動でできます。</div></section>`;
+  else if (t.gone) box = `<section class="pane sbx"><header><h2>SANDBOX</h2></header><div class="empty">この Sandbox は消えました。何が消えたかはログに残っています。</div><footer><button class="btn sm" data-a="log" data-t="${s.task}">ログを見る</button></footer></section>`;
+  else {
+    const d = left(t), soon = d <= S.warn && !t.closed;
+    box = `<section class="pane sbx"><header><h2>SANDBOX</h2><span class="muted" style="font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.name)}</span></header>
+      <div class="life${soon ? ' soon' : ''}">${t.closed ? '<span class="chip label">閉じたタスク</span>' : ''}<span>${esc(centerName(t.center))} の中 ·</span><b>残り ${d} 日</b><span>(最後に使ってから ${S.N} 日で消えます)</span><button class="btn sm" data-a="extend" data-t="${s.task}">延長</button>${soon ? A(7) : ''}</div>
+      <div class="scroll">${t.files.map((x, i) => `<div class="frow"><div class="n"><button data-a="sfile" data-t="${s.task}" data-i="${i}">${esc(x.n)}</button><span class="muted">${x.size}</span>${x.out ? '<span class="out">✓ 取り出し済み</span>' : ''}</div>
+        <div class="d">${x.dest ? `<span>行き先:</span><span class="to">${esc(x.dest)}</span>` : '<span>行き先なし(途中のファイル)</span>'}
+          ${x.out ? '' : `<span class="sp"></span>${x.dest ? `<button class="btn sm" data-a="take" data-t="${s.task}" data-i="${i}">ここへ取り出す</button>` : `<button class="btn sm" data-a="takeTo" data-t="${s.task}" data-i="${i}" data-l="Contents">Contents へ</button>${V[t.center === 'ws' ? t.vaults[0] : t.center].L.includes('k') ? `<button class="btn sm" data-a="takeTo" data-t="${s.task}" data-i="${i}" data-l="Knowledge">Knowledge へ</button>` : ''}`}`}</div></div>`).join('')}</div>
+      <footer>${t.closed ? '' : `<button class="btn solid sm" data-a="close" data-t="${s.task}">タスクを閉じる</button>`}<button class="btn sm" data-a="log" data-t="${s.task}">ログを見る</button><span class="sp"></span><button class="btn sm danger" data-a="wipe" data-t="${s.task}">今すぐ消す</button></footer></section>`;
+  }
+  return `<div class="rightf${f ? ' withfile' : ''}">${fileBox}${box}</div>`;
+}
+
+// ---------- 2: irori mode ----------
+function irori() {
+  const mine = Object.keys(SS).filter((k) => SS[k].ws === S.ws && !hidden('session', k) && !(SS[k].task && hidden('task', SS[k].task)));
+  const need = mine.filter((k) => SS[k].state === 'needs').map((k) => { const s = SS[k], t = taskOf(k);
+    return `<button class="card attn" data-a="open" data-s="${k}" aria-current="${S.cur === k}"><div class="t"><span class="dot attn"></span><span>${esc(t ? t.name : s.title)}</span>${tiles(s.vaults)}</div><p>${s.need.kind === 'hold' ? 'ラベルの規則で止めています · ' : '質問 · '}${esc(s.need.text)}</p></button>`; });
+  Object.keys(T).filter((k) => T[k].ws === S.ws && !T[k].gone && !T[k].closed && !hidden('task', k) && left(T[k]) <= S.warn && T[k].files.some((f) => !f.out)).forEach((k) => { const t = T[k];
+    need.push(`<div class="card attn"><div class="t"><span class="dot attn"></span><span>Sandbox があと ${left(t)} 日で消えます</span>${A(7)}</div><p>${esc(t.name)} · 取り出していないファイルが ${t.files.filter((f) => !f.out).length} 件</p>
+      <div class="acts"><button class="btn sm" data-a="open" data-s="${t.sessions[0]}">開いて閉じる</button><button class="btn sm" data-a="extend" data-t="${k}">延長</button></div></div>`); });
+  const props = PROPOSALS.filter((p) => p.ws === S.ws && !p.gone).map((p) => `<div class="card"><div class="t"><span class="chip label">${p.kind}</span><span>${esc(p.title)}</span></div><p>${esc(p.why)}</p>
+      <div class="acts">${p.text ? `<button class="btn sm" data-a="pdraft" data-p="${p.id}">下書きを開く</button><button class="btn sm" data-a="prun" data-p="${p.id}">すぐ実行</button>` : ''}<button class="btn ghost sm" data-a="pskip" data-p="${p.id}">見送る</button></div></div>`);
+  const run = mine.filter((k) => SS[k].state === 'running').map((k) => `<button class="card" data-a="open" data-s="${k}" aria-current="${S.cur === k}"><div class="t"><span class="dot run"></span><span>${esc(taskOf(k) ? taskOf(k).name : SS[k].title)}</span>${tiles(SS[k].vaults)}</div></button>`)
+    .concat(S.hand.filter((h) => h.ws === S.ws && h.state === 'running').map((h) => `<button class="card" data-a="open" data-s="${h.from}"><div class="t"><span class="dot run"></span><span>${esc(V[h.vault].name)} に渡した仕事</span>${tiles([h.vault])}</div><p>${esc(h.text)}</p></button>`));
+  const showRight = S.right || S.file;
+  return `<div class="work irori${showRight ? ' right' : ''}">${rail()}
+    <aside class="pane col">
+      <section class="need"><header><h2>対応が必要なセッション</h2><span class="muted">${need.length}</span></header><div class="scroll cards">${need.join('') || '<div class="empty">いま対応が必要なものはありません。</div>'}</div></section>
+      <section class="prop"><header><h2>提案タスク</h2><span class="sp"></span><button class="btn ghost sm" data-a="sheet" data-s="settings" data-tab="prop" title="いつ提案するかを設定">${S.propOn ? '毎日 ' + esc(S.propTimes) : '止めています'}</button>${A(6)}</header>
+        <div class="scroll cards">${props.join('') || '<div class="empty">提案はありません。</div>'}</div></section>
+      <section class="runn"><header><h2>実行中タスク</h2><span class="muted">${run.length}</span></header><div class="scroll cards">${run.join('') || '<div class="empty">動いているものはありません。</div>'}</div></section>
+    </aside>
+    ${dialogue(S.cur, 'irori')}
+    ${showRight ? `<div style="display:grid;min-height:0;grid-template-rows:auto minmax(0,1fr);gap:6px"><div class="row"><span class="muted" style="font-size:12px">ファイルと Sandbox</span>${A(2)}<span class="sp"></span><button class="btn ghost sm" data-a="right">閉じる</button></div>${rightFrame(S.cur)}</div>` : ''}
+  </div>`;
+}
+
+// ---------- 3: one vault ----------
+function vaultScreen() {
+  const v = S.vault, tr = TREE[v], sid = S.vs[v] || null;
+  const own = Object.keys(SS).filter((k) => SS[k].vaults.length === 1 && SS[k].vaults[0] === v && !hidden('session', k));
+  const list = (paths, layer) => { let seen = {}, out = '';
+    paths.forEach((p) => { const parts = p.split('/'); parts.slice(0, -1).forEach((d, i) => { const key = parts.slice(0, i + 1).join('/'); if (!seen[key]) { seen[key] = 1; out += `<button class="dir" tabindex="-1" style="padding-left:${8 + i * 14}px">▾ ${esc(d)}</button>`; } });
+      out += `<button data-a="efile" data-l="${layer}" data-p="${esc(p)}" aria-current="${!!(S.file && S.file.key === layer + ':' + p)}" style="padding-left:${8 + (parts.length - 1) * 14}px">${esc(parts[parts.length - 1])}</button>`; });
+    return out; };
+  const drive = tr.d ? `<h3 class="c"><span class="chip label" style="color:inherit;border-color:currentColor">Drive</span><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(tr.d.name)}</span><span class="sp"></span><button class="btn ghost sm" data-a="sync">一覧を更新</button></h3>
+      <div class="muted" style="font-size:11px;padding:0 6px 4px">Drive のフォルダ · ストリーミング(開いた時に取得)</div>
+      ${tr.d.files.map((f, i) => `<button data-a="dfile" data-i="${i}" style="padding-left:14px">${esc(f.p)}<span class="st">${f.got ? '取得済み' : '未取得'}</span></button>`).join('')}` : '';
+  return `<div class="work vault">${rail()}
+    <aside class="pane"><header>${tile(v)}<div style="min-width:0"><b>${esc(V[v].name)}</b><div class="muted" style="font-size:11px">${V[v].kind}${V[v].label ? ' · ラベル: ' + esc(V[v].label) : ''}</div></div></header>
+      <div class="scroll tree">${tr.k ? `<h3 class="k">KNOWLEDGE</h3>${list(tr.k, 'Knowledge')}` : ''}${tr.c ? `<h3 class="c">CONTENTS</h3>${list(tr.c, 'Contents')}` : ''}${drive}
+        <h3 class="s">SCHEMA</h3><button class="dir" tabindex="-1" style="padding-left:8px">AGENTS.md · skills</button></div>
+      <div style="border-top:1px solid var(--hair);padding:8px 10px"><label class="muted" style="font-size:11px">この vault のセッション</label>
+        <select class="sel" data-c="vsess" style="width:100%;margin-top:4px">${own.map((k) => `<option value="${k}"${k === sid ? ' selected' : ''}>${esc(SS[k].title)}</option>`).join('')}<option value=""${sid ? '' : ' selected'}>+ 新しいセッション</option></select></div></aside>
+    ${dialogue(sid, 'vault')}${rightFrame(sid)}</div>`;
+}
+
+// ---------- sheets ----------
+function sheet() {
+  if (S.sheet === 'about') return `<div class="veil" data-a="veil"><div class="sheet" role="dialog" aria-label="この試作について"><header><h1>この試作について</h1><span class="sp"></span><button class="btn ghost sm" data-a="shut">閉じる</button></header><div class="body">
+    <p>3 枚の絵(ホーム、irori mode、vault 単体の画面)を、2026-12-29 の聞き取りの答えで組んだものです。データは作り物で、エージェントは動きません。</p>
+    <h2 style="margin-top:14px">押して確かめられること</h2>
+    <ol class="plain"><li>ホームで vault を 1 つ選んで始めると vault の画面、複数選ぶと irori mode で始まります。依頼が質問(「?」で終わる)ならタスクはできず、作業を頼むとタスクと Sandbox が自動でできます。</li>
+      <li>既存セッションリストの行を、アーカイブやトラッシュにドラッグできます(行のボタンでも同じ)。</li>
+      <li>irori mode で仕事を頼むと、渡した仕事は「実行中タスク」に並び、対話は待たずに続けられます。数秒後に結果が届きます。</li>
+      <li>提案タスクは、下書きを開くか、すぐ実行するかを選べます。</li>
+      <li>vault の画面で、エクスプローラや Sandbox のファイルを押すと右の枠にメインで出て、Sandbox は下に下がります。</li>
+      <li>Sandbox の枠で、取り出す、延長、タスクを閉じる、ログを見る、今すぐ消す、を試せます。</li>
+      <li>設定で、プロバイダー、Sandbox とログ、提案の時刻、ラベルと規則を触れます。</li></ol>
+    <h2 style="margin-top:14px">まだ確認していない仮置き(画面の「仮 n」)</h2>
+    <ol class="plain">${ASSUMED.map((a) => `<li>${esc(a)}</li>`).join('')}</ol></div></div></div>`;
+  if (S.sheet === 'annot') return `<div class="veil" data-a="veil"><div class="sheet" style="width:min(520px,92vw)" role="dialog" aria-label="仮置き"><header><h1>仮 ${S.annot} · まだ確認していない仮置き</h1><span class="sp"></span><button class="btn ghost sm" data-a="shut">閉じる</button></header><div class="body"><p>${esc(ASSUMED[S.annot - 1])}</p><p class="muted" style="margin-top:10px">違っていたら、この番号で直せます。</p></div></div></div>`;
+  if (S.sheet === 'close') {
+    const t = T[S.closing], pend = t.files.map((f, i) => ({ f, i })).filter((x) => !x.f.out);
+    return `<div class="veil" data-a="veil"><div class="sheet" role="dialog" aria-label="タスクを閉じる"><header><h1>タスクを閉じる: ${esc(t.name)}</h1></header><div class="body">
+      <p class="muted">閉じる skill の提案です。行き先を直してから確定できます。</p>
+      <table style="margin-top:8px"><tr><th>Sandbox のファイル</th><th>行き先の提案</th></tr>
+      ${pend.map((x) => `<tr><td><code>${esc(x.f.n)}</code></td><td><select class="sel" data-c="cdest" data-i="${x.i}"><option value="take"${x.f.dest ? ' selected' : ''}>${esc(x.f.dest || 'Contents/' + x.f.n)}</option><option value="skip"${x.f.dest ? '' : ' selected'}>取り出さない(Sandbox と一緒に消える)</option></select></td></tr>`).join('') || '<tr><td colspan="2">取り出していないファイルはありません。</td></tr>'}</table>
+      <p style="margin-top:12px">ログ: 実行ごとの記録を要約に整えて <code>${esc(S.logPath)}/2026-12-29-${esc(t.name)}.md</code> に書きます。</p>
+      <p class="muted" style="margin-top:6px">Sandbox は閉じた後も、最後に使ってから ${S.N} 日(あと ${left(t)} 日)は残ります。</p></div>
+      <footer><button class="btn" data-a="shut">やめる</button><button class="btn solid" data-a="closeok">確定して閉じる</button></footer></div></div>`;
+  }
+  if (S.sheet === 'settings') {
+    const tabs = [['prov', 'プロバイダー'], ['sbx', 'Sandbox とログ'], ['prop', '提案とリマインド'], ['label', 'ラベル']];
+    let b = '';
+    if (S.setTab === 'prov') b = `<p class="muted" style="margin-bottom:10px">使う CLI とアカウントを選びます。導入、ログイン、更新はここで済み、ターミナルは開きません。(計画のみ。決定の記録はまだ書きません)</p>` +
+      Object.keys(PROV).map((k) => { const p = PROV[k]; const st = p.state === 'missing' ? ['未導入', ''] : p.state === 'expired' ? ['ログインが切れています', 'warn'] : p.state === 'busy' ? ['ブラウザでログインしています…', ''] : ['ログイン済み', ''];
+        const upd = p.state !== 'missing' && p.ver !== p.latest;
+        return `<div class="prov"><div class="row"><b>${esc(p.cli)}</b>${p.acct ? `<span class="chip label">${esc(p.acct)}</span>` : ''}<span class="sp"></span><label class="row muted"><input type="checkbox" data-c="pon" data-k="${k}" ${p.on ? 'checked' : ''}${p.state === 'missing' ? ' disabled' : ''}> 使う</label></div>
+          <div class="row" style="margin-top:6px"><span class="st ${st[1]}">${st[0]}${p.ver ? ' · ' + p.ver : ''}${upd ? ' → ' + p.latest + ' があります' : ''}</span><span class="sp"></span>
+          ${p.state === 'missing' ? `<button class="btn sm" data-a="pinstall" data-k="${k}">導入してログイン</button>` : p.state === 'expired' ? `<button class="btn sm solid" data-a="plogin" data-k="${k}">ログインし直す</button>` : p.state === 'busy' ? '' : `<button class="btn sm" data-a="plogin" data-k="${k}">アカウントを切替</button><button class="btn sm" data-a="plogout" data-k="${k}">ログアウト</button>`}
+          ${upd ? `<button class="btn sm" data-a="pupdate" data-k="${k}">更新</button>` : ''}</div></div>`; }).join('') + `<button class="btn sm" data-a="padd">+ アカウントを追加</button>`;
+    if (S.setTab === 'sbx') b = `<div class="kv"><div>Sandbox を消すまでの日数<small>最後に使ってから数えます。閉じたタスクも同じです。</small></div><input class="num" type="number" min="1" max="90" data-c="N" value="${S.N}"></div>
+      <div class="kv"><div>消える前の予告<small>何日前に知らせるか。${A(7)}</small></div><input class="num" type="number" min="0" max="30" data-c="warn" value="${S.warn}"></div>
+      <div class="kv"><div>ログの場所<small>全部の vault の作業ログをここに集めます。実行のたびに irori が事実を追記し、タスクを閉じる時にエージェントが要約に整えます。</small></div><input class="txt" data-c="logPath" value="${esc(S.logPath)}"></div>`;
+    if (S.setTab === 'prop') b = `<div class="kv"><div>タスクの提案とリマインド<small>複数のセッションの内容(ログ)を読んで提案します。更新のたびに CLI の利用枠を使います。</small></div><input type="checkbox" data-c="propOn" ${S.propOn ? 'checked' : ''}></div>
+      <div class="kv"><div>いつ提案するか<small>時刻をカンマで区切って並べます。irori を閉じていた時は、次に開いた時に更新します。${A(6)}</small></div><input class="txt" data-c="propTimes" value="${esc(S.propTimes)}"></div>
+      <div class="kv"><div>今すぐ更新<small>設定した時刻を待たずに 1 回更新します。</small></div><button class="btn sm" data-a="propnow">今すぐ更新</button></div>`;
+    if (S.setTab === 'label') b = `<p class="muted" style="margin-bottom:8px">ラベルと規則はこの端末の設定です。何も設定しなければ、何も聞かれません。規則に当たる持ち出しは、止めて確認します。(計画のみ。決定の記録はまだ書きません)</p>
+      <table><tr><th>vault</th><th>ラベル ${A(12)}</th></tr>${Object.keys(V).map((v) => `<tr><td>${esc(V[v].name)} <span class="muted">${V[v].kind}</span></td><td><select class="sel" data-c="vlabel" data-v="${v}"><option value="">なし</option>${S.labels.map((l) => `<option${V[v].label === l ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></td></tr>`).join('')}</table>
+      <h2 style="margin:14px 0 6px">規則</h2>${S.rules.map((r, i) => `<div class="row" style="padding:4px 0"><span class="chip">${esc(r.from)}</span>→<span class="chip">${esc(r.to)}</span><span>は不可</span><span class="sp"></span><button class="btn ghost sm" data-a="rdel" data-i="${i}">削除</button></div>`).join('') || '<div class="muted">規則はありません。</div>'}
+      <div class="row" style="margin-top:8px"><select class="sel" id="rfrom">${S.labels.map((l) => `<option>${esc(l)}</option>`).join('')}</select>→<select class="sel" id="rto"><option>それ以外すべて</option>${S.labels.map((l) => `<option>${esc(l)}</option>`).join('')}</select><span>は不可</span><button class="btn sm" data-a="radd">規則を追加</button></div>`;
+    return `<div class="veil" data-a="veil"><div class="sheet" role="dialog" aria-label="設定"><header><h1>設定</h1><span class="sp"></span><button class="btn ghost sm" data-a="shut">閉じる</button></header>
+      <div class="set"><nav>${tabs.map((t) => `<button data-a="settab" data-t="${t[0]}" aria-current="${S.setTab === t[0]}">${t[1]}</button>`).join('')}</nav><div class="body">${b}</div></div></div></div>`;
+  }
+  return '';
+}
+
+// ---------- render ----------
+function render() {
+  const ae = document.activeElement, id = ae && ae.id, pos = ae && ae.selectionStart;
+  const sc = document.getElementById('msgs'), atEnd = !sc || sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40;
+  document.body.classList.toggle('clean', S.clean);
+  document.getElementById('strip').innerHTML = strip();
+  document.getElementById('app').innerHTML = S.screen === 'home' ? home() : S.screen === 'irori' ? irori() : vaultScreen();
+  document.getElementById('over').innerHTML = sheet() + (S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : '');
+  if (id) { const n = document.getElementById(id); if (n) { n.focus(); if (pos != null && n.setSelectionRange) { try { n.setSelectionRange(pos, pos); } catch (e) { /* not a text field */ } } } }
+  const sc2 = document.getElementById('msgs'); if (sc2 && (atEnd || render.bottom)) sc2.scrollTop = sc2.scrollHeight;
+  render.bottom = false;
+}
+
+// ---------- what happens ----------
+function go(ws) { if (!S.tabs.includes(ws)) S.tabs.push(ws); S.ws = ws; }
+function openSession(sid, forceVault) {
+  const s = SS[sid]; go(s.ws); S.file = null;
+  if (forceVault || (S.screen === 'vault' && s.vaults.length === 1) || (S.screen === 'home' && s.vaults.length === 1)) { S.screen = 'vault'; S.vault = s.vaults[0]; S.vs[S.vault] = sid; }
+  else { S.screen = 'irori'; S.cur = sid; }
+  render.bottom = true;
+}
+function newSession(text, vaults, center, ws) {
+  const id = 's' + (++S.seq);
+  SS[id] = { title: text.slice(0, 22), task: null, ws, vaults, center, prov: S.prov, state: 'running', when: 'たった今', sent: true, need: null, msgs: [{ w: 'me', h: esc(text) }] };
+  S.order.unshift(id);
+  setTimeout(() => firstReply(id, text), 1100);
+  return id;
+}
+function firstReply(id, text) {
+  const s = SS[id]; if (!s) return;
+  if (/[?？]\s*$/.test(text) || /教えて/.test(text)) { s.msgs.push({ w: 'ai', h: '(返答の例)質問にはその場で答えます。ファイルを作らないので、タスクも Sandbox もできません。' }); s.state = 'idle'; return render(); }
+  const tid = 't' + (++S.seq), c = s.center, home = c === 'ws' ? null : c;
+  const layer = home && V[home].L.includes('c') ? 'Contents' : 'Knowledge';
+  const dest = home ? `${layer}/${text.slice(0, 10).replace(/[\s/]/g, '')}.md` : '';
+  T[tid] = { name: text.slice(0, 22), ws: s.ws, vaults: s.vaults, center: c, sessions: [id], closed: false, gone: false, idle: 0, extra: 0, when: 'たった今', files: [{ n: '下書き.md', size: '1 KB', dest, out: false }] };
+  s.task = tid; S.open[tid] = true; S.order = S.order.map((x) => (x === id ? tid : x));
+  s.msgs.push({ w: 'ai', h: home ? `承知しました。成果物は <b class="dest">${esc(V[home].name)} の ${esc(dest)}</b> に置く予定です。途中のファイルはこのタスクの Sandbox に置きます。` : '承知しました。作業の中心が Workspace なので、成果物の置き場が決まったら、どの vault に置くかを先に伺います。途中のファイルはこのタスクの Sandbox に置きます。' });
+  s.msgs.push({ w: 'sys', h: `タスク「${esc(T[tid].name)}」と Sandbox(${esc(centerName(c))})ができました` });
+  if (s.vaults.length > 1) handOff(id, s.vaults.filter((v) => v !== c).slice(0, 2), text);
+  else { s.state = 'running'; setTimeout(() => { if (SS[id]) { SS[id].state = 'idle'; SS[id].msgs.push({ w: 'ai', h: '下書きを Sandbox に置きました。右の枠で開けます。' }); render(); } }, 4200); }
+  render();
+}
+function handOff(sid, vaults, text) {
+  const s = SS[sid]; if (!vaults.length) { s.state = 'idle'; return; }
+  s.msgs.push({ w: 'ai', h: `${vaults.map((v) => esc(V[v].name)).join(' と ')} に仕事を渡しました。終わったら知らせます。このまま続けて話せます。` });
+  s.state = 'idle';
+  vaults.forEach((v, i) => { const h = { id: 'h' + (++S.seq), from: sid, ws: s.ws, vault: v, text: text.slice(0, 40), state: 'running' }; S.hand.push(h);
+    setTimeout(() => { h.state = 'done'; if (SS[sid]) SS[sid].msgs.push({ w: 'sys', h: `${esc(V[v].name)} から結果が届きました` }); render(); }, 5200 + i * 2600); });
+}
+function send(key) {
+  const text = (S.drafts[key] || '').trim(); if (!text) return;
+  S.drafts[key] = '';
+  if (key === 'new:irori') { const c = S.center2 || 'ws'; const vs = c === 'ws' ? WS[S.ws].vaults.slice(0, 2) : [c].concat(WS[S.ws].vaults.filter((v) => v !== c).slice(0, 1)); S.cur = newSession(text, vs, c, S.ws); }
+  else if (key === 'new:vault') { S.vs[S.vault] = newSession(text, [S.vault], S.vault, S.ws); }
+  else { const sid = key.slice(2), s = SS[sid], t = taskOf(sid); s.msgs.push({ w: 'me', h: esc(text) });
+    if (t && t.closed) { t.closed = false; s.msgs.push({ w: 'sys', h: 'タスクを開き直しました' }); }
+    if (t) t.idle = 0;
+    setTimeout(() => { if (SS[sid]) { SS[sid].msgs.push({ w: 'ai', h: '(返答の例)受け取りました。' + (S.hand.some((h) => h.from === sid && h.state === 'running') ? '渡した仕事はまだ動いています。' : '') }); render(); } }, 900); }
+  render.bottom = true; render();
+}
+function fileBody(title, from) { return `<h1>${esc(title.split('/').pop())}</h1><p>(${esc(from)} の中身の例)</p><h2>要点</h2><ul><li>ここにファイルの内容が出ます。</li><li>右の枠ではこのファイルが主で、Sandbox は下に下がります。</li></ul>`; }
+function logBody(t) {
+  const rows = t.sessions.map((s, i) => `- 12/2${7 + i} セッション「${SS[s].title}」· ${provName(SS[s].prov)}\n    依頼: ${SS[s].msgs[0].h.replace(/<[^>]+>/g, '').slice(0, 34)}…\n    変えたファイル: Sandbox ${t.files[i % t.files.length].n}`).join('\n');
+  const out = t.files.filter((f) => f.out).map((f) => `- ${f.n} → ${f.dest}`).join('\n') || '- (まだありません)';
+  const lost = t.gone ? '\n\n## Sandbox と一緒に消えたもの\n' + (t.files.filter((f) => !f.out).map((f) => '- ' + f.n).join('\n') || '- なし') : '';
+  return `<h1>${esc(t.name)}</h1><p>vault: ${t.vaults.map((v) => esc(V[v].name)).join('、')} · Sandbox: ${esc(centerName(t.center))}</p>
+    <h2>実行の記録(実行のたびに irori が追記)</h2><pre>${esc(rows)}</pre><h2>取り出した成果物</h2><pre>${esc(out + lost)}</pre>
+    <h2>要約(タスクを閉じる時にエージェントが整える)</h2><p>${t.closed ? '発表資料の下書きと図を作り、取り出した。構成は 20 分用。残り: 質疑の想定。' : '(まだ閉じていません)'}</p>`;
+}
+
+const DO = {
+  home() { S.left[S.ws] = { screen: S.screen }; S.screen = 'home'; },
+  tab(d) { go(d.w); const l = S.left[d.w]; S.screen = l && l.screen !== 'home' ? l.screen : 'irori'; if (S.screen === 'vault' && !WS[d.w].vaults.includes(S.vault)) S.vault = WS[d.w].vaults[0]; if (S.cur && SS[S.cur].ws !== d.w) S.cur = null; S.file = null; },
+  irori() { S.screen = 'irori'; S.file = null; if (S.cur && SS[S.cur].ws !== S.ws) S.cur = null; },
+  vault(d) { S.screen = 'vault'; S.vault = d.v; S.file = null; if (d.s) S.vs[d.v] = d.s; else if (!(d.v in S.vs)) { const k = Object.keys(SS).find((x) => SS[x].vaults.length === 1 && SS[x].vaults[0] === d.v); S.vs[d.v] = k || null; } },
+  pick(d) { const w = Object.keys(WS).find((x) => WS[x].vaults.includes(d.v)); if (S.sel.length && !WS[w].vaults.includes(S.sel[0])) { S.sel = []; say('セッションは 1 つのワークスペースの中で始めます'); }
+    S.sel = S.sel.includes(d.v) ? S.sel.filter((x) => x !== d.v) : S.sel.concat(d.v); if (!S.sel.includes(S.center) && S.center !== 'ws') S.center = S.sel[0] || ''; },
+  start() { const text = S.draft.trim(); if (!text || !S.sel.length) return; const w = Object.keys(WS).find((x) => WS[x].vaults.includes(S.sel[0])); const many = S.sel.length > 1;
+    const id = newSession(text, S.sel.slice(), many ? S.center || S.sel[0] : S.sel[0], w); S.draft = ''; S.sel = []; S.center = ''; go(w); S.file = null;
+    if (many) { S.screen = 'irori'; S.cur = id; } else { S.screen = 'vault'; S.vault = SS[id].vaults[0]; S.vs[S.vault] = id; } },
+  toggle(d) { S.open[d.t] = !S.open[d.t]; },
+  open(d) { openSession(d.s); },
+  addsess(d) { const t = T[d.t], id = 's' + (++S.seq); SS[id] = { title: '新しいセッション', task: d.t, ws: t.ws, vaults: t.vaults, center: t.center, prov: S.prov, state: 'idle', when: 'たった今', sent: false, need: null, msgs: [{ w: 'sys', h: `タスク「${esc(t.name)}」に足したセッションです。同じ Sandbox を使います。` }] }; t.sessions.push(id); openSession(id, S.screen === 'vault'); },
+  arch(d) { const name = d.k === 'task' ? T[d.id].name : SS[d.id].title; S.arch.push({ t: d.k, id: d.id, name, when: '今日' }); say('アーカイブしました'); },
+  bin(d) { S.binOpen = S.binOpen === d.k ? '' : d.k; },
+  restore(d) { S[d.k].splice(+d.i, 1); },
+  answer(d) { const s = SS[d.s], o = s.need.opts[+d.i], hold = s.need.kind === 'hold'; s.msgs.push({ w: 'me', h: esc(o) }); s.need = null; s.state = 'idle';
+    s.msgs.push({ w: 'ai', h: hold ? (+d.i === 0 ? '今回だけ許可を受けました。議事録を読んで論点を拾います。' : '持ち込みをやめました。共同研究の中だけでまとめる形に切り替えられます。') : `${esc(o)}で組みます。` }); render.bottom = true; },
+  right() { S.right = !S.right; if (!S.right) S.file = null; },
+  closefile() { S.file = null; },
+  efile(d) { S.file = { key: d.l + ':' + d.p, title: d.l + '/' + d.p, from: V[S.vault].name, body: fileBody(d.p, d.l) }; },
+  dfile(d) { const f = TREE[S.vault].d.files[+d.i]; const show = () => { S.file = { key: 'd:' + f.p, title: f.p, from: 'Drive · ' + TREE[S.vault].d.name, body: fileBody(f.p, 'Drive') + `<p>取得済み。使わなくなって ${S.N} 日たつと、端末の写しは消えます。</p>` }; };
+    if (f.got) show(); else { say('Drive から取得しています…'); setTimeout(() => { f.got = true; show(); render(); }, 1200); } },
+  sync() { say('フォルダの一覧を更新しました(中身は開いた時に取得します)'); },
+  sfile(d) { const t = T[d.t], f = t.files[+d.i]; S.file = { key: 'sb:' + f.n, title: f.n, from: 'Sandbox · ' + t.name, body: fileBody(f.n, 'Sandbox') }; },
+  take(d) { const f = T[d.t].files[+d.i]; f.out = true; addTree(T[d.t], f); say('取り出しました: ' + f.dest); },
+  takeTo(d) { const f = T[d.t].files[+d.i]; f.dest = d.l + '/' + f.n; f.out = true; addTree(T[d.t], f); say('取り出しました: ' + f.dest); },
+  extend(d) { T[d.t].extra += S.N; say(`${S.N} 日延長しました`); },
+  close(d) { S.closing = d.t; S.cdest = {}; S.sheet = 'close'; },
+  closeok() { const t = T[S.closing]; t.files.forEach((f, i) => { if (f.out) return; const choice = S.cdest[i] || (f.dest ? 'take' : 'skip'); if (choice === 'take') { if (!f.dest) f.dest = 'Contents/' + f.n; f.out = true; addTree(t, f); } });
+    t.closed = true; t.sessions.forEach((s) => { if (SS[s].state === 'needs') { SS[s].state = 'idle'; SS[s].need = null; } }); SS[t.sessions[0]].msgs.push({ w: 'sys', h: `タスクを閉じました。ログの要約を ${esc(S.logPath)} に書きました。Sandbox はあと ${left(t)} 日残ります。` }); S.sheet = null; say('タスクを閉じました'); },
+  wipe(d) { const t = T[d.t]; if (!S.sure || S.sure !== d.t) { S.sure = d.t; return say('もう一度押すと、取り出していないファイルごと消えます'); } S.sure = ''; t.gone = true; S.file = null; say('Sandbox を消しました。消えたものはログに残しました'); },
+  log(d) { const t = T[d.t]; S.file = { key: 'log:' + d.t, title: `2026-12-29-${t.name}.md`, from: S.logPath, body: logBody(t) }; },
+  pdraft(d) { const p = PROPOSALS.find((x) => x.id === d.p); S.cur = null; S.drafts['new:irori'] = p.text; S.center2 = p.vaults[0]; S.screen = 'irori'; setTimeout(() => { const n = document.getElementById('tx-new:irori'); if (n) n.focus(); }, 0); },
+  prun(d) { const p = PROPOSALS.find((x) => x.id === d.p); p.gone = true; S.cur = newSession(p.text, p.vaults, p.vaults[0], p.ws); render.bottom = true; },
+  pskip(d) { PROPOSALS.find((x) => x.id === d.p).gone = true; },
+  send(d) { send(d.k); return true; },
+  sheet(d) { S.sheet = d.s; if (d.tab) S.setTab = d.tab; },
+  annot(d) { S.annot = +d.n; S.sheet = 'annot'; },
+  shut() { S.sheet = null; },
+  settab(d) { S.setTab = d.t; },
+  clean() { S.clean = !S.clean; },
+  plogin(d) { const p = PROV[d.k]; p.state = 'busy'; setTimeout(() => { p.state = 'ok'; render(); }, 1600); },
+  plogout(d) { PROV[d.k].state = 'expired'; },
+  pinstall(d) { const p = PROV[d.k]; p.state = 'busy'; say('導入しています…'); setTimeout(() => { p.state = 'ok'; p.ver = p.latest; p.on = true; p.acct = '個人'; render(); }, 2000); },
+  pupdate(d) { const p = PROV[d.k]; say('更新しています…'); setTimeout(() => { p.ver = p.latest; render(); }, 1500); },
+  padd() { const k = 'cx' + (++S.seq); PROV[k] = { cli: 'Codex', acct: '仕事', on: true, state: 'busy', ver: PROV.cx1.ver, latest: PROV.cx1.latest }; setTimeout(() => { PROV[k].state = 'ok'; render(); }, 1600); },
+  propnow() { say('提案を更新しました'); },
+  rdel(d) { S.rules.splice(+d.i, 1); },
+  radd() { S.rules.push({ from: document.getElementById('rfrom').value, to: document.getElementById('rto').value }); },
+};
+function addTree(t, f) { const v = t.center === 'ws' ? t.vaults[0] : t.center; const m = /^(Knowledge|Contents)\/(.+)$/.exec(f.dest); if (!m) return; const key = m[1] === 'Knowledge' ? 'k' : 'c'; if (!TREE[v][key]) return; if (!TREE[v][key].includes(m[2])) TREE[v][key].push(m[2]); }
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-a]'); if (!el) return;
+  if (el.dataset.a === 'veil') { if (e.target === el) { S.sheet = null; render(); } return; }
+  // a control inside a row must not also trigger the row
+  const inner = e.target.closest('button,select,input,textarea,a'); if (inner && inner !== el && el.contains(inner) && !inner.dataset.a) return;
+  const f = DO[el.dataset.a]; if (!f) return;
+  if (!f(el.dataset)) render();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && S.sheet) { S.sheet = null; return render(); }
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.matches('textarea[data-c=msg]')) { e.preventDefault(); send(e.target.dataset.k); return; }
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role=button][data-a]')) { e.preventDefault(); e.target.click(); }
+});
+document.addEventListener('input', (e) => {
+  const el = e.target, c = el.dataset.c; if (!c) return;
+  if (c === 'draft') { const was = !!S.draft.trim(); S.draft = el.value; if (was !== !!S.draft.trim()) render(); }
+  else if (c === 'msg') S.drafts[el.dataset.k] = el.value;
+  else if (c === 'logPath' || c === 'propTimes') S[c] = el.value;
+});
+document.addEventListener('change', (e) => {
+  const el = e.target, c = el.dataset.c; if (!c) return;
+  if (c === 'center') S.center = el.value; else if (c === 'center2') S.center2 = el.value; else if (c === 'prov') S.prov = el.value;
+  else if (c === 'vsess') { S.vs[S.vault] = el.value || null; S.file = null; }
+  else if (c === 'cdest') S.cdest[el.dataset.i] = el.value;
+  else if (c === 'pon') PROV[el.dataset.k].on = el.checked;
+  else if (c === 'N' || c === 'warn') S[c] = Math.max(0, +el.value || 0);
+  else if (c === 'propOn') S.propOn = el.checked;
+  else if (c === 'vlabel') V[el.dataset.v].label = el.value;
+  else return;
+  render();
+});
+// dragging a row of the list onto the archive, the trash or a task
+let dragged = '';
+document.addEventListener('dragstart', (e) => { const el = e.target.closest('[data-drag]'); if (!el) return; dragged = el.dataset.drag; e.dataTransfer.setData('text/plain', dragged); e.dataTransfer.effectAllowed = 'move'; });
+document.addEventListener('dragover', (e) => { const bin = e.target.closest('[data-bin],[data-droptask]'); if (!bin || !dragged) return; e.preventDefault(); if (bin.dataset.bin) bin.classList.add('over'); });
+document.addEventListener('dragleave', (e) => { const bin = e.target.closest('[data-bin]'); if (bin && !bin.contains(e.relatedTarget)) bin.classList.remove('over'); });
+document.addEventListener('drop', (e) => {
+  const bin = e.target.closest('[data-bin],[data-droptask]'); if (!bin || !dragged) return; e.preventDefault();
+  const [kind, id] = dragged.split(':'); dragged = '';
+  if (bin.dataset.bin) { const name = kind === 'task' ? T[id].name : SS[id].title; S[bin.dataset.bin].push({ t: kind, id, name, when: '今日' }); say(bin.dataset.bin === 'arch' ? 'アーカイブしました' : 'トラッシュに入れました(30 日後に消えます)'); }
+  else if (kind === 'session' && !SS[id].task) { const t = T[bin.dataset.droptask]; SS[id].task = bin.dataset.droptask; t.sessions.push(id); S.open[bin.dataset.droptask] = true; say(`タスク「${t.name}」に入れました`); }
+  render();
+});
+document.addEventListener('dragend', () => { dragged = ''; });
+render();
+</script>
+</body>
+</html>
