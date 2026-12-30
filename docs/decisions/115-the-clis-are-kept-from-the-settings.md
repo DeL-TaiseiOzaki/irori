@@ -168,9 +168,20 @@ confirmed it.
   in place of a script, an empty answer and one that breaks off are refused,
   so nothing half-fetched is run. On macOS and Linux the file is run with
   `bash` or `sh`, as the vendor's line pipes it; on Windows PowerShell runs its
-  text, as `irm … | iex` does. Afterwards irori reads the search path again and
+  text, as `irm … | iex` does, started without the module path of another
+  PowerShell: given PowerShell 7's, which irori carries when started from one,
+  Windows PowerShell cannot load its own modules, and Claude Code's installer
+  ends at `Get-FileHash`. Afterwards irori reads the search path again and
   asks the CLI its version; an installer that ends well without a CLI to be
   found is a failure. A CLI that is already found is left as it is.
+- **On Windows irori looks in `%USERPROFILE%\.local\bin` after the Path**
+  (`agentEnv`), as it looks in `~/.local/bin` on macOS and Linux. Anthropic's
+  installer puts Claude Code there and leaves the Path to the person; OpenAI's
+  and Google's add their own folders to the person's Path, which irori reads
+  again.
+- **A CLI found but not answering right after its installer or update is asked
+  once more.** A program just written can take longer on its first start than
+  the eight seconds its version is waited for, and would read 起動できません.
 - **Updating** (`ProviderSetup.update`, planned by `updatePlan`) runs
   `claude update`, `codex update` or `agy update`. A CLI whose file is inside
   an npm package is updated with `npm install -g --prefix <its prefix>
@@ -204,12 +215,27 @@ confirmed it.
 - A source run reads stand-in installers from `IRORI_TEST_CLI_INSTALLERS` for
   the UI check; a packaged app never does.
 
-Tried on Linux on 2026-12-31 with the real installers, each into an empty home
+Tried on 2026-12-31 with the real installers. On Linux, each into an empty home
 folder: all three put the CLI in `~/.local/bin` (Codex 0.180.0, Claude Code
 2.1.358, the Antigravity CLI 1.6.6) in about ten seconds; an older Claude Code
-from Anthropic's installer went from 2.1.353 to 2.1.358 with `claude update`;
-an older Codex and an older Claude Code installed with npm were brought to the
-newest by the npm line. An older Antigravity CLI could not be had, so its
-`agy update` was only seen to end well on the newest. Not tried on macOS or
-Windows, with Homebrew, or with a CLI a package manager keeps: those paths are
-covered by tests of the plan alone.
+from Anthropic's installer went from 2.1.353 to 2.1.358 with `claude update`,
+and an Antigravity CLI from 1.6.2 to 1.6.6 with `agy update`; an older Codex
+and an older Claude Code installed with npm were brought to the newest by the
+npm line.
+
+On a Windows runner and a macOS runner of GitHub's, thrown away afterwards, the
+same through irori's own code: the three installers in five to nine seconds
+each, each CLI's own update, and the npm line for an older Codex and an older
+Claude Code in a folder with a space in its name. On macOS the CLIs land in
+`~/.local/bin`, and Homebrew's casks of Codex and Claude Code, linked from
+`/opt/homebrew/bin` into `Caskroom`, were updated with `brew upgrade --cask`.
+On Windows, Codex lands in `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin` and the
+Antigravity CLI in `%LOCALAPPDATA%\agy\bin`, both added to the person's Path;
+Claude Code lands in `%USERPROFILE%\.local\bin`, which is not; and WinGet's
+Claude Code is a link in `WinGet\Links` into `WinGet\Packages`, which gets no
+button. The three faults that run found are the three points above that name
+Windows and a slow first start.
+
+Not tried: the buttons in a packaged irori on Windows or macOS; a Homebrew
+update that changes the version; a CLI the system's packages keep, one under
+Program Files, and a proxy, which are covered by tests of the plan alone.

@@ -71,7 +71,7 @@ Open **Shared Schema** for the instructions, skills, rules and hooks available t
 
 **CLIs on this device** lists Codex, Claude Code and the Antigravity CLI, each with its version or as not found, and one button:
 
-- **Install**, on a CLI that is not found, runs the installer its vendor publishes, the same one the vendor's website gives for a terminal. The CLI lands where that installer puts it (`~/.local/bin` on macOS and Linux), so a terminal finds the same one. irori keeps no copy of its own.
+- **Install**, on a CLI that is not found, runs the installer its vendor publishes, the same one the vendor's website gives for a terminal. The CLI lands where that installer puts it (`~/.local/bin` on macOS and Linux), so a terminal finds the same one. irori keeps no copy of its own. On Windows, Claude Code's installer puts it in `%USERPROFILE%\.local\bin` without adding that folder to your Path: irori looks there too, and a terminal outside irori finds it once the folder is on your Path.
 - **Update**, on a CLI that is found, runs the CLI's own update (`claude update`, `codex update`, `agy update`). A CLI that npm installed is updated with npm, and one that Homebrew installed with `brew`.
 
 Hold the pointer over a button to see the command it runs. While it works the button says so, and the other CLIs' buttons stay available. When an update ends, the row says whether the version changed. If the installer or the update fails, its own message is under **Details** below the row. A CLI that is installed but does not start reads **Does not start** and is offered **Update**. Quitting irori while an installer or an update runs asks first.
