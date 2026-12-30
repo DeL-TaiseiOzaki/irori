@@ -1,7 +1,7 @@
 # 115 — One set of interface rules
 
 Date: 2026-12-31. Status: decided by the owner in three rounds of questions on
-2026-12-31, and built in 0.3.104. It amends
+2026-12-31, and built in 0.3.106. It amends
 [ADR 076](076-astryx-design-system.md) (Astryx is the design system) in decisions 2, 3
 and 5 below, and adds to [ADR 053](053-priority-and-colour-roles.md) (one meaning per
 colour) in decision 4. [ADR 077](077-show-dont-tell-ui.md) (show, don't tell) stands and

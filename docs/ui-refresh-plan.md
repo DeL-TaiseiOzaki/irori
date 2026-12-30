@@ -1,9 +1,11 @@
 # UI refresh plan
 
-Status: **Phase 3, in progress**. The owner approved the direction on 2026-12-31
-with the [decisions](#6-decisions) below. This file is the working record of the refresh; the
-[progress table](#progress) at the end is updated as work proceeds so that
-another session can resume.
+Status: **built on the branch `feat/ui-refresh`, 2026-12-31; not pushed**. The owner
+approved the direction on 2026-12-31 with the [decisions](#6-decisions) below. This file
+is the working record of the refresh: sections 1 to 6 are the plan as it was approved,
+[section 7](#7-what-was-built) says what was built and where it departs from the plan, and
+the [progress table](#progress) says how far each step went. The rules that hold from here
+on are [UI-DESIGN](UI-DESIGN.md), not this file.
 
 Scope: the desktop renderer (`src/app`, `src/editor`). The API, data
 structures, routing and business logic (`src/domain`, `src/host`, `src/agents`,
@@ -313,18 +315,64 @@ Settled with the owner on 2026-12-31.
 8. **Version and release notes** are the branch's last commit; the push and
    the pull request are the owner's.
 
+## 7. What was built
+
+Against the problems of section 1:
+
+| # | Result |
+| --- | --- |
+| H1, H2, H4, H5 | Fixed: each ink is read on a surface of its own side, and a status ink on its own wash |
+| H3 | Fixed: secondary text on a chosen fill reads `--tx-on-fill` or `--ink-on-fill`; the fills are one list in `tokens.css` |
+| H6 | Fixed for the tab's, the chip's and the session card's ×, a folded section's line, a code block's language (a 24 px reach from one list in `style.css`) and for the row's ⋯, a message's buttons and the status bar (24 px). Kept small on purpose: the column grip, resize handles, the outline's dashes, a branch's name |
+| H7 | Fixed: a folded main part of irori mode is hidden as well as `inert` |
+| H8 | Fixed: 48 font sizes became 7 tokens, spacing and radii are tokens, and `npm run check:design` fails on a written-out value. A `small` with no size of its own, which the browser drew at 10.83 px, is the caption step |
+| M1 | Done: one Tab stop for each tree and the arrow keys (`useRowKeys.ts`). The rows stay buttons in a list; a `tree` role was left out |
+| M2 | Astryx's label and body roles take the window's 13 px. A title in a narrow column is still cut, with its `title` |
+| M3 | Six chip families share one rule. `.start-chip` is a row that is chosen, not a chip, and stays |
+| M4 | An empty list or value is `NONE`, the settings' lists of connections and devices and a routine's "no vault" among them. A lane with no page shows the file mark, not a sentence. A run whose outcome is unknown keeps its dash |
+| M5 | Boxed errors share a padding and a radius; each keeps the wash of its side |
+| M6 | Left: the selects already share a height by size, a radius and the field's ring; the element stays native |
+| M7, M12 | Pane heads are `--bar-height` (42 px), the vault agents' list beside the irori agent's folder among them; irori mode's title takes the size of the others, and its switch stands in a band of that height, level with the head beside it |
+| M8, M13 | The vault settings' switch is the shared `Segmented`; irori mode's switch is capped at 360 px |
+| M9 | Left: the sections are sized by the person and scroll one by one, by design |
+| M10, M11 | Fixed |
+| M14 | Left: at 980 px with the agent column and the session board open, about 450 px remain for the tree and the page |
+| M15 | The runs fold on the shared chevron. Its headings and its side form follow the rules as they are |
+| L1, L2 | Done: weights 400, 500, 600 (700 for a heading in a stage view or a note), durations and the curve are tokens |
+| L3 | Not done: 14 z-index values and 12 thresholds |
+| L4 | Forced narrow, the session board's head, the terminal's bar and a settings page's title stay on one line: the session board's name and the terminal's vault give way first, the settings' side keeps only its icons under 520 px, the routines' head narrows its buttons, and a vault's previews are cut inside their own cards. Still cut by the window's edge at 375 px: the right pane of the irori agent's folder and the last column of the columns view |
+| L5 | Left as it is: whether the settings sheet is graphite or paper in Hearth was not decided (ADR 115) |
+
+Where the build departs from section 3: pane heads stayed at 42 px under one token
+(`--bar-height`) instead of moving to 40, 32 and 24 px; the three ring tokens, the z-index
+scale and the threshold constants were not added; motion kept the existing names `--quick`,
+`--medium`, `--slow` and `--ease`. Section 5's `Chip`, `EmptyLine`, `Notice` and `PaneBar`
+became shared rules and one constant rather than components: the markup was already the
+same, and only the styles differed.
+
+One rule came out of the checks and is in UI-DESIGN: `:has()` ahead of a descendant made
+Tab leave the visual order of the window's columns.
+
+The last pass was four readers who had not seen the work, each given a share of the 294
+before and after pairs. What they found and was changed: irori mode's switch out of level
+with its head, a label above its icon in the settings' side, icons off the middle of the
+routines' buttons, the 54 px head, two kinds of empty state on one settings page, a dash
+left in the columns view, and the letter-by-letter wraps at 375 px. What they found and
+was left is in UI-DESIGN's "Known departures".
+
 ## Progress
 
 | Step | State | Notes |
 | --- | --- | --- |
 | Phase 1: current state | done 2026-12-30 | section 1 |
 | Phase 2: direction | approved 2026-12-31 | sections 2–6 |
-| Phase 3.1: tokens | done | branch `feat/ui-refresh` from faa0decf (0.3.103). Checks there: 1,495 unit tests (1,490 pass, 5 skipped), 58 smokes (57 pass, `explorer` fails at the trash). `scripts/design-values.ts` reports nothing; 16 listed exceptions |
-| Phase 3.2: shared parts | not started | |
-| Phase 3.3: vault lane | not started | |
-| Phase 3.4: remaining screens | not started | |
-| Phase 4: verification | not started | |
-| Phase 5: rules and check | not started | |
+| Phase 3.1: tokens | done | branch `feat/ui-refresh` from faa0decf (0.3.103); `main` (0.3.104) merged in on 2026-12-31 |
+| Phase 3.2: shared parts | done | section 7 |
+| Phase 3.3: vault lane | done | explorer keys, chips, heads, chosen fills |
+| Phase 3.4: remaining screens | done | dialogs, stage views, irori mode, routines, start, terminal, status bar |
+| Phase 4: verification | done | 48 screens in three themes before and after; results in `docs/releases/0.3.106-preview.1.md` |
+| Phase 5: rules and check | done | UI-DESIGN, UI-DESIGN-HISTORY, ADR 115, the contract's three lines, `npm run check:design`; the skill `frontend-design-rules` is on dev-irori's branch `feat/frontend-design-rules` |
+| Push, pull request, publication | the owner's | nothing was pushed |
 
 ## Sources
 

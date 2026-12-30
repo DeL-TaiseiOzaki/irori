@@ -98,11 +98,14 @@ scales in `em`.
 | `--type-display` | 24 px | A vault's name, the start screen                          |
 
 Weights are 400, 500 and 600, with 700 kept for a heading inside a stage view or a note
-and for a diff's marks. Figtree
-for the interface, Noto Sans JP or the system's Japanese face for Japanese, Geist Mono
-for code and the terminal. The root stays 16 px so Astryx's `rem` values hold, and
-Astryx's label and body roles are set to `--type-body`, so its components speak the
-window's 13 px.
+and for a diff's marks. Figtree for the interface, Noto Sans JP or the system's Japanese
+face for Japanese, Geist Mono for code and the terminal. The root stays 16 px so Astryx's
+`rem` values hold, and Astryx's label and body roles are set to `--type-body`, so its
+components speak the window's 13 px.
+
+A `small` with no size of its own is `--type-caption`: left to the browser it is 10.83 px
+under the window's text. Text measured off the seven steps on a screen is a note's or a
+reply's own typography (`em`), the note preview in settings, and React Flow's credit.
 
 ### Spacing, shape, size, motion
 
@@ -161,6 +164,10 @@ Rules that go with them:
 - **Sheets import in an order that is not the cascade's.** A component's sheet comes
   before `style.css`. A shared rule in `style.css` that a component should be able to
   override is written with `:where(…)`.
+- **`:has()` stays on the element it styles.** A rule with `:has()` ahead of a descendant
+  (`.block:has(> .diagram) .bar button`) made Tab leave the visual order of the window's
+  columns (`reading-flow` in `columns.css`). The element with `:has()` hands a value down
+  as a custom property instead, as a reply's diagram does in `agent-panel.css`.
 
 ## Places
 
@@ -258,7 +265,8 @@ What holds for one place, beyond the parts above.
    `tests/design-values.test.ts` runs it in `npm test`.
 2. Look at the change in the real app, at 1280 px and at 980 px, in Hearth, Light and
    Dark. `tsx scripts/ui-screens.ts hearth-ja dark-en light-ja` writes the main screens to
-   `test-results/screens/`. Check the states the change can be in (empty, long, chosen, failed, disabled, focused by the keyboard).
+   `test-results/screens/`. Check the states the change can be in (empty, long, chosen,
+   failed, disabled, focused by the keyboard).
 3. Measure a new pairing of text and surface. Hover-only controls and disabled ones are
    outside the 4.5:1 rule; everything else is inside it.
 4. Run the UI smokes of the area (`npm run test:ui -- <names>`), and all of them when a
@@ -271,6 +279,21 @@ What holds for one place, beyond the parts above.
 - The outline's dashes are 10 px until the pointer or the focus opens the list, whose
   rows are 26 px.
 - A branch's name in the Git panel is a button that reads as text in its line.
+- Astryx's switch is 32 by 20 px. The edges of the ontology graph are React Flow's.
+- A segmented control is drawn as Astryx draws it: on a dark surface the chosen item is
+  the darker one, the surface's own colour, with brighter and heavier text. A vault's
+  settings choose the kind of icon with it; they had a white pill of their own.
+- A code block in a note shows its language and its copy button on hover, over the end of
+  its first line. A run with no outcome recorded shows a dash beside a clock in a vault's
+  home: unknown, not empty.
+- Forced narrower than the window can be, the right pane of the irori agent's folder and
+  the last column of irori mode's columns are cut by the window's edge.
+- What folds (`details`) is drawn in more than one way. An error's detail in the settings
+  and a run in the records view share one chevron (`shell.css`); a step of a run, a
+  routine's output and the setup guide's extras keep their own.
+- The explorer's sections scroll one by one, each at the height the person gave it.
 - 14 z-index values and 12 container and media thresholds are not yet one scale.
 - At 980 px with the agent column and the session board both open, irori mode's files
   view has about 450 px for its tree and page; names are cut there (each has a `title`).
+- The rows of the explorer's trees are buttons in a list: a screen reader is not told
+  their levels (no `tree` role yet).
