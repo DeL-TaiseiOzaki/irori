@@ -337,7 +337,7 @@ where the CLI offered it from 2026-09-27 until November 2026; standard before);
 a session saved under the other mode is not silently resumed with that label. Google OAuth and mounts remain read-only independently
 of native agent access.
 
-Install and configure the desired native CLI on the desktop's PATH. irori also searches the existing standard local binary locations. Authentication, model defaults, rules, skills and extensions remain with that CLI. The app displays detection/version status and uses the selected scope's canonical checkout as its working directory. It does not concatenate other spaces' rules. `.claude/`, `.codex/`, `.agents/` and the root `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md` and `GEMINI.md` are classified as schema; contents ownership still overrides classification.
+Install and configure the desired native CLI on the desktop's PATH. irori also searches the existing standard local binary locations. From 0.3.105 the settings run the vendor's own installer for a CLI that is not found and the CLI's own update for one that is ([ADR 115](decisions/115-the-clis-are-kept-from-the-settings.md)); the CLI stays where its vendor puts it. Authentication, model defaults, rules, skills and extensions remain with that CLI. The app displays detection/version status and uses the selected scope's canonical checkout as its working directory. It does not concatenate other spaces' rules. `.claude/`, `.codex/`, `.agents/` and the root `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md` and `GEMINI.md` are classified as schema; contents ownership still overrides classification.
 
 | Adapter | Native transport | Interaction and persistence |
 | --- | --- | --- |

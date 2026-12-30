@@ -1,0 +1,579 @@
+import { promises as fs, accessSync, constants, existsSync, realpathSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import path from 'node:path';
+import { z } from 'zod';
+import {
+  agentCommand,
+  agentEnv,
+  forgetVersion,
+  killTree,
+  launch,
+  onSearchPath,
+  refreshSearchPath,
+} from '../agents/process';
+import { Tail } from '../agents/tail';
+import { t } from '../domain/i18n';
+import type { Provider, ProviderTask } from '../domain/providers';
+import { agentIds, agentNames, type AgentId, type AgentInfo } from '../domain/types';
+
+/** A vendor's installer script: where it is fetched, and what it is run with. */
+export interface Installer {
+  url: string;
+  shell: 'bash' | 'sh' | 'powershell';
+  env?: Record<string, string>;
+}
+
+/**
+ * The installers the vendors' own pages give, read on 2026-12-31 (ADR 115): the
+ * script each says to pipe into a shell, for macOS and Linux and for Windows.
+ */
+export const vendorInstallers: Record<AgentId, { unix: Installer; windows: Installer }> = {
+  claude: {
+    unix: { url: 'https://claude.ai/install.sh', shell: 'bash' },
+    windows: { url: 'https://claude.ai/install.ps1', shell: 'powershell' },
+  },
+  codex: {
+    // Without this its script asks questions, and nothing is there to answer.
+    unix: {
+      url: 'https://chatgpt.com/codex/install.sh',
+      shell: 'sh',
+      env: { CODEX_NON_INTERACTIVE: '1' },
+    },
+    windows: {
+      url: 'https://chatgpt.com/codex/install.ps1',
+      shell: 'powershell',
+      env: { CODEX_NON_INTERACTIVE: '1' },
+    },
+  },
+  antigravity: {
+    unix: { url: 'https://antigravity.google/cli/install.sh', shell: 'bash' },
+    windows: { url: 'https://antigravity.google/cli/install.ps1', shell: 'powershell' },
+  },
+};
+
+/**
+ * The npm package a CLI can also be installed as; the Antigravity CLI has none.
+ * `allowScripts` is the vendor's own instruction for npm 12, which runs a package's
+ * install step only when the package is allowed by name.
+ */
+const npmPackages: Partial<Record<AgentId, { name: string; allowScripts?: boolean }>> = {
+  claude: { name: '@anthropic-ai/claude-code', allowScripts: true },
+  codex: { name: '@openai/codex' },
+};
+
+/**
+ * What Homebrew calls each CLI: the casks Anthropic and OpenAI name, and Codex's
+ * formula. Another name in Homebrew's folders is another program, as a version
+ * manager whose launcher stands before the CLI.
+ */
+const brewNames: Partial<Record<AgentId, RegExp>> = {
+  claude: /^claude-code(@latest)?$/,
+  codex: /^codex$/,
+};
+
+const installerSchema = z
+  .object({
+    url: z.string().url(),
+    shell: z.enum(['bash', 'sh', 'powershell']),
+    env: z.record(z.string(), z.string()).optional(),
+  })
+  .strict();
+/**
+ * The stand-in installers a source run names in `IRORI_TEST_CLI_INSTALLERS`, as JSON
+ * by CLI, so that a test installs nothing real. A packaged app never reads it.
+ */
+export function testInstallers(text: string | undefined) {
+  if (!text) return undefined;
+  return z
+    .object(Object.fromEntries(agentIds.map((id) => [id, installerSchema.optional()])))
+    .strict()
+    .parse(JSON.parse(text)) as Partial<Record<AgentId, Installer>>;
+}
+
+/** An installer is a script of some kilobytes; more than this is not one. */
+const scriptLimit = 1024 * 1024;
+const fetchTimeout = 60_000;
+/** An installer downloads the CLI itself, on any connection. */
+const workTimeout = 15 * 60_000;
+/** How long a program's last words are waited for once it has ended. */
+const drainTime = 500;
+
+export interface ProviderSetupOptions {
+  /** Each CLI as irori finds it now. */
+  agents: () => Promise<AgentInfo[]>;
+  /** Where each installer is fetched instead of the vendor's; a test names a local one. */
+  installers?: Partial<Record<AgentId, Installer>>;
+  fetch?: typeof fetch;
+  /** Told every CLI as it is when an installation or an update starts or ends. */
+  changed?: (providers: Provider[]) => void;
+  /** The environment the CLIs are looked for and run in; irori's own unless a test contains it. */
+  env?: () => NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
+  /** How long one installer or update may take. */
+  timeout?: number;
+}
+
+/** How a found CLI is updated: the program to run and its arguments. */
+export interface UpdatePlan {
+  command: string;
+  args: string[];
+}
+
+/** How the files are read; a test stands in for the disk. */
+export interface Disk {
+  real: (file: string) => string;
+  exists: (file: string) => boolean;
+  /** Whether the person may change what a folder holds, as an update must. */
+  writable: (folder: string) => boolean;
+}
+/**
+ * Whether a folder is one of Windows' own, where only an administrator installs.
+ * Windows answers that a person may write to them, and refuses when they try.
+ */
+export function inSystemFolder(folder: string, env: NodeJS.ProcessEnv = process.env) {
+  const at = folder.toLowerCase();
+  return ['ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'ProgramData', 'SystemRoot']
+    .map((name) => env[name]?.replace(/[\\/]+$/, '').toLowerCase())
+    .some((root) => !!root && (at === root || at.startsWith(root + '\\')));
+}
+const disk: Disk = {
+  real: realpathSync,
+  exists: existsSync,
+  writable: (folder) => {
+    if (process.platform === 'win32' && inSystemFolder(folder)) return false;
+    try {
+      accessSync(folder, constants.W_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+};
+
+/**
+ * How the CLI at `file` is updated (ADR 115), or undefined when irori cannot. One
+ * Homebrew keeps is updated by `brew`, and one inside an npm package by npm into
+ * the prefix it is in, as the vendors say; any other by its own `update`, which is
+ * what the vendors' installers set up. One kept by WinGet or by the system's
+ * packages, or in a folder the person may not change, is updated the way it was
+ * installed: there Claude Code's `update` ends well having changed nothing.
+ */
+export function updatePlan(
+  id: AgentId,
+  file: string,
+  platform: NodeJS.Platform = process.platform,
+  { real, exists, writable }: Disk = disk,
+): UpdatePlan | undefined {
+  const paths = platform === 'win32' ? path.win32 : path.posix;
+  let target = file;
+  try {
+    target = real(file);
+  } catch {
+    // A file that cannot be followed is taken as it is.
+  }
+  // Homebrew first: what is in its folders is Homebrew's to change, an npm package included.
+  const brew = /[\\/](Caskroom|Cellar)[\\/]([^\\/]+)[\\/]/.exec(target);
+  if (brew) {
+    // Another program of Homebrew's stands before the CLI: the CLI's own update, through it.
+    if (!brewNames[id]?.test(brew[2]!)) return { command: file, args: ['update'] };
+    return writable(paths.dirname(target))
+      ? {
+          command: 'brew',
+          args: ['upgrade', ...(brew[1] === 'Caskroom' ? ['--cask'] : []), brew[2]!],
+        }
+      : undefined;
+  }
+  const npm = npmPackages[id];
+  if (npm) {
+    const folder = paths.join('node_modules', ...npm.name.split('/'));
+    // A link into the package (macOS, Linux), or npm's shim beside `node_modules` (Windows),
+    // where the folder is itself: one a version manager links is the folder it leads to.
+    const at = target.indexOf(paths.sep + folder + paths.sep);
+    const root = at >= 0 ? target.slice(0, at) : paths.dirname(target);
+    const inPackage = at >= 0 || exists(paths.join(root, folder));
+    // npm keeps global packages in `<prefix>/lib` except on Windows.
+    const prefix =
+      platform === 'win32' ? root : paths.basename(root) === 'lib' ? paths.dirname(root) : '';
+    if (inPackage && prefix) {
+      // Everything npm replaces: the package, the folder it is listed in, and its launcher's.
+      const kept = paths.join(root, folder);
+      const changed = [
+        paths.join(root, 'node_modules'),
+        paths.dirname(kept),
+        kept,
+        platform === 'win32' ? prefix : paths.join(prefix, 'bin'),
+      ];
+      return changed.every(writable)
+        ? {
+            command: 'npm',
+            args: [
+              'install',
+              '-g',
+              '--prefix',
+              prefix,
+              ...(npm.allowScripts ? [`--allow-scripts=${npm.name}`] : []),
+              `${npm.name}@latest`,
+            ],
+          }
+        : undefined;
+    }
+  }
+  if (/[\\/]WinGet[\\/]/i.test(target) || !writable(paths.dirname(target))) return undefined;
+  return { command: file, args: ['update'] };
+}
+
+/** A command line as a person would type it: an argument with a space is quoted, its path as it is. */
+const typed = (command: string, args: string[]) =>
+  [command, ...args]
+    .map((word) => (/\s/.test(word) ? `"${word.replace(/"/g, '\\"')}"` : word))
+    .join(' ');
+
+/**
+ * What a program printed last, without the colours a terminal would draw it in, and
+ * without what may be a credential: an address's user and password, and a value
+ * named as a token, a password or a secret. The home folder reads `~`.
+ */
+export function lastWords(text: string, home = homedir()) {
+  const lines = text
+    // eslint-disable-next-line no-control-regex
+    .replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '')
+    .split(/[\r\n]+/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(-12)
+    .map((line) =>
+      (home ? line.split(home).join('~') : line)
+        .replace(/([a-z][\w+.-]*:\/\/)[^/\s@]*@/gi, '$1***@')
+        // A header's value is its scheme and the credential after it: all of it goes.
+        .replace(/\b(authorization)(["']?\s*[:=]\s*).*/gi, '$1$2***')
+        // Whatever the name is part of, as `_password` and `client_secret` are, quoted or not.
+        .replace(
+          /([\w-]*(?:password|passwd|token|secret|api[_-]?key)[\w-]*)(["']?\s*[:=]\s*["']?)[^\s"']+/gi,
+          '$1$2***',
+        ),
+    );
+  return lines.join('\n').slice(-1500);
+}
+
+/**
+ * Installs and updates the CLIs when the person asks in the settings (ADR 115): the
+ * vendor's own installer, and the CLI's own update. Nothing is bundled or kept by
+ * irori; the CLI lands where its vendor puts it, where a terminal finds it too.
+ */
+export class ProviderSetup {
+  private tasks = new Map<AgentId, ProviderTask>();
+  /** An installer or an update is running: quitting irori would stop it halfway. */
+  get busy() {
+    return this.tasks.size > 0;
+  }
+  private platform: NodeJS.Platform;
+  private env: () => NodeJS.ProcessEnv;
+  constructor(private options: ProviderSetupOptions) {
+    this.platform = options.platform ?? process.platform;
+    this.env = options.env ?? (() => agentEnv());
+  }
+
+  /** Each CLI with what its button would run, and what is being done to it now. */
+  async list(): Promise<Provider[]> {
+    const env = this.env();
+    const infos = await this.options.agents();
+    // Looked for after the CLIs answered: one that answered is there to be found.
+    return infos.map((info) => {
+      const task = this.tasks.get(info.id);
+      const file = onSearchPath(agentCommand(info.id), env, this.platform);
+      const command = this.command(info.id, file);
+      return {
+        id: info.id,
+        // A program that is there but does not answer is found, and not available.
+        found: !!file,
+        available: info.available && !!file,
+        version: file ? info.version : '',
+        ...(command && { command }),
+        ...(task && { task }),
+      };
+    });
+  }
+
+  private installer(id: AgentId): Installer {
+    return (
+      this.options.installers?.[id] ??
+      vendorInstallers[id][this.platform === 'win32' ? 'windows' : 'unix']
+    );
+  }
+
+  /**
+   * What the button runs for the CLI as it stands: its installer when it is missing,
+   * else its update; undefined for a found CLI irori cannot update.
+   */
+  private command(id: AgentId, file: string | undefined) {
+    if (file) {
+      const plan = updatePlan(id, file, this.platform);
+      return plan && typed(plan.command === file ? agentCommand(id) : plan.command, plan.args);
+    }
+    // With what the installer is given, so that a terminal runs the same.
+    const { url, shell, env } = this.installer(id);
+    const given = Object.entries(env ?? {});
+    return shell === 'powershell'
+      ? [...given.map(([name, value]) => `$env:${name}='${value}';`), `irm ${url} | iex`].join(' ')
+      : `curl -fsSL ${url} | ${[...given.map(([name, value]) => `${name}=${value}`), shell].join(' ')}`;
+  }
+
+  /** Runs the vendor's installer for a CLI that is not found. One that is found is left as it is. */
+  install(id: AgentId) {
+    return this.work(id, 'install', async () => {
+      if (onSearchPath(agentCommand(id), this.env(), this.platform)) return;
+      const installer = this.installer(id);
+      const script = await this.script(installer.url);
+      // A folder of its own: the script is run from a file nothing else can have written.
+      const folder = await fs.mkdtemp(path.join(tmpdir(), 'irori-cli-install-'));
+      try {
+        const windows = installer.shell === 'powershell';
+        const file = path.join(folder, windows ? 'install.ps1' : 'install.sh');
+        await fs.writeFile(file, script, { mode: 0o700 });
+        const given = { ...this.env(), ...installer.env };
+        await this.run(
+          windows ? powershell() : installer.shell,
+          windows ? ['-NoProfile', '-NonInteractive', '-Command', runFetched] : [file],
+          windows ? { ...withOwnModules(given), [fetchedScript]: file } : given,
+          (code, said) =>
+            failed(
+              t(
+                `${agentNames[id]} のインストーラーが失敗しました${ended(code)}。`,
+                `The ${agentNames[id]} installer failed${ended(code)}.`,
+              ),
+              said,
+            ),
+        );
+      } finally {
+        await fs.rm(folder, { recursive: true, force: true }).catch(() => {});
+      }
+      // An installer adds its folder to the person's Path, which irori started without.
+      const found = () => onSearchPath(agentCommand(id), this.env(), this.platform);
+      await refreshSearchPath(true);
+      // A reading already under way may have begun before the installer ended.
+      if (!found()) await refreshSearchPath(true);
+      if (!found())
+        throw Error(
+          t(
+            `インストーラーは終わりましたが、${agentNames[id]} が見つかりません。`,
+            `The installer finished, but ${agentNames[id]} is not found.`,
+          ),
+        );
+    });
+  }
+
+  /** Runs the found CLI's update. */
+  update(id: AgentId) {
+    return this.work(id, 'update', async () => {
+      const env = this.env();
+      const file = onSearchPath(agentCommand(id), env, this.platform);
+      if (!file)
+        throw Error(t(`${agentNames[id]} が見つかりません。`, `${agentNames[id]} is not found.`));
+      const plan = updatePlan(id, file, this.platform);
+      if (!plan)
+        throw Error(
+          t(
+            `${agentNames[id]} は、入れた方法で更新してください。irori からは更新できない場所にあります。`,
+            `Update ${agentNames[id]} the way it was installed. It is where irori cannot update it.`,
+          ),
+        );
+      if (plan.command !== file && !onSearchPath(plan.command, env, this.platform))
+        throw Error(
+          t(
+            `${agentNames[id]} は ${plan.command} で入っていますが、${plan.command} が見つかりません。`,
+            `${agentNames[id]} was installed with ${plan.command}, which is not found.`,
+          ),
+        );
+      await this.run(plan.command, plan.args, env, (code, said) =>
+        failed(
+          t(
+            `${agentNames[id]} の更新が失敗しました${ended(code)}。`,
+            `Updating ${agentNames[id]} failed${ended(code)}.`,
+          ),
+          said,
+        ),
+      );
+    });
+  }
+
+  /** One thing at a time for a CLI; answers with every CLI as it is afterwards. */
+  private async work(id: AgentId, task: ProviderTask, action: () => Promise<void>) {
+    if (this.tasks.has(id))
+      throw Error(
+        t(
+          `${agentNames[id]} は作業中です。終わるまでお待ちください。`,
+          `${agentNames[id]} is being worked on. Wait for it to finish.`,
+        ),
+      );
+    this.tasks.set(id, task);
+    void this.tell();
+    try {
+      await action();
+    } finally {
+      this.tasks.delete(id);
+      // The CLI is asked its version again, whatever file the search path still finds.
+      forgetVersion(agentCommand(id));
+      void this.tell();
+    }
+    const list = await this.list();
+    const cli = list.find((item) => item.id === id);
+    if (!cli?.found || cli.available) return list;
+    // A program just written can be slow to start the first time, as while a virus scanner
+    // reads it, and its version is not waited for that long: it is asked once more.
+    const again = await this.list();
+    void this.tell(again);
+    return again;
+  }
+
+  /** Every window learns of it, so one that did not ask shows the same. */
+  private async tell(list?: Provider[]) {
+    if (!this.options.changed) return;
+    try {
+      this.options.changed(list ?? (await this.list()));
+    } catch {
+      // A window reads the list again when its settings open.
+    }
+  }
+
+  /**
+   * The installer script as its vendor serves it. A vendor's HTTPS address is followed
+   * only through HTTPS, hop by hop, and the script is read no further than its limit.
+   */
+  private async script(url: string) {
+    const refused = () =>
+      Error(
+        t(
+          'インストーラーを取得できませんでした。接続を確認してください。',
+          'The installer could not be fetched. Check the connection.',
+        ),
+      );
+    const request = this.options.fetch ?? fetch;
+    const signal = AbortSignal.timeout(fetchTimeout);
+    const secure = new URL(url).protocol === 'https:';
+    let next = url;
+    for (let hop = 0; hop < 6; hop++) {
+      const target = new URL(next);
+      if ((secure && target.protocol !== 'https:') || target.username || target.password)
+        throw refused();
+      const response = await request(target.href, {
+        signal,
+        redirect: 'manual',
+        credentials: 'omit',
+      }).catch(() => {
+        throw refused();
+      });
+      const location = response.headers.get('location');
+      if (response.status >= 300 && response.status < 400 && location) {
+        void response.body?.cancel().catch(() => {});
+        try {
+          next = new URL(location, target).href;
+        } catch {
+          throw refused();
+        }
+        continue;
+      }
+      // A page in place of the script, as a sign-in wall or a block gives, is not run.
+      const page = /html/i.test(response.headers.get('content-type') ?? '');
+      if (!response.ok || !response.body || page) {
+        void response.body?.cancel().catch(() => {});
+        throw refused();
+      }
+      const reader = response.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      try {
+        while (true) {
+          const { value, done } = await reader.read().catch(() => {
+            throw refused();
+          });
+          if (done) break;
+          size += value.byteLength;
+          if (size > scriptLimit) throw refused();
+          chunks.push(value);
+        }
+      } finally {
+        void reader.cancel().catch(() => {});
+      }
+      const body = Buffer.concat(chunks);
+      // An empty answer would run as a script that does nothing and ends well.
+      if (!body.length || /^\s*<(!doctype|html)\b/i.test(body.subarray(0, 200).toString('latin1')))
+        throw refused();
+      return body;
+    }
+    throw refused();
+  }
+
+  /** Runs a program to its end in the person's home folder, with nothing to read. */
+  private run(
+    command: string,
+    args: string[],
+    env: NodeJS.ProcessEnv,
+    failure: (code: number | null, said: string) => Error,
+  ) {
+    return new Promise<void>((resolve, reject) => {
+      const child = launch(command, args, homedir(), env);
+      const said = new Tail(4000);
+      let over = false;
+      let drain: ReturnType<typeof setTimeout> | undefined;
+      const end = (settle: () => void) => {
+        if (over) return;
+        over = true;
+        clearTimeout(timer);
+        clearTimeout(drain);
+        settle();
+      };
+      const timer = setTimeout(() => {
+        if (over) return;
+        over = true;
+        clearTimeout(drain);
+        // Not over until the program is: a second press must not run beside the first.
+        void killTree(child).finally(() =>
+          reject(Error(t('時間内に終わりませんでした。', 'It did not finish in time.'))),
+        );
+      }, this.options.timeout ?? workTimeout);
+      const finished = (code: number | null) =>
+        end(() => (code === 0 ? resolve() : reject(failure(code, said.toString()))));
+      child.stdout!.on('data', (chunk) => said.add(String(chunk)));
+      child.stderr!.on('data', (chunk) => said.add(String(chunk)));
+      child.on('error', (error) => end(() => reject(error)));
+      child.on('close', finished);
+      // A program that left something running with its output open has ended all the same.
+      child.on('exit', (code) => {
+        if (!over) drain = setTimeout(() => finished(code), drainTime);
+      });
+      child.stdin!.end();
+    });
+  }
+}
+
+/** How a program ended, where it said: one a signal stopped gave no code. */
+const ended = (code: number | null) =>
+  code === null ? '' : t(`（終了コード ${code}）`, ` (exit code ${code})`);
+/** irori's words for a failure and, after a blank line, the program's own last words. */
+const failed = (words: string, said: string) =>
+  Error([words, lastWords(said)].filter(Boolean).join('\n\n'));
+
+/** Where the fetched script is, for the command below: a path is never written into a command. */
+const fetchedScript = 'IRORI_CLI_INSTALLER';
+/**
+ * What `irm <address> | iex` does, as the vendors give it, with the script irori
+ * fetched: its text is run, so the device's policy for script files does not apply
+ * to it any more than to theirs.
+ */
+const runFetched = `Invoke-Expression (Get-Content -Raw -Encoding UTF8 -LiteralPath $env:${fetchedScript})`;
+/**
+ * The environment without another PowerShell's module path. Started from PowerShell 7,
+ * irori carries its path, and Windows PowerShell given it loads modules it cannot use:
+ * a script's `Get-FileHash` is then not found. Given none, it sets its own.
+ */
+const withOwnModules = (env: NodeJS.ProcessEnv) =>
+  Object.fromEntries(Object.entries(env).filter(([name]) => name.toLowerCase() !== 'psmodulepath'));
+/** Windows PowerShell by its full path: a vault's folder never stands in for it. */
+const powershell = () =>
+  path.join(
+    process.env.SystemRoot ?? 'C:\\Windows',
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe',
+  );

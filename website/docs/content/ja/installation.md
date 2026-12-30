@@ -48,7 +48,7 @@ curl -fsSL https://irori-ai.com/install.sh | sh
 
 ## Git と AI を準備する
 
-履歴と GitHub との同期には [Git](https://git-scm.com/downloads) を使います。Git がなくても vault の作成・登録とノートの編集はでき、あとから Git を入れれば、vault の **変更** の **Git を始める** で履歴を始められます。GitHub からの取得・vault の公開・環境の保存には Git が必要です。vault を GitHub に公開したり、環境を GitHub に保存したりする場合は、[GitHub CLI](https://cli.github.com/) `gh` も入れます。ログインは irori の **設定 → アカウント** の **GitHub にログイン** でも、ターミナルの `gh auth login` でもできます。AI は Claude Code・Codex・Antigravity CLI に対応しています。使う CLI を先にインストールし、その CLI で認証を済ませます。irori 専用のアカウントや API キーは必要ありません。
+履歴と GitHub との同期には [Git](https://git-scm.com/downloads) を使います。Git がなくても vault の作成・登録とノートの編集はでき、あとから Git を入れれば、vault の **変更** の **Git を始める** で履歴を始められます。GitHub からの取得・vault の公開・環境の保存には Git が必要です。vault を GitHub に公開したり、環境を GitHub に保存したりする場合は、[GitHub CLI](https://cli.github.com/) `gh` も入れます。ログインは irori の **設定 → アカウント** の **GitHub にログイン** でも、ターミナルの `gh auth login` でもできます。AI は Claude Code・Codex・Antigravity CLI に対応しています。使う CLI を先にインストールし（ターミナルでも、**設定 → エージェント → 共通 → この端末の CLI** でもできます）、ターミナルでその CLI の認証を済ませます。irori 専用のアカウントや API キーは必要ありません。
 
 インストールしたアプリは起動後と約1時間ごとに新しい版を確認します。この端末で手動の確認だけにするには、**設定 → 更新 → 更新を自動で確認** をオフにします。起動画面や **設定 → 更新** の **更新を確認** はいつでも使えます。新しい版が見つかったら **更新して再起動** でインストールできます。
 
