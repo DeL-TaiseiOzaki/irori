@@ -26,6 +26,11 @@
 .overview-main-inner {
   display: contents;
 }
+/* Folded, the pane is a scroll container nothing wide, which the Tab key would still stop
+   at: hidden, it is out of the order as well as out of sight. */
+.overview-main:has(> .overview-main-inner[inert]) {
+  visibility: hidden;
+}
 /* The buttons that show or hide the main part and the agents, as a lane's header has. */
 .overview-parts {
   display: flex;
@@ -37,7 +42,7 @@
   display: flex;
   align-items: center;
   gap: var(--spacing-2-5);
-  height: 46px;
+  height: var(--bar-height);
   min-width: 0;
   padding: 0 var(--spacing-2) 0 var(--spacing-3);
   border-bottom: 1px solid var(--hair);
@@ -47,9 +52,10 @@
   flex-shrink: 0;
   white-space: nowrap;
 }
+/* The name of the place, in the size the other panes' heads give theirs. */
 .overview-header h1 {
   margin: 0;
-  font-size: var(--type-title);
+  font-size: var(--type-strong);
   font-weight: 600;
   letter-spacing: 0;
 }
@@ -430,14 +436,8 @@
 }
 .target-chip {
   position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-1);
-  height: 24px;
-  padding: 0 var(--spacing-2) 0 var(--spacing-1);
-  border-radius: var(--radius-element);
+  padding-left: var(--spacing-1);
   color: var(--tx-2);
-  font-size: var(--type-label);
   box-shadow: inset 0 0 0 1px var(--hair);
   cursor: pointer;
   transition: background var(--quick) var(--ease);
@@ -666,9 +666,11 @@ button.column-row:hover {
 }
 
 /* The island's two faces: your AI, or each brain's own AI. */
+/* As wide as a narrow column, and no wider in a wide one: a switch, not two large buttons. */
 .overview-island-tabs {
-  width: auto;
-  margin: var(--spacing-2-5) var(--spacing-3) var(--spacing-0-5);
+  align-self: center;
+  width: min(calc(100% - var(--spacing-3) * 2), 360px);
+  margin: var(--spacing-2-5) auto var(--spacing-0-5);
 }
 .your-ai-setup {
   flex: 1;
@@ -692,7 +694,7 @@ button.column-row:hover {
 }
 .your-ai-setup .your-ai-setup-error {
   max-width: 100%;
-  padding: var(--spacing-2) var(--spacing-3);
+  padding: var(--spacing-2-5) var(--spacing-3);
   border-radius: var(--radius-element);
   background: var(--del-wash);
   color: var(--del-ink);

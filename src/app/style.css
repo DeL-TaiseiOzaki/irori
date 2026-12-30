@@ -340,6 +340,53 @@ body {
   white-space: nowrap;
   border: 0;
 }
+/* A control drawn under 24px still takes the pointer over 24px (WCAG 2.2, 2.5.8): its
+   mark stays small, and what takes the click reaches --target-min around its middle
+   (#994). A new small control joins this list. `:where` keeps a control's own `position`. */
+:where(
+  .workspace-tabs .workspace-tab-close,
+  .session-close,
+  .session-lane > h3 > button,
+  .properties-chip button,
+  .properties-remove,
+  .routine-chip button,
+  .records-view summary,
+  .graph-table .ontology-list > summary,
+  .request-details > summary,
+  .milkdown-code-block .tools .language-button
+) {
+  position: relative;
+}
+:where(
+  .workspace-tabs .workspace-tab-close,
+  .session-close,
+  .session-lane > h3 > button,
+  .properties-chip button,
+  .properties-remove,
+  .routine-chip button,
+  .records-view summary,
+  .graph-table .ontology-list > summary,
+  .request-details > summary,
+  .milkdown-code-block .tools .language-button
+)::after {
+  content: '';
+  position: absolute;
+  inset: min(0px, calc((100% - var(--target-min)) / 2));
+}
+/* A chip names one thing in a small mark, in Astryx's token geometry: 24px, the inner
+   radius, the label size, 4px between its parts. Each kind adds only its fill and ink,
+   and `:where` lets it, whichever sheet comes first. */
+:where(.context-chip, .target-chip, .routine-chip, .you-chip, .properties-chip, .ontology-chip) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  height: var(--target-min);
+  max-width: 100%;
+  padding: 0 var(--spacing-2);
+  border-radius: var(--radius-inner);
+  font-size: var(--type-label);
+  white-space: nowrap;
+}
 .mono {
   font-family: var(--font-mono);
   letter-spacing: 0;
@@ -455,6 +502,10 @@ body {
 .modal [role='alert'] {
   overflow-wrap: anywhere;
 }
+/* A field the focus brings into view keeps the label above it in sight. */
+:where(input, select, textarea) {
+  scroll-margin-top: var(--spacing-10);
+}
 /* What is wrong with a field, under it (`FieldProblem.tsx`). It comes into view clear of a
    form's foot. */
 .field-problem {
@@ -506,6 +557,12 @@ body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   min-width: 90px;
+}
+/* A declared name breaks between its words, not inside one: the list scrolls sideways when
+   its columns do not fit. */
+.ontology-list th,
+.ontology-list td {
+  overflow-wrap: break-word;
 }
 .csv-preview th,
 .ontology-list th {

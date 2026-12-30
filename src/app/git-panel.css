@@ -185,6 +185,7 @@
 }
 .git-sidebar .git-stage-all {
   margin-left: auto;
+  min-height: var(--target-min);
   padding: var(--spacing-0-5) var(--spacing-1-5);
   border-radius: var(--radius-element);
   background: none;
@@ -523,10 +524,10 @@
   font-weight: 700;
   user-select: none;
 }
-.diff-row.add .diff-mark {
+.diff-row.add :is(.diff-mark, .diff-number) {
   color: var(--add-ink);
 }
-.diff-row.del .diff-mark {
+.diff-row.del :is(.diff-mark, .diff-number) {
   color: var(--del-ink);
 }
 .diff-row.hunk .diff-text {

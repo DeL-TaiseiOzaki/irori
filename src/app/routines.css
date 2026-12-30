@@ -419,6 +419,12 @@
 .modal .routine-path {
   color: var(--ink-2);
 }
+.modal .routine-step-number {
+  color: var(--ink-3);
+}
+.modal .routine-step-agent {
+  color: var(--ink-2);
+}
 
 /* The editor: the routine's steps as a form, or its routine.yaml. */
 .modal.routine-editor {
@@ -562,16 +568,10 @@
   font-size: var(--type-label);
 }
 .routine-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-1);
-  height: 26px;
-  padding: 0 var(--spacing-1) 0 var(--spacing-2);
-  border-radius: var(--radius-container);
+  padding-right: var(--spacing-1);
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--rule-soft);
   color: var(--ink);
-  font-size: var(--type-label);
 }
 .routine-chip.kept [role='img'] {
   display: inline-flex;

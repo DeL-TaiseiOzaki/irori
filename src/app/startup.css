@@ -119,8 +119,8 @@
   color: var(--tx-3);
 }
 .start-main [role='alert']:not(.field-problem) {
-  padding: var(--spacing-2) var(--spacing-3);
-  border-left: 2px solid var(--danger-line);
+  padding: var(--spacing-2-5) var(--spacing-3);
+  border-radius: var(--radius-element);
   background: var(--danger-soft);
   color: var(--danger-tx);
   overflow-wrap: anywhere;

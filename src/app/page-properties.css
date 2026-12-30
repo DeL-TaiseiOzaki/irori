@@ -168,7 +168,7 @@
   align-items: center;
   gap: var(--spacing-2);
   min-height: 30px;
-  font-size: var(--type-strong);
+  font-size: var(--type-body);
 }
 .properties-row dt {
   color: var(--ink-2);
@@ -270,15 +270,9 @@
   gap: var(--spacing-1);
 }
 .properties-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-0-5);
-  max-width: 100%;
-  padding: 1px var(--spacing-1) 1px var(--spacing-2);
-  border-radius: var(--radius-inner);
+  padding-right: var(--spacing-1);
   background: var(--stage-3);
   color: var(--ink);
-  font-size: var(--type-body);
 }
 /* A long tag stays inside the row and ends in an ellipsis; the chip's title has it whole. */
 .properties-chip-text {

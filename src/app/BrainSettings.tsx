@@ -44,7 +44,7 @@ import { Icon } from './Icon';
 import { ErrorMessage, errorText } from './ErrorMessage';
 import { useAction } from './useAction';
 import { useResource } from './useResource';
-import { Button, IconButton } from './controls';
+import { Button, IconButton, NONE, Segmented } from './controls';
 
 const host = window.irori;
 /**
@@ -82,38 +82,6 @@ function glyphName(glyph: BrainGlyph) {
     music: t('音楽', 'Music'),
     mountain: t('山', 'Mountain'),
   }[glyph];
-}
-
-function Segments<T extends string>({
-  label,
-  name,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  name: string;
-  value: T;
-  options: { value: T; label: string }[];
-  onChange: (value: T) => void;
-}) {
-  return (
-    <fieldset className="segments">
-      <legend className="sr-only">{label}</legend>
-      {options.map((option) => (
-        <label key={option.value} data-checked={option.value === value}>
-          <input
-            type="radio"
-            name={name}
-            value={option.value}
-            checked={option.value === value}
-            onChange={() => onChange(option.value)}
-          />
-          {option.label}
-        </label>
-      ))}
-    </fieldset>
-  );
 }
 
 /**
@@ -573,7 +541,7 @@ export function BrainSettings({
                 <CategoryField
                   label={t('分類', 'Category')}
                   choices={categoryChoices(spaces)}
-                  placeholder={t('なし', 'None')}
+                  placeholder={NONE}
                   input={text.field('category', {
                     kept: keptCategory,
                     commit: (value) =>
@@ -624,16 +592,15 @@ export function BrainSettings({
                 {t('アイコン', 'Icon')}
                 {tick('icon')}
               </h3>
-              <Segments
+              <Segmented
                 label={t('アイコンの種類', 'Icon kind')}
-                name="brain-icon-kind"
                 value={kind}
                 options={[
                   { value: 'glyph', label: t('記号', 'Symbol') },
                   { value: 'text', label: t('文字', 'Letters') },
                   { value: 'image', label: t('画像', 'Image') },
                 ]}
-                onChange={chooseKind}
+                onValueChange={chooseKind}
               />
             </div>
             {kind === 'glyph' && (

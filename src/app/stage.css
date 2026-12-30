@@ -49,7 +49,7 @@
 
 /* The crumb bar. */
 .stage-bar {
-  height: 42px;
+  height: var(--bar-height);
   flex: none;
   display: flex;
   align-items: center;
@@ -793,6 +793,7 @@ button.save-state > i {
   align-items: center;
   gap: var(--spacing-2);
   font-weight: 600;
+  white-space: nowrap;
 }
 .terminal-toolbar select,
 .terminal-toolbar button:not(:where(.astryx-button)) {

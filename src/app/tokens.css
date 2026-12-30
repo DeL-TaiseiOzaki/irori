@@ -58,6 +58,13 @@
   --tx-2: var(--dark-color-text-secondary);
   /* Disabled ink would leave readable text below 4.5:1 on hovered rows. */
   --tx-3: var(--dark-color-text-secondary);
+  /* Secondary ink on a fill (the chosen row, a segmented track) is 3.5:1 in Astryx's dark
+     values, so what sits on a fill reads this one: 4.8:1 there. */
+  --tx-on-fill: color-mix(
+    in srgb,
+    var(--dark-color-text-primary) 30%,
+    var(--dark-color-text-secondary)
+  );
   --solid: var(--dark-color-accent);
   --on-solid: var(--dark-color-on-accent);
 
@@ -85,7 +92,9 @@
 
   /* diff on the chrome: added and removed, inside a change list only */
   --add-tx: var(--dark-color-text-success);
+  --add-soft: var(--dark-color-success-muted);
   --del-tx: var(--dark-color-text-error);
+  --del-soft: var(--dark-color-error-muted);
 
   /* layers, on the chrome */
   --schema: var(--dark-color-text-purple);
@@ -117,17 +126,20 @@
   --ink: var(--light-color-text-primary);
   --ink-2: var(--light-color-text-secondary);
   --ink-3: color-mix(in srgb, var(--light-color-icon-secondary) 75%, var(--ink-2));
+  --ink-on-fill: var(--light-color-text-secondary);
   --schema-ink: var(--light-color-text-purple);
   --know-ink: var(--light-color-text-primary);
   --cont-ink: var(--light-color-text-teal);
   --act-ink: var(--light-color-accent);
   --act-wash: var(--light-color-accent-muted);
   --run-ink: var(--light-color-text-secondary);
-  --attn-ink: var(--light-color-text-warning);
+  /* A status ink is read on its own wash, where Astryx's light warning and success text
+     are 4.2 and 4.4:1. Mixed towards the ink they pass 4.5:1 there. */
+  --attn-ink: color-mix(in srgb, var(--light-color-text-warning) 88%, var(--ink));
   --attn-wash: var(--light-color-warning-muted);
   --ink-solid: var(--light-color-accent);
   --on-ink-solid: var(--light-color-on-accent);
-  --add-ink: var(--light-color-text-success);
+  --add-ink: color-mix(in srgb, var(--light-color-text-success) 82%, var(--ink));
   --add-wash: color-mix(in srgb, var(--light-color-success-muted) 45%, transparent);
   --del-ink: var(--light-color-text-error);
   --del-wash: color-mix(in srgb, var(--light-color-error-muted) 45%, transparent);
@@ -187,6 +199,7 @@
   --tx: var(--light-color-text-primary);
   --tx-2: var(--light-color-text-secondary);
   --tx-3: var(--ink-3);
+  --tx-on-fill: var(--light-color-text-secondary);
   --solid: var(--light-color-accent);
   --on-solid: var(--light-color-on-accent);
   --brand: #cf601b;
@@ -195,14 +208,16 @@
   --act-line: color-mix(in srgb, var(--light-color-accent) 40%, transparent);
   --run: var(--light-color-text-secondary);
   --attn: var(--light-color-text-warning);
-  --attn-tx: var(--light-color-text-warning);
+  --attn-tx: var(--attn-ink);
   --attn-soft: var(--light-color-warning-muted);
   --attn-line: var(--light-color-border-yellow);
   --danger-tx: var(--light-color-text-error);
   --danger-soft: color-mix(in srgb, var(--light-color-error-muted) 45%, transparent);
   --danger-line: var(--light-color-border-red);
-  --add-tx: var(--light-color-text-success);
+  --add-tx: var(--add-ink);
+  --add-soft: var(--add-wash);
   --del-tx: var(--light-color-text-error);
+  --del-soft: var(--del-wash);
   --schema: var(--light-color-text-purple);
   --know: var(--light-color-text-primary);
   --cont: var(--light-color-text-teal);
@@ -255,6 +270,7 @@
   --ink: var(--dark-color-text-primary);
   --ink-2: var(--dark-color-text-secondary);
   --ink-3: var(--tx-3);
+  --ink-on-fill: var(--tx-on-fill);
   --schema-ink: var(--dark-color-text-purple);
   --know-ink: var(--dark-color-text-primary);
   --cont-ink: var(--dark-color-text-teal);
@@ -367,6 +383,11 @@
   --type-heading: var(--font-size-xl);
   --type-display: var(--font-size-2xl);
 
+  /* Astryx's label and body roles are 14px. Its components take the window's 13px here,
+     so a button or a field reads like the text beside it. */
+  --text-label-size: var(--type-body);
+  --text-body-size: var(--type-body);
+
   /* spacing: Astryx's steps, and the one irori adds between 8 and 12px. */
   --spacing-2-5: 0.625rem;
 
@@ -374,8 +395,10 @@
      word, a piece of a miniature) takes this one. */
   --radius-mark: 0.125rem;
 
-  /* size: what a pointer can hit is never smaller than this (WCAG 2.2, 2.5.8). */
+  /* size: what a pointer can hit is never smaller than this (WCAG 2.2, 2.5.8), and the
+     bar at the head of a pane, the same height wherever panes stand side by side. */
   --target-min: 1.5rem;
+  --bar-height: 2.625rem;
 
   font-family: var(--font-ui);
   line-height: 1.5;
@@ -395,6 +418,34 @@ body {
    and scrollbars there are light in the hearth theme. */
 .on-stage {
   color-scheme: var(--stage-scheme);
+}
+
+/* The chosen fill is Astryx's muted accent, and a segmented control's track its neutral.
+   Secondary ink is 3.5:1 on the one and 4.1:1 on the other in Astryx's dark values, and
+   irori's faint ink 4.2:1 on the light fill. So whatever lies on a fill reads the ink for
+   one, by each name secondary ink goes by. A new chosen fill joins this list. */
+.astryx-item:is([data-highlighted], [data-selected]),
+.astryx-segmented-control,
+.session-card.current,
+.chrome .tree-row.selected,
+.choices .choice[aria-checked='true'],
+.settings-tile[data-checked='true'],
+.run-settings-levels > .astryx-item[aria-checked='true'],
+.start .setup-choice[aria-pressed='true'],
+.start .setup-source[aria-checked='true'],
+.start-workspace[data-editing] .workspace-card,
+.start-chip:has(:checked) {
+  --tx-2: var(--tx-on-fill);
+  --tx-3: var(--tx-on-fill);
+  --nav-muted: var(--tx-on-fill);
+  --ink-2: var(--ink-on-fill);
+  --ink-3: var(--ink-on-fill);
+  --muted: var(--ink-on-fill);
+  --ink-faint: var(--ink-on-fill);
+  --color-text-secondary: light-dark(
+    var(--light-color-text-secondary),
+    color-mix(in srgb, var(--dark-color-text-primary) 30%, var(--dark-color-text-secondary))
+  );
 }
 
 @keyframes irori-ping {
