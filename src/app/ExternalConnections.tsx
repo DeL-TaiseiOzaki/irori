@@ -1,5 +1,4 @@
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import { useState, type ReactNode } from 'react';
 import {
@@ -498,16 +497,7 @@ export function ExternalConnectionsSettings({ workspaceId }: { workspaceId?: str
           />
         ))}
         {connections.data?.length === 0 && (
-          <div className="settings-item">
-            <EmptyState
-              headingLevel={4}
-              title={t('接続はまだありません', 'No connections yet')}
-              description={t(
-                '使うツールごとに接続を作成してください。',
-                'Create a connection for each tool you use.',
-              )}
-            />
-          </div>
+          <p className="settings-item settings-description">{NONE}</p>
         )}
         {!creating && (
           <div className="settings-item">

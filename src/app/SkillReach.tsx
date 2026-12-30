@@ -28,7 +28,7 @@ function cell(entry: SkillReachEntry, agent: AgentId) {
           `退役した名前が ${copies.join('、')} に残っている`,
           `A retired name remains in ${copies.join(', ')}`,
         )
-      : '—';
+      : NONE;
   const native = nativeText[skillReachOf(entry, agent)]();
   if (!copies.length) return native;
   const fate = clashText[rule.clash]();

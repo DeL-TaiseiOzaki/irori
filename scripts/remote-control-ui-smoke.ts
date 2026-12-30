@@ -147,9 +147,7 @@ try {
   // The row's title turns the switch as a label would, and looks like it.
   const onOffLabel = settings.locator('.remote-switch-label');
   expect(await onOffLabel.evaluate((element) => getComputedStyle(element).cursor)).toBe('pointer');
-  await expect(
-    settings.getByRole('heading', { name: 'ペアリングしたデバイスはありません' }),
-  ).toBeVisible();
+  await expect(settings.getByText('None', { exact: true })).toBeVisible();
   await expect(settings.getByRole('button', { name: 'ペアリング', exact: true })).toBeDisabled();
 
   // Turned on, it connects to the relay; there is no network to choose.

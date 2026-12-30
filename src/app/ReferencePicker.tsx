@@ -244,9 +244,7 @@ export function ReferencePicker({
                     )}
                   </p>
                 ) : (
-                  <p className="reference-excerpt">
-                    {preview.data.excerpt || t('本文はありません。', 'This note has no body text.')}
-                  </p>
+                  <p className="reference-excerpt">{preview.data.excerpt || NONE}</p>
                 )}
                 {preview.data.truncated && <small>{t('本文の一部', 'Excerpt')}</small>}
               </>

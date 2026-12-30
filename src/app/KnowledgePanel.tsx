@@ -155,7 +155,7 @@ export function KnowledgePanel({
           )}
           <section>
             <h3>{t('実行の記録', 'Run records')}</h3>
-            {!!needle && !visibleRuns.length && <p>{NONE}</p>}
+            {!visibleRuns.length && <p>{NONE}</p>}
             {visibleRuns.map((run) => (
               <details key={run.id} id={`run-${run.id}`}>
                 <summary>

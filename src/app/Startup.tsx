@@ -1041,7 +1041,7 @@ export function Startup({
                     />
                   </div>
                 ))}
-                {!spaces.length && !unavailable?.length && <p className="start-note">—</p>}
+                {!spaces.length && !unavailable?.length && <p className="start-note">{NONE}</p>}
               </div>
               {/* A workspace is made of vaults: its name and button wait for the first one. */}
               {(editing || selected.length > 0) && (

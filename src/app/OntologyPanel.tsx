@@ -28,7 +28,7 @@ import { agentWord, layerLabel } from '../domain/layers';
 import type { Space } from '../domain/types';
 import { t } from '../domain/i18n';
 import { useAction } from './useAction';
-import { Button, IconButton } from './controls';
+import { Button, IconButton, NONE } from './controls';
 
 /** The stand-ins a relation's ends take when it names no type. */
 const anyFrom = '\0from';
@@ -260,9 +260,7 @@ function OntologyContent({
         {report.types.length || report.relations.length ? (
           <Diagram report={report} />
         ) : (
-          <p>
-            {t('宣言に種類も関係もありません。', 'The declaration has no types and no relations.')}
-          </p>
+          <p>{NONE}</p>
         )}
       </div>
       <div className="graph-table">

@@ -268,7 +268,7 @@ function AiCard({
         <>
           {/* The answer of the latest run; before there is one, what was asked. */}
           <p className="ai-card-line last" title={last.request}>
-            {answer || last.request || '—'}
+            {answer || last.request || NONE}
           </p>
           <div className="ai-card-actions">{open}</div>
         </>
