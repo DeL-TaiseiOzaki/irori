@@ -59,6 +59,13 @@ Never expose raw IPC, Node access or shell execution to document content.
 Use disposable KBs for mutation tests. Keep credentials, provider transcripts
 and machine paths out of tracked evidence.
 
+For a change to a screen, a component or a style:
+
+1. Read [UI-DESIGN](docs/UI-DESIGN.md) first; it is the one basis for the interface.
+2. Take a colour, a spacing, a font size and a radius from a token, never written out;
+   `npm run check:design` (part of `npm test`) fails otherwise.
+3. Afterwards, open the changed screen in the real app and look at screenshots of it.
+
 For code changes, `npm run build` and `npm test` are required. For renderer
 changes, also run the UI smokes of the areas the change touches, by name
 (`npm run test:ui -- lanes git`, see [DEVELOPMENT](docs/DEVELOPMENT.md#verification));

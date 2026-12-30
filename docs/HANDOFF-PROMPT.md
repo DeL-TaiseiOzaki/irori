@@ -50,7 +50,7 @@ authorized on 2026-09-26. New user directions override this file.
 The [contributor contract](../AGENTS.md), then [STATUS](STATUS.md), which is
 newest-first and carries the verification evidence for everything below. For
 the interface: [ADR 014](decisions/014-ui-v5.md) (v5 decisions and the owner's
-answers), the v5 section of [UI-DESIGN](UI-DESIGN.md) and [YOUR-AI](YOUR-AI.md). For
+answers), [UI-DESIGN](UI-DESIGN.md) (its v5 record is in [UI-DESIGN-HISTORY](UI-DESIGN-HISTORY.md)) and [YOUR-AI](YOUR-AI.md). For
 Drive work: [ADR 012](decisions/012-drive-editing.md) (editing Drive folders in
 place, and what is not included), [ADR 013](decisions/013-drive-folders-in-kbs.md)
 (Drive folders belong to KBs; it supersedes ADR 002 Q02's workspace-owned

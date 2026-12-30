@@ -93,7 +93,7 @@ Design decisions are recorded in [ADR 001 (host)](decisions/001-initial-host.md)
 | Daily editing and records | [DAILY-WORKFLOW](DAILY-WORKFLOW.md) / [EDITING-AND-RECORDS](EDITING-AND-RECORDS.md) / [EDITOR-ASSISTANCE](EDITOR-ASSISTANCE.md) / [RECOVERY-AND-NOTE-TOOLS](RECOVERY-AND-NOTE-TOOLS.md) |
 | Agents and conversations | [HARNESSES](HARNESSES.md) / [YOUR-AI](YOUR-AI.md) / [SKILLS](SKILLS.md) / [CONVERSATIONS](CONVERSATIONS.md) / [WORKSPACE-CONNECTIONS](WORKSPACE-CONNECTIONS.md) / [SSH-HOSTS](SSH-HOSTS.md) |
 | Git and cloud | [GIT](GIT.md) / [CLOUD-SETUP](CLOUD-SETUP.md) / [WORKSPACE-DRIVE](WORKSPACE-DRIVE.md) / [DISTRIBUTOR-GOOGLE](DISTRIBUTOR-GOOGLE.md) |
-| UI and knowledge views | [UI-DESIGN](UI-DESIGN.md) / [ADR 014 (v5)](decisions/014-ui-v5.md) / [LAYERED-EXPLORER](LAYERED-EXPLORER.md) / [ONTOLOGY](ONTOLOGY.md) / [KB-SEARCH](KB-SEARCH.md) / [NOTE-LINKS](NOTE-LINKS.md) / [KNOWLEDGE-NAVIGATION](KNOWLEDGE-NAVIGATION.md) / [TERMINAL](TERMINAL.md) |
+| UI and knowledge views | [UI-DESIGN](UI-DESIGN.md) (the rules; `npm run check:design`) / [UI-DESIGN-HISTORY](UI-DESIGN-HISTORY.md) / [ADR 014 (v5)](decisions/014-ui-v5.md) / [LAYERED-EXPLORER](LAYERED-EXPLORER.md) / [ONTOLOGY](ONTOLOGY.md) / [KB-SEARCH](KB-SEARCH.md) / [NOTE-LINKS](NOTE-LINKS.md) / [KNOWLEDGE-NAVIGATION](KNOWLEDGE-NAVIGATION.md) / [TERMINAL](TERMINAL.md) |
 | File viewers | [file viewer libraries](libraries/file-viewers.md) |
 | Development environment | [VM-PREVIEW](VM-PREVIEW.md) / [compatibility matrix](compatibility/MATRIX.md) / [measurements](measurements/2026-09-12.md) |
 
