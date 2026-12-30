@@ -1,4 +1,4 @@
-# 115 — One set of interface rules
+# 116 — One set of interface rules
 
 Date: 2026-12-31. Status: decided by the owner in three rounds of questions on
 2026-12-31, and built in 0.3.106. It amends

@@ -2,7 +2,7 @@
 
 How irori's interface came to its present rules: the sections of the earlier UI-DESIGN,
 each as it was written at the time. **Nothing here is a rule today**: the rules are in [UI-DESIGN](UI-DESIGN.md),
-which was this document until 2026-12-31 ([ADR 115](decisions/115-one-set-of-interface-rules.md)).
+which was this document until 2026-12-31 ([ADR 116](decisions/116-one-set-of-interface-rules.md)).
 A section below is kept as evidence of what was decided and checked when; where it and
 UI-DESIGN disagree, UI-DESIGN stands.
 

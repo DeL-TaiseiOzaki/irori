@@ -341,7 +341,7 @@ Against the problems of section 1:
 | L1, L2 | Done: weights 400, 500, 600 (700 for a heading in a stage view or a note), durations and the curve are tokens |
 | L3 | Not done: 14 z-index values and 12 thresholds |
 | L4 | Forced narrow, the session board's head, the terminal's bar and a settings page's title stay on one line: the session board's name and the terminal's vault give way first, the settings' side keeps only its icons under 520 px, the routines' head narrows its buttons, and a vault's previews are cut inside their own cards. Still cut by the window's edge at 375 px: the right pane of the irori agent's folder and the last column of the columns view |
-| L5 | Left as it is: whether the settings sheet is graphite or paper in Hearth was not decided (ADR 115) |
+| L5 | Left as it is: whether the settings sheet is graphite or paper in Hearth was not decided (ADR 116) |
 
 Where the build departs from section 3: pane heads stayed at 42 px under one token
 (`--bar-height`) instead of moving to 40, 32 and 24 px; the three ring tokens, the z-index
@@ -371,7 +371,7 @@ was left is in UI-DESIGN's "Known departures".
 | Phase 3.3: vault lane | done | explorer keys, chips, heads, chosen fills |
 | Phase 3.4: remaining screens | done | dialogs, stage views, irori mode, routines, start, terminal, status bar |
 | Phase 4: verification | done | 48 screens in three themes before and after; results in `docs/releases/0.3.106-preview.1.md` |
-| Phase 5: rules and check | done | UI-DESIGN, UI-DESIGN-HISTORY, ADR 115, the contract's three lines, `npm run check:design`; the skill `frontend-design-rules` is on dev-irori's branch `feat/frontend-design-rules` |
+| Phase 5: rules and check | done | UI-DESIGN, UI-DESIGN-HISTORY, ADR 116, the contract's three lines, `npm run check:design`; the skill `frontend-design-rules` is on dev-irori's branch `feat/frontend-design-rules` |
 | Push, pull request, publication | the owner's | nothing was pushed |
 
 ## Sources

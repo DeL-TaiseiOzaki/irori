@@ -6,7 +6,7 @@ component or a style. Read it before such a change.
 - The decisions behind it: [ADR 053](decisions/053-priority-and-colour-roles.md) (one
   meaning per colour), [ADR 076](decisions/076-astryx-design-system.md) (Astryx is the
   design system), [ADR 077](decisions/077-show-dont-tell-ui.md) (show, don't tell) and
-  [ADR 115](decisions/115-one-set-of-interface-rules.md) (the scales, the floors and the
+  [ADR 116](decisions/116-one-set-of-interface-rules.md) (the scales, the floors and the
   shared parts below).
 - How it came to this: [UI-DESIGN-HISTORY](UI-DESIGN-HISTORY.md). Nothing there is a rule.
 - The check: `npm run check:design`, which `npm test` runs too
@@ -28,7 +28,7 @@ component or a style. Read it before such a change.
 5. **Real data.** `countLabel` for counts, `shortWhen` for times (a broken one is `—`),
    `tabLabels` for tabs, a start-side ellipsis for paths, and a `title` with the whole
    text wherever text is cut.
-6. **Values are Astryx's; how they are used follows Fluent 2's rules** (ADR 115). Every
+6. **Values are Astryx's; how they are used follows Fluent 2's rules** (ADR 116). Every
    length is a step of one scale on a 4 px grid, a text has one size per role, what
    belongs together stands together, and a pane that runs out of room repositions,
    resizes or hides a part rather than squeezing every part.
